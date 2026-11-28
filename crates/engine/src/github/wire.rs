@@ -137,6 +137,10 @@ pub fn pulls(text: &str) -> Result<Vec<Pull>, Error> {
     json::<Vec<RawPull>>(text)?.into_iter().map(pull).collect()
 }
 
+pub fn one_pull(text: &str) -> Result<Pull, Error> {
+    pull(json::<RawPull>(text)?)
+}
+
 pub fn files(text: &str) -> Result<Vec<PullFile>, Error> {
     Ok(json::<Vec<RawFile>>(text)?
         .into_iter()

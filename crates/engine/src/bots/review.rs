@@ -1,6 +1,5 @@
 use serde::Deserialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 pub const MAX_FINDINGS: usize = 50;
 pub const MAX_CLAIM: usize = 600;
@@ -94,6 +93,10 @@ fn unfenced(reply: &str) -> &str {
     inner.trim()
 }
 
+fn flatten(text: &str) -> String {
+    text.replace('\t', "    ").replace('\r', "")
+}
+
 fn clean(text: &str, max: usize) -> bool {
     !text.trim().is_empty()
         && text.chars().count() <= max
@@ -106,11 +109,13 @@ pub fn parse(reply: &str) -> Result<Findings, ParseError> {
         return Err(ParseError::NotJson);
     }
     let value: serde_json::Value = serde_json::from_str(text).map_err(|_| ParseError::NotJson)?;
-    let found: Findings = serde_json::from_value(value).map_err(|_| ParseError::Shape)?;
+    let mut found: Findings = serde_json::from_value(value).map_err(|_| ParseError::Shape)?;
     if found.findings.len() > MAX_FINDINGS {
         return Err(ParseError::TooMany);
     }
-    for f in &found.findings {
+    for f in &mut found.findings {
+        f.claim = flatten(&f.claim);
+        f.evidence = flatten(&f.evidence);
         let path_ok =
             clean(&f.file, MAX_PATH) && !f.file.contains('\n') && !f.file.starts_with('/');
         if !(path_ok
@@ -133,15 +138,14 @@ pub fn changed_lines(diff: &str) -> usize {
         .count()
 }
 
-pub fn token_of(diff: &str, head_sha: &str) -> String {
-    let mut hash = Sha256::new();
-    hash.update(head_sha.as_bytes());
-    hash.update(diff.as_bytes());
-    hash.finalize()
-        .iter()
-        .take(8)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+const TOKEN_BYTES: usize = 16;
+const TOKEN_TRIES: usize = 4;
+
+pub fn fence_token() -> Option<String> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; TOKEN_BYTES];
+    SystemRandom::new().fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 pub struct Meta<'a> {
@@ -153,9 +157,26 @@ pub struct Meta<'a> {
     pub body: &'a str,
 }
 
-pub fn prompt(meta: &Meta<'_>, diff: &str) -> String {
-    let token = token_of(diff, meta.head_sha);
+pub fn prompt(meta: &Meta<'_>, diff: &str) -> Option<String> {
+    prompt_by(fence_token, meta, diff)
+}
+
+pub fn prompt_by(
+    mut next: impl FnMut() -> Option<String>,
+    meta: &Meta<'_>,
+    diff: &str,
+) -> Option<String> {
     let body: String = meta.body.chars().take(MAX_BODY).collect();
+    (0..TOKEN_TRIES).find_map(|_| {
+        let token = next()?;
+        let clash = [meta.title, body.as_str(), diff, meta.repo, meta.base_ref]
+            .iter()
+            .any(|part| part.contains(&token));
+        (!clash).then(|| prompt_with(&token, meta, &body, diff))
+    })
+}
+
+pub fn prompt_with(token: &str, meta: &Meta<'_>, body: &str, diff: &str) -> String {
     format!(
         "You review one pull request. You are advisory: a person decides. You have no tools to use; answer from the text below.\n\
 \n\
@@ -211,6 +232,22 @@ pub fn report(input: &ReportInput<'_>, found: &Findings) -> Vec<u8> {
         "tooLarge": false,
         "truncated": input.truncated,
         "findings": findings,
+    });
+    serde_json::to_vec(&value).unwrap_or_default()
+}
+
+pub fn failed_report(input: &ReportInput<'_>) -> Vec<u8> {
+    let value = json!({
+        "version": REPORT_VERSION,
+        "repo": input.repo,
+        "pull": input.number,
+        "head": input.head_sha,
+        "model": input.model,
+        "verdict": null,
+        "tooLarge": false,
+        "failed": true,
+        "truncated": input.truncated,
+        "findings": [],
     });
     serde_json::to_vec(&value).unwrap_or_default()
 }

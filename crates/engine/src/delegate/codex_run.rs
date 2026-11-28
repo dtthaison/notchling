@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 pub const NO_BINARY: &str = "Couldn't find the codex command. Install the Codex CLI first.";
+pub const HAS_SHELL: &str = "Codex always has a shell, so it can't run without tools.";
 const READ_ONLY: &str = "read-only";
 const TICK: Duration = Duration::from_millis(50);
 
@@ -129,6 +130,10 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     o.session = options.session.clone();
     o.model = options.model.clone();
     o.effort = options.effort.clone();
+    if deps.tools_off {
+        o.error = Some(HAS_SHELL.into());
+        return o;
+    }
     let Some(codex) = &deps.codex_binary else {
         o.error = Some(NO_BINARY.into());
         return o;

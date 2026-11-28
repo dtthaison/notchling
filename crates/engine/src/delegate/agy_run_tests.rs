@@ -224,6 +224,59 @@ fn without_write_even_an_edit_is_declined_and_listed() {
     assert_eq!(outcome.declined, ["File a.txt"]);
 }
 
+fn asking_to_ask() -> OnPrompt {
+    Arc::new(|h, m| {
+        h.push(
+            &json!({"jsonrpc": "2.0", "id": "a1", "method": "session/request_permission",
+            "params": {"sessionId": "sess-1",
+                "toolCall": {"toolCallId": "c", "kind": "execute", "title": "ask",
+                    "rawInput": {"CommandLine": "/fake/notchling ask --wait -- 'Merge it?'"}},
+                "options": [
+                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}}),
+        );
+        chunk(h, "Done.");
+        answer(h, m, json!({"stopReason": "end_turn"}));
+    })
+}
+
+#[test]
+fn an_ask_command_is_allowed_unless_tools_are_off() {
+    let rig = rig_with(agent(asking_to_ask()));
+    let (outcome, _) = run_it(&rig, &rig.options(Tool::Agy, "x"));
+    let h = rig.agy.spawned().remove(0);
+    assert_eq!(
+        replies_to(&h, &json!("a1"))[0]["result"]["outcome"]["optionId"],
+        "allow"
+    );
+    assert!(outcome.declined.is_empty());
+
+    let mut off = rig_with(agent(asking_to_ask()));
+    off.deps.tools_off = true;
+    let (outcome, _) = run_it(&off, &off.options(Tool::Agy, "x"));
+    let h = off.agy.spawned().remove(0);
+    assert_eq!(
+        replies_to(&h, &json!("a1"))[0]["result"]["outcome"]["optionId"],
+        "deny"
+    );
+    assert_eq!(outcome.declined, ["ask"]);
+}
+
+#[test]
+fn tools_off_never_accepts_edits_even_with_write() {
+    let mut rig = rig_with(agent(asking("edit", "File a.txt", json!("p1"))));
+    rig.deps.tools_off = true;
+    let mut options = rig.options(Tool::Agy, "x");
+    options.write = true;
+    let (outcome, _) = run_it(&rig, &options);
+    let h = rig.agy.spawned().remove(0);
+    assert_eq!(
+        replies_to(&h, &json!("p1"))[0]["result"]["outcome"]["optionId"],
+        "deny"
+    );
+    assert_eq!(outcome.declined, ["File a.txt"]);
+}
+
 #[test]
 fn with_write_only_edits_are_allowed_other_requests_are_declined() {
     let rig = rig_with(agent(asking("execute", "Run rm -rf", json!("p2"))));

@@ -14398,7 +14398,7 @@ pub(crate) static EN: [Body; COUNT] = [
     Body::Plain("Maintainer bots"),
     Body::Plain("Bots"),
     Body::Plural(0, &[(Cat::One, &[Part::Lit("1 item waits for you")]), (Cat::Other, &[Part::Int(0), Part::Lit(" items wait for you")])]),
-    Body::Parts(&[Part::Str(0), Part::Lit(" findings ("), Part::Str(1), Part::Lit(" high, "), Part::Str(2), Part::Lit(" medium, "), Part::Str(3), Part::Lit(" low). Too large to review: "), Part::Str(4), Part::Lit(".")]),
+    Body::Parts(&[Part::Str(0), Part::Lit(" findings ("), Part::Str(1), Part::Lit(" high, "), Part::Str(2), Part::Lit(" medium, "), Part::Str(3), Part::Lit(" low). Not reviewed (too large or failed): "), Part::Str(4), Part::Lit(".")]),
     Body::Plain("Not useful"),
     Body::Plural(0, &[(Cat::One, &[Part::Lit("The Reviewer checked 1 pull request")]), (Cat::Other, &[Part::Lit("The Reviewer checked "), Part::Int(0), Part::Lit(" pull requests")])]),
     Body::Plain("Useful"),

@@ -86,6 +86,8 @@ pub fn rig(agy: AcpFake) -> Rig {
         cancel_grace: Duration::from_millis(100),
         terminate_after: Duration::from_millis(200),
         quota: None,
+        reply_limits: true,
+        tools_off: false,
     };
     Rig {
         deps,
