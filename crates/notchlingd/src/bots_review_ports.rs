@@ -1,6 +1,7 @@
 use crate::bots_recipe::CancelToken;
 use notchling_engine::bots::review::Findings;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,11 +41,49 @@ pub trait Reviewer: Send + Sync {
     fn tool(&self) -> Option<String> {
         None
     }
+
+    fn ready(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Setup {
+    NoGh,
+    NoPick,
+}
+
+pub trait SetupNotices: Send + Sync {
+    fn missing(&self, what: Setup, day: i64);
+}
+
+pub struct NoSetupNotices;
+
+impl SetupNotices for NoSetupNotices {
+    fn missing(&self, _what: Setup, _day: i64) {}
+}
+
+#[derive(Default)]
+pub struct FakeSetupNotices {
+    seen: Mutex<Vec<(Setup, i64)>>,
+}
+
+impl FakeSetupNotices {
+    pub fn seen(&self) -> Vec<(Setup, i64)> {
+        lock(&self.seen).clone()
+    }
+}
+
+impl SetupNotices for FakeSetupNotices {
+    fn missing(&self, what: Setup, day: i64) {
+        lock(&self.seen).push((what, day));
+    }
 }
 
 pub struct FakeReviewer {
     script: Mutex<VecDeque<Result<Reviewed, ReviewError>>>,
     seen: Mutex<Vec<(u64, String)>>,
+    ready: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -56,7 +95,12 @@ impl FakeReviewer {
         FakeReviewer {
             script: Mutex::new(script.into()),
             seen: Mutex::new(Vec::new()),
+            ready: AtomicBool::new(true),
         }
+    }
+
+    pub fn set_ready(&self, ready: bool) {
+        self.ready.store(ready, Ordering::SeqCst);
     }
 
     pub fn calls(&self) -> Vec<(u64, String)> {
@@ -65,6 +109,10 @@ impl FakeReviewer {
 }
 
 impl Reviewer for FakeReviewer {
+    fn ready(&self) -> bool {
+        self.ready.load(Ordering::SeqCst)
+    }
+
     fn review(
         &self,
         request: &ReviewRequest,

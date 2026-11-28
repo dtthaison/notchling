@@ -5,10 +5,11 @@ use notchling_engine::bots::review::{self, Meta};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::command::{self, Context};
 use notchling_engine::delegate::deps::Deps;
+use notchling_engine::delegate::quota;
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::role_models;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ pub const MAX_WAIT_MS: i64 = 8 * 86_400_000;
 pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const EMPTY_FOLDER: &str = "empty";
-const PROMPT_FOLDER: &str = "prompts";
+const PROMPT_FILE: &str = "prompt.txt";
 
 pub type Pick = (String, String, String);
 
@@ -31,7 +32,6 @@ pub struct RealReviewer {
     make: MakeDeps,
     work_root: PathBuf,
     pick: Mutex<Option<(Instant, Option<Pick>)>>,
-    runs: AtomicU64,
 }
 
 impl RealReviewer {
@@ -47,7 +47,6 @@ impl RealReviewer {
             make,
             work_root,
             pick: Mutex::new(None),
-            runs: AtomicU64::new(0),
         }
     }
 }
@@ -143,33 +142,85 @@ impl RealReviewer {
         pick
     }
 
-    fn folders_ready(&self) -> Option<(PathBuf, PathBuf)> {
-        let empty = self.work_root.join(EMPTY_FOLDER);
-        let prompts = self.work_root.join(PROMPT_FOLDER);
-        std::fs::create_dir_all(&empty).ok()?;
-        std::fs::create_dir_all(&prompts).ok()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ =
-                std::fs::set_permissions(&self.work_root, std::fs::Permissions::from_mode(0o700));
-        }
-        Some((empty, prompts))
+    fn run_dir(&self) -> Option<RunDir> {
+        let token = review::fence_token()?;
+        RunDir::create(&self.work_root, &token)
+    }
+}
+
+pub struct RunDir {
+    root: PathBuf,
+}
+
+impl RunDir {
+    pub fn create(base: &Path, name: &str) -> Option<RunDir> {
+        ensure_base(base)?;
+        let root = base.join(name);
+        make_private(&root)?;
+        let dir = RunDir { root };
+        make_private(&dir.empty())?;
+        Some(dir)
     }
 
-    fn prompt_path(&self, prompts: &Path) -> PathBuf {
-        let n = self.runs.fetch_add(1, Ordering::SeqCst);
-        prompts.join(format!(
-            "prompt-{}-{n}-{}.txt",
-            std::process::id(),
-            now_ms()
-        ))
+    pub fn empty(&self) -> PathBuf {
+        self.root.join(EMPTY_FOLDER)
     }
+
+    pub fn prompt(&self) -> PathBuf {
+        self.root.join(PROMPT_FILE)
+    }
+}
+
+impl Drop for RunDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[cfg(unix)]
+fn make_private(path: &Path) -> Option<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(path).ok()
+}
+
+#[cfg(not(unix))]
+fn make_private(path: &Path) -> Option<()> {
+    std::fs::create_dir(path).ok()
+}
+
+#[cfg(unix)]
+fn ensure_base(base: &Path) -> Option<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    if let Some(parent) = base.parent() {
+        std::fs::create_dir_all(parent).ok()?;
+    }
+    match std::fs::DirBuilder::new().mode(0o700).create(base) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(_) => return None,
+    }
+    let meta = std::fs::symlink_metadata(base).ok()?;
+    if !meta.is_dir() || meta.uid() != crate::current_uid() {
+        return None;
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        std::fs::set_permissions(base, std::fs::Permissions::from_mode(0o700)).ok()?;
+    }
+    Some(())
+}
+
+#[cfg(not(unix))]
+fn ensure_base(base: &Path) -> Option<()> {
+    std::fs::create_dir_all(base).ok()
 }
 
 impl Reviewer for RealReviewer {
     fn tool(&self) -> Option<String> {
         Some(TOOL.to_string())
+    }
+
+    fn ready(&self) -> bool {
+        self.pick(&Arc::new(AtomicBool::new(false))).is_some()
     }
 
     fn review(
@@ -182,9 +233,10 @@ impl Reviewer for RealReviewer {
             return Err(ReviewError::NoPick);
         };
         let model = pick.1.clone();
-        let Some((empty, prompts)) = self.folders_ready() else {
+        let Some(dir) = self.run_dir() else {
             return Err(ReviewError::Failed);
         };
+        let (empty, prompt_file) = (dir.empty(), dir.prompt());
         let meta = Meta {
             repo: &request.repo,
             number: request.number,
@@ -196,7 +248,6 @@ impl Reviewer for RealReviewer {
         let Some(text) = review::prompt(&meta, &request.diff) else {
             return Err(ReviewError::Failed);
         };
-        let prompt_file = self.prompt_path(&prompts);
         std::fs::write(&prompt_file, text).map_err(|_| ReviewError::Failed)?;
         let args = delegate_args(&pick, &empty, &prompt_file);
         let ctx = Context {
@@ -220,24 +271,32 @@ impl Reviewer for RealReviewer {
             command::run(&args, &ctx, deps, &mut out, &mut err);
             done.store(true, Ordering::SeqCst);
         });
-        let _ = std::fs::remove_file(&prompt_file);
+        drop(dir);
         if cancel.is_cancelled() {
             return Err(ReviewError::Cancelled);
         }
-        let text = String::from_utf8_lossy(&out).into_owned();
-        let Some((reply, error)) = reply_of(&text) else {
-            return Err(ReviewError::Failed);
-        };
-        if let Some(error) = error {
-            return Err(match resets_at_of(&error, now_ms()) {
-                Some(resets_at) => ReviewError::Limit { resets_at },
-                None => ReviewError::Failed,
-            });
+        interpret(&String::from_utf8_lossy(&out), model, now_ms())
+    }
+}
+
+pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, ReviewError> {
+    let Some((reply, error)) = reply_of(text) else {
+        return Err(ReviewError::Failed);
+    };
+    if let Some(error) = error {
+        return Err(match resets_at_of(&error, now) {
+            Some(resets_at) => ReviewError::Limit { resets_at },
+            None => ReviewError::Failed,
+        });
+    }
+    match review::parse(&reply) {
+        Ok(findings) => Ok(Reviewed { findings, model }),
+        Err(review::ParseError::NotJson) if quota::detect(&reply).is_some() => {
+            Err(ReviewError::Limit {
+                resets_at: now + DEFAULT_WAIT_MS,
+            })
         }
-        match review::parse(&reply) {
-            Ok(findings) => Ok(Reviewed { findings, model }),
-            Err(_) => Err(ReviewError::Unparsable),
-        }
+        Err(_) => Err(ReviewError::Unparsable),
     }
 }
 
