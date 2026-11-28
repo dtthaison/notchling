@@ -103,6 +103,14 @@ fn prompt_wraps_title_body_and_diff_in_one_random_token() {
 }
 
 #[test]
+fn the_reviewer_has_no_tools_in_its_grant_and_its_prompt_says_a_tool_call_ends_the_review() {
+    let template = templates::find("review-only").expect("template");
+    assert!(template.bots.iter().all(|b| b.tools.is_empty()));
+    let text = prompt(&meta("t", "b"), "+x\n").expect("prompt");
+    assert!(text.contains("any tool call ends the review"));
+}
+
+#[test]
 fn the_token_is_new_for_every_prompt() {
     let m = meta("t", "b");
     let first = token_in(&prompt(&m, "+x\n").expect("prompt"));

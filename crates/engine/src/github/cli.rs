@@ -7,12 +7,13 @@ use crate::machines::shell::{tool_path_in, TOOL_FOLDERS};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub const GH_NOT_FOUND: &str = "gh not found";
 pub const API_VERSION: &str = "2022-11-28";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct GhTransport {
     runner: Arc<dyn Runner>,
-    gh: String,
+    folders: Vec<String>,
     timeout: Duration,
     env: Vec<(String, String)>,
 }
@@ -31,7 +32,7 @@ impl GhTransport {
     pub fn with_folders(runner: Arc<dyn Runner>, folders: &[&str]) -> GhTransport {
         GhTransport {
             runner,
-            gh: tool_path_in("gh", folders),
+            folders: folders.iter().map(|f| f.to_string()).collect(),
             timeout: DEFAULT_TIMEOUT,
             env: vec![
                 ("GH_PROMPT_DISABLED".into(), "1".into()),
@@ -51,9 +52,14 @@ impl GhTransport {
         self
     }
 
+    fn gh(&self) -> String {
+        let folders: Vec<&str> = self.folders.iter().map(String::as_str).collect();
+        tool_path_in("gh", &folders)
+    }
+
     pub fn argv(&self, request: &Request) -> Vec<String> {
         let mut argv: Vec<String> = [
-            self.gh.as_str(),
+            self.gh().as_str(),
             "api",
             "-i",
             "--method",
@@ -95,7 +101,7 @@ impl Transport for GhTransport {
         let result = self.runner.run(&call);
         match result.code {
             TIMED_OUT => return Err(Error::Timeout),
-            NOT_FOUND => return Err(Error::Unavailable("gh not found")),
+            NOT_FOUND => return Err(Error::Unavailable(GH_NOT_FOUND)),
             REFUSED => return Err(Error::Unavailable("gh refused")),
             _ => {}
         }
