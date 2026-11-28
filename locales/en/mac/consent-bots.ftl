@@ -18,3 +18,10 @@ consent-bots-grant = They may use { $tools } and run { $commands }. This lasts {
 consent-bots-grant-read = They may use { $tools }. This lasts { $days } days.
 # The schedule the first bot would run on. $schedule is a cron expression.
 consent-bots-schedule = Runs on the schedule { $schedule }
+
+## What a repository request does
+
+# What a repository request does: names the GitHub repository the reviewer reads for a project. $repo is owner/name.
+consent-bots-repository = Sets the project's GitHub repository to { $repo }
+# The folder of the project on this Mac. $root is an absolute path.
+consent-bots-root = Its folder on this Mac is { $root }

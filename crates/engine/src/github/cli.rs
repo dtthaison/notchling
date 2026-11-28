@@ -3,15 +3,16 @@ use super::http::{parse_gh_output, Request, Response, Transport};
 use super::types::Error;
 use crate::machines::process::ProcessRunner;
 use crate::machines::runner::{Call, Runner, NOT_FOUND, REFUSED, TIMED_OUT};
+use crate::machines::shell::{tool_path_in, TOOL_FOLDERS};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const ENV_PATH: &str = "/usr/bin/env";
 pub const API_VERSION: &str = "2022-11-28";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub struct GhTransport {
     runner: Arc<dyn Runner>,
+    gh: String,
     timeout: Duration,
     env: Vec<(String, String)>,
 }
@@ -24,8 +25,13 @@ impl GhTransport {
     }
 
     pub fn with_runner(runner: Arc<dyn Runner>) -> GhTransport {
+        GhTransport::with_folders(runner, &TOOL_FOLDERS)
+    }
+
+    pub fn with_folders(runner: Arc<dyn Runner>, folders: &[&str]) -> GhTransport {
         GhTransport {
             runner,
+            gh: tool_path_in("gh", folders),
             timeout: DEFAULT_TIMEOUT,
             env: vec![
                 ("GH_PROMPT_DISABLED".into(), "1".into()),
@@ -45,10 +51,9 @@ impl GhTransport {
         self
     }
 
-    pub fn argv(request: &Request) -> Vec<String> {
+    pub fn argv(&self, request: &Request) -> Vec<String> {
         let mut argv: Vec<String> = [
-            ENV_PATH,
-            "gh",
+            self.gh.as_str(),
             "api",
             "-i",
             "--method",
@@ -85,7 +90,7 @@ impl Transport for GhTransport {
         if request.path.starts_with('-') || request.path.starts_with('/') {
             return Err(Error::Invalid("path"));
         }
-        let mut call = Call::new(GhTransport::argv(request), self.timeout);
+        let mut call = Call::new(self.argv(request), self.timeout);
         call.env = self.env.clone();
         let result = self.runner.run(&call);
         match result.code {

@@ -10,6 +10,8 @@ use notchling_events::kinds::bots::{BotStep, BotWhy, BotsStep};
 use notchling_events::spec::Outcome as LogOutcome;
 use notchling_events::{Count, Event, Job, Ref};
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -74,7 +76,7 @@ impl TickReport {
         self.skips.get(&why).copied().unwrap_or(0)
     }
 
-    fn skip(&mut self, why: Why) {
+    pub(crate) fn skip(&mut self, why: Why) {
         *self.skips.entry(why).or_insert(0) += 1;
     }
 }
@@ -103,6 +105,7 @@ struct Inner {
     noticed: HashSet<(String, i64)>,
     workers: Vec<JoinHandle<()>>,
     served: HashMap<String, i64>,
+    last_skips: Vec<(Why, u32)>,
     busy: usize,
 }
 
@@ -138,10 +141,16 @@ pub struct Dispatcher {
     parts: Parts,
     inner: Mutex<Inner>,
     idle: Condvar,
+    pub(crate) generation: AtomicU64,
 }
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
     format!("trigger:{trigger}:{fire_at}")
+}
+
+fn opaque(text: &str) -> String {
+    let digest = notchling_engine::bridge::net::crypto::sha256_hex(text.as_bytes());
+    digest.chars().take(12).collect()
 }
 
 fn window_of(resets_at: i64) -> i64 {
@@ -154,6 +163,7 @@ impl Dispatcher {
             parts,
             inner: Mutex::new(Inner::default()),
             idle: Condvar::new(),
+            generation: AtomicU64::new(0),
         })
     }
 
@@ -226,9 +236,10 @@ impl Dispatcher {
             return report;
         }
         report.ran = true;
+        let generation = self.generation.load(Ordering::SeqCst);
         let now = self.parts.clock.now_ms();
         self.beat(now);
-        self.release_holds(now, &mut report);
+        self.release_holds(now, generation, &mut report);
         match self.parts.store.list_instances(None, None) {
             Ok(instances) => {
                 let mut ready = Vec::new();
@@ -242,7 +253,14 @@ impl Dispatcher {
                 ready.sort_by_key(|r| (r.rank, r.served, r.fire.fire_at));
                 for r in ready {
                     let started = report.fired;
-                    self.fire(&r.instance, &r.trigger, r.fire, now, &mut report);
+                    self.fire(
+                        &r.instance,
+                        &r.trigger,
+                        r.fire,
+                        now,
+                        generation,
+                        &mut report,
+                    );
                     if report.fired > started {
                         self.lock().served.insert(r.instance.project.clone(), now);
                     }
@@ -264,11 +282,20 @@ impl Dispatcher {
         if report.failed > 0 {
             self.log(BotStep::Failed, None, u64::from(report.failed), None);
         }
-        let mut skips: Vec<(&Why, &u32)> = report.skips.iter().collect();
-        skips.sort_by_key(|(why, _)| format!("{why:?}"));
-        for (why, count) in skips {
-            self.log(BotStep::Skipped, Some(*why), u64::from(*count), None);
+        for (why, count) in self.fresh_skips(report) {
+            self.log(BotStep::Skipped, Some(why), u64::from(count), None);
         }
+    }
+
+    pub(crate) fn fresh_skips(&self, report: &TickReport) -> Vec<(Why, u32)> {
+        let mut skips: Vec<(Why, u32)> = report.skips.iter().map(|(w, c)| (*w, *c)).collect();
+        skips.sort_by_key(|(why, _)| format!("{why:?}"));
+        let mut inner = self.lock();
+        if inner.last_skips == skips {
+            return Vec::new();
+        }
+        inner.last_skips = skips.clone();
+        skips
     }
 
     fn visit(
@@ -404,10 +431,11 @@ impl Dispatcher {
         trigger: &Trigger,
         fire: Due,
         now: i64,
+        generation: u64,
         report: &mut TickReport,
     ) {
         let key = fire_key(&trigger.id, fire.fire_at);
-        let id = format!("run-{}-{}", trigger.id, fire.fire_at);
+        let id = format!("run-{}-{}", opaque(&trigger.id), fire.fire_at);
         let Some(recipe) = self.parts.recipes.get(&trigger.recipe) else {
             self.fail_without_recipe(trigger, id, key, fire.fire_at, report);
             return;
@@ -422,6 +450,10 @@ impl Dispatcher {
             report.skip(why);
             return;
         }
+        if !self.permitted(instance, generation) {
+            report.skip(Why::Held);
+            return;
+        }
         let run = self.new_run(id, key, trigger, item);
         match self.parts.store.start_run(&run) {
             Ok(RunStart::Existing(_)) => {
@@ -430,7 +462,7 @@ impl Dispatcher {
             Ok(RunStart::Started(run)) => {
                 let _ = self.parts.store.mark_fired(&trigger.id, fire.fire_at);
                 report.merged += fire.merged_missed;
-                if self.launch(instance, trigger, recipe, run, items, now) {
+                if self.launch(instance, trigger, recipe, run, items, (now, generation)) {
                     report.fired += 1;
                 } else {
                     report.skip(Why::Lease);
@@ -459,14 +491,14 @@ impl Dispatcher {
         let _ = self.parts.store.mark_fired(&trigger.id, fire_at);
     }
 
-    fn launch(
+    pub(crate) fn launch(
         self: &Arc<Self>,
         instance: &Instance,
         trigger: &Trigger,
         recipe: Arc<dyn Recipe>,
         run: Run,
         items: Vec<String>,
-        now: i64,
+        (now, generation): (i64, u64),
     ) -> bool {
         for item in &items {
             if self
@@ -475,10 +507,7 @@ impl Dispatcher {
                 .acquire(item, &run.id, now, LEASE_TTL_MS)
                 .is_err()
             {
-                for taken in &items {
-                    let _ = self.parts.store.release(taken, &run.id);
-                }
-                let _ = self.parts.store.end_run(&run.id, now, Outcome::Interrupted);
+                self.abandon(&run.id, &items, now);
                 return false;
             }
         }
@@ -493,6 +522,11 @@ impl Dispatcher {
             held: held.clone(),
         };
         let mut inner = self.lock();
+        if !self.permitted(instance, generation) {
+            drop(inner);
+            self.abandon(&run.id, &ctx.items(), now);
+            return false;
+        }
         inner.live.insert(
             run.id.clone(),
             Live {
@@ -511,7 +545,9 @@ impl Dispatcher {
         let spawned = std::thread::Builder::new()
             .name("notchling-bots-run".into())
             .spawn(move || {
-                let outcome = recipe.run(ctx, cancel);
+                let outcome =
+                    std::panic::catch_unwind(AssertUnwindSafe(|| recipe.run(ctx, cancel)))
+                        .unwrap_or(RecipeOutcome::Failed);
                 me.finished(&id, outcome);
                 let mut inner = me.lock();
                 inner.busy = inner.busy.saturating_sub(1);
@@ -533,6 +569,23 @@ impl Dispatcher {
                 false
             }
         }
+    }
+
+    fn permitted(&self, instance: &Instance, generation: u64) -> bool {
+        self.parts.switches.bots.is_on()
+            && self.generation.load(Ordering::SeqCst) == generation
+            && !self
+                .parts
+                .store
+                .paused(&instance.bot, &instance.project)
+                .unwrap_or(false)
+    }
+
+    fn abandon(&self, run: &str, items: &[String], now: i64) {
+        for item in items {
+            let _ = self.parts.store.release(item, run);
+        }
+        let _ = self.parts.store.end_run(run, now, Outcome::Interrupted);
     }
 
     fn release_items(&self, run: &str, live: &Live) {
@@ -606,7 +659,7 @@ impl Dispatcher {
         }
     }
 
-    fn release_holds(self: &Arc<Self>, now: i64, report: &mut TickReport) {
+    fn release_holds(self: &Arc<Self>, now: i64, generation: u64, report: &mut TickReport) {
         let due_now: Vec<(String, Hold)> = {
             let mut inner = self.lock();
             inner
@@ -626,10 +679,17 @@ impl Dispatcher {
             if !self.still_wanted(&hold) {
                 continue;
             }
-            if !self.resume(&hold, now, report) {
+            if self.is_paused(&hold.instance) || !self.resume(&hold, now, generation, report) {
                 self.lock().holds.insert(id, hold);
             }
         }
+    }
+
+    fn is_paused(&self, instance: &Instance) -> bool {
+        self.parts
+            .store
+            .paused(&instance.bot, &instance.project)
+            .unwrap_or(false)
     }
 
     fn still_wanted(&self, hold: &Hold) -> bool {
@@ -656,12 +716,21 @@ impl Dispatcher {
         }
     }
 
-    fn resume(self: &Arc<Self>, hold: &Hold, now: i64, report: &mut TickReport) -> bool {
+    fn resume(
+        self: &Arc<Self>,
+        hold: &Hold,
+        now: i64,
+        generation: u64,
+        report: &mut TickReport,
+    ) -> bool {
         let Some(recipe) = self.parts.recipes.get(&hold.trigger.recipe) else {
             return true;
         };
         if let Err(why) = self.admit(&hold.instance, &recipe.tool(), &hold.items, now) {
             report.skip(why);
+            return false;
+        }
+        if !self.permitted(&hold.instance, generation) {
             return false;
         }
         let key = format!("resume:{}", hold.parked_run);
@@ -683,7 +752,7 @@ impl Dispatcher {
                     recipe,
                     run,
                     hold.items.clone(),
-                    now,
+                    (now, generation),
                 );
                 if started {
                     report.resumed += 1;
@@ -700,21 +769,58 @@ impl Dispatcher {
     }
 
     fn beat(&self, now: i64) {
-        let mut inner = self.lock();
-        for (run, live) in inner.live.iter_mut() {
-            if now - live.last_beat < BEAT_EVERY_MS {
-                continue;
-            }
-            live.last_beat = now;
-            let held = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let due: Vec<(String, Vec<String>, CancelToken)> = {
+            let mut inner = self.lock();
+            inner
+                .live
+                .iter_mut()
+                .filter(|(_, live)| now - live.last_beat >= BEAT_EVERY_MS)
+                .map(|(run, live)| {
+                    live.last_beat = now;
+                    let held = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    (run.clone(), held, live.cancel.clone())
+                })
+                .collect()
+        };
+        for (run, held, cancel) in due {
             for item in held {
-                let _ = self.parts.store.heartbeat(&item, run, now, LEASE_TTL_MS);
+                if self
+                    .parts
+                    .store
+                    .heartbeat(&item, &run, now, LEASE_TTL_MS)
+                    .is_err()
+                {
+                    cancel.cancel();
+                }
             }
         }
     }
 
     pub fn stop_all(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         let stopped: Vec<(String, Live)> = self.lock().live.drain().collect();
+        self.end_stopped(stopped);
+    }
+
+    pub fn stop_project(&self, project: &str) -> usize {
+        let stopped: Vec<(String, Live)> = {
+            let mut inner = self.lock();
+            let ids: Vec<String> = inner
+                .live
+                .iter()
+                .filter(|(_, l)| l.instance.project == project)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
+                .collect()
+        };
+        let count = stopped.len();
+        self.end_stopped(stopped);
+        count
+    }
+
+    fn end_stopped(&self, stopped: Vec<(String, Live)>) {
         let now = self.parts.clock.now_ms();
         for (id, live) in &stopped {
             live.cancel.cancel();
@@ -775,5 +881,11 @@ impl Dispatcher {
         if freed > 0 {
             self.log(BotStep::Tick, None, freed, None);
         }
+    }
+}
+
+impl crate::bots_ports::ProjectStop for Dispatcher {
+    fn stop_project(&self, project: &str) -> usize {
+        Dispatcher::stop_project(self, project)
     }
 }

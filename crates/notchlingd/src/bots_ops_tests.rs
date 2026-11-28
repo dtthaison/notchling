@@ -2,6 +2,7 @@ use super::*;
 use crate::cited::Cited;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::setup_testkit::{cards, reason_of, Cards};
+use notchling_engine::bots::TriggerKind;
 use notchling_local_api::ErrorCode;
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -185,15 +186,33 @@ fn install_with_a_schedule_adds_a_cron_trigger_to_the_first_bot() {
             json!({"template": "review-only", "project": "p", "schedule": "0 9 * * *"}),
         )
         .unwrap();
-    assert!(out["trigger"].as_str().unwrap().starts_with("t-"));
-    let triggers = r
+    assert_eq!(out["triggers"].as_array().unwrap().len(), 2);
+    let list = r.store.list_triggers("reviewer", "p").unwrap();
+    let heads = list.iter().find(|t| t.recipe == "review_heads").unwrap();
+    assert!(matches!(&heads.kind, TriggerKind::Cron { expr, .. } if expr == "0 9 * * *"));
+    let digest = list.iter().find(|t| t.recipe == "review_digest").unwrap();
+    assert!(matches!(&digest.kind, TriggerKind::Cron { expr, .. } if expr == "0 9 * * 1-5"));
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "review-only", "project": "p", "schedule": {"expr": "0 9 * * *", "tz": "UTC"}}),
+    )
+    .unwrap();
+    assert_eq!(r.store.list_triggers("reviewer", "p").unwrap().len(), 2);
+}
+
+#[test]
+fn propose_stores_the_schedule_as_expr_and_tz() {
+    let r = rig("propose-schedule", true);
+    let out = r
         .agent(
-            ops::BOTS_TRIGGERS,
-            json!({"bot": "reviewer", "project": "p"}),
+            ops::BOTS_PROPOSE,
+            json!({"template": "review-only", "project": "p", "schedule": "0 9 * * *"}),
         )
         .unwrap();
-    assert_eq!(triggers["triggers"][0]["recipe"], "review_heads");
-    assert_eq!(triggers["triggers"][0]["when"]["expr"], "0 9 * * *");
+    assert_eq!(
+        out["request"]["change"]["apply"]["args"]["schedule"],
+        json!({"expr": "0 9 * * *", "tz": "UTC"})
+    );
 }
 
 #[test]
@@ -786,4 +805,46 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
         (kept.repo.as_str(), kept.root.as_str()),
         ("octo/other", "/work/p")
     );
+}
+
+#[test]
+fn a_repository_proposal_opens_a_card_and_the_app_applies_it_once() {
+    let r = rig("propose-repository", true);
+    r.install("review-only", "p");
+    let out = r
+        .agent(
+            ops::BOTS_PROPOSE,
+            json!({"project": "p", "repo": "octo/hello", "root": "/work/p"}),
+        )
+        .unwrap();
+    assert_eq!(out["state"], "waiting", "{out}");
+    assert_eq!(out["request"]["change"]["action"], "repository");
+    assert_eq!(out["request"]["change"]["apply"]["op"], ops::PROJECTS_SET);
+    assert_eq!(r.store.project_repo("p").unwrap(), None);
+    let id = out["request"]["id"].as_str().unwrap().to_string();
+    run_apply(&r, &id, |_| {}).unwrap();
+    let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
+    assert_eq!(got["repo"], "octo/hello");
+    assert_eq!(got["root"], "/work/p");
+    assert!(run_apply(&r, &id, |_| {}).is_err());
+}
+
+#[test]
+fn a_repository_proposal_needs_a_known_project_and_a_valid_name() {
+    let r = rig("propose-repository-bad", true);
+    r.install("review-only", "p");
+    let unknown = r
+        .agent(
+            ops::BOTS_PROPOSE,
+            json!({"project": "nope", "repo": "octo/hello", "root": "/work/p"}),
+        )
+        .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::BadRequest);
+    let bad = r
+        .agent(
+            ops::BOTS_PROPOSE,
+            json!({"project": "p", "repo": "no-slash", "root": "/work/p"}),
+        )
+        .unwrap_err();
+    assert_eq!(bad.code, ErrorCode::BadRequest);
 }

@@ -36,14 +36,48 @@ fn the_reads_and_the_set_map_to_their_ops() {
 }
 
 #[test]
-fn the_set_carries_the_repo_and_the_folder() {
+fn the_set_carries_the_repo_and_the_folder_with_the_other_values() {
     assert_eq!(
-        call(&["set", "p", "--repo", "octo/hello", "--root", "/work/p"]).unwrap(),
+        call(&[
+            "set",
+            "p",
+            "--repo",
+            "octo/hello",
+            "--root",
+            "/work/p",
+            "--priority",
+            "low"
+        ])
+        .unwrap(),
         (
             ops::PROJECTS_SET,
-            json!({"project": "p", "repo": "octo/hello", "root": "/work/p"})
+            json!({"project": "p", "priority": "low", "repo": "octo/hello", "root": "/work/p"})
         )
     );
+}
+
+#[test]
+fn only_a_repo_and_a_folder_open_a_card_not_the_app_op() {
+    let raw: Vec<String> = [
+        "set",
+        "p",
+        "--repo",
+        "octo/hello",
+        "--root",
+        "/work/p",
+        "--dry-run",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let Plan::Card(op, body) = plan(&scan(&raw, USAGE, &OWN).unwrap()).unwrap() else {
+        panic!("not a card")
+    };
+    assert_eq!(op, ops::BOTS_PROPOSE);
+    assert_eq!(body["project"], "p");
+    assert_eq!(body["repo"], "octo/hello");
+    assert_eq!(body["root"], "/work/p");
+    assert_eq!(body["dryRun"], true);
 }
 
 #[test]

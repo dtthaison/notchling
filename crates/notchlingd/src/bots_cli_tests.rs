@@ -81,7 +81,7 @@ fn propose_and_install_open_one_card_with_the_consent_options() {
         assert_eq!(op, ops::BOTS_PROPOSE);
         assert_eq!(body["template"], "maintainer");
         assert_eq!(body["only"], json!(["planner", "builder"]));
-        assert_eq!(body["schedule"], "0 9 * * *");
+        assert_eq!(body["schedule"], json!({"expr": "0 9 * * *", "tz": "UTC"}));
         assert_eq!(body["purpose"], "keep it tidy");
         assert_eq!(body["consent"]["reason"], "weekly");
         assert_eq!(body["consent"]["key"], "k");

@@ -241,14 +241,14 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling",
     ),
-    row(
+    waits(row(
         "project set",
         "notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]",
-        "set a project's priority, level or pause (the app's)",
+        "set a project's priority, level or pause (the app's); with only --repo and --root it asks the user on a card to map the project to its GitHub repository and folder",
         &[app("projects.set")],
-        "none",
+        "request",
         true,
-        READ_EXITS,
+        ACT_EXITS,
         "notchling",
-    ),
+    )),
 ];
