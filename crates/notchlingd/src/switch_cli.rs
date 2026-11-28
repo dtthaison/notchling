@@ -9,7 +9,7 @@ use std::time::Duration;
 const CALL_WAIT: Duration = Duration::from_secs(15);
 const POLL_MS: u64 = 25_000;
 
-pub const USAGE: &str = "Usage: notchling switch on <acting|bridge|accounts|vault|install|cluster|machines> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling switch off <acting|bridge|accounts|vault|install|cluster|machines> [--json]";
+pub const USAGE: &str = "Usage: notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <why>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n       notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Args {
