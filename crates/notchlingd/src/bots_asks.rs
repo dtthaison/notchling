@@ -1,4 +1,4 @@
-use crate::bots_acts::{only_of, project_of, schedule_trigger};
+use crate::bots_acts::{normalized_schedule, only_of, project_of};
 use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
@@ -13,11 +13,15 @@ use serde_json::{json, Map, Value};
 pub const PROPOSALS_PER_DAY: u32 = 5;
 pub const PURPOSE_CHARS: usize = 200;
 const USAGE: &str = "bots.propose takes {\"template\": text, \"project\": text, \"only\": [text]?, \"schedule\": text?, \"purpose\": text?, \"consent\": {...}?, \"dryRun\": bool?}";
+const REPO_USAGE: &str = "bots.propose takes {\"project\": text, \"repo\": \"owner/name\", \"root\": absolute path?, \"consent\": {...}?, \"dryRun\": bool?}";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const CAP: &str = "That is enough bot proposals for today.";
 
 impl BotsOps {
     pub(crate) fn propose(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if args.get("template").is_none() && args.get("repo").is_some() {
+            return self.propose_repository(caller, args);
+        }
         self.gate()?;
         let who = self.consent.who(caller);
         let session = session_of(&who)?;
@@ -44,14 +48,20 @@ impl BotsOps {
             }
             None => None,
         };
-        let schedule = args.get("schedule").filter(|s| !s.is_null()).cloned();
         let first = template
             .bots
             .iter()
             .find(|b| only.is_empty() || only.iter().any(|o| o == b.bot));
-        if let (Some(schedule), Some(first)) = (&schedule, first) {
-            schedule_trigger(first.bot, &project, first.recipe, schedule, self.now())?;
-        }
+        let schedule = match (args.get("schedule").filter(|s| !s.is_null()), first) {
+            (Some(schedule), Some(first)) => Some(normalized_schedule(
+                first.bot,
+                &project,
+                first.recipe,
+                schedule,
+                self.now(),
+            )?),
+            _ => None,
+        };
         let organization = who
             .organization
             .clone()
@@ -124,6 +134,73 @@ impl BotsOps {
         Ok(shown(&self.consent, opened.row()))
     }
 
+    fn propose_repository(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.gate()?;
+        let who = self.consent.who(caller);
+        let session = session_of(&who)?;
+        let project = project_of(args, REPO_USAGE)?;
+        self.visible(caller, &project)?;
+        if self
+            .store
+            .list_instances(Some(&project), None)
+            .map_err(store_error)?
+            .is_empty()
+        {
+            return Err(bad("There is no such project.").with_reason("no_project"));
+        }
+        let mapping = self
+            .mapping_of(&project, text_of(args, "repo"), text_of(args, "root"))?
+            .ok_or_else(|| bad(REPO_USAGE))?;
+        let (reason, expires_in_ms, key) = options(args);
+        let request_args = json!({"project": project, "repo": mapping.repo, "root": mapping.root});
+        let digest = sha256_hex(request_args.to_string().as_bytes());
+        let request = json!({"op": ops::BOTS_PROPOSE, "action": "repository", "digest": digest});
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, BOT_CHANGE, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let opening = Opening {
+            parts: None,
+            kind: BOT_CHANGE,
+            target: format!("repository:{project}"),
+            request,
+            change: json!({"action": "repository",
+                "apply": {"op": ops::PROJECTS_SET, "args": request_args}}),
+            facts: json!([fact(
+                "consent-bots-repository",
+                json!({"project": project, "repo": mapping.repo})
+            )]),
+            reason: text_of(args, "purpose").map(str::to_string).or(reason),
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(
+                json!({"dryRun": true, "op": ops::BOTS_PROPOSE, "would": "ask",
+                "change": opening.change, "request": would, "error": null}),
+            );
+        }
+        let quota = format!("session:{session}");
+        if !self
+            .store
+            .take_quota(&quota, "propose", PROPOSALS_PER_DAY, self.now())
+            .map_err(store_error)?
+        {
+            return Err(refuse(CAP, "cap").with_field("capPerDay", json!(PROPOSALS_PER_DAY)));
+        }
+        let opened = self.consent.open(caller, opening)?;
+        Ok(shown(&self.consent, opened.row()))
+    }
+
     fn take(&self, caller: &Caller, op: &str, args: &Value) -> Result<(String, Value), ApiError> {
         ConsentOps::app_only(caller)?;
         let id = text_of(args, "consentId")
@@ -152,7 +229,8 @@ impl BotsOps {
 
 impl Cited for BotsOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        op == ops::BOTS_INSTALL && args.get("consentId").is_some_and(|id| !id.is_null())
+        (op == ops::BOTS_INSTALL || op == ops::PROJECTS_SET)
+            && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
     fn apply(
@@ -168,7 +246,7 @@ impl Cited for BotsOps {
             Ok(result) => {
                 self.consent.finish_use(
                     &row,
-                    Ok(json!({"action": "install", "done": true, "result": result})),
+                    Ok(json!({"action": row.change["action"], "done": true, "result": result})),
                 );
                 Ok(result)
             }

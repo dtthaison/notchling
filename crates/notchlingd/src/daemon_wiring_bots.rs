@@ -49,6 +49,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         events,
         recipes(layout, wired, &store),
     );
+    let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);
     }
@@ -58,5 +59,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
+    if let Some(dispatcher) = dispatcher {
+        group.bind_stopper(dispatcher);
+    }
     ops.with_group(group.clone()).with_cited(group)
 }

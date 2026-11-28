@@ -120,9 +120,13 @@ fn parse_field(
             return Err(bad("out of range"));
         }
         let mut v = lo;
+        let step = step.unwrap_or(1).max(1);
         while v <= hi {
             bits |= 1u64 << v;
-            v += step.unwrap_or(1);
+            v = match v.checked_add(step) {
+                Some(next) => next,
+                None => break,
+            };
         }
     }
     Ok((bits, star))
@@ -169,6 +173,9 @@ pub fn parse_tz(tz: &str) -> Result<i64, TriggerError> {
         Some(b'-') => (-1, &rest[1..]),
         _ => return Err(bad()),
     };
+    if !digits.is_ascii() {
+        return Err(bad());
+    }
     let (h, m) = if let Some((h, m)) = digits.split_once(':') {
         (h, m)
     } else if digits.len() == 4 {
@@ -637,6 +644,14 @@ mod tests {
         assert_eq!(due(&t, None, i64::MAX / 2, false), Decision::Idle);
         t.kind = TriggerKind::Manual;
         assert_eq!(due(&t, None, i64::MAX / 2, false), Decision::Idle);
+    }
+
+    #[test]
+    fn a_multibyte_zone_and_a_huge_step_are_refused_not_panics() {
+        assert!(parse_tz("+1\u{e9}2").is_err());
+        assert!(parse_tz("+\u{e9}\u{e9}\u{e9}\u{e9}").is_err());
+        assert!(parse_cron("0 5/4294967295 * * *").is_ok());
+        assert!(parse_cron("0 0-23/4294967295 * * *").is_ok());
     }
 
     #[test]

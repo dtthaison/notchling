@@ -113,7 +113,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling work steer <id> <text> [--json] [--socket <path>]` | `work.steer` (app, acts) | none | 0 1 2 3 4 |
 | `notchling project list [--json] [--socket <path>]` | `projects.list` (agent) | none | 0 1 2 3 4 |
 | `notchling project show <project> [--json] [--socket <path>]` | `projects.get` (agent) | none | 0 1 2 3 4 |
-| `notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]` | `projects.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]` | `projects.set` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
 

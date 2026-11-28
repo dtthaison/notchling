@@ -97,7 +97,8 @@ impl Recipe for ReviewDigest {
                 return RecipeOutcome::Failed;
             }
         }
-        match ctx.store.mark_digested(project, now) {
+        let through = rows.iter().map(|r| r.created_ms).max().unwrap_or(now);
+        match ctx.store.mark_digested_through(project, now, through) {
             Ok(_) if summary.findings > 0 => RecipeOutcome::Issues,
             Ok(_) => RecipeOutcome::Pass,
             Err(_) => RecipeOutcome::Failed,
@@ -186,6 +187,50 @@ impl Responder for DigestAnswers {
     }
 }
 
+pub struct RestoredAnswers {
+    store: Arc<BotStore>,
+}
+
+impl RestoredAnswers {
+    pub fn new(store: Arc<BotStore>) -> RestoredAnswers {
+        RestoredAnswers { store }
+    }
+
+    fn holder(id: &str) -> Option<(String, i64)> {
+        let rest = id.strip_prefix(DIGEST_PREFIX)?;
+        let (project, day) = rest.rsplit_once(':')?;
+        Some((project.to_string(), day.parse().ok()?))
+    }
+}
+
+impl Responder for RestoredAnswers {
+    fn answered(&self, item: &Item, action: ActionId) -> bool {
+        let useful = match action {
+            USEFUL => true,
+            NOT_USEFUL => false,
+            _ => return false,
+        };
+        let Some((project, day)) = RestoredAnswers::holder(&item.id) else {
+            return false;
+        };
+        let Ok(findings) = self
+            .store
+            .digest_findings(&project, day * DAY_MS, (day + 1) * DAY_MS)
+        else {
+            return false;
+        };
+        self.store
+            .record_feedback(&Feedback {
+                digest: item.id.clone(),
+                project,
+                useful,
+                findings,
+                at_ms: now_ms(),
+            })
+            .unwrap_or(false)
+    }
+}
+
 pub struct InboxDigest {
     inbox: Arc<InboxOps>,
     store: Arc<BotStore>,
@@ -193,6 +238,7 @@ pub struct InboxDigest {
 
 impl InboxDigest {
     pub fn new(inbox: Arc<InboxOps>, store: Arc<BotStore>) -> InboxDigest {
+        inbox.answer_with_for_prefix(DIGEST_PREFIX, Arc::new(RestoredAnswers::new(store.clone())));
         InboxDigest { inbox, store }
     }
 }
@@ -204,3 +250,7 @@ impl DigestSink for InboxDigest {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "bots_digest_tests.rs"]
+mod tests;

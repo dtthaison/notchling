@@ -1,4 +1,3 @@
-use super::cli::ENV_PATH;
 use super::*;
 use crate::machines::runner::{
     argv, CommandResult, Recorded, ScriptedRunner, NOT_FOUND, TIMED_OUT,
@@ -13,7 +12,10 @@ fn repo() -> Repo {
 }
 
 fn cli(runner: &Arc<ScriptedRunner>) -> GhCli {
-    Api::new(GhTransport::with_runner(runner.clone()).timeout(Duration::from_secs(5)))
+    Api::new(
+        GhTransport::with_folders(runner.clone(), &["/nl-fixture/no-such-tools"])
+            .timeout(Duration::from_secs(5)),
+    )
 }
 
 fn output(status_line: &str, headers: &str, body: &str) -> String {
@@ -30,7 +32,7 @@ fn first(runner: &ScriptedRunner) -> Recorded {
 }
 
 #[test]
-fn the_command_is_a_read_only_get_through_env() {
+fn the_command_is_a_read_only_get_of_the_gh_in_a_tool_folder() {
     let runner = Arc::new(ScriptedRunner::new());
     let body = output(
         "HTTP/2.0 200 OK",
@@ -42,7 +44,7 @@ fn the_command_is_a_read_only_get_through_env() {
     assert_eq!(page.etag().map(Etag::as_str), Some("W/\"e1\""));
     assert_eq!(page.fresh().unwrap().len(), 3);
     let call = first(&runner);
-    assert_eq!(call.argv[..4], argv(&[ENV_PATH, "gh", "api", "-i"])[..]);
+    assert_eq!(call.argv[..3], argv(&["/usr/bin/gh", "api", "-i"])[..]);
     let text = call.text();
     assert!(text.contains("--method GET"));
     assert!(text.contains("-f state=open"));
@@ -158,4 +160,24 @@ fn a_hostile_path_is_refused_by_the_transport() {
     let request = Request::new("/user".into(), http::JSON);
     assert_eq!(transport.get(&request), Err(Error::Invalid("path")));
     assert!(runner.calls().is_empty());
+}
+
+#[test]
+fn gh_is_found_in_the_first_tool_folder_that_holds_it_not_on_the_path() {
+    let dir = std::env::temp_dir().join(format!("nl-gh-folder-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("gh"), "").unwrap();
+    let folder = dir.to_string_lossy().to_string();
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(
+        |_| true,
+        CommandResult::ok(&output("HTTP/2.0 200 OK", "", PULLS)),
+    );
+    let api = Api::new(GhTransport::with_folders(
+        runner.clone(),
+        &[folder.as_str()],
+    ));
+    api.open_pulls(&repo(), None).unwrap();
+    assert_eq!(first(&runner).argv[0], format!("{folder}/gh"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

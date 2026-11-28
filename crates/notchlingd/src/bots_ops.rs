@@ -1,10 +1,11 @@
+use crate::bots_ports::ProjectStop;
 use crate::consent_ops::ConsentOps;
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 use notchling_engine::bots::{BotStore, Instance, StoreError};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -13,6 +14,7 @@ pub struct BotsOps {
     pub(crate) consent: Arc<ConsentOps>,
     pub(crate) switch: Arc<SwitchFlag>,
     pub(crate) now: Clock,
+    pub(crate) stopper: OnceLock<Arc<dyn ProjectStop>>,
 }
 
 pub(crate) fn bad(text: &str) -> ApiError {
@@ -102,7 +104,12 @@ impl BotsOps {
             consent,
             switch,
             now,
+            stopper: OnceLock::new(),
         })
+    }
+
+    pub fn bind_stopper(&self, stopper: Arc<dyn ProjectStop>) {
+        let _ = self.stopper.set(stopper);
     }
 
     pub(crate) fn now(&self) -> i64 {

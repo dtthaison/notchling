@@ -187,6 +187,36 @@ impl BotStore {
         )?)
     }
 
+    pub fn mark_digested_through(
+        &self,
+        project: &str,
+        at_ms: i64,
+        through_ms: i64,
+    ) -> Result<usize, StoreError> {
+        let db = self.lock();
+        Ok(db.execute(
+            "UPDATE bot_reviews SET digested_ms = ?2
+             WHERE project = ?1 AND digested_ms IS NULL AND created_ms <= ?3",
+            params![project, at_ms, through_ms],
+        )?)
+    }
+
+    pub fn digest_findings(
+        &self,
+        project: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<u32, StoreError> {
+        let db = self.lock();
+        let total: Option<i64> = db.query_row(
+            "SELECT SUM(total) FROM bot_reviews
+             WHERE project = ?1 AND digested_ms >= ?2 AND digested_ms < ?3",
+            params![project, from_ms, to_ms],
+            |r| r.get(0),
+        )?;
+        Ok(total.unwrap_or(0).max(0) as u32)
+    }
+
     pub fn record_feedback(&self, f: &Feedback) -> Result<bool, StoreError> {
         let db = self.lock();
         let added = db.execute(

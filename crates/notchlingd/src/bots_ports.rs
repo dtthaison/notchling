@@ -115,3 +115,7 @@ pub struct NoNotices;
 impl Notices for NoNotices {
     fn limit_reached(&self, _tool: &str, _resets_at: i64, _parked: usize) {}
 }
+
+pub trait ProjectStop: Send + Sync {
+    fn stop_project(&self, project: &str) -> usize;
+}

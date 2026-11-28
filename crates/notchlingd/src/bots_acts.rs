@@ -48,13 +48,9 @@ pub(crate) fn schedule_trigger(
     schedule: &Value,
     now: i64,
 ) -> Result<Trigger, ApiError> {
-    let expr = match schedule {
-        Value::String(text) => text.trim().to_string(),
-        other => text_of(other, "expr").unwrap_or_default().to_string(),
-    };
-    let tz = text_of(schedule, "tz").unwrap_or("UTC").to_string();
+    let (expr, tz) = schedule_parts(schedule);
     let trigger = Trigger {
-        id: trigger_id(bot, project, recipe, now),
+        id: format!("{project}:{bot}:{recipe}"),
         bot: bot.to_string(),
         project: project.to_string(),
         kind: TriggerKind::Cron { expr, tz },
@@ -69,6 +65,27 @@ pub(crate) fn schedule_trigger(
     notchling_engine::bots::validate_trigger(&trigger)
         .map_err(|e| bad(&e.to_string()).with_reason("bad_trigger"))?;
     Ok(trigger)
+}
+
+fn schedule_parts(schedule: &Value) -> (String, String) {
+    let expr = match schedule {
+        Value::String(text) => text.trim().to_string(),
+        other => text_of(other, "expr").unwrap_or_default().to_string(),
+    };
+    let tz = text_of(schedule, "tz").unwrap_or("UTC").to_string();
+    (expr, tz)
+}
+
+pub(crate) fn normalized_schedule(
+    bot: &str,
+    project: &str,
+    recipe: &str,
+    schedule: &Value,
+    now: i64,
+) -> Result<Value, ApiError> {
+    schedule_trigger(bot, project, recipe, schedule, now)?;
+    let (expr, tz) = schedule_parts(schedule);
+    Ok(json!({"expr": expr, "tz": tz}))
 }
 
 fn trigger_id(bot: &str, project: &str, recipe: &str, now: i64) -> String {
@@ -91,7 +108,12 @@ impl BotsOps {
                     .store
                     .set_paused(Some(project), true)
                     .map_err(store_error)?;
-                Ok(json!({"stopped": count, "project": project}))
+                let cancelled = self
+                    .stopper
+                    .get()
+                    .map(|s| s.stop_project(project))
+                    .unwrap_or(0);
+                Ok(json!({"stopped": count, "project": project, "cancelled": cancelled}))
             }
             _ => Err(bad(STOP_USAGE)),
         }
@@ -119,21 +141,24 @@ impl BotsOps {
             .bots
             .iter()
             .find(|b| pairs.iter().any(|(i, _)| i.bot == b.bot));
-        let triggers = match (args.get("schedule").filter(|s| !s.is_null()), first) {
-            (Some(schedule), Some(first)) => vec![schedule_trigger(
-                first.bot,
-                &project,
-                first.recipe,
-                schedule,
-                now,
-            )?],
-            _ => template
-                .bots
-                .iter()
-                .filter(|b| b.enabled && pairs.iter().any(|(i, _)| i.bot == b.bot))
-                .flat_map(|b| b.triggers(&project, now))
-                .collect(),
-        };
+        let mut triggers: Vec<Trigger> = template
+            .bots
+            .iter()
+            .filter(|b| b.enabled && pairs.iter().any(|(i, _)| i.bot == b.bot))
+            .flat_map(|b| b.triggers(&project, now))
+            .collect();
+        if let (Some(schedule), Some(first)) =
+            (args.get("schedule").filter(|s| !s.is_null()), first)
+        {
+            let custom = schedule_trigger(first.bot, &project, first.recipe, schedule, now)?;
+            match triggers
+                .iter_mut()
+                .find(|t| t.recipe == templates::HEADS_RECIPE)
+            {
+                Some(heads) => heads.kind = custom.kind,
+                None => triggers.push(custom),
+            }
+        }
         let mut installed = Vec::new();
         for (instance, mut grant) in pairs {
             grant.card_id = card.clone();
@@ -345,7 +370,7 @@ impl BotsOps {
         )
     }
 
-    fn mapping_of(
+    pub(crate) fn mapping_of(
         &self,
         project: &str,
         repo: Option<&str>,

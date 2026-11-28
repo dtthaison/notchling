@@ -336,6 +336,7 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
         "consent-bots-install" => t::consent::bots_install(count(args)?, &arg(args, "template")?),
+        "consent-bots-repository" => t::consent::bots_repository(&capped(&arg(args, "repo")?)),
         "consent-install-backup" => t::consent::install_backup().to_owned(),
         "consent-cost-backup" => t::consent::install_backup().to_owned(),
         _ => return None,
@@ -432,6 +433,9 @@ pub fn bots_lines(view: &Value) -> Vec<String> {
     if let Some(project) = arg(args, "project") {
         out.push(t::consent::bots_project(&capped(&project)));
     }
+    if let Some(root) = arg(args, "root") {
+        out.push(t::consent::bots_root(&capped(&root)));
+    }
     let Some(template) = arg(args, "template").and_then(|t| templates::find(&t)) else {
         return out;
     };
@@ -469,8 +473,7 @@ pub fn bots_lines(view: &Value) -> Vec<String> {
     });
     if let Some(schedule) = args
         .get("schedule")
-        .and_then(|s| s.get("expr"))
-        .and_then(Value::as_str)
+        .and_then(|s| s.get("expr").and_then(Value::as_str).or_else(|| s.as_str()))
     {
         out.push(t::consent::bots_schedule(&capped(schedule)));
     }

@@ -16,11 +16,14 @@ const FAR: i64 = 1 << 50;
 const WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
-struct Limits(Mutex<HashMap<String, Reading>>);
+struct Limits {
+    readings: Mutex<HashMap<String, Reading>>,
+    flip: Mutex<Option<Arc<crate::switches::SwitchFlag>>>,
+}
 
 impl Limits {
     fn set(&self, tool: &str, reading: Reading) {
-        self.0
+        self.readings
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(tool.to_string(), reading);
@@ -29,7 +32,11 @@ impl Limits {
 
 impl LimitsGate for Limits {
     fn reading(&self, tool: &str) -> Option<Reading> {
-        self.0
+        let flip = self.flip.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(flag) = flip {
+            flag.set(false);
+        }
+        self.readings
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(tool)
@@ -529,3 +536,6 @@ fn a_running_run_keeps_its_lease_alive() {
 
 #[path = "bots_dispatch_order_tests.rs"]
 mod order;
+
+#[path = "bots_dispatch_stop_tests.rs"]
+mod stop;
