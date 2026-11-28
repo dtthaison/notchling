@@ -41,10 +41,21 @@ impl Reviews {
     }
 }
 
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 pub fn plain(text: &str, max: usize) -> String {
     let flat: String = text
         .chars()
-        .filter(|c| !c.is_control() || c.is_whitespace())
+        .filter(|c| (!c.is_control() || c.is_whitespace()) && !invisible(*c))
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .collect();
     let flat = flat.trim();
