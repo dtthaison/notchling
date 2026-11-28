@@ -1,9 +1,11 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
+use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
 use notchling_engine::bots::{
     ActiveHours, CatchUp, Level, Overlap, Trigger, TriggerKind, MAX_TRIGGERS,
 };
 use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::github::Repo;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ApiError, Caller};
 use serde_json::{json, Value};
@@ -12,7 +14,7 @@ const STOP_USAGE: &str = "bots.stop takes {\"project\": text} or {\"all\": true}
 const INSTALL_USAGE: &str = "bots.install takes {\"template\": text, \"project\": text, \"only\": [text]?, \"schedule\": {\"expr\": text, \"tz\": text?}?}";
 const TRIGGER_USAGE: &str = "bots.trigger.add takes {\"bot\": text, \"project\": text, \"recipe\": text, \"kind\": \"cron\"|\"at\"|\"event\"|\"manual\", \"expr\": text?, \"tz\": text?, \"at\": ms?, \"event\": text?, \"share\": number?, \"hours\": {\"start\": 0-24, \"end\": 0-24}?}";
 const LEVEL_USAGE: &str = "bots.level.set takes {\"project\": text, \"level\": \"active\"|\"review_only\"|\"watch\"|\"off\", \"bot\": text?}";
-const SET_USAGE: &str = "projects.set takes {\"project\": text, \"priority\": \"high\"|\"normal\"|\"low\"?, \"level\": text?, \"paused\": bool?}";
+const SET_USAGE: &str = "projects.set takes {\"project\": text, \"priority\": \"high\"|\"normal\"|\"low\"?, \"level\": text?, \"paused\": bool?, \"repo\": \"owner/name\"?, \"root\": absolute path?}";
 pub const PRIORITIES: [&str; 3] = ["high", "normal", "low"];
 const PROJECT_MAX: usize = 400;
 
@@ -117,15 +119,20 @@ impl BotsOps {
             .bots
             .iter()
             .find(|b| pairs.iter().any(|(i, _)| i.bot == b.bot));
-        let trigger = match (args.get("schedule").filter(|s| !s.is_null()), first) {
-            (Some(schedule), Some(first)) => Some(schedule_trigger(
+        let triggers = match (args.get("schedule").filter(|s| !s.is_null()), first) {
+            (Some(schedule), Some(first)) => vec![schedule_trigger(
                 first.bot,
                 &project,
                 first.recipe,
                 schedule,
                 now,
-            )?),
-            _ => None,
+            )?],
+            _ => template
+                .bots
+                .iter()
+                .filter(|b| b.enabled && pairs.iter().any(|(i, _)| i.bot == b.bot))
+                .flat_map(|b| b.triggers(&project, now))
+                .collect(),
         };
         let mut installed = Vec::new();
         for (instance, mut grant) in pairs {
@@ -135,14 +142,23 @@ impl BotsOps {
             self.store.upsert_grant(&grant).map_err(store_error)?;
             installed.push(instance.bot);
         }
-        let mut trigger_id = Value::Null;
-        if let Some(trigger) = trigger {
-            self.store.add_trigger(&trigger).map_err(store_error)?;
-            trigger_id = json!(trigger.id);
+        let mut trigger_ids = Vec::new();
+        for trigger in triggers {
+            let known = self
+                .store
+                .list_triggers(&trigger.bot, &project)
+                .map_err(store_error)?
+                .iter()
+                .any(|t| t.id == trigger.id);
+            if !known {
+                self.store.add_trigger(&trigger).map_err(store_error)?;
+            }
+            trigger_ids.push(trigger.id);
         }
         Ok(
             json!({"installed": installed, "project": project, "template": name,
-            "grantExpiresAt": now + GRANT_TTL_MS, "trigger": trigger_id}),
+            "grantExpiresAt": now + GRANT_TTL_MS, "trigger": trigger_ids.first(),
+            "triggers": trigger_ids}),
         )
     }
 
@@ -277,10 +293,22 @@ impl BotsOps {
         let priority = text_of(args, "priority");
         let level = text_of(args, "level");
         let paused = args.get("paused").and_then(Value::as_bool);
-        if priority.is_none() && level.is_none() && paused.is_none() {
+        let repo = text_of(args, "repo");
+        let root = text_of(args, "root");
+        if priority.is_none()
+            && level.is_none()
+            && paused.is_none()
+            && repo.is_none()
+            && root.is_none()
+        {
             return Err(bad(SET_USAGE));
         }
-        if priority.is_some() || level.is_some() || paused == Some(false) {
+        if priority.is_some()
+            || level.is_some()
+            || repo.is_some()
+            || root.is_some()
+            || paused == Some(false)
+        {
             self.gate()?;
         }
         if let Some(p) = priority {
@@ -292,6 +320,10 @@ impl BotsOps {
             Some(text) => Some(Level::parse(text).ok_or_else(|| bad(SET_USAGE))?),
             None => None,
         };
+        let mapping = self.mapping_of(&project, repo, root)?;
+        if let Some(mapping) = &mapping {
+            self.store.set_project_repo(mapping).map_err(store_error)?;
+        }
         if let Some(p) = priority {
             self.store
                 .set_project_priority(&project, p)
@@ -308,7 +340,43 @@ impl BotsOps {
                 .map_err(store_error)?;
         }
         Ok(
-            json!({"project": project, "priority": priority, "level": level.map(|l| l.as_str()), "paused": paused}),
+            json!({"project": project, "priority": priority, "level": level.map(|l| l.as_str()), "paused": paused,
+            "repo": mapping.as_ref().map(|m| m.repo.clone()), "root": mapping.as_ref().map(|m| m.root.clone())}),
         )
+    }
+
+    fn mapping_of(
+        &self,
+        project: &str,
+        repo: Option<&str>,
+        root: Option<&str>,
+    ) -> Result<Option<ProjectRepo>, ApiError> {
+        if repo.is_none() && root.is_none() {
+            return Ok(None);
+        }
+        let known = self.store.project_repo(project).map_err(store_error)?;
+        let repo = match repo {
+            Some(text) => Repo::parse(text)
+                .map_err(|_| bad("The repository is owner/name.").with_reason("bad_value"))?
+                .full(),
+            None => known
+                .as_ref()
+                .map(|k| k.repo.clone())
+                .ok_or_else(|| bad("Give the repository too.").with_reason("bad_value"))?,
+        };
+        let root = match root {
+            Some(text) if std::path::Path::new(text).is_absolute() => text.to_string(),
+            Some(_) => return Err(bad("The folder is an absolute path.").with_reason("bad_value")),
+            None => known
+                .as_ref()
+                .map(|k| k.root.clone())
+                .ok_or_else(|| bad("Give the folder too.").with_reason("bad_value"))?,
+        };
+        Ok(Some(ProjectRepo {
+            project: project.to_string(),
+            repo,
+            root,
+            trusted: known.map(|k| k.trusted).unwrap_or_default(),
+        }))
     }
 }

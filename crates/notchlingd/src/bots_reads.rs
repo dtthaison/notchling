@@ -185,6 +185,7 @@ impl BotsOps {
         for i in &instances {
             paused |= self.store.paused(&i.bot, &i.project).unwrap_or(false);
         }
+        let mapping = self.store.project_repo(project).map_err(store_error)?;
         let items = self
             .store
             .list_items(Some(project), None)
@@ -200,6 +201,8 @@ impl BotsOps {
             "bots": instances.iter().map(|i| json!({"bot": i.bot, "level": i.level.as_str()})).collect::<Vec<_>>(),
             "priority": self.store.project_priority(project).map_err(store_error)?,
             "paused": paused,
+            "repo": mapping.as_ref().map(|m| m.repo.clone()),
+            "root": mapping.as_ref().map(|m| m.root.clone()),
             "items": {"open": open, "waiting": waiting, "total": items.len()},
         }))
     }

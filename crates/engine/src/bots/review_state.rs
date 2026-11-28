@@ -1,62 +1,6 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, OptionalExtension};
 
 use super::store::{BotStore, StoreError};
-
-const TABLES: &str = "
-CREATE TABLE IF NOT EXISTS bot_projects (
-    project TEXT PRIMARY KEY,
-    repo TEXT NOT NULL,
-    root TEXT NOT NULL,
-    trusted TEXT NOT NULL DEFAULT '[]');
-CREATE TABLE IF NOT EXISTS bot_poll (
-    bot TEXT NOT NULL,
-    project TEXT NOT NULL,
-    etag TEXT,
-    state TEXT NOT NULL,
-    PRIMARY KEY (bot, project));
-CREATE TABLE IF NOT EXISTS bot_reviews (
-    n INTEGER PRIMARY KEY AUTOINCREMENT,
-    project TEXT NOT NULL,
-    repo TEXT NOT NULL,
-    pull INTEGER NOT NULL,
-    head_sha TEXT NOT NULL,
-    run TEXT NOT NULL,
-    output TEXT NOT NULL,
-    verdict TEXT NOT NULL,
-    total INTEGER NOT NULL,
-    high INTEGER NOT NULL,
-    medium INTEGER NOT NULL,
-    low INTEGER NOT NULL,
-    too_large INTEGER NOT NULL,
-    created_ms INTEGER NOT NULL,
-    digested_ms INTEGER,
-    UNIQUE (project, repo, pull, head_sha));
-CREATE TABLE IF NOT EXISTS bot_review_feedback (
-    digest TEXT PRIMARY KEY,
-    project TEXT NOT NULL,
-    useful INTEGER NOT NULL,
-    findings INTEGER NOT NULL,
-    at_ms INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS bot_outputs (
-    n INTEGER PRIMARY KEY AUTOINCREMENT,
-    sha TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    mime TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    run TEXT NOT NULL,
-    item TEXT,
-    bot TEXT NOT NULL,
-    project TEXT NOT NULL,
-    trust TEXT NOT NULL,
-    created_ms INTEGER NOT NULL,
-    pinned INTEGER NOT NULL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS bot_outputs_sha ON bot_outputs(sha);
-CREATE INDEX IF NOT EXISTS bot_outputs_run ON bot_outputs(run);";
-
-pub(super) fn ensure(db: &Connection) -> Result<(), StoreError> {
-    db.execute_batch(TABLES)?;
-    Ok(())
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectRepo {
@@ -107,7 +51,6 @@ pub struct Precision {
 impl BotStore {
     pub fn set_project_repo(&self, p: &ProjectRepo) -> Result<(), StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let trusted = serde_json::to_string(&p.trusted).unwrap_or_else(|_| "[]".into());
         db.execute(
             "INSERT INTO bot_projects (project, repo, root, trusted) VALUES (?1, ?2, ?3, ?4)
@@ -119,7 +62,6 @@ impl BotStore {
 
     pub fn project_repo(&self, project: &str) -> Result<Option<ProjectRepo>, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let row = db
             .query_row(
                 "SELECT project, repo, root, trusted FROM bot_projects WHERE project = ?1",
@@ -140,7 +82,6 @@ impl BotStore {
 
     pub fn poll(&self, bot: &str, project: &str) -> Result<Poll, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let row = db
             .query_row(
                 "SELECT etag, state FROM bot_poll WHERE bot = ?1 AND project = ?2",
@@ -158,7 +99,6 @@ impl BotStore {
 
     pub fn set_poll(&self, bot: &str, project: &str, poll: &Poll) -> Result<(), StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         db.execute(
             "INSERT INTO bot_poll (bot, project, etag, state) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(bot, project) DO UPDATE SET etag = ?3, state = ?4",
@@ -175,7 +115,6 @@ impl BotStore {
         head_sha: &str,
     ) -> Result<bool, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let found: Option<i64> = db
             .query_row(
                 "SELECT n FROM bot_reviews
@@ -189,7 +128,6 @@ impl BotStore {
 
     pub fn add_review(&self, r: &ReviewRow) -> Result<bool, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let added = db.execute(
             "INSERT OR IGNORE INTO bot_reviews
                  (project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
@@ -216,7 +154,6 @@ impl BotStore {
 
     pub fn undigested_reviews(&self, project: &str) -> Result<Vec<ReviewRow>, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let mut query = db.prepare(
             "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
                     too_large, created_ms
@@ -244,7 +181,6 @@ impl BotStore {
 
     pub fn mark_digested(&self, project: &str, at_ms: i64) -> Result<usize, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         Ok(db.execute(
             "UPDATE bot_reviews SET digested_ms = ?2 WHERE project = ?1 AND digested_ms IS NULL",
             params![project, at_ms],
@@ -253,7 +189,6 @@ impl BotStore {
 
     pub fn record_feedback(&self, f: &Feedback) -> Result<bool, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let added = db.execute(
             "INSERT OR IGNORE INTO bot_review_feedback (digest, project, useful, findings, at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -264,7 +199,6 @@ impl BotStore {
 
     pub fn precision(&self, project: &str) -> Result<Precision, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let (useful, not_useful): (Option<i64>, Option<i64>) = db.query_row(
             "SELECT SUM(CASE WHEN useful THEN findings ELSE 0 END),
                     SUM(CASE WHEN useful THEN 0 ELSE findings END)

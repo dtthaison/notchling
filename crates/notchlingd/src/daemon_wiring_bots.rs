@@ -13,10 +13,7 @@ use notchling_engine::bots::BotStore;
 use notchling_engine::github::GhCli;
 use std::sync::Arc;
 
-pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
-    let Ok(store) = BotStore::open(&layout.data_dir) else {
-        return Recipes::new();
-    };
+pub fn recipes(layout: &Layout, wired: &Wired, store: &Arc<BotStore>) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -32,29 +29,31 @@ pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
     );
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(
         wired.inbox.clone(),
-        Arc::new(store),
+        store.clone(),
     )));
     Recipes::new().with(Arc::new(heads)).with(Arc::new(digest))
 }
 
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
+    let Ok(store) = BotStore::open(&layout.data_dir) else {
+        return ops;
+    };
+    let store = Arc::new(store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let made = BotsLoop::for_daemon(
         layout,
+        store.clone(),
         wired.switches.clone(),
         wired.limits.clone(),
         wired.inbox.clone(),
         events,
-        recipes(layout, wired),
+        recipes(layout, wired, &store),
     );
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);
     }
-    let Ok(store) = BotStore::open(&layout.data_dir) else {
-        return ops;
-    };
     let group = BotsOps::new(
-        Arc::new(store),
+        store,
         wired.consent.clone(),
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),

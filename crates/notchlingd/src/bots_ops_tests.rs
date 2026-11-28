@@ -192,8 +192,26 @@ fn install_with_a_schedule_adds_a_cron_trigger_to_the_first_bot() {
             json!({"bot": "reviewer", "project": "p"}),
         )
         .unwrap();
-    assert_eq!(triggers["triggers"][0]["recipe"], "review");
+    assert_eq!(triggers["triggers"][0]["recipe"], "review_heads");
     assert_eq!(triggers["triggers"][0]["when"]["expr"], "0 9 * * *");
+}
+
+#[test]
+fn install_adds_the_reviewer_triggers_a_read_only_grant_and_does_it_once() {
+    let r = rig("install-defaults", true);
+    r.install("maintainer", "p");
+    r.install("maintainer", "p");
+    let triggers = r.store.list_triggers("reviewer", "p").unwrap();
+    let mut recipes: Vec<&str> = triggers.iter().map(|t| t.recipe.as_str()).collect();
+    recipes.sort();
+    assert_eq!(recipes, vec!["review_digest", "review_heads"]);
+    assert!(r.store.list_triggers("builder", "p").unwrap().is_empty());
+    let grants = r.store.live_grants("reviewer", "p", 0).unwrap();
+    assert_eq!(grants.len(), 1);
+    let grant = &grants[0];
+    assert!(grant.commands.is_empty() && grant.paths.is_empty() && grant.network.is_empty());
+    assert_eq!(grant.tools, vec!["Read", "Grep", "Glob"]);
+    assert_eq!(grant.expires_at, 1_000_000 + 14 * 86_400_000);
 }
 
 #[test]
@@ -405,6 +423,9 @@ fn a_paused_project_is_resumed_by_the_app_only_while_the_switch_is_on() {
 fn trigger_add_update_remove_and_the_ten_trigger_cap() {
     let r = rig("triggers", true);
     r.install("review-only", "p");
+    for t in r.store.list_triggers("reviewer", "p").unwrap() {
+        r.store.remove_trigger(&t.id).unwrap();
+    }
     let added = r
         .app(
             ops::BOTS_TRIGGER_ADD,
@@ -724,4 +745,45 @@ fn work_propose_needs_the_switch_and_a_parent_in_the_same_project() {
         )
         .unwrap_err();
     assert_eq!(reason(e), "switch_off");
+}
+
+#[test]
+fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
+    let r = rig("project-repo", true);
+    r.install("review-only", "p");
+    let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
+    assert_eq!(got["repo"], Value::Null);
+    assert_eq!(got["root"], Value::Null);
+    let bad_args = |args: Value| r.app(ops::PROJECTS_SET, args).unwrap_err().code;
+    assert_eq!(
+        bad_args(json!({"project": "p", "repo": "octo/hello"})),
+        ErrorCode::BadRequest
+    );
+    assert_eq!(
+        bad_args(json!({"project": "p", "repo": "no-slash", "root": "/work/p"})),
+        ErrorCode::BadRequest
+    );
+    assert_eq!(
+        bad_args(json!({"project": "p", "repo": "octo/hello", "root": "relative/p"})),
+        ErrorCode::BadRequest
+    );
+    assert_eq!(r.store.project_repo("p").unwrap(), None);
+    r.app(
+        ops::PROJECTS_SET,
+        json!({"project": "p", "repo": "octo/hello", "root": "/work/p"}),
+    )
+    .unwrap();
+    let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
+    assert_eq!(got["repo"], "octo/hello");
+    assert_eq!(got["root"], "/work/p");
+    r.app(
+        ops::PROJECTS_SET,
+        json!({"project": "p", "repo": "octo/other"}),
+    )
+    .unwrap();
+    let kept = r.store.project_repo("p").unwrap().unwrap();
+    assert_eq!(
+        (kept.repo.as_str(), kept.root.as_str()),
+        ("octo/other", "/work/p")
+    );
 }

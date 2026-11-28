@@ -612,3 +612,25 @@ fn the_limit_text_gives_a_reset_time() {
 fn strict_parse_keeps_prose_out_of_a_saved_report() {
     assert!(parse("Sure! Here is the review.").is_err());
 }
+
+struct PickedTool(Option<&'static str>);
+
+impl Reviewer for PickedTool {
+    fn review(&self, _: &ReviewRequest, _: &CancelToken) -> Result<Reviewed, ReviewError> {
+        Err(ReviewError::Failed)
+    }
+
+    fn tool(&self) -> Option<String> {
+        self.0.map(str::to_string)
+    }
+}
+
+#[test]
+fn the_gate_tool_is_the_review_pick_and_agy_only_without_one() {
+    let rig = Rig::new();
+    assert_eq!(
+        rig.recipe(Arc::new(PickedTool(Some("codex")))).tool(),
+        "codex"
+    );
+    assert_eq!(rig.recipe(Arc::new(PickedTool(None))).tool(), "agy");
+}

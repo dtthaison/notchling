@@ -1,8 +1,8 @@
 use super::outputs::{sha_of, NewOutput, OutputError, OutputStore, Trust};
 use super::review::*;
 use super::review_state::{Feedback, Poll, ProjectRepo, ReviewRow};
-use super::review_templates as templates;
 use super::store::BotStore;
+use super::templates;
 use super::trigger::validate_trigger;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -250,19 +250,22 @@ fn templates_name_the_reviewer_triggers_and_a_read_only_grant() {
     let only = templates::find("review-only").unwrap();
     assert_eq!(only.enabled_bots(), vec!["reviewer"]);
     let maintainer = templates::find("maintainer").unwrap();
-    assert_eq!(maintainer.roster.len(), 4);
+    assert_eq!(maintainer.bots.len(), 4);
     assert_eq!(maintainer.enabled_bots(), vec!["reviewer"]);
     assert!(maintainer.runs("reviewer"));
     assert!(!maintainer.runs("builder"));
     assert!(templates::find("nope").is_none());
-    let triggers = templates::reviewer_triggers("p1", 0);
+    let triggers = only.bots[0].triggers("p1", 0);
     assert_eq!(triggers.len(), 2);
     for trigger in &triggers {
         validate_trigger(trigger).unwrap();
     }
-    assert_eq!(triggers[0].recipe, "review_heads");
-    assert_eq!(triggers[1].recipe, "review_digest");
-    let grant = templates::reviewer_grant("p1", "c1", 10);
+    assert_eq!(triggers[0].recipe, templates::HEADS_RECIPE);
+    assert_eq!(triggers[1].recipe, templates::DIGEST_RECIPE);
+    assert_eq!(triggers[0].id, "p1:reviewer:review_heads");
+    let (instance, grant) = only.instances("p1", "personal", &[]).remove(0);
+    assert_eq!(instance.bot, "reviewer");
+    assert_eq!(templates::GRANT_TTL_MS, 14 * 86_400_000);
     assert!(grant.network.is_empty() && grant.commands.is_empty() && grant.paths.is_empty());
     assert!(grant
         .tools

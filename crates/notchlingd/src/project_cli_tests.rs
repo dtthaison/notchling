@@ -36,6 +36,17 @@ fn the_reads_and_the_set_map_to_their_ops() {
 }
 
 #[test]
+fn the_set_carries_the_repo_and_the_folder() {
+    assert_eq!(
+        call(&["set", "p", "--repo", "octo/hello", "--root", "/work/p"]).unwrap(),
+        (
+            ops::PROJECTS_SET,
+            json!({"project": "p", "repo": "octo/hello", "root": "/work/p"})
+        )
+    );
+}
+
+#[test]
 fn a_paused_value_must_be_true_or_false() {
     let e = call(&["set", "p", "--paused", "maybe"]).unwrap_err();
     assert!(e.contains("true or false"), "{e}");

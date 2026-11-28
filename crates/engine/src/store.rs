@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 13;
+const SCHEMA: i64 = 14;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -321,7 +321,56 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              day INTEGER NOT NULL,
              kind TEXT NOT NULL,
              used INTEGER NOT NULL,
-             PRIMARY KEY (who, day, kind));",
+             PRIMARY KEY (who, day, kind));
+         CREATE TABLE IF NOT EXISTS bot_projects (
+             project TEXT PRIMARY KEY,
+             repo TEXT NOT NULL,
+             root TEXT NOT NULL,
+             trusted TEXT NOT NULL DEFAULT '[]');
+         CREATE TABLE IF NOT EXISTS bot_poll (
+             bot TEXT NOT NULL,
+             project TEXT NOT NULL,
+             etag TEXT,
+             state TEXT NOT NULL,
+             PRIMARY KEY (bot, project));
+         CREATE TABLE IF NOT EXISTS bot_reviews (
+             n INTEGER PRIMARY KEY AUTOINCREMENT,
+             project TEXT NOT NULL,
+             repo TEXT NOT NULL,
+             pull INTEGER NOT NULL,
+             head_sha TEXT NOT NULL,
+             run TEXT NOT NULL,
+             output TEXT NOT NULL,
+             verdict TEXT NOT NULL,
+             total INTEGER NOT NULL,
+             high INTEGER NOT NULL,
+             medium INTEGER NOT NULL,
+             low INTEGER NOT NULL,
+             too_large INTEGER NOT NULL,
+             created_ms INTEGER NOT NULL,
+             digested_ms INTEGER,
+             UNIQUE (project, repo, pull, head_sha));
+         CREATE TABLE IF NOT EXISTS bot_review_feedback (
+             digest TEXT PRIMARY KEY,
+             project TEXT NOT NULL,
+             useful INTEGER NOT NULL,
+             findings INTEGER NOT NULL,
+             at_ms INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS bot_outputs (
+             n INTEGER PRIMARY KEY AUTOINCREMENT,
+             sha TEXT NOT NULL,
+             kind TEXT NOT NULL,
+             mime TEXT NOT NULL,
+             size INTEGER NOT NULL,
+             run TEXT NOT NULL,
+             item TEXT,
+             bot TEXT NOT NULL,
+             project TEXT NOT NULL,
+             trust TEXT NOT NULL,
+             created_ms INTEGER NOT NULL,
+             pinned INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS bot_outputs_sha ON bot_outputs(sha);
+         CREATE INDEX IF NOT EXISTS bot_outputs_run ON bot_outputs(run);",
         )
     })?;
     let finished = add_missing_columns(db).and_then(|()| {

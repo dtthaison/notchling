@@ -36,6 +36,10 @@ pub trait Reviewer: Send + Sync {
         request: &ReviewRequest,
         cancel: &CancelToken,
     ) -> Result<Reviewed, ReviewError>;
+
+    fn tool(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct FakeReviewer {

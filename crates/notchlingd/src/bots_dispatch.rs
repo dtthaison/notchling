@@ -102,7 +102,24 @@ struct Inner {
     holds: HashMap<String, Hold>,
     noticed: HashSet<(String, i64)>,
     workers: Vec<JoinHandle<()>>,
+    served: HashMap<String, i64>,
     busy: usize,
+}
+
+struct Ready {
+    instance: Instance,
+    trigger: Trigger,
+    fire: Due,
+    rank: u8,
+    served: i64,
+}
+
+fn priority_rank(priority: &str) -> u8 {
+    match priority {
+        "high" => 0,
+        "low" => 2,
+        _ => 1,
+    }
 }
 
 pub struct Parts {
@@ -184,9 +201,7 @@ impl Dispatcher {
             return;
         }
         let workers = std::mem::take(&mut self.lock().workers);
-        for worker in workers {
-            let _ = worker.join();
-        }
+        drop(workers);
     }
 
     fn log(&self, step: BotStep, why: Option<Why>, count: u64, run: Option<&str>) {
@@ -216,8 +231,21 @@ impl Dispatcher {
         self.release_holds(now, &mut report);
         match self.parts.store.list_instances(None, None) {
             Ok(instances) => {
+                let mut ready = Vec::new();
                 for instance in instances.iter().filter(|i| i.level != Level::Off) {
-                    self.visit(instance, now, &mut report);
+                    match self.parts.store.paused(&instance.bot, &instance.project) {
+                        Ok(false) => self.visit(instance, now, &mut ready, &mut report),
+                        Ok(true) => {}
+                        Err(_) => report.skip(Why::Store),
+                    }
+                }
+                ready.sort_by_key(|r| (r.rank, r.served, r.fire.fire_at));
+                for r in ready {
+                    let started = report.fired;
+                    self.fire(&r.instance, &r.trigger, r.fire, now, &mut report);
+                    if report.fired > started {
+                        self.lock().served.insert(r.instance.project.clone(), now);
+                    }
                 }
             }
             Err(_) => report.skip(Why::Store),
@@ -243,7 +271,13 @@ impl Dispatcher {
         }
     }
 
-    fn visit(self: &Arc<Self>, instance: &Instance, now: i64, report: &mut TickReport) {
+    fn visit(
+        self: &Arc<Self>,
+        instance: &Instance,
+        now: i64,
+        ready: &mut Vec<Ready>,
+        report: &mut TickReport,
+    ) {
         let triggers = match self
             .parts
             .store
@@ -255,6 +289,19 @@ impl Dispatcher {
                 return;
             }
         };
+        let rank = priority_rank(
+            &self
+                .parts
+                .store
+                .project_priority(&instance.project)
+                .unwrap_or_default(),
+        );
+        let served = self
+            .lock()
+            .served
+            .get(&instance.project)
+            .copied()
+            .unwrap_or(i64::MIN);
         for trigger in triggers {
             let last = self.parts.store.last_fired(&trigger.id).ok().flatten();
             let running = self
@@ -268,7 +315,13 @@ impl Dispatcher {
                     let _ = self.parts.store.mark_fired(&trigger.id, fire_at);
                     report.skip(Why::Overlap);
                 }
-                Decision::Fire(fire) => self.fire(instance, &trigger, fire, now, report),
+                Decision::Fire(fire) => ready.push(Ready {
+                    instance: instance.clone(),
+                    trigger,
+                    fire,
+                    rank,
+                    served,
+                }),
             }
         }
     }
@@ -280,10 +333,7 @@ impl Dispatcher {
             item,
             trigger: Some(trigger.id.clone()),
             machine: MACHINE.to_string(),
-            tool: recipe
-                .as_ref()
-                .map(|r| r.tool().to_string())
-                .unwrap_or_default(),
+            tool: recipe.as_ref().map(|r| r.tool()).unwrap_or_default(),
             model: recipe
                 .as_ref()
                 .map(|r| r.model().to_string())
@@ -368,7 +418,7 @@ impl Dispatcher {
         }
         let item = recipe.item(trigger);
         let items: Vec<String> = item.iter().cloned().collect();
-        if let Err(why) = self.admit(instance, recipe.tool(), &items, now) {
+        if let Err(why) = self.admit(instance, &recipe.tool(), &items, now) {
             report.skip(why);
             return;
         }
@@ -610,7 +660,7 @@ impl Dispatcher {
         let Some(recipe) = self.parts.recipes.get(&hold.trigger.recipe) else {
             return true;
         };
-        if let Err(why) = self.admit(&hold.instance, recipe.tool(), &hold.items, now) {
+        if let Err(why) = self.admit(&hold.instance, &recipe.tool(), &hold.items, now) {
             report.skip(why);
             return false;
         }

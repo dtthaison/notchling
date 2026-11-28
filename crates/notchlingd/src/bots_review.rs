@@ -6,7 +6,7 @@ use notchling_engine::bots::review::{
     REPORT_KIND, REPORT_MIME,
 };
 use notchling_engine::bots::review_state::{Poll, ReviewRow};
-use notchling_engine::bots::review_templates::HEADS_RECIPE;
+use notchling_engine::bots::templates::HEADS_RECIPE;
 use notchling_engine::bots::Instance;
 use notchling_engine::github::{Etag, GitHub, Page, PollState, Pull, Repo};
 use std::sync::Arc;
@@ -199,8 +199,8 @@ impl Recipe for ReviewHeads {
         HEADS_RECIPE
     }
 
-    fn tool(&self) -> &str {
-        TOOL
+    fn tool(&self) -> String {
+        self.reviewer.tool().unwrap_or_else(|| TOOL.to_string())
     }
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {

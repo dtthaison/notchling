@@ -243,7 +243,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "project set",
-        "notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--json] [--socket <path>]",
+        "notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]",
         "set a project's priority, level or pause (the app's)",
         &[app("projects.set")],
         "none",

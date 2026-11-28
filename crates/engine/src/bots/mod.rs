@@ -4,7 +4,6 @@ pub mod notes;
 pub mod outputs;
 pub mod review;
 pub mod review_state;
-pub mod review_templates;
 pub mod store;
 pub mod templates;
 pub mod trigger;

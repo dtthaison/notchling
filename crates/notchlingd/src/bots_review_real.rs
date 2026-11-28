@@ -71,17 +71,30 @@ fn reply_of(text: &str) -> Option<(String, Option<String>)> {
     Some((reply, error))
 }
 
+impl RealReviewer {
+    fn pick(&self, stop: &Arc<AtomicBool>) -> Option<(String, String, String)> {
+        let deps = real::deps(&self.folders, stop.clone());
+        let roles = Roles::load(deps.catalog_file.as_deref());
+        role_models::find(ROLE, &roles, &deps)
+            .picks
+            .first()
+            .cloned()
+    }
+}
+
 impl Reviewer for RealReviewer {
+    fn tool(&self) -> Option<String> {
+        self.pick(&Arc::new(AtomicBool::new(false)))
+            .map(|(tool, _, _)| tool)
+    }
+
     fn review(
         &self,
         request: &ReviewRequest,
         cancel: &CancelToken,
     ) -> Result<Reviewed, ReviewError> {
         let stop = Arc::new(AtomicBool::new(false));
-        let deps = real::deps(&self.folders, stop.clone());
-        let roles = Roles::load(deps.catalog_file.as_deref());
-        let found = role_models::find(ROLE, &roles, &deps);
-        let Some((tool, model, effort)) = found.picks.first().cloned() else {
+        let Some((tool, model, effort)) = self.pick(&stop) else {
             return Err(ReviewError::NoPick);
         };
         std::fs::create_dir_all(&self.work_dir).map_err(|_| ReviewError::Failed)?;
@@ -117,6 +130,7 @@ impl Reviewer for RealReviewer {
             depth: None,
             record: None,
         };
+        let deps = real::deps(&self.folders, stop.clone());
         let done = AtomicBool::new(false);
         let (mut out, mut err) = (Vec::new(), Vec::new());
         std::thread::scope(|scope| {
