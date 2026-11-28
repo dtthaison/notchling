@@ -33,7 +33,7 @@ impl Handler for Daemon {
         match op {
             ops::SETTINGS_SWITCHES => Ok(json!({
                 "accounts": on.accounts, "vault": on.vault, "install": on.install,
-                "machines": on.machines
+                "machines": on.machines, "bots": on.bots
             })),
             ops::VAULT_PENDING => Ok(json!({
                 "approvals": [{"id": "ap-early", "names": ["github"], "command": "gh api /user"}],
@@ -158,13 +158,19 @@ fn a_remembered_choice_sends_nothing_and_only_the_confirmed_notice_turns_them_on
     assert_eq!(waiting[0]["id"], "ap-early");
     let s = feed.switches();
     assert!(
-        s.attached && !s.vault && !s.accounts && !s.install && !s.machines,
+        s.attached && !s.vault && !s.accounts && !s.install && !s.machines && !s.bots,
         "{s:?}"
     );
     let confirm = notice.state().confirm().unwrap();
     assert_eq!(
         confirm.areas,
-        [Area::Accounts, Area::Vault, Area::Install, Area::Machines]
+        [
+            Area::Accounts,
+            Area::Vault,
+            Area::Install,
+            Area::Machines,
+            Area::Bots
+        ]
     );
     let failed = turn_back_on(&confirm.areas, &FeedOnly(&feed));
     assert!(failed.is_empty(), "{failed:?}");
@@ -181,7 +187,8 @@ fn a_remembered_choice_sends_nothing_and_only_the_confirmed_notice_turns_them_on
             json!({"switch": "accounts", "on": true}),
             json!({"switch": "vault", "on": true}),
             json!({"switch": "install", "on": true}),
-            json!({"switch": "machines", "on": true})
+            json!({"switch": "machines", "on": true}),
+            json!({"switch": "bots", "on": true})
         ]
     );
     assert_eq!(notice.state().offer(), []);
@@ -227,6 +234,7 @@ impl TurnOn for FeedOnly<'_> {
             Area::Vault => Switch::Vault,
             Area::Install => Switch::Install,
             Area::Machines => Switch::Machines,
+            Area::Bots => Switch::Bots,
             _ => return Err("not the feed's".into()),
         };
         self.0.choose(switch, true).map(|_| ())

@@ -7,3 +7,12 @@ consent-bots-install = { $count ->
     [one] Sets up { $count } bot from the { $template } template
    *[other] Sets up { $count } bots from the { $template } template
 }
+
+## What the bots may do
+
+# Names the project the bots would work on. $project is the project's name.
+consent-bots-project = For the project { $project }
+# What the bots may do for the next days. $tools and $commands are lists of names; $days is how many days it lasts.
+consent-bots-grant = They may use { $tools } and run { $commands }. This lasts { $days } days.
+# The schedule the first bot would run on. $schedule is a cron expression.
+consent-bots-schedule = Runs on the schedule { $schedule }

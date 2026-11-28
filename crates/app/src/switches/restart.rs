@@ -14,16 +14,18 @@ pub enum Area {
     Vault,
     Install,
     Machines,
+    Bots,
 }
 
 impl Area {
-    pub const ALL: [Area; 6] = [
+    pub const ALL: [Area; 7] = [
         Area::Acting,
         Area::Bridge,
         Area::Accounts,
         Area::Vault,
         Area::Install,
         Area::Machines,
+        Area::Bots,
     ];
 
     pub fn title(self) -> &'static str {
@@ -34,6 +36,7 @@ impl Area {
             Area::Vault => "Vault",
             Area::Install => "Install",
             Area::Machines => "Machines",
+            Area::Bots => "Bots",
         }
     }
 
@@ -47,6 +50,7 @@ impl Area {
             Area::Vault => "Vault: agents can ask to use your saved secrets.",
             Area::Install => "Install: this app may write hooks and skills.",
             Area::Machines => "Machines: agents may ask to reach and change your machines.",
+            Area::Bots => "Bots: maintainer bots may run and open pull requests.",
         }
     }
 
@@ -56,6 +60,7 @@ impl Area {
             Switch::Vault => Area::Vault,
             Switch::Install => Area::Install,
             Switch::Machines => Area::Machines,
+            Switch::Bots => Area::Bots,
         }
     }
 }
@@ -231,6 +236,7 @@ impl LiveTurnOn {
             Area::Vault => Switch::Vault,
             Area::Install => Switch::Install,
             Area::Machines => Switch::Machines,
+            Area::Bots => Switch::Bots,
         };
         self.feed.choose_as(switch, on, restored).map(|_| ())
     }
@@ -296,7 +302,7 @@ mod tests {
         assert_eq!(r.offer(), Area::ALL.to_vec());
         assert_eq!(
             r.banner().as_deref(),
-            Some("Notchling restarted: Sessions, Phone Bridge, Logins, Vault, Install, Machines are off")
+            Some("Notchling restarted: Sessions, Phone Bridge, Logins, Vault, Install, Machines, Bots are off")
         );
         let confirm = r.confirm().unwrap();
         assert_eq!(confirm.ok, NOTICE_BUTTON);

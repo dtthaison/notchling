@@ -61,6 +61,7 @@ pub struct Daemon {
     pub vault: Option<bool>,
     pub install: Option<bool>,
     pub machines: Option<bool>,
+    pub bots: Option<bool>,
 }
 
 impl Daemon {
@@ -72,6 +73,7 @@ impl Daemon {
             vault: None,
             install: None,
             machines: None,
+            bots: None,
         }
     }
 
@@ -87,17 +89,19 @@ impl Daemon {
             Area::Vault => self.vault,
             Area::Install => self.install,
             Area::Machines => self.machines,
+            Area::Bots => self.bots,
         }
     }
 }
 
-const DAEMON_ROWS: [(Area, Text); 6] = [
+const DAEMON_ROWS: [(Area, Text); 7] = [
     (Area::Acting, t::settings::ACT_ON_SESSIONS),
     (Area::Bridge, t::settings::PHONE_BRIDGE),
     (Area::Accounts, t::settings::LOGINS_AND_LANES),
     (Area::Vault, t::settings::SECRET_VAULT),
     (Area::Install, t::settings::INSTALL_HOOKS_AND_SKILLS),
     (Area::Machines, t::settings::MACHINES_FOR_AGENTS),
+    (Area::Bots, t::settings::MAINTAINER_BOTS),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -582,6 +586,7 @@ mod tests {
             vault: None,
             install: Some(false),
             machines: Some(true),
+            bots: Some(false),
         };
         let first = sections(&|_| None, &daemon).remove(2);
         assert_eq!(first.title, "Daemon");
@@ -612,6 +617,10 @@ mod tests {
                 Field::Daemon {
                     area: Area::Machines,
                     on: Some(true)
+                },
+                Field::Daemon {
+                    area: Area::Bots,
+                    on: Some(false)
                 },
             ]
         );

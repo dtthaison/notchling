@@ -93,6 +93,9 @@ settings-install-hooks-and-skills = Install Hooks and Skills
 # Row in the Daemon section: agents may ask to reach, set up and change your machines and this Mac's Tailscale network.
 settings-machines-for-agents = Machines
 
+# Row in the Daemon section: the maintainer bots may run and open pull requests.
+settings-maintainer-bots = Maintainer Bots
+
 ## General page: rows
 
 # Row in the General section: look for a newer Notchling release when the app starts and once a day.

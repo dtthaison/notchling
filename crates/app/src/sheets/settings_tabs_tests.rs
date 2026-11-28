@@ -165,8 +165,8 @@ fn every_row_there_was_is_in_exactly_one_place() {
         .sum();
     assert_eq!(
         all,
-        before.len() - 1 + 6 + 1,
-        "the six daemon rows and the sound row have no key"
+        before.len() - 1 + 7 + 1,
+        "the seven daemon rows and the sound row have no key"
     );
 }
 

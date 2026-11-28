@@ -61,6 +61,7 @@ pub fn every() -> impl Iterator<Item = &'static ViewSpec> {
         .chain(crate::inbox::renders_b2::VIEWS.iter())
         .chain(crate::cluster::renders::VIEWS.iter())
         .chain(crate::activity::renders::VIEWS.iter())
+        .chain(crate::bots::renders::VIEWS.iter())
         .chain(crate::organizations::renders::VIEWS.iter())
         .chain(crate::costs::renders::VIEWS.iter())
         .chain(crate::welcome::renders::VIEWS.iter())
