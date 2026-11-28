@@ -235,6 +235,12 @@
     {"name":"asker","type":"choice","optional":false,"list":false,"choices":["main","subagent","codex","antigravity","unknown","other"]},
     {"name":"agent","type":"ref:agent","optional":true,"list":false,"choices":[]}
   ]},
+  {"name":"bots.step","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"step","type":"choice","optional":false,"list":false,"choices":["tick","fired","skipped","parked","resumed","interrupted","ended","failed","noticed","other"]},
+    {"name":"why","type":"choice","optional":true,"list":false,"choices":["no_grant","five_hour","weekly","unusable","sessions","sessions_in_project","cards","lease","held","overlap","no_recipe","store","other"]},
+    {"name":"count","type":"count","optional":false,"list":false,"choices":[]},
+    {"name":"run","type":"ref:job","optional":true,"list":false,"choices":[]}
+  ]},
   {"name":"inbox.raised","kv":1,"group":"inbox","lock":"toggle","sinks":["activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"item_kind","type":"choice","optional":false,"list":false,"choices":["secret_approval","secret_request","limit_notice","action_failed","notice","setting_change","log_warning","other"]},
     {"name":"item","type":"ref:item","optional":false,"list":false,"choices":[]},

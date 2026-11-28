@@ -250,9 +250,9 @@ fn session_outbox_has_no_text_fields() {
 }
 
 #[test]
-fn sixty_two_kinds() {
+fn sixty_three_kinds() {
     let kinds = all();
-    assert_eq!(kinds.len(), 62);
+    assert_eq!(kinds.len(), 63);
     let off: Vec<&str> = kinds
         .iter()
         .filter(|k| k.default == DefaultState::Off)

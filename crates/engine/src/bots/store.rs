@@ -479,6 +479,16 @@ impl BotStore {
             .optional()?)
     }
 
+    pub fn open_runs(&self) -> Result<Vec<Run>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(&format!(
+            "SELECT {} FROM bot_runs WHERE ended_ms IS NULL ORDER BY started_ms, rowid",
+            Self::RUN_COLUMNS
+        ))?;
+        let rows = query.query_map([], Self::run_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn runs_of_trigger(&self, trigger: &str, limit: u32) -> Result<Vec<Run>, StoreError> {
         let db = self.lock();
         let mut query = db.prepare(&format!(

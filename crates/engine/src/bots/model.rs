@@ -49,6 +49,7 @@ text_enum!(Outcome {
     Blocked => "blocked",
     Interrupted => "interrupted",
     Parked => "parked",
+    Failed => "failed",
 });
 
 text_enum!(TaskStatus {
