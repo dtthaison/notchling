@@ -48,6 +48,7 @@ pub mod bots_loop;
 pub mod bots_ops;
 pub mod bots_ports;
 pub mod bots_reads;
+pub mod bots_reviews;
 pub mod bots_real;
 pub mod bots_recipe;
 pub mod bots_review;

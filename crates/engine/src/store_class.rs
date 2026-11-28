@@ -23,6 +23,7 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "work_events"
         | "work_notes"
         | "bot_quota"
+        | "bot_priority"
         | "bot_projects"
         | "bot_poll"
         | "bot_reviews"

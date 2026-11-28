@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 pub const CARD_PREFIX: &str = "bot-card:";
 pub const LIMIT_PREFIX: &str = "bot-limit:";
+pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
 
 pub struct RealLimits {
     limits: Arc<LimitsOps>,
@@ -110,12 +111,12 @@ impl InboxNotices {
     }
 }
 
-fn tool_title(tool: &str) -> &'static str {
+fn tool_title(tool: &str) -> String {
     match tool {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "agy" => "Antigravity",
-        _ => "A tool",
+        "claude" => "Claude Code".to_string(),
+        "codex" => "Codex".to_string(),
+        "agy" => "Antigravity".to_string(),
+        _ => t::inbox::bots_tool_other().to_string(),
     }
 }
 
@@ -126,7 +127,7 @@ pub fn limit_item(tool: &str, resets_at: i64, created_ms: i64) -> Item {
             resets_at.div_euclid(crate::bots_dispatch::WINDOW_MS)
         ),
         kind: Kind::Notice,
-        title: t::inbox::bots_limit_title(tool_title(tool)),
+        title: t::inbox::bots_limit_title(&tool_title(tool)),
         detail: t::inbox::bots_limit_detail().to_string(),
         source: Source {
             node: None,
@@ -145,7 +146,35 @@ pub fn limit_item(tool: &str, resets_at: i64, created_ms: i64) -> Item {
     }
 }
 
+pub fn unreadable_item(tool: &str, day: i64, created_ms: i64) -> Item {
+    Item {
+        id: format!("{UNREADABLE_PREFIX}{tool}:{day}"),
+        kind: Kind::Notice,
+        title: t::inbox::bots_unreadable_title(&tool_title(tool)),
+        detail: t::inbox::bots_unreadable_detail().to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some((day + 1) * 86_400_000),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
 impl Notices for InboxNotices {
+    fn unreadable(&self, tool: &str, day: i64) {
+        self.inbox
+            .raise(unreadable_item(tool, day, now_ms()), None);
+    }
+
     fn limit_reached(&self, tool: &str, resets_at: i64, _parked: usize) {
         self.inbox
             .raise(limit_item(tool, resets_at, now_ms()), None);

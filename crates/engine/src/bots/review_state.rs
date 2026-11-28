@@ -48,6 +48,28 @@ pub struct Precision {
     pub not_useful: u32,
 }
 
+pub fn review_key(project: &str, repo: &str, pull: u64, head_sha: &str) -> String {
+    format!("bot-review:{project}:{repo}#{pull}@{head_sha}")
+}
+
+fn review_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewRow> {
+    Ok(ReviewRow {
+        project: r.get(0)?,
+        repo: r.get(1)?,
+        pull: r.get::<_, i64>(2)? as u64,
+        head_sha: r.get(3)?,
+        run: r.get(4)?,
+        output: r.get(5)?,
+        verdict: r.get(6)?,
+        total: r.get(7)?,
+        high: r.get(8)?,
+        medium: r.get(9)?,
+        low: r.get(10)?,
+        too_large: r.get(11)?,
+        created_ms: r.get(12)?,
+    })
+}
+
 impl BotStore {
     pub fn set_project_repo(&self, p: &ProjectRepo) -> Result<(), StoreError> {
         let db = self.lock();
@@ -159,24 +181,53 @@ impl BotStore {
                     too_large, created_ms
              FROM bot_reviews WHERE project = ?1 AND digested_ms IS NULL ORDER BY n",
         )?;
-        let rows = query.query_map(params![project], |r| {
-            Ok(ReviewRow {
-                project: r.get(0)?,
-                repo: r.get(1)?,
-                pull: r.get::<_, i64>(2)? as u64,
-                head_sha: r.get(3)?,
-                run: r.get(4)?,
-                output: r.get(5)?,
-                verdict: r.get(6)?,
-                total: r.get(7)?,
-                high: r.get(8)?,
-                medium: r.get(9)?,
-                low: r.get(10)?,
-                too_large: r.get(11)?,
-                created_ms: r.get(12)?,
-            })
-        })?;
+        let rows = query.query_map(params![project], review_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn latest_reviews(&self, project: &str, limit: u32) -> Result<Vec<ReviewRow>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(
+            "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
+                    too_large, created_ms
+             FROM bot_reviews
+             WHERE project = ?1 AND n IN (
+                 SELECT MAX(n) FROM bot_reviews WHERE project = ?1 GROUP BY repo, pull)
+             ORDER BY n DESC LIMIT ?2",
+        )?;
+        let rows = query.query_map(params![project, limit], review_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn review_at(
+        &self,
+        project: &str,
+        repo: &str,
+        pull: u64,
+        head_sha: &str,
+    ) -> Result<Option<ReviewRow>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium,
+                        low, too_large, created_ms
+                 FROM bot_reviews
+                 WHERE project = ?1 AND repo = ?2 AND pull = ?3 AND head_sha = ?4",
+                params![project, repo, pull as i64, head_sha],
+                review_of,
+            )
+            .optional()?)
+    }
+
+    pub fn feedback_of(&self, digest: &str) -> Result<Option<bool>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT useful FROM bot_review_feedback WHERE digest = ?1",
+                params![digest],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     pub fn mark_digested(&self, project: &str, at_ms: i64) -> Result<usize, StoreError> {

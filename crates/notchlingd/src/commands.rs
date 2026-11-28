@@ -664,6 +664,7 @@ const VALUES: &str = "Values never reach an agent.";
 const DRIVES: &str = "It changes which machine drives the user's sessions.";
 const CARD: &str = "The card is the user's yes.";
 const SCOPE: &str = "It changes what an agent may see.";
+const VERDICT: &str = "The rating is the user's measure of the reviewer: an agent would mark its own work useful.";
 
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
@@ -699,6 +700,7 @@ pub const USER_ONLY: &[UserOnly] = &[
         SCOPE,
     ),
     only("organizations.delete", "Delete an organization", SCOPE),
+    only("bots.feedback", "Rate a review's findings", VERDICT),
 ];
 
 pub struct Internal {

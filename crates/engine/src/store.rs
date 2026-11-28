@@ -322,6 +322,9 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              kind TEXT NOT NULL,
              used INTEGER NOT NULL,
              PRIMARY KEY (who, day, kind));
+         CREATE TABLE IF NOT EXISTS bot_priority (
+             project TEXT PRIMARY KEY,
+             priority TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS bot_projects (
              project TEXT PRIMARY KEY,
              repo TEXT NOT NULL,

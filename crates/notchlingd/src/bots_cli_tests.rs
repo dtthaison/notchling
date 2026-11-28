@@ -32,6 +32,15 @@ fn reads_map_to_their_ops() {
         (ops::BOTS_RUNS, json!({"bot": "scout", "limit": 5}))
     );
     assert_eq!(call(&["templates"]).0, ops::BOTS_TEMPLATES);
+    assert_eq!(
+        call(&["reviews", "p", "--limit", "3"]),
+        (ops::BOTS_REVIEWS, json!({"project": "p", "limit": 3}))
+    );
+    assert_eq!(
+        call(&["reviews", "p"]),
+        (ops::BOTS_REVIEWS, json!({"project": "p"}))
+    );
+    assert!(plan_of(&["reviews"]).is_err());
 }
 
 #[test]

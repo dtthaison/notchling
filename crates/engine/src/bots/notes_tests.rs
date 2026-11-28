@@ -105,6 +105,29 @@ fn a_project_priority_defaults_to_normal_and_is_kept() {
 }
 
 #[test]
+fn a_project_priority_leaves_the_settings_table_alone() {
+    let store = BotStore::in_memory_for_tests();
+    store.set_project_priority("p", "high").unwrap();
+    let rows: i64 = store
+        .lock()
+        .query_row("SELECT COUNT(*) FROM settings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0);
+}
+
+#[test]
+fn agent_notes_are_counted_apart_from_the_apps() {
+    let store = store_with_item();
+    store.add_note("w-1", "note", "bot:scout", "a", 1).unwrap();
+    store.add_note("w-1", "note", "session:s1", "b", 2).unwrap();
+    store.add_note("w-1", "note", "app", "c", 3).unwrap();
+    store.add_note("w-1", "steer", "app", "d", 4).unwrap();
+    store.add_note("w-1", "report", "bot:scout", "e", 5).unwrap();
+    assert_eq!(store.agent_note_count("w-1").unwrap(), 2);
+    assert_eq!(store.agent_note_count("w-none").unwrap(), 0);
+}
+
+#[test]
 fn the_item_key_finds_the_item_of_one_project_only() {
     let store = store_with_item();
     assert_eq!(store.item_by_key("p", "k").unwrap().as_deref(), Some("w-1"));

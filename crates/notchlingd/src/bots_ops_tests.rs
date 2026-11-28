@@ -74,6 +74,7 @@ fn every_op_has_the_tier_the_plan_names() {
         ops::BOTS_TRIGGERS,
         ops::BOTS_RUNS,
         ops::BOTS_TEMPLATES,
+        ops::BOTS_REVIEWS,
         ops::PROJECTS_LIST,
         ops::PROJECTS_GET,
         ops::WORK_LIST,
@@ -94,6 +95,7 @@ fn every_op_has_the_tier_the_plan_names() {
     }
     for op in [
         ops::BOTS_INSTALL,
+        ops::BOTS_FEEDBACK,
         ops::BOTS_TRIGGER_ADD,
         ops::BOTS_TRIGGER_UPDATE,
         ops::BOTS_TRIGGER_REMOVE,

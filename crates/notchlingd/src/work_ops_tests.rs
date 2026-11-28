@@ -1,4 +1,5 @@
 use crate::bots_ops::tests::{reason, rig, Rig};
+use crate::work_ops::{AGENT_NOTES_PER_ITEM, NOTES_PER_DAY};
 use notchling_engine::bots::{State, WorkItem};
 use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
@@ -309,4 +310,81 @@ fn a_work_item_the_store_inserted_directly_is_read_the_same() {
     let got = r.agent(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();
     assert_eq!(got["title"], "direct");
     assert_eq!(got["events"][0]["kind"], "created");
+}
+
+fn notes_by(r: &Rig, id: &str) -> Vec<String> {
+    r.agent(ops::WORK_GET, json!({"id": id})).unwrap()["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "note")
+        .map(|n| n["by"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn an_unverified_caller_has_one_bucket_whatever_its_process() {
+    let r = rig("bucket", true);
+    r.c.who.lock().unwrap().verified = false;
+    let mut first = crate::consent_testkit::agent_caller();
+    first.pid = Some(101);
+    let mut second = first.clone();
+    second.pid = Some(202);
+    assert_eq!(
+        r.ops.caller_key(&first, None),
+        r.ops.caller_key(&second, None)
+    );
+    assert_eq!(r.ops.caller_key(&first, None), crate::bots_ops::UNVERIFIED);
+    r.c.who.lock().unwrap().verified = true;
+    assert_eq!(r.ops.caller_key(&first, None), "session:parent");
+}
+
+#[test]
+fn a_note_is_signed_by_an_installed_bot_or_the_callers_session_only() {
+    let r = rig("signed", true);
+    r.install("maintainer", "p");
+    let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    r.agent(
+        ops::WORK_NOTE,
+        json!({"id": id, "text": "x", "bot": "scout"}),
+    )
+    .unwrap();
+    r.agent(
+        ops::WORK_NOTE,
+        json!({"id": id, "text": "y", "bot": "bot:evil\nfake"}),
+    )
+    .unwrap();
+    assert_eq!(notes_by(&r, &id), vec!["bot:scout", "session:parent"]);
+}
+
+#[test]
+fn notes_have_a_cap_per_item_and_a_cap_per_day() {
+    let r = rig("note-caps", true);
+    r.install("maintainer", "p");
+    let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    for n in 0..AGENT_NOTES_PER_ITEM {
+        r.agent(ops::WORK_NOTE, json!({"id": id, "text": format!("n{n}")}))
+            .unwrap();
+    }
+    let e = r
+        .agent(ops::WORK_NOTE, json!({"id": id, "text": "one more"}))
+        .unwrap_err();
+    assert_eq!(reason(e), "cap");
+    r.app(ops::WORK_STEER, json!({"id": id, "text": "keep going"}))
+        .unwrap();
+    let other = r.propose("p", "k2")["id"].as_str().unwrap().to_string();
+    for n in 0..(NOTES_PER_DAY - AGENT_NOTES_PER_ITEM) {
+        r.agent(
+            ops::WORK_NOTE,
+            json!({"id": other, "text": format!("m{n}")}),
+        )
+        .unwrap();
+    }
+    let e = r
+        .agent(ops::WORK_NOTE, json!({"id": other, "text": "over"}))
+        .unwrap_err();
+    assert_eq!(reason(e), "cap");
+    r.clock.fetch_add(86_400_000, Ordering::SeqCst);
+    r.agent(ops::WORK_NOTE, json!({"id": other, "text": "next day"}))
+        .unwrap();
 }

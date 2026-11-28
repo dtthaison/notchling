@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 
 pub const PROPOSALS_PER_DAY: u32 = 10;
 pub const NOTE_CHARS: usize = 500;
+pub const NOTES_PER_DAY: u32 = 100;
+pub const AGENT_NOTES_PER_ITEM: u32 = 50;
 pub const TASK_TITLE_CHARS: usize = 120;
 pub const MAX_TASKS: usize = 20;
 const TITLE_CHARS: usize = 200;
@@ -346,25 +348,35 @@ impl BotsOps {
         Ok(json!({"task": task_json(&task), "done": done, "total": tasks.len()}))
     }
 
-    fn author(&self, caller: &Caller, args: &Value) -> String {
+    fn author(&self, caller: &Caller, args: &Value, project: &str) -> String {
         if caller.tier == Tier::App {
             return "app".to_string();
         }
-        self.caller_key(caller, text_of(args, "bot"))
+        self.caller_key(caller, self.known(project, text_of(args, "bot")))
     }
 
     fn work_note(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let item = self.item_of(caller, args)?;
         let text = clean(need(args, "text", NOTE_USAGE)?, NOTE_CHARS, NOTE_USAGE)?;
+        let by = self.author(caller, args, &item.project);
+        if caller.tier != Tier::App {
+            let used = self.store.agent_note_count(&item.id).map_err(store_error)?;
+            if used >= AGENT_NOTES_PER_ITEM {
+                return Err(refuse("That is enough notes on this item.", "cap")
+                    .with_field("capPerItem", json!(AGENT_NOTES_PER_ITEM)));
+            }
+            if !self
+                .store
+                .take_quota(&by, "work.note", NOTES_PER_DAY, self.now())
+                .map_err(store_error)?
+            {
+                return Err(refuse("That is enough notes for today.", "cap")
+                    .with_field("capPerDay", json!(NOTES_PER_DAY)));
+            }
+        }
         let n = self
             .store
-            .add_note(
-                &item.id,
-                "note",
-                &self.author(caller, args),
-                &text,
-                self.now(),
-            )
+            .add_note(&item.id, "note", &by, &text, self.now())
             .map_err(store_error)?;
         Ok(json!({"note": {"n": n}}))
     }
@@ -386,7 +398,7 @@ impl BotsOps {
             .add_note(
                 &item.id,
                 "report",
-                &self.author(caller, args),
+                &self.author(caller, args, &item.project),
                 &text,
                 self.now(),
             )
