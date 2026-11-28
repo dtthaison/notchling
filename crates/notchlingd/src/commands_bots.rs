@@ -53,7 +53,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot stop",
-        "notchling bot stop --project <project> | notchling bot stop all [--json] [--socket <path>]",
+        "notchling bot stop --project <project> [--json] | notchling bot stop all [--json] [--socket <path>]",
         "pause the bots of one project, or turn the bots switch off for all; always allowed, resuming is the user's",
         &[acts("bots.stop")],
         "none",
@@ -63,7 +63,7 @@ pub const ROWS: &[Row] = &[
     ),
     waits(row(
         "bot propose",
-        "notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] | notchling bot install <template> ...; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
         "ask to set up the bots of a template for a project; the user says yes on a card that names the bots; at most 5 proposals a day",
         &[with_switch(acts("bots.propose"), "bots"), app("bots.install")],
         "request",
@@ -73,8 +73,8 @@ pub const ROWS: &[Row] = &[
     )),
     row(
         "bot trigger",
-        "notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>] | notchling bot trigger remove <id> [--json] [--socket <path>]",
-        "add or remove when a bot runs (the app's)",
+        "notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json] | notchling bot trigger remove <id> [--json] [--socket <path>]",
+        "add or remove when a bot runs (the app's); for a trigger you start by hand give the word manual instead of the flags",
         &[app("bots.trigger.add"), app("bots.trigger.update"), app("bots.trigger.remove")],
         "none",
         true,
@@ -123,7 +123,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "work task",
-        "notchling work task add <id> <title> [--run <run id>] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--run <run id>] [--json] [--socket <path>]",
+        "notchling work task add <id> <title> [--run <run id>] [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--run <run id>] [--json] [--socket <path>]",
         "add or update a task of an item you hold the lease of",
         &[with_switch(acts("work.task.add"), "bots"), with_switch(acts("work.task.update"), "bots")],
         "none",

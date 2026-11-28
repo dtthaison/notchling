@@ -1,5 +1,6 @@
 use super::*;
-use crate::bots::model::{State, WorkItem};
+use crate::bots::machine::State;
+use crate::bots::model::WorkItem;
 use crate::bots::templates;
 
 fn item(id: &str, project: &str, key: &str) -> WorkItem {
@@ -35,9 +36,9 @@ fn a_note_is_stored_and_logged_without_its_text() {
     assert_eq!(notes.len(), 1);
     assert_eq!((notes[0].n, notes[0].text.as_str()), (n, "secret words"));
     let events = store.recent_events("w-1", 50).unwrap();
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].kind, EventKind::Noted);
-    assert_eq!(events[0].count, Some(n));
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].kind, EventKind::Noted);
+    assert_eq!(events[1].count, Some(n));
     assert!(!format!("{events:?}").contains("secret words"));
 }
 

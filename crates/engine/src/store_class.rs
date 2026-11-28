@@ -6,7 +6,9 @@ pub enum Class {
 
 pub fn table_class(name: &str) -> Option<Class> {
     match name {
-        "meta" | "settings" | "drafts" | "docs" | "outbox" | "asks" | "consents" => {
+        "meta" | "settings" | "drafts" | "docs" | "outbox" | "asks" | "consents"
+        | "bot_instances" | "bot_grants" | "bot_triggers" | "bot_runs" | "work_items"
+        | "work_tasks" | "work_leases" | "work_events" | "work_notes" | "bot_quota" => {
             Some(Class::Node)
         }
         "inbox" => Some(Class::Cluster),

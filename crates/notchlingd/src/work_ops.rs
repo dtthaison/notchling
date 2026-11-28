@@ -454,3 +454,7 @@ impl BotsOps {
         self.change(caller, args, event, false)
     }
 }
+
+#[cfg(test)]
+#[path = "work_ops_tests.rs"]
+mod tests;

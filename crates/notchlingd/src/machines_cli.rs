@@ -103,6 +103,11 @@ pub fn read(scanned: &Scanned, op: &str, args: Value) -> i32 {
     }
 }
 
+pub(crate) fn print_help(text: &str) -> i32 {
+    println!("{text}");
+    contract::OK
+}
+
 pub(crate) fn run_words(raw: &[String], usage: &str, own: &[&str], prefix: Option<&str>) -> i32 {
     let json = contract::wants_json(raw);
     let mut scanned = match scan(raw, usage, own) {

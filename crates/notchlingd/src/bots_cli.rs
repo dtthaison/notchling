@@ -169,8 +169,7 @@ pub(crate) fn run_plan(
     let scanned = match scan(raw, usage, own) {
         Ok(s) => s,
         Err(m) if m == usage && raw.iter().any(|a| a == "--help" || a == "-h") => {
-            println!("{m}");
-            return contract::OK;
+            return crate::machines_cli::print_help(&m);
         }
         Err(m) => return Failure::usage(m).report(json),
     };
