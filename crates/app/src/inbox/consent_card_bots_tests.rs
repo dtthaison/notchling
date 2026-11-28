@@ -40,7 +40,7 @@ fn only_the_chosen_bots_count_towards_the_grant() {
     let card = ConsentCard::build(&bots_view(json!(["reviewer"]), None), &env()).expect("card");
     assert_eq!(
         card.facts[2],
-        "They may use Read, Grep, Glob. This lasts 14 days."
+        "They use no tools and run no commands. This lasts 14 days."
     );
 }
 

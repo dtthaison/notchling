@@ -466,7 +466,9 @@ pub fn bots_lines(view: &Value) -> Vec<String> {
         }
     }
     let days = (templates::GRANT_TTL_MS / 86_400_000).to_string();
-    out.push(if commands.is_empty() {
+    out.push(if tools.is_empty() && commands.is_empty() {
+        t::consent::bots_grant_none(&days)
+    } else if commands.is_empty() {
         t::consent::bots_grant_read(&tools.join(", "), &days)
     } else {
         t::consent::bots_grant(&tools.join(", "), &commands.join(", "), &days)

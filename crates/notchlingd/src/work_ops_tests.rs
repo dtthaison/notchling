@@ -145,12 +145,14 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
     lease(&r, &id, "parent");
     let args = json!({"id": id, "outcome": "pass", "summary": "all green"});
     r.agent(ops::WORK_REPORT, args).unwrap();
+    r.store.release(&id, "parent").unwrap();
     assert_eq!(
         r.agent(ops::WORK_REPORT, json!({"id": id, "outcome": "pass"}))
             .unwrap_err()
             .code,
         ErrorCode::Forbidden
     );
+    lease(&r, &id, "parent");
     assert_eq!(
         r.agent(ops::WORK_REPORT, json!({"id": id, "outcome": "parked"}))
             .unwrap_err()
