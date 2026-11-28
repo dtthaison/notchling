@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 14;
+const SCHEMA: i64 = 15;
 
 const BUSY: Duration = Duration::from_secs(5);
 

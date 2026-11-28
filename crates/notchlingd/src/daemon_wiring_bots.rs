@@ -14,7 +14,7 @@ use notchling_engine::bots::BotStore;
 use notchling_engine::github::GhCli;
 use std::sync::Arc;
 
-pub fn recipes(layout: &Layout, wired: &Wired, store: &Arc<BotStore>) -> Recipes {
+pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -29,10 +29,7 @@ pub fn recipes(layout: &Layout, wired: &Wired, store: &Arc<BotStore>) -> Recipes
         Arc::new(OutputStore::new(&layout.data_dir)),
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
-    let digest = ReviewDigest::new(Arc::new(InboxDigest::new(
-        wired.inbox.clone(),
-        store.clone(),
-    )));
+    let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     Recipes::new().with(Arc::new(heads)).with(Arc::new(digest))
 }
 
@@ -49,7 +46,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.limits.clone(),
         wired.inbox.clone(),
         events,
-        recipes(layout, wired, &store),
+        recipes(layout, wired),
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
     if let Some(bots) = made {

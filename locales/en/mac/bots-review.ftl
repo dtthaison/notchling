@@ -9,7 +9,3 @@ bots-review-digest-title = { $count ->
 }
 # The line under that title: how many findings, by severity, and how many pull requests were too large. $findings, $high, $medium, $low and $large are counts.
 bots-review-digest-detail = { $findings } findings ({ $high } high, { $medium } medium, { $low } low). Not reviewed (too large or failed): { $large }.
-# Button on the Reviewer's notice: the findings were worth reading.
-bots-review-digest-useful = Useful
-# Button on the Reviewer's notice: the findings were not worth reading.
-bots-review-digest-not-useful = Not useful

@@ -141,6 +141,7 @@ impl BotsOps {
             .bots
             .iter()
             .find(|b| pairs.iter().any(|(i, _)| i.bot == b.bot));
+        let scheduled = args.get("schedule").is_some_and(|s| !s.is_null());
         let mut triggers: Vec<Trigger> = template
             .bots
             .iter()
@@ -173,10 +174,14 @@ impl BotsOps {
                 .store
                 .list_triggers(&trigger.bot, &project)
                 .map_err(store_error)?
-                .iter()
-                .any(|t| t.id == trigger.id);
-            if !known {
-                self.store.add_trigger(&trigger).map_err(store_error)?;
+                .into_iter()
+                .find(|t| t.id == trigger.id);
+            match known {
+                None => self.store.add_trigger(&trigger).map_err(store_error)?,
+                Some(old) if scheduled && old.kind != trigger.kind => {
+                    self.store.set_trigger_kind(&trigger).map_err(store_error)?;
+                }
+                Some(_) => {}
             }
             trigger_ids.push(trigger.id);
         }
@@ -390,7 +395,7 @@ impl BotsOps {
                 .ok_or_else(|| bad("Give the repository too.").with_reason("bad_value"))?,
         };
         let root = match root {
-            Some(text) if std::path::Path::new(text).is_absolute() => text.to_string(),
+            Some(text) if root_ok(text) => text.to_string(),
             Some(_) => return Err(bad("The folder is an absolute path.").with_reason("bad_value")),
             None => known
                 .as_ref()
@@ -404,4 +409,13 @@ impl BotsOps {
             trusted: known.map(|k| k.trusted).unwrap_or_default(),
         }))
     }
+}
+
+pub(crate) const ROOT_CHARS: usize = 1024;
+
+fn root_ok(text: &str) -> bool {
+    std::path::Path::new(text).is_absolute()
+        && text.chars().count() <= ROOT_CHARS
+        && !text.chars().any(char::is_control)
+        && !text.split('/').any(|part| part == "..")
 }

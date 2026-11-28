@@ -1,5 +1,6 @@
 use super::*;
 use notchling_engine::bots::review_state::ReviewRow;
+use notchling_engine::bots::BotStore;
 
 fn row(head: &str, total: u32, created_ms: i64) -> ReviewRow {
     ReviewRow {
@@ -17,28 +18,6 @@ fn row(head: &str, total: u32, created_ms: i64) -> ReviewRow {
         too_large: false,
         created_ms,
     }
-}
-
-fn item_of(id: &str) -> Item {
-    Item {
-        id: id.to_string(),
-        ..Default::default()
-    }
-}
-
-#[test]
-fn feedback_after_a_restart_is_rebuilt_from_the_digested_rows() {
-    let store = Arc::new(BotStore::in_memory_for_tests());
-    store.add_review(&row("a", 3, 10)).unwrap();
-    store.add_review(&row("b", 2, 20)).unwrap();
-    let at = 3 * DAY_MS + 5;
-    store.mark_digested_through("p1", at, 20).unwrap();
-    let id = digest_id("p1", at);
-    let restored = RestoredAnswers::new(store.clone());
-    assert!(restored.answered(&item_of(&id), USEFUL));
-    assert_eq!(store.precision("p1").unwrap().useful, 5);
-    assert!(!restored.answered(&item_of(&id), NOT_USEFUL));
-    assert!(!restored.answered(&item_of("bot-digest:nonsense"), USEFUL));
 }
 
 #[test]

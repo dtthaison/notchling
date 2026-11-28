@@ -114,3 +114,23 @@ fn fetch_asks_for_the_reviews_of_each_project() {
     assert!(seen.borrow().contains(&"bots.reviews"));
     assert_eq!(raw.reviews.len(), 1);
 }
+
+#[test]
+fn plain_drops_the_invisible_characters_the_daemon_drops() {
+    for c in [
+        '\u{00AD}',
+        '\u{061C}',
+        '\u{180E}',
+        '\u{200B}',
+        '\u{202E}',
+        '\u{FEFF}',
+        '\u{E0000}',
+        '\u{E0041}',
+        '\u{E007F}',
+        '\u{E0100}',
+        '\u{E01EF}',
+    ] {
+        assert_eq!(plain(&format!("a{c}b"), 20), "ab", "{:X}", c as u32);
+    }
+    assert_eq!(plain("a\u{E01F0}b", 20), "a\u{E01F0}b");
+}

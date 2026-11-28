@@ -151,6 +151,12 @@ impl BotsOps {
         let mapping = self
             .mapping_of(&project, text_of(args, "repo"), text_of(args, "root"))?
             .ok_or_else(|| bad(REPO_USAGE))?;
+        if mapping.root.chars().count() > PURPOSE_CHARS {
+            return Err(bad(&format!(
+                "The folder is at most {PURPOSE_CHARS} characters."
+            ))
+            .with_reason("bad_value"));
+        }
         let (reason, expires_in_ms, key) = options(args);
         let request_args = json!({"project": project, "repo": mapping.repo, "root": mapping.root});
         let digest = sha256_hex(request_args.to_string().as_bytes());

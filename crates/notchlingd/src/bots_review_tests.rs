@@ -1,7 +1,4 @@
-use crate::bots_digest::{
-    digest_id, digest_item, Digest, DigestAnswers, DigestSink, ReviewDigest, Summary, NOT_USEFUL,
-    USEFUL,
-};
+use crate::bots_digest::{digest_id, digest_item, Digest, DigestSink, ReviewDigest, Summary};
 use crate::bots_ports::{Clock, FakeClock};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::{wanted, ReviewHeads, REVIEW_DAILY_CAP};
@@ -9,7 +6,6 @@ use crate::bots_review_ports::{
     FakeReviewer, FakeSetupNotices, ReviewError, ReviewRequest, Reviewed, Reviewer, Setup,
 };
 use crate::bots_review_real::resets_at_of;
-use crate::inbox_ops::Responder;
 use notchling_engine::bots::outputs::{sha_of, OutputStore};
 use notchling_engine::bots::review::{parse, Finding, Findings, Severity, Verdict};
 use notchling_engine::bots::review_state::{Poll, ProjectRepo, ReviewRow};
@@ -582,8 +578,7 @@ fn a_digest_with_no_findings_posts_nothing_but_is_marked() {
 }
 
 #[test]
-fn the_digest_item_carries_the_counts_and_two_answers_that_feed_precision() {
-    let rig = Rig::new();
+fn the_digest_item_carries_the_counts_and_no_rating_buttons() {
     let digest = Digest {
         id: digest_id("p1", 0),
         project: "p1".into(),
@@ -601,23 +596,7 @@ fn the_digest_item_carries_the_counts_and_two_answers_that_feed_precision() {
     assert!(!item.id.starts_with(crate::bots_real::CARD_PREFIX));
     assert!(item.title.contains('2'));
     assert!(item.detail.contains('4'));
-    assert_eq!(item.actions.len(), 2);
-    let answers = DigestAnswers::new(rig.store.clone(), &digest);
-    assert!(answers.answered(&item, USEFUL));
-    assert!(!answers.answered(&item, NOT_USEFUL));
-    let precision = rig.store.precision("p1").unwrap();
-    assert_eq!((precision.useful, precision.not_useful), (4, 0));
-    let other = DigestAnswers::new(
-        rig.store.clone(),
-        &Digest {
-            id: digest_id("p1", 86_400_000),
-            ..digest.clone()
-        },
-    );
-    let mut next = item.clone();
-    next.id = digest_id("p1", 86_400_000);
-    assert!(other.answered(&next, NOT_USEFUL));
-    assert_eq!(rig.store.precision("p1").unwrap().not_useful, 4);
+    assert!(item.actions.is_empty());
 }
 
 #[test]

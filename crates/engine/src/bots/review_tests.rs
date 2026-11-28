@@ -275,10 +275,11 @@ fn project_poll_and_reviews_round_trip() {
 }
 
 #[test]
-fn feedback_counts_findings_once_per_digest() {
+fn feedback_counts_each_review_once_and_the_latest_rating_wins() {
     let store = BotStore::in_memory_for_tests();
+    let key = review_key("p1", "o/r", 1, "a");
     let yes = Feedback {
-        digest: "d1".into(),
+        digest: key.clone(),
         project: "p1".into(),
         useful: true,
         findings: 3,
@@ -287,7 +288,7 @@ fn feedback_counts_findings_once_per_digest() {
     assert!(store.record_feedback(&yes).unwrap());
     assert!(!store.record_feedback(&yes).unwrap());
     let no = Feedback {
-        digest: "d2".into(),
+        digest: review_key("p1", "o/r", 2, "b"),
         useful: false,
         findings: 5,
         ..yes.clone()
@@ -295,7 +296,41 @@ fn feedback_counts_findings_once_per_digest() {
     store.record_feedback(&no).unwrap();
     let precision = store.precision("p1").unwrap();
     assert_eq!((precision.useful, precision.not_useful), (3, 5));
+    let changed = Feedback {
+        useful: false,
+        at_ms: 2,
+        ..yes.clone()
+    };
+    assert!(store.record_feedback(&changed).unwrap());
+    assert_eq!(store.feedback_of(&key).unwrap(), Some(false));
+    let precision = store.precision("p1").unwrap();
+    assert_eq!((precision.useful, precision.not_useful), (0, 8));
     assert_eq!(store.precision("other").unwrap().useful, 0);
+}
+
+#[test]
+fn precision_ignores_ratings_that_are_not_of_a_review() {
+    let store = BotStore::in_memory_for_tests();
+    store
+        .record_feedback(&Feedback {
+            digest: review_key("p1", "o/r", 1, "a"),
+            project: "p1".into(),
+            useful: true,
+            findings: 3,
+            at_ms: 1,
+        })
+        .unwrap();
+    store
+        .record_feedback(&Feedback {
+            digest: "bot-digest:p1:19000".into(),
+            project: "p1".into(),
+            useful: false,
+            findings: 3,
+            at_ms: 2,
+        })
+        .unwrap();
+    let precision = store.precision("p1").unwrap();
+    assert_eq!((precision.useful, precision.not_useful), (3, 0));
 }
 
 #[test]

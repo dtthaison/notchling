@@ -48,7 +48,7 @@ impl LimitsGate for Limits {
             .unwrap_or_else(|e| e.into_inner())
             .get(tool)
             .copied()
-            .unwrap_or_else(|| Some(Reading::room()))
+            .flatten()
     }
 }
 
@@ -106,6 +106,7 @@ fn rig(recipes: Recipes) -> Rig {
     let clock = FakeClock::at(10 * HOUR);
     let switches = Arc::new(Switches::off());
     let limits = Arc::new(Limits::default());
+    limits.set("claude", Reading::room());
     let told = Arc::new(Told::default());
     let cards = Arc::new(OpenCards::default());
     let dispatcher = Dispatcher::new(Parts {
@@ -214,6 +215,34 @@ fn set_up(r: &Rig, triggers: &[Trigger]) {
 
 fn runs_of(r: &Rig, trigger: &str) -> Vec<Run> {
     r.store.runs_of_trigger(trigger, 50).expect("runs")
+}
+
+struct Sink;
+
+impl crate::bots_digest::DigestSink for Sink {
+    fn post(&self, _digest: &crate::bots_digest::Digest) -> bool {
+        true
+    }
+}
+
+#[test]
+fn the_digest_starts_though_no_tool_has_a_reading() {
+    let digest = crate::bots_digest::ReviewDigest::new(Arc::new(Sink));
+    let r = rig(Recipes::new().with(Arc::new(digest)));
+    set_up(
+        &r,
+        &[one_off(
+            "t1",
+            "p",
+            notchling_engine::bots::templates::DIGEST_RECIPE,
+            HOUR,
+        )],
+    );
+    let report = r.dispatcher.tick();
+    assert_eq!(report.fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    assert_eq!(runs_of(&r, "t1").len(), 1);
+    assert_eq!(r.told.unreadable(), 0);
 }
 
 #[test]

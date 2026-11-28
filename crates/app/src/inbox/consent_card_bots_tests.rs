@@ -28,7 +28,10 @@ fn a_bot_card_names_the_template_the_project_and_what_the_bots_may_do() {
         card.facts[2],
         "They may use Read, Grep, Glob, Edit, Write and run notchling work task, notchling work note, notchling work report, notchling work propose. This lasts 14 days."
     );
-    assert_eq!(card.facts[3], "Runs on the schedule 0 9 * * 1-5");
+    assert_eq!(
+        card.facts[3],
+        "Runs on the schedule 0 9 * * 1-5 in the time zone UTC"
+    );
     assert!(card.allow.enabled() && card.app_applied && card.parts.is_empty());
 }
 
@@ -37,7 +40,7 @@ fn only_the_chosen_bots_count_towards_the_grant() {
     let card = ConsentCard::build(&bots_view(json!(["reviewer"]), None), &env()).expect("card");
     assert_eq!(
         card.facts[2],
-        "They may use Read, Grep, Glob. This lasts 14 days."
+        "They use no tools and run no commands. This lasts 14 days."
     );
 }
 
@@ -61,4 +64,22 @@ fn the_purpose_is_capped_and_shown_as_the_agents_words() {
     assert_eq!(says.text.chars().count(), PURPOSE_CHARS + 1);
     assert!(says.text.ends_with('\u{2026}'));
     assert_eq!(capped("short <b>"), "short <b>");
+}
+
+#[test]
+fn the_schedule_line_shows_the_time_zone_it_is_read_in() {
+    let mut view = bots_view(json!([]), None);
+    view["change"]["apply"]["args"]["schedule"] =
+        json!({"expr": "0 9 * * 1-5", "tz": "Asia/Ho_Chi_Minh"});
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(
+        card.facts[3],
+        "Runs on the schedule 0 9 * * 1-5 in the time zone Asia/Ho_Chi_Minh"
+    );
+    view["change"]["apply"]["args"]["schedule"] = json!("0 9 * * 1-5");
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(
+        card.facts[3],
+        "Runs on the schedule 0 9 * * 1-5 in the time zone UTC"
+    );
 }

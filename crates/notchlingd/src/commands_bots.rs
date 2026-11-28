@@ -123,7 +123,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "work propose",
-        "notchling work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--bot <bot>] [--json] [--socket <path>]",
+        "notchling work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--json] [--socket <path>]",
         "propose a work item; it always starts as proposed, the same key returns the existing item, at most 10 a day",
         &[with_switch(acts("work.propose"), "bots")],
         "none",
@@ -133,7 +133,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "work task",
-        "notchling work task add <id> <title> [--run <run id>] [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--run <run id>] [--json] [--socket <path>]",
+        "notchling work task add <id> <title> [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]",
         "add or update a task of an item you hold the lease of",
         &[with_switch(acts("work.task.add"), "bots"), with_switch(acts("work.task.update"), "bots")],
         "none",
@@ -153,7 +153,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "work report",
-        "notchling work report <id> pass|issues|blocked [--summary <text>] [--run <run id>] [--json] [--socket <path>]",
+        "notchling work report <id> pass|issues|blocked [--summary <text>] [--json] [--socket <path>]",
         "report how a run on an item ended",
         &[with_switch(acts("work.report"), "bots")],
         "none",

@@ -316,6 +316,23 @@ impl BotStore {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    pub fn set_trigger_kind(&self, t: &Trigger) -> Result<bool, StoreError> {
+        validate_trigger(t).map_err(StoreError::Trigger)?;
+        let (kind, expr, tz, at, event) = match &t.kind {
+            TriggerKind::Cron { expr, tz } => {
+                ("cron", Some(expr.clone()), Some(tz.clone()), None, None)
+            }
+            TriggerKind::OneOff { at } => ("one_off", None, None, Some(*at), None),
+            TriggerKind::Event { name } => ("event", None, None, None, Some(name.clone())),
+            TriggerKind::Manual => ("manual", None, None, None, None),
+        };
+        Ok(self.lock().execute(
+            "UPDATE bot_triggers SET kind = ?2, expr = ?3, tz = ?4, at_ms = ?5, event = ?6
+             WHERE id = ?1",
+            params![t.id, kind, expr, tz, at, event],
+        )? > 0)
+    }
+
     pub fn remove_trigger(&self, id: &str) -> Result<bool, StoreError> {
         Ok(self
             .lock()

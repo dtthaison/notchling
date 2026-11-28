@@ -209,8 +209,7 @@ impl BotsOps {
             return Ok(json!({"id": id, "state": "proposed", "created": false,
                 "dedupeKey": key, "duplicateOf": id}));
         }
-        let bot = text_of(args, "bot");
-        let who = self.caller_key(caller, self.known(project, bot));
+        let who = self.caller_key(caller);
         if !self
             .store
             .take_quota(&who, "work.propose", PROPOSALS_PER_DAY, self.now())
@@ -253,25 +252,14 @@ impl BotsOps {
         Ok(json!({"id": id, "state": "proposed", "created": true, "dedupeKey": key}))
     }
 
-    fn known<'a>(&self, project: &str, bot: Option<&'a str>) -> Option<&'a str> {
-        let bot = bot?;
-        let found = self.store.list_instances(Some(project), None).ok()?;
-        found.iter().any(|i| i.bot == bot).then_some(bot)
-    }
-
-    fn holder_or_app(
-        &self,
-        caller: &Caller,
-        item: &WorkItem,
-        args: &Value,
-    ) -> Result<(), ApiError> {
+    fn holder_or_app(&self, caller: &Caller, item: &WorkItem) -> Result<(), ApiError> {
         if caller.tier == Tier::App {
             return Ok(());
         }
-        let run = text_of(args, "run");
+        let who = self.consent.who(caller);
         let lease = self.store.lease(&item.id).map_err(store_error)?;
-        match (run, lease) {
-            (Some(run), Some(l)) if l.holder == run && l.expires > self.now() => Ok(()),
+        match (who.session.filter(|_| who.verified), lease) {
+            (Some(session), Some(l)) if l.holder == session && l.expires > self.now() => Ok(()),
             _ => Err(refuse(
                 "Only the run that holds the item may do that.",
                 "no_lease",
@@ -282,7 +270,7 @@ impl BotsOps {
     fn task_add(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.gate()?;
         let item = self.item_of(caller, args)?;
-        self.holder_or_app(caller, &item, args)?;
+        self.holder_or_app(caller, &item)?;
         let title = clean(
             need(args, "title", TASK_USAGE)?,
             TASK_TITLE_CHARS,
@@ -312,7 +300,7 @@ impl BotsOps {
     fn task_update(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.gate()?;
         let item = self.item_of(caller, args)?;
-        self.holder_or_app(caller, &item, args)?;
+        self.holder_or_app(caller, &item)?;
         let n = match args.get("task") {
             Some(Value::Number(n)) => n.to_string(),
             Some(Value::String(s)) => s.clone(),
@@ -348,17 +336,17 @@ impl BotsOps {
         Ok(json!({"task": task_json(&task), "done": done, "total": tasks.len()}))
     }
 
-    fn author(&self, caller: &Caller, args: &Value, project: &str) -> String {
+    fn author(&self, caller: &Caller) -> String {
         if caller.tier == Tier::App {
             return "app".to_string();
         }
-        self.caller_key(caller, self.known(project, text_of(args, "bot")))
+        self.caller_key(caller)
     }
 
     fn work_note(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let item = self.item_of(caller, args)?;
         let text = clean(need(args, "text", NOTE_USAGE)?, NOTE_CHARS, NOTE_USAGE)?;
-        let by = self.author(caller, args, &item.project);
+        let by = self.author(caller);
         if caller.tier != Tier::App {
             let used = self.store.agent_note_count(&item.id).map_err(store_error)?;
             if used >= AGENT_NOTES_PER_ITEM {
@@ -384,7 +372,7 @@ impl BotsOps {
     fn work_report(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.gate()?;
         let item = self.item_of(caller, args)?;
-        self.holder_or_app(caller, &item, args)?;
+        self.holder_or_app(caller, &item)?;
         let outcome = text_of(args, "outcome")
             .and_then(Outcome::parse)
             .filter(|o| matches!(o, Outcome::Pass | Outcome::Issues | Outcome::Blocked))
@@ -395,13 +383,7 @@ impl BotsOps {
         };
         let text = format!("{}\n{summary}", outcome.as_str());
         self.store
-            .add_note(
-                &item.id,
-                "report",
-                &self.author(caller, args, &item.project),
-                &text,
-                self.now(),
-            )
+            .add_note(&item.id, "report", &self.author(caller), &text, self.now())
             .map_err(store_error)?;
         Ok(json!({"recorded": true}))
     }
