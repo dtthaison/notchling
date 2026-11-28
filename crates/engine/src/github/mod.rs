@@ -1,0 +1,35 @@
+pub mod api;
+pub mod cli;
+pub mod fake;
+pub mod http;
+pub mod model;
+pub mod poll;
+pub mod rate;
+pub mod scrub;
+pub mod types;
+mod wire;
+
+pub use api::{Api, GitHub};
+pub use cli::{GhCli, GhTransport};
+pub use fake::{FakeGitHub, FakeTransport};
+pub use http::{Request, Response, Transport};
+pub use model::{CheckSummary, Diff, Issue, Pull, PullFile};
+pub use poll::PollState;
+pub use rate::{Backoff, RateLimit};
+pub use scrub::scrub;
+pub use types::{Error, Etag, Page, Repo, Untrusted};
+
+#[cfg(test)]
+mod tests_api;
+#[cfg(test)]
+mod tests_cli;
+#[cfg(test)]
+mod tests_http;
+#[cfg(test)]
+mod tests_poll;
+#[cfg(test)]
+mod tests_rate;
+#[cfg(test)]
+mod tests_scrub;
+#[cfg(test)]
+mod tests_types;

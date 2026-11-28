@@ -1,0 +1,7 @@
+{
+  "total_count": 2,
+  "check_runs": [
+    {"name": "test", "status": "completed", "conclusion": "success"},
+    {"name": "fmt", "status": "completed", "conclusion": "neutral"}
+  ]
+}
