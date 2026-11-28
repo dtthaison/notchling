@@ -2,6 +2,8 @@ use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::Value;
 
+use super::reviews::{reviews_of, Reviews};
+
 pub const QUIET_MS: i64 = 24 * 60 * 60 * 1000;
 pub const POLL_MS: u64 = 4_000;
 pub const RUNS_SHOWN: usize = 5;
@@ -14,6 +16,7 @@ pub struct Raw {
     pub runs: Vec<(String, Value)>,
     pub items: Vec<(String, Value)>,
     pub details: Vec<(String, Value)>,
+    pub reviews: Vec<(String, Value)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +50,7 @@ pub struct ProjectCard {
     pub runs: Vec<RunRow>,
     pub parked: Vec<ParkedRow>,
     pub waiting: usize,
+    pub reviews: Reviews,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,6 +148,9 @@ fn card_of(raw: &Raw, name: String) -> ProjectCard {
             })
         })
         .collect();
+    let reviews = named(&raw.reviews, &name)
+        .map(reviews_of)
+        .unwrap_or_default();
     ProjectCard {
         name,
         organization,
@@ -152,6 +159,7 @@ fn card_of(raw: &Raw, name: String) -> ProjectCard {
         runs,
         parked,
         waiting,
+        reviews,
     }
 }
 

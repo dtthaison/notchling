@@ -97,7 +97,7 @@ fn review_of(value: &Value) -> Option<ReviewRow> {
         _ => None,
     };
     Some(ReviewRow {
-        repo: plain(&text(value, "repo")?, FILE_CHARS),
+        repo: text(value, "repo")?,
         pull: value.get("pull").and_then(Value::as_u64)?,
         short_head: plain(&head, 64).chars().take(HEAD_CHARS).collect(),
         head,
@@ -134,7 +134,7 @@ pub fn rateable(row: &ReviewRow) -> bool {
 
 pub fn summary_line(row: &ReviewRow) -> String {
     let head = t::bots::board_review_head(&row.pull.to_string(), &row.short_head);
-    let found = if row.verdict == "failed" {
+    let found = if matches!(row.verdict.as_str(), "failed" | "too_large") {
         t::bots::board_review_skipped().to_owned()
     } else if row.total == 0 {
         t::bots::board_review_clean().to_owned()
