@@ -1,0 +1,21 @@
+[
+  {
+    "number": 7,
+    "state": "open",
+    "title": "Crash on start",
+    "body": "It crashes.",
+    "updated_at": "2026-11-26T12:00:00Z",
+    "user": {"login": "reporter"},
+    "labels": [{"name": "notchling:queued"}]
+  },
+  {
+    "number": 12,
+    "state": "open",
+    "title": "Add search field",
+    "body": "A pull request listed as an issue.",
+    "updated_at": "2026-11-28T10:00:00Z",
+    "user": {"login": "octo-dev"},
+    "labels": [{"name": "notchling:queued"}],
+    "pull_request": {"url": "https://api.github.invalid/repos/octo/hello/pulls/12"}
+  }
+]

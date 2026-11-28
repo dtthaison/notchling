@@ -1,0 +1,10 @@
+{
+  "total_count": 5,
+  "check_runs": [
+    {"name": "test", "status": "completed", "conclusion": "success"},
+    {"name": "clippy", "status": "completed", "conclusion": "failure"},
+    {"name": "fmt", "status": "completed", "conclusion": "skipped"},
+    {"name": "deny", "status": "in_progress", "conclusion": null},
+    {"name": "guard", "status": "completed", "conclusion": "cancelled"}
+  ]
+}

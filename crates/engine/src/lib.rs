@@ -14,6 +14,7 @@ pub mod cost_profile;
 pub mod delegate;
 pub mod docfile;
 pub mod git;
+pub mod github;
 pub mod guard;
 pub mod inbox;
 pub mod install;
