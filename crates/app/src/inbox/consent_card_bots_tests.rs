@@ -26,7 +26,7 @@ fn a_bot_card_names_the_template_the_project_and_what_the_bots_may_do() {
     assert_eq!(card.facts[1], "For the project notchling");
     assert_eq!(
         card.facts[2],
-        "They may use Read, Grep, Glob, Edit, Write and run notchling work task, notchling work note, notchling work report, notchling work propose. This lasts 30 days."
+        "They may use Read, Grep, Glob, Edit, Write and run notchling work task, notchling work note, notchling work report, notchling work propose. This lasts 14 days."
     );
     assert_eq!(card.facts[3], "Runs on the schedule 0 9 * * 1-5");
     assert!(card.allow.enabled() && card.app_applied && card.parts.is_empty());
@@ -37,7 +37,7 @@ fn only_the_chosen_bots_count_towards_the_grant() {
     let card = ConsentCard::build(&bots_view(json!(["reviewer"]), None), &env()).expect("card");
     assert_eq!(
         card.facts[2],
-        "They may use Read, Grep, Glob and run notchling work note, notchling work report, notchling work propose. This lasts 30 days."
+        "They may use Read, Grep, Glob. This lasts 14 days."
     );
 }
 

@@ -14,5 +14,7 @@ consent-bots-install = { $count ->
 consent-bots-project = For the project { $project }
 # What the bots may do for the next days. $tools and $commands are lists of names; $days is how many days it lasts.
 consent-bots-grant = They may use { $tools } and run { $commands }. This lasts { $days } days.
+# The same, for bots that run no commands. $tools is a list of names; $days is how many days it lasts.
+consent-bots-grant-read = They may use { $tools }. This lasts { $days } days.
 # The schedule the first bot would run on. $schedule is a cron expression.
 consent-bots-schedule = Runs on the schedule { $schedule }
