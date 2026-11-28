@@ -460,6 +460,7 @@ impl SettingsView {
                 daemon.vault = Some(s.is_on(Switch::Vault));
                 daemon.install = Some(s.is_on(Switch::Install));
                 daemon.machines = Some(s.is_on(Switch::Machines));
+                daemon.bots = Some(s.is_on(Switch::Bots));
             }
         }
         daemon

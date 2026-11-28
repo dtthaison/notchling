@@ -337,6 +337,9 @@ fn facts(view: &Value) -> Vec<String> {
         out.push(t::consent::card_fact_before(&shown(change.get("before"))));
         out.push(t::consent::card_fact_after(&shown(change.get("after"))));
     }
+    if Family::of(view) == Some(Family::Bots) {
+        out.extend(consent_family::bots_lines(view));
+    }
     if let Some((_, unlocks)) = switch_of(view).as_deref().and_then(switch_words) {
         out.push(unlocks.to_owned());
         out.push(t::consent::card_switch_until_restart().to_owned());
@@ -385,7 +388,11 @@ fn says(view: &Value) -> Option<Untrusted> {
     text(view, "reason").map(|reason| Untrusted {
         label: t::consent::card_untrusted_label().to_owned(),
         note: Some(t::consent::card_untrusted_note().to_owned()),
-        text: reason.to_owned(),
+        text: if Family::of(view) == Some(Family::Bots) {
+            consent_family::capped(reason)
+        } else {
+            reason.to_owned()
+        },
     })
 }
 
@@ -506,3 +513,7 @@ mod account_tests;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "consent_card_family_tests.rs"]
 mod family_tests;
+
+#[cfg(test)]
+#[path = "consent_card_bots_tests.rs"]
+mod bots_tests;

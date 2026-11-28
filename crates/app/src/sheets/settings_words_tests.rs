@@ -80,6 +80,7 @@ fn rows_with_no_setting_key_are_named_by_meaning() {
             t::settings::SECRET_VAULT.english(),
             t::settings::INSTALL_HOOKS_AND_SKILLS.english(),
             t::settings::MACHINES_FOR_AGENTS.english(),
+            t::settings::MAINTAINER_BOTS.english(),
             t::settings::ATTENTION_SOUND.english(),
         ]
     );

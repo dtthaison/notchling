@@ -17,6 +17,8 @@ pub const INSTALL_OFF: &str =
     "install is off: the Swift app owns hooks and skills until the maintainer turns this on";
 pub const MACHINES_OFF: &str =
     "machines are off: this Mac reaches no other machine and changes no network until the maintainer turns this on";
+pub const BOTS_OFF: &str =
+    "bots are off: no maintainer bot runs or opens a pull request until the maintainer turns this on";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Switch {
@@ -24,14 +26,16 @@ pub enum Switch {
     Vault,
     Install,
     Machines,
+    Bots,
 }
 
 impl Switch {
-    pub const ALL: [Switch; 4] = [
+    pub const ALL: [Switch; 5] = [
         Switch::Accounts,
         Switch::Vault,
         Switch::Install,
         Switch::Machines,
+        Switch::Bots,
     ];
 
     pub fn wire(self) -> &'static str {
@@ -40,6 +44,7 @@ impl Switch {
             Switch::Vault => "vault",
             Switch::Install => "install",
             Switch::Machines => "machines",
+            Switch::Bots => "bots",
         }
     }
 
@@ -53,6 +58,7 @@ impl Switch {
             Switch::Vault => VAULT_OFF,
             Switch::Install => INSTALL_OFF,
             Switch::Machines => MACHINES_OFF,
+            Switch::Bots => BOTS_OFF,
         }
     }
 
@@ -62,6 +68,7 @@ impl Switch {
             Switch::Vault => "vaultOn",
             Switch::Install => "installOn",
             Switch::Machines => "machinesOn",
+            Switch::Bots => "botsOn",
         }
     }
 
@@ -80,6 +87,7 @@ pub struct Switches {
     pub vault: bool,
     pub install: bool,
     pub machines: bool,
+    pub bots: bool,
 }
 
 impl Switches {
@@ -94,6 +102,7 @@ impl Switches {
             vault: true,
             install: true,
             machines: true,
+            bots: true,
         }
     }
 
@@ -111,6 +120,7 @@ impl Switches {
                 Switch::Vault => self.vault,
                 Switch::Install => self.install,
                 Switch::Machines => self.machines,
+                Switch::Bots => self.bots,
             }
     }
 
@@ -120,6 +130,7 @@ impl Switches {
             Switch::Vault => self.vault = on,
             Switch::Install => self.install = on,
             Switch::Machines => self.machines = on,
+            Switch::Bots => self.bots = on,
         }
     }
 
@@ -159,6 +170,7 @@ impl Switches {
             vault: on("vault"),
             install: on("install"),
             machines: on("machines"),
+            bots: on("bots"),
         }
     }
 

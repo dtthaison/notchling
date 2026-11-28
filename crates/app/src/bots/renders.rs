@@ -1,0 +1,123 @@
+use serde_json::{json, Value};
+
+use super::model::{Board, Raw};
+use crate::views::ViewSpec;
+
+pub const NOW_MS: i64 = 1_794_096_000_000;
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+
+pub const VIEWS: [ViewSpec; 3] = [
+    ViewSpec {
+        name: "bots-board",
+        size: (620.0, 720.0),
+        about: "the Bots board: a busy project, a parked one and a quiet fold (made-up data)",
+    },
+    ViewSpec {
+        name: "bots-board-quiet",
+        size: (620.0, 720.0),
+        about: "the Bots board with the quiet fold open (made-up data)",
+    },
+    ViewSpec {
+        name: "bots-board-empty",
+        size: (620.0, 360.0),
+        about: "the Bots board when no bot is installed (made-up data)",
+    },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Busy,
+    QuietOpen,
+    Empty,
+}
+
+impl Shown {
+    pub fn quiet_open(self) -> bool {
+        self == Shown::QuietOpen
+    }
+}
+
+pub fn shown(name: &str) -> Option<Shown> {
+    match name {
+        "bots-board" => Some(Shown::Busy),
+        "bots-board-quiet" => Some(Shown::QuietOpen),
+        "bots-board-empty" => Some(Shown::Empty),
+        _ => None,
+    }
+}
+
+fn bot(project: &str, bot: &str, level: &str, paused: bool) -> Value {
+    json!({"bot": bot, "project": project, "organization": "personal",
+           "level": level, "follow": "pin", "paused": paused})
+}
+
+fn run(ago_ms: i64, outcome: Option<&str>, machine: &str, tool: &str) -> Value {
+    json!({"id": format!("r{ago_ms}"), "startedMs": NOW_MS - ago_ms, "machine": machine,
+           "tool": tool, "model": "m", "outcome": outcome})
+}
+
+fn item(id: &str, title: &str, state: &str) -> Value {
+    json!({"id": id, "title": title, "state": state})
+}
+
+pub fn raw(which: Shown) -> Raw {
+    if which == Shown::Empty {
+        return Raw {
+            on: true,
+            bots: json!({"bots": [], "on": true}),
+            ..Raw::default()
+        };
+    }
+    Raw {
+        on: true,
+        bots: json!({"on": true, "bots": [
+            bot("notchling", "planner", "active", false),
+            bot("notchling", "builder", "active", false),
+            bot("notchling", "reviewer", "active", false),
+            bot("docs", "reviewer", "review_only", false),
+            bot("website", "reviewer", "review_only", true),
+            bot("sandbox", "scout", "watch", false),
+        ]}),
+        runs: vec![
+            (
+                "notchling".into(),
+                json!({"runs": [
+                    run(5 * MINUTE, None, "m1", "claude"),
+                    run(2 * HOUR, Some("pass"), "m1", "claude"),
+                    run(3 * HOUR, Some("issues"), "vps-sing-1", "codex"),
+                    run(5 * HOUR, Some("failed"), "m1", "claude"),
+                ]}),
+            ),
+            (
+                "docs".into(),
+                json!({"runs": [run(DAY + 3 * HOUR, Some("pass"), "m1", "agy")]}),
+            ),
+            (
+                "website".into(),
+                json!({"runs": [run(4 * DAY, Some("interrupted"), "m1", "claude")]}),
+            ),
+        ],
+        items: vec![
+            (
+                "notchling".into(),
+                json!({"items": [
+                    item("w1", "Fix the Inbox tab count", "waiting_for_you:issue"),
+                    item("w2", "Review the bots ops", "parked:review"),
+                ]}),
+            ),
+            ("docs".into(), json!({"items": []})),
+        ],
+        details: vec![(
+            "w2".into(),
+            json!({"events": [{"atMs": NOW_MS - HOUR, "kind": "transitioned",
+                               "to": "parked:review", "count": NOW_MS + 2 * HOUR + 5 * MINUTE}]}),
+        )],
+    }
+}
+
+pub fn board(which: Shown) -> Board {
+    Board::from_raw(&raw(which), NOW_MS)
+}

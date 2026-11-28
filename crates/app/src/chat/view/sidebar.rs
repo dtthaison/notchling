@@ -58,6 +58,11 @@ fn footer(a: Appearance, note: Option<&'static str>, cx: &mut Context<ChatView>)
                 .part_at("Cluster Button", Corner::TopLeading, a, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.open_cluster_sheet(cx))),
         )
+        .child(
+            footer_button("bots", Icon::Cpu, t::bots::board_tip(), a)
+                .part_at("Bots Button", Corner::TopLeading, a, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.open_bots_sheet(cx))),
+        )
         .children(note.map(|note| {
             let line = label(note, TypeRole::Meta, Ink::TextFaint, a);
             line.part_at("Daemon Note", Corner::TopLeading, a, cx)

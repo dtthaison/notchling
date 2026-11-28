@@ -1,6 +1,6 @@
 const HEADER: &str = include_str!("header.rs");
 
-const SHEETS: [(&str, &str, &str); 22] = [
+const SHEETS: [(&str, &str, &str); 23] = [
     ("new session", include_str!("view.rs"), "sheet_header("),
     (
         "settings",
@@ -28,6 +28,7 @@ const SHEETS: [(&str, &str, &str); 22] = [
         include_str!("../vault/prompt_view.rs"),
         "close_button(",
     ),
+    ("bots", include_str!("../bots/view.rs"), "sheet_header("),
     (
         "machines",
         include_str!("../cluster/view.rs"),
