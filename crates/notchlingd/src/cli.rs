@@ -83,6 +83,15 @@ pub enum Command {
     Machines {
         args: Vec<String>,
     },
+    Bot {
+        args: Vec<String>,
+    },
+    Work {
+        args: Vec<String>,
+    },
+    Project {
+        args: Vec<String>,
+    },
     Network {
         args: Vec<String>,
     },
@@ -284,6 +293,21 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "machines" => {
             return Ok(Command::Machines {
+                args: args.collect(),
+            })
+        }
+        "bot" => {
+            return Ok(Command::Bot {
+                args: args.collect(),
+            })
+        }
+        "work" => {
+            return Ok(Command::Work {
+                args: args.collect(),
+            })
+        }
+        "project" => {
+            return Ok(Command::Project {
                 args: args.collect(),
             })
         }

@@ -1,6 +1,8 @@
 pub mod machine;
 pub mod model;
+pub mod notes;
 pub mod store;
+pub mod templates;
 pub mod trigger;
 
 pub use machine::{transition, Ask, Event as ItemEvent, Refusal, Resume, State};

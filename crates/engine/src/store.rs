@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 12;
+const SCHEMA: i64 = 13;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -307,7 +307,21 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              to_state TEXT,
              run TEXT,
              count INTEGER);
-         CREATE INDEX IF NOT EXISTS work_events_item ON work_events(item, n);",
+         CREATE INDEX IF NOT EXISTS work_events_item ON work_events(item, n);
+         CREATE TABLE IF NOT EXISTS work_notes (
+             n INTEGER PRIMARY KEY AUTOINCREMENT,
+             item TEXT NOT NULL,
+             at_ms INTEGER NOT NULL,
+             kind TEXT NOT NULL,
+             by TEXT NOT NULL,
+             text TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS work_notes_item ON work_notes(item, n);
+         CREATE TABLE IF NOT EXISTS bot_quota (
+             who TEXT NOT NULL,
+             day INTEGER NOT NULL,
+             kind TEXT NOT NULL,
+             used INTEGER NOT NULL,
+             PRIMARY KEY (who, day, kind));",
         )
     })?;
     let finished = add_missing_columns(db).and_then(|()| {
@@ -335,6 +349,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("consents", "request", "TEXT NOT NULL DEFAULT 'null'"),
     ("consents", "extended", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "note", "TEXT"),
+    ("bot_instances", "paused", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 fn add_missing_columns(db: &Connection) -> Result<(), String> {

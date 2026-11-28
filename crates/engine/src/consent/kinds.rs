@@ -35,6 +35,7 @@ pub const UPDATE: &str = "update";
 pub const INSTALL: &str = "install";
 pub const COST_PROFILE: &str = "cost_profile";
 pub const MODEL: &str = "model";
+pub const BOT_CHANGE: &str = "bot_change";
 
 pub const KINDS: &[KindSpec] = &[
     KindSpec {
@@ -194,6 +195,17 @@ pub const KINDS: &[KindSpec] = &[
     KindSpec {
         name: MODEL,
         title: "Download a model",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: BOT_CHANGE,
+        title: "Set up a bot",
         answer_on: AnswerOn::Mac,
         applied_by: AppliedBy::App,
         result: Outcome::Stored,

@@ -1,0 +1,159 @@
+use super::*;
+use crate::bots::model::{State, WorkItem};
+use crate::bots::templates;
+
+fn item(id: &str, project: &str, key: &str) -> WorkItem {
+    WorkItem {
+        id: id.to_string(),
+        project: project.to_string(),
+        parent: None,
+        kind: "fix".to_string(),
+        title: "t".to_string(),
+        state: State::Proposed,
+        owner: None,
+        priority: "normal".to_string(),
+        dedupe_key: Some(key.to_string()),
+        links: Vec::new(),
+        created: 1,
+        updated: 1,
+    }
+}
+
+fn store_with_item() -> BotStore {
+    let store = BotStore::in_memory_for_tests();
+    store.insert_item(&item("w-1", "p", "k")).unwrap();
+    store
+}
+
+#[test]
+fn a_note_is_stored_and_logged_without_its_text() {
+    let store = store_with_item();
+    let n = store
+        .add_note("w-1", "note", "bot:scout", "secret words", 10)
+        .unwrap();
+    let notes = store.notes("w-1", None).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!((notes[0].n, notes[0].text.as_str()), (n, "secret words"));
+    let events = store.recent_events("w-1", 50).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, EventKind::Noted);
+    assert_eq!(events[0].count, Some(n));
+    assert!(!format!("{events:?}").contains("secret words"));
+}
+
+#[test]
+fn notes_of_each_kind_log_their_own_event_and_filter_by_kind() {
+    let store = store_with_item();
+    store.add_note("w-1", "report", "r", "pass", 1).unwrap();
+    store.add_note("w-1", "steer", "app", "left", 2).unwrap();
+    store.add_note("w-1", "why", "r", "because", 3).unwrap();
+    assert_eq!(store.notes("w-1", Some("steer")).unwrap().len(), 1);
+    assert_eq!(store.notes("w-1", None).unwrap().len(), 3);
+    let kinds: Vec<EventKind> = store
+        .recent_events("w-1", 50)
+        .unwrap()
+        .iter()
+        .map(|e| e.kind)
+        .collect();
+    assert!(kinds.contains(&EventKind::Reported));
+    assert!(kinds.contains(&EventKind::Steered));
+    assert!(kinds.contains(&EventKind::Noted));
+}
+
+#[test]
+fn a_note_for_a_missing_item_is_refused() {
+    let store = BotStore::in_memory_for_tests();
+    assert!(matches!(
+        store.add_note("w-none", "note", "x", "y", 1),
+        Err(StoreError::Missing)
+    ));
+}
+
+#[test]
+fn the_quota_counts_per_who_kind_and_day() {
+    let store = BotStore::in_memory_for_tests();
+    for _ in 0..3 {
+        assert!(store.take_quota("a", "k", 3, 1_000).unwrap());
+    }
+    assert!(!store.take_quota("a", "k", 3, 1_000).unwrap());
+    assert!(store.take_quota("b", "k", 3, 1_000).unwrap());
+    assert!(store.take_quota("a", "other", 3, 1_000).unwrap());
+    assert!(store.take_quota("a", "k", 3, 1_000 + DAY_MS).unwrap());
+}
+
+#[test]
+fn priority_is_set_and_logged() {
+    let store = store_with_item();
+    store.set_priority("w-1", "high", 5).unwrap();
+    assert_eq!(store.get_item("w-1").unwrap().unwrap().priority, "high");
+    let events = store.recent_events("w-1", 50).unwrap();
+    assert!(events.iter().any(|e| e.kind == EventKind::PriorityChanged));
+    assert!(matches!(
+        store.set_priority("w-none", "low", 5),
+        Err(StoreError::Missing)
+    ));
+}
+
+#[test]
+fn a_project_priority_defaults_to_normal_and_is_kept() {
+    let store = BotStore::in_memory_for_tests();
+    assert_eq!(store.project_priority("p").unwrap(), "normal");
+    store.set_project_priority("p", "low").unwrap();
+    assert_eq!(store.project_priority("p").unwrap(), "low");
+    assert_eq!(store.project_priority("q").unwrap(), "normal");
+}
+
+#[test]
+fn the_item_key_finds_the_item_of_one_project_only() {
+    let store = store_with_item();
+    assert_eq!(store.item_by_key("p", "k").unwrap().as_deref(), Some("w-1"));
+    assert_eq!(store.item_by_key("q", "k").unwrap(), None);
+    assert_eq!(store.item_by_key("p", "other").unwrap(), None);
+}
+
+#[test]
+fn pause_and_level_touch_only_the_named_project_and_bot() {
+    let store = BotStore::in_memory_for_tests();
+    let template = templates::find("maintainer").unwrap();
+    for project in ["a", "b"] {
+        for (instance, _) in template.instances(project, "personal", &[]) {
+            store.upsert_instance(&instance).unwrap();
+        }
+    }
+    assert_eq!(store.set_paused(Some("a"), true).unwrap(), 4);
+    assert!(store.paused("builder", "a").unwrap());
+    assert!(!store.paused("builder", "b").unwrap());
+    assert_eq!(store.set_paused(None, true).unwrap(), 8);
+    assert_eq!(
+        store.set_level(Some("builder"), "a", Level::Watch).unwrap(),
+        1
+    );
+    assert_eq!(store.set_level(None, "b", Level::Off).unwrap(), 4);
+    assert_eq!(store.set_level(Some("ghost"), "a", Level::Off).unwrap(), 0);
+}
+
+#[test]
+fn the_templates_are_the_two_the_plan_names() {
+    let maintainer = templates::find("maintainer").unwrap();
+    assert_eq!(
+        maintainer.bot_names(),
+        vec!["planner", "builder", "reviewer", "scout"]
+    );
+    let review = templates::find("review-only").unwrap();
+    assert_eq!(review.bot_names(), vec!["reviewer"]);
+    assert_eq!(review.level, Level::ReviewOnly);
+    assert!(templates::find("other").is_none());
+}
+
+#[test]
+fn a_template_only_list_picks_those_bots_and_every_grant_starts_unfilled() {
+    let template = templates::find("maintainer").unwrap();
+    let only = vec!["scout".to_string()];
+    let pairs = template.instances("p", "personal", &only);
+    assert_eq!(pairs.len(), 1);
+    let (instance, grant) = &pairs[0];
+    assert_eq!(instance.bot, "scout");
+    assert_eq!(instance.template.hash, templates::hash_of(template));
+    assert_eq!((grant.card_id.as_str(), grant.expires_at), ("", 0));
+    assert_eq!(grant.paths, vec!["p".to_string()]);
+}

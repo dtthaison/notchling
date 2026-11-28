@@ -409,7 +409,7 @@ fn migrates_a_schema_11_database() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let kept: String = db
         .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
             r.get(0)

@@ -1,0 +1,193 @@
+use crate::contract::{self, Failure};
+use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
+use notchling_local_api::ops;
+use serde_json::{json, Value};
+
+pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
+
+pub const OWN: [&str; 10] = [
+    "--project",
+    "--limit",
+    "--only",
+    "--schedule",
+    "--purpose",
+    "--recipe",
+    "--cron",
+    "--tz",
+    "--at",
+    "--event",
+];
+
+const OWN_MORE: [&str; 2] = ["--share", "--bot"];
+
+pub enum Plan {
+    Call(&'static str, Value),
+    Card(&'static str, Value),
+}
+
+pub fn own() -> Vec<&'static str> {
+    OWN.iter().chain(OWN_MORE.iter()).copied().collect()
+}
+
+fn project(scanned: &Scanned) -> Result<&str, String> {
+    scanned
+        .one("project")
+        .ok_or_else(|| format!("Say which project with --project.\n{USAGE}"))
+}
+
+fn number(scanned: &Scanned, name: &str) -> Result<Option<i64>, String> {
+    match scanned.one(name) {
+        Some(text) => text
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| format!("--{name} takes a number.\n{USAGE}")),
+        None => Ok(None),
+    }
+}
+
+fn with(mut args: Value, scanned: &Scanned, name: &str, key: &str) -> Value {
+    if let Some(v) = scanned.one(name) {
+        args[key] = json!(v);
+    }
+    args
+}
+
+fn propose(scanned: &Scanned, template: &str) -> Result<Plan, String> {
+    let mut body = json!({"template": template, "project": project(scanned)?,
+        "consent": consent_of(scanned)});
+    if let Some(only) = scanned.one("only") {
+        let list: Vec<&str> = only
+            .split(',')
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .collect();
+        body["only"] = json!(list);
+    }
+    body = with(body, scanned, "schedule", "schedule");
+    body = with(body, scanned, "purpose", "purpose");
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    Ok(Plan::Card(ops::BOTS_PROPOSE, body))
+}
+
+fn trigger_add(scanned: &Scanned, bot: &str, manual: bool) -> Result<Plan, String> {
+    let recipe = scanned
+        .one("recipe")
+        .ok_or_else(|| format!("Say the recipe with --recipe.\n{USAGE}"))?;
+    let mut args = json!({"bot": bot, "project": project(scanned)?, "recipe": recipe});
+    let kinds = [
+        scanned.one("cron").is_some(),
+        scanned.one("at").is_some(),
+        scanned.one("event").is_some(),
+        manual,
+    ];
+    if kinds.iter().filter(|k| **k).count() != 1 {
+        return Err(format!(
+            "Give exactly one of --cron, --at, --event or the word manual.\n{USAGE}"
+        ));
+    }
+    if let Some(expr) = scanned.one("cron") {
+        args["kind"] = json!("cron");
+        args["expr"] = json!(expr);
+        args = with(args, scanned, "tz", "tz");
+    } else if let Some(at) = number(scanned, "at")? {
+        args["kind"] = json!("at");
+        args["at"] = json!(at);
+    } else if let Some(event) = scanned.one("event") {
+        args["kind"] = json!("event");
+        args["event"] = json!(event);
+    } else {
+        args["kind"] = json!("manual");
+    }
+    if let Some(share) = number(scanned, "share")? {
+        args["share"] = json!(share);
+    }
+    Ok(Plan::Call(ops::BOTS_TRIGGER_ADD, args))
+}
+
+pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
+    let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
+    let usage = || USAGE.to_string();
+    match words.as_slice() {
+        ["list"] => Ok(Plan::Call(
+            ops::BOTS_LIST,
+            with(json!({}), scanned, "project", "project"),
+        )),
+        ["show", bot] => Ok(Plan::Call(
+            ops::BOTS_GET,
+            json!({"bot": bot, "project": project(scanned)?}),
+        )),
+        ["triggers", bot] => Ok(Plan::Call(
+            ops::BOTS_TRIGGERS,
+            json!({"bot": bot, "project": project(scanned)?}),
+        )),
+        ["runs"] | ["runs", _] => {
+            let mut args = with(json!({}), scanned, "project", "project");
+            if let ["runs", bot] = words.as_slice() {
+                args["bot"] = json!(bot);
+            }
+            if let Some(limit) = number(scanned, "limit")? {
+                args["limit"] = json!(limit);
+            }
+            Ok(Plan::Call(ops::BOTS_RUNS, args))
+        }
+        ["templates"] => Ok(Plan::Call(ops::BOTS_TEMPLATES, json!({}))),
+        ["stop", "all"] => Ok(Plan::Call(ops::BOTS_STOP, json!({"all": true}))),
+        ["stop"] => Ok(Plan::Call(
+            ops::BOTS_STOP,
+            json!({"project": project(scanned)?}),
+        )),
+        ["propose", template] | ["install", template] => propose(scanned, template),
+        ["trigger", "add", bot] => trigger_add(scanned, bot, false),
+        ["trigger", "add", bot, "manual"] => trigger_add(scanned, bot, true),
+        ["level", level] => {
+            let mut args = json!({"level": level, "project": project(scanned)?});
+            args = with(args, scanned, "bot", "bot");
+            Ok(Plan::Call(ops::BOTS_LEVEL_SET, args))
+        }
+        ["trigger", "remove", id] => Ok(Plan::Call(ops::BOTS_TRIGGER_REMOVE, json!({"id": id}))),
+        _ => Err(usage()),
+    }
+}
+
+pub fn done_line(reply: &Value) -> String {
+    let template = reply
+        .pointer("/request/change/apply/args/template")
+        .and_then(Value::as_str)
+        .unwrap_or("bots");
+    format!("Done: set up {template} (the user said yes).")
+}
+
+pub(crate) fn run_plan(
+    raw: &[String],
+    usage: &str,
+    own: &[&str],
+    plan: impl Fn(&Scanned) -> Result<Plan, String>,
+) -> i32 {
+    let json = contract::wants_json(raw);
+    let scanned = match scan(raw, usage, own) {
+        Ok(s) => s,
+        Err(m) if m == usage && raw.iter().any(|a| a == "--help" || a == "-h") => {
+            println!("{m}");
+            return contract::OK;
+        }
+        Err(m) => return Failure::usage(m).report(json),
+    };
+    match plan(&scanned) {
+        Ok(Plan::Call(op, args)) => crate::machines_cli::read(&scanned, op, args),
+        Ok(Plan::Card(op, body)) => through_card(op, body, &scanned, usage, |reply, _| {
+            done_line(reply.get("request").unwrap_or(reply))
+        }),
+        Err(m) => Failure::usage(m).report(json),
+    }
+}
+
+pub fn run(args: &[String]) -> i32 {
+    let own = own();
+    run_plan(args, USAGE, &own, plan)
+}
+
+#[cfg(test)]
+#[path = "bots_cli_tests.rs"]
+mod tests;

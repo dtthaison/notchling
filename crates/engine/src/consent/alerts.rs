@@ -1,5 +1,5 @@
 use super::kinds::{
-    ACCOUNT, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
+    ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
     SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
 };
 use super::model::Consent;
@@ -15,7 +15,7 @@ pub fn alert_actions(row: &Consent) -> Vec<AlertAction> {
         SETTING | SESSION_STOP | JOB_STOP => vec![Allow, Deny, Change],
         SWITCH if BANNER_SWITCHES.contains(&row.target.as_str()) => vec![Allow, Deny, Change],
         SWITCH | SESSION | DISPATCH | JOB | MODEL | UPDATE | ACCOUNT | MACHINE | INSTALL
-        | COST_PROFILE | CLUSTER => vec![Deny, Open, Change],
+        | COST_PROFILE | CLUSTER | BOT_CHANGE => vec![Deny, Open, Change],
         SECRET_REQUEST => vec![OpenForm, Cancel, Change],
         _ => Vec::new(),
     }
