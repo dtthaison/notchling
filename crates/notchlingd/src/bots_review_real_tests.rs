@@ -134,31 +134,71 @@ fn the_review_pick_is_kept_for_the_ttl_and_resolved_again_after() {
 }
 
 #[test]
-fn every_run_gets_its_own_prompt_file_outside_the_agy_folder() {
+fn every_run_gets_its_own_fresh_private_folder_that_is_removed_after() {
     let root = temp_dir();
     let r = reviewer(&root);
-    let (empty, prompts) = r.folders_ready().expect("folders");
-    assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
-    assert!(!prompts.starts_with(&empty));
-    let first = r.prompt_path(&prompts);
-    let second = r.prompt_path(&prompts);
-    assert_ne!(first, second);
-    assert_eq!(first.parent(), Some(prompts.as_path()));
+    let first = r.run_dir().expect("first");
+    let second = r.run_dir().expect("second");
+    assert_ne!(first.empty(), second.empty());
+    assert!(std::fs::read_dir(first.empty()).unwrap().next().is_none());
+    assert!(!first.prompt().starts_with(first.empty()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [first.empty(), first.empty().parent().unwrap().to_path_buf()] {
+            let mode = std::fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    }
+    let gone = first.empty();
+    drop(first);
+    assert!(!gone.exists());
+    assert!(second.empty().exists());
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
-fn a_finished_run_leaves_no_prompt_behind() {
+fn a_run_folder_that_already_exists_is_never_used() {
+    let root = temp_dir();
+    let base = root.join("work");
+    let planted = base.join("fixed-name");
+    std::fs::create_dir_all(&planted).unwrap();
+    assert!(RunDir::create(&base, "fixed-name").is_none());
+    assert!(planted.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_base_folder_that_is_a_link_is_refused_and_one_too_open_is_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp_dir();
+    let real = root.join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(RunDir::create(&link, "x").is_none());
+    let open = root.join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let made = RunDir::create(&open, "x").expect("owned");
+    let mode = std::fs::metadata(&open).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    drop(made);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_finished_run_leaves_nothing_behind() {
     let root = temp_dir();
     let r = reviewer(&root);
-    let stop = Arc::new(AtomicBool::new(false));
-    assert_eq!(r.pick(&stop), None);
     *r.pick.lock().unwrap() = Some((Instant::now(), Some(agy_pick())));
     let cancel = CancelToken::new();
     assert_eq!(r.review(&request(), &cancel), Err(ReviewError::Failed));
-    let (empty, prompts) = r.folders_ready().expect("folders");
-    assert!(std::fs::read_dir(&prompts).unwrap().next().is_none());
-    assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+    assert!(std::fs::read_dir(root.join("work"))
+        .unwrap()
+        .next()
+        .is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -171,4 +211,25 @@ fn without_an_antigravity_pick_the_review_does_not_start() {
         Err(ReviewError::NoPick)
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn said(reply: &str) -> String {
+    serde_json::json!({"reply": reply, "error": null}).to_string()
+}
+
+#[test]
+fn an_antigravity_quota_wall_in_the_reply_parks_the_run_for_an_hour_and_saves_nothing() {
+    let wall = "Individual quota reached. Resets in 134h";
+    assert_eq!(
+        interpret(&said(wall), "m".into(), 5_000),
+        Err(ReviewError::Limit {
+            resets_at: 5_000 + DEFAULT_WAIT_MS
+        })
+    );
+    assert_eq!(
+        interpret(&said("not json at all"), "m".into(), 5_000),
+        Err(ReviewError::Unparsable)
+    );
+    let good = said(r#"{"verdict":"merge","findings":[]}"#);
+    assert!(interpret(&good, "m".into(), 5_000).is_ok());
 }

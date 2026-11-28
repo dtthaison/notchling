@@ -218,7 +218,7 @@ fn propose_stores_the_schedule_as_expr_and_tz() {
 }
 
 #[test]
-fn install_adds_the_reviewer_triggers_a_read_only_grant_and_does_it_once() {
+fn install_adds_the_reviewer_triggers_a_grant_with_no_tools_and_does_it_once() {
     let r = rig("install-defaults", true);
     r.install("maintainer", "p");
     r.install("maintainer", "p");
@@ -230,8 +230,8 @@ fn install_adds_the_reviewer_triggers_a_read_only_grant_and_does_it_once() {
     let grants = r.store.live_grants("reviewer", "p", 0).unwrap();
     assert_eq!(grants.len(), 1);
     let grant = &grants[0];
-    assert!(grant.commands.is_empty() && grant.paths.is_empty() && grant.network.is_empty());
-    assert_eq!(grant.tools, vec!["Read", "Grep", "Glob"]);
+    assert!(grant.tools.is_empty() && grant.commands.is_empty());
+    assert!(grant.paths.is_empty() && grant.network.is_empty());
     assert_eq!(grant.expires_at, 1_000_000 + 14 * 86_400_000);
 }
 

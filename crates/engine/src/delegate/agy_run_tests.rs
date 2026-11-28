@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const RECORDING: &str = include_str!("../../tests/fixtures/notchling/acp-agy.jsonl");
+const READ_RECORDING: &str = include_str!("../../tests/fixtures/notchling/acp-agy-read.jsonl");
 
 fn config() -> Value {
     config_for(
@@ -645,7 +646,11 @@ fn the_timeout_also_ends_the_wait_for_subagents() {
 }
 
 fn recorded() -> Responder {
-    let replay = replaying(RECORDING);
+    recorded_of(RECORDING)
+}
+
+fn recorded_of(recording: &str) -> Responder {
+    let replay = replaying(recording);
     Arc::new(move |m: &Value, h: &FakeHandle| {
         if m.get("method").and_then(Value::as_str) == Some("session/set_config_option") {
             answer(h, m, json!({}));
@@ -807,4 +812,48 @@ fn now_ms() -> i64 {
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64
+}
+
+#[test]
+fn with_tools_off_the_first_tool_call_cancels_the_run_and_gives_no_reply() {
+    let mut rig = rig_with(recorded_of(READ_RECORDING));
+    rig.deps.tools_off = true;
+    let mut options = rig.options(Tool::Agy, "Review");
+    options.session = Some("d67413c2-a0f3-4381-8a8e-e98b541d6d76".into());
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some(TOOLS_OFF_ERROR),
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.reply, "");
+    assert!(!outcome.timed_out);
+    let h = rig.agy.spawned().remove(0);
+    assert_eq!(h.requests("session/cancel").len(), 1);
+
+    let open = rig_with(recorded_of(READ_RECORDING));
+    let mut options = open.options(Tool::Agy, "Review");
+    options.session = Some("d67413c2-a0f3-4381-8a8e-e98b541d6d76".into());
+    let (outcome, _) = run_it(&open, &options);
+    assert_eq!(outcome.error, None, "{outcome:?}");
+    assert_eq!(outcome.reply, "ok");
+}
+
+#[test]
+fn tools_off_never_asks_for_accept_edits_even_with_write() {
+    let mut rig = rig_with(agent(plain_text_turn()));
+    rig.deps.tools_off = true;
+    let mut options = rig.options(Tool::Agy, "x");
+    options.write = true;
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(outcome.error, None, "{outcome:?}");
+    let h = rig.agy.spawned().remove(0);
+    assert!(!set_options(&h).iter().any(|(id, _)| id == "mode"));
+}
+
+fn plain_text_turn() -> OnPrompt {
+    Arc::new(|h, m| {
+        chunk(h, "{}");
+        answer(h, m, json!({"stopReason": "end_turn"}));
+    })
 }

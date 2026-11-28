@@ -122,7 +122,7 @@ fn process_failures_become_errors() {
     runner.on(|_| true, CommandResult::new(NOT_FOUND, "", "no gh"));
     assert_eq!(
         cli(&runner).issue(&repo(), 1, None),
-        Err(Error::Unavailable("gh not found"))
+        Err(Error::Unavailable(GH_NOT_FOUND))
     );
     let runner = Arc::new(ScriptedRunner::new());
     runner.on(
@@ -180,4 +180,19 @@ fn gh_is_found_in_the_first_tool_folder_that_holds_it_not_on_the_path() {
     api.open_pulls(&repo(), None).unwrap();
     assert_eq!(first(&runner).argv[0], format!("{folder}/gh"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_gh_installed_after_the_start_is_found_on_the_next_call() {
+    let dir = std::env::temp_dir().join(format!("nl-gh-late-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let folder = dir.to_string_lossy().into_owned();
+    let runner = Arc::new(ScriptedRunner::new());
+    let transport = GhTransport::with_folders(runner, &[folder.as_str()]);
+    let request = Request::new("repos/o/r/pulls".into(), "application/json");
+    assert_eq!(transport.argv(&request)[0], "/usr/bin/gh");
+    std::fs::write(dir.join("gh"), "").unwrap();
+    assert_eq!(transport.argv(&request)[0], format!("{folder}/gh"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,5 +1,7 @@
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use crate::bots_review_ports::{ReviewError, ReviewRequest, Reviewer};
+use crate::bots_review_ports::{
+    NoSetupNotices, ReviewError, ReviewRequest, Reviewer, Setup, SetupNotices,
+};
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::review::{
     changed_lines, failed_report, report, too_large_report, Findings, ReportInput, Severity,
@@ -8,7 +10,7 @@ use notchling_engine::bots::review::{
 use notchling_engine::bots::review_state::{Poll, ReviewRow};
 use notchling_engine::bots::templates::HEADS_RECIPE;
 use notchling_engine::bots::Instance;
-use notchling_engine::github::{Error, Etag, GitHub, Page, PollState, Pull, Repo};
+use notchling_engine::github::{Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -20,6 +22,7 @@ pub const REVIEW_DAILY_CAP: u32 = 40;
 const QUOTA_KIND: &str = "review.model";
 pub const TOOL: &str = "agy";
 const MAX_TRACKED: usize = 2000;
+const DAY_MS: i64 = 86_400_000;
 const VERDICT_FAILED: &str = "failed";
 const VERDICT_TOO_LARGE: &str = "too_large";
 
@@ -29,12 +32,14 @@ type Key = (String, String, u64, String);
 struct Tally {
     claimed: HashSet<Key>,
     attempts: HashMap<Key, u32>,
+    told: HashSet<(Setup, i64)>,
 }
 
 pub struct ReviewHeads {
     github: Arc<dyn GitHub>,
     reviewer: Arc<dyn Reviewer>,
     outputs: Arc<OutputStore>,
+    notices: Arc<dyn SetupNotices>,
     tally: Mutex<Tally>,
 }
 
@@ -59,7 +64,20 @@ impl ReviewHeads {
             github,
             reviewer,
             outputs,
+            notices: Arc::new(NoSetupNotices),
             tally: Mutex::new(Tally::default()),
+        }
+    }
+
+    pub fn with_notices(mut self, notices: Arc<dyn SetupNotices>) -> ReviewHeads {
+        self.notices = notices;
+        self
+    }
+
+    fn missing(&self, what: Setup, now: i64) {
+        let day = now.div_euclid(DAY_MS);
+        if self.tally().told.insert((what, day)) {
+            self.notices.missing(what, day);
         }
     }
 
@@ -328,6 +346,10 @@ impl Recipe for ReviewHeads {
         let Ok(repo) = Repo::parse(&mapped.repo) else {
             return RecipeOutcome::Blocked;
         };
+        if !self.reviewer.ready() {
+            self.missing(Setup::NoPick, ctx.clock.now_ms());
+            return RecipeOutcome::Blocked;
+        }
         let Ok(saved) = ctx.store.poll(BOT, &project) else {
             return RecipeOutcome::Failed;
         };
@@ -335,6 +357,10 @@ impl Recipe for ReviewHeads {
         let page = match self.github.open_pulls(&repo, sent.as_ref()) {
             Ok(Page::NotModified { .. }) => return RecipeOutcome::Pass,
             Ok(page) => page,
+            Err(Error::Unavailable(GH_NOT_FOUND)) => {
+                self.missing(Setup::NoGh, ctx.clock.now_ms());
+                return RecipeOutcome::Blocked;
+            }
             Err(_) => return RecipeOutcome::Failed,
         };
         let fresh_etag = page.etag().map(|e| e.as_str().to_string());
