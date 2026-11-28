@@ -379,20 +379,8 @@ pub mod bots {
         crate::format(Text(65), &[Arg::Str(findings), Arg::Str(high), Arg::Str(medium), Arg::Str(low), Arg::Str(large)])
     }
 
-    pub const REVIEW_DIGEST_NOT_USEFUL: Text = Text(66);
-
-    pub fn review_digest_not_useful() -> &'static str {
-        REVIEW_DIGEST_NOT_USEFUL.get()
-    }
-
     pub fn review_digest_title(count: impl Into<Num>) -> String {
-        crate::format(Text(67), &[Arg::Num(count.into())])
-    }
-
-    pub const REVIEW_DIGEST_USEFUL: Text = Text(68);
-
-    pub fn review_digest_useful() -> &'static str {
-        REVIEW_DIGEST_USEFUL.get()
+        crate::format(Text(66), &[Arg::Num(count.into())])
     }
 }
 
@@ -400,3506 +388,3506 @@ pub mod chat {
     use crate::{Arg, Num, Text};
 
     pub fn account_lane(label: &str) -> String {
-        crate::format(Text(69), &[Arg::Str(label)])
+        crate::format(Text(67), &[Arg::Str(label)])
     }
 
-    pub const ACCOUNTS_TIP: Text = Text(70);
+    pub const ACCOUNTS_TIP: Text = Text(68);
 
     pub fn accounts_tip() -> &'static str {
         ACCOUNTS_TIP.get()
     }
 
     pub fn activity_shells(shells: &str) -> String {
-        crate::format(Text(71), &[Arg::Str(shells)])
+        crate::format(Text(69), &[Arg::Str(shells)])
     }
 
-    pub const ADD_ACCOUNT: Text = Text(72);
+    pub const ADD_ACCOUNT: Text = Text(70);
 
     pub fn add_account() -> &'static str {
         ADD_ACCOUNT.get()
     }
 
-    pub const ADD_FILES: Text = Text(73);
+    pub const ADD_FILES: Text = Text(71);
 
     pub fn add_files() -> &'static str {
         ADD_FILES.get()
     }
 
-    pub const ADD_FOLDER: Text = Text(74);
+    pub const ADD_FOLDER: Text = Text(72);
 
     pub fn add_folder() -> &'static str {
         ADD_FOLDER.get()
     }
 
-    pub const AGY_BUSY: Text = Text(75);
+    pub const AGY_BUSY: Text = Text(73);
 
     pub fn agy_busy() -> &'static str {
         AGY_BUSY.get()
     }
 
-    pub const AGY_LOADING: Text = Text(76);
+    pub const AGY_LOADING: Text = Text(74);
 
     pub fn agy_loading() -> &'static str {
         AGY_LOADING.get()
     }
 
-    pub const AGY_NOT_STARTED: Text = Text(77);
+    pub const AGY_NOT_STARTED: Text = Text(75);
 
     pub fn agy_not_started() -> &'static str {
         AGY_NOT_STARTED.get()
     }
 
-    pub const AGY_OPENING: Text = Text(78);
+    pub const AGY_OPENING: Text = Text(76);
 
     pub fn agy_opening() -> &'static str {
         AGY_OPENING.get()
     }
 
     pub fn agy_option_tip(name: &str) -> String {
-        crate::format(Text(79), &[Arg::Str(name)])
+        crate::format(Text(77), &[Arg::Str(name)])
     }
 
-    pub const AGY_THROUGH_DAEMON: Text = Text(80);
+    pub const AGY_THROUGH_DAEMON: Text = Text(78);
 
     pub fn agy_through_daemon() -> &'static str {
         AGY_THROUGH_DAEMON.get()
     }
 
-    pub const ALLOW: Text = Text(81);
+    pub const ALLOW: Text = Text(79);
 
     pub fn allow() -> &'static str {
         ALLOW.get()
     }
 
-    pub const ALLOW_ALWAYS: Text = Text(82);
+    pub const ALLOW_ALWAYS: Text = Text(80);
 
     pub fn allow_always() -> &'static str {
         ALLOW_ALWAYS.get()
     }
 
-    pub const ALLOW_ALWAYS_NOTE: Text = Text(83);
+    pub const ALLOW_ALWAYS_NOTE: Text = Text(81);
 
     pub fn allow_always_note() -> &'static str {
         ALLOW_ALWAYS_NOTE.get()
     }
 
-    pub const ALLOW_THIS_TIME: Text = Text(84);
+    pub const ALLOW_THIS_TIME: Text = Text(82);
 
     pub fn allow_this_time() -> &'static str {
         ALLOW_THIS_TIME.get()
     }
 
-    pub const ALLOWED: Text = Text(85);
+    pub const ALLOWED: Text = Text(83);
 
     pub fn allowed() -> &'static str {
         ALLOWED.get()
     }
 
-    pub const ALLOWED_ALWAYS: Text = Text(86);
+    pub const ALLOWED_ALWAYS: Text = Text(84);
 
     pub fn allowed_always() -> &'static str {
         ALLOWED_ALWAYS.get()
     }
 
-    pub const ALLOWING: Text = Text(87);
+    pub const ALLOWING: Text = Text(85);
 
     pub fn allowing() -> &'static str {
         ALLOWING.get()
     }
 
-    pub const ALLOWING_ALWAYS: Text = Text(88);
+    pub const ALLOWING_ALWAYS: Text = Text(86);
 
     pub fn allowing_always() -> &'static str {
         ALLOWING_ALWAYS.get()
     }
 
-    pub const ALLOWING_ALWAYS_TYPING: Text = Text(89);
+    pub const ALLOWING_ALWAYS_TYPING: Text = Text(87);
 
     pub fn allowing_always_typing() -> &'static str {
         ALLOWING_ALWAYS_TYPING.get()
     }
 
-    pub const ALLOWING_TYPING: Text = Text(90);
+    pub const ALLOWING_TYPING: Text = Text(88);
 
     pub fn allowing_typing() -> &'static str {
         ALLOWING_TYPING.get()
     }
 
     pub fn already_answered(tool: &str) -> String {
-        crate::format(Text(91), &[Arg::Str(tool)])
+        crate::format(Text(89), &[Arg::Str(tool)])
     }
 
     pub fn already_answered_subject(tool: &str, subject: &str) -> String {
-        crate::format(Text(92), &[Arg::Str(tool), Arg::Str(subject)])
+        crate::format(Text(90), &[Arg::Str(tool), Arg::Str(subject)])
     }
 
-    pub const ANSWER_ABOVE: Text = Text(93);
+    pub const ANSWER_ABOVE: Text = Text(91);
 
     pub fn answer_above() -> &'static str {
         ANSWER_ABOVE.get()
     }
 
-    pub const ANTIGRAVITY_ACCOUNT_TIP: Text = Text(94);
+    pub const ANTIGRAVITY_ACCOUNT_TIP: Text = Text(92);
 
     pub fn antigravity_account_tip() -> &'static str {
         ANTIGRAVITY_ACCOUNT_TIP.get()
     }
 
-    pub const ANTIGRAVITY_DRAFT_NOTE: Text = Text(95);
+    pub const ANTIGRAVITY_DRAFT_NOTE: Text = Text(93);
 
     pub fn antigravity_draft_note() -> &'static str {
         ANTIGRAVITY_DRAFT_NOTE.get()
     }
 
-    pub const ANTIGRAVITY_DRAFT_PLACEHOLDER: Text = Text(96);
+    pub const ANTIGRAVITY_DRAFT_PLACEHOLDER: Text = Text(94);
 
     pub fn antigravity_draft_placeholder() -> &'static str {
         ANTIGRAVITY_DRAFT_PLACEHOLDER.get()
     }
 
-    pub const ANTIGRAVITY_MISSING: Text = Text(97);
+    pub const ANTIGRAVITY_MISSING: Text = Text(95);
 
     pub fn antigravity_missing() -> &'static str {
         ANTIGRAVITY_MISSING.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_MISSING: Text = Text(98);
+    pub const ANTIGRAVITY_REMOTE_MISSING: Text = Text(96);
 
     pub fn antigravity_remote_missing() -> &'static str {
         ANTIGRAVITY_REMOTE_MISSING.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_NOTE: Text = Text(99);
+    pub const ANTIGRAVITY_REMOTE_NOTE: Text = Text(97);
 
     pub fn antigravity_remote_note() -> &'static str {
         ANTIGRAVITY_REMOTE_NOTE.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_PLACEHOLDER: Text = Text(100);
+    pub const ANTIGRAVITY_REMOTE_PLACEHOLDER: Text = Text(98);
 
     pub fn antigravity_remote_placeholder() -> &'static str {
         ANTIGRAVITY_REMOTE_PLACEHOLDER.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_SEND_TIP: Text = Text(101);
+    pub const ANTIGRAVITY_REMOTE_SEND_TIP: Text = Text(99);
 
     pub fn antigravity_remote_send_tip() -> &'static str {
         ANTIGRAVITY_REMOTE_SEND_TIP.get()
     }
 
-    pub const ANTIGRAVITY_SEND_TIP: Text = Text(102);
+    pub const ANTIGRAVITY_SEND_TIP: Text = Text(100);
 
     pub fn antigravity_send_tip() -> &'static str {
         ANTIGRAVITY_SEND_TIP.get()
     }
 
-    pub const ASK_ALREADY: Text = Text(103);
+    pub const ASK_ALREADY: Text = Text(101);
 
     pub fn ask_already() -> &'static str {
         ASK_ALREADY.get()
     }
 
     pub fn ask_already_by(by: &str) -> String {
-        crate::format(Text(104), &[Arg::Str(by)])
+        crate::format(Text(102), &[Arg::Str(by)])
     }
 
-    pub const ASK_ANSWERED: Text = Text(105);
+    pub const ASK_ANSWERED: Text = Text(103);
 
     pub fn ask_answered() -> &'static str {
         ASK_ANSWERED.get()
     }
 
     pub fn ask_answered_by(by: &str) -> String {
-        crate::format(Text(106), &[Arg::Str(by)])
+        crate::format(Text(104), &[Arg::Str(by)])
     }
 
     pub fn ask_answered_with(by: &str, answer: &str) -> String {
-        crate::format(Text(107), &[Arg::Str(by), Arg::Str(answer)])
+        crate::format(Text(105), &[Arg::Str(by), Arg::Str(answer)])
     }
 
-    pub const ASK_ANTIGRAVITY: Text = Text(108);
+    pub const ASK_ANTIGRAVITY: Text = Text(106);
 
     pub fn ask_antigravity() -> &'static str {
         ASK_ANTIGRAVITY.get()
     }
 
-    pub const ASK_BY_MAC: Text = Text(109);
+    pub const ASK_BY_MAC: Text = Text(107);
 
     pub fn ask_by_mac() -> &'static str {
         ASK_BY_MAC.get()
     }
 
-    pub const ASK_BY_MAIN: Text = Text(110);
+    pub const ASK_BY_MAIN: Text = Text(108);
 
     pub fn ask_by_main() -> &'static str {
         ASK_BY_MAIN.get()
     }
 
-    pub const ASK_BY_PHONE: Text = Text(111);
+    pub const ASK_BY_PHONE: Text = Text(109);
 
     pub fn ask_by_phone() -> &'static str {
         ASK_BY_PHONE.get()
     }
 
-    pub const ASK_CODEX: Text = Text(112);
+    pub const ASK_CODEX: Text = Text(110);
 
     pub fn ask_codex() -> &'static str {
         ASK_CODEX.get()
     }
 
-    pub const ASK_DISMISS: Text = Text(113);
+    pub const ASK_DISMISS: Text = Text(111);
 
     pub fn ask_dismiss() -> &'static str {
         ASK_DISMISS.get()
     }
 
-    pub const ASK_DISMISSED: Text = Text(114);
+    pub const ASK_DISMISSED: Text = Text(112);
 
     pub fn ask_dismissed() -> &'static str {
         ASK_DISMISSED.get()
     }
 
-    pub const ASK_EXPIRED: Text = Text(115);
+    pub const ASK_EXPIRED: Text = Text(113);
 
     pub fn ask_expired() -> &'static str {
         ASK_EXPIRED.get()
     }
 
-    pub const ASK_GONE: Text = Text(116);
+    pub const ASK_GONE: Text = Text(114);
 
     pub fn ask_gone() -> &'static str {
         ASK_GONE.get()
     }
 
     pub fn ask_join(head: &str, tail: &str) -> String {
-        crate::format(Text(117), &[Arg::Str(head), Arg::Str(tail)])
+        crate::format(Text(115), &[Arg::Str(head), Arg::Str(tail)])
     }
 
-    pub const ASK_MAIN: Text = Text(118);
+    pub const ASK_MAIN: Text = Text(116);
 
     pub fn ask_main() -> &'static str {
         ASK_MAIN.get()
     }
 
-    pub const ASK_SEND: Text = Text(119);
+    pub const ASK_SEND: Text = Text(117);
 
     pub fn ask_send() -> &'static str {
         ASK_SEND.get()
     }
 
-    pub const ASK_SUBAGENT: Text = Text(120);
+    pub const ASK_SUBAGENT: Text = Text(118);
 
     pub fn ask_subagent() -> &'static str {
         ASK_SUBAGENT.get()
     }
 
-    pub const ASK_TYPE_ANSWER: Text = Text(121);
+    pub const ASK_TYPE_ANSWER: Text = Text(119);
 
     pub fn ask_type_answer() -> &'static str {
         ASK_TYPE_ANSWER.get()
     }
 
-    pub const ASK_UNKNOWN: Text = Text(122);
+    pub const ASK_UNKNOWN: Text = Text(120);
 
     pub fn ask_unknown() -> &'static str {
         ASK_UNKNOWN.get()
     }
 
     pub fn ask_waited_hours(n: impl Into<Num>) -> String {
-        crate::format(Text(123), &[Arg::Num(n.into())])
+        crate::format(Text(121), &[Arg::Num(n.into())])
     }
 
     pub fn ask_waited_minutes(n: impl Into<Num>) -> String {
-        crate::format(Text(124), &[Arg::Num(n.into())])
+        crate::format(Text(122), &[Arg::Num(n.into())])
     }
 
-    pub const ASK_WAITED_NOW: Text = Text(125);
+    pub const ASK_WAITED_NOW: Text = Text(123);
 
     pub fn ask_waited_now() -> &'static str {
         ASK_WAITED_NOW.get()
     }
 
-    pub const BACK: Text = Text(126);
+    pub const BACK: Text = Text(124);
 
     pub fn back() -> &'static str {
         BACK.get()
     }
 
-    pub const BLOCKED_OPEN: Text = Text(127);
+    pub const BLOCKED_OPEN: Text = Text(125);
 
     pub fn blocked_open() -> &'static str {
         BLOCKED_OPEN.get()
     }
 
     pub fn blocked_strip(title: &str) -> String {
-        crate::format(Text(128), &[Arg::Str(title)])
+        crate::format(Text(126), &[Arg::Str(title)])
     }
 
-    pub const BRANCHES_CANT_READ: Text = Text(129);
+    pub const BRANCHES_CANT_READ: Text = Text(127);
 
     pub fn branches_cant_read() -> &'static str {
         BRANCHES_CANT_READ.get()
     }
 
-    pub const BRANCHES_CHANGES: Text = Text(130);
+    pub const BRANCHES_CHANGES: Text = Text(128);
 
     pub fn branches_changes() -> &'static str {
         BRANCHES_CHANGES.get()
     }
 
-    pub const BRANCHES_DETACHED: Text = Text(131);
+    pub const BRANCHES_DETACHED: Text = Text(129);
 
     pub fn branches_detached() -> &'static str {
         BRANCHES_DETACHED.get()
     }
 
-    pub const BRANCHES_EMPTY: Text = Text(132);
+    pub const BRANCHES_EMPTY: Text = Text(130);
 
     pub fn branches_empty() -> &'static str {
         BRANCHES_EMPTY.get()
     }
 
     pub fn branches_fetched(age: &str) -> String {
-        crate::format(Text(133), &[Arg::Str(age)])
+        crate::format(Text(131), &[Arg::Str(age)])
     }
 
-    pub const BRANCHES_FETCHED_NOW: Text = Text(134);
+    pub const BRANCHES_FETCHED_NOW: Text = Text(132);
 
     pub fn branches_fetched_now() -> &'static str {
         BRANCHES_FETCHED_NOW.get()
     }
 
-    pub const BRANCHES_FILTER: Text = Text(135);
+    pub const BRANCHES_FILTER: Text = Text(133);
 
     pub fn branches_filter() -> &'static str {
         BRANCHES_FILTER.get()
     }
 
-    pub const BRANCHES_GITHUB_ONLY: Text = Text(136);
+    pub const BRANCHES_GITHUB_ONLY: Text = Text(134);
 
     pub fn branches_github_only() -> &'static str {
         BRANCHES_GITHUB_ONLY.get()
     }
 
     pub fn branches_last_commit(age: &str) -> String {
-        crate::format(Text(137), &[Arg::Str(age)])
+        crate::format(Text(135), &[Arg::Str(age)])
     }
 
-    pub const BRANCHES_LAST_COMMIT_NOW: Text = Text(138);
+    pub const BRANCHES_LAST_COMMIT_NOW: Text = Text(136);
 
     pub fn branches_last_commit_now() -> &'static str {
         BRANCHES_LAST_COMMIT_NOW.get()
     }
 
     pub fn branches_last_commit_now_subject(subject: &str) -> String {
-        crate::format(Text(139), &[Arg::Str(subject)])
+        crate::format(Text(137), &[Arg::Str(subject)])
     }
 
     pub fn branches_last_commit_subject(age: &str, subject: &str) -> String {
-        crate::format(Text(140), &[Arg::Str(age), Arg::Str(subject)])
+        crate::format(Text(138), &[Arg::Str(age), Arg::Str(subject)])
     }
 
-    pub const BRANCHES_LOCAL: Text = Text(141);
+    pub const BRANCHES_LOCAL: Text = Text(139);
 
     pub fn branches_local() -> &'static str {
         BRANCHES_LOCAL.get()
     }
 
-    pub const BRANCHES_MAIN_CHECKOUT: Text = Text(142);
+    pub const BRANCHES_MAIN_CHECKOUT: Text = Text(140);
 
     pub fn branches_main_checkout() -> &'static str {
         BRANCHES_MAIN_CHECKOUT.get()
     }
 
     pub fn branches_merged_into(base: &str) -> String {
-        crate::format(Text(143), &[Arg::Str(base)])
+        crate::format(Text(141), &[Arg::Str(base)])
     }
 
-    pub const BRANCHES_NEVER_FETCHED: Text = Text(144);
+    pub const BRANCHES_NEVER_FETCHED: Text = Text(142);
 
     pub fn branches_never_fetched() -> &'static str {
         BRANCHES_NEVER_FETCHED.get()
     }
 
-    pub const BRANCHES_NO_MATCH: Text = Text(145);
+    pub const BRANCHES_NO_MATCH: Text = Text(143);
 
     pub fn branches_no_match() -> &'static str {
         BRANCHES_NO_MATCH.get()
     }
 
-    pub const BRANCHES_NO_OTHER_WORKTREES: Text = Text(146);
+    pub const BRANCHES_NO_OTHER_WORKTREES: Text = Text(144);
 
     pub fn branches_no_other_worktrees() -> &'static str {
         BRANCHES_NO_OTHER_WORKTREES.get()
     }
 
-    pub const BRANCHES_NO_WORKTREE: Text = Text(147);
+    pub const BRANCHES_NO_WORKTREE: Text = Text(145);
 
     pub fn branches_no_worktree() -> &'static str {
         BRANCHES_NO_WORKTREE.get()
     }
 
-    pub const BRANCHES_NOT_MERGED: Text = Text(148);
+    pub const BRANCHES_NOT_MERGED: Text = Text(146);
 
     pub fn branches_not_merged() -> &'static str {
         BRANCHES_NOT_MERGED.get()
     }
 
-    pub const BRANCHES_OPEN_SESSION: Text = Text(149);
+    pub const BRANCHES_OPEN_SESSION: Text = Text(147);
 
     pub fn branches_open_session() -> &'static str {
         BRANCHES_OPEN_SESSION.get()
     }
 
-    pub const BRANCHES_READING: Text = Text(150);
+    pub const BRANCHES_READING: Text = Text(148);
 
     pub fn branches_reading() -> &'static str {
         BRANCHES_READING.get()
     }
 
     pub fn branches_remote_only(remote: &str) -> String {
-        crate::format(Text(151), &[Arg::Str(remote)])
+        crate::format(Text(149), &[Arg::Str(remote)])
     }
 
     pub fn branches_session(name: &str, state: &str) -> String {
-        crate::format(Text(152), &[Arg::Str(name), Arg::Str(state)])
+        crate::format(Text(150), &[Arg::Str(name), Arg::Str(state)])
     }
 
-    pub const BRANCHES_STATE_IDLE: Text = Text(153);
+    pub const BRANCHES_STATE_IDLE: Text = Text(151);
 
     pub fn branches_state_idle() -> &'static str {
         BRANCHES_STATE_IDLE.get()
     }
 
-    pub const BRANCHES_STATE_RUNNING: Text = Text(154);
+    pub const BRANCHES_STATE_RUNNING: Text = Text(152);
 
     pub fn branches_state_running() -> &'static str {
         BRANCHES_STATE_RUNNING.get()
     }
 
     pub fn branches_tab_count(tab: &str, count: &str) -> String {
-        crate::format(Text(155), &[Arg::Str(tab), Arg::Str(count)])
+        crate::format(Text(153), &[Arg::Str(tab), Arg::Str(count)])
     }
 
-    pub const BRANCHES_TAB_MERGED: Text = Text(156);
+    pub const BRANCHES_TAB_MERGED: Text = Text(154);
 
     pub fn branches_tab_merged() -> &'static str {
         BRANCHES_TAB_MERGED.get()
     }
 
-    pub const BRANCHES_TAB_NOT_MERGED: Text = Text(157);
+    pub const BRANCHES_TAB_NOT_MERGED: Text = Text(155);
 
     pub fn branches_tab_not_merged() -> &'static str {
         BRANCHES_TAB_NOT_MERGED.get()
     }
 
-    pub const BRANCHES_TAB_WORKING: Text = Text(158);
+    pub const BRANCHES_TAB_WORKING: Text = Text(156);
 
     pub fn branches_tab_working() -> &'static str {
         BRANCHES_TAB_WORKING.get()
     }
 
-    pub const BRANCHES_TITLE: Text = Text(159);
+    pub const BRANCHES_TITLE: Text = Text(157);
 
     pub fn branches_title() -> &'static str {
         BRANCHES_TITLE.get()
     }
 
-    pub const BRANCHES_TRUNCATED: Text = Text(160);
+    pub const BRANCHES_TRUNCATED: Text = Text(158);
 
     pub fn branches_truncated() -> &'static str {
         BRANCHES_TRUNCATED.get()
     }
 
-    pub const BRANCHES_WORKTREES: Text = Text(161);
+    pub const BRANCHES_WORKTREES: Text = Text(159);
 
     pub fn branches_worktrees() -> &'static str {
         BRANCHES_WORKTREES.get()
     }
 
     pub fn browser_batch(count: impl Into<Num>) -> String {
-        crate::format(Text(162), &[Arg::Num(count.into())])
+        crate::format(Text(160), &[Arg::Num(count.into())])
     }
 
-    pub const BROWSER_CLICK: Text = Text(163);
+    pub const BROWSER_CLICK: Text = Text(161);
 
     pub fn browser_click() -> &'static str {
         BROWSER_CLICK.get()
     }
 
     pub fn browser_click_what(what: &str) -> String {
-        crate::format(Text(164), &[Arg::Str(what)])
+        crate::format(Text(162), &[Arg::Str(what)])
     }
 
-    pub const BROWSER_CLOSE_TAB: Text = Text(165);
+    pub const BROWSER_CLOSE_TAB: Text = Text(163);
 
     pub fn browser_close_tab() -> &'static str {
         BROWSER_CLOSE_TAB.get()
     }
 
-    pub const BROWSER_CONSOLE: Text = Text(166);
+    pub const BROWSER_CONSOLE: Text = Text(164);
 
     pub fn browser_console() -> &'static str {
         BROWSER_CONSOLE.get()
     }
 
     pub fn browser_console_errors(count: impl Into<Num>) -> String {
-        crate::format(Text(167), &[Arg::Num(count.into())])
+        crate::format(Text(165), &[Arg::Num(count.into())])
     }
 
-    pub const BROWSER_DENIED: Text = Text(168);
+    pub const BROWSER_DENIED: Text = Text(166);
 
     pub fn browser_denied() -> &'static str {
         BROWSER_DENIED.get()
     }
 
-    pub const BROWSER_DENIED_HINT: Text = Text(169);
+    pub const BROWSER_DENIED_HINT: Text = Text(167);
 
     pub fn browser_denied_hint() -> &'static str {
         BROWSER_DENIED_HINT.get()
     }
 
-    pub const BROWSER_DRAG: Text = Text(170);
+    pub const BROWSER_DRAG: Text = Text(168);
 
     pub fn browser_drag() -> &'static str {
         BROWSER_DRAG.get()
     }
 
-    pub const BROWSER_FILL: Text = Text(171);
+    pub const BROWSER_FILL: Text = Text(169);
 
     pub fn browser_fill() -> &'static str {
         BROWSER_FILL.get()
     }
 
     pub fn browser_find(what: &str) -> String {
-        crate::format(Text(172), &[Arg::Str(what)])
+        crate::format(Text(170), &[Arg::Str(what)])
     }
 
-    pub const BROWSER_FIND_NONE: Text = Text(173);
+    pub const BROWSER_FIND_NONE: Text = Text(171);
 
     pub fn browser_find_none() -> &'static str {
         BROWSER_FIND_NONE.get()
     }
 
-    pub const BROWSER_HOVER: Text = Text(174);
+    pub const BROWSER_HOVER: Text = Text(172);
 
     pub fn browser_hover() -> &'static str {
         BROWSER_HOVER.get()
     }
 
     pub fn browser_key(key: &str) -> String {
-        crate::format(Text(175), &[Arg::Str(key)])
+        crate::format(Text(173), &[Arg::Str(key)])
     }
 
-    pub const BROWSER_KEY_NONE: Text = Text(176);
+    pub const BROWSER_KEY_NONE: Text = Text(174);
 
     pub fn browser_key_none() -> &'static str {
         BROWSER_KEY_NONE.get()
     }
 
-    pub const BROWSER_NEEDS_PERMISSION: Text = Text(177);
+    pub const BROWSER_NEEDS_PERMISSION: Text = Text(175);
 
     pub fn browser_needs_permission() -> &'static str {
         BROWSER_NEEDS_PERMISSION.get()
     }
 
-    pub const BROWSER_NEEDS_PERMISSION_HINT: Text = Text(178);
+    pub const BROWSER_NEEDS_PERMISSION_HINT: Text = Text(176);
 
     pub fn browser_needs_permission_hint() -> &'static str {
         BROWSER_NEEDS_PERMISSION_HINT.get()
     }
 
-    pub const BROWSER_NETWORK: Text = Text(179);
+    pub const BROWSER_NETWORK: Text = Text(177);
 
     pub fn browser_network() -> &'static str {
         BROWSER_NETWORK.get()
     }
 
-    pub const BROWSER_NEW_TAB: Text = Text(180);
+    pub const BROWSER_NEW_TAB: Text = Text(178);
 
     pub fn browser_new_tab() -> &'static str {
         BROWSER_NEW_TAB.get()
     }
 
     pub fn browser_new_tab_site(site: &str) -> String {
-        crate::format(Text(181), &[Arg::Str(site)])
+        crate::format(Text(179), &[Arg::Str(site)])
     }
 
-    pub const BROWSER_NOT_CONNECTED: Text = Text(182);
+    pub const BROWSER_NOT_CONNECTED: Text = Text(180);
 
     pub fn browser_not_connected() -> &'static str {
         BROWSER_NOT_CONNECTED.get()
     }
 
-    pub const BROWSER_NOT_CONNECTED_HINT: Text = Text(183);
+    pub const BROWSER_NOT_CONNECTED_HINT: Text = Text(181);
 
     pub fn browser_not_connected_hint() -> &'static str {
         BROWSER_NOT_CONNECTED_HINT.get()
     }
 
     pub fn browser_open(site: &str) -> String {
-        crate::format(Text(184), &[Arg::Str(site)])
+        crate::format(Text(182), &[Arg::Str(site)])
     }
 
-    pub const BROWSER_OPEN_PAGE: Text = Text(185);
+    pub const BROWSER_OPEN_PAGE: Text = Text(183);
 
     pub fn browser_open_page() -> &'static str {
         BROWSER_OPEN_PAGE.get()
     }
 
-    pub const BROWSER_OTHER: Text = Text(186);
+    pub const BROWSER_OTHER: Text = Text(184);
 
     pub fn browser_other() -> &'static str {
         BROWSER_OTHER.get()
     }
 
-    pub const BROWSER_READ_PAGE: Text = Text(187);
+    pub const BROWSER_READ_PAGE: Text = Text(185);
 
     pub fn browser_read_page() -> &'static str {
         BROWSER_READ_PAGE.get()
     }
 
-    pub const BROWSER_READ_TEXT: Text = Text(188);
+    pub const BROWSER_READ_TEXT: Text = Text(186);
 
     pub fn browser_read_text() -> &'static str {
         BROWSER_READ_TEXT.get()
     }
 
-    pub const BROWSER_RECORDING: Text = Text(189);
+    pub const BROWSER_RECORDING: Text = Text(187);
 
     pub fn browser_recording() -> &'static str {
         BROWSER_RECORDING.get()
     }
 
-    pub const BROWSER_RESIZE: Text = Text(190);
+    pub const BROWSER_RESIZE: Text = Text(188);
 
     pub fn browser_resize() -> &'static str {
         BROWSER_RESIZE.get()
     }
 
-    pub const BROWSER_SCREENSHOT: Text = Text(191);
+    pub const BROWSER_SCREENSHOT: Text = Text(189);
 
     pub fn browser_screenshot() -> &'static str {
         BROWSER_SCREENSHOT.get()
     }
 
-    pub const BROWSER_SCRIPT: Text = Text(192);
+    pub const BROWSER_SCRIPT: Text = Text(190);
 
     pub fn browser_script() -> &'static str {
         BROWSER_SCRIPT.get()
     }
 
-    pub const BROWSER_SCROLL: Text = Text(193);
+    pub const BROWSER_SCROLL: Text = Text(191);
 
     pub fn browser_scroll() -> &'static str {
         BROWSER_SCROLL.get()
     }
 
-    pub const BROWSER_SCROLL_DOWN: Text = Text(194);
+    pub const BROWSER_SCROLL_DOWN: Text = Text(192);
 
     pub fn browser_scroll_down() -> &'static str {
         BROWSER_SCROLL_DOWN.get()
     }
 
-    pub const BROWSER_SCROLL_LEFT: Text = Text(195);
+    pub const BROWSER_SCROLL_LEFT: Text = Text(193);
 
     pub fn browser_scroll_left() -> &'static str {
         BROWSER_SCROLL_LEFT.get()
     }
 
-    pub const BROWSER_SCROLL_RIGHT: Text = Text(196);
+    pub const BROWSER_SCROLL_RIGHT: Text = Text(194);
 
     pub fn browser_scroll_right() -> &'static str {
         BROWSER_SCROLL_RIGHT.get()
     }
 
-    pub const BROWSER_SCROLL_UP: Text = Text(197);
+    pub const BROWSER_SCROLL_UP: Text = Text(195);
 
     pub fn browser_scroll_up() -> &'static str {
         BROWSER_SCROLL_UP.get()
     }
 
-    pub const BROWSER_SHORTCUT: Text = Text(198);
+    pub const BROWSER_SHORTCUT: Text = Text(196);
 
     pub fn browser_shortcut() -> &'static str {
         BROWSER_SHORTCUT.get()
     }
 
-    pub const BROWSER_SHOT_MISSING: Text = Text(199);
+    pub const BROWSER_SHOT_MISSING: Text = Text(197);
 
     pub fn browser_shot_missing() -> &'static str {
         BROWSER_SHOT_MISSING.get()
     }
 
-    pub const BROWSER_SWITCH: Text = Text(200);
+    pub const BROWSER_SWITCH: Text = Text(198);
 
     pub fn browser_switch() -> &'static str {
         BROWSER_SWITCH.get()
     }
 
-    pub const BROWSER_TABS: Text = Text(201);
+    pub const BROWSER_TABS: Text = Text(199);
 
     pub fn browser_tabs() -> &'static str {
         BROWSER_TABS.get()
     }
 
-    pub const BROWSER_TYPE: Text = Text(202);
+    pub const BROWSER_TYPE: Text = Text(200);
 
     pub fn browser_type() -> &'static str {
         BROWSER_TYPE.get()
     }
 
     pub fn browser_type_what(what: &str) -> String {
-        crate::format(Text(203), &[Arg::Str(what)])
+        crate::format(Text(201), &[Arg::Str(what)])
     }
 
-    pub const BROWSER_UPLOAD: Text = Text(204);
+    pub const BROWSER_UPLOAD: Text = Text(202);
 
     pub fn browser_upload() -> &'static str {
         BROWSER_UPLOAD.get()
     }
 
-    pub const BROWSER_WAIT: Text = Text(205);
+    pub const BROWSER_WAIT: Text = Text(203);
 
     pub fn browser_wait() -> &'static str {
         BROWSER_WAIT.get()
     }
 
-    pub const BROWSER_ZOOM: Text = Text(206);
+    pub const BROWSER_ZOOM: Text = Text(204);
 
     pub fn browser_zoom() -> &'static str {
         BROWSER_ZOOM.get()
     }
 
-    pub const BUSY_MAY_HAVE_REACHED: Text = Text(207);
+    pub const BUSY_MAY_HAVE_REACHED: Text = Text(205);
 
     pub fn busy_may_have_reached() -> &'static str {
         BUSY_MAY_HAVE_REACHED.get()
     }
 
-    pub const CANCEL: Text = Text(208);
+    pub const CANCEL: Text = Text(206);
 
     pub fn cancel() -> &'static str {
         CANCEL.get()
     }
 
     pub fn change_failed(message: &str) -> String {
-        crate::format(Text(209), &[Arg::Str(message)])
+        crate::format(Text(207), &[Arg::Str(message)])
     }
 
-    pub const CHANGES_CLOSE: Text = Text(210);
+    pub const CHANGES_CLOSE: Text = Text(208);
 
     pub fn changes_close() -> &'static str {
         CHANGES_CLOSE.get()
     }
 
     pub fn changes_committed_only(files: &str) -> String {
-        crate::format(Text(211), &[Arg::Str(files)])
+        crate::format(Text(209), &[Arg::Str(files)])
     }
 
-    pub const CHANGES_COMPARE_AGAINST: Text = Text(212);
+    pub const CHANGES_COMPARE_AGAINST: Text = Text(210);
 
     pub fn changes_compare_against() -> &'static str {
         CHANGES_COMPARE_AGAINST.get()
     }
 
     pub fn changes_file_count(count: impl Into<Num>, text: &str) -> String {
-        crate::format(Text(213), &[Arg::Num(count.into()), Arg::Str(text)])
+        crate::format(Text(211), &[Arg::Num(count.into()), Arg::Str(text)])
     }
 
-    pub const CHANGES_FILTER_PLACEHOLDER: Text = Text(214);
+    pub const CHANGES_FILTER_PLACEHOLDER: Text = Text(212);
 
     pub fn changes_filter_placeholder() -> &'static str {
         CHANGES_FILTER_PLACEHOLDER.get()
     }
 
-    pub const CHANGES_LARGE: Text = Text(215);
+    pub const CHANGES_LARGE: Text = Text(213);
 
     pub fn changes_large() -> &'static str {
         CHANGES_LARGE.get()
     }
 
-    pub const CHANGES_NO_BRANCHES: Text = Text(216);
+    pub const CHANGES_NO_BRANCHES: Text = Text(214);
 
     pub fn changes_no_branches() -> &'static str {
         CHANGES_NO_BRANCHES.get()
     }
 
-    pub const CHANGES_NO_CHANGES_BASE: Text = Text(217);
+    pub const CHANGES_NO_CHANGES_BASE: Text = Text(215);
 
     pub fn changes_no_changes_base() -> &'static str {
         CHANGES_NO_CHANGES_BASE.get()
     }
 
-    pub const CHANGES_NO_MATCH: Text = Text(218);
+    pub const CHANGES_NO_MATCH: Text = Text(216);
 
     pub fn changes_no_match() -> &'static str {
         CHANGES_NO_MATCH.get()
     }
 
-    pub const CHANGES_NONE_TO_SHOW: Text = Text(219);
+    pub const CHANGES_NONE_TO_SHOW: Text = Text(217);
 
     pub fn changes_none_to_show() -> &'static str {
         CHANGES_NONE_TO_SHOW.get()
     }
 
-    pub const CHANGES_NOTHING: Text = Text(220);
+    pub const CHANGES_NOTHING: Text = Text(218);
 
     pub fn changes_nothing() -> &'static str {
         CHANGES_NOTHING.get()
     }
 
-    pub const CHANGES_OPEN_IN_PANEL: Text = Text(221);
+    pub const CHANGES_OPEN_IN_PANEL: Text = Text(219);
 
     pub fn changes_open_in_panel() -> &'static str {
         CHANGES_OPEN_IN_PANEL.get()
     }
 
-    pub const CHANGES_READING: Text = Text(222);
+    pub const CHANGES_READING: Text = Text(220);
 
     pub fn changes_reading() -> &'static str {
         CHANGES_READING.get()
     }
 
-    pub const CHANGES_READING_BRANCHES: Text = Text(223);
+    pub const CHANGES_READING_BRANCHES: Text = Text(221);
 
     pub fn changes_reading_branches() -> &'static str {
         CHANGES_READING_BRANCHES.get()
     }
 
     pub fn changes_subtitle(folder: &str, what: &str) -> String {
-        crate::format(Text(224), &[Arg::Str(folder), Arg::Str(what)])
+        crate::format(Text(222), &[Arg::Str(folder), Arg::Str(what)])
     }
 
-    pub const CHANGES_TITLE: Text = Text(225);
+    pub const CHANGES_TITLE: Text = Text(223);
 
     pub fn changes_title() -> &'static str {
         CHANGES_TITLE.get()
     }
 
-    pub const CHANGES_TRUNCATED: Text = Text(226);
+    pub const CHANGES_TRUNCATED: Text = Text(224);
 
     pub fn changes_truncated() -> &'static str {
         CHANGES_TRUNCATED.get()
     }
 
     pub fn changes_uncommitted(files: &str, count: &str) -> String {
-        crate::format(Text(227), &[Arg::Str(files), Arg::Str(count)])
+        crate::format(Text(225), &[Arg::Str(files), Arg::Str(count)])
     }
 
-    pub const CHANGES_UNREADABLE: Text = Text(228);
+    pub const CHANGES_UNREADABLE: Text = Text(226);
 
     pub fn changes_unreadable() -> &'static str {
         CHANGES_UNREADABLE.get()
     }
 
-    pub const CHANGES_UNTRACKED: Text = Text(229);
+    pub const CHANGES_UNTRACKED: Text = Text(227);
 
     pub fn changes_untracked() -> &'static str {
         CHANGES_UNTRACKED.get()
     }
 
-    pub const CHROME_ALREADY_OFF: Text = Text(230);
+    pub const CHROME_ALREADY_OFF: Text = Text(228);
 
     pub fn chrome_already_off() -> &'static str {
         CHROME_ALREADY_OFF.get()
     }
 
-    pub const CHROME_ALREADY_ON: Text = Text(231);
+    pub const CHROME_ALREADY_ON: Text = Text(229);
 
     pub fn chrome_already_on() -> &'static str {
         CHROME_ALREADY_ON.get()
     }
 
-    pub const CHROME_BUSY_BOX: Text = Text(232);
+    pub const CHROME_BUSY_BOX: Text = Text(230);
 
     pub fn chrome_busy_box() -> &'static str {
         CHROME_BUSY_BOX.get()
     }
 
-    pub const CHROME_BUSY_QUESTION: Text = Text(233);
+    pub const CHROME_BUSY_QUESTION: Text = Text(231);
 
     pub fn chrome_busy_question() -> &'static str {
         CHROME_BUSY_QUESTION.get()
     }
 
-    pub const CHROME_BUSY_TURN: Text = Text(234);
+    pub const CHROME_BUSY_TURN: Text = Text(232);
 
     pub fn chrome_busy_turn() -> &'static str {
         CHROME_BUSY_TURN.get()
     }
 
-    pub const CHROME_CONNECTING: Text = Text(235);
+    pub const CHROME_CONNECTING: Text = Text(233);
 
     pub fn chrome_connecting() -> &'static str {
         CHROME_CONNECTING.get()
     }
 
     pub fn chrome_failed(text: &str) -> String {
-        crate::format(Text(236), &[Arg::Str(text)])
+        crate::format(Text(234), &[Arg::Str(text)])
     }
 
-    pub const CHROME_HELP_ACCOUNT: Text = Text(237);
+    pub const CHROME_HELP_ACCOUNT: Text = Text(235);
 
     pub fn chrome_help_account() -> &'static str {
         CHROME_HELP_ACCOUNT.get()
     }
 
-    pub const CHROME_HELP_INSTALL: Text = Text(238);
+    pub const CHROME_HELP_INSTALL: Text = Text(236);
 
     pub fn chrome_help_install() -> &'static str {
         CHROME_HELP_INSTALL.get()
     }
 
-    pub const CHROME_HELP_PROFILES: Text = Text(239);
+    pub const CHROME_HELP_PROFILES: Text = Text(237);
 
     pub fn chrome_help_profiles() -> &'static str {
         CHROME_HELP_PROFILES.get()
     }
 
-    pub const CHROME_HELP_TITLE: Text = Text(240);
+    pub const CHROME_HELP_TITLE: Text = Text(238);
 
     pub fn chrome_help_title() -> &'static str {
         CHROME_HELP_TITLE.get()
     }
 
-    pub const CHROME_IS_OFF: Text = Text(241);
+    pub const CHROME_IS_OFF: Text = Text(239);
 
     pub fn chrome_is_off() -> &'static str {
         CHROME_IS_OFF.get()
     }
 
-    pub const CHROME_IS_ON: Text = Text(242);
+    pub const CHROME_IS_ON: Text = Text(240);
 
     pub fn chrome_is_on() -> &'static str {
         CHROME_IS_ON.get()
     }
 
-    pub const CHROME_MCP_OFF: Text = Text(243);
+    pub const CHROME_MCP_OFF: Text = Text(241);
 
     pub fn chrome_mcp_off() -> &'static str {
         CHROME_MCP_OFF.get()
     }
 
-    pub const CHROME_NEEDS_YOU: Text = Text(244);
+    pub const CHROME_NEEDS_YOU: Text = Text(242);
 
     pub fn chrome_needs_you() -> &'static str {
         CHROME_NEEDS_YOU.get()
     }
 
-    pub const CHROME_NO_EXTENSION: Text = Text(245);
+    pub const CHROME_NO_EXTENSION: Text = Text(243);
 
     pub fn chrome_no_extension() -> &'static str {
         CHROME_NO_EXTENSION.get()
     }
 
-    pub const CHROME_NOT_CONNECTED: Text = Text(246);
+    pub const CHROME_NOT_CONNECTED: Text = Text(244);
 
     pub fn chrome_not_connected() -> &'static str {
         CHROME_NOT_CONNECTED.get()
     }
 
-    pub const CHROME_OPEN_TERMINAL: Text = Text(247);
+    pub const CHROME_OPEN_TERMINAL: Text = Text(245);
 
     pub fn chrome_open_terminal() -> &'static str {
         CHROME_OPEN_TERMINAL.get()
     }
 
-    pub const CHROME_RESTARTABLE: Text = Text(248);
+    pub const CHROME_RESTARTABLE: Text = Text(246);
 
     pub fn chrome_restartable() -> &'static str {
         CHROME_RESTARTABLE.get()
     }
 
-    pub const CHROME_RESTARTING_OFF: Text = Text(249);
+    pub const CHROME_RESTARTING_OFF: Text = Text(247);
 
     pub fn chrome_restarting_off() -> &'static str {
         CHROME_RESTARTING_OFF.get()
     }
 
-    pub const CHROME_RESTARTING_ON: Text = Text(250);
+    pub const CHROME_RESTARTING_ON: Text = Text(248);
 
     pub fn chrome_restarting_on() -> &'static str {
         CHROME_RESTARTING_ON.get()
     }
 
-    pub const CHROME_STATUS: Text = Text(251);
+    pub const CHROME_STATUS: Text = Text(249);
 
     pub fn chrome_status() -> &'static str {
         CHROME_STATUS.get()
     }
 
-    pub const CHROME_STATUS_OFF: Text = Text(252);
+    pub const CHROME_STATUS_OFF: Text = Text(250);
 
     pub fn chrome_status_off() -> &'static str {
         CHROME_STATUS_OFF.get()
     }
 
-    pub const CHROME_STATUS_ON: Text = Text(253);
+    pub const CHROME_STATUS_ON: Text = Text(251);
 
     pub fn chrome_status_on() -> &'static str {
         CHROME_STATUS_ON.get()
     }
 
-    pub const CHROME_STATUS_UNKNOWN: Text = Text(254);
+    pub const CHROME_STATUS_UNKNOWN: Text = Text(252);
 
     pub fn chrome_status_unknown() -> &'static str {
         CHROME_STATUS_UNKNOWN.get()
     }
 
-    pub const CHROME_SUGGEST_OFF: Text = Text(255);
+    pub const CHROME_SUGGEST_OFF: Text = Text(253);
 
     pub fn chrome_suggest_off() -> &'static str {
         CHROME_SUGGEST_OFF.get()
     }
 
-    pub const CHROME_SUGGEST_ON: Text = Text(256);
+    pub const CHROME_SUGGEST_ON: Text = Text(254);
 
     pub fn chrome_suggest_on() -> &'static str {
         CHROME_SUGGEST_ON.get()
     }
 
     pub fn chrome_tasks(count: impl Into<Num>) -> String {
-        crate::format(Text(257), &[Arg::Num(count.into())])
+        crate::format(Text(255), &[Arg::Num(count.into())])
     }
 
-    pub const CHROME_TASKS_UNKNOWN: Text = Text(258);
+    pub const CHROME_TASKS_UNKNOWN: Text = Text(256);
 
     pub fn chrome_tasks_unknown() -> &'static str {
         CHROME_TASKS_UNKNOWN.get()
     }
 
-    pub const CHROME_TITLE: Text = Text(259);
+    pub const CHROME_TITLE: Text = Text(257);
 
     pub fn chrome_title() -> &'static str {
         CHROME_TITLE.get()
     }
 
-    pub const CHROME_TRY_AGAIN: Text = Text(260);
+    pub const CHROME_TRY_AGAIN: Text = Text(258);
 
     pub fn chrome_try_again() -> &'static str {
         CHROME_TRY_AGAIN.get()
     }
 
-    pub const CHROME_TURN_OFF: Text = Text(261);
+    pub const CHROME_TURN_OFF: Text = Text(259);
 
     pub fn chrome_turn_off() -> &'static str {
         CHROME_TURN_OFF.get()
     }
 
-    pub const CHROME_TURN_OFF_ANYWAY: Text = Text(262);
+    pub const CHROME_TURN_OFF_ANYWAY: Text = Text(260);
 
     pub fn chrome_turn_off_anyway() -> &'static str {
         CHROME_TURN_OFF_ANYWAY.get()
     }
 
-    pub const CHROME_TURN_ON: Text = Text(263);
+    pub const CHROME_TURN_ON: Text = Text(261);
 
     pub fn chrome_turn_on() -> &'static str {
         CHROME_TURN_ON.get()
     }
 
-    pub const CHROME_TURN_ON_ANYWAY: Text = Text(264);
+    pub const CHROME_TURN_ON_ANYWAY: Text = Text(262);
 
     pub fn chrome_turn_on_anyway() -> &'static str {
         CHROME_TURN_ON_ANYWAY.get()
     }
 
-    pub const CHROME_TURNING_OFF: Text = Text(265);
+    pub const CHROME_TURNING_OFF: Text = Text(263);
 
     pub fn chrome_turning_off() -> &'static str {
         CHROME_TURNING_OFF.get()
     }
 
-    pub const CHROME_TURNING_ON: Text = Text(266);
+    pub const CHROME_TURNING_ON: Text = Text(264);
 
     pub fn chrome_turning_on() -> &'static str {
         CHROME_TURNING_ON.get()
     }
 
-    pub const CHROME_UNAVAILABLE: Text = Text(267);
+    pub const CHROME_UNAVAILABLE: Text = Text(265);
 
     pub fn chrome_unavailable() -> &'static str {
         CHROME_UNAVAILABLE.get()
     }
 
-    pub const CHROME_USE: Text = Text(268);
+    pub const CHROME_USE: Text = Text(266);
 
     pub fn chrome_use() -> &'static str {
         CHROME_USE.get()
     }
 
-    pub const CHROME_WAIT_BOX: Text = Text(269);
+    pub const CHROME_WAIT_BOX: Text = Text(267);
 
     pub fn chrome_wait_box() -> &'static str {
         CHROME_WAIT_BOX.get()
     }
 
-    pub const CHROME_WAIT_QUESTION: Text = Text(270);
+    pub const CHROME_WAIT_QUESTION: Text = Text(268);
 
     pub fn chrome_wait_question() -> &'static str {
         CHROME_WAIT_QUESTION.get()
     }
 
-    pub const CHROME_WAIT_TURN: Text = Text(271);
+    pub const CHROME_WAIT_TURN: Text = Text(269);
 
     pub fn chrome_wait_turn() -> &'static str {
         CHROME_WAIT_TURN.get()
     }
 
-    pub const CLAUDE_ASKS: Text = Text(272);
+    pub const CLAUDE_ASKS: Text = Text(270);
 
     pub fn claude_asks() -> &'static str {
         CLAUDE_ASKS.get()
     }
 
-    pub const CLOSE_ALL_ANTIGRAVITY: Text = Text(273);
+    pub const CLOSE_ALL_ANTIGRAVITY: Text = Text(271);
 
     pub fn close_all_antigravity() -> &'static str {
         CLOSE_ALL_ANTIGRAVITY.get()
     }
 
-    pub const CLOSE_ALL_CODEX: Text = Text(274);
+    pub const CLOSE_ALL_CODEX: Text = Text(272);
 
     pub fn close_all_codex() -> &'static str {
         CLOSE_ALL_CODEX.get()
     }
 
-    pub const CLOSE_SESSION: Text = Text(275);
+    pub const CLOSE_SESSION: Text = Text(273);
 
     pub fn close_session() -> &'static str {
         CLOSE_SESSION.get()
     }
 
-    pub const CODE: Text = Text(276);
+    pub const CODE: Text = Text(274);
 
     pub fn code() -> &'static str {
         CODE.get()
     }
 
-    pub const CODEX_ACCOUNT_TIP: Text = Text(277);
+    pub const CODEX_ACCOUNT_TIP: Text = Text(275);
 
     pub fn codex_account_tip() -> &'static str {
         CODEX_ACCOUNT_TIP.get()
     }
 
-    pub const CODEX_EFFORT_TIP: Text = Text(278);
+    pub const CODEX_EFFORT_TIP: Text = Text(276);
 
     pub fn codex_effort_tip() -> &'static str {
         CODEX_EFFORT_TIP.get()
     }
 
-    pub const CODEX_MODEL_TIP: Text = Text(279);
+    pub const CODEX_MODEL_TIP: Text = Text(277);
 
     pub fn codex_model_tip() -> &'static str {
         CODEX_MODEL_TIP.get()
     }
 
-    pub const COMPLETED: Text = Text(280);
+    pub const COMPLETED: Text = Text(278);
 
     pub fn completed() -> &'static str {
         COMPLETED.get()
     }
 
-    pub const COMPLETED_NONE: Text = Text(281);
+    pub const COMPLETED_NONE: Text = Text(279);
 
     pub fn completed_none() -> &'static str {
         COMPLETED_NONE.get()
     }
 
-    pub const COPY: Text = Text(282);
+    pub const COPY: Text = Text(280);
 
     pub fn copy() -> &'static str {
         COPY.get()
     }
 
-    pub const COPY_DONE: Text = Text(283);
+    pub const COPY_DONE: Text = Text(281);
 
     pub fn copy_done() -> &'static str {
         COPY_DONE.get()
     }
 
-    pub const COPY_LINK: Text = Text(284);
+    pub const COPY_LINK: Text = Text(282);
 
     pub fn copy_link() -> &'static str {
         COPY_LINK.get()
     }
 
-    pub const COPY_PATH: Text = Text(285);
+    pub const COPY_PATH: Text = Text(283);
 
     pub fn copy_path() -> &'static str {
         COPY_PATH.get()
     }
 
-    pub const COPY_SESSION_ID: Text = Text(286);
+    pub const COPY_SESSION_ID: Text = Text(284);
 
     pub fn copy_session_id() -> &'static str {
         COPY_SESSION_ID.get()
     }
 
-    pub const DAEMON_BUSY: Text = Text(287);
+    pub const DAEMON_BUSY: Text = Text(285);
 
     pub fn daemon_busy() -> &'static str {
         DAEMON_BUSY.get()
     }
 
     pub fn decision_tool(verb: &str, tool: &str) -> String {
-        crate::format(Text(288), &[Arg::Str(verb), Arg::Str(tool)])
+        crate::format(Text(286), &[Arg::Str(verb), Arg::Str(tool)])
     }
 
     pub fn decision_tool_subject(verb: &str, tool: &str, subject: &str) -> String {
-        crate::format(Text(289), &[Arg::Str(verb), Arg::Str(tool), Arg::Str(subject)])
+        crate::format(Text(287), &[Arg::Str(verb), Arg::Str(tool), Arg::Str(subject)])
     }
 
-    pub const DEFAULT_MODEL: Text = Text(290);
+    pub const DEFAULT_MODEL: Text = Text(288);
 
     pub fn default_model() -> &'static str {
         DEFAULT_MODEL.get()
     }
 
-    pub const DELEGATED_ANTIGRAVITY: Text = Text(291);
+    pub const DELEGATED_ANTIGRAVITY: Text = Text(289);
 
     pub fn delegated_antigravity() -> &'static str {
         DELEGATED_ANTIGRAVITY.get()
     }
 
-    pub const DELEGATED_CODEX: Text = Text(292);
+    pub const DELEGATED_CODEX: Text = Text(290);
 
     pub fn delegated_codex() -> &'static str {
         DELEGATED_CODEX.get()
     }
 
-    pub const DELIVERED: Text = Text(293);
+    pub const DELIVERED: Text = Text(291);
 
     pub fn delivered() -> &'static str {
         DELIVERED.get()
     }
 
-    pub const DENIED: Text = Text(294);
+    pub const DENIED: Text = Text(292);
 
     pub fn denied() -> &'static str {
         DENIED.get()
     }
 
-    pub const DENY: Text = Text(295);
+    pub const DENY: Text = Text(293);
 
     pub fn deny() -> &'static str {
         DENY.get()
     }
 
-    pub const DENY_NOTE: Text = Text(296);
+    pub const DENY_NOTE: Text = Text(294);
 
     pub fn deny_note() -> &'static str {
         DENY_NOTE.get()
     }
 
-    pub const DENYING: Text = Text(297);
+    pub const DENYING: Text = Text(295);
 
     pub fn denying() -> &'static str {
         DENYING.get()
     }
 
-    pub const DENYING_TYPING: Text = Text(298);
+    pub const DENYING_TYPING: Text = Text(296);
 
     pub fn denying_typing() -> &'static str {
         DENYING_TYPING.get()
     }
 
     pub fn details_cached(tokens: &str, share: &str) -> String {
-        crate::format(Text(299), &[Arg::Str(tokens), Arg::Str(share)])
+        crate::format(Text(297), &[Arg::Str(tokens), Arg::Str(share)])
     }
 
     pub fn details_commands(count: impl Into<Num>, text: &str) -> String {
-        crate::format(Text(300), &[Arg::Num(count.into()), Arg::Str(text)])
+        crate::format(Text(298), &[Arg::Num(count.into()), Arg::Str(text)])
     }
 
-    pub const DETAILS_GIT: Text = Text(301);
+    pub const DETAILS_GIT: Text = Text(299);
 
     pub fn details_git() -> &'static str {
         DETAILS_GIT.get()
     }
 
     pub fn details_load_more(count: &str) -> String {
-        crate::format(Text(302), &[Arg::Str(count)])
+        crate::format(Text(300), &[Arg::Str(count)])
     }
 
-    pub const DETAILS_NO_TASKS: Text = Text(303);
+    pub const DETAILS_NO_TASKS: Text = Text(301);
 
     pub fn details_no_tasks() -> &'static str {
         DETAILS_NO_TASKS.get()
     }
 
-    pub const DETAILS_NONE_RUNNING: Text = Text(304);
+    pub const DETAILS_NONE_RUNNING: Text = Text(302);
 
     pub fn details_none_running() -> &'static str {
         DETAILS_NONE_RUNNING.get()
     }
 
-    pub const DETAILS_NONE_STARTED: Text = Text(305);
+    pub const DETAILS_NONE_STARTED: Text = Text(303);
 
     pub fn details_none_started() -> &'static str {
         DETAILS_NONE_STARTED.get()
     }
 
-    pub const DETAILS_NOTHING_READ: Text = Text(306);
+    pub const DETAILS_NOTHING_READ: Text = Text(304);
 
     pub fn details_nothing_read() -> &'static str {
         DETAILS_NOTHING_READ.get()
     }
 
     pub fn details_running(name: &str, count: &str) -> String {
-        crate::format(Text(307), &[Arg::Str(name), Arg::Str(count)])
+        crate::format(Text(305), &[Arg::Str(name), Arg::Str(count)])
     }
 
-    pub const DETAILS_SESSION: Text = Text(308);
+    pub const DETAILS_SESSION: Text = Text(306);
 
     pub fn details_session() -> &'static str {
         DETAILS_SESSION.get()
     }
 
-    pub const DETAILS_SHELLS: Text = Text(309);
+    pub const DETAILS_SHELLS: Text = Text(307);
 
     pub fn details_shells() -> &'static str {
         DETAILS_SHELLS.get()
     }
 
-    pub const DETAILS_SUBAGENTS: Text = Text(310);
+    pub const DETAILS_SUBAGENTS: Text = Text(308);
 
     pub fn details_subagents() -> &'static str {
         DETAILS_SUBAGENTS.get()
     }
 
-    pub const DETAILS_TASKS: Text = Text(311);
+    pub const DETAILS_TASKS: Text = Text(309);
 
     pub fn details_tasks() -> &'static str {
         DETAILS_TASKS.get()
     }
 
     pub fn details_tasks_counted(done: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(312), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        crate::format(Text(310), &[Arg::Num(done.into()), Arg::Num(total.into())])
     }
 
     pub fn details_tasks_progress(done: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(313), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        crate::format(Text(311), &[Arg::Num(done.into()), Arg::Num(total.into())])
     }
 
     pub fn details_tokens(input: &str, output: &str) -> String {
-        crate::format(Text(314), &[Arg::Str(input), Arg::Str(output)])
+        crate::format(Text(312), &[Arg::Str(input), Arg::Str(output)])
     }
 
     pub fn details_total(name: &str, count: &str) -> String {
-        crate::format(Text(315), &[Arg::Str(name), Arg::Str(count)])
+        crate::format(Text(313), &[Arg::Str(name), Arg::Str(count)])
     }
 
     pub fn details_turns(count: impl Into<Num>, text: &str) -> String {
-        crate::format(Text(316), &[Arg::Num(count.into()), Arg::Str(text)])
+        crate::format(Text(314), &[Arg::Num(count.into()), Arg::Str(text)])
     }
 
     pub fn dialog_chose(label: &str) -> String {
-        crate::format(Text(317), &[Arg::Str(label)])
+        crate::format(Text(315), &[Arg::Str(label)])
     }
 
-    pub const DIALOG_CHOSE_GONE: Text = Text(318);
+    pub const DIALOG_CHOSE_GONE: Text = Text(316);
 
     pub fn dialog_chose_gone() -> &'static str {
         DIALOG_CHOSE_GONE.get()
     }
 
-    pub const DIALOG_DISMISS: Text = Text(319);
+    pub const DIALOG_DISMISS: Text = Text(317);
 
     pub fn dialog_dismiss() -> &'static str {
         DIALOG_DISMISS.get()
     }
 
-    pub const DIALOG_DISMISSED: Text = Text(320);
+    pub const DIALOG_DISMISSED: Text = Text(318);
 
     pub fn dialog_dismissed() -> &'static str {
         DIALOG_DISMISSED.get()
     }
 
-    pub const DOING_COMMAND: Text = Text(321);
+    pub const DOING_COMMAND: Text = Text(319);
 
     pub fn doing_command() -> &'static str {
         DOING_COMMAND.get()
     }
 
     pub fn doing_edited(rest: &str) -> String {
-        crate::format(Text(322), &[Arg::Str(rest)])
+        crate::format(Text(320), &[Arg::Str(rest)])
     }
 
     pub fn doing_found(rest: &str) -> String {
-        crate::format(Text(323), &[Arg::Str(rest)])
+        crate::format(Text(321), &[Arg::Str(rest)])
     }
 
     pub fn doing_ran(rest: &str) -> String {
-        crate::format(Text(324), &[Arg::Str(rest)])
+        crate::format(Text(322), &[Arg::Str(rest)])
     }
 
     pub fn doing_read(rest: &str) -> String {
-        crate::format(Text(325), &[Arg::Str(rest)])
+        crate::format(Text(323), &[Arg::Str(rest)])
     }
 
     pub fn doing_searched(rest: &str) -> String {
-        crate::format(Text(326), &[Arg::Str(rest)])
+        crate::format(Text(324), &[Arg::Str(rest)])
     }
 
     pub fn doing_searched_web(rest: &str) -> String {
-        crate::format(Text(327), &[Arg::Str(rest)])
+        crate::format(Text(325), &[Arg::Str(rest)])
     }
 
     pub fn doing_used(rest: &str) -> String {
-        crate::format(Text(328), &[Arg::Str(rest)])
+        crate::format(Text(326), &[Arg::Str(rest)])
     }
 
     pub fn doing_wrote(rest: &str) -> String {
-        crate::format(Text(329), &[Arg::Str(rest)])
+        crate::format(Text(327), &[Arg::Str(rest)])
     }
 
-    pub const DONE: Text = Text(330);
+    pub const DONE: Text = Text(328);
 
     pub fn done() -> &'static str {
         DONE.get()
     }
 
-    pub const DROP_HINT: Text = Text(331);
+    pub const DROP_HINT: Text = Text(329);
 
     pub fn drop_hint() -> &'static str {
         DROP_HINT.get()
     }
 
-    pub const EFFORT_EXTRA_HIGH: Text = Text(332);
+    pub const EFFORT_EXTRA_HIGH: Text = Text(330);
 
     pub fn effort_extra_high() -> &'static str {
         EFFORT_EXTRA_HIGH.get()
     }
 
-    pub const EFFORT_PLACEHOLDER: Text = Text(333);
+    pub const EFFORT_PLACEHOLDER: Text = Text(331);
 
     pub fn effort_placeholder() -> &'static str {
         EFFORT_PLACEHOLDER.get()
     }
 
-    pub const EFFORT_TIP: Text = Text(334);
+    pub const EFFORT_TIP: Text = Text(332);
 
     pub fn effort_tip() -> &'static str {
         EFFORT_TIP.get()
     }
 
-    pub const ERROR: Text = Text(335);
+    pub const ERROR: Text = Text(333);
 
     pub fn error() -> &'static str {
         ERROR.get()
     }
 
-    pub const FIRST_MESSAGE_PLACEHOLDER: Text = Text(336);
+    pub const FIRST_MESSAGE_PLACEHOLDER: Text = Text(334);
 
     pub fn first_message_placeholder() -> &'static str {
         FIRST_MESSAGE_PLACEHOLDER.get()
     }
 
     pub fn git_ahead(upstream: &str, ahead: &str) -> String {
-        crate::format(Text(337), &[Arg::Str(upstream), Arg::Str(ahead)])
+        crate::format(Text(335), &[Arg::Str(upstream), Arg::Str(ahead)])
     }
 
     pub fn git_ahead_behind(upstream: &str, ahead: &str, behind: &str) -> String {
-        crate::format(Text(338), &[Arg::Str(upstream), Arg::Str(ahead), Arg::Str(behind)])
+        crate::format(Text(336), &[Arg::Str(upstream), Arg::Str(ahead), Arg::Str(behind)])
     }
 
     pub fn git_base_ahead(count: &str) -> String {
-        crate::format(Text(339), &[Arg::Str(count)])
+        crate::format(Text(337), &[Arg::Str(count)])
     }
 
     pub fn git_base_ahead_behind(ahead: &str, behind: &str) -> String {
-        crate::format(Text(340), &[Arg::Str(ahead), Arg::Str(behind)])
+        crate::format(Text(338), &[Arg::Str(ahead), Arg::Str(behind)])
     }
 
     pub fn git_behind(upstream: &str, behind: &str) -> String {
-        crate::format(Text(341), &[Arg::Str(upstream), Arg::Str(behind)])
+        crate::format(Text(339), &[Arg::Str(upstream), Arg::Str(behind)])
     }
 
     pub fn git_default_and(count: impl Into<Num>, default: &str, text: &str) -> String {
-        crate::format(Text(342), &[Arg::Num(count.into()), Arg::Str(default), Arg::Str(text)])
+        crate::format(Text(340), &[Arg::Num(count.into()), Arg::Str(default), Arg::Str(text)])
     }
 
-    pub const GIT_DETACHED: Text = Text(343);
+    pub const GIT_DETACHED: Text = Text(341);
 
     pub fn git_detached() -> &'static str {
         GIT_DETACHED.get()
     }
 
     pub fn git_detached_at(head: &str) -> String {
-        crate::format(Text(344), &[Arg::Str(head)])
+        crate::format(Text(342), &[Arg::Str(head)])
     }
 
     pub fn git_even_with(upstream: &str) -> String {
-        crate::format(Text(345), &[Arg::Str(upstream)])
+        crate::format(Text(343), &[Arg::Str(upstream)])
     }
 
-    pub const GIT_FOLDER_MISSING: Text = Text(346);
+    pub const GIT_FOLDER_MISSING: Text = Text(344);
 
     pub fn git_folder_missing() -> &'static str {
         GIT_FOLDER_MISSING.get()
     }
 
     pub fn git_hidden(count: &str) -> String {
-        crate::format(Text(347), &[Arg::Str(count)])
+        crate::format(Text(345), &[Arg::Str(count)])
     }
 
     pub fn git_last_ago(age: &str) -> String {
-        crate::format(Text(348), &[Arg::Str(age)])
+        crate::format(Text(346), &[Arg::Str(age)])
     }
 
-    pub const GIT_LAST_NOW: Text = Text(349);
+    pub const GIT_LAST_NOW: Text = Text(347);
 
     pub fn git_last_now() -> &'static str {
         GIT_LAST_NOW.get()
     }
 
     pub fn git_more_matches(count: &str) -> String {
-        crate::format(Text(350), &[Arg::Str(count)])
+        crate::format(Text(348), &[Arg::Str(count)])
     }
 
-    pub const GIT_MORE_NOT_SHOWN: Text = Text(351);
+    pub const GIT_MORE_NOT_SHOWN: Text = Text(349);
 
     pub fn git_more_not_shown() -> &'static str {
         GIT_MORE_NOT_SHOWN.get()
     }
 
     pub fn git_more_worktrees(count: impl Into<Num>, text: &str, rest: &str) -> String {
-        crate::format(Text(352), &[Arg::Num(count.into()), Arg::Str(text), Arg::Str(rest)])
+        crate::format(Text(350), &[Arg::Num(count.into()), Arg::Str(text), Arg::Str(rest)])
     }
 
     pub fn git_more_worktrees_only(count: impl Into<Num>, text: &str) -> String {
-        crate::format(Text(353), &[Arg::Num(count.into()), Arg::Str(text)])
+        crate::format(Text(351), &[Arg::Num(count.into()), Arg::Str(text)])
     }
 
-    pub const GIT_NEEDS_INPUT: Text = Text(354);
+    pub const GIT_NEEDS_INPUT: Text = Text(352);
 
     pub fn git_needs_input() -> &'static str {
         GIT_NEEDS_INPUT.get()
     }
 
-    pub const GIT_NO_BRANCH: Text = Text(355);
+    pub const GIT_NO_BRANCH: Text = Text(353);
 
     pub fn git_no_branch() -> &'static str {
         GIT_NO_BRANCH.get()
     }
 
-    pub const GIT_NO_CHANGES: Text = Text(356);
+    pub const GIT_NO_CHANGES: Text = Text(354);
 
     pub fn git_no_changes() -> &'static str {
         GIT_NO_CHANGES.get()
     }
 
-    pub const GIT_NO_COMMON: Text = Text(357);
+    pub const GIT_NO_COMMON: Text = Text(355);
 
     pub fn git_no_common() -> &'static str {
         GIT_NO_COMMON.get()
     }
 
-    pub const GIT_NO_UNCOMMITTED: Text = Text(358);
+    pub const GIT_NO_UNCOMMITTED: Text = Text(356);
 
     pub fn git_no_uncommitted() -> &'static str {
         GIT_NO_UNCOMMITTED.get()
     }
 
-    pub const GIT_NO_UPSTREAM: Text = Text(359);
+    pub const GIT_NO_UPSTREAM: Text = Text(357);
 
     pub fn git_no_upstream() -> &'static str {
         GIT_NO_UPSTREAM.get()
     }
 
     pub fn git_only_behind(count: &str) -> String {
-        crate::format(Text(360), &[Arg::Str(count)])
+        crate::format(Text(358), &[Arg::Str(count)])
     }
 
     pub fn git_other_branches(count: impl Into<Num>, text: &str) -> String {
-        crate::format(Text(361), &[Arg::Num(count.into()), Arg::Str(text)])
+        crate::format(Text(359), &[Arg::Num(count.into()), Arg::Str(text)])
     }
 
     pub fn git_push_and_behind(ahead: &str, behind: &str) -> String {
-        crate::format(Text(362), &[Arg::Str(ahead), Arg::Str(behind)])
+        crate::format(Text(360), &[Arg::Str(ahead), Arg::Str(behind)])
     }
 
     pub fn git_running_for(age: &str) -> String {
-        crate::format(Text(363), &[Arg::Str(age)])
+        crate::format(Text(361), &[Arg::Str(age)])
     }
 
-    pub const GIT_THIS_SESSION: Text = Text(364);
+    pub const GIT_THIS_SESSION: Text = Text(362);
 
     pub fn git_this_session() -> &'static str {
         GIT_THIS_SESSION.get()
     }
 
     pub fn git_to_push(count: &str) -> String {
-        crate::format(Text(365), &[Arg::Str(count)])
+        crate::format(Text(363), &[Arg::Str(count)])
     }
 
     pub fn git_uncommitted(count: &str) -> String {
-        crate::format(Text(366), &[Arg::Str(count)])
+        crate::format(Text(364), &[Arg::Str(count)])
     }
 
     pub fn git_up_to_date(upstream: &str) -> String {
-        crate::format(Text(367), &[Arg::Str(upstream)])
+        crate::format(Text(365), &[Arg::Str(upstream)])
     }
 
-    pub const GIT_UPSTREAM_GONE: Text = Text(368);
+    pub const GIT_UPSTREAM_GONE: Text = Text(366);
 
     pub fn git_upstream_gone() -> &'static str {
         GIT_UPSTREAM_GONE.get()
     }
 
     pub fn git_vs_base(base: &str) -> String {
-        crate::format(Text(369), &[Arg::Str(base)])
+        crate::format(Text(367), &[Arg::Str(base)])
     }
 
     pub fn header_host(tool: &str, host: &str) -> String {
-        crate::format(Text(370), &[Arg::Str(tool), Arg::Str(host)])
+        crate::format(Text(368), &[Arg::Str(tool), Arg::Str(host)])
     }
 
-    pub const HIDE_COMPLETED: Text = Text(371);
+    pub const HIDE_COMPLETED: Text = Text(369);
 
     pub fn hide_completed() -> &'static str {
         HIDE_COMPLETED.get()
     }
 
-    pub const HIDE_SIDEBAR: Text = Text(372);
+    pub const HIDE_SIDEBAR: Text = Text(370);
 
     pub fn hide_sidebar() -> &'static str {
         HIDE_SIDEBAR.get()
     }
 
     pub fn images(count: impl Into<Num>) -> String {
-        crate::format(Text(373), &[Arg::Num(count.into())])
+        crate::format(Text(371), &[Arg::Num(count.into())])
     }
 
-    pub const INBOX_TIP: Text = Text(374);
+    pub const INBOX_TIP: Text = Text(372);
 
     pub fn inbox_tip() -> &'static str {
         INBOX_TIP.get()
     }
 
-    pub const LATEST: Text = Text(375);
+    pub const LATEST: Text = Text(373);
 
     pub fn latest() -> &'static str {
         LATEST.get()
     }
 
-    pub const LIMIT_FIVE_HOUR: Text = Text(376);
+    pub const LIMIT_FIVE_HOUR: Text = Text(374);
 
     pub fn limit_five_hour() -> &'static str {
         LIMIT_FIVE_HOUR.get()
     }
 
     pub fn limit_named(name: &str) -> String {
-        crate::format(Text(377), &[Arg::Str(name)])
+        crate::format(Text(375), &[Arg::Str(name)])
     }
 
     pub fn limit_resets(clock: &str) -> String {
-        crate::format(Text(378), &[Arg::Str(clock)])
+        crate::format(Text(376), &[Arg::Str(clock)])
     }
 
-    pub const LIMIT_RESETTING: Text = Text(379);
+    pub const LIMIT_RESETTING: Text = Text(377);
 
     pub fn limit_resetting() -> &'static str {
         LIMIT_RESETTING.get()
     }
 
-    pub const LIMIT_SEE_ALL: Text = Text(380);
+    pub const LIMIT_SEE_ALL: Text = Text(378);
 
     pub fn limit_see_all() -> &'static str {
         LIMIT_SEE_ALL.get()
     }
 
-    pub const LIMIT_WEEKLY: Text = Text(381);
+    pub const LIMIT_WEEKLY: Text = Text(379);
 
     pub fn limit_weekly() -> &'static str {
         LIMIT_WEEKLY.get()
     }
 
-    pub const LIMIT_WEEKLY_SHORT: Text = Text(382);
+    pub const LIMIT_WEEKLY_SHORT: Text = Text(380);
 
     pub fn limit_weekly_short() -> &'static str {
         LIMIT_WEEKLY_SHORT.get()
     }
 
     pub fn limit_window(name: &str, window: &str) -> String {
-        crate::format(Text(383), &[Arg::Str(name), Arg::Str(window)])
+        crate::format(Text(381), &[Arg::Str(name), Arg::Str(window)])
     }
 
-    pub const LIMITS_TITLE: Text = Text(384);
+    pub const LIMITS_TITLE: Text = Text(382);
 
     pub fn limits_title() -> &'static str {
         LIMITS_TITLE.get()
     }
 
     pub fn limits_title_plan(plan: &str) -> String {
-        crate::format(Text(385), &[Arg::Str(plan)])
+        crate::format(Text(383), &[Arg::Str(plan)])
     }
 
-    pub const LOAD_MORE: Text = Text(386);
+    pub const LOAD_MORE: Text = Text(384);
 
     pub fn load_more() -> &'static str {
         LOAD_MORE.get()
     }
 
-    pub const LOADING: Text = Text(387);
+    pub const LOADING: Text = Text(385);
 
     pub fn loading() -> &'static str {
         LOADING.get()
     }
 
-    pub const LOGIN_NEEDED_BODY: Text = Text(388);
+    pub const LOGIN_NEEDED_BODY: Text = Text(386);
 
     pub fn login_needed_body() -> &'static str {
         LOGIN_NEEDED_BODY.get()
     }
 
-    pub const LOGIN_NEEDED_TITLE: Text = Text(389);
+    pub const LOGIN_NEEDED_TITLE: Text = Text(387);
 
     pub fn login_needed_title() -> &'static str {
         LOGIN_NEEDED_TITLE.get()
     }
 
     pub fn may_have_reached(said: &str) -> String {
-        crate::format(Text(390), &[Arg::Str(said)])
+        crate::format(Text(388), &[Arg::Str(said)])
     }
 
     pub fn menu_opens(command: &str) -> String {
-        crate::format(Text(391), &[Arg::Str(command)])
+        crate::format(Text(389), &[Arg::Str(command)])
     }
 
-    pub const MERGED: Text = Text(392);
+    pub const MERGED: Text = Text(390);
 
     pub fn merged() -> &'static str {
         MERGED.get()
     }
 
-    pub const MESSAGE_ANTIGRAVITY_PLACEHOLDER: Text = Text(393);
+    pub const MESSAGE_ANTIGRAVITY_PLACEHOLDER: Text = Text(391);
 
     pub fn message_antigravity_placeholder() -> &'static str {
         MESSAGE_ANTIGRAVITY_PLACEHOLDER.get()
     }
 
-    pub const MESSAGE_CODEX_PLACEHOLDER: Text = Text(394);
+    pub const MESSAGE_CODEX_PLACEHOLDER: Text = Text(392);
 
     pub fn message_codex_placeholder() -> &'static str {
         MESSAGE_CODEX_PLACEHOLDER.get()
     }
 
     pub fn messages_wait(count: impl Into<Num>) -> String {
-        crate::format(Text(395), &[Arg::Num(count.into())])
+        crate::format(Text(393), &[Arg::Num(count.into())])
     }
 
-    pub const MODEL_PLACEHOLDER: Text = Text(396);
+    pub const MODEL_PLACEHOLDER: Text = Text(394);
 
     pub fn model_placeholder() -> &'static str {
         MODEL_PLACEHOLDER.get()
     }
 
-    pub const MODEL_TIP: Text = Text(397);
+    pub const MODEL_TIP: Text = Text(395);
 
     pub fn model_tip() -> &'static str {
         MODEL_TIP.get()
     }
 
-    pub const MORE_MODELS: Text = Text(398);
+    pub const MORE_MODELS: Text = Text(396);
 
     pub fn more_models() -> &'static str {
         MORE_MODELS.get()
     }
 
-    pub const MOVE_ALL_TO: Text = Text(399);
+    pub const MOVE_ALL_TO: Text = Text(397);
 
     pub fn move_all_to() -> &'static str {
         MOVE_ALL_TO.get()
     }
 
     pub fn move_failed(error: &str) -> String {
-        crate::format(Text(400), &[Arg::Str(error)])
+        crate::format(Text(398), &[Arg::Str(error)])
     }
 
-    pub const NEEDS_INPUT: Text = Text(401);
+    pub const NEEDS_INPUT: Text = Text(399);
 
     pub fn needs_input() -> &'static str {
         NEEDS_INPUT.get()
     }
 
-    pub const NEW_SESSION: Text = Text(402);
+    pub const NEW_SESSION: Text = Text(400);
 
     pub fn new_session() -> &'static str {
         NEW_SESSION.get()
     }
 
-    pub const NEXT: Text = Text(403);
+    pub const NEXT: Text = Text(401);
 
     pub fn next() -> &'static str {
         NEXT.get()
     }
 
-    pub const NO_EFFORTS: Text = Text(404);
+    pub const NO_EFFORTS: Text = Text(402);
 
     pub fn no_efforts() -> &'static str {
         NO_EFFORTS.get()
     }
 
-    pub const NO_REPLY_YET: Text = Text(405);
+    pub const NO_REPLY_YET: Text = Text(403);
 
     pub fn no_reply_yet() -> &'static str {
         NO_REPLY_YET.get()
     }
 
-    pub const NO_SESSIONS: Text = Text(406);
+    pub const NO_SESSIONS: Text = Text(404);
 
     pub fn no_sessions() -> &'static str {
         NO_SESSIONS.get()
     }
 
-    pub const NO_SESSIONS_YET: Text = Text(407);
+    pub const NO_SESSIONS_YET: Text = Text(405);
 
     pub fn no_sessions_yet() -> &'static str {
         NO_SESSIONS_YET.get()
     }
 
-    pub const NO_STORE: Text = Text(408);
+    pub const NO_STORE: Text = Text(406);
 
     pub fn no_store() -> &'static str {
         NO_STORE.get()
     }
 
-    pub const NO_TRANSCRIPT: Text = Text(409);
+    pub const NO_TRANSCRIPT: Text = Text(407);
 
     pub fn no_transcript() -> &'static str {
         NO_TRANSCRIPT.get()
     }
 
-    pub const NO_TRANSCRIPT_SUBAGENT: Text = Text(410);
+    pub const NO_TRANSCRIPT_SUBAGENT: Text = Text(408);
 
     pub fn no_transcript_subagent() -> &'static str {
         NO_TRANSCRIPT_SUBAGENT.get()
     }
 
-    pub const NOT_ANSWERED: Text = Text(411);
+    pub const NOT_ANSWERED: Text = Text(409);
 
     pub fn not_answered() -> &'static str {
         NOT_ANSWERED.get()
     }
 
-    pub const OPEN: Text = Text(412);
+    pub const OPEN: Text = Text(410);
 
     pub fn open() -> &'static str {
         OPEN.get()
     }
 
     pub fn opinion_cancelled(tool: &str, subject: &str) -> String {
-        crate::format(Text(413), &[Arg::Str(tool), Arg::Str(subject)])
+        crate::format(Text(411), &[Arg::Str(tool), Arg::Str(subject)])
     }
 
-    pub const OPINION_CANCELLED_EARLY: Text = Text(414);
+    pub const OPINION_CANCELLED_EARLY: Text = Text(412);
 
     pub fn opinion_cancelled_early() -> &'static str {
         OPINION_CANCELLED_EARLY.get()
     }
 
     pub fn opinion_done(tool: &str, subject: &str) -> String {
-        crate::format(Text(415), &[Arg::Str(tool), Arg::Str(subject)])
+        crate::format(Text(413), &[Arg::Str(tool), Arg::Str(subject)])
     }
 
     pub fn opinion_failed(tool: &str, subject: &str) -> String {
-        crate::format(Text(416), &[Arg::Str(tool), Arg::Str(subject)])
+        crate::format(Text(414), &[Arg::Str(tool), Arg::Str(subject)])
     }
 
     pub fn opinion_running(tool: &str, subject: &str) -> String {
-        crate::format(Text(417), &[Arg::Str(tool), Arg::Str(subject)])
+        crate::format(Text(415), &[Arg::Str(tool), Arg::Str(subject)])
     }
 
-    pub const OUTBOX_ALREADY_SENT: Text = Text(418);
+    pub const OUTBOX_ALREADY_SENT: Text = Text(416);
 
     pub fn outbox_already_sent() -> &'static str {
         OUTBOX_ALREADY_SENT.get()
     }
 
-    pub const OUTBOX_ANSWER: Text = Text(419);
+    pub const OUTBOX_ANSWER: Text = Text(417);
 
     pub fn outbox_answer() -> &'static str {
         OUTBOX_ANSWER.get()
     }
 
-    pub const OUTBOX_ANSWER_UNSEEN: Text = Text(420);
+    pub const OUTBOX_ANSWER_UNSEEN: Text = Text(418);
 
     pub fn outbox_answer_unseen() -> &'static str {
         OUTBOX_ANSWER_UNSEEN.get()
     }
 
     pub fn outbox_box(text: &str) -> String {
-        crate::format(Text(421), &[Arg::Str(text)])
+        crate::format(Text(419), &[Arg::Str(text)])
     }
 
-    pub const OUTBOX_BOX_SAME: Text = Text(422);
+    pub const OUTBOX_BOX_SAME: Text = Text(420);
 
     pub fn outbox_box_same() -> &'static str {
         OUTBOX_BOX_SAME.get()
     }
 
     pub fn outbox_busy_commands(count: impl Into<Num>) -> String {
-        crate::format(Text(423), &[Arg::Num(count.into())])
+        crate::format(Text(421), &[Arg::Num(count.into())])
     }
 
-    pub const OUTBOX_BUSY_REPLYING: Text = Text(424);
+    pub const OUTBOX_BUSY_REPLYING: Text = Text(422);
 
     pub fn outbox_busy_replying() -> &'static str {
         OUTBOX_BUSY_REPLYING.get()
     }
 
     pub fn outbox_busy_tasks(count: impl Into<Num>) -> String {
-        crate::format(Text(425), &[Arg::Num(count.into())])
+        crate::format(Text(423), &[Arg::Num(count.into())])
     }
 
-    pub const OUTBOX_BUSY_UNCONFIRMED: Text = Text(426);
+    pub const OUTBOX_BUSY_UNCONFIRMED: Text = Text(424);
 
     pub fn outbox_busy_unconfirmed() -> &'static str {
         OUTBOX_BUSY_UNCONFIRMED.get()
     }
 
-    pub const OUTBOX_CHANGED: Text = Text(427);
+    pub const OUTBOX_CHANGED: Text = Text(425);
 
     pub fn outbox_changed() -> &'static str {
         OUTBOX_CHANGED.get()
     }
 
-    pub const OUTBOX_CHANGED_SHOWN: Text = Text(428);
+    pub const OUTBOX_CHANGED_SHOWN: Text = Text(426);
 
     pub fn outbox_changed_shown() -> &'static str {
         OUTBOX_CHANGED_SHOWN.get()
     }
 
-    pub const OUTBOX_CHECKING: Text = Text(429);
+    pub const OUTBOX_CHECKING: Text = Text(427);
 
     pub fn outbox_checking() -> &'static str {
         OUTBOX_CHECKING.get()
     }
 
-    pub const OUTBOX_CLEAR_SEND: Text = Text(430);
+    pub const OUTBOX_CLEAR_SEND: Text = Text(428);
 
     pub fn outbox_clear_send() -> &'static str {
         OUTBOX_CLEAR_SEND.get()
     }
 
-    pub const OUTBOX_DIALOG: Text = Text(431);
+    pub const OUTBOX_DIALOG: Text = Text(429);
 
     pub fn outbox_dialog() -> &'static str {
         OUTBOX_DIALOG.get()
     }
 
-    pub const OUTBOX_EDIT: Text = Text(432);
+    pub const OUTBOX_EDIT: Text = Text(430);
 
     pub fn outbox_edit() -> &'static str {
         OUTBOX_EDIT.get()
     }
 
-    pub const OUTBOX_EDITING: Text = Text(433);
+    pub const OUTBOX_EDITING: Text = Text(431);
 
     pub fn outbox_editing() -> &'static str {
         OUTBOX_EDITING.get()
     }
 
-    pub const OUTBOX_EDITING_ROW: Text = Text(434);
+    pub const OUTBOX_EDITING_ROW: Text = Text(432);
 
     pub fn outbox_editing_row() -> &'static str {
         OUTBOX_EDITING_ROW.get()
     }
 
-    pub const OUTBOX_GONE: Text = Text(435);
+    pub const OUTBOX_GONE: Text = Text(433);
 
     pub fn outbox_gone() -> &'static str {
         OUTBOX_GONE.get()
     }
 
     pub fn outbox_hold_left(time: &str) -> String {
-        crate::format(Text(436), &[Arg::Str(time)])
+        crate::format(Text(434), &[Arg::Str(time)])
     }
 
     pub fn outbox_in_queue(tool: &str) -> String {
-        crate::format(Text(437), &[Arg::Str(tool)])
+        crate::format(Text(435), &[Arg::Str(tool)])
     }
 
     pub fn outbox_joined(count: impl Into<Num>) -> String {
-        crate::format(Text(438), &[Arg::Num(count.into())])
+        crate::format(Text(436), &[Arg::Num(count.into())])
     }
 
-    pub const OUTBOX_LOGIN_NEEDED: Text = Text(439);
+    pub const OUTBOX_LOGIN_NEEDED: Text = Text(437);
 
     pub fn outbox_login_needed() -> &'static str {
         OUTBOX_LOGIN_NEEDED.get()
     }
 
-    pub const OUTBOX_MARK_SENT: Text = Text(440);
+    pub const OUTBOX_MARK_SENT: Text = Text(438);
 
     pub fn outbox_mark_sent() -> &'static str {
         OUTBOX_MARK_SENT.get()
     }
 
-    pub const OUTBOX_MAYBE: Text = Text(441);
+    pub const OUTBOX_MAYBE: Text = Text(439);
 
     pub fn outbox_maybe() -> &'static str {
         OUTBOX_MAYBE.get()
     }
 
-    pub const OUTBOX_QUEUED: Text = Text(442);
+    pub const OUTBOX_QUEUED: Text = Text(440);
 
     pub fn outbox_queued() -> &'static str {
         OUTBOX_QUEUED.get()
     }
 
-    pub const OUTBOX_REMOVE: Text = Text(443);
+    pub const OUTBOX_REMOVE: Text = Text(441);
 
     pub fn outbox_remove() -> &'static str {
         OUTBOX_REMOVE.get()
     }
 
-    pub const OUTBOX_RESUME_SEND: Text = Text(444);
+    pub const OUTBOX_RESUME_SEND: Text = Text(442);
 
     pub fn outbox_resume_send() -> &'static str {
         OUTBOX_RESUME_SEND.get()
     }
 
-    pub const OUTBOX_RETRY: Text = Text(445);
+    pub const OUTBOX_RETRY: Text = Text(443);
 
     pub fn outbox_retry() -> &'static str {
         OUTBOX_RETRY.get()
     }
 
-    pub const OUTBOX_RETRY_SEND: Text = Text(446);
+    pub const OUTBOX_RETRY_SEND: Text = Text(444);
 
     pub fn outbox_retry_send() -> &'static str {
         OUTBOX_RETRY_SEND.get()
     }
 
-    pub const OUTBOX_SENDING: Text = Text(447);
+    pub const OUTBOX_SENDING: Text = Text(445);
 
     pub fn outbox_sending() -> &'static str {
         OUTBOX_SENDING.get()
     }
 
-    pub const OUTBOX_SENT: Text = Text(448);
+    pub const OUTBOX_SENT: Text = Text(446);
 
     pub fn outbox_sent() -> &'static str {
         OUTBOX_SENT.get()
     }
 
-    pub const OUTBOX_SHOW_TERMINAL: Text = Text(449);
+    pub const OUTBOX_SHOW_TERMINAL: Text = Text(447);
 
     pub fn outbox_show_terminal() -> &'static str {
         OUTBOX_SHOW_TERMINAL.get()
     }
 
-    pub const OUTBOX_STOPPED: Text = Text(450);
+    pub const OUTBOX_STOPPED: Text = Text(448);
 
     pub fn outbox_stopped() -> &'static str {
         OUTBOX_STOPPED.get()
     }
 
-    pub const OUTBOX_TOOL_ANTIGRAVITY: Text = Text(451);
+    pub const OUTBOX_TOOL_ANTIGRAVITY: Text = Text(449);
 
     pub fn outbox_tool_antigravity() -> &'static str {
         OUTBOX_TOOL_ANTIGRAVITY.get()
     }
 
-    pub const OUTBOX_TOOL_CLAUDE: Text = Text(452);
+    pub const OUTBOX_TOOL_CLAUDE: Text = Text(450);
 
     pub fn outbox_tool_claude() -> &'static str {
         OUTBOX_TOOL_CLAUDE.get()
     }
 
-    pub const OUTBOX_TOOL_CODEX: Text = Text(453);
+    pub const OUTBOX_TOOL_CODEX: Text = Text(451);
 
     pub fn outbox_tool_codex() -> &'static str {
         OUTBOX_TOOL_CODEX.get()
     }
 
-    pub const OUTBOX_TURN: Text = Text(454);
+    pub const OUTBOX_TURN: Text = Text(452);
 
     pub fn outbox_turn() -> &'static str {
         OUTBOX_TURN.get()
     }
 
-    pub const OUTBOX_UNREADABLE: Text = Text(455);
+    pub const OUTBOX_UNREADABLE: Text = Text(453);
 
     pub fn outbox_unreadable() -> &'static str {
         OUTBOX_UNREADABLE.get()
     }
 
     pub fn outbox_wait_queue(tool: &str) -> String {
-        crate::format(Text(456), &[Arg::Str(tool)])
+        crate::format(Text(454), &[Arg::Str(tool)])
     }
 
-    pub const OUTBOX_WAIT_UNSURE: Text = Text(457);
+    pub const OUTBOX_WAIT_UNSURE: Text = Text(455);
 
     pub fn outbox_wait_unsure() -> &'static str {
         OUTBOX_WAIT_UNSURE.get()
     }
 
     pub fn outbox_wake(why: &str) -> String {
-        crate::format(Text(458), &[Arg::Str(why)])
+        crate::format(Text(456), &[Arg::Str(why)])
     }
 
-    pub const OUTBOX_WAKE_ELSEWHERE: Text = Text(459);
+    pub const OUTBOX_WAKE_ELSEWHERE: Text = Text(457);
 
     pub fn outbox_wake_elsewhere() -> &'static str {
         OUTBOX_WAKE_ELSEWHERE.get()
     }
 
-    pub const OUTBOX_WAKE_UNKNOWN: Text = Text(460);
+    pub const OUTBOX_WAKE_UNKNOWN: Text = Text(458);
 
     pub fn outbox_wake_unknown() -> &'static str {
         OUTBOX_WAKE_UNKNOWN.get()
     }
 
-    pub const OUTPUT: Text = Text(461);
+    pub const OUTPUT: Text = Text(459);
 
     pub fn output() -> &'static str {
         OUTPUT.get()
     }
 
     pub fn output_more(more: &str) -> String {
-        crate::format(Text(462), &[Arg::Str(more)])
+        crate::format(Text(460), &[Arg::Str(more)])
     }
 
-    pub const OUTPUT_RUNNING: Text = Text(463);
+    pub const OUTPUT_RUNNING: Text = Text(461);
 
     pub fn output_running() -> &'static str {
         OUTPUT_RUNNING.get()
     }
 
-    pub const PANEL_ANTIGRAVITY: Text = Text(464);
+    pub const PANEL_ANTIGRAVITY: Text = Text(462);
 
     pub fn panel_antigravity() -> &'static str {
         PANEL_ANTIGRAVITY.get()
     }
 
-    pub const PANEL_ANTIGRAVITY_HINT: Text = Text(465);
+    pub const PANEL_ANTIGRAVITY_HINT: Text = Text(463);
 
     pub fn panel_antigravity_hint() -> &'static str {
         PANEL_ANTIGRAVITY_HINT.get()
     }
 
-    pub const PANEL_ANTIGRAVITY_SUBTITLE: Text = Text(466);
+    pub const PANEL_ANTIGRAVITY_SUBTITLE: Text = Text(464);
 
     pub fn panel_antigravity_subtitle() -> &'static str {
         PANEL_ANTIGRAVITY_SUBTITLE.get()
     }
 
-    pub const PANEL_ARTIFACT: Text = Text(467);
+    pub const PANEL_ARTIFACT: Text = Text(465);
 
     pub fn panel_artifact() -> &'static str {
         PANEL_ARTIFACT.get()
     }
 
-    pub const PANEL_BACK_TO_DETAILS: Text = Text(468);
+    pub const PANEL_BACK_TO_DETAILS: Text = Text(466);
 
     pub fn panel_back_to_details() -> &'static str {
         PANEL_BACK_TO_DETAILS.get()
     }
 
-    pub const PANEL_CLOSE: Text = Text(469);
+    pub const PANEL_CLOSE: Text = Text(467);
 
     pub fn panel_close() -> &'static str {
         PANEL_CLOSE.get()
     }
 
-    pub const PANEL_COPY_PATH: Text = Text(470);
+    pub const PANEL_COPY_PATH: Text = Text(468);
 
     pub fn panel_copy_path() -> &'static str {
         PANEL_COPY_PATH.get()
     }
 
-    pub const PANEL_DROP_FOLDER: Text = Text(471);
+    pub const PANEL_DROP_FOLDER: Text = Text(469);
 
     pub fn panel_drop_folder() -> &'static str {
         PANEL_DROP_FOLDER.get()
     }
 
-    pub const PANEL_DROP_OPEN: Text = Text(472);
+    pub const PANEL_DROP_OPEN: Text = Text(470);
 
     pub fn panel_drop_open() -> &'static str {
         PANEL_DROP_OPEN.get()
     }
 
-    pub const PANEL_FILE_CUT: Text = Text(473);
+    pub const PANEL_FILE_CUT: Text = Text(471);
 
     pub fn panel_file_cut() -> &'static str {
         PANEL_FILE_CUT.get()
     }
 
     pub fn panel_file_cut_subtitle(folder: &str) -> String {
-        crate::format(Text(474), &[Arg::Str(folder)])
+        crate::format(Text(472), &[Arg::Str(folder)])
     }
 
-    pub const PANEL_FILE_EMPTY: Text = Text(475);
+    pub const PANEL_FILE_EMPTY: Text = Text(473);
 
     pub fn panel_file_empty() -> &'static str {
         PANEL_FILE_EMPTY.get()
     }
 
-    pub const PANEL_FILE_GONE: Text = Text(476);
+    pub const PANEL_FILE_GONE: Text = Text(474);
 
     pub fn panel_file_gone() -> &'static str {
         PANEL_FILE_GONE.get()
     }
 
-    pub const PANEL_FILE_UNREADABLE: Text = Text(477);
+    pub const PANEL_FILE_UNREADABLE: Text = Text(475);
 
     pub fn panel_file_unreadable() -> &'static str {
         PANEL_FILE_UNREADABLE.get()
     }
 
-    pub const PANEL_FILE_UNSHOWN: Text = Text(478);
+    pub const PANEL_FILE_UNSHOWN: Text = Text(476);
 
     pub fn panel_file_unshown() -> &'static str {
         PANEL_FILE_UNSHOWN.get()
     }
 
     pub fn panel_json_invalid(line: &str, column: &str) -> String {
-        crate::format(Text(479), &[Arg::Str(line), Arg::Str(column)])
+        crate::format(Text(477), &[Arg::Str(line), Arg::Str(column)])
     }
 
     pub fn panel_jsonl_shown(count: &str) -> String {
-        crate::format(Text(480), &[Arg::Str(count)])
+        crate::format(Text(478), &[Arg::Str(count)])
     }
 
-    pub const PANEL_LINE_CUT: Text = Text(481);
+    pub const PANEL_LINE_CUT: Text = Text(479);
 
     pub fn panel_line_cut() -> &'static str {
         PANEL_LINE_CUT.get()
     }
 
-    pub const PANEL_LIVE: Text = Text(482);
+    pub const PANEL_LIVE: Text = Text(480);
 
     pub fn panel_live() -> &'static str {
         PANEL_LIVE.get()
     }
 
-    pub const PANEL_LOAD_MORE: Text = Text(483);
+    pub const PANEL_LOAD_MORE: Text = Text(481);
 
     pub fn panel_load_more() -> &'static str {
         PANEL_LOAD_MORE.get()
     }
 
-    pub const PANEL_LOADING: Text = Text(484);
+    pub const PANEL_LOADING: Text = Text(482);
 
     pub fn panel_loading() -> &'static str {
         PANEL_LOADING.get()
     }
 
-    pub const PANEL_NO_PAGES_FOLDER: Text = Text(485);
+    pub const PANEL_NO_PAGES_FOLDER: Text = Text(483);
 
     pub fn panel_no_pages_folder() -> &'static str {
         PANEL_NO_PAGES_FOLDER.get()
     }
 
-    pub const PANEL_NOT_A_PAGE: Text = Text(486);
+    pub const PANEL_NOT_A_PAGE: Text = Text(484);
 
     pub fn panel_not_a_page() -> &'static str {
         PANEL_NOT_A_PAGE.get()
     }
 
-    pub const PANEL_OPEN_BROWSER: Text = Text(487);
+    pub const PANEL_OPEN_BROWSER: Text = Text(485);
 
     pub fn panel_open_browser() -> &'static str {
         PANEL_OPEN_BROWSER.get()
     }
 
-    pub const PANEL_OPEN_DEFAULT: Text = Text(488);
+    pub const PANEL_OPEN_DEFAULT: Text = Text(486);
 
     pub fn panel_open_default() -> &'static str {
         PANEL_OPEN_DEFAULT.get()
     }
 
-    pub const PANEL_OPENING_ANTIGRAVITY: Text = Text(489);
+    pub const PANEL_OPENING_ANTIGRAVITY: Text = Text(487);
 
     pub fn panel_opening_antigravity() -> &'static str {
         PANEL_OPENING_ANTIGRAVITY.get()
     }
 
-    pub const PANEL_OPENING_LIVE: Text = Text(490);
+    pub const PANEL_OPENING_LIVE: Text = Text(488);
 
     pub fn panel_opening_live() -> &'static str {
         PANEL_OPENING_LIVE.get()
     }
 
-    pub const PANEL_OPENING_PAGE: Text = Text(491);
+    pub const PANEL_OPENING_PAGE: Text = Text(489);
 
     pub fn panel_opening_page() -> &'static str {
         PANEL_OPENING_PAGE.get()
     }
 
-    pub const PANEL_OPENING_SAVED: Text = Text(492);
+    pub const PANEL_OPENING_SAVED: Text = Text(490);
 
     pub fn panel_opening_saved() -> &'static str {
         PANEL_OPENING_SAVED.get()
     }
 
-    pub const PANEL_PICTURE_UNSHOWN: Text = Text(493);
+    pub const PANEL_PICTURE_UNSHOWN: Text = Text(491);
 
     pub fn panel_picture_unshown() -> &'static str {
         PANEL_PICTURE_UNSHOWN.get()
     }
 
-    pub const PANEL_RELOAD: Text = Text(494);
+    pub const PANEL_RELOAD: Text = Text(492);
 
     pub fn panel_reload() -> &'static str {
         PANEL_RELOAD.get()
     }
 
-    pub const PANEL_SAVED_COPY: Text = Text(495);
+    pub const PANEL_SAVED_COPY: Text = Text(493);
 
     pub fn panel_saved_copy() -> &'static str {
         PANEL_SAVED_COPY.get()
     }
 
     pub fn panel_saved_copy_date(date: &str) -> String {
-        crate::format(Text(496), &[Arg::Str(date)])
+        crate::format(Text(494), &[Arg::Str(date)])
     }
 
-    pub const PANEL_SHOW_FOLDER: Text = Text(497);
+    pub const PANEL_SHOW_FOLDER: Text = Text(495);
 
     pub fn panel_show_folder() -> &'static str {
         PANEL_SHOW_FOLDER.get()
     }
 
-    pub const PANEL_SHOW_IN_FINDER: Text = Text(498);
+    pub const PANEL_SHOW_IN_FINDER: Text = Text(496);
 
     pub fn panel_show_in_finder() -> &'static str {
         PANEL_SHOW_IN_FINDER.get()
     }
 
-    pub const PERMISSION_NEEDED: Text = Text(499);
+    pub const PERMISSION_NEEDED: Text = Text(497);
 
     pub fn permission_needed() -> &'static str {
         PERMISSION_NEEDED.get()
     }
 
-    pub const PHONE_TIP_OFF: Text = Text(500);
+    pub const PHONE_TIP_OFF: Text = Text(498);
 
     pub fn phone_tip_off() -> &'static str {
         PHONE_TIP_OFF.get()
     }
 
-    pub const PHONE_TIP_ON: Text = Text(501);
+    pub const PHONE_TIP_ON: Text = Text(499);
 
     pub fn phone_tip_on() -> &'static str {
         PHONE_TIP_ON.get()
     }
 
-    pub const PICK_ANY: Text = Text(502);
+    pub const PICK_ANY: Text = Text(500);
 
     pub fn pick_any() -> &'static str {
         PICK_ANY.get()
     }
 
-    pub const PICK_MODEL_FIRST: Text = Text(503);
+    pub const PICK_MODEL_FIRST: Text = Text(501);
 
     pub fn pick_model_first() -> &'static str {
         PICK_MODEL_FIRST.get()
     }
 
     pub fn priced_as(model: &str) -> String {
-        crate::format(Text(504), &[Arg::Str(model)])
+        crate::format(Text(502), &[Arg::Str(model)])
     }
 
-    pub const QUEUED_NOTE: Text = Text(505);
+    pub const QUEUED_NOTE: Text = Text(503);
 
     pub fn queued_note() -> &'static str {
         QUEUED_NOTE.get()
     }
 
-    pub const READ_ONLY: Text = Text(506);
+    pub const READ_ONLY: Text = Text(504);
 
     pub fn read_only() -> &'static str {
         READ_ONLY.get()
     }
 
-    pub const RELOAD_BUSY_DIALOG: Text = Text(507);
+    pub const RELOAD_BUSY_DIALOG: Text = Text(505);
 
     pub fn reload_busy_dialog() -> &'static str {
         RELOAD_BUSY_DIALOG.get()
     }
 
-    pub const RELOAD_BUSY_TASKS: Text = Text(508);
+    pub const RELOAD_BUSY_TASKS: Text = Text(506);
 
     pub fn reload_busy_tasks() -> &'static str {
         RELOAD_BUSY_TASKS.get()
     }
 
-    pub const RELOAD_BUSY_TURN: Text = Text(509);
+    pub const RELOAD_BUSY_TURN: Text = Text(507);
 
     pub fn reload_busy_turn() -> &'static str {
         RELOAD_BUSY_TURN.get()
     }
 
-    pub const RELOAD_CANCEL: Text = Text(510);
+    pub const RELOAD_CANCEL: Text = Text(508);
 
     pub fn reload_cancel() -> &'static str {
         RELOAD_CANCEL.get()
     }
 
-    pub const RELOAD_CANCEL_RELOAD: Text = Text(511);
+    pub const RELOAD_CANCEL_RELOAD: Text = Text(509);
 
     pub fn reload_cancel_reload() -> &'static str {
         RELOAD_CANCEL_RELOAD.get()
     }
 
-    pub const RELOAD_CANCELLING: Text = Text(512);
+    pub const RELOAD_CANCELLING: Text = Text(510);
 
     pub fn reload_cancelling() -> &'static str {
         RELOAD_CANCELLING.get()
     }
 
-    pub const RELOAD_CLOSE: Text = Text(513);
+    pub const RELOAD_CLOSE: Text = Text(511);
 
     pub fn reload_close() -> &'static str {
         RELOAD_CLOSE.get()
     }
 
-    pub const RELOAD_COPY: Text = Text(514);
+    pub const RELOAD_COPY: Text = Text(512);
 
     pub fn reload_copy() -> &'static str {
         RELOAD_COPY.get()
     }
 
     pub fn reload_cost(tokens: &str, cost: &str, model: &str) -> String {
-        crate::format(Text(515), &[Arg::Str(tokens), Arg::Str(cost), Arg::Str(model)])
+        crate::format(Text(513), &[Arg::Str(tokens), Arg::Str(cost), Arg::Str(model)])
     }
 
-    pub const RELOAD_DONE: Text = Text(516);
+    pub const RELOAD_DONE: Text = Text(514);
 
     pub fn reload_done() -> &'static str {
         RELOAD_DONE.get()
     }
 
-    pub const RELOAD_DONE_NEW: Text = Text(517);
+    pub const RELOAD_DONE_NEW: Text = Text(515);
 
     pub fn reload_done_new() -> &'static str {
         RELOAD_DONE_NEW.get()
     }
 
     pub fn reload_failed(text: &str) -> String {
-        crate::format(Text(518), &[Arg::Str(text)])
+        crate::format(Text(516), &[Arg::Str(text)])
     }
 
-    pub const RELOAD_ITEM: Text = Text(519);
+    pub const RELOAD_ITEM: Text = Text(517);
 
     pub fn reload_item() -> &'static str {
         RELOAD_ITEM.get()
     }
 
-    pub const RELOAD_LEAD: Text = Text(520);
+    pub const RELOAD_LEAD: Text = Text(518);
 
     pub fn reload_lead() -> &'static str {
         RELOAD_LEAD.get()
     }
 
-    pub const RELOAD_RELOAD: Text = Text(521);
+    pub const RELOAD_RELOAD: Text = Text(519);
 
     pub fn reload_reload() -> &'static str {
         RELOAD_RELOAD.get()
     }
 
-    pub const RELOAD_ROW: Text = Text(522);
+    pub const RELOAD_ROW: Text = Text(520);
 
     pub fn reload_row() -> &'static str {
         RELOAD_ROW.get()
     }
 
-    pub const RELOAD_STARTING: Text = Text(523);
+    pub const RELOAD_STARTING: Text = Text(521);
 
     pub fn reload_starting() -> &'static str {
         RELOAD_STARTING.get()
     }
 
-    pub const RELOAD_TASKS_UNKNOWN: Text = Text(524);
+    pub const RELOAD_TASKS_UNKNOWN: Text = Text(522);
 
     pub fn reload_tasks_unknown() -> &'static str {
         RELOAD_TASKS_UNKNOWN.get()
     }
 
-    pub const RELOAD_TERMINAL: Text = Text(525);
+    pub const RELOAD_TERMINAL: Text = Text(523);
 
     pub fn reload_terminal() -> &'static str {
         RELOAD_TERMINAL.get()
     }
 
     pub fn reload_terminal_command(id: &str) -> String {
-        crate::format(Text(526), &[Arg::Str(id)])
+        crate::format(Text(524), &[Arg::Str(id)])
     }
 
-    pub const RELOAD_TITLE: Text = Text(527);
+    pub const RELOAD_TITLE: Text = Text(525);
 
     pub fn reload_title() -> &'static str {
         RELOAD_TITLE.get()
     }
 
     pub fn reload_tokens(tokens: &str) -> String {
-        crate::format(Text(528), &[Arg::Str(tokens)])
+        crate::format(Text(526), &[Arg::Str(tokens)])
     }
 
-    pub const RELOAD_TRY_AGAIN: Text = Text(529);
+    pub const RELOAD_TRY_AGAIN: Text = Text(527);
 
     pub fn reload_try_again() -> &'static str {
         RELOAD_TRY_AGAIN.get()
     }
 
-    pub const RELOAD_WAIT_DIALOG: Text = Text(530);
+    pub const RELOAD_WAIT_DIALOG: Text = Text(528);
 
     pub fn reload_wait_dialog() -> &'static str {
         RELOAD_WAIT_DIALOG.get()
     }
 
-    pub const RELOAD_WAIT_NOTE: Text = Text(531);
+    pub const RELOAD_WAIT_NOTE: Text = Text(529);
 
     pub fn reload_wait_note() -> &'static str {
         RELOAD_WAIT_NOTE.get()
     }
 
     pub fn reload_wait_tasks(count: impl Into<Num>) -> String {
-        crate::format(Text(532), &[Arg::Num(count.into())])
+        crate::format(Text(530), &[Arg::Num(count.into())])
     }
 
-    pub const RELOAD_WAIT_TURN: Text = Text(533);
+    pub const RELOAD_WAIT_TURN: Text = Text(531);
 
     pub fn reload_wait_turn() -> &'static str {
         RELOAD_WAIT_TURN.get()
     }
 
-    pub const RELOAD_WORKING: Text = Text(534);
+    pub const RELOAD_WORKING: Text = Text(532);
 
     pub fn reload_working() -> &'static str {
         RELOAD_WORKING.get()
     }
 
-    pub const REMOVE: Text = Text(535);
+    pub const REMOVE: Text = Text(533);
 
     pub fn remove() -> &'static str {
         REMOVE.get()
     }
 
-    pub const REMOVE_NOTE: Text = Text(536);
+    pub const REMOVE_NOTE: Text = Text(534);
 
     pub fn remove_note() -> &'static str {
         REMOVE_NOTE.get()
     }
 
-    pub const REMOVE_SESSION: Text = Text(537);
+    pub const REMOVE_SESSION: Text = Text(535);
 
     pub fn remove_session() -> &'static str {
         REMOVE_SESSION.get()
     }
 
     pub fn remove_title(title: &str) -> String {
-        crate::format(Text(538), &[Arg::Str(title)])
+        crate::format(Text(536), &[Arg::Str(title)])
     }
 
-    pub const REPLY_PLACEHOLDER: Text = Text(539);
+    pub const REPLY_PLACEHOLDER: Text = Text(537);
 
     pub fn reply_placeholder() -> &'static str {
         REPLY_PLACEHOLDER.get()
     }
 
-    pub const RESUME: Text = Text(540);
+    pub const RESUME: Text = Text(538);
 
     pub fn resume() -> &'static str {
         RESUME.get()
     }
 
-    pub const RETRY: Text = Text(541);
+    pub const RETRY: Text = Text(539);
 
     pub fn retry() -> &'static str {
         RETRY.get()
     }
 
-    pub const RETRY_TIP: Text = Text(542);
+    pub const RETRY_TIP: Text = Text(540);
 
     pub fn retry_tip() -> &'static str {
         RETRY_TIP.get()
     }
 
-    pub const RUN: Text = Text(543);
+    pub const RUN: Text = Text(541);
 
     pub fn run() -> &'static str {
         RUN.get()
     }
 
-    pub const RUN_TIP: Text = Text(544);
+    pub const RUN_TIP: Text = Text(542);
 
     pub fn run_tip() -> &'static str {
         RUN_TIP.get()
     }
 
     pub fn save_closed_failed(error: &str) -> String {
-        crate::format(Text(545), &[Arg::Str(error)])
+        crate::format(Text(543), &[Arg::Str(error)])
     }
 
     pub fn save_used_failed(error: &str) -> String {
-        crate::format(Text(546), &[Arg::Str(error)])
+        crate::format(Text(544), &[Arg::Str(error)])
     }
 
-    pub const SECOND_OPINION: Text = Text(547);
+    pub const SECOND_OPINION: Text = Text(545);
 
     pub fn second_opinion() -> &'static str {
         SECOND_OPINION.get()
     }
 
     pub fn second_opinion_of(name: &str) -> String {
-        crate::format(Text(548), &[Arg::Str(name)])
+        crate::format(Text(546), &[Arg::Str(name)])
     }
 
-    pub const SECOND_OPINION_TIP: Text = Text(549);
+    pub const SECOND_OPINION_TIP: Text = Text(547);
 
     pub fn second_opinion_tip() -> &'static str {
         SECOND_OPINION_TIP.get()
     }
 
-    pub const SELECT_FIRST: Text = Text(550);
+    pub const SELECT_FIRST: Text = Text(548);
 
     pub fn select_first() -> &'static str {
         SELECT_FIRST.get()
     }
 
-    pub const SENDING_NOTE: Text = Text(551);
+    pub const SENDING_NOTE: Text = Text(549);
 
     pub fn sending_note() -> &'static str {
         SENDING_NOTE.get()
     }
 
-    pub const SESSION_EXITED: Text = Text(552);
+    pub const SESSION_EXITED: Text = Text(550);
 
     pub fn session_exited() -> &'static str {
         SESSION_EXITED.get()
     }
 
-    pub const SESSION_MENU_TIP: Text = Text(553);
+    pub const SESSION_MENU_TIP: Text = Text(551);
 
     pub fn session_menu_tip() -> &'static str {
         SESSION_MENU_TIP.get()
     }
 
-    pub const SESSION_NOT_STARTED: Text = Text(554);
+    pub const SESSION_NOT_STARTED: Text = Text(552);
 
     pub fn session_not_started() -> &'static str {
         SESSION_NOT_STARTED.get()
     }
 
-    pub const SETTINGS_TIP: Text = Text(555);
+    pub const SETTINGS_TIP: Text = Text(553);
 
     pub fn settings_tip() -> &'static str {
         SETTINGS_TIP.get()
     }
 
-    pub const SHEET_ACCOUNT: Text = Text(556);
+    pub const SHEET_ACCOUNT: Text = Text(554);
 
     pub fn sheet_account() -> &'static str {
         SHEET_ACCOUNT.get()
     }
 
-    pub const SHEET_CHOOSE: Text = Text(557);
+    pub const SHEET_CHOOSE: Text = Text(555);
 
     pub fn sheet_choose() -> &'static str {
         SHEET_CHOOSE.get()
     }
 
-    pub const SHEET_CHOOSE_FOLDER: Text = Text(558);
+    pub const SHEET_CHOOSE_FOLDER: Text = Text(556);
 
     pub fn sheet_choose_folder() -> &'static str {
         SHEET_CHOOSE_FOLDER.get()
     }
 
     pub fn sheet_chosen(account: &str, detail: &str, folder: &str) -> String {
-        crate::format(Text(559), &[Arg::Str(account), Arg::Str(detail), Arg::Str(folder)])
+        crate::format(Text(557), &[Arg::Str(account), Arg::Str(detail), Arg::Str(folder)])
     }
 
-    pub const SHEET_CLOSE: Text = Text(560);
+    pub const SHEET_CLOSE: Text = Text(558);
 
     pub fn sheet_close() -> &'static str {
         SHEET_CLOSE.get()
     }
 
-    pub const SHEET_DEFAULT: Text = Text(561);
+    pub const SHEET_DEFAULT: Text = Text(559);
 
     pub fn sheet_default() -> &'static str {
         SHEET_DEFAULT.get()
     }
 
-    pub const SHEET_DRAFT_LABEL: Text = Text(562);
+    pub const SHEET_DRAFT_LABEL: Text = Text(560);
 
     pub fn sheet_draft_label() -> &'static str {
         SHEET_DRAFT_LABEL.get()
     }
 
     pub fn sheet_draft_name(host: &str) -> String {
-        crate::format(Text(563), &[Arg::Str(host)])
+        crate::format(Text(561), &[Arg::Str(host)])
     }
 
-    pub const SHEET_FOLDER: Text = Text(564);
+    pub const SHEET_FOLDER: Text = Text(562);
 
     pub fn sheet_folder() -> &'static str {
         SHEET_FOLDER.get()
     }
 
-    pub const SHEET_IN_USE: Text = Text(565);
+    pub const SHEET_IN_USE: Text = Text(563);
 
     pub fn sheet_in_use() -> &'static str {
         SHEET_IN_USE.get()
     }
 
-    pub const SHEET_LANE: Text = Text(566);
+    pub const SHEET_LANE: Text = Text(564);
 
     pub fn sheet_lane() -> &'static str {
         SHEET_LANE.get()
     }
 
-    pub const SHEET_MAIN_LOGIN: Text = Text(567);
+    pub const SHEET_MAIN_LOGIN: Text = Text(565);
 
     pub fn sheet_main_login() -> &'static str {
         SHEET_MAIN_LOGIN.get()
     }
 
-    pub const SHEET_NEW_SESSION: Text = Text(568);
+    pub const SHEET_NEW_SESSION: Text = Text(566);
 
     pub fn sheet_new_session() -> &'static str {
         SHEET_NEW_SESSION.get()
     }
 
-    pub const SHEET_NO_ACCOUNTS_LANE: Text = Text(569);
+    pub const SHEET_NO_ACCOUNTS_LANE: Text = Text(567);
 
     pub fn sheet_no_accounts_lane() -> &'static str {
         SHEET_NO_ACCOUNTS_LANE.get()
     }
 
-    pub const SHEET_NO_ACCOUNTS_SWITCH: Text = Text(570);
+    pub const SHEET_NO_ACCOUNTS_SWITCH: Text = Text(568);
 
     pub fn sheet_no_accounts_switch() -> &'static str {
         SHEET_NO_ACCOUNTS_SWITCH.get()
     }
 
-    pub const SHEET_OPENS_LANE: Text = Text(571);
+    pub const SHEET_OPENS_LANE: Text = Text(569);
 
     pub fn sheet_opens_lane() -> &'static str {
         SHEET_OPENS_LANE.get()
     }
 
-    pub const SHEET_PICK: Text = Text(572);
+    pub const SHEET_PICK: Text = Text(570);
 
     pub fn sheet_pick() -> &'static str {
         SHEET_PICK.get()
     }
 
-    pub const SHEET_PROMPT: Text = Text(573);
+    pub const SHEET_PROMPT: Text = Text(571);
 
     pub fn sheet_prompt() -> &'static str {
         SHEET_PROMPT.get()
     }
 
-    pub const SHEET_RUN: Text = Text(574);
+    pub const SHEET_RUN: Text = Text(572);
 
     pub fn sheet_run() -> &'static str {
         SHEET_RUN.get()
     }
 
-    pub const SHEET_START: Text = Text(575);
+    pub const SHEET_START: Text = Text(573);
 
     pub fn sheet_start() -> &'static str {
         SHEET_START.get()
     }
 
-    pub const SHEET_STARTING: Text = Text(576);
+    pub const SHEET_STARTING: Text = Text(574);
 
     pub fn sheet_starting() -> &'static str {
         SHEET_STARTING.get()
     }
 
     pub fn sheet_switches(tool: &str) -> String {
-        crate::format(Text(577), &[Arg::Str(tool)])
+        crate::format(Text(575), &[Arg::Str(tool)])
     }
 
-    pub const SHEET_TRUST_START: Text = Text(578);
+    pub const SHEET_TRUST_START: Text = Text(576);
 
     pub fn sheet_trust_start() -> &'static str {
         SHEET_TRUST_START.get()
     }
 
     pub fn sheet_trust_text(folder: &str) -> String {
-        crate::format(Text(579), &[Arg::Str(folder)])
+        crate::format(Text(577), &[Arg::Str(folder)])
     }
 
-    pub const SHEET_TRUST_TITLE: Text = Text(580);
+    pub const SHEET_TRUST_TITLE: Text = Text(578);
 
     pub fn sheet_trust_title() -> &'static str {
         SHEET_TRUST_TITLE.get()
     }
 
-    pub const SHEET_TRUSTING: Text = Text(581);
+    pub const SHEET_TRUSTING: Text = Text(579);
 
     pub fn sheet_trusting() -> &'static str {
         SHEET_TRUSTING.get()
     }
 
-    pub const SHEET_UNTRUSTED: Text = Text(582);
+    pub const SHEET_UNTRUSTED: Text = Text(580);
 
     pub fn sheet_untrusted() -> &'static str {
         SHEET_UNTRUSTED.get()
     }
 
-    pub const SHEET_USE_CHROME: Text = Text(583);
+    pub const SHEET_USE_CHROME: Text = Text(581);
 
     pub fn sheet_use_chrome() -> &'static str {
         SHEET_USE_CHROME.get()
     }
 
-    pub const SHELL_LEFT: Text = Text(584);
+    pub const SHELL_LEFT: Text = Text(582);
 
     pub fn shell_left() -> &'static str {
         SHELL_LEFT.get()
     }
 
     pub fn shell_no_progress(n: impl Into<Num>) -> String {
-        crate::format(Text(585), &[Arg::Num(n.into())])
+        crate::format(Text(583), &[Arg::Num(n.into())])
     }
 
     pub fn shell_running_days(days: impl Into<Num>, hours: impl Into<Num>) -> String {
-        crate::format(Text(586), &[Arg::Num(days.into()), Arg::Num(hours.into())])
+        crate::format(Text(584), &[Arg::Num(days.into()), Arg::Num(hours.into())])
     }
 
     pub fn shell_running_hours(hours: impl Into<Num>, minutes: impl Into<Num>) -> String {
-        crate::format(Text(587), &[Arg::Num(hours.into()), Arg::Num(minutes.into())])
+        crate::format(Text(585), &[Arg::Num(hours.into()), Arg::Num(minutes.into())])
     }
 
     pub fn shell_running_minutes(n: impl Into<Num>) -> String {
-        crate::format(Text(588), &[Arg::Num(n.into())])
+        crate::format(Text(586), &[Arg::Num(n.into())])
     }
 
-    pub const SHELL_STOP: Text = Text(589);
+    pub const SHELL_STOP: Text = Text(587);
 
     pub fn shell_stop() -> &'static str {
         SHELL_STOP.get()
     }
 
-    pub const SHELL_STUCK_ITSELF: Text = Text(590);
+    pub const SHELL_STUCK_ITSELF: Text = Text(588);
 
     pub fn shell_stuck_itself() -> &'static str {
         SHELL_STUCK_ITSELF.get()
     }
 
-    pub const SHELL_STUCK_LOOP: Text = Text(591);
+    pub const SHELL_STUCK_LOOP: Text = Text(589);
 
     pub fn shell_stuck_loop() -> &'static str {
         SHELL_STUCK_LOOP.get()
     }
 
     pub fn shells_running(count: impl Into<Num>) -> String {
-        crate::format(Text(592), &[Arg::Num(count.into())])
+        crate::format(Text(590), &[Arg::Num(count.into())])
     }
 
-    pub const SHOW_ALL: Text = Text(593);
+    pub const SHOW_ALL: Text = Text(591);
 
     pub fn show_all() -> &'static str {
         SHOW_ALL.get()
     }
 
-    pub const SHOW_COMPLETED: Text = Text(594);
+    pub const SHOW_COMPLETED: Text = Text(592);
 
     pub fn show_completed() -> &'static str {
         SHOW_COMPLETED.get()
     }
 
-    pub const SHOW_IN_FINDER: Text = Text(595);
+    pub const SHOW_IN_FINDER: Text = Text(593);
 
     pub fn show_in_finder() -> &'static str {
         SHOW_IN_FINDER.get()
     }
 
-    pub const SHOW_LESS: Text = Text(596);
+    pub const SHOW_LESS: Text = Text(594);
 
     pub fn show_less() -> &'static str {
         SHOW_LESS.get()
     }
 
-    pub const SHOW_OUTPUT_BUTTON: Text = Text(597);
+    pub const SHOW_OUTPUT_BUTTON: Text = Text(595);
 
     pub fn show_output_button() -> &'static str {
         SHOW_OUTPUT_BUTTON.get()
     }
 
-    pub const SHOW_SIDEBAR: Text = Text(598);
+    pub const SHOW_SIDEBAR: Text = Text(596);
 
     pub fn show_sidebar() -> &'static str {
         SHOW_SIDEBAR.get()
     }
 
-    pub const SIM_ADD: Text = Text(599);
+    pub const SIM_ADD: Text = Text(597);
 
     pub fn sim_add() -> &'static str {
         SIM_ADD.get()
     }
 
     pub fn sim_add_failed(error: &str) -> String {
-        crate::format(Text(600), &[Arg::Str(error)])
+        crate::format(Text(598), &[Arg::Str(error)])
     }
 
-    pub const SIM_ADD_MEDIA: Text = Text(601);
+    pub const SIM_ADD_MEDIA: Text = Text(599);
 
     pub fn sim_add_media() -> &'static str {
         SIM_ADD_MEDIA.get()
     }
 
-    pub const SIM_ADD_TO_REPLY: Text = Text(602);
+    pub const SIM_ADD_TO_REPLY: Text = Text(600);
 
     pub fn sim_add_to_reply() -> &'static str {
         SIM_ADD_TO_REPLY.get()
     }
 
     pub fn sim_added_many(count: &str) -> String {
-        crate::format(Text(603), &[Arg::Str(count)])
+        crate::format(Text(601), &[Arg::Str(count)])
     }
 
-    pub const SIM_ADDED_ONE: Text = Text(604);
+    pub const SIM_ADDED_ONE: Text = Text(602);
 
     pub fn sim_added_one() -> &'static str {
         SIM_ADDED_ONE.get()
     }
 
     pub fn sim_adding_photos(device: &str) -> String {
-        crate::format(Text(605), &[Arg::Str(device)])
+        crate::format(Text(603), &[Arg::Str(device)])
     }
 
-    pub const SIM_ANNOTATE_NOTE: Text = Text(606);
+    pub const SIM_ANNOTATE_NOTE: Text = Text(604);
 
     pub fn sim_annotate_note() -> &'static str {
         SIM_ANNOTATE_NOTE.get()
     }
 
-    pub const SIM_ANNOTATE_TIP: Text = Text(607);
+    pub const SIM_ANNOTATE_TIP: Text = Text(605);
 
     pub fn sim_annotate_tip() -> &'static str {
         SIM_ANNOTATE_TIP.get()
     }
 
-    pub const SIM_ANNOTATION_ADDED: Text = Text(608);
+    pub const SIM_ANNOTATION_ADDED: Text = Text(606);
 
     pub fn sim_annotation_added() -> &'static str {
         SIM_ANNOTATION_ADDED.get()
     }
 
-    pub const SIM_AVAILABLE: Text = Text(609);
+    pub const SIM_AVAILABLE: Text = Text(607);
 
     pub fn sim_available() -> &'static str {
         SIM_AVAILABLE.get()
     }
 
     pub fn sim_boot_failed(error: &str) -> String {
-        crate::format(Text(610), &[Arg::Str(error)])
+        crate::format(Text(608), &[Arg::Str(error)])
     }
 
-    pub const SIM_BOOTED: Text = Text(611);
+    pub const SIM_BOOTED: Text = Text(609);
 
     pub fn sim_booted() -> &'static str {
         SIM_BOOTED.get()
     }
 
     pub fn sim_booting(device: &str) -> String {
-        crate::format(Text(612), &[Arg::Str(device)])
+        crate::format(Text(610), &[Arg::Str(device)])
     }
 
-    pub const SIM_BUTTON_TIP: Text = Text(613);
+    pub const SIM_BUTTON_TIP: Text = Text(611);
 
     pub fn sim_button_tip() -> &'static str {
         SIM_BUTTON_TIP.get()
     }
 
-    pub const SIM_CANCEL: Text = Text(614);
+    pub const SIM_CANCEL: Text = Text(612);
 
     pub fn sim_cancel() -> &'static str {
         SIM_CANCEL.get()
     }
 
-    pub const SIM_CHOOSE: Text = Text(615);
+    pub const SIM_CHOOSE: Text = Text(613);
 
     pub fn sim_choose() -> &'static str {
         SIM_CHOOSE.get()
     }
 
-    pub const SIM_CLEAR: Text = Text(616);
+    pub const SIM_CLEAR: Text = Text(614);
 
     pub fn sim_clear() -> &'static str {
         SIM_CLEAR.get()
     }
 
-    pub const SIM_CREATE: Text = Text(617);
+    pub const SIM_CREATE: Text = Text(615);
 
     pub fn sim_create() -> &'static str {
         SIM_CREATE.get()
     }
 
-    pub const SIM_DETACH: Text = Text(618);
+    pub const SIM_DETACH: Text = Text(616);
 
     pub fn sim_detach() -> &'static str {
         SIM_DETACH.get()
     }
 
-    pub const SIM_HOME: Text = Text(619);
+    pub const SIM_HOME: Text = Text(617);
 
     pub fn sim_home() -> &'static str {
         SIM_HOME.get()
     }
 
     pub fn sim_list_failed(error: &str) -> String {
-        crate::format(Text(620), &[Arg::Str(error)])
+        crate::format(Text(618), &[Arg::Str(error)])
     }
 
-    pub const SIM_LOOKING: Text = Text(621);
+    pub const SIM_LOOKING: Text = Text(619);
 
     pub fn sim_looking() -> &'static str {
         SIM_LOOKING.get()
     }
 
     pub fn sim_make_failed(error: &str) -> String {
-        crate::format(Text(622), &[Arg::Str(error)])
+        crate::format(Text(620), &[Arg::Str(error)])
     }
 
     pub fn sim_making(name: &str) -> String {
-        crate::format(Text(623), &[Arg::Str(name)])
+        crate::format(Text(621), &[Arg::Str(name)])
     }
 
-    pub const SIM_NAME: Text = Text(624);
+    pub const SIM_NAME: Text = Text(622);
 
     pub fn sim_name() -> &'static str {
         SIM_NAME.get()
     }
 
-    pub const SIM_NEW: Text = Text(625);
+    pub const SIM_NEW: Text = Text(623);
 
     pub fn sim_new() -> &'static str {
         SIM_NEW.get()
     }
 
-    pub const SIM_NO_RUNTIME: Text = Text(626);
+    pub const SIM_NO_RUNTIME: Text = Text(624);
 
     pub fn sim_no_runtime() -> &'static str {
         SIM_NO_RUNTIME.get()
     }
 
-    pub const SIM_NONE: Text = Text(627);
+    pub const SIM_NONE: Text = Text(625);
 
     pub fn sim_none() -> &'static str {
         SIM_NONE.get()
     }
 
-    pub const SIM_NONE_RUNNING: Text = Text(628);
+    pub const SIM_NONE_RUNNING: Text = Text(626);
 
     pub fn sim_none_running() -> &'static str {
         SIM_NONE_RUNNING.get()
     }
 
-    pub const SIM_OPEN: Text = Text(629);
+    pub const SIM_OPEN: Text = Text(627);
 
     pub fn sim_open() -> &'static str {
         SIM_OPEN.get()
     }
 
-    pub const SIM_READING_RUNTIMES: Text = Text(630);
+    pub const SIM_READING_RUNTIMES: Text = Text(628);
 
     pub fn sim_reading_runtimes() -> &'static str {
         SIM_READING_RUNTIMES.get()
     }
 
     pub fn sim_record_failed(error: &str) -> String {
-        crate::format(Text(631), &[Arg::Str(error)])
+        crate::format(Text(629), &[Arg::Str(error)])
     }
 
-    pub const SIM_RECORD_TIP: Text = Text(632);
+    pub const SIM_RECORD_TIP: Text = Text(630);
 
     pub fn sim_record_tip() -> &'static str {
         SIM_RECORD_TIP.get()
     }
 
-    pub const SIM_RECORDING: Text = Text(633);
+    pub const SIM_RECORDING: Text = Text(631);
 
     pub fn sim_recording() -> &'static str {
         SIM_RECORDING.get()
     }
 
-    pub const SIM_RECORDING_UNFINISHED: Text = Text(634);
+    pub const SIM_RECORDING_UNFINISHED: Text = Text(632);
 
     pub fn sim_recording_unfinished() -> &'static str {
         SIM_RECORDING_UNFINISHED.get()
     }
 
-    pub const SIM_ROTATE: Text = Text(635);
+    pub const SIM_ROTATE: Text = Text(633);
 
     pub fn sim_rotate() -> &'static str {
         SIM_ROTATE.get()
     }
 
     pub fn sim_save_failed(error: &str) -> String {
-        crate::format(Text(636), &[Arg::Str(error)])
+        crate::format(Text(634), &[Arg::Str(error)])
     }
 
     pub fn sim_saved(file: &str) -> String {
-        crate::format(Text(637), &[Arg::Str(file)])
+        crate::format(Text(635), &[Arg::Str(file)])
     }
 
-    pub const SIM_SAVING_RECORDING: Text = Text(638);
+    pub const SIM_SAVING_RECORDING: Text = Text(636);
 
     pub fn sim_saving_recording() -> &'static str {
         SIM_SAVING_RECORDING.get()
     }
 
     pub fn sim_screenshot_failed(error: &str) -> String {
-        crate::format(Text(639), &[Arg::Str(error)])
+        crate::format(Text(637), &[Arg::Str(error)])
     }
 
-    pub const SIM_SHOT_TIP: Text = Text(640);
+    pub const SIM_SHOT_TIP: Text = Text(638);
 
     pub fn sim_shot_tip() -> &'static str {
         SIM_SHOT_TIP.get()
     }
 
-    pub const SIM_SHUT_DOWN: Text = Text(641);
+    pub const SIM_SHUT_DOWN: Text = Text(639);
 
     pub fn sim_shut_down() -> &'static str {
         SIM_SHUT_DOWN.get()
     }
 
     pub fn sim_shut_down_device(device: &str) -> String {
-        crate::format(Text(642), &[Arg::Str(device)])
+        crate::format(Text(640), &[Arg::Str(device)])
     }
 
     pub fn sim_shut_down_failed(error: &str) -> String {
-        crate::format(Text(643), &[Arg::Str(error)])
+        crate::format(Text(641), &[Arg::Str(error)])
     }
 
     pub fn sim_shutting_down(device: &str) -> String {
-        crate::format(Text(644), &[Arg::Str(device)])
+        crate::format(Text(642), &[Arg::Str(device)])
     }
 
-    pub const SIM_STOP_RECORDING_TIP: Text = Text(645);
+    pub const SIM_STOP_RECORDING_TIP: Text = Text(643);
 
     pub fn sim_stop_recording_tip() -> &'static str {
         SIM_STOP_RECORDING_TIP.get()
     }
 
-    pub const SIM_WAITING: Text = Text(646);
+    pub const SIM_WAITING: Text = Text(644);
 
     pub fn sim_waiting() -> &'static str {
         SIM_WAITING.get()
     }
 
-    pub const SIM_ZOOM_ACTUAL: Text = Text(647);
+    pub const SIM_ZOOM_ACTUAL: Text = Text(645);
 
     pub fn sim_zoom_actual() -> &'static str {
         SIM_ZOOM_ACTUAL.get()
     }
 
-    pub const SIM_ZOOM_FIT: Text = Text(648);
+    pub const SIM_ZOOM_FIT: Text = Text(646);
 
     pub fn sim_zoom_fit() -> &'static str {
         SIM_ZOOM_FIT.get()
     }
 
-    pub const SIM_ZOOM_IN: Text = Text(649);
+    pub const SIM_ZOOM_IN: Text = Text(647);
 
     pub fn sim_zoom_in() -> &'static str {
         SIM_ZOOM_IN.get()
     }
 
-    pub const SIM_ZOOM_OUT: Text = Text(650);
+    pub const SIM_ZOOM_OUT: Text = Text(648);
 
     pub fn sim_zoom_out() -> &'static str {
         SIM_ZOOM_OUT.get()
     }
 
-    pub const SLASH_COMMANDS: Text = Text(651);
+    pub const SLASH_COMMANDS: Text = Text(649);
 
     pub fn slash_commands() -> &'static str {
         SLASH_COMMANDS.get()
     }
 
     pub fn stats_minutes(minutes: impl Into<Num>, seconds: impl Into<Num>) -> String {
-        crate::format(Text(652), &[Arg::Num(minutes.into()), Arg::Num(seconds.into())])
+        crate::format(Text(650), &[Arg::Num(minutes.into()), Arg::Num(seconds.into())])
     }
 
     pub fn stats_tokens(time: &str, count: &str) -> String {
-        crate::format(Text(653), &[Arg::Str(time), Arg::Str(count)])
+        crate::format(Text(651), &[Arg::Str(time), Arg::Str(count)])
     }
 
-    pub const STATUS_FAILED: Text = Text(654);
+    pub const STATUS_FAILED: Text = Text(652);
 
     pub fn status_failed() -> &'static str {
         STATUS_FAILED.get()
     }
 
-    pub const STATUS_NOT_RUNNING: Text = Text(655);
+    pub const STATUS_NOT_RUNNING: Text = Text(653);
 
     pub fn status_not_running() -> &'static str {
         STATUS_NOT_RUNNING.get()
     }
 
-    pub const STATUS_RUNNING: Text = Text(656);
+    pub const STATUS_RUNNING: Text = Text(654);
 
     pub fn status_running() -> &'static str {
         STATUS_RUNNING.get()
     }
 
-    pub const STATUS_STOPPED: Text = Text(657);
+    pub const STATUS_STOPPED: Text = Text(655);
 
     pub fn status_stopped() -> &'static str {
         STATUS_STOPPED.get()
     }
 
-    pub const STEP_COMMAND: Text = Text(658);
+    pub const STEP_COMMAND: Text = Text(656);
 
     pub fn step_command() -> &'static str {
         STEP_COMMAND.get()
     }
 
-    pub const STEP_INPUT: Text = Text(659);
+    pub const STEP_INPUT: Text = Text(657);
 
     pub fn step_input() -> &'static str {
         STEP_INPUT.get()
     }
 
     pub fn step_of(step: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(660), &[Arg::Num(step.into()), Arg::Num(total.into())])
+        crate::format(Text(658), &[Arg::Num(step.into()), Arg::Num(total.into())])
     }
 
-    pub const STEP_SCRIPT: Text = Text(661);
+    pub const STEP_SCRIPT: Text = Text(659);
 
     pub fn step_script() -> &'static str {
         STEP_SCRIPT.get()
     }
 
     pub fn steps_asked_questions(count: impl Into<Num>) -> String {
-        crate::format(Text(662), &[Arg::Num(count.into())])
+        crate::format(Text(660), &[Arg::Num(count.into())])
     }
 
     pub fn steps_browsed_pages(count: impl Into<Num>) -> String {
-        crate::format(Text(663), &[Arg::Num(count.into())])
+        crate::format(Text(661), &[Arg::Num(count.into())])
     }
 
     pub fn steps_edited_files(count: impl Into<Num>) -> String {
-        crate::format(Text(664), &[Arg::Num(count.into())])
+        crate::format(Text(662), &[Arg::Num(count.into())])
     }
 
     pub fn steps_failed(count: impl Into<Num>) -> String {
-        crate::format(Text(665), &[Arg::Num(count.into())])
+        crate::format(Text(663), &[Arg::Num(count.into())])
     }
 
     pub fn steps_ran_agents(count: impl Into<Num>) -> String {
-        crate::format(Text(666), &[Arg::Num(count.into())])
+        crate::format(Text(664), &[Arg::Num(count.into())])
     }
 
     pub fn steps_ran_commands(count: impl Into<Num>) -> String {
-        crate::format(Text(667), &[Arg::Num(count.into())])
+        crate::format(Text(665), &[Arg::Num(count.into())])
     }
 
     pub fn steps_ran_scripts(count: impl Into<Num>) -> String {
-        crate::format(Text(668), &[Arg::Num(count.into())])
+        crate::format(Text(666), &[Arg::Num(count.into())])
     }
 
     pub fn steps_read_files(count: impl Into<Num>) -> String {
-        crate::format(Text(669), &[Arg::Num(count.into())])
+        crate::format(Text(667), &[Arg::Num(count.into())])
     }
 
     pub fn steps_searched_times(count: impl Into<Num>) -> String {
-        crate::format(Text(670), &[Arg::Num(count.into())])
+        crate::format(Text(668), &[Arg::Num(count.into())])
     }
 
     pub fn steps_updated_tasks(count: impl Into<Num>) -> String {
-        crate::format(Text(671), &[Arg::Num(count.into())])
+        crate::format(Text(669), &[Arg::Num(count.into())])
     }
 
     pub fn steps_used_chrome(count: impl Into<Num>) -> String {
-        crate::format(Text(672), &[Arg::Num(count.into())])
+        crate::format(Text(670), &[Arg::Num(count.into())])
     }
 
     pub fn steps_used_skills(count: impl Into<Num>) -> String {
-        crate::format(Text(673), &[Arg::Num(count.into())])
+        crate::format(Text(671), &[Arg::Num(count.into())])
     }
 
     pub fn steps_used_tools(count: impl Into<Num>) -> String {
-        crate::format(Text(674), &[Arg::Num(count.into())])
+        crate::format(Text(672), &[Arg::Num(count.into())])
     }
 
     pub fn steps_wrote_files(count: impl Into<Num>) -> String {
-        crate::format(Text(675), &[Arg::Num(count.into())])
+        crate::format(Text(673), &[Arg::Num(count.into())])
     }
 
-    pub const SUBMIT: Text = Text(676);
+    pub const SUBMIT: Text = Text(674);
 
     pub fn submit() -> &'static str {
         SUBMIT.get()
     }
 
-    pub const TASKS_ALL_DONE: Text = Text(677);
+    pub const TASKS_ALL_DONE: Text = Text(675);
 
     pub fn tasks_all_done() -> &'static str {
         TASKS_ALL_DONE.get()
     }
 
-    pub const TASKS_HIDE: Text = Text(678);
+    pub const TASKS_HIDE: Text = Text(676);
 
     pub fn tasks_hide() -> &'static str {
         TASKS_HIDE.get()
     }
 
     pub fn tasks_now(subject: &str) -> String {
-        crate::format(Text(679), &[Arg::Str(subject)])
+        crate::format(Text(677), &[Arg::Str(subject)])
     }
 
-    pub const TERMINAL_BUTTON_TIP: Text = Text(680);
+    pub const TERMINAL_BUTTON_TIP: Text = Text(678);
 
     pub fn terminal_button_tip() -> &'static str {
         TERMINAL_BUTTON_TIP.get()
     }
 
-    pub const TERMINAL_CLOSE: Text = Text(681);
+    pub const TERMINAL_CLOSE: Text = Text(679);
 
     pub fn terminal_close() -> &'static str {
         TERMINAL_CLOSE.get()
     }
 
-    pub const TERMINAL_ENDED: Text = Text(682);
+    pub const TERMINAL_ENDED: Text = Text(680);
 
     pub fn terminal_ended() -> &'static str {
         TERMINAL_ENDED.get()
     }
 
-    pub const TERMINAL_EXPAND: Text = Text(683);
+    pub const TERMINAL_EXPAND: Text = Text(681);
 
     pub fn terminal_expand() -> &'static str {
         TERMINAL_EXPAND.get()
     }
 
-    pub const TERMINAL_MINIMIZE: Text = Text(684);
+    pub const TERMINAL_MINIMIZE: Text = Text(682);
 
     pub fn terminal_minimize() -> &'static str {
         TERMINAL_MINIMIZE.get()
     }
 
-    pub const TERMINAL_NEW: Text = Text(685);
+    pub const TERMINAL_NEW: Text = Text(683);
 
     pub fn terminal_new() -> &'static str {
         TERMINAL_NEW.get()
     }
 
     pub fn terminal_start_failed(program: &str, error: &str) -> String {
-        crate::format(Text(686), &[Arg::Str(program), Arg::Str(error)])
+        crate::format(Text(684), &[Arg::Str(program), Arg::Str(error)])
     }
 
     pub fn terminal_tab(n: &str) -> String {
-        crate::format(Text(687), &[Arg::Str(n)])
+        crate::format(Text(685), &[Arg::Str(n)])
     }
 
-    pub const THINKING: Text = Text(688);
+    pub const THINKING: Text = Text(686);
 
     pub fn thinking() -> &'static str {
         THINKING.get()
     }
 
-    pub const THIS_COMMAND: Text = Text(689);
+    pub const THIS_COMMAND: Text = Text(687);
 
     pub fn this_command() -> &'static str {
         THIS_COMMAND.get()
     }
 
-    pub const THOUGHT_BRIEFLY: Text = Text(690);
+    pub const THOUGHT_BRIEFLY: Text = Text(688);
 
     pub fn thought_briefly() -> &'static str {
         THOUGHT_BRIEFLY.get()
     }
 
     pub fn thought_for(duration: &str) -> String {
-        crate::format(Text(691), &[Arg::Str(duration)])
+        crate::format(Text(689), &[Arg::Str(duration)])
     }
 
-    pub const TOOL_ANTIGRAVITY: Text = Text(692);
+    pub const TOOL_ANTIGRAVITY: Text = Text(690);
 
     pub fn tool_antigravity() -> &'static str {
         TOOL_ANTIGRAVITY.get()
     }
 
-    pub const TOOL_CLAUDE_CODE: Text = Text(693);
+    pub const TOOL_CLAUDE_CODE: Text = Text(691);
 
     pub fn tool_claude_code() -> &'static str {
         TOOL_CLAUDE_CODE.get()
     }
 
-    pub const TOOL_CODEX: Text = Text(694);
+    pub const TOOL_CODEX: Text = Text(692);
 
     pub fn tool_codex() -> &'static str {
         TOOL_CODEX.get()
     }
 
-    pub const TYPE_SOMETHING_ELSE: Text = Text(695);
+    pub const TYPE_SOMETHING_ELSE: Text = Text(693);
 
     pub fn type_something_else() -> &'static str {
         TYPE_SOMETHING_ELSE.get()
     }
 
-    pub const VAULT_TIP: Text = Text(696);
+    pub const VAULT_TIP: Text = Text(694);
 
     pub fn vault_tip() -> &'static str {
         VAULT_TIP.get()
     }
 
     pub fn wants_to_run(description: &str) -> String {
-        crate::format(Text(697), &[Arg::Str(description)])
+        crate::format(Text(695), &[Arg::Str(description)])
     }
 
     pub fn wants_to_use(tool: &str) -> String {
-        crate::format(Text(698), &[Arg::Str(tool)])
+        crate::format(Text(696), &[Arg::Str(tool)])
     }
 
     pub fn wants_to_use_for(tool: &str, description: &str) -> String {
-        crate::format(Text(699), &[Arg::Str(tool), Arg::Str(description)])
+        crate::format(Text(697), &[Arg::Str(tool), Arg::Str(description)])
     }
 
-    pub const WINDOW_HIDE_DETAILS: Text = Text(700);
+    pub const WINDOW_HIDE_DETAILS: Text = Text(698);
 
     pub fn window_hide_details() -> &'static str {
         WINDOW_HIDE_DETAILS.get()
     }
 
     pub fn window_model_note(model: &str) -> String {
-        crate::format(Text(701), &[Arg::Str(model)])
+        crate::format(Text(699), &[Arg::Str(model)])
     }
 
-    pub const WINDOW_NO_SESSION: Text = Text(702);
+    pub const WINDOW_NO_SESSION: Text = Text(700);
 
     pub fn window_no_session() -> &'static str {
         WINDOW_NO_SESSION.get()
     }
 
-    pub const WINDOW_SHOW_DETAILS: Text = Text(703);
+    pub const WINDOW_SHOW_DETAILS: Text = Text(701);
 
     pub fn window_show_details() -> &'static str {
         WINDOW_SHOW_DETAILS.get()
     }
 
     pub fn worked_for(duration: &str) -> String {
-        crate::format(Text(704), &[Arg::Str(duration)])
+        crate::format(Text(702), &[Arg::Str(duration)])
     }
 
     pub fn worked_for_model(duration: &str, model: &str) -> String {
-        crate::format(Text(705), &[Arg::Str(duration), Arg::Str(model)])
+        crate::format(Text(703), &[Arg::Str(duration), Arg::Str(model)])
     }
 
-    pub const WORKING: Text = Text(706);
+    pub const WORKING: Text = Text(704);
 
     pub fn working() -> &'static str {
         WORKING.get()
     }
 
-    pub const WRITING: Text = Text(707);
+    pub const WRITING: Text = Text(705);
 
     pub fn writing() -> &'static str {
         WRITING.get()
@@ -3909,2627 +3897,2627 @@ pub mod chat {
 pub mod cluster {
     use crate::{Arg, Num, Text};
 
-    pub const ACTING_OFF: Text = Text(708);
+    pub const ACTING_OFF: Text = Text(706);
 
     pub fn acting_off() -> &'static str {
         ACTING_OFF.get()
     }
 
-    pub const ACTING_ON: Text = Text(709);
+    pub const ACTING_ON: Text = Text(707);
 
     pub fn acting_on() -> &'static str {
         ACTING_ON.get()
     }
 
-    pub const ADD_ACTING_LABEL: Text = Text(710);
+    pub const ADD_ACTING_LABEL: Text = Text(708);
 
     pub fn add_acting_label() -> &'static str {
         ADD_ACTING_LABEL.get()
     }
 
-    pub const ADD_ADDRESS_LABEL: Text = Text(711);
+    pub const ADD_ADDRESS_LABEL: Text = Text(709);
 
     pub fn add_address_label() -> &'static str {
         ADD_ADDRESS_LABEL.get()
     }
 
-    pub const ADD_ADDRESS_PLACEHOLDER: Text = Text(712);
+    pub const ADD_ADDRESS_PLACEHOLDER: Text = Text(710);
 
     pub fn add_address_placeholder() -> &'static str {
         ADD_ADDRESS_PLACEHOLDER.get()
     }
 
-    pub const ADD_ADMIN_TAG: Text = Text(713);
+    pub const ADD_ADMIN_TAG: Text = Text(711);
 
     pub fn add_admin_tag() -> &'static str {
         ADD_ADMIN_TAG.get()
     }
 
-    pub const ADD_AFTER_NOTE: Text = Text(714);
+    pub const ADD_AFTER_NOTE: Text = Text(712);
 
     pub fn add_after_note() -> &'static str {
         ADD_AFTER_NOTE.get()
     }
 
     pub fn add_blocked_tailscale(name: &str) -> String {
-        crate::format(Text(715), &[Arg::Str(name)])
+        crate::format(Text(713), &[Arg::Str(name)])
     }
 
     pub fn add_blocked_worker_user(name: &str) -> String {
-        crate::format(Text(716), &[Arg::Str(name)])
+        crate::format(Text(714), &[Arg::Str(name)])
     }
 
-    pub const ADD_CANCEL: Text = Text(717);
+    pub const ADD_CANCEL: Text = Text(715);
 
     pub fn add_cancel() -> &'static str {
         ADD_CANCEL.get()
     }
 
-    pub const ADD_CHANGED: Text = Text(718);
+    pub const ADD_CHANGED: Text = Text(716);
 
     pub fn add_changed() -> &'static str {
         ADD_CHANGED.get()
     }
 
-    pub const ADD_CHECK_AGAIN: Text = Text(719);
+    pub const ADD_CHECK_AGAIN: Text = Text(717);
 
     pub fn add_check_again() -> &'static str {
         ADD_CHECK_AGAIN.get()
     }
 
     pub fn add_checking(target: &str) -> String {
-        crate::format(Text(720), &[Arg::Str(target)])
+        crate::format(Text(718), &[Arg::Str(target)])
     }
 
-    pub const ADD_CHOICES_LABEL: Text = Text(721);
+    pub const ADD_CHOICES_LABEL: Text = Text(719);
 
     pub fn add_choices_label() -> &'static str {
         ADD_CHOICES_LABEL.get()
     }
 
-    pub const ADD_CLOSE: Text = Text(722);
+    pub const ADD_CLOSE: Text = Text(720);
 
     pub fn add_close() -> &'static str {
         ADD_CLOSE.get()
     }
 
     pub fn add_done(name: &str) -> String {
-        crate::format(Text(723), &[Arg::Str(name)])
+        crate::format(Text(721), &[Arg::Str(name)])
     }
 
-    pub const ADD_FINISH: Text = Text(724);
+    pub const ADD_FINISH: Text = Text(722);
 
     pub fn add_finish() -> &'static str {
         ADD_FINISH.get()
     }
 
-    pub const ADD_HIDE_COMMANDS: Text = Text(725);
+    pub const ADD_HIDE_COMMANDS: Text = Text(723);
 
     pub fn add_hide_commands() -> &'static str {
         ADD_HIDE_COMMANDS.get()
     }
 
     pub fn add_howto_host_key(target: &str) -> String {
-        crate::format(Text(726), &[Arg::Str(target)])
+        crate::format(Text(724), &[Arg::Str(target)])
     }
 
     pub fn add_howto_key(target: &str) -> String {
-        crate::format(Text(727), &[Arg::Str(target)])
+        crate::format(Text(725), &[Arg::Str(target)])
     }
 
-    pub const ADD_HOWTO_REACH: Text = Text(728);
+    pub const ADD_HOWTO_REACH: Text = Text(726);
 
     pub fn add_howto_reach() -> &'static str {
         ADD_HOWTO_REACH.get()
     }
 
-    pub const ADD_HOWTO_TAG: Text = Text(729);
+    pub const ADD_HOWTO_TAG: Text = Text(727);
 
     pub fn add_howto_tag() -> &'static str {
         ADD_HOWTO_TAG.get()
     }
 
-    pub const ADD_INSTALL: Text = Text(730);
+    pub const ADD_INSTALL: Text = Text(728);
 
     pub fn add_install() -> &'static str {
         ADD_INSTALL.get()
     }
 
-    pub const ADD_INTRO: Text = Text(731);
+    pub const ADD_INTRO: Text = Text(729);
 
     pub fn add_intro() -> &'static str {
         ADD_INTRO.get()
     }
 
     pub fn add_join_timeout(name: &str) -> String {
-        crate::format(Text(732), &[Arg::Str(name)])
+        crate::format(Text(730), &[Arg::Str(name)])
     }
 
     pub fn add_joining(name: &str) -> String {
-        crate::format(Text(733), &[Arg::Str(name)])
+        crate::format(Text(731), &[Arg::Str(name)])
     }
 
     pub fn add_jump_decides(machine: &str) -> String {
-        crate::format(Text(734), &[Arg::Str(machine)])
+        crate::format(Text(732), &[Arg::Str(machine)])
     }
 
     pub fn add_jump_unknown(host: &str) -> String {
-        crate::format(Text(735), &[Arg::Str(host)])
+        crate::format(Text(733), &[Arg::Str(host)])
     }
 
-    pub const ADD_LOG_LABEL: Text = Text(736);
+    pub const ADD_LOG_LABEL: Text = Text(734);
 
     pub fn add_log_label() -> &'static str {
         ADD_LOG_LABEL.get()
     }
 
-    pub const ADD_MACHINE: Text = Text(737);
+    pub const ADD_MACHINE: Text = Text(735);
 
     pub fn add_machine() -> &'static str {
         ADD_MACHINE.get()
     }
 
-    pub const ADD_MASTER_FILEVAULT_OFF: Text = Text(738);
+    pub const ADD_MASTER_FILEVAULT_OFF: Text = Text(736);
 
     pub fn add_master_filevault_off() -> &'static str {
         ADD_MASTER_FILEVAULT_OFF.get()
     }
 
-    pub const ADD_MASTER_FILEVAULT_UNKNOWN: Text = Text(739);
+    pub const ADD_MASTER_FILEVAULT_UNKNOWN: Text = Text(737);
 
     pub fn add_master_filevault_unknown() -> &'static str {
         ADD_MASTER_FILEVAULT_UNKNOWN.get()
     }
 
-    pub const ADD_MASTER_LABEL: Text = Text(740);
+    pub const ADD_MASTER_LABEL: Text = Text(738);
 
     pub fn add_master_label() -> &'static str {
         ADD_MASTER_LABEL.get()
     }
 
-    pub const ADD_MASTER_LINUX: Text = Text(741);
+    pub const ADD_MASTER_LINUX: Text = Text(739);
 
     pub fn add_master_linux() -> &'static str {
         ADD_MASTER_LINUX.get()
     }
 
-    pub const ADD_MASTER_OTHER_ACCOUNT: Text = Text(742);
+    pub const ADD_MASTER_OTHER_ACCOUNT: Text = Text(740);
 
     pub fn add_master_other_account() -> &'static str {
         ADD_MASTER_OTHER_ACCOUNT.get()
     }
 
-    pub const ADD_MASTER_PRIMARY_UNKNOWN: Text = Text(743);
+    pub const ADD_MASTER_PRIMARY_UNKNOWN: Text = Text(741);
 
     pub fn add_master_primary_unknown() -> &'static str {
         ADD_MASTER_PRIMARY_UNKNOWN.get()
     }
 
-    pub const ADD_MORE: Text = Text(744);
+    pub const ADD_MORE: Text = Text(742);
 
     pub fn add_more() -> &'static str {
         ADD_MORE.get()
     }
 
-    pub const ADD_NAME_LABEL: Text = Text(745);
+    pub const ADD_NAME_LABEL: Text = Text(743);
 
     pub fn add_name_label() -> &'static str {
         ADD_NAME_LABEL.get()
     }
 
     pub fn add_name_taken(name: &str) -> String {
-        crate::format(Text(746), &[Arg::Str(name)])
+        crate::format(Text(744), &[Arg::Str(name)])
     }
 
-    pub const ADD_NEEDS_PASSWORD: Text = Text(747);
+    pub const ADD_NEEDS_PASSWORD: Text = Text(745);
 
     pub fn add_needs_password() -> &'static str {
         ADD_NEEDS_PASSWORD.get()
     }
 
-    pub const ADD_NO_ANSWER: Text = Text(748);
+    pub const ADD_NO_ANSWER: Text = Text(746);
 
     pub fn add_no_answer() -> &'static str {
         ADD_NO_ANSWER.get()
     }
 
     pub fn add_no_machine(name: &str) -> String {
-        crate::format(Text(749), &[Arg::Str(name)])
+        crate::format(Text(747), &[Arg::Str(name)])
     }
 
-    pub const ADD_NOT_NOW: Text = Text(750);
+    pub const ADD_NOT_NOW: Text = Text(748);
 
     pub fn add_not_now() -> &'static str {
         ADD_NOT_NOW.get()
     }
 
     pub fn add_nothing(name: &str) -> String {
-        crate::format(Text(751), &[Arg::Str(name)])
+        crate::format(Text(749), &[Arg::Str(name)])
     }
 
-    pub const ADD_OPEN_SIGN_IN: Text = Text(752);
+    pub const ADD_OPEN_SIGN_IN: Text = Text(750);
 
     pub fn add_open_sign_in() -> &'static str {
         ADD_OPEN_SIGN_IN.get()
     }
 
     pub fn add_other_cluster(detail: &str) -> String {
-        crate::format(Text(753), &[Arg::Str(detail)])
+        crate::format(Text(751), &[Arg::Str(detail)])
     }
 
-    pub const ADD_PASSWORD_LABEL: Text = Text(754);
+    pub const ADD_PASSWORD_LABEL: Text = Text(752);
 
     pub fn add_password_label() -> &'static str {
         ADD_PASSWORD_LABEL.get()
     }
 
     pub fn add_password_placeholder(target: &str) -> String {
-        crate::format(Text(755), &[Arg::Str(target)])
+        crate::format(Text(753), &[Arg::Str(target)])
     }
 
-    pub const ADD_PLAN_GONE: Text = Text(756);
+    pub const ADD_PLAN_GONE: Text = Text(754);
 
     pub fn add_plan_gone() -> &'static str {
         ADD_PLAN_GONE.get()
     }
 
     pub fn add_plan_intro(name: &str) -> String {
-        crate::format(Text(757), &[Arg::Str(name)])
+        crate::format(Text(755), &[Arg::Str(name)])
     }
 
-    pub const ADD_REGISTRY_UNREADABLE: Text = Text(758);
+    pub const ADD_REGISTRY_UNREADABLE: Text = Text(756);
 
     pub fn add_registry_unreadable() -> &'static str {
         ADD_REGISTRY_UNREADABLE.get()
     }
 
     pub fn add_root_warning(host: &str) -> String {
-        crate::format(Text(759), &[Arg::Str(host)])
+        crate::format(Text(757), &[Arg::Str(host)])
     }
 
     pub fn add_row_checking(name: &str) -> String {
-        crate::format(Text(760), &[Arg::Str(name)])
+        crate::format(Text(758), &[Arg::Str(name)])
     }
 
-    pub const ADD_ROW_DISMISS: Text = Text(761);
+    pub const ADD_ROW_DISMISS: Text = Text(759);
 
     pub fn add_row_dismiss() -> &'static str {
         ADD_ROW_DISMISS.get()
     }
 
-    pub const ADD_ROW_SHOW: Text = Text(762);
+    pub const ADD_ROW_SHOW: Text = Text(760);
 
     pub fn add_row_show() -> &'static str {
         ADD_ROW_SHOW.get()
     }
 
     pub fn add_row_stopped(name: &str, why: &str) -> String {
-        crate::format(Text(763), &[Arg::Str(name), Arg::Str(why)])
+        crate::format(Text(761), &[Arg::Str(name), Arg::Str(why)])
     }
 
     pub fn add_row_waiting(name: &str) -> String {
-        crate::format(Text(764), &[Arg::Str(name)])
+        crate::format(Text(762), &[Arg::Str(name)])
     }
 
     pub fn add_run_failed(step: &str, why: &str) -> String {
-        crate::format(Text(765), &[Arg::Str(step), Arg::Str(why)])
+        crate::format(Text(763), &[Arg::Str(step), Arg::Str(why)])
     }
 
     pub fn add_running(name: &str, step: impl Into<Num>, of: impl Into<Num>) -> String {
-        crate::format(Text(766), &[Arg::Str(name), Arg::Num(step.into()), Arg::Num(of.into())])
+        crate::format(Text(764), &[Arg::Str(name), Arg::Num(step.into()), Arg::Num(of.into())])
     }
 
-    pub const ADD_RUNNING_NOTE: Text = Text(767);
+    pub const ADD_RUNNING_NOTE: Text = Text(765);
 
     pub fn add_running_note() -> &'static str {
         ADD_RUNNING_NOTE.get()
     }
 
-    pub const ADD_SAVE: Text = Text(768);
+    pub const ADD_SAVE: Text = Text(766);
 
     pub fn add_save() -> &'static str {
         ADD_SAVE.get()
     }
 
-    pub const ADD_SAVE_FAILED: Text = Text(769);
+    pub const ADD_SAVE_FAILED: Text = Text(767);
 
     pub fn add_save_failed() -> &'static str {
         ADD_SAVE_FAILED.get()
     }
 
     pub fn add_saved(name: &str) -> String {
-        crate::format(Text(770), &[Arg::Str(name)])
+        crate::format(Text(768), &[Arg::Str(name)])
     }
 
     pub fn add_seen_host(host: &str) -> String {
-        crate::format(Text(771), &[Arg::Str(host)])
+        crate::format(Text(769), &[Arg::Str(host)])
     }
 
     pub fn add_seen_joined(first: &str, second: &str) -> String {
-        crate::format(Text(772), &[Arg::Str(first), Arg::Str(second)])
+        crate::format(Text(770), &[Arg::Str(first), Arg::Str(second)])
     }
 
     pub fn add_seen_jump(name: &str) -> String {
-        crate::format(Text(773), &[Arg::Str(name)])
+        crate::format(Text(771), &[Arg::Str(name)])
     }
 
     pub fn add_seen_key(key: &str) -> String {
-        crate::format(Text(774), &[Arg::Str(key)])
+        crate::format(Text(772), &[Arg::Str(key)])
     }
 
     pub fn add_seen_port(port: &str) -> String {
-        crate::format(Text(775), &[Arg::Str(port)])
+        crate::format(Text(773), &[Arg::Str(port)])
     }
 
     pub fn add_seen_user(user: &str) -> String {
-        crate::format(Text(776), &[Arg::Str(user)])
+        crate::format(Text(774), &[Arg::Str(user)])
     }
 
-    pub const ADD_SHOW_COMMANDS: Text = Text(777);
+    pub const ADD_SHOW_COMMANDS: Text = Text(775);
 
     pub fn add_show_commands() -> &'static str {
         ADD_SHOW_COMMANDS.get()
     }
 
     pub fn add_step_not_done(step: &str, why: &str) -> String {
-        crate::format(Text(778), &[Arg::Str(step), Arg::Str(why)])
+        crate::format(Text(776), &[Arg::Str(step), Arg::Str(why)])
     }
 
-    pub const ADD_TIP: Text = Text(779);
+    pub const ADD_TIP: Text = Text(777);
 
     pub fn add_tip() -> &'static str {
         ADD_TIP.get()
     }
 
-    pub const ADD_TITLE: Text = Text(780);
+    pub const ADD_TITLE: Text = Text(778);
 
     pub fn add_title() -> &'static str {
         ADD_TITLE.get()
     }
 
     pub fn add_title_named(name: &str) -> String {
-        crate::format(Text(781), &[Arg::Str(name)])
+        crate::format(Text(779), &[Arg::Str(name)])
     }
 
-    pub const ADD_UNAVAILABLE: Text = Text(782);
+    pub const ADD_UNAVAILABLE: Text = Text(780);
 
     pub fn add_unavailable() -> &'static str {
         ADD_UNAVAILABLE.get()
     }
 
     pub fn add_unsupported_arch(arch: &str) -> String {
-        crate::format(Text(783), &[Arg::Str(arch)])
+        crate::format(Text(781), &[Arg::Str(arch)])
     }
 
     pub fn add_unsupported_mac(version: &str) -> String {
-        crate::format(Text(784), &[Arg::Str(version)])
+        crate::format(Text(782), &[Arg::Str(version)])
     }
 
-    pub const ADD_WHY_APP_CLOSED: Text = Text(785);
+    pub const ADD_WHY_APP_CLOSED: Text = Text(783);
 
     pub fn add_why_app_closed() -> &'static str {
         ADD_WHY_APP_CLOSED.get()
     }
 
-    pub const ADD_WHY_BINARY: Text = Text(786);
+    pub const ADD_WHY_BINARY: Text = Text(784);
 
     pub fn add_why_binary() -> &'static str {
         ADD_WHY_BINARY.get()
     }
 
-    pub const ADD_WHY_CLAUDE: Text = Text(787);
+    pub const ADD_WHY_CLAUDE: Text = Text(785);
 
     pub fn add_why_claude() -> &'static str {
         ADD_WHY_CLAUDE.get()
     }
 
-    pub const ADD_WHY_GIT: Text = Text(788);
+    pub const ADD_WHY_GIT: Text = Text(786);
 
     pub fn add_why_git() -> &'static str {
         ADD_WHY_GIT.get()
     }
 
-    pub const ADD_WHY_JOINED: Text = Text(789);
+    pub const ADD_WHY_JOINED: Text = Text(787);
 
     pub fn add_why_joined() -> &'static str {
         ADD_WHY_JOINED.get()
     }
 
-    pub const ADD_WHY_OTHER: Text = Text(790);
+    pub const ADD_WHY_OTHER: Text = Text(788);
 
     pub fn add_why_other() -> &'static str {
         ADD_WHY_OTHER.get()
     }
 
-    pub const ADD_WHY_REACH: Text = Text(791);
+    pub const ADD_WHY_REACH: Text = Text(789);
 
     pub fn add_why_reach() -> &'static str {
         ADD_WHY_REACH.get()
     }
 
-    pub const ADD_WHY_SERVICE: Text = Text(792);
+    pub const ADD_WHY_SERVICE: Text = Text(790);
 
     pub fn add_why_service() -> &'static str {
         ADD_WHY_SERVICE.get()
     }
 
-    pub const ADD_WHY_STAYS_AWAKE: Text = Text(793);
+    pub const ADD_WHY_STAYS_AWAKE: Text = Text(791);
 
     pub fn add_why_stays_awake() -> &'static str {
         ADD_WHY_STAYS_AWAKE.get()
     }
 
-    pub const ADD_WHY_TAILSCALE: Text = Text(794);
+    pub const ADD_WHY_TAILSCALE: Text = Text(792);
 
     pub fn add_why_tailscale() -> &'static str {
         ADD_WHY_TAILSCALE.get()
     }
 
-    pub const ADD_WHY_WORKER_USER: Text = Text(795);
+    pub const ADD_WHY_WORKER_USER: Text = Text(793);
 
     pub fn add_why_worker_user() -> &'static str {
         ADD_WHY_WORKER_USER.get()
     }
 
-    pub const ADDRESS_ADD: Text = Text(796);
+    pub const ADDRESS_ADD: Text = Text(794);
 
     pub fn address_add() -> &'static str {
         ADDRESS_ADD.get()
     }
 
     pub fn address_add_wrong_network(wanted: &str, active: &str) -> String {
-        crate::format(Text(797), &[Arg::Str(wanted), Arg::Str(active)])
+        crate::format(Text(795), &[Arg::Str(wanted), Arg::Str(active)])
     }
 
-    pub const ADDRESS_DOWN: Text = Text(798);
+    pub const ADDRESS_DOWN: Text = Text(796);
 
     pub fn address_down() -> &'static str {
         ADDRESS_DOWN.get()
     }
 
     pub fn address_edit_gone(name: &str) -> String {
-        crate::format(Text(799), &[Arg::Str(name)])
+        crate::format(Text(797), &[Arg::Str(name)])
     }
 
-    pub const ADDRESS_EDIT_SAVE: Text = Text(800);
+    pub const ADDRESS_EDIT_SAVE: Text = Text(798);
 
     pub fn address_edit_save() -> &'static str {
         ADDRESS_EDIT_SAVE.get()
     }
 
     pub fn address_edit_title(name: &str) -> String {
-        crate::format(Text(801), &[Arg::Str(name)])
+        crate::format(Text(799), &[Arg::Str(name)])
     }
 
-    pub const ADDRESS_KIND_JUMP: Text = Text(802);
+    pub const ADDRESS_KIND_JUMP: Text = Text(800);
 
     pub fn address_kind_jump() -> &'static str {
         ADDRESS_KIND_JUMP.get()
     }
 
-    pub const ADDRESS_KIND_LAN: Text = Text(803);
+    pub const ADDRESS_KIND_LAN: Text = Text(801);
 
     pub fn address_kind_lan() -> &'static str {
         ADDRESS_KIND_LAN.get()
     }
 
-    pub const ADDRESS_KIND_PUBLIC: Text = Text(804);
+    pub const ADDRESS_KIND_PUBLIC: Text = Text(802);
 
     pub fn address_kind_public() -> &'static str {
         ADDRESS_KIND_PUBLIC.get()
     }
 
-    pub const ADDRESS_KIND_TAILSCALE_IP: Text = Text(805);
+    pub const ADDRESS_KIND_TAILSCALE_IP: Text = Text(803);
 
     pub fn address_kind_tailscale_ip() -> &'static str {
         ADDRESS_KIND_TAILSCALE_IP.get()
     }
 
-    pub const ADDRESS_KIND_TAILSCALE_NAME: Text = Text(806);
+    pub const ADDRESS_KIND_TAILSCALE_NAME: Text = Text(804);
 
     pub fn address_kind_tailscale_name() -> &'static str {
         ADDRESS_KIND_TAILSCALE_NAME.get()
     }
 
-    pub const ADDRESS_LIST_LABEL: Text = Text(807);
+    pub const ADDRESS_LIST_LABEL: Text = Text(805);
 
     pub fn address_list_label() -> &'static str {
         ADDRESS_LIST_LABEL.get()
     }
 
-    pub const ADDRESS_LIST_NOTE: Text = Text(808);
+    pub const ADDRESS_LIST_NOTE: Text = Text(806);
 
     pub fn address_list_note() -> &'static str {
         ADDRESS_LIST_NOTE.get()
     }
 
     pub fn address_network(name: &str) -> String {
-        crate::format(Text(809), &[Arg::Str(name)])
+        crate::format(Text(807), &[Arg::Str(name)])
     }
 
-    pub const ADDRESS_NETWORK_ANY: Text = Text(810);
+    pub const ADDRESS_NETWORK_ANY: Text = Text(808);
 
     pub fn address_network_any() -> &'static str {
         ADDRESS_NETWORK_ANY.get()
     }
 
-    pub const ADDRESS_PLACEHOLDER: Text = Text(811);
+    pub const ADDRESS_PLACEHOLDER: Text = Text(809);
 
     pub fn address_placeholder() -> &'static str {
         ADDRESS_PLACEHOLDER.get()
     }
 
-    pub const ADDRESS_REMOVE: Text = Text(812);
+    pub const ADDRESS_REMOVE: Text = Text(810);
 
     pub fn address_remove() -> &'static str {
         ADDRESS_REMOVE.get()
     }
 
-    pub const ADDRESS_ROW_BRACKET: Text = Text(813);
+    pub const ADDRESS_ROW_BRACKET: Text = Text(811);
 
     pub fn address_row_bracket() -> &'static str {
         ADDRESS_ROW_BRACKET.get()
     }
 
-    pub const ADDRESS_ROW_CONTROL: Text = Text(814);
+    pub const ADDRESS_ROW_CONTROL: Text = Text(812);
 
     pub fn address_row_control() -> &'static str {
         ADDRESS_ROW_CONTROL.get()
     }
 
-    pub const ADDRESS_ROW_EMPTY: Text = Text(815);
+    pub const ADDRESS_ROW_EMPTY: Text = Text(813);
 
     pub fn address_row_empty() -> &'static str {
         ADDRESS_ROW_EMPTY.get()
     }
 
-    pub const ADDRESS_ROW_HOST: Text = Text(816);
+    pub const ADDRESS_ROW_HOST: Text = Text(814);
 
     pub fn address_row_host() -> &'static str {
         ADDRESS_ROW_HOST.get()
     }
 
     pub fn address_row_n(n: impl Into<Num>, why: &str) -> String {
-        crate::format(Text(817), &[Arg::Num(n.into()), Arg::Str(why)])
+        crate::format(Text(815), &[Arg::Num(n.into()), Arg::Str(why)])
     }
 
-    pub const ADDRESS_ROW_PORT: Text = Text(818);
+    pub const ADDRESS_ROW_PORT: Text = Text(816);
 
     pub fn address_row_port() -> &'static str {
         ADDRESS_ROW_PORT.get()
     }
 
-    pub const ADDRESS_ROW_SHAPE: Text = Text(819);
+    pub const ADDRESS_ROW_SHAPE: Text = Text(817);
 
     pub fn address_row_shape() -> &'static str {
         ADDRESS_ROW_SHAPE.get()
     }
 
-    pub const ADDRESS_ROW_SPACES: Text = Text(820);
+    pub const ADDRESS_ROW_SPACES: Text = Text(818);
 
     pub fn address_row_spaces() -> &'static str {
         ADDRESS_ROW_SPACES.get()
     }
 
-    pub const ADDRESS_ROW_USER: Text = Text(821);
+    pub const ADDRESS_ROW_USER: Text = Text(819);
 
     pub fn address_row_user() -> &'static str {
         ADDRESS_ROW_USER.get()
     }
 
-    pub const ADDRESS_UP: Text = Text(822);
+    pub const ADDRESS_UP: Text = Text(820);
 
     pub fn address_up() -> &'static str {
         ADDRESS_UP.get()
     }
 
     pub fn address_via(machine: &str) -> String {
-        crate::format(Text(823), &[Arg::Str(machine)])
+        crate::format(Text(821), &[Arg::Str(machine)])
     }
 
-    pub const ADDRESS_VIA_NONE: Text = Text(824);
+    pub const ADDRESS_VIA_NONE: Text = Text(822);
 
     pub fn address_via_none() -> &'static str {
         ADDRESS_VIA_NONE.get()
     }
 
     pub fn app_version(version: &str) -> String {
-        crate::format(Text(825), &[Arg::Str(version)])
+        crate::format(Text(823), &[Arg::Str(version)])
     }
 
-    pub const BRING_BACK: Text = Text(826);
+    pub const BRING_BACK: Text = Text(824);
 
     pub fn bring_back() -> &'static str {
         BRING_BACK.get()
     }
 
-    pub const BRING_BACK_BUSY: Text = Text(827);
+    pub const BRING_BACK_BUSY: Text = Text(825);
 
     pub fn bring_back_busy() -> &'static str {
         BRING_BACK_BUSY.get()
     }
 
     pub fn bring_back_failed(error: &str) -> String {
-        crate::format(Text(828), &[Arg::Str(error)])
+        crate::format(Text(826), &[Arg::Str(error)])
     }
 
-    pub const BRING_BACK_NO_BRANCH: Text = Text(829);
+    pub const BRING_BACK_NO_BRANCH: Text = Text(827);
 
     pub fn bring_back_no_branch() -> &'static str {
         BRING_BACK_NO_BRANCH.get()
     }
 
-    pub const BRING_BACK_TIP: Text = Text(830);
+    pub const BRING_BACK_TIP: Text = Text(828);
 
     pub fn bring_back_tip() -> &'static str {
         BRING_BACK_TIP.get()
     }
 
     pub fn brought_back(branch: &str) -> String {
-        crate::format(Text(831), &[Arg::Str(branch)])
+        crate::format(Text(829), &[Arg::Str(branch)])
     }
 
-    pub const CAN_BE_MASTER: Text = Text(832);
+    pub const CAN_BE_MASTER: Text = Text(830);
 
     pub fn can_be_master() -> &'static str {
         CAN_BE_MASTER.get()
     }
 
     pub fn change_failed(error: &str) -> String {
-        crate::format(Text(833), &[Arg::Str(error)])
+        crate::format(Text(831), &[Arg::Str(error)])
     }
 
-    pub const CODE_FOLDER: Text = Text(834);
+    pub const CODE_FOLDER: Text = Text(832);
 
     pub fn code_folder() -> &'static str {
         CODE_FOLDER.get()
     }
 
     pub fn code_folder_detail(node: &str) -> String {
-        crate::format(Text(835), &[Arg::Str(node)])
+        crate::format(Text(833), &[Arg::Str(node)])
     }
 
-    pub const CODE_SEND: Text = Text(836);
+    pub const CODE_SEND: Text = Text(834);
 
     pub fn code_send() -> &'static str {
         CODE_SEND.get()
     }
 
     pub fn code_send_detail(node: &str) -> String {
-        crate::format(Text(837), &[Arg::Str(node)])
+        crate::format(Text(835), &[Arg::Str(node)])
     }
 
-    pub const CODE_TITLE: Text = Text(838);
+    pub const CODE_TITLE: Text = Text(836);
 
     pub fn code_title() -> &'static str {
         CODE_TITLE.get()
     }
 
-    pub const COMMAND_LABEL: Text = Text(839);
+    pub const COMMAND_LABEL: Text = Text(837);
 
     pub fn command_label() -> &'static str {
         COMMAND_LABEL.get()
     }
 
-    pub const COMMAND_PLACEHOLDER: Text = Text(840);
+    pub const COMMAND_PLACEHOLDER: Text = Text(838);
 
     pub fn command_placeholder() -> &'static str {
         COMMAND_PLACEHOLDER.get()
     }
 
-    pub const CONTINUE_COPY: Text = Text(841);
+    pub const CONTINUE_COPY: Text = Text(839);
 
     pub fn continue_copy() -> &'static str {
         CONTINUE_COPY.get()
     }
 
     pub fn continue_failed(error: &str) -> String {
-        crate::format(Text(842), &[Arg::Str(error)])
+        crate::format(Text(840), &[Arg::Str(error)])
     }
 
     pub fn continue_note(title: &str, machine: &str) -> String {
-        crate::format(Text(843), &[Arg::Str(title), Arg::Str(machine)])
+        crate::format(Text(841), &[Arg::Str(title), Arg::Str(machine)])
     }
 
-    pub const CONTINUE_TITLE: Text = Text(844);
+    pub const CONTINUE_TITLE: Text = Text(842);
 
     pub fn continue_title() -> &'static str {
         CONTINUE_TITLE.get()
     }
 
-    pub const COPIES_NOTE: Text = Text(845);
+    pub const COPIES_NOTE: Text = Text(843);
 
     pub fn copies_note() -> &'static str {
         COPIES_NOTE.get()
     }
 
-    pub const COPIES_TITLE: Text = Text(846);
+    pub const COPIES_TITLE: Text = Text(844);
 
     pub fn copies_title() -> &'static str {
         COPIES_TITLE.get()
     }
 
-    pub const COPY_GONE: Text = Text(847);
+    pub const COPY_GONE: Text = Text(845);
 
     pub fn copy_gone() -> &'static str {
         COPY_GONE.get()
     }
 
-    pub const COPY_HIDE: Text = Text(848);
+    pub const COPY_HIDE: Text = Text(846);
 
     pub fn copy_hide() -> &'static str {
         COPY_HIDE.get()
     }
 
     pub fn copy_hide_failed(error: &str) -> String {
-        crate::format(Text(849), &[Arg::Str(error)])
+        crate::format(Text(847), &[Arg::Str(error)])
     }
 
     pub fn copy_line(machine: &str, age: &str) -> String {
-        crate::format(Text(850), &[Arg::Str(machine), Arg::Str(age)])
+        crate::format(Text(848), &[Arg::Str(machine), Arg::Str(age)])
     }
 
-    pub const COPY_OPEN: Text = Text(851);
+    pub const COPY_OPEN: Text = Text(849);
 
     pub fn copy_open() -> &'static str {
         COPY_OPEN.get()
     }
 
-    pub const COPY_TOKEN: Text = Text(852);
+    pub const COPY_TOKEN: Text = Text(850);
 
     pub fn copy_token() -> &'static str {
         COPY_TOKEN.get()
     }
 
-    pub const CREATE: Text = Text(853);
+    pub const CREATE: Text = Text(851);
 
     pub fn create() -> &'static str {
         CREATE.get()
     }
 
     pub fn create_failed(error: &str) -> String {
-        crate::format(Text(854), &[Arg::Str(error)])
+        crate::format(Text(852), &[Arg::Str(error)])
     }
 
-    pub const DETACHED: Text = Text(855);
+    pub const DETACHED: Text = Text(853);
 
     pub fn detached() -> &'static str {
         DETACHED.get()
     }
 
-    pub const FIRST_MESSAGE_LABEL: Text = Text(856);
+    pub const FIRST_MESSAGE_LABEL: Text = Text(854);
 
     pub fn first_message_label() -> &'static str {
         FIRST_MESSAGE_LABEL.get()
     }
 
-    pub const FIRST_MESSAGE_PLACEHOLDER: Text = Text(857);
+    pub const FIRST_MESSAGE_PLACEHOLDER: Text = Text(855);
 
     pub fn first_message_placeholder() -> &'static str {
         FIRST_MESSAGE_PLACEHOLDER.get()
     }
 
-    pub const FOLDER_PLACEHOLDER: Text = Text(858);
+    pub const FOLDER_PLACEHOLDER: Text = Text(856);
 
     pub fn folder_placeholder() -> &'static str {
         FOLDER_PLACEHOLDER.get()
     }
 
     pub fn folder_there(node: &str) -> String {
-        crate::format(Text(859), &[Arg::Str(node)])
+        crate::format(Text(857), &[Arg::Str(node)])
     }
 
     pub fn install_already(name: &str) -> String {
-        crate::format(Text(860), &[Arg::Str(name)])
+        crate::format(Text(858), &[Arg::Str(name)])
     }
 
-    pub const INSTALL_CONFIRM: Text = Text(861);
+    pub const INSTALL_CONFIRM: Text = Text(859);
 
     pub fn install_confirm() -> &'static str {
         INSTALL_CONFIRM.get()
     }
 
     pub fn install_done(name: &str) -> String {
-        crate::format(Text(862), &[Arg::Str(name)])
+        crate::format(Text(860), &[Arg::Str(name)])
     }
 
     pub fn install_failed(name: &str, error: &str) -> String {
-        crate::format(Text(863), &[Arg::Str(name), Arg::Str(error)])
+        crate::format(Text(861), &[Arg::Str(name), Arg::Str(error)])
     }
 
-    pub const INSTALL_HOOK: Text = Text(864);
+    pub const INSTALL_HOOK: Text = Text(862);
 
     pub fn install_hook() -> &'static str {
         INSTALL_HOOK.get()
     }
 
     pub fn install_intro(name: &str) -> String {
-        crate::format(Text(865), &[Arg::Str(name)])
+        crate::format(Text(863), &[Arg::Str(name)])
     }
 
     pub fn install_is_off(name: &str) -> String {
-        crate::format(Text(866), &[Arg::Str(name)])
+        crate::format(Text(864), &[Arg::Str(name)])
     }
 
     pub fn install_nothing(name: &str) -> String {
-        crate::format(Text(867), &[Arg::Str(name)])
+        crate::format(Text(865), &[Arg::Str(name)])
     }
 
     pub fn install_refused(name: &str, error: &str) -> String {
-        crate::format(Text(868), &[Arg::Str(name), Arg::Str(error)])
+        crate::format(Text(866), &[Arg::Str(name), Arg::Str(error)])
     }
 
     pub fn install_skills(names: &str) -> String {
-        crate::format(Text(869), &[Arg::Str(names)])
+        crate::format(Text(867), &[Arg::Str(names)])
     }
 
-    pub const INSTALL_SWITCH_OFF: Text = Text(870);
+    pub const INSTALL_SWITCH_OFF: Text = Text(868);
 
     pub fn install_switch_off() -> &'static str {
         INSTALL_SWITCH_OFF.get()
     }
 
-    pub const INSTALL_SWITCH_ON: Text = Text(871);
+    pub const INSTALL_SWITCH_ON: Text = Text(869);
 
     pub fn install_switch_on() -> &'static str {
         INSTALL_SWITCH_ON.get()
     }
 
     pub fn install_title(name: &str) -> String {
-        crate::format(Text(872), &[Arg::Str(name)])
+        crate::format(Text(870), &[Arg::Str(name)])
     }
 
-    pub const INSTALL_UNREAD: Text = Text(873);
+    pub const INSTALL_UNREAD: Text = Text(871);
 
     pub fn install_unread() -> &'static str {
         INSTALL_UNREAD.get()
     }
 
-    pub const JOIN: Text = Text(874);
+    pub const JOIN: Text = Text(872);
 
     pub fn join() -> &'static str {
         JOIN.get()
     }
 
-    pub const JOIN_BAD_TOKEN: Text = Text(875);
+    pub const JOIN_BAD_TOKEN: Text = Text(873);
 
     pub fn join_bad_token() -> &'static str {
         JOIN_BAD_TOKEN.get()
     }
 
     pub fn join_failed(error: &str) -> String {
-        crate::format(Text(876), &[Arg::Str(error)])
+        crate::format(Text(874), &[Arg::Str(error)])
     }
 
-    pub const JOIN_INTRO: Text = Text(877);
+    pub const JOIN_INTRO: Text = Text(875);
 
     pub fn join_intro() -> &'static str {
         JOIN_INTRO.get()
     }
 
-    pub const JOIN_LABEL: Text = Text(878);
+    pub const JOIN_LABEL: Text = Text(876);
 
     pub fn join_label() -> &'static str {
         JOIN_LABEL.get()
     }
 
-    pub const JOIN_PLACEHOLDER: Text = Text(879);
+    pub const JOIN_PLACEHOLDER: Text = Text(877);
 
     pub fn join_placeholder() -> &'static str {
         JOIN_PLACEHOLDER.get()
     }
 
-    pub const JOINING: Text = Text(880);
+    pub const JOINING: Text = Text(878);
 
     pub fn joining() -> &'static str {
         JOINING.get()
     }
 
-    pub const JOINING_ASKING: Text = Text(881);
+    pub const JOINING_ASKING: Text = Text(879);
 
     pub fn joining_asking() -> &'static str {
         JOINING_ASKING.get()
     }
 
-    pub const JOINING_WAITING: Text = Text(882);
+    pub const JOINING_WAITING: Text = Text(880);
 
     pub fn joining_waiting() -> &'static str {
         JOINING_WAITING.get()
     }
 
     pub fn keep_failed(error: &str) -> String {
-        crate::format(Text(883), &[Arg::Str(error)])
+        crate::format(Text(881), &[Arg::Str(error)])
     }
 
-    pub const KEEP_NOTE: Text = Text(884);
+    pub const KEEP_NOTE: Text = Text(882);
 
     pub fn keep_note() -> &'static str {
         KEEP_NOTE.get()
     }
 
     pub fn keep_on(machine: &str) -> String {
-        crate::format(Text(885), &[Arg::Str(machine)])
+        crate::format(Text(883), &[Arg::Str(machine)])
     }
 
-    pub const LINK_NO_TAILSCALE: Text = Text(886);
+    pub const LINK_NO_TAILSCALE: Text = Text(884);
 
     pub fn link_no_tailscale() -> &'static str {
         LINK_NO_TAILSCALE.get()
     }
 
-    pub const LINK_NOT_LISTENING: Text = Text(887);
+    pub const LINK_NOT_LISTENING: Text = Text(885);
 
     pub fn link_not_listening() -> &'static str {
         LINK_NOT_LISTENING.get()
     }
 
-    pub const LINK_OFF: Text = Text(888);
+    pub const LINK_OFF: Text = Text(886);
 
     pub fn link_off() -> &'static str {
         LINK_OFF.get()
     }
 
-    pub const LINK_ON: Text = Text(889);
+    pub const LINK_ON: Text = Text(887);
 
     pub fn link_on() -> &'static str {
         LINK_ON.get()
     }
 
     pub fn load(cpu: &str, used: &str, total: &str) -> String {
-        crate::format(Text(890), &[Arg::Str(cpu), Arg::Str(used), Arg::Str(total)])
+        crate::format(Text(888), &[Arg::Str(cpu), Arg::Str(used), Arg::Str(total)])
     }
 
-    pub const LOADING: Text = Text(891);
+    pub const LOADING: Text = Text(889);
 
     pub fn loading() -> &'static str {
         LOADING.get()
     }
 
     pub fn login(tool: &str, state: &str) -> String {
-        crate::format(Text(892), &[Arg::Str(tool), Arg::Str(state)])
+        crate::format(Text(890), &[Arg::Str(tool), Arg::Str(state)])
     }
 
-    pub const LOGIN_CHECK: Text = Text(893);
+    pub const LOGIN_CHECK: Text = Text(891);
 
     pub fn login_check() -> &'static str {
         LOGIN_CHECK.get()
     }
 
-    pub const LOGIN_CODE_LABEL: Text = Text(894);
+    pub const LOGIN_CODE_LABEL: Text = Text(892);
 
     pub fn login_code_label() -> &'static str {
         LOGIN_CODE_LABEL.get()
     }
 
-    pub const LOGIN_LINK_LABEL: Text = Text(895);
+    pub const LOGIN_LINK_LABEL: Text = Text(893);
 
     pub fn login_link_label() -> &'static str {
         LOGIN_LINK_LABEL.get()
     }
 
-    pub const LOGIN_NOT_INSTALLED: Text = Text(896);
+    pub const LOGIN_NOT_INSTALLED: Text = Text(894);
 
     pub fn login_not_installed() -> &'static str {
         LOGIN_NOT_INSTALLED.get()
     }
 
-    pub const LOGIN_OPEN: Text = Text(897);
+    pub const LOGIN_OPEN: Text = Text(895);
 
     pub fn login_open() -> &'static str {
         LOGIN_OPEN.get()
     }
 
-    pub const LOGIN_PRIVATE: Text = Text(898);
+    pub const LOGIN_PRIVATE: Text = Text(896);
 
     pub fn login_private() -> &'static str {
         LOGIN_PRIVATE.get()
     }
 
     pub fn login_replaces(machine: &str) -> String {
-        crate::format(Text(899), &[Arg::Str(machine)])
+        crate::format(Text(897), &[Arg::Str(machine)])
     }
 
-    pub const LOGIN_SIGNED_IN: Text = Text(900);
+    pub const LOGIN_SIGNED_IN: Text = Text(898);
 
     pub fn login_signed_in() -> &'static str {
         LOGIN_SIGNED_IN.get()
     }
 
-    pub const LOGIN_SIGNED_OUT: Text = Text(901);
+    pub const LOGIN_SIGNED_OUT: Text = Text(899);
 
     pub fn login_signed_out() -> &'static str {
         LOGIN_SIGNED_OUT.get()
     }
 
     pub fn login_starting(machine: &str) -> String {
-        crate::format(Text(902), &[Arg::Str(machine)])
+        crate::format(Text(900), &[Arg::Str(machine)])
     }
 
     pub fn login_steps(machine: &str) -> String {
-        crate::format(Text(903), &[Arg::Str(machine)])
+        crate::format(Text(901), &[Arg::Str(machine)])
     }
 
     pub fn login_title(tool: &str, machine: &str) -> String {
-        crate::format(Text(904), &[Arg::Str(tool), Arg::Str(machine)])
+        crate::format(Text(902), &[Arg::Str(tool), Arg::Str(machine)])
     }
 
-    pub const LOGIN_UNKNOWN: Text = Text(905);
+    pub const LOGIN_UNKNOWN: Text = Text(903);
 
     pub fn login_unknown() -> &'static str {
         LOGIN_UNKNOWN.get()
     }
 
     pub fn login_waiting(minutes: &str) -> String {
-        crate::format(Text(906), &[Arg::Str(minutes)])
+        crate::format(Text(904), &[Arg::Str(minutes)])
     }
 
-    pub const MACHINE_CHECK: Text = Text(907);
+    pub const MACHINE_CHECK: Text = Text(905);
 
     pub fn machine_check() -> &'static str {
         MACHINE_CHECK.get()
     }
 
     pub fn machine_checked(reach: &str, age: &str) -> String {
-        crate::format(Text(908), &[Arg::Str(reach), Arg::Str(age)])
+        crate::format(Text(906), &[Arg::Str(reach), Arg::Str(age)])
     }
 
-    pub const MACHINE_CHECKING: Text = Text(909);
+    pub const MACHINE_CHECKING: Text = Text(907);
 
     pub fn machine_checking() -> &'static str {
         MACHINE_CHECKING.get()
     }
 
-    pub const MACHINE_EDIT_ADDRESSES: Text = Text(910);
+    pub const MACHINE_EDIT_ADDRESSES: Text = Text(908);
 
     pub fn machine_edit_addresses() -> &'static str {
         MACHINE_EDIT_ADDRESSES.get()
     }
 
     pub fn machine_facts_checked(age: &str) -> String {
-        crate::format(Text(911), &[Arg::Str(age)])
+        crate::format(Text(909), &[Arg::Str(age)])
     }
 
-    pub const MACHINE_NO_ADDRESS: Text = Text(912);
+    pub const MACHINE_NO_ADDRESS: Text = Text(910);
 
     pub fn machine_no_address() -> &'static str {
         MACHINE_NO_ADDRESS.get()
     }
 
-    pub const MACHINE_REACH_DOWN: Text = Text(913);
+    pub const MACHINE_REACH_DOWN: Text = Text(911);
 
     pub fn machine_reach_down() -> &'static str {
         MACHINE_REACH_DOWN.get()
     }
 
-    pub const MACHINE_REACH_NONE: Text = Text(914);
+    pub const MACHINE_REACH_NONE: Text = Text(912);
 
     pub fn machine_reach_none() -> &'static str {
         MACHINE_REACH_NONE.get()
     }
 
-    pub const MACHINE_REACH_UNSURE: Text = Text(915);
+    pub const MACHINE_REACH_UNSURE: Text = Text(913);
 
     pub fn machine_reach_unsure() -> &'static str {
         MACHINE_REACH_UNSURE.get()
     }
 
-    pub const MACHINE_REACH_UP: Text = Text(916);
+    pub const MACHINE_REACH_UP: Text = Text(914);
 
     pub fn machine_reach_up() -> &'static str {
         MACHINE_REACH_UP.get()
     }
 
-    pub const MACHINE_REMOVE: Text = Text(917);
+    pub const MACHINE_REMOVE: Text = Text(915);
 
     pub fn machine_remove() -> &'static str {
         MACHINE_REMOVE.get()
     }
 
     pub fn machine_remove_busy(name: &str) -> String {
-        crate::format(Text(918), &[Arg::Str(name)])
+        crate::format(Text(916), &[Arg::Str(name)])
     }
 
-    pub const MACHINE_REMOVE_CONFIRM: Text = Text(919);
+    pub const MACHINE_REMOVE_CONFIRM: Text = Text(917);
 
     pub fn machine_remove_confirm() -> &'static str {
         MACHINE_REMOVE_CONFIRM.get()
     }
 
     pub fn machine_remove_member(name: &str) -> String {
-        crate::format(Text(920), &[Arg::Str(name)])
+        crate::format(Text(918), &[Arg::Str(name)])
     }
 
     pub fn machine_remove_note(name: &str) -> String {
-        crate::format(Text(921), &[Arg::Str(name)])
+        crate::format(Text(919), &[Arg::Str(name)])
     }
 
-    pub const MACHINE_REMOVE_TITLE: Text = Text(922);
+    pub const MACHINE_REMOVE_TITLE: Text = Text(920);
 
     pub fn machine_remove_title() -> &'static str {
         MACHINE_REMOVE_TITLE.get()
     }
 
-    pub const MACHINE_REMOVE_UNREAD: Text = Text(923);
+    pub const MACHINE_REMOVE_UNREAD: Text = Text(921);
 
     pub fn machine_remove_unread() -> &'static str {
         MACHINE_REMOVE_UNREAD.get()
     }
 
-    pub const MACHINE_SWITCH_CONFIRM: Text = Text(924);
+    pub const MACHINE_SWITCH_CONFIRM: Text = Text(922);
 
     pub fn machine_switch_confirm() -> &'static str {
         MACHINE_SWITCH_CONFIRM.get()
     }
 
     pub fn machine_switch_failed(why: &str) -> String {
-        crate::format(Text(925), &[Arg::Str(why)])
+        crate::format(Text(923), &[Arg::Str(why)])
     }
 
-    pub const MACHINE_SWITCH_NETWORK: Text = Text(926);
+    pub const MACHINE_SWITCH_NETWORK: Text = Text(924);
 
     pub fn machine_switch_network() -> &'static str {
         MACHINE_SWITCH_NETWORK.get()
     }
 
     pub fn machine_switch_note(active: &str) -> String {
-        crate::format(Text(927), &[Arg::Str(active)])
+        crate::format(Text(925), &[Arg::Str(active)])
     }
 
     pub fn machine_switch_title(name: &str) -> String {
-        crate::format(Text(928), &[Arg::Str(name)])
+        crate::format(Text(926), &[Arg::Str(name)])
     }
 
     pub fn machine_via_jump(machine: &str) -> String {
-        crate::format(Text(929), &[Arg::Str(machine)])
+        crate::format(Text(927), &[Arg::Str(machine)])
     }
 
     pub fn machine_via_lan(host: &str) -> String {
-        crate::format(Text(930), &[Arg::Str(host)])
+        crate::format(Text(928), &[Arg::Str(host)])
     }
 
     pub fn machine_via_public(host: &str) -> String {
-        crate::format(Text(931), &[Arg::Str(host)])
+        crate::format(Text(929), &[Arg::Str(host)])
     }
 
-    pub const MACHINE_VIA_TAILSCALE: Text = Text(932);
+    pub const MACHINE_VIA_TAILSCALE: Text = Text(930);
 
     pub fn machine_via_tailscale() -> &'static str {
         MACHINE_VIA_TAILSCALE.get()
     }
 
     pub fn machine_via_tailscale_network(network: &str) -> String {
-        crate::format(Text(933), &[Arg::Str(network)])
+        crate::format(Text(931), &[Arg::Str(network)])
     }
 
     pub fn machine_wrong_network(wanted: &str, active: &str) -> String {
-        crate::format(Text(934), &[Arg::Str(wanted), Arg::Str(active)])
+        crate::format(Text(932), &[Arg::Str(wanted), Arg::Str(active)])
     }
 
-    pub const MIRROR_WAITING: Text = Text(935);
+    pub const MIRROR_WAITING: Text = Text(933);
 
     pub fn mirror_waiting() -> &'static str {
         MIRROR_WAITING.get()
     }
 
-    pub const MORE: Text = Text(936);
+    pub const MORE: Text = Text(934);
 
     pub fn more() -> &'static str {
         MORE.get()
     }
 
-    pub const MOVE_ANYWAY: Text = Text(937);
+    pub const MOVE_ANYWAY: Text = Text(935);
 
     pub fn move_anyway() -> &'static str {
         MOVE_ANYWAY.get()
     }
 
     pub fn move_cut(names: &str) -> String {
-        crate::format(Text(938), &[Arg::Str(names)])
+        crate::format(Text(936), &[Arg::Str(names)])
     }
 
     pub fn move_failed(name: &str, why: &str) -> String {
-        crate::format(Text(939), &[Arg::Str(name), Arg::Str(why)])
+        crate::format(Text(937), &[Arg::Str(name), Arg::Str(why)])
     }
 
     pub fn move_intro(name: &str) -> String {
-        crate::format(Text(940), &[Arg::Str(name)])
+        crate::format(Text(938), &[Arg::Str(name)])
     }
 
-    pub const MOVE_MOVING: Text = Text(941);
+    pub const MOVE_MOVING: Text = Text(939);
 
     pub fn move_moving() -> &'static str {
         MOVE_MOVING.get()
     }
 
-    pub const MOVE_NOW: Text = Text(942);
+    pub const MOVE_NOW: Text = Text(940);
 
     pub fn move_now() -> &'static str {
         MOVE_NOW.get()
     }
 
     pub fn move_now_failed(error: &str) -> String {
-        crate::format(Text(943), &[Arg::Str(error)])
+        crate::format(Text(941), &[Arg::Str(error)])
     }
 
-    pub const MOVE_OLD_PRIMARY: Text = Text(944);
+    pub const MOVE_OLD_PRIMARY: Text = Text(942);
 
     pub fn move_old_primary() -> &'static str {
         MOVE_OLD_PRIMARY.get()
     }
 
     pub fn move_running(name: &str) -> String {
-        crate::format(Text(945), &[Arg::Str(name)])
+        crate::format(Text(943), &[Arg::Str(name)])
     }
 
-    pub const MOVE_SHOW: Text = Text(946);
+    pub const MOVE_SHOW: Text = Text(944);
 
     pub fn move_show() -> &'static str {
         MOVE_SHOW.get()
     }
 
-    pub const MOVE_START: Text = Text(947);
+    pub const MOVE_START: Text = Text(945);
 
     pub fn move_start() -> &'static str {
         MOVE_START.get()
     }
 
     pub fn move_starting(name: &str) -> String {
-        crate::format(Text(948), &[Arg::Str(name)])
+        crate::format(Text(946), &[Arg::Str(name)])
     }
 
-    pub const MOVE_STAYING: Text = Text(949);
+    pub const MOVE_STAYING: Text = Text(947);
 
     pub fn move_staying() -> &'static str {
         MOVE_STAYING.get()
     }
 
-    pub const MOVE_STEP_ANNOUNCE: Text = Text(950);
+    pub const MOVE_STEP_ANNOUNCE: Text = Text(948);
 
     pub fn move_step_announce() -> &'static str {
         MOVE_STEP_ANNOUNCE.get()
     }
 
     pub fn move_step_catch_up(name: &str) -> String {
-        crate::format(Text(951), &[Arg::Str(name)])
+        crate::format(Text(949), &[Arg::Str(name)])
     }
 
     pub fn move_step_done(name: &str) -> String {
-        crate::format(Text(952), &[Arg::Str(name)])
+        crate::format(Text(950), &[Arg::Str(name)])
     }
 
-    pub const MOVE_STEP_FINAL: Text = Text(953);
+    pub const MOVE_STEP_FINAL: Text = Text(951);
 
     pub fn move_step_final() -> &'static str {
         MOVE_STEP_FINAL.get()
     }
 
-    pub const MOVE_STEP_FREEZE: Text = Text(954);
+    pub const MOVE_STEP_FREEZE: Text = Text(952);
 
     pub fn move_step_freeze() -> &'static str {
         MOVE_STEP_FREEZE.get()
     }
 
     pub fn move_step_prepare(name: &str) -> String {
-        crate::format(Text(955), &[Arg::Str(name)])
+        crate::format(Text(953), &[Arg::Str(name)])
     }
 
     pub fn move_step_resume(name: &str) -> String {
-        crate::format(Text(956), &[Arg::Str(name)])
+        crate::format(Text(954), &[Arg::Str(name)])
     }
 
-    pub const MOVE_STEP_STOP: Text = Text(957);
+    pub const MOVE_STEP_STOP: Text = Text(955);
 
     pub fn move_step_stop() -> &'static str {
         MOVE_STEP_STOP.get()
     }
 
     pub fn move_step_switch(name: &str) -> String {
-        crate::format(Text(958), &[Arg::Str(name)])
+        crate::format(Text(956), &[Arg::Str(name)])
     }
 
     pub fn move_title(name: &str) -> String {
-        crate::format(Text(959), &[Arg::Str(name)])
+        crate::format(Text(957), &[Arg::Str(name)])
     }
 
     pub fn move_to(name: &str) -> String {
-        crate::format(Text(960), &[Arg::Str(name)])
+        crate::format(Text(958), &[Arg::Str(name)])
     }
 
-    pub const MOVE_UNAVAILABLE: Text = Text(961);
+    pub const MOVE_UNAVAILABLE: Text = Text(959);
 
     pub fn move_unavailable() -> &'static str {
         MOVE_UNAVAILABLE.get()
     }
 
     pub fn move_undone(reason: &str) -> String {
-        crate::format(Text(962), &[Arg::Str(reason)])
+        crate::format(Text(960), &[Arg::Str(reason)])
     }
 
     pub fn move_unfenced(primary: &str, names: &str, why: &str) -> String {
-        crate::format(Text(963), &[Arg::Str(primary), Arg::Str(names), Arg::Str(why)])
+        crate::format(Text(961), &[Arg::Str(primary), Arg::Str(names), Arg::Str(why)])
     }
 
-    pub const NAME_LABEL: Text = Text(964);
+    pub const NAME_LABEL: Text = Text(962);
 
     pub fn name_label() -> &'static str {
         NAME_LABEL.get()
     }
 
     pub fn node_line_offline(name: &str) -> String {
-        crate::format(Text(965), &[Arg::Str(name)])
+        crate::format(Text(963), &[Arg::Str(name)])
     }
 
     pub fn node_offline(name: &str) -> String {
-        crate::format(Text(966), &[Arg::Str(name)])
+        crate::format(Text(964), &[Arg::Str(name)])
     }
 
-    pub const NONE: Text = Text(967);
+    pub const NONE: Text = Text(965);
 
     pub fn none() -> &'static str {
         NONE.get()
     }
 
-    pub const NOT_JOINED_JOIN: Text = Text(968);
+    pub const NOT_JOINED_JOIN: Text = Text(966);
 
     pub fn not_joined_join() -> &'static str {
         NOT_JOINED_JOIN.get()
     }
 
     pub fn not_joined_line(target: &str, os: &str) -> String {
-        crate::format(Text(969), &[Arg::Str(target), Arg::Str(os)])
+        crate::format(Text(967), &[Arg::Str(target), Arg::Str(os)])
     }
 
     pub fn not_joined_line_unknown(target: &str) -> String {
-        crate::format(Text(970), &[Arg::Str(target)])
+        crate::format(Text(968), &[Arg::Str(target)])
     }
 
-    pub const NOT_JOINED_TITLE: Text = Text(971);
+    pub const NOT_JOINED_TITLE: Text = Text(969);
 
     pub fn not_joined_title() -> &'static str {
         NOT_JOINED_TITLE.get()
     }
 
     pub fn not_ready(reason: &str) -> String {
-        crate::format(Text(972), &[Arg::Str(reason)])
+        crate::format(Text(970), &[Arg::Str(reason)])
     }
 
-    pub const NOT_READY_UNKNOWN: Text = Text(973);
+    pub const NOT_READY_UNKNOWN: Text = Text(971);
 
     pub fn not_ready_unknown() -> &'static str {
         NOT_READY_UNKNOWN.get()
     }
 
-    pub const OFF_HINT: Text = Text(974);
+    pub const OFF_HINT: Text = Text(972);
 
     pub fn off_hint() -> &'static str {
         OFF_HINT.get()
     }
 
-    pub const OFFLINE: Text = Text(975);
+    pub const OFFLINE: Text = Text(973);
 
     pub fn offline() -> &'static str {
         OFFLINE.get()
     }
 
-    pub const ONLINE: Text = Text(976);
+    pub const ONLINE: Text = Text(974);
 
     pub fn online() -> &'static str {
         ONLINE.get()
     }
 
     pub fn os_arch(os: &str, arch: &str) -> String {
-        crate::format(Text(977), &[Arg::Str(os), Arg::Str(arch)])
+        crate::format(Text(975), &[Arg::Str(os), Arg::Str(arch)])
     }
 
-    pub const OS_LINUX: Text = Text(978);
+    pub const OS_LINUX: Text = Text(976);
 
     pub fn os_linux() -> &'static str {
         OS_LINUX.get()
     }
 
-    pub const OS_MACOS: Text = Text(979);
+    pub const OS_MACOS: Text = Text(977);
 
     pub fn os_macos() -> &'static str {
         OS_MACOS.get()
     }
 
-    pub const OS_WINDOWS: Text = Text(980);
+    pub const OS_WINDOWS: Text = Text(978);
 
     pub fn os_windows() -> &'static str {
         OS_WINDOWS.get()
     }
 
-    pub const PENDING: Text = Text(981);
+    pub const PENDING: Text = Text(979);
 
     pub fn pending() -> &'static str {
         PENDING.get()
     }
 
     pub fn promote_asking(name: &str) -> String {
-        crate::format(Text(982), &[Arg::Str(name)])
+        crate::format(Text(980), &[Arg::Str(name)])
     }
 
     pub fn promote_intro(primary: &str, name: &str) -> String {
-        crate::format(Text(983), &[Arg::Str(primary), Arg::Str(name)])
+        crate::format(Text(981), &[Arg::Str(primary), Arg::Str(name)])
     }
 
-    pub const PROMOTE_NOTHING_MOVED: Text = Text(984);
+    pub const PROMOTE_NOTHING_MOVED: Text = Text(982);
 
     pub fn promote_nothing_moved() -> &'static str {
         PROMOTE_NOTHING_MOVED.get()
     }
 
     pub fn promote_step_bump(name: &str) -> String {
-        crate::format(Text(985), &[Arg::Str(name)])
+        crate::format(Text(983), &[Arg::Str(name)])
     }
 
     pub fn promote_step_check(name: &str) -> String {
-        crate::format(Text(986), &[Arg::Str(name)])
+        crate::format(Text(984), &[Arg::Str(name)])
     }
 
-    pub const PROMOTE_STEP_HELD: Text = Text(987);
+    pub const PROMOTE_STEP_HELD: Text = Text(985);
 
     pub fn promote_step_held() -> &'static str {
         PROMOTE_STEP_HELD.get()
     }
 
-    pub const PROMOTE_STEP_ITEMS: Text = Text(988);
+    pub const PROMOTE_STEP_ITEMS: Text = Text(986);
 
     pub fn promote_step_items() -> &'static str {
         PROMOTE_STEP_ITEMS.get()
     }
 
     pub fn promote_step_reach(primary: &str) -> String {
-        crate::format(Text(989), &[Arg::Str(primary)])
+        crate::format(Text(987), &[Arg::Str(primary)])
     }
 
-    pub const PROMOTE_STEP_RESTORE: Text = Text(990);
+    pub const PROMOTE_STEP_RESTORE: Text = Text(988);
 
     pub fn promote_step_restore() -> &'static str {
         PROMOTE_STEP_RESTORE.get()
     }
 
     pub fn promote_step_resume(name: &str) -> String {
-        crate::format(Text(991), &[Arg::Str(name)])
+        crate::format(Text(989), &[Arg::Str(name)])
     }
 
-    pub const PROMOTE_STEP_UNKNOWN: Text = Text(992);
+    pub const PROMOTE_STEP_UNKNOWN: Text = Text(990);
 
     pub fn promote_step_unknown() -> &'static str {
         PROMOTE_STEP_UNKNOWN.get()
     }
 
-    pub const REMOTE_NOT_HERE: Text = Text(993);
+    pub const REMOTE_NOT_HERE: Text = Text(991);
 
     pub fn remote_not_here() -> &'static str {
         REMOTE_NOT_HERE.get()
     }
 
-    pub const REMOTE_SHELL: Text = Text(994);
+    pub const REMOTE_SHELL: Text = Text(992);
 
     pub fn remote_shell() -> &'static str {
         REMOTE_SHELL.get()
     }
 
-    pub const REMOVE: Text = Text(995);
+    pub const REMOVE: Text = Text(993);
 
     pub fn remove() -> &'static str {
         REMOVE.get()
     }
 
-    pub const REMOVE_CONFIRM: Text = Text(996);
+    pub const REMOVE_CONFIRM: Text = Text(994);
 
     pub fn remove_confirm() -> &'static str {
         REMOVE_CONFIRM.get()
     }
 
     pub fn remove_note(name: &str) -> String {
-        crate::format(Text(997), &[Arg::Str(name)])
+        crate::format(Text(995), &[Arg::Str(name)])
     }
 
-    pub const REMOVE_TITLE: Text = Text(998);
+    pub const REMOVE_TITLE: Text = Text(996);
 
     pub fn remove_title() -> &'static str {
         REMOVE_TITLE.get()
     }
 
-    pub const REMOVED: Text = Text(999);
+    pub const REMOVED: Text = Text(997);
 
     pub fn removed() -> &'static str {
         REMOVED.get()
     }
 
-    pub const ROLE_PRIMARY: Text = Text(1000);
+    pub const ROLE_PRIMARY: Text = Text(998);
 
     pub fn role_primary() -> &'static str {
         ROLE_PRIMARY.get()
     }
 
-    pub const ROLE_STANDBY: Text = Text(1001);
+    pub const ROLE_STANDBY: Text = Text(999);
 
     pub fn role_standby() -> &'static str {
         ROLE_STANDBY.get()
     }
 
-    pub const ROLE_UNKNOWN: Text = Text(1002);
+    pub const ROLE_UNKNOWN: Text = Text(1000);
 
     pub fn role_unknown() -> &'static str {
         ROLE_UNKNOWN.get()
     }
 
-    pub const ROLE_WORKER: Text = Text(1003);
+    pub const ROLE_WORKER: Text = Text(1001);
 
     pub fn role_worker() -> &'static str {
         ROLE_WORKER.get()
     }
 
-    pub const RUN_ON: Text = Text(1004);
+    pub const RUN_ON: Text = Text(1002);
 
     pub fn run_on() -> &'static str {
         RUN_ON.get()
     }
 
     pub fn run_on_chosen(tool: &str, node: &str, folder: &str) -> String {
-        crate::format(Text(1005), &[Arg::Str(tool), Arg::Str(node), Arg::Str(folder)])
+        crate::format(Text(1003), &[Arg::Str(tool), Arg::Str(node), Arg::Str(folder)])
     }
 
     pub fn run_on_needs_folder(node: &str) -> String {
-        crate::format(Text(1006), &[Arg::Str(node)])
+        crate::format(Text(1004), &[Arg::Str(node)])
     }
 
-    pub const RUN_ON_TOOL: Text = Text(1007);
+    pub const RUN_ON_TOOL: Text = Text(1005);
 
     pub fn run_on_tool() -> &'static str {
         RUN_ON_TOOL.get()
     }
 
     pub fn run_on_unread(name: &str) -> String {
-        crate::format(Text(1008), &[Arg::Str(name)])
+        crate::format(Text(1006), &[Arg::Str(name)])
     }
 
-    pub const SECRETS: Text = Text(1009);
+    pub const SECRETS: Text = Text(1007);
 
     pub fn secrets() -> &'static str {
         SECRETS.get()
     }
 
-    pub const SECRETS_ABOUT: Text = Text(1010);
+    pub const SECRETS_ABOUT: Text = Text(1008);
 
     pub fn secrets_about() -> &'static str {
         SECRETS_ABOUT.get()
     }
 
-    pub const SECRETS_ANY: Text = Text(1011);
+    pub const SECRETS_ANY: Text = Text(1009);
 
     pub fn secrets_any() -> &'static str {
         SECRETS_ANY.get()
     }
 
-    pub const SECRETS_ANY_ABOUT: Text = Text(1012);
+    pub const SECRETS_ANY_ABOUT: Text = Text(1010);
 
     pub fn secrets_any_about() -> &'static str {
         SECRETS_ANY_ABOUT.get()
     }
 
-    pub const SECRETS_ANY_SHORT: Text = Text(1013);
+    pub const SECRETS_ANY_SHORT: Text = Text(1011);
 
     pub fn secrets_any_short() -> &'static str {
         SECRETS_ANY_SHORT.get()
     }
 
     pub fn secrets_cap(max: &str) -> String {
-        crate::format(Text(1014), &[Arg::Str(max)])
+        crate::format(Text(1012), &[Arg::Str(max)])
     }
 
     pub fn secrets_count(count: impl Into<Num>) -> String {
-        crate::format(Text(1015), &[Arg::Num(count.into())])
+        crate::format(Text(1013), &[Arg::Num(count.into())])
     }
 
-    pub const SECRETS_EMPTY: Text = Text(1016);
+    pub const SECRETS_EMPTY: Text = Text(1014);
 
     pub fn secrets_empty() -> &'static str {
         SECRETS_EMPTY.get()
     }
 
     pub fn secrets_failed(error: &str) -> String {
-        crate::format(Text(1017), &[Arg::Str(error)])
+        crate::format(Text(1015), &[Arg::Str(error)])
     }
 
-    pub const SECRETS_GONE: Text = Text(1018);
+    pub const SECRETS_GONE: Text = Text(1016);
 
     pub fn secrets_gone() -> &'static str {
         SECRETS_GONE.get()
     }
 
-    pub const SECRETS_NODE_GONE: Text = Text(1019);
+    pub const SECRETS_NODE_GONE: Text = Text(1017);
 
     pub fn secrets_node_gone() -> &'static str {
         SECRETS_NODE_GONE.get()
     }
 
-    pub const SECRETS_NONE: Text = Text(1020);
+    pub const SECRETS_NONE: Text = Text(1018);
 
     pub fn secrets_none() -> &'static str {
         SECRETS_NONE.get()
     }
 
-    pub const SECRETS_PICKER: Text = Text(1021);
+    pub const SECRETS_PICKER: Text = Text(1019);
 
     pub fn secrets_picker() -> &'static str {
         SECRETS_PICKER.get()
     }
 
-    pub const SECRETS_PICKER_NONE: Text = Text(1022);
+    pub const SECRETS_PICKER_NONE: Text = Text(1020);
 
     pub fn secrets_picker_none() -> &'static str {
         SECRETS_PICKER_NONE.get()
     }
 
-    pub const SECRETS_READING: Text = Text(1023);
+    pub const SECRETS_READING: Text = Text(1021);
 
     pub fn secrets_reading() -> &'static str {
         SECRETS_READING.get()
     }
 
-    pub const SECRETS_SAVE: Text = Text(1024);
+    pub const SECRETS_SAVE: Text = Text(1022);
 
     pub fn secrets_save() -> &'static str {
         SECRETS_SAVE.get()
     }
 
     pub fn secrets_title(name: &str) -> String {
-        crate::format(Text(1025), &[Arg::Str(name)])
+        crate::format(Text(1023), &[Arg::Str(name)])
     }
 
     pub fn secrets_vault_failed(error: &str) -> String {
-        crate::format(Text(1026), &[Arg::Str(error)])
+        crate::format(Text(1024), &[Arg::Str(error)])
     }
 
     pub fn secrets_wait(name: &str) -> String {
-        crate::format(Text(1027), &[Arg::Str(name)])
+        crate::format(Text(1025), &[Arg::Str(name)])
     }
 
-    pub const SECTION_CLUSTER: Text = Text(1028);
+    pub const SECTION_CLUSTER: Text = Text(1026);
 
     pub fn section_cluster() -> &'static str {
         SECTION_CLUSTER.get()
     }
 
-    pub const SECTION_MEMBERS: Text = Text(1029);
+    pub const SECTION_MEMBERS: Text = Text(1027);
 
     pub fn section_members() -> &'static str {
         SECTION_MEMBERS.get()
     }
 
-    pub const SENT_DONE: Text = Text(1030);
+    pub const SENT_DONE: Text = Text(1028);
 
     pub fn sent_done() -> &'static str {
         SENT_DONE.get()
     }
 
     pub fn set_behind(age: &str) -> String {
-        crate::format(Text(1031), &[Arg::Str(age)])
+        crate::format(Text(1029), &[Arg::Str(age)])
     }
 
-    pub const SET_BEHIND_NONE: Text = Text(1032);
+    pub const SET_BEHIND_NONE: Text = Text(1030);
 
     pub fn set_behind_none() -> &'static str {
         SET_BEHIND_NONE.get()
     }
 
     pub fn set_last(age: &str) -> String {
-        crate::format(Text(1033), &[Arg::Str(age)])
+        crate::format(Text(1031), &[Arg::Str(age)])
     }
 
     pub fn set_last_sized(age: &str, mb: impl Into<Num>) -> String {
-        crate::format(Text(1034), &[Arg::Str(age), Arg::Num(mb.into())])
+        crate::format(Text(1032), &[Arg::Str(age), Arg::Num(mb.into())])
     }
 
-    pub const SET_NONE: Text = Text(1035);
+    pub const SET_NONE: Text = Text(1033);
 
     pub fn set_none() -> &'static str {
         SET_NONE.get()
     }
 
     pub fn shell_detail(node: &str) -> String {
-        crate::format(Text(1036), &[Arg::Str(node)])
+        crate::format(Text(1034), &[Arg::Str(node)])
     }
 
-    pub const SHELL_EMPTY: Text = Text(1037);
+    pub const SHELL_EMPTY: Text = Text(1035);
 
     pub fn shell_empty() -> &'static str {
         SHELL_EMPTY.get()
     }
 
-    pub const SHELL_ENDED: Text = Text(1038);
+    pub const SHELL_ENDED: Text = Text(1036);
 
     pub fn shell_ended() -> &'static str {
         SHELL_ENDED.get()
     }
 
-    pub const SHELL_NO_REPLY: Text = Text(1039);
+    pub const SHELL_NO_REPLY: Text = Text(1037);
 
     pub fn shell_no_reply() -> &'static str {
         SHELL_NO_REPLY.get()
     }
 
-    pub const SHELL_RUNNING: Text = Text(1040);
+    pub const SHELL_RUNNING: Text = Text(1038);
 
     pub fn shell_running() -> &'static str {
         SHELL_RUNNING.get()
     }
 
-    pub const SHELL_STOP: Text = Text(1041);
+    pub const SHELL_STOP: Text = Text(1039);
 
     pub fn shell_stop() -> &'static str {
         SHELL_STOP.get()
     }
 
-    pub const SHELL_STOPPING: Text = Text(1042);
+    pub const SHELL_STOPPING: Text = Text(1040);
 
     pub fn shell_stopping() -> &'static str {
         SHELL_STOPPING.get()
     }
 
-    pub const SHELL_WAITING: Text = Text(1043);
+    pub const SHELL_WAITING: Text = Text(1041);
 
     pub fn shell_waiting() -> &'static str {
         SHELL_WAITING.get()
     }
 
-    pub const SSH_KEY_CHECKING: Text = Text(1044);
+    pub const SSH_KEY_CHECKING: Text = Text(1042);
 
     pub fn ssh_key_checking() -> &'static str {
         SSH_KEY_CHECKING.get()
     }
 
-    pub const SSH_KEY_CHOOSE: Text = Text(1045);
+    pub const SSH_KEY_CHOOSE: Text = Text(1043);
 
     pub fn ssh_key_choose() -> &'static str {
         SSH_KEY_CHOOSE.get()
     }
 
-    pub const SSH_KEY_CLEAR: Text = Text(1046);
+    pub const SSH_KEY_CLEAR: Text = Text(1044);
 
     pub fn ssh_key_clear() -> &'static str {
         SSH_KEY_CLEAR.get()
     }
 
-    pub const SSH_KEY_DEFAULT: Text = Text(1047);
+    pub const SSH_KEY_DEFAULT: Text = Text(1045);
 
     pub fn ssh_key_default() -> &'static str {
         SSH_KEY_DEFAULT.get()
     }
 
-    pub const SSH_KEY_LABEL: Text = Text(1048);
+    pub const SSH_KEY_LABEL: Text = Text(1046);
 
     pub fn ssh_key_label() -> &'static str {
         SSH_KEY_LABEL.get()
     }
 
-    pub const SSH_KEY_MISSING: Text = Text(1049);
+    pub const SSH_KEY_MISSING: Text = Text(1047);
 
     pub fn ssh_key_missing() -> &'static str {
         SSH_KEY_MISSING.get()
     }
 
     pub fn ssh_key_named(name: &str) -> String {
-        crate::format(Text(1050), &[Arg::Str(name)])
+        crate::format(Text(1048), &[Arg::Str(name)])
     }
 
-    pub const SSH_KEY_NOT_FILE: Text = Text(1051);
+    pub const SSH_KEY_NOT_FILE: Text = Text(1049);
 
     pub fn ssh_key_not_file() -> &'static str {
         SSH_KEY_NOT_FILE.get()
     }
 
-    pub const SSH_KEY_NOTE: Text = Text(1052);
+    pub const SSH_KEY_NOTE: Text = Text(1050);
 
     pub fn ssh_key_note() -> &'static str {
         SSH_KEY_NOTE.get()
     }
 
-    pub const SSH_KEY_PICKER_PROMPT: Text = Text(1053);
+    pub const SSH_KEY_PICKER_PROMPT: Text = Text(1051);
 
     pub fn ssh_key_picker_prompt() -> &'static str {
         SSH_KEY_PICKER_PROMPT.get()
     }
 
-    pub const SSH_KEY_PLACEHOLDER: Text = Text(1054);
+    pub const SSH_KEY_PLACEHOLDER: Text = Text(1052);
 
     pub fn ssh_key_placeholder() -> &'static str {
         SSH_KEY_PLACEHOLDER.get()
     }
 
-    pub const SSH_KEY_PUBLIC: Text = Text(1055);
+    pub const SSH_KEY_PUBLIC: Text = Text(1053);
 
     pub fn ssh_key_public() -> &'static str {
         SSH_KEY_PUBLIC.get()
     }
 
-    pub const SSH_KEY_SHAPE: Text = Text(1056);
+    pub const SSH_KEY_SHAPE: Text = Text(1054);
 
     pub fn ssh_key_shape() -> &'static str {
         SSH_KEY_SHAPE.get()
     }
 
-    pub const SSH_KEY_TOO_OPEN: Text = Text(1057);
+    pub const SSH_KEY_TOO_OPEN: Text = Text(1055);
 
     pub fn ssh_key_too_open() -> &'static str {
         SSH_KEY_TOO_OPEN.get()
     }
 
-    pub const SSH_KEY_UNREADABLE: Text = Text(1058);
+    pub const SSH_KEY_UNREADABLE: Text = Text(1056);
 
     pub fn ssh_key_unreadable() -> &'static str {
         SSH_KEY_UNREADABLE.get()
     }
 
-    pub const SSH_TEST: Text = Text(1059);
+    pub const SSH_TEST: Text = Text(1057);
 
     pub fn ssh_test() -> &'static str {
         SSH_TEST.get()
     }
 
     pub fn ssh_test_address(address: &str, result: &str) -> String {
-        crate::format(Text(1060), &[Arg::Str(address), Arg::Str(result)])
+        crate::format(Text(1058), &[Arg::Str(address), Arg::Str(result)])
     }
 
     pub fn ssh_test_connected(user: &str) -> String {
-        crate::format(Text(1061), &[Arg::Str(user)])
+        crate::format(Text(1059), &[Arg::Str(user)])
     }
 
-    pub const SSH_TEST_DENIED: Text = Text(1062);
+    pub const SSH_TEST_DENIED: Text = Text(1060);
 
     pub fn ssh_test_denied() -> &'static str {
         SSH_TEST_DENIED.get()
     }
 
-    pub const SSH_TEST_HOST_KEY_CHANGED: Text = Text(1063);
+    pub const SSH_TEST_HOST_KEY_CHANGED: Text = Text(1061);
 
     pub fn ssh_test_host_key_changed() -> &'static str {
         SSH_TEST_HOST_KEY_CHANGED.get()
     }
 
     pub fn ssh_test_jump_untrusted(host: &str) -> String {
-        crate::format(Text(1064), &[Arg::Str(host)])
+        crate::format(Text(1062), &[Arg::Str(host)])
     }
 
     pub fn ssh_test_new_host(user: &str) -> String {
-        crate::format(Text(1065), &[Arg::Str(user)])
+        crate::format(Text(1063), &[Arg::Str(user)])
     }
 
-    pub const SSH_TEST_NO_ANSWER: Text = Text(1066);
+    pub const SSH_TEST_NO_ANSWER: Text = Text(1064);
 
     pub fn ssh_test_no_answer() -> &'static str {
         SSH_TEST_NO_ANSWER.get()
     }
 
-    pub const SSH_TEST_NO_NAME: Text = Text(1067);
+    pub const SSH_TEST_NO_NAME: Text = Text(1065);
 
     pub fn ssh_test_no_name() -> &'static str {
         SSH_TEST_NO_NAME.get()
     }
 
-    pub const SSH_TEST_NO_ROUTE: Text = Text(1068);
+    pub const SSH_TEST_NO_ROUTE: Text = Text(1066);
 
     pub fn ssh_test_no_route() -> &'static str {
         SSH_TEST_NO_ROUTE.get()
     }
 
-    pub const SSH_TEST_REFUSED: Text = Text(1069);
+    pub const SSH_TEST_REFUSED: Text = Text(1067);
 
     pub fn ssh_test_refused() -> &'static str {
         SSH_TEST_REFUSED.get()
     }
 
-    pub const SSH_TEST_SELECTED: Text = Text(1070);
+    pub const SSH_TEST_SELECTED: Text = Text(1068);
 
     pub fn ssh_test_selected() -> &'static str {
         SSH_TEST_SELECTED.get()
     }
 
-    pub const SSH_TEST_TIMED_OUT: Text = Text(1071);
+    pub const SSH_TEST_TIMED_OUT: Text = Text(1069);
 
     pub fn ssh_test_timed_out() -> &'static str {
         SSH_TEST_TIMED_OUT.get()
     }
 
-    pub const SSH_TEST_WRONG_NETWORK: Text = Text(1072);
+    pub const SSH_TEST_WRONG_NETWORK: Text = Text(1070);
 
     pub fn ssh_test_wrong_network() -> &'static str {
         SSH_TEST_WRONG_NETWORK.get()
     }
 
     pub fn ssh_test_wrong_network_named(wanted: &str, active: &str) -> String {
-        crate::format(Text(1073), &[Arg::Str(wanted), Arg::Str(active)])
+        crate::format(Text(1071), &[Arg::Str(wanted), Arg::Str(active)])
     }
 
-    pub const SSH_TESTING: Text = Text(1074);
+    pub const SSH_TESTING: Text = Text(1072);
 
     pub fn ssh_testing() -> &'static str {
         SSH_TESTING.get()
     }
 
-    pub const SSH_TRUST: Text = Text(1075);
+    pub const SSH_TRUST: Text = Text(1073);
 
     pub fn ssh_trust() -> &'static str {
         SSH_TRUST.get()
     }
 
-    pub const SSH_TRUST_CHECK: Text = Text(1076);
+    pub const SSH_TRUST_CHECK: Text = Text(1074);
 
     pub fn ssh_trust_check() -> &'static str {
         SSH_TRUST_CHECK.get()
     }
 
-    pub const SSH_TRUST_CONFIRM: Text = Text(1077);
+    pub const SSH_TRUST_CONFIRM: Text = Text(1075);
 
     pub fn ssh_trust_confirm() -> &'static str {
         SSH_TRUST_CONFIRM.get()
     }
 
-    pub const SSH_TRUST_JUMP: Text = Text(1078);
+    pub const SSH_TRUST_JUMP: Text = Text(1076);
 
     pub fn ssh_trust_jump() -> &'static str {
         SSH_TRUST_JUMP.get()
     }
 
     pub fn ssh_trust_key(kind: &str, fingerprint: &str) -> String {
-        crate::format(Text(1079), &[Arg::Str(kind), Arg::Str(fingerprint)])
+        crate::format(Text(1077), &[Arg::Str(kind), Arg::Str(fingerprint)])
     }
 
-    pub const SSH_TRUST_NOTHING: Text = Text(1080);
+    pub const SSH_TRUST_NOTHING: Text = Text(1078);
 
     pub fn ssh_trust_nothing() -> &'static str {
         SSH_TRUST_NOTHING.get()
     }
 
-    pub const SSH_TRUST_SAVING: Text = Text(1081);
+    pub const SSH_TRUST_SAVING: Text = Text(1079);
 
     pub fn ssh_trust_saving() -> &'static str {
         SSH_TRUST_SAVING.get()
     }
 
-    pub const SSH_TRUST_SCANNING: Text = Text(1082);
+    pub const SSH_TRUST_SCANNING: Text = Text(1080);
 
     pub fn ssh_trust_scanning() -> &'static str {
         SSH_TRUST_SCANNING.get()
     }
 
     pub fn ssh_trust_write_failed(why: &str) -> String {
-        crate::format(Text(1083), &[Arg::Str(why)])
+        crate::format(Text(1081), &[Arg::Str(why)])
     }
 
     pub fn started_with_warning(node: &str, warning: &str) -> String {
-        crate::format(Text(1084), &[Arg::Str(node), Arg::Str(warning)])
+        crate::format(Text(1082), &[Arg::Str(node), Arg::Str(warning)])
     }
 
-    pub const TAILSCALE_BUTTON: Text = Text(1085);
+    pub const TAILSCALE_BUTTON: Text = Text(1083);
 
     pub fn tailscale_button() -> &'static str {
         TAILSCALE_BUTTON.get()
     }
 
-    pub const TAILSCALE_EMPTY: Text = Text(1086);
+    pub const TAILSCALE_EMPTY: Text = Text(1084);
 
     pub fn tailscale_empty() -> &'static str {
         TAILSCALE_EMPTY.get()
     }
 
     pub fn tailscale_failed(why: &str) -> String {
-        crate::format(Text(1087), &[Arg::Str(why)])
+        crate::format(Text(1085), &[Arg::Str(why)])
     }
 
-    pub const TAILSCALE_FILTER_PLACEHOLDER: Text = Text(1088);
+    pub const TAILSCALE_FILTER_PLACEHOLDER: Text = Text(1086);
 
     pub fn tailscale_filter_placeholder() -> &'static str {
         TAILSCALE_FILTER_PLACEHOLDER.get()
     }
 
     pub fn tailscale_hidden(count: impl Into<Num>) -> String {
-        crate::format(Text(1089), &[Arg::Num(count.into())])
+        crate::format(Text(1087), &[Arg::Num(count.into())])
     }
 
     pub fn tailscale_import(count: impl Into<Num>) -> String {
-        crate::format(Text(1090), &[Arg::Num(count.into())])
+        crate::format(Text(1088), &[Arg::Num(count.into())])
     }
 
-    pub const TAILSCALE_IMPORT_NONE: Text = Text(1091);
+    pub const TAILSCALE_IMPORT_NONE: Text = Text(1089);
 
     pub fn tailscale_import_none() -> &'static str {
         TAILSCALE_IMPORT_NONE.get()
     }
 
-    pub const TAILSCALE_IMPORT_NOTE: Text = Text(1092);
+    pub const TAILSCALE_IMPORT_NOTE: Text = Text(1090);
 
     pub fn tailscale_import_note() -> &'static str {
         TAILSCALE_IMPORT_NOTE.get()
     }
 
     pub fn tailscale_imported(count: impl Into<Num>) -> String {
-        crate::format(Text(1093), &[Arg::Num(count.into())])
+        crate::format(Text(1091), &[Arg::Num(count.into())])
     }
 
-    pub const TAILSCALE_IMPORTED_NONE: Text = Text(1094);
+    pub const TAILSCALE_IMPORTED_NONE: Text = Text(1092);
 
     pub fn tailscale_imported_none() -> &'static str {
         TAILSCALE_IMPORTED_NONE.get()
     }
 
     pub fn tailscale_network(network: &str) -> String {
-        crate::format(Text(1095), &[Arg::Str(network)])
+        crate::format(Text(1093), &[Arg::Str(network)])
     }
 
-    pub const TAILSCALE_NO_MATCH: Text = Text(1096);
+    pub const TAILSCALE_NO_MATCH: Text = Text(1094);
 
     pub fn tailscale_no_match() -> &'static str {
         TAILSCALE_NO_MATCH.get()
     }
 
-    pub const TAILSCALE_NOT_RUNNING: Text = Text(1097);
+    pub const TAILSCALE_NOT_RUNNING: Text = Text(1095);
 
     pub fn tailscale_not_running() -> &'static str {
         TAILSCALE_NOT_RUNNING.get()
     }
 
-    pub const TAILSCALE_OFFLINE: Text = Text(1098);
+    pub const TAILSCALE_OFFLINE: Text = Text(1096);
 
     pub fn tailscale_offline() -> &'static str {
         TAILSCALE_OFFLINE.get()
     }
 
-    pub const TAILSCALE_ONLINE: Text = Text(1099);
+    pub const TAILSCALE_ONLINE: Text = Text(1097);
 
     pub fn tailscale_online() -> &'static str {
         TAILSCALE_ONLINE.get()
     }
 
-    pub const TAILSCALE_ONLINE_ALL: Text = Text(1100);
+    pub const TAILSCALE_ONLINE_ALL: Text = Text(1098);
 
     pub fn tailscale_online_all() -> &'static str {
         TAILSCALE_ONLINE_ALL.get()
     }
 
-    pub const TAILSCALE_ONLINE_ONLY: Text = Text(1101);
+    pub const TAILSCALE_ONLINE_ONLY: Text = Text(1099);
 
     pub fn tailscale_online_only() -> &'static str {
         TAILSCALE_ONLINE_ONLY.get()
     }
 
     pub fn tailscale_organization(name: &str) -> String {
-        crate::format(Text(1102), &[Arg::Str(name)])
+        crate::format(Text(1100), &[Arg::Str(name)])
     }
 
-    pub const TAILSCALE_OS_ANY: Text = Text(1103);
+    pub const TAILSCALE_OS_ANY: Text = Text(1101);
 
     pub fn tailscale_os_any() -> &'static str {
         TAILSCALE_OS_ANY.get()
     }
 
     pub fn tailscale_other_networks(other: &str) -> String {
-        crate::format(Text(1104), &[Arg::Str(other)])
+        crate::format(Text(1102), &[Arg::Str(other)])
     }
 
     pub fn tailscale_peer_line(os: &str, ips: &str) -> String {
-        crate::format(Text(1105), &[Arg::Str(os), Arg::Str(ips)])
+        crate::format(Text(1103), &[Arg::Str(os), Arg::Str(ips)])
     }
 
     pub fn tailscale_peer_line_unknown(ips: &str) -> String {
-        crate::format(Text(1106), &[Arg::Str(ips)])
+        crate::format(Text(1104), &[Arg::Str(ips)])
     }
 
     pub fn tailscale_peer_owner(owner: &str) -> String {
-        crate::format(Text(1107), &[Arg::Str(owner)])
+        crate::format(Text(1105), &[Arg::Str(owner)])
     }
 
     pub fn tailscale_peer_tagged(owner: &str, tags: &str) -> String {
-        crate::format(Text(1108), &[Arg::Str(owner), Arg::Str(tags)])
+        crate::format(Text(1106), &[Arg::Str(owner), Arg::Str(tags)])
     }
 
-    pub const TAILSCALE_PERSONAL: Text = Text(1109);
+    pub const TAILSCALE_PERSONAL: Text = Text(1107);
 
     pub fn tailscale_personal() -> &'static str {
         TAILSCALE_PERSONAL.get()
     }
 
-    pub const TAILSCALE_READING: Text = Text(1110);
+    pub const TAILSCALE_READING: Text = Text(1108);
 
     pub fn tailscale_reading() -> &'static str {
         TAILSCALE_READING.get()
     }
 
     pub fn tailscale_row_title(name: &str, state: &str) -> String {
-        crate::format(Text(1111), &[Arg::Str(name), Arg::Str(state)])
+        crate::format(Text(1109), &[Arg::Str(name), Arg::Str(state)])
     }
 
-    pub const TAILSCALE_SELECT_ALL: Text = Text(1112);
+    pub const TAILSCALE_SELECT_ALL: Text = Text(1110);
 
     pub fn tailscale_select_all() -> &'static str {
         TAILSCALE_SELECT_ALL.get()
     }
 
-    pub const TAILSCALE_SELECT_NONE: Text = Text(1113);
+    pub const TAILSCALE_SELECT_NONE: Text = Text(1111);
 
     pub fn tailscale_select_none() -> &'static str {
         TAILSCALE_SELECT_NONE.get()
     }
 
-    pub const TAILSCALE_TITLE: Text = Text(1114);
+    pub const TAILSCALE_TITLE: Text = Text(1112);
 
     pub fn tailscale_title() -> &'static str {
         TAILSCALE_TITLE.get()
     }
 
-    pub const TAILSCALE_USER_LABEL: Text = Text(1115);
+    pub const TAILSCALE_USER_LABEL: Text = Text(1113);
 
     pub fn tailscale_user_label() -> &'static str {
         TAILSCALE_USER_LABEL.get()
     }
 
-    pub const TAKE_BACK: Text = Text(1116);
+    pub const TAKE_BACK: Text = Text(1114);
 
     pub fn take_back() -> &'static str {
         TAKE_BACK.get()
     }
 
     pub fn take_back_failed(error: &str) -> String {
-        crate::format(Text(1117), &[Arg::Str(error)])
+        crate::format(Text(1115), &[Arg::Str(error)])
     }
 
-    pub const TAKE_BACK_NOTE: Text = Text(1118);
+    pub const TAKE_BACK_NOTE: Text = Text(1116);
 
     pub fn take_back_note() -> &'static str {
         TAKE_BACK_NOTE.get()
     }
 
-    pub const TAKE_BACK_TITLE: Text = Text(1119);
+    pub const TAKE_BACK_TITLE: Text = Text(1117);
 
     pub fn take_back_title() -> &'static str {
         TAKE_BACK_TITLE.get()
     }
 
-    pub const THIS_MAC: Text = Text(1120);
+    pub const THIS_MAC: Text = Text(1118);
 
     pub fn this_mac() -> &'static str {
         THIS_MAC.get()
     }
 
-    pub const THIS_MAC_DETAIL: Text = Text(1121);
+    pub const THIS_MAC_DETAIL: Text = Text(1119);
 
     pub fn this_mac_detail() -> &'static str {
         THIS_MAC_DETAIL.get()
     }
 
-    pub const TIP: Text = Text(1122);
+    pub const TIP: Text = Text(1120);
 
     pub fn tip() -> &'static str {
         TIP.get()
     }
 
-    pub const TITLE: Text = Text(1123);
+    pub const TITLE: Text = Text(1121);
 
     pub fn title() -> &'static str {
         TITLE.get()
     }
 
-    pub const TOKEN_COPIED: Text = Text(1124);
+    pub const TOKEN_COPIED: Text = Text(1122);
 
     pub fn token_copied() -> &'static str {
         TOKEN_COPIED.get()
     }
 
     pub fn token_failed(error: &str) -> String {
-        crate::format(Text(1125), &[Arg::Str(error)])
+        crate::format(Text(1123), &[Arg::Str(error)])
     }
 
-    pub const TOKEN_NONE: Text = Text(1126);
+    pub const TOKEN_NONE: Text = Text(1124);
 
     pub fn token_none() -> &'static str {
         TOKEN_NONE.get()
     }
 
     pub fn tool(tool: &str, version: &str) -> String {
-        crate::format(Text(1127), &[Arg::Str(tool), Arg::Str(version)])
+        crate::format(Text(1125), &[Arg::Str(tool), Arg::Str(version)])
     }
 
     pub fn tool_busy(count: impl Into<Num>, machine: &str) -> String {
-        crate::format(Text(1128), &[Arg::Num(count.into()), Arg::Str(machine)])
+        crate::format(Text(1126), &[Arg::Num(count.into()), Arg::Str(machine)])
     }
 
     pub fn tool_check_button(machine: &str) -> String {
-        crate::format(Text(1129), &[Arg::Str(machine)])
+        crate::format(Text(1127), &[Arg::Str(machine)])
     }
 
     pub fn tool_checking_login(tool: &str, machine: &str) -> String {
-        crate::format(Text(1130), &[Arg::Str(tool), Arg::Str(machine)])
+        crate::format(Text(1128), &[Arg::Str(tool), Arg::Str(machine)])
     }
 
-    pub const TOOL_DISMISS: Text = Text(1131);
+    pub const TOOL_DISMISS: Text = Text(1129);
 
     pub fn tool_dismiss() -> &'static str {
         TOOL_DISMISS.get()
     }
 
     pub fn tool_install_busy(count: impl Into<Num>, machine: &str) -> String {
-        crate::format(Text(1132), &[Arg::Num(count.into()), Arg::Str(machine)])
+        crate::format(Text(1130), &[Arg::Num(count.into()), Arg::Str(machine)])
     }
 
     pub fn tool_install_button(tool: &str, machine: &str) -> String {
-        crate::format(Text(1133), &[Arg::Str(tool), Arg::Str(machine)])
+        crate::format(Text(1131), &[Arg::Str(tool), Arg::Str(machine)])
     }
 
-    pub const TOOL_INSTALL_NOTHING: Text = Text(1134);
+    pub const TOOL_INSTALL_NOTHING: Text = Text(1132);
 
     pub fn tool_install_nothing() -> &'static str {
         TOOL_INSTALL_NOTHING.get()
     }
 
     pub fn tool_installing(tool: &str, machine: &str) -> String {
-        crate::format(Text(1135), &[Arg::Str(tool), Arg::Str(machine)])
+        crate::format(Text(1133), &[Arg::Str(tool), Arg::Str(machine)])
     }
 
     pub fn tool_missing(tool: &str) -> String {
-        crate::format(Text(1136), &[Arg::Str(tool)])
+        crate::format(Text(1134), &[Arg::Str(tool)])
     }
 
-    pub const TOOL_NOTHING: Text = Text(1137);
+    pub const TOOL_NOTHING: Text = Text(1135);
 
     pub fn tool_nothing() -> &'static str {
         TOOL_NOTHING.get()
     }
 
     pub fn tool_reading(machine: &str) -> String {
-        crate::format(Text(1138), &[Arg::Str(machine)])
+        crate::format(Text(1136), &[Arg::Str(machine)])
     }
 
     pub fn tool_refresh_failed(machine: &str) -> String {
-        crate::format(Text(1139), &[Arg::Str(machine)])
+        crate::format(Text(1137), &[Arg::Str(machine)])
     }
 
     pub fn tool_sign_in_busy(count: impl Into<Num>, machine: &str) -> String {
-        crate::format(Text(1140), &[Arg::Num(count.into()), Arg::Str(machine)])
+        crate::format(Text(1138), &[Arg::Num(count.into()), Arg::Str(machine)])
     }
 
     pub fn tool_sign_in_button(machine: &str) -> String {
-        crate::format(Text(1141), &[Arg::Str(machine)])
+        crate::format(Text(1139), &[Arg::Str(machine)])
     }
 
     pub fn tool_sign_in_cancelled(tool: &str, machine: &str) -> String {
-        crate::format(Text(1142), &[Arg::Str(tool), Arg::Str(machine)])
+        crate::format(Text(1140), &[Arg::Str(tool), Arg::Str(machine)])
     }
 
-    pub const TOOL_SIGN_IN_NOTHING: Text = Text(1143);
+    pub const TOOL_SIGN_IN_NOTHING: Text = Text(1141);
 
     pub fn tool_sign_in_nothing() -> &'static str {
         TOOL_SIGN_IN_NOTHING.get()
     }
 
     pub fn tool_sign_in_stopping(machine: &str) -> String {
-        crate::format(Text(1144), &[Arg::Str(machine)])
+        crate::format(Text(1142), &[Arg::Str(machine)])
     }
 
     pub fn tool_signing_in(tool: &str, machine: &str) -> String {
-        crate::format(Text(1145), &[Arg::Str(tool), Arg::Str(machine)])
+        crate::format(Text(1143), &[Arg::Str(tool), Arg::Str(machine)])
     }
 
     pub fn tool_update_button(tool: &str, machine: &str, version: &str) -> String {
-        crate::format(Text(1146), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
+        crate::format(Text(1144), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
     }
 
     pub fn tool_update_down(tool: &str, machine: &str, version: &str) -> String {
-        crate::format(Text(1147), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
+        crate::format(Text(1145), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
     }
 
     pub fn tool_updating(tools: &str, machine: &str) -> String {
-        crate::format(Text(1148), &[Arg::Str(tools), Arg::Str(machine)])
+        crate::format(Text(1146), &[Arg::Str(tools), Arg::Str(machine)])
     }
 
-    pub const TURN_ON: Text = Text(1149);
+    pub const TURN_ON: Text = Text(1147);
 
     pub fn turn_on() -> &'static str {
         TURN_ON.get()
     }
 
     pub fn turn_on_failed(error: &str) -> String {
-        crate::format(Text(1150), &[Arg::Str(error)])
+        crate::format(Text(1148), &[Arg::Str(error)])
     }
 
-    pub const UPDATE_ANYWAY: Text = Text(1151);
+    pub const UPDATE_ANYWAY: Text = Text(1149);
 
     pub fn update_anyway() -> &'static str {
         UPDATE_ANYWAY.get()
     }
 
     pub fn update_anyway_chosen(why: &str) -> String {
-        crate::format(Text(1152), &[Arg::Str(why)])
+        crate::format(Text(1150), &[Arg::Str(why)])
     }
 
     pub fn update_banner(count: impl Into<Num>, names: &str) -> String {
-        crate::format(Text(1153), &[Arg::Num(count.into()), Arg::Str(names)])
+        crate::format(Text(1151), &[Arg::Num(count.into()), Arg::Str(names)])
     }
 
     pub fn update_button_open(count: impl Into<Num>) -> String {
-        crate::format(Text(1154), &[Arg::Num(count.into())])
+        crate::format(Text(1152), &[Arg::Num(count.into())])
     }
 
     pub fn update_button_run(count: impl Into<Num>, name: &str) -> String {
-        crate::format(Text(1155), &[Arg::Num(count.into()), Arg::Str(name)])
+        crate::format(Text(1153), &[Arg::Num(count.into()), Arg::Str(name)])
     }
 
-    pub const UPDATE_CHANGE: Text = Text(1156);
+    pub const UPDATE_CHANGE: Text = Text(1154);
 
     pub fn update_change() -> &'static str {
         UPDATE_CHANGE.get()
     }
 
-    pub const UPDATE_CHOOSE: Text = Text(1157);
+    pub const UPDATE_CHOOSE: Text = Text(1155);
 
     pub fn update_choose() -> &'static str {
         UPDATE_CHOOSE.get()
     }
 
-    pub const UPDATE_FROM_CLUSTER: Text = Text(1158);
+    pub const UPDATE_FROM_CLUSTER: Text = Text(1156);
 
     pub fn update_from_cluster() -> &'static str {
         UPDATE_FROM_CLUSTER.get()
     }
 
-    pub const UPDATE_INTRO: Text = Text(1159);
+    pub const UPDATE_INTRO: Text = Text(1157);
 
     pub fn update_intro() -> &'static str {
         UPDATE_INTRO.get()
     }
 
     pub fn update_item_note(machine: &str) -> String {
-        crate::format(Text(1160), &[Arg::Str(machine)])
+        crate::format(Text(1158), &[Arg::Str(machine)])
     }
 
     pub fn update_link_gone(name: &str) -> String {
-        crate::format(Text(1161), &[Arg::Str(name)])
+        crate::format(Text(1159), &[Arg::Str(name)])
     }
 
     pub fn update_needs_password(names: &str) -> String {
-        crate::format(Text(1162), &[Arg::Str(names)])
+        crate::format(Text(1160), &[Arg::Str(names)])
     }
 
     pub fn update_not_in_machines(name: &str) -> String {
-        crate::format(Text(1163), &[Arg::Str(name)])
+        crate::format(Text(1161), &[Arg::Str(name)])
     }
 
-    pub const UPDATE_NOT_NOW: Text = Text(1164);
+    pub const UPDATE_NOT_NOW: Text = Text(1162);
 
     pub fn update_not_now() -> &'static str {
         UPDATE_NOT_NOW.get()
     }
 
-    pub const UPDATE_NOTHING: Text = Text(1165);
+    pub const UPDATE_NOTHING: Text = Text(1163);
 
     pub fn update_nothing() -> &'static str {
         UPDATE_NOTHING.get()
     }
 
     pub fn update_password_for(machine: &str) -> String {
-        crate::format(Text(1166), &[Arg::Str(machine)])
+        crate::format(Text(1164), &[Arg::Str(machine)])
     }
 
-    pub const UPDATE_PASSWORD_PLACEHOLDER: Text = Text(1167);
+    pub const UPDATE_PASSWORD_PLACEHOLDER: Text = Text(1165);
 
     pub fn update_password_placeholder() -> &'static str {
         UPDATE_PASSWORD_PLACEHOLDER.get()
     }
 
-    pub const UPDATE_PICK_ONE: Text = Text(1168);
+    pub const UPDATE_PICK_ONE: Text = Text(1166);
 
     pub fn update_pick_one() -> &'static str {
         UPDATE_PICK_ONE.get()
     }
 
-    pub const UPDATE_READING: Text = Text(1169);
+    pub const UPDATE_READING: Text = Text(1167);
 
     pub fn update_reading() -> &'static str {
         UPDATE_READING.get()
     }
 
-    pub const UPDATE_READY: Text = Text(1170);
+    pub const UPDATE_READY: Text = Text(1168);
 
     pub fn update_ready() -> &'static str {
         UPDATE_READY.get()
     }
 
-    pub const UPDATE_RUNNING: Text = Text(1171);
+    pub const UPDATE_RUNNING: Text = Text(1169);
 
     pub fn update_running() -> &'static str {
         UPDATE_RUNNING.get()
     }
 
     pub fn update_save_failed(error: &str) -> String {
-        crate::format(Text(1172), &[Arg::Str(error)])
+        crate::format(Text(1170), &[Arg::Str(error)])
     }
 
     pub fn update_saved_in(name: &str) -> String {
-        crate::format(Text(1173), &[Arg::Str(name)])
+        crate::format(Text(1171), &[Arg::Str(name)])
     }
 
-    pub const UPDATE_THIS_MAC: Text = Text(1174);
+    pub const UPDATE_THIS_MAC: Text = Text(1172);
 
     pub fn update_this_mac() -> &'static str {
         UPDATE_THIS_MAC.get()
     }
 
-    pub const UPDATE_TITLE: Text = Text(1175);
+    pub const UPDATE_TITLE: Text = Text(1173);
 
     pub fn update_title() -> &'static str {
         UPDATE_TITLE.get()
     }
 
-    pub const UPDATE_TOOLS: Text = Text(1176);
+    pub const UPDATE_TOOLS: Text = Text(1174);
 
     pub fn update_tools() -> &'static str {
         UPDATE_TOOLS.get()
     }
 
-    pub const UPDATE_UP_TO_DATE: Text = Text(1177);
+    pub const UPDATE_UP_TO_DATE: Text = Text(1175);
 
     pub fn update_up_to_date() -> &'static str {
         UPDATE_UP_TO_DATE.get()
     }
 
-    pub const UPDATE_VAULT_OFF: Text = Text(1178);
+    pub const UPDATE_VAULT_OFF: Text = Text(1176);
 
     pub fn update_vault_off() -> &'static str {
         UPDATE_VAULT_OFF.get()
     }
 
     pub fn update_will_save(name: &str) -> String {
-        crate::format(Text(1179), &[Arg::Str(name)])
+        crate::format(Text(1177), &[Arg::Str(name)])
     }
 
     pub fn uses_login(node: &str) -> String {
-        crate::format(Text(1180), &[Arg::Str(node)])
+        crate::format(Text(1178), &[Arg::Str(node)])
     }
 
-    pub const VAULT_APPROVE_NOTE: Text = Text(1181);
+    pub const VAULT_APPROVE_NOTE: Text = Text(1179);
 
     pub fn vault_approve_note() -> &'static str {
         VAULT_APPROVE_NOTE.get()
     }
 
     pub fn vault_approve_title(names: &str, machine: &str) -> String {
-        crate::format(Text(1182), &[Arg::Str(names), Arg::Str(machine)])
+        crate::format(Text(1180), &[Arg::Str(names), Arg::Str(machine)])
     }
 
-    pub const VAULT_EMPTY: Text = Text(1183);
+    pub const VAULT_EMPTY: Text = Text(1181);
 
     pub fn vault_empty() -> &'static str {
         VAULT_EMPTY.get()
     }
 
-    pub const VAULT_GONE: Text = Text(1184);
+    pub const VAULT_GONE: Text = Text(1182);
 
     pub fn vault_gone() -> &'static str {
         VAULT_GONE.get()
     }
 
-    pub const VAULT_KIND_LOGIN: Text = Text(1185);
+    pub const VAULT_KIND_LOGIN: Text = Text(1183);
 
     pub fn vault_kind_login() -> &'static str {
         VAULT_KIND_LOGIN.get()
     }
 
-    pub const VAULT_KIND_TOKEN: Text = Text(1186);
+    pub const VAULT_KIND_TOKEN: Text = Text(1184);
 
     pub fn vault_kind_token() -> &'static str {
         VAULT_KIND_TOKEN.get()
     }
 
-    pub const VAULT_MOVED: Text = Text(1187);
+    pub const VAULT_MOVED: Text = Text(1185);
 
     pub fn vault_moved() -> &'static str {
         VAULT_MOVED.get()
     }
 
-    pub const VAULT_NEW: Text = Text(1188);
+    pub const VAULT_NEW: Text = Text(1186);
 
     pub fn vault_new() -> &'static str {
         VAULT_NEW.get()
     }
 
-    pub const VAULT_OFF: Text = Text(1189);
+    pub const VAULT_OFF: Text = Text(1187);
 
     pub fn vault_off() -> &'static str {
         VAULT_OFF.get()
     }
 
     pub fn vault_offline(name: &str) -> String {
-        crate::format(Text(1190), &[Arg::Str(name)])
+        crate::format(Text(1188), &[Arg::Str(name)])
     }
 
     pub fn vault_read_failed(error: &str) -> String {
-        crate::format(Text(1191), &[Arg::Str(error)])
+        crate::format(Text(1189), &[Arg::Str(error)])
     }
 
-    pub const VAULT_READING: Text = Text(1192);
+    pub const VAULT_READING: Text = Text(1190);
 
     pub fn vault_reading() -> &'static str {
         VAULT_READING.get()
     }
 
     pub fn vault_save_failed(error: &str) -> String {
-        crate::format(Text(1193), &[Arg::Str(error)])
+        crate::format(Text(1191), &[Arg::Str(error)])
     }
 
-    pub const VAULT_STOP: Text = Text(1194);
+    pub const VAULT_STOP: Text = Text(1192);
 
     pub fn vault_stop() -> &'static str {
         VAULT_STOP.get()
     }
 
-    pub const VAULT_TAB_LOCAL: Text = Text(1195);
+    pub const VAULT_TAB_LOCAL: Text = Text(1193);
 
     pub fn vault_tab_local() -> &'static str {
         VAULT_TAB_LOCAL.get()
     }
 
     pub fn vault_tab_remote(name: &str) -> String {
-        crate::format(Text(1196), &[Arg::Str(name)])
+        crate::format(Text(1194), &[Arg::Str(name)])
     }
 
-    pub const VAULT_TAB_UNKNOWN: Text = Text(1197);
+    pub const VAULT_TAB_UNKNOWN: Text = Text(1195);
 
     pub fn vault_tab_unknown() -> &'static str {
         VAULT_TAB_UNKNOWN.get()
     }
 
-    pub const VAULT_UNKNOWN: Text = Text(1198);
+    pub const VAULT_UNKNOWN: Text = Text(1196);
 
     pub fn vault_unknown() -> &'static str {
         VAULT_UNKNOWN.get()
     }
 
-    pub const VAULT_UNREACHABLE: Text = Text(1199);
+    pub const VAULT_UNREACHABLE: Text = Text(1197);
 
     pub fn vault_unreachable() -> &'static str {
         VAULT_UNREACHABLE.get()
     }
 
-    pub const VAULT_USE: Text = Text(1200);
+    pub const VAULT_USE: Text = Text(1198);
 
     pub fn vault_use() -> &'static str {
         VAULT_USE.get()
     }
 
     pub fn vault_using(name: &str) -> String {
-        crate::format(Text(1201), &[Arg::Str(name)])
+        crate::format(Text(1199), &[Arg::Str(name)])
     }
 
-    pub const WAIT: Text = Text(1202);
+    pub const WAIT: Text = Text(1200);
 
     pub fn wait() -> &'static str {
         WAIT.get()
     }
 
-    pub const WAITING_TITLE: Text = Text(1203);
+    pub const WAITING_TITLE: Text = Text(1201);
 
     pub fn waiting_title() -> &'static str {
         WAITING_TITLE.get()
     }
 
     pub fn waits(title: &str, machine: &str) -> String {
-        crate::format(Text(1204), &[Arg::Str(title), Arg::Str(machine)])
+        crate::format(Text(1202), &[Arg::Str(title), Arg::Str(machine)])
     }
 
     pub fn worker_login(state: &str) -> String {
-        crate::format(Text(1205), &[Arg::Str(state)])
+        crate::format(Text(1203), &[Arg::Str(state)])
     }
 
-    pub const WORKER_LOGIN_OFF: Text = Text(1206);
+    pub const WORKER_LOGIN_OFF: Text = Text(1204);
 
     pub fn worker_login_off() -> &'static str {
         WORKER_LOGIN_OFF.get()
     }
 
-    pub const WORKER_LOGIN_ON: Text = Text(1207);
+    pub const WORKER_LOGIN_ON: Text = Text(1205);
 
     pub fn worker_login_on() -> &'static str {
         WORKER_LOGIN_ON.get()
@@ -6539,1152 +6527,1152 @@ pub mod cluster {
 pub mod consent {
     use crate::{Arg, Num, Text};
 
-    pub const ALLOW: Text = Text(1208);
+    pub const ALLOW: Text = Text(1206);
 
     pub fn allow() -> &'static str {
         ALLOW.get()
     }
 
     pub fn asked_again(note: &str) -> String {
-        crate::format(Text(1209), &[Arg::Str(note)])
+        crate::format(Text(1207), &[Arg::Str(note)])
     }
 
-    pub const BANNER_ALLOW: Text = Text(1210);
+    pub const BANNER_ALLOW: Text = Text(1208);
 
     pub fn banner_allow() -> &'static str {
         BANNER_ALLOW.get()
     }
 
-    pub const BANNER_CANCEL: Text = Text(1211);
+    pub const BANNER_CANCEL: Text = Text(1209);
 
     pub fn banner_cancel() -> &'static str {
         BANNER_CANCEL.get()
     }
 
-    pub const BANNER_CHANGE: Text = Text(1212);
+    pub const BANNER_CHANGE: Text = Text(1210);
 
     pub fn banner_change() -> &'static str {
         BANNER_CHANGE.get()
     }
 
-    pub const BANNER_DENY: Text = Text(1213);
+    pub const BANNER_DENY: Text = Text(1211);
 
     pub fn banner_deny() -> &'static str {
         BANNER_DENY.get()
     }
 
-    pub const BANNER_DISMISS: Text = Text(1214);
+    pub const BANNER_DISMISS: Text = Text(1212);
 
     pub fn banner_dismiss() -> &'static str {
         BANNER_DISMISS.get()
     }
 
-    pub const BANNER_LATER: Text = Text(1215);
+    pub const BANNER_LATER: Text = Text(1213);
 
     pub fn banner_later() -> &'static str {
         BANNER_LATER.get()
     }
 
-    pub const BANNER_OPEN: Text = Text(1216);
+    pub const BANNER_OPEN: Text = Text(1214);
 
     pub fn banner_open() -> &'static str {
         BANNER_OPEN.get()
     }
 
-    pub const BANNER_OPEN_FORM: Text = Text(1217);
+    pub const BANNER_OPEN_FORM: Text = Text(1215);
 
     pub fn banner_open_form() -> &'static str {
         BANNER_OPEN_FORM.get()
     }
 
-    pub const BANNER_REPLY: Text = Text(1218);
+    pub const BANNER_REPLY: Text = Text(1216);
 
     pub fn banner_reply() -> &'static str {
         BANNER_REPLY.get()
     }
 
     pub fn bots_grant(tools: &str, commands: &str, days: &str) -> String {
-        crate::format(Text(1219), &[Arg::Str(tools), Arg::Str(commands), Arg::Str(days)])
+        crate::format(Text(1217), &[Arg::Str(tools), Arg::Str(commands), Arg::Str(days)])
     }
 
     pub fn bots_grant_read(tools: &str, days: &str) -> String {
-        crate::format(Text(1220), &[Arg::Str(tools), Arg::Str(days)])
+        crate::format(Text(1218), &[Arg::Str(tools), Arg::Str(days)])
     }
 
     pub fn bots_install(count: impl Into<Num>, template: &str) -> String {
-        crate::format(Text(1221), &[Arg::Num(count.into()), Arg::Str(template)])
+        crate::format(Text(1219), &[Arg::Num(count.into()), Arg::Str(template)])
     }
 
     pub fn bots_project(project: &str) -> String {
-        crate::format(Text(1222), &[Arg::Str(project)])
+        crate::format(Text(1220), &[Arg::Str(project)])
     }
 
     pub fn bots_repository(repo: &str) -> String {
-        crate::format(Text(1223), &[Arg::Str(repo)])
+        crate::format(Text(1221), &[Arg::Str(repo)])
     }
 
     pub fn bots_root(root: &str) -> String {
-        crate::format(Text(1224), &[Arg::Str(root)])
+        crate::format(Text(1222), &[Arg::Str(root)])
     }
 
-    pub fn bots_schedule(schedule: &str) -> String {
-        crate::format(Text(1225), &[Arg::Str(schedule)])
+    pub fn bots_schedule(schedule: &str, zone: &str) -> String {
+        crate::format(Text(1223), &[Arg::Str(schedule), Arg::Str(zone)])
     }
 
-    pub const CARD_ANSWERS_LABEL: Text = Text(1226);
+    pub const CARD_ANSWERS_LABEL: Text = Text(1224);
 
     pub fn card_answers_label() -> &'static str {
         CARD_ANSWERS_LABEL.get()
     }
 
-    pub const CARD_COMMAND_LABEL: Text = Text(1227);
+    pub const CARD_COMMAND_LABEL: Text = Text(1225);
 
     pub fn card_command_label() -> &'static str {
         CARD_COMMAND_LABEL.get()
     }
 
-    pub const CARD_DIALOG_LABEL: Text = Text(1228);
+    pub const CARD_DIALOG_LABEL: Text = Text(1226);
 
     pub fn card_dialog_label() -> &'static str {
         CARD_DIALOG_LABEL.get()
     }
 
-    pub const CARD_ENDED: Text = Text(1229);
+    pub const CARD_ENDED: Text = Text(1227);
 
     pub fn card_ended() -> &'static str {
         CARD_ENDED.get()
     }
 
     pub fn card_expires_in(time: &str) -> String {
-        crate::format(Text(1230), &[Arg::Str(time)])
+        crate::format(Text(1228), &[Arg::Str(time)])
     }
 
     pub fn card_fact_account(tool: &str, account: &str, organization: &str) -> String {
-        crate::format(Text(1231), &[Arg::Str(tool), Arg::Str(account), Arg::Str(organization)])
+        crate::format(Text(1229), &[Arg::Str(tool), Arg::Str(account), Arg::Str(organization)])
     }
 
     pub fn card_fact_account_add(tool: &str, organization: &str) -> String {
-        crate::format(Text(1232), &[Arg::Str(tool), Arg::Str(organization)])
+        crate::format(Text(1230), &[Arg::Str(tool), Arg::Str(organization)])
     }
 
     pub fn card_fact_account_move_all(account: &str, count: &str) -> String {
-        crate::format(Text(1233), &[Arg::Str(account), Arg::Str(count)])
+        crate::format(Text(1231), &[Arg::Str(account), Arg::Str(count)])
     }
 
     pub fn card_fact_account_move_session(name: &str, folder: &str, account: &str) -> String {
-        crate::format(Text(1234), &[Arg::Str(name), Arg::Str(folder), Arg::Str(account)])
+        crate::format(Text(1232), &[Arg::Str(name), Arg::Str(folder), Arg::Str(account)])
     }
 
     pub fn card_fact_account_remove(tool: &str, account: &str) -> String {
-        crate::format(Text(1235), &[Arg::Str(tool), Arg::Str(account)])
+        crate::format(Text(1233), &[Arg::Str(tool), Arg::Str(account)])
     }
 
     pub fn card_fact_account_signed_out(count: &str) -> String {
-        crate::format(Text(1236), &[Arg::Str(count)])
+        crate::format(Text(1234), &[Arg::Str(count)])
     }
 
     pub fn card_fact_account_switch(tool: &str, account: &str, before: &str) -> String {
-        crate::format(Text(1237), &[Arg::Str(tool), Arg::Str(account), Arg::Str(before)])
+        crate::format(Text(1235), &[Arg::Str(tool), Arg::Str(account), Arg::Str(before)])
     }
 
-    pub const CARD_FACT_ACCOUNT_SWITCH_ANTIGRAVITY: Text = Text(1238);
+    pub const CARD_FACT_ACCOUNT_SWITCH_ANTIGRAVITY: Text = Text(1236);
 
     pub fn card_fact_account_switch_antigravity() -> &'static str {
         CARD_FACT_ACCOUNT_SWITCH_ANTIGRAVITY.get()
     }
 
-    pub const CARD_FACT_ACCOUNT_SWITCH_CODEX: Text = Text(1239);
+    pub const CARD_FACT_ACCOUNT_SWITCH_CODEX: Text = Text(1237);
 
     pub fn card_fact_account_switch_codex() -> &'static str {
         CARD_FACT_ACCOUNT_SWITCH_CODEX.get()
     }
 
     pub fn card_fact_account_switch_first(tool: &str, account: &str) -> String {
-        crate::format(Text(1240), &[Arg::Str(tool), Arg::Str(account)])
+        crate::format(Text(1238), &[Arg::Str(tool), Arg::Str(account)])
     }
 
     pub fn card_fact_after(value: &str) -> String {
-        crate::format(Text(1241), &[Arg::Str(value)])
+        crate::format(Text(1239), &[Arg::Str(value)])
     }
 
     pub fn card_fact_before(value: &str) -> String {
-        crate::format(Text(1242), &[Arg::Str(value)])
+        crate::format(Text(1240), &[Arg::Str(value)])
     }
 
     pub fn card_fact_cluster(cluster: &str) -> String {
-        crate::format(Text(1243), &[Arg::Str(cluster)])
+        crate::format(Text(1241), &[Arg::Str(cluster)])
     }
 
-    pub const CARD_FACT_CLUSTER_ALLOW_NONE: Text = Text(1244);
+    pub const CARD_FACT_CLUSTER_ALLOW_NONE: Text = Text(1242);
 
     pub fn card_fact_cluster_allow_none() -> &'static str {
         CARD_FACT_CLUSTER_ALLOW_NONE.get()
     }
 
     pub fn card_fact_cluster_allow_secret(name: &str) -> String {
-        crate::format(Text(1245), &[Arg::Str(name)])
+        crate::format(Text(1243), &[Arg::Str(name)])
     }
 
     pub fn card_fact_cluster_create(name: &str, organization: &str) -> String {
-        crate::format(Text(1246), &[Arg::Str(name), Arg::Str(organization)])
+        crate::format(Text(1244), &[Arg::Str(name), Arg::Str(organization)])
     }
 
     pub fn card_fact_cluster_delegation(before: &str, after: &str) -> String {
-        crate::format(Text(1247), &[Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1245), &[Arg::Str(before), Arg::Str(after)])
     }
 
     pub fn card_fact_cluster_failover(before: &str, after: &str) -> String {
-        crate::format(Text(1248), &[Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1246), &[Arg::Str(before), Arg::Str(after)])
     }
 
     pub fn card_fact_cluster_invite(name: &str, node: &str, role: &str, acting: &str) -> String {
-        crate::format(Text(1249), &[Arg::Str(name), Arg::Str(node), Arg::Str(role), Arg::Str(acting)])
+        crate::format(Text(1247), &[Arg::Str(name), Arg::Str(node), Arg::Str(role), Arg::Str(acting)])
     }
 
     pub fn card_fact_cluster_machine(machine: &str, address: &str, organization: &str) -> String {
-        crate::format(Text(1250), &[Arg::Str(machine), Arg::Str(address), Arg::Str(organization)])
+        crate::format(Text(1248), &[Arg::Str(machine), Arg::Str(address), Arg::Str(organization)])
     }
 
     pub fn card_fact_cluster_machine_no_address(machine: &str, organization: &str) -> String {
-        crate::format(Text(1251), &[Arg::Str(machine), Arg::Str(organization)])
+        crate::format(Text(1249), &[Arg::Str(machine), Arg::Str(organization)])
     }
 
     pub fn card_fact_cluster_main(session: &str, before: &str, after: &str) -> String {
-        crate::format(Text(1252), &[Arg::Str(session), Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1250), &[Arg::Str(session), Arg::Str(before), Arg::Str(after)])
     }
 
     pub fn card_fact_cluster_move_home(machine: &str) -> String {
-        crate::format(Text(1253), &[Arg::Str(machine)])
+        crate::format(Text(1251), &[Arg::Str(machine)])
     }
 
-    pub const CARD_FACT_CLUSTER_MOVE_NOW: Text = Text(1254);
+    pub const CARD_FACT_CLUSTER_MOVE_NOW: Text = Text(1252);
 
     pub fn card_fact_cluster_move_now() -> &'static str {
         CARD_FACT_CLUSTER_MOVE_NOW.get()
     }
 
     pub fn card_fact_cluster_remove(machine: &str) -> String {
-        crate::format(Text(1255), &[Arg::Str(machine)])
+        crate::format(Text(1253), &[Arg::Str(machine)])
     }
 
     pub fn card_fact_cluster_role(before: &str, after: &str) -> String {
-        crate::format(Text(1256), &[Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1254), &[Arg::Str(before), Arg::Str(after)])
     }
 
-    pub const CARD_FACT_CLUSTER_TOKEN: Text = Text(1257);
+    pub const CARD_FACT_CLUSTER_TOKEN: Text = Text(1255);
 
     pub fn card_fact_cluster_token() -> &'static str {
         CARD_FACT_CLUSTER_TOKEN.get()
     }
 
     pub fn card_fact_job_dispatch(tool: &str, machine: &str, folder: &str) -> String {
-        crate::format(Text(1258), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(folder)])
+        crate::format(Text(1256), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(folder)])
     }
 
     pub fn card_fact_job_machine_offline(machine: &str, organization: &str) -> String {
-        crate::format(Text(1259), &[Arg::Str(machine), Arg::Str(organization)])
+        crate::format(Text(1257), &[Arg::Str(machine), Arg::Str(organization)])
     }
 
     pub fn card_fact_job_machine_online(machine: &str, organization: &str) -> String {
-        crate::format(Text(1260), &[Arg::Str(machine), Arg::Str(organization)])
+        crate::format(Text(1258), &[Arg::Str(machine), Arg::Str(organization)])
     }
 
     pub fn card_fact_job_model(model: &str) -> String {
-        crate::format(Text(1261), &[Arg::Str(model)])
+        crate::format(Text(1259), &[Arg::Str(model)])
     }
 
     pub fn card_fact_job_return(job: &str, machine: &str, folder: &str) -> String {
-        crate::format(Text(1262), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
+        crate::format(Text(1260), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
     }
 
     pub fn card_fact_job_secrets(names: &str) -> String {
-        crate::format(Text(1263), &[Arg::Str(names)])
+        crate::format(Text(1261), &[Arg::Str(names)])
     }
 
     pub fn card_fact_job_stop(job: &str, machine: &str, folder: &str) -> String {
-        crate::format(Text(1264), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
+        crate::format(Text(1262), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
     }
 
     pub fn card_fact_job_tail(job: &str, machine: &str, folder: &str) -> String {
-        crate::format(Text(1265), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
+        crate::format(Text(1263), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
     }
 
     pub fn card_fact_lane_close(account: &str) -> String {
-        crate::format(Text(1266), &[Arg::Str(account)])
+        crate::format(Text(1264), &[Arg::Str(account)])
     }
 
     pub fn card_fact_lane_create(account: &str) -> String {
-        crate::format(Text(1267), &[Arg::Str(account)])
+        crate::format(Text(1265), &[Arg::Str(account)])
     }
 
     pub fn card_fact_lane_sessions(count: &str) -> String {
-        crate::format(Text(1268), &[Arg::Str(count)])
+        crate::format(Text(1266), &[Arg::Str(count)])
     }
 
     pub fn card_fact_lane_switch(before: &str, account: &str) -> String {
-        crate::format(Text(1269), &[Arg::Str(before), Arg::Str(account)])
+        crate::format(Text(1267), &[Arg::Str(before), Arg::Str(account)])
     }
 
     pub fn card_fact_secret_add(name: &str) -> String {
-        crate::format(Text(1270), &[Arg::Str(name)])
+        crate::format(Text(1268), &[Arg::Str(name)])
     }
 
     pub fn card_fact_secret_update(name: &str) -> String {
-        crate::format(Text(1271), &[Arg::Str(name)])
+        crate::format(Text(1269), &[Arg::Str(name)])
     }
 
     pub fn card_fact_session_browse_off(name: &str, folder: &str) -> String {
-        crate::format(Text(1272), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1270), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_browse_on(name: &str, folder: &str) -> String {
-        crate::format(Text(1273), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1271), &[Arg::Str(name), Arg::Str(folder)])
     }
 
-    pub const CARD_FACT_SESSION_CHILD: Text = Text(1274);
+    pub const CARD_FACT_SESSION_CHILD: Text = Text(1272);
 
     pub fn card_fact_session_child() -> &'static str {
         CARD_FACT_SESSION_CHILD.get()
     }
 
     pub fn card_fact_session_choose(name: &str, folder: &str) -> String {
-        crate::format(Text(1275), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1273), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_dismiss(name: &str, folder: &str) -> String {
-        crate::format(Text(1276), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1274), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_interrupt(name: &str, folder: &str) -> String {
-        crate::format(Text(1277), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1275), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_model(model: &str) -> String {
-        crate::format(Text(1278), &[Arg::Str(model)])
+        crate::format(Text(1276), &[Arg::Str(model)])
     }
 
     pub fn card_fact_session_pick(name: &str, folder: &str) -> String {
-        crate::format(Text(1279), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1277), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_remove(name: &str, folder: &str) -> String {
-        crate::format(Text(1280), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1278), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_resume(name: &str, folder: &str) -> String {
-        crate::format(Text(1281), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1279), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_run(name: &str, folder: &str) -> String {
-        crate::format(Text(1282), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1280), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_say(name: &str, folder: &str) -> String {
-        crate::format(Text(1283), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1281), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_start(tool: &str, folder: &str) -> String {
-        crate::format(Text(1284), &[Arg::Str(tool), Arg::Str(folder)])
+        crate::format(Text(1282), &[Arg::Str(tool), Arg::Str(folder)])
     }
 
     pub fn card_fact_session_stop(name: &str, folder: &str) -> String {
-        crate::format(Text(1285), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1283), &[Arg::Str(name), Arg::Str(folder)])
     }
 
-    pub const CARD_FACT_SESSION_TRUSTS: Text = Text(1286);
+    pub const CARD_FACT_SESSION_TRUSTS: Text = Text(1284);
 
     pub fn card_fact_session_trusts() -> &'static str {
         CARD_FACT_SESSION_TRUSTS.get()
     }
 
     pub fn card_fact_session_tune(name: &str, folder: &str) -> String {
-        crate::format(Text(1287), &[Arg::Str(name), Arg::Str(folder)])
+        crate::format(Text(1285), &[Arg::Str(name), Arg::Str(folder)])
     }
 
     pub fn card_fact_setting(title: &str) -> String {
-        crate::format(Text(1288), &[Arg::Str(title)])
+        crate::format(Text(1286), &[Arg::Str(title)])
     }
 
-    pub const CARD_FORM_CHANGED: Text = Text(1289);
+    pub const CARD_FORM_CHANGED: Text = Text(1287);
 
     pub fn card_form_changed() -> &'static str {
         CARD_FORM_CHANGED.get()
     }
 
-    pub const CARD_FORM_COPY_NAME: Text = Text(1290);
+    pub const CARD_FORM_COPY_NAME: Text = Text(1288);
 
     pub fn card_form_copy_name() -> &'static str {
         CARD_FORM_COPY_NAME.get()
     }
 
-    pub const CARD_FORM_EXPIRED: Text = Text(1291);
+    pub const CARD_FORM_EXPIRED: Text = Text(1289);
 
     pub fn card_form_expired() -> &'static str {
         CARD_FORM_EXPIRED.get()
     }
 
-    pub const CARD_FORM_NAME_TAKEN: Text = Text(1292);
+    pub const CARD_FORM_NAME_TAKEN: Text = Text(1290);
 
     pub fn card_form_name_taken() -> &'static str {
         CARD_FORM_NAME_TAKEN.get()
     }
 
-    pub const CARD_FORM_VAULT_OFF: Text = Text(1293);
+    pub const CARD_FORM_VAULT_OFF: Text = Text(1291);
 
     pub fn card_form_vault_off() -> &'static str {
         CARD_FORM_VAULT_OFF.get()
     }
 
-    pub const CARD_FORM_WITHDRAWN: Text = Text(1294);
+    pub const CARD_FORM_WITHDRAWN: Text = Text(1292);
 
     pub fn card_form_withdrawn() -> &'static str {
         CARD_FORM_WITHDRAWN.get()
     }
 
-    pub const CARD_JOB_TOOL_SHELL: Text = Text(1295);
+    pub const CARD_JOB_TOOL_SHELL: Text = Text(1293);
 
     pub fn card_job_tool_shell() -> &'static str {
         CARD_JOB_TOOL_SHELL.get()
     }
 
-    pub const CARD_LABEL_FOLDER: Text = Text(1296);
+    pub const CARD_LABEL_FOLDER: Text = Text(1294);
 
     pub fn card_label_folder() -> &'static str {
         CARD_LABEL_FOLDER.get()
     }
 
-    pub const CARD_LABEL_NODE: Text = Text(1297);
+    pub const CARD_LABEL_NODE: Text = Text(1295);
 
     pub fn card_label_node() -> &'static str {
         CARD_LABEL_NODE.get()
     }
 
-    pub const CARD_LABEL_ORGANIZATION: Text = Text(1298);
+    pub const CARD_LABEL_ORGANIZATION: Text = Text(1296);
 
     pub fn card_label_organization() -> &'static str {
         CARD_LABEL_ORGANIZATION.get()
     }
 
-    pub const CARD_LABEL_SCOPE: Text = Text(1299);
+    pub const CARD_LABEL_SCOPE: Text = Text(1297);
 
     pub fn card_label_scope() -> &'static str {
         CARD_LABEL_SCOPE.get()
     }
 
-    pub const CARD_LABEL_WHO: Text = Text(1300);
+    pub const CARD_LABEL_WHO: Text = Text(1298);
 
     pub fn card_label_who() -> &'static str {
         CARD_LABEL_WHO.get()
     }
 
-    pub const CARD_MESSAGE_LABEL: Text = Text(1301);
+    pub const CARD_MESSAGE_LABEL: Text = Text(1299);
 
     pub fn card_message_label() -> &'static str {
         CARD_MESSAGE_LABEL.get()
     }
 
-    pub const CARD_NEW_VALUE_LABEL: Text = Text(1302);
+    pub const CARD_NEW_VALUE_LABEL: Text = Text(1300);
 
     pub fn card_new_value_label() -> &'static str {
         CARD_NEW_VALUE_LABEL.get()
     }
 
-    pub const CARD_OPTION_LABEL: Text = Text(1303);
+    pub const CARD_OPTION_LABEL: Text = Text(1301);
 
     pub fn card_option_label() -> &'static str {
         CARD_OPTION_LABEL.get()
     }
 
-    pub const CARD_SCOPE_ONCE: Text = Text(1304);
+    pub const CARD_SCOPE_ONCE: Text = Text(1302);
 
     pub fn card_scope_once() -> &'static str {
         CARD_SCOPE_ONCE.get()
     }
 
-    pub const CARD_SWITCH_ACCOUNTS: Text = Text(1305);
+    pub const CARD_SWITCH_ACCOUNTS: Text = Text(1303);
 
     pub fn card_switch_accounts() -> &'static str {
         CARD_SWITCH_ACCOUNTS.get()
     }
 
-    pub const CARD_SWITCH_ACCOUNTS_UNLOCKS: Text = Text(1306);
+    pub const CARD_SWITCH_ACCOUNTS_UNLOCKS: Text = Text(1304);
 
     pub fn card_switch_accounts_unlocks() -> &'static str {
         CARD_SWITCH_ACCOUNTS_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_ACTING: Text = Text(1307);
+    pub const CARD_SWITCH_ACTING: Text = Text(1305);
 
     pub fn card_switch_acting() -> &'static str {
         CARD_SWITCH_ACTING.get()
     }
 
-    pub const CARD_SWITCH_ACTING_UNLOCKS: Text = Text(1308);
+    pub const CARD_SWITCH_ACTING_UNLOCKS: Text = Text(1306);
 
     pub fn card_switch_acting_unlocks() -> &'static str {
         CARD_SWITCH_ACTING_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_BOTS: Text = Text(1309);
+    pub const CARD_SWITCH_BOTS: Text = Text(1307);
 
     pub fn card_switch_bots() -> &'static str {
         CARD_SWITCH_BOTS.get()
     }
 
-    pub const CARD_SWITCH_BOTS_UNLOCKS: Text = Text(1310);
+    pub const CARD_SWITCH_BOTS_UNLOCKS: Text = Text(1308);
 
     pub fn card_switch_bots_unlocks() -> &'static str {
         CARD_SWITCH_BOTS_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_BRIDGE: Text = Text(1311);
+    pub const CARD_SWITCH_BRIDGE: Text = Text(1309);
 
     pub fn card_switch_bridge() -> &'static str {
         CARD_SWITCH_BRIDGE.get()
     }
 
-    pub const CARD_SWITCH_BRIDGE_UNLOCKS: Text = Text(1312);
+    pub const CARD_SWITCH_BRIDGE_UNLOCKS: Text = Text(1310);
 
     pub fn card_switch_bridge_unlocks() -> &'static str {
         CARD_SWITCH_BRIDGE_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_CLUSTER: Text = Text(1313);
+    pub const CARD_SWITCH_CLUSTER: Text = Text(1311);
 
     pub fn card_switch_cluster() -> &'static str {
         CARD_SWITCH_CLUSTER.get()
     }
 
-    pub const CARD_SWITCH_CLUSTER_UNLOCKS: Text = Text(1314);
+    pub const CARD_SWITCH_CLUSTER_UNLOCKS: Text = Text(1312);
 
     pub fn card_switch_cluster_unlocks() -> &'static str {
         CARD_SWITCH_CLUSTER_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_INSTALL: Text = Text(1315);
+    pub const CARD_SWITCH_INSTALL: Text = Text(1313);
 
     pub fn card_switch_install() -> &'static str {
         CARD_SWITCH_INSTALL.get()
     }
 
-    pub const CARD_SWITCH_INSTALL_UNLOCKS: Text = Text(1316);
+    pub const CARD_SWITCH_INSTALL_UNLOCKS: Text = Text(1314);
 
     pub fn card_switch_install_unlocks() -> &'static str {
         CARD_SWITCH_INSTALL_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_MACHINES: Text = Text(1317);
+    pub const CARD_SWITCH_MACHINES: Text = Text(1315);
 
     pub fn card_switch_machines() -> &'static str {
         CARD_SWITCH_MACHINES.get()
     }
 
-    pub const CARD_SWITCH_MACHINES_UNLOCKS: Text = Text(1318);
+    pub const CARD_SWITCH_MACHINES_UNLOCKS: Text = Text(1316);
 
     pub fn card_switch_machines_unlocks() -> &'static str {
         CARD_SWITCH_MACHINES_UNLOCKS.get()
     }
 
-    pub const CARD_SWITCH_UNTIL_RESTART: Text = Text(1319);
+    pub const CARD_SWITCH_UNTIL_RESTART: Text = Text(1317);
 
     pub fn card_switch_until_restart() -> &'static str {
         CARD_SWITCH_UNTIL_RESTART.get()
     }
 
-    pub const CARD_SWITCH_VAULT: Text = Text(1320);
+    pub const CARD_SWITCH_VAULT: Text = Text(1318);
 
     pub fn card_switch_vault() -> &'static str {
         CARD_SWITCH_VAULT.get()
     }
 
-    pub const CARD_SWITCH_VAULT_UNLOCKS: Text = Text(1321);
+    pub const CARD_SWITCH_VAULT_UNLOCKS: Text = Text(1319);
 
     pub fn card_switch_vault_unlocks() -> &'static str {
         CARD_SWITCH_VAULT_UNLOCKS.get()
     }
 
-    pub const CARD_TOOL_ANTIGRAVITY: Text = Text(1322);
+    pub const CARD_TOOL_ANTIGRAVITY: Text = Text(1320);
 
     pub fn card_tool_antigravity() -> &'static str {
         CARD_TOOL_ANTIGRAVITY.get()
     }
 
-    pub const CARD_TOOL_CLAUDE: Text = Text(1323);
+    pub const CARD_TOOL_CLAUDE: Text = Text(1321);
 
     pub fn card_tool_claude() -> &'static str {
         CARD_TOOL_CLAUDE.get()
     }
 
-    pub const CARD_TOOL_CODEX: Text = Text(1324);
+    pub const CARD_TOOL_CODEX: Text = Text(1322);
 
     pub fn card_tool_codex() -> &'static str {
         CARD_TOOL_CODEX.get()
     }
 
-    pub const CARD_TOOL_OTHER: Text = Text(1325);
+    pub const CARD_TOOL_OTHER: Text = Text(1323);
 
     pub fn card_tool_other() -> &'static str {
         CARD_TOOL_OTHER.get()
     }
 
-    pub const CARD_UNSET: Text = Text(1326);
+    pub const CARD_UNSET: Text = Text(1324);
 
     pub fn card_unset() -> &'static str {
         CARD_UNSET.get()
     }
 
-    pub const CARD_UNTRUSTED_LABEL: Text = Text(1327);
+    pub const CARD_UNTRUSTED_LABEL: Text = Text(1325);
 
     pub fn card_untrusted_label() -> &'static str {
         CARD_UNTRUSTED_LABEL.get()
     }
 
-    pub const CARD_UNTRUSTED_NOTE: Text = Text(1328);
+    pub const CARD_UNTRUSTED_NOTE: Text = Text(1326);
 
     pub fn card_untrusted_note() -> &'static str {
         CARD_UNTRUSTED_NOTE.get()
     }
 
-    pub const CARD_VAULT_CHANGED: Text = Text(1329);
+    pub const CARD_VAULT_CHANGED: Text = Text(1327);
 
     pub fn card_vault_changed() -> &'static str {
         CARD_VAULT_CHANGED.get()
     }
 
-    pub const CARD_VAULT_COPY_FAILED: Text = Text(1330);
+    pub const CARD_VAULT_COPY_FAILED: Text = Text(1328);
 
     pub fn card_vault_copy_failed() -> &'static str {
         CARD_VAULT_COPY_FAILED.get()
     }
 
-    pub const CARD_VAULT_COPY_PASSWORD: Text = Text(1331);
+    pub const CARD_VAULT_COPY_PASSWORD: Text = Text(1329);
 
     pub fn card_vault_copy_password() -> &'static str {
         CARD_VAULT_COPY_PASSWORD.get()
     }
 
-    pub const CARD_VAULT_COPY_TOKEN: Text = Text(1332);
+    pub const CARD_VAULT_COPY_TOKEN: Text = Text(1330);
 
     pub fn card_vault_copy_token() -> &'static str {
         CARD_VAULT_COPY_TOKEN.get()
     }
 
-    pub const CARD_VAULT_COPY_USERNAME: Text = Text(1333);
+    pub const CARD_VAULT_COPY_USERNAME: Text = Text(1331);
 
     pub fn card_vault_copy_username() -> &'static str {
         CARD_VAULT_COPY_USERNAME.get()
     }
 
-    pub const CARD_VAULT_HIDE: Text = Text(1334);
+    pub const CARD_VAULT_HIDE: Text = Text(1332);
 
     pub fn card_vault_hide() -> &'static str {
         CARD_VAULT_HIDE.get()
     }
 
-    pub const CARD_VAULT_LABEL_PASSWORD: Text = Text(1335);
+    pub const CARD_VAULT_LABEL_PASSWORD: Text = Text(1333);
 
     pub fn card_vault_label_password() -> &'static str {
         CARD_VAULT_LABEL_PASSWORD.get()
     }
 
-    pub const CARD_VAULT_LABEL_TOKEN: Text = Text(1336);
+    pub const CARD_VAULT_LABEL_TOKEN: Text = Text(1334);
 
     pub fn card_vault_label_token() -> &'static str {
         CARD_VAULT_LABEL_TOKEN.get()
     }
 
-    pub const CARD_VAULT_LABEL_USERNAME: Text = Text(1337);
+    pub const CARD_VAULT_LABEL_USERNAME: Text = Text(1335);
 
     pub fn card_vault_label_username() -> &'static str {
         CARD_VAULT_LABEL_USERNAME.get()
     }
 
-    pub const CARD_VAULT_OFF: Text = Text(1338);
+    pub const CARD_VAULT_OFF: Text = Text(1336);
 
     pub fn card_vault_off() -> &'static str {
         CARD_VAULT_OFF.get()
     }
 
-    pub const CARD_VAULT_SHOW: Text = Text(1339);
+    pub const CARD_VAULT_SHOW: Text = Text(1337);
 
     pub fn card_vault_show() -> &'static str {
         CARD_VAULT_SHOW.get()
     }
 
-    pub const CARD_VAULT_UNREADABLE: Text = Text(1340);
+    pub const CARD_VAULT_UNREADABLE: Text = Text(1338);
 
     pub fn card_vault_unreadable() -> &'static str {
         CARD_VAULT_UNREADABLE.get()
     }
 
-    pub const CARD_WHO_OUTSIDE: Text = Text(1341);
+    pub const CARD_WHO_OUTSIDE: Text = Text(1339);
 
     pub fn card_who_outside() -> &'static str {
         CARD_WHO_OUTSIDE.get()
     }
 
     pub fn card_who_outside_app(app: &str) -> String {
-        crate::format(Text(1342), &[Arg::Str(app)])
+        crate::format(Text(1340), &[Arg::Str(app)])
     }
 
     pub fn card_who_unverified(tool: &str, session: &str) -> String {
-        crate::format(Text(1343), &[Arg::Str(tool), Arg::Str(session)])
+        crate::format(Text(1341), &[Arg::Str(tool), Arg::Str(session)])
     }
 
     pub fn card_who_verified(tool: &str, session: &str) -> String {
-        crate::format(Text(1344), &[Arg::Str(tool), Arg::Str(session)])
+        crate::format(Text(1342), &[Arg::Str(tool), Arg::Str(session)])
     }
 
-    pub const CARD_WORD_MASTER: Text = Text(1345);
+    pub const CARD_WORD_MASTER: Text = Text(1343);
 
     pub fn card_word_master() -> &'static str {
         CARD_WORD_MASTER.get()
     }
 
-    pub const CARD_WORD_OFF: Text = Text(1346);
+    pub const CARD_WORD_OFF: Text = Text(1344);
 
     pub fn card_word_off() -> &'static str {
         CARD_WORD_OFF.get()
     }
 
-    pub const CARD_WORD_ON: Text = Text(1347);
+    pub const CARD_WORD_ON: Text = Text(1345);
 
     pub fn card_word_on() -> &'static str {
         CARD_WORD_ON.get()
     }
 
-    pub const CARD_WORD_WORKER: Text = Text(1348);
+    pub const CARD_WORD_WORKER: Text = Text(1346);
 
     pub fn card_word_worker() -> &'static str {
         CARD_WORD_WORKER.get()
     }
 
-    pub const CHANGE: Text = Text(1349);
+    pub const CHANGE: Text = Text(1347);
 
     pub fn change() -> &'static str {
         CHANGE.get()
     }
 
-    pub const CHANGE_CANCEL: Text = Text(1350);
+    pub const CHANGE_CANCEL: Text = Text(1348);
 
     pub fn change_cancel() -> &'static str {
         CHANGE_CANCEL.get()
     }
 
-    pub const CHANGE_PLACEHOLDER: Text = Text(1351);
+    pub const CHANGE_PLACEHOLDER: Text = Text(1349);
 
     pub fn change_placeholder() -> &'static str {
         CHANGE_PLACEHOLDER.get()
     }
 
-    pub const CHANGE_SEND: Text = Text(1352);
+    pub const CHANGE_SEND: Text = Text(1350);
 
     pub fn change_send() -> &'static str {
         CHANGE_SEND.get()
     }
 
     pub fn cost_apply(count: impl Into<Num>) -> String {
-        crate::format(Text(1353), &[Arg::Num(count.into())])
+        crate::format(Text(1351), &[Arg::Num(count.into())])
     }
 
     pub fn cost_profile(count: impl Into<Num>) -> String {
-        crate::format(Text(1354), &[Arg::Num(count.into())])
+        crate::format(Text(1352), &[Arg::Num(count.into())])
     }
 
     pub fn cost_undo(count: impl Into<Num>, tool: &str) -> String {
-        crate::format(Text(1355), &[Arg::Num(count.into()), Arg::Str(tool)])
+        crate::format(Text(1353), &[Arg::Num(count.into()), Arg::Str(tool)])
     }
 
-    pub const DECIDED_ALLOWED: Text = Text(1356);
+    pub const DECIDED_ALLOWED: Text = Text(1354);
 
     pub fn decided_allowed() -> &'static str {
         DECIDED_ALLOWED.get()
     }
 
-    pub const DECIDED_ALLOWED_ALWAYS: Text = Text(1357);
+    pub const DECIDED_ALLOWED_ALWAYS: Text = Text(1355);
 
     pub fn decided_allowed_always() -> &'static str {
         DECIDED_ALLOWED_ALWAYS.get()
     }
 
-    pub const DECIDED_ALLOWED_ONCE: Text = Text(1358);
+    pub const DECIDED_ALLOWED_ONCE: Text = Text(1356);
 
     pub fn decided_allowed_once() -> &'static str {
         DECIDED_ALLOWED_ONCE.get()
     }
 
-    pub const DECIDED_DENIED: Text = Text(1359);
+    pub const DECIDED_DENIED: Text = Text(1357);
 
     pub fn decided_denied() -> &'static str {
         DECIDED_DENIED.get()
     }
 
-    pub const DENY: Text = Text(1360);
+    pub const DENY: Text = Text(1358);
 
     pub fn deny() -> &'static str {
         DENY.get()
     }
 
-    pub const INSTALL_BACKUP: Text = Text(1361);
+    pub const INSTALL_BACKUP: Text = Text(1359);
 
     pub fn install_backup() -> &'static str {
         INSTALL_BACKUP.get()
     }
 
     pub fn install_files(count: impl Into<Num>) -> String {
-        crate::format(Text(1362), &[Arg::Num(count.into())])
+        crate::format(Text(1360), &[Arg::Num(count.into())])
     }
 
-    pub const INSTALL_NONE_KEPT: Text = Text(1363);
+    pub const INSTALL_NONE_KEPT: Text = Text(1361);
 
     pub fn install_none_kept() -> &'static str {
         INSTALL_NONE_KEPT.get()
     }
 
     pub fn install_part_also(path: &str) -> String {
-        crate::format(Text(1364), &[Arg::Str(path)])
+        crate::format(Text(1362), &[Arg::Str(path)])
     }
 
     pub fn install_part_counts(added: &str, removed: &str) -> String {
-        crate::format(Text(1365), &[Arg::Str(added), Arg::Str(removed)])
+        crate::format(Text(1363), &[Arg::Str(added), Arg::Str(removed)])
     }
 
-    pub const INSTALL_PART_CREATE: Text = Text(1366);
+    pub const INSTALL_PART_CREATE: Text = Text(1364);
 
     pub fn install_part_create() -> &'static str {
         INSTALL_PART_CREATE.get()
     }
 
     pub fn install_part_failed(paths: &str) -> String {
-        crate::format(Text(1367), &[Arg::Str(paths)])
+        crate::format(Text(1365), &[Arg::Str(paths)])
     }
 
     pub fn install_part_field(field: &str, before: &str, after: &str) -> String {
-        crate::format(Text(1368), &[Arg::Str(field), Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1366), &[Arg::Str(field), Arg::Str(before), Arg::Str(after)])
     }
 
     pub fn install_part_hash(hash: &str) -> String {
-        crate::format(Text(1369), &[Arg::Str(hash)])
+        crate::format(Text(1367), &[Arg::Str(hash)])
     }
 
-    pub const INSTALL_PART_REMOVE: Text = Text(1370);
+    pub const INSTALL_PART_REMOVE: Text = Text(1368);
 
     pub fn install_part_remove() -> &'static str {
         INSTALL_PART_REMOVE.get()
     }
 
-    pub const INSTALL_PART_RESTORE: Text = Text(1371);
+    pub const INSTALL_PART_RESTORE: Text = Text(1369);
 
     pub fn install_part_restore() -> &'static str {
         INSTALL_PART_RESTORE.get()
     }
 
     pub fn install_part_title(change: &str, path: &str) -> String {
-        crate::format(Text(1372), &[Arg::Str(change), Arg::Str(path)])
+        crate::format(Text(1370), &[Arg::Str(change), Arg::Str(path)])
     }
 
-    pub const INSTALL_PART_UPDATE: Text = Text(1373);
+    pub const INSTALL_PART_UPDATE: Text = Text(1371);
 
     pub fn install_part_update() -> &'static str {
         INSTALL_PART_UPDATE.get()
     }
 
-    pub const INSTALL_SIDECAR: Text = Text(1374);
+    pub const INSTALL_SIDECAR: Text = Text(1372);
 
     pub fn install_sidecar() -> &'static str {
         INSTALL_SIDECAR.get()
     }
 
     pub fn install_stale_parts(paths: &str) -> String {
-        crate::format(Text(1375), &[Arg::Str(paths)])
+        crate::format(Text(1373), &[Arg::Str(paths)])
     }
 
-    pub const INSTALL_STALE_REQUEST: Text = Text(1376);
+    pub const INSTALL_STALE_REQUEST: Text = Text(1374);
 
     pub fn install_stale_request() -> &'static str {
         INSTALL_STALE_REQUEST.get()
     }
 
     pub fn machine_add(machine: &str) -> String {
-        crate::format(Text(1377), &[Arg::Str(machine)])
+        crate::format(Text(1375), &[Arg::Str(machine)])
     }
 
     pub fn machine_address_list(addresses: &str) -> String {
-        crate::format(Text(1378), &[Arg::Str(addresses)])
+        crate::format(Text(1376), &[Arg::Str(addresses)])
     }
 
     pub fn machine_addresses(before: &str, after: &str) -> String {
-        crate::format(Text(1379), &[Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1377), &[Arg::Str(before), Arg::Str(after)])
     }
 
     pub fn machine_admin(need: &str) -> String {
-        crate::format(Text(1380), &[Arg::Str(need)])
+        crate::format(Text(1378), &[Arg::Str(need)])
     }
 
-    pub const MACHINE_ADMIN_REFUSED: Text = Text(1381);
+    pub const MACHINE_ADMIN_REFUSED: Text = Text(1379);
 
     pub fn machine_admin_refused() -> &'static str {
         MACHINE_ADMIN_REFUSED.get()
     }
 
     pub fn machine_import(machines: &str) -> String {
-        crate::format(Text(1382), &[Arg::Str(machines)])
+        crate::format(Text(1380), &[Arg::Str(machines)])
     }
 
     pub fn machine_key_file(key: &str) -> String {
-        crate::format(Text(1383), &[Arg::Str(key)])
+        crate::format(Text(1381), &[Arg::Str(key)])
     }
 
     pub fn machine_named(machine: &str, user: &str, host: &str, organization: &str) -> String {
-        crate::format(Text(1384), &[Arg::Str(machine), Arg::Str(user), Arg::Str(host), Arg::Str(organization)])
+        crate::format(Text(1382), &[Arg::Str(machine), Arg::Str(user), Arg::Str(host), Arg::Str(organization)])
     }
 
-    pub const MACHINE_NEED_NONE: Text = Text(1385);
+    pub const MACHINE_NEED_NONE: Text = Text(1383);
 
     pub fn machine_need_none() -> &'static str {
         MACHINE_NEED_NONE.get()
     }
 
-    pub const MACHINE_NEED_PASSWORD: Text = Text(1386);
+    pub const MACHINE_NEED_PASSWORD: Text = Text(1384);
 
     pub fn machine_need_password() -> &'static str {
         MACHINE_NEED_PASSWORD.get()
     }
 
-    pub const MACHINE_NEED_REFUSED: Text = Text(1387);
+    pub const MACHINE_NEED_REFUSED: Text = Text(1385);
 
     pub fn machine_need_refused() -> &'static str {
         MACHINE_NEED_REFUSED.get()
     }
 
-    pub const MACHINE_NEED_ROOT: Text = Text(1388);
+    pub const MACHINE_NEED_ROOT: Text = Text(1386);
 
     pub fn machine_need_root() -> &'static str {
         MACHINE_NEED_ROOT.get()
     }
 
-    pub const MACHINE_PASSWORD_LABEL: Text = Text(1389);
+    pub const MACHINE_PASSWORD_LABEL: Text = Text(1387);
 
     pub fn machine_password_label() -> &'static str {
         MACHINE_PASSWORD_LABEL.get()
     }
 
-    pub const MACHINE_PASSWORD_NEEDED: Text = Text(1390);
+    pub const MACHINE_PASSWORD_NEEDED: Text = Text(1388);
 
     pub fn machine_password_needed() -> &'static str {
         MACHINE_PASSWORD_NEEDED.get()
     }
 
-    pub const MACHINE_PASSWORD_PLACEHOLDER: Text = Text(1391);
+    pub const MACHINE_PASSWORD_PLACEHOLDER: Text = Text(1389);
 
     pub fn machine_password_placeholder() -> &'static str {
         MACHINE_PASSWORD_PLACEHOLDER.get()
     }
 
     pub fn machine_remove(machine: &str) -> String {
-        crate::format(Text(1392), &[Arg::Str(machine)])
+        crate::format(Text(1390), &[Arg::Str(machine)])
     }
 
     pub fn machine_step(title: &str, display: &str) -> String {
-        crate::format(Text(1393), &[Arg::Str(title), Arg::Str(display)])
+        crate::format(Text(1391), &[Arg::Str(title), Arg::Str(display)])
     }
 
-    pub const MACHINE_VAULT_STOP: Text = Text(1394);
+    pub const MACHINE_VAULT_STOP: Text = Text(1392);
 
     pub fn machine_vault_stop() -> &'static str {
         MACHINE_VAULT_STOP.get()
     }
 
-    pub const MACHINE_VAULT_USE: Text = Text(1395);
+    pub const MACHINE_VAULT_USE: Text = Text(1393);
 
     pub fn machine_vault_use() -> &'static str {
         MACHINE_VAULT_USE.get()
     }
 
     pub fn machine_vault_using(name: &str) -> String {
-        crate::format(Text(1396), &[Arg::Str(name)])
+        crate::format(Text(1394), &[Arg::Str(name)])
     }
 
     pub fn model_download(model: &str, download: &str, kept: &str) -> String {
-        crate::format(Text(1397), &[Arg::Str(model), Arg::Str(download), Arg::Str(kept)])
+        crate::format(Text(1395), &[Arg::Str(model), Arg::Str(download), Arg::Str(kept)])
     }
 
     pub fn network_cluster(members: impl Into<Num>, failover: &str) -> String {
-        crate::format(Text(1398), &[Arg::Num(members.into()), Arg::Str(failover)])
+        crate::format(Text(1396), &[Arg::Num(members.into()), Arg::Str(failover)])
     }
 
     pub fn network_drops(count: impl Into<Num>) -> String {
-        crate::format(Text(1399), &[Arg::Num(count.into())])
+        crate::format(Text(1397), &[Arg::Num(count.into())])
     }
 
     pub fn network_drops_in(organization: &str, machines: &str) -> String {
-        crate::format(Text(1400), &[Arg::Str(organization), Arg::Str(machines)])
+        crate::format(Text(1398), &[Arg::Str(organization), Arg::Str(machines)])
     }
 
-    pub const NETWORK_PHONE: Text = Text(1401);
+    pub const NETWORK_PHONE: Text = Text(1399);
 
     pub fn network_phone() -> &'static str {
         NETWORK_PHONE.get()
     }
 
     pub fn network_switch(from: &str, to: &str) -> String {
-        crate::format(Text(1402), &[Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1400), &[Arg::Str(from), Arg::Str(to)])
     }
 
-    pub const NOTCH_ALLOW: Text = Text(1403);
+    pub const NOTCH_ALLOW: Text = Text(1401);
 
     pub fn notch_allow() -> &'static str {
         NOTCH_ALLOW.get()
     }
 
-    pub const NOTCH_ALLOW_DETAIL: Text = Text(1404);
+    pub const NOTCH_ALLOW_DETAIL: Text = Text(1402);
 
     pub fn notch_allow_detail() -> &'static str {
         NOTCH_ALLOW_DETAIL.get()
     }
 
-    pub const NOTCH_ALLOW_ONCE: Text = Text(1405);
+    pub const NOTCH_ALLOW_ONCE: Text = Text(1403);
 
     pub fn notch_allow_once() -> &'static str {
         NOTCH_ALLOW_ONCE.get()
     }
 
-    pub const NOTCH_ALLOWED: Text = Text(1406);
+    pub const NOTCH_ALLOWED: Text = Text(1404);
 
     pub fn notch_allowed() -> &'static str {
         NOTCH_ALLOWED.get()
     }
 
-    pub const NOTCH_ALWAYS: Text = Text(1407);
+    pub const NOTCH_ALWAYS: Text = Text(1405);
 
     pub fn notch_always() -> &'static str {
         NOTCH_ALWAYS.get()
     }
 
-    pub const NOTCH_ALWAYS_DETAIL: Text = Text(1408);
+    pub const NOTCH_ALWAYS_DETAIL: Text = Text(1406);
 
     pub fn notch_always_detail() -> &'static str {
         NOTCH_ALWAYS_DETAIL.get()
     }
 
-    pub const NOTCH_CHANGE: Text = Text(1409);
+    pub const NOTCH_CHANGE: Text = Text(1407);
 
     pub fn notch_change() -> &'static str {
         NOTCH_CHANGE.get()
     }
 
-    pub const NOTCH_CHANGED: Text = Text(1410);
+    pub const NOTCH_CHANGED: Text = Text(1408);
 
     pub fn notch_changed() -> &'static str {
         NOTCH_CHANGED.get()
     }
 
-    pub const NOTCH_DENIED: Text = Text(1411);
+    pub const NOTCH_DENIED: Text = Text(1409);
 
     pub fn notch_denied() -> &'static str {
         NOTCH_DENIED.get()
     }
 
-    pub const NOTCH_DENY: Text = Text(1412);
+    pub const NOTCH_DENY: Text = Text(1410);
 
     pub fn notch_deny() -> &'static str {
         NOTCH_DENY.get()
     }
 
-    pub const NOTCH_DENY_DETAIL: Text = Text(1413);
+    pub const NOTCH_DENY_DETAIL: Text = Text(1411);
 
     pub fn notch_deny_detail() -> &'static str {
         NOTCH_DENY_DETAIL.get()
     }
 
-    pub const NOTCH_LATER: Text = Text(1414);
+    pub const NOTCH_LATER: Text = Text(1412);
 
     pub fn notch_later() -> &'static str {
         NOTCH_LATER.get()
     }
 
-    pub const NOTCH_OPEN: Text = Text(1415);
+    pub const NOTCH_OPEN: Text = Text(1413);
 
     pub fn notch_open() -> &'static str {
         NOTCH_OPEN.get()
     }
 
-    pub const NOTCH_OPEN_FORM: Text = Text(1416);
+    pub const NOTCH_OPEN_FORM: Text = Text(1414);
 
     pub fn notch_open_form() -> &'static str {
         NOTCH_OPEN_FORM.get()
     }
 
-    pub const NOTCH_PERMISSION_NEEDED: Text = Text(1417);
+    pub const NOTCH_PERMISSION_NEEDED: Text = Text(1415);
 
     pub fn notch_permission_needed() -> &'static str {
         NOTCH_PERMISSION_NEEDED.get()
     }
 
     pub fn notch_wants_to_use(tool: &str) -> String {
-        crate::format(Text(1418), &[Arg::Str(tool)])
+        crate::format(Text(1416), &[Arg::Str(tool)])
     }
 
-    pub const PAIR: Text = Text(1419);
+    pub const PAIR: Text = Text(1417);
 
     pub fn pair() -> &'static str {
         PAIR.get()
     }
 
     pub fn secret_request(name: &str) -> String {
-        crate::format(Text(1420), &[Arg::Str(name)])
+        crate::format(Text(1418), &[Arg::Str(name)])
     }
 
     pub fn setting_change(title: &str) -> String {
-        crate::format(Text(1421), &[Arg::Str(title)])
+        crate::format(Text(1419), &[Arg::Str(title)])
     }
 
-    pub const STOP_AND_TAKE_OVER: Text = Text(1422);
+    pub const STOP_AND_TAKE_OVER: Text = Text(1420);
 
     pub fn stop_and_take_over() -> &'static str {
         STOP_AND_TAKE_OVER.get()
     }
 
-    pub const STOP_ANYWAY: Text = Text(1423);
+    pub const STOP_ANYWAY: Text = Text(1421);
 
     pub fn stop_anyway() -> &'static str {
         STOP_ANYWAY.get()
     }
 
-    pub const TRAY_CHANGE: Text = Text(1424);
+    pub const TRAY_CHANGE: Text = Text(1422);
 
     pub fn tray_change() -> &'static str {
         TRAY_CHANGE.get()
     }
 
     pub fn update_back(tool: &str, from: &str, to: &str) -> String {
-        crate::format(Text(1425), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1423), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
     }
 
     pub fn update_machine(machine: &str, organization: &str) -> String {
-        crate::format(Text(1426), &[Arg::Str(machine), Arg::Str(organization)])
+        crate::format(Text(1424), &[Arg::Str(machine), Arg::Str(organization)])
     }
 
     pub fn update_notchling(sha: &str) -> String {
-        crate::format(Text(1427), &[Arg::Str(sha)])
+        crate::format(Text(1425), &[Arg::Str(sha)])
     }
 
-    pub const UPDATE_RUNNING: Text = Text(1428);
+    pub const UPDATE_RUNNING: Text = Text(1426);
 
     pub fn update_running() -> &'static str {
         UPDATE_RUNNING.get()
     }
 
     pub fn update_tool(tool: &str, method: &str, from: &str, to: &str) -> String {
-        crate::format(Text(1429), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1427), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from), Arg::Str(to)])
     }
 
     pub fn update_tool_latest(tool: &str, method: &str, from: &str) -> String {
-        crate::format(Text(1430), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from)])
+        crate::format(Text(1428), &[Arg::Str(tool), Arg::Str(method), Arg::Str(from)])
     }
 
     pub fn update_worker_tool(tool: &str, from: &str, to: &str) -> String {
-        crate::format(Text(1431), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1429), &[Arg::Str(tool), Arg::Str(from), Arg::Str(to)])
     }
 }
 
@@ -7692,326 +7680,326 @@ pub mod cost {
     use crate::{Arg, Num, Text};
 
     pub fn report_cache(who: &str, one_hour: &str, five_min: &str, mixed: &str, unknown: &str) -> String {
-        crate::format(Text(1432), &[Arg::Str(who), Arg::Str(one_hour), Arg::Str(five_min), Arg::Str(mixed), Arg::Str(unknown)])
+        crate::format(Text(1430), &[Arg::Str(who), Arg::Str(one_hour), Arg::Str(five_min), Arg::Str(mixed), Arg::Str(unknown)])
     }
 
-    pub const REPORT_COMPARE_AFTER: Text = Text(1433);
+    pub const REPORT_COMPARE_AFTER: Text = Text(1431);
 
     pub fn report_compare_after() -> &'static str {
         REPORT_COMPARE_AFTER.get()
     }
 
-    pub const REPORT_COMPARE_BEFORE: Text = Text(1434);
+    pub const REPORT_COMPARE_BEFORE: Text = Text(1432);
 
     pub fn report_compare_before() -> &'static str {
         REPORT_COMPARE_BEFORE.get()
     }
 
     pub fn report_compare_change(change: &str) -> String {
-        crate::format(Text(1435), &[Arg::Str(change)])
+        crate::format(Text(1433), &[Arg::Str(change)])
     }
 
     pub fn report_compare_heading(day: &str) -> String {
-        crate::format(Text(1436), &[Arg::Str(day)])
+        crate::format(Text(1434), &[Arg::Str(day)])
     }
 
     pub fn report_compare_nodata(label: &str, from: &str, to: &str) -> String {
-        crate::format(Text(1437), &[Arg::Str(label), Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1435), &[Arg::Str(label), Arg::Str(from), Arg::Str(to)])
     }
 
     pub fn report_compare_side(label: &str, from: &str, to: &str, spend: &str, perday: &str, calls: &str, tokens: &str) -> String {
-        crate::format(Text(1438), &[Arg::Str(label), Arg::Str(from), Arg::Str(to), Arg::Str(spend), Arg::Str(perday), Arg::Str(calls), Arg::Str(tokens)])
+        crate::format(Text(1436), &[Arg::Str(label), Arg::Str(from), Arg::Str(to), Arg::Str(spend), Arg::Str(perday), Arg::Str(calls), Arg::Str(tokens)])
     }
 
     pub fn report_compare_unpriced(tokens: &str) -> String {
-        crate::format(Text(1439), &[Arg::Str(tokens)])
+        crate::format(Text(1437), &[Arg::Str(tokens)])
     }
 
     pub fn report_ev_cold_resumes(count: &str, main: &str, sub: &str, cost: &str, minutes: &str) -> String {
-        crate::format(Text(1440), &[Arg::Str(count), Arg::Str(main), Arg::Str(sub), Arg::Str(cost), Arg::Str(minutes)])
+        crate::format(Text(1438), &[Arg::Str(count), Arg::Str(main), Arg::Str(sub), Arg::Str(cost), Arg::Str(minutes)])
     }
 
     pub fn report_ev_long_runs(over: &str, limit: &str, max: &str, p90: &str, big: &str, top: &str) -> String {
-        crate::format(Text(1441), &[Arg::Str(over), Arg::Str(limit), Arg::Str(max), Arg::Str(p90), Arg::Str(big), Arg::Str(top)])
+        crate::format(Text(1439), &[Arg::Str(over), Arg::Str(limit), Arg::Str(max), Arg::Str(p90), Arg::Str(big), Arg::Str(top)])
     }
 
     pub fn report_ev_main_effort(share: &str, calls: &str) -> String {
-        crate::format(Text(1442), &[Arg::Str(share), Arg::Str(calls)])
+        crate::format(Text(1440), &[Arg::Str(share), Arg::Str(calls)])
     }
 
     pub fn report_ev_many_builders(peak: &str, buckets: &str, cap: &str, cost: &str, share: &str, crowd: &str) -> String {
-        crate::format(Text(1443), &[Arg::Str(peak), Arg::Str(buckets), Arg::Str(cap), Arg::Str(cost), Arg::Str(share), Arg::Str(crowd)])
+        crate::format(Text(1441), &[Arg::Str(peak), Arg::Str(buckets), Arg::Str(cap), Arg::Str(cost), Arg::Str(share), Arg::Str(crowd)])
     }
 
     pub fn report_ev_model_switches(count: &str, tokens: &str, cost: &str) -> String {
-        crate::format(Text(1444), &[Arg::Str(count), Arg::Str(tokens), Arg::Str(cost)])
+        crate::format(Text(1442), &[Arg::Str(count), Arg::Str(tokens), Arg::Str(cost)])
     }
 
     pub fn report_ev_premium_subagents(runs: &str, calls: &str, models: &str, cost: &str, share: &str, target: &str) -> String {
-        crate::format(Text(1445), &[Arg::Str(runs), Arg::Str(calls), Arg::Str(models), Arg::Str(cost), Arg::Str(share), Arg::Str(target)])
+        crate::format(Text(1443), &[Arg::Str(runs), Arg::Str(calls), Arg::Str(models), Arg::Str(cost), Arg::Str(share), Arg::Str(target)])
     }
 
     pub fn report_ev_repeated_reviews(runs: &str, repeat: &str, sessions: &str, most: &str, cost: &str) -> String {
-        crate::format(Text(1446), &[Arg::Str(runs), Arg::Str(repeat), Arg::Str(sessions), Arg::Str(most), Arg::Str(cost)])
+        crate::format(Text(1444), &[Arg::Str(runs), Arg::Str(repeat), Arg::Str(sessions), Arg::Str(most), Arg::Str(cost)])
     }
 
-    pub const REPORT_FINDINGS_HEADING: Text = Text(1447);
+    pub const REPORT_FINDINGS_HEADING: Text = Text(1445);
 
     pub fn report_findings_heading() -> &'static str {
         REPORT_FINDINGS_HEADING.get()
     }
 
     pub fn report_guard_heading(days: &str) -> String {
-        crate::format(Text(1448), &[Arg::Str(days)])
+        crate::format(Text(1446), &[Arg::Str(days)])
     }
 
-    pub const REPORT_GUARD_NAME_CAP: Text = Text(1449);
+    pub const REPORT_GUARD_NAME_CAP: Text = Text(1447);
 
     pub fn report_guard_name_cap() -> &'static str {
         REPORT_GUARD_NAME_CAP.get()
     }
 
-    pub const REPORT_GUARD_NAME_MODEL: Text = Text(1450);
+    pub const REPORT_GUARD_NAME_MODEL: Text = Text(1448);
 
     pub fn report_guard_name_model() -> &'static str {
         REPORT_GUARD_NAME_MODEL.get()
     }
 
-    pub const REPORT_GUARD_NAME_POLL: Text = Text(1451);
+    pub const REPORT_GUARD_NAME_POLL: Text = Text(1449);
 
     pub fn report_guard_name_poll() -> &'static str {
         REPORT_GUARD_NAME_POLL.get()
     }
 
-    pub const REPORT_GUARD_NAME_READ: Text = Text(1452);
+    pub const REPORT_GUARD_NAME_READ: Text = Text(1450);
 
     pub fn report_guard_name_read() -> &'static str {
         REPORT_GUARD_NAME_READ.get()
     }
 
-    pub const REPORT_GUARD_NAME_REVIEW: Text = Text(1453);
+    pub const REPORT_GUARD_NAME_REVIEW: Text = Text(1451);
 
     pub fn report_guard_name_review() -> &'static str {
         REPORT_GUARD_NAME_REVIEW.get()
     }
 
-    pub const REPORT_GUARD_NAME_SIZE: Text = Text(1454);
+    pub const REPORT_GUARD_NAME_SIZE: Text = Text(1452);
 
     pub fn report_guard_name_size() -> &'static str {
         REPORT_GUARD_NAME_SIZE.get()
     }
 
-    pub const REPORT_GUARD_NAME_TREE: Text = Text(1455);
+    pub const REPORT_GUARD_NAME_TREE: Text = Text(1453);
 
     pub fn report_guard_name_tree() -> &'static str {
         REPORT_GUARD_NAME_TREE.get()
     }
 
     pub fn report_guard_rule(rule: &str, count: &str, sessions: &str) -> String {
-        crate::format(Text(1456), &[Arg::Str(rule), Arg::Str(count), Arg::Str(sessions)])
+        crate::format(Text(1454), &[Arg::Str(rule), Arg::Str(count), Arg::Str(sessions)])
     }
 
     pub fn report_guard_total(total: &str, sessions: &str) -> String {
-        crate::format(Text(1457), &[Arg::Str(total), Arg::Str(sessions)])
+        crate::format(Text(1455), &[Arg::Str(total), Arg::Str(sessions)])
     }
 
     pub fn report_hour_cache(added: &str, saved: &str, verdict: &str) -> String {
-        crate::format(Text(1458), &[Arg::Str(added), Arg::Str(saved), Arg::Str(verdict)])
+        crate::format(Text(1456), &[Arg::Str(added), Arg::Str(saved), Arg::Str(verdict)])
     }
 
-    pub const REPORT_LABEL_API_EQUIVALENT: Text = Text(1459);
+    pub const REPORT_LABEL_API_EQUIVALENT: Text = Text(1457);
 
     pub fn report_label_api_equivalent() -> &'static str {
         REPORT_LABEL_API_EQUIVALENT.get()
     }
 
-    pub const REPORT_LABEL_ESTIMATE: Text = Text(1460);
+    pub const REPORT_LABEL_ESTIMATE: Text = Text(1458);
 
     pub fn report_label_estimate() -> &'static str {
         REPORT_LABEL_ESTIMATE.get()
     }
 
-    pub const REPORT_NAME_COLD_RESUMES: Text = Text(1461);
+    pub const REPORT_NAME_COLD_RESUMES: Text = Text(1459);
 
     pub fn report_name_cold_resumes() -> &'static str {
         REPORT_NAME_COLD_RESUMES.get()
     }
 
-    pub const REPORT_NAME_LONG_RUNS: Text = Text(1462);
+    pub const REPORT_NAME_LONG_RUNS: Text = Text(1460);
 
     pub fn report_name_long_runs() -> &'static str {
         REPORT_NAME_LONG_RUNS.get()
     }
 
-    pub const REPORT_NAME_MAIN_EFFORT: Text = Text(1463);
+    pub const REPORT_NAME_MAIN_EFFORT: Text = Text(1461);
 
     pub fn report_name_main_effort() -> &'static str {
         REPORT_NAME_MAIN_EFFORT.get()
     }
 
-    pub const REPORT_NAME_MANY_BUILDERS: Text = Text(1464);
+    pub const REPORT_NAME_MANY_BUILDERS: Text = Text(1462);
 
     pub fn report_name_many_builders() -> &'static str {
         REPORT_NAME_MANY_BUILDERS.get()
     }
 
-    pub const REPORT_NAME_MODEL_SWITCHES: Text = Text(1465);
+    pub const REPORT_NAME_MODEL_SWITCHES: Text = Text(1463);
 
     pub fn report_name_model_switches() -> &'static str {
         REPORT_NAME_MODEL_SWITCHES.get()
     }
 
-    pub const REPORT_NAME_PREMIUM_SUBAGENTS: Text = Text(1466);
+    pub const REPORT_NAME_PREMIUM_SUBAGENTS: Text = Text(1464);
 
     pub fn report_name_premium_subagents() -> &'static str {
         REPORT_NAME_PREMIUM_SUBAGENTS.get()
     }
 
-    pub const REPORT_NAME_REPEATED_REVIEWS: Text = Text(1467);
+    pub const REPORT_NAME_REPEATED_REVIEWS: Text = Text(1465);
 
     pub fn report_name_repeated_reviews() -> &'static str {
         REPORT_NAME_REPEATED_REVIEWS.get()
     }
 
-    pub const REPORT_NONE: Text = Text(1468);
+    pub const REPORT_NONE: Text = Text(1466);
 
     pub fn report_none() -> &'static str {
         REPORT_NONE.get()
     }
 
     pub fn report_notworth_already(title: &str) -> String {
-        crate::format(Text(1469), &[Arg::Str(title)])
+        crate::format(Text(1467), &[Arg::Str(title)])
     }
 
     pub fn report_notworth_builders(title: &str, peak: &str) -> String {
-        crate::format(Text(1470), &[Arg::Str(title), Arg::Str(peak)])
+        crate::format(Text(1468), &[Arg::Str(title), Arg::Str(peak)])
     }
 
-    pub const REPORT_NOTWORTH_HEADING: Text = Text(1471);
+    pub const REPORT_NOTWORTH_HEADING: Text = Text(1469);
 
     pub fn report_notworth_heading() -> &'static str {
         REPORT_NOTWORTH_HEADING.get()
     }
 
     pub fn report_notworth_long(title: &str, limit: &str) -> String {
-        crate::format(Text(1472), &[Arg::Str(title), Arg::Str(limit)])
+        crate::format(Text(1470), &[Arg::Str(title), Arg::Str(limit)])
     }
 
     pub fn report_notworth_reviews(title: &str) -> String {
-        crate::format(Text(1473), &[Arg::Str(title)])
+        crate::format(Text(1471), &[Arg::Str(title)])
     }
 
     pub fn report_notworth_saving(title: &str, saving: &str) -> String {
-        crate::format(Text(1474), &[Arg::Str(title), Arg::Str(saving)])
+        crate::format(Text(1472), &[Arg::Str(title), Arg::Str(saving)])
     }
 
-    pub const REPORT_PARTIAL: Text = Text(1475);
+    pub const REPORT_PARTIAL: Text = Text(1473);
 
     pub fn report_partial() -> &'static str {
         REPORT_PARTIAL.get()
     }
 
     pub fn report_saving(n: &str, title: &str, saving: &str, share: &str) -> String {
-        crate::format(Text(1476), &[Arg::Str(n), Arg::Str(title), Arg::Str(saving), Arg::Str(share)])
+        crate::format(Text(1474), &[Arg::Str(n), Arg::Str(title), Arg::Str(saving), Arg::Str(share)])
     }
 
     pub fn report_saving_subscription(n: &str, title: &str, share: &str, saving: &str) -> String {
-        crate::format(Text(1477), &[Arg::Str(n), Arg::Str(title), Arg::Str(share), Arg::Str(saving)])
+        crate::format(Text(1475), &[Arg::Str(n), Arg::Str(title), Arg::Str(share), Arg::Str(saving)])
     }
 
     pub fn report_saving_unknown(n: &str, title: &str) -> String {
-        crate::format(Text(1478), &[Arg::Str(n), Arg::Str(title)])
+        crate::format(Text(1476), &[Arg::Str(n), Arg::Str(title)])
     }
 
     pub fn report_share_main(share: &str, calls: &str) -> String {
-        crate::format(Text(1479), &[Arg::Str(share), Arg::Str(calls)])
+        crate::format(Text(1477), &[Arg::Str(share), Arg::Str(calls)])
     }
 
     pub fn report_share_model(model: &str, share: &str, calls: &str) -> String {
-        crate::format(Text(1480), &[Arg::Str(model), Arg::Str(share), Arg::Str(calls)])
+        crate::format(Text(1478), &[Arg::Str(model), Arg::Str(share), Arg::Str(calls)])
     }
 
     pub fn report_share_model_unpriced(model: &str, tokens: &str, input: &str, output: &str, cached: &str, calls: &str) -> String {
-        crate::format(Text(1481), &[Arg::Str(model), Arg::Str(tokens), Arg::Str(input), Arg::Str(output), Arg::Str(cached), Arg::Str(calls)])
+        crate::format(Text(1479), &[Arg::Str(model), Arg::Str(tokens), Arg::Str(input), Arg::Str(output), Arg::Str(cached), Arg::Str(calls)])
     }
 
     pub fn report_share_sub(share: &str, calls: &str) -> String {
-        crate::format(Text(1482), &[Arg::Str(share), Arg::Str(calls)])
+        crate::format(Text(1480), &[Arg::Str(share), Arg::Str(calls)])
     }
 
-    pub const REPORT_SHARES_HEADING: Text = Text(1483);
+    pub const REPORT_SHARES_HEADING: Text = Text(1481);
 
     pub fn report_shares_heading() -> &'static str {
         REPORT_SHARES_HEADING.get()
     }
 
     pub fn report_spend(money: &str, calls: &str, tokens: &str, label: &str) -> String {
-        crate::format(Text(1484), &[Arg::Str(money), Arg::Str(calls), Arg::Str(tokens), Arg::Str(label)])
+        crate::format(Text(1482), &[Arg::Str(money), Arg::Str(calls), Arg::Str(tokens), Arg::Str(label)])
     }
 
     pub fn report_spend_unknown(calls: &str, tokens: &str) -> String {
-        crate::format(Text(1485), &[Arg::Str(calls), Arg::Str(tokens)])
+        crate::format(Text(1483), &[Arg::Str(calls), Arg::Str(tokens)])
     }
 
     pub fn report_title(days: impl Into<Num>) -> String {
-        crate::format(Text(1486), &[Arg::Num(days.into())])
+        crate::format(Text(1484), &[Arg::Num(days.into())])
     }
 
     pub fn report_tokens(tokens: &str) -> String {
-        crate::format(Text(1487), &[Arg::Str(tokens)])
+        crate::format(Text(1485), &[Arg::Str(tokens)])
     }
 
-    pub const REPORT_UNKNOWN: Text = Text(1488);
+    pub const REPORT_UNKNOWN: Text = Text(1486);
 
     pub fn report_unknown() -> &'static str {
         REPORT_UNKNOWN.get()
     }
 
     pub fn report_unknown_agent_type(count: &str) -> String {
-        crate::format(Text(1489), &[Arg::Str(count)])
+        crate::format(Text(1487), &[Arg::Str(count)])
     }
 
     pub fn report_unknown_cache_ttl(count: &str) -> String {
-        crate::format(Text(1490), &[Arg::Str(count)])
+        crate::format(Text(1488), &[Arg::Str(count)])
     }
 
     pub fn report_unknown_effort(count: &str) -> String {
-        crate::format(Text(1491), &[Arg::Str(count)])
+        crate::format(Text(1489), &[Arg::Str(count)])
     }
 
-    pub const REPORT_UNKNOWN_HEADING: Text = Text(1492);
+    pub const REPORT_UNKNOWN_HEADING: Text = Text(1490);
 
     pub fn report_unknown_heading() -> &'static str {
         REPORT_UNKNOWN_HEADING.get()
     }
 
     pub fn report_unknown_price(count: &str) -> String {
-        crate::format(Text(1493), &[Arg::Str(count)])
+        crate::format(Text(1491), &[Arg::Str(count)])
     }
 
     pub fn report_unpriced(count: &str, tokens: &str) -> String {
-        crate::format(Text(1494), &[Arg::Str(count), Arg::Str(tokens)])
+        crate::format(Text(1492), &[Arg::Str(count), Arg::Str(tokens)])
     }
 
-    pub const REPORT_VERDICT_NOT: Text = Text(1495);
+    pub const REPORT_VERDICT_NOT: Text = Text(1493);
 
     pub fn report_verdict_not() -> &'static str {
         REPORT_VERDICT_NOT.get()
     }
 
-    pub const REPORT_VERDICT_PAYS: Text = Text(1496);
+    pub const REPORT_VERDICT_PAYS: Text = Text(1494);
 
     pub fn report_verdict_pays() -> &'static str {
         REPORT_VERDICT_PAYS.get()
     }
 
-    pub const REPORT_WHO_MAIN: Text = Text(1497);
+    pub const REPORT_WHO_MAIN: Text = Text(1495);
 
     pub fn report_who_main() -> &'static str {
         REPORT_WHO_MAIN.get()
     }
 
-    pub const REPORT_WHO_SUB: Text = Text(1498);
+    pub const REPORT_WHO_SUB: Text = Text(1496);
 
     pub fn report_who_sub() -> &'static str {
         REPORT_WHO_SUB.get()
@@ -8021,927 +8009,927 @@ pub mod cost {
 pub mod costs {
     use crate::{Arg, Num, Text};
 
-    pub const APPLY: Text = Text(1499);
+    pub const APPLY: Text = Text(1497);
 
     pub fn apply() -> &'static str {
         APPLY.get()
     }
 
     pub fn below_floor(role: &str, floor: &str) -> String {
-        crate::format(Text(1500), &[Arg::Str(role), Arg::Str(floor)])
+        crate::format(Text(1498), &[Arg::Str(role), Arg::Str(floor)])
     }
 
-    pub const CACHE_AGY: Text = Text(1501);
+    pub const CACHE_AGY: Text = Text(1499);
 
     pub fn cache_agy() -> &'static str {
         CACHE_AGY.get()
     }
 
     pub fn cache_claude(main: &str, helpers: &str) -> String {
-        crate::format(Text(1502), &[Arg::Str(main), Arg::Str(helpers)])
+        crate::format(Text(1500), &[Arg::Str(main), Arg::Str(helpers)])
     }
 
-    pub const CACHE_CODEX: Text = Text(1503);
+    pub const CACHE_CODEX: Text = Text(1501);
 
     pub fn cache_codex() -> &'static str {
         CACHE_CODEX.get()
     }
 
-    pub const CACHE_DEFAULT: Text = Text(1504);
+    pub const CACHE_DEFAULT: Text = Text(1502);
 
     pub fn cache_default() -> &'static str {
         CACHE_DEFAULT.get()
     }
 
-    pub const CACHE_FOOTER: Text = Text(1505);
+    pub const CACHE_FOOTER: Text = Text(1503);
 
     pub fn cache_footer() -> &'static str {
         CACHE_FOOTER.get()
     }
 
-    pub const CACHE_FROM_SETTINGS: Text = Text(1506);
+    pub const CACHE_FROM_SETTINGS: Text = Text(1504);
 
     pub fn cache_from_settings() -> &'static str {
         CACHE_FROM_SETTINGS.get()
     }
 
-    pub const CACHE_PROVIDER_NOTE: Text = Text(1507);
+    pub const CACHE_PROVIDER_NOTE: Text = Text(1505);
 
     pub fn cache_provider_note() -> &'static str {
         CACHE_PROVIDER_NOTE.get()
     }
 
-    pub const CACHE_SECTION_TITLE: Text = Text(1508);
+    pub const CACHE_SECTION_TITLE: Text = Text(1506);
 
     pub fn cache_section_title() -> &'static str {
         CACHE_SECTION_TITLE.get()
     }
 
-    pub const CELL_NO_MODEL: Text = Text(1509);
+    pub const CELL_NO_MODEL: Text = Text(1507);
 
     pub fn cell_no_model() -> &'static str {
         CELL_NO_MODEL.get()
     }
 
-    pub const CELL_NOT_SET: Text = Text(1510);
+    pub const CELL_NOT_SET: Text = Text(1508);
 
     pub fn cell_not_set() -> &'static str {
         CELL_NOT_SET.get()
     }
 
-    pub const CELL_OWN: Text = Text(1511);
+    pub const CELL_OWN: Text = Text(1509);
 
     pub fn cell_own() -> &'static str {
         CELL_OWN.get()
     }
 
-    pub const CHANGE_EDIT: Text = Text(1512);
+    pub const CHANGE_EDIT: Text = Text(1510);
 
     pub fn change_edit() -> &'static str {
         CHANGE_EDIT.get()
     }
 
-    pub const CHANGE_IN_STEP: Text = Text(1513);
+    pub const CHANGE_IN_STEP: Text = Text(1511);
 
     pub fn change_in_step() -> &'static str {
         CHANGE_IN_STEP.get()
     }
 
-    pub const CHANGE_NEW: Text = Text(1514);
+    pub const CHANGE_NEW: Text = Text(1512);
 
     pub fn change_new() -> &'static str {
         CHANGE_NEW.get()
     }
 
-    pub const CHANGE_OFFER: Text = Text(1515);
+    pub const CHANGE_OFFER: Text = Text(1513);
 
     pub fn change_offer() -> &'static str {
         CHANGE_OFFER.get()
     }
 
-    pub const CHANGE_REMOVE: Text = Text(1516);
+    pub const CHANGE_REMOVE: Text = Text(1514);
 
     pub fn change_remove() -> &'static str {
         CHANGE_REMOVE.get()
     }
 
-    pub const CHANGE_REPLACE: Text = Text(1517);
+    pub const CHANGE_REPLACE: Text = Text(1515);
 
     pub fn change_replace() -> &'static str {
         CHANGE_REPLACE.get()
     }
 
-    pub const CHANGE_SKIP: Text = Text(1518);
+    pub const CHANGE_SKIP: Text = Text(1516);
 
     pub fn change_skip() -> &'static str {
         CHANGE_SKIP.get()
     }
 
-    pub const CHECK_AGAIN: Text = Text(1519);
+    pub const CHECK_AGAIN: Text = Text(1517);
 
     pub fn check_again() -> &'static str {
         CHECK_AGAIN.get()
     }
 
-    pub const CHECK_CLEAN: Text = Text(1520);
+    pub const CHECK_CLEAN: Text = Text(1518);
 
     pub fn check_clean() -> &'static str {
         CHECK_CLEAN.get()
     }
 
     pub fn check_drift(drifted: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(1521), &[Arg::Num(drifted.into()), Arg::Num(total.into())])
+        crate::format(Text(1519), &[Arg::Num(drifted.into()), Arg::Num(total.into())])
     }
 
-    pub const CHECK_EMPTY: Text = Text(1522);
+    pub const CHECK_EMPTY: Text = Text(1520);
 
     pub fn check_empty() -> &'static str {
         CHECK_EMPTY.get()
     }
 
-    pub const CHECK_FAILED: Text = Text(1523);
+    pub const CHECK_FAILED: Text = Text(1521);
 
     pub fn check_failed() -> &'static str {
         CHECK_FAILED.get()
     }
 
-    pub const CHECK_FOOTER: Text = Text(1524);
+    pub const CHECK_FOOTER: Text = Text(1522);
 
     pub fn check_footer() -> &'static str {
         CHECK_FOOTER.get()
     }
 
-    pub const CHECK_INSTALL_OFF: Text = Text(1525);
+    pub const CHECK_INSTALL_OFF: Text = Text(1523);
 
     pub fn check_install_off() -> &'static str {
         CHECK_INSTALL_OFF.get()
     }
 
-    pub const CHECK_KEEP: Text = Text(1526);
+    pub const CHECK_KEEP: Text = Text(1524);
 
     pub fn check_keep() -> &'static str {
         CHECK_KEEP.get()
     }
 
-    pub const CHECK_LOADING: Text = Text(1527);
+    pub const CHECK_LOADING: Text = Text(1525);
 
     pub fn check_loading() -> &'static str {
         CHECK_LOADING.get()
     }
 
-    pub const CHECK_RESTORE: Text = Text(1528);
+    pub const CHECK_RESTORE: Text = Text(1526);
 
     pub fn check_restore() -> &'static str {
         CHECK_RESTORE.get()
     }
 
-    pub const CHECK_TITLE: Text = Text(1529);
+    pub const CHECK_TITLE: Text = Text(1527);
 
     pub fn check_title() -> &'static str {
         CHECK_TITLE.get()
     }
 
-    pub const CHECK_WORKING: Text = Text(1530);
+    pub const CHECK_WORKING: Text = Text(1528);
 
     pub fn check_working() -> &'static str {
         CHECK_WORKING.get()
     }
 
-    pub const COMING_LATER: Text = Text(1531);
+    pub const COMING_LATER: Text = Text(1529);
 
     pub fn coming_later() -> &'static str {
         COMING_LATER.get()
     }
 
-    pub const DIFF_HIDE: Text = Text(1532);
+    pub const DIFF_HIDE: Text = Text(1530);
 
     pub fn diff_hide() -> &'static str {
         DIFF_HIDE.get()
     }
 
     pub fn diff_more(count: impl Into<Num>) -> String {
-        crate::format(Text(1533), &[Arg::Num(count.into())])
+        crate::format(Text(1531), &[Arg::Num(count.into())])
     }
 
-    pub const DIFF_SHOW: Text = Text(1534);
+    pub const DIFF_SHOW: Text = Text(1532);
 
     pub fn diff_show() -> &'static str {
         DIFF_SHOW.get()
     }
 
-    pub const DRIFT_CHANGED_BY_TOOL: Text = Text(1535);
+    pub const DRIFT_CHANGED_BY_TOOL: Text = Text(1533);
 
     pub fn drift_changed_by_tool() -> &'static str {
         DRIFT_CHANGED_BY_TOOL.get()
     }
 
-    pub const DRIFT_EDITED: Text = Text(1536);
+    pub const DRIFT_EDITED: Text = Text(1534);
 
     pub fn drift_edited() -> &'static str {
         DRIFT_EDITED.get()
     }
 
-    pub const DRIFT_IN_STEP: Text = Text(1537);
+    pub const DRIFT_IN_STEP: Text = Text(1535);
 
     pub fn drift_in_step() -> &'static str {
         DRIFT_IN_STEP.get()
     }
 
-    pub const DRIFT_MISSING: Text = Text(1538);
+    pub const DRIFT_MISSING: Text = Text(1536);
 
     pub fn drift_missing() -> &'static str {
         DRIFT_MISSING.get()
     }
 
-    pub const DRIFT_OUTDATED: Text = Text(1539);
+    pub const DRIFT_OUTDATED: Text = Text(1537);
 
     pub fn drift_outdated() -> &'static str {
         DRIFT_OUTDATED.get()
     }
 
-    pub const DRIFT_RETURNED: Text = Text(1540);
+    pub const DRIFT_RETURNED: Text = Text(1538);
 
     pub fn drift_returned() -> &'static str {
         DRIFT_RETURNED.get()
     }
 
-    pub const DRIFT_SKIPPED: Text = Text(1541);
+    pub const DRIFT_SKIPPED: Text = Text(1539);
 
     pub fn drift_skipped() -> &'static str {
         DRIFT_SKIPPED.get()
     }
 
-    pub const DRIFT_YOURS: Text = Text(1542);
+    pub const DRIFT_YOURS: Text = Text(1540);
 
     pub fn drift_yours() -> &'static str {
         DRIFT_YOURS.get()
     }
 
-    pub const EXPLAIN_CODEX_CONFIG: Text = Text(1543);
+    pub const EXPLAIN_CODEX_CONFIG: Text = Text(1541);
 
     pub fn explain_codex_config() -> &'static str {
         EXPLAIN_CODEX_CONFIG.get()
     }
 
-    pub const EXPLAIN_ORCHESTRATOR_NEW: Text = Text(1544);
+    pub const EXPLAIN_ORCHESTRATOR_NEW: Text = Text(1542);
 
     pub fn explain_orchestrator_new() -> &'static str {
         EXPLAIN_ORCHESTRATOR_NEW.get()
     }
 
-    pub const EXPLAIN_POINTER: Text = Text(1545);
+    pub const EXPLAIN_POINTER: Text = Text(1543);
 
     pub fn explain_pointer() -> &'static str {
         EXPLAIN_POINTER.get()
     }
 
-    pub const EXPLAIN_RULES_REPLACED: Text = Text(1546);
+    pub const EXPLAIN_RULES_REPLACED: Text = Text(1544);
 
     pub fn explain_rules_replaced() -> &'static str {
         EXPLAIN_RULES_REPLACED.get()
     }
 
-    pub const FATE_KEPT: Text = Text(1547);
+    pub const FATE_KEPT: Text = Text(1545);
 
     pub fn fate_kept() -> &'static str {
         FATE_KEPT.get()
     }
 
     pub fn fate_moved(role: &str) -> String {
-        crate::format(Text(1548), &[Arg::Str(role)])
+        crate::format(Text(1546), &[Arg::Str(role)])
     }
 
-    pub const FATE_REGENERATED: Text = Text(1549);
+    pub const FATE_REGENERATED: Text = Text(1547);
 
     pub fn fate_regenerated() -> &'static str {
         FATE_REGENERATED.get()
     }
 
     pub fn floor_line(floor: &str) -> String {
-        crate::format(Text(1550), &[Arg::Str(floor)])
+        crate::format(Text(1548), &[Arg::Str(floor)])
     }
 
     pub fn group_in_step(count: impl Into<Num>) -> String {
-        crate::format(Text(1551), &[Arg::Num(count.into())])
+        crate::format(Text(1549), &[Arg::Num(count.into())])
     }
 
-    pub const GROUP_NOTHING: Text = Text(1552);
+    pub const GROUP_NOTHING: Text = Text(1550);
 
     pub fn group_nothing() -> &'static str {
         GROUP_NOTHING.get()
     }
 
     pub fn habit_hand_back(count: impl Into<Num>) -> String {
-        crate::format(Text(1553), &[Arg::Num(count.into())])
+        crate::format(Text(1551), &[Arg::Num(count.into())])
     }
 
     pub fn habit_output(count: impl Into<Num>) -> String {
-        crate::format(Text(1554), &[Arg::Num(count.into())])
+        crate::format(Text(1552), &[Arg::Num(count.into())])
     }
 
     pub fn habit_parallel(count: impl Into<Num>) -> String {
-        crate::format(Text(1555), &[Arg::Num(count.into())])
+        crate::format(Text(1553), &[Arg::Num(count.into())])
     }
 
     pub fn habit_read(count: impl Into<Num>) -> String {
-        crate::format(Text(1556), &[Arg::Num(count.into())])
+        crate::format(Text(1554), &[Arg::Num(count.into())])
     }
 
     pub fn habit_wait(count: impl Into<Num>) -> String {
-        crate::format(Text(1557), &[Arg::Num(count.into())])
+        crate::format(Text(1555), &[Arg::Num(count.into())])
     }
 
-    pub const HABITS_TITLE: Text = Text(1558);
+    pub const HABITS_TITLE: Text = Text(1556);
 
     pub fn habits_title() -> &'static str {
         HABITS_TITLE.get()
     }
 
     pub fn imported_summary(moved: impl Into<Num>, kept: impl Into<Num>) -> String {
-        crate::format(Text(1559), &[Arg::Num(moved.into()), Arg::Num(kept.into())])
+        crate::format(Text(1557), &[Arg::Num(moved.into()), Arg::Num(kept.into())])
     }
 
-    pub const IMPORTED_TITLE: Text = Text(1560);
+    pub const IMPORTED_TITLE: Text = Text(1558);
 
     pub fn imported_title() -> &'static str {
         IMPORTED_TITLE.get()
     }
 
     pub fn joined(first: &str, second: &str) -> String {
-        crate::format(Text(1561), &[Arg::Str(first), Arg::Str(second)])
+        crate::format(Text(1559), &[Arg::Str(first), Arg::Str(second)])
     }
 
-    pub const KEEP_WARM_NOTE: Text = Text(1562);
+    pub const KEEP_WARM_NOTE: Text = Text(1560);
 
     pub fn keep_warm_note() -> &'static str {
         KEEP_WARM_NOTE.get()
     }
 
-    pub const KEEP_WARM_SECTION: Text = Text(1563);
+    pub const KEEP_WARM_SECTION: Text = Text(1561);
 
     pub fn keep_warm_section() -> &'static str {
         KEEP_WARM_SECTION.get()
     }
 
-    pub const KEEP_WARM_TITLE: Text = Text(1564);
+    pub const KEEP_WARM_TITLE: Text = Text(1562);
 
     pub fn keep_warm_title() -> &'static str {
         KEEP_WARM_TITLE.get()
     }
 
     pub fn key_change(key: &str, before: &str, after: &str) -> String {
-        crate::format(Text(1565), &[Arg::Str(key), Arg::Str(before), Arg::Str(after)])
+        crate::format(Text(1563), &[Arg::Str(key), Arg::Str(before), Arg::Str(after)])
     }
 
-    pub const KEY_UNSET: Text = Text(1566);
+    pub const KEY_UNSET: Text = Text(1564);
 
     pub fn key_unset() -> &'static str {
         KEY_UNSET.get()
     }
 
-    pub const LOADING: Text = Text(1567);
+    pub const LOADING: Text = Text(1565);
 
     pub fn loading() -> &'static str {
         LOADING.get()
     }
 
     pub fn note_effort_clamped(detail: &str) -> String {
-        crate::format(Text(1568), &[Arg::Str(detail)])
+        crate::format(Text(1566), &[Arg::Str(detail)])
     }
 
     pub fn note_floor(detail: &str) -> String {
-        crate::format(Text(1569), &[Arg::Str(detail)])
+        crate::format(Text(1567), &[Arg::Str(detail)])
     }
 
     pub fn note_model_missing(detail: &str) -> String {
-        crate::format(Text(1570), &[Arg::Str(detail)])
+        crate::format(Text(1568), &[Arg::Str(detail)])
     }
 
-    pub const NOTE_UNCHECKED: Text = Text(1571);
+    pub const NOTE_UNCHECKED: Text = Text(1569);
 
     pub fn note_unchecked() -> &'static str {
         NOTE_UNCHECKED.get()
     }
 
-    pub const OUTCOME_CONFLICT: Text = Text(1572);
+    pub const OUTCOME_CONFLICT: Text = Text(1570);
 
     pub fn outcome_conflict() -> &'static str {
         OUTCOME_CONFLICT.get()
     }
 
-    pub const OUTCOME_FAILED: Text = Text(1573);
+    pub const OUTCOME_FAILED: Text = Text(1571);
 
     pub fn outcome_failed() -> &'static str {
         OUTCOME_FAILED.get()
     }
 
-    pub const OUTCOME_GONE: Text = Text(1574);
+    pub const OUTCOME_GONE: Text = Text(1572);
 
     pub fn outcome_gone() -> &'static str {
         OUTCOME_GONE.get()
     }
 
-    pub const OUTCOME_REMOVED: Text = Text(1575);
+    pub const OUTCOME_REMOVED: Text = Text(1573);
 
     pub fn outcome_removed() -> &'static str {
         OUTCOME_REMOVED.get()
     }
 
-    pub const OUTCOME_RESTORED: Text = Text(1576);
+    pub const OUTCOME_RESTORED: Text = Text(1574);
 
     pub fn outcome_restored() -> &'static str {
         OUTCOME_RESTORED.get()
     }
 
-    pub const PICKER_EFFORT: Text = Text(1577);
+    pub const PICKER_EFFORT: Text = Text(1575);
 
     pub fn picker_effort() -> &'static str {
         PICKER_EFFORT.get()
     }
 
     pub fn picker_floor(floor: &str) -> String {
-        crate::format(Text(1578), &[Arg::Str(floor)])
+        crate::format(Text(1576), &[Arg::Str(floor)])
     }
 
-    pub const PICKER_MODEL: Text = Text(1579);
+    pub const PICKER_MODEL: Text = Text(1577);
 
     pub fn picker_model() -> &'static str {
         PICKER_MODEL.get()
     }
 
-    pub const PICKER_RESET: Text = Text(1580);
+    pub const PICKER_RESET: Text = Text(1578);
 
     pub fn picker_reset() -> &'static str {
         PICKER_RESET.get()
     }
 
     pub fn picker_title(role: &str, tool: &str) -> String {
-        crate::format(Text(1581), &[Arg::Str(role), Arg::Str(tool)])
+        crate::format(Text(1579), &[Arg::Str(role), Arg::Str(tool)])
     }
 
-    pub const PRESET_BALANCED: Text = Text(1582);
+    pub const PRESET_BALANCED: Text = Text(1580);
 
     pub fn preset_balanced() -> &'static str {
         PRESET_BALANCED.get()
     }
 
-    pub const PRESET_CUSTOM: Text = Text(1583);
+    pub const PRESET_CUSTOM: Text = Text(1581);
 
     pub fn preset_custom() -> &'static str {
         PRESET_CUSTOM.get()
     }
 
     pub fn preset_custom_note(preset: &str) -> String {
-        crate::format(Text(1584), &[Arg::Str(preset)])
+        crate::format(Text(1582), &[Arg::Str(preset)])
     }
 
     pub fn preset_note(preset: &str) -> String {
-        crate::format(Text(1585), &[Arg::Str(preset)])
+        crate::format(Text(1583), &[Arg::Str(preset)])
     }
 
-    pub const PRESET_QUALITY: Text = Text(1586);
+    pub const PRESET_QUALITY: Text = Text(1584);
 
     pub fn preset_quality() -> &'static str {
         PRESET_QUALITY.get()
     }
 
-    pub const PRESET_SAVER: Text = Text(1587);
+    pub const PRESET_SAVER: Text = Text(1585);
 
     pub fn preset_saver() -> &'static str {
         PRESET_SAVER.get()
     }
 
-    pub const PRESET_TITLE: Text = Text(1588);
+    pub const PRESET_TITLE: Text = Text(1586);
 
     pub fn preset_title() -> &'static str {
         PRESET_TITLE.get()
     }
 
     pub fn read_failed(why: &str) -> String {
-        crate::format(Text(1589), &[Arg::Str(why)])
+        crate::format(Text(1587), &[Arg::Str(why)])
     }
 
     pub fn report_more(count: impl Into<Num>) -> String {
-        crate::format(Text(1590), &[Arg::Num(count.into())])
+        crate::format(Text(1588), &[Arg::Num(count.into())])
     }
 
-    pub const REPORT_TITLE: Text = Text(1591);
+    pub const REPORT_TITLE: Text = Text(1589);
 
     pub fn report_title() -> &'static str {
         REPORT_TITLE.get()
     }
 
-    pub const ROLE_CODE: Text = Text(1592);
+    pub const ROLE_CODE: Text = Text(1590);
 
     pub fn role_code() -> &'static str {
         ROLE_CODE.get()
     }
 
-    pub const ROLE_FIX: Text = Text(1593);
+    pub const ROLE_FIX: Text = Text(1591);
 
     pub fn role_fix() -> &'static str {
         ROLE_FIX.get()
     }
 
-    pub const ROLE_HARDEST: Text = Text(1594);
+    pub const ROLE_HARDEST: Text = Text(1592);
 
     pub fn role_hardest() -> &'static str {
         ROLE_HARDEST.get()
     }
 
-    pub const ROLE_IMAGE: Text = Text(1595);
+    pub const ROLE_IMAGE: Text = Text(1593);
 
     pub fn role_image() -> &'static str {
         ROLE_IMAGE.get()
     }
 
-    pub const ROLE_JUDGE: Text = Text(1596);
+    pub const ROLE_JUDGE: Text = Text(1594);
 
     pub fn role_judge() -> &'static str {
         ROLE_JUDGE.get()
     }
 
-    pub const ROLE_READ: Text = Text(1597);
+    pub const ROLE_READ: Text = Text(1595);
 
     pub fn role_read() -> &'static str {
         ROLE_READ.get()
     }
 
-    pub const ROLE_REVIEW: Text = Text(1598);
+    pub const ROLE_REVIEW: Text = Text(1596);
 
     pub fn role_review() -> &'static str {
         ROLE_REVIEW.get()
     }
 
-    pub const ROLES_FOOTER: Text = Text(1599);
+    pub const ROLES_FOOTER: Text = Text(1597);
 
     pub fn roles_footer() -> &'static str {
         ROLES_FOOTER.get()
     }
 
-    pub const ROLES_TITLE: Text = Text(1600);
+    pub const ROLES_TITLE: Text = Text(1598);
 
     pub fn roles_title() -> &'static str {
         ROLES_TITLE.get()
     }
 
-    pub const SETUP_APPLYING: Text = Text(1601);
+    pub const SETUP_APPLYING: Text = Text(1599);
 
     pub fn setup_applying() -> &'static str {
         SETUP_APPLYING.get()
     }
 
     pub fn setup_done(count: impl Into<Num>) -> String {
-        crate::format(Text(1602), &[Arg::Num(count.into())])
+        crate::format(Text(1600), &[Arg::Num(count.into())])
     }
 
-    pub const SETUP_FAILED_FOOTER: Text = Text(1603);
+    pub const SETUP_FAILED_FOOTER: Text = Text(1601);
 
     pub fn setup_failed_footer() -> &'static str {
         SETUP_FAILED_FOOTER.get()
     }
 
-    pub const SETUP_INSTALL_OFF: Text = Text(1604);
+    pub const SETUP_INSTALL_OFF: Text = Text(1602);
 
     pub fn setup_install_off() -> &'static str {
         SETUP_INSTALL_OFF.get()
     }
 
-    pub const SETUP_INTRO: Text = Text(1605);
+    pub const SETUP_INTRO: Text = Text(1603);
 
     pub fn setup_intro() -> &'static str {
         SETUP_INTRO.get()
     }
 
-    pub const SETUP_NO_CHANGES: Text = Text(1606);
+    pub const SETUP_NO_CHANGES: Text = Text(1604);
 
     pub fn setup_no_changes() -> &'static str {
         SETUP_NO_CHANGES.get()
     }
 
-    pub const SETUP_NOTHING_WRITTEN: Text = Text(1607);
+    pub const SETUP_NOTHING_WRITTEN: Text = Text(1605);
 
     pub fn setup_nothing_written() -> &'static str {
         SETUP_NOTHING_WRITTEN.get()
     }
 
-    pub const SETUP_OPEN: Text = Text(1608);
+    pub const SETUP_OPEN: Text = Text(1606);
 
     pub fn setup_open() -> &'static str {
         SETUP_OPEN.get()
     }
 
-    pub const SETUP_READING: Text = Text(1609);
+    pub const SETUP_READING: Text = Text(1607);
 
     pub fn setup_reading() -> &'static str {
         SETUP_READING.get()
     }
 
-    pub const SETUP_SHEET_TITLE: Text = Text(1610);
+    pub const SETUP_SHEET_TITLE: Text = Text(1608);
 
     pub fn setup_sheet_title() -> &'static str {
         SETUP_SHEET_TITLE.get()
     }
 
-    pub const SETUP_TITLE: Text = Text(1611);
+    pub const SETUP_TITLE: Text = Text(1609);
 
     pub fn setup_title() -> &'static str {
         SETUP_TITLE.get()
     }
 
-    pub const SETUP_UNREADABLE: Text = Text(1612);
+    pub const SETUP_UNREADABLE: Text = Text(1610);
 
     pub fn setup_unreadable() -> &'static str {
         SETUP_UNREADABLE.get()
     }
 
     pub fn spend_activity(calls: &str, tokens: &str) -> String {
-        crate::format(Text(1613), &[Arg::Str(calls), Arg::Str(tokens)])
+        crate::format(Text(1611), &[Arg::Str(calls), Arg::Str(tokens)])
     }
 
-    pub const SPEND_AFTER: Text = Text(1614);
+    pub const SPEND_AFTER: Text = Text(1612);
 
     pub fn spend_after() -> &'static str {
         SPEND_AFTER.get()
     }
 
-    pub const SPEND_BEFORE: Text = Text(1615);
+    pub const SPEND_BEFORE: Text = Text(1613);
 
     pub fn spend_before() -> &'static str {
         SPEND_BEFORE.get()
     }
 
     pub fn spend_change(change: &str) -> String {
-        crate::format(Text(1616), &[Arg::Str(change)])
+        crate::format(Text(1614), &[Arg::Str(change)])
     }
 
     pub fn spend_days_since(count: impl Into<Num>) -> String {
-        crate::format(Text(1617), &[Arg::Num(count.into())])
+        crate::format(Text(1615), &[Arg::Num(count.into())])
     }
 
-    pub const SPEND_FOOTER: Text = Text(1618);
+    pub const SPEND_FOOTER: Text = Text(1616);
 
     pub fn spend_footer() -> &'static str {
         SPEND_FOOTER.get()
     }
 
     pub fn spend_intro(days: &str, applied: &str) -> String {
-        crate::format(Text(1619), &[Arg::Str(days), Arg::Str(applied)])
+        crate::format(Text(1617), &[Arg::Str(days), Arg::Str(applied)])
     }
 
-    pub const SPEND_LOADING: Text = Text(1620);
+    pub const SPEND_LOADING: Text = Text(1618);
 
     pub fn spend_loading() -> &'static str {
         SPEND_LOADING.get()
     }
 
-    pub const SPEND_MONTH: Text = Text(1621);
+    pub const SPEND_MONTH: Text = Text(1619);
 
     pub fn spend_month() -> &'static str {
         SPEND_MONTH.get()
     }
 
     pub fn spend_no_price(tokens: &str) -> String {
-        crate::format(Text(1622), &[Arg::Str(tokens)])
+        crate::format(Text(1620), &[Arg::Str(tokens)])
     }
 
-    pub const SPEND_NO_USAGE: Text = Text(1623);
+    pub const SPEND_NO_USAGE: Text = Text(1621);
 
     pub fn spend_no_usage() -> &'static str {
         SPEND_NO_USAGE.get()
     }
 
-    pub const SPEND_NOT_APPLIED: Text = Text(1624);
+    pub const SPEND_NOT_APPLIED: Text = Text(1622);
 
     pub fn spend_not_applied() -> &'static str {
         SPEND_NOT_APPLIED.get()
     }
 
     pub fn spend_per_day(amount: &str) -> String {
-        crate::format(Text(1625), &[Arg::Str(amount)])
+        crate::format(Text(1623), &[Arg::Str(amount)])
     }
 
     pub fn spend_range(from: &str, to: &str) -> String {
-        crate::format(Text(1626), &[Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1624), &[Arg::Str(from), Arg::Str(to)])
     }
 
-    pub const SPEND_TITLE: Text = Text(1627);
+    pub const SPEND_TITLE: Text = Text(1625);
 
     pub fn spend_title() -> &'static str {
         SPEND_TITLE.get()
     }
 
     pub fn spend_total(amount: &str) -> String {
-        crate::format(Text(1628), &[Arg::Str(amount)])
+        crate::format(Text(1626), &[Arg::Str(amount)])
     }
 
     pub fn spend_unpriced(tokens: &str) -> String {
-        crate::format(Text(1629), &[Arg::Str(tokens)])
+        crate::format(Text(1627), &[Arg::Str(tokens)])
     }
 
-    pub const SPEND_WEEK: Text = Text(1630);
+    pub const SPEND_WEEK: Text = Text(1628);
 
     pub fn spend_week() -> &'static str {
         SPEND_WEEK.get()
     }
 
-    pub const TAB_CACHE: Text = Text(1631);
+    pub const TAB_CACHE: Text = Text(1629);
 
     pub fn tab_cache() -> &'static str {
         TAB_CACHE.get()
     }
 
-    pub const TAB_CHECK: Text = Text(1632);
+    pub const TAB_CHECK: Text = Text(1630);
 
     pub fn tab_check() -> &'static str {
         TAB_CHECK.get()
     }
 
-    pub const TAB_ROLES: Text = Text(1633);
+    pub const TAB_ROLES: Text = Text(1631);
 
     pub fn tab_roles() -> &'static str {
         TAB_ROLES.get()
     }
 
-    pub const TAB_SPEND: Text = Text(1634);
+    pub const TAB_SPEND: Text = Text(1632);
 
     pub fn tab_spend() -> &'static str {
         TAB_SPEND.get()
     }
 
-    pub const TOOL_FOUND: Text = Text(1635);
+    pub const TOOL_FOUND: Text = Text(1633);
 
     pub fn tool_found() -> &'static str {
         TOOL_FOUND.get()
     }
 
-    pub const TOOL_MISSING: Text = Text(1636);
+    pub const TOOL_MISSING: Text = Text(1634);
 
     pub fn tool_missing() -> &'static str {
         TOOL_MISSING.get()
     }
 
-    pub const TOOL_OFF: Text = Text(1637);
+    pub const TOOL_OFF: Text = Text(1635);
 
     pub fn tool_off() -> &'static str {
         TOOL_OFF.get()
     }
 
-    pub const TOOL_SKIPPED: Text = Text(1638);
+    pub const TOOL_SKIPPED: Text = Text(1636);
 
     pub fn tool_skipped() -> &'static str {
         TOOL_SKIPPED.get()
     }
 
-    pub const TOOL_UNKNOWN_VERSION: Text = Text(1639);
+    pub const TOOL_UNKNOWN_VERSION: Text = Text(1637);
 
     pub fn tool_unknown_version() -> &'static str {
         TOOL_UNKNOWN_VERSION.get()
     }
 
-    pub const TTL_FIVE_MINUTES: Text = Text(1640);
+    pub const TTL_FIVE_MINUTES: Text = Text(1638);
 
     pub fn ttl_five_minutes() -> &'static str {
         TTL_FIVE_MINUTES.get()
     }
 
-    pub const TTL_ONE_HOUR: Text = Text(1641);
+    pub const TTL_ONE_HOUR: Text = Text(1639);
 
     pub fn ttl_one_hour() -> &'static str {
         TTL_ONE_HOUR.get()
     }
 
     pub fn ttl_other(text: &str) -> String {
-        crate::format(Text(1642), &[Arg::Str(text)])
+        crate::format(Text(1640), &[Arg::Str(text)])
     }
 
-    pub const UNDO: Text = Text(1643);
+    pub const UNDO: Text = Text(1641);
 
     pub fn undo() -> &'static str {
         UNDO.get()
     }
 
-    pub const UNDO_BACKUP_MISSING: Text = Text(1644);
+    pub const UNDO_BACKUP_MISSING: Text = Text(1642);
 
     pub fn undo_backup_missing() -> &'static str {
         UNDO_BACKUP_MISSING.get()
     }
 
-    pub const UNDO_CHANGED_SINCE: Text = Text(1645);
+    pub const UNDO_CHANGED_SINCE: Text = Text(1643);
 
     pub fn undo_changed_since() -> &'static str {
         UNDO_CHANGED_SINCE.get()
     }
 
-    pub const UNDO_KEPT: Text = Text(1646);
+    pub const UNDO_KEPT: Text = Text(1644);
 
     pub fn undo_kept() -> &'static str {
         UNDO_KEPT.get()
     }
 
-    pub const UNDO_NEVER_APPLIED: Text = Text(1647);
+    pub const UNDO_NEVER_APPLIED: Text = Text(1645);
 
     pub fn undo_never_applied() -> &'static str {
         UNDO_NEVER_APPLIED.get()
     }
 
-    pub const UNDO_RE_CREATED: Text = Text(1648);
+    pub const UNDO_RE_CREATED: Text = Text(1646);
 
     pub fn undo_re_created() -> &'static str {
         UNDO_RE_CREATED.get()
     }
 
-    pub const UNDO_TITLE: Text = Text(1649);
+    pub const UNDO_TITLE: Text = Text(1647);
 
     pub fn undo_title() -> &'static str {
         UNDO_TITLE.get()
     }
 
-    pub const UNDONE_CLEAN: Text = Text(1650);
+    pub const UNDONE_CLEAN: Text = Text(1648);
 
     pub fn undone_clean() -> &'static str {
         UNDONE_CLEAN.get()
     }
 
     pub fn undone_conflicts(count: impl Into<Num>) -> String {
-        crate::format(Text(1651), &[Arg::Num(count.into())])
+        crate::format(Text(1649), &[Arg::Num(count.into())])
     }
 
-    pub const UNREADABLE: Text = Text(1652);
+    pub const UNREADABLE: Text = Text(1650);
 
     pub fn unreadable() -> &'static str {
         UNREADABLE.get()
     }
 
-    pub const WHY_ALIAS_SET: Text = Text(1653);
+    pub const WHY_ALIAS_SET: Text = Text(1651);
 
     pub fn why_alias_set() -> &'static str {
         WHY_ALIAS_SET.get()
     }
 
-    pub const WHY_CHANGED_SINCE: Text = Text(1654);
+    pub const WHY_CHANGED_SINCE: Text = Text(1652);
 
     pub fn why_changed_since() -> &'static str {
         WHY_CHANGED_SINCE.get()
     }
 
-    pub const WHY_CODEX_REJECTS: Text = Text(1655);
+    pub const WHY_CODEX_REJECTS: Text = Text(1653);
 
     pub fn why_codex_rejects() -> &'static str {
         WHY_CODEX_REJECTS.get()
     }
 
-    pub const WHY_DUPLICATE_ID: Text = Text(1656);
+    pub const WHY_DUPLICATE_ID: Text = Text(1654);
 
     pub fn why_duplicate_id() -> &'static str {
         WHY_DUPLICATE_ID.get()
     }
 
-    pub const WHY_EDITED: Text = Text(1657);
+    pub const WHY_EDITED: Text = Text(1655);
 
     pub fn why_edited() -> &'static str {
         WHY_EDITED.get()
     }
 
     pub fn why_for_key(key: &str, why: &str) -> String {
-        crate::format(Text(1658), &[Arg::Str(key), Arg::Str(why)])
+        crate::format(Text(1656), &[Arg::Str(key), Arg::Str(why)])
     }
 
-    pub const WHY_KEPT: Text = Text(1659);
+    pub const WHY_KEPT: Text = Text(1657);
 
     pub fn why_kept() -> &'static str {
         WHY_KEPT.get()
     }
 
-    pub const WHY_REPLACEMENT_SKIPPED: Text = Text(1660);
+    pub const WHY_REPLACEMENT_SKIPPED: Text = Text(1658);
 
     pub fn why_replacement_skipped() -> &'static str {
         WHY_REPLACEMENT_SKIPPED.get()
     }
 
-    pub const WHY_TOML_LAYOUT: Text = Text(1661);
+    pub const WHY_TOML_LAYOUT: Text = Text(1659);
 
     pub fn why_toml_layout() -> &'static str {
         WHY_TOML_LAYOUT.get()
     }
 
     pub fn written_backup(path: &str) -> String {
-        crate::format(Text(1662), &[Arg::Str(path)])
+        crate::format(Text(1660), &[Arg::Str(path)])
     }
 
-    pub const WRITTEN_DONE: Text = Text(1663);
+    pub const WRITTEN_DONE: Text = Text(1661);
 
     pub fn written_done() -> &'static str {
         WRITTEN_DONE.get()
     }
 
-    pub const WRITTEN_FAILED: Text = Text(1664);
+    pub const WRITTEN_FAILED: Text = Text(1662);
 
     pub fn written_failed() -> &'static str {
         WRITTEN_FAILED.get()
     }
 
-    pub const WRITTEN_TITLE: Text = Text(1665);
+    pub const WRITTEN_TITLE: Text = Text(1663);
 
     pub fn written_title() -> &'static str {
         WRITTEN_TITLE.get()
@@ -8951,405 +8939,405 @@ pub mod costs {
 pub mod inbox {
     use crate::{Arg, Num, Text};
 
-    pub const BANNER_ALREADY_ENDED: Text = Text(1666);
+    pub const BANNER_ALREADY_ENDED: Text = Text(1664);
 
     pub fn banner_already_ended() -> &'static str {
         BANNER_ALREADY_ENDED.get()
     }
 
     pub fn banner_expired_title(title: &str) -> String {
-        crate::format(Text(1667), &[Arg::Str(title)])
+        crate::format(Text(1665), &[Arg::Str(title)])
     }
 
     pub fn banner_last_call_title(title: &str) -> String {
-        crate::format(Text(1668), &[Arg::Str(title)])
+        crate::format(Text(1666), &[Arg::Str(title)])
     }
 
     pub fn banner_pulse_body(waited: &str) -> String {
-        crate::format(Text(1669), &[Arg::Str(waited)])
+        crate::format(Text(1667), &[Arg::Str(waited)])
     }
 
     pub fn banner_stronger_title(who: &str, waited: &str) -> String {
-        crate::format(Text(1670), &[Arg::Str(who), Arg::Str(waited)])
+        crate::format(Text(1668), &[Arg::Str(who), Arg::Str(waited)])
     }
 
-    pub const BANNER_WHO_ALONE: Text = Text(1671);
+    pub const BANNER_WHO_ALONE: Text = Text(1669);
 
     pub fn banner_who_alone() -> &'static str {
         BANNER_WHO_ALONE.get()
     }
 
     pub fn blocking_count(count: impl Into<Num>) -> String {
-        crate::format(Text(1672), &[Arg::Num(count.into())])
+        crate::format(Text(1670), &[Arg::Num(count.into())])
     }
 
-    pub const BLOCKING_HINT: Text = Text(1673);
+    pub const BLOCKING_HINT: Text = Text(1671);
 
     pub fn blocking_hint() -> &'static str {
         BLOCKING_HINT.get()
     }
 
-    pub const BLOCKING_TITLE: Text = Text(1674);
+    pub const BLOCKING_TITLE: Text = Text(1672);
 
     pub fn blocking_title() -> &'static str {
         BLOCKING_TITLE.get()
     }
 
-    pub const BOTS_LIMIT_DETAIL: Text = Text(1675);
+    pub const BOTS_LIMIT_DETAIL: Text = Text(1673);
 
     pub fn bots_limit_detail() -> &'static str {
         BOTS_LIMIT_DETAIL.get()
     }
 
     pub fn bots_limit_title(tool: &str) -> String {
-        crate::format(Text(1676), &[Arg::Str(tool)])
+        crate::format(Text(1674), &[Arg::Str(tool)])
     }
 
-    pub const BOTS_TOOL_OTHER: Text = Text(1677);
+    pub const BOTS_TOOL_OTHER: Text = Text(1675);
 
     pub fn bots_tool_other() -> &'static str {
         BOTS_TOOL_OTHER.get()
     }
 
-    pub const BOTS_UNREADABLE_DETAIL: Text = Text(1678);
+    pub const BOTS_UNREADABLE_DETAIL: Text = Text(1676);
 
     pub fn bots_unreadable_detail() -> &'static str {
         BOTS_UNREADABLE_DETAIL.get()
     }
 
     pub fn bots_unreadable_title(tool: &str) -> String {
-        crate::format(Text(1679), &[Arg::Str(tool)])
+        crate::format(Text(1677), &[Arg::Str(tool)])
     }
 
-    pub const BY_MAC: Text = Text(1680);
+    pub const BY_MAC: Text = Text(1678);
 
     pub fn by_mac() -> &'static str {
         BY_MAC.get()
     }
 
-    pub const BY_PHONE: Text = Text(1681);
+    pub const BY_PHONE: Text = Text(1679);
 
     pub fn by_phone() -> &'static str {
         BY_PHONE.get()
     }
 
-    pub const CALM_BODY: Text = Text(1682);
+    pub const CALM_BODY: Text = Text(1680);
 
     pub fn calm_body() -> &'static str {
         CALM_BODY.get()
     }
 
-    pub const CALM_TITLE: Text = Text(1683);
+    pub const CALM_TITLE: Text = Text(1681);
 
     pub fn calm_title() -> &'static str {
         CALM_TITLE.get()
     }
 
     pub fn change_count(count: &str, max: &str) -> String {
-        crate::format(Text(1684), &[Arg::Str(count), Arg::Str(max)])
+        crate::format(Text(1682), &[Arg::Str(count), Arg::Str(max)])
     }
 
-    pub const CHANGE_HINT: Text = Text(1685);
+    pub const CHANGE_HINT: Text = Text(1683);
 
     pub fn change_hint() -> &'static str {
         CHANGE_HINT.get()
     }
 
     pub fn chip_session(session: &str, branch: &str) -> String {
-        crate::format(Text(1686), &[Arg::Str(session), Arg::Str(branch)])
+        crate::format(Text(1684), &[Arg::Str(session), Arg::Str(branch)])
     }
 
-    pub const CLEAR: Text = Text(1687);
+    pub const CLEAR: Text = Text(1685);
 
     pub fn clear() -> &'static str {
         CLEAR.get()
     }
 
-    pub const DECIDED_ANSWERED: Text = Text(1688);
+    pub const DECIDED_ANSWERED: Text = Text(1686);
 
     pub fn decided_answered() -> &'static str {
         DECIDED_ANSWERED.get()
     }
 
-    pub const DECIDED_CANCELLED: Text = Text(1689);
+    pub const DECIDED_CANCELLED: Text = Text(1687);
 
     pub fn decided_cancelled() -> &'static str {
         DECIDED_CANCELLED.get()
     }
 
-    pub const DECIDED_CONTINUED: Text = Text(1690);
+    pub const DECIDED_CONTINUED: Text = Text(1688);
 
     pub fn decided_continued() -> &'static str {
         DECIDED_CONTINUED.get()
     }
 
-    pub const DECIDED_CONTINUED_HERE: Text = Text(1691);
+    pub const DECIDED_CONTINUED_HERE: Text = Text(1689);
 
     pub fn decided_continued_here() -> &'static str {
         DECIDED_CONTINUED_HERE.get()
     }
 
-    pub const DECIDED_DISCARDED: Text = Text(1692);
+    pub const DECIDED_DISCARDED: Text = Text(1690);
 
     pub fn decided_discarded() -> &'static str {
         DECIDED_DISCARDED.get()
     }
 
-    pub const DECIDED_DONE: Text = Text(1693);
+    pub const DECIDED_DONE: Text = Text(1691);
 
     pub fn decided_done() -> &'static str {
         DECIDED_DONE.get()
     }
 
-    pub const DECIDED_EXPIRED: Text = Text(1694);
+    pub const DECIDED_EXPIRED: Text = Text(1692);
 
     pub fn decided_expired() -> &'static str {
         DECIDED_EXPIRED.get()
     }
 
-    pub const DECIDED_KEPT: Text = Text(1695);
+    pub const DECIDED_KEPT: Text = Text(1693);
 
     pub fn decided_kept() -> &'static str {
         DECIDED_KEPT.get()
     }
 
-    pub const DECIDED_KEPT_WAITING: Text = Text(1696);
+    pub const DECIDED_KEPT_WAITING: Text = Text(1694);
 
     pub fn decided_kept_waiting() -> &'static str {
         DECIDED_KEPT_WAITING.get()
     }
 
-    pub const DECIDED_MOVED: Text = Text(1697);
+    pub const DECIDED_MOVED: Text = Text(1695);
 
     pub fn decided_moved() -> &'static str {
         DECIDED_MOVED.get()
     }
 
-    pub const DECIDED_SAVED: Text = Text(1698);
+    pub const DECIDED_SAVED: Text = Text(1696);
 
     pub fn decided_saved() -> &'static str {
         DECIDED_SAVED.get()
     }
 
-    pub const DECIDED_SENT: Text = Text(1699);
+    pub const DECIDED_SENT: Text = Text(1697);
 
     pub fn decided_sent() -> &'static str {
         DECIDED_SENT.get()
     }
 
-    pub const DECIDED_STOPPED: Text = Text(1700);
+    pub const DECIDED_STOPPED: Text = Text(1698);
 
     pub fn decided_stopped() -> &'static str {
         DECIDED_STOPPED.get()
     }
 
-    pub const DECIDED_TAKEN_BACK: Text = Text(1701);
+    pub const DECIDED_TAKEN_BACK: Text = Text(1699);
 
     pub fn decided_taken_back() -> &'static str {
         DECIDED_TAKEN_BACK.get()
     }
 
-    pub const DECIDED_WAITING: Text = Text(1702);
+    pub const DECIDED_WAITING: Text = Text(1700);
 
     pub fn decided_waiting() -> &'static str {
         DECIDED_WAITING.get()
     }
 
-    pub const DECIDED_WITHDRAWN: Text = Text(1703);
+    pub const DECIDED_WITHDRAWN: Text = Text(1701);
 
     pub fn decided_withdrawn() -> &'static str {
         DECIDED_WITHDRAWN.get()
     }
 
-    pub const EMPTY_DIDNT_WORK: Text = Text(1704);
+    pub const EMPTY_DIDNT_WORK: Text = Text(1702);
 
     pub fn empty_didnt_work() -> &'static str {
         EMPTY_DIDNT_WORK.get()
     }
 
-    pub const EMPTY_DONE: Text = Text(1705);
+    pub const EMPTY_DONE: Text = Text(1703);
 
     pub fn empty_done() -> &'static str {
         EMPTY_DONE.get()
     }
 
-    pub const EMPTY_INFO: Text = Text(1706);
+    pub const EMPTY_INFO: Text = Text(1704);
 
     pub fn empty_info() -> &'static str {
         EMPTY_INFO.get()
     }
 
-    pub const EMPTY_RUNNING: Text = Text(1707);
+    pub const EMPTY_RUNNING: Text = Text(1705);
 
     pub fn empty_running() -> &'static str {
         EMPTY_RUNNING.get()
     }
 
-    pub const EMPTY_WAITING: Text = Text(1708);
+    pub const EMPTY_WAITING: Text = Text(1706);
 
     pub fn empty_waiting() -> &'static str {
         EMPTY_WAITING.get()
     }
 
-    pub const KEYS_HINT: Text = Text(1709);
+    pub const KEYS_HINT: Text = Text(1707);
 
     pub fn keys_hint() -> &'static str {
         KEYS_HINT.get()
     }
 
     pub fn last_answer(title: &str, result: &str, ago: &str) -> String {
-        crate::format(Text(1710), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
+        crate::format(Text(1708), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
     }
 
-    pub const MACHINES_HINT: Text = Text(1711);
+    pub const MACHINES_HINT: Text = Text(1709);
 
     pub fn machines_hint() -> &'static str {
         MACHINES_HINT.get()
     }
 
-    pub const NO_CHANNEL: Text = Text(1712);
+    pub const NO_CHANNEL: Text = Text(1710);
 
     pub fn no_channel() -> &'static str {
         NO_CHANNEL.get()
     }
 
-    pub const OPEN_CARD: Text = Text(1713);
+    pub const OPEN_CARD: Text = Text(1711);
 
     pub fn open_card() -> &'static str {
         OPEN_CARD.get()
     }
 
-    pub const PILL_APPLIED: Text = Text(1714);
+    pub const PILL_APPLIED: Text = Text(1712);
 
     pub fn pill_applied() -> &'static str {
         PILL_APPLIED.get()
     }
 
-    pub const PILL_APPLYING: Text = Text(1715);
+    pub const PILL_APPLYING: Text = Text(1713);
 
     pub fn pill_applying() -> &'static str {
         PILL_APPLYING.get()
     }
 
     pub fn pill_ends_in(left: &str) -> String {
-        crate::format(Text(1716), &[Arg::Str(left)])
+        crate::format(Text(1714), &[Arg::Str(left)])
     }
 
-    pub const PILL_FAILED: Text = Text(1717);
+    pub const PILL_FAILED: Text = Text(1715);
 
     pub fn pill_failed() -> &'static str {
         PILL_FAILED.get()
     }
 
     pub fn pill_failed_why(why: &str) -> String {
-        crate::format(Text(1718), &[Arg::Str(why)])
+        crate::format(Text(1716), &[Arg::Str(why)])
     }
 
-    pub const PILL_NO_END: Text = Text(1719);
+    pub const PILL_NO_END: Text = Text(1717);
 
     pub fn pill_no_end() -> &'static str {
         PILL_NO_END.get()
     }
 
-    pub const PILL_SENT_BACK: Text = Text(1720);
+    pub const PILL_SENT_BACK: Text = Text(1718);
 
     pub fn pill_sent_back() -> &'static str {
         PILL_SENT_BACK.get()
     }
 
-    pub const PILL_WITHDRAWN: Text = Text(1721);
+    pub const PILL_WITHDRAWN: Text = Text(1719);
 
     pub fn pill_withdrawn() -> &'static str {
         PILL_WITHDRAWN.get()
     }
 
-    pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(1722);
+    pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(1720);
 
     pub fn question_answered_in_chat() -> &'static str {
         QUESTION_ANSWERED_IN_CHAT.get()
     }
 
     pub fn question_answered_with(by: &str, answer: &str) -> String {
-        crate::format(Text(1723), &[Arg::Str(by), Arg::Str(answer)])
+        crate::format(Text(1721), &[Arg::Str(by), Arg::Str(answer)])
     }
 
-    pub const QUESTION_BY_MAIN: Text = Text(1724);
+    pub const QUESTION_BY_MAIN: Text = Text(1722);
 
     pub fn question_by_main() -> &'static str {
         QUESTION_BY_MAIN.get()
     }
 
-    pub const QUESTION_DISMISSED: Text = Text(1725);
+    pub const QUESTION_DISMISSED: Text = Text(1723);
 
     pub fn question_dismissed() -> &'static str {
         QUESTION_DISMISSED.get()
     }
 
     pub fn sent_back_note(note: &str) -> String {
-        crate::format(Text(1726), &[Arg::Str(note)])
+        crate::format(Text(1724), &[Arg::Str(note)])
     }
 
     pub fn stopped_for(age: &str) -> String {
-        crate::format(Text(1727), &[Arg::Str(age)])
+        crate::format(Text(1725), &[Arg::Str(age)])
     }
 
-    pub const TAB_DIDNT_WORK: Text = Text(1728);
+    pub const TAB_DIDNT_WORK: Text = Text(1726);
 
     pub fn tab_didnt_work() -> &'static str {
         TAB_DIDNT_WORK.get()
     }
 
-    pub const TAB_DONE: Text = Text(1729);
+    pub const TAB_DONE: Text = Text(1727);
 
     pub fn tab_done() -> &'static str {
         TAB_DONE.get()
     }
 
-    pub const TAB_INFO: Text = Text(1730);
+    pub const TAB_INFO: Text = Text(1728);
 
     pub fn tab_info() -> &'static str {
         TAB_INFO.get()
     }
 
-    pub const TAB_RUNNING: Text = Text(1731);
+    pub const TAB_RUNNING: Text = Text(1729);
 
     pub fn tab_running() -> &'static str {
         TAB_RUNNING.get()
     }
 
-    pub const TAB_WAITING: Text = Text(1732);
+    pub const TAB_WAITING: Text = Text(1730);
 
     pub fn tab_waiting() -> &'static str {
         TAB_WAITING.get()
     }
 
-    pub const TITLE: Text = Text(1733);
+    pub const TITLE: Text = Text(1731);
 
     pub fn title() -> &'static str {
         TITLE.get()
     }
 
-    pub const WORKER_SWITCH_GONE: Text = Text(1734);
+    pub const WORKER_SWITCH_GONE: Text = Text(1732);
 
     pub fn worker_switch_gone() -> &'static str {
         WORKER_SWITCH_GONE.get()
     }
 
     pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-        crate::format(Text(1735), &[Arg::Str(switch), Arg::Str(machine)])
+        crate::format(Text(1733), &[Arg::Str(switch), Arg::Str(machine)])
     }
 }
 
 pub mod item {
     use crate::Text;
 
-    pub const EXPIRED: Text = Text(1736);
+    pub const EXPIRED: Text = Text(1734);
 
     pub fn expired() -> &'static str {
         EXPIRED.get()
     }
 
-    pub const WITHDRAWN: Text = Text(1737);
+    pub const WITHDRAWN: Text = Text(1735);
 
     pub fn withdrawn() -> &'static str {
         WITHDRAWN.get()
@@ -9359,7 +9347,7 @@ pub mod item {
 pub mod language {
     use crate::Text;
 
-    pub const NAME: Text = Text(1738);
+    pub const NAME: Text = Text(1736);
 
     pub fn name() -> &'static str {
         NAME.get()
@@ -9370,591 +9358,591 @@ pub mod notch {
     use crate::{Arg, Num, Text};
 
     pub fn age_days(n: impl Into<Num>) -> String {
-        crate::format(Text(1739), &[Arg::Num(n.into())])
+        crate::format(Text(1737), &[Arg::Num(n.into())])
     }
 
     pub fn age_hours(n: impl Into<Num>) -> String {
-        crate::format(Text(1740), &[Arg::Num(n.into())])
+        crate::format(Text(1738), &[Arg::Num(n.into())])
     }
 
     pub fn age_minutes(n: impl Into<Num>) -> String {
-        crate::format(Text(1741), &[Arg::Num(n.into())])
+        crate::format(Text(1739), &[Arg::Num(n.into())])
     }
 
-    pub const AGE_NOW: Text = Text(1742);
+    pub const AGE_NOW: Text = Text(1740);
 
     pub fn age_now() -> &'static str {
         AGE_NOW.get()
     }
 
-    pub const ANSWER_OFF: Text = Text(1743);
+    pub const ANSWER_OFF: Text = Text(1741);
 
     pub fn answer_off() -> &'static str {
         ANSWER_OFF.get()
     }
 
-    pub const ASK_QUESTION: Text = Text(1744);
+    pub const ASK_QUESTION: Text = Text(1742);
 
     pub fn ask_question() -> &'static str {
         ASK_QUESTION.get()
     }
 
     pub fn asks(question: &str) -> String {
-        crate::format(Text(1745), &[Arg::Str(question)])
+        crate::format(Text(1743), &[Arg::Str(question)])
     }
 
-    pub const BACKDROP_PROMPT: Text = Text(1746);
+    pub const BACKDROP_PROMPT: Text = Text(1744);
 
     pub fn backdrop_prompt() -> &'static str {
         BACKDROP_PROMPT.get()
     }
 
-    pub const BACKDROP_TERMINAL: Text = Text(1747);
+    pub const BACKDROP_TERMINAL: Text = Text(1745);
 
     pub fn backdrop_terminal() -> &'static str {
         BACKDROP_TERMINAL.get()
     }
 
-    pub const BACKDROP_TITLE: Text = Text(1748);
+    pub const BACKDROP_TITLE: Text = Text(1746);
 
     pub fn backdrop_title() -> &'static str {
         BACKDROP_TITLE.get()
     }
 
-    pub const BLOCKING_ANSWERED: Text = Text(1749);
+    pub const BLOCKING_ANSWERED: Text = Text(1747);
 
     pub fn blocking_answered() -> &'static str {
         BLOCKING_ANSWERED.get()
     }
 
     pub fn blocking_button_for(action: &str, title: &str) -> String {
-        crate::format(Text(1750), &[Arg::Str(action), Arg::Str(title)])
+        crate::format(Text(1748), &[Arg::Str(action), Arg::Str(title)])
     }
 
     pub fn blocking_ends_in(time: &str) -> String {
-        crate::format(Text(1751), &[Arg::Str(time)])
+        crate::format(Text(1749), &[Arg::Str(time)])
     }
 
-    pub const BLOCKING_ENDS_SOON: Text = Text(1752);
+    pub const BLOCKING_ENDS_SOON: Text = Text(1750);
 
     pub fn blocking_ends_soon() -> &'static str {
         BLOCKING_ENDS_SOON.get()
     }
 
-    pub const BLOCKING_EXPIRED: Text = Text(1753);
+    pub const BLOCKING_EXPIRED: Text = Text(1751);
 
     pub fn blocking_expired() -> &'static str {
         BLOCKING_EXPIRED.get()
     }
 
-    pub const BLOCKING_LEFT: Text = Text(1754);
+    pub const BLOCKING_LEFT: Text = Text(1752);
 
     pub fn blocking_left() -> &'static str {
         BLOCKING_LEFT.get()
     }
 
-    pub const BLOCKING_NEXT: Text = Text(1755);
+    pub const BLOCKING_NEXT: Text = Text(1753);
 
     pub fn blocking_next() -> &'static str {
         BLOCKING_NEXT.get()
     }
 
-    pub const BLOCKING_NOTE_KEPT: Text = Text(1756);
+    pub const BLOCKING_NOTE_KEPT: Text = Text(1754);
 
     pub fn blocking_note_kept() -> &'static str {
         BLOCKING_NOTE_KEPT.get()
     }
 
-    pub const BLOCKING_PART: Text = Text(1757);
+    pub const BLOCKING_PART: Text = Text(1755);
 
     pub fn blocking_part() -> &'static str {
         BLOCKING_PART.get()
     }
 
-    pub const BLOCKING_PREVIOUS: Text = Text(1758);
+    pub const BLOCKING_PREVIOUS: Text = Text(1756);
 
     pub fn blocking_previous() -> &'static str {
         BLOCKING_PREVIOUS.get()
     }
 
     pub fn blocking_step(n: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(1759), &[Arg::Num(n.into()), Arg::Num(total.into())])
+        crate::format(Text(1757), &[Arg::Num(n.into()), Arg::Num(total.into())])
     }
 
     pub fn blocking_stepper_label(label: &str, step: &str) -> String {
-        crate::format(Text(1760), &[Arg::Str(label), Arg::Str(step)])
+        crate::format(Text(1758), &[Arg::Str(label), Arg::Str(step)])
     }
 
     pub fn blocking_stopped(time: &str) -> String {
-        crate::format(Text(1761), &[Arg::Str(time)])
+        crate::format(Text(1759), &[Arg::Str(time)])
     }
 
-    pub const BLOCKING_TITLE: Text = Text(1762);
+    pub const BLOCKING_TITLE: Text = Text(1760);
 
     pub fn blocking_title() -> &'static str {
         BLOCKING_TITLE.get()
     }
 
     pub fn blocking_title_count(n: impl Into<Num>) -> String {
-        crate::format(Text(1763), &[Arg::Num(n.into())])
+        crate::format(Text(1761), &[Arg::Num(n.into())])
     }
 
     pub fn blocking_who(who: &str) -> String {
-        crate::format(Text(1764), &[Arg::Str(who)])
+        crate::format(Text(1762), &[Arg::Str(who)])
     }
 
-    pub const CLAUDE_ASKS: Text = Text(1765);
+    pub const CLAUDE_ASKS: Text = Text(1763);
 
     pub fn claude_asks() -> &'static str {
         CLAUDE_ASKS.get()
     }
 
     pub fn detail_sub(label: &str, host: &str, age: &str) -> String {
-        crate::format(Text(1766), &[Arg::Str(label), Arg::Str(host), Arg::Str(age)])
+        crate::format(Text(1764), &[Arg::Str(label), Arg::Str(host), Arg::Str(age)])
     }
 
-    pub const EMPTY_COMPLETED: Text = Text(1767);
+    pub const EMPTY_COMPLETED: Text = Text(1765);
 
     pub fn empty_completed() -> &'static str {
         EMPTY_COMPLETED.get()
     }
 
-    pub const EMPTY_INPUT: Text = Text(1768);
+    pub const EMPTY_INPUT: Text = Text(1766);
 
     pub fn empty_input() -> &'static str {
         EMPTY_INPUT.get()
     }
 
-    pub const EMPTY_NO_AGENTS: Text = Text(1769);
+    pub const EMPTY_NO_AGENTS: Text = Text(1767);
 
     pub fn empty_no_agents() -> &'static str {
         EMPTY_NO_AGENTS.get()
     }
 
-    pub const EMPTY_WORKING: Text = Text(1770);
+    pub const EMPTY_WORKING: Text = Text(1768);
 
     pub fn empty_working() -> &'static str {
         EMPTY_WORKING.get()
     }
 
-    pub const EXITED: Text = Text(1771);
+    pub const EXITED: Text = Text(1769);
 
     pub fn exited() -> &'static str {
         EXITED.get()
     }
 
-    pub const HOST_BACKGROUND: Text = Text(1772);
+    pub const HOST_BACKGROUND: Text = Text(1770);
 
     pub fn host_background() -> &'static str {
         HOST_BACKGROUND.get()
     }
 
-    pub const MESSAGE_NEEDS_YOU: Text = Text(1773);
+    pub const MESSAGE_NEEDS_YOU: Text = Text(1771);
 
     pub fn message_needs_you() -> &'static str {
         MESSAGE_NEEDS_YOU.get()
     }
 
-    pub const NEEDS_INPUT: Text = Text(1774);
+    pub const NEEDS_INPUT: Text = Text(1772);
 
     pub fn needs_input() -> &'static str {
         NEEDS_INPUT.get()
     }
 
-    pub const NEXT: Text = Text(1775);
+    pub const NEXT: Text = Text(1773);
 
     pub fn next() -> &'static str {
         NEXT.get()
     }
 
-    pub const NO_MESSAGES: Text = Text(1776);
+    pub const NO_MESSAGES: Text = Text(1774);
 
     pub fn no_messages() -> &'static str {
         NO_MESSAGES.get()
     }
 
-    pub const OPEN: Text = Text(1777);
+    pub const OPEN: Text = Text(1775);
 
     pub fn open() -> &'static str {
         OPEN.get()
     }
 
-    pub const PICK_ANY: Text = Text(1778);
+    pub const PICK_ANY: Text = Text(1776);
 
     pub fn pick_any() -> &'static str {
         PICK_ANY.get()
     }
 
     pub fn question_step(n: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(1779), &[Arg::Num(n.into()), Arg::Num(total.into())])
+        crate::format(Text(1777), &[Arg::Num(n.into()), Arg::Num(total.into())])
     }
 
     pub fn question_tab(n: impl Into<Num>) -> String {
-        crate::format(Text(1780), &[Arg::Num(n.into())])
+        crate::format(Text(1778), &[Arg::Num(n.into())])
     }
 
-    pub const READ_ONLY: Text = Text(1781);
+    pub const READ_ONLY: Text = Text(1779);
 
     pub fn read_only() -> &'static str {
         READ_ONLY.get()
     }
 
     pub fn row_host(host: &str, age: &str) -> String {
-        crate::format(Text(1782), &[Arg::Str(host), Arg::Str(age)])
+        crate::format(Text(1780), &[Arg::Str(host), Arg::Str(age)])
     }
 
-    pub const SUBMIT: Text = Text(1783);
+    pub const SUBMIT: Text = Text(1781);
 
     pub fn submit() -> &'static str {
         SUBMIT.get()
     }
 
-    pub const TAB_DONE: Text = Text(1784);
+    pub const TAB_DONE: Text = Text(1782);
 
     pub fn tab_done() -> &'static str {
         TAB_DONE.get()
     }
 
-    pub const TAB_INPUT: Text = Text(1785);
+    pub const TAB_INPUT: Text = Text(1783);
 
     pub fn tab_input() -> &'static str {
         TAB_INPUT.get()
     }
 
-    pub const TAB_WORKING: Text = Text(1786);
+    pub const TAB_WORKING: Text = Text(1784);
 
     pub fn tab_working() -> &'static str {
         TAB_WORKING.get()
     }
 
-    pub const THINKING: Text = Text(1787);
+    pub const THINKING: Text = Text(1785);
 
     pub fn thinking() -> &'static str {
         THINKING.get()
     }
 
-    pub const TYPE_ELSE: Text = Text(1788);
+    pub const TYPE_ELSE: Text = Text(1786);
 
     pub fn type_else() -> &'static str {
         TYPE_ELSE.get()
     }
 
     pub fn wants_to_use(tool: &str, summary: &str) -> String {
-        crate::format(Text(1789), &[Arg::Str(tool), Arg::Str(summary)])
+        crate::format(Text(1787), &[Arg::Str(tool), Arg::Str(summary)])
     }
 
     pub fn you(prompt: &str) -> String {
-        crate::format(Text(1790), &[Arg::Str(prompt)])
+        crate::format(Text(1788), &[Arg::Str(prompt)])
     }
 }
 
 pub mod organizations {
     use crate::{Arg, Num, Text};
 
-    pub const CANCEL: Text = Text(1791);
+    pub const CANCEL: Text = Text(1789);
 
     pub fn cancel() -> &'static str {
         CANCEL.get()
     }
 
-    pub const COLOUR_BLUE: Text = Text(1792);
+    pub const COLOUR_BLUE: Text = Text(1790);
 
     pub fn colour_blue() -> &'static str {
         COLOUR_BLUE.get()
     }
 
-    pub const COLOUR_GREY: Text = Text(1793);
+    pub const COLOUR_GREY: Text = Text(1791);
 
     pub fn colour_grey() -> &'static str {
         COLOUR_GREY.get()
     }
 
-    pub const COLOUR_LIME: Text = Text(1794);
+    pub const COLOUR_LIME: Text = Text(1792);
 
     pub fn colour_lime() -> &'static str {
         COLOUR_LIME.get()
     }
 
-    pub const COLOUR_ORANGE: Text = Text(1795);
+    pub const COLOUR_ORANGE: Text = Text(1793);
 
     pub fn colour_orange() -> &'static str {
         COLOUR_ORANGE.get()
     }
 
-    pub const COLOUR_PINK: Text = Text(1796);
+    pub const COLOUR_PINK: Text = Text(1794);
 
     pub fn colour_pink() -> &'static str {
         COLOUR_PINK.get()
     }
 
-    pub const COLOUR_PURPLE: Text = Text(1797);
+    pub const COLOUR_PURPLE: Text = Text(1795);
 
     pub fn colour_purple() -> &'static str {
         COLOUR_PURPLE.get()
     }
 
-    pub const COLOUR_RED: Text = Text(1798);
+    pub const COLOUR_RED: Text = Text(1796);
 
     pub fn colour_red() -> &'static str {
         COLOUR_RED.get()
     }
 
-    pub const COLOUR_TEAL: Text = Text(1799);
+    pub const COLOUR_TEAL: Text = Text(1797);
 
     pub fn colour_teal() -> &'static str {
         COLOUR_TEAL.get()
     }
 
     pub fn colour_title(name: &str) -> String {
-        crate::format(Text(1800), &[Arg::Str(name)])
+        crate::format(Text(1798), &[Arg::Str(name)])
     }
 
-    pub const COLOUR_YELLOW: Text = Text(1801);
+    pub const COLOUR_YELLOW: Text = Text(1799);
 
     pub fn colour_yellow() -> &'static str {
         COLOUR_YELLOW.get()
     }
 
     pub fn count_accounts(count: impl Into<Num>) -> String {
-        crate::format(Text(1802), &[Arg::Num(count.into())])
+        crate::format(Text(1800), &[Arg::Num(count.into())])
     }
 
     pub fn count_machines(count: impl Into<Num>) -> String {
-        crate::format(Text(1803), &[Arg::Num(count.into())])
+        crate::format(Text(1801), &[Arg::Num(count.into())])
     }
 
     pub fn count_secrets(count: impl Into<Num>) -> String {
-        crate::format(Text(1804), &[Arg::Num(count.into())])
+        crate::format(Text(1802), &[Arg::Num(count.into())])
     }
 
     pub fn counts(accounts: &str, secrets: &str, machines: &str) -> String {
-        crate::format(Text(1805), &[Arg::Str(accounts), Arg::Str(secrets), Arg::Str(machines)])
+        crate::format(Text(1803), &[Arg::Str(accounts), Arg::Str(secrets), Arg::Str(machines)])
     }
 
-    pub const CREATE: Text = Text(1806);
+    pub const CREATE: Text = Text(1804);
 
     pub fn create() -> &'static str {
         CREATE.get()
     }
 
-    pub const DELETE_CONFIRM: Text = Text(1807);
+    pub const DELETE_CONFIRM: Text = Text(1805);
 
     pub fn delete_confirm() -> &'static str {
         DELETE_CONFIRM.get()
     }
 
     pub fn delete_note(name: &str) -> String {
-        crate::format(Text(1808), &[Arg::Str(name)])
+        crate::format(Text(1806), &[Arg::Str(name)])
     }
 
     pub fn delete_title(name: &str) -> String {
-        crate::format(Text(1809), &[Arg::Str(name)])
+        crate::format(Text(1807), &[Arg::Str(name)])
     }
 
-    pub const DETACHED: Text = Text(1810);
+    pub const DETACHED: Text = Text(1808);
 
     pub fn detached() -> &'static str {
         DETACHED.get()
     }
 
     pub fn error_colour(color: &str) -> String {
-        crate::format(Text(1811), &[Arg::Str(color)])
+        crate::format(Text(1809), &[Arg::Str(color)])
     }
 
     pub fn error_failed(why: &str) -> String {
-        crate::format(Text(1812), &[Arg::Str(why)])
+        crate::format(Text(1810), &[Arg::Str(why)])
     }
 
     pub fn error_folder_invalid(folder: &str) -> String {
-        crate::format(Text(1813), &[Arg::Str(folder)])
+        crate::format(Text(1811), &[Arg::Str(folder)])
     }
 
     pub fn error_folder_taken(folder: &str, name: &str) -> String {
-        crate::format(Text(1814), &[Arg::Str(folder), Arg::Str(name)])
+        crate::format(Text(1812), &[Arg::Str(folder), Arg::Str(name)])
     }
 
-    pub const ERROR_GONE: Text = Text(1815);
+    pub const ERROR_GONE: Text = Text(1813);
 
     pub fn error_gone() -> &'static str {
         ERROR_GONE.get()
     }
 
-    pub const ERROR_NAME_EMPTY: Text = Text(1816);
+    pub const ERROR_NAME_EMPTY: Text = Text(1814);
 
     pub fn error_name_empty() -> &'static str {
         ERROR_NAME_EMPTY.get()
     }
 
     pub fn error_name_taken(name: &str) -> String {
-        crate::format(Text(1817), &[Arg::Str(name)])
+        crate::format(Text(1815), &[Arg::Str(name)])
     }
 
     pub fn error_name_too_long(max: &str) -> String {
-        crate::format(Text(1818), &[Arg::Str(max)])
+        crate::format(Text(1816), &[Arg::Str(max)])
     }
 
     pub fn error_not_empty(name: &str, things: &str) -> String {
-        crate::format(Text(1819), &[Arg::Str(name), Arg::Str(things)])
+        crate::format(Text(1817), &[Arg::Str(name), Arg::Str(things)])
     }
 
-    pub const ERROR_PERSONAL: Text = Text(1820);
+    pub const ERROR_PERSONAL: Text = Text(1818);
 
     pub fn error_personal() -> &'static str {
         ERROR_PERSONAL.get()
     }
 
-    pub const FOLDERS_ADD: Text = Text(1821);
+    pub const FOLDERS_ADD: Text = Text(1819);
 
     pub fn folders_add() -> &'static str {
         FOLDERS_ADD.get()
     }
 
-    pub const FOLDERS_CHECKING: Text = Text(1822);
+    pub const FOLDERS_CHECKING: Text = Text(1820);
 
     pub fn folders_checking() -> &'static str {
         FOLDERS_CHECKING.get()
     }
 
     pub fn folders_contains(folder: &str, other: &str, name: &str) -> String {
-        crate::format(Text(1823), &[Arg::Str(folder), Arg::Str(other), Arg::Str(name)])
+        crate::format(Text(1821), &[Arg::Str(folder), Arg::Str(other), Arg::Str(name)])
     }
 
-    pub const FOLDERS_EMPTY: Text = Text(1824);
+    pub const FOLDERS_EMPTY: Text = Text(1822);
 
     pub fn folders_empty() -> &'static str {
         FOLDERS_EMPTY.get()
     }
 
     pub fn folders_inside(folder: &str, other: &str, name: &str) -> String {
-        crate::format(Text(1825), &[Arg::Str(folder), Arg::Str(other), Arg::Str(name)])
+        crate::format(Text(1823), &[Arg::Str(folder), Arg::Str(other), Arg::Str(name)])
     }
 
     pub fn folders_line(folders: &str) -> String {
-        crate::format(Text(1826), &[Arg::Str(folders)])
+        crate::format(Text(1824), &[Arg::Str(folders)])
     }
 
     pub fn folders_moved(count: impl Into<Num>) -> String {
-        crate::format(Text(1827), &[Arg::Num(count.into())])
+        crate::format(Text(1825), &[Arg::Num(count.into())])
     }
 
     pub fn folders_moved_more(count: &str) -> String {
-        crate::format(Text(1828), &[Arg::Str(count)])
+        crate::format(Text(1826), &[Arg::Str(count)])
     }
 
-    pub const FOLDERS_MOVED_NONE: Text = Text(1829);
+    pub const FOLDERS_MOVED_NONE: Text = Text(1827);
 
     pub fn folders_moved_none() -> &'static str {
         FOLDERS_MOVED_NONE.get()
     }
 
     pub fn folders_moved_row(folder: &str, from: &str, to: &str) -> String {
-        crate::format(Text(1830), &[Arg::Str(folder), Arg::Str(from), Arg::Str(to)])
+        crate::format(Text(1828), &[Arg::Str(folder), Arg::Str(from), Arg::Str(to)])
     }
 
-    pub const FOLDERS_NONE: Text = Text(1831);
+    pub const FOLDERS_NONE: Text = Text(1829);
 
     pub fn folders_none() -> &'static str {
         FOLDERS_NONE.get()
     }
 
     pub fn folders_note(name: &str) -> String {
-        crate::format(Text(1832), &[Arg::Str(name)])
+        crate::format(Text(1830), &[Arg::Str(name)])
     }
 
-    pub const FOLDERS_PLACEHOLDER: Text = Text(1833);
+    pub const FOLDERS_PLACEHOLDER: Text = Text(1831);
 
     pub fn folders_placeholder() -> &'static str {
         FOLDERS_PLACEHOLDER.get()
     }
 
     pub fn folders_title(name: &str) -> String {
-        crate::format(Text(1834), &[Arg::Str(name)])
+        crate::format(Text(1832), &[Arg::Str(name)])
     }
 
-    pub const INTRO: Text = Text(1835);
+    pub const INTRO: Text = Text(1833);
 
     pub fn intro() -> &'static str {
         INTRO.get()
     }
 
-    pub const LOADING: Text = Text(1836);
+    pub const LOADING: Text = Text(1834);
 
     pub fn loading() -> &'static str {
         LOADING.get()
     }
 
-    pub const MENU_COLOUR: Text = Text(1837);
+    pub const MENU_COLOUR: Text = Text(1835);
 
     pub fn menu_colour() -> &'static str {
         MENU_COLOUR.get()
     }
 
-    pub const MENU_DELETE: Text = Text(1838);
+    pub const MENU_DELETE: Text = Text(1836);
 
     pub fn menu_delete() -> &'static str {
         MENU_DELETE.get()
     }
 
-    pub const MENU_FOLDERS: Text = Text(1839);
+    pub const MENU_FOLDERS: Text = Text(1837);
 
     pub fn menu_folders() -> &'static str {
         MENU_FOLDERS.get()
     }
 
-    pub const MENU_RENAME: Text = Text(1840);
+    pub const MENU_RENAME: Text = Text(1838);
 
     pub fn menu_rename() -> &'static str {
         MENU_RENAME.get()
     }
 
-    pub const NAME_PLACEHOLDER: Text = Text(1841);
+    pub const NAME_PLACEHOLDER: Text = Text(1839);
 
     pub fn name_placeholder() -> &'static str {
         NAME_PLACEHOLDER.get()
     }
 
-    pub const NEW: Text = Text(1842);
+    pub const NEW: Text = Text(1840);
 
     pub fn new() -> &'static str {
         NEW.get()
     }
 
-    pub const NEW_TITLE: Text = Text(1843);
+    pub const NEW_TITLE: Text = Text(1841);
 
     pub fn new_title() -> &'static str {
         NEW_TITLE.get()
     }
 
-    pub const ONLY_PERSONAL: Text = Text(1844);
+    pub const ONLY_PERSONAL: Text = Text(1842);
 
     pub fn only_personal() -> &'static str {
         ONLY_PERSONAL.get()
     }
 
-    pub const PAGE: Text = Text(1845);
+    pub const PAGE: Text = Text(1843);
 
     pub fn page() -> &'static str {
         PAGE.get()
     }
 
     pub fn read_failed(why: &str) -> String {
-        crate::format(Text(1846), &[Arg::Str(why)])
+        crate::format(Text(1844), &[Arg::Str(why)])
     }
 
-    pub const SAVE: Text = Text(1847);
+    pub const SAVE: Text = Text(1845);
 
     pub fn save() -> &'static str {
         SAVE.get()
     }
 
-    pub const SECTION: Text = Text(1848);
+    pub const SECTION: Text = Text(1846);
 
     pub fn section() -> &'static str {
         SECTION.get()
     }
 
     pub fn unreadable(why: &str) -> String {
-        crate::format(Text(1849), &[Arg::Str(why)])
+        crate::format(Text(1847), &[Arg::Str(why)])
     }
 }
 
@@ -9962,182 +9950,182 @@ pub mod search {
     use crate::{Arg, Num, Text};
 
     pub fn chip_days(count: impl Into<Num>) -> String {
-        crate::format(Text(1850), &[Arg::Num(count.into())])
+        crate::format(Text(1848), &[Arg::Num(count.into())])
     }
 
     pub fn chip_month(month: &str, year: &str) -> String {
-        crate::format(Text(1851), &[Arg::Str(month), Arg::Str(year)])
+        crate::format(Text(1849), &[Arg::Str(month), Arg::Str(year)])
     }
 
     pub fn chip_not_searched(name: &str) -> String {
-        crate::format(Text(1852), &[Arg::Str(name)])
+        crate::format(Text(1850), &[Arg::Str(name)])
     }
 
-    pub const CHIP_TODAY: Text = Text(1853);
+    pub const CHIP_TODAY: Text = Text(1851);
 
     pub fn chip_today() -> &'static str {
         CHIP_TODAY.get()
     }
 
     pub fn chip_unknown(name: &str) -> String {
-        crate::format(Text(1854), &[Arg::Str(name)])
+        crate::format(Text(1852), &[Arg::Str(name)])
     }
 
-    pub const FACET_ACCOUNT: Text = Text(1855);
+    pub const FACET_ACCOUNT: Text = Text(1853);
 
     pub fn facet_account() -> &'static str {
         FACET_ACCOUNT.get()
     }
 
-    pub const FACET_KIND: Text = Text(1856);
+    pub const FACET_KIND: Text = Text(1854);
 
     pub fn facet_kind() -> &'static str {
         FACET_KIND.get()
     }
 
-    pub const FACET_OWNER: Text = Text(1857);
+    pub const FACET_OWNER: Text = Text(1855);
 
     pub fn facet_owner() -> &'static str {
         FACET_OWNER.get()
     }
 
-    pub const FACET_PROJECT: Text = Text(1858);
+    pub const FACET_PROJECT: Text = Text(1856);
 
     pub fn facet_project() -> &'static str {
         FACET_PROJECT.get()
     }
 
-    pub const FACET_SECTION: Text = Text(1859);
+    pub const FACET_SECTION: Text = Text(1857);
 
     pub fn facet_section() -> &'static str {
         FACET_SECTION.get()
     }
 
-    pub const FACET_STATE: Text = Text(1860);
+    pub const FACET_STATE: Text = Text(1858);
 
     pub fn facet_state() -> &'static str {
         FACET_STATE.get()
     }
 
-    pub const FACET_TOOL: Text = Text(1861);
+    pub const FACET_TOOL: Text = Text(1859);
 
     pub fn facet_tool() -> &'static str {
         FACET_TOOL.get()
     }
 
-    pub const GROUP_PAGES: Text = Text(1862);
+    pub const GROUP_PAGES: Text = Text(1860);
 
     pub fn group_pages() -> &'static str {
         GROUP_PAGES.get()
     }
 
-    pub const GROUP_SESSIONS: Text = Text(1863);
+    pub const GROUP_SESSIONS: Text = Text(1861);
 
     pub fn group_sessions() -> &'static str {
         GROUP_SESSIONS.get()
     }
 
-    pub const GROUP_VAULT: Text = Text(1864);
+    pub const GROUP_VAULT: Text = Text(1862);
 
     pub fn group_vault() -> &'static str {
         GROUP_VAULT.get()
     }
 
     pub fn meaning_progress(done: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(1865), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        crate::format(Text(1863), &[Arg::Num(done.into()), Arg::Num(total.into())])
     }
 
-    pub const MONTH_APRIL: Text = Text(1866);
+    pub const MONTH_APRIL: Text = Text(1864);
 
     pub fn month_april() -> &'static str {
         MONTH_APRIL.get()
     }
 
-    pub const MONTH_AUGUST: Text = Text(1867);
+    pub const MONTH_AUGUST: Text = Text(1865);
 
     pub fn month_august() -> &'static str {
         MONTH_AUGUST.get()
     }
 
-    pub const MONTH_DECEMBER: Text = Text(1868);
+    pub const MONTH_DECEMBER: Text = Text(1866);
 
     pub fn month_december() -> &'static str {
         MONTH_DECEMBER.get()
     }
 
-    pub const MONTH_FEBRUARY: Text = Text(1869);
+    pub const MONTH_FEBRUARY: Text = Text(1867);
 
     pub fn month_february() -> &'static str {
         MONTH_FEBRUARY.get()
     }
 
-    pub const MONTH_JANUARY: Text = Text(1870);
+    pub const MONTH_JANUARY: Text = Text(1868);
 
     pub fn month_january() -> &'static str {
         MONTH_JANUARY.get()
     }
 
-    pub const MONTH_JULY: Text = Text(1871);
+    pub const MONTH_JULY: Text = Text(1869);
 
     pub fn month_july() -> &'static str {
         MONTH_JULY.get()
     }
 
-    pub const MONTH_JUNE: Text = Text(1872);
+    pub const MONTH_JUNE: Text = Text(1870);
 
     pub fn month_june() -> &'static str {
         MONTH_JUNE.get()
     }
 
-    pub const MONTH_MARCH: Text = Text(1873);
+    pub const MONTH_MARCH: Text = Text(1871);
 
     pub fn month_march() -> &'static str {
         MONTH_MARCH.get()
     }
 
-    pub const MONTH_MAY: Text = Text(1874);
+    pub const MONTH_MAY: Text = Text(1872);
 
     pub fn month_may() -> &'static str {
         MONTH_MAY.get()
     }
 
-    pub const MONTH_NOVEMBER: Text = Text(1875);
+    pub const MONTH_NOVEMBER: Text = Text(1873);
 
     pub fn month_november() -> &'static str {
         MONTH_NOVEMBER.get()
     }
 
-    pub const MONTH_OCTOBER: Text = Text(1876);
+    pub const MONTH_OCTOBER: Text = Text(1874);
 
     pub fn month_october() -> &'static str {
         MONTH_OCTOBER.get()
     }
 
-    pub const MONTH_SEPTEMBER: Text = Text(1877);
+    pub const MONTH_SEPTEMBER: Text = Text(1875);
 
     pub fn month_september() -> &'static str {
         MONTH_SEPTEMBER.get()
     }
 
-    pub const RELATED: Text = Text(1878);
+    pub const RELATED: Text = Text(1876);
 
     pub fn related() -> &'static str {
         RELATED.get()
     }
 
-    pub const TOOL_AGY: Text = Text(1879);
+    pub const TOOL_AGY: Text = Text(1877);
 
     pub fn tool_agy() -> &'static str {
         TOOL_AGY.get()
     }
 
-    pub const TOOL_CLAUDE: Text = Text(1880);
+    pub const TOOL_CLAUDE: Text = Text(1878);
 
     pub fn tool_claude() -> &'static str {
         TOOL_CLAUDE.get()
     }
 
-    pub const TOOL_CODEX: Text = Text(1881);
+    pub const TOOL_CODEX: Text = Text(1879);
 
     pub fn tool_codex() -> &'static str {
         TOOL_CODEX.get()
@@ -10147,1783 +10135,1783 @@ pub mod search {
 pub mod settings {
     use crate::{Arg, Num, Text};
 
-    pub const ACT_ON_SESSIONS: Text = Text(1882);
+    pub const ACT_ON_SESSIONS: Text = Text(1880);
 
     pub fn act_on_sessions() -> &'static str {
         ACT_ON_SESSIONS.get()
     }
 
-    pub const ACTIVITY_CHECK_BUTTON: Text = Text(1883);
+    pub const ACTIVITY_CHECK_BUTTON: Text = Text(1881);
 
     pub fn activity_check_button() -> &'static str {
         ACTIVITY_CHECK_BUTTON.get()
     }
 
-    pub const ACTIVITY_CHECK_DIFFERS: Text = Text(1884);
+    pub const ACTIVITY_CHECK_DIFFERS: Text = Text(1882);
 
     pub fn activity_check_differs() -> &'static str {
         ACTIVITY_CHECK_DIFFERS.get()
     }
 
-    pub const ACTIVITY_CHECK_GONE: Text = Text(1885);
+    pub const ACTIVITY_CHECK_GONE: Text = Text(1883);
 
     pub fn activity_check_gone() -> &'static str {
         ACTIVITY_CHECK_GONE.get()
     }
 
-    pub const ACTIVITY_CHECK_MATCHES: Text = Text(1886);
+    pub const ACTIVITY_CHECK_MATCHES: Text = Text(1884);
 
     pub fn activity_check_matches() -> &'static str {
         ACTIVITY_CHECK_MATCHES.get()
     }
 
-    pub const ACTIVITY_CHECK_NO_ENTRY: Text = Text(1887);
+    pub const ACTIVITY_CHECK_NO_ENTRY: Text = Text(1885);
 
     pub fn activity_check_no_entry() -> &'static str {
         ACTIVITY_CHECK_NO_ENTRY.get()
     }
 
-    pub const ACTIVITY_CHECK_RUNNING: Text = Text(1888);
+    pub const ACTIVITY_CHECK_RUNNING: Text = Text(1886);
 
     pub fn activity_check_running() -> &'static str {
         ACTIVITY_CHECK_RUNNING.get()
     }
 
-    pub const ACTIVITY_CHECK_UNSEALED: Text = Text(1889);
+    pub const ACTIVITY_CHECK_UNSEALED: Text = Text(1887);
 
     pub fn activity_check_unsealed() -> &'static str {
         ACTIVITY_CHECK_UNSEALED.get()
     }
 
     pub fn activity_chip(label: &str, count: impl Into<Num>) -> String {
-        crate::format(Text(1890), &[Arg::Str(label), Arg::Num(count.into())])
+        crate::format(Text(1888), &[Arg::Str(label), Arg::Num(count.into())])
     }
 
     pub fn activity_detail_event(event: &str) -> String {
-        crate::format(Text(1891), &[Arg::Str(event)])
+        crate::format(Text(1889), &[Arg::Str(event)])
     }
 
     pub fn activity_detail_outcome(outcome: &str) -> String {
-        crate::format(Text(1892), &[Arg::Str(outcome)])
+        crate::format(Text(1890), &[Arg::Str(outcome)])
     }
 
-    pub const ACTIVITY_EMPTY: Text = Text(1893);
+    pub const ACTIVITY_EMPTY: Text = Text(1891);
 
     pub fn activity_empty() -> &'static str {
         ACTIVITY_EMPTY.get()
     }
 
     pub fn activity_from_agent(tool: &str) -> String {
-        crate::format(Text(1894), &[Arg::Str(tool)])
+        crate::format(Text(1892), &[Arg::Str(tool)])
     }
 
     pub fn activity_from_agent_as(tool: &str, agent: &str) -> String {
-        crate::format(Text(1895), &[Arg::Str(tool), Arg::Str(agent)])
+        crate::format(Text(1893), &[Arg::Str(tool), Arg::Str(agent)])
     }
 
     pub fn activity_from_phone(who: &str) -> String {
-        crate::format(Text(1896), &[Arg::Str(who)])
+        crate::format(Text(1894), &[Arg::Str(who)])
     }
 
     pub fn activity_in_session(place: &str, session: &str) -> String {
-        crate::format(Text(1897), &[Arg::Str(place), Arg::Str(session)])
+        crate::format(Text(1895), &[Arg::Str(place), Arg::Str(session)])
     }
 
-    pub const ACTIVITY_KIND_ACCOUNT_SWITCH: Text = Text(1898);
+    pub const ACTIVITY_KIND_ACCOUNT_SWITCH: Text = Text(1896);
 
     pub fn activity_kind_account_switch() -> &'static str {
         ACTIVITY_KIND_ACCOUNT_SWITCH.get()
     }
 
-    pub const ACTIVITY_KIND_ACTED: Text = Text(1899);
+    pub const ACTIVITY_KIND_ACTED: Text = Text(1897);
 
     pub fn activity_kind_acted() -> &'static str {
         ACTIVITY_KIND_ACTED.get()
     }
 
-    pub const ACTIVITY_KIND_AGENTS: Text = Text(1900);
+    pub const ACTIVITY_KIND_AGENTS: Text = Text(1898);
 
     pub fn activity_kind_agents() -> &'static str {
         ACTIVITY_KIND_AGENTS.get()
     }
 
-    pub const ACTIVITY_KIND_FAILED: Text = Text(1901);
+    pub const ACTIVITY_KIND_FAILED: Text = Text(1899);
 
     pub fn activity_kind_failed() -> &'static str {
         ACTIVITY_KIND_FAILED.get()
     }
 
-    pub const ACTIVITY_KIND_INBOX: Text = Text(1902);
+    pub const ACTIVITY_KIND_INBOX: Text = Text(1900);
 
     pub fn activity_kind_inbox() -> &'static str {
         ACTIVITY_KIND_INBOX.get()
     }
 
-    pub const ACTIVITY_KIND_REFUSED: Text = Text(1903);
+    pub const ACTIVITY_KIND_REFUSED: Text = Text(1901);
 
     pub fn activity_kind_refused() -> &'static str {
         ACTIVITY_KIND_REFUSED.get()
     }
 
-    pub const ACTIVITY_KIND_SETTING: Text = Text(1904);
+    pub const ACTIVITY_KIND_SETTING: Text = Text(1902);
 
     pub fn activity_kind_setting() -> &'static str {
         ACTIVITY_KIND_SETTING.get()
     }
 
     pub fn activity_line(who: &str, result: &str) -> String {
-        crate::format(Text(1905), &[Arg::Str(who), Arg::Str(result)])
+        crate::format(Text(1903), &[Arg::Str(who), Arg::Str(result)])
     }
 
     pub fn activity_line_detail(who: &str, result: &str, detail: &str) -> String {
-        crate::format(Text(1906), &[Arg::Str(who), Arg::Str(result), Arg::Str(detail)])
+        crate::format(Text(1904), &[Arg::Str(who), Arg::Str(result), Arg::Str(detail)])
     }
 
-    pub const ACTIVITY_LOADING: Text = Text(1907);
+    pub const ACTIVITY_LOADING: Text = Text(1905);
 
     pub fn activity_loading() -> &'static str {
         ACTIVITY_LOADING.get()
     }
 
-    pub const ACTIVITY_MONTH_APR: Text = Text(1908);
+    pub const ACTIVITY_MONTH_APR: Text = Text(1906);
 
     pub fn activity_month_apr() -> &'static str {
         ACTIVITY_MONTH_APR.get()
     }
 
-    pub const ACTIVITY_MONTH_AUG: Text = Text(1909);
+    pub const ACTIVITY_MONTH_AUG: Text = Text(1907);
 
     pub fn activity_month_aug() -> &'static str {
         ACTIVITY_MONTH_AUG.get()
     }
 
-    pub const ACTIVITY_MONTH_DEC: Text = Text(1910);
+    pub const ACTIVITY_MONTH_DEC: Text = Text(1908);
 
     pub fn activity_month_dec() -> &'static str {
         ACTIVITY_MONTH_DEC.get()
     }
 
-    pub const ACTIVITY_MONTH_FEB: Text = Text(1911);
+    pub const ACTIVITY_MONTH_FEB: Text = Text(1909);
 
     pub fn activity_month_feb() -> &'static str {
         ACTIVITY_MONTH_FEB.get()
     }
 
-    pub const ACTIVITY_MONTH_JAN: Text = Text(1912);
+    pub const ACTIVITY_MONTH_JAN: Text = Text(1910);
 
     pub fn activity_month_jan() -> &'static str {
         ACTIVITY_MONTH_JAN.get()
     }
 
-    pub const ACTIVITY_MONTH_JUL: Text = Text(1913);
+    pub const ACTIVITY_MONTH_JUL: Text = Text(1911);
 
     pub fn activity_month_jul() -> &'static str {
         ACTIVITY_MONTH_JUL.get()
     }
 
-    pub const ACTIVITY_MONTH_JUN: Text = Text(1914);
+    pub const ACTIVITY_MONTH_JUN: Text = Text(1912);
 
     pub fn activity_month_jun() -> &'static str {
         ACTIVITY_MONTH_JUN.get()
     }
 
-    pub const ACTIVITY_MONTH_MAR: Text = Text(1915);
+    pub const ACTIVITY_MONTH_MAR: Text = Text(1913);
 
     pub fn activity_month_mar() -> &'static str {
         ACTIVITY_MONTH_MAR.get()
     }
 
-    pub const ACTIVITY_MONTH_MAY: Text = Text(1916);
+    pub const ACTIVITY_MONTH_MAY: Text = Text(1914);
 
     pub fn activity_month_may() -> &'static str {
         ACTIVITY_MONTH_MAY.get()
     }
 
-    pub const ACTIVITY_MONTH_NOV: Text = Text(1917);
+    pub const ACTIVITY_MONTH_NOV: Text = Text(1915);
 
     pub fn activity_month_nov() -> &'static str {
         ACTIVITY_MONTH_NOV.get()
     }
 
-    pub const ACTIVITY_MONTH_OCT: Text = Text(1918);
+    pub const ACTIVITY_MONTH_OCT: Text = Text(1916);
 
     pub fn activity_month_oct() -> &'static str {
         ACTIVITY_MONTH_OCT.get()
     }
 
-    pub const ACTIVITY_MONTH_SEP: Text = Text(1919);
+    pub const ACTIVITY_MONTH_SEP: Text = Text(1917);
 
     pub fn activity_month_sep() -> &'static str {
         ACTIVITY_MONTH_SEP.get()
     }
 
-    pub const ACTIVITY_NO_MATCH: Text = Text(1920);
+    pub const ACTIVITY_NO_MATCH: Text = Text(1918);
 
     pub fn activity_no_match() -> &'static str {
         ACTIVITY_NO_MATCH.get()
     }
 
     pub fn activity_not_verified(place: &str) -> String {
-        crate::format(Text(1921), &[Arg::Str(place)])
+        crate::format(Text(1919), &[Arg::Str(place)])
     }
 
-    pub const ACTIVITY_REFRESH: Text = Text(1922);
+    pub const ACTIVITY_REFRESH: Text = Text(1920);
 
     pub fn activity_refresh() -> &'static str {
         ACTIVITY_REFRESH.get()
     }
 
-    pub const ACTIVITY_REFRESHING: Text = Text(1923);
+    pub const ACTIVITY_REFRESHING: Text = Text(1921);
 
     pub fn activity_refreshing() -> &'static str {
         ACTIVITY_REFRESHING.get()
     }
 
-    pub const ACTIVITY_SEARCH: Text = Text(1924);
+    pub const ACTIVITY_SEARCH: Text = Text(1922);
 
     pub fn activity_search() -> &'static str {
         ACTIVITY_SEARCH.get()
     }
 
     pub fn activity_showing(shown: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(1925), &[Arg::Num(shown.into()), Arg::Num(total.into())])
+        crate::format(Text(1923), &[Arg::Num(shown.into()), Arg::Num(total.into())])
     }
 
-    pub const ACTIVITY_SPOOLED: Text = Text(1926);
+    pub const ACTIVITY_SPOOLED: Text = Text(1924);
 
     pub fn activity_spooled() -> &'static str {
         ACTIVITY_SPOOLED.get()
     }
 
     pub fn activity_time_am(hour: &str, minute: &str) -> String {
-        crate::format(Text(1927), &[Arg::Str(hour), Arg::Str(minute)])
+        crate::format(Text(1925), &[Arg::Str(hour), Arg::Str(minute)])
     }
 
     pub fn activity_time_date(month: &str, day: &str, clock: &str) -> String {
-        crate::format(Text(1928), &[Arg::Str(month), Arg::Str(day), Arg::Str(clock)])
+        crate::format(Text(1926), &[Arg::Str(month), Arg::Str(day), Arg::Str(clock)])
     }
 
     pub fn activity_time_date_year(month: &str, day: &str, year: &str, clock: &str) -> String {
-        crate::format(Text(1929), &[Arg::Str(month), Arg::Str(day), Arg::Str(year), Arg::Str(clock)])
+        crate::format(Text(1927), &[Arg::Str(month), Arg::Str(day), Arg::Str(year), Arg::Str(clock)])
     }
 
     pub fn activity_time_pm(hour: &str, minute: &str) -> String {
-        crate::format(Text(1930), &[Arg::Str(hour), Arg::Str(minute)])
+        crate::format(Text(1928), &[Arg::Str(hour), Arg::Str(minute)])
     }
 
-    pub const ACTIVITY_TRUNCATED: Text = Text(1931);
+    pub const ACTIVITY_TRUNCATED: Text = Text(1929);
 
     pub fn activity_truncated() -> &'static str {
         ACTIVITY_TRUNCATED.get()
     }
 
-    pub const ANSWER_FROM_NOTCH: Text = Text(1932);
+    pub const ANSWER_FROM_NOTCH: Text = Text(1930);
 
     pub fn answer_from_notch() -> &'static str {
         ANSWER_FROM_NOTCH.get()
     }
 
-    pub const ANTIGRAVITY_CHANNEL: Text = Text(1933);
+    pub const ANTIGRAVITY_CHANNEL: Text = Text(1931);
 
     pub fn antigravity_channel() -> &'static str {
         ANTIGRAVITY_CHANNEL.get()
     }
 
-    pub const ANTIGRAVITY_CHANNEL_ACP: Text = Text(1934);
+    pub const ANTIGRAVITY_CHANNEL_ACP: Text = Text(1932);
 
     pub fn antigravity_channel_acp() -> &'static str {
         ANTIGRAVITY_CHANNEL_ACP.get()
     }
 
-    pub const ANTIGRAVITY_CHANNEL_APP: Text = Text(1935);
+    pub const ANTIGRAVITY_CHANNEL_APP: Text = Text(1933);
 
     pub fn antigravity_channel_app() -> &'static str {
         ANTIGRAVITY_CHANNEL_APP.get()
     }
 
-    pub const ANTIGRAVITY_CHANNEL_REMOTE: Text = Text(1936);
+    pub const ANTIGRAVITY_CHANNEL_REMOTE: Text = Text(1934);
 
     pub fn antigravity_channel_remote() -> &'static str {
         ANTIGRAVITY_CHANNEL_REMOTE.get()
     }
 
-    pub const ANTIGRAVITY_CHANNEL_SIDECAR: Text = Text(1937);
+    pub const ANTIGRAVITY_CHANNEL_SIDECAR: Text = Text(1935);
 
     pub fn antigravity_channel_sidecar() -> &'static str {
         ANTIGRAVITY_CHANNEL_SIDECAR.get()
     }
 
-    pub const ANTIGRAVITY_LIMIT_MODE: Text = Text(1938);
+    pub const ANTIGRAVITY_LIMIT_MODE: Text = Text(1936);
 
     pub fn antigravity_limit_mode() -> &'static str {
         ANTIGRAVITY_LIMIT_MODE.get()
     }
 
-    pub const ANTIGRAVITY_LIMIT_MODE_NOTIFY: Text = Text(1939);
+    pub const ANTIGRAVITY_LIMIT_MODE_NOTIFY: Text = Text(1937);
 
     pub fn antigravity_limit_mode_notify() -> &'static str {
         ANTIGRAVITY_LIMIT_MODE_NOTIFY.get()
     }
 
-    pub const ANTIGRAVITY_LIMIT_MODE_NOTIFY_AND_SWITCH: Text = Text(1940);
+    pub const ANTIGRAVITY_LIMIT_MODE_NOTIFY_AND_SWITCH: Text = Text(1938);
 
     pub fn antigravity_limit_mode_notify_and_switch() -> &'static str {
         ANTIGRAVITY_LIMIT_MODE_NOTIFY_AND_SWITCH.get()
     }
 
-    pub const ANTIGRAVITY_LIMIT_MODE_OFF: Text = Text(1941);
+    pub const ANTIGRAVITY_LIMIT_MODE_OFF: Text = Text(1939);
 
     pub fn antigravity_limit_mode_off() -> &'static str {
         ANTIGRAVITY_LIMIT_MODE_OFF.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_IN: Text = Text(1942);
+    pub const ANTIGRAVITY_REMOTE_IN: Text = Text(1940);
 
     pub fn antigravity_remote_in() -> &'static str {
         ANTIGRAVITY_REMOTE_IN.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_IN_BROWSER: Text = Text(1943);
+    pub const ANTIGRAVITY_REMOTE_IN_BROWSER: Text = Text(1941);
 
     pub fn antigravity_remote_in_browser() -> &'static str {
         ANTIGRAVITY_REMOTE_IN_BROWSER.get()
     }
 
-    pub const ANTIGRAVITY_REMOTE_IN_PANEL: Text = Text(1944);
+    pub const ANTIGRAVITY_REMOTE_IN_PANEL: Text = Text(1942);
 
     pub fn antigravity_remote_in_panel() -> &'static str {
         ANTIGRAVITY_REMOTE_IN_PANEL.get()
     }
 
-    pub const ANTIGRAVITY_SIDECAR: Text = Text(1945);
+    pub const ANTIGRAVITY_SIDECAR: Text = Text(1943);
 
     pub fn antigravity_sidecar() -> &'static str {
         ANTIGRAVITY_SIDECAR.get()
     }
 
-    pub const APPEARANCE: Text = Text(1946);
+    pub const APPEARANCE: Text = Text(1944);
 
     pub fn appearance() -> &'static str {
         APPEARANCE.get()
     }
 
-    pub const APPEARANCE_DARK: Text = Text(1947);
+    pub const APPEARANCE_DARK: Text = Text(1945);
 
     pub fn appearance_dark() -> &'static str {
         APPEARANCE_DARK.get()
     }
 
-    pub const APPEARANCE_LIGHT: Text = Text(1948);
+    pub const APPEARANCE_LIGHT: Text = Text(1946);
 
     pub fn appearance_light() -> &'static str {
         APPEARANCE_LIGHT.get()
     }
 
-    pub const APPEARANCE_SYSTEM: Text = Text(1949);
+    pub const APPEARANCE_SYSTEM: Text = Text(1947);
 
     pub fn appearance_system() -> &'static str {
         APPEARANCE_SYSTEM.get()
     }
 
-    pub const ATTENTION_DENIED: Text = Text(1950);
+    pub const ATTENTION_DENIED: Text = Text(1948);
 
     pub fn attention_denied() -> &'static str {
         ATTENTION_DENIED.get()
     }
 
-    pub const ATTENTION_FOOTER: Text = Text(1951);
+    pub const ATTENTION_FOOTER: Text = Text(1949);
 
     pub fn attention_footer() -> &'static str {
         ATTENTION_FOOTER.get()
     }
 
-    pub const ATTENTION_FOOTER_NO_NOTCH: Text = Text(1952);
+    pub const ATTENTION_FOOTER_NO_NOTCH: Text = Text(1950);
 
     pub fn attention_footer_no_notch() -> &'static str {
         ATTENTION_FOOTER_NO_NOTCH.get()
     }
 
-    pub const ATTENTION_LEVEL: Text = Text(1953);
+    pub const ATTENTION_LEVEL: Text = Text(1951);
 
     pub fn attention_level() -> &'static str {
         ATTENTION_LEVEL.get()
     }
 
-    pub const ATTENTION_LEVEL_CALM: Text = Text(1954);
+    pub const ATTENTION_LEVEL_CALM: Text = Text(1952);
 
     pub fn attention_level_calm() -> &'static str {
         ATTENTION_LEVEL_CALM.get()
     }
 
-    pub const ATTENTION_LEVEL_NORMAL: Text = Text(1955);
+    pub const ATTENTION_LEVEL_NORMAL: Text = Text(1953);
 
     pub fn attention_level_normal() -> &'static str {
         ATTENTION_LEVEL_NORMAL.get()
     }
 
-    pub const ATTENTION_LEVEL_URGENT: Text = Text(1956);
+    pub const ATTENTION_LEVEL_URGENT: Text = Text(1954);
 
     pub fn attention_level_urgent() -> &'static str {
         ATTENTION_LEVEL_URGENT.get()
     }
 
-    pub const ATTENTION_OPEN_SETTINGS: Text = Text(1957);
+    pub const ATTENTION_OPEN_SETTINGS: Text = Text(1955);
 
     pub fn attention_open_settings() -> &'static str {
         ATTENTION_OPEN_SETTINGS.get()
     }
 
-    pub const ATTENTION_PLAY: Text = Text(1958);
+    pub const ATTENTION_PLAY: Text = Text(1956);
 
     pub fn attention_play() -> &'static str {
         ATTENTION_PLAY.get()
     }
 
-    pub const ATTENTION_SOUND: Text = Text(1959);
+    pub const ATTENTION_SOUND: Text = Text(1957);
 
     pub fn attention_sound() -> &'static str {
         ATTENTION_SOUND.get()
     }
 
-    pub const CAPABILITIES_FOOTER: Text = Text(1960);
+    pub const CAPABILITIES_FOOTER: Text = Text(1958);
 
     pub fn capabilities_footer() -> &'static str {
         CAPABILITIES_FOOTER.get()
     }
 
-    pub const CAPABILITIES_TITLE: Text = Text(1961);
+    pub const CAPABILITIES_TITLE: Text = Text(1959);
 
     pub fn capabilities_title() -> &'static str {
         CAPABILITIES_TITLE.get()
     }
 
-    pub const CAPABILITY_FALLBACK: Text = Text(1962);
+    pub const CAPABILITY_FALLBACK: Text = Text(1960);
 
     pub fn capability_fallback() -> &'static str {
         CAPABILITY_FALLBACK.get()
     }
 
-    pub const CAPABILITY_GAP: Text = Text(1963);
+    pub const CAPABILITY_GAP: Text = Text(1961);
 
     pub fn capability_gap() -> &'static str {
         CAPABILITY_GAP.get()
     }
 
-    pub const CAPABILITY_NOT_APPLICABLE: Text = Text(1964);
+    pub const CAPABILITY_NOT_APPLICABLE: Text = Text(1962);
 
     pub fn capability_not_applicable() -> &'static str {
         CAPABILITY_NOT_APPLICABLE.get()
     }
 
-    pub const CHAT_HISTORY: Text = Text(1965);
+    pub const CHAT_HISTORY: Text = Text(1963);
 
     pub fn chat_history() -> &'static str {
         CHAT_HISTORY.get()
     }
 
-    pub const CHAT_HISTORY_V16MB: Text = Text(1966);
+    pub const CHAT_HISTORY_V16MB: Text = Text(1964);
 
     pub fn chat_history_v16mb() -> &'static str {
         CHAT_HISTORY_V16MB.get()
     }
 
-    pub const CHAT_HISTORY_V2MB: Text = Text(1967);
+    pub const CHAT_HISTORY_V2MB: Text = Text(1965);
 
     pub fn chat_history_v2mb() -> &'static str {
         CHAT_HISTORY_V2MB.get()
     }
 
-    pub const CHAT_HISTORY_V4MB: Text = Text(1968);
+    pub const CHAT_HISTORY_V4MB: Text = Text(1966);
 
     pub fn chat_history_v4mb() -> &'static str {
         CHAT_HISTORY_V4MB.get()
     }
 
-    pub const CHAT_HISTORY_V8MB: Text = Text(1969);
+    pub const CHAT_HISTORY_V8MB: Text = Text(1967);
 
     pub fn chat_history_v8mb() -> &'static str {
         CHAT_HISTORY_V8MB.get()
     }
 
-    pub const CHECK_FOR_UPDATES: Text = Text(1970);
+    pub const CHECK_FOR_UPDATES: Text = Text(1968);
 
     pub fn check_for_updates() -> &'static str {
         CHECK_FOR_UPDATES.get()
     }
 
-    pub const CHROME_TITLE: Text = Text(1971);
+    pub const CHROME_TITLE: Text = Text(1969);
 
     pub fn chrome_title() -> &'static str {
         CHROME_TITLE.get()
     }
 
-    pub const CLAUDE_USE_CHROME: Text = Text(1972);
+    pub const CLAUDE_USE_CHROME: Text = Text(1970);
 
     pub fn claude_use_chrome() -> &'static str {
         CLAUDE_USE_CHROME.get()
     }
 
-    pub const CLAUDE_USE_CHROME_NOTE: Text = Text(1973);
+    pub const CLAUDE_USE_CHROME_NOTE: Text = Text(1971);
 
     pub fn claude_use_chrome_note() -> &'static str {
         CLAUDE_USE_CHROME_NOTE.get()
     }
 
-    pub const CLIENT_CANCEL: Text = Text(1974);
+    pub const CLIENT_CANCEL: Text = Text(1972);
 
     pub fn client_cancel() -> &'static str {
         CLIENT_CANCEL.get()
     }
 
-    pub const CLIENT_CANT_TELL: Text = Text(1975);
+    pub const CLIENT_CANT_TELL: Text = Text(1973);
 
     pub fn client_cant_tell() -> &'static str {
         CLIENT_CANT_TELL.get()
     }
 
-    pub const CLIENT_CHECK_AGAIN: Text = Text(1976);
+    pub const CLIENT_CHECK_AGAIN: Text = Text(1974);
 
     pub fn client_check_again() -> &'static str {
         CLIENT_CHECK_AGAIN.get()
     }
 
-    pub const CLIENT_CHECKING: Text = Text(1977);
+    pub const CLIENT_CHECKING: Text = Text(1975);
 
     pub fn client_checking() -> &'static str {
         CLIENT_CHECKING.get()
     }
 
     pub fn client_found(path: &str, version: &str) -> String {
-        crate::format(Text(1978), &[Arg::Str(path), Arg::Str(version)])
+        crate::format(Text(1976), &[Arg::Str(path), Arg::Str(version)])
     }
 
     pub fn client_found_by(path: &str, version: &str, method: &str) -> String {
-        crate::format(Text(1979), &[Arg::Str(path), Arg::Str(version), Arg::Str(method)])
+        crate::format(Text(1977), &[Arg::Str(path), Arg::Str(version), Arg::Str(method)])
     }
 
-    pub const CLIENT_INSTALL_FIRST: Text = Text(1980);
+    pub const CLIENT_INSTALL_FIRST: Text = Text(1978);
 
     pub fn client_install_first() -> &'static str {
         CLIENT_INSTALL_FIRST.get()
     }
 
-    pub const CLIENT_LOOKING: Text = Text(1981);
+    pub const CLIENT_LOOKING: Text = Text(1979);
 
     pub fn client_looking() -> &'static str {
         CLIENT_LOOKING.get()
     }
 
-    pub const CLIENT_NOT_CHECKED: Text = Text(1982);
+    pub const CLIENT_NOT_CHECKED: Text = Text(1980);
 
     pub fn client_not_checked() -> &'static str {
         CLIENT_NOT_CHECKED.get()
     }
 
-    pub const CLIENT_NOT_FOUND: Text = Text(1983);
+    pub const CLIENT_NOT_FOUND: Text = Text(1981);
 
     pub fn client_not_found() -> &'static str {
         CLIENT_NOT_FOUND.get()
     }
 
-    pub const CLIENT_NOT_INSTALLED: Text = Text(1984);
+    pub const CLIENT_NOT_INSTALLED: Text = Text(1982);
 
     pub fn client_not_installed() -> &'static str {
         CLIENT_NOT_INSTALLED.get()
     }
 
-    pub const CLIENT_NOT_RUNNING: Text = Text(1985);
+    pub const CLIENT_NOT_RUNNING: Text = Text(1983);
 
     pub fn client_not_running() -> &'static str {
         CLIENT_NOT_RUNNING.get()
     }
 
-    pub const CLIENT_TITLE: Text = Text(1986);
+    pub const CLIENT_TITLE: Text = Text(1984);
 
     pub fn client_title() -> &'static str {
         CLIENT_TITLE.get()
     }
 
-    pub const CLIENT_UPDATE: Text = Text(1987);
+    pub const CLIENT_UPDATE: Text = Text(1985);
 
     pub fn client_update() -> &'static str {
         CLIENT_UPDATE.get()
     }
 
-    pub const CLIENT_VERSION_UNKNOWN: Text = Text(1988);
+    pub const CLIENT_VERSION_UNKNOWN: Text = Text(1986);
 
     pub fn client_version_unknown() -> &'static str {
         CLIENT_VERSION_UNKNOWN.get()
     }
 
-    pub const CLUSTER_FAILOVER: Text = Text(1989);
+    pub const CLUSTER_FAILOVER: Text = Text(1987);
 
     pub fn cluster_failover() -> &'static str {
         CLUSTER_FAILOVER.get()
     }
 
-    pub const CLUSTER_FAILOVER_UNAVAILABLE: Text = Text(1990);
+    pub const CLUSTER_FAILOVER_UNAVAILABLE: Text = Text(1988);
 
     pub fn cluster_failover_unavailable() -> &'static str {
         CLUSTER_FAILOVER_UNAVAILABLE.get()
     }
 
-    pub const CODEX_LIMIT_MODE: Text = Text(1991);
+    pub const CODEX_LIMIT_MODE: Text = Text(1989);
 
     pub fn codex_limit_mode() -> &'static str {
         CODEX_LIMIT_MODE.get()
     }
 
-    pub const CODEX_LIMIT_MODE_NOTIFY: Text = Text(1992);
+    pub const CODEX_LIMIT_MODE_NOTIFY: Text = Text(1990);
 
     pub fn codex_limit_mode_notify() -> &'static str {
         CODEX_LIMIT_MODE_NOTIFY.get()
     }
 
-    pub const CODEX_LIMIT_MODE_NOTIFY_AND_SWITCH: Text = Text(1993);
+    pub const CODEX_LIMIT_MODE_NOTIFY_AND_SWITCH: Text = Text(1991);
 
     pub fn codex_limit_mode_notify_and_switch() -> &'static str {
         CODEX_LIMIT_MODE_NOTIFY_AND_SWITCH.get()
     }
 
-    pub const CODEX_LIMIT_MODE_OFF: Text = Text(1994);
+    pub const CODEX_LIMIT_MODE_OFF: Text = Text(1992);
 
     pub fn codex_limit_mode_off() -> &'static str {
         CODEX_LIMIT_MODE_OFF.get()
     }
 
-    pub const CODEX_NETWORK: Text = Text(1995);
+    pub const CODEX_NETWORK: Text = Text(1993);
 
     pub fn codex_network() -> &'static str {
         CODEX_NETWORK.get()
     }
 
-    pub const CONTINUE_AFTER_SLEEP: Text = Text(1996);
+    pub const CONTINUE_AFTER_SLEEP: Text = Text(1994);
 
     pub fn continue_after_sleep() -> &'static str {
         CONTINUE_AFTER_SLEEP.get()
     }
 
-    pub const FOOTER_ACCOUNT_LIMIT: Text = Text(1997);
+    pub const FOOTER_ACCOUNT_LIMIT: Text = Text(1995);
 
     pub fn footer_account_limit() -> &'static str {
         FOOTER_ACCOUNT_LIMIT.get()
     }
 
-    pub const FOOTER_ANTIGRAVITY: Text = Text(1998);
+    pub const FOOTER_ANTIGRAVITY: Text = Text(1996);
 
     pub fn footer_antigravity() -> &'static str {
         FOOTER_ANTIGRAVITY.get()
     }
 
-    pub const FOOTER_CHAT: Text = Text(1999);
+    pub const FOOTER_CHAT: Text = Text(1997);
 
     pub fn footer_chat() -> &'static str {
         FOOTER_CHAT.get()
     }
 
-    pub const FOOTER_DAEMON: Text = Text(2000);
+    pub const FOOTER_DAEMON: Text = Text(1998);
 
     pub fn footer_daemon() -> &'static str {
         FOOTER_DAEMON.get()
     }
 
-    pub const FOOTER_KEEP_MAC_AWAKE: Text = Text(2001);
+    pub const FOOTER_KEEP_MAC_AWAKE: Text = Text(1999);
 
     pub fn footer_keep_mac_awake() -> &'static str {
         FOOTER_KEEP_MAC_AWAKE.get()
     }
 
-    pub const FOOTER_SEARCH: Text = Text(2002);
+    pub const FOOTER_SEARCH: Text = Text(2000);
 
     pub fn footer_search() -> &'static str {
         FOOTER_SEARCH.get()
     }
 
-    pub const HIDE_NOTCH: Text = Text(2003);
+    pub const HIDE_NOTCH: Text = Text(2001);
 
     pub fn hide_notch() -> &'static str {
         HIDE_NOTCH.get()
     }
 
-    pub const HOOK_ARTIFACT_READ: Text = Text(2004);
+    pub const HOOK_ARTIFACT_READ: Text = Text(2002);
 
     pub fn hook_artifact_read() -> &'static str {
         HOOK_ARTIFACT_READ.get()
     }
 
-    pub const HOOK_ARTIFACT_READ_FAILED: Text = Text(2005);
+    pub const HOOK_ARTIFACT_READ_FAILED: Text = Text(2003);
 
     pub fn hook_artifact_read_failed() -> &'static str {
         HOOK_ARTIFACT_READ_FAILED.get()
     }
 
-    pub const HOOK_ARTIFACT_SAVED: Text = Text(2006);
+    pub const HOOK_ARTIFACT_SAVED: Text = Text(2004);
 
     pub fn hook_artifact_saved() -> &'static str {
         HOOK_ARTIFACT_SAVED.get()
     }
 
-    pub const HOOK_ASK_USER_QUESTION: Text = Text(2007);
+    pub const HOOK_ASK_USER_QUESTION: Text = Text(2005);
 
     pub fn hook_ask_user_question() -> &'static str {
         HOOK_ASK_USER_QUESTION.get()
     }
 
-    pub const HOOK_FENCE: Text = Text(2008);
+    pub const HOOK_FENCE: Text = Text(2006);
 
     pub fn hook_fence() -> &'static str {
         HOOK_FENCE.get()
     }
 
-    pub const HOOK_GUARD_START: Text = Text(2009);
+    pub const HOOK_GUARD_START: Text = Text(2007);
 
     pub fn hook_guard_start() -> &'static str {
         HOOK_GUARD_START.get()
     }
 
-    pub const HOOK_GUARD_STOP: Text = Text(2010);
+    pub const HOOK_GUARD_STOP: Text = Text(2008);
 
     pub fn hook_guard_stop() -> &'static str {
         HOOK_GUARD_STOP.get()
     }
 
-    pub const HOOK_GUARD_TOOLS: Text = Text(2011);
+    pub const HOOK_GUARD_TOOLS: Text = Text(2009);
 
     pub fn hook_guard_tools() -> &'static str {
         HOOK_GUARD_TOOLS.get()
     }
 
-    pub const HOOK_INSTALLED: Text = Text(2012);
+    pub const HOOK_INSTALLED: Text = Text(2010);
 
     pub fn hook_installed() -> &'static str {
         HOOK_INSTALLED.get()
     }
 
-    pub const HOOK_MISSING: Text = Text(2013);
+    pub const HOOK_MISSING: Text = Text(2011);
 
     pub fn hook_missing() -> &'static str {
         HOOK_MISSING.get()
     }
 
-    pub const HOOK_NOT_MANAGED: Text = Text(2014);
+    pub const HOOK_NOT_MANAGED: Text = Text(2012);
 
     pub fn hook_not_managed() -> &'static str {
         HOOK_NOT_MANAGED.get()
     }
 
-    pub const HOOK_PERMISSION_REQUEST: Text = Text(2015);
+    pub const HOOK_PERMISSION_REQUEST: Text = Text(2013);
 
     pub fn hook_permission_request() -> &'static str {
         HOOK_PERMISSION_REQUEST.get()
     }
 
-    pub const HOOK_SWIFT: Text = Text(2016);
+    pub const HOOK_SWIFT: Text = Text(2014);
 
     pub fn hook_swift() -> &'static str {
         HOOK_SWIFT.get()
     }
 
-    pub const HOOKS: Text = Text(2017);
+    pub const HOOKS: Text = Text(2015);
 
     pub fn hooks() -> &'static str {
         HOOKS.get()
     }
 
-    pub const HOOKS_CHECKING: Text = Text(2018);
+    pub const HOOKS_CHECKING: Text = Text(2016);
 
     pub fn hooks_checking() -> &'static str {
         HOOKS_CHECKING.get()
     }
 
-    pub const HOOKS_FOOTER: Text = Text(2019);
+    pub const HOOKS_FOOTER: Text = Text(2017);
 
     pub fn hooks_footer() -> &'static str {
         HOOKS_FOOTER.get()
     }
 
-    pub const HOOKS_OTHER: Text = Text(2020);
+    pub const HOOKS_OTHER: Text = Text(2018);
 
     pub fn hooks_other() -> &'static str {
         HOOKS_OTHER.get()
     }
 
-    pub const HOOKS_PASS_NOTE: Text = Text(2021);
+    pub const HOOKS_PASS_NOTE: Text = Text(2019);
 
     pub fn hooks_pass_note() -> &'static str {
         HOOKS_PASS_NOTE.get()
     }
 
-    pub const HOOKS_REFUSED_BROKEN_LINK: Text = Text(2022);
+    pub const HOOKS_REFUSED_BROKEN_LINK: Text = Text(2020);
 
     pub fn hooks_refused_broken_link() -> &'static str {
         HOOKS_REFUSED_BROKEN_LINK.get()
     }
 
-    pub const HOOKS_REFUSED_EVENT_NOT_LIST: Text = Text(2023);
+    pub const HOOKS_REFUSED_EVENT_NOT_LIST: Text = Text(2021);
 
     pub fn hooks_refused_event_not_list() -> &'static str {
         HOOKS_REFUSED_EVENT_NOT_LIST.get()
     }
 
-    pub const HOOKS_REFUSED_HOOKS_NOT_OBJECT: Text = Text(2024);
+    pub const HOOKS_REFUSED_HOOKS_NOT_OBJECT: Text = Text(2022);
 
     pub fn hooks_refused_hooks_not_object() -> &'static str {
         HOOKS_REFUSED_HOOKS_NOT_OBJECT.get()
     }
 
-    pub const HOOKS_REFUSED_INVALID_JSON: Text = Text(2025);
+    pub const HOOKS_REFUSED_INVALID_JSON: Text = Text(2023);
 
     pub fn hooks_refused_invalid_json() -> &'static str {
         HOOKS_REFUSED_INVALID_JSON.get()
     }
 
-    pub const HOOKS_REFUSED_NOT_OBJECT: Text = Text(2026);
+    pub const HOOKS_REFUSED_NOT_OBJECT: Text = Text(2024);
 
     pub fn hooks_refused_not_object() -> &'static str {
         HOOKS_REFUSED_NOT_OBJECT.get()
     }
 
-    pub const HOOKS_REFUSED_NOT_REGULAR: Text = Text(2027);
+    pub const HOOKS_REFUSED_NOT_REGULAR: Text = Text(2025);
 
     pub fn hooks_refused_not_regular() -> &'static str {
         HOOKS_REFUSED_NOT_REGULAR.get()
     }
 
-    pub const HOOKS_REFUSED_NOT_UTF8: Text = Text(2028);
+    pub const HOOKS_REFUSED_NOT_UTF8: Text = Text(2026);
 
     pub fn hooks_refused_not_utf8() -> &'static str {
         HOOKS_REFUSED_NOT_UTF8.get()
     }
 
-    pub const HOOKS_REFUSED_READ_ONLY: Text = Text(2029);
+    pub const HOOKS_REFUSED_READ_ONLY: Text = Text(2027);
 
     pub fn hooks_refused_read_only() -> &'static str {
         HOOKS_REFUSED_READ_ONLY.get()
     }
 
-    pub const HOOKS_REFUSED_TOO_BIG: Text = Text(2030);
+    pub const HOOKS_REFUSED_TOO_BIG: Text = Text(2028);
 
     pub fn hooks_refused_too_big() -> &'static str {
         HOOKS_REFUSED_TOO_BIG.get()
     }
 
-    pub const HOOKS_REFUSED_TWICE: Text = Text(2031);
+    pub const HOOKS_REFUSED_TWICE: Text = Text(2029);
 
     pub fn hooks_refused_twice() -> &'static str {
         HOOKS_REFUSED_TWICE.get()
     }
 
-    pub const HOOKS_REFUSED_UNREADABLE: Text = Text(2032);
+    pub const HOOKS_REFUSED_UNREADABLE: Text = Text(2030);
 
     pub fn hooks_refused_unreadable() -> &'static str {
         HOOKS_REFUSED_UNREADABLE.get()
     }
 
-    pub const HOW_COMMANDS: Text = Text(2033);
+    pub const HOW_COMMANDS: Text = Text(2031);
 
     pub fn how_commands() -> &'static str {
         HOW_COMMANDS.get()
     }
 
-    pub const HOW_MODELS: Text = Text(2034);
+    pub const HOW_MODELS: Text = Text(2032);
 
     pub fn how_models() -> &'static str {
         HOW_MODELS.get()
     }
 
-    pub const HOW_OVERRIDE: Text = Text(2035);
+    pub const HOW_OVERRIDE: Text = Text(2033);
 
     pub fn how_override() -> &'static str {
         HOW_OVERRIDE.get()
     }
 
-    pub const HOW_SKILLS: Text = Text(2036);
+    pub const HOW_SKILLS: Text = Text(2034);
 
     pub fn how_skills() -> &'static str {
         HOW_SKILLS.get()
     }
 
-    pub const HOW_TITLE: Text = Text(2037);
+    pub const HOW_TITLE: Text = Text(2035);
 
     pub fn how_title() -> &'static str {
         HOW_TITLE.get()
     }
 
-    pub const INSTALL_HOOKS_AND_SKILLS: Text = Text(2038);
+    pub const INSTALL_HOOKS_AND_SKILLS: Text = Text(2036);
 
     pub fn install_hooks_and_skills() -> &'static str {
         INSTALL_HOOKS_AND_SKILLS.get()
     }
 
-    pub const KEEP_DISPLAY_ON: Text = Text(2039);
+    pub const KEEP_DISPLAY_ON: Text = Text(2037);
 
     pub fn keep_display_on() -> &'static str {
         KEEP_DISPLAY_ON.get()
     }
 
-    pub const KEEP_FINISHED_SESSIONS: Text = Text(2040);
+    pub const KEEP_FINISHED_SESSIONS: Text = Text(2038);
 
     pub fn keep_finished_sessions() -> &'static str {
         KEEP_FINISHED_SESSIONS.get()
     }
 
-    pub const KEEP_FINISHED_SESSIONS_V1D: Text = Text(2041);
+    pub const KEEP_FINISHED_SESSIONS_V1D: Text = Text(2039);
 
     pub fn keep_finished_sessions_v1d() -> &'static str {
         KEEP_FINISHED_SESSIONS_V1D.get()
     }
 
-    pub const KEEP_FINISHED_SESSIONS_V30D: Text = Text(2042);
+    pub const KEEP_FINISHED_SESSIONS_V30D: Text = Text(2040);
 
     pub fn keep_finished_sessions_v30d() -> &'static str {
         KEEP_FINISHED_SESSIONS_V30D.get()
     }
 
-    pub const KEEP_FINISHED_SESSIONS_V7D: Text = Text(2043);
+    pub const KEEP_FINISHED_SESSIONS_V7D: Text = Text(2041);
 
     pub fn keep_finished_sessions_v7d() -> &'static str {
         KEEP_FINISHED_SESSIONS_V7D.get()
     }
 
-    pub const KEEP_PAGES: Text = Text(2044);
+    pub const KEEP_PAGES: Text = Text(2042);
 
     pub fn keep_pages() -> &'static str {
         KEEP_PAGES.get()
     }
 
-    pub const LIMIT_MODE: Text = Text(2045);
+    pub const LIMIT_MODE: Text = Text(2043);
 
     pub fn limit_mode() -> &'static str {
         LIMIT_MODE.get()
     }
 
-    pub const LIMIT_MODE_NOTIFY: Text = Text(2046);
+    pub const LIMIT_MODE_NOTIFY: Text = Text(2044);
 
     pub fn limit_mode_notify() -> &'static str {
         LIMIT_MODE_NOTIFY.get()
     }
 
-    pub const LIMIT_MODE_NOTIFY_AND_SWITCH: Text = Text(2047);
+    pub const LIMIT_MODE_NOTIFY_AND_SWITCH: Text = Text(2045);
 
     pub fn limit_mode_notify_and_switch() -> &'static str {
         LIMIT_MODE_NOTIFY_AND_SWITCH.get()
     }
 
-    pub const LIMIT_MODE_OFF: Text = Text(2048);
+    pub const LIMIT_MODE_OFF: Text = Text(2046);
 
     pub fn limit_mode_off() -> &'static str {
         LIMIT_MODE_OFF.get()
     }
 
-    pub const LIMIT_SWITCH_AT: Text = Text(2049);
+    pub const LIMIT_SWITCH_AT: Text = Text(2047);
 
     pub fn limit_switch_at() -> &'static str {
         LIMIT_SWITCH_AT.get()
     }
 
-    pub const LOGINS_AND_LANES: Text = Text(2050);
+    pub const LOGINS_AND_LANES: Text = Text(2048);
 
     pub fn logins_and_lanes() -> &'static str {
         LOGINS_AND_LANES.get()
     }
 
-    pub const MACHINES_FOR_AGENTS: Text = Text(2051);
+    pub const MACHINES_FOR_AGENTS: Text = Text(2049);
 
     pub fn machines_for_agents() -> &'static str {
         MACHINES_FOR_AGENTS.get()
     }
 
-    pub const MAINTAINER_BOTS: Text = Text(2052);
+    pub const MAINTAINER_BOTS: Text = Text(2050);
 
     pub fn maintainer_bots() -> &'static str {
         MAINTAINER_BOTS.get()
     }
 
-    pub const MODE: Text = Text(2053);
+    pub const MODE: Text = Text(2051);
 
     pub fn mode() -> &'static str {
         MODE.get()
     }
 
-    pub const MODE_OFF: Text = Text(2054);
+    pub const MODE_OFF: Text = Text(2052);
 
     pub fn mode_off() -> &'static str {
         MODE_OFF.get()
     }
 
-    pub const MODE_ON: Text = Text(2055);
+    pub const MODE_ON: Text = Text(2053);
 
     pub fn mode_on() -> &'static str {
         MODE_ON.get()
     }
 
-    pub const MODE_WHILE_WORKING: Text = Text(2056);
+    pub const MODE_WHILE_WORKING: Text = Text(2054);
 
     pub fn mode_while_working() -> &'static str {
         MODE_WHILE_WORKING.get()
     }
 
-    pub const MODEL_ACCENT_HELPER: Text = Text(2057);
+    pub const MODEL_ACCENT_HELPER: Text = Text(2055);
 
     pub fn model_accent_helper() -> &'static str {
         MODEL_ACCENT_HELPER.get()
     }
 
-    pub const MODEL_ACCENT_HELPER_ABOUT: Text = Text(2058);
+    pub const MODEL_ACCENT_HELPER_ABOUT: Text = Text(2056);
 
     pub fn model_accent_helper_about() -> &'static str {
         MODEL_ACCENT_HELPER_ABOUT.get()
     }
 
-    pub const MODEL_CANCEL: Text = Text(2059);
+    pub const MODEL_CANCEL: Text = Text(2057);
 
     pub fn model_cancel() -> &'static str {
         MODEL_CANCEL.get()
     }
 
-    pub const MODEL_DOWNLOAD: Text = Text(2060);
+    pub const MODEL_DOWNLOAD: Text = Text(2058);
 
     pub fn model_download() -> &'static str {
         MODEL_DOWNLOAD.get()
     }
 
     pub fn model_downloading(done: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(2061), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        crate::format(Text(2059), &[Arg::Num(done.into()), Arg::Num(total.into())])
     }
 
     pub fn model_effort(tool: &str, effort: &str) -> String {
-        crate::format(Text(2062), &[Arg::Str(tool), Arg::Str(effort)])
+        crate::format(Text(2060), &[Arg::Str(tool), Arg::Str(effort)])
     }
 
     pub fn model_failed(why: &str) -> String {
-        crate::format(Text(2063), &[Arg::Str(why)])
+        crate::format(Text(2061), &[Arg::Str(why)])
     }
 
-    pub const MODEL_GEMMA: Text = Text(2064);
+    pub const MODEL_GEMMA: Text = Text(2062);
 
     pub fn model_gemma() -> &'static str {
         MODEL_GEMMA.get()
     }
 
-    pub const MODEL_HOSTS: Text = Text(2065);
+    pub const MODEL_HOSTS: Text = Text(2063);
 
     pub fn model_hosts() -> &'static str {
         MODEL_HOSTS.get()
     }
 
-    pub const MODEL_LARGE: Text = Text(2066);
+    pub const MODEL_LARGE: Text = Text(2064);
 
     pub fn model_large() -> &'static str {
         MODEL_LARGE.get()
     }
 
-    pub const MODEL_LARGE_ABOUT: Text = Text(2067);
+    pub const MODEL_LARGE_ABOUT: Text = Text(2065);
 
     pub fn model_large_about() -> &'static str {
         MODEL_LARGE_ABOUT.get()
     }
 
-    pub const MODEL_NO_PICK: Text = Text(2068);
+    pub const MODEL_NO_PICK: Text = Text(2066);
 
     pub fn model_no_pick() -> &'static str {
         MODEL_NO_PICK.get()
     }
 
-    pub const MODEL_NONE: Text = Text(2069);
+    pub const MODEL_NONE: Text = Text(2067);
 
     pub fn model_none() -> &'static str {
         MODEL_NONE.get()
     }
 
-    pub const MODEL_READY: Text = Text(2070);
+    pub const MODEL_READY: Text = Text(2068);
 
     pub fn model_ready() -> &'static str {
         MODEL_READY.get()
     }
 
-    pub const MODEL_RECOMMENDED: Text = Text(2071);
+    pub const MODEL_RECOMMENDED: Text = Text(2069);
 
     pub fn model_recommended() -> &'static str {
         MODEL_RECOMMENDED.get()
     }
 
-    pub const MODEL_REMOVE: Text = Text(2072);
+    pub const MODEL_REMOVE: Text = Text(2070);
 
     pub fn model_remove() -> &'static str {
         MODEL_REMOVE.get()
     }
 
-    pub const MODEL_SOURCE_BUILT_IN: Text = Text(2073);
+    pub const MODEL_SOURCE_BUILT_IN: Text = Text(2071);
 
     pub fn model_source_built_in() -> &'static str {
         MODEL_SOURCE_BUILT_IN.get()
     }
 
-    pub const MODEL_SOURCE_LIVE: Text = Text(2074);
+    pub const MODEL_SOURCE_LIVE: Text = Text(2072);
 
     pub fn model_source_live() -> &'static str {
         MODEL_SOURCE_LIVE.get()
     }
 
-    pub const MODEL_SOURCE_OVERRIDE: Text = Text(2075);
+    pub const MODEL_SOURCE_OVERRIDE: Text = Text(2073);
 
     pub fn model_source_override() -> &'static str {
         MODEL_SOURCE_OVERRIDE.get()
     }
 
-    pub const MODEL_STANDARD: Text = Text(2076);
+    pub const MODEL_STANDARD: Text = Text(2074);
 
     pub fn model_standard() -> &'static str {
         MODEL_STANDARD.get()
     }
 
-    pub const MODEL_STANDARD_ABOUT: Text = Text(2077);
+    pub const MODEL_STANDARD_ABOUT: Text = Text(2075);
 
     pub fn model_standard_about() -> &'static str {
         MODEL_STANDARD_ABOUT.get()
     }
 
-    pub const MODEL_UNCHECKED: Text = Text(2078);
+    pub const MODEL_UNCHECKED: Text = Text(2076);
 
     pub fn model_unchecked() -> &'static str {
         MODEL_UNCHECKED.get()
     }
 
-    pub const MODELS_CHECKING: Text = Text(2079);
+    pub const MODELS_CHECKING: Text = Text(2077);
 
     pub fn models_checking() -> &'static str {
         MODELS_CHECKING.get()
     }
 
-    pub const MODELS_DETACHED: Text = Text(2080);
+    pub const MODELS_DETACHED: Text = Text(2078);
 
     pub fn models_detached() -> &'static str {
         MODELS_DETACHED.get()
     }
 
-    pub const MODELS_FOOTER: Text = Text(2081);
+    pub const MODELS_FOOTER: Text = Text(2079);
 
     pub fn models_footer() -> &'static str {
         MODELS_FOOTER.get()
     }
 
-    pub const MODELS_REFRESH: Text = Text(2082);
+    pub const MODELS_REFRESH: Text = Text(2080);
 
     pub fn models_refresh() -> &'static str {
         MODELS_REFRESH.get()
     }
 
     pub fn models_refresh_efforts(count: impl Into<Num>) -> String {
-        crate::format(Text(2083), &[Arg::Num(count.into())])
+        crate::format(Text(2081), &[Arg::Num(count.into())])
     }
 
     pub fn models_refresh_failed(why: &str) -> String {
-        crate::format(Text(2084), &[Arg::Str(why)])
+        crate::format(Text(2082), &[Arg::Str(why)])
     }
 
-    pub const MODELS_REFRESH_FOOTER: Text = Text(2085);
+    pub const MODELS_REFRESH_FOOTER: Text = Text(2083);
 
     pub fn models_refresh_footer() -> &'static str {
         MODELS_REFRESH_FOOTER.get()
     }
 
     pub fn models_refresh_gone(count: impl Into<Num>) -> String {
-        crate::format(Text(2086), &[Arg::Num(count.into())])
+        crate::format(Text(2084), &[Arg::Num(count.into())])
     }
 
     pub fn models_refresh_new(count: impl Into<Num>) -> String {
-        crate::format(Text(2087), &[Arg::Num(count.into())])
+        crate::format(Text(2085), &[Arg::Num(count.into())])
     }
 
     pub fn models_refresh_picks(count: impl Into<Num>) -> String {
-        crate::format(Text(2088), &[Arg::Num(count.into())])
+        crate::format(Text(2086), &[Arg::Num(count.into())])
     }
 
     pub fn models_refresh_unpriced(count: impl Into<Num>) -> String {
-        crate::format(Text(2089), &[Arg::Num(count.into())])
+        crate::format(Text(2087), &[Arg::Num(count.into())])
     }
 
     pub fn models_refresh_unread(tools: &str) -> String {
-        crate::format(Text(2090), &[Arg::Str(tools)])
+        crate::format(Text(2088), &[Arg::Str(tools)])
     }
 
-    pub const MODELS_REFRESHED: Text = Text(2091);
+    pub const MODELS_REFRESHED: Text = Text(2089);
 
     pub fn models_refreshed() -> &'static str {
         MODELS_REFRESHED.get()
     }
 
-    pub const MODELS_REFRESHED_NONE: Text = Text(2092);
+    pub const MODELS_REFRESHED_NONE: Text = Text(2090);
 
     pub fn models_refreshed_none() -> &'static str {
         MODELS_REFRESHED_NONE.get()
     }
 
-    pub const MODELS_REFRESHING: Text = Text(2093);
+    pub const MODELS_REFRESHING: Text = Text(2091);
 
     pub fn models_refreshing() -> &'static str {
         MODELS_REFRESHING.get()
     }
 
-    pub const MODELS_TITLE: Text = Text(2094);
+    pub const MODELS_TITLE: Text = Text(2092);
 
     pub fn models_title() -> &'static str {
         MODELS_TITLE.get()
     }
 
-    pub const NOTCH_WIDTH: Text = Text(2095);
+    pub const NOTCH_WIDTH: Text = Text(2093);
 
     pub fn notch_width() -> &'static str {
         NOTCH_WIDTH.get()
     }
 
-    pub const NOTCH_WIDTH_LARGE: Text = Text(2096);
+    pub const NOTCH_WIDTH_LARGE: Text = Text(2094);
 
     pub fn notch_width_large() -> &'static str {
         NOTCH_WIDTH_LARGE.get()
     }
 
-    pub const NOTCH_WIDTH_MEDIUM: Text = Text(2097);
+    pub const NOTCH_WIDTH_MEDIUM: Text = Text(2095);
 
     pub fn notch_width_medium() -> &'static str {
         NOTCH_WIDTH_MEDIUM.get()
     }
 
-    pub const NOTCH_WIDTH_SMALL: Text = Text(2098);
+    pub const NOTCH_WIDTH_SMALL: Text = Text(2096);
 
     pub fn notch_width_small() -> &'static str {
         NOTCH_WIDTH_SMALL.get()
     }
 
     pub fn override_failed(why: &str) -> String {
-        crate::format(Text(2099), &[Arg::Str(why)])
+        crate::format(Text(2097), &[Arg::Str(why)])
     }
 
-    pub const OVERRIDE_FOOTER: Text = Text(2100);
+    pub const OVERRIDE_FOOTER: Text = Text(2098);
 
     pub fn override_footer() -> &'static str {
         OVERRIDE_FOOTER.get()
     }
 
-    pub const OVERRIDE_FOUND: Text = Text(2101);
+    pub const OVERRIDE_FOUND: Text = Text(2099);
 
     pub fn override_found() -> &'static str {
         OVERRIDE_FOUND.get()
     }
 
-    pub const OVERRIDE_MISSING: Text = Text(2102);
+    pub const OVERRIDE_MISSING: Text = Text(2100);
 
     pub fn override_missing() -> &'static str {
         OVERRIDE_MISSING.get()
     }
 
-    pub const OVERRIDE_OPEN: Text = Text(2103);
+    pub const OVERRIDE_OPEN: Text = Text(2101);
 
     pub fn override_open() -> &'static str {
         OVERRIDE_OPEN.get()
     }
 
-    pub const OVERRIDE_RELOAD: Text = Text(2104);
+    pub const OVERRIDE_RELOAD: Text = Text(2102);
 
     pub fn override_reload() -> &'static str {
         OVERRIDE_RELOAD.get()
     }
 
-    pub const OVERRIDE_TITLE: Text = Text(2105);
+    pub const OVERRIDE_TITLE: Text = Text(2103);
 
     pub fn override_title() -> &'static str {
         OVERRIDE_TITLE.get()
     }
 
-    pub const OVERRIDE_UNREADABLE: Text = Text(2106);
+    pub const OVERRIDE_UNREADABLE: Text = Text(2104);
 
     pub fn override_unreadable() -> &'static str {
         OVERRIDE_UNREADABLE.get()
     }
 
-    pub const PAGE_ACTIVITY: Text = Text(2107);
+    pub const PAGE_ACTIVITY: Text = Text(2105);
 
     pub fn page_activity() -> &'static str {
         PAGE_ACTIVITY.get()
     }
 
-    pub const PAGE_AGENTS: Text = Text(2108);
+    pub const PAGE_AGENTS: Text = Text(2106);
 
     pub fn page_agents() -> &'static str {
         PAGE_AGENTS.get()
     }
 
-    pub const PAGE_COSTS: Text = Text(2109);
+    pub const PAGE_COSTS: Text = Text(2107);
 
     pub fn page_costs() -> &'static str {
         PAGE_COSTS.get()
     }
 
-    pub const PAGE_GENERAL: Text = Text(2110);
+    pub const PAGE_GENERAL: Text = Text(2108);
 
     pub fn page_general() -> &'static str {
         PAGE_GENERAL.get()
     }
 
-    pub const PAGE_SKILLS: Text = Text(2111);
+    pub const PAGE_SKILLS: Text = Text(2109);
 
     pub fn page_skills() -> &'static str {
         PAGE_SKILLS.get()
     }
 
-    pub const PHONE_BRIDGE: Text = Text(2112);
+    pub const PHONE_BRIDGE: Text = Text(2110);
 
     pub fn phone_bridge() -> &'static str {
         PHONE_BRIDGE.get()
     }
 
-    pub const REPLY_FROM_NOTCH: Text = Text(2113);
+    pub const REPLY_FROM_NOTCH: Text = Text(2111);
 
     pub fn reply_from_notch() -> &'static str {
         REPLY_FROM_NOTCH.get()
     }
 
-    pub const REPLY_UNREADABLE: Text = Text(2114);
+    pub const REPLY_UNREADABLE: Text = Text(2112);
 
     pub fn reply_unreadable() -> &'static str {
         REPLY_UNREADABLE.get()
     }
 
-    pub const ROLE_REVIEW: Text = Text(2115);
+    pub const ROLE_REVIEW: Text = Text(2113);
 
     pub fn role_review() -> &'static str {
         ROLE_REVIEW.get()
     }
 
-    pub const ROLE_REVIEW_FINAL: Text = Text(2116);
+    pub const ROLE_REVIEW_FINAL: Text = Text(2114);
 
     pub fn role_review_final() -> &'static str {
         ROLE_REVIEW_FINAL.get()
     }
 
-    pub const ROLE_REVIEW_SECRETS: Text = Text(2117);
+    pub const ROLE_REVIEW_SECRETS: Text = Text(2115);
 
     pub fn role_review_secrets() -> &'static str {
         ROLE_REVIEW_SECRETS.get()
     }
 
-    pub const ROLE_SPEC_CHECK: Text = Text(2118);
+    pub const ROLE_SPEC_CHECK: Text = Text(2116);
 
     pub fn role_spec_check() -> &'static str {
         ROLE_SPEC_CHECK.get()
     }
 
-    pub const SEARCH_CATEGORIES: Text = Text(2119);
+    pub const SEARCH_CATEGORIES: Text = Text(2117);
 
     pub fn search_categories() -> &'static str {
         SEARCH_CATEGORIES.get()
     }
 
-    pub const SEARCH_CATEGORY_ACTIONS: Text = Text(2120);
+    pub const SEARCH_CATEGORY_ACTIONS: Text = Text(2118);
 
     pub fn search_category_actions() -> &'static str {
         SEARCH_CATEGORY_ACTIONS.get()
     }
 
-    pub const SEARCH_CATEGORY_INBOX: Text = Text(2121);
+    pub const SEARCH_CATEGORY_INBOX: Text = Text(2119);
 
     pub fn search_category_inbox() -> &'static str {
         SEARCH_CATEGORY_INBOX.get()
     }
 
-    pub const SEARCH_CATEGORY_ORDER: Text = Text(2122);
+    pub const SEARCH_CATEGORY_ORDER: Text = Text(2120);
 
     pub fn search_category_order() -> &'static str {
         SEARCH_CATEGORY_ORDER.get()
     }
 
-    pub const SEARCH_CATEGORY_PAGES: Text = Text(2123);
+    pub const SEARCH_CATEGORY_PAGES: Text = Text(2121);
 
     pub fn search_category_pages() -> &'static str {
         SEARCH_CATEGORY_PAGES.get()
     }
 
-    pub const SEARCH_CATEGORY_SESSIONS: Text = Text(2124);
+    pub const SEARCH_CATEGORY_SESSIONS: Text = Text(2122);
 
     pub fn search_category_sessions() -> &'static str {
         SEARCH_CATEGORY_SESSIONS.get()
     }
 
-    pub const SEARCH_CATEGORY_SETTINGS: Text = Text(2125);
+    pub const SEARCH_CATEGORY_SETTINGS: Text = Text(2123);
 
     pub fn search_category_settings() -> &'static str {
         SEARCH_CATEGORY_SETTINGS.get()
     }
 
-    pub const SEARCH_CATEGORY_VAULT: Text = Text(2126);
+    pub const SEARCH_CATEGORY_VAULT: Text = Text(2124);
 
     pub fn search_category_vault() -> &'static str {
         SEARCH_CATEGORY_VAULT.get()
     }
 
-    pub const SEARCH_INDEX_RANGE: Text = Text(2127);
+    pub const SEARCH_INDEX_RANGE: Text = Text(2125);
 
     pub fn search_index_range() -> &'static str {
         SEARCH_INDEX_RANGE.get()
     }
 
-    pub const SEARCH_INDEX_RANGE_ALL: Text = Text(2128);
+    pub const SEARCH_INDEX_RANGE_ALL: Text = Text(2126);
 
     pub fn search_index_range_all() -> &'static str {
         SEARCH_INDEX_RANGE_ALL.get()
     }
 
-    pub const SEARCH_INDEX_RANGE_V14D: Text = Text(2129);
+    pub const SEARCH_INDEX_RANGE_V14D: Text = Text(2127);
 
     pub fn search_index_range_v14d() -> &'static str {
         SEARCH_INDEX_RANGE_V14D.get()
     }
 
-    pub const SEARCH_INDEX_RANGE_V30D: Text = Text(2130);
+    pub const SEARCH_INDEX_RANGE_V30D: Text = Text(2128);
 
     pub fn search_index_range_v30d() -> &'static str {
         SEARCH_INDEX_RANGE_V30D.get()
     }
 
-    pub const SEARCH_SHORTCUT: Text = Text(2131);
+    pub const SEARCH_SHORTCUT: Text = Text(2129);
 
     pub fn search_shortcut() -> &'static str {
         SEARCH_SHORTCUT.get()
     }
 
-    pub const SECRET_VAULT: Text = Text(2132);
+    pub const SECRET_VAULT: Text = Text(2130);
 
     pub fn secret_vault() -> &'static str {
         SECRET_VAULT.get()
     }
 
-    pub const SECTION_ACCOUNT_LIMIT: Text = Text(2133);
+    pub const SECTION_ACCOUNT_LIMIT: Text = Text(2131);
 
     pub fn section_account_limit() -> &'static str {
         SECTION_ACCOUNT_LIMIT.get()
     }
 
-    pub const SECTION_ANTIGRAVITY: Text = Text(2134);
+    pub const SECTION_ANTIGRAVITY: Text = Text(2132);
 
     pub fn section_antigravity() -> &'static str {
         SECTION_ANTIGRAVITY.get()
     }
 
-    pub const SECTION_ATTENTION: Text = Text(2135);
+    pub const SECTION_ATTENTION: Text = Text(2133);
 
     pub fn section_attention() -> &'static str {
         SECTION_ATTENTION.get()
     }
 
-    pub const SECTION_CHAT: Text = Text(2136);
+    pub const SECTION_CHAT: Text = Text(2134);
 
     pub fn section_chat() -> &'static str {
         SECTION_CHAT.get()
     }
 
-    pub const SECTION_CLAUDE_CODE: Text = Text(2137);
+    pub const SECTION_CLAUDE_CODE: Text = Text(2135);
 
     pub fn section_claude_code() -> &'static str {
         SECTION_CLAUDE_CODE.get()
     }
 
-    pub const SECTION_CLUSTER: Text = Text(2138);
+    pub const SECTION_CLUSTER: Text = Text(2136);
 
     pub fn section_cluster() -> &'static str {
         SECTION_CLUSTER.get()
     }
 
-    pub const SECTION_CODEX: Text = Text(2139);
+    pub const SECTION_CODEX: Text = Text(2137);
 
     pub fn section_codex() -> &'static str {
         SECTION_CODEX.get()
     }
 
-    pub const SECTION_DAEMON: Text = Text(2140);
+    pub const SECTION_DAEMON: Text = Text(2138);
 
     pub fn section_daemon() -> &'static str {
         SECTION_DAEMON.get()
     }
 
-    pub const SECTION_GENERAL: Text = Text(2141);
+    pub const SECTION_GENERAL: Text = Text(2139);
 
     pub fn section_general() -> &'static str {
         SECTION_GENERAL.get()
     }
 
-    pub const SECTION_KEEP_MAC_AWAKE: Text = Text(2142);
+    pub const SECTION_KEEP_MAC_AWAKE: Text = Text(2140);
 
     pub fn section_keep_mac_awake() -> &'static str {
         SECTION_KEEP_MAC_AWAKE.get()
     }
 
-    pub const SECTION_NOTCH: Text = Text(2143);
+    pub const SECTION_NOTCH: Text = Text(2141);
 
     pub fn section_notch() -> &'static str {
         SECTION_NOTCH.get()
     }
 
-    pub const SECTION_SEARCH: Text = Text(2144);
+    pub const SECTION_SEARCH: Text = Text(2142);
 
     pub fn section_search() -> &'static str {
         SECTION_SEARCH.get()
     }
 
     pub fn semantic_indexing(done: impl Into<Num>, total: impl Into<Num>) -> String {
-        crate::format(Text(2145), &[Arg::Num(done.into()), Arg::Num(total.into())])
+        crate::format(Text(2143), &[Arg::Num(done.into()), Arg::Num(total.into())])
     }
 
-    pub const SEMANTIC_PAUSE: Text = Text(2146);
+    pub const SEMANTIC_PAUSE: Text = Text(2144);
 
     pub fn semantic_pause() -> &'static str {
         SEMANTIC_PAUSE.get()
     }
 
-    pub const SEMANTIC_RESUME: Text = Text(2147);
+    pub const SEMANTIC_RESUME: Text = Text(2145);
 
     pub fn semantic_resume() -> &'static str {
         SEMANTIC_RESUME.get()
     }
 
-    pub const SEMANTIC_SEARCH: Text = Text(2148);
+    pub const SEMANTIC_SEARCH: Text = Text(2146);
 
     pub fn semantic_search() -> &'static str {
         SEMANTIC_SEARCH.get()
     }
 
-    pub const SEMANTIC_SEARCH_ABOUT: Text = Text(2149);
+    pub const SEMANTIC_SEARCH_ABOUT: Text = Text(2147);
 
     pub fn semantic_search_about() -> &'static str {
         SEMANTIC_SEARCH_ABOUT.get()
     }
 
-    pub const SHORTCUT_NEEDS_KEY: Text = Text(2150);
+    pub const SHORTCUT_NEEDS_KEY: Text = Text(2148);
 
     pub fn shortcut_needs_key() -> &'static str {
         SHORTCUT_NEEDS_KEY.get()
     }
 
-    pub const SHORTCUT_OFF: Text = Text(2151);
+    pub const SHORTCUT_OFF: Text = Text(2149);
 
     pub fn shortcut_off() -> &'static str {
         SHORTCUT_OFF.get()
     }
 
-    pub const SHORTCUT_RECORD: Text = Text(2152);
+    pub const SHORTCUT_RECORD: Text = Text(2150);
 
     pub fn shortcut_record() -> &'static str {
         SHORTCUT_RECORD.get()
     }
 
-    pub const SHORTCUT_RECORDING: Text = Text(2153);
+    pub const SHORTCUT_RECORDING: Text = Text(2151);
 
     pub fn shortcut_recording() -> &'static str {
         SHORTCUT_RECORDING.get()
     }
 
-    pub const SHOW_IN_DOCK: Text = Text(2154);
+    pub const SHOW_IN_DOCK: Text = Text(2152);
 
     pub fn show_in_dock() -> &'static str {
         SHOW_IN_DOCK.get()
     }
 
-    pub const SHOW_LAST_REPLY: Text = Text(2155);
+    pub const SHOW_LAST_REPLY: Text = Text(2153);
 
     pub fn show_last_reply() -> &'static str {
         SHOW_LAST_REPLY.get()
     }
 
-    pub const SHOW_PET: Text = Text(2156);
+    pub const SHOW_PET: Text = Text(2154);
 
     pub fn show_pet() -> &'static str {
         SHOW_PET.get()
     }
 
-    pub const SIDECAR_CANCEL: Text = Text(2157);
+    pub const SIDECAR_CANCEL: Text = Text(2155);
 
     pub fn sidecar_cancel() -> &'static str {
         SIDECAR_CANCEL.get()
     }
 
-    pub const SIDECAR_CONFIRM: Text = Text(2158);
+    pub const SIDECAR_CONFIRM: Text = Text(2156);
 
     pub fn sidecar_confirm() -> &'static str {
         SIDECAR_CONFIRM.get()
     }
 
-    pub const SIDECAR_CONFIRM_NOTE: Text = Text(2159);
+    pub const SIDECAR_CONFIRM_NOTE: Text = Text(2157);
 
     pub fn sidecar_confirm_note() -> &'static str {
         SIDECAR_CONFIRM_NOTE.get()
     }
 
-    pub const SIDECAR_DONE: Text = Text(2160);
+    pub const SIDECAR_DONE: Text = Text(2158);
 
     pub fn sidecar_done() -> &'static str {
         SIDECAR_DONE.get()
     }
 
-    pub const SIDECAR_NOTE: Text = Text(2161);
+    pub const SIDECAR_NOTE: Text = Text(2159);
 
     pub fn sidecar_note() -> &'static str {
         SIDECAR_NOTE.get()
     }
 
-    pub const SIDECAR_STATE_BLOCKED: Text = Text(2162);
+    pub const SIDECAR_STATE_BLOCKED: Text = Text(2160);
 
     pub fn sidecar_state_blocked() -> &'static str {
         SIDECAR_STATE_BLOCKED.get()
     }
 
-    pub const SIDECAR_STATE_CHECKING: Text = Text(2163);
+    pub const SIDECAR_STATE_CHECKING: Text = Text(2161);
 
     pub fn sidecar_state_checking() -> &'static str {
         SIDECAR_STATE_CHECKING.get()
     }
 
-    pub const SIDECAR_STATE_NO_APP: Text = Text(2164);
+    pub const SIDECAR_STATE_NO_APP: Text = Text(2162);
 
     pub fn sidecar_state_no_app() -> &'static str {
         SIDECAR_STATE_NO_APP.get()
     }
 
-    pub const SIDECAR_STATE_OFF: Text = Text(2165);
+    pub const SIDECAR_STATE_OFF: Text = Text(2163);
 
     pub fn sidecar_state_off() -> &'static str {
         SIDECAR_STATE_OFF.get()
     }
 
-    pub const SIDECAR_STATE_ON: Text = Text(2166);
+    pub const SIDECAR_STATE_ON: Text = Text(2164);
 
     pub fn sidecar_state_on() -> &'static str {
         SIDECAR_STATE_ON.get()
     }
 
-    pub const SIDECAR_STATE_PARTIAL: Text = Text(2167);
+    pub const SIDECAR_STATE_PARTIAL: Text = Text(2165);
 
     pub fn sidecar_state_partial() -> &'static str {
         SIDECAR_STATE_PARTIAL.get()
     }
 
-    pub const SIDECAR_STATE_WAITING: Text = Text(2168);
+    pub const SIDECAR_STATE_WAITING: Text = Text(2166);
 
     pub fn sidecar_state_waiting() -> &'static str {
         SIDECAR_STATE_WAITING.get()
     }
 
-    pub const SIDECAR_TURN_OFF: Text = Text(2169);
+    pub const SIDECAR_TURN_OFF: Text = Text(2167);
 
     pub fn sidecar_turn_off() -> &'static str {
         SIDECAR_TURN_OFF.get()
     }
 
-    pub const SIDECAR_TURN_ON: Text = Text(2170);
+    pub const SIDECAR_TURN_ON: Text = Text(2168);
 
     pub fn sidecar_turn_on() -> &'static str {
         SIDECAR_TURN_ON.get()
     }
 
     pub fn skill_error(skill: &str, why: &str) -> String {
-        crate::format(Text(2171), &[Arg::Str(skill), Arg::Str(why)])
+        crate::format(Text(2169), &[Arg::Str(skill), Arg::Str(why)])
     }
 
-    pub const SKILL_INSTALLED: Text = Text(2172);
+    pub const SKILL_INSTALLED: Text = Text(2170);
 
     pub fn skill_installed() -> &'static str {
         SKILL_INSTALLED.get()
     }
 
-    pub const SKILL_LEFT_ALONE: Text = Text(2173);
+    pub const SKILL_LEFT_ALONE: Text = Text(2171);
 
     pub fn skill_left_alone() -> &'static str {
         SKILL_LEFT_ALONE.get()
     }
 
-    pub const SKILL_NOT_INSTALLED: Text = Text(2174);
+    pub const SKILL_NOT_INSTALLED: Text = Text(2172);
 
     pub fn skill_not_installed() -> &'static str {
         SKILL_NOT_INSTALLED.get()
     }
 
-    pub const SKILL_OUT_OF_DATE: Text = Text(2175);
+    pub const SKILL_OUT_OF_DATE: Text = Text(2173);
 
     pub fn skill_out_of_date() -> &'static str {
         SKILL_OUT_OF_DATE.get()
     }
 
-    pub const SKILL_TOOL_MISSING: Text = Text(2176);
+    pub const SKILL_TOOL_MISSING: Text = Text(2174);
 
     pub fn skill_tool_missing() -> &'static str {
         SKILL_TOOL_MISSING.get()
     }
 
-    pub const SKILLS_CHECKING: Text = Text(2177);
+    pub const SKILLS_CHECKING: Text = Text(2175);
 
     pub fn skills_checking() -> &'static str {
         SKILLS_CHECKING.get()
     }
 
-    pub const SKILLS_DETACHED: Text = Text(2178);
+    pub const SKILLS_DETACHED: Text = Text(2176);
 
     pub fn skills_detached() -> &'static str {
         SKILLS_DETACHED.get()
     }
 
-    pub const SKILLS_FOOTER: Text = Text(2179);
+    pub const SKILLS_FOOTER: Text = Text(2177);
 
     pub fn skills_footer() -> &'static str {
         SKILLS_FOOTER.get()
     }
 
-    pub const SKILLS_REINSTALL: Text = Text(2180);
+    pub const SKILLS_REINSTALL: Text = Text(2178);
 
     pub fn skills_reinstall() -> &'static str {
         SKILLS_REINSTALL.get()
     }
 
-    pub const SKILLS_REINSTALLED: Text = Text(2181);
+    pub const SKILLS_REINSTALLED: Text = Text(2179);
 
     pub fn skills_reinstalled() -> &'static str {
         SKILLS_REINSTALLED.get()
     }
 
-    pub const SKILLS_REINSTALLING: Text = Text(2182);
+    pub const SKILLS_REINSTALLING: Text = Text(2180);
 
     pub fn skills_reinstalling() -> &'static str {
         SKILLS_REINSTALLING.get()
     }
 
-    pub const SKILLS_SWITCH_OFF: Text = Text(2183);
+    pub const SKILLS_SWITCH_OFF: Text = Text(2181);
 
     pub fn skills_switch_off() -> &'static str {
         SKILLS_SWITCH_OFF.get()
     }
 
-    pub const SKILLS_TITLE: Text = Text(2184);
+    pub const SKILLS_TITLE: Text = Text(2182);
 
     pub fn skills_title() -> &'static str {
         SKILLS_TITLE.get()
     }
 
-    pub const TITLE: Text = Text(2185);
+    pub const TITLE: Text = Text(2183);
 
     pub fn title() -> &'static str {
         TITLE.get()
     }
 
-    pub const TOOL_ANTIGRAVITY: Text = Text(2186);
+    pub const TOOL_ANTIGRAVITY: Text = Text(2184);
 
     pub fn tool_antigravity() -> &'static str {
         TOOL_ANTIGRAVITY.get()
     }
 
-    pub const TOOL_CLAUDE_CODE: Text = Text(2187);
+    pub const TOOL_CLAUDE_CODE: Text = Text(2185);
 
     pub fn tool_claude_code() -> &'static str {
         TOOL_CLAUDE_CODE.get()
     }
 
-    pub const TOOL_CODEX: Text = Text(2188);
+    pub const TOOL_CODEX: Text = Text(2186);
 
     pub fn tool_codex() -> &'static str {
         TOOL_CODEX.get()
@@ -11934,38 +11922,38 @@ pub mod tray {
     use crate::{Arg, Num, Text};
 
     pub fn a11y_blocked(count: &str) -> String {
-        crate::format(Text(2189), &[Arg::Str(count)])
+        crate::format(Text(2187), &[Arg::Str(count)])
     }
 
-    pub const A11Y_IDLE: Text = Text(2190);
+    pub const A11Y_IDLE: Text = Text(2188);
 
     pub fn a11y_idle() -> &'static str {
         A11Y_IDLE.get()
     }
 
     pub fn a11y_waiting(count: impl Into<Num>) -> String {
-        crate::format(Text(2191), &[Arg::Num(count.into())])
+        crate::format(Text(2189), &[Arg::Num(count.into())])
     }
 
-    pub const A11Y_WORKING: Text = Text(2192);
+    pub const A11Y_WORKING: Text = Text(2190);
 
     pub fn a11y_working() -> &'static str {
         A11Y_WORKING.get()
     }
 
     pub fn blocking_header(count: impl Into<Num>) -> String {
-        crate::format(Text(2193), &[Arg::Num(count.into())])
+        crate::format(Text(2191), &[Arg::Num(count.into())])
     }
 
     pub fn blocking_row(title: &str, who: &str, waited: &str) -> String {
-        crate::format(Text(2194), &[Arg::Str(title), Arg::Str(who), Arg::Str(waited)])
+        crate::format(Text(2192), &[Arg::Str(title), Arg::Str(who), Arg::Str(waited)])
     }
 
     pub fn blocking_row_alone(title: &str, waited: &str) -> String {
-        crate::format(Text(2195), &[Arg::Str(title), Arg::Str(waited)])
+        crate::format(Text(2193), &[Arg::Str(title), Arg::Str(waited)])
     }
 
-    pub const OPEN_IN_INBOX: Text = Text(2196);
+    pub const OPEN_IN_INBOX: Text = Text(2194);
 
     pub fn open_in_inbox() -> &'static str {
         OPEN_IN_INBOX.get()
@@ -11976,325 +11964,325 @@ pub mod units {
     use crate::{Arg, Num, Text};
 
     pub fn age_days(n: impl Into<Num>) -> String {
-        crate::format(Text(2197), &[Arg::Num(n.into())])
+        crate::format(Text(2195), &[Arg::Num(n.into())])
     }
 
     pub fn age_hours(n: impl Into<Num>) -> String {
-        crate::format(Text(2198), &[Arg::Num(n.into())])
+        crate::format(Text(2196), &[Arg::Num(n.into())])
     }
 
     pub fn age_minutes(n: impl Into<Num>) -> String {
-        crate::format(Text(2199), &[Arg::Num(n.into())])
+        crate::format(Text(2197), &[Arg::Num(n.into())])
     }
 
-    pub const AGE_NOW: Text = Text(2200);
+    pub const AGE_NOW: Text = Text(2198);
 
     pub fn age_now() -> &'static str {
         AGE_NOW.get()
     }
 
-    pub const AM: Text = Text(2201);
+    pub const AM: Text = Text(2199);
 
     pub fn am() -> &'static str {
         AM.get()
     }
 
     pub fn clock(hour: impl Into<Num>, minute: &str, suffix: &str) -> String {
-        crate::format(Text(2202), &[Arg::Num(hour.into()), Arg::Str(minute), Arg::Str(suffix)])
+        crate::format(Text(2200), &[Arg::Num(hour.into()), Arg::Str(minute), Arg::Str(suffix)])
     }
 
     pub fn date_full(weekday: &str, month: &str, day: &str, year: &str, time: &str) -> String {
-        crate::format(Text(2203), &[Arg::Str(weekday), Arg::Str(month), Arg::Str(day), Arg::Str(year), Arg::Str(time)])
+        crate::format(Text(2201), &[Arg::Str(weekday), Arg::Str(month), Arg::Str(day), Arg::Str(year), Arg::Str(time)])
     }
 
     pub fn date_short(month: &str, day: &str) -> String {
-        crate::format(Text(2204), &[Arg::Str(month), Arg::Str(day)])
+        crate::format(Text(2202), &[Arg::Str(month), Arg::Str(day)])
     }
 
     pub fn date_year(month: &str, day: &str, year: &str) -> String {
-        crate::format(Text(2205), &[Arg::Str(month), Arg::Str(day), Arg::Str(year)])
+        crate::format(Text(2203), &[Arg::Str(month), Arg::Str(day), Arg::Str(year)])
     }
 
     pub fn duration_hours(hours: impl Into<Num>, minutes: impl Into<Num>) -> String {
-        crate::format(Text(2206), &[Arg::Num(hours.into()), Arg::Num(minutes.into())])
+        crate::format(Text(2204), &[Arg::Num(hours.into()), Arg::Num(minutes.into())])
     }
 
     pub fn duration_minutes(minutes: impl Into<Num>, seconds: &str) -> String {
-        crate::format(Text(2207), &[Arg::Num(minutes.into()), Arg::Str(seconds)])
+        crate::format(Text(2205), &[Arg::Num(minutes.into()), Arg::Str(seconds)])
     }
 
     pub fn duration_seconds(n: impl Into<Num>) -> String {
-        crate::format(Text(2208), &[Arg::Num(n.into())])
+        crate::format(Text(2206), &[Arg::Num(n.into())])
     }
 
     pub fn hours_ago(count: impl Into<Num>) -> String {
-        crate::format(Text(2209), &[Arg::Num(count.into())])
+        crate::format(Text(2207), &[Arg::Num(count.into())])
     }
 
-    pub const JUST_NOW: Text = Text(2210);
+    pub const JUST_NOW: Text = Text(2208);
 
     pub fn just_now() -> &'static str {
         JUST_NOW.get()
     }
 
-    pub const LIST_SEPARATOR: Text = Text(2211);
+    pub const LIST_SEPARATOR: Text = Text(2209);
 
     pub fn list_separator() -> &'static str {
         LIST_SEPARATOR.get()
     }
 
     pub fn millions(value: &str) -> String {
-        crate::format(Text(2212), &[Arg::Str(value)])
+        crate::format(Text(2210), &[Arg::Str(value)])
     }
 
     pub fn minutes_ago(count: impl Into<Num>) -> String {
-        crate::format(Text(2213), &[Arg::Num(count.into())])
+        crate::format(Text(2211), &[Arg::Num(count.into())])
     }
 
-    pub const MONTH_APR: Text = Text(2214);
+    pub const MONTH_APR: Text = Text(2212);
 
     pub fn month_apr() -> &'static str {
         MONTH_APR.get()
     }
 
-    pub const MONTH_AUG: Text = Text(2215);
+    pub const MONTH_AUG: Text = Text(2213);
 
     pub fn month_aug() -> &'static str {
         MONTH_AUG.get()
     }
 
-    pub const MONTH_DEC: Text = Text(2216);
+    pub const MONTH_DEC: Text = Text(2214);
 
     pub fn month_dec() -> &'static str {
         MONTH_DEC.get()
     }
 
-    pub const MONTH_FEB: Text = Text(2217);
+    pub const MONTH_FEB: Text = Text(2215);
 
     pub fn month_feb() -> &'static str {
         MONTH_FEB.get()
     }
 
-    pub const MONTH_JAN: Text = Text(2218);
+    pub const MONTH_JAN: Text = Text(2216);
 
     pub fn month_jan() -> &'static str {
         MONTH_JAN.get()
     }
 
-    pub const MONTH_JUL: Text = Text(2219);
+    pub const MONTH_JUL: Text = Text(2217);
 
     pub fn month_jul() -> &'static str {
         MONTH_JUL.get()
     }
 
-    pub const MONTH_JUN: Text = Text(2220);
+    pub const MONTH_JUN: Text = Text(2218);
 
     pub fn month_jun() -> &'static str {
         MONTH_JUN.get()
     }
 
-    pub const MONTH_LONG_APR: Text = Text(2221);
+    pub const MONTH_LONG_APR: Text = Text(2219);
 
     pub fn month_long_apr() -> &'static str {
         MONTH_LONG_APR.get()
     }
 
-    pub const MONTH_LONG_AUG: Text = Text(2222);
+    pub const MONTH_LONG_AUG: Text = Text(2220);
 
     pub fn month_long_aug() -> &'static str {
         MONTH_LONG_AUG.get()
     }
 
-    pub const MONTH_LONG_DEC: Text = Text(2223);
+    pub const MONTH_LONG_DEC: Text = Text(2221);
 
     pub fn month_long_dec() -> &'static str {
         MONTH_LONG_DEC.get()
     }
 
-    pub const MONTH_LONG_FEB: Text = Text(2224);
+    pub const MONTH_LONG_FEB: Text = Text(2222);
 
     pub fn month_long_feb() -> &'static str {
         MONTH_LONG_FEB.get()
     }
 
-    pub const MONTH_LONG_JAN: Text = Text(2225);
+    pub const MONTH_LONG_JAN: Text = Text(2223);
 
     pub fn month_long_jan() -> &'static str {
         MONTH_LONG_JAN.get()
     }
 
-    pub const MONTH_LONG_JUL: Text = Text(2226);
+    pub const MONTH_LONG_JUL: Text = Text(2224);
 
     pub fn month_long_jul() -> &'static str {
         MONTH_LONG_JUL.get()
     }
 
-    pub const MONTH_LONG_JUN: Text = Text(2227);
+    pub const MONTH_LONG_JUN: Text = Text(2225);
 
     pub fn month_long_jun() -> &'static str {
         MONTH_LONG_JUN.get()
     }
 
-    pub const MONTH_LONG_MAR: Text = Text(2228);
+    pub const MONTH_LONG_MAR: Text = Text(2226);
 
     pub fn month_long_mar() -> &'static str {
         MONTH_LONG_MAR.get()
     }
 
-    pub const MONTH_LONG_MAY: Text = Text(2229);
+    pub const MONTH_LONG_MAY: Text = Text(2227);
 
     pub fn month_long_may() -> &'static str {
         MONTH_LONG_MAY.get()
     }
 
-    pub const MONTH_LONG_NOV: Text = Text(2230);
+    pub const MONTH_LONG_NOV: Text = Text(2228);
 
     pub fn month_long_nov() -> &'static str {
         MONTH_LONG_NOV.get()
     }
 
-    pub const MONTH_LONG_OCT: Text = Text(2231);
+    pub const MONTH_LONG_OCT: Text = Text(2229);
 
     pub fn month_long_oct() -> &'static str {
         MONTH_LONG_OCT.get()
     }
 
-    pub const MONTH_LONG_SEP: Text = Text(2232);
+    pub const MONTH_LONG_SEP: Text = Text(2230);
 
     pub fn month_long_sep() -> &'static str {
         MONTH_LONG_SEP.get()
     }
 
-    pub const MONTH_MAR: Text = Text(2233);
+    pub const MONTH_MAR: Text = Text(2231);
 
     pub fn month_mar() -> &'static str {
         MONTH_MAR.get()
     }
 
-    pub const MONTH_MAY: Text = Text(2234);
+    pub const MONTH_MAY: Text = Text(2232);
 
     pub fn month_may() -> &'static str {
         MONTH_MAY.get()
     }
 
-    pub const MONTH_NOV: Text = Text(2235);
+    pub const MONTH_NOV: Text = Text(2233);
 
     pub fn month_nov() -> &'static str {
         MONTH_NOV.get()
     }
 
-    pub const MONTH_OCT: Text = Text(2236);
+    pub const MONTH_OCT: Text = Text(2234);
 
     pub fn month_oct() -> &'static str {
         MONTH_OCT.get()
     }
 
-    pub const MONTH_SEP: Text = Text(2237);
+    pub const MONTH_SEP: Text = Text(2235);
 
     pub fn month_sep() -> &'static str {
         MONTH_SEP.get()
     }
 
-    pub const PM: Text = Text(2238);
+    pub const PM: Text = Text(2236);
 
     pub fn pm() -> &'static str {
         PM.get()
     }
 
     pub fn reset_clock(weekday: &str, hour: impl Into<Num>, minute: &str, suffix: &str) -> String {
-        crate::format(Text(2239), &[Arg::Str(weekday), Arg::Num(hour.into()), Arg::Str(minute), Arg::Str(suffix)])
+        crate::format(Text(2237), &[Arg::Str(weekday), Arg::Num(hour.into()), Arg::Str(minute), Arg::Str(suffix)])
     }
 
     pub fn thousands(value: &str) -> String {
-        crate::format(Text(2240), &[Arg::Str(value)])
+        crate::format(Text(2238), &[Arg::Str(value)])
     }
 
-    pub const WEEKDAY_FRI: Text = Text(2241);
+    pub const WEEKDAY_FRI: Text = Text(2239);
 
     pub fn weekday_fri() -> &'static str {
         WEEKDAY_FRI.get()
     }
 
-    pub const WEEKDAY_LONG_FRIDAY: Text = Text(2242);
+    pub const WEEKDAY_LONG_FRIDAY: Text = Text(2240);
 
     pub fn weekday_long_friday() -> &'static str {
         WEEKDAY_LONG_FRIDAY.get()
     }
 
-    pub const WEEKDAY_LONG_MONDAY: Text = Text(2243);
+    pub const WEEKDAY_LONG_MONDAY: Text = Text(2241);
 
     pub fn weekday_long_monday() -> &'static str {
         WEEKDAY_LONG_MONDAY.get()
     }
 
-    pub const WEEKDAY_LONG_SATURDAY: Text = Text(2244);
+    pub const WEEKDAY_LONG_SATURDAY: Text = Text(2242);
 
     pub fn weekday_long_saturday() -> &'static str {
         WEEKDAY_LONG_SATURDAY.get()
     }
 
-    pub const WEEKDAY_LONG_SUNDAY: Text = Text(2245);
+    pub const WEEKDAY_LONG_SUNDAY: Text = Text(2243);
 
     pub fn weekday_long_sunday() -> &'static str {
         WEEKDAY_LONG_SUNDAY.get()
     }
 
-    pub const WEEKDAY_LONG_THURSDAY: Text = Text(2246);
+    pub const WEEKDAY_LONG_THURSDAY: Text = Text(2244);
 
     pub fn weekday_long_thursday() -> &'static str {
         WEEKDAY_LONG_THURSDAY.get()
     }
 
-    pub const WEEKDAY_LONG_TUESDAY: Text = Text(2247);
+    pub const WEEKDAY_LONG_TUESDAY: Text = Text(2245);
 
     pub fn weekday_long_tuesday() -> &'static str {
         WEEKDAY_LONG_TUESDAY.get()
     }
 
-    pub const WEEKDAY_LONG_WEDNESDAY: Text = Text(2248);
+    pub const WEEKDAY_LONG_WEDNESDAY: Text = Text(2246);
 
     pub fn weekday_long_wednesday() -> &'static str {
         WEEKDAY_LONG_WEDNESDAY.get()
     }
 
-    pub const WEEKDAY_MON: Text = Text(2249);
+    pub const WEEKDAY_MON: Text = Text(2247);
 
     pub fn weekday_mon() -> &'static str {
         WEEKDAY_MON.get()
     }
 
-    pub const WEEKDAY_SAT: Text = Text(2250);
+    pub const WEEKDAY_SAT: Text = Text(2248);
 
     pub fn weekday_sat() -> &'static str {
         WEEKDAY_SAT.get()
     }
 
-    pub const WEEKDAY_SUN: Text = Text(2251);
+    pub const WEEKDAY_SUN: Text = Text(2249);
 
     pub fn weekday_sun() -> &'static str {
         WEEKDAY_SUN.get()
     }
 
-    pub const WEEKDAY_THU: Text = Text(2252);
+    pub const WEEKDAY_THU: Text = Text(2250);
 
     pub fn weekday_thu() -> &'static str {
         WEEKDAY_THU.get()
     }
 
-    pub const WEEKDAY_TUE: Text = Text(2253);
+    pub const WEEKDAY_TUE: Text = Text(2251);
 
     pub fn weekday_tue() -> &'static str {
         WEEKDAY_TUE.get()
     }
 
-    pub const WEEKDAY_WED: Text = Text(2254);
+    pub const WEEKDAY_WED: Text = Text(2252);
 
     pub fn weekday_wed() -> &'static str {
         WEEKDAY_WED.get()
     }
 
     pub fn yesterday(time: &str) -> String {
-        crate::format(Text(2255), &[Arg::Str(time)])
+        crate::format(Text(2253), &[Arg::Str(time)])
     }
 }
 
@@ -12302,17 +12290,17 @@ pub mod update {
     use crate::{Arg, Text};
 
     pub fn menu_available(version: &str) -> String {
-        crate::format(Text(2256), &[Arg::Str(version)])
+        crate::format(Text(2254), &[Arg::Str(version)])
     }
 
-    pub const OPEN_RELEASE: Text = Text(2257);
+    pub const OPEN_RELEASE: Text = Text(2255);
 
     pub fn open_release() -> &'static str {
         OPEN_RELEASE.get()
     }
 }
 
-pub(crate) const COUNT: usize = 2258;
+pub(crate) const COUNT: usize = 2256;
 
 pub(crate) static KEYS: [(&str, Text); COUNT] = [
     ("accounts-renew-failed", Text(0)),
@@ -12381,2198 +12369,2196 @@ pub(crate) static KEYS: [(&str, Text); COUNT] = [
     ("bots-board-title", Text(63)),
     ("bots-board-waiting", Text(64)),
     ("bots-review-digest-detail", Text(65)),
-    ("bots-review-digest-not-useful", Text(66)),
-    ("bots-review-digest-title", Text(67)),
-    ("bots-review-digest-useful", Text(68)),
-    ("chat-account-lane", Text(69)),
-    ("chat-accounts-tip", Text(70)),
-    ("chat-activity-shells", Text(71)),
-    ("chat-add-account", Text(72)),
-    ("chat-add-files", Text(73)),
-    ("chat-add-folder", Text(74)),
-    ("chat-agy-busy", Text(75)),
-    ("chat-agy-loading", Text(76)),
-    ("chat-agy-not-started", Text(77)),
-    ("chat-agy-opening", Text(78)),
-    ("chat-agy-option-tip", Text(79)),
-    ("chat-agy-through-daemon", Text(80)),
-    ("chat-allow", Text(81)),
-    ("chat-allow-always", Text(82)),
-    ("chat-allow-always-note", Text(83)),
-    ("chat-allow-this-time", Text(84)),
-    ("chat-allowed", Text(85)),
-    ("chat-allowed-always", Text(86)),
-    ("chat-allowing", Text(87)),
-    ("chat-allowing-always", Text(88)),
-    ("chat-allowing-always-typing", Text(89)),
-    ("chat-allowing-typing", Text(90)),
-    ("chat-already-answered", Text(91)),
-    ("chat-already-answered-subject", Text(92)),
-    ("chat-answer-above", Text(93)),
-    ("chat-antigravity-account-tip", Text(94)),
-    ("chat-antigravity-draft-note", Text(95)),
-    ("chat-antigravity-draft-placeholder", Text(96)),
-    ("chat-antigravity-missing", Text(97)),
-    ("chat-antigravity-remote-missing", Text(98)),
-    ("chat-antigravity-remote-note", Text(99)),
-    ("chat-antigravity-remote-placeholder", Text(100)),
-    ("chat-antigravity-remote-send-tip", Text(101)),
-    ("chat-antigravity-send-tip", Text(102)),
-    ("chat-ask-already", Text(103)),
-    ("chat-ask-already-by", Text(104)),
-    ("chat-ask-answered", Text(105)),
-    ("chat-ask-answered-by", Text(106)),
-    ("chat-ask-answered-with", Text(107)),
-    ("chat-ask-antigravity", Text(108)),
-    ("chat-ask-by-mac", Text(109)),
-    ("chat-ask-by-main", Text(110)),
-    ("chat-ask-by-phone", Text(111)),
-    ("chat-ask-codex", Text(112)),
-    ("chat-ask-dismiss", Text(113)),
-    ("chat-ask-dismissed", Text(114)),
-    ("chat-ask-expired", Text(115)),
-    ("chat-ask-gone", Text(116)),
-    ("chat-ask-join", Text(117)),
-    ("chat-ask-main", Text(118)),
-    ("chat-ask-send", Text(119)),
-    ("chat-ask-subagent", Text(120)),
-    ("chat-ask-type-answer", Text(121)),
-    ("chat-ask-unknown", Text(122)),
-    ("chat-ask-waited-hours", Text(123)),
-    ("chat-ask-waited-minutes", Text(124)),
-    ("chat-ask-waited-now", Text(125)),
-    ("chat-back", Text(126)),
-    ("chat-blocked-open", Text(127)),
-    ("chat-blocked-strip", Text(128)),
-    ("chat-branches-cant-read", Text(129)),
-    ("chat-branches-changes", Text(130)),
-    ("chat-branches-detached", Text(131)),
-    ("chat-branches-empty", Text(132)),
-    ("chat-branches-fetched", Text(133)),
-    ("chat-branches-fetched-now", Text(134)),
-    ("chat-branches-filter", Text(135)),
-    ("chat-branches-github-only", Text(136)),
-    ("chat-branches-last-commit", Text(137)),
-    ("chat-branches-last-commit-now", Text(138)),
-    ("chat-branches-last-commit-now-subject", Text(139)),
-    ("chat-branches-last-commit-subject", Text(140)),
-    ("chat-branches-local", Text(141)),
-    ("chat-branches-main-checkout", Text(142)),
-    ("chat-branches-merged-into", Text(143)),
-    ("chat-branches-never-fetched", Text(144)),
-    ("chat-branches-no-match", Text(145)),
-    ("chat-branches-no-other-worktrees", Text(146)),
-    ("chat-branches-no-worktree", Text(147)),
-    ("chat-branches-not-merged", Text(148)),
-    ("chat-branches-open-session", Text(149)),
-    ("chat-branches-reading", Text(150)),
-    ("chat-branches-remote-only", Text(151)),
-    ("chat-branches-session", Text(152)),
-    ("chat-branches-state-idle", Text(153)),
-    ("chat-branches-state-running", Text(154)),
-    ("chat-branches-tab-count", Text(155)),
-    ("chat-branches-tab-merged", Text(156)),
-    ("chat-branches-tab-not-merged", Text(157)),
-    ("chat-branches-tab-working", Text(158)),
-    ("chat-branches-title", Text(159)),
-    ("chat-branches-truncated", Text(160)),
-    ("chat-branches-worktrees", Text(161)),
-    ("chat-browser-batch", Text(162)),
-    ("chat-browser-click", Text(163)),
-    ("chat-browser-click-what", Text(164)),
-    ("chat-browser-close-tab", Text(165)),
-    ("chat-browser-console", Text(166)),
-    ("chat-browser-console-errors", Text(167)),
-    ("chat-browser-denied", Text(168)),
-    ("chat-browser-denied-hint", Text(169)),
-    ("chat-browser-drag", Text(170)),
-    ("chat-browser-fill", Text(171)),
-    ("chat-browser-find", Text(172)),
-    ("chat-browser-find-none", Text(173)),
-    ("chat-browser-hover", Text(174)),
-    ("chat-browser-key", Text(175)),
-    ("chat-browser-key-none", Text(176)),
-    ("chat-browser-needs-permission", Text(177)),
-    ("chat-browser-needs-permission-hint", Text(178)),
-    ("chat-browser-network", Text(179)),
-    ("chat-browser-new-tab", Text(180)),
-    ("chat-browser-new-tab-site", Text(181)),
-    ("chat-browser-not-connected", Text(182)),
-    ("chat-browser-not-connected-hint", Text(183)),
-    ("chat-browser-open", Text(184)),
-    ("chat-browser-open-page", Text(185)),
-    ("chat-browser-other", Text(186)),
-    ("chat-browser-read-page", Text(187)),
-    ("chat-browser-read-text", Text(188)),
-    ("chat-browser-recording", Text(189)),
-    ("chat-browser-resize", Text(190)),
-    ("chat-browser-screenshot", Text(191)),
-    ("chat-browser-script", Text(192)),
-    ("chat-browser-scroll", Text(193)),
-    ("chat-browser-scroll-down", Text(194)),
-    ("chat-browser-scroll-left", Text(195)),
-    ("chat-browser-scroll-right", Text(196)),
-    ("chat-browser-scroll-up", Text(197)),
-    ("chat-browser-shortcut", Text(198)),
-    ("chat-browser-shot-missing", Text(199)),
-    ("chat-browser-switch", Text(200)),
-    ("chat-browser-tabs", Text(201)),
-    ("chat-browser-type", Text(202)),
-    ("chat-browser-type-what", Text(203)),
-    ("chat-browser-upload", Text(204)),
-    ("chat-browser-wait", Text(205)),
-    ("chat-browser-zoom", Text(206)),
-    ("chat-busy-may-have-reached", Text(207)),
-    ("chat-cancel", Text(208)),
-    ("chat-change-failed", Text(209)),
-    ("chat-changes-close", Text(210)),
-    ("chat-changes-committed-only", Text(211)),
-    ("chat-changes-compare-against", Text(212)),
-    ("chat-changes-file-count", Text(213)),
-    ("chat-changes-filter-placeholder", Text(214)),
-    ("chat-changes-large", Text(215)),
-    ("chat-changes-no-branches", Text(216)),
-    ("chat-changes-no-changes-base", Text(217)),
-    ("chat-changes-no-match", Text(218)),
-    ("chat-changes-none-to-show", Text(219)),
-    ("chat-changes-nothing", Text(220)),
-    ("chat-changes-open-in-panel", Text(221)),
-    ("chat-changes-reading", Text(222)),
-    ("chat-changes-reading-branches", Text(223)),
-    ("chat-changes-subtitle", Text(224)),
-    ("chat-changes-title", Text(225)),
-    ("chat-changes-truncated", Text(226)),
-    ("chat-changes-uncommitted", Text(227)),
-    ("chat-changes-unreadable", Text(228)),
-    ("chat-changes-untracked", Text(229)),
-    ("chat-chrome-already-off", Text(230)),
-    ("chat-chrome-already-on", Text(231)),
-    ("chat-chrome-busy-box", Text(232)),
-    ("chat-chrome-busy-question", Text(233)),
-    ("chat-chrome-busy-turn", Text(234)),
-    ("chat-chrome-connecting", Text(235)),
-    ("chat-chrome-failed", Text(236)),
-    ("chat-chrome-help-account", Text(237)),
-    ("chat-chrome-help-install", Text(238)),
-    ("chat-chrome-help-profiles", Text(239)),
-    ("chat-chrome-help-title", Text(240)),
-    ("chat-chrome-is-off", Text(241)),
-    ("chat-chrome-is-on", Text(242)),
-    ("chat-chrome-mcp-off", Text(243)),
-    ("chat-chrome-needs-you", Text(244)),
-    ("chat-chrome-no-extension", Text(245)),
-    ("chat-chrome-not-connected", Text(246)),
-    ("chat-chrome-open-terminal", Text(247)),
-    ("chat-chrome-restartable", Text(248)),
-    ("chat-chrome-restarting-off", Text(249)),
-    ("chat-chrome-restarting-on", Text(250)),
-    ("chat-chrome-status", Text(251)),
-    ("chat-chrome-status-off", Text(252)),
-    ("chat-chrome-status-on", Text(253)),
-    ("chat-chrome-status-unknown", Text(254)),
-    ("chat-chrome-suggest-off", Text(255)),
-    ("chat-chrome-suggest-on", Text(256)),
-    ("chat-chrome-tasks", Text(257)),
-    ("chat-chrome-tasks-unknown", Text(258)),
-    ("chat-chrome-title", Text(259)),
-    ("chat-chrome-try-again", Text(260)),
-    ("chat-chrome-turn-off", Text(261)),
-    ("chat-chrome-turn-off-anyway", Text(262)),
-    ("chat-chrome-turn-on", Text(263)),
-    ("chat-chrome-turn-on-anyway", Text(264)),
-    ("chat-chrome-turning-off", Text(265)),
-    ("chat-chrome-turning-on", Text(266)),
-    ("chat-chrome-unavailable", Text(267)),
-    ("chat-chrome-use", Text(268)),
-    ("chat-chrome-wait-box", Text(269)),
-    ("chat-chrome-wait-question", Text(270)),
-    ("chat-chrome-wait-turn", Text(271)),
-    ("chat-claude-asks", Text(272)),
-    ("chat-close-all-antigravity", Text(273)),
-    ("chat-close-all-codex", Text(274)),
-    ("chat-close-session", Text(275)),
-    ("chat-code", Text(276)),
-    ("chat-codex-account-tip", Text(277)),
-    ("chat-codex-effort-tip", Text(278)),
-    ("chat-codex-model-tip", Text(279)),
-    ("chat-completed", Text(280)),
-    ("chat-completed-none", Text(281)),
-    ("chat-copy", Text(282)),
-    ("chat-copy-done", Text(283)),
-    ("chat-copy-link", Text(284)),
-    ("chat-copy-path", Text(285)),
-    ("chat-copy-session-id", Text(286)),
-    ("chat-daemon-busy", Text(287)),
-    ("chat-decision-tool", Text(288)),
-    ("chat-decision-tool-subject", Text(289)),
-    ("chat-default-model", Text(290)),
-    ("chat-delegated-antigravity", Text(291)),
-    ("chat-delegated-codex", Text(292)),
-    ("chat-delivered", Text(293)),
-    ("chat-denied", Text(294)),
-    ("chat-deny", Text(295)),
-    ("chat-deny-note", Text(296)),
-    ("chat-denying", Text(297)),
-    ("chat-denying-typing", Text(298)),
-    ("chat-details-cached", Text(299)),
-    ("chat-details-commands", Text(300)),
-    ("chat-details-git", Text(301)),
-    ("chat-details-load-more", Text(302)),
-    ("chat-details-no-tasks", Text(303)),
-    ("chat-details-none-running", Text(304)),
-    ("chat-details-none-started", Text(305)),
-    ("chat-details-nothing-read", Text(306)),
-    ("chat-details-running", Text(307)),
-    ("chat-details-session", Text(308)),
-    ("chat-details-shells", Text(309)),
-    ("chat-details-subagents", Text(310)),
-    ("chat-details-tasks", Text(311)),
-    ("chat-details-tasks-counted", Text(312)),
-    ("chat-details-tasks-progress", Text(313)),
-    ("chat-details-tokens", Text(314)),
-    ("chat-details-total", Text(315)),
-    ("chat-details-turns", Text(316)),
-    ("chat-dialog-chose", Text(317)),
-    ("chat-dialog-chose-gone", Text(318)),
-    ("chat-dialog-dismiss", Text(319)),
-    ("chat-dialog-dismissed", Text(320)),
-    ("chat-doing-command", Text(321)),
-    ("chat-doing-edited", Text(322)),
-    ("chat-doing-found", Text(323)),
-    ("chat-doing-ran", Text(324)),
-    ("chat-doing-read", Text(325)),
-    ("chat-doing-searched", Text(326)),
-    ("chat-doing-searched-web", Text(327)),
-    ("chat-doing-used", Text(328)),
-    ("chat-doing-wrote", Text(329)),
-    ("chat-done", Text(330)),
-    ("chat-drop-hint", Text(331)),
-    ("chat-effort-extra-high", Text(332)),
-    ("chat-effort-placeholder", Text(333)),
-    ("chat-effort-tip", Text(334)),
-    ("chat-error", Text(335)),
-    ("chat-first-message-placeholder", Text(336)),
-    ("chat-git-ahead", Text(337)),
-    ("chat-git-ahead-behind", Text(338)),
-    ("chat-git-base-ahead", Text(339)),
-    ("chat-git-base-ahead-behind", Text(340)),
-    ("chat-git-behind", Text(341)),
-    ("chat-git-default-and", Text(342)),
-    ("chat-git-detached", Text(343)),
-    ("chat-git-detached-at", Text(344)),
-    ("chat-git-even-with", Text(345)),
-    ("chat-git-folder-missing", Text(346)),
-    ("chat-git-hidden", Text(347)),
-    ("chat-git-last-ago", Text(348)),
-    ("chat-git-last-now", Text(349)),
-    ("chat-git-more-matches", Text(350)),
-    ("chat-git-more-not-shown", Text(351)),
-    ("chat-git-more-worktrees", Text(352)),
-    ("chat-git-more-worktrees-only", Text(353)),
-    ("chat-git-needs-input", Text(354)),
-    ("chat-git-no-branch", Text(355)),
-    ("chat-git-no-changes", Text(356)),
-    ("chat-git-no-common", Text(357)),
-    ("chat-git-no-uncommitted", Text(358)),
-    ("chat-git-no-upstream", Text(359)),
-    ("chat-git-only-behind", Text(360)),
-    ("chat-git-other-branches", Text(361)),
-    ("chat-git-push-and-behind", Text(362)),
-    ("chat-git-running-for", Text(363)),
-    ("chat-git-this-session", Text(364)),
-    ("chat-git-to-push", Text(365)),
-    ("chat-git-uncommitted", Text(366)),
-    ("chat-git-up-to-date", Text(367)),
-    ("chat-git-upstream-gone", Text(368)),
-    ("chat-git-vs-base", Text(369)),
-    ("chat-header-host", Text(370)),
-    ("chat-hide-completed", Text(371)),
-    ("chat-hide-sidebar", Text(372)),
-    ("chat-images", Text(373)),
-    ("chat-inbox-tip", Text(374)),
-    ("chat-latest", Text(375)),
-    ("chat-limit-five-hour", Text(376)),
-    ("chat-limit-named", Text(377)),
-    ("chat-limit-resets", Text(378)),
-    ("chat-limit-resetting", Text(379)),
-    ("chat-limit-see-all", Text(380)),
-    ("chat-limit-weekly", Text(381)),
-    ("chat-limit-weekly-short", Text(382)),
-    ("chat-limit-window", Text(383)),
-    ("chat-limits-title", Text(384)),
-    ("chat-limits-title-plan", Text(385)),
-    ("chat-load-more", Text(386)),
-    ("chat-loading", Text(387)),
-    ("chat-login-needed-body", Text(388)),
-    ("chat-login-needed-title", Text(389)),
-    ("chat-may-have-reached", Text(390)),
-    ("chat-menu-opens", Text(391)),
-    ("chat-merged", Text(392)),
-    ("chat-message-antigravity-placeholder", Text(393)),
-    ("chat-message-codex-placeholder", Text(394)),
-    ("chat-messages-wait", Text(395)),
-    ("chat-model-placeholder", Text(396)),
-    ("chat-model-tip", Text(397)),
-    ("chat-more-models", Text(398)),
-    ("chat-move-all-to", Text(399)),
-    ("chat-move-failed", Text(400)),
-    ("chat-needs-input", Text(401)),
-    ("chat-new-session", Text(402)),
-    ("chat-next", Text(403)),
-    ("chat-no-efforts", Text(404)),
-    ("chat-no-reply-yet", Text(405)),
-    ("chat-no-sessions", Text(406)),
-    ("chat-no-sessions-yet", Text(407)),
-    ("chat-no-store", Text(408)),
-    ("chat-no-transcript", Text(409)),
-    ("chat-no-transcript-subagent", Text(410)),
-    ("chat-not-answered", Text(411)),
-    ("chat-open", Text(412)),
-    ("chat-opinion-cancelled", Text(413)),
-    ("chat-opinion-cancelled-early", Text(414)),
-    ("chat-opinion-done", Text(415)),
-    ("chat-opinion-failed", Text(416)),
-    ("chat-opinion-running", Text(417)),
-    ("chat-outbox-already-sent", Text(418)),
-    ("chat-outbox-answer", Text(419)),
-    ("chat-outbox-answer-unseen", Text(420)),
-    ("chat-outbox-box", Text(421)),
-    ("chat-outbox-box-same", Text(422)),
-    ("chat-outbox-busy-commands", Text(423)),
-    ("chat-outbox-busy-replying", Text(424)),
-    ("chat-outbox-busy-tasks", Text(425)),
-    ("chat-outbox-busy-unconfirmed", Text(426)),
-    ("chat-outbox-changed", Text(427)),
-    ("chat-outbox-changed-shown", Text(428)),
-    ("chat-outbox-checking", Text(429)),
-    ("chat-outbox-clear-send", Text(430)),
-    ("chat-outbox-dialog", Text(431)),
-    ("chat-outbox-edit", Text(432)),
-    ("chat-outbox-editing", Text(433)),
-    ("chat-outbox-editing-row", Text(434)),
-    ("chat-outbox-gone", Text(435)),
-    ("chat-outbox-hold-left", Text(436)),
-    ("chat-outbox-in-queue", Text(437)),
-    ("chat-outbox-joined", Text(438)),
-    ("chat-outbox-login-needed", Text(439)),
-    ("chat-outbox-mark-sent", Text(440)),
-    ("chat-outbox-maybe", Text(441)),
-    ("chat-outbox-queued", Text(442)),
-    ("chat-outbox-remove", Text(443)),
-    ("chat-outbox-resume-send", Text(444)),
-    ("chat-outbox-retry", Text(445)),
-    ("chat-outbox-retry-send", Text(446)),
-    ("chat-outbox-sending", Text(447)),
-    ("chat-outbox-sent", Text(448)),
-    ("chat-outbox-show-terminal", Text(449)),
-    ("chat-outbox-stopped", Text(450)),
-    ("chat-outbox-tool-antigravity", Text(451)),
-    ("chat-outbox-tool-claude", Text(452)),
-    ("chat-outbox-tool-codex", Text(453)),
-    ("chat-outbox-turn", Text(454)),
-    ("chat-outbox-unreadable", Text(455)),
-    ("chat-outbox-wait-queue", Text(456)),
-    ("chat-outbox-wait-unsure", Text(457)),
-    ("chat-outbox-wake", Text(458)),
-    ("chat-outbox-wake-elsewhere", Text(459)),
-    ("chat-outbox-wake-unknown", Text(460)),
-    ("chat-output", Text(461)),
-    ("chat-output-more", Text(462)),
-    ("chat-output-running", Text(463)),
-    ("chat-panel-antigravity", Text(464)),
-    ("chat-panel-antigravity-hint", Text(465)),
-    ("chat-panel-antigravity-subtitle", Text(466)),
-    ("chat-panel-artifact", Text(467)),
-    ("chat-panel-back-to-details", Text(468)),
-    ("chat-panel-close", Text(469)),
-    ("chat-panel-copy-path", Text(470)),
-    ("chat-panel-drop-folder", Text(471)),
-    ("chat-panel-drop-open", Text(472)),
-    ("chat-panel-file-cut", Text(473)),
-    ("chat-panel-file-cut-subtitle", Text(474)),
-    ("chat-panel-file-empty", Text(475)),
-    ("chat-panel-file-gone", Text(476)),
-    ("chat-panel-file-unreadable", Text(477)),
-    ("chat-panel-file-unshown", Text(478)),
-    ("chat-panel-json-invalid", Text(479)),
-    ("chat-panel-jsonl-shown", Text(480)),
-    ("chat-panel-line-cut", Text(481)),
-    ("chat-panel-live", Text(482)),
-    ("chat-panel-load-more", Text(483)),
-    ("chat-panel-loading", Text(484)),
-    ("chat-panel-no-pages-folder", Text(485)),
-    ("chat-panel-not-a-page", Text(486)),
-    ("chat-panel-open-browser", Text(487)),
-    ("chat-panel-open-default", Text(488)),
-    ("chat-panel-opening-antigravity", Text(489)),
-    ("chat-panel-opening-live", Text(490)),
-    ("chat-panel-opening-page", Text(491)),
-    ("chat-panel-opening-saved", Text(492)),
-    ("chat-panel-picture-unshown", Text(493)),
-    ("chat-panel-reload", Text(494)),
-    ("chat-panel-saved-copy", Text(495)),
-    ("chat-panel-saved-copy-date", Text(496)),
-    ("chat-panel-show-folder", Text(497)),
-    ("chat-panel-show-in-finder", Text(498)),
-    ("chat-permission-needed", Text(499)),
-    ("chat-phone-tip-off", Text(500)),
-    ("chat-phone-tip-on", Text(501)),
-    ("chat-pick-any", Text(502)),
-    ("chat-pick-model-first", Text(503)),
-    ("chat-priced-as", Text(504)),
-    ("chat-queued-note", Text(505)),
-    ("chat-read-only", Text(506)),
-    ("chat-reload-busy-dialog", Text(507)),
-    ("chat-reload-busy-tasks", Text(508)),
-    ("chat-reload-busy-turn", Text(509)),
-    ("chat-reload-cancel", Text(510)),
-    ("chat-reload-cancel-reload", Text(511)),
-    ("chat-reload-cancelling", Text(512)),
-    ("chat-reload-close", Text(513)),
-    ("chat-reload-copy", Text(514)),
-    ("chat-reload-cost", Text(515)),
-    ("chat-reload-done", Text(516)),
-    ("chat-reload-done-new", Text(517)),
-    ("chat-reload-failed", Text(518)),
-    ("chat-reload-item", Text(519)),
-    ("chat-reload-lead", Text(520)),
-    ("chat-reload-reload", Text(521)),
-    ("chat-reload-row", Text(522)),
-    ("chat-reload-starting", Text(523)),
-    ("chat-reload-tasks-unknown", Text(524)),
-    ("chat-reload-terminal", Text(525)),
-    ("chat-reload-terminal-command", Text(526)),
-    ("chat-reload-title", Text(527)),
-    ("chat-reload-tokens", Text(528)),
-    ("chat-reload-try-again", Text(529)),
-    ("chat-reload-wait-dialog", Text(530)),
-    ("chat-reload-wait-note", Text(531)),
-    ("chat-reload-wait-tasks", Text(532)),
-    ("chat-reload-wait-turn", Text(533)),
-    ("chat-reload-working", Text(534)),
-    ("chat-remove", Text(535)),
-    ("chat-remove-note", Text(536)),
-    ("chat-remove-session", Text(537)),
-    ("chat-remove-title", Text(538)),
-    ("chat-reply-placeholder", Text(539)),
-    ("chat-resume", Text(540)),
-    ("chat-retry", Text(541)),
-    ("chat-retry-tip", Text(542)),
-    ("chat-run", Text(543)),
-    ("chat-run-tip", Text(544)),
-    ("chat-save-closed-failed", Text(545)),
-    ("chat-save-used-failed", Text(546)),
-    ("chat-second-opinion", Text(547)),
-    ("chat-second-opinion-of", Text(548)),
-    ("chat-second-opinion-tip", Text(549)),
-    ("chat-select-first", Text(550)),
-    ("chat-sending-note", Text(551)),
-    ("chat-session-exited", Text(552)),
-    ("chat-session-menu-tip", Text(553)),
-    ("chat-session-not-started", Text(554)),
-    ("chat-settings-tip", Text(555)),
-    ("chat-sheet-account", Text(556)),
-    ("chat-sheet-choose", Text(557)),
-    ("chat-sheet-choose-folder", Text(558)),
-    ("chat-sheet-chosen", Text(559)),
-    ("chat-sheet-close", Text(560)),
-    ("chat-sheet-default", Text(561)),
-    ("chat-sheet-draft-label", Text(562)),
-    ("chat-sheet-draft-name", Text(563)),
-    ("chat-sheet-folder", Text(564)),
-    ("chat-sheet-in-use", Text(565)),
-    ("chat-sheet-lane", Text(566)),
-    ("chat-sheet-main-login", Text(567)),
-    ("chat-sheet-new-session", Text(568)),
-    ("chat-sheet-no-accounts-lane", Text(569)),
-    ("chat-sheet-no-accounts-switch", Text(570)),
-    ("chat-sheet-opens-lane", Text(571)),
-    ("chat-sheet-pick", Text(572)),
-    ("chat-sheet-prompt", Text(573)),
-    ("chat-sheet-run", Text(574)),
-    ("chat-sheet-start", Text(575)),
-    ("chat-sheet-starting", Text(576)),
-    ("chat-sheet-switches", Text(577)),
-    ("chat-sheet-trust-start", Text(578)),
-    ("chat-sheet-trust-text", Text(579)),
-    ("chat-sheet-trust-title", Text(580)),
-    ("chat-sheet-trusting", Text(581)),
-    ("chat-sheet-untrusted", Text(582)),
-    ("chat-sheet-use-chrome", Text(583)),
-    ("chat-shell-left", Text(584)),
-    ("chat-shell-no-progress", Text(585)),
-    ("chat-shell-running-days", Text(586)),
-    ("chat-shell-running-hours", Text(587)),
-    ("chat-shell-running-minutes", Text(588)),
-    ("chat-shell-stop", Text(589)),
-    ("chat-shell-stuck-itself", Text(590)),
-    ("chat-shell-stuck-loop", Text(591)),
-    ("chat-shells-running", Text(592)),
-    ("chat-show-all", Text(593)),
-    ("chat-show-completed", Text(594)),
-    ("chat-show-in-finder", Text(595)),
-    ("chat-show-less", Text(596)),
-    ("chat-show-output-button", Text(597)),
-    ("chat-show-sidebar", Text(598)),
-    ("chat-sim-add", Text(599)),
-    ("chat-sim-add-failed", Text(600)),
-    ("chat-sim-add-media", Text(601)),
-    ("chat-sim-add-to-reply", Text(602)),
-    ("chat-sim-added-many", Text(603)),
-    ("chat-sim-added-one", Text(604)),
-    ("chat-sim-adding-photos", Text(605)),
-    ("chat-sim-annotate-note", Text(606)),
-    ("chat-sim-annotate-tip", Text(607)),
-    ("chat-sim-annotation-added", Text(608)),
-    ("chat-sim-available", Text(609)),
-    ("chat-sim-boot-failed", Text(610)),
-    ("chat-sim-booted", Text(611)),
-    ("chat-sim-booting", Text(612)),
-    ("chat-sim-button-tip", Text(613)),
-    ("chat-sim-cancel", Text(614)),
-    ("chat-sim-choose", Text(615)),
-    ("chat-sim-clear", Text(616)),
-    ("chat-sim-create", Text(617)),
-    ("chat-sim-detach", Text(618)),
-    ("chat-sim-home", Text(619)),
-    ("chat-sim-list-failed", Text(620)),
-    ("chat-sim-looking", Text(621)),
-    ("chat-sim-make-failed", Text(622)),
-    ("chat-sim-making", Text(623)),
-    ("chat-sim-name", Text(624)),
-    ("chat-sim-new", Text(625)),
-    ("chat-sim-no-runtime", Text(626)),
-    ("chat-sim-none", Text(627)),
-    ("chat-sim-none-running", Text(628)),
-    ("chat-sim-open", Text(629)),
-    ("chat-sim-reading-runtimes", Text(630)),
-    ("chat-sim-record-failed", Text(631)),
-    ("chat-sim-record-tip", Text(632)),
-    ("chat-sim-recording", Text(633)),
-    ("chat-sim-recording-unfinished", Text(634)),
-    ("chat-sim-rotate", Text(635)),
-    ("chat-sim-save-failed", Text(636)),
-    ("chat-sim-saved", Text(637)),
-    ("chat-sim-saving-recording", Text(638)),
-    ("chat-sim-screenshot-failed", Text(639)),
-    ("chat-sim-shot-tip", Text(640)),
-    ("chat-sim-shut-down", Text(641)),
-    ("chat-sim-shut-down-device", Text(642)),
-    ("chat-sim-shut-down-failed", Text(643)),
-    ("chat-sim-shutting-down", Text(644)),
-    ("chat-sim-stop-recording-tip", Text(645)),
-    ("chat-sim-waiting", Text(646)),
-    ("chat-sim-zoom-actual", Text(647)),
-    ("chat-sim-zoom-fit", Text(648)),
-    ("chat-sim-zoom-in", Text(649)),
-    ("chat-sim-zoom-out", Text(650)),
-    ("chat-slash-commands", Text(651)),
-    ("chat-stats-minutes", Text(652)),
-    ("chat-stats-tokens", Text(653)),
-    ("chat-status-failed", Text(654)),
-    ("chat-status-not-running", Text(655)),
-    ("chat-status-running", Text(656)),
-    ("chat-status-stopped", Text(657)),
-    ("chat-step-command", Text(658)),
-    ("chat-step-input", Text(659)),
-    ("chat-step-of", Text(660)),
-    ("chat-step-script", Text(661)),
-    ("chat-steps-asked-questions", Text(662)),
-    ("chat-steps-browsed-pages", Text(663)),
-    ("chat-steps-edited-files", Text(664)),
-    ("chat-steps-failed", Text(665)),
-    ("chat-steps-ran-agents", Text(666)),
-    ("chat-steps-ran-commands", Text(667)),
-    ("chat-steps-ran-scripts", Text(668)),
-    ("chat-steps-read-files", Text(669)),
-    ("chat-steps-searched-times", Text(670)),
-    ("chat-steps-updated-tasks", Text(671)),
-    ("chat-steps-used-chrome", Text(672)),
-    ("chat-steps-used-skills", Text(673)),
-    ("chat-steps-used-tools", Text(674)),
-    ("chat-steps-wrote-files", Text(675)),
-    ("chat-submit", Text(676)),
-    ("chat-tasks-all-done", Text(677)),
-    ("chat-tasks-hide", Text(678)),
-    ("chat-tasks-now", Text(679)),
-    ("chat-terminal-button-tip", Text(680)),
-    ("chat-terminal-close", Text(681)),
-    ("chat-terminal-ended", Text(682)),
-    ("chat-terminal-expand", Text(683)),
-    ("chat-terminal-minimize", Text(684)),
-    ("chat-terminal-new", Text(685)),
-    ("chat-terminal-start-failed", Text(686)),
-    ("chat-terminal-tab", Text(687)),
-    ("chat-thinking", Text(688)),
-    ("chat-this-command", Text(689)),
-    ("chat-thought-briefly", Text(690)),
-    ("chat-thought-for", Text(691)),
-    ("chat-tool-antigravity", Text(692)),
-    ("chat-tool-claude-code", Text(693)),
-    ("chat-tool-codex", Text(694)),
-    ("chat-type-something-else", Text(695)),
-    ("chat-vault-tip", Text(696)),
-    ("chat-wants-to-run", Text(697)),
-    ("chat-wants-to-use", Text(698)),
-    ("chat-wants-to-use-for", Text(699)),
-    ("chat-window-hide-details", Text(700)),
-    ("chat-window-model-note", Text(701)),
-    ("chat-window-no-session", Text(702)),
-    ("chat-window-show-details", Text(703)),
-    ("chat-worked-for", Text(704)),
-    ("chat-worked-for-model", Text(705)),
-    ("chat-working", Text(706)),
-    ("chat-writing", Text(707)),
-    ("cluster-acting-off", Text(708)),
-    ("cluster-acting-on", Text(709)),
-    ("cluster-add-acting-label", Text(710)),
-    ("cluster-add-address-label", Text(711)),
-    ("cluster-add-address-placeholder", Text(712)),
-    ("cluster-add-admin-tag", Text(713)),
-    ("cluster-add-after-note", Text(714)),
-    ("cluster-add-blocked-tailscale", Text(715)),
-    ("cluster-add-blocked-worker-user", Text(716)),
-    ("cluster-add-cancel", Text(717)),
-    ("cluster-add-changed", Text(718)),
-    ("cluster-add-check-again", Text(719)),
-    ("cluster-add-checking", Text(720)),
-    ("cluster-add-choices-label", Text(721)),
-    ("cluster-add-close", Text(722)),
-    ("cluster-add-done", Text(723)),
-    ("cluster-add-finish", Text(724)),
-    ("cluster-add-hide-commands", Text(725)),
-    ("cluster-add-howto-host-key", Text(726)),
-    ("cluster-add-howto-key", Text(727)),
-    ("cluster-add-howto-reach", Text(728)),
-    ("cluster-add-howto-tag", Text(729)),
-    ("cluster-add-install", Text(730)),
-    ("cluster-add-intro", Text(731)),
-    ("cluster-add-join-timeout", Text(732)),
-    ("cluster-add-joining", Text(733)),
-    ("cluster-add-jump-decides", Text(734)),
-    ("cluster-add-jump-unknown", Text(735)),
-    ("cluster-add-log-label", Text(736)),
-    ("cluster-add-machine", Text(737)),
-    ("cluster-add-master-filevault-off", Text(738)),
-    ("cluster-add-master-filevault-unknown", Text(739)),
-    ("cluster-add-master-label", Text(740)),
-    ("cluster-add-master-linux", Text(741)),
-    ("cluster-add-master-other-account", Text(742)),
-    ("cluster-add-master-primary-unknown", Text(743)),
-    ("cluster-add-more", Text(744)),
-    ("cluster-add-name-label", Text(745)),
-    ("cluster-add-name-taken", Text(746)),
-    ("cluster-add-needs-password", Text(747)),
-    ("cluster-add-no-answer", Text(748)),
-    ("cluster-add-no-machine", Text(749)),
-    ("cluster-add-not-now", Text(750)),
-    ("cluster-add-nothing", Text(751)),
-    ("cluster-add-open-sign-in", Text(752)),
-    ("cluster-add-other-cluster", Text(753)),
-    ("cluster-add-password-label", Text(754)),
-    ("cluster-add-password-placeholder", Text(755)),
-    ("cluster-add-plan-gone", Text(756)),
-    ("cluster-add-plan-intro", Text(757)),
-    ("cluster-add-registry-unreadable", Text(758)),
-    ("cluster-add-root-warning", Text(759)),
-    ("cluster-add-row-checking", Text(760)),
-    ("cluster-add-row-dismiss", Text(761)),
-    ("cluster-add-row-show", Text(762)),
-    ("cluster-add-row-stopped", Text(763)),
-    ("cluster-add-row-waiting", Text(764)),
-    ("cluster-add-run-failed", Text(765)),
-    ("cluster-add-running", Text(766)),
-    ("cluster-add-running-note", Text(767)),
-    ("cluster-add-save", Text(768)),
-    ("cluster-add-save-failed", Text(769)),
-    ("cluster-add-saved", Text(770)),
-    ("cluster-add-seen-host", Text(771)),
-    ("cluster-add-seen-joined", Text(772)),
-    ("cluster-add-seen-jump", Text(773)),
-    ("cluster-add-seen-key", Text(774)),
-    ("cluster-add-seen-port", Text(775)),
-    ("cluster-add-seen-user", Text(776)),
-    ("cluster-add-show-commands", Text(777)),
-    ("cluster-add-step-not-done", Text(778)),
-    ("cluster-add-tip", Text(779)),
-    ("cluster-add-title", Text(780)),
-    ("cluster-add-title-named", Text(781)),
-    ("cluster-add-unavailable", Text(782)),
-    ("cluster-add-unsupported-arch", Text(783)),
-    ("cluster-add-unsupported-mac", Text(784)),
-    ("cluster-add-why-app-closed", Text(785)),
-    ("cluster-add-why-binary", Text(786)),
-    ("cluster-add-why-claude", Text(787)),
-    ("cluster-add-why-git", Text(788)),
-    ("cluster-add-why-joined", Text(789)),
-    ("cluster-add-why-other", Text(790)),
-    ("cluster-add-why-reach", Text(791)),
-    ("cluster-add-why-service", Text(792)),
-    ("cluster-add-why-stays-awake", Text(793)),
-    ("cluster-add-why-tailscale", Text(794)),
-    ("cluster-add-why-worker-user", Text(795)),
-    ("cluster-address-add", Text(796)),
-    ("cluster-address-add-wrong-network", Text(797)),
-    ("cluster-address-down", Text(798)),
-    ("cluster-address-edit-gone", Text(799)),
-    ("cluster-address-edit-save", Text(800)),
-    ("cluster-address-edit-title", Text(801)),
-    ("cluster-address-kind-jump", Text(802)),
-    ("cluster-address-kind-lan", Text(803)),
-    ("cluster-address-kind-public", Text(804)),
-    ("cluster-address-kind-tailscale-ip", Text(805)),
-    ("cluster-address-kind-tailscale-name", Text(806)),
-    ("cluster-address-list-label", Text(807)),
-    ("cluster-address-list-note", Text(808)),
-    ("cluster-address-network", Text(809)),
-    ("cluster-address-network-any", Text(810)),
-    ("cluster-address-placeholder", Text(811)),
-    ("cluster-address-remove", Text(812)),
-    ("cluster-address-row-bracket", Text(813)),
-    ("cluster-address-row-control", Text(814)),
-    ("cluster-address-row-empty", Text(815)),
-    ("cluster-address-row-host", Text(816)),
-    ("cluster-address-row-n", Text(817)),
-    ("cluster-address-row-port", Text(818)),
-    ("cluster-address-row-shape", Text(819)),
-    ("cluster-address-row-spaces", Text(820)),
-    ("cluster-address-row-user", Text(821)),
-    ("cluster-address-up", Text(822)),
-    ("cluster-address-via", Text(823)),
-    ("cluster-address-via-none", Text(824)),
-    ("cluster-app-version", Text(825)),
-    ("cluster-bring-back", Text(826)),
-    ("cluster-bring-back-busy", Text(827)),
-    ("cluster-bring-back-failed", Text(828)),
-    ("cluster-bring-back-no-branch", Text(829)),
-    ("cluster-bring-back-tip", Text(830)),
-    ("cluster-brought-back", Text(831)),
-    ("cluster-can-be-master", Text(832)),
-    ("cluster-change-failed", Text(833)),
-    ("cluster-code-folder", Text(834)),
-    ("cluster-code-folder-detail", Text(835)),
-    ("cluster-code-send", Text(836)),
-    ("cluster-code-send-detail", Text(837)),
-    ("cluster-code-title", Text(838)),
-    ("cluster-command-label", Text(839)),
-    ("cluster-command-placeholder", Text(840)),
-    ("cluster-continue-copy", Text(841)),
-    ("cluster-continue-failed", Text(842)),
-    ("cluster-continue-note", Text(843)),
-    ("cluster-continue-title", Text(844)),
-    ("cluster-copies-note", Text(845)),
-    ("cluster-copies-title", Text(846)),
-    ("cluster-copy-gone", Text(847)),
-    ("cluster-copy-hide", Text(848)),
-    ("cluster-copy-hide-failed", Text(849)),
-    ("cluster-copy-line", Text(850)),
-    ("cluster-copy-open", Text(851)),
-    ("cluster-copy-token", Text(852)),
-    ("cluster-create", Text(853)),
-    ("cluster-create-failed", Text(854)),
-    ("cluster-detached", Text(855)),
-    ("cluster-first-message-label", Text(856)),
-    ("cluster-first-message-placeholder", Text(857)),
-    ("cluster-folder-placeholder", Text(858)),
-    ("cluster-folder-there", Text(859)),
-    ("cluster-install-already", Text(860)),
-    ("cluster-install-confirm", Text(861)),
-    ("cluster-install-done", Text(862)),
-    ("cluster-install-failed", Text(863)),
-    ("cluster-install-hook", Text(864)),
-    ("cluster-install-intro", Text(865)),
-    ("cluster-install-is-off", Text(866)),
-    ("cluster-install-nothing", Text(867)),
-    ("cluster-install-refused", Text(868)),
-    ("cluster-install-skills", Text(869)),
-    ("cluster-install-switch-off", Text(870)),
-    ("cluster-install-switch-on", Text(871)),
-    ("cluster-install-title", Text(872)),
-    ("cluster-install-unread", Text(873)),
-    ("cluster-join", Text(874)),
-    ("cluster-join-bad-token", Text(875)),
-    ("cluster-join-failed", Text(876)),
-    ("cluster-join-intro", Text(877)),
-    ("cluster-join-label", Text(878)),
-    ("cluster-join-placeholder", Text(879)),
-    ("cluster-joining", Text(880)),
-    ("cluster-joining-asking", Text(881)),
-    ("cluster-joining-waiting", Text(882)),
-    ("cluster-keep-failed", Text(883)),
-    ("cluster-keep-note", Text(884)),
-    ("cluster-keep-on", Text(885)),
-    ("cluster-link-no-tailscale", Text(886)),
-    ("cluster-link-not-listening", Text(887)),
-    ("cluster-link-off", Text(888)),
-    ("cluster-link-on", Text(889)),
-    ("cluster-load", Text(890)),
-    ("cluster-loading", Text(891)),
-    ("cluster-login", Text(892)),
-    ("cluster-login-check", Text(893)),
-    ("cluster-login-code-label", Text(894)),
-    ("cluster-login-link-label", Text(895)),
-    ("cluster-login-not-installed", Text(896)),
-    ("cluster-login-open", Text(897)),
-    ("cluster-login-private", Text(898)),
-    ("cluster-login-replaces", Text(899)),
-    ("cluster-login-signed-in", Text(900)),
-    ("cluster-login-signed-out", Text(901)),
-    ("cluster-login-starting", Text(902)),
-    ("cluster-login-steps", Text(903)),
-    ("cluster-login-title", Text(904)),
-    ("cluster-login-unknown", Text(905)),
-    ("cluster-login-waiting", Text(906)),
-    ("cluster-machine-check", Text(907)),
-    ("cluster-machine-checked", Text(908)),
-    ("cluster-machine-checking", Text(909)),
-    ("cluster-machine-edit-addresses", Text(910)),
-    ("cluster-machine-facts-checked", Text(911)),
-    ("cluster-machine-no-address", Text(912)),
-    ("cluster-machine-reach-down", Text(913)),
-    ("cluster-machine-reach-none", Text(914)),
-    ("cluster-machine-reach-unsure", Text(915)),
-    ("cluster-machine-reach-up", Text(916)),
-    ("cluster-machine-remove", Text(917)),
-    ("cluster-machine-remove-busy", Text(918)),
-    ("cluster-machine-remove-confirm", Text(919)),
-    ("cluster-machine-remove-member", Text(920)),
-    ("cluster-machine-remove-note", Text(921)),
-    ("cluster-machine-remove-title", Text(922)),
-    ("cluster-machine-remove-unread", Text(923)),
-    ("cluster-machine-switch-confirm", Text(924)),
-    ("cluster-machine-switch-failed", Text(925)),
-    ("cluster-machine-switch-network", Text(926)),
-    ("cluster-machine-switch-note", Text(927)),
-    ("cluster-machine-switch-title", Text(928)),
-    ("cluster-machine-via-jump", Text(929)),
-    ("cluster-machine-via-lan", Text(930)),
-    ("cluster-machine-via-public", Text(931)),
-    ("cluster-machine-via-tailscale", Text(932)),
-    ("cluster-machine-via-tailscale-network", Text(933)),
-    ("cluster-machine-wrong-network", Text(934)),
-    ("cluster-mirror-waiting", Text(935)),
-    ("cluster-more", Text(936)),
-    ("cluster-move-anyway", Text(937)),
-    ("cluster-move-cut", Text(938)),
-    ("cluster-move-failed", Text(939)),
-    ("cluster-move-intro", Text(940)),
-    ("cluster-move-moving", Text(941)),
-    ("cluster-move-now", Text(942)),
-    ("cluster-move-now-failed", Text(943)),
-    ("cluster-move-old-primary", Text(944)),
-    ("cluster-move-running", Text(945)),
-    ("cluster-move-show", Text(946)),
-    ("cluster-move-start", Text(947)),
-    ("cluster-move-starting", Text(948)),
-    ("cluster-move-staying", Text(949)),
-    ("cluster-move-step-announce", Text(950)),
-    ("cluster-move-step-catch-up", Text(951)),
-    ("cluster-move-step-done", Text(952)),
-    ("cluster-move-step-final", Text(953)),
-    ("cluster-move-step-freeze", Text(954)),
-    ("cluster-move-step-prepare", Text(955)),
-    ("cluster-move-step-resume", Text(956)),
-    ("cluster-move-step-stop", Text(957)),
-    ("cluster-move-step-switch", Text(958)),
-    ("cluster-move-title", Text(959)),
-    ("cluster-move-to", Text(960)),
-    ("cluster-move-unavailable", Text(961)),
-    ("cluster-move-undone", Text(962)),
-    ("cluster-move-unfenced", Text(963)),
-    ("cluster-name-label", Text(964)),
-    ("cluster-node-line-offline", Text(965)),
-    ("cluster-node-offline", Text(966)),
-    ("cluster-none", Text(967)),
-    ("cluster-not-joined-join", Text(968)),
-    ("cluster-not-joined-line", Text(969)),
-    ("cluster-not-joined-line-unknown", Text(970)),
-    ("cluster-not-joined-title", Text(971)),
-    ("cluster-not-ready", Text(972)),
-    ("cluster-not-ready-unknown", Text(973)),
-    ("cluster-off-hint", Text(974)),
-    ("cluster-offline", Text(975)),
-    ("cluster-online", Text(976)),
-    ("cluster-os-arch", Text(977)),
-    ("cluster-os-linux", Text(978)),
-    ("cluster-os-macos", Text(979)),
-    ("cluster-os-windows", Text(980)),
-    ("cluster-pending", Text(981)),
-    ("cluster-promote-asking", Text(982)),
-    ("cluster-promote-intro", Text(983)),
-    ("cluster-promote-nothing-moved", Text(984)),
-    ("cluster-promote-step-bump", Text(985)),
-    ("cluster-promote-step-check", Text(986)),
-    ("cluster-promote-step-held", Text(987)),
-    ("cluster-promote-step-items", Text(988)),
-    ("cluster-promote-step-reach", Text(989)),
-    ("cluster-promote-step-restore", Text(990)),
-    ("cluster-promote-step-resume", Text(991)),
-    ("cluster-promote-step-unknown", Text(992)),
-    ("cluster-remote-not-here", Text(993)),
-    ("cluster-remote-shell", Text(994)),
-    ("cluster-remove", Text(995)),
-    ("cluster-remove-confirm", Text(996)),
-    ("cluster-remove-note", Text(997)),
-    ("cluster-remove-title", Text(998)),
-    ("cluster-removed", Text(999)),
-    ("cluster-role-primary", Text(1000)),
-    ("cluster-role-standby", Text(1001)),
-    ("cluster-role-unknown", Text(1002)),
-    ("cluster-role-worker", Text(1003)),
-    ("cluster-run-on", Text(1004)),
-    ("cluster-run-on-chosen", Text(1005)),
-    ("cluster-run-on-needs-folder", Text(1006)),
-    ("cluster-run-on-tool", Text(1007)),
-    ("cluster-run-on-unread", Text(1008)),
-    ("cluster-secrets", Text(1009)),
-    ("cluster-secrets-about", Text(1010)),
-    ("cluster-secrets-any", Text(1011)),
-    ("cluster-secrets-any-about", Text(1012)),
-    ("cluster-secrets-any-short", Text(1013)),
-    ("cluster-secrets-cap", Text(1014)),
-    ("cluster-secrets-count", Text(1015)),
-    ("cluster-secrets-empty", Text(1016)),
-    ("cluster-secrets-failed", Text(1017)),
-    ("cluster-secrets-gone", Text(1018)),
-    ("cluster-secrets-node-gone", Text(1019)),
-    ("cluster-secrets-none", Text(1020)),
-    ("cluster-secrets-picker", Text(1021)),
-    ("cluster-secrets-picker-none", Text(1022)),
-    ("cluster-secrets-reading", Text(1023)),
-    ("cluster-secrets-save", Text(1024)),
-    ("cluster-secrets-title", Text(1025)),
-    ("cluster-secrets-vault-failed", Text(1026)),
-    ("cluster-secrets-wait", Text(1027)),
-    ("cluster-section-cluster", Text(1028)),
-    ("cluster-section-members", Text(1029)),
-    ("cluster-sent-done", Text(1030)),
-    ("cluster-set-behind", Text(1031)),
-    ("cluster-set-behind-none", Text(1032)),
-    ("cluster-set-last", Text(1033)),
-    ("cluster-set-last-sized", Text(1034)),
-    ("cluster-set-none", Text(1035)),
-    ("cluster-shell-detail", Text(1036)),
-    ("cluster-shell-empty", Text(1037)),
-    ("cluster-shell-ended", Text(1038)),
-    ("cluster-shell-no-reply", Text(1039)),
-    ("cluster-shell-running", Text(1040)),
-    ("cluster-shell-stop", Text(1041)),
-    ("cluster-shell-stopping", Text(1042)),
-    ("cluster-shell-waiting", Text(1043)),
-    ("cluster-ssh-key-checking", Text(1044)),
-    ("cluster-ssh-key-choose", Text(1045)),
-    ("cluster-ssh-key-clear", Text(1046)),
-    ("cluster-ssh-key-default", Text(1047)),
-    ("cluster-ssh-key-label", Text(1048)),
-    ("cluster-ssh-key-missing", Text(1049)),
-    ("cluster-ssh-key-named", Text(1050)),
-    ("cluster-ssh-key-not-file", Text(1051)),
-    ("cluster-ssh-key-note", Text(1052)),
-    ("cluster-ssh-key-picker-prompt", Text(1053)),
-    ("cluster-ssh-key-placeholder", Text(1054)),
-    ("cluster-ssh-key-public", Text(1055)),
-    ("cluster-ssh-key-shape", Text(1056)),
-    ("cluster-ssh-key-too-open", Text(1057)),
-    ("cluster-ssh-key-unreadable", Text(1058)),
-    ("cluster-ssh-test", Text(1059)),
-    ("cluster-ssh-test-address", Text(1060)),
-    ("cluster-ssh-test-connected", Text(1061)),
-    ("cluster-ssh-test-denied", Text(1062)),
-    ("cluster-ssh-test-host-key-changed", Text(1063)),
-    ("cluster-ssh-test-jump-untrusted", Text(1064)),
-    ("cluster-ssh-test-new-host", Text(1065)),
-    ("cluster-ssh-test-no-answer", Text(1066)),
-    ("cluster-ssh-test-no-name", Text(1067)),
-    ("cluster-ssh-test-no-route", Text(1068)),
-    ("cluster-ssh-test-refused", Text(1069)),
-    ("cluster-ssh-test-selected", Text(1070)),
-    ("cluster-ssh-test-timed-out", Text(1071)),
-    ("cluster-ssh-test-wrong-network", Text(1072)),
-    ("cluster-ssh-test-wrong-network-named", Text(1073)),
-    ("cluster-ssh-testing", Text(1074)),
-    ("cluster-ssh-trust", Text(1075)),
-    ("cluster-ssh-trust-check", Text(1076)),
-    ("cluster-ssh-trust-confirm", Text(1077)),
-    ("cluster-ssh-trust-jump", Text(1078)),
-    ("cluster-ssh-trust-key", Text(1079)),
-    ("cluster-ssh-trust-nothing", Text(1080)),
-    ("cluster-ssh-trust-saving", Text(1081)),
-    ("cluster-ssh-trust-scanning", Text(1082)),
-    ("cluster-ssh-trust-write-failed", Text(1083)),
-    ("cluster-started-with-warning", Text(1084)),
-    ("cluster-tailscale-button", Text(1085)),
-    ("cluster-tailscale-empty", Text(1086)),
-    ("cluster-tailscale-failed", Text(1087)),
-    ("cluster-tailscale-filter-placeholder", Text(1088)),
-    ("cluster-tailscale-hidden", Text(1089)),
-    ("cluster-tailscale-import", Text(1090)),
-    ("cluster-tailscale-import-none", Text(1091)),
-    ("cluster-tailscale-import-note", Text(1092)),
-    ("cluster-tailscale-imported", Text(1093)),
-    ("cluster-tailscale-imported-none", Text(1094)),
-    ("cluster-tailscale-network", Text(1095)),
-    ("cluster-tailscale-no-match", Text(1096)),
-    ("cluster-tailscale-not-running", Text(1097)),
-    ("cluster-tailscale-offline", Text(1098)),
-    ("cluster-tailscale-online", Text(1099)),
-    ("cluster-tailscale-online-all", Text(1100)),
-    ("cluster-tailscale-online-only", Text(1101)),
-    ("cluster-tailscale-organization", Text(1102)),
-    ("cluster-tailscale-os-any", Text(1103)),
-    ("cluster-tailscale-other-networks", Text(1104)),
-    ("cluster-tailscale-peer-line", Text(1105)),
-    ("cluster-tailscale-peer-line-unknown", Text(1106)),
-    ("cluster-tailscale-peer-owner", Text(1107)),
-    ("cluster-tailscale-peer-tagged", Text(1108)),
-    ("cluster-tailscale-personal", Text(1109)),
-    ("cluster-tailscale-reading", Text(1110)),
-    ("cluster-tailscale-row-title", Text(1111)),
-    ("cluster-tailscale-select-all", Text(1112)),
-    ("cluster-tailscale-select-none", Text(1113)),
-    ("cluster-tailscale-title", Text(1114)),
-    ("cluster-tailscale-user-label", Text(1115)),
-    ("cluster-take-back", Text(1116)),
-    ("cluster-take-back-failed", Text(1117)),
-    ("cluster-take-back-note", Text(1118)),
-    ("cluster-take-back-title", Text(1119)),
-    ("cluster-this-mac", Text(1120)),
-    ("cluster-this-mac-detail", Text(1121)),
-    ("cluster-tip", Text(1122)),
-    ("cluster-title", Text(1123)),
-    ("cluster-token-copied", Text(1124)),
-    ("cluster-token-failed", Text(1125)),
-    ("cluster-token-none", Text(1126)),
-    ("cluster-tool", Text(1127)),
-    ("cluster-tool-busy", Text(1128)),
-    ("cluster-tool-check-button", Text(1129)),
-    ("cluster-tool-checking-login", Text(1130)),
-    ("cluster-tool-dismiss", Text(1131)),
-    ("cluster-tool-install-busy", Text(1132)),
-    ("cluster-tool-install-button", Text(1133)),
-    ("cluster-tool-install-nothing", Text(1134)),
-    ("cluster-tool-installing", Text(1135)),
-    ("cluster-tool-missing", Text(1136)),
-    ("cluster-tool-nothing", Text(1137)),
-    ("cluster-tool-reading", Text(1138)),
-    ("cluster-tool-refresh-failed", Text(1139)),
-    ("cluster-tool-sign-in-busy", Text(1140)),
-    ("cluster-tool-sign-in-button", Text(1141)),
-    ("cluster-tool-sign-in-cancelled", Text(1142)),
-    ("cluster-tool-sign-in-nothing", Text(1143)),
-    ("cluster-tool-sign-in-stopping", Text(1144)),
-    ("cluster-tool-signing-in", Text(1145)),
-    ("cluster-tool-update-button", Text(1146)),
-    ("cluster-tool-update-down", Text(1147)),
-    ("cluster-tool-updating", Text(1148)),
-    ("cluster-turn-on", Text(1149)),
-    ("cluster-turn-on-failed", Text(1150)),
-    ("cluster-update-anyway", Text(1151)),
-    ("cluster-update-anyway-chosen", Text(1152)),
-    ("cluster-update-banner", Text(1153)),
-    ("cluster-update-button-open", Text(1154)),
-    ("cluster-update-button-run", Text(1155)),
-    ("cluster-update-change", Text(1156)),
-    ("cluster-update-choose", Text(1157)),
-    ("cluster-update-from-cluster", Text(1158)),
-    ("cluster-update-intro", Text(1159)),
-    ("cluster-update-item-note", Text(1160)),
-    ("cluster-update-link-gone", Text(1161)),
-    ("cluster-update-needs-password", Text(1162)),
-    ("cluster-update-not-in-machines", Text(1163)),
-    ("cluster-update-not-now", Text(1164)),
-    ("cluster-update-nothing", Text(1165)),
-    ("cluster-update-password-for", Text(1166)),
-    ("cluster-update-password-placeholder", Text(1167)),
-    ("cluster-update-pick-one", Text(1168)),
-    ("cluster-update-reading", Text(1169)),
-    ("cluster-update-ready", Text(1170)),
-    ("cluster-update-running", Text(1171)),
-    ("cluster-update-save-failed", Text(1172)),
-    ("cluster-update-saved-in", Text(1173)),
-    ("cluster-update-this-mac", Text(1174)),
-    ("cluster-update-title", Text(1175)),
-    ("cluster-update-tools", Text(1176)),
-    ("cluster-update-up-to-date", Text(1177)),
-    ("cluster-update-vault-off", Text(1178)),
-    ("cluster-update-will-save", Text(1179)),
-    ("cluster-uses-login", Text(1180)),
-    ("cluster-vault-approve-note", Text(1181)),
-    ("cluster-vault-approve-title", Text(1182)),
-    ("cluster-vault-empty", Text(1183)),
-    ("cluster-vault-gone", Text(1184)),
-    ("cluster-vault-kind-login", Text(1185)),
-    ("cluster-vault-kind-token", Text(1186)),
-    ("cluster-vault-moved", Text(1187)),
-    ("cluster-vault-new", Text(1188)),
-    ("cluster-vault-off", Text(1189)),
-    ("cluster-vault-offline", Text(1190)),
-    ("cluster-vault-read-failed", Text(1191)),
-    ("cluster-vault-reading", Text(1192)),
-    ("cluster-vault-save-failed", Text(1193)),
-    ("cluster-vault-stop", Text(1194)),
-    ("cluster-vault-tab-local", Text(1195)),
-    ("cluster-vault-tab-remote", Text(1196)),
-    ("cluster-vault-tab-unknown", Text(1197)),
-    ("cluster-vault-unknown", Text(1198)),
-    ("cluster-vault-unreachable", Text(1199)),
-    ("cluster-vault-use", Text(1200)),
-    ("cluster-vault-using", Text(1201)),
-    ("cluster-wait", Text(1202)),
-    ("cluster-waiting-title", Text(1203)),
-    ("cluster-waits", Text(1204)),
-    ("cluster-worker-login", Text(1205)),
-    ("cluster-worker-login-off", Text(1206)),
-    ("cluster-worker-login-on", Text(1207)),
-    ("consent-allow", Text(1208)),
-    ("consent-asked-again", Text(1209)),
-    ("consent-banner-allow", Text(1210)),
-    ("consent-banner-cancel", Text(1211)),
-    ("consent-banner-change", Text(1212)),
-    ("consent-banner-deny", Text(1213)),
-    ("consent-banner-dismiss", Text(1214)),
-    ("consent-banner-later", Text(1215)),
-    ("consent-banner-open", Text(1216)),
-    ("consent-banner-open-form", Text(1217)),
-    ("consent-banner-reply", Text(1218)),
-    ("consent-bots-grant", Text(1219)),
-    ("consent-bots-grant-read", Text(1220)),
-    ("consent-bots-install", Text(1221)),
-    ("consent-bots-project", Text(1222)),
-    ("consent-bots-repository", Text(1223)),
-    ("consent-bots-root", Text(1224)),
-    ("consent-bots-schedule", Text(1225)),
-    ("consent-card-answers-label", Text(1226)),
-    ("consent-card-command-label", Text(1227)),
-    ("consent-card-dialog-label", Text(1228)),
-    ("consent-card-ended", Text(1229)),
-    ("consent-card-expires-in", Text(1230)),
-    ("consent-card-fact-account", Text(1231)),
-    ("consent-card-fact-account-add", Text(1232)),
-    ("consent-card-fact-account-move-all", Text(1233)),
-    ("consent-card-fact-account-move-session", Text(1234)),
-    ("consent-card-fact-account-remove", Text(1235)),
-    ("consent-card-fact-account-signed-out", Text(1236)),
-    ("consent-card-fact-account-switch", Text(1237)),
-    ("consent-card-fact-account-switch-antigravity", Text(1238)),
-    ("consent-card-fact-account-switch-codex", Text(1239)),
-    ("consent-card-fact-account-switch-first", Text(1240)),
-    ("consent-card-fact-after", Text(1241)),
-    ("consent-card-fact-before", Text(1242)),
-    ("consent-card-fact-cluster", Text(1243)),
-    ("consent-card-fact-cluster-allow-none", Text(1244)),
-    ("consent-card-fact-cluster-allow-secret", Text(1245)),
-    ("consent-card-fact-cluster-create", Text(1246)),
-    ("consent-card-fact-cluster-delegation", Text(1247)),
-    ("consent-card-fact-cluster-failover", Text(1248)),
-    ("consent-card-fact-cluster-invite", Text(1249)),
-    ("consent-card-fact-cluster-machine", Text(1250)),
-    ("consent-card-fact-cluster-machine-no-address", Text(1251)),
-    ("consent-card-fact-cluster-main", Text(1252)),
-    ("consent-card-fact-cluster-move-home", Text(1253)),
-    ("consent-card-fact-cluster-move-now", Text(1254)),
-    ("consent-card-fact-cluster-remove", Text(1255)),
-    ("consent-card-fact-cluster-role", Text(1256)),
-    ("consent-card-fact-cluster-token", Text(1257)),
-    ("consent-card-fact-job-dispatch", Text(1258)),
-    ("consent-card-fact-job-machine-offline", Text(1259)),
-    ("consent-card-fact-job-machine-online", Text(1260)),
-    ("consent-card-fact-job-model", Text(1261)),
-    ("consent-card-fact-job-return", Text(1262)),
-    ("consent-card-fact-job-secrets", Text(1263)),
-    ("consent-card-fact-job-stop", Text(1264)),
-    ("consent-card-fact-job-tail", Text(1265)),
-    ("consent-card-fact-lane-close", Text(1266)),
-    ("consent-card-fact-lane-create", Text(1267)),
-    ("consent-card-fact-lane-sessions", Text(1268)),
-    ("consent-card-fact-lane-switch", Text(1269)),
-    ("consent-card-fact-secret-add", Text(1270)),
-    ("consent-card-fact-secret-update", Text(1271)),
-    ("consent-card-fact-session-browse-off", Text(1272)),
-    ("consent-card-fact-session-browse-on", Text(1273)),
-    ("consent-card-fact-session-child", Text(1274)),
-    ("consent-card-fact-session-choose", Text(1275)),
-    ("consent-card-fact-session-dismiss", Text(1276)),
-    ("consent-card-fact-session-interrupt", Text(1277)),
-    ("consent-card-fact-session-model", Text(1278)),
-    ("consent-card-fact-session-pick", Text(1279)),
-    ("consent-card-fact-session-remove", Text(1280)),
-    ("consent-card-fact-session-resume", Text(1281)),
-    ("consent-card-fact-session-run", Text(1282)),
-    ("consent-card-fact-session-say", Text(1283)),
-    ("consent-card-fact-session-start", Text(1284)),
-    ("consent-card-fact-session-stop", Text(1285)),
-    ("consent-card-fact-session-trusts", Text(1286)),
-    ("consent-card-fact-session-tune", Text(1287)),
-    ("consent-card-fact-setting", Text(1288)),
-    ("consent-card-form-changed", Text(1289)),
-    ("consent-card-form-copy-name", Text(1290)),
-    ("consent-card-form-expired", Text(1291)),
-    ("consent-card-form-name-taken", Text(1292)),
-    ("consent-card-form-vault-off", Text(1293)),
-    ("consent-card-form-withdrawn", Text(1294)),
-    ("consent-card-job-tool-shell", Text(1295)),
-    ("consent-card-label-folder", Text(1296)),
-    ("consent-card-label-node", Text(1297)),
-    ("consent-card-label-organization", Text(1298)),
-    ("consent-card-label-scope", Text(1299)),
-    ("consent-card-label-who", Text(1300)),
-    ("consent-card-message-label", Text(1301)),
-    ("consent-card-new-value-label", Text(1302)),
-    ("consent-card-option-label", Text(1303)),
-    ("consent-card-scope-once", Text(1304)),
-    ("consent-card-switch-accounts", Text(1305)),
-    ("consent-card-switch-accounts-unlocks", Text(1306)),
-    ("consent-card-switch-acting", Text(1307)),
-    ("consent-card-switch-acting-unlocks", Text(1308)),
-    ("consent-card-switch-bots", Text(1309)),
-    ("consent-card-switch-bots-unlocks", Text(1310)),
-    ("consent-card-switch-bridge", Text(1311)),
-    ("consent-card-switch-bridge-unlocks", Text(1312)),
-    ("consent-card-switch-cluster", Text(1313)),
-    ("consent-card-switch-cluster-unlocks", Text(1314)),
-    ("consent-card-switch-install", Text(1315)),
-    ("consent-card-switch-install-unlocks", Text(1316)),
-    ("consent-card-switch-machines", Text(1317)),
-    ("consent-card-switch-machines-unlocks", Text(1318)),
-    ("consent-card-switch-until-restart", Text(1319)),
-    ("consent-card-switch-vault", Text(1320)),
-    ("consent-card-switch-vault-unlocks", Text(1321)),
-    ("consent-card-tool-antigravity", Text(1322)),
-    ("consent-card-tool-claude", Text(1323)),
-    ("consent-card-tool-codex", Text(1324)),
-    ("consent-card-tool-other", Text(1325)),
-    ("consent-card-unset", Text(1326)),
-    ("consent-card-untrusted-label", Text(1327)),
-    ("consent-card-untrusted-note", Text(1328)),
-    ("consent-card-vault-changed", Text(1329)),
-    ("consent-card-vault-copy-failed", Text(1330)),
-    ("consent-card-vault-copy-password", Text(1331)),
-    ("consent-card-vault-copy-token", Text(1332)),
-    ("consent-card-vault-copy-username", Text(1333)),
-    ("consent-card-vault-hide", Text(1334)),
-    ("consent-card-vault-label-password", Text(1335)),
-    ("consent-card-vault-label-token", Text(1336)),
-    ("consent-card-vault-label-username", Text(1337)),
-    ("consent-card-vault-off", Text(1338)),
-    ("consent-card-vault-show", Text(1339)),
-    ("consent-card-vault-unreadable", Text(1340)),
-    ("consent-card-who-outside", Text(1341)),
-    ("consent-card-who-outside-app", Text(1342)),
-    ("consent-card-who-unverified", Text(1343)),
-    ("consent-card-who-verified", Text(1344)),
-    ("consent-card-word-master", Text(1345)),
-    ("consent-card-word-off", Text(1346)),
-    ("consent-card-word-on", Text(1347)),
-    ("consent-card-word-worker", Text(1348)),
-    ("consent-change", Text(1349)),
-    ("consent-change-cancel", Text(1350)),
-    ("consent-change-placeholder", Text(1351)),
-    ("consent-change-send", Text(1352)),
-    ("consent-cost-apply", Text(1353)),
-    ("consent-cost-profile", Text(1354)),
-    ("consent-cost-undo", Text(1355)),
-    ("consent-decided-allowed", Text(1356)),
-    ("consent-decided-allowed-always", Text(1357)),
-    ("consent-decided-allowed-once", Text(1358)),
-    ("consent-decided-denied", Text(1359)),
-    ("consent-deny", Text(1360)),
-    ("consent-install-backup", Text(1361)),
-    ("consent-install-files", Text(1362)),
-    ("consent-install-none-kept", Text(1363)),
-    ("consent-install-part-also", Text(1364)),
-    ("consent-install-part-counts", Text(1365)),
-    ("consent-install-part-create", Text(1366)),
-    ("consent-install-part-failed", Text(1367)),
-    ("consent-install-part-field", Text(1368)),
-    ("consent-install-part-hash", Text(1369)),
-    ("consent-install-part-remove", Text(1370)),
-    ("consent-install-part-restore", Text(1371)),
-    ("consent-install-part-title", Text(1372)),
-    ("consent-install-part-update", Text(1373)),
-    ("consent-install-sidecar", Text(1374)),
-    ("consent-install-stale-parts", Text(1375)),
-    ("consent-install-stale-request", Text(1376)),
-    ("consent-machine-add", Text(1377)),
-    ("consent-machine-address-list", Text(1378)),
-    ("consent-machine-addresses", Text(1379)),
-    ("consent-machine-admin", Text(1380)),
-    ("consent-machine-admin-refused", Text(1381)),
-    ("consent-machine-import", Text(1382)),
-    ("consent-machine-key-file", Text(1383)),
-    ("consent-machine-named", Text(1384)),
-    ("consent-machine-need-none", Text(1385)),
-    ("consent-machine-need-password", Text(1386)),
-    ("consent-machine-need-refused", Text(1387)),
-    ("consent-machine-need-root", Text(1388)),
-    ("consent-machine-password-label", Text(1389)),
-    ("consent-machine-password-needed", Text(1390)),
-    ("consent-machine-password-placeholder", Text(1391)),
-    ("consent-machine-remove", Text(1392)),
-    ("consent-machine-step", Text(1393)),
-    ("consent-machine-vault-stop", Text(1394)),
-    ("consent-machine-vault-use", Text(1395)),
-    ("consent-machine-vault-using", Text(1396)),
-    ("consent-model-download", Text(1397)),
-    ("consent-network-cluster", Text(1398)),
-    ("consent-network-drops", Text(1399)),
-    ("consent-network-drops-in", Text(1400)),
-    ("consent-network-phone", Text(1401)),
-    ("consent-network-switch", Text(1402)),
-    ("consent-notch-allow", Text(1403)),
-    ("consent-notch-allow-detail", Text(1404)),
-    ("consent-notch-allow-once", Text(1405)),
-    ("consent-notch-allowed", Text(1406)),
-    ("consent-notch-always", Text(1407)),
-    ("consent-notch-always-detail", Text(1408)),
-    ("consent-notch-change", Text(1409)),
-    ("consent-notch-changed", Text(1410)),
-    ("consent-notch-denied", Text(1411)),
-    ("consent-notch-deny", Text(1412)),
-    ("consent-notch-deny-detail", Text(1413)),
-    ("consent-notch-later", Text(1414)),
-    ("consent-notch-open", Text(1415)),
-    ("consent-notch-open-form", Text(1416)),
-    ("consent-notch-permission-needed", Text(1417)),
-    ("consent-notch-wants-to-use", Text(1418)),
-    ("consent-pair", Text(1419)),
-    ("consent-secret-request", Text(1420)),
-    ("consent-setting-change", Text(1421)),
-    ("consent-stop-and-take-over", Text(1422)),
-    ("consent-stop-anyway", Text(1423)),
-    ("consent-tray-change", Text(1424)),
-    ("consent-update-back", Text(1425)),
-    ("consent-update-machine", Text(1426)),
-    ("consent-update-notchling", Text(1427)),
-    ("consent-update-running", Text(1428)),
-    ("consent-update-tool", Text(1429)),
-    ("consent-update-tool-latest", Text(1430)),
-    ("consent-update-worker-tool", Text(1431)),
-    ("cost-report-cache", Text(1432)),
-    ("cost-report-compare-after", Text(1433)),
-    ("cost-report-compare-before", Text(1434)),
-    ("cost-report-compare-change", Text(1435)),
-    ("cost-report-compare-heading", Text(1436)),
-    ("cost-report-compare-nodata", Text(1437)),
-    ("cost-report-compare-side", Text(1438)),
-    ("cost-report-compare-unpriced", Text(1439)),
-    ("cost-report-ev-cold-resumes", Text(1440)),
-    ("cost-report-ev-long-runs", Text(1441)),
-    ("cost-report-ev-main-effort", Text(1442)),
-    ("cost-report-ev-many-builders", Text(1443)),
-    ("cost-report-ev-model-switches", Text(1444)),
-    ("cost-report-ev-premium-subagents", Text(1445)),
-    ("cost-report-ev-repeated-reviews", Text(1446)),
-    ("cost-report-findings-heading", Text(1447)),
-    ("cost-report-guard-heading", Text(1448)),
-    ("cost-report-guard-name-cap", Text(1449)),
-    ("cost-report-guard-name-model", Text(1450)),
-    ("cost-report-guard-name-poll", Text(1451)),
-    ("cost-report-guard-name-read", Text(1452)),
-    ("cost-report-guard-name-review", Text(1453)),
-    ("cost-report-guard-name-size", Text(1454)),
-    ("cost-report-guard-name-tree", Text(1455)),
-    ("cost-report-guard-rule", Text(1456)),
-    ("cost-report-guard-total", Text(1457)),
-    ("cost-report-hour-cache", Text(1458)),
-    ("cost-report-label-api-equivalent", Text(1459)),
-    ("cost-report-label-estimate", Text(1460)),
-    ("cost-report-name-cold-resumes", Text(1461)),
-    ("cost-report-name-long-runs", Text(1462)),
-    ("cost-report-name-main-effort", Text(1463)),
-    ("cost-report-name-many-builders", Text(1464)),
-    ("cost-report-name-model-switches", Text(1465)),
-    ("cost-report-name-premium-subagents", Text(1466)),
-    ("cost-report-name-repeated-reviews", Text(1467)),
-    ("cost-report-none", Text(1468)),
-    ("cost-report-notworth-already", Text(1469)),
-    ("cost-report-notworth-builders", Text(1470)),
-    ("cost-report-notworth-heading", Text(1471)),
-    ("cost-report-notworth-long", Text(1472)),
-    ("cost-report-notworth-reviews", Text(1473)),
-    ("cost-report-notworth-saving", Text(1474)),
-    ("cost-report-partial", Text(1475)),
-    ("cost-report-saving", Text(1476)),
-    ("cost-report-saving-subscription", Text(1477)),
-    ("cost-report-saving-unknown", Text(1478)),
-    ("cost-report-share-main", Text(1479)),
-    ("cost-report-share-model", Text(1480)),
-    ("cost-report-share-model-unpriced", Text(1481)),
-    ("cost-report-share-sub", Text(1482)),
-    ("cost-report-shares-heading", Text(1483)),
-    ("cost-report-spend", Text(1484)),
-    ("cost-report-spend-unknown", Text(1485)),
-    ("cost-report-title", Text(1486)),
-    ("cost-report-tokens", Text(1487)),
-    ("cost-report-unknown", Text(1488)),
-    ("cost-report-unknown-agent-type", Text(1489)),
-    ("cost-report-unknown-cache-ttl", Text(1490)),
-    ("cost-report-unknown-effort", Text(1491)),
-    ("cost-report-unknown-heading", Text(1492)),
-    ("cost-report-unknown-price", Text(1493)),
-    ("cost-report-unpriced", Text(1494)),
-    ("cost-report-verdict-not", Text(1495)),
-    ("cost-report-verdict-pays", Text(1496)),
-    ("cost-report-who-main", Text(1497)),
-    ("cost-report-who-sub", Text(1498)),
-    ("costs-apply", Text(1499)),
-    ("costs-below-floor", Text(1500)),
-    ("costs-cache-agy", Text(1501)),
-    ("costs-cache-claude", Text(1502)),
-    ("costs-cache-codex", Text(1503)),
-    ("costs-cache-default", Text(1504)),
-    ("costs-cache-footer", Text(1505)),
-    ("costs-cache-from-settings", Text(1506)),
-    ("costs-cache-provider-note", Text(1507)),
-    ("costs-cache-section-title", Text(1508)),
-    ("costs-cell-no-model", Text(1509)),
-    ("costs-cell-not-set", Text(1510)),
-    ("costs-cell-own", Text(1511)),
-    ("costs-change-edit", Text(1512)),
-    ("costs-change-in-step", Text(1513)),
-    ("costs-change-new", Text(1514)),
-    ("costs-change-offer", Text(1515)),
-    ("costs-change-remove", Text(1516)),
-    ("costs-change-replace", Text(1517)),
-    ("costs-change-skip", Text(1518)),
-    ("costs-check-again", Text(1519)),
-    ("costs-check-clean", Text(1520)),
-    ("costs-check-drift", Text(1521)),
-    ("costs-check-empty", Text(1522)),
-    ("costs-check-failed", Text(1523)),
-    ("costs-check-footer", Text(1524)),
-    ("costs-check-install-off", Text(1525)),
-    ("costs-check-keep", Text(1526)),
-    ("costs-check-loading", Text(1527)),
-    ("costs-check-restore", Text(1528)),
-    ("costs-check-title", Text(1529)),
-    ("costs-check-working", Text(1530)),
-    ("costs-coming-later", Text(1531)),
-    ("costs-diff-hide", Text(1532)),
-    ("costs-diff-more", Text(1533)),
-    ("costs-diff-show", Text(1534)),
-    ("costs-drift-changed-by-tool", Text(1535)),
-    ("costs-drift-edited", Text(1536)),
-    ("costs-drift-in-step", Text(1537)),
-    ("costs-drift-missing", Text(1538)),
-    ("costs-drift-outdated", Text(1539)),
-    ("costs-drift-returned", Text(1540)),
-    ("costs-drift-skipped", Text(1541)),
-    ("costs-drift-yours", Text(1542)),
-    ("costs-explain-codex-config", Text(1543)),
-    ("costs-explain-orchestrator-new", Text(1544)),
-    ("costs-explain-pointer", Text(1545)),
-    ("costs-explain-rules-replaced", Text(1546)),
-    ("costs-fate-kept", Text(1547)),
-    ("costs-fate-moved", Text(1548)),
-    ("costs-fate-regenerated", Text(1549)),
-    ("costs-floor-line", Text(1550)),
-    ("costs-group-in-step", Text(1551)),
-    ("costs-group-nothing", Text(1552)),
-    ("costs-habit-hand-back", Text(1553)),
-    ("costs-habit-output", Text(1554)),
-    ("costs-habit-parallel", Text(1555)),
-    ("costs-habit-read", Text(1556)),
-    ("costs-habit-wait", Text(1557)),
-    ("costs-habits-title", Text(1558)),
-    ("costs-imported-summary", Text(1559)),
-    ("costs-imported-title", Text(1560)),
-    ("costs-joined", Text(1561)),
-    ("costs-keep-warm-note", Text(1562)),
-    ("costs-keep-warm-section", Text(1563)),
-    ("costs-keep-warm-title", Text(1564)),
-    ("costs-key-change", Text(1565)),
-    ("costs-key-unset", Text(1566)),
-    ("costs-loading", Text(1567)),
-    ("costs-note-effort-clamped", Text(1568)),
-    ("costs-note-floor", Text(1569)),
-    ("costs-note-model-missing", Text(1570)),
-    ("costs-note-unchecked", Text(1571)),
-    ("costs-outcome-conflict", Text(1572)),
-    ("costs-outcome-failed", Text(1573)),
-    ("costs-outcome-gone", Text(1574)),
-    ("costs-outcome-removed", Text(1575)),
-    ("costs-outcome-restored", Text(1576)),
-    ("costs-picker-effort", Text(1577)),
-    ("costs-picker-floor", Text(1578)),
-    ("costs-picker-model", Text(1579)),
-    ("costs-picker-reset", Text(1580)),
-    ("costs-picker-title", Text(1581)),
-    ("costs-preset-balanced", Text(1582)),
-    ("costs-preset-custom", Text(1583)),
-    ("costs-preset-custom-note", Text(1584)),
-    ("costs-preset-note", Text(1585)),
-    ("costs-preset-quality", Text(1586)),
-    ("costs-preset-saver", Text(1587)),
-    ("costs-preset-title", Text(1588)),
-    ("costs-read-failed", Text(1589)),
-    ("costs-report-more", Text(1590)),
-    ("costs-report-title", Text(1591)),
-    ("costs-role-code", Text(1592)),
-    ("costs-role-fix", Text(1593)),
-    ("costs-role-hardest", Text(1594)),
-    ("costs-role-image", Text(1595)),
-    ("costs-role-judge", Text(1596)),
-    ("costs-role-read", Text(1597)),
-    ("costs-role-review", Text(1598)),
-    ("costs-roles-footer", Text(1599)),
-    ("costs-roles-title", Text(1600)),
-    ("costs-setup-applying", Text(1601)),
-    ("costs-setup-done", Text(1602)),
-    ("costs-setup-failed-footer", Text(1603)),
-    ("costs-setup-install-off", Text(1604)),
-    ("costs-setup-intro", Text(1605)),
-    ("costs-setup-no-changes", Text(1606)),
-    ("costs-setup-nothing-written", Text(1607)),
-    ("costs-setup-open", Text(1608)),
-    ("costs-setup-reading", Text(1609)),
-    ("costs-setup-sheet-title", Text(1610)),
-    ("costs-setup-title", Text(1611)),
-    ("costs-setup-unreadable", Text(1612)),
-    ("costs-spend-activity", Text(1613)),
-    ("costs-spend-after", Text(1614)),
-    ("costs-spend-before", Text(1615)),
-    ("costs-spend-change", Text(1616)),
-    ("costs-spend-days-since", Text(1617)),
-    ("costs-spend-footer", Text(1618)),
-    ("costs-spend-intro", Text(1619)),
-    ("costs-spend-loading", Text(1620)),
-    ("costs-spend-month", Text(1621)),
-    ("costs-spend-no-price", Text(1622)),
-    ("costs-spend-no-usage", Text(1623)),
-    ("costs-spend-not-applied", Text(1624)),
-    ("costs-spend-per-day", Text(1625)),
-    ("costs-spend-range", Text(1626)),
-    ("costs-spend-title", Text(1627)),
-    ("costs-spend-total", Text(1628)),
-    ("costs-spend-unpriced", Text(1629)),
-    ("costs-spend-week", Text(1630)),
-    ("costs-tab-cache", Text(1631)),
-    ("costs-tab-check", Text(1632)),
-    ("costs-tab-roles", Text(1633)),
-    ("costs-tab-spend", Text(1634)),
-    ("costs-tool-found", Text(1635)),
-    ("costs-tool-missing", Text(1636)),
-    ("costs-tool-off", Text(1637)),
-    ("costs-tool-skipped", Text(1638)),
-    ("costs-tool-unknown-version", Text(1639)),
-    ("costs-ttl-five-minutes", Text(1640)),
-    ("costs-ttl-one-hour", Text(1641)),
-    ("costs-ttl-other", Text(1642)),
-    ("costs-undo", Text(1643)),
-    ("costs-undo-backup-missing", Text(1644)),
-    ("costs-undo-changed-since", Text(1645)),
-    ("costs-undo-kept", Text(1646)),
-    ("costs-undo-never-applied", Text(1647)),
-    ("costs-undo-re-created", Text(1648)),
-    ("costs-undo-title", Text(1649)),
-    ("costs-undone-clean", Text(1650)),
-    ("costs-undone-conflicts", Text(1651)),
-    ("costs-unreadable", Text(1652)),
-    ("costs-why-alias-set", Text(1653)),
-    ("costs-why-changed-since", Text(1654)),
-    ("costs-why-codex-rejects", Text(1655)),
-    ("costs-why-duplicate-id", Text(1656)),
-    ("costs-why-edited", Text(1657)),
-    ("costs-why-for-key", Text(1658)),
-    ("costs-why-kept", Text(1659)),
-    ("costs-why-replacement-skipped", Text(1660)),
-    ("costs-why-toml-layout", Text(1661)),
-    ("costs-written-backup", Text(1662)),
-    ("costs-written-done", Text(1663)),
-    ("costs-written-failed", Text(1664)),
-    ("costs-written-title", Text(1665)),
-    ("inbox-banner-already-ended", Text(1666)),
-    ("inbox-banner-expired-title", Text(1667)),
-    ("inbox-banner-last-call-title", Text(1668)),
-    ("inbox-banner-pulse-body", Text(1669)),
-    ("inbox-banner-stronger-title", Text(1670)),
-    ("inbox-banner-who-alone", Text(1671)),
-    ("inbox-blocking-count", Text(1672)),
-    ("inbox-blocking-hint", Text(1673)),
-    ("inbox-blocking-title", Text(1674)),
-    ("inbox-bots-limit-detail", Text(1675)),
-    ("inbox-bots-limit-title", Text(1676)),
-    ("inbox-bots-tool-other", Text(1677)),
-    ("inbox-bots-unreadable-detail", Text(1678)),
-    ("inbox-bots-unreadable-title", Text(1679)),
-    ("inbox-by-mac", Text(1680)),
-    ("inbox-by-phone", Text(1681)),
-    ("inbox-calm-body", Text(1682)),
-    ("inbox-calm-title", Text(1683)),
-    ("inbox-change-count", Text(1684)),
-    ("inbox-change-hint", Text(1685)),
-    ("inbox-chip-session", Text(1686)),
-    ("inbox-clear", Text(1687)),
-    ("inbox-decided-answered", Text(1688)),
-    ("inbox-decided-cancelled", Text(1689)),
-    ("inbox-decided-continued", Text(1690)),
-    ("inbox-decided-continued-here", Text(1691)),
-    ("inbox-decided-discarded", Text(1692)),
-    ("inbox-decided-done", Text(1693)),
-    ("inbox-decided-expired", Text(1694)),
-    ("inbox-decided-kept", Text(1695)),
-    ("inbox-decided-kept-waiting", Text(1696)),
-    ("inbox-decided-moved", Text(1697)),
-    ("inbox-decided-saved", Text(1698)),
-    ("inbox-decided-sent", Text(1699)),
-    ("inbox-decided-stopped", Text(1700)),
-    ("inbox-decided-taken-back", Text(1701)),
-    ("inbox-decided-waiting", Text(1702)),
-    ("inbox-decided-withdrawn", Text(1703)),
-    ("inbox-empty-didnt-work", Text(1704)),
-    ("inbox-empty-done", Text(1705)),
-    ("inbox-empty-info", Text(1706)),
-    ("inbox-empty-running", Text(1707)),
-    ("inbox-empty-waiting", Text(1708)),
-    ("inbox-keys-hint", Text(1709)),
-    ("inbox-last-answer", Text(1710)),
-    ("inbox-machines-hint", Text(1711)),
-    ("inbox-no-channel", Text(1712)),
-    ("inbox-open-card", Text(1713)),
-    ("inbox-pill-applied", Text(1714)),
-    ("inbox-pill-applying", Text(1715)),
-    ("inbox-pill-ends-in", Text(1716)),
-    ("inbox-pill-failed", Text(1717)),
-    ("inbox-pill-failed-why", Text(1718)),
-    ("inbox-pill-no-end", Text(1719)),
-    ("inbox-pill-sent-back", Text(1720)),
-    ("inbox-pill-withdrawn", Text(1721)),
-    ("inbox-question-answered-in-chat", Text(1722)),
-    ("inbox-question-answered-with", Text(1723)),
-    ("inbox-question-by-main", Text(1724)),
-    ("inbox-question-dismissed", Text(1725)),
-    ("inbox-sent-back-note", Text(1726)),
-    ("inbox-stopped-for", Text(1727)),
-    ("inbox-tab-didnt-work", Text(1728)),
-    ("inbox-tab-done", Text(1729)),
-    ("inbox-tab-info", Text(1730)),
-    ("inbox-tab-running", Text(1731)),
-    ("inbox-tab-waiting", Text(1732)),
-    ("inbox-title", Text(1733)),
-    ("inbox-worker-switch-gone", Text(1734)),
-    ("inbox-worker-switch-title", Text(1735)),
-    ("item-expired", Text(1736)),
-    ("item-withdrawn", Text(1737)),
-    ("language-name", Text(1738)),
-    ("notch-age-days", Text(1739)),
-    ("notch-age-hours", Text(1740)),
-    ("notch-age-minutes", Text(1741)),
-    ("notch-age-now", Text(1742)),
-    ("notch-answer-off", Text(1743)),
-    ("notch-ask-question", Text(1744)),
-    ("notch-asks", Text(1745)),
-    ("notch-backdrop-prompt", Text(1746)),
-    ("notch-backdrop-terminal", Text(1747)),
-    ("notch-backdrop-title", Text(1748)),
-    ("notch-blocking-answered", Text(1749)),
-    ("notch-blocking-button-for", Text(1750)),
-    ("notch-blocking-ends-in", Text(1751)),
-    ("notch-blocking-ends-soon", Text(1752)),
-    ("notch-blocking-expired", Text(1753)),
-    ("notch-blocking-left", Text(1754)),
-    ("notch-blocking-next", Text(1755)),
-    ("notch-blocking-note-kept", Text(1756)),
-    ("notch-blocking-part", Text(1757)),
-    ("notch-blocking-previous", Text(1758)),
-    ("notch-blocking-step", Text(1759)),
-    ("notch-blocking-stepper-label", Text(1760)),
-    ("notch-blocking-stopped", Text(1761)),
-    ("notch-blocking-title", Text(1762)),
-    ("notch-blocking-title-count", Text(1763)),
-    ("notch-blocking-who", Text(1764)),
-    ("notch-claude-asks", Text(1765)),
-    ("notch-detail-sub", Text(1766)),
-    ("notch-empty-completed", Text(1767)),
-    ("notch-empty-input", Text(1768)),
-    ("notch-empty-no-agents", Text(1769)),
-    ("notch-empty-working", Text(1770)),
-    ("notch-exited", Text(1771)),
-    ("notch-host-background", Text(1772)),
-    ("notch-message-needs-you", Text(1773)),
-    ("notch-needs-input", Text(1774)),
-    ("notch-next", Text(1775)),
-    ("notch-no-messages", Text(1776)),
-    ("notch-open", Text(1777)),
-    ("notch-pick-any", Text(1778)),
-    ("notch-question-step", Text(1779)),
-    ("notch-question-tab", Text(1780)),
-    ("notch-read-only", Text(1781)),
-    ("notch-row-host", Text(1782)),
-    ("notch-submit", Text(1783)),
-    ("notch-tab-done", Text(1784)),
-    ("notch-tab-input", Text(1785)),
-    ("notch-tab-working", Text(1786)),
-    ("notch-thinking", Text(1787)),
-    ("notch-type-else", Text(1788)),
-    ("notch-wants-to-use", Text(1789)),
-    ("notch-you", Text(1790)),
-    ("organizations-cancel", Text(1791)),
-    ("organizations-colour-blue", Text(1792)),
-    ("organizations-colour-grey", Text(1793)),
-    ("organizations-colour-lime", Text(1794)),
-    ("organizations-colour-orange", Text(1795)),
-    ("organizations-colour-pink", Text(1796)),
-    ("organizations-colour-purple", Text(1797)),
-    ("organizations-colour-red", Text(1798)),
-    ("organizations-colour-teal", Text(1799)),
-    ("organizations-colour-title", Text(1800)),
-    ("organizations-colour-yellow", Text(1801)),
-    ("organizations-count-accounts", Text(1802)),
-    ("organizations-count-machines", Text(1803)),
-    ("organizations-count-secrets", Text(1804)),
-    ("organizations-counts", Text(1805)),
-    ("organizations-create", Text(1806)),
-    ("organizations-delete-confirm", Text(1807)),
-    ("organizations-delete-note", Text(1808)),
-    ("organizations-delete-title", Text(1809)),
-    ("organizations-detached", Text(1810)),
-    ("organizations-error-colour", Text(1811)),
-    ("organizations-error-failed", Text(1812)),
-    ("organizations-error-folder-invalid", Text(1813)),
-    ("organizations-error-folder-taken", Text(1814)),
-    ("organizations-error-gone", Text(1815)),
-    ("organizations-error-name-empty", Text(1816)),
-    ("organizations-error-name-taken", Text(1817)),
-    ("organizations-error-name-too-long", Text(1818)),
-    ("organizations-error-not-empty", Text(1819)),
-    ("organizations-error-personal", Text(1820)),
-    ("organizations-folders-add", Text(1821)),
-    ("organizations-folders-checking", Text(1822)),
-    ("organizations-folders-contains", Text(1823)),
-    ("organizations-folders-empty", Text(1824)),
-    ("organizations-folders-inside", Text(1825)),
-    ("organizations-folders-line", Text(1826)),
-    ("organizations-folders-moved", Text(1827)),
-    ("organizations-folders-moved-more", Text(1828)),
-    ("organizations-folders-moved-none", Text(1829)),
-    ("organizations-folders-moved-row", Text(1830)),
-    ("organizations-folders-none", Text(1831)),
-    ("organizations-folders-note", Text(1832)),
-    ("organizations-folders-placeholder", Text(1833)),
-    ("organizations-folders-title", Text(1834)),
-    ("organizations-intro", Text(1835)),
-    ("organizations-loading", Text(1836)),
-    ("organizations-menu-colour", Text(1837)),
-    ("organizations-menu-delete", Text(1838)),
-    ("organizations-menu-folders", Text(1839)),
-    ("organizations-menu-rename", Text(1840)),
-    ("organizations-name-placeholder", Text(1841)),
-    ("organizations-new", Text(1842)),
-    ("organizations-new-title", Text(1843)),
-    ("organizations-only-personal", Text(1844)),
-    ("organizations-page", Text(1845)),
-    ("organizations-read-failed", Text(1846)),
-    ("organizations-save", Text(1847)),
-    ("organizations-section", Text(1848)),
-    ("organizations-unreadable", Text(1849)),
-    ("search-chip-days", Text(1850)),
-    ("search-chip-month", Text(1851)),
-    ("search-chip-not-searched", Text(1852)),
-    ("search-chip-today", Text(1853)),
-    ("search-chip-unknown", Text(1854)),
-    ("search-facet-account", Text(1855)),
-    ("search-facet-kind", Text(1856)),
-    ("search-facet-owner", Text(1857)),
-    ("search-facet-project", Text(1858)),
-    ("search-facet-section", Text(1859)),
-    ("search-facet-state", Text(1860)),
-    ("search-facet-tool", Text(1861)),
-    ("search-group-pages", Text(1862)),
-    ("search-group-sessions", Text(1863)),
-    ("search-group-vault", Text(1864)),
-    ("search-meaning-progress", Text(1865)),
-    ("search-month-april", Text(1866)),
-    ("search-month-august", Text(1867)),
-    ("search-month-december", Text(1868)),
-    ("search-month-february", Text(1869)),
-    ("search-month-january", Text(1870)),
-    ("search-month-july", Text(1871)),
-    ("search-month-june", Text(1872)),
-    ("search-month-march", Text(1873)),
-    ("search-month-may", Text(1874)),
-    ("search-month-november", Text(1875)),
-    ("search-month-october", Text(1876)),
-    ("search-month-september", Text(1877)),
-    ("search-related", Text(1878)),
-    ("search-tool-agy", Text(1879)),
-    ("search-tool-claude", Text(1880)),
-    ("search-tool-codex", Text(1881)),
-    ("settings-act-on-sessions", Text(1882)),
-    ("settings-activity-check-button", Text(1883)),
-    ("settings-activity-check-differs", Text(1884)),
-    ("settings-activity-check-gone", Text(1885)),
-    ("settings-activity-check-matches", Text(1886)),
-    ("settings-activity-check-no-entry", Text(1887)),
-    ("settings-activity-check-running", Text(1888)),
-    ("settings-activity-check-unsealed", Text(1889)),
-    ("settings-activity-chip", Text(1890)),
-    ("settings-activity-detail-event", Text(1891)),
-    ("settings-activity-detail-outcome", Text(1892)),
-    ("settings-activity-empty", Text(1893)),
-    ("settings-activity-from-agent", Text(1894)),
-    ("settings-activity-from-agent-as", Text(1895)),
-    ("settings-activity-from-phone", Text(1896)),
-    ("settings-activity-in-session", Text(1897)),
-    ("settings-activity-kind-account-switch", Text(1898)),
-    ("settings-activity-kind-acted", Text(1899)),
-    ("settings-activity-kind-agents", Text(1900)),
-    ("settings-activity-kind-failed", Text(1901)),
-    ("settings-activity-kind-inbox", Text(1902)),
-    ("settings-activity-kind-refused", Text(1903)),
-    ("settings-activity-kind-setting", Text(1904)),
-    ("settings-activity-line", Text(1905)),
-    ("settings-activity-line-detail", Text(1906)),
-    ("settings-activity-loading", Text(1907)),
-    ("settings-activity-month-apr", Text(1908)),
-    ("settings-activity-month-aug", Text(1909)),
-    ("settings-activity-month-dec", Text(1910)),
-    ("settings-activity-month-feb", Text(1911)),
-    ("settings-activity-month-jan", Text(1912)),
-    ("settings-activity-month-jul", Text(1913)),
-    ("settings-activity-month-jun", Text(1914)),
-    ("settings-activity-month-mar", Text(1915)),
-    ("settings-activity-month-may", Text(1916)),
-    ("settings-activity-month-nov", Text(1917)),
-    ("settings-activity-month-oct", Text(1918)),
-    ("settings-activity-month-sep", Text(1919)),
-    ("settings-activity-no-match", Text(1920)),
-    ("settings-activity-not-verified", Text(1921)),
-    ("settings-activity-refresh", Text(1922)),
-    ("settings-activity-refreshing", Text(1923)),
-    ("settings-activity-search", Text(1924)),
-    ("settings-activity-showing", Text(1925)),
-    ("settings-activity-spooled", Text(1926)),
-    ("settings-activity-time-am", Text(1927)),
-    ("settings-activity-time-date", Text(1928)),
-    ("settings-activity-time-date-year", Text(1929)),
-    ("settings-activity-time-pm", Text(1930)),
-    ("settings-activity-truncated", Text(1931)),
-    ("settings-answer-from-notch", Text(1932)),
-    ("settings-antigravity-channel", Text(1933)),
-    ("settings-antigravity-channel-acp", Text(1934)),
-    ("settings-antigravity-channel-app", Text(1935)),
-    ("settings-antigravity-channel-remote", Text(1936)),
-    ("settings-antigravity-channel-sidecar", Text(1937)),
-    ("settings-antigravity-limit-mode", Text(1938)),
-    ("settings-antigravity-limit-mode-notify", Text(1939)),
-    ("settings-antigravity-limit-mode-notify-and-switch", Text(1940)),
-    ("settings-antigravity-limit-mode-off", Text(1941)),
-    ("settings-antigravity-remote-in", Text(1942)),
-    ("settings-antigravity-remote-in-browser", Text(1943)),
-    ("settings-antigravity-remote-in-panel", Text(1944)),
-    ("settings-antigravity-sidecar", Text(1945)),
-    ("settings-appearance", Text(1946)),
-    ("settings-appearance-dark", Text(1947)),
-    ("settings-appearance-light", Text(1948)),
-    ("settings-appearance-system", Text(1949)),
-    ("settings-attention-denied", Text(1950)),
-    ("settings-attention-footer", Text(1951)),
-    ("settings-attention-footer-no-notch", Text(1952)),
-    ("settings-attention-level", Text(1953)),
-    ("settings-attention-level-calm", Text(1954)),
-    ("settings-attention-level-normal", Text(1955)),
-    ("settings-attention-level-urgent", Text(1956)),
-    ("settings-attention-open-settings", Text(1957)),
-    ("settings-attention-play", Text(1958)),
-    ("settings-attention-sound", Text(1959)),
-    ("settings-capabilities-footer", Text(1960)),
-    ("settings-capabilities-title", Text(1961)),
-    ("settings-capability-fallback", Text(1962)),
-    ("settings-capability-gap", Text(1963)),
-    ("settings-capability-not-applicable", Text(1964)),
-    ("settings-chat-history", Text(1965)),
-    ("settings-chat-history-v16mb", Text(1966)),
-    ("settings-chat-history-v2mb", Text(1967)),
-    ("settings-chat-history-v4mb", Text(1968)),
-    ("settings-chat-history-v8mb", Text(1969)),
-    ("settings-check-for-updates", Text(1970)),
-    ("settings-chrome-title", Text(1971)),
-    ("settings-claude-use-chrome", Text(1972)),
-    ("settings-claude-use-chrome-note", Text(1973)),
-    ("settings-client-cancel", Text(1974)),
-    ("settings-client-cant-tell", Text(1975)),
-    ("settings-client-check-again", Text(1976)),
-    ("settings-client-checking", Text(1977)),
-    ("settings-client-found", Text(1978)),
-    ("settings-client-found-by", Text(1979)),
-    ("settings-client-install-first", Text(1980)),
-    ("settings-client-looking", Text(1981)),
-    ("settings-client-not-checked", Text(1982)),
-    ("settings-client-not-found", Text(1983)),
-    ("settings-client-not-installed", Text(1984)),
-    ("settings-client-not-running", Text(1985)),
-    ("settings-client-title", Text(1986)),
-    ("settings-client-update", Text(1987)),
-    ("settings-client-version-unknown", Text(1988)),
-    ("settings-cluster-failover", Text(1989)),
-    ("settings-cluster-failover-unavailable", Text(1990)),
-    ("settings-codex-limit-mode", Text(1991)),
-    ("settings-codex-limit-mode-notify", Text(1992)),
-    ("settings-codex-limit-mode-notify-and-switch", Text(1993)),
-    ("settings-codex-limit-mode-off", Text(1994)),
-    ("settings-codex-network", Text(1995)),
-    ("settings-continue-after-sleep", Text(1996)),
-    ("settings-footer-account-limit", Text(1997)),
-    ("settings-footer-antigravity", Text(1998)),
-    ("settings-footer-chat", Text(1999)),
-    ("settings-footer-daemon", Text(2000)),
-    ("settings-footer-keep-mac-awake", Text(2001)),
-    ("settings-footer-search", Text(2002)),
-    ("settings-hide-notch", Text(2003)),
-    ("settings-hook-artifact-read", Text(2004)),
-    ("settings-hook-artifact-read-failed", Text(2005)),
-    ("settings-hook-artifact-saved", Text(2006)),
-    ("settings-hook-ask-user-question", Text(2007)),
-    ("settings-hook-fence", Text(2008)),
-    ("settings-hook-guard-start", Text(2009)),
-    ("settings-hook-guard-stop", Text(2010)),
-    ("settings-hook-guard-tools", Text(2011)),
-    ("settings-hook-installed", Text(2012)),
-    ("settings-hook-missing", Text(2013)),
-    ("settings-hook-not-managed", Text(2014)),
-    ("settings-hook-permission-request", Text(2015)),
-    ("settings-hook-swift", Text(2016)),
-    ("settings-hooks", Text(2017)),
-    ("settings-hooks-checking", Text(2018)),
-    ("settings-hooks-footer", Text(2019)),
-    ("settings-hooks-other", Text(2020)),
-    ("settings-hooks-pass-note", Text(2021)),
-    ("settings-hooks-refused-broken-link", Text(2022)),
-    ("settings-hooks-refused-event-not-list", Text(2023)),
-    ("settings-hooks-refused-hooks-not-object", Text(2024)),
-    ("settings-hooks-refused-invalid-json", Text(2025)),
-    ("settings-hooks-refused-not-object", Text(2026)),
-    ("settings-hooks-refused-not-regular", Text(2027)),
-    ("settings-hooks-refused-not-utf8", Text(2028)),
-    ("settings-hooks-refused-read-only", Text(2029)),
-    ("settings-hooks-refused-too-big", Text(2030)),
-    ("settings-hooks-refused-twice", Text(2031)),
-    ("settings-hooks-refused-unreadable", Text(2032)),
-    ("settings-how-commands", Text(2033)),
-    ("settings-how-models", Text(2034)),
-    ("settings-how-override", Text(2035)),
-    ("settings-how-skills", Text(2036)),
-    ("settings-how-title", Text(2037)),
-    ("settings-install-hooks-and-skills", Text(2038)),
-    ("settings-keep-display-on", Text(2039)),
-    ("settings-keep-finished-sessions", Text(2040)),
-    ("settings-keep-finished-sessions-v1d", Text(2041)),
-    ("settings-keep-finished-sessions-v30d", Text(2042)),
-    ("settings-keep-finished-sessions-v7d", Text(2043)),
-    ("settings-keep-pages", Text(2044)),
-    ("settings-limit-mode", Text(2045)),
-    ("settings-limit-mode-notify", Text(2046)),
-    ("settings-limit-mode-notify-and-switch", Text(2047)),
-    ("settings-limit-mode-off", Text(2048)),
-    ("settings-limit-switch-at", Text(2049)),
-    ("settings-logins-and-lanes", Text(2050)),
-    ("settings-machines-for-agents", Text(2051)),
-    ("settings-maintainer-bots", Text(2052)),
-    ("settings-mode", Text(2053)),
-    ("settings-mode-off", Text(2054)),
-    ("settings-mode-on", Text(2055)),
-    ("settings-mode-while-working", Text(2056)),
-    ("settings-model-accent-helper", Text(2057)),
-    ("settings-model-accent-helper-about", Text(2058)),
-    ("settings-model-cancel", Text(2059)),
-    ("settings-model-download", Text(2060)),
-    ("settings-model-downloading", Text(2061)),
-    ("settings-model-effort", Text(2062)),
-    ("settings-model-failed", Text(2063)),
-    ("settings-model-gemma", Text(2064)),
-    ("settings-model-hosts", Text(2065)),
-    ("settings-model-large", Text(2066)),
-    ("settings-model-large-about", Text(2067)),
-    ("settings-model-no-pick", Text(2068)),
-    ("settings-model-none", Text(2069)),
-    ("settings-model-ready", Text(2070)),
-    ("settings-model-recommended", Text(2071)),
-    ("settings-model-remove", Text(2072)),
-    ("settings-model-source-built-in", Text(2073)),
-    ("settings-model-source-live", Text(2074)),
-    ("settings-model-source-override", Text(2075)),
-    ("settings-model-standard", Text(2076)),
-    ("settings-model-standard-about", Text(2077)),
-    ("settings-model-unchecked", Text(2078)),
-    ("settings-models-checking", Text(2079)),
-    ("settings-models-detached", Text(2080)),
-    ("settings-models-footer", Text(2081)),
-    ("settings-models-refresh", Text(2082)),
-    ("settings-models-refresh-efforts", Text(2083)),
-    ("settings-models-refresh-failed", Text(2084)),
-    ("settings-models-refresh-footer", Text(2085)),
-    ("settings-models-refresh-gone", Text(2086)),
-    ("settings-models-refresh-new", Text(2087)),
-    ("settings-models-refresh-picks", Text(2088)),
-    ("settings-models-refresh-unpriced", Text(2089)),
-    ("settings-models-refresh-unread", Text(2090)),
-    ("settings-models-refreshed", Text(2091)),
-    ("settings-models-refreshed-none", Text(2092)),
-    ("settings-models-refreshing", Text(2093)),
-    ("settings-models-title", Text(2094)),
-    ("settings-notch-width", Text(2095)),
-    ("settings-notch-width-large", Text(2096)),
-    ("settings-notch-width-medium", Text(2097)),
-    ("settings-notch-width-small", Text(2098)),
-    ("settings-override-failed", Text(2099)),
-    ("settings-override-footer", Text(2100)),
-    ("settings-override-found", Text(2101)),
-    ("settings-override-missing", Text(2102)),
-    ("settings-override-open", Text(2103)),
-    ("settings-override-reload", Text(2104)),
-    ("settings-override-title", Text(2105)),
-    ("settings-override-unreadable", Text(2106)),
-    ("settings-page-activity", Text(2107)),
-    ("settings-page-agents", Text(2108)),
-    ("settings-page-costs", Text(2109)),
-    ("settings-page-general", Text(2110)),
-    ("settings-page-skills", Text(2111)),
-    ("settings-phone-bridge", Text(2112)),
-    ("settings-reply-from-notch", Text(2113)),
-    ("settings-reply-unreadable", Text(2114)),
-    ("settings-role-review", Text(2115)),
-    ("settings-role-review-final", Text(2116)),
-    ("settings-role-review-secrets", Text(2117)),
-    ("settings-role-spec-check", Text(2118)),
-    ("settings-search-categories", Text(2119)),
-    ("settings-search-category-actions", Text(2120)),
-    ("settings-search-category-inbox", Text(2121)),
-    ("settings-search-category-order", Text(2122)),
-    ("settings-search-category-pages", Text(2123)),
-    ("settings-search-category-sessions", Text(2124)),
-    ("settings-search-category-settings", Text(2125)),
-    ("settings-search-category-vault", Text(2126)),
-    ("settings-search-index-range", Text(2127)),
-    ("settings-search-index-range-all", Text(2128)),
-    ("settings-search-index-range-v14d", Text(2129)),
-    ("settings-search-index-range-v30d", Text(2130)),
-    ("settings-search-shortcut", Text(2131)),
-    ("settings-secret-vault", Text(2132)),
-    ("settings-section-account-limit", Text(2133)),
-    ("settings-section-antigravity", Text(2134)),
-    ("settings-section-attention", Text(2135)),
-    ("settings-section-chat", Text(2136)),
-    ("settings-section-claude-code", Text(2137)),
-    ("settings-section-cluster", Text(2138)),
-    ("settings-section-codex", Text(2139)),
-    ("settings-section-daemon", Text(2140)),
-    ("settings-section-general", Text(2141)),
-    ("settings-section-keep-mac-awake", Text(2142)),
-    ("settings-section-notch", Text(2143)),
-    ("settings-section-search", Text(2144)),
-    ("settings-semantic-indexing", Text(2145)),
-    ("settings-semantic-pause", Text(2146)),
-    ("settings-semantic-resume", Text(2147)),
-    ("settings-semantic-search", Text(2148)),
-    ("settings-semantic-search-about", Text(2149)),
-    ("settings-shortcut-needs-key", Text(2150)),
-    ("settings-shortcut-off", Text(2151)),
-    ("settings-shortcut-record", Text(2152)),
-    ("settings-shortcut-recording", Text(2153)),
-    ("settings-show-in-dock", Text(2154)),
-    ("settings-show-last-reply", Text(2155)),
-    ("settings-show-pet", Text(2156)),
-    ("settings-sidecar-cancel", Text(2157)),
-    ("settings-sidecar-confirm", Text(2158)),
-    ("settings-sidecar-confirm-note", Text(2159)),
-    ("settings-sidecar-done", Text(2160)),
-    ("settings-sidecar-note", Text(2161)),
-    ("settings-sidecar-state-blocked", Text(2162)),
-    ("settings-sidecar-state-checking", Text(2163)),
-    ("settings-sidecar-state-no-app", Text(2164)),
-    ("settings-sidecar-state-off", Text(2165)),
-    ("settings-sidecar-state-on", Text(2166)),
-    ("settings-sidecar-state-partial", Text(2167)),
-    ("settings-sidecar-state-waiting", Text(2168)),
-    ("settings-sidecar-turn-off", Text(2169)),
-    ("settings-sidecar-turn-on", Text(2170)),
-    ("settings-skill-error", Text(2171)),
-    ("settings-skill-installed", Text(2172)),
-    ("settings-skill-left-alone", Text(2173)),
-    ("settings-skill-not-installed", Text(2174)),
-    ("settings-skill-out-of-date", Text(2175)),
-    ("settings-skill-tool-missing", Text(2176)),
-    ("settings-skills-checking", Text(2177)),
-    ("settings-skills-detached", Text(2178)),
-    ("settings-skills-footer", Text(2179)),
-    ("settings-skills-reinstall", Text(2180)),
-    ("settings-skills-reinstalled", Text(2181)),
-    ("settings-skills-reinstalling", Text(2182)),
-    ("settings-skills-switch-off", Text(2183)),
-    ("settings-skills-title", Text(2184)),
-    ("settings-title", Text(2185)),
-    ("settings-tool-antigravity", Text(2186)),
-    ("settings-tool-claude-code", Text(2187)),
-    ("settings-tool-codex", Text(2188)),
-    ("tray-a11y-blocked", Text(2189)),
-    ("tray-a11y-idle", Text(2190)),
-    ("tray-a11y-waiting", Text(2191)),
-    ("tray-a11y-working", Text(2192)),
-    ("tray-blocking-header", Text(2193)),
-    ("tray-blocking-row", Text(2194)),
-    ("tray-blocking-row-alone", Text(2195)),
-    ("tray-open-in-inbox", Text(2196)),
-    ("units-age-days", Text(2197)),
-    ("units-age-hours", Text(2198)),
-    ("units-age-minutes", Text(2199)),
-    ("units-age-now", Text(2200)),
-    ("units-am", Text(2201)),
-    ("units-clock", Text(2202)),
-    ("units-date-full", Text(2203)),
-    ("units-date-short", Text(2204)),
-    ("units-date-year", Text(2205)),
-    ("units-duration-hours", Text(2206)),
-    ("units-duration-minutes", Text(2207)),
-    ("units-duration-seconds", Text(2208)),
-    ("units-hours-ago", Text(2209)),
-    ("units-just-now", Text(2210)),
-    ("units-list-separator", Text(2211)),
-    ("units-millions", Text(2212)),
-    ("units-minutes-ago", Text(2213)),
-    ("units-month-apr", Text(2214)),
-    ("units-month-aug", Text(2215)),
-    ("units-month-dec", Text(2216)),
-    ("units-month-feb", Text(2217)),
-    ("units-month-jan", Text(2218)),
-    ("units-month-jul", Text(2219)),
-    ("units-month-jun", Text(2220)),
-    ("units-month-long-apr", Text(2221)),
-    ("units-month-long-aug", Text(2222)),
-    ("units-month-long-dec", Text(2223)),
-    ("units-month-long-feb", Text(2224)),
-    ("units-month-long-jan", Text(2225)),
-    ("units-month-long-jul", Text(2226)),
-    ("units-month-long-jun", Text(2227)),
-    ("units-month-long-mar", Text(2228)),
-    ("units-month-long-may", Text(2229)),
-    ("units-month-long-nov", Text(2230)),
-    ("units-month-long-oct", Text(2231)),
-    ("units-month-long-sep", Text(2232)),
-    ("units-month-mar", Text(2233)),
-    ("units-month-may", Text(2234)),
-    ("units-month-nov", Text(2235)),
-    ("units-month-oct", Text(2236)),
-    ("units-month-sep", Text(2237)),
-    ("units-pm", Text(2238)),
-    ("units-reset-clock", Text(2239)),
-    ("units-thousands", Text(2240)),
-    ("units-weekday-fri", Text(2241)),
-    ("units-weekday-long-friday", Text(2242)),
-    ("units-weekday-long-monday", Text(2243)),
-    ("units-weekday-long-saturday", Text(2244)),
-    ("units-weekday-long-sunday", Text(2245)),
-    ("units-weekday-long-thursday", Text(2246)),
-    ("units-weekday-long-tuesday", Text(2247)),
-    ("units-weekday-long-wednesday", Text(2248)),
-    ("units-weekday-mon", Text(2249)),
-    ("units-weekday-sat", Text(2250)),
-    ("units-weekday-sun", Text(2251)),
-    ("units-weekday-thu", Text(2252)),
-    ("units-weekday-tue", Text(2253)),
-    ("units-weekday-wed", Text(2254)),
-    ("units-yesterday", Text(2255)),
-    ("update-menu-available", Text(2256)),
-    ("update-open-release", Text(2257)),
+    ("bots-review-digest-title", Text(66)),
+    ("chat-account-lane", Text(67)),
+    ("chat-accounts-tip", Text(68)),
+    ("chat-activity-shells", Text(69)),
+    ("chat-add-account", Text(70)),
+    ("chat-add-files", Text(71)),
+    ("chat-add-folder", Text(72)),
+    ("chat-agy-busy", Text(73)),
+    ("chat-agy-loading", Text(74)),
+    ("chat-agy-not-started", Text(75)),
+    ("chat-agy-opening", Text(76)),
+    ("chat-agy-option-tip", Text(77)),
+    ("chat-agy-through-daemon", Text(78)),
+    ("chat-allow", Text(79)),
+    ("chat-allow-always", Text(80)),
+    ("chat-allow-always-note", Text(81)),
+    ("chat-allow-this-time", Text(82)),
+    ("chat-allowed", Text(83)),
+    ("chat-allowed-always", Text(84)),
+    ("chat-allowing", Text(85)),
+    ("chat-allowing-always", Text(86)),
+    ("chat-allowing-always-typing", Text(87)),
+    ("chat-allowing-typing", Text(88)),
+    ("chat-already-answered", Text(89)),
+    ("chat-already-answered-subject", Text(90)),
+    ("chat-answer-above", Text(91)),
+    ("chat-antigravity-account-tip", Text(92)),
+    ("chat-antigravity-draft-note", Text(93)),
+    ("chat-antigravity-draft-placeholder", Text(94)),
+    ("chat-antigravity-missing", Text(95)),
+    ("chat-antigravity-remote-missing", Text(96)),
+    ("chat-antigravity-remote-note", Text(97)),
+    ("chat-antigravity-remote-placeholder", Text(98)),
+    ("chat-antigravity-remote-send-tip", Text(99)),
+    ("chat-antigravity-send-tip", Text(100)),
+    ("chat-ask-already", Text(101)),
+    ("chat-ask-already-by", Text(102)),
+    ("chat-ask-answered", Text(103)),
+    ("chat-ask-answered-by", Text(104)),
+    ("chat-ask-answered-with", Text(105)),
+    ("chat-ask-antigravity", Text(106)),
+    ("chat-ask-by-mac", Text(107)),
+    ("chat-ask-by-main", Text(108)),
+    ("chat-ask-by-phone", Text(109)),
+    ("chat-ask-codex", Text(110)),
+    ("chat-ask-dismiss", Text(111)),
+    ("chat-ask-dismissed", Text(112)),
+    ("chat-ask-expired", Text(113)),
+    ("chat-ask-gone", Text(114)),
+    ("chat-ask-join", Text(115)),
+    ("chat-ask-main", Text(116)),
+    ("chat-ask-send", Text(117)),
+    ("chat-ask-subagent", Text(118)),
+    ("chat-ask-type-answer", Text(119)),
+    ("chat-ask-unknown", Text(120)),
+    ("chat-ask-waited-hours", Text(121)),
+    ("chat-ask-waited-minutes", Text(122)),
+    ("chat-ask-waited-now", Text(123)),
+    ("chat-back", Text(124)),
+    ("chat-blocked-open", Text(125)),
+    ("chat-blocked-strip", Text(126)),
+    ("chat-branches-cant-read", Text(127)),
+    ("chat-branches-changes", Text(128)),
+    ("chat-branches-detached", Text(129)),
+    ("chat-branches-empty", Text(130)),
+    ("chat-branches-fetched", Text(131)),
+    ("chat-branches-fetched-now", Text(132)),
+    ("chat-branches-filter", Text(133)),
+    ("chat-branches-github-only", Text(134)),
+    ("chat-branches-last-commit", Text(135)),
+    ("chat-branches-last-commit-now", Text(136)),
+    ("chat-branches-last-commit-now-subject", Text(137)),
+    ("chat-branches-last-commit-subject", Text(138)),
+    ("chat-branches-local", Text(139)),
+    ("chat-branches-main-checkout", Text(140)),
+    ("chat-branches-merged-into", Text(141)),
+    ("chat-branches-never-fetched", Text(142)),
+    ("chat-branches-no-match", Text(143)),
+    ("chat-branches-no-other-worktrees", Text(144)),
+    ("chat-branches-no-worktree", Text(145)),
+    ("chat-branches-not-merged", Text(146)),
+    ("chat-branches-open-session", Text(147)),
+    ("chat-branches-reading", Text(148)),
+    ("chat-branches-remote-only", Text(149)),
+    ("chat-branches-session", Text(150)),
+    ("chat-branches-state-idle", Text(151)),
+    ("chat-branches-state-running", Text(152)),
+    ("chat-branches-tab-count", Text(153)),
+    ("chat-branches-tab-merged", Text(154)),
+    ("chat-branches-tab-not-merged", Text(155)),
+    ("chat-branches-tab-working", Text(156)),
+    ("chat-branches-title", Text(157)),
+    ("chat-branches-truncated", Text(158)),
+    ("chat-branches-worktrees", Text(159)),
+    ("chat-browser-batch", Text(160)),
+    ("chat-browser-click", Text(161)),
+    ("chat-browser-click-what", Text(162)),
+    ("chat-browser-close-tab", Text(163)),
+    ("chat-browser-console", Text(164)),
+    ("chat-browser-console-errors", Text(165)),
+    ("chat-browser-denied", Text(166)),
+    ("chat-browser-denied-hint", Text(167)),
+    ("chat-browser-drag", Text(168)),
+    ("chat-browser-fill", Text(169)),
+    ("chat-browser-find", Text(170)),
+    ("chat-browser-find-none", Text(171)),
+    ("chat-browser-hover", Text(172)),
+    ("chat-browser-key", Text(173)),
+    ("chat-browser-key-none", Text(174)),
+    ("chat-browser-needs-permission", Text(175)),
+    ("chat-browser-needs-permission-hint", Text(176)),
+    ("chat-browser-network", Text(177)),
+    ("chat-browser-new-tab", Text(178)),
+    ("chat-browser-new-tab-site", Text(179)),
+    ("chat-browser-not-connected", Text(180)),
+    ("chat-browser-not-connected-hint", Text(181)),
+    ("chat-browser-open", Text(182)),
+    ("chat-browser-open-page", Text(183)),
+    ("chat-browser-other", Text(184)),
+    ("chat-browser-read-page", Text(185)),
+    ("chat-browser-read-text", Text(186)),
+    ("chat-browser-recording", Text(187)),
+    ("chat-browser-resize", Text(188)),
+    ("chat-browser-screenshot", Text(189)),
+    ("chat-browser-script", Text(190)),
+    ("chat-browser-scroll", Text(191)),
+    ("chat-browser-scroll-down", Text(192)),
+    ("chat-browser-scroll-left", Text(193)),
+    ("chat-browser-scroll-right", Text(194)),
+    ("chat-browser-scroll-up", Text(195)),
+    ("chat-browser-shortcut", Text(196)),
+    ("chat-browser-shot-missing", Text(197)),
+    ("chat-browser-switch", Text(198)),
+    ("chat-browser-tabs", Text(199)),
+    ("chat-browser-type", Text(200)),
+    ("chat-browser-type-what", Text(201)),
+    ("chat-browser-upload", Text(202)),
+    ("chat-browser-wait", Text(203)),
+    ("chat-browser-zoom", Text(204)),
+    ("chat-busy-may-have-reached", Text(205)),
+    ("chat-cancel", Text(206)),
+    ("chat-change-failed", Text(207)),
+    ("chat-changes-close", Text(208)),
+    ("chat-changes-committed-only", Text(209)),
+    ("chat-changes-compare-against", Text(210)),
+    ("chat-changes-file-count", Text(211)),
+    ("chat-changes-filter-placeholder", Text(212)),
+    ("chat-changes-large", Text(213)),
+    ("chat-changes-no-branches", Text(214)),
+    ("chat-changes-no-changes-base", Text(215)),
+    ("chat-changes-no-match", Text(216)),
+    ("chat-changes-none-to-show", Text(217)),
+    ("chat-changes-nothing", Text(218)),
+    ("chat-changes-open-in-panel", Text(219)),
+    ("chat-changes-reading", Text(220)),
+    ("chat-changes-reading-branches", Text(221)),
+    ("chat-changes-subtitle", Text(222)),
+    ("chat-changes-title", Text(223)),
+    ("chat-changes-truncated", Text(224)),
+    ("chat-changes-uncommitted", Text(225)),
+    ("chat-changes-unreadable", Text(226)),
+    ("chat-changes-untracked", Text(227)),
+    ("chat-chrome-already-off", Text(228)),
+    ("chat-chrome-already-on", Text(229)),
+    ("chat-chrome-busy-box", Text(230)),
+    ("chat-chrome-busy-question", Text(231)),
+    ("chat-chrome-busy-turn", Text(232)),
+    ("chat-chrome-connecting", Text(233)),
+    ("chat-chrome-failed", Text(234)),
+    ("chat-chrome-help-account", Text(235)),
+    ("chat-chrome-help-install", Text(236)),
+    ("chat-chrome-help-profiles", Text(237)),
+    ("chat-chrome-help-title", Text(238)),
+    ("chat-chrome-is-off", Text(239)),
+    ("chat-chrome-is-on", Text(240)),
+    ("chat-chrome-mcp-off", Text(241)),
+    ("chat-chrome-needs-you", Text(242)),
+    ("chat-chrome-no-extension", Text(243)),
+    ("chat-chrome-not-connected", Text(244)),
+    ("chat-chrome-open-terminal", Text(245)),
+    ("chat-chrome-restartable", Text(246)),
+    ("chat-chrome-restarting-off", Text(247)),
+    ("chat-chrome-restarting-on", Text(248)),
+    ("chat-chrome-status", Text(249)),
+    ("chat-chrome-status-off", Text(250)),
+    ("chat-chrome-status-on", Text(251)),
+    ("chat-chrome-status-unknown", Text(252)),
+    ("chat-chrome-suggest-off", Text(253)),
+    ("chat-chrome-suggest-on", Text(254)),
+    ("chat-chrome-tasks", Text(255)),
+    ("chat-chrome-tasks-unknown", Text(256)),
+    ("chat-chrome-title", Text(257)),
+    ("chat-chrome-try-again", Text(258)),
+    ("chat-chrome-turn-off", Text(259)),
+    ("chat-chrome-turn-off-anyway", Text(260)),
+    ("chat-chrome-turn-on", Text(261)),
+    ("chat-chrome-turn-on-anyway", Text(262)),
+    ("chat-chrome-turning-off", Text(263)),
+    ("chat-chrome-turning-on", Text(264)),
+    ("chat-chrome-unavailable", Text(265)),
+    ("chat-chrome-use", Text(266)),
+    ("chat-chrome-wait-box", Text(267)),
+    ("chat-chrome-wait-question", Text(268)),
+    ("chat-chrome-wait-turn", Text(269)),
+    ("chat-claude-asks", Text(270)),
+    ("chat-close-all-antigravity", Text(271)),
+    ("chat-close-all-codex", Text(272)),
+    ("chat-close-session", Text(273)),
+    ("chat-code", Text(274)),
+    ("chat-codex-account-tip", Text(275)),
+    ("chat-codex-effort-tip", Text(276)),
+    ("chat-codex-model-tip", Text(277)),
+    ("chat-completed", Text(278)),
+    ("chat-completed-none", Text(279)),
+    ("chat-copy", Text(280)),
+    ("chat-copy-done", Text(281)),
+    ("chat-copy-link", Text(282)),
+    ("chat-copy-path", Text(283)),
+    ("chat-copy-session-id", Text(284)),
+    ("chat-daemon-busy", Text(285)),
+    ("chat-decision-tool", Text(286)),
+    ("chat-decision-tool-subject", Text(287)),
+    ("chat-default-model", Text(288)),
+    ("chat-delegated-antigravity", Text(289)),
+    ("chat-delegated-codex", Text(290)),
+    ("chat-delivered", Text(291)),
+    ("chat-denied", Text(292)),
+    ("chat-deny", Text(293)),
+    ("chat-deny-note", Text(294)),
+    ("chat-denying", Text(295)),
+    ("chat-denying-typing", Text(296)),
+    ("chat-details-cached", Text(297)),
+    ("chat-details-commands", Text(298)),
+    ("chat-details-git", Text(299)),
+    ("chat-details-load-more", Text(300)),
+    ("chat-details-no-tasks", Text(301)),
+    ("chat-details-none-running", Text(302)),
+    ("chat-details-none-started", Text(303)),
+    ("chat-details-nothing-read", Text(304)),
+    ("chat-details-running", Text(305)),
+    ("chat-details-session", Text(306)),
+    ("chat-details-shells", Text(307)),
+    ("chat-details-subagents", Text(308)),
+    ("chat-details-tasks", Text(309)),
+    ("chat-details-tasks-counted", Text(310)),
+    ("chat-details-tasks-progress", Text(311)),
+    ("chat-details-tokens", Text(312)),
+    ("chat-details-total", Text(313)),
+    ("chat-details-turns", Text(314)),
+    ("chat-dialog-chose", Text(315)),
+    ("chat-dialog-chose-gone", Text(316)),
+    ("chat-dialog-dismiss", Text(317)),
+    ("chat-dialog-dismissed", Text(318)),
+    ("chat-doing-command", Text(319)),
+    ("chat-doing-edited", Text(320)),
+    ("chat-doing-found", Text(321)),
+    ("chat-doing-ran", Text(322)),
+    ("chat-doing-read", Text(323)),
+    ("chat-doing-searched", Text(324)),
+    ("chat-doing-searched-web", Text(325)),
+    ("chat-doing-used", Text(326)),
+    ("chat-doing-wrote", Text(327)),
+    ("chat-done", Text(328)),
+    ("chat-drop-hint", Text(329)),
+    ("chat-effort-extra-high", Text(330)),
+    ("chat-effort-placeholder", Text(331)),
+    ("chat-effort-tip", Text(332)),
+    ("chat-error", Text(333)),
+    ("chat-first-message-placeholder", Text(334)),
+    ("chat-git-ahead", Text(335)),
+    ("chat-git-ahead-behind", Text(336)),
+    ("chat-git-base-ahead", Text(337)),
+    ("chat-git-base-ahead-behind", Text(338)),
+    ("chat-git-behind", Text(339)),
+    ("chat-git-default-and", Text(340)),
+    ("chat-git-detached", Text(341)),
+    ("chat-git-detached-at", Text(342)),
+    ("chat-git-even-with", Text(343)),
+    ("chat-git-folder-missing", Text(344)),
+    ("chat-git-hidden", Text(345)),
+    ("chat-git-last-ago", Text(346)),
+    ("chat-git-last-now", Text(347)),
+    ("chat-git-more-matches", Text(348)),
+    ("chat-git-more-not-shown", Text(349)),
+    ("chat-git-more-worktrees", Text(350)),
+    ("chat-git-more-worktrees-only", Text(351)),
+    ("chat-git-needs-input", Text(352)),
+    ("chat-git-no-branch", Text(353)),
+    ("chat-git-no-changes", Text(354)),
+    ("chat-git-no-common", Text(355)),
+    ("chat-git-no-uncommitted", Text(356)),
+    ("chat-git-no-upstream", Text(357)),
+    ("chat-git-only-behind", Text(358)),
+    ("chat-git-other-branches", Text(359)),
+    ("chat-git-push-and-behind", Text(360)),
+    ("chat-git-running-for", Text(361)),
+    ("chat-git-this-session", Text(362)),
+    ("chat-git-to-push", Text(363)),
+    ("chat-git-uncommitted", Text(364)),
+    ("chat-git-up-to-date", Text(365)),
+    ("chat-git-upstream-gone", Text(366)),
+    ("chat-git-vs-base", Text(367)),
+    ("chat-header-host", Text(368)),
+    ("chat-hide-completed", Text(369)),
+    ("chat-hide-sidebar", Text(370)),
+    ("chat-images", Text(371)),
+    ("chat-inbox-tip", Text(372)),
+    ("chat-latest", Text(373)),
+    ("chat-limit-five-hour", Text(374)),
+    ("chat-limit-named", Text(375)),
+    ("chat-limit-resets", Text(376)),
+    ("chat-limit-resetting", Text(377)),
+    ("chat-limit-see-all", Text(378)),
+    ("chat-limit-weekly", Text(379)),
+    ("chat-limit-weekly-short", Text(380)),
+    ("chat-limit-window", Text(381)),
+    ("chat-limits-title", Text(382)),
+    ("chat-limits-title-plan", Text(383)),
+    ("chat-load-more", Text(384)),
+    ("chat-loading", Text(385)),
+    ("chat-login-needed-body", Text(386)),
+    ("chat-login-needed-title", Text(387)),
+    ("chat-may-have-reached", Text(388)),
+    ("chat-menu-opens", Text(389)),
+    ("chat-merged", Text(390)),
+    ("chat-message-antigravity-placeholder", Text(391)),
+    ("chat-message-codex-placeholder", Text(392)),
+    ("chat-messages-wait", Text(393)),
+    ("chat-model-placeholder", Text(394)),
+    ("chat-model-tip", Text(395)),
+    ("chat-more-models", Text(396)),
+    ("chat-move-all-to", Text(397)),
+    ("chat-move-failed", Text(398)),
+    ("chat-needs-input", Text(399)),
+    ("chat-new-session", Text(400)),
+    ("chat-next", Text(401)),
+    ("chat-no-efforts", Text(402)),
+    ("chat-no-reply-yet", Text(403)),
+    ("chat-no-sessions", Text(404)),
+    ("chat-no-sessions-yet", Text(405)),
+    ("chat-no-store", Text(406)),
+    ("chat-no-transcript", Text(407)),
+    ("chat-no-transcript-subagent", Text(408)),
+    ("chat-not-answered", Text(409)),
+    ("chat-open", Text(410)),
+    ("chat-opinion-cancelled", Text(411)),
+    ("chat-opinion-cancelled-early", Text(412)),
+    ("chat-opinion-done", Text(413)),
+    ("chat-opinion-failed", Text(414)),
+    ("chat-opinion-running", Text(415)),
+    ("chat-outbox-already-sent", Text(416)),
+    ("chat-outbox-answer", Text(417)),
+    ("chat-outbox-answer-unseen", Text(418)),
+    ("chat-outbox-box", Text(419)),
+    ("chat-outbox-box-same", Text(420)),
+    ("chat-outbox-busy-commands", Text(421)),
+    ("chat-outbox-busy-replying", Text(422)),
+    ("chat-outbox-busy-tasks", Text(423)),
+    ("chat-outbox-busy-unconfirmed", Text(424)),
+    ("chat-outbox-changed", Text(425)),
+    ("chat-outbox-changed-shown", Text(426)),
+    ("chat-outbox-checking", Text(427)),
+    ("chat-outbox-clear-send", Text(428)),
+    ("chat-outbox-dialog", Text(429)),
+    ("chat-outbox-edit", Text(430)),
+    ("chat-outbox-editing", Text(431)),
+    ("chat-outbox-editing-row", Text(432)),
+    ("chat-outbox-gone", Text(433)),
+    ("chat-outbox-hold-left", Text(434)),
+    ("chat-outbox-in-queue", Text(435)),
+    ("chat-outbox-joined", Text(436)),
+    ("chat-outbox-login-needed", Text(437)),
+    ("chat-outbox-mark-sent", Text(438)),
+    ("chat-outbox-maybe", Text(439)),
+    ("chat-outbox-queued", Text(440)),
+    ("chat-outbox-remove", Text(441)),
+    ("chat-outbox-resume-send", Text(442)),
+    ("chat-outbox-retry", Text(443)),
+    ("chat-outbox-retry-send", Text(444)),
+    ("chat-outbox-sending", Text(445)),
+    ("chat-outbox-sent", Text(446)),
+    ("chat-outbox-show-terminal", Text(447)),
+    ("chat-outbox-stopped", Text(448)),
+    ("chat-outbox-tool-antigravity", Text(449)),
+    ("chat-outbox-tool-claude", Text(450)),
+    ("chat-outbox-tool-codex", Text(451)),
+    ("chat-outbox-turn", Text(452)),
+    ("chat-outbox-unreadable", Text(453)),
+    ("chat-outbox-wait-queue", Text(454)),
+    ("chat-outbox-wait-unsure", Text(455)),
+    ("chat-outbox-wake", Text(456)),
+    ("chat-outbox-wake-elsewhere", Text(457)),
+    ("chat-outbox-wake-unknown", Text(458)),
+    ("chat-output", Text(459)),
+    ("chat-output-more", Text(460)),
+    ("chat-output-running", Text(461)),
+    ("chat-panel-antigravity", Text(462)),
+    ("chat-panel-antigravity-hint", Text(463)),
+    ("chat-panel-antigravity-subtitle", Text(464)),
+    ("chat-panel-artifact", Text(465)),
+    ("chat-panel-back-to-details", Text(466)),
+    ("chat-panel-close", Text(467)),
+    ("chat-panel-copy-path", Text(468)),
+    ("chat-panel-drop-folder", Text(469)),
+    ("chat-panel-drop-open", Text(470)),
+    ("chat-panel-file-cut", Text(471)),
+    ("chat-panel-file-cut-subtitle", Text(472)),
+    ("chat-panel-file-empty", Text(473)),
+    ("chat-panel-file-gone", Text(474)),
+    ("chat-panel-file-unreadable", Text(475)),
+    ("chat-panel-file-unshown", Text(476)),
+    ("chat-panel-json-invalid", Text(477)),
+    ("chat-panel-jsonl-shown", Text(478)),
+    ("chat-panel-line-cut", Text(479)),
+    ("chat-panel-live", Text(480)),
+    ("chat-panel-load-more", Text(481)),
+    ("chat-panel-loading", Text(482)),
+    ("chat-panel-no-pages-folder", Text(483)),
+    ("chat-panel-not-a-page", Text(484)),
+    ("chat-panel-open-browser", Text(485)),
+    ("chat-panel-open-default", Text(486)),
+    ("chat-panel-opening-antigravity", Text(487)),
+    ("chat-panel-opening-live", Text(488)),
+    ("chat-panel-opening-page", Text(489)),
+    ("chat-panel-opening-saved", Text(490)),
+    ("chat-panel-picture-unshown", Text(491)),
+    ("chat-panel-reload", Text(492)),
+    ("chat-panel-saved-copy", Text(493)),
+    ("chat-panel-saved-copy-date", Text(494)),
+    ("chat-panel-show-folder", Text(495)),
+    ("chat-panel-show-in-finder", Text(496)),
+    ("chat-permission-needed", Text(497)),
+    ("chat-phone-tip-off", Text(498)),
+    ("chat-phone-tip-on", Text(499)),
+    ("chat-pick-any", Text(500)),
+    ("chat-pick-model-first", Text(501)),
+    ("chat-priced-as", Text(502)),
+    ("chat-queued-note", Text(503)),
+    ("chat-read-only", Text(504)),
+    ("chat-reload-busy-dialog", Text(505)),
+    ("chat-reload-busy-tasks", Text(506)),
+    ("chat-reload-busy-turn", Text(507)),
+    ("chat-reload-cancel", Text(508)),
+    ("chat-reload-cancel-reload", Text(509)),
+    ("chat-reload-cancelling", Text(510)),
+    ("chat-reload-close", Text(511)),
+    ("chat-reload-copy", Text(512)),
+    ("chat-reload-cost", Text(513)),
+    ("chat-reload-done", Text(514)),
+    ("chat-reload-done-new", Text(515)),
+    ("chat-reload-failed", Text(516)),
+    ("chat-reload-item", Text(517)),
+    ("chat-reload-lead", Text(518)),
+    ("chat-reload-reload", Text(519)),
+    ("chat-reload-row", Text(520)),
+    ("chat-reload-starting", Text(521)),
+    ("chat-reload-tasks-unknown", Text(522)),
+    ("chat-reload-terminal", Text(523)),
+    ("chat-reload-terminal-command", Text(524)),
+    ("chat-reload-title", Text(525)),
+    ("chat-reload-tokens", Text(526)),
+    ("chat-reload-try-again", Text(527)),
+    ("chat-reload-wait-dialog", Text(528)),
+    ("chat-reload-wait-note", Text(529)),
+    ("chat-reload-wait-tasks", Text(530)),
+    ("chat-reload-wait-turn", Text(531)),
+    ("chat-reload-working", Text(532)),
+    ("chat-remove", Text(533)),
+    ("chat-remove-note", Text(534)),
+    ("chat-remove-session", Text(535)),
+    ("chat-remove-title", Text(536)),
+    ("chat-reply-placeholder", Text(537)),
+    ("chat-resume", Text(538)),
+    ("chat-retry", Text(539)),
+    ("chat-retry-tip", Text(540)),
+    ("chat-run", Text(541)),
+    ("chat-run-tip", Text(542)),
+    ("chat-save-closed-failed", Text(543)),
+    ("chat-save-used-failed", Text(544)),
+    ("chat-second-opinion", Text(545)),
+    ("chat-second-opinion-of", Text(546)),
+    ("chat-second-opinion-tip", Text(547)),
+    ("chat-select-first", Text(548)),
+    ("chat-sending-note", Text(549)),
+    ("chat-session-exited", Text(550)),
+    ("chat-session-menu-tip", Text(551)),
+    ("chat-session-not-started", Text(552)),
+    ("chat-settings-tip", Text(553)),
+    ("chat-sheet-account", Text(554)),
+    ("chat-sheet-choose", Text(555)),
+    ("chat-sheet-choose-folder", Text(556)),
+    ("chat-sheet-chosen", Text(557)),
+    ("chat-sheet-close", Text(558)),
+    ("chat-sheet-default", Text(559)),
+    ("chat-sheet-draft-label", Text(560)),
+    ("chat-sheet-draft-name", Text(561)),
+    ("chat-sheet-folder", Text(562)),
+    ("chat-sheet-in-use", Text(563)),
+    ("chat-sheet-lane", Text(564)),
+    ("chat-sheet-main-login", Text(565)),
+    ("chat-sheet-new-session", Text(566)),
+    ("chat-sheet-no-accounts-lane", Text(567)),
+    ("chat-sheet-no-accounts-switch", Text(568)),
+    ("chat-sheet-opens-lane", Text(569)),
+    ("chat-sheet-pick", Text(570)),
+    ("chat-sheet-prompt", Text(571)),
+    ("chat-sheet-run", Text(572)),
+    ("chat-sheet-start", Text(573)),
+    ("chat-sheet-starting", Text(574)),
+    ("chat-sheet-switches", Text(575)),
+    ("chat-sheet-trust-start", Text(576)),
+    ("chat-sheet-trust-text", Text(577)),
+    ("chat-sheet-trust-title", Text(578)),
+    ("chat-sheet-trusting", Text(579)),
+    ("chat-sheet-untrusted", Text(580)),
+    ("chat-sheet-use-chrome", Text(581)),
+    ("chat-shell-left", Text(582)),
+    ("chat-shell-no-progress", Text(583)),
+    ("chat-shell-running-days", Text(584)),
+    ("chat-shell-running-hours", Text(585)),
+    ("chat-shell-running-minutes", Text(586)),
+    ("chat-shell-stop", Text(587)),
+    ("chat-shell-stuck-itself", Text(588)),
+    ("chat-shell-stuck-loop", Text(589)),
+    ("chat-shells-running", Text(590)),
+    ("chat-show-all", Text(591)),
+    ("chat-show-completed", Text(592)),
+    ("chat-show-in-finder", Text(593)),
+    ("chat-show-less", Text(594)),
+    ("chat-show-output-button", Text(595)),
+    ("chat-show-sidebar", Text(596)),
+    ("chat-sim-add", Text(597)),
+    ("chat-sim-add-failed", Text(598)),
+    ("chat-sim-add-media", Text(599)),
+    ("chat-sim-add-to-reply", Text(600)),
+    ("chat-sim-added-many", Text(601)),
+    ("chat-sim-added-one", Text(602)),
+    ("chat-sim-adding-photos", Text(603)),
+    ("chat-sim-annotate-note", Text(604)),
+    ("chat-sim-annotate-tip", Text(605)),
+    ("chat-sim-annotation-added", Text(606)),
+    ("chat-sim-available", Text(607)),
+    ("chat-sim-boot-failed", Text(608)),
+    ("chat-sim-booted", Text(609)),
+    ("chat-sim-booting", Text(610)),
+    ("chat-sim-button-tip", Text(611)),
+    ("chat-sim-cancel", Text(612)),
+    ("chat-sim-choose", Text(613)),
+    ("chat-sim-clear", Text(614)),
+    ("chat-sim-create", Text(615)),
+    ("chat-sim-detach", Text(616)),
+    ("chat-sim-home", Text(617)),
+    ("chat-sim-list-failed", Text(618)),
+    ("chat-sim-looking", Text(619)),
+    ("chat-sim-make-failed", Text(620)),
+    ("chat-sim-making", Text(621)),
+    ("chat-sim-name", Text(622)),
+    ("chat-sim-new", Text(623)),
+    ("chat-sim-no-runtime", Text(624)),
+    ("chat-sim-none", Text(625)),
+    ("chat-sim-none-running", Text(626)),
+    ("chat-sim-open", Text(627)),
+    ("chat-sim-reading-runtimes", Text(628)),
+    ("chat-sim-record-failed", Text(629)),
+    ("chat-sim-record-tip", Text(630)),
+    ("chat-sim-recording", Text(631)),
+    ("chat-sim-recording-unfinished", Text(632)),
+    ("chat-sim-rotate", Text(633)),
+    ("chat-sim-save-failed", Text(634)),
+    ("chat-sim-saved", Text(635)),
+    ("chat-sim-saving-recording", Text(636)),
+    ("chat-sim-screenshot-failed", Text(637)),
+    ("chat-sim-shot-tip", Text(638)),
+    ("chat-sim-shut-down", Text(639)),
+    ("chat-sim-shut-down-device", Text(640)),
+    ("chat-sim-shut-down-failed", Text(641)),
+    ("chat-sim-shutting-down", Text(642)),
+    ("chat-sim-stop-recording-tip", Text(643)),
+    ("chat-sim-waiting", Text(644)),
+    ("chat-sim-zoom-actual", Text(645)),
+    ("chat-sim-zoom-fit", Text(646)),
+    ("chat-sim-zoom-in", Text(647)),
+    ("chat-sim-zoom-out", Text(648)),
+    ("chat-slash-commands", Text(649)),
+    ("chat-stats-minutes", Text(650)),
+    ("chat-stats-tokens", Text(651)),
+    ("chat-status-failed", Text(652)),
+    ("chat-status-not-running", Text(653)),
+    ("chat-status-running", Text(654)),
+    ("chat-status-stopped", Text(655)),
+    ("chat-step-command", Text(656)),
+    ("chat-step-input", Text(657)),
+    ("chat-step-of", Text(658)),
+    ("chat-step-script", Text(659)),
+    ("chat-steps-asked-questions", Text(660)),
+    ("chat-steps-browsed-pages", Text(661)),
+    ("chat-steps-edited-files", Text(662)),
+    ("chat-steps-failed", Text(663)),
+    ("chat-steps-ran-agents", Text(664)),
+    ("chat-steps-ran-commands", Text(665)),
+    ("chat-steps-ran-scripts", Text(666)),
+    ("chat-steps-read-files", Text(667)),
+    ("chat-steps-searched-times", Text(668)),
+    ("chat-steps-updated-tasks", Text(669)),
+    ("chat-steps-used-chrome", Text(670)),
+    ("chat-steps-used-skills", Text(671)),
+    ("chat-steps-used-tools", Text(672)),
+    ("chat-steps-wrote-files", Text(673)),
+    ("chat-submit", Text(674)),
+    ("chat-tasks-all-done", Text(675)),
+    ("chat-tasks-hide", Text(676)),
+    ("chat-tasks-now", Text(677)),
+    ("chat-terminal-button-tip", Text(678)),
+    ("chat-terminal-close", Text(679)),
+    ("chat-terminal-ended", Text(680)),
+    ("chat-terminal-expand", Text(681)),
+    ("chat-terminal-minimize", Text(682)),
+    ("chat-terminal-new", Text(683)),
+    ("chat-terminal-start-failed", Text(684)),
+    ("chat-terminal-tab", Text(685)),
+    ("chat-thinking", Text(686)),
+    ("chat-this-command", Text(687)),
+    ("chat-thought-briefly", Text(688)),
+    ("chat-thought-for", Text(689)),
+    ("chat-tool-antigravity", Text(690)),
+    ("chat-tool-claude-code", Text(691)),
+    ("chat-tool-codex", Text(692)),
+    ("chat-type-something-else", Text(693)),
+    ("chat-vault-tip", Text(694)),
+    ("chat-wants-to-run", Text(695)),
+    ("chat-wants-to-use", Text(696)),
+    ("chat-wants-to-use-for", Text(697)),
+    ("chat-window-hide-details", Text(698)),
+    ("chat-window-model-note", Text(699)),
+    ("chat-window-no-session", Text(700)),
+    ("chat-window-show-details", Text(701)),
+    ("chat-worked-for", Text(702)),
+    ("chat-worked-for-model", Text(703)),
+    ("chat-working", Text(704)),
+    ("chat-writing", Text(705)),
+    ("cluster-acting-off", Text(706)),
+    ("cluster-acting-on", Text(707)),
+    ("cluster-add-acting-label", Text(708)),
+    ("cluster-add-address-label", Text(709)),
+    ("cluster-add-address-placeholder", Text(710)),
+    ("cluster-add-admin-tag", Text(711)),
+    ("cluster-add-after-note", Text(712)),
+    ("cluster-add-blocked-tailscale", Text(713)),
+    ("cluster-add-blocked-worker-user", Text(714)),
+    ("cluster-add-cancel", Text(715)),
+    ("cluster-add-changed", Text(716)),
+    ("cluster-add-check-again", Text(717)),
+    ("cluster-add-checking", Text(718)),
+    ("cluster-add-choices-label", Text(719)),
+    ("cluster-add-close", Text(720)),
+    ("cluster-add-done", Text(721)),
+    ("cluster-add-finish", Text(722)),
+    ("cluster-add-hide-commands", Text(723)),
+    ("cluster-add-howto-host-key", Text(724)),
+    ("cluster-add-howto-key", Text(725)),
+    ("cluster-add-howto-reach", Text(726)),
+    ("cluster-add-howto-tag", Text(727)),
+    ("cluster-add-install", Text(728)),
+    ("cluster-add-intro", Text(729)),
+    ("cluster-add-join-timeout", Text(730)),
+    ("cluster-add-joining", Text(731)),
+    ("cluster-add-jump-decides", Text(732)),
+    ("cluster-add-jump-unknown", Text(733)),
+    ("cluster-add-log-label", Text(734)),
+    ("cluster-add-machine", Text(735)),
+    ("cluster-add-master-filevault-off", Text(736)),
+    ("cluster-add-master-filevault-unknown", Text(737)),
+    ("cluster-add-master-label", Text(738)),
+    ("cluster-add-master-linux", Text(739)),
+    ("cluster-add-master-other-account", Text(740)),
+    ("cluster-add-master-primary-unknown", Text(741)),
+    ("cluster-add-more", Text(742)),
+    ("cluster-add-name-label", Text(743)),
+    ("cluster-add-name-taken", Text(744)),
+    ("cluster-add-needs-password", Text(745)),
+    ("cluster-add-no-answer", Text(746)),
+    ("cluster-add-no-machine", Text(747)),
+    ("cluster-add-not-now", Text(748)),
+    ("cluster-add-nothing", Text(749)),
+    ("cluster-add-open-sign-in", Text(750)),
+    ("cluster-add-other-cluster", Text(751)),
+    ("cluster-add-password-label", Text(752)),
+    ("cluster-add-password-placeholder", Text(753)),
+    ("cluster-add-plan-gone", Text(754)),
+    ("cluster-add-plan-intro", Text(755)),
+    ("cluster-add-registry-unreadable", Text(756)),
+    ("cluster-add-root-warning", Text(757)),
+    ("cluster-add-row-checking", Text(758)),
+    ("cluster-add-row-dismiss", Text(759)),
+    ("cluster-add-row-show", Text(760)),
+    ("cluster-add-row-stopped", Text(761)),
+    ("cluster-add-row-waiting", Text(762)),
+    ("cluster-add-run-failed", Text(763)),
+    ("cluster-add-running", Text(764)),
+    ("cluster-add-running-note", Text(765)),
+    ("cluster-add-save", Text(766)),
+    ("cluster-add-save-failed", Text(767)),
+    ("cluster-add-saved", Text(768)),
+    ("cluster-add-seen-host", Text(769)),
+    ("cluster-add-seen-joined", Text(770)),
+    ("cluster-add-seen-jump", Text(771)),
+    ("cluster-add-seen-key", Text(772)),
+    ("cluster-add-seen-port", Text(773)),
+    ("cluster-add-seen-user", Text(774)),
+    ("cluster-add-show-commands", Text(775)),
+    ("cluster-add-step-not-done", Text(776)),
+    ("cluster-add-tip", Text(777)),
+    ("cluster-add-title", Text(778)),
+    ("cluster-add-title-named", Text(779)),
+    ("cluster-add-unavailable", Text(780)),
+    ("cluster-add-unsupported-arch", Text(781)),
+    ("cluster-add-unsupported-mac", Text(782)),
+    ("cluster-add-why-app-closed", Text(783)),
+    ("cluster-add-why-binary", Text(784)),
+    ("cluster-add-why-claude", Text(785)),
+    ("cluster-add-why-git", Text(786)),
+    ("cluster-add-why-joined", Text(787)),
+    ("cluster-add-why-other", Text(788)),
+    ("cluster-add-why-reach", Text(789)),
+    ("cluster-add-why-service", Text(790)),
+    ("cluster-add-why-stays-awake", Text(791)),
+    ("cluster-add-why-tailscale", Text(792)),
+    ("cluster-add-why-worker-user", Text(793)),
+    ("cluster-address-add", Text(794)),
+    ("cluster-address-add-wrong-network", Text(795)),
+    ("cluster-address-down", Text(796)),
+    ("cluster-address-edit-gone", Text(797)),
+    ("cluster-address-edit-save", Text(798)),
+    ("cluster-address-edit-title", Text(799)),
+    ("cluster-address-kind-jump", Text(800)),
+    ("cluster-address-kind-lan", Text(801)),
+    ("cluster-address-kind-public", Text(802)),
+    ("cluster-address-kind-tailscale-ip", Text(803)),
+    ("cluster-address-kind-tailscale-name", Text(804)),
+    ("cluster-address-list-label", Text(805)),
+    ("cluster-address-list-note", Text(806)),
+    ("cluster-address-network", Text(807)),
+    ("cluster-address-network-any", Text(808)),
+    ("cluster-address-placeholder", Text(809)),
+    ("cluster-address-remove", Text(810)),
+    ("cluster-address-row-bracket", Text(811)),
+    ("cluster-address-row-control", Text(812)),
+    ("cluster-address-row-empty", Text(813)),
+    ("cluster-address-row-host", Text(814)),
+    ("cluster-address-row-n", Text(815)),
+    ("cluster-address-row-port", Text(816)),
+    ("cluster-address-row-shape", Text(817)),
+    ("cluster-address-row-spaces", Text(818)),
+    ("cluster-address-row-user", Text(819)),
+    ("cluster-address-up", Text(820)),
+    ("cluster-address-via", Text(821)),
+    ("cluster-address-via-none", Text(822)),
+    ("cluster-app-version", Text(823)),
+    ("cluster-bring-back", Text(824)),
+    ("cluster-bring-back-busy", Text(825)),
+    ("cluster-bring-back-failed", Text(826)),
+    ("cluster-bring-back-no-branch", Text(827)),
+    ("cluster-bring-back-tip", Text(828)),
+    ("cluster-brought-back", Text(829)),
+    ("cluster-can-be-master", Text(830)),
+    ("cluster-change-failed", Text(831)),
+    ("cluster-code-folder", Text(832)),
+    ("cluster-code-folder-detail", Text(833)),
+    ("cluster-code-send", Text(834)),
+    ("cluster-code-send-detail", Text(835)),
+    ("cluster-code-title", Text(836)),
+    ("cluster-command-label", Text(837)),
+    ("cluster-command-placeholder", Text(838)),
+    ("cluster-continue-copy", Text(839)),
+    ("cluster-continue-failed", Text(840)),
+    ("cluster-continue-note", Text(841)),
+    ("cluster-continue-title", Text(842)),
+    ("cluster-copies-note", Text(843)),
+    ("cluster-copies-title", Text(844)),
+    ("cluster-copy-gone", Text(845)),
+    ("cluster-copy-hide", Text(846)),
+    ("cluster-copy-hide-failed", Text(847)),
+    ("cluster-copy-line", Text(848)),
+    ("cluster-copy-open", Text(849)),
+    ("cluster-copy-token", Text(850)),
+    ("cluster-create", Text(851)),
+    ("cluster-create-failed", Text(852)),
+    ("cluster-detached", Text(853)),
+    ("cluster-first-message-label", Text(854)),
+    ("cluster-first-message-placeholder", Text(855)),
+    ("cluster-folder-placeholder", Text(856)),
+    ("cluster-folder-there", Text(857)),
+    ("cluster-install-already", Text(858)),
+    ("cluster-install-confirm", Text(859)),
+    ("cluster-install-done", Text(860)),
+    ("cluster-install-failed", Text(861)),
+    ("cluster-install-hook", Text(862)),
+    ("cluster-install-intro", Text(863)),
+    ("cluster-install-is-off", Text(864)),
+    ("cluster-install-nothing", Text(865)),
+    ("cluster-install-refused", Text(866)),
+    ("cluster-install-skills", Text(867)),
+    ("cluster-install-switch-off", Text(868)),
+    ("cluster-install-switch-on", Text(869)),
+    ("cluster-install-title", Text(870)),
+    ("cluster-install-unread", Text(871)),
+    ("cluster-join", Text(872)),
+    ("cluster-join-bad-token", Text(873)),
+    ("cluster-join-failed", Text(874)),
+    ("cluster-join-intro", Text(875)),
+    ("cluster-join-label", Text(876)),
+    ("cluster-join-placeholder", Text(877)),
+    ("cluster-joining", Text(878)),
+    ("cluster-joining-asking", Text(879)),
+    ("cluster-joining-waiting", Text(880)),
+    ("cluster-keep-failed", Text(881)),
+    ("cluster-keep-note", Text(882)),
+    ("cluster-keep-on", Text(883)),
+    ("cluster-link-no-tailscale", Text(884)),
+    ("cluster-link-not-listening", Text(885)),
+    ("cluster-link-off", Text(886)),
+    ("cluster-link-on", Text(887)),
+    ("cluster-load", Text(888)),
+    ("cluster-loading", Text(889)),
+    ("cluster-login", Text(890)),
+    ("cluster-login-check", Text(891)),
+    ("cluster-login-code-label", Text(892)),
+    ("cluster-login-link-label", Text(893)),
+    ("cluster-login-not-installed", Text(894)),
+    ("cluster-login-open", Text(895)),
+    ("cluster-login-private", Text(896)),
+    ("cluster-login-replaces", Text(897)),
+    ("cluster-login-signed-in", Text(898)),
+    ("cluster-login-signed-out", Text(899)),
+    ("cluster-login-starting", Text(900)),
+    ("cluster-login-steps", Text(901)),
+    ("cluster-login-title", Text(902)),
+    ("cluster-login-unknown", Text(903)),
+    ("cluster-login-waiting", Text(904)),
+    ("cluster-machine-check", Text(905)),
+    ("cluster-machine-checked", Text(906)),
+    ("cluster-machine-checking", Text(907)),
+    ("cluster-machine-edit-addresses", Text(908)),
+    ("cluster-machine-facts-checked", Text(909)),
+    ("cluster-machine-no-address", Text(910)),
+    ("cluster-machine-reach-down", Text(911)),
+    ("cluster-machine-reach-none", Text(912)),
+    ("cluster-machine-reach-unsure", Text(913)),
+    ("cluster-machine-reach-up", Text(914)),
+    ("cluster-machine-remove", Text(915)),
+    ("cluster-machine-remove-busy", Text(916)),
+    ("cluster-machine-remove-confirm", Text(917)),
+    ("cluster-machine-remove-member", Text(918)),
+    ("cluster-machine-remove-note", Text(919)),
+    ("cluster-machine-remove-title", Text(920)),
+    ("cluster-machine-remove-unread", Text(921)),
+    ("cluster-machine-switch-confirm", Text(922)),
+    ("cluster-machine-switch-failed", Text(923)),
+    ("cluster-machine-switch-network", Text(924)),
+    ("cluster-machine-switch-note", Text(925)),
+    ("cluster-machine-switch-title", Text(926)),
+    ("cluster-machine-via-jump", Text(927)),
+    ("cluster-machine-via-lan", Text(928)),
+    ("cluster-machine-via-public", Text(929)),
+    ("cluster-machine-via-tailscale", Text(930)),
+    ("cluster-machine-via-tailscale-network", Text(931)),
+    ("cluster-machine-wrong-network", Text(932)),
+    ("cluster-mirror-waiting", Text(933)),
+    ("cluster-more", Text(934)),
+    ("cluster-move-anyway", Text(935)),
+    ("cluster-move-cut", Text(936)),
+    ("cluster-move-failed", Text(937)),
+    ("cluster-move-intro", Text(938)),
+    ("cluster-move-moving", Text(939)),
+    ("cluster-move-now", Text(940)),
+    ("cluster-move-now-failed", Text(941)),
+    ("cluster-move-old-primary", Text(942)),
+    ("cluster-move-running", Text(943)),
+    ("cluster-move-show", Text(944)),
+    ("cluster-move-start", Text(945)),
+    ("cluster-move-starting", Text(946)),
+    ("cluster-move-staying", Text(947)),
+    ("cluster-move-step-announce", Text(948)),
+    ("cluster-move-step-catch-up", Text(949)),
+    ("cluster-move-step-done", Text(950)),
+    ("cluster-move-step-final", Text(951)),
+    ("cluster-move-step-freeze", Text(952)),
+    ("cluster-move-step-prepare", Text(953)),
+    ("cluster-move-step-resume", Text(954)),
+    ("cluster-move-step-stop", Text(955)),
+    ("cluster-move-step-switch", Text(956)),
+    ("cluster-move-title", Text(957)),
+    ("cluster-move-to", Text(958)),
+    ("cluster-move-unavailable", Text(959)),
+    ("cluster-move-undone", Text(960)),
+    ("cluster-move-unfenced", Text(961)),
+    ("cluster-name-label", Text(962)),
+    ("cluster-node-line-offline", Text(963)),
+    ("cluster-node-offline", Text(964)),
+    ("cluster-none", Text(965)),
+    ("cluster-not-joined-join", Text(966)),
+    ("cluster-not-joined-line", Text(967)),
+    ("cluster-not-joined-line-unknown", Text(968)),
+    ("cluster-not-joined-title", Text(969)),
+    ("cluster-not-ready", Text(970)),
+    ("cluster-not-ready-unknown", Text(971)),
+    ("cluster-off-hint", Text(972)),
+    ("cluster-offline", Text(973)),
+    ("cluster-online", Text(974)),
+    ("cluster-os-arch", Text(975)),
+    ("cluster-os-linux", Text(976)),
+    ("cluster-os-macos", Text(977)),
+    ("cluster-os-windows", Text(978)),
+    ("cluster-pending", Text(979)),
+    ("cluster-promote-asking", Text(980)),
+    ("cluster-promote-intro", Text(981)),
+    ("cluster-promote-nothing-moved", Text(982)),
+    ("cluster-promote-step-bump", Text(983)),
+    ("cluster-promote-step-check", Text(984)),
+    ("cluster-promote-step-held", Text(985)),
+    ("cluster-promote-step-items", Text(986)),
+    ("cluster-promote-step-reach", Text(987)),
+    ("cluster-promote-step-restore", Text(988)),
+    ("cluster-promote-step-resume", Text(989)),
+    ("cluster-promote-step-unknown", Text(990)),
+    ("cluster-remote-not-here", Text(991)),
+    ("cluster-remote-shell", Text(992)),
+    ("cluster-remove", Text(993)),
+    ("cluster-remove-confirm", Text(994)),
+    ("cluster-remove-note", Text(995)),
+    ("cluster-remove-title", Text(996)),
+    ("cluster-removed", Text(997)),
+    ("cluster-role-primary", Text(998)),
+    ("cluster-role-standby", Text(999)),
+    ("cluster-role-unknown", Text(1000)),
+    ("cluster-role-worker", Text(1001)),
+    ("cluster-run-on", Text(1002)),
+    ("cluster-run-on-chosen", Text(1003)),
+    ("cluster-run-on-needs-folder", Text(1004)),
+    ("cluster-run-on-tool", Text(1005)),
+    ("cluster-run-on-unread", Text(1006)),
+    ("cluster-secrets", Text(1007)),
+    ("cluster-secrets-about", Text(1008)),
+    ("cluster-secrets-any", Text(1009)),
+    ("cluster-secrets-any-about", Text(1010)),
+    ("cluster-secrets-any-short", Text(1011)),
+    ("cluster-secrets-cap", Text(1012)),
+    ("cluster-secrets-count", Text(1013)),
+    ("cluster-secrets-empty", Text(1014)),
+    ("cluster-secrets-failed", Text(1015)),
+    ("cluster-secrets-gone", Text(1016)),
+    ("cluster-secrets-node-gone", Text(1017)),
+    ("cluster-secrets-none", Text(1018)),
+    ("cluster-secrets-picker", Text(1019)),
+    ("cluster-secrets-picker-none", Text(1020)),
+    ("cluster-secrets-reading", Text(1021)),
+    ("cluster-secrets-save", Text(1022)),
+    ("cluster-secrets-title", Text(1023)),
+    ("cluster-secrets-vault-failed", Text(1024)),
+    ("cluster-secrets-wait", Text(1025)),
+    ("cluster-section-cluster", Text(1026)),
+    ("cluster-section-members", Text(1027)),
+    ("cluster-sent-done", Text(1028)),
+    ("cluster-set-behind", Text(1029)),
+    ("cluster-set-behind-none", Text(1030)),
+    ("cluster-set-last", Text(1031)),
+    ("cluster-set-last-sized", Text(1032)),
+    ("cluster-set-none", Text(1033)),
+    ("cluster-shell-detail", Text(1034)),
+    ("cluster-shell-empty", Text(1035)),
+    ("cluster-shell-ended", Text(1036)),
+    ("cluster-shell-no-reply", Text(1037)),
+    ("cluster-shell-running", Text(1038)),
+    ("cluster-shell-stop", Text(1039)),
+    ("cluster-shell-stopping", Text(1040)),
+    ("cluster-shell-waiting", Text(1041)),
+    ("cluster-ssh-key-checking", Text(1042)),
+    ("cluster-ssh-key-choose", Text(1043)),
+    ("cluster-ssh-key-clear", Text(1044)),
+    ("cluster-ssh-key-default", Text(1045)),
+    ("cluster-ssh-key-label", Text(1046)),
+    ("cluster-ssh-key-missing", Text(1047)),
+    ("cluster-ssh-key-named", Text(1048)),
+    ("cluster-ssh-key-not-file", Text(1049)),
+    ("cluster-ssh-key-note", Text(1050)),
+    ("cluster-ssh-key-picker-prompt", Text(1051)),
+    ("cluster-ssh-key-placeholder", Text(1052)),
+    ("cluster-ssh-key-public", Text(1053)),
+    ("cluster-ssh-key-shape", Text(1054)),
+    ("cluster-ssh-key-too-open", Text(1055)),
+    ("cluster-ssh-key-unreadable", Text(1056)),
+    ("cluster-ssh-test", Text(1057)),
+    ("cluster-ssh-test-address", Text(1058)),
+    ("cluster-ssh-test-connected", Text(1059)),
+    ("cluster-ssh-test-denied", Text(1060)),
+    ("cluster-ssh-test-host-key-changed", Text(1061)),
+    ("cluster-ssh-test-jump-untrusted", Text(1062)),
+    ("cluster-ssh-test-new-host", Text(1063)),
+    ("cluster-ssh-test-no-answer", Text(1064)),
+    ("cluster-ssh-test-no-name", Text(1065)),
+    ("cluster-ssh-test-no-route", Text(1066)),
+    ("cluster-ssh-test-refused", Text(1067)),
+    ("cluster-ssh-test-selected", Text(1068)),
+    ("cluster-ssh-test-timed-out", Text(1069)),
+    ("cluster-ssh-test-wrong-network", Text(1070)),
+    ("cluster-ssh-test-wrong-network-named", Text(1071)),
+    ("cluster-ssh-testing", Text(1072)),
+    ("cluster-ssh-trust", Text(1073)),
+    ("cluster-ssh-trust-check", Text(1074)),
+    ("cluster-ssh-trust-confirm", Text(1075)),
+    ("cluster-ssh-trust-jump", Text(1076)),
+    ("cluster-ssh-trust-key", Text(1077)),
+    ("cluster-ssh-trust-nothing", Text(1078)),
+    ("cluster-ssh-trust-saving", Text(1079)),
+    ("cluster-ssh-trust-scanning", Text(1080)),
+    ("cluster-ssh-trust-write-failed", Text(1081)),
+    ("cluster-started-with-warning", Text(1082)),
+    ("cluster-tailscale-button", Text(1083)),
+    ("cluster-tailscale-empty", Text(1084)),
+    ("cluster-tailscale-failed", Text(1085)),
+    ("cluster-tailscale-filter-placeholder", Text(1086)),
+    ("cluster-tailscale-hidden", Text(1087)),
+    ("cluster-tailscale-import", Text(1088)),
+    ("cluster-tailscale-import-none", Text(1089)),
+    ("cluster-tailscale-import-note", Text(1090)),
+    ("cluster-tailscale-imported", Text(1091)),
+    ("cluster-tailscale-imported-none", Text(1092)),
+    ("cluster-tailscale-network", Text(1093)),
+    ("cluster-tailscale-no-match", Text(1094)),
+    ("cluster-tailscale-not-running", Text(1095)),
+    ("cluster-tailscale-offline", Text(1096)),
+    ("cluster-tailscale-online", Text(1097)),
+    ("cluster-tailscale-online-all", Text(1098)),
+    ("cluster-tailscale-online-only", Text(1099)),
+    ("cluster-tailscale-organization", Text(1100)),
+    ("cluster-tailscale-os-any", Text(1101)),
+    ("cluster-tailscale-other-networks", Text(1102)),
+    ("cluster-tailscale-peer-line", Text(1103)),
+    ("cluster-tailscale-peer-line-unknown", Text(1104)),
+    ("cluster-tailscale-peer-owner", Text(1105)),
+    ("cluster-tailscale-peer-tagged", Text(1106)),
+    ("cluster-tailscale-personal", Text(1107)),
+    ("cluster-tailscale-reading", Text(1108)),
+    ("cluster-tailscale-row-title", Text(1109)),
+    ("cluster-tailscale-select-all", Text(1110)),
+    ("cluster-tailscale-select-none", Text(1111)),
+    ("cluster-tailscale-title", Text(1112)),
+    ("cluster-tailscale-user-label", Text(1113)),
+    ("cluster-take-back", Text(1114)),
+    ("cluster-take-back-failed", Text(1115)),
+    ("cluster-take-back-note", Text(1116)),
+    ("cluster-take-back-title", Text(1117)),
+    ("cluster-this-mac", Text(1118)),
+    ("cluster-this-mac-detail", Text(1119)),
+    ("cluster-tip", Text(1120)),
+    ("cluster-title", Text(1121)),
+    ("cluster-token-copied", Text(1122)),
+    ("cluster-token-failed", Text(1123)),
+    ("cluster-token-none", Text(1124)),
+    ("cluster-tool", Text(1125)),
+    ("cluster-tool-busy", Text(1126)),
+    ("cluster-tool-check-button", Text(1127)),
+    ("cluster-tool-checking-login", Text(1128)),
+    ("cluster-tool-dismiss", Text(1129)),
+    ("cluster-tool-install-busy", Text(1130)),
+    ("cluster-tool-install-button", Text(1131)),
+    ("cluster-tool-install-nothing", Text(1132)),
+    ("cluster-tool-installing", Text(1133)),
+    ("cluster-tool-missing", Text(1134)),
+    ("cluster-tool-nothing", Text(1135)),
+    ("cluster-tool-reading", Text(1136)),
+    ("cluster-tool-refresh-failed", Text(1137)),
+    ("cluster-tool-sign-in-busy", Text(1138)),
+    ("cluster-tool-sign-in-button", Text(1139)),
+    ("cluster-tool-sign-in-cancelled", Text(1140)),
+    ("cluster-tool-sign-in-nothing", Text(1141)),
+    ("cluster-tool-sign-in-stopping", Text(1142)),
+    ("cluster-tool-signing-in", Text(1143)),
+    ("cluster-tool-update-button", Text(1144)),
+    ("cluster-tool-update-down", Text(1145)),
+    ("cluster-tool-updating", Text(1146)),
+    ("cluster-turn-on", Text(1147)),
+    ("cluster-turn-on-failed", Text(1148)),
+    ("cluster-update-anyway", Text(1149)),
+    ("cluster-update-anyway-chosen", Text(1150)),
+    ("cluster-update-banner", Text(1151)),
+    ("cluster-update-button-open", Text(1152)),
+    ("cluster-update-button-run", Text(1153)),
+    ("cluster-update-change", Text(1154)),
+    ("cluster-update-choose", Text(1155)),
+    ("cluster-update-from-cluster", Text(1156)),
+    ("cluster-update-intro", Text(1157)),
+    ("cluster-update-item-note", Text(1158)),
+    ("cluster-update-link-gone", Text(1159)),
+    ("cluster-update-needs-password", Text(1160)),
+    ("cluster-update-not-in-machines", Text(1161)),
+    ("cluster-update-not-now", Text(1162)),
+    ("cluster-update-nothing", Text(1163)),
+    ("cluster-update-password-for", Text(1164)),
+    ("cluster-update-password-placeholder", Text(1165)),
+    ("cluster-update-pick-one", Text(1166)),
+    ("cluster-update-reading", Text(1167)),
+    ("cluster-update-ready", Text(1168)),
+    ("cluster-update-running", Text(1169)),
+    ("cluster-update-save-failed", Text(1170)),
+    ("cluster-update-saved-in", Text(1171)),
+    ("cluster-update-this-mac", Text(1172)),
+    ("cluster-update-title", Text(1173)),
+    ("cluster-update-tools", Text(1174)),
+    ("cluster-update-up-to-date", Text(1175)),
+    ("cluster-update-vault-off", Text(1176)),
+    ("cluster-update-will-save", Text(1177)),
+    ("cluster-uses-login", Text(1178)),
+    ("cluster-vault-approve-note", Text(1179)),
+    ("cluster-vault-approve-title", Text(1180)),
+    ("cluster-vault-empty", Text(1181)),
+    ("cluster-vault-gone", Text(1182)),
+    ("cluster-vault-kind-login", Text(1183)),
+    ("cluster-vault-kind-token", Text(1184)),
+    ("cluster-vault-moved", Text(1185)),
+    ("cluster-vault-new", Text(1186)),
+    ("cluster-vault-off", Text(1187)),
+    ("cluster-vault-offline", Text(1188)),
+    ("cluster-vault-read-failed", Text(1189)),
+    ("cluster-vault-reading", Text(1190)),
+    ("cluster-vault-save-failed", Text(1191)),
+    ("cluster-vault-stop", Text(1192)),
+    ("cluster-vault-tab-local", Text(1193)),
+    ("cluster-vault-tab-remote", Text(1194)),
+    ("cluster-vault-tab-unknown", Text(1195)),
+    ("cluster-vault-unknown", Text(1196)),
+    ("cluster-vault-unreachable", Text(1197)),
+    ("cluster-vault-use", Text(1198)),
+    ("cluster-vault-using", Text(1199)),
+    ("cluster-wait", Text(1200)),
+    ("cluster-waiting-title", Text(1201)),
+    ("cluster-waits", Text(1202)),
+    ("cluster-worker-login", Text(1203)),
+    ("cluster-worker-login-off", Text(1204)),
+    ("cluster-worker-login-on", Text(1205)),
+    ("consent-allow", Text(1206)),
+    ("consent-asked-again", Text(1207)),
+    ("consent-banner-allow", Text(1208)),
+    ("consent-banner-cancel", Text(1209)),
+    ("consent-banner-change", Text(1210)),
+    ("consent-banner-deny", Text(1211)),
+    ("consent-banner-dismiss", Text(1212)),
+    ("consent-banner-later", Text(1213)),
+    ("consent-banner-open", Text(1214)),
+    ("consent-banner-open-form", Text(1215)),
+    ("consent-banner-reply", Text(1216)),
+    ("consent-bots-grant", Text(1217)),
+    ("consent-bots-grant-read", Text(1218)),
+    ("consent-bots-install", Text(1219)),
+    ("consent-bots-project", Text(1220)),
+    ("consent-bots-repository", Text(1221)),
+    ("consent-bots-root", Text(1222)),
+    ("consent-bots-schedule", Text(1223)),
+    ("consent-card-answers-label", Text(1224)),
+    ("consent-card-command-label", Text(1225)),
+    ("consent-card-dialog-label", Text(1226)),
+    ("consent-card-ended", Text(1227)),
+    ("consent-card-expires-in", Text(1228)),
+    ("consent-card-fact-account", Text(1229)),
+    ("consent-card-fact-account-add", Text(1230)),
+    ("consent-card-fact-account-move-all", Text(1231)),
+    ("consent-card-fact-account-move-session", Text(1232)),
+    ("consent-card-fact-account-remove", Text(1233)),
+    ("consent-card-fact-account-signed-out", Text(1234)),
+    ("consent-card-fact-account-switch", Text(1235)),
+    ("consent-card-fact-account-switch-antigravity", Text(1236)),
+    ("consent-card-fact-account-switch-codex", Text(1237)),
+    ("consent-card-fact-account-switch-first", Text(1238)),
+    ("consent-card-fact-after", Text(1239)),
+    ("consent-card-fact-before", Text(1240)),
+    ("consent-card-fact-cluster", Text(1241)),
+    ("consent-card-fact-cluster-allow-none", Text(1242)),
+    ("consent-card-fact-cluster-allow-secret", Text(1243)),
+    ("consent-card-fact-cluster-create", Text(1244)),
+    ("consent-card-fact-cluster-delegation", Text(1245)),
+    ("consent-card-fact-cluster-failover", Text(1246)),
+    ("consent-card-fact-cluster-invite", Text(1247)),
+    ("consent-card-fact-cluster-machine", Text(1248)),
+    ("consent-card-fact-cluster-machine-no-address", Text(1249)),
+    ("consent-card-fact-cluster-main", Text(1250)),
+    ("consent-card-fact-cluster-move-home", Text(1251)),
+    ("consent-card-fact-cluster-move-now", Text(1252)),
+    ("consent-card-fact-cluster-remove", Text(1253)),
+    ("consent-card-fact-cluster-role", Text(1254)),
+    ("consent-card-fact-cluster-token", Text(1255)),
+    ("consent-card-fact-job-dispatch", Text(1256)),
+    ("consent-card-fact-job-machine-offline", Text(1257)),
+    ("consent-card-fact-job-machine-online", Text(1258)),
+    ("consent-card-fact-job-model", Text(1259)),
+    ("consent-card-fact-job-return", Text(1260)),
+    ("consent-card-fact-job-secrets", Text(1261)),
+    ("consent-card-fact-job-stop", Text(1262)),
+    ("consent-card-fact-job-tail", Text(1263)),
+    ("consent-card-fact-lane-close", Text(1264)),
+    ("consent-card-fact-lane-create", Text(1265)),
+    ("consent-card-fact-lane-sessions", Text(1266)),
+    ("consent-card-fact-lane-switch", Text(1267)),
+    ("consent-card-fact-secret-add", Text(1268)),
+    ("consent-card-fact-secret-update", Text(1269)),
+    ("consent-card-fact-session-browse-off", Text(1270)),
+    ("consent-card-fact-session-browse-on", Text(1271)),
+    ("consent-card-fact-session-child", Text(1272)),
+    ("consent-card-fact-session-choose", Text(1273)),
+    ("consent-card-fact-session-dismiss", Text(1274)),
+    ("consent-card-fact-session-interrupt", Text(1275)),
+    ("consent-card-fact-session-model", Text(1276)),
+    ("consent-card-fact-session-pick", Text(1277)),
+    ("consent-card-fact-session-remove", Text(1278)),
+    ("consent-card-fact-session-resume", Text(1279)),
+    ("consent-card-fact-session-run", Text(1280)),
+    ("consent-card-fact-session-say", Text(1281)),
+    ("consent-card-fact-session-start", Text(1282)),
+    ("consent-card-fact-session-stop", Text(1283)),
+    ("consent-card-fact-session-trusts", Text(1284)),
+    ("consent-card-fact-session-tune", Text(1285)),
+    ("consent-card-fact-setting", Text(1286)),
+    ("consent-card-form-changed", Text(1287)),
+    ("consent-card-form-copy-name", Text(1288)),
+    ("consent-card-form-expired", Text(1289)),
+    ("consent-card-form-name-taken", Text(1290)),
+    ("consent-card-form-vault-off", Text(1291)),
+    ("consent-card-form-withdrawn", Text(1292)),
+    ("consent-card-job-tool-shell", Text(1293)),
+    ("consent-card-label-folder", Text(1294)),
+    ("consent-card-label-node", Text(1295)),
+    ("consent-card-label-organization", Text(1296)),
+    ("consent-card-label-scope", Text(1297)),
+    ("consent-card-label-who", Text(1298)),
+    ("consent-card-message-label", Text(1299)),
+    ("consent-card-new-value-label", Text(1300)),
+    ("consent-card-option-label", Text(1301)),
+    ("consent-card-scope-once", Text(1302)),
+    ("consent-card-switch-accounts", Text(1303)),
+    ("consent-card-switch-accounts-unlocks", Text(1304)),
+    ("consent-card-switch-acting", Text(1305)),
+    ("consent-card-switch-acting-unlocks", Text(1306)),
+    ("consent-card-switch-bots", Text(1307)),
+    ("consent-card-switch-bots-unlocks", Text(1308)),
+    ("consent-card-switch-bridge", Text(1309)),
+    ("consent-card-switch-bridge-unlocks", Text(1310)),
+    ("consent-card-switch-cluster", Text(1311)),
+    ("consent-card-switch-cluster-unlocks", Text(1312)),
+    ("consent-card-switch-install", Text(1313)),
+    ("consent-card-switch-install-unlocks", Text(1314)),
+    ("consent-card-switch-machines", Text(1315)),
+    ("consent-card-switch-machines-unlocks", Text(1316)),
+    ("consent-card-switch-until-restart", Text(1317)),
+    ("consent-card-switch-vault", Text(1318)),
+    ("consent-card-switch-vault-unlocks", Text(1319)),
+    ("consent-card-tool-antigravity", Text(1320)),
+    ("consent-card-tool-claude", Text(1321)),
+    ("consent-card-tool-codex", Text(1322)),
+    ("consent-card-tool-other", Text(1323)),
+    ("consent-card-unset", Text(1324)),
+    ("consent-card-untrusted-label", Text(1325)),
+    ("consent-card-untrusted-note", Text(1326)),
+    ("consent-card-vault-changed", Text(1327)),
+    ("consent-card-vault-copy-failed", Text(1328)),
+    ("consent-card-vault-copy-password", Text(1329)),
+    ("consent-card-vault-copy-token", Text(1330)),
+    ("consent-card-vault-copy-username", Text(1331)),
+    ("consent-card-vault-hide", Text(1332)),
+    ("consent-card-vault-label-password", Text(1333)),
+    ("consent-card-vault-label-token", Text(1334)),
+    ("consent-card-vault-label-username", Text(1335)),
+    ("consent-card-vault-off", Text(1336)),
+    ("consent-card-vault-show", Text(1337)),
+    ("consent-card-vault-unreadable", Text(1338)),
+    ("consent-card-who-outside", Text(1339)),
+    ("consent-card-who-outside-app", Text(1340)),
+    ("consent-card-who-unverified", Text(1341)),
+    ("consent-card-who-verified", Text(1342)),
+    ("consent-card-word-master", Text(1343)),
+    ("consent-card-word-off", Text(1344)),
+    ("consent-card-word-on", Text(1345)),
+    ("consent-card-word-worker", Text(1346)),
+    ("consent-change", Text(1347)),
+    ("consent-change-cancel", Text(1348)),
+    ("consent-change-placeholder", Text(1349)),
+    ("consent-change-send", Text(1350)),
+    ("consent-cost-apply", Text(1351)),
+    ("consent-cost-profile", Text(1352)),
+    ("consent-cost-undo", Text(1353)),
+    ("consent-decided-allowed", Text(1354)),
+    ("consent-decided-allowed-always", Text(1355)),
+    ("consent-decided-allowed-once", Text(1356)),
+    ("consent-decided-denied", Text(1357)),
+    ("consent-deny", Text(1358)),
+    ("consent-install-backup", Text(1359)),
+    ("consent-install-files", Text(1360)),
+    ("consent-install-none-kept", Text(1361)),
+    ("consent-install-part-also", Text(1362)),
+    ("consent-install-part-counts", Text(1363)),
+    ("consent-install-part-create", Text(1364)),
+    ("consent-install-part-failed", Text(1365)),
+    ("consent-install-part-field", Text(1366)),
+    ("consent-install-part-hash", Text(1367)),
+    ("consent-install-part-remove", Text(1368)),
+    ("consent-install-part-restore", Text(1369)),
+    ("consent-install-part-title", Text(1370)),
+    ("consent-install-part-update", Text(1371)),
+    ("consent-install-sidecar", Text(1372)),
+    ("consent-install-stale-parts", Text(1373)),
+    ("consent-install-stale-request", Text(1374)),
+    ("consent-machine-add", Text(1375)),
+    ("consent-machine-address-list", Text(1376)),
+    ("consent-machine-addresses", Text(1377)),
+    ("consent-machine-admin", Text(1378)),
+    ("consent-machine-admin-refused", Text(1379)),
+    ("consent-machine-import", Text(1380)),
+    ("consent-machine-key-file", Text(1381)),
+    ("consent-machine-named", Text(1382)),
+    ("consent-machine-need-none", Text(1383)),
+    ("consent-machine-need-password", Text(1384)),
+    ("consent-machine-need-refused", Text(1385)),
+    ("consent-machine-need-root", Text(1386)),
+    ("consent-machine-password-label", Text(1387)),
+    ("consent-machine-password-needed", Text(1388)),
+    ("consent-machine-password-placeholder", Text(1389)),
+    ("consent-machine-remove", Text(1390)),
+    ("consent-machine-step", Text(1391)),
+    ("consent-machine-vault-stop", Text(1392)),
+    ("consent-machine-vault-use", Text(1393)),
+    ("consent-machine-vault-using", Text(1394)),
+    ("consent-model-download", Text(1395)),
+    ("consent-network-cluster", Text(1396)),
+    ("consent-network-drops", Text(1397)),
+    ("consent-network-drops-in", Text(1398)),
+    ("consent-network-phone", Text(1399)),
+    ("consent-network-switch", Text(1400)),
+    ("consent-notch-allow", Text(1401)),
+    ("consent-notch-allow-detail", Text(1402)),
+    ("consent-notch-allow-once", Text(1403)),
+    ("consent-notch-allowed", Text(1404)),
+    ("consent-notch-always", Text(1405)),
+    ("consent-notch-always-detail", Text(1406)),
+    ("consent-notch-change", Text(1407)),
+    ("consent-notch-changed", Text(1408)),
+    ("consent-notch-denied", Text(1409)),
+    ("consent-notch-deny", Text(1410)),
+    ("consent-notch-deny-detail", Text(1411)),
+    ("consent-notch-later", Text(1412)),
+    ("consent-notch-open", Text(1413)),
+    ("consent-notch-open-form", Text(1414)),
+    ("consent-notch-permission-needed", Text(1415)),
+    ("consent-notch-wants-to-use", Text(1416)),
+    ("consent-pair", Text(1417)),
+    ("consent-secret-request", Text(1418)),
+    ("consent-setting-change", Text(1419)),
+    ("consent-stop-and-take-over", Text(1420)),
+    ("consent-stop-anyway", Text(1421)),
+    ("consent-tray-change", Text(1422)),
+    ("consent-update-back", Text(1423)),
+    ("consent-update-machine", Text(1424)),
+    ("consent-update-notchling", Text(1425)),
+    ("consent-update-running", Text(1426)),
+    ("consent-update-tool", Text(1427)),
+    ("consent-update-tool-latest", Text(1428)),
+    ("consent-update-worker-tool", Text(1429)),
+    ("cost-report-cache", Text(1430)),
+    ("cost-report-compare-after", Text(1431)),
+    ("cost-report-compare-before", Text(1432)),
+    ("cost-report-compare-change", Text(1433)),
+    ("cost-report-compare-heading", Text(1434)),
+    ("cost-report-compare-nodata", Text(1435)),
+    ("cost-report-compare-side", Text(1436)),
+    ("cost-report-compare-unpriced", Text(1437)),
+    ("cost-report-ev-cold-resumes", Text(1438)),
+    ("cost-report-ev-long-runs", Text(1439)),
+    ("cost-report-ev-main-effort", Text(1440)),
+    ("cost-report-ev-many-builders", Text(1441)),
+    ("cost-report-ev-model-switches", Text(1442)),
+    ("cost-report-ev-premium-subagents", Text(1443)),
+    ("cost-report-ev-repeated-reviews", Text(1444)),
+    ("cost-report-findings-heading", Text(1445)),
+    ("cost-report-guard-heading", Text(1446)),
+    ("cost-report-guard-name-cap", Text(1447)),
+    ("cost-report-guard-name-model", Text(1448)),
+    ("cost-report-guard-name-poll", Text(1449)),
+    ("cost-report-guard-name-read", Text(1450)),
+    ("cost-report-guard-name-review", Text(1451)),
+    ("cost-report-guard-name-size", Text(1452)),
+    ("cost-report-guard-name-tree", Text(1453)),
+    ("cost-report-guard-rule", Text(1454)),
+    ("cost-report-guard-total", Text(1455)),
+    ("cost-report-hour-cache", Text(1456)),
+    ("cost-report-label-api-equivalent", Text(1457)),
+    ("cost-report-label-estimate", Text(1458)),
+    ("cost-report-name-cold-resumes", Text(1459)),
+    ("cost-report-name-long-runs", Text(1460)),
+    ("cost-report-name-main-effort", Text(1461)),
+    ("cost-report-name-many-builders", Text(1462)),
+    ("cost-report-name-model-switches", Text(1463)),
+    ("cost-report-name-premium-subagents", Text(1464)),
+    ("cost-report-name-repeated-reviews", Text(1465)),
+    ("cost-report-none", Text(1466)),
+    ("cost-report-notworth-already", Text(1467)),
+    ("cost-report-notworth-builders", Text(1468)),
+    ("cost-report-notworth-heading", Text(1469)),
+    ("cost-report-notworth-long", Text(1470)),
+    ("cost-report-notworth-reviews", Text(1471)),
+    ("cost-report-notworth-saving", Text(1472)),
+    ("cost-report-partial", Text(1473)),
+    ("cost-report-saving", Text(1474)),
+    ("cost-report-saving-subscription", Text(1475)),
+    ("cost-report-saving-unknown", Text(1476)),
+    ("cost-report-share-main", Text(1477)),
+    ("cost-report-share-model", Text(1478)),
+    ("cost-report-share-model-unpriced", Text(1479)),
+    ("cost-report-share-sub", Text(1480)),
+    ("cost-report-shares-heading", Text(1481)),
+    ("cost-report-spend", Text(1482)),
+    ("cost-report-spend-unknown", Text(1483)),
+    ("cost-report-title", Text(1484)),
+    ("cost-report-tokens", Text(1485)),
+    ("cost-report-unknown", Text(1486)),
+    ("cost-report-unknown-agent-type", Text(1487)),
+    ("cost-report-unknown-cache-ttl", Text(1488)),
+    ("cost-report-unknown-effort", Text(1489)),
+    ("cost-report-unknown-heading", Text(1490)),
+    ("cost-report-unknown-price", Text(1491)),
+    ("cost-report-unpriced", Text(1492)),
+    ("cost-report-verdict-not", Text(1493)),
+    ("cost-report-verdict-pays", Text(1494)),
+    ("cost-report-who-main", Text(1495)),
+    ("cost-report-who-sub", Text(1496)),
+    ("costs-apply", Text(1497)),
+    ("costs-below-floor", Text(1498)),
+    ("costs-cache-agy", Text(1499)),
+    ("costs-cache-claude", Text(1500)),
+    ("costs-cache-codex", Text(1501)),
+    ("costs-cache-default", Text(1502)),
+    ("costs-cache-footer", Text(1503)),
+    ("costs-cache-from-settings", Text(1504)),
+    ("costs-cache-provider-note", Text(1505)),
+    ("costs-cache-section-title", Text(1506)),
+    ("costs-cell-no-model", Text(1507)),
+    ("costs-cell-not-set", Text(1508)),
+    ("costs-cell-own", Text(1509)),
+    ("costs-change-edit", Text(1510)),
+    ("costs-change-in-step", Text(1511)),
+    ("costs-change-new", Text(1512)),
+    ("costs-change-offer", Text(1513)),
+    ("costs-change-remove", Text(1514)),
+    ("costs-change-replace", Text(1515)),
+    ("costs-change-skip", Text(1516)),
+    ("costs-check-again", Text(1517)),
+    ("costs-check-clean", Text(1518)),
+    ("costs-check-drift", Text(1519)),
+    ("costs-check-empty", Text(1520)),
+    ("costs-check-failed", Text(1521)),
+    ("costs-check-footer", Text(1522)),
+    ("costs-check-install-off", Text(1523)),
+    ("costs-check-keep", Text(1524)),
+    ("costs-check-loading", Text(1525)),
+    ("costs-check-restore", Text(1526)),
+    ("costs-check-title", Text(1527)),
+    ("costs-check-working", Text(1528)),
+    ("costs-coming-later", Text(1529)),
+    ("costs-diff-hide", Text(1530)),
+    ("costs-diff-more", Text(1531)),
+    ("costs-diff-show", Text(1532)),
+    ("costs-drift-changed-by-tool", Text(1533)),
+    ("costs-drift-edited", Text(1534)),
+    ("costs-drift-in-step", Text(1535)),
+    ("costs-drift-missing", Text(1536)),
+    ("costs-drift-outdated", Text(1537)),
+    ("costs-drift-returned", Text(1538)),
+    ("costs-drift-skipped", Text(1539)),
+    ("costs-drift-yours", Text(1540)),
+    ("costs-explain-codex-config", Text(1541)),
+    ("costs-explain-orchestrator-new", Text(1542)),
+    ("costs-explain-pointer", Text(1543)),
+    ("costs-explain-rules-replaced", Text(1544)),
+    ("costs-fate-kept", Text(1545)),
+    ("costs-fate-moved", Text(1546)),
+    ("costs-fate-regenerated", Text(1547)),
+    ("costs-floor-line", Text(1548)),
+    ("costs-group-in-step", Text(1549)),
+    ("costs-group-nothing", Text(1550)),
+    ("costs-habit-hand-back", Text(1551)),
+    ("costs-habit-output", Text(1552)),
+    ("costs-habit-parallel", Text(1553)),
+    ("costs-habit-read", Text(1554)),
+    ("costs-habit-wait", Text(1555)),
+    ("costs-habits-title", Text(1556)),
+    ("costs-imported-summary", Text(1557)),
+    ("costs-imported-title", Text(1558)),
+    ("costs-joined", Text(1559)),
+    ("costs-keep-warm-note", Text(1560)),
+    ("costs-keep-warm-section", Text(1561)),
+    ("costs-keep-warm-title", Text(1562)),
+    ("costs-key-change", Text(1563)),
+    ("costs-key-unset", Text(1564)),
+    ("costs-loading", Text(1565)),
+    ("costs-note-effort-clamped", Text(1566)),
+    ("costs-note-floor", Text(1567)),
+    ("costs-note-model-missing", Text(1568)),
+    ("costs-note-unchecked", Text(1569)),
+    ("costs-outcome-conflict", Text(1570)),
+    ("costs-outcome-failed", Text(1571)),
+    ("costs-outcome-gone", Text(1572)),
+    ("costs-outcome-removed", Text(1573)),
+    ("costs-outcome-restored", Text(1574)),
+    ("costs-picker-effort", Text(1575)),
+    ("costs-picker-floor", Text(1576)),
+    ("costs-picker-model", Text(1577)),
+    ("costs-picker-reset", Text(1578)),
+    ("costs-picker-title", Text(1579)),
+    ("costs-preset-balanced", Text(1580)),
+    ("costs-preset-custom", Text(1581)),
+    ("costs-preset-custom-note", Text(1582)),
+    ("costs-preset-note", Text(1583)),
+    ("costs-preset-quality", Text(1584)),
+    ("costs-preset-saver", Text(1585)),
+    ("costs-preset-title", Text(1586)),
+    ("costs-read-failed", Text(1587)),
+    ("costs-report-more", Text(1588)),
+    ("costs-report-title", Text(1589)),
+    ("costs-role-code", Text(1590)),
+    ("costs-role-fix", Text(1591)),
+    ("costs-role-hardest", Text(1592)),
+    ("costs-role-image", Text(1593)),
+    ("costs-role-judge", Text(1594)),
+    ("costs-role-read", Text(1595)),
+    ("costs-role-review", Text(1596)),
+    ("costs-roles-footer", Text(1597)),
+    ("costs-roles-title", Text(1598)),
+    ("costs-setup-applying", Text(1599)),
+    ("costs-setup-done", Text(1600)),
+    ("costs-setup-failed-footer", Text(1601)),
+    ("costs-setup-install-off", Text(1602)),
+    ("costs-setup-intro", Text(1603)),
+    ("costs-setup-no-changes", Text(1604)),
+    ("costs-setup-nothing-written", Text(1605)),
+    ("costs-setup-open", Text(1606)),
+    ("costs-setup-reading", Text(1607)),
+    ("costs-setup-sheet-title", Text(1608)),
+    ("costs-setup-title", Text(1609)),
+    ("costs-setup-unreadable", Text(1610)),
+    ("costs-spend-activity", Text(1611)),
+    ("costs-spend-after", Text(1612)),
+    ("costs-spend-before", Text(1613)),
+    ("costs-spend-change", Text(1614)),
+    ("costs-spend-days-since", Text(1615)),
+    ("costs-spend-footer", Text(1616)),
+    ("costs-spend-intro", Text(1617)),
+    ("costs-spend-loading", Text(1618)),
+    ("costs-spend-month", Text(1619)),
+    ("costs-spend-no-price", Text(1620)),
+    ("costs-spend-no-usage", Text(1621)),
+    ("costs-spend-not-applied", Text(1622)),
+    ("costs-spend-per-day", Text(1623)),
+    ("costs-spend-range", Text(1624)),
+    ("costs-spend-title", Text(1625)),
+    ("costs-spend-total", Text(1626)),
+    ("costs-spend-unpriced", Text(1627)),
+    ("costs-spend-week", Text(1628)),
+    ("costs-tab-cache", Text(1629)),
+    ("costs-tab-check", Text(1630)),
+    ("costs-tab-roles", Text(1631)),
+    ("costs-tab-spend", Text(1632)),
+    ("costs-tool-found", Text(1633)),
+    ("costs-tool-missing", Text(1634)),
+    ("costs-tool-off", Text(1635)),
+    ("costs-tool-skipped", Text(1636)),
+    ("costs-tool-unknown-version", Text(1637)),
+    ("costs-ttl-five-minutes", Text(1638)),
+    ("costs-ttl-one-hour", Text(1639)),
+    ("costs-ttl-other", Text(1640)),
+    ("costs-undo", Text(1641)),
+    ("costs-undo-backup-missing", Text(1642)),
+    ("costs-undo-changed-since", Text(1643)),
+    ("costs-undo-kept", Text(1644)),
+    ("costs-undo-never-applied", Text(1645)),
+    ("costs-undo-re-created", Text(1646)),
+    ("costs-undo-title", Text(1647)),
+    ("costs-undone-clean", Text(1648)),
+    ("costs-undone-conflicts", Text(1649)),
+    ("costs-unreadable", Text(1650)),
+    ("costs-why-alias-set", Text(1651)),
+    ("costs-why-changed-since", Text(1652)),
+    ("costs-why-codex-rejects", Text(1653)),
+    ("costs-why-duplicate-id", Text(1654)),
+    ("costs-why-edited", Text(1655)),
+    ("costs-why-for-key", Text(1656)),
+    ("costs-why-kept", Text(1657)),
+    ("costs-why-replacement-skipped", Text(1658)),
+    ("costs-why-toml-layout", Text(1659)),
+    ("costs-written-backup", Text(1660)),
+    ("costs-written-done", Text(1661)),
+    ("costs-written-failed", Text(1662)),
+    ("costs-written-title", Text(1663)),
+    ("inbox-banner-already-ended", Text(1664)),
+    ("inbox-banner-expired-title", Text(1665)),
+    ("inbox-banner-last-call-title", Text(1666)),
+    ("inbox-banner-pulse-body", Text(1667)),
+    ("inbox-banner-stronger-title", Text(1668)),
+    ("inbox-banner-who-alone", Text(1669)),
+    ("inbox-blocking-count", Text(1670)),
+    ("inbox-blocking-hint", Text(1671)),
+    ("inbox-blocking-title", Text(1672)),
+    ("inbox-bots-limit-detail", Text(1673)),
+    ("inbox-bots-limit-title", Text(1674)),
+    ("inbox-bots-tool-other", Text(1675)),
+    ("inbox-bots-unreadable-detail", Text(1676)),
+    ("inbox-bots-unreadable-title", Text(1677)),
+    ("inbox-by-mac", Text(1678)),
+    ("inbox-by-phone", Text(1679)),
+    ("inbox-calm-body", Text(1680)),
+    ("inbox-calm-title", Text(1681)),
+    ("inbox-change-count", Text(1682)),
+    ("inbox-change-hint", Text(1683)),
+    ("inbox-chip-session", Text(1684)),
+    ("inbox-clear", Text(1685)),
+    ("inbox-decided-answered", Text(1686)),
+    ("inbox-decided-cancelled", Text(1687)),
+    ("inbox-decided-continued", Text(1688)),
+    ("inbox-decided-continued-here", Text(1689)),
+    ("inbox-decided-discarded", Text(1690)),
+    ("inbox-decided-done", Text(1691)),
+    ("inbox-decided-expired", Text(1692)),
+    ("inbox-decided-kept", Text(1693)),
+    ("inbox-decided-kept-waiting", Text(1694)),
+    ("inbox-decided-moved", Text(1695)),
+    ("inbox-decided-saved", Text(1696)),
+    ("inbox-decided-sent", Text(1697)),
+    ("inbox-decided-stopped", Text(1698)),
+    ("inbox-decided-taken-back", Text(1699)),
+    ("inbox-decided-waiting", Text(1700)),
+    ("inbox-decided-withdrawn", Text(1701)),
+    ("inbox-empty-didnt-work", Text(1702)),
+    ("inbox-empty-done", Text(1703)),
+    ("inbox-empty-info", Text(1704)),
+    ("inbox-empty-running", Text(1705)),
+    ("inbox-empty-waiting", Text(1706)),
+    ("inbox-keys-hint", Text(1707)),
+    ("inbox-last-answer", Text(1708)),
+    ("inbox-machines-hint", Text(1709)),
+    ("inbox-no-channel", Text(1710)),
+    ("inbox-open-card", Text(1711)),
+    ("inbox-pill-applied", Text(1712)),
+    ("inbox-pill-applying", Text(1713)),
+    ("inbox-pill-ends-in", Text(1714)),
+    ("inbox-pill-failed", Text(1715)),
+    ("inbox-pill-failed-why", Text(1716)),
+    ("inbox-pill-no-end", Text(1717)),
+    ("inbox-pill-sent-back", Text(1718)),
+    ("inbox-pill-withdrawn", Text(1719)),
+    ("inbox-question-answered-in-chat", Text(1720)),
+    ("inbox-question-answered-with", Text(1721)),
+    ("inbox-question-by-main", Text(1722)),
+    ("inbox-question-dismissed", Text(1723)),
+    ("inbox-sent-back-note", Text(1724)),
+    ("inbox-stopped-for", Text(1725)),
+    ("inbox-tab-didnt-work", Text(1726)),
+    ("inbox-tab-done", Text(1727)),
+    ("inbox-tab-info", Text(1728)),
+    ("inbox-tab-running", Text(1729)),
+    ("inbox-tab-waiting", Text(1730)),
+    ("inbox-title", Text(1731)),
+    ("inbox-worker-switch-gone", Text(1732)),
+    ("inbox-worker-switch-title", Text(1733)),
+    ("item-expired", Text(1734)),
+    ("item-withdrawn", Text(1735)),
+    ("language-name", Text(1736)),
+    ("notch-age-days", Text(1737)),
+    ("notch-age-hours", Text(1738)),
+    ("notch-age-minutes", Text(1739)),
+    ("notch-age-now", Text(1740)),
+    ("notch-answer-off", Text(1741)),
+    ("notch-ask-question", Text(1742)),
+    ("notch-asks", Text(1743)),
+    ("notch-backdrop-prompt", Text(1744)),
+    ("notch-backdrop-terminal", Text(1745)),
+    ("notch-backdrop-title", Text(1746)),
+    ("notch-blocking-answered", Text(1747)),
+    ("notch-blocking-button-for", Text(1748)),
+    ("notch-blocking-ends-in", Text(1749)),
+    ("notch-blocking-ends-soon", Text(1750)),
+    ("notch-blocking-expired", Text(1751)),
+    ("notch-blocking-left", Text(1752)),
+    ("notch-blocking-next", Text(1753)),
+    ("notch-blocking-note-kept", Text(1754)),
+    ("notch-blocking-part", Text(1755)),
+    ("notch-blocking-previous", Text(1756)),
+    ("notch-blocking-step", Text(1757)),
+    ("notch-blocking-stepper-label", Text(1758)),
+    ("notch-blocking-stopped", Text(1759)),
+    ("notch-blocking-title", Text(1760)),
+    ("notch-blocking-title-count", Text(1761)),
+    ("notch-blocking-who", Text(1762)),
+    ("notch-claude-asks", Text(1763)),
+    ("notch-detail-sub", Text(1764)),
+    ("notch-empty-completed", Text(1765)),
+    ("notch-empty-input", Text(1766)),
+    ("notch-empty-no-agents", Text(1767)),
+    ("notch-empty-working", Text(1768)),
+    ("notch-exited", Text(1769)),
+    ("notch-host-background", Text(1770)),
+    ("notch-message-needs-you", Text(1771)),
+    ("notch-needs-input", Text(1772)),
+    ("notch-next", Text(1773)),
+    ("notch-no-messages", Text(1774)),
+    ("notch-open", Text(1775)),
+    ("notch-pick-any", Text(1776)),
+    ("notch-question-step", Text(1777)),
+    ("notch-question-tab", Text(1778)),
+    ("notch-read-only", Text(1779)),
+    ("notch-row-host", Text(1780)),
+    ("notch-submit", Text(1781)),
+    ("notch-tab-done", Text(1782)),
+    ("notch-tab-input", Text(1783)),
+    ("notch-tab-working", Text(1784)),
+    ("notch-thinking", Text(1785)),
+    ("notch-type-else", Text(1786)),
+    ("notch-wants-to-use", Text(1787)),
+    ("notch-you", Text(1788)),
+    ("organizations-cancel", Text(1789)),
+    ("organizations-colour-blue", Text(1790)),
+    ("organizations-colour-grey", Text(1791)),
+    ("organizations-colour-lime", Text(1792)),
+    ("organizations-colour-orange", Text(1793)),
+    ("organizations-colour-pink", Text(1794)),
+    ("organizations-colour-purple", Text(1795)),
+    ("organizations-colour-red", Text(1796)),
+    ("organizations-colour-teal", Text(1797)),
+    ("organizations-colour-title", Text(1798)),
+    ("organizations-colour-yellow", Text(1799)),
+    ("organizations-count-accounts", Text(1800)),
+    ("organizations-count-machines", Text(1801)),
+    ("organizations-count-secrets", Text(1802)),
+    ("organizations-counts", Text(1803)),
+    ("organizations-create", Text(1804)),
+    ("organizations-delete-confirm", Text(1805)),
+    ("organizations-delete-note", Text(1806)),
+    ("organizations-delete-title", Text(1807)),
+    ("organizations-detached", Text(1808)),
+    ("organizations-error-colour", Text(1809)),
+    ("organizations-error-failed", Text(1810)),
+    ("organizations-error-folder-invalid", Text(1811)),
+    ("organizations-error-folder-taken", Text(1812)),
+    ("organizations-error-gone", Text(1813)),
+    ("organizations-error-name-empty", Text(1814)),
+    ("organizations-error-name-taken", Text(1815)),
+    ("organizations-error-name-too-long", Text(1816)),
+    ("organizations-error-not-empty", Text(1817)),
+    ("organizations-error-personal", Text(1818)),
+    ("organizations-folders-add", Text(1819)),
+    ("organizations-folders-checking", Text(1820)),
+    ("organizations-folders-contains", Text(1821)),
+    ("organizations-folders-empty", Text(1822)),
+    ("organizations-folders-inside", Text(1823)),
+    ("organizations-folders-line", Text(1824)),
+    ("organizations-folders-moved", Text(1825)),
+    ("organizations-folders-moved-more", Text(1826)),
+    ("organizations-folders-moved-none", Text(1827)),
+    ("organizations-folders-moved-row", Text(1828)),
+    ("organizations-folders-none", Text(1829)),
+    ("organizations-folders-note", Text(1830)),
+    ("organizations-folders-placeholder", Text(1831)),
+    ("organizations-folders-title", Text(1832)),
+    ("organizations-intro", Text(1833)),
+    ("organizations-loading", Text(1834)),
+    ("organizations-menu-colour", Text(1835)),
+    ("organizations-menu-delete", Text(1836)),
+    ("organizations-menu-folders", Text(1837)),
+    ("organizations-menu-rename", Text(1838)),
+    ("organizations-name-placeholder", Text(1839)),
+    ("organizations-new", Text(1840)),
+    ("organizations-new-title", Text(1841)),
+    ("organizations-only-personal", Text(1842)),
+    ("organizations-page", Text(1843)),
+    ("organizations-read-failed", Text(1844)),
+    ("organizations-save", Text(1845)),
+    ("organizations-section", Text(1846)),
+    ("organizations-unreadable", Text(1847)),
+    ("search-chip-days", Text(1848)),
+    ("search-chip-month", Text(1849)),
+    ("search-chip-not-searched", Text(1850)),
+    ("search-chip-today", Text(1851)),
+    ("search-chip-unknown", Text(1852)),
+    ("search-facet-account", Text(1853)),
+    ("search-facet-kind", Text(1854)),
+    ("search-facet-owner", Text(1855)),
+    ("search-facet-project", Text(1856)),
+    ("search-facet-section", Text(1857)),
+    ("search-facet-state", Text(1858)),
+    ("search-facet-tool", Text(1859)),
+    ("search-group-pages", Text(1860)),
+    ("search-group-sessions", Text(1861)),
+    ("search-group-vault", Text(1862)),
+    ("search-meaning-progress", Text(1863)),
+    ("search-month-april", Text(1864)),
+    ("search-month-august", Text(1865)),
+    ("search-month-december", Text(1866)),
+    ("search-month-february", Text(1867)),
+    ("search-month-january", Text(1868)),
+    ("search-month-july", Text(1869)),
+    ("search-month-june", Text(1870)),
+    ("search-month-march", Text(1871)),
+    ("search-month-may", Text(1872)),
+    ("search-month-november", Text(1873)),
+    ("search-month-october", Text(1874)),
+    ("search-month-september", Text(1875)),
+    ("search-related", Text(1876)),
+    ("search-tool-agy", Text(1877)),
+    ("search-tool-claude", Text(1878)),
+    ("search-tool-codex", Text(1879)),
+    ("settings-act-on-sessions", Text(1880)),
+    ("settings-activity-check-button", Text(1881)),
+    ("settings-activity-check-differs", Text(1882)),
+    ("settings-activity-check-gone", Text(1883)),
+    ("settings-activity-check-matches", Text(1884)),
+    ("settings-activity-check-no-entry", Text(1885)),
+    ("settings-activity-check-running", Text(1886)),
+    ("settings-activity-check-unsealed", Text(1887)),
+    ("settings-activity-chip", Text(1888)),
+    ("settings-activity-detail-event", Text(1889)),
+    ("settings-activity-detail-outcome", Text(1890)),
+    ("settings-activity-empty", Text(1891)),
+    ("settings-activity-from-agent", Text(1892)),
+    ("settings-activity-from-agent-as", Text(1893)),
+    ("settings-activity-from-phone", Text(1894)),
+    ("settings-activity-in-session", Text(1895)),
+    ("settings-activity-kind-account-switch", Text(1896)),
+    ("settings-activity-kind-acted", Text(1897)),
+    ("settings-activity-kind-agents", Text(1898)),
+    ("settings-activity-kind-failed", Text(1899)),
+    ("settings-activity-kind-inbox", Text(1900)),
+    ("settings-activity-kind-refused", Text(1901)),
+    ("settings-activity-kind-setting", Text(1902)),
+    ("settings-activity-line", Text(1903)),
+    ("settings-activity-line-detail", Text(1904)),
+    ("settings-activity-loading", Text(1905)),
+    ("settings-activity-month-apr", Text(1906)),
+    ("settings-activity-month-aug", Text(1907)),
+    ("settings-activity-month-dec", Text(1908)),
+    ("settings-activity-month-feb", Text(1909)),
+    ("settings-activity-month-jan", Text(1910)),
+    ("settings-activity-month-jul", Text(1911)),
+    ("settings-activity-month-jun", Text(1912)),
+    ("settings-activity-month-mar", Text(1913)),
+    ("settings-activity-month-may", Text(1914)),
+    ("settings-activity-month-nov", Text(1915)),
+    ("settings-activity-month-oct", Text(1916)),
+    ("settings-activity-month-sep", Text(1917)),
+    ("settings-activity-no-match", Text(1918)),
+    ("settings-activity-not-verified", Text(1919)),
+    ("settings-activity-refresh", Text(1920)),
+    ("settings-activity-refreshing", Text(1921)),
+    ("settings-activity-search", Text(1922)),
+    ("settings-activity-showing", Text(1923)),
+    ("settings-activity-spooled", Text(1924)),
+    ("settings-activity-time-am", Text(1925)),
+    ("settings-activity-time-date", Text(1926)),
+    ("settings-activity-time-date-year", Text(1927)),
+    ("settings-activity-time-pm", Text(1928)),
+    ("settings-activity-truncated", Text(1929)),
+    ("settings-answer-from-notch", Text(1930)),
+    ("settings-antigravity-channel", Text(1931)),
+    ("settings-antigravity-channel-acp", Text(1932)),
+    ("settings-antigravity-channel-app", Text(1933)),
+    ("settings-antigravity-channel-remote", Text(1934)),
+    ("settings-antigravity-channel-sidecar", Text(1935)),
+    ("settings-antigravity-limit-mode", Text(1936)),
+    ("settings-antigravity-limit-mode-notify", Text(1937)),
+    ("settings-antigravity-limit-mode-notify-and-switch", Text(1938)),
+    ("settings-antigravity-limit-mode-off", Text(1939)),
+    ("settings-antigravity-remote-in", Text(1940)),
+    ("settings-antigravity-remote-in-browser", Text(1941)),
+    ("settings-antigravity-remote-in-panel", Text(1942)),
+    ("settings-antigravity-sidecar", Text(1943)),
+    ("settings-appearance", Text(1944)),
+    ("settings-appearance-dark", Text(1945)),
+    ("settings-appearance-light", Text(1946)),
+    ("settings-appearance-system", Text(1947)),
+    ("settings-attention-denied", Text(1948)),
+    ("settings-attention-footer", Text(1949)),
+    ("settings-attention-footer-no-notch", Text(1950)),
+    ("settings-attention-level", Text(1951)),
+    ("settings-attention-level-calm", Text(1952)),
+    ("settings-attention-level-normal", Text(1953)),
+    ("settings-attention-level-urgent", Text(1954)),
+    ("settings-attention-open-settings", Text(1955)),
+    ("settings-attention-play", Text(1956)),
+    ("settings-attention-sound", Text(1957)),
+    ("settings-capabilities-footer", Text(1958)),
+    ("settings-capabilities-title", Text(1959)),
+    ("settings-capability-fallback", Text(1960)),
+    ("settings-capability-gap", Text(1961)),
+    ("settings-capability-not-applicable", Text(1962)),
+    ("settings-chat-history", Text(1963)),
+    ("settings-chat-history-v16mb", Text(1964)),
+    ("settings-chat-history-v2mb", Text(1965)),
+    ("settings-chat-history-v4mb", Text(1966)),
+    ("settings-chat-history-v8mb", Text(1967)),
+    ("settings-check-for-updates", Text(1968)),
+    ("settings-chrome-title", Text(1969)),
+    ("settings-claude-use-chrome", Text(1970)),
+    ("settings-claude-use-chrome-note", Text(1971)),
+    ("settings-client-cancel", Text(1972)),
+    ("settings-client-cant-tell", Text(1973)),
+    ("settings-client-check-again", Text(1974)),
+    ("settings-client-checking", Text(1975)),
+    ("settings-client-found", Text(1976)),
+    ("settings-client-found-by", Text(1977)),
+    ("settings-client-install-first", Text(1978)),
+    ("settings-client-looking", Text(1979)),
+    ("settings-client-not-checked", Text(1980)),
+    ("settings-client-not-found", Text(1981)),
+    ("settings-client-not-installed", Text(1982)),
+    ("settings-client-not-running", Text(1983)),
+    ("settings-client-title", Text(1984)),
+    ("settings-client-update", Text(1985)),
+    ("settings-client-version-unknown", Text(1986)),
+    ("settings-cluster-failover", Text(1987)),
+    ("settings-cluster-failover-unavailable", Text(1988)),
+    ("settings-codex-limit-mode", Text(1989)),
+    ("settings-codex-limit-mode-notify", Text(1990)),
+    ("settings-codex-limit-mode-notify-and-switch", Text(1991)),
+    ("settings-codex-limit-mode-off", Text(1992)),
+    ("settings-codex-network", Text(1993)),
+    ("settings-continue-after-sleep", Text(1994)),
+    ("settings-footer-account-limit", Text(1995)),
+    ("settings-footer-antigravity", Text(1996)),
+    ("settings-footer-chat", Text(1997)),
+    ("settings-footer-daemon", Text(1998)),
+    ("settings-footer-keep-mac-awake", Text(1999)),
+    ("settings-footer-search", Text(2000)),
+    ("settings-hide-notch", Text(2001)),
+    ("settings-hook-artifact-read", Text(2002)),
+    ("settings-hook-artifact-read-failed", Text(2003)),
+    ("settings-hook-artifact-saved", Text(2004)),
+    ("settings-hook-ask-user-question", Text(2005)),
+    ("settings-hook-fence", Text(2006)),
+    ("settings-hook-guard-start", Text(2007)),
+    ("settings-hook-guard-stop", Text(2008)),
+    ("settings-hook-guard-tools", Text(2009)),
+    ("settings-hook-installed", Text(2010)),
+    ("settings-hook-missing", Text(2011)),
+    ("settings-hook-not-managed", Text(2012)),
+    ("settings-hook-permission-request", Text(2013)),
+    ("settings-hook-swift", Text(2014)),
+    ("settings-hooks", Text(2015)),
+    ("settings-hooks-checking", Text(2016)),
+    ("settings-hooks-footer", Text(2017)),
+    ("settings-hooks-other", Text(2018)),
+    ("settings-hooks-pass-note", Text(2019)),
+    ("settings-hooks-refused-broken-link", Text(2020)),
+    ("settings-hooks-refused-event-not-list", Text(2021)),
+    ("settings-hooks-refused-hooks-not-object", Text(2022)),
+    ("settings-hooks-refused-invalid-json", Text(2023)),
+    ("settings-hooks-refused-not-object", Text(2024)),
+    ("settings-hooks-refused-not-regular", Text(2025)),
+    ("settings-hooks-refused-not-utf8", Text(2026)),
+    ("settings-hooks-refused-read-only", Text(2027)),
+    ("settings-hooks-refused-too-big", Text(2028)),
+    ("settings-hooks-refused-twice", Text(2029)),
+    ("settings-hooks-refused-unreadable", Text(2030)),
+    ("settings-how-commands", Text(2031)),
+    ("settings-how-models", Text(2032)),
+    ("settings-how-override", Text(2033)),
+    ("settings-how-skills", Text(2034)),
+    ("settings-how-title", Text(2035)),
+    ("settings-install-hooks-and-skills", Text(2036)),
+    ("settings-keep-display-on", Text(2037)),
+    ("settings-keep-finished-sessions", Text(2038)),
+    ("settings-keep-finished-sessions-v1d", Text(2039)),
+    ("settings-keep-finished-sessions-v30d", Text(2040)),
+    ("settings-keep-finished-sessions-v7d", Text(2041)),
+    ("settings-keep-pages", Text(2042)),
+    ("settings-limit-mode", Text(2043)),
+    ("settings-limit-mode-notify", Text(2044)),
+    ("settings-limit-mode-notify-and-switch", Text(2045)),
+    ("settings-limit-mode-off", Text(2046)),
+    ("settings-limit-switch-at", Text(2047)),
+    ("settings-logins-and-lanes", Text(2048)),
+    ("settings-machines-for-agents", Text(2049)),
+    ("settings-maintainer-bots", Text(2050)),
+    ("settings-mode", Text(2051)),
+    ("settings-mode-off", Text(2052)),
+    ("settings-mode-on", Text(2053)),
+    ("settings-mode-while-working", Text(2054)),
+    ("settings-model-accent-helper", Text(2055)),
+    ("settings-model-accent-helper-about", Text(2056)),
+    ("settings-model-cancel", Text(2057)),
+    ("settings-model-download", Text(2058)),
+    ("settings-model-downloading", Text(2059)),
+    ("settings-model-effort", Text(2060)),
+    ("settings-model-failed", Text(2061)),
+    ("settings-model-gemma", Text(2062)),
+    ("settings-model-hosts", Text(2063)),
+    ("settings-model-large", Text(2064)),
+    ("settings-model-large-about", Text(2065)),
+    ("settings-model-no-pick", Text(2066)),
+    ("settings-model-none", Text(2067)),
+    ("settings-model-ready", Text(2068)),
+    ("settings-model-recommended", Text(2069)),
+    ("settings-model-remove", Text(2070)),
+    ("settings-model-source-built-in", Text(2071)),
+    ("settings-model-source-live", Text(2072)),
+    ("settings-model-source-override", Text(2073)),
+    ("settings-model-standard", Text(2074)),
+    ("settings-model-standard-about", Text(2075)),
+    ("settings-model-unchecked", Text(2076)),
+    ("settings-models-checking", Text(2077)),
+    ("settings-models-detached", Text(2078)),
+    ("settings-models-footer", Text(2079)),
+    ("settings-models-refresh", Text(2080)),
+    ("settings-models-refresh-efforts", Text(2081)),
+    ("settings-models-refresh-failed", Text(2082)),
+    ("settings-models-refresh-footer", Text(2083)),
+    ("settings-models-refresh-gone", Text(2084)),
+    ("settings-models-refresh-new", Text(2085)),
+    ("settings-models-refresh-picks", Text(2086)),
+    ("settings-models-refresh-unpriced", Text(2087)),
+    ("settings-models-refresh-unread", Text(2088)),
+    ("settings-models-refreshed", Text(2089)),
+    ("settings-models-refreshed-none", Text(2090)),
+    ("settings-models-refreshing", Text(2091)),
+    ("settings-models-title", Text(2092)),
+    ("settings-notch-width", Text(2093)),
+    ("settings-notch-width-large", Text(2094)),
+    ("settings-notch-width-medium", Text(2095)),
+    ("settings-notch-width-small", Text(2096)),
+    ("settings-override-failed", Text(2097)),
+    ("settings-override-footer", Text(2098)),
+    ("settings-override-found", Text(2099)),
+    ("settings-override-missing", Text(2100)),
+    ("settings-override-open", Text(2101)),
+    ("settings-override-reload", Text(2102)),
+    ("settings-override-title", Text(2103)),
+    ("settings-override-unreadable", Text(2104)),
+    ("settings-page-activity", Text(2105)),
+    ("settings-page-agents", Text(2106)),
+    ("settings-page-costs", Text(2107)),
+    ("settings-page-general", Text(2108)),
+    ("settings-page-skills", Text(2109)),
+    ("settings-phone-bridge", Text(2110)),
+    ("settings-reply-from-notch", Text(2111)),
+    ("settings-reply-unreadable", Text(2112)),
+    ("settings-role-review", Text(2113)),
+    ("settings-role-review-final", Text(2114)),
+    ("settings-role-review-secrets", Text(2115)),
+    ("settings-role-spec-check", Text(2116)),
+    ("settings-search-categories", Text(2117)),
+    ("settings-search-category-actions", Text(2118)),
+    ("settings-search-category-inbox", Text(2119)),
+    ("settings-search-category-order", Text(2120)),
+    ("settings-search-category-pages", Text(2121)),
+    ("settings-search-category-sessions", Text(2122)),
+    ("settings-search-category-settings", Text(2123)),
+    ("settings-search-category-vault", Text(2124)),
+    ("settings-search-index-range", Text(2125)),
+    ("settings-search-index-range-all", Text(2126)),
+    ("settings-search-index-range-v14d", Text(2127)),
+    ("settings-search-index-range-v30d", Text(2128)),
+    ("settings-search-shortcut", Text(2129)),
+    ("settings-secret-vault", Text(2130)),
+    ("settings-section-account-limit", Text(2131)),
+    ("settings-section-antigravity", Text(2132)),
+    ("settings-section-attention", Text(2133)),
+    ("settings-section-chat", Text(2134)),
+    ("settings-section-claude-code", Text(2135)),
+    ("settings-section-cluster", Text(2136)),
+    ("settings-section-codex", Text(2137)),
+    ("settings-section-daemon", Text(2138)),
+    ("settings-section-general", Text(2139)),
+    ("settings-section-keep-mac-awake", Text(2140)),
+    ("settings-section-notch", Text(2141)),
+    ("settings-section-search", Text(2142)),
+    ("settings-semantic-indexing", Text(2143)),
+    ("settings-semantic-pause", Text(2144)),
+    ("settings-semantic-resume", Text(2145)),
+    ("settings-semantic-search", Text(2146)),
+    ("settings-semantic-search-about", Text(2147)),
+    ("settings-shortcut-needs-key", Text(2148)),
+    ("settings-shortcut-off", Text(2149)),
+    ("settings-shortcut-record", Text(2150)),
+    ("settings-shortcut-recording", Text(2151)),
+    ("settings-show-in-dock", Text(2152)),
+    ("settings-show-last-reply", Text(2153)),
+    ("settings-show-pet", Text(2154)),
+    ("settings-sidecar-cancel", Text(2155)),
+    ("settings-sidecar-confirm", Text(2156)),
+    ("settings-sidecar-confirm-note", Text(2157)),
+    ("settings-sidecar-done", Text(2158)),
+    ("settings-sidecar-note", Text(2159)),
+    ("settings-sidecar-state-blocked", Text(2160)),
+    ("settings-sidecar-state-checking", Text(2161)),
+    ("settings-sidecar-state-no-app", Text(2162)),
+    ("settings-sidecar-state-off", Text(2163)),
+    ("settings-sidecar-state-on", Text(2164)),
+    ("settings-sidecar-state-partial", Text(2165)),
+    ("settings-sidecar-state-waiting", Text(2166)),
+    ("settings-sidecar-turn-off", Text(2167)),
+    ("settings-sidecar-turn-on", Text(2168)),
+    ("settings-skill-error", Text(2169)),
+    ("settings-skill-installed", Text(2170)),
+    ("settings-skill-left-alone", Text(2171)),
+    ("settings-skill-not-installed", Text(2172)),
+    ("settings-skill-out-of-date", Text(2173)),
+    ("settings-skill-tool-missing", Text(2174)),
+    ("settings-skills-checking", Text(2175)),
+    ("settings-skills-detached", Text(2176)),
+    ("settings-skills-footer", Text(2177)),
+    ("settings-skills-reinstall", Text(2178)),
+    ("settings-skills-reinstalled", Text(2179)),
+    ("settings-skills-reinstalling", Text(2180)),
+    ("settings-skills-switch-off", Text(2181)),
+    ("settings-skills-title", Text(2182)),
+    ("settings-title", Text(2183)),
+    ("settings-tool-antigravity", Text(2184)),
+    ("settings-tool-claude-code", Text(2185)),
+    ("settings-tool-codex", Text(2186)),
+    ("tray-a11y-blocked", Text(2187)),
+    ("tray-a11y-idle", Text(2188)),
+    ("tray-a11y-waiting", Text(2189)),
+    ("tray-a11y-working", Text(2190)),
+    ("tray-blocking-header", Text(2191)),
+    ("tray-blocking-row", Text(2192)),
+    ("tray-blocking-row-alone", Text(2193)),
+    ("tray-open-in-inbox", Text(2194)),
+    ("units-age-days", Text(2195)),
+    ("units-age-hours", Text(2196)),
+    ("units-age-minutes", Text(2197)),
+    ("units-age-now", Text(2198)),
+    ("units-am", Text(2199)),
+    ("units-clock", Text(2200)),
+    ("units-date-full", Text(2201)),
+    ("units-date-short", Text(2202)),
+    ("units-date-year", Text(2203)),
+    ("units-duration-hours", Text(2204)),
+    ("units-duration-minutes", Text(2205)),
+    ("units-duration-seconds", Text(2206)),
+    ("units-hours-ago", Text(2207)),
+    ("units-just-now", Text(2208)),
+    ("units-list-separator", Text(2209)),
+    ("units-millions", Text(2210)),
+    ("units-minutes-ago", Text(2211)),
+    ("units-month-apr", Text(2212)),
+    ("units-month-aug", Text(2213)),
+    ("units-month-dec", Text(2214)),
+    ("units-month-feb", Text(2215)),
+    ("units-month-jan", Text(2216)),
+    ("units-month-jul", Text(2217)),
+    ("units-month-jun", Text(2218)),
+    ("units-month-long-apr", Text(2219)),
+    ("units-month-long-aug", Text(2220)),
+    ("units-month-long-dec", Text(2221)),
+    ("units-month-long-feb", Text(2222)),
+    ("units-month-long-jan", Text(2223)),
+    ("units-month-long-jul", Text(2224)),
+    ("units-month-long-jun", Text(2225)),
+    ("units-month-long-mar", Text(2226)),
+    ("units-month-long-may", Text(2227)),
+    ("units-month-long-nov", Text(2228)),
+    ("units-month-long-oct", Text(2229)),
+    ("units-month-long-sep", Text(2230)),
+    ("units-month-mar", Text(2231)),
+    ("units-month-may", Text(2232)),
+    ("units-month-nov", Text(2233)),
+    ("units-month-oct", Text(2234)),
+    ("units-month-sep", Text(2235)),
+    ("units-pm", Text(2236)),
+    ("units-reset-clock", Text(2237)),
+    ("units-thousands", Text(2238)),
+    ("units-weekday-fri", Text(2239)),
+    ("units-weekday-long-friday", Text(2240)),
+    ("units-weekday-long-monday", Text(2241)),
+    ("units-weekday-long-saturday", Text(2242)),
+    ("units-weekday-long-sunday", Text(2243)),
+    ("units-weekday-long-thursday", Text(2244)),
+    ("units-weekday-long-tuesday", Text(2245)),
+    ("units-weekday-long-wednesday", Text(2246)),
+    ("units-weekday-mon", Text(2247)),
+    ("units-weekday-sat", Text(2248)),
+    ("units-weekday-sun", Text(2249)),
+    ("units-weekday-thu", Text(2250)),
+    ("units-weekday-tue", Text(2251)),
+    ("units-weekday-wed", Text(2252)),
+    ("units-yesterday", Text(2253)),
+    ("update-menu-available", Text(2254)),
+    ("update-open-release", Text(2255)),
 ];
 
 pub(crate) static EN: [Body; COUNT] = [
@@ -14642,9 +14628,7 @@ pub(crate) static EN: [Body; COUNT] = [
     Body::Plain("Bots"),
     Body::Plural(0, &[(Cat::One, &[Part::Lit("1 item waits for you")]), (Cat::Other, &[Part::Int(0), Part::Lit(" items wait for you")])]),
     Body::Parts(&[Part::Str(0), Part::Lit(" findings ("), Part::Str(1), Part::Lit(" high, "), Part::Str(2), Part::Lit(" medium, "), Part::Str(3), Part::Lit(" low). Not reviewed (too large or failed): "), Part::Str(4), Part::Lit(".")]),
-    Body::Plain("Not useful"),
     Body::Plural(0, &[(Cat::One, &[Part::Lit("The Reviewer checked 1 pull request")]), (Cat::Other, &[Part::Lit("The Reviewer checked "), Part::Int(0), Part::Lit(" pull requests")])]),
-    Body::Plain("Useful"),
     Body::Parts(&[Part::Str(0), Part::Lit(" · lane")]),
     Body::Plain("Accounts: add, switch and sign out"),
     Body::Parts(&[Part::Lit("· "), Part::Str(0)]),
@@ -15801,7 +15785,7 @@ pub(crate) static EN: [Body; COUNT] = [
     Body::Parts(&[Part::Lit("For the project "), Part::Str(0)]),
     Body::Parts(&[Part::Lit("Sets the project's GitHub repository to "), Part::Str(0)]),
     Body::Parts(&[Part::Lit("Its folder on this Mac is "), Part::Str(0)]),
-    Body::Parts(&[Part::Lit("Runs on the schedule "), Part::Str(0)]),
+    Body::Parts(&[Part::Lit("Runs on the schedule "), Part::Str(0), Part::Lit(" in the time zone "), Part::Str(1)]),
     Body::Plain("The answers, as the agent chose them"),
     Body::Plain("The command, as the agent wrote it"),
     Body::Plain("The dialog, as the session shows it"),

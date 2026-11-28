@@ -409,7 +409,7 @@ fn migrates_a_schema_11_database() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 14);
+    assert_eq!(version, 15);
     let kept: String = db
         .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
             r.get(0)
@@ -439,6 +439,38 @@ fn open_runs_lists_only_runs_without_an_end() {
 }
 
 #[test]
+fn migrating_from_schema_14_adds_the_priority_table_and_keeps_the_rest() {
+    let db = Connection::open_in_memory().expect("db");
+    store::migrate(&db).expect("migrate");
+    db.execute_batch("DROP TABLE bot_priority; PRAGMA user_version = 14;")
+        .expect("downgrade");
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES ('keep', 'me')",
+        [],
+    )
+    .expect("setting");
+    store::migrate(&db).expect("upgrade");
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .expect("version");
+    assert_eq!(version, 15);
+    let found: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'bot_priority'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("count");
+    assert_eq!(found, 1);
+    let kept: String = db
+        .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
+            r.get(0)
+        })
+        .expect("kept");
+    assert_eq!(kept, "me");
+}
+
+#[test]
 fn migrating_from_schema_13_adds_the_review_tables_and_keeps_the_rest() {
     let db = Connection::open_in_memory().expect("db");
     store::migrate(&db).expect("migrate");
@@ -456,7 +488,7 @@ fn migrating_from_schema_13_adds_the_review_tables_and_keeps_the_rest() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 14);
+    assert_eq!(version, 15);
     for table in [
         "bot_projects",
         "bot_poll",

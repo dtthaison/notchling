@@ -43,14 +43,12 @@ fn propose_needs_project_title_kind_and_a_dedupe_key() {
         "w-0",
         "--why",
         "because",
-        "--bot",
-        "scout",
     ]);
     assert_eq!(op, ops::WORK_PROPOSE);
     assert_eq!(
         args,
         json!({"project": "p", "title": "Fix it", "kind": "fix", "dedupeKey": "k",
-            "parent": "w-0", "why": "because", "bot": "scout"})
+            "parent": "w-0", "why": "because"})
     );
     for missing in ["--project", "--title", "--kind", "--dedupe"] {
         let mut words = vec![
@@ -74,10 +72,10 @@ fn propose_needs_project_title_kind_and_a_dedupe_key() {
 #[test]
 fn tasks_notes_and_reports() {
     assert_eq!(
-        call(&["task", "add", "w-1", "write a test", "--run", "r1"]),
+        call(&["task", "add", "w-1", "write a test"]),
         (
             ops::WORK_TASK_ADD,
-            json!({"id": "w-1", "title": "write a test", "run": "r1"})
+            json!({"id": "w-1", "title": "write a test"})
         )
     );
     assert_eq!(

@@ -48,8 +48,10 @@ pub struct Precision {
     pub not_useful: u32,
 }
 
+const REVIEW_PREFIX: &str = "bot-review:";
+
 pub fn review_key(project: &str, repo: &str, pull: u64, head_sha: &str) -> String {
-    format!("bot-review:{project}:{repo}#{pull}@{head_sha}")
+    format!("{REVIEW_PREFIX}{project}:{repo}#{pull}@{head_sha}")
 }
 
 fn review_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewRow> {
@@ -252,27 +254,14 @@ impl BotStore {
         )?)
     }
 
-    pub fn digest_findings(
-        &self,
-        project: &str,
-        from_ms: i64,
-        to_ms: i64,
-    ) -> Result<u32, StoreError> {
-        let db = self.lock();
-        let total: Option<i64> = db.query_row(
-            "SELECT SUM(total) FROM bot_reviews
-             WHERE project = ?1 AND digested_ms >= ?2 AND digested_ms < ?3",
-            params![project, from_ms, to_ms],
-            |r| r.get(0),
-        )?;
-        Ok(total.unwrap_or(0).max(0) as u32)
-    }
-
     pub fn record_feedback(&self, f: &Feedback) -> Result<bool, StoreError> {
         let db = self.lock();
         let added = db.execute(
-            "INSERT OR IGNORE INTO bot_review_feedback (digest, project, useful, findings, at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO bot_review_feedback (digest, project, useful, findings, at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(digest) DO UPDATE SET
+                 useful = excluded.useful, findings = excluded.findings, at_ms = excluded.at_ms
+             WHERE useful != excluded.useful",
             params![f.digest, f.project, f.useful, f.findings, f.at_ms],
         )?;
         Ok(added > 0)
@@ -283,8 +272,8 @@ impl BotStore {
         let (useful, not_useful): (Option<i64>, Option<i64>) = db.query_row(
             "SELECT SUM(CASE WHEN useful THEN findings ELSE 0 END),
                     SUM(CASE WHEN useful THEN 0 ELSE findings END)
-             FROM bot_review_feedback WHERE project = ?1",
-            params![project],
+             FROM bot_review_feedback WHERE project = ?1 AND substr(digest, 1, ?2) = ?3",
+            params![project, REVIEW_PREFIX.len() as i64, REVIEW_PREFIX],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok(Precision {

@@ -101,10 +101,10 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]` | `bots.level.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling work list [--project <project>] [--state <state>] [--json] [--socket <path>]` | `work.list` (agent) | none | 0 1 2 3 4 |
 | `notchling work show <id> [--json] [--socket <path>]` | `work.get` (agent) | none | 0 1 2 3 4 |
-| `notchling work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--bot <bot>] [--json] [--socket <path>]` | `work.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling work task add <id> <title> [--run <run id>] [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--run <run id>] [--json] [--socket <path>]` | `work.task.add` (agent, acts), `work.task.update` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--json] [--socket <path>]` | `work.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work task add <id> <title> [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]` | `work.task.add` (agent, acts), `work.task.update` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling work note <id> <text> [--json] [--socket <path>]` | `work.note` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling work report <id> pass|issues|blocked [--summary <text>] [--run <run id>] [--json] [--socket <path>]` | `work.report` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work report <id> pass|issues|blocked [--summary <text>] [--json] [--socket <path>]` | `work.report` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling work approve <id> [--json] [--socket <path>]` | `work.approve` (app, acts) | none | 0 1 2 3 4 |
 | `notchling work reject <id> [--json] [--socket <path>]` | `work.reject` (app, acts) | none | 0 1 2 3 4 |
 | `notchling work park <id> [--until <ms>] [--json] [--socket <path>]` | `work.park` (app, acts) | none | 0 1 2 3 4 |

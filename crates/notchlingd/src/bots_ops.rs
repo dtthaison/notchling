@@ -157,16 +157,11 @@ impl BotsOps {
         }
     }
 
-    pub(crate) fn caller_key(&self, caller: &Caller, bot: Option<&str>) -> String {
-        match bot {
-            Some(bot) => format!("bot:{bot}"),
-            None => {
-                let who = self.consent.who(caller);
-                match who.session {
-                    Some(session) if who.verified => format!("session:{session}"),
-                    _ => UNVERIFIED.to_string(),
-                }
-            }
+    pub(crate) fn caller_key(&self, caller: &Caller) -> String {
+        let who = self.consent.who(caller);
+        match who.session {
+            Some(session) if who.verified => format!("session:{session}"),
+            _ => UNVERIFIED.to_string(),
         }
     }
 }

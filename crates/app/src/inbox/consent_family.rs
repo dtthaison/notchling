@@ -471,11 +471,15 @@ pub fn bots_lines(view: &Value) -> Vec<String> {
     } else {
         t::consent::bots_grant(&tools.join(", "), &commands.join(", "), &days)
     });
-    if let Some(schedule) = args
-        .get("schedule")
-        .and_then(|s| s.get("expr").and_then(Value::as_str).or_else(|| s.as_str()))
-    {
-        out.push(t::consent::bots_schedule(&capped(schedule)));
+    if let Some(schedule) = args.get("schedule") {
+        let expr = schedule
+            .get("expr")
+            .and_then(Value::as_str)
+            .or_else(|| schedule.as_str());
+        let zone = schedule.get("tz").and_then(Value::as_str).unwrap_or("UTC");
+        if let Some(expr) = expr {
+            out.push(t::consent::bots_schedule(&capped(expr), &capped(zone)));
+        }
     }
     out
 }

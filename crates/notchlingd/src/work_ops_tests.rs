@@ -22,21 +22,22 @@ fn tasks_need_the_lease_holder_for_an_agent_and_not_for_the_app() {
         "no_lease"
     );
     lease(&r, &id, "run-1");
-    let mut wrong = args.clone();
-    wrong["run"] = json!("run-2");
+    let mut named = args.clone();
+    named["run"] = json!("run-1");
     assert_eq!(
-        reason(r.agent(ops::WORK_TASK_ADD, wrong).unwrap_err()),
+        reason(r.agent(ops::WORK_TASK_ADD, named).unwrap_err()),
         "no_lease"
     );
-    let mut right = args.clone();
-    right["run"] = json!("run-1");
+    r.store.release(&id, "run-1").unwrap();
+    lease(&r, &id, "parent");
+    let right = args.clone();
     let added = r.agent(ops::WORK_TASK_ADD, right).unwrap();
     assert_eq!(added["total"], 1);
     let n = added["task"]["n"].clone();
     let updated = r
         .agent(
             ops::WORK_TASK_UPDATE,
-            json!({"id": id, "task": n, "status": "done", "run": "run-1"}),
+            json!({"id": id, "task": n, "status": "done"}),
         )
         .unwrap();
     assert_eq!(updated["done"], 1);
@@ -44,11 +45,8 @@ fn tasks_need_the_lease_holder_for_an_agent_and_not_for_the_app() {
     r.clock.fetch_add(120_000, Ordering::SeqCst);
     assert_eq!(
         reason(
-            r.agent(
-                ops::WORK_TASK_ADD,
-                json!({"id": id, "title": "late", "run": "run-1"})
-            )
-            .unwrap_err()
+            r.agent(ops::WORK_TASK_ADD, json!({"id": id, "title": "late"}))
+                .unwrap_err()
         ),
         "no_lease"
     );
@@ -144,8 +142,8 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
     let r = rig("report", true);
     r.install("maintainer", "p");
     let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
-    lease(&r, &id, "run-1");
-    let args = json!({"id": id, "outcome": "pass", "summary": "all green", "run": "run-1"});
+    lease(&r, &id, "parent");
+    let args = json!({"id": id, "outcome": "pass", "summary": "all green"});
     r.agent(ops::WORK_REPORT, args).unwrap();
     assert_eq!(
         r.agent(ops::WORK_REPORT, json!({"id": id, "outcome": "pass"}))
@@ -154,16 +152,13 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
         ErrorCode::Forbidden
     );
     assert_eq!(
-        r.agent(
-            ops::WORK_REPORT,
-            json!({"id": id, "outcome": "parked", "run": "run-1"})
-        )
-        .unwrap_err()
-        .code,
+        r.agent(ops::WORK_REPORT, json!({"id": id, "outcome": "parked"}))
+            .unwrap_err()
+            .code,
         ErrorCode::BadRequest
     );
     let got = r.agent(ops::WORK_GET, json!({"id": id})).unwrap();
-    assert_eq!(got["lease"]["holder"], "run-1");
+    assert_eq!(got["lease"]["holder"], "parent");
     assert!(got["notes"]
         .as_array()
         .unwrap()
@@ -330,17 +325,14 @@ fn an_unverified_caller_has_one_bucket_whatever_its_process() {
     first.pid = Some(101);
     let mut second = first.clone();
     second.pid = Some(202);
-    assert_eq!(
-        r.ops.caller_key(&first, None),
-        r.ops.caller_key(&second, None)
-    );
-    assert_eq!(r.ops.caller_key(&first, None), crate::bots_ops::UNVERIFIED);
+    assert_eq!(r.ops.caller_key(&first), r.ops.caller_key(&second));
+    assert_eq!(r.ops.caller_key(&first), crate::bots_ops::UNVERIFIED);
     r.c.who.lock().unwrap().verified = true;
-    assert_eq!(r.ops.caller_key(&first, None), "session:parent");
+    assert_eq!(r.ops.caller_key(&first), "session:parent");
 }
 
 #[test]
-fn a_note_is_signed_by_an_installed_bot_or_the_callers_session_only() {
+fn a_note_is_signed_by_the_callers_session_never_by_a_name_it_sends() {
     let r = rig("signed", true);
     r.install("maintainer", "p");
     let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
@@ -354,7 +346,7 @@ fn a_note_is_signed_by_an_installed_bot_or_the_callers_session_only() {
         json!({"id": id, "text": "y", "bot": "bot:evil\nfake"}),
     )
     .unwrap();
-    assert_eq!(notes_by(&r, &id), vec!["bot:scout", "session:parent"]);
+    assert_eq!(notes_by(&r, &id), vec!["session:parent", "session:parent"]);
 }
 
 #[test]

@@ -178,7 +178,7 @@ fn a_missing_report_still_lists_the_counts() {
 }
 
 #[test]
-fn feedback_is_the_apps_and_counts_the_findings_once() {
+fn feedback_is_the_apps_counts_the_findings_once_and_the_latest_rating_wins() {
     let (r, outputs, _dir) = rig_with_outputs("rv-fb");
     r.install("review-only", "p");
     saved(&r, &outputs, 1, "h1", &findings("a", 3));
@@ -189,18 +189,21 @@ fn feedback_is_the_apps_and_counts_the_findings_once() {
     assert_eq!(first["recorded"], true);
     assert_eq!(first["feedback"], "useful");
     assert_eq!(first["precision"], json!({"useful": 3, "notUseful": 0}));
-    let again = r
+    let again = r.app(ops::BOTS_FEEDBACK, args.clone()).unwrap();
+    assert_eq!(again["recorded"], false);
+    assert_eq!(again["precision"], json!({"useful": 3, "notUseful": 0}));
+    let changed = r
         .app(
             ops::BOTS_FEEDBACK,
             json!({"project": "p", "repo": "o/r", "pull": 1, "head": "h1", "useful": false}),
         )
         .unwrap();
-    assert_eq!(again["recorded"], false);
-    assert_eq!(again["feedback"], "useful");
-    assert_eq!(again["precision"], json!({"useful": 3, "notUseful": 0}));
+    assert_eq!(changed["recorded"], true);
+    assert_eq!(changed["feedback"], "not_useful");
+    assert_eq!(changed["precision"], json!({"useful": 0, "notUseful": 3}));
     let listed = r.agent(ops::BOTS_REVIEWS, json!({"project": "p"})).unwrap();
-    assert_eq!(listed["reviews"][0]["feedback"], "useful");
-    assert_eq!(listed["precision"], json!({"useful": 3, "notUseful": 0}));
+    assert_eq!(listed["reviews"][0]["feedback"], "not_useful");
+    assert_eq!(listed["precision"], json!({"useful": 0, "notUseful": 3}));
 }
 
 #[test]

@@ -387,6 +387,24 @@ impl Dispatcher {
         }
     }
 
+    fn check_limits(&self, tool: &str, now: i64) -> Result<(), Why> {
+        let Some(reading) = self.parts.limits.reading(tool) else {
+            self.notice_unreadable(tool, now);
+            return Err(Why::NoReading);
+        };
+        if !reading.usable {
+            self.notice_unreadable(tool, now);
+            return Err(Why::Unusable);
+        }
+        if reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
+            return Err(Why::FiveHour);
+        }
+        if reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
+            return Err(Why::Weekly);
+        }
+        Ok(())
+    }
+
     fn admit(
         &self,
         instance: &Instance,
@@ -402,19 +420,8 @@ impl Dispatcher {
         if grants.is_empty() {
             return Err(Why::NoGrant);
         }
-        let Some(reading) = self.parts.limits.reading(tool) else {
-            self.notice_unreadable(tool, now);
-            return Err(Why::NoReading);
-        };
-        if !reading.usable {
-            self.notice_unreadable(tool, now);
-            return Err(Why::Unusable);
-        }
-        if reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
-            return Err(Why::FiveHour);
-        }
-        if reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
-            return Err(Why::Weekly);
+        if tool != crate::bots_digest::TOOL {
+            self.check_limits(tool, now)?;
         }
         {
             let inner = self.lock();
@@ -588,323 +595,7 @@ impl Dispatcher {
             }
         }
     }
-
-    fn permitted(&self, instance: &Instance, generation: u64) -> bool {
-        self.parts.switches.bots.is_on()
-            && self.generation.load(Ordering::SeqCst) == generation
-            && !self
-                .parts
-                .store
-                .paused(&instance.bot, &instance.project)
-                .unwrap_or(false)
-    }
-
-    fn abandon(&self, run: &str, items: &[String], now: i64) {
-        for item in items {
-            let _ = self.parts.store.release(item, run);
-        }
-        let _ = self.parts.store.end_run(run, now, Outcome::Interrupted);
-    }
-
-    fn release_items(&self, run: &str, live: &Live) {
-        let held = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for item in held {
-            let _ = self.parts.store.release(&item, run);
-        }
-    }
-
-    fn finished(&self, run_id: &str, outcome: RecipeOutcome) {
-        let Some(live) = self.lock().live.remove(run_id) else {
-            return;
-        };
-        let now = self.parts.clock.now_ms();
-        let ended = match outcome {
-            RecipeOutcome::Pass => Outcome::Pass,
-            RecipeOutcome::Issues => Outcome::Issues,
-            RecipeOutcome::Blocked => Outcome::Blocked,
-            RecipeOutcome::Failed => Outcome::Failed,
-            RecipeOutcome::LimitHit { .. } => Outcome::Parked,
-        };
-        let _ = self.parts.store.end_run(run_id, now, ended);
-        let items = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let RecipeOutcome::LimitHit { resets_at } = outcome {
-            for item in &items {
-                let _ = self.parts.store.apply(
-                    item,
-                    ItemEvent::LimitHit { resets_at },
-                    now,
-                    Some(run_id),
-                );
-            }
-            self.park(&live, items.clone(), run_id, resets_at);
-        }
-        self.release_items(run_id, &live);
-        let step = match outcome {
-            RecipeOutcome::LimitHit { .. } => BotStep::Parked,
-            RecipeOutcome::Failed => BotStep::Failed,
-            _ => BotStep::Ended,
-        };
-        self.log(step, None, 1, Some(run_id));
-    }
-
-    fn park(&self, live: &Live, items: Vec<String>, run_id: &str, resets_at: i64) {
-        let jitter = self
-            .parts
-            .jitter
-            .between(JITTER_LOW_MS, JITTER_HIGH_MS)
-            .clamp(JITTER_LOW_MS, JITTER_HIGH_MS);
-        let mut inner = self.lock();
-        inner.holds.insert(
-            live.trigger.id.clone(),
-            Hold {
-                instance: live.instance.clone(),
-                trigger: live.trigger.clone(),
-                items,
-                release_at: resets_at + jitter,
-                parked_run: run_id.to_string(),
-            },
-        );
-        let fresh = inner
-            .noticed
-            .insert((live.tool.clone(), window_of(resets_at)));
-        let parked = inner.holds.len();
-        drop(inner);
-        if fresh {
-            self.parts
-                .notices
-                .limit_reached(&live.tool, resets_at, parked);
-            self.log(BotStep::Noticed, None, 1, None);
-        }
-    }
-
-    fn release_holds(self: &Arc<Self>, now: i64, generation: u64, report: &mut TickReport) {
-        let due_now: Vec<(String, Hold)> = {
-            let mut inner = self.lock();
-            inner
-                .noticed
-                .retain(|(_, window)| (window + 1) * WINDOW_MS + JITTER_HIGH_MS > now);
-            inner.unreadable.retain(|(_, day)| (day + 1) * DAY_MS > now);
-            let ids: Vec<String> = inner
-                .holds
-                .iter()
-                .filter(|(_, h)| h.release_at <= now)
-                .map(|(id, _)| id.clone())
-                .collect();
-            ids.into_iter()
-                .filter_map(|id| inner.holds.remove(&id).map(|h| (id, h)))
-                .collect()
-        };
-        for (id, hold) in due_now {
-            if !self.still_wanted(&hold) {
-                continue;
-            }
-            if self.is_paused(&hold.instance) || !self.resume(&hold, now, generation, report) {
-                self.lock().holds.insert(id, hold);
-            }
-        }
-    }
-
-    fn is_paused(&self, instance: &Instance) -> bool {
-        self.parts
-            .store
-            .paused(&instance.bot, &instance.project)
-            .unwrap_or(false)
-    }
-
-    fn still_wanted(&self, hold: &Hold) -> bool {
-        let Ok(instances) = self
-            .parts
-            .store
-            .list_instances(Some(&hold.instance.project), None)
-        else {
-            return true;
-        };
-        let level_on = instances
-            .iter()
-            .any(|i| i.bot == hold.instance.bot && i.level != Level::Off);
-        if !level_on {
-            return false;
-        }
-        match self
-            .parts
-            .store
-            .list_triggers(&hold.instance.bot, &hold.instance.project)
-        {
-            Ok(list) => list.iter().any(|t| t.id == hold.trigger.id && t.on),
-            Err(_) => true,
-        }
-    }
-
-    fn resume(
-        self: &Arc<Self>,
-        hold: &Hold,
-        now: i64,
-        generation: u64,
-        report: &mut TickReport,
-    ) -> bool {
-        let Some(recipe) = self.parts.recipes.get(&hold.trigger.recipe) else {
-            return true;
-        };
-        if let Err(why) = self.admit(&hold.instance, &recipe.tool(), &hold.items, now) {
-            report.skip(why);
-            return false;
-        }
-        if !self.permitted(&hold.instance, generation) {
-            return false;
-        }
-        let key = format!("resume:{}", hold.parked_run);
-        let id = format!("run-resume-{}", hold.parked_run);
-        let item = hold.items.first().cloned();
-        let run = self.new_run(id, key, &hold.trigger, item);
-        match self.parts.store.start_run(&run) {
-            Ok(RunStart::Existing(_)) => true,
-            Ok(RunStart::Started(run)) => {
-                for item in &hold.items {
-                    let _ = self
-                        .parts
-                        .store
-                        .apply(item, ItemEvent::LimitReset, now, Some(&run.id));
-                }
-                let started = self.launch(
-                    &hold.instance,
-                    &hold.trigger,
-                    recipe,
-                    run,
-                    hold.items.clone(),
-                    (now, generation),
-                );
-                if started {
-                    report.resumed += 1;
-                } else {
-                    report.skip(Why::Lease);
-                }
-                true
-            }
-            Err(_) => {
-                report.skip(Why::Store);
-                false
-            }
-        }
-    }
-
-    fn beat(&self, now: i64) {
-        let due: Vec<(String, Vec<String>, CancelToken)> = {
-            let mut inner = self.lock();
-            inner
-                .live
-                .iter_mut()
-                .filter(|(_, live)| now - live.last_beat >= BEAT_EVERY_MS)
-                .map(|(run, live)| {
-                    live.last_beat = now;
-                    let held = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    (run.clone(), held, live.cancel.clone())
-                })
-                .collect()
-        };
-        for (run, held, cancel) in due {
-            for item in held {
-                if self
-                    .parts
-                    .store
-                    .heartbeat(&item, &run, now, LEASE_TTL_MS)
-                    .is_err()
-                {
-                    cancel.cancel();
-                }
-            }
-        }
-    }
-
-    pub fn stop_all(&self) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        let stopped: Vec<(String, Live)> = self.lock().live.drain().collect();
-        self.end_stopped(stopped);
-    }
-
-    pub fn stop_project(&self, project: &str) -> usize {
-        let stopped: Vec<(String, Live)> = {
-            let mut inner = self.lock();
-            let ids: Vec<String> = inner
-                .live
-                .iter()
-                .filter(|(_, l)| l.instance.project == project)
-                .map(|(id, _)| id.clone())
-                .collect();
-            ids.into_iter()
-                .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
-                .collect()
-        };
-        let count = stopped.len();
-        self.end_stopped(stopped);
-        count
-    }
-
-    fn end_stopped(&self, stopped: Vec<(String, Live)>) {
-        let now = self.parts.clock.now_ms();
-        for (id, live) in &stopped {
-            live.cancel.cancel();
-            let _ = self.parts.store.end_run(id, now, Outcome::Interrupted);
-            self.release_items(id, live);
-        }
-        if !stopped.is_empty() {
-            self.log(BotStep::Interrupted, None, stopped.len() as u64, None);
-        }
-    }
-
-    pub fn reconcile(&self) {
-        let now = self.parts.clock.now_ms();
-        let mut interrupted = 0u64;
-        if let Ok(open) = self.parts.store.open_runs() {
-            for run in open {
-                if self.lock().live.contains_key(&run.id) {
-                    continue;
-                }
-                if self
-                    .parts
-                    .store
-                    .end_run(&run.id, now, Outcome::Interrupted)
-                    .is_ok()
-                {
-                    interrupted += 1;
-                }
-            }
-        }
-        let mut freed = 0u64;
-        if let Ok(expired) = self.parts.store.expired(now) {
-            for lease in expired {
-                if self.lock().live.contains_key(&lease.holder) {
-                    continue;
-                }
-                if self
-                    .parts
-                    .store
-                    .release(&lease.item, &lease.holder)
-                    .unwrap_or(false)
-                {
-                    let _ = self.parts.store.append_event(&LogEvent {
-                        item: lease.item.clone(),
-                        at: now,
-                        kind: EventKind::LeaseExpired,
-                        from: None,
-                        to: None,
-                        run: Some(lease.holder.clone()),
-                        count: None,
-                    });
-                    freed += 1;
-                }
-            }
-        }
-        if interrupted > 0 {
-            self.log(BotStep::Interrupted, None, interrupted, None);
-        }
-        if freed > 0 {
-            self.log(BotStep::Tick, None, freed, None);
-        }
-    }
 }
 
-impl crate::bots_ports::ProjectStop for Dispatcher {
-    fn stop_project(&self, project: &str) -> usize {
-        Dispatcher::stop_project(self, project)
-    }
-}
+#[path = "bots_dispatch_hold.rs"]
+mod hold;

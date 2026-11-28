@@ -203,6 +203,37 @@ fn install_with_a_schedule_adds_a_cron_trigger_to_the_first_bot() {
 }
 
 #[test]
+fn a_second_install_applies_the_schedule_of_its_card() {
+    let r = rig("install-reschedule", true);
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "review-only", "project": "p"}),
+    )
+    .unwrap();
+    let before = r.store.list_triggers("reviewer", "p").unwrap();
+    let heads = before.iter().find(|t| t.recipe == "review_heads").unwrap();
+    assert!(!matches!(&heads.kind, TriggerKind::Cron { expr, .. } if expr == "0 9 * * *"));
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "review-only", "project": "p", "schedule": {"expr": "0 9 * * *", "tz": "UTC"}}),
+    )
+    .unwrap();
+    let after = r.store.list_triggers("reviewer", "p").unwrap();
+    assert_eq!(after.len(), 2);
+    let slowed = after.iter().find(|t| t.recipe == "review_heads").unwrap();
+    assert_eq!(slowed.id, heads.id);
+    assert!(matches!(&slowed.kind, TriggerKind::Cron { expr, .. } if expr == "0 9 * * *"));
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "review-only", "project": "p"}),
+    )
+    .unwrap();
+    let kept = r.store.list_triggers("reviewer", "p").unwrap();
+    let still = kept.iter().find(|t| t.recipe == "review_heads").unwrap();
+    assert_eq!(still.kind, slowed.kind);
+}
+
+#[test]
 fn propose_stores_the_schedule_as_expr_and_tz() {
     let r = rig("propose-schedule", true);
     let out = r
@@ -684,7 +715,7 @@ fn work_propose_is_always_proposed_and_dedupes_without_spending_the_quota() {
 }
 
 #[test]
-fn work_propose_quota_counts_per_bot_when_one_is_named() {
+fn work_propose_quota_counts_per_session_whatever_bot_is_named() {
     let r = rig("wp-bot", true);
     r.install("maintainer", "p");
     for n in 0..10 {
@@ -694,15 +725,10 @@ fn work_propose_quota_counts_per_bot_when_one_is_named() {
         )
         .unwrap();
     }
-    r.agent(
-        ops::WORK_PROPOSE,
-        json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "other", "bot": "planner"}),
-    )
-    .unwrap();
     let e = r
         .agent(
             ops::WORK_PROPOSE,
-            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "s10", "bot": "scout"}),
+            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "other", "bot": "planner"}),
         )
         .unwrap_err();
     assert_eq!(reason(e), "cap");
@@ -788,6 +814,17 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
         bad_args(json!({"project": "p", "repo": "octo/hello", "root": "relative/p"})),
         ErrorCode::BadRequest
     );
+    for root in [
+        "/work/../etc",
+        "/work/p\nx",
+        &format!("/{}", "x".repeat(1024)),
+    ] {
+        assert_eq!(
+            bad_args(json!({"project": "p", "repo": "octo/hello", "root": root})),
+            ErrorCode::BadRequest,
+            "{root:?}"
+        );
+    }
     assert_eq!(r.store.project_repo("p").unwrap(), None);
     r.app(
         ops::PROJECTS_SET,
@@ -849,4 +886,29 @@ fn a_repository_proposal_needs_a_known_project_and_a_valid_name() {
         )
         .unwrap_err();
     assert_eq!(bad.code, ErrorCode::BadRequest);
+}
+
+#[test]
+fn a_repository_proposal_checks_the_folder_as_the_form_does_and_as_the_card_shows_it() {
+    let r = rig("propose-repository-root", true);
+    r.install("review-only", "p");
+    let long = format!("/{}", "x".repeat(200));
+    for root in ["relative/p", "/work/../etc", "/work/p\nx", long.as_str()] {
+        let e = r
+            .agent(
+                ops::BOTS_PROPOSE,
+                json!({"project": "p", "repo": "octo/hello", "root": root}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest, "{root:?}");
+        assert_eq!(reason(e), "bad_value", "{root:?}");
+    }
+    let short = format!("/{}", "x".repeat(199));
+    let out = r
+        .agent(
+            ops::BOTS_PROPOSE,
+            json!({"project": "p", "repo": "octo/hello", "root": short}),
+        )
+        .unwrap();
+    assert_eq!(out["state"], "waiting", "{out}");
 }
