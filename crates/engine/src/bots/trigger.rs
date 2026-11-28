@@ -207,7 +207,14 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-pub fn civil_to_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, offset_min: i64) -> i64 {
+pub fn civil_to_ms(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    offset_min: i64,
+) -> i64 {
     ((days_from_civil(year, month, day) * 1440 + hour * 60 + minute) - offset_min) * MINUTE_MS
 }
 
@@ -396,10 +403,7 @@ mod tests {
         let t = cron("0 9 * * *", "UTC");
         let after = ms(2026, 11, 29, 9, 0);
         assert_eq!(next_fire(&t, after), Some(ms(2026, 11, 30, 9, 0)));
-        assert_eq!(
-            next_fire(&t, after - 1),
-            Some(ms(2026, 11, 29, 9, 0))
-        );
+        assert_eq!(next_fire(&t, after - 1), Some(ms(2026, 11, 29, 9, 0)));
     }
 
     #[test]
@@ -462,14 +466,26 @@ mod tests {
 
     #[test]
     fn refuses_bad_and_frequent_schedules() {
-        for bad in ["* * * *", "61 * * * *", "0 24 * * *", "0 0 0 * *", "0 0 * 13 *", "x * * * *", "0 */0 * * *"] {
+        for bad in [
+            "* * * *",
+            "61 * * * *",
+            "0 24 * * *",
+            "0 0 0 * *",
+            "0 0 * 13 *",
+            "x * * * *",
+            "0 */0 * * *",
+        ] {
             assert!(
                 matches!(parse_cron(bad), Err(TriggerError::Cron(_))),
                 "{bad}"
             );
         }
         for frequent in ["* * * * *", "*/15 * * * *", "0,30 * * * *"] {
-            assert_eq!(parse_cron(frequent), Err(TriggerError::TooFrequent), "{frequent}");
+            assert_eq!(
+                parse_cron(frequent),
+                Err(TriggerError::TooFrequent),
+                "{frequent}"
+            );
         }
         assert!(parse_cron("0 * * * *").is_ok());
         assert!(matches!(
@@ -553,7 +569,10 @@ mod tests {
     fn paused_trigger_is_idle() {
         let mut t = cron("0 9 * * *", "UTC");
         t.on = false;
-        assert_eq!(due(&t, Some(0), ms(2026, 11, 29, 9, 0), false), Decision::Idle);
+        assert_eq!(
+            due(&t, Some(0), ms(2026, 11, 29, 9, 0), false),
+            Decision::Idle
+        );
     }
 
     #[test]

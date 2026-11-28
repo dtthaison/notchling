@@ -198,10 +198,9 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
     };
     let next = match (state, event) {
         (State::Proposed, Event::Approved) => State::WaitingForYou(Ask::Issue),
-        (
-            State::Proposed | State::WaitingForYou(Ask::Issue) | State::Stuck,
-            Event::QueuedLabel,
-        ) => State::Queued,
+        (State::Proposed | State::WaitingForYou(Ask::Issue) | State::Stuck, Event::QueuedLabel) => {
+            State::Queued
+        }
         (State::Queued, Event::Started) => State::Planning,
         (State::Planning, Event::PlanReady) => State::WaitingForYou(Ask::Plan),
         (State::WaitingForYou(Ask::Plan), Event::PlanApproved) => State::Building,
@@ -353,9 +352,17 @@ mod tests {
                 Event::Question,
                 State::Blocked(Resume::Planning),
             ),
-            (State::Blocked(Resume::Building), Event::Answered, State::Building),
+            (
+                State::Blocked(Resume::Building),
+                Event::Answered,
+                State::Building,
+            ),
             (State::Proposed, Event::Closed, State::Closed),
-            (State::Parked(Resume::Building), Event::Closed, State::Closed),
+            (
+                State::Parked(Resume::Building),
+                Event::Closed,
+                State::Closed,
+            ),
             (State::Building, Event::Stop, State::Stuck),
             (State::Blocked(Resume::Review), Event::Stop, State::Stuck),
         ];
@@ -402,12 +409,21 @@ mod tests {
             (State::WaitingForYou(Ask::Plan), Event::Merged),
             (State::WaitingForYou(Ask::Merge), Event::PlanApproved),
             (State::WaitingForYou(Ask::Issue), Event::PlanApproved),
-            (State::WaitingForYou(Ask::Plan), Event::LimitHit { resets_at: 1 }),
+            (
+                State::WaitingForYou(Ask::Plan),
+                Event::LimitHit { resets_at: 1 },
+            ),
             (State::Parked(Resume::Building), Event::Answered),
-            (State::Parked(Resume::Building), Event::LimitHit { resets_at: 1 }),
+            (
+                State::Parked(Resume::Building),
+                Event::LimitHit { resets_at: 1 },
+            ),
             (State::Parked(Resume::Building), Event::Question),
             (State::Blocked(Resume::Building), Event::LimitReset),
-            (State::Blocked(Resume::Building), Event::LimitHit { resets_at: 1 }),
+            (
+                State::Blocked(Resume::Building),
+                Event::LimitHit { resets_at: 1 },
+            ),
             (State::Stuck, Event::PlanApproved),
             (State::Stuck, Event::Stop),
             (State::Proposed, Event::Stop),
@@ -423,7 +439,12 @@ mod tests {
 
     #[test]
     fn parked_returns_to_where_it_was() {
-        for from in [State::Queued, State::Planning, State::Building, State::Review] {
+        for from in [
+            State::Queued,
+            State::Planning,
+            State::Building,
+            State::Review,
+        ] {
             let parked = transition(from, Event::LimitHit { resets_at: 100 }).expect("park");
             assert!(matches!(parked, State::Parked(_)));
             assert_eq!(transition(parked, Event::LimitReset), Ok(from));
