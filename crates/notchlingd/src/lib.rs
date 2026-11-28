@@ -39,11 +39,15 @@ pub mod ask_wiring;
 pub mod attach;
 pub mod awake_loop;
 pub mod awake_ops;
+pub mod bots_digest;
 pub mod bots_dispatch;
 pub mod bots_loop;
 pub mod bots_ports;
 pub mod bots_real;
 pub mod bots_recipe;
+pub mod bots_review;
+pub mod bots_review_ports;
+pub mod bots_review_real;
 pub mod bridge_backend;
 pub mod bridge_cluster;
 pub mod bridge_machines;
@@ -380,6 +384,8 @@ mod awake_follow_tests;
 mod awake_loop_tests;
 #[cfg(test)]
 mod bots_dispatch_tests;
+#[cfg(test)]
+mod bots_review_tests;
 #[cfg(test)]
 mod bridge_models_tests;
 #[cfg(test)]
