@@ -3,7 +3,7 @@ use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
 
 pub const OWN: [&str; 10] = [
     "--project",
@@ -133,6 +133,13 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
                 args["limit"] = json!(limit);
             }
             Ok(Plan::Call(ops::BOTS_RUNS, args))
+        }
+        ["reviews", project] => {
+            let mut args = json!({"project": project});
+            if let Some(limit) = number(scanned, "limit")? {
+                args["limit"] = json!(limit);
+            }
+            Ok(Plan::Call(ops::BOTS_REVIEWS, args))
         }
         ["templates"] => Ok(Plan::Call(ops::BOTS_TEMPLATES, json!({}))),
         ["stop", "all"] => Ok(Plan::Call(ops::BOTS_STOP, json!({"all": true}))),

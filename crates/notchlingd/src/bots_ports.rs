@@ -68,6 +68,7 @@ pub trait Cards: Send + Sync {
 
 pub trait Notices: Send + Sync {
     fn limit_reached(&self, tool: &str, resets_at: i64, parked: usize);
+    fn unreadable(&self, _tool: &str, _day: i64) {}
 }
 
 pub trait Jitter: Send + Sync {

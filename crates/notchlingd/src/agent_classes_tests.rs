@@ -41,7 +41,7 @@ fn rig() -> (Root, Ops) {
     (Root(root), ops)
 }
 
-const READS: [&str; 60] = [
+const READS: [&str; 61] = [
     ops::MACHINES_LIST,
     ops::MACHINES_CHECK,
     ops::MACHINES_PLAN,
@@ -98,6 +98,7 @@ const READS: [&str; 60] = [
     ops::BOTS_TRIGGERS,
     ops::BOTS_RUNS,
     ops::BOTS_TEMPLATES,
+    ops::BOTS_REVIEWS,
     ops::PROJECTS_LIST,
     ops::PROJECTS_GET,
     ops::WORK_LIST,

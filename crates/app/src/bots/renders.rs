@@ -115,6 +115,19 @@ pub fn raw(which: Shown) -> Raw {
             json!({"events": [{"atMs": NOW_MS - HOUR, "kind": "transitioned",
                                "to": "parked:review", "count": NOW_MS + 2 * HOUR + 5 * MINUTE}]}),
         )],
+        reviews: vec![(
+            "notchling".into(),
+            json!({"reviews": [
+                {"repo": "acme/notchling", "pull": 412, "head": "9f3c2ab41d", "verdict": "changes",
+                 "total": 2, "feedback": null, "findingsCut": false, "findings": [
+                    {"claim": "The retry loop never ends when the daemon is down.",
+                     "severity": "high", "file": "crates/app/src/acting.rs", "line": 88},
+                    {"claim": "The error text is shown without a limit.",
+                     "severity": "low", "file": "crates/app/src/bots/view.rs", "line": 14}]},
+                {"repo": "acme/notchling", "pull": 409, "head": "17aa09c3e2", "verdict": "approve",
+                 "total": 0, "feedback": null, "findings": []}],
+                "precision": {"useful": 5, "notUseful": 2}}),
+        )],
     }
 }
 

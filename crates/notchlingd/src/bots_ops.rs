@@ -2,10 +2,13 @@ use crate::bots_ports::ProjectStop;
 use crate::consent_ops::ConsentOps;
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
+use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::{BotStore, Instance, StoreError};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock};
+
+pub(crate) const UNVERIFIED: &str = "unverified";
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -15,6 +18,7 @@ pub struct BotsOps {
     pub(crate) switch: Arc<SwitchFlag>,
     pub(crate) now: Clock,
     pub(crate) stopper: OnceLock<Arc<dyn ProjectStop>>,
+    pub(crate) outputs: OnceLock<Arc<OutputStore>>,
 }
 
 pub(crate) fn bad(text: &str) -> ApiError {
@@ -60,12 +64,13 @@ pub(crate) fn instance_json(i: &Instance, paused: bool) -> Value {
     })
 }
 
-const READS: [&str; 5] = [
+const READS: [&str; 6] = [
     ops::BOTS_LIST,
     ops::BOTS_GET,
     ops::BOTS_TRIGGERS,
     ops::BOTS_RUNS,
     ops::BOTS_TEMPLATES,
+    ops::BOTS_REVIEWS,
 ];
 const PROJECT_READS: [&str; 2] = [ops::PROJECTS_LIST, ops::PROJECTS_GET];
 const WORK_READS: [&str; 2] = [ops::WORK_LIST, ops::WORK_GET];
@@ -76,8 +81,9 @@ const WORK_ACTS: [&str; 5] = [
     ops::WORK_NOTE,
     ops::WORK_REPORT,
 ];
-const APP_OPS: [&str; 13] = [
+const APP_OPS: [&str; 14] = [
     ops::BOTS_INSTALL,
+    ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
     ops::BOTS_TRIGGER_UPDATE,
     ops::BOTS_TRIGGER_REMOVE,
@@ -105,11 +111,16 @@ impl BotsOps {
             switch,
             now,
             stopper: OnceLock::new(),
+            outputs: OnceLock::new(),
         })
     }
 
     pub fn bind_stopper(&self, stopper: Arc<dyn ProjectStop>) {
         let _ = self.stopper.set(stopper);
+    }
+
+    pub fn bind_outputs(&self, outputs: Arc<OutputStore>) {
+        let _ = self.outputs.set(outputs);
     }
 
     pub(crate) fn now(&self) -> i64 {
@@ -153,7 +164,7 @@ impl BotsOps {
                 let who = self.consent.who(caller);
                 match who.session {
                     Some(session) if who.verified => format!("session:{session}"),
-                    _ => format!("caller:{}", caller.pid.unwrap_or(0)),
+                    _ => UNVERIFIED.to_string(),
                 }
             }
         }
@@ -178,6 +189,8 @@ impl OpGroup for BotsOps {
             ops::BOTS_TRIGGERS => self.triggers(caller, args),
             ops::BOTS_RUNS => self.runs(caller, args),
             ops::BOTS_TEMPLATES => Ok(self.templates()),
+            ops::BOTS_REVIEWS => self.reviews(caller, args),
+            ops::BOTS_FEEDBACK => self.feedback(caller, args),
             ops::BOTS_STOP => self.stop(caller, args),
             ops::BOTS_PROPOSE => self.propose(caller, args),
             ops::BOTS_INSTALL => self.install(caller, args),

@@ -1,6 +1,6 @@
 use super::outputs::{sha_of, NewOutput, OutputError, OutputStore, Trust};
 use super::review::*;
-use super::review_state::{Feedback, Poll, ProjectRepo, ReviewRow};
+use super::review_state::{review_key, Feedback, Poll, ProjectRepo, ReviewRow};
 use super::store::BotStore;
 use super::templates;
 use super::trigger::validate_trigger;
@@ -288,6 +288,44 @@ fn feedback_counts_findings_once_per_digest() {
     let precision = store.precision("p1").unwrap();
     assert_eq!((precision.useful, precision.not_useful), (3, 5));
     assert_eq!(store.precision("other").unwrap().useful, 0);
+}
+
+#[test]
+fn latest_reviews_keep_the_newest_head_of_each_pull_newest_first() {
+    let store = BotStore::in_memory_for_tests();
+    for (pull, head, total) in [(1, "h1", 1), (2, "h2", 2), (1, "h3", 3), (3, "h4", 0)] {
+        store.add_review(&row(pull, head, total)).unwrap();
+    }
+    let heads: Vec<String> = store
+        .latest_reviews("p1", 10)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.head_sha)
+        .collect();
+    assert_eq!(heads, vec!["h4", "h3", "h2"]);
+    assert_eq!(store.latest_reviews("p1", 2).unwrap().len(), 2);
+    assert!(store.latest_reviews("other", 10).unwrap().is_empty());
+    let found = store.review_at("p1", "o/r", 1, "h1").unwrap().unwrap();
+    assert_eq!(found.total, 1);
+    assert_eq!(store.review_at("p1", "o/r", 1, "nope").unwrap(), None);
+}
+
+#[test]
+fn a_review_key_names_the_project_pull_and_head() {
+    assert_eq!(review_key("p1", "o/r", 7, "abc"), "bot-review:p1:o/r#7@abc");
+    let store = BotStore::in_memory_for_tests();
+    let key = review_key("p1", "o/r", 7, "abc");
+    assert_eq!(store.feedback_of(&key).unwrap(), None);
+    store
+        .record_feedback(&Feedback {
+            digest: key.clone(),
+            project: "p1".into(),
+            useful: false,
+            findings: 2,
+            at_ms: 1,
+        })
+        .unwrap();
+    assert_eq!(store.feedback_of(&key).unwrap(), Some(false));
 }
 
 #[test]

@@ -93,6 +93,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot show <bot> --project <project> [--json] [--socket <path>]` | `bots.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot triggers <bot> --project <project> [--json] [--socket <path>]` | `bots.triggers` (agent) | none | 0 1 2 3 4 |
 | `notchling bot runs [<bot>] [--project <project>] [--limit <n>] [--json] [--socket <path>]` | `bots.runs` (agent) | none | 0 1 2 3 4 |
+| `notchling bot reviews <project> [--limit <n>] [--json] [--socket <path>]` | `bots.reviews` (agent) | none | 0 1 2 3 4 |
 | `notchling bot templates [--json] [--socket <path>]` | `bots.templates` (agent) | none | 0 1 2 3 4 |
 | `notchling bot stop --project <project> [--json] | notchling bot stop all [--json] [--socket <path>]` | `bots.stop` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `bots.propose` (agent, acts), `bots.install` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
@@ -170,6 +171,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `organizations.color.set` | Colour an organization | It changes what an agent may see. |
 | `organizations.folders.set` | Set an organization's folders | It changes what an agent may see. |
 | `organizations.delete` | Delete an organization | It changes what an agent may see. |
+| `bots.feedback` | Rate a review's findings | The rating is the user's measure of the reviewer: an agent would mark its own work useful. |
 
 ## Internal
 

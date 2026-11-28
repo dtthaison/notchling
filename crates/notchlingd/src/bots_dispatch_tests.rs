@@ -17,7 +17,7 @@ const WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct Limits {
-    readings: Mutex<HashMap<String, Reading>>,
+    readings: Mutex<HashMap<String, Option<Reading>>>,
     flip: Mutex<Option<Arc<crate::switches::SwitchFlag>>>,
 }
 
@@ -26,7 +26,14 @@ impl Limits {
         self.readings
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(tool.to_string(), reading);
+            .insert(tool.to_string(), Some(reading));
+    }
+
+    fn lose(&self, tool: &str) {
+        self.readings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(tool.to_string(), None);
     }
 }
 
@@ -41,19 +48,31 @@ impl LimitsGate for Limits {
             .unwrap_or_else(|e| e.into_inner())
             .get(tool)
             .copied()
+            .unwrap_or_else(|| Some(Reading::room()))
     }
 }
 
 #[derive(Default)]
-struct Told(Mutex<Vec<(String, i64, usize)>>);
+struct Told(Mutex<Vec<(String, i64, usize)>>, Mutex<Vec<(String, i64)>>);
 
 impl Told {
+    fn unreadable(&self) -> usize {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     fn count(&self) -> usize {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }
 
 impl Notices for Told {
+    fn unreadable(&self, tool: &str, day: i64) {
+        self.1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((tool.to_string(), day));
+    }
+
     fn limit_reached(&self, tool: &str, resets_at: i64, parked: usize) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push((
             tool.to_string(),
@@ -318,6 +337,38 @@ fn limits_over_the_line_skip_and_a_later_tick_fires() {
     assert_eq!(r.dispatcher.tick().fired, 1);
     assert!(r.dispatcher.wait_idle(WAIT));
     assert_eq!(recipe.runs().len(), 1);
+}
+
+#[test]
+fn a_missing_reading_fails_closed_with_one_notice_a_day() {
+    let recipe = FakeRecipe::new("r", vec![]);
+    let r = rig(Recipes::new().with(recipe.clone()));
+    set_up(&r, &[hourly("t1", "r", 0), hourly("t2", "r", 0)]);
+    r.limits.lose("claude");
+    let report = r.dispatcher.tick();
+    assert_eq!(report.fired, 0);
+    assert_eq!(report.skipped(Why::NoReading), 2);
+    assert_eq!(r.told.unreadable(), 1);
+    r.dispatcher.tick();
+    assert_eq!(r.told.unreadable(), 1);
+    assert!(recipe.runs().is_empty());
+    r.limits.set(
+        "claude",
+        Reading {
+            usable: false,
+            five_hour: None,
+            weekly: None,
+        },
+    );
+    r.dispatcher.tick();
+    assert_eq!(r.told.unreadable(), 1);
+    r.clock.set(34 * HOUR);
+    r.limits.lose("claude");
+    r.dispatcher.tick();
+    assert_eq!(r.told.unreadable(), 2);
+    r.limits.set("claude", Reading::room());
+    assert!(r.dispatcher.tick().fired >= 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
 }
 
 #[test]

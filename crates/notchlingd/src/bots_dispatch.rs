@@ -25,6 +25,7 @@ pub const BEAT_EVERY_MS: i64 = 60_000;
 pub const JITTER_LOW_MS: i64 = 60_000;
 pub const JITTER_HIGH_MS: i64 = 600_000;
 pub const WINDOW_MS: i64 = 60_000;
+const DAY_MS: i64 = 86_400_000;
 const MACHINE: &str = "local";
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
@@ -34,12 +35,14 @@ pub enum Why {
     FiveHour,
     Weekly,
     Unusable,
+    NoReading,
     Sessions,
     SessionsInProject,
     Cards,
     Lease,
     Held,
     Overlap,
+    Capped,
     Store,
 }
 
@@ -50,12 +53,14 @@ impl Why {
             Why::FiveHour => BotWhy::FiveHour,
             Why::Weekly => BotWhy::Weekly,
             Why::Unusable => BotWhy::Unusable,
+            Why::NoReading => BotWhy::NoReading,
             Why::Sessions => BotWhy::Sessions,
             Why::SessionsInProject => BotWhy::SessionsInProject,
             Why::Cards => BotWhy::Cards,
             Why::Lease => BotWhy::Lease,
             Why::Held => BotWhy::Held,
             Why::Overlap => BotWhy::Overlap,
+            Why::Capped => BotWhy::Capped,
             Why::Store => BotWhy::Store,
         }
     }
@@ -103,6 +108,7 @@ struct Inner {
     live: HashMap<String, Live>,
     holds: HashMap<String, Hold>,
     noticed: HashSet<(String, i64)>,
+    unreadable: HashSet<(String, i64)>,
     workers: Vec<JoinHandle<()>>,
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
@@ -372,6 +378,15 @@ impl Dispatcher {
         }
     }
 
+    fn notice_unreadable(&self, tool: &str, now: i64) {
+        let day = now.div_euclid(DAY_MS);
+        let fresh = self.lock().unreadable.insert((tool.to_string(), day));
+        if fresh {
+            self.parts.notices.unreadable(tool, day);
+            self.log(BotStep::Noticed, Some(Why::NoReading), 1, None);
+        }
+    }
+
     fn admit(
         &self,
         instance: &Instance,
@@ -387,16 +402,19 @@ impl Dispatcher {
         if grants.is_empty() {
             return Err(Why::NoGrant);
         }
-        if let Some(reading) = self.parts.limits.reading(tool) {
-            if !reading.usable {
-                return Err(Why::Unusable);
-            }
-            if reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
-                return Err(Why::FiveHour);
-            }
-            if reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
-                return Err(Why::Weekly);
-            }
+        let Some(reading) = self.parts.limits.reading(tool) else {
+            self.notice_unreadable(tool, now);
+            return Err(Why::NoReading);
+        };
+        if !reading.usable {
+            self.notice_unreadable(tool, now);
+            return Err(Why::Unusable);
+        }
+        if reading.five_hour.is_some_and(|p| p >= FIVE_HOUR_UNDER) {
+            return Err(Why::FiveHour);
+        }
+        if reading.weekly.is_some_and(|p| p >= WEEKLY_UNDER) {
+            return Err(Why::Weekly);
         }
         {
             let inner = self.lock();
@@ -665,6 +683,7 @@ impl Dispatcher {
             inner
                 .noticed
                 .retain(|(_, window)| (window + 1) * WINDOW_MS + JITTER_HIGH_MS > now);
+            inner.unreadable.retain(|(_, day)| (day + 1) * DAY_MS > now);
             let ids: Vec<String> = inner
                 .holds
                 .iter()

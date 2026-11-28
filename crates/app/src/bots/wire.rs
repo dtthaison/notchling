@@ -2,6 +2,7 @@ use notchling_local_api::ops;
 use serde_json::{json, Value};
 
 use super::model::{parked_ids, Raw, RUNS_SHOWN};
+use super::reviews::{ReviewRow, REVIEWS_SHOWN};
 use crate::acting::Request;
 
 pub fn list_request() -> Request {
@@ -15,6 +16,21 @@ pub fn runs_request(project: &str) -> Request {
     Request {
         op: ops::BOTS_RUNS,
         args: json!({"project": project, "limit": RUNS_SHOWN}),
+    }
+}
+
+pub fn reviews_request(project: &str) -> Request {
+    Request {
+        op: ops::BOTS_REVIEWS,
+        args: json!({"project": project, "limit": REVIEWS_SHOWN}),
+    }
+}
+
+pub fn feedback_request(project: &str, row: &ReviewRow, useful: bool) -> Request {
+    Request {
+        op: ops::BOTS_FEEDBACK,
+        args: json!({"project": project, "repo": row.repo, "pull": row.pull,
+                     "head": row.head, "useful": useful}),
     }
 }
 
@@ -79,6 +95,9 @@ pub fn fetch(read: &dyn Fn(&Request) -> Result<Value, String>) -> Result<Raw, St
     for project in projects_of(&bots) {
         if let Ok(runs) = read(&runs_request(&project)) {
             raw.runs.push((project.clone(), runs));
+        }
+        if let Ok(reviews) = read(&reviews_request(&project)) {
+            raw.reviews.push((project.clone(), reviews));
         }
         let Ok(items) = read(&items_request(&project)) else {
             continue;

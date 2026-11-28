@@ -4,7 +4,7 @@ use crate::bots_digest::{
 };
 use crate::bots_ports::{Clock, FakeClock};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
-use crate::bots_review::{wanted, ReviewHeads};
+use crate::bots_review::{wanted, ReviewHeads, REVIEW_DAILY_CAP};
 use crate::bots_review_ports::{FakeReviewer, ReviewError, ReviewRequest, Reviewed, Reviewer};
 use crate::bots_review_real::resets_at_of;
 use crate::inbox_ops::Responder;
@@ -460,6 +460,27 @@ fn a_big_diff_is_reported_as_too_large_without_a_model_call() {
     let bytes = rig.outputs.read(&review.output).unwrap();
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(value["tooLarge"], true);
+}
+
+#[test]
+fn the_daily_cap_stops_model_reviews_and_the_next_day_resumes_them() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
+    rig.diff(7, DIFF);
+    for _ in 0..REVIEW_DAILY_CAP {
+        assert!(rig
+            .store
+            .take_quota("project:p1", "review.model", REVIEW_DAILY_CAP, 1_000)
+            .unwrap());
+    }
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[Severity::High])]));
+    let recipe = rig.recipe(reviewer.clone());
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Failed);
+    assert!(reviewer.calls().is_empty());
+    assert_eq!(rig.store.poll("reviewer", "p1").unwrap().etag, None);
+    rig.clock.set(1_000 + 86_400_000);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Issues);
+    assert_eq!(reviewer.calls().len(), 1);
 }
 
 #[test]

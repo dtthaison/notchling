@@ -35,7 +35,7 @@ fn rig(tag: &str) -> (Root, Wired, Ops) {
     (Root(root), wired, ops)
 }
 
-const READS_BY_AGENTS: [&str; 20] = [
+const READS_BY_AGENTS: [&str; 21] = [
     ops::JOBS_MINE,
     ops::JOBS_GET,
     ops::INBOX_MINE,
@@ -52,13 +52,14 @@ const READS_BY_AGENTS: [&str; 20] = [
     ops::BOTS_TRIGGERS,
     ops::BOTS_RUNS,
     ops::BOTS_TEMPLATES,
+    ops::BOTS_REVIEWS,
     ops::PROJECTS_LIST,
     ops::PROJECTS_GET,
     ops::WORK_LIST,
     ops::WORK_GET,
 ];
 
-const OWN_QUIET: [&str; 27] = [
+const OWN_QUIET: [&str; 28] = [
     ops::INBOX_MINE,
     ops::ACCOUNTS_SUMMARY,
     ops::LANES_SUMMARY,
@@ -82,13 +83,14 @@ const OWN_QUIET: [&str; 27] = [
     ops::BOTS_TRIGGERS,
     ops::BOTS_RUNS,
     ops::BOTS_TEMPLATES,
+    ops::BOTS_REVIEWS,
     ops::PROJECTS_LIST,
     ops::PROJECTS_GET,
     ops::WORK_LIST,
     ops::WORK_GET,
 ];
 
-const NEVER_QUIET: [&str; 206] = [
+const NEVER_QUIET: [&str; 207] = [
     ops::EMBED_REFRESH,
     ops::EMBED_STATUS,
     ops::EMBED_SETTINGS,
@@ -283,6 +285,7 @@ const NEVER_QUIET: [&str; 206] = [
     ops::WORK_NOTE,
     ops::WORK_REPORT,
     ops::BOTS_INSTALL,
+    ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
     ops::BOTS_TRIGGER_UPDATE,
     ops::BOTS_TRIGGER_REMOVE,

@@ -16,6 +16,8 @@ pub const BOT: &str = "reviewer";
 pub const REVIEW_LABEL: &str = "notchling:review";
 pub const MAX_PER_RUN: usize = 5;
 pub const MAX_ATTEMPTS: u32 = 2;
+pub const REVIEW_DAILY_CAP: u32 = 40;
+const QUOTA_KIND: &str = "review.model";
 pub const TOOL: &str = "agy";
 const MAX_TRACKED: usize = 2000;
 const VERDICT_FAILED: &str = "failed";
@@ -112,6 +114,7 @@ enum Step {
     Busy,
     Moved,
     Limit { resets_at: i64 },
+    Capped,
     Stopped,
 }
 
@@ -210,6 +213,16 @@ impl Pass<'_> {
         }
         if self.cancel.is_cancelled() {
             return Step::Stopped;
+        }
+        let who = format!("project:{}", self.instance().project);
+        match self
+            .ctx
+            .store
+            .take_quota(&who, QUOTA_KIND, REVIEW_DAILY_CAP, self.ctx.clock.now_ms())
+        {
+            Ok(true) => {}
+            Ok(false) => return Step::Capped,
+            Err(_) => return Step::Skipped,
         }
         let request = ReviewRequest {
             repo: repo.clone(),
@@ -370,6 +383,11 @@ impl Recipe for ReviewHeads {
                     skipped = true;
                 }
                 Step::Busy | Step::Moved => complete = false,
+                Step::Capped => {
+                    complete = false;
+                    skipped = true;
+                    break;
+                }
                 Step::Limit { resets_at } => {
                     persist(&state, saved.etag.clone());
                     return RecipeOutcome::LimitHit { resets_at };

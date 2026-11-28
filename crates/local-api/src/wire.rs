@@ -230,6 +230,8 @@ pub mod ops {
     pub const BOTS_TRIGGERS: &str = "bots.triggers";
     pub const BOTS_RUNS: &str = "bots.runs";
     pub const BOTS_TEMPLATES: &str = "bots.templates";
+    pub const BOTS_REVIEWS: &str = "bots.reviews";
+    pub const BOTS_FEEDBACK: &str = "bots.feedback";
     pub const BOTS_STOP: &str = "bots.stop";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";

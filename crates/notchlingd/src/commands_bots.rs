@@ -42,6 +42,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot reviews",
+        "notchling bot reviews <project> [--limit <n>] [--json] [--socket <path>]",
+        "what the reviewer found in the latest pull requests of a project: each head's verdict, findings (model text) and feedback, and the project's precision",
+        &[read("bots.reviews")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "bot templates",
         "notchling bot templates [--json] [--socket <path>]",
         "the built-in bot templates you can propose: review-only and maintainer",

@@ -25,7 +25,7 @@ impl BotStore {
         now: i64,
     ) -> Result<i64, StoreError> {
         let mut db = self.lock();
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: Option<i64> = tx
             .query_row(
                 "SELECT 1 FROM work_items WHERE id = ?1",
@@ -83,7 +83,7 @@ impl BotStore {
 
     pub fn set_priority(&self, item: &str, priority: &str, now: i64) -> Result<(), StoreError> {
         let mut db = self.lock();
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE work_items SET priority = ?2, updated_ms = ?3 WHERE id = ?1",
             params![item, priority, now],
@@ -236,8 +236,8 @@ impl BotStore {
         Ok(self
             .lock()
             .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                params![format!("bots.priority:{project}")],
+                "SELECT priority FROM bot_priority WHERE project = ?1",
+                params![project],
                 |r| r.get(0),
             )
             .optional()?
@@ -246,11 +246,20 @@ impl BotStore {
 
     pub fn set_project_priority(&self, project: &str, priority: &str) -> Result<(), StoreError> {
         self.lock().execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = ?2",
-            params![format!("bots.priority:{project}"), priority],
+            "INSERT INTO bot_priority (project, priority) VALUES (?1, ?2)
+             ON CONFLICT(project) DO UPDATE SET priority = ?2",
+            params![project, priority],
         )?;
         Ok(())
+    }
+
+    pub fn agent_note_count(&self, item: &str) -> Result<u32, StoreError> {
+        let count: i64 = self.lock().query_row(
+            "SELECT COUNT(*) FROM work_notes WHERE item = ?1 AND kind = 'note' AND by <> 'app'",
+            params![item],
+            |r| r.get(0),
+        )?;
+        Ok(count.max(0) as u32)
     }
 }
 
