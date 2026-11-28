@@ -21,7 +21,7 @@ pub fn recipes(layout: &Layout, wired: &Wired, store: &Arc<BotStore>) -> Recipes
         std::env::var("PATH").unwrap_or_default(),
         std::env::var_os("CODEX_HOME").as_deref(),
     );
-    let work_dir = layout.data_dir.join("bots").join("review");
+    let work_dir = std::env::temp_dir().join("notchling-bots-review");
     let heads = ReviewHeads::new(
         Arc::new(GhCli::gh()),
         Arc::new(RealReviewer::new(folders, work_dir)),

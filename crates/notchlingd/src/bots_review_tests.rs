@@ -201,7 +201,7 @@ impl Rig {
             .transport()
             .requests()
             .iter()
-            .filter(|r| r.key().contains("/pulls/"))
+            .filter(|r| r.key().contains("/pulls/") && r.accept == "application/vnd.github.diff")
             .count()
     }
 }
@@ -468,7 +468,7 @@ fn a_failed_or_unreadable_review_leaves_the_head_for_the_next_tick() {
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
     rig.diff(7, DIFF);
     let reviewer = Arc::new(FakeReviewer::new(vec![
-        Err(ReviewError::Unparsable),
+        Err(ReviewError::Failed),
         reviewed(&[]),
     ]));
     let recipe = rig.recipe(reviewer.clone());
@@ -634,3 +634,6 @@ fn the_gate_tool_is_the_review_pick_and_agy_only_without_one() {
     );
     assert_eq!(rig.recipe(Arc::new(PickedTool(None))).tool(), "agy");
 }
+
+#[path = "bots_review_heads_tests.rs"]
+mod heads;

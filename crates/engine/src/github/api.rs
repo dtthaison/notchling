@@ -16,6 +16,7 @@ pub trait GitHub: Send + Sync {
     ) -> Result<Page<Vec<PullFile>>, Error>;
     fn pull_diff(&self, repo: &Repo, number: u64, etag: Option<&Etag>)
         -> Result<Page<Diff>, Error>;
+    fn pull(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Pull>, Error>;
     fn issue(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Issue>, Error>;
     fn issues_with_label(
         &self,
@@ -151,6 +152,12 @@ impl<T: Transport> GitHub for Api<T> {
             .query("per_page", PER_PAGE)
             .etag(etag);
         self.fetch(request, |r| wire::files(&r.body))
+    }
+
+    fn pull(&self, repo: &Repo, number: u64, etag: Option<&Etag>) -> Result<Page<Pull>, Error> {
+        valid_number(number)?;
+        let request = Request::new(repo.path(&format!("pulls/{number}")), JSON).etag(etag);
+        self.fetch(request, |r| wire::one_pull(&r.body))
     }
 
     fn pull_diff(

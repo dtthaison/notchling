@@ -40,6 +40,7 @@ impl State {
 
 struct Listener {
     write: bool,
+    tools_off: bool,
     notchling: PathBuf,
     state: Mutex<State>,
     conn: OnceLock<Connection>,
@@ -79,7 +80,10 @@ impl Listener {
                         .and_then(id_of)
                 })
         };
-        if kind == "execute" && agy_ask::allows(&json!({"params": params}), &self.notchling) {
+        if !self.tools_off
+            && kind == "execute"
+            && agy_ask::allows(&json!({"params": params}), &self.notchling)
+        {
             let once = options
                 .iter()
                 .find(|o| o.get("kind").and_then(Value::as_str) == Some("allow_once"))
@@ -237,7 +241,8 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     };
     o.session = options.session.clone();
     let listener = Arc::new(Listener {
-        write: options.write,
+        write: options.write && !deps.tools_off,
+        tools_off: deps.tools_off,
         notchling: deps.notchling_binary.clone(),
         state: Mutex::new(State::default()),
         conn: OnceLock::new(),

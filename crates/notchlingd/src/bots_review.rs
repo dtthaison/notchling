@@ -2,24 +2,49 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review_ports::{ReviewError, ReviewRequest, Reviewer};
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::review::{
-    changed_lines, report, too_large_report, Findings, ReportInput, Severity, MAX_CHANGED_LINES,
-    REPORT_KIND, REPORT_MIME,
+    changed_lines, failed_report, report, too_large_report, Findings, ReportInput, Severity,
+    MAX_CHANGED_LINES, REPORT_KIND, REPORT_MIME,
 };
 use notchling_engine::bots::review_state::{Poll, ReviewRow};
 use notchling_engine::bots::templates::HEADS_RECIPE;
 use notchling_engine::bots::Instance;
-use notchling_engine::github::{Etag, GitHub, Page, PollState, Pull, Repo};
-use std::sync::Arc;
+use notchling_engine::github::{Error, Etag, GitHub, Page, PollState, Pull, Repo};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 pub const BOT: &str = "reviewer";
 pub const REVIEW_LABEL: &str = "notchling:review";
 pub const MAX_PER_RUN: usize = 5;
+pub const MAX_ATTEMPTS: u32 = 2;
 pub const TOOL: &str = "agy";
+const MAX_TRACKED: usize = 2000;
+const VERDICT_FAILED: &str = "failed";
+const VERDICT_TOO_LARGE: &str = "too_large";
+
+type Key = (String, String, u64, String);
+
+#[derive(Default)]
+struct Tally {
+    claimed: HashSet<Key>,
+    attempts: HashMap<Key, u32>,
+}
 
 pub struct ReviewHeads {
     github: Arc<dyn GitHub>,
     reviewer: Arc<dyn Reviewer>,
     outputs: Arc<OutputStore>,
+    tally: Mutex<Tally>,
+}
+
+struct Claim<'a> {
+    heads: &'a ReviewHeads,
+    key: Key,
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.heads.tally().claimed.remove(&self.key);
+    }
 }
 
 impl ReviewHeads {
@@ -32,8 +57,38 @@ impl ReviewHeads {
             github,
             reviewer,
             outputs,
+            tally: Mutex::new(Tally::default()),
         }
     }
+
+    fn tally(&self) -> std::sync::MutexGuard<'_, Tally> {
+        self.tally.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn claim(&self, key: &Key) -> Option<Claim<'_>> {
+        self.tally().claimed.insert(key.clone()).then(|| Claim {
+            heads: self,
+            key: key.clone(),
+        })
+    }
+
+    fn failed_once(&self, key: &Key) -> u32 {
+        let mut tally = self.tally();
+        if tally.attempts.len() >= MAX_TRACKED {
+            tally.attempts.clear();
+        }
+        let count = tally.attempts.entry(key.clone()).or_insert(0);
+        *count += 1;
+        *count
+    }
+
+    fn forget(&self, key: &Key) {
+        self.tally().attempts.remove(key);
+    }
+}
+
+fn permanent(error: &Error) -> bool {
+    matches!(error, Error::Status(406 | 413 | 422))
 }
 
 fn is_bot(login: &str) -> bool {
@@ -54,8 +109,16 @@ pub fn wanted(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
 enum Step {
     Saved { findings: u32 },
     Skipped,
+    Busy,
+    Moved,
     Limit { resets_at: i64 },
     Stopped,
+}
+
+enum Outcome {
+    Reviewed,
+    TooLarge,
+    Failed,
 }
 
 struct Pass<'a> {
@@ -65,81 +128,113 @@ struct Pass<'a> {
     repo: Repo,
 }
 
+fn input<'a>(repo: &'a str, pull: &'a Pull, model: &'a str, truncated: bool) -> ReportInput<'a> {
+    ReportInput {
+        repo,
+        number: pull.number,
+        head_sha: &pull.head_sha,
+        model,
+        truncated,
+    }
+}
+
 impl Pass<'_> {
     fn instance(&self) -> &Instance {
         &self.ctx.instance
     }
 
-    fn step(&self, pull: &Pull) -> Step {
-        let project = &self.instance().project;
-        let repo = self.repo.full();
-        match self
-            .ctx
+    fn reviewed(&self, repo: &str, pull: &Pull) -> Result<bool, ()> {
+        self.ctx
             .store
-            .has_review(project, &repo, pull.number, &pull.head_sha)
-        {
-            Ok(true) => return Step::Saved { findings: 0 },
-            Ok(false) => {}
-            Err(_) => return Step::Skipped,
-        }
-        let Some(diff) = self
-            .recipe
+            .has_review(&self.instance().project, repo, pull.number, &pull.head_sha)
+            .map_err(|_| ())
+    }
+
+    fn moved(&self, pull: &Pull) -> bool {
+        self.recipe
             .github
-            .pull_diff(&self.repo, pull.number, None)
+            .pull(&self.repo, pull.number, None)
             .ok()
             .and_then(|page| page.fresh())
-        else {
+            .is_some_and(|now| now.head_sha != pull.head_sha)
+    }
+
+    fn give_up(&self, key: &Key, pull: &Pull, repo: &str, permanent: bool) -> Step {
+        if !permanent && self.recipe.failed_once(key) < MAX_ATTEMPTS {
             return Step::Skipped;
-        };
-        let text = diff.text.expose();
-        fn input<'a>(
-            repo: &'a str,
-            pull: &'a Pull,
-            model: &'a str,
-            truncated: bool,
-        ) -> ReportInput<'a> {
-            ReportInput {
-                repo,
-                number: pull.number,
-                head_sha: &pull.head_sha,
-                model,
-                truncated,
-            }
         }
-        let too_large = diff.truncated || changed_lines(text) > MAX_CHANGED_LINES;
-        let (bytes, found) = if too_large {
-            (
-                too_large_report(&input(&repo, pull, "", diff.truncated)),
-                None,
-            )
-        } else {
-            if self.cancel.is_cancelled() {
-                return Step::Stopped;
-            }
-            let request = ReviewRequest {
-                repo: repo.clone(),
-                number: pull.number,
-                head_sha: pull.head_sha.clone(),
-                base_ref: pull.base_ref.clone(),
-                title: pull.title.expose().to_string(),
-                body: pull.body.expose().to_string(),
-                diff: text.to_string(),
-                truncated: diff.truncated,
-            };
-            match self.recipe.reviewer.review(&request, self.cancel) {
-                Ok(done) => (
-                    report(
-                        &input(&repo, pull, &done.model, diff.truncated),
-                        &done.findings,
-                    ),
-                    Some(done.findings),
-                ),
-                Err(ReviewError::Limit { resets_at }) => return Step::Limit { resets_at },
-                Err(ReviewError::Cancelled) => return Step::Stopped,
-                Err(_) => return Step::Skipped,
-            }
+        let bytes = failed_report(&input(repo, pull, "", false));
+        self.save(pull, repo, &bytes, None, Outcome::Failed)
+    }
+
+    fn step(&self, pull: &Pull) -> Step {
+        let repo = self.repo.full();
+        let key: Key = (
+            self.instance().project.clone(),
+            repo.clone(),
+            pull.number,
+            pull.head_sha.clone(),
+        );
+        match self.reviewed(&repo, pull) {
+            Ok(true) => return Step::Saved { findings: 0 },
+            Ok(false) => {}
+            Err(()) => return Step::Skipped,
+        }
+        let Some(_claim) = self.recipe.claim(&key) else {
+            return Step::Busy;
         };
-        self.save(pull, &repo, &bytes, found.as_ref(), too_large)
+        match self.reviewed(&repo, pull) {
+            Ok(true) => return Step::Saved { findings: 0 },
+            Ok(false) => {}
+            Err(()) => return Step::Skipped,
+        }
+        let diff = match self.recipe.github.pull_diff(&self.repo, pull.number, None) {
+            Ok(page) => match page.fresh() {
+                Some(diff) => diff,
+                None => return self.give_up(&key, pull, &repo, false),
+            },
+            Err(error) if permanent(&error) => {
+                let bytes = too_large_report(&input(&repo, pull, "", true));
+                return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
+            }
+            Err(Error::RateLimited(_)) => return Step::Skipped,
+            Err(_) => return self.give_up(&key, pull, &repo, false),
+        };
+        if self.moved(pull) {
+            return Step::Moved;
+        }
+        let text = diff.text.expose();
+        if diff.truncated || changed_lines(text) > MAX_CHANGED_LINES {
+            let bytes = too_large_report(&input(&repo, pull, "", diff.truncated));
+            return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
+        }
+        if self.cancel.is_cancelled() {
+            return Step::Stopped;
+        }
+        let request = ReviewRequest {
+            repo: repo.clone(),
+            number: pull.number,
+            head_sha: pull.head_sha.clone(),
+            base_ref: pull.base_ref.clone(),
+            title: pull.title.expose().to_string(),
+            body: pull.body.expose().to_string(),
+            diff: text.to_string(),
+            truncated: diff.truncated,
+        };
+        match self.recipe.reviewer.review(&request, self.cancel) {
+            Ok(done) => {
+                let bytes = report(
+                    &input(&repo, pull, &done.model, diff.truncated),
+                    &done.findings,
+                );
+                self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed)
+            }
+            Err(ReviewError::Limit { resets_at }) => Step::Limit { resets_at },
+            Err(ReviewError::Cancelled) => Step::Stopped,
+            Err(ReviewError::NoPick) => Step::Skipped,
+            Err(ReviewError::Unparsable) => self.give_up(&key, pull, &repo, true),
+            Err(ReviewError::Failed) => self.give_up(&key, pull, &repo, false),
+        }
     }
 
     fn save(
@@ -148,7 +243,7 @@ impl Pass<'_> {
         repo: &str,
         bytes: &[u8],
         found: Option<&Findings>,
-        too_large: bool,
+        outcome: Outcome,
     ) -> Step {
         let instance = self.instance();
         let now = self.ctx.clock.now_ms();
@@ -166,6 +261,11 @@ impl Pass<'_> {
             return Step::Skipped;
         };
         let count = |severity| found.map_or(0, |f| f.count(severity));
+        let (verdict, not_reviewed) = match outcome {
+            Outcome::Reviewed => (found.map_or("", |f| f.verdict.as_str()), false),
+            Outcome::TooLarge => (VERDICT_TOO_LARGE, true),
+            Outcome::Failed => (VERDICT_FAILED, true),
+        };
         let row = ReviewRow {
             project: instance.project.clone(),
             repo: repo.to_string(),
@@ -173,22 +273,26 @@ impl Pass<'_> {
             head_sha: pull.head_sha.clone(),
             run: self.ctx.run.id.clone(),
             output: sha,
-            verdict: if too_large {
-                "too_large".to_string()
-            } else {
-                found.map_or("", |f| f.verdict.as_str()).to_string()
-            },
+            verdict: verdict.to_string(),
             total: found.map_or(0, |f| f.findings.len() as u32),
             high: count(Severity::High),
             medium: count(Severity::Medium),
             low: count(Severity::Low),
-            too_large,
+            too_large: not_reviewed,
             created_ms: now,
         };
         match self.ctx.store.add_review(&row) {
-            Ok(_) => Step::Saved {
-                findings: row.total,
-            },
+            Ok(_) => {
+                self.recipe.forget(&(
+                    row.project.clone(),
+                    row.repo.clone(),
+                    row.pull,
+                    row.head_sha.clone(),
+                ));
+                Step::Saved {
+                    findings: row.total,
+                }
+            }
             Err(_) => Step::Skipped,
         }
     }
@@ -235,6 +339,7 @@ impl Recipe for ReviewHeads {
         let mut complete = fresh.len() <= MAX_PER_RUN;
         let mut found = 0u32;
         let mut saved_any = false;
+        let mut skipped = false;
         let persist = |state: &PollState, etag: Option<String>| {
             let poll = Poll {
                 etag,
@@ -260,7 +365,11 @@ impl Recipe for ReviewHeads {
                     state.mark(&repo, pull.number, &pull.head_sha);
                     persist(&state, saved.etag.clone());
                 }
-                Step::Skipped => complete = false,
+                Step::Skipped => {
+                    complete = false;
+                    skipped = true;
+                }
+                Step::Busy | Step::Moved => complete = false,
                 Step::Limit { resets_at } => {
                     persist(&state, saved.etag.clone());
                     return RecipeOutcome::LimitHit { resets_at };
@@ -277,7 +386,7 @@ impl Recipe for ReviewHeads {
             saved.etag.clone()
         };
         persist(&state, etag);
-        if !complete && !saved_any {
+        if skipped && !saved_any {
             return RecipeOutcome::Failed;
         }
         if found > 0 {

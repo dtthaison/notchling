@@ -651,6 +651,54 @@ mod said_out {
     }
 
     #[test]
+    fn a_reply_that_quotes_a_quota_line_is_no_limit_when_reply_scanning_is_off() {
+        let mut rig = rig(AcpFake::with_responder(quota_agent()));
+        rig.deps.reply_limits = false;
+        rig.deps.quota = Some(Source {
+            dir: rig.root.join("quota"),
+            clock,
+        });
+        let ran = delegate(
+            &rig,
+            &["agy", "--model", "gemini-4-hydrogen", "--json", "--", "x"],
+            None,
+        );
+        assert_eq!(ran.code, 0, "{}", ran.out);
+        assert!(!ran.out.contains("can't run now"), "{}", ran.out);
+        assert!(quota::load(&rig.root.join("quota"), Tool::Agy).is_none());
+    }
+
+    #[test]
+    fn a_pool_the_quota_files_say_is_used_up_still_refuses_with_reply_scanning_off() {
+        let mut rig = rig(AcpFake::with_responder(quota_agent()));
+        let source = Source {
+            dir: rig.root.join("quota"),
+            clock,
+        };
+        let found = quota::detect(LINE).expect("detected");
+        quota::mark_out(&source, Tool::Agy, Some("gemini-4-hydrogen"), &found);
+        rig.deps.quota = Some(source);
+        rig.deps.reply_limits = false;
+        let ran = delegate(
+            &rig,
+            &["agy", "--model", "gemini-4-hydrogen", "--", "x"],
+            None,
+        );
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        assert!(ran.out.contains("can't run now"), "{}", ran.out);
+        assert!(rig.agy.spawned().is_empty());
+    }
+
+    #[test]
+    fn codex_does_not_run_with_tools_off() {
+        let mut rig = rig(AcpFake::new());
+        rig.deps.tools_off = true;
+        let ran = delegate(&rig, &["codex", "--json", "--", "x"], None);
+        assert_eq!(ran.code, 1, "{}", ran.out);
+        assert!(rig.codex.specs().is_empty());
+    }
+
+    #[test]
     fn json_and_a_run_without_a_quota_folder_still_fail() {
         let rig = rig(AcpFake::with_responder(quota_agent()));
         let ran = delegate(&rig, &["agy", "--json", "--", "review", "it"], None);
