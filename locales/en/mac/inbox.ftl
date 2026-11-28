@@ -136,3 +136,11 @@ inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 inbox-bots-unreadable-detail = Bot runs wait until the usage can be read again.
 # Stands in for the tool's name in that title when the tool is not one Notchling knows.
 inbox-bots-tool-other = A tool
+# Title of an Inbox notice: the maintainer bots cannot find the gh tool of GitHub, so they cannot read pull requests.
+inbox-bots-no-gh-title = Maintainer bots cannot find the gh tool of GitHub
+# The line under that title: what to do and what happens next.
+inbox-bots-no-gh-detail = Install gh and sign in with it. Reviews start again by themselves.
+# Title of an Inbox notice: no Antigravity model is chosen for the review role, so the Reviewer cannot run.
+inbox-bots-no-pick-title = Maintainer bots have no Antigravity model to review with
+# The line under that title: what to do.
+inbox-bots-no-pick-detail = Choose an Antigravity model for the review role in Models & Costs.

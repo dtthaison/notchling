@@ -10,7 +10,7 @@ pub const HEADS_CRON: &str = "0 * * * *";
 pub const DIGEST_CRON: &str = "0 9 * * 1-5";
 pub const HEADS_BUDGET_SHARE: u32 = 50;
 pub const DIGEST_BUDGET_SHARE: u32 = 0;
-pub const REVIEW_TOOLS: &[&str] = &["Read", "Grep", "Glob"];
+pub const REVIEW_TOOLS: &[&str] = &[];
 
 pub struct Schedule {
     pub recipe: &'static str,

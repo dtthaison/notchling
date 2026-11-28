@@ -1,6 +1,7 @@
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
 use crate::bots_ops::BotsOps;
+use crate::bots_real::InboxSetup;
 use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
@@ -26,7 +27,8 @@ pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
         Arc::new(GhCli::gh()),
         Arc::new(RealReviewer::new(folders, work_dir)),
         Arc::new(OutputStore::new(&layout.data_dir)),
-    );
+    )
+    .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     Recipes::new().with(Arc::new(heads)).with(Arc::new(digest))
 }

@@ -2,7 +2,9 @@ use crate::bots_digest::{digest_id, digest_item, Digest, DigestSink, ReviewDiges
 use crate::bots_ports::{Clock, FakeClock};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::bots_review::{wanted, ReviewHeads, REVIEW_DAILY_CAP};
-use crate::bots_review_ports::{FakeReviewer, ReviewError, ReviewRequest, Reviewed, Reviewer};
+use crate::bots_review_ports::{
+    FakeReviewer, FakeSetupNotices, ReviewError, ReviewRequest, Reviewed, Reviewer, Setup,
+};
 use crate::bots_review_real::resets_at_of;
 use notchling_engine::bots::outputs::{sha_of, OutputStore};
 use notchling_engine::bots::review::{parse, Finding, Findings, Severity, Verdict};
@@ -10,7 +12,7 @@ use notchling_engine::bots::review_state::{Poll, ProjectRepo, ReviewRow};
 use notchling_engine::bots::{
     BotStore, CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
 };
-use notchling_engine::github::{FakeGitHub, GitHub, PollState, Pull, Repo};
+use notchling_engine::github::{Error, FakeGitHub, GitHub, PollState, Pull, Repo, GH_NOT_FOUND};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -637,3 +639,43 @@ fn the_gate_tool_is_the_review_pick_and_agy_only_without_one() {
 
 #[path = "bots_review_heads_tests.rs"]
 mod heads;
+
+#[test]
+fn without_a_model_pick_nothing_is_spent_and_one_notice_a_day_is_raised() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));
+    rig.diff(7, DIFF);
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[Severity::High])]));
+    reviewer.set_ready(false);
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer.clone()).with_notices(notices.clone());
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert!(reviewer.calls().is_empty());
+    assert!(rig
+        .store
+        .take_quota("project:p1", "review.model", 1, 1_000)
+        .unwrap());
+    assert_eq!(rig.diff_requests(), 0);
+    assert_eq!(notices.seen(), vec![(Setup::NoPick, 0)]);
+    rig.clock.set(1_000 + 86_400_000);
+    rig.tick(&recipe, "r3");
+    assert_eq!(notices.seen().len(), 2);
+    reviewer.set_ready(true);
+    assert_eq!(rig.tick(&recipe, "r4"), RecipeOutcome::Issues);
+}
+
+#[test]
+fn a_missing_gh_is_one_notice_a_day_and_a_blocked_run() {
+    let rig = Rig::new();
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable(GH_NOT_FOUND));
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer.clone()).with_notices(notices.clone());
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert_eq!(notices.seen(), vec![(Setup::NoGh, 0)]);
+    assert!(reviewer.calls().is_empty());
+}

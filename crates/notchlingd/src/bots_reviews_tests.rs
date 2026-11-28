@@ -104,6 +104,15 @@ fn text_is_flattened_stripped_of_invisible_characters_and_capped() {
 }
 
 #[test]
+fn tag_characters_bidi_marks_and_soft_hyphens_are_stripped_too() {
+    assert_eq!(shown("a\u{061C}b\u{00AD}c\u{180E}d", 20), "abcd");
+    let hidden: String = ('\u{E0000}'..='\u{E007F}').collect();
+    assert_eq!(shown(&format!("x{hidden}y"), 20), "xy");
+    let variation: String = ('\u{E0100}'..='\u{E01EF}').collect();
+    assert_eq!(shown(&format!("x{variation}y"), 20), "xy");
+}
+
+#[test]
 fn findings_are_capped_and_a_bad_severity_is_dropped() {
     let report = json!({"findings": [
         {"claim": "a", "severity": "high", "file": "f", "line": 3},

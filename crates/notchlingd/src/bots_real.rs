@@ -1,17 +1,19 @@
 use crate::acting_ops::now_ms;
 use crate::bots_ports::{Cards, LimitsGate, Notices, Reading};
+use crate::bots_review_ports::{Setup, SetupNotices};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops::LimitsOps;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::{self, Ready, Window};
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const CARD_PREFIX: &str = "bot-card:";
 pub const LIMIT_PREFIX: &str = "bot-limit:";
 pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
+pub const SETUP_PREFIX: &str = "bot-setup:";
 
 pub struct RealLimits {
     limits: Arc<LimitsOps>,
@@ -72,13 +74,15 @@ impl LimitsGate for RealLimits {
                     .collect();
                 quota::readiness_of_windows(seen.checked, true, windows, now)
             }
-            other => {
-                let tool = Tool::from_name(other)?;
-                quota::readiness(quota::load(&self.quota_dir, tool).as_ref(), tool, now)
-            }
+            other => return file_reading(&self.quota_dir, Tool::from_name(other)?, now),
         };
         Some(reading_of(&ready))
     }
+}
+
+pub fn file_reading(dir: &Path, tool: Tool, now: f64) -> Option<Reading> {
+    let saved = quota::load(dir, tool)?;
+    Some(reading_of(&quota::readiness(Some(&saved), tool, now)))
 }
 
 pub struct InboxCards {
@@ -117,6 +121,57 @@ fn tool_title(tool: &str) -> String {
         "codex" => "Codex".to_string(),
         "agy" => "Antigravity".to_string(),
         _ => t::inbox::bots_tool_other().to_string(),
+    }
+}
+
+pub struct InboxSetup {
+    inbox: Arc<InboxOps>,
+}
+
+impl InboxSetup {
+    pub fn new(inbox: Arc<InboxOps>) -> InboxSetup {
+        InboxSetup { inbox }
+    }
+}
+
+pub fn setup_item(what: Setup, day: i64, created_ms: i64) -> Item {
+    let (name, title, detail) = match what {
+        Setup::NoGh => (
+            "gh",
+            t::inbox::bots_no_gh_title(),
+            t::inbox::bots_no_gh_detail(),
+        ),
+        Setup::NoPick => (
+            "pick",
+            t::inbox::bots_no_pick_title(),
+            t::inbox::bots_no_pick_detail(),
+        ),
+    };
+    Item {
+        id: format!("{SETUP_PREFIX}{name}:{day}"),
+        kind: Kind::Notice,
+        title: title.to_string(),
+        detail: detail.to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some((day + 1) * 86_400_000),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+impl SetupNotices for InboxSetup {
+    fn missing(&self, what: Setup, day: i64) {
+        self.inbox.raise(setup_item(what, day, now_ms()), None);
     }
 }
 
@@ -179,3 +234,7 @@ impl Notices for InboxNotices {
             .raise(limit_item(tool, resets_at, now_ms()), None);
     }
 }
+
+#[cfg(test)]
+#[path = "bots_real_tests.rs"]
+mod tests;
