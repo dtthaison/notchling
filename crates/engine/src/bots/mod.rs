@@ -1,7 +1,14 @@
 pub mod machine;
 pub mod model;
+pub mod outputs;
+pub mod review;
+pub mod review_state;
+pub mod review_templates;
 pub mod store;
 pub mod trigger;
+
+#[cfg(test)]
+mod review_tests;
 
 pub use machine::{transition, Ask, Event as ItemEvent, Refusal, Resume, State};
 pub use model::*;
