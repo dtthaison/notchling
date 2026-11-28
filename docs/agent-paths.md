@@ -25,8 +25,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling settings list [--json]` | `settings.list` (agent) | none | 0 1 2 3 4 |
 | `notchling settings get <key> [--json]` | `settings.get` (agent) | none | 0 1 2 3 4 |
 | `notchling settings set <key> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `settings.set` (agent, acts), `settings.asked` (agent, acts) | by_key_class | 0 1 2 3 4 5 6 7 124 |
-| `notchling switch on <acting|bridge|accounts|vault|install|cluster|machines> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `switch.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling switch off <acting|bridge|accounts|vault|install|cluster|machines> [--json]` | `switch.off` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `switch.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]` | `switch.off` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling consent <id> [--wait] [--timeout <seconds>] [--json]` | `consent.get` (agent) | none | 0 1 2 3 4 5 6 124 |
 | `notchling consents [--json]` | `consent.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling watch [--topic <topic>]... [--until <state>] [--count <n>] [--timeout <seconds>] [--json]` | `events.subscribe` (agent) | none | 0 1 2 3 4 124 |

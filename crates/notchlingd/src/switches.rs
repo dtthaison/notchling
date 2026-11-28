@@ -17,6 +17,7 @@ pub const VAULT: &str = "vault";
 pub const INSTALL: &str = "install";
 pub const CLUSTER: &str = "cluster";
 pub const MACHINES: &str = "machines";
+pub const BOTS: &str = "bots";
 
 pub const ACCOUNTS_OFF: &str =
     "accounts are off: the Swift app owns logins until the maintainer turns this on";
@@ -28,6 +29,9 @@ pub const CLUSTER_OFF: &str =
     "the cluster is off: this Mac links to no other machine until the maintainer turns this on";
 pub const MACHINES_OFF: &str =
     "machines are off: this Mac reaches no other machine and changes no network until the maintainer turns this on";
+
+pub const BOTS_OFF: &str =
+    "bots are off: no maintainer bot runs or opens a pull request until the maintainer turns this on";
 
 pub fn cause_of(args: &Value) -> SwitchCause {
     if args.get("restored").and_then(Value::as_bool) == Some(true) {
@@ -152,6 +156,7 @@ pub struct Switches {
     pub install: Arc<SwitchFlag>,
     pub cluster: Arc<SwitchFlag>,
     pub machines: Arc<SwitchFlag>,
+    pub bots: Arc<SwitchFlag>,
 }
 
 impl Switches {
@@ -162,16 +167,18 @@ impl Switches {
             install: SwitchFlag::off(INSTALL, INSTALL_OFF),
             cluster: SwitchFlag::off(CLUSTER, CLUSTER_OFF),
             machines: SwitchFlag::off(MACHINES, MACHINES_OFF),
+            bots: SwitchFlag::off(BOTS, BOTS_OFF),
         }
     }
 
-    pub fn all(&self) -> [&Arc<SwitchFlag>; 5] {
+    pub fn all(&self) -> [&Arc<SwitchFlag>; 6] {
         [
             &self.accounts,
             &self.vault,
             &self.install,
             &self.cluster,
             &self.machines,
+            &self.bots,
         ]
     }
 
@@ -210,7 +217,7 @@ impl SwitchOps {
     }
 
     fn set(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let usage = "settings.set_switch takes {\"switch\": \"accounts\"|\"vault\"|\"install\"|\"cluster\"|\"machines\", \"on\": true|false}";
+        let usage = "settings.set_switch takes {\"switch\": \"accounts\"|\"vault\"|\"install\"|\"cluster\"|\"machines\"|\"bots\", \"on\": true|false}";
         let name = args
             .get("switch")
             .and_then(Value::as_str)
@@ -272,11 +279,17 @@ mod tests {
         let s = Switches::off();
         assert_eq!(
             s.to_json(),
-            json!({"accounts": false, "vault": false, "install": false, "cluster": false, "machines": false})
+            json!({"accounts": false, "vault": false, "install": false, "cluster": false, "machines": false, "bots": false})
         );
         assert!(s.all().iter().all(|f| !f.is_on()));
         assert_eq!(s.accounts.check().unwrap_err().message, ACCOUNTS_OFF);
         assert_eq!(s.vault.refusal().code, ErrorCode::Forbidden);
+        assert_eq!(s.all().len(), 6);
+        assert_eq!(s.bots.check().unwrap_err().message, BOTS_OFF);
+        assert!(s.get("bots").is_some());
+        s.bots.set(true);
+        assert!(s.bots.check().is_ok());
+        assert!(Switches::off().to_json()["bots"] == json!(false));
     }
 
     #[test]
@@ -362,7 +375,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             read,
-            json!({"accounts": true, "vault": false, "install": false, "cluster": false, "machines": false})
+            json!({"accounts": true, "vault": false, "install": false, "cluster": false, "machines": false, "bots": false})
         );
         for bad_args in [
             json!({"switch": "acting", "on": true}),

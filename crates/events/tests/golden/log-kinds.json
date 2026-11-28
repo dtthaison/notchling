@@ -4,14 +4,14 @@
     {"name":"exe","type":"exe","optional":true,"list":false,"choices":[]},
     {"name":"tier","type":"choice","optional":false,"list":false,"choices":["app","agent","other"]},
     {"name":"why","type":"choice","optional":false,"list":false,"choices":["forbidden","peer_changed","needs_approval","switch_off","not_descendant","audit_unwritable","other"]},
-    {"name":"switch","type":"choice","optional":true,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","other"]}
+    {"name":"switch","type":"choice","optional":true,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","bots","other"]}
   ]},
   {"name":"api.unknown_peer","kv":1,"group":"security","lock":"always","sinks":["audit","activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"why","type":"choice","optional":false,"list":false,"choices":["peer_unknown","other_user","other"]},
     {"name":"exe","type":"exe","optional":true,"list":false,"choices":[]}
   ]},
   {"name":"switch.changed","kv":1,"group":"security","lock":"always","sinks":["audit","activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
-    {"name":"switch","type":"choice","optional":false,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","other"]},
+    {"name":"switch","type":"choice","optional":false,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","bots","other"]},
     {"name":"on","type":"flag","optional":false,"list":false,"choices":[]},
     {"name":"cause","type":"choice","optional":false,"list":false,"choices":["user","restored_at_launch","daemon_start","file_said_on_ignored","restore_failed","cluster_join","cluster_rejoin","cluster_node","agent_request","other"]}
   ]},
@@ -215,7 +215,7 @@
     {"name":"kind","type":"choice","optional":false,"list":false,"choices":["setting","secret_request","switch","session","session_stop","dispatch","job","job_stop","cluster","account","machine","install","cost_profile","update","model","other"]},
     {"name":"by","type":"choice","optional":true,"list":false,"choices":["mac","phone","none","main","other"]},
     {"name":"answer_on","type":"choice","optional":false,"list":false,"choices":["mac","mac_or_phone","other"]},
-    {"name":"switch","type":"choice","optional":true,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","other"]},
+    {"name":"switch","type":"choice","optional":true,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","bots","other"]},
     {"name":"key","type":"choice","optional":true,"list":false,"choices":["mode","active","keepDisplayOn","continueAfterSleep","hideNotch","answerFromNotch","keepPages","claudeUseChrome","showPet","replyFromNotch","showLastReply","askedAccessibility","notchWidth","attentionLevel","dismissed","hiddenAgents","accounts","untrackedCostAccount","antigravityAccounts","claudeDesktopAccounts","codexAccounts","limitMode","limitSwitchAt","codexLimitMode","antigravityLimitMode","antigravityChannel","antigravityRemoteIn","codexNetwork","migratedFromAwake","chatClosedSessions","chatUsedSessions","chatInspector","codexPicks","chatProjectFolders","newSessionChoice","chatOpen","chatSelection","chatWindowFrame","chatPanels","chatPageWidth","chatHistory","keepFinishedSessions","appearance","checkForUpdates","showInDock","searchShortcut","clusterFailover","searchIndexRange","searchCategories","searchCategoryOrder","semanticSearch","semanticPaused","semanticModel","costPreset","costPicks","costClaude","costCodex","costAgy","costGuard","costProfileApp","vaultReminderSent","bridgeEnabled","debugAccessCertsFile","unknown","other"]},
     {"name":"secret","type":"ref:secret","optional":true,"list":false,"choices":[]},
     {"name":"session","type":"ref:session","optional":true,"list":false,"choices":[]},

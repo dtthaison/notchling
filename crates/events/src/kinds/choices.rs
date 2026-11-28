@@ -82,6 +82,7 @@ log_choice! {
         Install = "install",
         Cluster = "cluster",
         Machines = "machines",
+        Bots = "bots",
     }
 }
 

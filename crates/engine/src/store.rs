@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 11;
+const SCHEMA: i64 = 12;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -217,7 +217,97 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
          CREATE INDEX IF NOT EXISTS consents_session ON consents(session, n);
          CREATE UNIQUE INDEX IF NOT EXISTS consents_retry
              ON consents(json_extract(change, '$.retryOf'))
-             WHERE json_extract(change, '$.retryOf') IS NOT NULL;",
+             WHERE json_extract(change, '$.retryOf') IS NOT NULL;
+         CREATE TABLE IF NOT EXISTS bot_instances (
+             bot TEXT NOT NULL,
+             project TEXT NOT NULL,
+             organization TEXT NOT NULL,
+             level TEXT NOT NULL,
+             follow TEXT NOT NULL,
+             template_id TEXT NOT NULL,
+             template_version INTEGER NOT NULL,
+             template_hash TEXT NOT NULL,
+             PRIMARY KEY (bot, project));
+         CREATE INDEX IF NOT EXISTS bot_instances_level ON bot_instances(level);
+         CREATE TABLE IF NOT EXISTS bot_grants (
+             bot TEXT NOT NULL,
+             project TEXT NOT NULL,
+             card_id TEXT NOT NULL,
+             tools TEXT NOT NULL,
+             paths TEXT NOT NULL,
+             network TEXT NOT NULL,
+             commands TEXT NOT NULL,
+             expires_at INTEGER NOT NULL,
+             PRIMARY KEY (bot, project, card_id));
+         CREATE TABLE IF NOT EXISTS bot_triggers (
+             id TEXT PRIMARY KEY,
+             bot TEXT NOT NULL,
+             project TEXT NOT NULL,
+             kind TEXT NOT NULL,
+             expr TEXT,
+             tz TEXT,
+             at_ms INTEGER,
+             event TEXT,
+             recipe TEXT NOT NULL,
+             hours_start INTEGER,
+             hours_end INTEGER,
+             overlap TEXT NOT NULL,
+             catch_up TEXT NOT NULL,
+             budget_share INTEGER NOT NULL,
+             on_flag INTEGER NOT NULL,
+             since_ms INTEGER NOT NULL,
+             last_fired_ms INTEGER);
+         CREATE INDEX IF NOT EXISTS bot_triggers_bot ON bot_triggers(bot, project);
+         CREATE TABLE IF NOT EXISTS bot_runs (
+             id TEXT PRIMARY KEY,
+             item TEXT,
+             trigger_id TEXT,
+             machine TEXT NOT NULL,
+             tool TEXT NOT NULL,
+             model TEXT NOT NULL,
+             idem_key TEXT NOT NULL UNIQUE,
+             started_ms INTEGER NOT NULL,
+             ended_ms INTEGER,
+             outcome TEXT);
+         CREATE INDEX IF NOT EXISTS bot_runs_trigger ON bot_runs(trigger_id, started_ms);
+         CREATE TABLE IF NOT EXISTS work_items (
+             id TEXT PRIMARY KEY,
+             project TEXT NOT NULL,
+             parent TEXT,
+             kind TEXT NOT NULL,
+             title TEXT NOT NULL,
+             state TEXT NOT NULL,
+             owner TEXT,
+             priority TEXT NOT NULL,
+             dedupe_key TEXT,
+             links TEXT NOT NULL,
+             created_ms INTEGER NOT NULL,
+             updated_ms INTEGER NOT NULL);
+         CREATE UNIQUE INDEX IF NOT EXISTS work_items_dedupe
+             ON work_items(project, dedupe_key) WHERE dedupe_key IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS work_items_state ON work_items(project, state);
+         CREATE TABLE IF NOT EXISTS work_tasks (
+             item TEXT NOT NULL,
+             id TEXT NOT NULL,
+             title TEXT NOT NULL,
+             status TEXT NOT NULL,
+             ord INTEGER NOT NULL,
+             PRIMARY KEY (item, id));
+         CREATE TABLE IF NOT EXISTS work_leases (
+             item TEXT PRIMARY KEY,
+             holder TEXT NOT NULL,
+             heartbeat_ms INTEGER NOT NULL,
+             expires_ms INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS work_events (
+             n INTEGER PRIMARY KEY AUTOINCREMENT,
+             item TEXT NOT NULL,
+             at_ms INTEGER NOT NULL,
+             kind TEXT NOT NULL,
+             from_state TEXT,
+             to_state TEXT,
+             run TEXT,
+             count INTEGER);
+         CREATE INDEX IF NOT EXISTS work_events_item ON work_events(item, n);",
         )
     })?;
     let finished = add_missing_columns(db).and_then(|()| {

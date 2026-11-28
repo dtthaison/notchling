@@ -6,8 +6,8 @@ use notchling_local_api::{ops, topics, ApiError, Caller, OpSpec, Tier, API_VERSI
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub const SWITCH_NAMES: [&str; 7] = [
-    "acting", "bridge", "accounts", "vault", "install", "cluster", "machines",
+pub const SWITCH_NAMES: [&str; 8] = [
+    "acting", "bridge", "accounts", "vault", "install", "cluster", "machines", "bots",
 ];
 
 pub type Switched = Arc<dyn Fn(&str) -> bool + Send + Sync>;

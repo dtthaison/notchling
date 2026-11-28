@@ -287,7 +287,7 @@ pub const BASE: &[Row] = &[
     ))),
     idempotent(waits(row(
         "switch on",
-        "notchling switch on <acting|bridge|accounts|vault|install|cluster|machines> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
         "ask the user to turn a switch on for this run; only the Mac's app turns it on, when the user allows",
         &[acts("switch.request")],
         "request",
@@ -297,7 +297,7 @@ pub const BASE: &[Row] = &[
     ))),
     row(
         "switch off",
-        "notchling switch off <acting|bridge|accounts|vault|install|cluster|machines> [--json]",
+        "notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]",
         "turn a switch off; no yes needed, and the user sees a notice with Turn On",
         &[acts("switch.off")],
         "none",
@@ -361,7 +361,7 @@ const BASE_REST: &[Row] = &[
     row(
         "switches",
         "notchling switches [--json] [--socket <path>]",
-        "the seven daemon switches: acting, bridge, accounts, vault, install, cluster, machines",
+        "the eight daemon switches: acting, bridge, accounts, vault, install, cluster, machines, bots",
         &[read("settings.switches")],
         "none",
         true,
