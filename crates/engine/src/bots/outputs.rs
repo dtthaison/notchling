@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use rusqlite::params;
 use sha2::{Digest, Sha256};
 
-use super::review_state::ensure;
 use super::store::{BotStore, StoreError};
 
 pub const FOLDER: &str = "outputs";
@@ -130,7 +129,6 @@ impl OutputStore {
         let sha = sha_of(bytes);
         self.write_blob(&sha, bytes)?;
         let db = store.lock();
-        ensure(&db)?;
         db.execute(
             "INSERT INTO bot_outputs
                  (sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned)
@@ -179,7 +177,6 @@ impl OutputStore {
 impl BotStore {
     pub fn outputs_of_run(&self, run: &str) -> Result<Vec<OutputRow>, StoreError> {
         let db = self.lock();
-        ensure(&db)?;
         let mut query = db.prepare(
             "SELECT sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned
              FROM bot_outputs WHERE run = ?1 ORDER BY n",

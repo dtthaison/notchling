@@ -1884,14 +1884,14 @@ The ops of the maintainer bots, `bots.*`, `work.*` and `projects.*`, over the `B
 | `bots.templates` | agent | `{}` | `{templates: [{id, version, level, bots}]}`: `review-only` and `maintainer` |
 | `bots.stop` | agent, acts | `{project}` or `{all: true}` | `{stopped, ..}`; sets the instance's `paused`, and `all` also turns the `bots` switch off. Only the app resumes (`projects.set {paused: false}`) |
 | `bots.propose` | agent, acts | `{template, project, only?, schedule?, purpose?, consent?, dryRun?}` | `{state: "waiting", request}`: a `bot_change` card, Mac only. At most 5 a day per session; `purpose` is 200 characters at most, shown on the card as "The agent says" and never logged |
-| `bots.install` | app | `{template, project, only?, schedule?, organization?}` | `{installed: [bot], trigger?}`; writes the instances and one grant each (30 days, the card's id on it). The card's Allow calls it with `consentId`, and the daemon refuses a call that differs from the card's stored `apply` |
+| `bots.install` | app | `{template, project, only?, schedule?, organization?}` | `{installed: [bot], trigger?, triggers: [id]}`; writes the instances and one grant each (14 days, the card's id on it; the reviewer's grant is read-only: Read, Grep, Glob, no paths, no commands) and, without `schedule`, the reviewer's two default triggers (`review_heads` hourly, `review_digest` weekdays 09:00 UTC; none twice); a `schedule` makes its one trigger instead. The card's Allow calls it with `consentId`, and the daemon refuses a call that differs from the card's stored `apply` |
 | `bots.trigger.add` | app | `{bot, project, recipe, kind: cron\|at\|event\|manual, expr?, tz?, at?, event?, share?, hours?}` | `{id}`; at most 10 triggers a bot (`bad_trigger`) |
 | `bots.trigger.update` | app | `{id, on}` | `{id, on}` (only `on` can change) |
 | `bots.trigger.remove` | app | `{id}` | `{removed}` |
 | `bots.level.set` | app | `{project, level, bot?}` | `{updated, level}` |
-| `projects.list` | agent | `{}` | `{projects: [{project, organization, bots, priority, paused, items}]}` |
-| `projects.get` | agent | `{project}` | one project |
-| `projects.set` | app | `{project, priority?, level?, paused?}` | the values set |
+| `projects.list` | agent | `{}` | `{projects: [{project, organization, bots, priority, paused, repo, root, items}]}` |
+| `projects.get` | agent | `{project}` | one project, with its `repo` and `root` (null until set) |
+| `projects.set` | app | `{project, priority?, level?, paused?, repo?, root?}` | the values set; `repo` is `owner/name` (checked as GitHub names) and `root` an absolute folder, both kept for the reviewer; one alone needs the other already set; `trusted` authors stay |
 | `work.list` | agent | `{project?, state?}` | `{items}`, newest first, 200 at most |
 | `work.get` | agent | `{id}` | the item with `taskList`, `notes` (a `steer` note's text only for the app), the last 50 `events` and the `lease` |
 | `work.propose` | agent, acts | `{project, title, kind, dedupeKey, parent?, why?, bot?}` | `{id, state: "proposed", created, duplicateOf?}`; an item always starts proposed; the same `dedupeKey` returns the existing item and takes no quota; 10 a day for the named bot of the project, else for the caller |
@@ -1904,6 +1904,6 @@ The ops of the maintainer bots, `bots.*`, `work.*` and `projects.*`, over the `B
 
 A change of state goes only through `BotStore::apply`, the state machine: a refused event answers `bad_request` reason `refused` with `data {from, event}` and nothing changes. `work.retry` sends `limit_reset` from parked, `answered` from blocked and `queued_label` otherwise. Errors carry a `reason`: `no_project`, `no_bot`, `no_item`, `no_task`, `no_trigger`, `no_template`, `bad_trigger`, `bad_value`, `too_many`, `cap`, `key_reused`.
 
-The schema is 13: `work_notes`, `bot_quota` (a count per who, day and kind) and `bot_instances.paused`. The Dispatcher must not start a run for an instance with `paused` set.
+The schema is 14: `work_notes`, `bot_quota` (a count per who, day and kind), `bot_instances.paused` and the reviewer's tables (`bot_projects`, `bot_poll`, `bot_reviews`, `bot_review_feedback`, `bot_outputs`), all made by `migrate`. The Dispatcher must not start a run for an instance with `paused` set.
 
 The commands (`bots_cli.rs`, `work_cli.rs`, `project_cli.rs`): `notchling bot list|show|triggers|runs|templates|stop|propose|install|trigger add|trigger remove|level`, `notchling work list|show|propose|task add|task update|note|report|approve|reject|park|stop|retry|priority|steer` and `notchling project list|show|set`, each with `--json`. `bot install` is `bot propose`: an agent never installs by itself. The app's ops are listed in the rows so that `GUARD-AGENT-PATH` sees them; an agent that calls one gets `forbidden`.

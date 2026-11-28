@@ -8,18 +8,18 @@ use crate::layout::Layout;
 use crate::limits_ops::LimitsOps;
 use crate::switches::Switches;
 use notchling_engine::bots::BotStore;
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub const TICK_EVERY: Duration = Duration::from_secs(30);
+const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 pub struct BotsLoop {
     dispatcher: Arc<Dispatcher>,
     tick: Duration,
     stop: Mutex<Option<Sender<()>>>,
-    thread: Mutex<Option<JoinHandle<()>>>,
+    exited: Mutex<Option<Receiver<()>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -36,19 +36,19 @@ impl BotsLoop {
             dispatcher,
             tick,
             stop: Mutex::new(None),
-            thread: Mutex::new(None),
+            exited: Mutex::new(None),
         })
     }
 
     pub fn for_daemon(
         layout: &Layout,
+        store: Arc<BotStore>,
         switches: Arc<Switches>,
         limits: Arc<LimitsOps>,
         inbox: Arc<InboxOps>,
         events: Events,
         recipes: Recipes,
     ) -> Option<Arc<BotsLoop>> {
-        let store = Arc::new(BotStore::open(&layout.data_dir).ok()?);
         let dispatcher = Dispatcher::new(Parts {
             store,
             clock: Arc::new(SystemClock),
@@ -71,32 +71,36 @@ impl BotsLoop {
     }
 
     pub fn spawn_loop(self: &Arc<Self>) {
-        let mut thread = lock(&self.thread);
-        if thread.is_some() {
+        let mut exited = lock(&self.exited);
+        if exited.is_some() {
             return;
         }
         self.dispatcher.listen();
         self.dispatcher.reconcile();
         let (stop_tx, stop_rx) = channel::<()>();
         *lock(&self.stop) = Some(stop_tx);
+        let (exit_tx, exit_rx) = channel::<()>();
         let dispatcher = self.dispatcher.clone();
         let tick = self.tick;
-        *thread = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("notchling-bots".into())
             .spawn(move || {
+                let _alive = exit_tx;
                 while let Err(RecvTimeoutError::Timeout) = stop_rx.recv_timeout(tick) {
                     dispatcher.tick();
                 }
-            })
-            .ok();
+            });
+        if spawned.is_ok() {
+            *exited = Some(exit_rx);
+        }
     }
 
     pub fn close(&self) {
         let stop = lock(&self.stop).take();
         drop(stop);
-        let thread = lock(&self.thread).take();
-        if let Some(handle) = thread {
-            let _ = handle.join();
+        let exited = lock(&self.exited).take();
+        if let Some(exited) = exited {
+            let _ = exited.recv_timeout(CLOSE_WAIT);
         }
         self.dispatcher.close();
     }

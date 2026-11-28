@@ -526,3 +526,6 @@ fn a_running_run_keeps_its_lease_alive() {
     assert_eq!(later.expires, first.expires + 61_000);
     r.dispatcher.close();
 }
+
+#[path = "bots_dispatch_order_tests.rs"]
+mod order;

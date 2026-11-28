@@ -409,7 +409,7 @@ fn migrates_a_schema_11_database() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let kept: String = db
         .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
             r.get(0)
@@ -436,4 +436,50 @@ fn open_runs_lists_only_runs_without_an_end() {
         s.get_run("r1").expect("get").expect("run").outcome,
         Some(Outcome::Failed)
     );
+}
+
+#[test]
+fn migrating_from_schema_13_adds_the_review_tables_and_keeps_the_rest() {
+    let db = Connection::open_in_memory().expect("db");
+    store::migrate(&db).expect("migrate");
+    db.execute_batch(
+        "DROP TABLE bot_projects; DROP TABLE bot_poll; DROP TABLE bot_reviews;
+         DROP TABLE bot_review_feedback; DROP TABLE bot_outputs; PRAGMA user_version = 13;",
+    )
+    .expect("downgrade");
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES ('keep', 'me')",
+        [],
+    )
+    .expect("setting");
+    store::migrate(&db).expect("upgrade");
+    let version: i64 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .expect("version");
+    assert_eq!(version, 14);
+    for table in [
+        "bot_projects",
+        "bot_poll",
+        "bot_reviews",
+        "bot_review_feedback",
+        "bot_outputs",
+    ] {
+        let found: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |r| r.get(0),
+            )
+            .expect("count");
+        assert_eq!(found, 1, "{table}");
+    }
+    let s = BotStore { db: Mutex::new(db) };
+    s.set_project_repo(&crate::bots::review_state::ProjectRepo {
+        project: "p".to_string(),
+        repo: "octo/hello".to_string(),
+        root: "/work/p".to_string(),
+        trusted: Vec::new(),
+    })
+    .expect("repo after upgrade");
+    assert!(s.project_repo("p").expect("read").is_some());
 }

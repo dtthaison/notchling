@@ -102,8 +102,8 @@ impl RunCtx {
 pub trait Recipe: Send + Sync {
     fn name(&self) -> &str;
 
-    fn tool(&self) -> &str {
-        "claude"
+    fn tool(&self) -> String {
+        "claude".to_string()
     }
 
     fn model(&self) -> &str {
@@ -182,8 +182,8 @@ impl Recipe for FakeRecipe {
         &self.name
     }
 
-    fn tool(&self) -> &str {
-        &self.tool
+    fn tool(&self) -> String {
+        self.tool.clone()
     }
 
     fn item(&self, _trigger: &Trigger) -> Option<String> {

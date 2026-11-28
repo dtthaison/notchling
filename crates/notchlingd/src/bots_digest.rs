@@ -2,7 +2,7 @@ use crate::acting_ops::now_ms;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::inbox_ops::{InboxOps, Responder};
 use notchling_engine::bots::review_state::{Feedback, ReviewRow};
-use notchling_engine::bots::review_templates::DIGEST_RECIPE;
+use notchling_engine::bots::templates::DIGEST_RECIPE;
 use notchling_engine::bots::BotStore;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
@@ -72,8 +72,8 @@ impl Recipe for ReviewDigest {
         DIGEST_RECIPE
     }
 
-    fn tool(&self) -> &str {
-        TOOL
+    fn tool(&self) -> String {
+        TOOL.to_string()
     }
 
     fn run(&self, ctx: RunCtx, _cancel: CancelToken) -> RecipeOutcome {

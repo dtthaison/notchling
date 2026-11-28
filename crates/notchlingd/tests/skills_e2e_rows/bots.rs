@@ -56,7 +56,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "work steer <id> <text> [--json] [--socket <path>]").parse_only(APPS),
         ex(GENERAL, "project list [--json] [--socket <path>]"),
         ex(GENERAL, "project show <project> [--json] [--socket <path>]").parse_only(STATE),
-        ex(GENERAL, "project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--json] [--socket <path>]")
+        ex(GENERAL, "project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]")
             .parse_only(APPS),
     ]
 }
