@@ -93,3 +93,68 @@ bots-board-parked-resumes = Resumes in { $in }
 bots-board-parked-due = Resumes now
 # A parked item with no known reset time.
 bots-board-parked-unknown = Waits for a limit to reset
+
+## Repository
+
+# Button on a project that opens the form to set its GitHub repository and folder.
+bots-board-set-repo = Set Repository
+# Tip of Set Repository.
+bots-board-set-repo-tip = Tell the bots which GitHub repository and which folder on this Mac belong to this project
+# Heading of the form that sets the repository of a project.
+bots-board-repo-title = Set Repository
+# Line under the heading of that form. $project is the project.
+bots-board-repo-for = For the project { $project }
+# Label of the field for the GitHub repository.
+bots-board-repo-label = Repository
+# Placeholder of that field.
+bots-board-repo-placeholder = owner/name
+# Label of the field for the project's folder on this Mac.
+bots-board-root-label = Folder
+# Placeholder of that field.
+bots-board-root-placeholder = /Users/you/code/project
+# Button that saves the repository form.
+bots-board-repo-save = Save
+# Button that closes the repository form without saving.
+bots-board-repo-cancel = Cancel
+# Shown when the repository is not owner/name.
+bots-board-repo-bad-repo = The repository is owner/name, like acme/widgets.
+# Shown when the folder is not an absolute path.
+bots-board-repo-bad-root = The folder is a full path, like /Users/you/code/widgets.
+# Shown when a field of the repository form is empty.
+bots-board-repo-missing = Fill in both the repository and the folder.
+
+## Reviews
+
+# Heading of the latest pull request reviews of a project.
+bots-board-reviews = Reviews
+# Shown when the project has no reviewed pull request.
+bots-board-no-reviews = No pull request is reviewed yet
+# Shown with the reviews: how many findings the user rated useful. $useful and $rated are counts of findings.
+bots-board-precision = { $useful } of { $rated } rated findings were useful
+# Shown with the reviews while nothing is rated.
+bots-board-precision-none = Nothing is rated yet
+# A reviewed pull request. $pull is its number, $head is the start of the commit.
+bots-board-review-head = Pull request #{ $pull } at { $head }
+# A pull request the reviewer could not review.
+bots-board-review-skipped = Not reviewed
+# A reviewed pull request with no finding.
+bots-board-review-clean = No findings
+# Count of findings of one review.
+bots-board-review-found = { $count ->
+    [one] 1 finding
+   *[other] { $count } findings
+}
+# Note that the finding text is written by a model, not by Notchling.
+bots-board-review-model = Written by the model
+# One finding. $severity is high, medium or low; $claim is the model's text; $file and $line say where.
+bots-board-review-finding = { $severity }: { $claim } ({ $file }:{ $line })
+# Shown when a review has more findings than the board lists.
+bots-board-review-more = More findings are in notchling bot reviews.
+# Button that rates the findings of a review as right.
+bots-board-review-useful = Useful
+# Button that rates the findings of a review as wrong.
+bots-board-review-not-useful = Not Useful
+# Shown in place of the buttons once a review is rated as useful.
+bots-board-review-rated-useful = Rated useful
+# Shown in place of the buttons once a review is rated as not useful.
+bots-board-review-rated-not-useful = Rated not useful

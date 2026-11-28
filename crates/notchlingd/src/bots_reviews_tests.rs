@@ -1,5 +1,6 @@
 use super::*;
 use crate::bots_ops::tests::{reason, rig, Rig};
+use crate::op_group::OpGroup;
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::review::{report, Findings, ReportInput};
 use notchling_local_api::{ops, OpSpec};

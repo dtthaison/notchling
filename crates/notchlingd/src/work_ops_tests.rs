@@ -385,6 +385,7 @@ fn notes_have_a_cap_per_item_and_a_cap_per_day() {
         .unwrap_err();
     assert_eq!(reason(e), "cap");
     r.clock.fetch_add(86_400_000, Ordering::SeqCst);
-    r.agent(ops::WORK_NOTE, json!({"id": other, "text": "next day"}))
+    let third = r.propose("p", "k3")["id"].as_str().unwrap().to_string();
+    r.agent(ops::WORK_NOTE, json!({"id": third, "text": "next day"}))
         .unwrap();
 }
