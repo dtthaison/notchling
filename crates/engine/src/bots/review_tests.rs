@@ -312,10 +312,7 @@ fn latest_reviews_keep_the_newest_head_of_each_pull_newest_first() {
 
 #[test]
 fn a_review_key_names_the_project_pull_and_head() {
-    assert_eq!(
-        review_key("p1", "o/r", 7, "abc"),
-        "bot-review:p1:o/r#7@abc"
-    );
+    assert_eq!(review_key("p1", "o/r", 7, "abc"), "bot-review:p1:o/r#7@abc");
     let store = BotStore::in_memory_for_tests();
     let key = review_key("p1", "o/r", 7, "abc");
     assert_eq!(store.feedback_of(&key).unwrap(), None);

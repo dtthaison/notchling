@@ -151,7 +151,10 @@ impl BotsOps {
             .map_err(store_error)?
             .ok_or_else(|| bad("There is no such review.").with_reason("no_review"))?;
         if row.total == 0 {
-            return Err(refuse("That review has no findings to rate.", "no_findings"));
+            return Err(refuse(
+                "That review has no findings to rate.",
+                "no_findings",
+            ));
         }
         let key = review_key(project, repo, pull, head);
         let recorded = self

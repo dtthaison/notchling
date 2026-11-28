@@ -122,7 +122,9 @@ fn agent_notes_are_counted_apart_from_the_apps() {
     store.add_note("w-1", "note", "session:s1", "b", 2).unwrap();
     store.add_note("w-1", "note", "app", "c", 3).unwrap();
     store.add_note("w-1", "steer", "app", "d", 4).unwrap();
-    store.add_note("w-1", "report", "bot:scout", "e", 5).unwrap();
+    store
+        .add_note("w-1", "report", "bot:scout", "e", 5)
+        .unwrap();
     assert_eq!(store.agent_note_count("w-1").unwrap(), 2);
     assert_eq!(store.agent_note_count("w-none").unwrap(), 0);
 }

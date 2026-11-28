@@ -683,9 +683,7 @@ impl Dispatcher {
             inner
                 .noticed
                 .retain(|(_, window)| (window + 1) * WINDOW_MS + JITTER_HIGH_MS > now);
-            inner
-                .unreadable
-                .retain(|(_, day)| (day + 1) * DAY_MS > now);
+            inner.unreadable.retain(|(_, day)| (day + 1) * DAY_MS > now);
             let ids: Vec<String> = inner
                 .holds
                 .iter()

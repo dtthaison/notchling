@@ -62,11 +62,11 @@ fn lines_read_from_messages() {
     );
     assert!(summary_line(&reviews.rows[1]).ends_with("Not reviewed"));
     assert!(summary_line(&reviews.rows[2]).ends_with("No findings"));
-    assert_eq!(precision_line(&reviews), "3 of 4 rated findings were useful");
     assert_eq!(
-        precision_line(&Reviews::default()),
-        "Nothing is rated yet"
+        precision_line(&reviews),
+        "3 of 4 rated findings were useful"
     );
+    assert_eq!(precision_line(&Reviews::default()), "Nothing is rated yet");
 }
 
 #[test]
@@ -90,7 +90,12 @@ fn the_board_carries_each_projects_reviews() {
         ..Raw::default()
     };
     let board = Board::from_raw(&raw, 0);
-    let card = board.active.iter().chain(&board.quiet).next().expect("card");
+    let card = board
+        .active
+        .iter()
+        .chain(&board.quiet)
+        .next()
+        .expect("card");
     assert_eq!(card.reviews.rows.len(), 3);
 }
 

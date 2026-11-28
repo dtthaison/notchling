@@ -19,9 +19,7 @@ use super::model::{
     POLL_MS,
 };
 use super::repo_form::{check, request as repo_request, FormError};
-use super::reviews::{
-    finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews,
-};
+use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
 use super::wire;
 use crate::acting::Request;
 use crate::actions::Actions;
@@ -152,8 +150,8 @@ impl BotsView {
         let root = editor(t::bots::board_root_placeholder(), cx);
         let mut events = Vec::new();
         for which in [&repo, &root] {
-            events.push(cx.subscribe(which, |this, _, event: &TextEditorEvent, cx| {
-                match event {
+            events.push(
+                cx.subscribe(which, |this, _, event: &TextEditorEvent, cx| match event {
                     TextEditorEvent::Submit => this.save_repo_form(cx),
                     TextEditorEvent::Changed => {
                         if let Some(form) = this.repo_form.as_mut() {
@@ -161,8 +159,8 @@ impl BotsView {
                         }
                         cx.notify();
                     }
-                }
-            }));
+                }),
+            );
         }
         repo.read(cx).focus(window);
         self.repo_form = Some(RepoForm {
@@ -194,7 +192,12 @@ impl BotsView {
         }
     }
 
-    fn repo_form_body(&self, window: &Window, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+    fn repo_form_body(
+        &self,
+        window: &Window,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let form = self.repo_form.as_ref()?;
         let field = |name: &'static str, editor: &Entity<TextEditor>| {
             let focused = editor.read(cx).is_focused(window);
@@ -218,12 +221,7 @@ impl BotsView {
             .child(field(t::bots::board_repo_label(), &form.repo))
             .child(field(t::bots::board_root_label(), &form.root));
         if let Some(error) = form.error {
-            body = body.child(label(
-                error.word(),
-                TypeRole::Body,
-                Ink::Expired,
-                a,
-            ));
+            body = body.child(label(error.word(), TypeRole::Body, Ink::Expired, a));
         }
         let save = button(
             "bots-repo-save",
@@ -313,9 +311,9 @@ impl BotsView {
         )
         .when(live, |b| {
             let project = name.clone();
-            b.on_click(cx.listener(move |this, _, window, cx| {
-                this.open_repo_form(&project, window, cx)
-            }))
+            b.on_click(
+                cx.listener(move |this, _, window, cx| this.open_repo_form(&project, window, cx)),
+            )
         });
         div()
             .flex()
@@ -355,11 +353,17 @@ impl BotsView {
             (false, t::bots::board_review_not_useful()),
         ] {
             let request = wire::feedback_request(project, row, useful);
-            let id = format!("bots-rate-{project}-{}-{}-{useful}", row.pull, row.short_head);
+            let id = format!(
+                "bots-rate-{project}-{}-{}-{useful}",
+                row.pull, row.short_head
+            );
             out = out.child(
-                button(SharedString::from(id), title, ButtonKind::Ghost, state, a).when(live, |b| {
-                    b.on_click(cx.listener(move |this, _, _, cx| this.act(request.clone(), cx)))
-                }),
+                button(SharedString::from(id), title, ButtonKind::Ghost, state, a).when(
+                    live,
+                    |b| {
+                        b.on_click(cx.listener(move |this, _, _, cx| this.act(request.clone(), cx)))
+                    },
+                ),
             );
         }
         out
@@ -372,16 +376,12 @@ impl BotsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut section = div()
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .child(label(
-                t::bots::board_reviews(),
-                TypeRole::Section,
-                Ink::TextFaint,
-                a,
-            ));
+        let mut section = div().flex().flex_col().gap(px(6.0)).child(label(
+            t::bots::board_reviews(),
+            TypeRole::Section,
+            Ink::TextFaint,
+            a,
+        ));
         if reviews.rows.is_empty() {
             return section.child(label(
                 t::bots::board_no_reviews(),
@@ -397,19 +397,15 @@ impl BotsView {
             a,
         ));
         for row in &reviews.rows {
-            let mut one = div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(label(&summary_line(row), TypeRole::Body, Ink::Text, a))
-                        .child(div().flex_1())
-                        .child(self.review_buttons(project, row, a, cx)),
-                );
+            let mut one = div().flex().flex_col().gap(px(2.0)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(label(&summary_line(row), TypeRole::Body, Ink::Text, a))
+                    .child(div().flex_1())
+                    .child(self.review_buttons(project, row, a, cx)),
+            );
             if !row.findings.is_empty() {
                 one = one.child(label(
                     t::bots::board_review_model(),

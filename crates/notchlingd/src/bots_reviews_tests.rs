@@ -217,9 +217,7 @@ fn feedback_needs_a_review_with_findings() {
     };
     assert_eq!(reason(rate("h1")), "no_findings");
     assert_eq!(reason(rate("h9")), "no_review");
-    assert!(r
-        .app(ops::BOTS_FEEDBACK, json!({"project": "p"}))
-        .is_err());
+    assert!(r.app(ops::BOTS_FEEDBACK, json!({"project": "p"})).is_err());
 }
 
 #[test]

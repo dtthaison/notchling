@@ -6,7 +6,10 @@ use super::repo_form::{check, request, FormError};
 fn a_good_repository_and_folder_pass_trimmed() {
     assert_eq!(
         check("  octo/hello.rs ", " /Users/me/code/hello "),
-        Ok(("octo/hello.rs".to_owned(), "/Users/me/code/hello".to_owned()))
+        Ok((
+            "octo/hello.rs".to_owned(),
+            "/Users/me/code/hello".to_owned()
+        ))
     );
 }
 
@@ -34,7 +37,14 @@ fn a_repository_must_be_owner_slash_name() {
 
 #[test]
 fn a_folder_must_be_a_clean_full_path() {
-    for bad in ["code/hello", "~/code", "./x", "/a\nb", "/a\u{0}b", "/a/../b"] {
+    for bad in [
+        "code/hello",
+        "~/code",
+        "./x",
+        "/a\nb",
+        "/a\u{0}b",
+        "/a/../b",
+    ] {
         assert_eq!(check("o/r", bad), Err(FormError::Root), "{bad:?}");
     }
     assert_eq!(

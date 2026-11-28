@@ -171,8 +171,7 @@ pub fn unreadable_item(tool: &str, day: i64, created_ms: i64) -> Item {
 
 impl Notices for InboxNotices {
     fn unreadable(&self, tool: &str, day: i64) {
-        self.inbox
-            .raise(unreadable_item(tool, day, now_ms()), None);
+        self.inbox.raise(unreadable_item(tool, day, now_ms()), None);
     }
 
     fn limit_reached(&self, tool: &str, resets_at: i64, _parked: usize) {
