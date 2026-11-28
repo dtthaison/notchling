@@ -1,0 +1,153 @@
+use crate::acting_ops::now_ms;
+use crate::bots_ports::{Cards, LimitsGate, Notices, Reading};
+use crate::inbox_ops::InboxOps;
+use crate::limits_ops::LimitsOps;
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::quota::{self, Ready, Window};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_locale as t;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+pub const CARD_PREFIX: &str = "bot-card:";
+pub const LIMIT_PREFIX: &str = "bot-limit:";
+
+pub struct RealLimits {
+    limits: Arc<LimitsOps>,
+    quota_dir: PathBuf,
+}
+
+impl RealLimits {
+    pub fn new(limits: Arc<LimitsOps>, quota_dir: PathBuf) -> RealLimits {
+        RealLimits { limits, quota_dir }
+    }
+}
+
+fn five_hour(label: &str) -> bool {
+    let label = label.to_lowercase();
+    label.starts_with("5h") || label.starts_with("5-hour")
+}
+
+fn weekly(label: &str) -> bool {
+    let label = label.to_lowercase();
+    label.starts_with("week")
+}
+
+fn highest(windows: &[Window], wanted: fn(&str) -> bool) -> Option<f64> {
+    windows
+        .iter()
+        .filter(|w| wanted(&w.label))
+        .map(|w| w.percent)
+        .reduce(f64::max)
+}
+
+pub fn reading_of(ready: &Ready) -> Reading {
+    let windows: Vec<Window> = ready
+        .pools
+        .iter()
+        .flat_map(|p| p.windows.iter().cloned())
+        .collect();
+    Reading {
+        usable: ready.usable,
+        five_hour: highest(&windows, five_hour),
+        weekly: highest(&windows, weekly),
+    }
+}
+
+impl LimitsGate for RealLimits {
+    fn reading(&self, tool: &str) -> Option<Reading> {
+        let now = now_ms() as f64 / 1000.0;
+        let ready = match tool {
+            "claude" => {
+                let seen = self.limits.claude_observed()?;
+                let windows = seen
+                    .windows
+                    .iter()
+                    .map(|(label, percent, resets_at)| Window {
+                        label: label.clone(),
+                        percent: *percent,
+                        resets_at: *resets_at,
+                    })
+                    .collect();
+                quota::readiness_of_windows(seen.checked, true, windows, now)
+            }
+            other => {
+                let tool = Tool::from_name(other)?;
+                quota::readiness(quota::load(&self.quota_dir, tool).as_ref(), tool, now)
+            }
+        };
+        Some(reading_of(&ready))
+    }
+}
+
+pub struct InboxCards {
+    inbox: Arc<InboxOps>,
+}
+
+impl InboxCards {
+    pub fn new(inbox: Arc<InboxOps>) -> InboxCards {
+        InboxCards { inbox }
+    }
+}
+
+impl Cards for InboxCards {
+    fn open(&self) -> usize {
+        self.inbox
+            .items()
+            .iter()
+            .filter(|i| i.id.starts_with(CARD_PREFIX) && i.state == State::Open)
+            .count()
+    }
+}
+
+pub struct InboxNotices {
+    inbox: Arc<InboxOps>,
+}
+
+impl InboxNotices {
+    pub fn new(inbox: Arc<InboxOps>) -> InboxNotices {
+        InboxNotices { inbox }
+    }
+}
+
+fn tool_title(tool: &str) -> &'static str {
+    match tool {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "agy" => "Antigravity",
+        _ => "A tool",
+    }
+}
+
+pub fn limit_item(tool: &str, resets_at: i64, created_ms: i64) -> Item {
+    Item {
+        id: format!(
+            "{LIMIT_PREFIX}{tool}:{}",
+            resets_at.div_euclid(crate::bots_dispatch::WINDOW_MS)
+        ),
+        kind: Kind::Notice,
+        title: t::inbox::bots_limit_title(tool_title(tool)),
+        detail: t::inbox::bots_limit_detail().to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(resets_at + crate::bots_dispatch::JITTER_HIGH_MS),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+impl Notices for InboxNotices {
+    fn limit_reached(&self, tool: &str, resets_at: i64, _parked: usize) {
+        self.inbox
+            .raise(limit_item(tool, resets_at, now_ms()), None);
+    }
+}

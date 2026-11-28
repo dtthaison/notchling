@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod agents;
+pub mod bots;
 pub mod choices;
 pub mod diagnostics;
 pub mod inbox;

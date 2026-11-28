@@ -123,3 +123,10 @@ inbox-decided-withdrawn = Withdrawn
 inbox-by-mac = Mac
 # Who answered a request, from the phone.
 inbox-by-phone = Phone
+
+## Maintainer bots
+
+# Title of an Inbox notice: a maintainer bot reached the usage limit of a tool. $tool is the tool, such as Claude Code.
+inbox-bots-limit-title = A maintainer bot reached the usage limit of { $tool }
+# The line under that title: what happens next.
+inbox-bots-limit-detail = Bot runs wait for the limit to reset, then each continues once.

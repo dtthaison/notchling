@@ -39,6 +39,11 @@ pub mod ask_wiring;
 pub mod attach;
 pub mod awake_loop;
 pub mod awake_ops;
+pub mod bots_dispatch;
+pub mod bots_loop;
+pub mod bots_ports;
+pub mod bots_real;
+pub mod bots_recipe;
 pub mod bridge_backend;
 pub mod bridge_cluster;
 pub mod bridge_machines;
@@ -157,6 +162,7 @@ pub mod cost_report_text;
 pub mod cost_setup_cli;
 pub mod daemon;
 pub mod daemon_wiring;
+pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_embed;
 pub mod daemon_wiring_install;
 pub mod daemon_wiring_machines;
@@ -372,6 +378,8 @@ mod ask_testkit;
 mod awake_follow_tests;
 #[cfg(test)]
 mod awake_loop_tests;
+#[cfg(test)]
+mod bots_dispatch_tests;
 #[cfg(test)]
 mod bridge_models_tests;
 #[cfg(test)]

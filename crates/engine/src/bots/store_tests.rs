@@ -422,3 +422,18 @@ fn migrates_a_schema_11_database() {
     s.add_trigger(&trigger("t1", 0))
         .expect("trigger after upgrade");
 }
+
+#[test]
+fn open_runs_lists_only_runs_without_an_end() {
+    let s = BotStore::in_memory_for_tests();
+    s.start_run(&run("r1", "k1")).expect("start");
+    s.start_run(&run("r2", "k2")).expect("start");
+    s.end_run("r1", 2_000, Outcome::Failed).expect("end");
+    let open = s.open_runs().expect("open");
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].id, "r2");
+    assert_eq!(
+        s.get_run("r1").expect("get").expect("run").outcome,
+        Some(Outcome::Failed)
+    );
+}

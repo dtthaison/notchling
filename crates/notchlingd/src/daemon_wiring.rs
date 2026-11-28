@@ -417,6 +417,7 @@ pub struct Wired {
     pub account_follow: Arc<crate::account_asks::follow::AccountFollow>,
     account_asks: OnceLock<Arc<crate::account_asks::AccountAsks>>,
     pub embed: OnceLock<Arc<crate::embed_ops::EmbedOps>>,
+    pub bots: OnceLock<Arc<crate::bots_loop::BotsLoop>>,
     pub(crate) released: std::sync::atomic::AtomicBool,
 }
 
@@ -814,6 +815,7 @@ impl Wired {
             account_follow,
             account_asks: OnceLock::new(),
             embed: OnceLock::new(),
+            bots: OnceLock::new(),
             released: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -953,15 +955,15 @@ impl Wired {
         self.shells_watch.spawn_loop();
         self.ask.spawn_loop();
         self.consent.start();
-        if let Some(embed) = self.embed.get() {
-            embed.start();
-        }
+        self.embed.get().inspect(|embed| embed.start());
+        self.bots.get().inspect(|bots| bots.spawn_loop());
     }
 
     pub fn close(&self) {
         if let Some(names) = self.names.get() {
             names.close();
         }
+        self.bots.get().inspect(|bots| bots.close());
         self.ask.close();
         self.consent.close();
         self.outbox_notice.close();
@@ -981,9 +983,7 @@ impl Wired {
         self.cluster.close();
         self.inbox.close();
         self.versions.close();
-        if let Some(embed) = self.embed.get() {
-            embed.close();
-        }
+        self.embed.get().inspect(|embed| embed.close());
     }
 }
 

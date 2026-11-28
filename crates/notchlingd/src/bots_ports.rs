@@ -1,0 +1,117 @@
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+
+pub trait Clock: Send + Sync {
+    fn now_ms(&self) -> i64;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> i64 {
+        crate::acting_ops::now_ms()
+    }
+}
+
+pub struct FakeClock {
+    at: AtomicI64,
+}
+
+impl FakeClock {
+    pub fn at(ms: i64) -> Arc<FakeClock> {
+        Arc::new(FakeClock {
+            at: AtomicI64::new(ms),
+        })
+    }
+
+    pub fn set(&self, ms: i64) {
+        self.at.store(ms, Ordering::SeqCst);
+    }
+
+    pub fn advance(&self, ms: i64) {
+        self.at.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now_ms(&self) -> i64 {
+        self.at.load(Ordering::SeqCst)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    pub usable: bool,
+    pub five_hour: Option<f64>,
+    pub weekly: Option<f64>,
+}
+
+impl Reading {
+    pub fn room() -> Reading {
+        Reading {
+            usable: true,
+            five_hour: None,
+            weekly: None,
+        }
+    }
+}
+
+pub trait LimitsGate: Send + Sync {
+    fn reading(&self, tool: &str) -> Option<Reading>;
+}
+
+pub trait Cards: Send + Sync {
+    fn open(&self) -> usize;
+}
+
+pub trait Notices: Send + Sync {
+    fn limit_reached(&self, tool: &str, resets_at: i64, parked: usize);
+}
+
+pub trait Jitter: Send + Sync {
+    fn between(&self, low_ms: i64, high_ms: i64) -> i64;
+}
+
+pub struct RandomJitter;
+
+impl Jitter for RandomJitter {
+    fn between(&self, low_ms: i64, high_ms: i64) -> i64 {
+        if high_ms <= low_ms {
+            return low_ms;
+        }
+        let roll = RandomState::new().build_hasher().finish() as i64 & i64::MAX;
+        low_ms + roll % (high_ms - low_ms + 1)
+    }
+}
+
+pub struct FixedJitter(pub i64);
+
+impl Jitter for FixedJitter {
+    fn between(&self, low_ms: i64, high_ms: i64) -> i64 {
+        self.0.clamp(low_ms, high_ms)
+    }
+}
+
+pub struct NoLimits;
+
+impl LimitsGate for NoLimits {
+    fn reading(&self, _tool: &str) -> Option<Reading> {
+        None
+    }
+}
+
+pub struct NoCards;
+
+impl Cards for NoCards {
+    fn open(&self) -> usize {
+        0
+    }
+}
+
+pub struct NoNotices;
+
+impl Notices for NoNotices {
+    fn limit_reached(&self, _tool: &str, _resets_at: i64, _parked: usize) {}
+}
