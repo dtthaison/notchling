@@ -10,8 +10,9 @@ mod worker_switch;
 pub use alerts::alert_actions;
 pub use inbox_item::{consent_of, detail_of, item, item_id, title_of, DETAIL_CHARS, TITLE_CHARS};
 pub use kinds::{
-    spec, KindSpec, Outcome, ACCOUNT, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB, JOB_STOP,
-    KINDS, MACHINE, MODEL, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    spec, KindSpec, Outcome, ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB,
+    JOB_STOP, KINDS, MACHINE, MODEL, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH,
+    UPDATE,
 };
 pub use model::{
     bucket_of, clean_note, clean_reason, new_id, AnswerOn, AppliedBy, Consent, New, Refusal, State,

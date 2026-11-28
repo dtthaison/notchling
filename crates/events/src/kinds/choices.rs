@@ -186,6 +186,7 @@ log_choice! {
         CostProfile = "cost_profile",
         Update = "update",
         Model = "model",
+        BotChange = "bot_change",
     }
 }
 

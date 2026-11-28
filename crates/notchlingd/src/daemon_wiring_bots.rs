@@ -1,5 +1,6 @@
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
+use crate::bots_ops::BotsOps;
 use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
@@ -49,5 +50,14 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);
     }
-    ops
+    let Ok(store) = BotStore::open(&layout.data_dir) else {
+        return ops;
+    };
+    let group = BotsOps::new(
+        Arc::new(store),
+        wired.consent.clone(),
+        wired.switches.bots.clone(),
+        Arc::new(crate::acting_ops::now_ms),
+    );
+    ops.with_group(group.clone()).with_cited(group)
 }

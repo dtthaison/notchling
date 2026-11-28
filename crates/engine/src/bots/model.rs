@@ -68,6 +68,10 @@ text_enum!(EventKind {
     LeaseExpired => "lease_expired",
     TaskChanged => "task_changed",
     Linked => "linked",
+    Noted => "noted",
+    Reported => "reported",
+    Steered => "steered",
+    PriorityChanged => "priority_changed",
 });
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -183,7 +183,8 @@ fn the_account_kind_is_for_the_mac_the_app_applies_it_and_keeps_a_result() {
             UPDATE,
             INSTALL,
             COST_PROFILE,
-            MODEL
+            MODEL,
+            BOT_CHANGE
         ]
     );
 }

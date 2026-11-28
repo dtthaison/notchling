@@ -39,10 +39,15 @@ pub mod ask_wiring;
 pub mod attach;
 pub mod awake_loop;
 pub mod awake_ops;
+pub mod bots_acts;
+pub mod bots_asks;
+pub mod bots_cli;
 pub mod bots_digest;
 pub mod bots_dispatch;
 pub mod bots_loop;
+pub mod bots_ops;
 pub mod bots_ports;
+pub mod bots_reads;
 pub mod bots_real;
 pub mod bots_recipe;
 pub mod bots_review;
@@ -134,6 +139,7 @@ pub mod codex_fence;
 pub mod codex_ops;
 pub mod commands;
 pub mod commands_accounts;
+pub mod commands_bots;
 pub mod commands_cluster;
 mod commands_inbox;
 pub mod commands_jobs;
@@ -260,6 +266,7 @@ pub mod phase8_cli;
 pub mod postmen_wiring;
 mod presence;
 mod process_facts;
+pub mod project_cli;
 pub mod prompts;
 pub mod providers_cli;
 pub mod providers_daemon;
@@ -333,6 +340,8 @@ pub mod versions_ops;
 pub mod versions_update;
 pub mod wake_loop;
 pub mod watch_cli;
+pub mod work_cli;
+pub mod work_ops;
 
 #[cfg(test)]
 mod accounts_late_tests;
@@ -730,6 +739,9 @@ pub fn run(command: Command) -> i32 {
         }
         Command::Read { name, args } => reads_cli::run(&name, &args),
         Command::Machines { args } => machines_cli::run(&args),
+        Command::Bot { args } => bots_cli::run(&args),
+        Command::Work { args } => work_cli::run(&args),
+        Command::Project { args } => project_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),
         Command::Install { args } => install_cli::run(&args),
         Command::CheckUpdates { args } => versions_cli::check_updates(&args),

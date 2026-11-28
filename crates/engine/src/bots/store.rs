@@ -624,7 +624,7 @@ impl BotStore {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn log(db: &Connection, e: &LogEvent) -> rusqlite::Result<()> {
+    pub(super) fn log(db: &Connection, e: &LogEvent) -> rusqlite::Result<()> {
         db.execute(
             "INSERT INTO work_events (item, at_ms, kind, from_state, to_state, run, count)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

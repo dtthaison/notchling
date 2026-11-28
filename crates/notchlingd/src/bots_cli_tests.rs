@@ -1,0 +1,245 @@
+use super::*;
+
+fn plan_of(args: &[&str]) -> Result<Plan, String> {
+    let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    plan(&scan(&raw, USAGE, &own()).unwrap())
+}
+
+fn call(args: &[&str]) -> (&'static str, Value) {
+    match plan_of(args).unwrap() {
+        Plan::Call(op, args) => (op, args),
+        Plan::Card(op, _) => panic!("{op} is a card"),
+    }
+}
+
+#[test]
+fn reads_map_to_their_ops() {
+    assert_eq!(call(&["list"]), (ops::BOTS_LIST, json!({})));
+    assert_eq!(
+        call(&["list", "--project", "a/b"]),
+        (ops::BOTS_LIST, json!({"project": "a/b"}))
+    );
+    assert_eq!(
+        call(&["show", "reviewer", "--project", "p"]),
+        (ops::BOTS_GET, json!({"bot": "reviewer", "project": "p"}))
+    );
+    assert_eq!(
+        call(&["triggers", "builder", "--project", "p"]).0,
+        ops::BOTS_TRIGGERS
+    );
+    assert_eq!(
+        call(&["runs", "scout", "--limit", "5"]),
+        (ops::BOTS_RUNS, json!({"bot": "scout", "limit": 5}))
+    );
+    assert_eq!(call(&["templates"]).0, ops::BOTS_TEMPLATES);
+}
+
+#[test]
+fn a_read_that_needs_a_project_says_so() {
+    let e = plan_of(&["show", "reviewer"]).err().unwrap();
+    assert!(e.contains("--project"), "{e}");
+    let e = plan_of(&["runs", "--limit", "many"]).err().unwrap();
+    assert!(e.contains("--limit takes a number"), "{e}");
+}
+
+#[test]
+fn stop_takes_a_project_or_all() {
+    assert_eq!(
+        call(&["stop", "all"]),
+        (ops::BOTS_STOP, json!({"all": true}))
+    );
+    assert_eq!(
+        call(&["stop", "--project", "p"]),
+        (ops::BOTS_STOP, json!({"project": "p"}))
+    );
+    assert!(plan_of(&["stop"]).is_err());
+}
+
+#[test]
+fn propose_and_install_open_one_card_with_the_consent_options() {
+    for word in ["propose", "install"] {
+        let Plan::Card(op, body) = plan_of(&[
+            word,
+            "maintainer",
+            "--project",
+            "p",
+            "--only",
+            "planner, builder",
+            "--schedule",
+            "0 9 * * *",
+            "--purpose",
+            "keep it tidy",
+            "--reason",
+            "weekly",
+            "--key",
+            "k",
+            "--dry-run",
+        ])
+        .unwrap() else {
+            panic!("not a card")
+        };
+        assert_eq!(op, ops::BOTS_PROPOSE);
+        assert_eq!(body["template"], "maintainer");
+        assert_eq!(body["only"], json!(["planner", "builder"]));
+        assert_eq!(body["schedule"], "0 9 * * *");
+        assert_eq!(body["purpose"], "keep it tidy");
+        assert_eq!(body["consent"]["reason"], "weekly");
+        assert_eq!(body["consent"]["key"], "k");
+        assert_eq!(body["dryRun"], true);
+    }
+    assert!(plan_of(&["propose", "maintainer"]).is_err());
+}
+
+#[test]
+fn trigger_add_takes_exactly_one_kind() {
+    assert_eq!(
+        call(&[
+            "trigger",
+            "add",
+            "reviewer",
+            "--project",
+            "p",
+            "--recipe",
+            "review",
+            "--cron",
+            "*/5 * * * *",
+            "--tz",
+            "Asia/Ho_Chi_Minh",
+            "--share",
+            "20"
+        ]),
+        (
+            ops::BOTS_TRIGGER_ADD,
+            json!({"bot": "reviewer", "project": "p", "recipe": "review", "kind": "cron",
+                "expr": "*/5 * * * *", "tz": "Asia/Ho_Chi_Minh", "share": 20})
+        )
+    );
+    assert_eq!(
+        call(&[
+            "trigger",
+            "add",
+            "scout",
+            "manual",
+            "--project",
+            "p",
+            "--recipe",
+            "scout"
+        ])
+        .1["kind"],
+        "manual"
+    );
+    assert_eq!(
+        call(&[
+            "trigger",
+            "add",
+            "scout",
+            "--project",
+            "p",
+            "--recipe",
+            "scout",
+            "--event",
+            "push"
+        ])
+        .1["event"],
+        "push"
+    );
+    assert_eq!(
+        call(&[
+            "trigger",
+            "add",
+            "scout",
+            "--project",
+            "p",
+            "--recipe",
+            "scout",
+            "--at",
+            "5"
+        ])
+        .1["at"],
+        5
+    );
+    assert!(plan_of(&[
+        "trigger",
+        "add",
+        "scout",
+        "--project",
+        "p",
+        "--recipe",
+        "scout"
+    ])
+    .is_err());
+    assert!(plan_of(&[
+        "trigger",
+        "add",
+        "scout",
+        "--project",
+        "p",
+        "--recipe",
+        "scout",
+        "--cron",
+        "* * * * *",
+        "--at",
+        "5"
+    ])
+    .is_err());
+    assert!(plan_of(&[
+        "trigger",
+        "add",
+        "scout",
+        "--project",
+        "p",
+        "--cron",
+        "* * * * *"
+    ])
+    .is_err());
+    assert_eq!(
+        call(&["trigger", "remove", "t-1"]),
+        (ops::BOTS_TRIGGER_REMOVE, json!({"id": "t-1"}))
+    );
+}
+
+#[test]
+fn level_names_the_project_and_optionally_the_bot() {
+    assert_eq!(
+        call(&["level", "watch", "--project", "p", "--bot", "builder"]),
+        (
+            ops::BOTS_LEVEL_SET,
+            json!({"level": "watch", "project": "p", "bot": "builder"})
+        )
+    );
+}
+
+#[test]
+fn an_unknown_word_gives_the_usage() {
+    assert_eq!(plan_of(&["frobnicate"]).err().unwrap(), USAGE);
+    assert_eq!(plan_of(&[]).err().unwrap(), USAGE);
+}
+
+#[test]
+fn the_usage_names_every_subcommand() {
+    for word in [
+        "list",
+        "show",
+        "triggers",
+        "runs",
+        "templates",
+        "stop",
+        "propose",
+        "install",
+        "trigger add",
+        "trigger remove",
+        "level",
+    ] {
+        assert!(USAGE.contains(&format!("notchling bot {word}")), "{word}");
+    }
+}
+
+#[test]
+fn the_command_parses_to_the_bot_command() {
+    assert_eq!(
+        crate::cli::parse(["bot".to_string(), "list".to_string()]),
+        Ok(crate::cli::Command::Bot {
+            args: vec!["list".to_string()]
+        })
+    );
+}

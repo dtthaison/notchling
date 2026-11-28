@@ -1,0 +1,314 @@
+use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
+use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
+use notchling_engine::bots::{
+    ActiveHours, CatchUp, Level, Overlap, Trigger, TriggerKind, MAX_TRIGGERS,
+};
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::organizations::PERSONAL_ID;
+use notchling_local_api::{ApiError, Caller};
+use serde_json::{json, Value};
+
+const STOP_USAGE: &str = "bots.stop takes {\"project\": text} or {\"all\": true}";
+const INSTALL_USAGE: &str = "bots.install takes {\"template\": text, \"project\": text, \"only\": [text]?, \"schedule\": {\"expr\": text, \"tz\": text?}?}";
+const TRIGGER_USAGE: &str = "bots.trigger.add takes {\"bot\": text, \"project\": text, \"recipe\": text, \"kind\": \"cron\"|\"at\"|\"event\"|\"manual\", \"expr\": text?, \"tz\": text?, \"at\": ms?, \"event\": text?, \"share\": number?, \"hours\": {\"start\": 0-24, \"end\": 0-24}?}";
+const LEVEL_USAGE: &str = "bots.level.set takes {\"project\": text, \"level\": \"active\"|\"review_only\"|\"watch\"|\"off\", \"bot\": text?}";
+const SET_USAGE: &str = "projects.set takes {\"project\": text, \"priority\": \"high\"|\"normal\"|\"low\"?, \"level\": text?, \"paused\": bool?}";
+pub const PRIORITIES: [&str; 3] = ["high", "normal", "low"];
+const PROJECT_MAX: usize = 400;
+
+pub(crate) fn project_of(args: &Value, usage: &str) -> Result<String, ApiError> {
+    let project = need(args, "project", usage)?;
+    if project.chars().count() > PROJECT_MAX {
+        return Err(bad("That project name is too long."));
+    }
+    Ok(project.to_string())
+}
+
+pub(crate) fn only_of(args: &Value) -> Result<Vec<String>, ApiError> {
+    match args.get("only") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(list)) => list
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| bad(INSTALL_USAGE))
+            })
+            .collect(),
+        Some(_) => Err(bad(INSTALL_USAGE)),
+    }
+}
+
+pub(crate) fn schedule_trigger(
+    bot: &str,
+    project: &str,
+    recipe: &str,
+    schedule: &Value,
+    now: i64,
+) -> Result<Trigger, ApiError> {
+    let expr = match schedule {
+        Value::String(text) => text.trim().to_string(),
+        other => text_of(other, "expr").unwrap_or_default().to_string(),
+    };
+    let tz = text_of(schedule, "tz").unwrap_or("UTC").to_string();
+    let trigger = Trigger {
+        id: trigger_id(bot, project, recipe, now),
+        bot: bot.to_string(),
+        project: project.to_string(),
+        kind: TriggerKind::Cron { expr, tz },
+        recipe: recipe.to_string(),
+        active_hours: None,
+        overlap: Overlap::Skip,
+        catch_up: CatchUp::Merge,
+        budget_share: 0,
+        on: true,
+        since: now,
+    };
+    notchling_engine::bots::validate_trigger(&trigger)
+        .map_err(|e| bad(&e.to_string()).with_reason("bad_trigger"))?;
+    Ok(trigger)
+}
+
+fn trigger_id(bot: &str, project: &str, recipe: &str, now: i64) -> String {
+    let digest = sha256_hex(format!("{bot}\0{project}\0{recipe}\0{now}").as_bytes());
+    format!("t-{}", &digest[..10])
+}
+
+impl BotsOps {
+    pub(crate) fn stop(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let all = args.get("all").and_then(Value::as_bool) == Some(true);
+        let project = text_of(args, "project");
+        match (all, project) {
+            (true, None) => {
+                let count = self.store.set_paused(None, true).map_err(store_error)?;
+                let was_on = self.switch.set(false);
+                Ok(json!({"stopped": count, "switch": "off", "changed": was_on}))
+            }
+            (false, Some(project)) => {
+                let count = self
+                    .store
+                    .set_paused(Some(project), true)
+                    .map_err(store_error)?;
+                Ok(json!({"stopped": count, "project": project}))
+            }
+            _ => Err(bad(STOP_USAGE)),
+        }
+    }
+
+    pub(crate) fn install(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        crate::consent_ops::ConsentOps::app_only(caller)?;
+        self.gate()?;
+        let name = need(args, "template", INSTALL_USAGE)?;
+        let project = project_of(args, INSTALL_USAGE)?;
+        let template = templates::find(name)
+            .ok_or_else(|| bad("There is no such template.").with_reason("no_template"))?;
+        let only = only_of(args)?;
+        if let Some(missing) = only
+            .iter()
+            .find(|o| !template.bots.iter().any(|b| b.bot == o.as_str()))
+        {
+            return Err(bad(&format!("The template has no bot {missing}.")).with_reason("no_bot"));
+        }
+        let organization = text_of(args, "organization").unwrap_or(PERSONAL_ID);
+        let card = text_of(args, "cardId").unwrap_or("app").to_string();
+        let now = self.now();
+        let pairs = template.instances(&project, organization, &only);
+        let first = template
+            .bots
+            .iter()
+            .find(|b| pairs.iter().any(|(i, _)| i.bot == b.bot));
+        let trigger = match (args.get("schedule").filter(|s| !s.is_null()), first) {
+            (Some(schedule), Some(first)) => Some(schedule_trigger(
+                first.bot,
+                &project,
+                first.recipe,
+                schedule,
+                now,
+            )?),
+            _ => None,
+        };
+        let mut installed = Vec::new();
+        for (instance, mut grant) in pairs {
+            grant.card_id = card.clone();
+            grant.expires_at = now + GRANT_TTL_MS;
+            self.store.upsert_instance(&instance).map_err(store_error)?;
+            self.store.upsert_grant(&grant).map_err(store_error)?;
+            installed.push(instance.bot);
+        }
+        let mut trigger_id = Value::Null;
+        if let Some(trigger) = trigger {
+            self.store.add_trigger(&trigger).map_err(store_error)?;
+            trigger_id = json!(trigger.id);
+        }
+        Ok(
+            json!({"installed": installed, "project": project, "template": name,
+            "grantExpiresAt": now + GRANT_TTL_MS, "trigger": trigger_id}),
+        )
+    }
+
+    fn known_bot(&self, bot: &str, project: &str) -> Result<(), ApiError> {
+        let found = self
+            .store
+            .list_instances(Some(project), None)
+            .map_err(store_error)?;
+        if found.iter().any(|i| i.bot == bot) {
+            Ok(())
+        } else {
+            Err(bad("There is no such bot.").with_reason("no_bot"))
+        }
+    }
+
+    pub(crate) fn trigger_add(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let _ = caller;
+        self.gate()?;
+        let bot = need(args, "bot", TRIGGER_USAGE)?;
+        let project = project_of(args, TRIGGER_USAGE)?;
+        let recipe = need(args, "recipe", TRIGGER_USAGE)?;
+        self.known_bot(bot, &project)?;
+        let kind = match text_of(args, "kind").ok_or_else(|| bad(TRIGGER_USAGE))? {
+            "cron" => TriggerKind::Cron {
+                expr: need(args, "expr", TRIGGER_USAGE)?.to_string(),
+                tz: text_of(args, "tz").unwrap_or("UTC").to_string(),
+            },
+            "at" => TriggerKind::OneOff {
+                at: args
+                    .get("at")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| bad(TRIGGER_USAGE))?,
+            },
+            "event" => TriggerKind::Event {
+                name: need(args, "event", TRIGGER_USAGE)?.to_string(),
+            },
+            "manual" => TriggerKind::Manual,
+            _ => return Err(bad(TRIGGER_USAGE)),
+        };
+        let hours = match args.get("hours").filter(|h| !h.is_null()) {
+            Some(h) => Some(ActiveHours {
+                start_hour: h["start"]
+                    .as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(|| bad(TRIGGER_USAGE))?,
+                end_hour: h["end"]
+                    .as_u64()
+                    .and_then(|v| u8::try_from(v).ok())
+                    .ok_or_else(|| bad(TRIGGER_USAGE))?,
+            }),
+            None => None,
+        };
+        let now = self.now();
+        let trigger = Trigger {
+            id: trigger_id(bot, &project, recipe, now),
+            bot: bot.to_string(),
+            project,
+            kind,
+            recipe: recipe.to_string(),
+            active_hours: hours,
+            overlap: Overlap::Skip,
+            catch_up: CatchUp::Merge,
+            budget_share: args
+                .get("share")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(0),
+            on: true,
+            since: now,
+        };
+        self.store.add_trigger(&trigger).map_err(store_error)?;
+        Ok(json!({"id": trigger.id, "max": MAX_TRIGGERS}))
+    }
+
+    pub(crate) fn trigger_update(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let id = need(
+            args,
+            "id",
+            "bots.trigger.update takes {\"id\": text, \"on\": bool}",
+        )?;
+        let on = args
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| bad("bots.trigger.update takes {\"id\": text, \"on\": bool}"))?;
+        if on {
+            self.gate()?;
+        }
+        if self.store.set_trigger_on(id, on).map_err(store_error)? {
+            Ok(json!({"id": id, "on": on}))
+        } else {
+            Err(bad("There is no such trigger.").with_reason("no_trigger"))
+        }
+    }
+
+    pub(crate) fn trigger_remove(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let id = need(args, "id", "bots.trigger.remove takes {\"id\": text}")?;
+        if self.store.remove_trigger(id).map_err(store_error)? {
+            Ok(json!({"removed": true}))
+        } else {
+            Err(bad("There is no such trigger.").with_reason("no_trigger"))
+        }
+    }
+
+    pub(crate) fn level_set(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.gate()?;
+        let project = project_of(args, LEVEL_USAGE)?;
+        let level = text_of(args, "level")
+            .and_then(Level::parse)
+            .ok_or_else(|| bad(LEVEL_USAGE))?;
+        let count = self
+            .store
+            .set_level(text_of(args, "bot"), &project, level)
+            .map_err(store_error)?;
+        if count == 0 {
+            return Err(bad("There is no such bot.").with_reason("no_bot"));
+        }
+        Ok(json!({"updated": count, "level": level.as_str()}))
+    }
+
+    pub(crate) fn projects_set(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let project = project_of(args, SET_USAGE)?;
+        if !self.sees(caller, &project)?
+            || !self
+                .store
+                .list_instances(Some(&project), None)
+                .map_err(store_error)?
+                .iter()
+                .any(|_| true)
+        {
+            return Err(bad("There is no such project.").with_reason("no_project"));
+        }
+        let priority = text_of(args, "priority");
+        let level = text_of(args, "level");
+        let paused = args.get("paused").and_then(Value::as_bool);
+        if priority.is_none() && level.is_none() && paused.is_none() {
+            return Err(bad(SET_USAGE));
+        }
+        if priority.is_some() || level.is_some() || paused == Some(false) {
+            self.gate()?;
+        }
+        if let Some(p) = priority {
+            if !PRIORITIES.contains(&p) {
+                return Err(bad(SET_USAGE));
+            }
+        }
+        let level = match level {
+            Some(text) => Some(Level::parse(text).ok_or_else(|| bad(SET_USAGE))?),
+            None => None,
+        };
+        if let Some(p) = priority {
+            self.store
+                .set_project_priority(&project, p)
+                .map_err(store_error)?;
+        }
+        if let Some(level) = level {
+            self.store
+                .set_level(None, &project, level)
+                .map_err(store_error)?;
+        }
+        if let Some(paused) = paused {
+            self.store
+                .set_paused(Some(&project), paused)
+                .map_err(store_error)?;
+        }
+        Ok(
+            json!({"project": project, "priority": priority, "level": level.map(|l| l.as_str()), "paused": paused}),
+        )
+    }
+}

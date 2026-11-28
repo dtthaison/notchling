@@ -1,5 +1,7 @@
 use super::{OTHER, PAGE, WORDS};
 
+mod bots;
+
 pub(crate) const AWAITING: &[&str] = &[];
 
 #[derive(Clone, Copy, Debug)]
@@ -567,6 +569,7 @@ pub(crate) fn table() -> Vec<Example> {
     rows.extend(cluster_rows());
     rows.extend(machines_rows());
     rows.extend(accounts_rows());
+    rows.extend(bots::bots_rows());
     rows
 }
 
@@ -614,10 +617,10 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "providers [--json]"),
         ex(GENERAL, "roles [--json] [--socket <path>]"),
         ex(GENERAL, "status [--json] [--socket <path>]"),
-        ex(GENERAL, "switch off <acting|bridge|accounts|vault|install|cluster|machines> [--json]")
-            .sub("<acting|bridge|accounts|vault|install|cluster|machines>", "vault"),
-        ex(GENERAL, "switch on <acting|bridge|accounts|vault|install|cluster|machines> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
-            .sub("<acting|bridge|accounts|vault|install|cluster|machines>", "vault")
+        ex(GENERAL, "switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]")
+            .sub("<acting|bridge|accounts|vault|install|cluster|machines|bots>", "vault"),
+        ex(GENERAL, "switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
+            .sub("<acting|bridge|accounts|vault|install|cluster|machines|bots>", "vault")
             .sub("[--reason <text>]", "--reason 'the task needs the vault'")
             .sub("[--no-wait]", "")
             .sub("[--timeout <seconds>]", "--timeout 10")

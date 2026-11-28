@@ -1,0 +1,259 @@
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
+
+use super::model::{EventKind, Level, LogEvent, Outcome, Run};
+use super::store::{BotStore, StoreError};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub n: i64,
+    pub item: String,
+    pub at: i64,
+    pub kind: String,
+    pub by: String,
+    pub text: String,
+}
+
+pub const DAY_MS: i64 = 86_400_000;
+
+impl BotStore {
+    pub fn add_note(
+        &self,
+        item: &str,
+        kind: &str,
+        by: &str,
+        text: &str,
+        now: i64,
+    ) -> Result<i64, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction()?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM work_items WHERE id = ?1",
+                params![item],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(StoreError::Missing);
+        }
+        tx.execute(
+            "INSERT INTO work_notes (item, at_ms, kind, by, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![item, now, kind, by, text],
+        )?;
+        let n = tx.last_insert_rowid();
+        let event = match kind {
+            "report" => EventKind::Reported,
+            "steer" => EventKind::Steered,
+            _ => EventKind::Noted,
+        };
+        Self::log(
+            &tx,
+            &LogEvent {
+                item: item.to_string(),
+                at: now,
+                kind: event,
+                from: None,
+                to: None,
+                run: None,
+                count: Some(n),
+            },
+        )?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    pub fn notes(&self, item: &str, kind: Option<&str>) -> Result<Vec<Note>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(
+            "SELECT n, item, at_ms, kind, by, text FROM work_notes
+             WHERE item = ?1 AND (?2 IS NULL OR kind = ?2) ORDER BY n",
+        )?;
+        let rows = query.query_map(params![item, kind], |r| {
+            Ok(Note {
+                n: r.get(0)?,
+                item: r.get(1)?,
+                at: r.get(2)?,
+                kind: r.get(3)?,
+                by: r.get(4)?,
+                text: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn set_priority(&self, item: &str, priority: &str, now: i64) -> Result<(), StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction()?;
+        let changed = tx.execute(
+            "UPDATE work_items SET priority = ?2, updated_ms = ?3 WHERE id = ?1",
+            params![item, priority, now],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::Missing);
+        }
+        Self::log(
+            &tx,
+            &LogEvent {
+                item: item.to_string(),
+                at: now,
+                kind: EventKind::PriorityChanged,
+                from: None,
+                to: None,
+                run: None,
+                count: None,
+            },
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn take_quota(
+        &self,
+        who: &str,
+        kind: &str,
+        cap: u32,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let day = now.div_euclid(DAY_MS);
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let used: i64 = tx
+            .query_row(
+                "SELECT used FROM bot_quota WHERE who = ?1 AND day = ?2 AND kind = ?3",
+                params![who, day, kind],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        if used >= i64::from(cap) {
+            return Ok(false);
+        }
+        tx.execute(
+            "INSERT INTO bot_quota (who, day, kind, used) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT(who, day, kind) DO UPDATE SET used = used + 1",
+            params![who, day, kind],
+        )?;
+        tx.execute("DELETE FROM bot_quota WHERE day < ?1", params![day - 7])?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    pub fn set_paused(&self, project: Option<&str>, paused: bool) -> Result<usize, StoreError> {
+        Ok(self.lock().execute(
+            "UPDATE bot_instances SET paused = ?2 WHERE (?1 IS NULL OR project = ?1)",
+            params![project, paused],
+        )?)
+    }
+
+    pub fn paused(&self, bot: &str, project: &str) -> Result<bool, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT paused FROM bot_instances WHERE bot = ?1 AND project = ?2",
+                params![bot, project],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .is_some_and(|p| p != 0))
+    }
+
+    pub fn set_level(
+        &self,
+        bot: Option<&str>,
+        project: &str,
+        level: Level,
+    ) -> Result<usize, StoreError> {
+        Ok(self.lock().execute(
+            "UPDATE bot_instances SET level = ?3 WHERE (?1 IS NULL OR bot = ?1) AND project = ?2",
+            params![bot, project, level.as_str()],
+        )?)
+    }
+
+    pub fn trigger_owner(&self, id: &str) -> Result<Option<(String, String)>, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT bot, project FROM bot_triggers WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn recent_runs(
+        &self,
+        bot: Option<&str>,
+        project: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<Run>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(
+            "SELECT r.id, r.item, r.trigger_id, r.machine, r.tool, r.model, r.idem_key,
+                    r.started_ms, r.ended_ms, r.outcome
+             FROM bot_runs r
+             LEFT JOIN bot_triggers t ON t.id = r.trigger_id
+             LEFT JOIN work_items w ON w.id = r.item
+             WHERE (?1 IS NULL OR t.bot = ?1)
+               AND (?2 IS NULL OR COALESCE(t.project, w.project) = ?2)
+             ORDER BY r.started_ms DESC, r.rowid DESC LIMIT ?3",
+        )?;
+        let rows = query.query_map(params![bot, project, limit], |r| {
+            let outcome: Option<String> = r.get(9)?;
+            Ok(Run {
+                id: r.get(0)?,
+                item: r.get(1)?,
+                trigger: r.get(2)?,
+                machine: r.get(3)?,
+                tool: r.get(4)?,
+                model: r.get(5)?,
+                idem_key: r.get(6)?,
+                started: r.get(7)?,
+                ended: r.get(8)?,
+                outcome: outcome.as_deref().and_then(Outcome::parse),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn recent_events(&self, item: &str, limit: u32) -> Result<Vec<LogEvent>, StoreError> {
+        let all = self.events(item)?;
+        let skip = all.len().saturating_sub(limit as usize);
+        Ok(all.into_iter().skip(skip).collect())
+    }
+
+    pub fn item_by_key(&self, project: &str, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT id FROM work_items WHERE project = ?1 AND dedupe_key = ?2",
+                params![project, key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn project_priority(&self, project: &str) -> Result<String, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![format!("bots.priority:{project}")],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| "normal".to_string()))
+    }
+
+    pub fn set_project_priority(&self, project: &str, priority: &str) -> Result<(), StoreError> {
+        self.lock().execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = ?2",
+            params![format!("bots.priority:{project}"), priority],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "notes_tests.rs"]
+mod tests;
