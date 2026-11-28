@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod activity;
 pub mod ask;
 pub mod awake;
+pub mod bots;
 pub mod bridge;
 pub mod catalog;
 pub mod chrome;
