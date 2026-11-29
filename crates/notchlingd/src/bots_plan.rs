@@ -264,6 +264,27 @@ impl PlanRecipe {
         RecipeOutcome::Blocked
     }
 
+    fn no_issue(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+        let now = ctx.clock.now_ms();
+        let by = Actor::by(&ctx.instance.bot);
+        if item.state == State::Queued {
+            let _ = ctx
+                .store
+                .apply_by(&item.id, ItemEvent::Started, now, Some(&ctx.run.id), &by);
+        }
+        let blocked = ctx.store.apply_by(
+            &item.id,
+            ItemEvent::Question,
+            now,
+            Some(&ctx.run.id),
+            &by.detail("no_issue"),
+        );
+        if blocked.is_ok() {
+            self.parts.notices.blocked(item, Blocked::Question);
+        }
+        RecipeOutcome::Blocked
+    }
+
     fn failed(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
         let before = ctx
             .store
@@ -480,10 +501,10 @@ impl Recipe for PlanRecipe {
         if !matches!(item.state, State::Queued | State::Planning) {
             return RecipeOutcome::Pass;
         }
-        let (Some(number), Ok(Some(mapped))) = (
-            item.issue.and_then(|n| u64::try_from(n).ok()),
-            ctx.store.project_repo(&item.project),
-        ) else {
+        let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
+            return self.no_issue(&ctx, &item);
+        };
+        let Ok(Some(mapped)) = ctx.store.project_repo(&item.project) else {
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {

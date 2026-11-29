@@ -109,16 +109,15 @@ impl BotsOps {
         by: &str,
         card: Option<&str>,
     ) -> Result<Value, ApiError> {
+        check_retry(item)?;
         let now = self.now();
-        let released = self
-            .store
+        self.store
             .set_held(&item.id, false, by, card, now)
             .map_err(store_error)?;
         let event = match item.state {
             State::Parked(_) => Some(ItemEvent::LimitReset),
             State::Blocked(_) | State::Stuck => Some(ItemEvent::Answered),
-            _ if released => None,
-            _ => Some(ItemEvent::QueuedLabel),
+            _ => None,
         };
         let state = match event {
             Some(event) => self
@@ -269,6 +268,7 @@ impl BotsOps {
     pub(crate) fn work_retry(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.gate()?;
         let item = self.item_of(caller, args)?;
+        check_retry(&item)?;
         if caller.tier == Tier::App {
             return self.do_retry(&item, "app", None);
         }
@@ -500,6 +500,17 @@ impl Handler for WorkApply {
             }
         }
     }
+}
+
+fn check_retry(item: &WorkItem) -> Result<(), ApiError> {
+    let waiting = matches!(
+        item.state,
+        State::Parked(_) | State::Blocked(_) | State::Stuck
+    );
+    if item.held || waiting {
+        return Ok(());
+    }
+    Err(refuse("That item has nothing to retry.", "bad_state"))
 }
 
 #[cfg(test)]

@@ -719,3 +719,19 @@ fn the_planner_template_has_three_triggers_and_stays_off() {
     assert!(!maintainer.runs("planner"));
     assert!(!maintainer.enabled_bots().contains(&"planner"));
 }
+
+const T1_MS: i64 = 1_794_132_000_000;
+
+#[test]
+fn an_item_with_no_issue_is_blocked_once_and_does_not_run_again() {
+    let r = rig("no-issue", setup());
+    let mut item = WorkItem::new("w-1", "p", "bug", TITLE, 1);
+    item.state = State::Queued;
+    item.organization = "personal".to_string();
+    r.store.insert_item(&item).unwrap();
+    go(&r);
+    assert!(matches!(state(&r, "w-1"), State::Blocked(_)));
+    assert_eq!(detail(&r, "w-1").as_deref(), Some("no_issue"));
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
+    assert_eq!(go(&r), 0);
+}
