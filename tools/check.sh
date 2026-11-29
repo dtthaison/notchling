@@ -123,7 +123,7 @@ run_step() {
   local t0 t1 elapsed rc
   t0="$(date +%s)"
   set +e
-  perl -e 'alarm shift; exec @ARGV' "$limit" "$@" >"$log_file" 2>&1
+  perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$limit" "$@" >"$log_file" 2>&1
   rc=$?
   set -e
   t1="$(date +%s)"
@@ -211,7 +211,7 @@ run_cargo_test_step() {
   local t0 t1 elapsed rc
   t0="$(date +%s)"
   set +e
-  perl -e 'alarm shift; exec @ARGV' "$limit" cargo test "$@" >"$log_file" 2>&1
+  perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$limit" cargo test "$@" >"$log_file" 2>&1
   rc=$?
   set -e
 
@@ -246,7 +246,7 @@ run_cargo_test_step() {
       local rrc
       for _ in 1 2; do
         set +e
-        perl -e 'alarm shift; exec @ARGV' "$RETRY_TIMEOUT" \
+        perl -e '$SIG{INT} = "DEFAULT"; alarm shift; exec @ARGV' "$RETRY_TIMEOUT" \
           cargo test --locked ${rerun_args[@]+"${rerun_args[@]}"} -- --exact "$full_name" >"$rerun_log" 2>&1
         rrc=$?
         set -e

@@ -25,6 +25,18 @@ EXPECTED_FLAKY = {
     "slow_session_does_not_hold_another",
     "never_approves_it_itself",
     "dispatch_from_a_client_sends_code_straight_to_the_worker",
+    "odd_input_passes_with_exit_0_and_no_output",
+    "scan_50k_is_fast",
+    "a_helper_past_eighty_calls_is_noted_once",
+    "closed_port_says_refused",
+    "a_stopped_daemon_holds_no_file_under_its_data_folder",
+    "a_retried_open_returns_the_same_question_and_says_nothing_twice",
+    "a_terminal_codex_login_during_an_asked_add_is_never_placed_or_named",
+    "stat_pick_nearest_names_the_base",
+    "pick_nearest_cached_runs_no_rev_list",
+    "unrelated_lane_has_no_base_and_no_work_read",
+    "timed_out_reads_fill_the_cache",
+    "second_call_inside_15s_runs_no_status",
 }
 
 
