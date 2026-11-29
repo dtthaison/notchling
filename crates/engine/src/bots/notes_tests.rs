@@ -17,6 +17,7 @@ fn item(id: &str, project: &str, key: &str) -> WorkItem {
         links: Vec::new(),
         created: 1,
         updated: 1,
+        ..WorkItem::new("", "", "", "", 0)
     }
 }
 

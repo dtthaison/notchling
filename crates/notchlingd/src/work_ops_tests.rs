@@ -317,6 +317,7 @@ fn a_work_item_the_store_inserted_directly_is_read_the_same() {
         links: Vec::new(),
         created: 1,
         updated: 1,
+        ..WorkItem::new("", "", "", "", 0)
     };
     r.store.insert_item(&item).unwrap();
     let got = r.agent(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();

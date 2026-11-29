@@ -353,6 +353,9 @@ impl Dispatcher {
                     .unwrap_or(false)
                 {
                     let _ = self.parts.store.append_event(&LogEvent {
+                        n: 0,
+                        by: "code".to_string(),
+                        card: None,
                         item: lease.item.clone(),
                         at: now,
                         kind: EventKind::LeaseExpired,

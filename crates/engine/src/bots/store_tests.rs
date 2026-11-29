@@ -37,6 +37,7 @@ fn item(id: &str, key: Option<&str>) -> WorkItem {
         links: vec!["issue:12".to_string()],
         created: 100,
         updated: 100,
+        ..WorkItem::new("", "", "", "", 0)
     }
 }
 
