@@ -190,6 +190,7 @@ fn adding_is_behind_the_bots_switch_and_checks_kind_and_shape() {
     assert!(o.agent(ops::OUTPUTS_LIST, json!({})).is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn adding_refuses_a_path_outside_the_folder_a_link_and_a_dotdot() {
     let o = out("o-add-paths", true);
@@ -252,6 +253,7 @@ fn a_run_may_save_forty_outputs_and_no_more() {
     assert_eq!(reason(refused), "cap");
 }
 
+#[cfg(unix)]
 #[test]
 fn reading_cuts_at_the_limit_saves_a_new_file_and_never_over_one() {
     let o = out("o-get", true);
