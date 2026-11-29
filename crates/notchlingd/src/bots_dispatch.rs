@@ -1,4 +1,5 @@
 use crate::bots_bind::{Binding, Bindings};
+use crate::bots_plan_card_port::PlanCards;
 use crate::bots_ports::{Cards, Clock, Jitter, LimitsGate, Notices};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, Recipes, RunCtx, LEASE_TTL_MS};
 use crate::late_emit::Events;
@@ -143,6 +144,7 @@ pub struct Parts {
     pub recipes: Arc<Recipes>,
     pub notices: Arc<dyn Notices>,
     pub cards: Arc<dyn Cards>,
+    pub plans: Arc<dyn PlanCards>,
     pub jitter: Arc<dyn Jitter>,
     pub switches: Arc<Switches>,
     pub events: Option<Events>,
@@ -293,6 +295,7 @@ impl Dispatcher {
                     }
                 }
                 self.scan_items(&instances, now, generation, &mut report);
+                self.reopen_plans(&instances);
             }
             Err(_) => report.skip(Why::Store),
         }

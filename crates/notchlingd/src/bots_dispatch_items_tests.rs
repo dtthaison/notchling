@@ -1,5 +1,6 @@
 use super::PLAN_DAILY_CAP;
 use crate::bots_dispatch::{Dispatcher, Parts, Why};
+use crate::bots_plan_card_port::{FakePlanCards, NoPlanCards};
 use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::switches::Switches;
@@ -27,6 +28,7 @@ struct Rig {
     store: Arc<BotStore>,
     clock: Arc<FakeClock>,
     recipe: Arc<FakeRecipe>,
+    plans: Arc<FakePlanCards>,
     dispatcher: Arc<Dispatcher>,
 }
 
@@ -78,6 +80,7 @@ fn rig(level: Level, recipes: usize) -> Rig {
     }
     let switches = Arc::new(Switches::off());
     switches.bots.set(true);
+    let plans = Arc::new(FakePlanCards::new());
     let dispatcher = Dispatcher::new(Parts {
         store: store.clone(),
         clock: clock.clone(),
@@ -85,6 +88,7 @@ fn rig(level: Level, recipes: usize) -> Rig {
         recipes: Arc::new(Recipes::new().with(recipe.clone())),
         notices: Arc::new(NoNotices),
         cards: Arc::new(NoCards),
+        plans: plans.clone(),
         jitter: Arc::new(FixedJitter(60_000)),
         switches,
         events: None,
@@ -94,6 +98,7 @@ fn rig(level: Level, recipes: usize) -> Rig {
         store,
         clock,
         recipe,
+        plans,
         dispatcher,
     }
 }
@@ -203,6 +208,7 @@ fn a_plan_run_needs_the_recipe_to_be_registered() {
         recipes: Arc::new(Recipes::new()),
         notices: Arc::new(NoNotices),
         cards: Arc::new(NoCards),
+        plans: Arc::new(NoPlanCards),
         jitter: Arc::new(FixedJitter(60_000)),
         switches: {
             let s = Arc::new(Switches::off());
@@ -215,4 +221,68 @@ fn a_plan_run_needs_the_recipe_to_be_registered() {
         .insert_item(&item("w-1", State::Queued, "personal"))
         .unwrap();
     assert_eq!(bare.tick().fired, 0);
+}
+
+fn waiting_plan(id: &str, org: &str) -> WorkItem {
+    let mut waiting = item(
+        id,
+        State::WaitingForYou(notchling_engine::bots::Ask::Plan),
+        org,
+    );
+    waiting.spec = Some(r#"{"v":1,"goal":"g","outside":false}"#.to_string());
+    waiting.issue = Some(5);
+    waiting.pinned_sha = Some("sha".to_string());
+    waiting
+}
+
+fn reopened(r: &Rig) -> Vec<String> {
+    let mut ids: Vec<String> = r.plans.opened().into_iter().map(|(id, _)| id).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+#[test]
+fn a_waiting_plan_gets_its_card_opened_again_each_tick() {
+    let r = rig(Level::Active, 1);
+    r.store
+        .insert_item(&waiting_plan("w-1", "personal"))
+        .unwrap();
+    tick(&r);
+    tick(&r);
+    assert_eq!(r.plans.opened().len(), 2);
+    assert_eq!(reopened(&r), ["w-1"]);
+    let (_, input) = &r.plans.opened()[0];
+    assert_eq!(input.issue, 5);
+    assert_eq!(input.issue_sha, "sha");
+    assert!(!input.outside);
+}
+
+#[test]
+fn a_held_plan_a_plan_of_another_organization_and_other_states_get_no_card() {
+    let r = rig(Level::Active, 1);
+    let mut held = waiting_plan("w-1", "personal");
+    held.held = true;
+    r.store.insert_item(&held).unwrap();
+    r.store
+        .insert_item(&waiting_plan("w-2", "someone-else"))
+        .unwrap();
+    let mut building = waiting_plan("w-3", "personal");
+    building.state = State::Building;
+    r.store.insert_item(&building).unwrap();
+    let mut rejected = waiting_plan("w-4", "personal");
+    rejected.state = State::Closed;
+    r.store.insert_item(&rejected).unwrap();
+    tick(&r);
+    assert!(r.plans.opened().is_empty());
+}
+
+#[test]
+fn an_off_instance_reopens_no_plan_card() {
+    let r = rig(Level::Off, 1);
+    r.store
+        .insert_item(&waiting_plan("w-1", "personal"))
+        .unwrap();
+    tick(&r);
+    assert!(r.plans.opened().is_empty());
 }

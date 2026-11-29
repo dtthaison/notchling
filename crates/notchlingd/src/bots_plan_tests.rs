@@ -1,6 +1,6 @@
 use super::{FakeFiles, PlanParts, PlanQueue, PlanRecipe, PlanTiming};
 use crate::bots_dispatch::{Dispatcher, Parts};
-use crate::bots_plan_card_port::FakePlanCards;
+use crate::bots_plan_card_port::{FakePlanCards, NoPlanCards};
 use crate::bots_plan_notices::{Blocked, FakePlanNotices};
 use crate::bots_plan_session::{
     FakePlanSession, FenceDir, Opened, PlanError, PlanSession, PlanStart,
@@ -315,6 +315,7 @@ fn dispatcher(
         recipes: Arc::new(Recipes::new().with(recipe)),
         notices: Arc::new(NoNotices),
         cards: Arc::new(NoCards),
+        plans: Arc::new(NoPlanCards),
         jitter: Arc::new(FixedJitter(60_000)),
         switches: switches.clone(),
         events: None,

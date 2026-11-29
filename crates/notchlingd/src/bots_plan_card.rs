@@ -72,6 +72,14 @@ impl RealPlanCards {
 
 impl PlanCards for RealPlanCards {
     fn open(&self, item: &WorkItem, plan: &PlanCardInput) -> Result<String, String> {
+        PlanApply::waiting(item)?;
+        let stored: Option<Value> = item
+            .spec
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok());
+        if stored.as_ref().map(spec_hash) != Some(spec_hash(&plan.spec)) {
+            return Err("That plan has changed.".to_string());
+        }
         let opening = Opening {
             parts: None,
             kind: PLAN,

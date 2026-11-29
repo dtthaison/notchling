@@ -419,3 +419,47 @@ fn a_card_for_an_item_that_is_no_longer_waiting_does_nothing() {
     settled(&r, &card, "withdrawn");
     assert_eq!(item(&r).state, State::Planning);
 }
+
+#[test]
+fn an_expired_card_is_opened_again_for_the_stored_plan_and_its_approve_builds() {
+    let r = rig("reopen", BODY);
+    let first = open(&r, spec_of(Vec::new()));
+    let ends = r.consent.get_row(&first).unwrap().expires_ms;
+    r.clock.store(ends + 1, Ordering::SeqCst);
+    r.consent.tick();
+    settled(&r, &first, "expired");
+    let second = r.cards.reopen(&item(&r)).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(r.cards.reopen(&item(&r)).unwrap(), second);
+    r.consent.decide(&second, true, None, "mac", None).unwrap();
+    settled(&r, &second, "applied");
+    assert_eq!(item(&r).state, State::Building);
+}
+
+#[test]
+fn an_item_that_is_not_waiting_for_a_plan_gets_no_card() {
+    let r = rig("not-waiting", BODY);
+    open(&r, spec_of(Vec::new()));
+    r.store
+        .apply_by(
+            ITEM,
+            ItemEvent::PlanEdited,
+            1_000_001,
+            None,
+            &Actor::by("test"),
+        )
+        .unwrap();
+    assert!(r.cards.reopen(&item(&r)).is_err());
+}
+
+#[test]
+fn an_unreadable_issue_at_approve_leaves_the_item_waiting_and_the_next_open_makes_a_card() {
+    let r = rig_serving("unreadable-again", &|_| {});
+    let first = open(&r, spec_of(Vec::new()));
+    r.consent.decide(&first, true, None, "mac", None).unwrap();
+    settled(&r, &first, "withdrawn");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    let second = r.cards.reopen(&item(&r)).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(state_of(&r, &second), "waiting");
+}

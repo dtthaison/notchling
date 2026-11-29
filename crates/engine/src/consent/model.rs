@@ -232,6 +232,9 @@ impl New {
     }
 
     pub fn owns_key_of(&self, row: &Consent) -> bool {
+        if daemon_only(&self.kind) {
+            return row.kind == self.kind && !row.state.closed();
+        }
         if self.verified && self.session.is_some() {
             return row.in_session() && row.bucket() == self.bucket();
         }

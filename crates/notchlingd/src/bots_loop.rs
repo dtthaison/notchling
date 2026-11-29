@@ -1,4 +1,5 @@
 use crate::bots_dispatch::{Dispatcher, Parts};
+use crate::bots_plan_card_port::PlanCards;
 use crate::bots_ports::{RandomJitter, SystemClock};
 use crate::bots_real::{InboxCards, InboxNotices, RealLimits};
 use crate::bots_recipe::Recipes;
@@ -87,6 +88,7 @@ impl BotsLoop {
         inbox: Arc<InboxOps>,
         events: Events,
         recipes: Recipes,
+        plans: Arc<dyn PlanCards>,
     ) -> Option<Arc<BotsLoop>> {
         let dispatcher = Dispatcher::new(Parts {
             store,
@@ -98,6 +100,7 @@ impl BotsLoop {
             recipes: Arc::new(recipes),
             notices: Arc::new(InboxNotices::new(inbox.clone())),
             cards: Arc::new(InboxCards::new(inbox)),
+            plans,
             jitter: Arc::new(RandomJitter),
             switches,
             events: Some(events),
