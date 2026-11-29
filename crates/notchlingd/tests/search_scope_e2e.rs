@@ -43,6 +43,16 @@ fn scope_helper_runs_commands_as_the_session_process() {
 }
 
 fn as_session(world: &World, steps: &[&[&str]]) -> Vec<Value> {
+    let jobs = common::connect(&world.root, ClientKind::Cli)
+        .call(ops::SESSIONS_LIST, json!({}))
+        .unwrap();
+    assert!(
+        jobs.as_array().unwrap().iter().any(|job| {
+            job.pointer("/target/job").and_then(Value::as_str) == Some("j1")
+                && job["resumeSessionId"] == SESSION
+        }),
+        "fixture job missing after initial scan: {jobs}"
+    );
     let claude_dir = world.root.join(".local/share/claude/versions/1");
     std::fs::create_dir_all(&claude_dir).unwrap();
     let claude = claude_dir.join("claude");
