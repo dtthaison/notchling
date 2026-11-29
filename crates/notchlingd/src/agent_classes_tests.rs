@@ -108,7 +108,7 @@ const READS: [&str; 64] = [
     ops::OUTPUTS_GET,
 ];
 
-const ACTS: [&str; 47] = [
+const ACTS: [&str; 54] = [
     ops::MACHINES_REQUEST,
     ops::INSTALL_REQUEST,
     ops::COST_REQUEST,
@@ -153,6 +153,13 @@ const ACTS: [&str; 47] = [
     ops::WORK_TASK_UPDATE,
     ops::WORK_NOTE,
     ops::WORK_REPORT,
+    ops::WORK_APPROVE,
+    ops::WORK_REJECT,
+    ops::WORK_PARK,
+    ops::WORK_STOP,
+    ops::WORK_RETRY,
+    ops::WORK_PRIORITY_SET,
+    ops::WORK_STEER,
     ops::WORK_OUTPUT_ADD,
     ops::OUTPUTS_PIN,
     ops::OUTPUTS_REMOVE,
