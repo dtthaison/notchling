@@ -259,6 +259,7 @@ impl Dispatcher {
     }
 
     pub(super) fn beat(&self, now: i64) {
+        let _ = self.parts.store.sweep(now);
         let due: Vec<(String, Vec<String>, CancelToken)> = {
             let mut inner = self.lock();
             inner
@@ -290,6 +291,30 @@ impl Dispatcher {
         self.generation.fetch_add(1, Ordering::SeqCst);
         let stopped: Vec<(String, Live)> = self.lock().live.drain().collect();
         self.end_stopped(stopped);
+    }
+
+    pub fn stop_item(&self, item: &str) -> bool {
+        let stopped: Vec<(String, Live)> = {
+            let mut inner = self.lock();
+            let ids: Vec<String> = inner
+                .live
+                .iter()
+                .filter(|(_, l)| {
+                    l.held
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .iter()
+                        .any(|h| h == item)
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
+                .collect()
+        };
+        let any = !stopped.is_empty();
+        self.end_stopped(stopped);
+        any
     }
 
     pub fn stop_project(&self, project: &str) -> usize {
@@ -353,6 +378,9 @@ impl Dispatcher {
                     .unwrap_or(false)
                 {
                     let _ = self.parts.store.append_event(&LogEvent {
+                        n: 0,
+                        by: "code".to_string(),
+                        card: None,
                         item: lease.item.clone(),
                         at: now,
                         kind: EventKind::LeaseExpired,
@@ -377,5 +405,9 @@ impl Dispatcher {
 impl crate::bots_ports::ProjectStop for Dispatcher {
     fn stop_project(&self, project: &str) -> usize {
         Dispatcher::stop_project(self, project)
+    }
+
+    fn stop_item(&self, item: &str) -> bool {
+        Dispatcher::stop_item(self, item)
     }
 }

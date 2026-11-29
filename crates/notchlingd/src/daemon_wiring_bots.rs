@@ -63,6 +63,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
+    group.bind_inbox(wired.inbox.clone());
+    group.bind_room(wired.ask.room.clone());
     group.bind_outputs(outputs.clone());
     if let Some(dispatcher) = dispatcher {
         group.bind_live(dispatcher.clone());

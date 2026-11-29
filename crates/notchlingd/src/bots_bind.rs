@@ -71,7 +71,7 @@ fn ancestors(processes: &dyn Processes, pid: u32) -> Vec<u32> {
     chain
 }
 
-fn is_bound(
+pub(crate) fn is_bound(
     processes: &dyn Processes,
     identity: &AgentIdentity,
     pid: Option<u32>,

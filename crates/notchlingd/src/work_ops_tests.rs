@@ -123,7 +123,7 @@ fn notes_are_capped_and_a_steer_is_hidden_from_agents() {
     );
     r.app(
         ops::WORK_STEER,
-        json!({"id": id, "text": "use the old API"}),
+        json!({"id": id, "text": "use the old API", "key": "s1"}),
     )
     .unwrap();
     let agent_view = r.agent(ops::WORK_GET, json!({"id": id})).unwrap();
@@ -176,11 +176,11 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
     );
     let got = r.agent(ops::WORK_GET, json!({"id": id})).unwrap();
     assert_eq!(got["lease"]["holder"], "run-1");
-    assert!(got["notes"]
+    assert!(got["events"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|n| n["kind"] == "report"));
+        .any(|e| e["kind"] == "reported"));
 }
 
 #[test]
@@ -188,10 +188,9 @@ fn the_state_machine_decides_what_approve_reject_and_the_rest_may_do() {
     let r = rig("machine", true);
     r.install("maintainer", "p");
     let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
-    assert_eq!(
-        reason(r.app(ops::WORK_STOP, json!({"id": id})).unwrap_err()),
-        "refused"
-    );
+    let stopped = r.app(ops::WORK_STOP, json!({"id": id})).unwrap();
+    assert_eq!(stopped["state"], "proposed");
+    assert_eq!(stopped["held"], true);
     let id2 = r.propose("p", "k2")["id"].as_str().unwrap().to_string();
     let approved = r.app(ops::WORK_APPROVE, json!({"id": id2})).unwrap();
     assert_eq!(approved["state"], "waiting_for_you:issue");
@@ -229,7 +228,7 @@ fn work_changes_follow_the_switch_except_stop_park_and_reject() {
     );
     assert_eq!(
         reason(
-            r.app(ops::WORK_STEER, json!({"id": a, "text": "x"}))
+            r.app(ops::WORK_STEER, json!({"id": a, "text": "x", "key": "k"}))
                 .unwrap_err()
         ),
         "switch_off"
@@ -317,11 +316,14 @@ fn a_work_item_the_store_inserted_directly_is_read_the_same() {
         links: Vec::new(),
         created: 1,
         updated: 1,
+        ..WorkItem::new("", "", "", "", 0)
     };
     r.store.insert_item(&item).unwrap();
-    let got = r.agent(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();
+    let got = r.app(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();
     assert_eq!(got["title"], "direct");
     assert_eq!(got["events"][0]["kind"], "created");
+    let seen = r.agent(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();
+    assert_ne!(seen["title"], "direct");
 }
 
 fn notes_by(r: &Rig, id: &str) -> Vec<String> {
@@ -379,8 +381,11 @@ fn notes_have_a_cap_per_item_and_a_cap_per_day() {
         .agent(ops::WORK_NOTE, json!({"id": id, "text": "one more"}))
         .unwrap_err();
     assert_eq!(reason(e), "cap");
-    r.app(ops::WORK_STEER, json!({"id": id, "text": "keep going"}))
-        .unwrap();
+    r.app(
+        ops::WORK_STEER,
+        json!({"id": id, "text": "keep going", "key": "s1"}),
+    )
+    .unwrap();
     let other = r.propose("p", "k2")["id"].as_str().unwrap().to_string();
     for n in 0..(NOTES_PER_DAY - AGENT_NOTES_PER_ITEM) {
         r.agent(

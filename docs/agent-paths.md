@@ -99,19 +99,19 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `bots.propose` (agent, acts), `bots.install` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json] | notchling bot trigger remove <id> [--json] [--socket <path>]` | `bots.trigger.add` (app, acts), `bots.trigger.update` (app, acts), `bots.trigger.remove` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]` | `bots.level.set` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work list [--project <project>] [--state <state>] [--json] [--socket <path>]` | `work.list` (agent) | none | 0 1 2 3 4 |
-| `notchling work show <id> [--json] [--socket <path>]` | `work.get` (agent) | none | 0 1 2 3 4 |
-| `notchling work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--json] [--socket <path>]` | `work.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling work task add <id> <title> [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]` | `work.task.add` (agent, acts), `work.task.update` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work list|mine [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `work.list` (agent) | none | 0 1 2 3 4 |
+| `notchling work show <id> [--after <n>] [--limit <n>] [--json] [--socket <path>]` | `work.get` (agent) | none | 0 1 2 3 4 |
+| `notchling work propose --project <project> --title <text> --kind bug|feature|docs|chore --key <text> [--why <text>] [--where <path,path>] [--link <type:ref>] [--subject <type:ref>] [--parent <id>] [--json] [--socket <path>]` | `work.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work task add <id> <title> [--json] | notchling work task update|set <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]` | `work.task.add` (agent, acts), `work.task.update` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling work note <id> <text> [--json] [--socket <path>]` | `work.note` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling work report <id> pass|issues|blocked [--summary <text>] [--json] [--socket <path>]` | `work.report` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
-| `notchling work approve <id> [--json] [--socket <path>]` | `work.approve` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work reject <id> [--json] [--socket <path>]` | `work.reject` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work park <id> [--until <ms>] [--json] [--socket <path>]` | `work.park` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work stop <id> [--json] [--socket <path>]` | `work.stop` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work retry <id> [--json] [--socket <path>]` | `work.retry` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work priority <id> high|normal|low [--json] [--socket <path>]` | `work.priority.set` (app, acts) | none | 0 1 2 3 4 |
-| `notchling work steer <id> <text> [--json] [--socket <path>]` | `work.steer` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work report <id> pass|issues|blocked [--summary <text>] [--result <path>|-] [--question <text>] [--choices <a,b>] [--json] [--socket <path>]` | `work.report` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work approve <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `work.approve` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling work reject <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `work.reject` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling work park <id> [--until <ms>] [--json] [--socket <path>]` | `work.park` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work stop <id> [--json] [--socket <path>]` | `work.stop` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work retry <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `work.retry` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling work priority <id> high|normal|low [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `work.priority.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling work steer|answer <id> <text> --key <text> [--for next|<bot>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--retry-of <id>] [--dry-run] [--json]` | `work.steer` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling project list [--json] [--socket <path>]` | `projects.list` (agent) | none | 0 1 2 3 4 |
 | `notchling project show <project> [--json] [--socket <path>]` | `projects.get` (agent) | none | 0 1 2 3 4 |
 | `notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]` | `projects.set` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |

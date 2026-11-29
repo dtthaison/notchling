@@ -120,4 +120,7 @@ impl Notices for NoNotices {
 
 pub trait ProjectStop: Send + Sync {
     fn stop_project(&self, project: &str) -> usize;
+    fn stop_item(&self, _item: &str) -> bool {
+        false
+    }
 }

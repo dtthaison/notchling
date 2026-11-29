@@ -11,7 +11,14 @@ pub struct Note {
     pub kind: String,
     pub by: String,
     pub text: String,
+    pub for_bot: Option<String>,
+    pub used_by: Option<String>,
+    pub used_ms: Option<i64>,
+    pub device: Option<String>,
 }
+
+pub const STEER_CHARS: usize = 2_000;
+pub const OPEN_STEERS: i64 = 5;
 
 pub const DAY_MS: i64 = 86_400_000;
 
@@ -49,6 +56,9 @@ impl BotStore {
         Self::log(
             &tx,
             &LogEvent {
+                n: 0,
+                by: "code".to_string(),
+                card: None,
                 item: item.to_string(),
                 at: now,
                 kind: event,
@@ -62,10 +72,82 @@ impl BotStore {
         Ok(n)
     }
 
+    pub fn add_steer(
+        &self,
+        item: &str,
+        by: &str,
+        device: Option<&str>,
+        for_bot: Option<&str>,
+        text: &str,
+        now: i64,
+    ) -> Result<Option<i64>, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM work_items WHERE id = ?1",
+                params![item],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(StoreError::Missing);
+        }
+        let open: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM work_notes WHERE item = ?1 AND kind = 'steer' AND used_by IS NULL",
+            params![item],
+            |r| r.get(0),
+        )?;
+        if open >= OPEN_STEERS {
+            return Ok(None);
+        }
+        tx.execute(
+            "INSERT INTO work_notes (item, at_ms, kind, by, text, for_bot, device)
+             VALUES (?1, ?2, 'steer', ?3, ?4, ?5, ?6)",
+            params![item, now, by, text, for_bot, device],
+        )?;
+        let n = tx.last_insert_rowid();
+        Self::log(
+            &tx,
+            &LogEvent {
+                n: 0,
+                by: by.to_string(),
+                card: None,
+                item: item.to_string(),
+                at: now,
+                kind: EventKind::Steered,
+                from: None,
+                to: None,
+                run: None,
+                count: Some(n),
+            },
+        )?;
+        tx.commit()?;
+        Ok(Some(n))
+    }
+
+    pub fn use_steers(&self, item: &str, bot: &str, now: i64) -> Result<Vec<Note>, StoreError> {
+        let mut db = self.lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "UPDATE work_notes SET used_by = ?2, used_ms = ?3
+             WHERE item = ?1 AND kind = 'steer' AND used_by IS NULL
+               AND (for_bot IS NULL OR for_bot = ?2)",
+            params![item, bot, now],
+        )?;
+        tx.commit()?;
+        drop(db);
+        Ok(self
+            .notes(item, Some("steer"))?
+            .into_iter()
+            .filter(|n| n.used_by.as_deref() == Some(bot) && n.used_ms == Some(now))
+            .collect())
+    }
+
     pub fn notes(&self, item: &str, kind: Option<&str>) -> Result<Vec<Note>, StoreError> {
         let db = self.lock();
         let mut query = db.prepare(
-            "SELECT n, item, at_ms, kind, by, text FROM work_notes
+            "SELECT n, item, at_ms, kind, by, text, for_bot, used_by, used_ms, device FROM work_notes
              WHERE item = ?1 AND (?2 IS NULL OR kind = ?2) ORDER BY n",
         )?;
         let rows = query.query_map(params![item, kind], |r| {
@@ -76,6 +158,10 @@ impl BotStore {
                 kind: r.get(3)?,
                 by: r.get(4)?,
                 text: r.get(5)?,
+                for_bot: r.get(6)?,
+                used_by: r.get(7)?,
+                used_ms: r.get(8)?,
+                device: r.get(9)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -94,6 +180,9 @@ impl BotStore {
         Self::log(
             &tx,
             &LogEvent {
+                n: 0,
+                by: "code".to_string(),
+                card: None,
                 item: item.to_string(),
                 at: now,
                 kind: EventKind::PriorityChanged,

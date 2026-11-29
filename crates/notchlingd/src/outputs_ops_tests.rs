@@ -513,12 +513,13 @@ fn removing_by_the_app_keeps_the_row_and_an_agent_never_removes_before_the_card(
     let blob = o.r.store.output(sole).unwrap().unwrap().sha;
     let asked = o.agent(ops::OUTPUTS_REMOVE, json!({"id": id_of(sole)}));
     let kind_known = notchling_engine::consent::spec(crate::outputs_acts::OUTPUT_CHANGE).is_some();
-    assert_eq!(asked.is_ok(), kind_known);
+    assert!(kind_known);
+    assert!(asked.is_ok());
     assert!(!o.r.store.output(sole).unwrap().unwrap().removed());
     assert!(o.ops.outputs.read(&blob).is_ok());
     if let Ok(card) = asked {
         assert_eq!(card["request"]["target"], json!(id_of(sole)));
-        assert_eq!(card["state"], "pending");
+        assert_eq!(card["state"], "waiting");
         let again = o.agent(ops::OUTPUTS_REMOVE, json!({"id": id_of(sole)}));
         assert!(again.is_ok());
         let dry = o

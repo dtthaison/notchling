@@ -1,5 +1,6 @@
 use super::*;
 use crate::bots::machine::{Ask, Resume};
+use crate::bots::{Task, TaskStatus};
 
 fn trigger(id: &str, share: u32) -> Trigger {
     Trigger {
@@ -37,6 +38,7 @@ fn item(id: &str, key: Option<&str>) -> WorkItem {
         links: vec!["issue:12".to_string()],
         created: 100,
         updated: 100,
+        ..WorkItem::new("", "", "", "", 0)
     }
 }
 
