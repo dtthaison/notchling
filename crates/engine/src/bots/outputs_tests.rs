@@ -1,0 +1,623 @@
+use super::outputs::{
+    id_of, parse_id, sha_of, Extra, NewOutput, OutputError, OutputQuery, OutputStore, Trust,
+};
+use super::outputs_keep::{Keep, DAY_MS, RETENTION_MS};
+use super::outputs_scan::{self as scan, MASK};
+use super::store::BotStore;
+use rusqlite::params;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+fn temp_dir() -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("nl-out-engine-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn rig() -> (BotStore, OutputStore, PathBuf) {
+    let dir = temp_dir();
+    (BotStore::in_memory_for_tests(), OutputStore::new(&dir), dir)
+}
+
+fn new<'a>(kind: &'a str, mime: &'a str, run: &'a str) -> NewOutput<'a> {
+    NewOutput {
+        kind,
+        mime,
+        run,
+        item: None,
+        bot: "planner",
+        project: "p1",
+        trust: Trust::Bot,
+        created_ms: 10,
+    }
+}
+
+const JSON: &str = "application/json";
+const MD: &str = "text/markdown";
+const LOG: &str = "text/plain";
+
+fn blobs(outputs: &OutputStore) -> usize {
+    std::fs::read_dir(outputs.dir())
+        .map(|d| d.count())
+        .unwrap_or(0)
+}
+
+fn add_item(store: &BotStore, id: &str, project: &str, state: &str, closed: Option<i64>, upd: i64) {
+    let db = store.lock();
+    db.execute(
+        "INSERT INTO work_items
+             (id, project, kind, title, state, priority, links, created_ms, updated_ms, closed_ms)
+         VALUES (?1, ?2, 'fix', 't', ?3, 'normal', '[]', 1, ?4, ?5)",
+        params![id, project, state, upd, closed],
+    )
+    .unwrap();
+}
+
+fn live(store: &BotStore) -> Vec<i64> {
+    store
+        .outputs(&OutputQuery {
+            limit: 200,
+            ..OutputQuery::default()
+        })
+        .unwrap()
+        .into_iter()
+        .filter(|r| !r.removed())
+        .map(|r| r.n)
+        .collect()
+}
+
+#[test]
+fn the_same_bytes_from_the_same_run_and_kind_make_one_row_and_one_blob() {
+    let (store, outputs, dir) = rig();
+    let first = outputs
+        .save(
+            &store,
+            &new("spec", JSON, "r1"),
+            &Extra::default(),
+            br#"{"a":1}"#,
+        )
+        .unwrap();
+    let again = outputs
+        .save(
+            &store,
+            &new("spec", JSON, "r1"),
+            &Extra::default(),
+            br#"{"a":1}"#,
+        )
+        .unwrap();
+    assert!(first.fresh && !again.fresh);
+    assert_eq!(first.n, again.n);
+    assert_eq!(first.id(), id_of(first.n));
+    assert_eq!(store.outputs_of_run("r1").unwrap().len(), 1);
+    assert_eq!(blobs(&outputs), 1);
+    let other_kind = outputs
+        .save(
+            &store,
+            &new("verdict", JSON, "r1"),
+            &Extra::default(),
+            br#"{"a":1}"#,
+        )
+        .unwrap();
+    let other_run = outputs
+        .save(
+            &store,
+            &new("spec", JSON, "r2"),
+            &Extra::default(),
+            br#"{"a":1}"#,
+        )
+        .unwrap();
+    assert_ne!(other_kind.n, first.n);
+    assert_ne!(other_run.n, first.n);
+    assert_eq!(blobs(&outputs), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn ids_are_o_and_the_row_number() {
+    assert_eq!(id_of(12), "o-12");
+    assert_eq!(parse_id("o-12"), Some(12));
+    for bad in [
+        "12",
+        "o-",
+        "o-0",
+        "o--1",
+        "o-1x",
+        "O-1",
+        "o-1 ",
+        "o-9999999999999999999",
+    ] {
+        assert_eq!(parse_id(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn secrets_are_masked_before_the_hash_and_counted() {
+    let (store, outputs, dir) = rig();
+    let text = "key ghp_abcdefghijklmnopqrstuvwxyz0123456789 and sk-ant-api03-abcdefghijklmnop\n\
+        -----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----\n\
+        token=abcdef123456 password: \"hunter2hunter2\" Authorization: Bearer abcdefghijklmnopqrstuvwxyz\n\
+        AKIAABCDEFGHIJKLMNOP and xoxb-1234567890-abcdef and eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abcdefghijkl";
+    let saved = outputs
+        .save(
+            &store,
+            &new("report", MD, "r1"),
+            &Extra::default(),
+            text.as_bytes(),
+        )
+        .unwrap();
+    assert!(saved.masked >= 8, "{}", saved.masked);
+    let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
+    for secret in [
+        "ghp_abcdef",
+        "sk-ant-api03",
+        "MIIEabc",
+        "PRIVATE KEY",
+        "abcdef123456",
+        "hunter2",
+        "abcdefghijklmnopqrstuvwxyz",
+        "AKIAABCDEF",
+        "xoxb-",
+        "eyJhbGci",
+    ] {
+        assert!(!blob.contains(secret), "{secret} survived in {blob}");
+    }
+    assert!(blob.contains(MASK));
+    assert_eq!(saved.sha, sha_of(blob.as_bytes()));
+    assert_ne!(saved.sha, sha_of(text.as_bytes()));
+    let row = store.output(saved.n).unwrap().unwrap();
+    assert_eq!(row.masked, saved.masked);
+    assert_eq!(row.size as usize, blob.len());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn text_with_no_secret_is_stored_as_it_is_and_masks_nothing() {
+    let (text, count) = scan::mask("max_tokens: 4096 and a plain line, token_count=1234");
+    assert_eq!(count, 0);
+    assert_eq!(text, "max_tokens: 4096 and a plain line, token_count=1234");
+    let (again, n) = scan::mask("secret=[masked] \"password\": \"[masked]\"");
+    assert_eq!(
+        (n, again.as_str()),
+        (0, "secret=[masked] \"password\": \"[masked]\"")
+    );
+}
+
+#[test]
+fn masking_keeps_json_valid_when_the_value_is_quoted() {
+    let (store, outputs, dir) = rig();
+    let saved = outputs
+        .save(
+            &store,
+            &new("spec", JSON, "r1"),
+            &Extra::default(),
+            br#"{"api_key":"abcdef123456","size":"S"}"#,
+        )
+        .unwrap();
+    let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
+    assert_eq!(blob, r#"{"api_key":"[masked]","size":"S"}"#);
+    assert_eq!(saved.masked, 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_typed_result_that_fails_its_shape_after_masking_is_refused() {
+    let (store, outputs, dir) = rig();
+    let save = |kind: &str, bytes: &[u8]| {
+        outputs.save(&store, &new(kind, JSON, "r1"), &Extra::default(), bytes)
+    };
+    assert_eq!(save("spec", b"not json"), Err(OutputError::Shape));
+    assert_eq!(save("spec", b"[1,2]"), Err(OutputError::Shape));
+    assert_eq!(
+        save("verdict", b"{\"token\": 123456789abc}"),
+        Err(OutputError::Shape)
+    );
+    assert!(save("spec", br#"{"ok":true}"#).is_ok());
+    assert!(save("review_report", b"hello").is_ok());
+    assert_eq!(blobs(&outputs), 2);
+    assert_eq!(store.outputs_of_run("r1").unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn text_only_and_known_mimes() {
+    let (store, outputs, dir) = rig();
+    assert_eq!(
+        outputs.save(
+            &store,
+            &new("log", LOG, "r1"),
+            &Extra::default(),
+            &[0xff, 0xfe]
+        ),
+        Err(OutputError::NotText)
+    );
+    assert_eq!(
+        outputs.save(
+            &store,
+            &new("page", "text/html", "r1"),
+            &Extra::default(),
+            b"<b>x"
+        ),
+        Err(OutputError::Kind)
+    );
+    assert_eq!(
+        outputs.save(
+            &store,
+            &new("log", "image/png", "r1"),
+            &Extra::default(),
+            b"x"
+        ),
+        Err(OutputError::Kind)
+    );
+    assert!(store.outputs_of_run("r1").unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn caps_by_kind_json_markdown_refuse_and_a_log_is_cut_in_the_middle() {
+    let (store, outputs, dir) = rig();
+    let json_ok = format!("{{\"a\":\"{}\"}}", "x".repeat(scan::JSON_CAP - 10));
+    assert!(outputs
+        .save(
+            &store,
+            &new("spec", JSON, "r1"),
+            &Extra::default(),
+            json_ok.as_bytes()
+        )
+        .is_ok());
+    let json_big = format!("{{\"a\":\"{}\"}}", "x".repeat(scan::JSON_CAP));
+    assert_eq!(
+        outputs.save(
+            &store,
+            &new("spec", JSON, "r1"),
+            &Extra::default(),
+            json_big.as_bytes()
+        ),
+        Err(OutputError::TooBig)
+    );
+    let md_ok = "m".repeat(scan::MARKDOWN_CAP);
+    assert!(outputs
+        .save(
+            &store,
+            &new("report", MD, "r1"),
+            &Extra::default(),
+            md_ok.as_bytes()
+        )
+        .is_ok());
+    let md_big = "m".repeat(scan::MARKDOWN_CAP + 1);
+    assert_eq!(
+        outputs.save(
+            &store,
+            &new("report", MD, "r1"),
+            &Extra::default(),
+            md_big.as_bytes()
+        ),
+        Err(OutputError::TooBig)
+    );
+    let log = format!(
+        "HEAD{}MIDDLE{}TAIL",
+        "a".repeat(3 * 1024 * 1024),
+        "b".repeat(3 * 1024 * 1024)
+    );
+    let saved = outputs
+        .save(
+            &store,
+            &new("log", LOG, "r1"),
+            &Extra::default(),
+            log.as_bytes(),
+        )
+        .unwrap();
+    assert!(saved.cut);
+    let blob = String::from_utf8(outputs.read(&saved.sha).unwrap()).unwrap();
+    assert!(blob.len() <= scan::LOG_CAP);
+    assert!(blob.starts_with("HEAD") && blob.ends_with("TAIL"));
+    assert!(blob.contains(scan::CUT_MARK));
+    assert!(!blob.contains("MIDDLE"));
+    let small = outputs
+        .save(&store, &new("log", LOG, "r2"), &Extra::default(), b"short")
+        .unwrap();
+    assert!(!small.cut);
+    let huge = vec![b'a'; scan::MAX_INPUT + 1];
+    assert_eq!(
+        outputs.save(&store, &new("log", LOG, "r3"), &Extra::default(), &huge),
+        Err(OutputError::TooBig)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cut_middle_keeps_char_boundaries() {
+    let text = "é".repeat(1000);
+    let (cut, was) = scan::cut_middle(&text, 101);
+    assert!(was);
+    assert!(cut.len() <= 101);
+    assert!(cut.contains(scan::CUT_MARK));
+}
+
+#[test]
+fn remove_keeps_the_row_and_the_blob_while_another_live_row_names_it() {
+    let (store, outputs, dir) = rig();
+    let a = outputs
+        .save(
+            &store,
+            &new("report", MD, "r1"),
+            &Extra::default(),
+            b"same text",
+        )
+        .unwrap();
+    let b = outputs
+        .save(
+            &store,
+            &new("report", MD, "r2"),
+            &Extra::default(),
+            b"same text",
+        )
+        .unwrap();
+    assert_eq!(blobs(&outputs), 1);
+    assert!(outputs.remove(&store, a.n, 99).unwrap());
+    assert!(!outputs.remove(&store, a.n, 100).unwrap());
+    let row = store.output(a.n).unwrap().unwrap();
+    assert_eq!(row.removed_ms, Some(99));
+    assert_eq!(blobs(&outputs), 1);
+    assert!(outputs.read(&a.sha).is_ok());
+    assert!(outputs.remove(&store, b.n, 101).unwrap());
+    assert_eq!(blobs(&outputs), 0);
+    assert_eq!(outputs.read(&a.sha), Err(OutputError::Missing));
+    assert_eq!(store.output(b.n).unwrap().unwrap().removed_ms, Some(101));
+    assert_eq!(outputs.remove(&store, 999, 1), Err(OutputError::Missing));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn storing_removed_bytes_again_brings_the_row_and_the_blob_back() {
+    let (store, outputs, dir) = rig();
+    let a = outputs
+        .save(&store, &new("report", MD, "r1"), &Extra::default(), b"back")
+        .unwrap();
+    outputs.remove(&store, a.n, 5).unwrap();
+    assert_eq!(blobs(&outputs), 0);
+    let again = outputs
+        .save(&store, &new("report", MD, "r1"), &Extra::default(), b"back")
+        .unwrap();
+    assert_eq!(again.n, a.n);
+    assert!(again.fresh);
+    assert_eq!(store.output(a.n).unwrap().unwrap().removed_ms, None);
+    assert_eq!(outputs.read(&a.sha).unwrap(), b"back");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn trust_pin_and_the_queries() {
+    let (store, outputs, dir) = rig();
+    let mut base = new("spec", JSON, "r1");
+    base.item = Some("w-1");
+    base.trust = Trust::Outside;
+    let spec = outputs
+        .save(
+            &store,
+            &base,
+            &Extra {
+                trigger: Some("t-1"),
+            },
+            br#"{"a":1}"#,
+        )
+        .unwrap();
+    let mut md = new("report", MD, "r1");
+    md.item = Some("w-1");
+    md.trust = Trust::Outside;
+    outputs
+        .save(&store, &md, &Extra::default(), b"readable")
+        .unwrap();
+    let row = store.output(spec.n).unwrap().unwrap();
+    assert_eq!(row.trust, "outside");
+    assert_eq!(row.trigger.as_deref(), Some("t-1"));
+    assert_eq!(row.keep, "json");
+    assert_eq!(row.place, "home");
+    assert_eq!(
+        store
+            .set_item_outputs_trust("w-1", &["spec"], Trust::Owner)
+            .unwrap(),
+        1
+    );
+    assert_eq!(store.output(spec.n).unwrap().unwrap().trust, "owner");
+    assert_eq!(
+        store
+            .set_item_outputs_trust("w-1", &["spec"], Trust::Owner)
+            .unwrap(),
+        0
+    );
+    assert!(store.set_output_trust(spec.n, Trust::Code).unwrap());
+    assert_eq!(store.output(spec.n).unwrap().unwrap().trust, "code");
+    assert!(store.set_output_pinned(spec.n, true).unwrap());
+    assert_eq!(store.pinned_bytes("p1").unwrap(), row.size);
+    assert!(!store.set_output_pinned(777, true).unwrap());
+    let q = |f: &dyn Fn(&mut OutputQuery)| {
+        let mut q = OutputQuery {
+            limit: 50,
+            ..OutputQuery::default()
+        };
+        f(&mut q);
+        store.outputs(&q).unwrap().len()
+    };
+    assert_eq!(q(&|_| {}), 2);
+    assert_eq!(q(&|q| q.pinned = Some(true)), 1);
+    assert_eq!(q(&|q| q.kinds = vec!["report".to_string()]), 1);
+    assert_eq!(q(&|q| q.item = Some("w-1".into())), 2);
+    assert_eq!(q(&|q| q.item = Some("w-2".into())), 0);
+    assert_eq!(q(&|q| q.before = Some(spec.n)), 0);
+    assert_eq!(q(&|q| q.limit = 1), 1);
+    assert_eq!(store.count_outputs_of_run("r1").unwrap(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn sweep_removes_an_items_outputs_thirty_days_after_it_closed_unless_pinned() {
+    let (store, outputs, dir) = rig();
+    let now = 100 * DAY_MS;
+    add_item(
+        &store,
+        "w-done",
+        "p1",
+        "done",
+        Some(now - RETENTION_MS - 1),
+        now,
+    );
+    add_item(
+        &store,
+        "w-fresh",
+        "p1",
+        "closed",
+        Some(now - 5 * DAY_MS),
+        now,
+    );
+    add_item(&store, "w-open", "p1", "building", None, now - 90 * DAY_MS);
+    add_item(&store, "w-nostamp", "p1", "closed", None, now - 40 * DAY_MS);
+    let put = |item: Option<&str>, text: &[u8], run: &str, at: i64| {
+        let mut n = new("report", MD, run);
+        n.item = item;
+        n.created_ms = at;
+        outputs.save(&store, &n, &Extra::default(), text).unwrap()
+    };
+    let done = put(Some("w-done"), b"done", "r1", now - 50 * DAY_MS);
+    let pinned = put(Some("w-done"), b"pinned", "r2", now - 50 * DAY_MS);
+    let fresh = put(Some("w-fresh"), b"fresh", "r3", now - 50 * DAY_MS);
+    let open = put(Some("w-open"), b"open", "r4", now - 90 * DAY_MS);
+    let nostamp = put(Some("w-nostamp"), b"nostamp", "r5", now - 90 * DAY_MS);
+    let loose_old = put(None, b"loose old", "r6", now - RETENTION_MS - 1);
+    let loose_new = put(None, b"loose new", "r7", now - DAY_MS);
+    store.set_output_pinned(pinned.n, true).unwrap();
+    let swept = outputs.sweep(&store, now, &Keep::standard()).unwrap();
+    assert_eq!((swept.expired, swept.trimmed), (3, 0));
+    for gone in [&done, &nostamp, &loose_old] {
+        assert!(
+            store.output(gone.n).unwrap().unwrap().removed(),
+            "{}",
+            gone.n
+        );
+        assert!(outputs.read(&gone.sha).is_err());
+    }
+    for kept in [&pinned, &fresh, &open, &loose_new] {
+        assert!(
+            !store.output(kept.n).unwrap().unwrap().removed(),
+            "{}",
+            kept.n
+        );
+        assert!(outputs.read(&kept.sha).is_ok());
+    }
+    let again = outputs.sweep(&store, now, &Keep::standard()).unwrap();
+    assert_eq!((again.expired, again.trimmed), (0, 0));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_blob_another_live_row_names_is_not_deleted_by_a_sweep() {
+    let (store, outputs, dir) = rig();
+    let now = 100 * DAY_MS;
+    add_item(&store, "w-done", "p1", "done", Some(now - 40 * DAY_MS), now);
+    let mut old = new("report", MD, "r1");
+    old.item = Some("w-done");
+    old.created_ms = now - 40 * DAY_MS;
+    let a = outputs
+        .save(&store, &old, &Extra::default(), b"shared")
+        .unwrap();
+    let mut young = new("report", MD, "r2");
+    young.created_ms = now - DAY_MS;
+    let b = outputs
+        .save(&store, &young, &Extra::default(), b"shared")
+        .unwrap();
+    assert_eq!(a.sha, b.sha);
+    let swept = outputs.sweep(&store, now, &Keep::standard()).unwrap();
+    assert_eq!(swept.expired, 1);
+    assert!(store.output(a.n).unwrap().unwrap().removed());
+    assert!(!store.output(b.n).unwrap().unwrap().removed());
+    assert!(outputs.read(&b.sha).is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn over_a_project_quota_the_oldest_unpinned_go_first() {
+    let (store, outputs, dir) = rig();
+    let keep = Keep {
+        retention_ms: i64::MAX / 4,
+        project_quota: 25,
+        total_quota: 1000,
+    };
+    let put = |project: &str, text: &str, run: &str, at: i64| {
+        let mut n = new("report", MD, run);
+        n.project = project;
+        n.created_ms = at;
+        outputs
+            .save(&store, &n, &Extra::default(), text.as_bytes())
+            .unwrap()
+    };
+    let oldest = put("p1", "0123456789", "r1", 1);
+    let pinned = put("p1", "abcdefghij", "r2", 2);
+    let third = put("p1", "ABCDEFGHIJ", "r3", 3);
+    let newest = put("p1", "klmnopqrst", "r4", 4);
+    let other = put("p2", "uvwxyzuvwx", "r5", 1);
+    store.set_output_pinned(pinned.n, true).unwrap();
+    let swept = outputs.sweep(&store, 10, &keep).unwrap();
+    assert_eq!(swept.trimmed, 2);
+    assert!(store.output(oldest.n).unwrap().unwrap().removed());
+    assert!(store.output(third.n).unwrap().unwrap().removed());
+    assert!(!store.output(pinned.n).unwrap().unwrap().removed());
+    assert!(!store.output(newest.n).unwrap().unwrap().removed());
+    assert!(!store.output(other.n).unwrap().unwrap().removed());
+    assert_eq!(live(&store).len(), 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn over_the_total_quota_the_oldest_unpinned_of_any_project_go_first() {
+    let (store, outputs, dir) = rig();
+    let keep = Keep {
+        retention_ms: i64::MAX / 4,
+        project_quota: 1000,
+        total_quota: 25,
+    };
+    let put = |project: &str, text: &str, run: &str, at: i64| {
+        let mut n = new("report", MD, run);
+        n.project = project;
+        n.created_ms = at;
+        outputs
+            .save(&store, &n, &Extra::default(), text.as_bytes())
+            .unwrap()
+    };
+    let a = put("p1", "0123456789", "r1", 1);
+    let b = put("p2", "abcdefghij", "r2", 2);
+    let c = put("p3", "ABCDEFGHIJ", "r3", 3);
+    let swept = outputs.sweep(&store, 10, &keep).unwrap();
+    assert_eq!(swept.trimmed, 1);
+    assert!(store.output(a.n).unwrap().unwrap().removed());
+    assert!(!store.output(b.n).unwrap().unwrap().removed());
+    assert!(!store.output(c.n).unwrap().unwrap().removed());
+    let standard = Keep::standard();
+    assert_eq!(standard.project_quota, 2 * 1024 * 1024 * 1024);
+    assert_eq!(standard.total_quota, 10 * 1024 * 1024 * 1024);
+    assert_eq!(standard.retention_ms, 30 * DAY_MS);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_shared_blob_counts_once_toward_a_quota() {
+    let (store, outputs, dir) = rig();
+    let keep = Keep {
+        retention_ms: i64::MAX / 4,
+        project_quota: 12,
+        total_quota: 1000,
+    };
+    for (run, at) in [("r1", 1), ("r2", 2)] {
+        let mut n = new("report", MD, run);
+        n.created_ms = at;
+        outputs
+            .save(&store, &n, &Extra::default(), b"0123456789")
+            .unwrap();
+    }
+    let swept = outputs.sweep(&store, 10, &keep).unwrap();
+    assert_eq!(swept.trimmed, 0);
+    assert_eq!(live(&store).len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}

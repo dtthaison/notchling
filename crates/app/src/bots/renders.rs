@@ -128,6 +128,7 @@ pub fn raw(which: Shown) -> Raw {
                  "total": 0, "feedback": null, "findings": []}],
                 "precision": {"useful": 5, "notUseful": 2}}),
         )],
+        work: None,
     }
 }
 

@@ -15,6 +15,7 @@ pub enum Family {
     Cost,
     Model,
     Bots,
+    Work,
 }
 
 impl Family {
@@ -26,6 +27,7 @@ impl Family {
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
+            other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
     }

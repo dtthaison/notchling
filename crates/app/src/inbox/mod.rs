@@ -8,12 +8,14 @@ pub mod consent_family;
 mod consent_lines;
 #[cfg(target_os = "macos")]
 pub mod consent_view;
+pub mod consent_work;
 pub mod driver;
 pub mod feed;
 pub mod model;
 pub mod renders;
 pub mod renders_b2;
 pub mod renders_p8;
+pub mod renders_work;
 #[cfg(target_os = "macos")]
 mod rows;
 #[cfg(target_os = "macos")]

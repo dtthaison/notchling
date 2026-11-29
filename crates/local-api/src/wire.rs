@@ -256,6 +256,12 @@ pub mod ops {
     pub const WORK_RETRY: &str = "work.retry";
     pub const WORK_PRIORITY_SET: &str = "work.priority.set";
     pub const WORK_STEER: &str = "work.steer";
+    pub const WORK_OUTPUTS: &str = "work.outputs";
+    pub const WORK_OUTPUT_ADD: &str = "work.output.add";
+    pub const OUTPUTS_LIST: &str = "outputs.list";
+    pub const OUTPUTS_GET: &str = "outputs.get";
+    pub const OUTPUTS_PIN: &str = "outputs.pin";
+    pub const OUTPUTS_REMOVE: &str = "outputs.remove";
     pub const SESSION_START: &str = "session.start";
     pub const SESSION_SAY: &str = "session.say";
     pub const SESSION_HALT: &str = "session.halt";

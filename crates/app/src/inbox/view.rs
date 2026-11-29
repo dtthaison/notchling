@@ -435,7 +435,7 @@ impl InboxPanelView {
             }
             buttons = buttons.child(one);
         }
-        if let Some(change) = self.change_button(row, live, a, cx) {
+        if let Some(change) = self.change_button(row, live, None, a, cx) {
             buttons = buttons.child(change);
         }
         buttons
@@ -445,6 +445,7 @@ impl InboxPanelView {
         &self,
         row: &Row,
         live: bool,
+        words: Option<&'static str>,
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
@@ -455,7 +456,8 @@ impl InboxPanelView {
             PartState::Disabled
         };
         let id = SharedString::from(format!("inbox-change-{}", row.id));
-        let mut one = button(id, t::consent::change(), ButtonKind::Secondary, state, a);
+        let title = words.unwrap_or(t::consent::change());
+        let mut one = button(id, title, ButtonKind::Secondary, state, a);
         if live {
             let row_id = row.id.clone();
             one = one.on_click(cx.listener(move |this, _, window, cx| {
@@ -554,7 +556,7 @@ impl InboxPanelView {
                 );
             }));
         }
-        let change = self.change_button(row, card.answerable && !busy, a, cx);
+        let change = self.change_button(row, card.answerable && !busy, card.labels.change, a, cx);
         div()
             .px(px(SPACE[2]))
             .py(px(SPACE[1] + SPACE[0] / 2.0))
