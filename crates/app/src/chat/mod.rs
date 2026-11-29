@@ -89,6 +89,8 @@ mod outbox_box_wrap_tests;
 #[cfg(test)]
 mod outbox_confirmed_tests;
 #[cfg(test)]
+mod outbox_fold_tests;
+#[cfg(test)]
 mod outbox_hearts_tests;
 #[cfg(test)]
 mod outbox_invisible_tests;
