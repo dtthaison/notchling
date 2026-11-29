@@ -156,7 +156,9 @@ fn dispatch_from_a_client_sends_code_straight_to_the_worker() {
         })
         .unwrap();
     eventually("the client is online", || {
-        online(&a.node.status(), &c.id()) && online(&c.node.status(), &a.id())
+        online(&a.node.status(), &c.id())
+            && online(&c.node.status(), &a.id())
+            && online(&c.node.status(), &b.id())
     });
     let (ops, returns, _dir) = dispatch_ops(&rig, &c);
     let reply = ops
