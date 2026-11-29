@@ -7,10 +7,9 @@ use notchling_engine::bots::preflight::{check, Preflight, Reason};
 use notchling_engine::bots::propose::Proposal;
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::{Consent, PLAN, ROOT_MAX_EXPIRY_MS};
+use notchling_engine::consent::{Consent, MAX_EXPIRY_MS, PLAN};
 use notchling_engine::github::{GitHub, Repo};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};
-use notchling_local_api::{Caller, ClientKind, Tier};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -25,15 +24,6 @@ const HIDDEN_FROM_AGENTS: [&str; 7] = [
     "spec",
     "where",
 ];
-
-fn the_app() -> Caller {
-    Caller {
-        tier: Tier::App,
-        client: ClientKind::App,
-        peer: None,
-        pid: Some(std::process::id()),
-    }
-}
 
 pub fn spec_hash(spec: &Value) -> String {
     sha256_hex(spec.to_string().as_bytes())
@@ -93,7 +83,7 @@ impl PlanCards for RealPlanCards {
                 json!({"project": plan.project, "issue": plan.issue})
             )]),
             reason: None,
-            expires_in_ms: Some(ROOT_MAX_EXPIRY_MS),
+            expires_in_ms: Some(MAX_EXPIRY_MS),
             key: Some(card_key(&item.id, &plan.spec)),
             retry_of: None,
         };
@@ -101,7 +91,7 @@ impl PlanCards for RealPlanCards {
             self.consent.withdraw_others(PLAN, &item.id, key);
         }
         self.consent
-            .open(&the_app(), opening)
+            .open_own(opening)
             .map_err(|e| e.message)
             .and_then(|opened| {
                 let row = opened.row();

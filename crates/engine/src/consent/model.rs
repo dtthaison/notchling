@@ -1,3 +1,4 @@
+use super::kinds::daemon_only;
 use serde_json::Value;
 
 pub const DEFAULT_EXPIRY_MS: i64 = 15 * 60_000;
@@ -19,6 +20,8 @@ pub const ROOT_WAITING: usize = 1;
 pub const ROOT_PER_HOUR: usize = 3;
 pub const ROOT_MAX_EXPIRY_MS: i64 = 15 * 60_000;
 pub const HOUR_MS: i64 = 3_600_000;
+pub const DAEMON_WAITING: usize = 10;
+pub const DAEMON_PER_HOUR: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -179,7 +182,7 @@ pub struct Consent {
 
 impl Consent {
     pub fn bucket(&self) -> String {
-        bucket_of(self.verified, self.session.as_deref())
+        bucket_of(&self.kind, self.verified, self.session.as_deref())
     }
 
     pub fn in_session(&self) -> bool {
@@ -188,8 +191,12 @@ impl Consent {
 }
 
 pub const UNVERIFIED_BUCKET: &str = "unverified";
+pub const DAEMON_BUCKET: &str = "daemon";
 
-pub fn bucket_of(verified: bool, session: Option<&str>) -> String {
+pub fn bucket_of(kind: &str, verified: bool, session: Option<&str>) -> String {
+    if daemon_only(kind) {
+        return DAEMON_BUCKET.to_string();
+    }
     match (verified, session) {
         (true, Some(session)) => format!("session:{session}"),
         _ => UNVERIFIED_BUCKET.to_string(),
@@ -221,7 +228,7 @@ pub struct New {
 
 impl New {
     pub fn bucket(&self) -> String {
-        bucket_of(self.verified, self.session.as_deref())
+        bucket_of(&self.kind, self.verified, self.session.as_deref())
     }
 
     pub fn owns_key_of(&self, row: &Consent) -> bool {

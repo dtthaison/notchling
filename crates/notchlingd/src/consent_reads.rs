@@ -2,7 +2,7 @@ use crate::consent_ops::{
     failed, forbidden, lock, ConsentOps, NO_SUCH, OTHER_SESSION, SLICE, WAIT_MAX_MS,
 };
 use crate::consent_wire::view;
-use notchling_engine::consent::{Consent, State};
+use notchling_engine::consent::{daemon_only, Consent, State};
 use notchling_local_api::{ApiError, Caller};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -41,6 +41,9 @@ impl ConsentOps {
     }
 
     fn may_see(&self, caller: &Caller, row: &Consent) -> bool {
+        if daemon_only(&row.kind) {
+            return false;
+        }
         if !row.verified {
             return true;
         }
