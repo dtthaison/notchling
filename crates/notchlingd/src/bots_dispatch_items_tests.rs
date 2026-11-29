@@ -1,0 +1,218 @@
+use super::PLAN_DAILY_CAP;
+use crate::bots_dispatch::{Dispatcher, Parts, Why};
+use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
+use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
+use crate::switches::Switches;
+use notchling_engine::bots::templates;
+use notchling_engine::bots::{
+    BotStore, Follow, Grant, Instance, Level, State, TemplateRef, Trigger, TriggerKind, WorkItem,
+};
+use std::sync::Arc;
+use std::time::Duration;
+
+const HOUR: i64 = 3_600_000;
+const DAY: i64 = 24 * HOUR;
+const FAR: i64 = 1 << 50;
+const WAIT: Duration = Duration::from_secs(10);
+
+struct Room;
+
+impl LimitsGate for Room {
+    fn reading(&self, _tool: &str) -> Option<Reading> {
+        Some(Reading::room())
+    }
+}
+
+struct Rig {
+    store: Arc<BotStore>,
+    clock: Arc<FakeClock>,
+    recipe: Arc<FakeRecipe>,
+    dispatcher: Arc<Dispatcher>,
+}
+
+fn instance(level: Level) -> Instance {
+    Instance {
+        bot: "planner".to_string(),
+        project: "p".to_string(),
+        organization: "personal".to_string(),
+        level,
+        follow: Follow::Pin,
+        template: TemplateRef {
+            id: "maintainer".to_string(),
+            version: 1,
+            hash: "h".to_string(),
+        },
+    }
+}
+
+fn triggers() -> Vec<Trigger> {
+    templates::planner()
+        .triggers("p", 0)
+        .into_iter()
+        .filter(|t| matches!(t.kind, TriggerKind::Event { .. }))
+        .collect()
+}
+
+fn rig(level: Level, recipes: usize) -> Rig {
+    let store = Arc::new(BotStore::in_memory_for_tests());
+    let clock = FakeClock::at(10 * HOUR);
+    let recipe = FakeRecipe::new(
+        templates::PLAN_RECIPE,
+        vec![Script::Finish(RecipeOutcome::Pass); recipes],
+    );
+    store.upsert_instance(&instance(level)).unwrap();
+    store
+        .upsert_grant(&Grant {
+            bot: "planner".to_string(),
+            project: "p".to_string(),
+            tools: Vec::new(),
+            paths: Vec::new(),
+            network: Vec::new(),
+            commands: Vec::new(),
+            card_id: "c1".to_string(),
+            expires_at: FAR,
+        })
+        .unwrap();
+    for t in triggers() {
+        store.add_trigger(&t).unwrap();
+    }
+    let switches = Arc::new(Switches::off());
+    switches.bots.set(true);
+    let dispatcher = Dispatcher::new(Parts {
+        store: store.clone(),
+        clock: clock.clone(),
+        limits: Arc::new(Room),
+        recipes: Arc::new(Recipes::new().with(recipe.clone())),
+        notices: Arc::new(NoNotices),
+        cards: Arc::new(NoCards),
+        jitter: Arc::new(FixedJitter(60_000)),
+        switches,
+        events: None,
+    });
+    dispatcher.listen();
+    Rig {
+        store,
+        clock,
+        recipe,
+        dispatcher,
+    }
+}
+
+fn item(id: &str, state: State, org: &str) -> WorkItem {
+    let mut item = WorkItem::new(id, "p", "bug", "Fix it", 1);
+    item.state = state;
+    item.organization = org.to_string();
+    item
+}
+
+fn tick(r: &Rig) -> crate::bots_dispatch::TickReport {
+    let report = r.dispatcher.tick();
+    assert!(r.dispatcher.wait_idle(WAIT));
+    report
+}
+
+#[test]
+fn a_queued_item_fires_the_plan_recipe_once_while_it_is_leased_or_planned() {
+    let r = rig(Level::Active, 3);
+    r.store
+        .insert_item(&item("w-1", State::Queued, "personal"))
+        .unwrap();
+    let report = tick(&r);
+    assert_eq!(report.fired, 1);
+    assert_eq!(r.recipe.runs().len(), 1);
+    let attempts = r.store.plan_attempts("w-1").unwrap();
+    assert_eq!(attempts.ended, 1);
+    assert_eq!(attempts.failed, 0);
+}
+
+#[test]
+fn a_planning_item_fires_too_and_a_waiting_one_does_not() {
+    let r = rig(Level::Active, 3);
+    r.store
+        .insert_item(&item("w-1", State::Planning, "personal"))
+        .unwrap();
+    r.store
+        .insert_item(&item(
+            "w-2",
+            State::WaitingForYou(notchling_engine::bots::Ask::Plan),
+            "personal",
+        ))
+        .unwrap();
+    assert_eq!(tick(&r).fired, 1);
+    assert_eq!(r.store.plan_attempts("w-2").unwrap().ended, 0);
+}
+
+#[test]
+fn a_held_item_and_an_item_of_another_organization_are_left_alone() {
+    let r = rig(Level::Active, 3);
+    let mut held = item("w-1", State::Queued, "personal");
+    held.held = true;
+    r.store.insert_item(&held).unwrap();
+    r.store
+        .insert_item(&item("w-2", State::Queued, "someone-else"))
+        .unwrap();
+    assert_eq!(tick(&r).fired, 0);
+    assert!(r.recipe.runs().is_empty());
+}
+
+#[test]
+fn an_off_or_paused_instance_fires_nothing() {
+    let off = rig(Level::Off, 3);
+    off.store
+        .insert_item(&item("w-1", State::Queued, "personal"))
+        .unwrap();
+    assert_eq!(tick(&off).fired, 0);
+    let paused = rig(Level::Active, 3);
+    paused
+        .store
+        .insert_item(&item("w-1", State::Queued, "personal"))
+        .unwrap();
+    paused.store.set_paused(Some("p"), true).unwrap();
+    assert_eq!(tick(&paused).fired, 0);
+    paused.store.set_paused(Some("p"), false).unwrap();
+    assert_eq!(tick(&paused).fired, 1);
+}
+
+#[test]
+fn the_sixth_plan_run_of_a_day_is_capped_and_the_next_day_runs_again() {
+    let r = rig(Level::Active, 12);
+    for n in 0..6 {
+        r.store
+            .insert_item(&item(&format!("w-{n}"), State::Queued, "personal"))
+            .unwrap();
+    }
+    let first = tick(&r);
+    assert_eq!(first.fired, PLAN_DAILY_CAP);
+    assert_eq!(first.skipped(Why::Capped), 1);
+    assert_eq!(r.recipe.runs().len() as u32, PLAN_DAILY_CAP);
+    r.clock.advance(1_000);
+    let again = tick(&r);
+    assert_eq!(again.fired, 0);
+    assert!(again.skipped(Why::Capped) >= 1);
+    r.clock.advance(DAY);
+    assert_eq!(tick(&r).fired, PLAN_DAILY_CAP);
+}
+
+#[test]
+fn a_plan_run_needs_the_recipe_to_be_registered() {
+    let r = rig(Level::Active, 1);
+    let bare = Dispatcher::new(Parts {
+        store: r.store.clone(),
+        clock: r.clock.clone(),
+        limits: Arc::new(Room),
+        recipes: Arc::new(Recipes::new()),
+        notices: Arc::new(NoNotices),
+        cards: Arc::new(NoCards),
+        jitter: Arc::new(FixedJitter(60_000)),
+        switches: {
+            let s = Arc::new(Switches::off());
+            s.bots.set(true);
+            s
+        },
+        events: None,
+    });
+    r.store
+        .insert_item(&item("w-1", State::Queued, "personal"))
+        .unwrap();
+    assert_eq!(bare.tick().fired, 0);
+}

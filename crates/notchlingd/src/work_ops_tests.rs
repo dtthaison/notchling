@@ -184,6 +184,34 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
 }
 
 #[test]
+fn a_reported_spec_is_kept_as_an_output_and_named_by_the_report() {
+    let r = rig("keep-spec", true);
+    let dir = std::env::temp_dir().join(format!("nl-keep-spec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let outputs = std::sync::Arc::new(notchling_engine::bots::outputs::OutputStore::new(&dir));
+    r.ops.bind_outputs(outputs.clone());
+    r.install("maintainer", "p");
+    let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    lease(&r, &id, "run-1");
+    let spec = json!({"goal": "Show the count", "kind": "bug"});
+    r.agent(
+        ops::WORK_REPORT,
+        json!({"id": id, "outcome": "pass", "data": {"spec": spec}}),
+    )
+    .unwrap();
+    let report = r.store.reports(&id).unwrap().remove(0);
+    let sha = report.result_sha.expect("sha");
+    let rows = r.store.outputs_of_run("run-1").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].kind, "spec");
+    assert_eq!(rows[0].sha, sha);
+    assert_eq!(rows[0].trust, "bot");
+    let kept = String::from_utf8(outputs.read(&sha).unwrap()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), spec);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_state_machine_decides_what_approve_reject_and_the_rest_may_do() {
     let r = rig("machine", true);
     r.install("maintainer", "p");

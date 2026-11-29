@@ -2,6 +2,7 @@ use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFI
 use notchling_engine::bots::items::{parse_cursor, ItemQuery};
 use notchling_engine::bots::links::clean_link;
 use notchling_engine::bots::notes::Note;
+use notchling_engine::bots::outputs::{NewOutput, Trust};
 use notchling_engine::bots::propose::{Proposal, Proposed};
 use notchling_engine::bots::reports::Report;
 use notchling_engine::bots::requests::Request;
@@ -537,6 +538,32 @@ impl BotsOps {
         Ok(reply)
     }
 
+    fn keep_spec(&self, item: &WorkItem, run: &str, spec: &Value, now: i64) -> Option<String> {
+        let outputs = self.outputs.get()?;
+        let bot = self
+            .store
+            .get_run(run)
+            .ok()
+            .flatten()
+            .and_then(|r| r.trigger)
+            .and_then(|t| self.store.trigger_owner(&t).ok().flatten())
+            .map(|(bot, _)| bot)
+            .unwrap_or_default();
+        let new = NewOutput {
+            kind: "spec",
+            mime: "application/json",
+            run,
+            item: Some(&item.id),
+            bot: &bot,
+            project: &item.project,
+            trust: Trust::Bot,
+            created_ms: now,
+        };
+        outputs
+            .put(&self.store, &new, spec.to_string().as_bytes())
+            .ok()
+    }
+
     pub(crate) fn holding_run(&self, caller: &Caller, item: &str) -> Option<String> {
         let live = self.live.get()?;
         let identity = self.consent.who(caller);
@@ -738,12 +765,17 @@ impl BotsOps {
             })?
         };
         let by = self.author(caller);
+        let kept_spec = parsed
+            .as_ref()
+            .and_then(|p| p.spec.as_ref())
+            .and_then(|spec| self.keep_spec(&item, &run, spec, now));
         let report = Report {
             run: run.clone(),
             item: item.id.clone(),
             outcome: outcome.as_str().to_string(),
             summary,
-            result_sha: text_of(args, "result").map(|p| sha256_hex(p.as_bytes())),
+            result_sha: kept_spec
+                .or_else(|| text_of(args, "result").map(|p| sha256_hex(p.as_bytes()))),
             question,
             choices,
             at: now,

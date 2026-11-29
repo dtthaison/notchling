@@ -12,6 +12,7 @@ pub mod outputs_scan;
 pub mod plan_brief;
 pub mod plan_fence;
 pub mod plan_reader;
+pub mod plan_runs;
 pub mod preflight;
 pub mod propose;
 pub mod reports;

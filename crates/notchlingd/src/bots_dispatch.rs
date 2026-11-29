@@ -292,6 +292,7 @@ impl Dispatcher {
                         self.lock().served.insert(r.instance.project.clone(), now);
                     }
                 }
+                self.scan_items(&instances, now, generation, &mut report);
             }
             Err(_) => report.skip(Why::Store),
         }
@@ -623,3 +624,5 @@ impl Dispatcher {
 
 #[path = "bots_dispatch_hold.rs"]
 mod hold;
+#[path = "bots_dispatch_items.rs"]
+mod items;
