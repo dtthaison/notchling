@@ -56,7 +56,7 @@ fn passed(out: &Output) -> bool {
 }
 
 #[test]
-fn with_no_daemon_it_passes_without_waiting_for_one() {
+fn with_no_daemon_it_passes_in_under_200_ms() {
     let dir = scratch("none");
     let socket = dir.0.join("missing.sock");
     let args = ["--socket", socket.to_str().unwrap()];
@@ -69,10 +69,7 @@ fn with_no_daemon_it_passes_without_waiting_for_one() {
     times.sort();
     let median = times[times.len() / 2];
     println!("notchling hook, no daemon: {times:?}, median {median:?}");
-    assert!(
-        median < notchling_notchlingd::hook::CONNECT_TIMEOUT,
-        "{times:?}"
-    );
+    assert!(median < Duration::from_millis(200), "{times:?}");
 }
 
 #[test]
