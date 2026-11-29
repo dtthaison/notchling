@@ -57,6 +57,8 @@ pub struct NewOutput<'a> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Extra<'a> {
     pub trigger: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub step: Option<&'a str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +108,8 @@ pub struct OutputRow {
     pub masked: u32,
     pub removed_ms: Option<i64>,
     pub place: String,
+    pub name: Option<String>,
+    pub step: Option<String>,
 }
 
 impl OutputRow {
@@ -205,7 +209,7 @@ fn prepare(kind: &str, mime: &str, bytes: &[u8]) -> Result<Prepared, OutputError
     })
 }
 
-const COLUMNS: &str = "n, sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned, trigger_id, keep, masked, removed_ms, place";
+const COLUMNS: &str = "n, sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned, trigger_id, keep, masked, removed_ms, place, name, step";
 
 fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<OutputRow> {
     Ok(OutputRow {
@@ -226,6 +230,8 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<OutputRow> {
         masked: r.get::<_, i64>(14)?.max(0) as u32,
         removed_ms: r.get(15)?,
         place: r.get(16)?,
+        name: r.get(17)?,
+        step: r.get(18)?,
     })
 }
 
@@ -297,8 +303,8 @@ impl OutputStore {
         db.execute(
             "INSERT INTO bot_outputs
                  (sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned,
-                  trigger_id, keep, masked)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13)",
+                  trigger_id, keep, masked, name, step)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15)",
             params![
                 sha,
                 new.kind,
@@ -312,7 +318,9 @@ impl OutputStore {
                 new.created_ms,
                 extra.trigger,
                 ready.class.name(),
-                ready.masked as i64
+                ready.masked as i64,
+                extra.name,
+                extra.step
             ],
         )?;
         Ok(saved(db.last_insert_rowid(), true))

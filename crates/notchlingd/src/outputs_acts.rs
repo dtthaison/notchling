@@ -7,7 +7,7 @@ use crate::outputs_path::read_inside;
 use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bots::outputs::{parse_id, Extra, NewOutput, OutputStore, Trust, MAX_OUTPUT};
 use notchling_engine::bots::outputs_scan::{class_of_kind, MAX_INPUT};
-use notchling_engine::bots::BotStore;
+use notchling_engine::bots::{BotStore, TaskStatus};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::Consent;
 use notchling_events::kinds::choices::Answerer;
@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub const OUTPUT_CHANGE: &str = "output_change";
+const NAME_CHARS: usize = 80;
 const ADD_USAGE: &str = "work.output.add takes {\"id\": item id, \"path\": text, \"kind\": text}";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 
@@ -85,8 +86,22 @@ impl OutputsOps {
             trust: Trust::Bot,
             created_ms: self.bots.now(),
         };
+        let name = PathBuf::from(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().chars().take(NAME_CHARS).collect::<String>())
+            .filter(|n| !n.is_empty());
+        let step = self
+            .bots
+            .store
+            .list_tasks(&item.id)
+            .map_err(store_error)?
+            .into_iter()
+            .find(|t| t.status == TaskStatus::Doing)
+            .map(|t| t.title.chars().take(NAME_CHARS).collect::<String>());
         let extra = Extra {
             trigger: trigger.as_deref(),
+            name: name.as_deref(),
+            step: step.as_deref(),
         };
         let saved = self
             .outputs
@@ -142,7 +157,8 @@ impl OutputsOps {
             target: id.clone(),
             request,
             change: json!({"action": "remove", "id": id, "kind": row.kind,
-                "bot": row.bot, "project": row.project, "size": row.size}),
+                "bot": row.bot, "project": row.project, "size": row.size,
+                "name": row.name, "step": row.step}),
             facts: json!([
                 fact(
                     "consent-output-remove",
