@@ -422,18 +422,20 @@ fn work_cards_carry_the_item_title_and_a_priority_card_the_priority_now() {
         let asked = r.agent(op, json!({"id": id, "key": op})).unwrap();
         assert_eq!(card_change(&r, &asked)["title"], "Mine k", "{op}");
     }
-    r.app(
-        ops::WORK_PRIORITY_SET,
-        json!({"id": id, "priority": "low"}),
-    )
-    .unwrap();
+    r.app(ops::WORK_PRIORITY_SET, json!({"id": id, "priority": "low"}))
+        .unwrap();
     let asked = r
-        .agent(ops::WORK_PRIORITY_SET, json!({"id": id, "priority": "high"}))
+        .agent(
+            ops::WORK_PRIORITY_SET,
+            json!({"id": id, "priority": "high"}),
+        )
         .unwrap();
     let change = card_change(&r, &asked);
     assert_eq!(change["title"], "Mine k");
     assert_eq!(change["from"], "low");
     assert_eq!(change["apply"]["args"]["priority"], "high");
     let row = r.c.consent.get_row(&card_id(&asked)).unwrap();
-    assert!(r.c.consent.project(&row, true)["change"].get("title").is_none());
+    assert!(r.c.consent.project(&row, true)["change"]
+        .get("title")
+        .is_none());
 }

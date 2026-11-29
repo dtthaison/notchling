@@ -19,7 +19,6 @@ fn the_timeline_runs_oldest_first_and_says_who_did_each_step() {
             "Moved from Waiting for You to Building, by you",
             "A step started, by builder",
             "A note was added, by you",
-            "A run started",
         ]
     );
     assert!(room.timeline.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));
@@ -189,6 +188,7 @@ fn the_daemons_work_get_and_outputs_replies_make_a_room() {
             "Moved from Proposed to Waiting for You, by you",
             "A note was added, by Notchling",
             "A note was added, by you",
+            "A step started, by Notchling",
         ]
     );
     assert_eq!(room.notes.len(), 2);

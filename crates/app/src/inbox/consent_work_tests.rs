@@ -322,12 +322,12 @@ fn the_daemons_plan_card_makes_the_card_the_app_reads() {
     assert_eq!(
         card.facts,
         vec![
-            "1 protected file is touched: Cargo.lock",
+            "It touches 1 protected file: Cargo.lock",
             "Changes 1 file: crates/a.rs",
             "Adds 1 file: crates/b.rs",
             "Size L, kind refactor",
             "For issue #5",
-            "Split into 2 parts",
+            "The plan splits the work into 2 parts",
         ]
     );
     let words = card.value.expect("box");
@@ -337,13 +337,17 @@ fn the_daemons_plan_card_makes_the_card_the_app_reads() {
 
 #[test]
 fn the_daemons_approve_and_priority_cards_make_the_cards_the_app_reads() {
-    let approve = card(&recorded(include_str!("../bots/samples/card_work_approve.json")));
+    let approve = card(&recorded(include_str!(
+        "../bots/samples/card_work_approve.json"
+    )));
     assert_eq!(
         approve.facts,
         vec!["Approves a proposed item in the project acme/app"]
     );
     assert_eq!(approve.value.expect("box").text, "Retry the upload");
-    let priority = card(&recorded(include_str!("../bots/samples/card_work_priority.json")));
+    let priority = card(&recorded(include_str!(
+        "../bots/samples/card_work_priority.json"
+    )));
     assert_eq!(
         priority.facts,
         vec!["Changes the priority of an item in the project acme/app from low to high"]
@@ -353,6 +357,12 @@ fn the_daemons_approve_and_priority_cards_make_the_cards_the_app_reads() {
 
 #[test]
 fn the_daemons_output_card_names_the_file() {
-    let card = card(&recorded(include_str!("../bots/samples/card_output_change.json")));
-    assert!(card.facts.contains(&"The file findings.md".to_string()), "{:?}", card.facts);
+    let card = card(&recorded(include_str!(
+        "../bots/samples/card_output_change.json"
+    )));
+    assert!(
+        card.facts.contains(&"The file findings.md".to_string()),
+        "{:?}",
+        card.facts
+    );
 }

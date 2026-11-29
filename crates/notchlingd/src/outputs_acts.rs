@@ -88,7 +88,12 @@ impl OutputsOps {
         };
         let name = PathBuf::from(path)
             .file_name()
-            .map(|n| n.to_string_lossy().chars().take(NAME_CHARS).collect::<String>())
+            .map(|n| {
+                n.to_string_lossy()
+                    .chars()
+                    .take(NAME_CHARS)
+                    .collect::<String>()
+            })
             .filter(|n| !n.is_empty());
         let step = self
             .bots

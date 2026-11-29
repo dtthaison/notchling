@@ -624,13 +624,12 @@ fn an_added_output_keeps_the_file_name_and_the_step_and_the_removal_card_shows_t
         .unwrap();
     assert_eq!(bare["output"]["name"], Value::Null);
     let asked = o.agent(ops::OUTPUTS_REMOVE, json!({"id": id})).unwrap();
-    let change = o
-        .r
-        .c
-        .consent
-        .get_row(asked["request"]["id"].as_str().unwrap())
-        .unwrap()
-        .change;
+    let change =
+        o.r.c
+            .consent
+            .get_row(asked["request"]["id"].as_str().unwrap())
+            .unwrap()
+            .change;
     assert_eq!(change["name"], "findings.md");
     assert_eq!(change["step"], "Check the retry");
 }
