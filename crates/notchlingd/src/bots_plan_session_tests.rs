@@ -296,7 +296,8 @@ fn the_sweep_removes_fences_long_expired_and_keeps_the_rest() {
 fn the_sweep_keeps_the_fence_of_a_run_that_is_still_live() {
     let s = Scratch::new("sweep-live");
     let fences = FenceDir::new(&s.0);
-    let mut old = fence_for(&s.start(), &opened(), "/tmp");
+    let root = s.0.to_string_lossy();
+    let mut old = fence_for(&s.start(), &opened(), &root);
     old.expires = 1_000;
     fences.write(&old).unwrap();
     let now = 1_000 + FENCE_KEEP_MS * 3;
