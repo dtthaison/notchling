@@ -17,6 +17,7 @@ mod router_inbox;
 mod router_machines;
 mod router_ops;
 mod router_relay;
+mod router_work;
 pub mod snapshot;
 pub mod stream;
 pub mod uploads;
@@ -53,6 +54,8 @@ mod router_cluster_tests;
 mod router_machines_tests;
 #[cfg(test)]
 mod router_relay_tests;
+#[cfg(test)]
+mod router_work_tests;
 #[cfg(test)]
 mod router_tests;
 #[cfg(test)]

@@ -141,6 +141,7 @@ fn every_fixture_is_captured_or_accepted() {
     uploads(&mut run);
     subscriptions(&mut run);
     inbox(&mut run);
+    work(&mut run);
     machines(&mut run);
     relay(&mut run);
     errors(&mut run);
@@ -163,6 +164,38 @@ fn every_fixture_is_captured_or_accepted() {
     );
     let missing: Vec<_> = run.touched.difference(&names).collect();
     assert!(missing.is_empty(), "fixtures this test needs: {missing:?}");
+}
+
+fn work(run: &mut Run) {
+    let phone = connect();
+    let pairs = [
+        ("WorkListRequest", "WorkListResponse", "work.list"),
+        ("WorkGetRequest", "WorkGetResponse", "work.get"),
+        ("WorkSteerRequest", "WorkSteerResponse", "work.steer"),
+        ("WorkDecideRequest", "WorkDecideResponse", "work.decide"),
+        ("WorkStopRequest", "WorkStopResponse", "work.stop"),
+        ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
+        ("OutputGetRequest", "OutputGetResponse", "output.get"),
+    ];
+    for (request, response, op) in pairs {
+        let canned = run.load(response)["data"].clone();
+        phone
+            .rig
+            .backend
+            .with(|s| s.work_replies.insert(op.to_string(), canned));
+        run.round_trip(&phone, request, json!({}), Some(response));
+    }
+    let empty = run.load("WorkListResponse.empty")["data"].clone();
+    phone
+        .rig
+        .backend
+        .with(|s| s.work_replies.insert("work.list".to_string(), empty));
+    run.round_trip(
+        &phone,
+        "WorkListRequest",
+        json!({}),
+        Some("WorkListResponse.empty"),
+    );
 }
 
 fn authentication(run: &mut Run) {

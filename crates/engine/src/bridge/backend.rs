@@ -130,6 +130,10 @@ pub trait BridgeBackend: Send + Sync {
     ) -> Result<InboxOutcome, BridgeFailure> {
         Err(BridgeFailure::not_found("No such inbox item."))
     }
+
+    fn work(&self, _op: &str, _args: serde_json::Value) -> Result<serde_json::Value, BridgeFailure> {
+        Err(BridgeFailure::invalid("This Mac has no bots."))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

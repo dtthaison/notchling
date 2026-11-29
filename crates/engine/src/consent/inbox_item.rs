@@ -233,6 +233,13 @@ fn action(id: ActionId, label: &str, primary: bool) -> Action {
     }
 }
 
+fn is_work_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN | OUTPUT_CHANGE
+    )
+}
+
 pub fn item(row: &Consent, raised_ms: i64) -> Item {
     let kind = spec(&row.kind).map_or(Kind::Consent, |k| k.item);
     let actions = match row.answer_on {
@@ -248,6 +255,13 @@ pub fn item(row: &Consent, raised_ms: i64) -> Item {
     let mut open = json!({"consent": row.id, "kind": row.kind});
     if row.kind == SECRET_REQUEST {
         open["vault_request"] = json!(row.id);
+    }
+    if is_work_kind(&row.kind) {
+        for (from, to) in [("item", "workItem"), ("project", "project")] {
+            if let Some(text) = row.change.get(from).and_then(Value::as_str) {
+                open[to] = json!(text);
+            }
+        }
     }
     Item {
         id: item_id(row, raised_ms),
