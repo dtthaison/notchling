@@ -262,6 +262,10 @@ mod outbox_rows;
 pub mod outbox_runners;
 mod outbox_settle;
 pub mod outbox_verify;
+pub mod outputs_acts;
+pub mod outputs_cli;
+pub mod outputs_ops;
+mod outputs_path;
 pub mod pages_cli;
 pub mod pages_ops;
 pub mod phase8_cli;
@@ -744,6 +748,8 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Outputs { args } => outputs_cli::run_list(&args),
+        Command::Output { args } => outputs_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),
         Command::Install { args } => install_cli::run(&args),
         Command::CheckUpdates { args } => versions_cli::check_updates(&args),

@@ -9,6 +9,7 @@ use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
 use crate::late_emit::Events;
 use crate::layout::Layout;
+use crate::outputs_ops::{OutputSweep, OutputsOps};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
 use notchling_engine::github::GhCli;
@@ -49,6 +50,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         recipes(layout, wired),
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
+    let outputs = Arc::new(OutputStore::new(&layout.data_dir));
+    if let Some(bots) = &made {
+        bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
+    }
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);
     }
@@ -58,10 +63,13 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    group.bind_outputs(Arc::new(OutputStore::new(&layout.data_dir)));
+    group.bind_outputs(outputs.clone());
     if let Some(dispatcher) = dispatcher {
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }
-    ops.with_group(group.clone()).with_cited(group)
+    let keep = OutputsOps::new(group.clone(), outputs);
+    ops.with_group(group.clone())
+        .with_group(keep)
+        .with_cited(group)
 }

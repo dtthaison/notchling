@@ -2,6 +2,8 @@ pub mod machine;
 pub mod model;
 pub mod notes;
 pub mod outputs;
+pub mod outputs_keep;
+pub mod outputs_scan;
 pub mod review;
 pub mod review_state;
 pub mod run_sessions;
@@ -9,6 +11,8 @@ pub mod store;
 pub mod templates;
 pub mod trigger;
 
+#[cfg(test)]
+mod outputs_tests;
 #[cfg(test)]
 mod review_tests;
 

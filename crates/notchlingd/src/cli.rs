@@ -92,6 +92,12 @@ pub enum Command {
     Project {
         args: Vec<String>,
     },
+    Outputs {
+        args: Vec<String>,
+    },
+    Output {
+        args: Vec<String>,
+    },
     Network {
         args: Vec<String>,
     },
@@ -308,6 +314,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "project" => {
             return Ok(Command::Project {
+                args: args.collect(),
+            })
+        }
+        "outputs" => {
+            return Ok(Command::Outputs {
+                args: args.collect(),
+            })
+        }
+        "output" => {
+            return Ok(Command::Output {
                 args: args.collect(),
             })
         }
