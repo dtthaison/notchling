@@ -3,8 +3,10 @@ use crate::delegate::test_support::{rig, Rig};
 use crate::tools::acp::fake::{replaying, FakeHandle, FakeSpawner, Responder};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const RECORDING: &str = include_str!("../../tests/fixtures/notchling/acp-agy.jsonl");
+const READ_RECORDING: &str = include_str!("../../tests/fixtures/notchling/acp-agy-read.jsonl");
 
 fn config() -> Value {
     config_for(
@@ -219,6 +221,59 @@ fn without_write_even_an_edit_is_declined_and_listed() {
     let h = rig.agy.spawned().remove(0);
     assert_eq!(
         replies_to(&h, &json!(7))[0]["result"]["outcome"]["optionId"],
+        "deny"
+    );
+    assert_eq!(outcome.declined, ["File a.txt"]);
+}
+
+fn asking_to_ask() -> OnPrompt {
+    Arc::new(|h, m| {
+        h.push(
+            &json!({"jsonrpc": "2.0", "id": "a1", "method": "session/request_permission",
+            "params": {"sessionId": "sess-1",
+                "toolCall": {"toolCallId": "c", "kind": "execute", "title": "ask",
+                    "rawInput": {"CommandLine": "/fake/notchling ask --wait -- 'Merge it?'"}},
+                "options": [
+                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}}),
+        );
+        chunk(h, "Done.");
+        answer(h, m, json!({"stopReason": "end_turn"}));
+    })
+}
+
+#[test]
+fn an_ask_command_is_allowed_unless_tools_are_off() {
+    let rig = rig_with(agent(asking_to_ask()));
+    let (outcome, _) = run_it(&rig, &rig.options(Tool::Agy, "x"));
+    let h = rig.agy.spawned().remove(0);
+    assert_eq!(
+        replies_to(&h, &json!("a1"))[0]["result"]["outcome"]["optionId"],
+        "allow"
+    );
+    assert!(outcome.declined.is_empty());
+
+    let mut off = rig_with(agent(asking_to_ask()));
+    off.deps.tools_off = true;
+    let (outcome, _) = run_it(&off, &off.options(Tool::Agy, "x"));
+    let h = off.agy.spawned().remove(0);
+    assert_eq!(
+        replies_to(&h, &json!("a1"))[0]["result"]["outcome"]["optionId"],
+        "deny"
+    );
+    assert_eq!(outcome.declined, ["ask"]);
+}
+
+#[test]
+fn tools_off_never_accepts_edits_even_with_write() {
+    let mut rig = rig_with(agent(asking("edit", "File a.txt", json!("p1"))));
+    rig.deps.tools_off = true;
+    let mut options = rig.options(Tool::Agy, "x");
+    options.write = true;
+    let (outcome, _) = run_it(&rig, &options);
+    let h = rig.agy.spawned().remove(0);
+    assert_eq!(
+        replies_to(&h, &json!("p1"))[0]["result"]["outcome"]["optionId"],
         "deny"
     );
     assert_eq!(outcome.declined, ["File a.txt"]);
@@ -592,7 +647,11 @@ fn the_timeout_also_ends_the_wait_for_subagents() {
 }
 
 fn recorded() -> Responder {
-    let replay = replaying(RECORDING);
+    recorded_of(RECORDING)
+}
+
+fn recorded_of(recording: &str) -> Responder {
+    let replay = replaying(recording);
     Arc::new(move |m: &Value, h: &FakeHandle| {
         if m.get("method").and_then(Value::as_str) == Some("session/set_config_option") {
             answer(h, m, json!({}));
@@ -754,4 +813,62 @@ fn now_ms() -> i64 {
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64
+}
+
+#[test]
+fn with_tools_off_the_first_tool_call_cancels_the_run_and_gives_no_reply() {
+    let mut rig = rig_with(recorded_of(READ_RECORDING));
+    rig.deps.tools_off = true;
+    let mut options = rig.options(Tool::Agy, "Review");
+    options.session = Some("d67413c2-a0f3-4381-8a8e-e98b541d6d76".into());
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some(TOOLS_OFF_ERROR),
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.reply, "");
+    assert!(!outcome.timed_out);
+    let h = rig.agy.spawned().remove(0);
+    assert_eq!(h.requests("session/cancel").len(), 1);
+
+    let open = rig_with(recorded_of(READ_RECORDING));
+    let mut options = open.options(Tool::Agy, "Review");
+    options.session = Some("d67413c2-a0f3-4381-8a8e-e98b541d6d76".into());
+    let (outcome, _) = run_it(&open, &options);
+    assert_eq!(outcome.error, None, "{outcome:?}");
+    assert_eq!(outcome.reply, "ok");
+}
+
+#[test]
+fn a_tool_call_with_tools_off_kills_the_process_at_once() {
+    let mut rig = rig_with(recorded_of(READ_RECORDING));
+    rig.deps.tools_off = true;
+    rig.deps.cancel_grace = Duration::from_secs(5);
+    let mut options = rig.options(Tool::Agy, "Review");
+    options.session = Some("d67413c2-a0f3-4381-8a8e-e98b541d6d76".into());
+    let started = Instant::now();
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(outcome.error.as_deref(), Some(TOOLS_OFF_ERROR));
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(rig.agy.spawned().remove(0).killed());
+}
+
+#[test]
+fn tools_off_never_asks_for_accept_edits_even_with_write() {
+    let mut rig = rig_with(agent(plain_text_turn()));
+    rig.deps.tools_off = true;
+    let mut options = rig.options(Tool::Agy, "x");
+    options.write = true;
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(outcome.error, None, "{outcome:?}");
+    let h = rig.agy.spawned().remove(0);
+    assert!(!set_options(&h).iter().any(|(id, _)| id == "mode"));
+}
+
+fn plain_text_turn() -> OnPrompt {
+    Arc::new(|h, m| {
+        chunk(h, "{}");
+        answer(h, m, json!({"stopReason": "end_turn"}));
+    })
 }

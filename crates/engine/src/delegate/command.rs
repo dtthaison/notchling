@@ -72,7 +72,7 @@ pub fn run(
             agy_run::run(&options, &deps, err)
         }
     };
-    if outcome.error.is_none() && !outcome.timed_out {
+    if deps.reply_limits && outcome.error.is_none() && !outcome.timed_out {
         if let Some(message) = said_out(&options, &outcome, &deps) {
             outcome.error = Some(message);
         }

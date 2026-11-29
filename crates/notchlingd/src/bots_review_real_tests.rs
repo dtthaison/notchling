@@ -1,0 +1,255 @@
+use super::*;
+use std::sync::atomic::AtomicU32;
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+fn temp_dir() -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("nl-rev-real-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn folders(root: &Path) -> Folders {
+    Folders {
+        home: root.join("home"),
+        codex_home: root.join("codex"),
+        antigravity: root.join("agy"),
+        claude_json: root.join("claude.json"),
+        path: String::new(),
+        network: false,
+        catalog_file: root.join("catalog.json"),
+        quota_dir: Some(root.join("quota")),
+    }
+}
+
+fn bare(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
+    let mut deps = real::deps(folders, stop);
+    deps.agy_binary = None;
+    deps.codex_binary = None;
+    deps.capture = Arc::new(|_, _| None);
+    deps
+}
+
+fn reviewer(root: &Path) -> RealReviewer {
+    let made = folders(root);
+    let make: MakeDeps = Arc::new(move |stop| bare(&made, stop));
+    RealReviewer::with_deps(folders(root), make, root.join("work"))
+}
+
+fn agy_pick() -> Pick {
+    ("agy".into(), "gemini-x".into(), "high".into())
+}
+
+fn request() -> ReviewRequest {
+    ReviewRequest {
+        repo: "o/r".into(),
+        number: 7,
+        head_sha: "a".repeat(40),
+        base_ref: "main".into(),
+        title: "t".into(),
+        body: "b".into(),
+        diff: "+x\n".into(),
+        truncated: false,
+    }
+}
+
+#[test]
+fn a_quoted_wait_is_clamped_to_the_longest_real_window() {
+    let text = "Gemini can't run now. Antigravity: quota reached, resets in 300d.";
+    assert_eq!(resets_at_of(text, 1_000), Some(1_000 + MAX_WAIT_MS));
+    let huge = "X can't run now. quota reached, resets in 99999999999999999d";
+    assert_eq!(resets_at_of(huge, 0), Some(MAX_WAIT_MS));
+}
+
+#[test]
+fn the_session_is_confined_to_no_tools_and_no_reply_scanning() {
+    let root = temp_dir();
+    let stop = Arc::new(AtomicBool::new(false));
+    let plain = real::deps(&folders(&root), stop.clone());
+    assert!(plain.reply_limits && !plain.tools_off);
+    let deps = confine(plain);
+    assert!(!deps.reply_limits);
+    assert!(deps.tools_off);
+    assert!(deps.agy_trust.is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_an_antigravity_pick_is_ever_used() {
+    let codex: Pick = ("codex".into(), "gpt-x".into(), "high".into());
+    assert_eq!(only_agy(std::slice::from_ref(&codex)), None);
+    assert_eq!(only_agy(&[codex, agy_pick()]), Some(agy_pick()));
+}
+
+#[test]
+fn the_delegate_arguments_name_an_empty_folder_a_prompt_file_and_no_write() {
+    let args = delegate_args(
+        &agy_pick(),
+        Path::new("/tmp/w/empty"),
+        Path::new("/tmp/w/prompts/p.txt"),
+    );
+    assert_eq!(args[0], "agy");
+    let at = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .map(|i| args[i + 1].clone())
+    };
+    assert_eq!(at("--folder").as_deref(), Some("/tmp/w/empty"));
+    assert_eq!(at("--prompt-file").as_deref(), Some("/tmp/w/prompts/p.txt"));
+    assert_eq!(at("--model").as_deref(), Some("gemini-x"));
+    assert!(!args.iter().any(|a| a == "--write"));
+    assert!(args.iter().any(|a| a == "--json"));
+}
+
+#[test]
+fn the_gate_tool_is_agy_and_resolving_it_starts_nothing() {
+    let root = temp_dir();
+    let r = reviewer(&root);
+    assert_eq!(r.tool().as_deref(), Some("agy"));
+    assert!(r.pick.lock().unwrap().is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_review_pick_is_kept_for_the_ttl_and_resolved_again_after() {
+    let root = temp_dir();
+    let r = reviewer(&root);
+    let stop = Arc::new(AtomicBool::new(false));
+    *r.pick.lock().unwrap() = Some((Instant::now(), Some(agy_pick())));
+    assert_eq!(r.pick(&stop), Some(agy_pick()));
+    let old = Instant::now()
+        .checked_sub(PICK_TTL + Duration::from_secs(1))
+        .expect("an old instant");
+    *r.pick.lock().unwrap() = Some((old, Some(agy_pick())));
+    assert_eq!(r.pick(&stop), None);
+    assert!(r
+        .pick
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(at, _)| at.elapsed() < PICK_TTL));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn every_run_gets_its_own_fresh_private_folder_that_is_removed_after() {
+    let root = temp_dir();
+    let r = reviewer(&root);
+    let first = r.run_dir().expect("first");
+    let second = r.run_dir().expect("second");
+    assert_ne!(first.empty(), second.empty());
+    assert!(std::fs::read_dir(first.empty()).unwrap().next().is_none());
+    assert!(!first.prompt().starts_with(first.empty()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [first.empty(), first.empty().parent().unwrap().to_path_buf()] {
+            let mode = std::fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+    }
+    let gone = first.empty();
+    drop(first);
+    assert!(!gone.exists());
+    assert!(second.empty().exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_run_folder_that_already_exists_is_never_used() {
+    let root = temp_dir();
+    let base = root.join("work");
+    let planted = base.join("fixed-name");
+    std::fs::create_dir_all(&planted).unwrap();
+    assert!(RunDir::create(&base, "fixed-name").is_none());
+    assert!(planted.exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn leftover_run_folders_are_removed_at_start_and_a_link_is_not_followed() {
+    let root = temp_dir();
+    let base = root.join("work");
+    let left = base.join("left-by-a-crash");
+    std::fs::create_dir_all(left.join("empty")).unwrap();
+    std::fs::write(left.join("prompt.txt"), "diff").unwrap();
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, base.join("link")).unwrap();
+    sweep(&base);
+    assert!(base.exists());
+    assert!(std::fs::read_dir(&base).unwrap().next().is_none());
+    assert!(outside.join("keep.txt").exists());
+    sweep(&root.join("missing"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_base_folder_that_is_a_link_is_refused_and_one_too_open_is_closed() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp_dir();
+    let real = root.join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(RunDir::create(&link, "x").is_none());
+    let open = root.join("open");
+    std::fs::create_dir_all(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let made = RunDir::create(&open, "x").expect("owned");
+    let mode = std::fs::metadata(&open).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    drop(made);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_finished_run_leaves_nothing_behind() {
+    let root = temp_dir();
+    let r = reviewer(&root);
+    *r.pick.lock().unwrap() = Some((Instant::now(), Some(agy_pick())));
+    let cancel = CancelToken::new();
+    assert_eq!(r.review(&request(), &cancel), Err(ReviewError::Failed));
+    assert!(std::fs::read_dir(root.join("work"))
+        .unwrap()
+        .next()
+        .is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn without_an_antigravity_pick_the_review_does_not_start() {
+    let root = temp_dir();
+    let r = reviewer(&root);
+    assert_eq!(
+        r.review(&request(), &CancelToken::new()),
+        Err(ReviewError::NoPick)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn said(reply: &str) -> String {
+    serde_json::json!({"reply": reply, "error": null}).to_string()
+}
+
+#[test]
+fn an_antigravity_quota_wall_in_the_reply_parks_the_run_for_an_hour_and_saves_nothing() {
+    let wall = "Individual quota reached. Resets in 134h";
+    assert_eq!(
+        interpret(&said(wall), "m".into(), 5_000),
+        Err(ReviewError::ReplyLimit {
+            resets_at: 5_000 + DEFAULT_WAIT_MS
+        })
+    );
+    assert_eq!(
+        interpret(&said("not json at all"), "m".into(), 5_000),
+        Err(ReviewError::Unparsable)
+    );
+    let good = said(r#"{"verdict":"merge","findings":[]}"#);
+    assert!(interpret(&good, "m".into(), 5_000).is_ok());
+}

@@ -25,8 +25,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling settings list [--json]` | `settings.list` (agent) | none | 0 1 2 3 4 |
 | `notchling settings get <key> [--json]` | `settings.get` (agent) | none | 0 1 2 3 4 |
 | `notchling settings set <key> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `settings.set` (agent, acts), `settings.asked` (agent, acts) | by_key_class | 0 1 2 3 4 5 6 7 124 |
-| `notchling switch on <acting|bridge|accounts|vault|install|cluster|machines> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `switch.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling switch off <acting|bridge|accounts|vault|install|cluster|machines> [--json]` | `switch.off` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `switch.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]` | `switch.off` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling consent <id> [--wait] [--timeout <seconds>] [--json]` | `consent.get` (agent) | none | 0 1 2 3 4 5 6 124 |
 | `notchling consents [--json]` | `consent.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling watch [--topic <topic>]... [--until <state>] [--count <n>] [--timeout <seconds>] [--json]` | `events.subscribe` (agent) | none | 0 1 2 3 4 124 |
@@ -89,6 +89,32 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling cost profile set|setup|undo [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cost.request` (agent, acts), `cost.profile.get` (agent) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling versions update <tool> [--to <version>] [--worker <machine>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `versions.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling check-updates [on|off] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | none | by_key_class | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot list [--project <project>] [--json] [--socket <path>]` | `bots.list` (agent) | none | 0 1 2 3 4 |
+| `notchling bot show <bot> --project <project> [--json] [--socket <path>]` | `bots.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot triggers <bot> --project <project> [--json] [--socket <path>]` | `bots.triggers` (agent) | none | 0 1 2 3 4 |
+| `notchling bot runs [<bot>] [--project <project>] [--limit <n>] [--json] [--socket <path>]` | `bots.runs` (agent) | none | 0 1 2 3 4 |
+| `notchling bot reviews <project> [--limit <n>] [--json] [--socket <path>]` | `bots.reviews` (agent) | none | 0 1 2 3 4 |
+| `notchling bot templates [--json] [--socket <path>]` | `bots.templates` (agent) | none | 0 1 2 3 4 |
+| `notchling bot stop --project <project> [--json] | notchling bot stop all [--json] [--socket <path>]` | `bots.stop` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `bots.propose` (agent, acts), `bots.install` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json] | notchling bot trigger remove <id> [--json] [--socket <path>]` | `bots.trigger.add` (app, acts), `bots.trigger.update` (app, acts), `bots.trigger.remove` (app, acts) | none | 0 1 2 3 4 |
+| `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]` | `bots.level.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work list [--project <project>] [--state <state>] [--json] [--socket <path>]` | `work.list` (agent) | none | 0 1 2 3 4 |
+| `notchling work show <id> [--json] [--socket <path>]` | `work.get` (agent) | none | 0 1 2 3 4 |
+| `notchling work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--json] [--socket <path>]` | `work.propose` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work task add <id> <title> [--json] | notchling work task update <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]` | `work.task.add` (agent, acts), `work.task.update` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work note <id> <text> [--json] [--socket <path>]` | `work.note` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work report <id> pass|issues|blocked [--summary <text>] [--json] [--socket <path>]` | `work.report` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling work approve <id> [--json] [--socket <path>]` | `work.approve` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work reject <id> [--json] [--socket <path>]` | `work.reject` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work park <id> [--until <ms>] [--json] [--socket <path>]` | `work.park` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work stop <id> [--json] [--socket <path>]` | `work.stop` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work retry <id> [--json] [--socket <path>]` | `work.retry` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work priority <id> high|normal|low [--json] [--socket <path>]` | `work.priority.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling work steer <id> <text> [--json] [--socket <path>]` | `work.steer` (app, acts) | none | 0 1 2 3 4 |
+| `notchling project list [--json] [--socket <path>]` | `projects.list` (agent) | none | 0 1 2 3 4 |
+| `notchling project show <project> [--json] [--socket <path>]` | `projects.get` (agent) | none | 0 1 2 3 4 |
+| `notchling project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]` | `projects.set` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
 
 ## Planned
 
@@ -145,6 +171,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `organizations.color.set` | Colour an organization | It changes what an agent may see. |
 | `organizations.folders.set` | Set an organization's folders | It changes what an agent may see. |
 | `organizations.delete` | Delete an organization | It changes what an agent may see. |
+| `bots.feedback` | Rate a review's findings | The rating is the user's measure of the reviewer: an agent would mark its own work useful. |
 
 ## Internal
 

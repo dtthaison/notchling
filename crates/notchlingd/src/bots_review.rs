@@ -1,0 +1,469 @@
+use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_review_ports::{
+    NoSetupNotices, ReviewError, ReviewRequest, Reviewer, Setup, SetupNotices,
+};
+use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_engine::bots::review::{
+    changed_lines, failed_report, report, too_large_report, Findings, ReportInput, Severity,
+    MAX_CHANGED_LINES, REPORT_KIND, REPORT_MIME,
+};
+use notchling_engine::bots::review_state::{Poll, ReviewRow};
+use notchling_engine::bots::templates::HEADS_RECIPE;
+use notchling_engine::bots::Instance;
+use notchling_engine::github::{
+    Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+pub const BOT: &str = "reviewer";
+pub const REVIEW_LABEL: &str = "notchling:review";
+pub const MAX_PER_RUN: usize = 5;
+pub const MAX_ATTEMPTS: u32 = 2;
+pub const MAX_WALLS: u32 = 3;
+pub const REVIEW_DAILY_CAP: u32 = 40;
+const QUOTA_KIND: &str = "review.model";
+pub const TOOL: &str = "agy";
+const MAX_TRACKED: usize = 2000;
+const DAY_MS: i64 = 86_400_000;
+const VERDICT_FAILED: &str = "failed";
+const VERDICT_TOO_LARGE: &str = "too_large";
+
+type Key = (String, String, u64, String);
+
+#[derive(Default)]
+struct Tally {
+    claimed: HashSet<Key>,
+    attempts: HashMap<Key, u32>,
+    told: HashSet<(Setup, i64)>,
+}
+
+pub struct ReviewHeads {
+    github: Arc<dyn GitHub>,
+    reviewer: Arc<dyn Reviewer>,
+    outputs: Arc<OutputStore>,
+    notices: Arc<dyn SetupNotices>,
+    tally: Mutex<Tally>,
+}
+
+struct Claim<'a> {
+    heads: &'a ReviewHeads,
+    key: Key,
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.heads.tally().claimed.remove(&self.key);
+    }
+}
+
+impl ReviewHeads {
+    pub fn new(
+        github: Arc<dyn GitHub>,
+        reviewer: Arc<dyn Reviewer>,
+        outputs: Arc<OutputStore>,
+    ) -> ReviewHeads {
+        ReviewHeads {
+            github,
+            reviewer,
+            outputs,
+            notices: Arc::new(NoSetupNotices),
+            tally: Mutex::new(Tally::default()),
+        }
+    }
+
+    pub fn with_notices(mut self, notices: Arc<dyn SetupNotices>) -> ReviewHeads {
+        self.notices = notices;
+        self
+    }
+
+    fn missing(&self, what: Setup, now: i64) {
+        let day = now.div_euclid(DAY_MS);
+        if self.tally().told.insert((what, day)) {
+            self.notices.missing(what, day);
+        }
+    }
+
+    fn tally(&self) -> std::sync::MutexGuard<'_, Tally> {
+        self.tally.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn claim(&self, key: &Key) -> Option<Claim<'_>> {
+        self.tally().claimed.insert(key.clone()).then(|| Claim {
+            heads: self,
+            key: key.clone(),
+        })
+    }
+
+    fn failed_once(&self, key: &Key) -> u32 {
+        let mut tally = self.tally();
+        if tally.attempts.len() >= MAX_TRACKED {
+            tally.attempts.clear();
+        }
+        let count = tally.attempts.entry(key.clone()).or_insert(0);
+        *count += 1;
+        *count
+    }
+
+    fn tried(&self, key: &Key) -> u32 {
+        self.tally().attempts.get(key).copied().unwrap_or(0)
+    }
+
+    fn forget(&self, key: &Key) {
+        self.tally().attempts.remove(key);
+    }
+}
+
+fn permanent(error: &Error) -> bool {
+    matches!(error, Error::Status(406 | 413 | 422))
+}
+
+fn is_bot(login: &str) -> bool {
+    login.ends_with("[bot]")
+}
+
+pub fn wanted(pull: &Pull, repo: &Repo, trusted: &[String]) -> bool {
+    if pull.is_draft && is_bot(&pull.author) {
+        return false;
+    }
+    if pull.has_label(REVIEW_LABEL) {
+        return true;
+    }
+    pull.author.eq_ignore_ascii_case(repo.owner())
+        || trusted.iter().any(|t| t.eq_ignore_ascii_case(&pull.author))
+}
+
+enum Step {
+    Saved { findings: u32 },
+    Skipped,
+    Busy,
+    Moved,
+    Limit { resets_at: i64 },
+    Capped,
+    Stopped,
+}
+
+enum Outcome {
+    Reviewed,
+    TooLarge,
+    Failed,
+}
+
+struct Pass<'a> {
+    recipe: &'a ReviewHeads,
+    ctx: &'a RunCtx,
+    cancel: &'a CancelToken,
+    repo: Repo,
+}
+
+fn input<'a>(repo: &'a str, pull: &'a Pull, model: &'a str, truncated: bool) -> ReportInput<'a> {
+    ReportInput {
+        repo,
+        number: pull.number,
+        head_sha: &pull.head_sha,
+        model,
+        truncated,
+    }
+}
+
+impl Pass<'_> {
+    fn instance(&self) -> &Instance {
+        &self.ctx.instance
+    }
+
+    fn reviewed(&self, repo: &str, pull: &Pull) -> Result<bool, ()> {
+        self.ctx
+            .store
+            .has_review(&self.instance().project, repo, pull.number, &pull.head_sha)
+            .map_err(|_| ())
+    }
+
+    fn moved(&self, pull: &Pull) -> bool {
+        self.recipe
+            .github
+            .pull(&self.repo, pull.number, None)
+            .ok()
+            .and_then(|page| page.fresh())
+            .is_some_and(|now| now.head_sha != pull.head_sha)
+    }
+
+    fn give_up(&self, key: &Key, pull: &Pull, repo: &str, permanent: bool) -> Step {
+        if !permanent && self.recipe.failed_once(key) < MAX_ATTEMPTS {
+            return Step::Skipped;
+        }
+        let bytes = failed_report(&input(repo, pull, "", false));
+        self.save(pull, repo, &bytes, None, Outcome::Failed)
+    }
+
+    fn step(&self, pull: &Pull) -> Step {
+        let repo = self.repo.full();
+        let key: Key = (
+            self.instance().project.clone(),
+            repo.clone(),
+            pull.number,
+            pull.head_sha.clone(),
+        );
+        match self.reviewed(&repo, pull) {
+            Ok(true) => return Step::Saved { findings: 0 },
+            Ok(false) => {}
+            Err(()) => return Step::Skipped,
+        }
+        let Some(_claim) = self.recipe.claim(&key) else {
+            return Step::Busy;
+        };
+        match self.reviewed(&repo, pull) {
+            Ok(true) => return Step::Saved { findings: 0 },
+            Ok(false) => {}
+            Err(()) => return Step::Skipped,
+        }
+        let diff = match self.recipe.github.pull_diff(&self.repo, pull.number, None) {
+            Ok(page) => match page.fresh() {
+                Some(diff) => diff,
+                None => return self.give_up(&key, pull, &repo, false),
+            },
+            Err(error) if permanent(&error) => {
+                let bytes = too_large_report(&input(&repo, pull, "", true));
+                return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
+            }
+            Err(Error::RateLimited(_)) => return Step::Skipped,
+            Err(_) => return self.give_up(&key, pull, &repo, false),
+        };
+        if self.moved(pull) {
+            return Step::Moved;
+        }
+        let text = diff.text.expose();
+        if diff.truncated || changed_lines(text) > MAX_CHANGED_LINES {
+            let bytes = too_large_report(&input(&repo, pull, "", diff.truncated));
+            return self.save(pull, &repo, &bytes, None, Outcome::TooLarge);
+        }
+        if self.cancel.is_cancelled() {
+            return Step::Stopped;
+        }
+        let who = format!("project:{}", self.instance().project);
+        match self
+            .ctx
+            .store
+            .take_quota(&who, QUOTA_KIND, REVIEW_DAILY_CAP, self.ctx.clock.now_ms())
+        {
+            Ok(true) => {}
+            Ok(false) => return Step::Capped,
+            Err(_) => return Step::Skipped,
+        }
+        let request = ReviewRequest {
+            repo: repo.clone(),
+            number: pull.number,
+            head_sha: pull.head_sha.clone(),
+            base_ref: pull.base_ref.clone(),
+            title: pull.title.expose().to_string(),
+            body: pull.body.expose().to_string(),
+            diff: text.to_string(),
+            truncated: diff.truncated,
+        };
+        match self.recipe.reviewer.review(&request, self.cancel) {
+            Ok(done) => {
+                let bytes = report(
+                    &input(&repo, pull, &done.model, diff.truncated),
+                    &done.findings,
+                );
+                self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed)
+            }
+            Err(ReviewError::Limit { resets_at }) => Step::Limit { resets_at },
+            Err(ReviewError::ReplyLimit { resets_at }) => {
+                if self.recipe.failed_once(&key) < MAX_WALLS {
+                    Step::Limit { resets_at }
+                } else {
+                    self.give_up(&key, pull, &repo, true)
+                }
+            }
+            Err(ReviewError::Cancelled) => Step::Stopped,
+            Err(ReviewError::NoPick) => Step::Skipped,
+            Err(ReviewError::Unparsable) => self.give_up(&key, pull, &repo, true),
+            Err(ReviewError::Failed) => self.give_up(&key, pull, &repo, false),
+        }
+    }
+
+    fn save(
+        &self,
+        pull: &Pull,
+        repo: &str,
+        bytes: &[u8],
+        found: Option<&Findings>,
+        outcome: Outcome,
+    ) -> Step {
+        let instance = self.instance();
+        let now = self.ctx.clock.now_ms();
+        let new = NewOutput {
+            kind: REPORT_KIND,
+            mime: REPORT_MIME,
+            run: &self.ctx.run.id,
+            item: None,
+            bot: BOT,
+            project: &instance.project,
+            trust: Trust::Bot,
+            created_ms: now,
+        };
+        let Ok(sha) = self.recipe.outputs.put(&self.ctx.store, &new, bytes) else {
+            return Step::Skipped;
+        };
+        let count = |severity| found.map_or(0, |f| f.count(severity));
+        let (verdict, not_reviewed) = match outcome {
+            Outcome::Reviewed => (found.map_or("", |f| f.verdict.as_str()), false),
+            Outcome::TooLarge => (VERDICT_TOO_LARGE, true),
+            Outcome::Failed => (VERDICT_FAILED, true),
+        };
+        let row = ReviewRow {
+            project: instance.project.clone(),
+            repo: repo.to_string(),
+            pull: pull.number,
+            head_sha: pull.head_sha.clone(),
+            run: self.ctx.run.id.clone(),
+            output: sha,
+            verdict: verdict.to_string(),
+            total: found.map_or(0, |f| f.findings.len() as u32),
+            high: count(Severity::High),
+            medium: count(Severity::Medium),
+            low: count(Severity::Low),
+            too_large: not_reviewed,
+            created_ms: now,
+        };
+        match self.ctx.store.add_review(&row) {
+            Ok(_) => {
+                self.recipe.forget(&(
+                    row.project.clone(),
+                    row.repo.clone(),
+                    row.pull,
+                    row.head_sha.clone(),
+                ));
+                Step::Saved {
+                    findings: row.total,
+                }
+            }
+            Err(_) => Step::Skipped,
+        }
+    }
+}
+
+impl Recipe for ReviewHeads {
+    fn name(&self) -> &str {
+        HEADS_RECIPE
+    }
+
+    fn tool(&self) -> String {
+        self.reviewer.tool().unwrap_or_else(|| TOOL.to_string())
+    }
+
+    fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
+        let project = ctx.instance.project.clone();
+        let Ok(mapped) = ctx.store.project_repo(&project) else {
+            return RecipeOutcome::Blocked;
+        };
+        let Some(mapped) = mapped else {
+            self.missing(Setup::NoRepo, ctx.clock.now_ms());
+            return RecipeOutcome::Blocked;
+        };
+        let Ok(repo) = Repo::parse(&mapped.repo) else {
+            self.missing(Setup::NoRepo, ctx.clock.now_ms());
+            return RecipeOutcome::Blocked;
+        };
+        if !self.reviewer.ready() {
+            self.missing(Setup::NoPick, ctx.clock.now_ms());
+            return RecipeOutcome::Blocked;
+        }
+        let Ok(saved) = ctx.store.poll(BOT, &project) else {
+            return RecipeOutcome::Failed;
+        };
+        let sent = saved.etag.as_deref().and_then(Etag::new);
+        let page = match self.github.open_pulls(&repo, sent.as_ref()) {
+            Ok(Page::NotModified { .. }) => return RecipeOutcome::Pass,
+            Ok(page) => page,
+            Err(Error::Unavailable(GH_NOT_FOUND)) => {
+                self.missing(Setup::NoGh, ctx.clock.now_ms());
+                return RecipeOutcome::Blocked;
+            }
+            Err(Error::Unavailable(GH_SIGNED_OUT)) => {
+                self.missing(Setup::NoAuth, ctx.clock.now_ms());
+                return RecipeOutcome::Blocked;
+            }
+            Err(_) => return RecipeOutcome::Failed,
+        };
+        let fresh_etag = page.etag().map(|e| e.as_str().to_string());
+        let Some(pulls) = page.fresh() else {
+            return RecipeOutcome::Failed;
+        };
+        let mut state = PollState::from_json(&saved.state);
+        state.forget_closed(&repo, &pulls);
+        let eligible: Vec<Pull> = pulls
+            .iter()
+            .filter(|p| wanted(p, &repo, &mapped.trusted))
+            .cloned()
+            .collect();
+        let fresh = state.new_heads(&repo, &eligible);
+        let mut complete = fresh.len() <= MAX_PER_RUN;
+        let mut found = 0u32;
+        let mut saved_any = false;
+        let mut skipped = false;
+        let persist = |state: &PollState, etag: Option<String>| {
+            let poll = Poll {
+                etag,
+                state: state.to_json(),
+            };
+            let _ = ctx.store.set_poll(BOT, &project, &poll);
+        };
+        let pass = Pass {
+            recipe: self,
+            ctx: &ctx,
+            cancel: &cancel,
+            repo: repo.clone(),
+        };
+        let mut ordered: Vec<&Pull> = fresh.iter().collect();
+        ordered.sort_by_key(|p| {
+            self.tried(&(project.clone(), repo.full(), p.number, p.head_sha.clone()))
+        });
+        for pull in ordered.into_iter().take(MAX_PER_RUN) {
+            if cancel.is_cancelled() {
+                persist(&state, saved.etag.clone());
+                return RecipeOutcome::Failed;
+            }
+            match pass.step(pull) {
+                Step::Saved { findings } => {
+                    found += findings;
+                    saved_any = true;
+                    state.mark(&repo, pull.number, &pull.head_sha);
+                    persist(&state, saved.etag.clone());
+                }
+                Step::Skipped => {
+                    complete = false;
+                    skipped = true;
+                }
+                Step::Busy | Step::Moved => complete = false,
+                Step::Capped => {
+                    complete = false;
+                    skipped = true;
+                    break;
+                }
+                Step::Limit { resets_at } => {
+                    persist(&state, saved.etag.clone());
+                    return RecipeOutcome::LimitHit { resets_at };
+                }
+                Step::Stopped => {
+                    persist(&state, saved.etag.clone());
+                    return RecipeOutcome::Failed;
+                }
+            }
+        }
+        let etag = if complete {
+            fresh_etag
+        } else {
+            saved.etag.clone()
+        };
+        persist(&state, etag);
+        if skipped && !saved_any {
+            return RecipeOutcome::Failed;
+        }
+        if found > 0 {
+            RecipeOutcome::Issues
+        } else {
+            RecipeOutcome::Pass
+        }
+    }
+}

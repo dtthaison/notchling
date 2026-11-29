@@ -30,6 +30,8 @@ pub struct Deps {
     pub recorder: Option<Arc<super::record::Recorder>>,
     pub terminate_after: Duration,
     pub quota: Option<super::quota::Source>,
+    pub reply_limits: bool,
+    pub tools_off: bool,
 }
 
 impl Deps {

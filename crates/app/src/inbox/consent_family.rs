@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use notchling_engine::accounts::Secret;
+use notchling_engine::bots::templates;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
@@ -13,6 +14,7 @@ pub enum Family {
     Install,
     Cost,
     Model,
+    Bots,
 }
 
 impl Family {
@@ -23,6 +25,7 @@ impl Family {
             "install" => Some(Family::Install),
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
+            "bot_change" => Some(Family::Bots),
             _ => None,
         }
     }
@@ -332,6 +335,8 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
+        "consent-bots-install" => t::consent::bots_install(count(args)?, &arg(args, "template")?),
+        "consent-bots-repository" => t::consent::bots_repository(&capped(&arg(args, "repo")?)),
         "consent-install-backup" => t::consent::install_backup().to_owned(),
         "consent-cost-backup" => t::consent::install_backup().to_owned(),
         _ => return None,
@@ -404,6 +409,81 @@ pub fn applied_note(reply: &Value, parts: &[Part]) -> Option<String> {
     }
     let failed = of("failed");
     (!failed.is_empty()).then(|| t::consent::install_part_failed(&failed.join(", ")))
+}
+
+pub const PURPOSE_CHARS: usize = 200;
+
+pub fn capped(text: &str) -> String {
+    let mut out: String = text.chars().take(PURPOSE_CHARS).collect();
+    if text.chars().count() > PURPOSE_CHARS {
+        out.push('\u{2026}');
+    }
+    out
+}
+
+pub fn bots_lines(view: &Value) -> Vec<String> {
+    let Some(args) = view
+        .get("change")
+        .and_then(|c| c.get("apply"))
+        .and_then(|a| a.get("args"))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(project) = arg(args, "project") {
+        out.push(t::consent::bots_project(&capped(&project)));
+    }
+    if let Some(root) = arg(args, "root") {
+        out.push(t::consent::bots_root(&capped(&root)));
+    }
+    let Some(template) = arg(args, "template").and_then(|t| templates::find(&t)) else {
+        return out;
+    };
+    let only: Vec<&str> = args
+        .get("only")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let chosen: Vec<_> = template
+        .bots
+        .iter()
+        .filter(|b| only.is_empty() || only.contains(&b.bot))
+        .collect();
+    let mut tools: Vec<&str> = Vec::new();
+    let mut commands: Vec<&str> = Vec::new();
+    for bot in &chosen {
+        for tool in bot.tools {
+            if !tools.contains(tool) {
+                tools.push(tool);
+            }
+        }
+        for command in bot.commands {
+            if !commands.contains(command) {
+                commands.push(command);
+            }
+        }
+    }
+    let days = (templates::GRANT_TTL_MS / 86_400_000).to_string();
+    out.push(if tools.is_empty() && commands.is_empty() {
+        t::consent::bots_grant_none(&days)
+    } else if commands.is_empty() {
+        t::consent::bots_grant_read(&tools.join(", "), &days)
+    } else {
+        t::consent::bots_grant(&tools.join(", "), &commands.join(", "), &days)
+    });
+    if let Some(schedule) = args.get("schedule") {
+        let expr = schedule
+            .get("expr")
+            .and_then(Value::as_str)
+            .or_else(|| schedule.as_str());
+        let zone = schedule.get("tz").and_then(Value::as_str).unwrap_or("UTC");
+        if let Some(expr) = expr {
+            out.push(t::consent::bots_schedule(&capped(expr), &capped(zone)));
+        }
+    }
+    out
 }
 
 fn sentence(first: &str, next: &str) -> String {

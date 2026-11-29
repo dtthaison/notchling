@@ -114,10 +114,15 @@ pub fn relative_time(now: f64, at: f64, offset: i64) -> String {
     if days_ago <= 0 {
         return t::units::hours_ago(seconds / 3600);
     }
-    let then = civil_at(at, offset);
     if days_ago == 1 {
+        let then = civil_at(at, offset);
         return t::units::yesterday(&clock_text(then.hour, then.minute));
     }
+    date_text(now, at, offset)
+}
+
+pub fn date_text(now: f64, at: f64, offset: i64) -> String {
+    let then = civil_at(at, offset);
     let month = MONTHS[(then.month as usize - 1) % 12].get();
     if civil_at(now, offset).year == then.year {
         t::units::date_short(month, &then.day.to_string())

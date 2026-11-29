@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 const TICK: Duration = Duration::from_millis(50);
+pub const TOOLS_OFF_ERROR: &str = "Antigravity used a tool while tools were off.";
 
 #[derive(Default)]
 struct State {
@@ -26,6 +27,7 @@ struct State {
     last_segment: String,
     declined: Vec<String>,
     exited: Option<String>,
+    tool_used: bool,
 }
 
 impl State {
@@ -40,6 +42,7 @@ impl State {
 
 struct Listener {
     write: bool,
+    tools_off: bool,
     notchling: PathBuf,
     state: Mutex<State>,
     conn: OnceLock<Connection>,
@@ -79,7 +82,10 @@ impl Listener {
                         .and_then(id_of)
                 })
         };
-        if kind == "execute" && agy_ask::allows(&json!({"params": params}), &self.notchling) {
+        if !self.tools_off
+            && kind == "execute"
+            && agy_ask::allows(&json!({"params": params}), &self.notchling)
+        {
             let once = options
                 .iter()
                 .find(|o| o.get("kind").and_then(Value::as_str) == Some("allow_once"))
@@ -134,6 +140,7 @@ impl Handler for Listener {
                     state.segment.push_str(text);
                 }
             }
+            Some("tool_call" | "tool_call_update") if self.tools_off => state.tool_used = true,
             Some("tool_call") => state.close_segment(),
             _ => {}
         }
@@ -154,6 +161,7 @@ impl Handler for Listener {
 
 enum Stop {
     Error(String),
+    ToolUsed,
     Timeout,
     Signal,
 }
@@ -196,7 +204,11 @@ impl Run<'_> {
             }),
         );
         loop {
-            match rx.recv_timeout(TICK) {
+            let received = rx.recv_timeout(TICK);
+            if self.listener.lock().tool_used {
+                return Err(Stop::ToolUsed);
+            }
+            match received {
                 Ok(Ok(result)) => return Ok(result),
                 Ok(Err(e)) => return Err(Stop::Error(e)),
                 Err(RecvTimeoutError::Timeout) => {
@@ -237,7 +249,8 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     };
     o.session = options.session.clone();
     let listener = Arc::new(Listener {
-        write: options.write,
+        write: options.write && !deps.tools_off,
+        tools_off: deps.tools_off,
         notchling: deps.notchling_binary.clone(),
         state: Mutex::new(State::default()),
         conn: OnceLock::new(),
@@ -267,6 +280,11 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     if let Err(stop) = result {
         match stop {
             Stop::Error(e) => o.error = Some(e),
+            Stop::ToolUsed => {
+                o.error = Some(TOOLS_OFF_ERROR.into());
+                notify_cancel(&run, &o);
+                run.conn.close();
+            }
             Stop::Timeout | Stop::Signal => {
                 o.timed_out = matches!(stop, Stop::Timeout);
                 o.error = Some("Stopped.".into());
@@ -277,7 +295,11 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
 
     let mut state = listener.lock();
     state.close_segment();
-    o.reply = state.last_segment.clone();
+    o.reply = if o.error.as_deref() == Some(TOOLS_OFF_ERROR) {
+        String::new()
+    } else {
+        state.last_segment.clone()
+    };
     o.declined = std::mem::take(&mut state.declined);
     drop(state);
     if o.timed_out {
@@ -295,11 +317,15 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     o
 }
 
-fn cancel(run: &Run<'_>, o: &Outcome, deps: &Deps) {
+fn notify_cancel(run: &Run<'_>, o: &Outcome) {
     if let Some(session) = &o.session {
         run.conn
             .notify("session/cancel", json!({"sessionId": session}));
     }
+}
+
+fn cancel(run: &Run<'_>, o: &Outcome, deps: &Deps) {
+    notify_cancel(run, o);
     let until = Instant::now() + deps.cancel_grace;
     while Instant::now() < until && run.listener.lock().exited.is_none() {
         std::thread::sleep(Duration::from_millis(10));
@@ -406,7 +432,7 @@ fn configure(
     if let Some(e) = &level {
         steps.push(("thought_level", "--effort", e.clone()));
     }
-    if options.write {
+    if options.write && !run.listener.tools_off {
         steps.push(("mode", "--write", "accept-edits".into()));
     }
     let refused = |config: &[ConfigOption], id: &str, flag: &str, value: &str| {

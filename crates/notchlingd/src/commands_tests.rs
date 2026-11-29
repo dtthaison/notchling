@@ -388,8 +388,9 @@ fn every_phase_8_op_has_a_row_or_is_the_apps() {
 #[test]
 fn every_switch_is_named_in_the_switch_rows_and_the_usage() {
     let names = crate::switch_asks::NAMES;
-    assert_eq!(names.len(), 7);
+    assert_eq!(names.len(), 8);
     assert!(names.contains(&"machines"));
+    assert!(names.contains(&"bots"));
     assert_eq!(crate::capabilities_ops::SWITCH_NAMES, names);
     let joined = names.join("|");
     for command in ["switch on", "switch off"] {
@@ -399,7 +400,7 @@ fn every_switch_is_named_in_the_switch_rows_and_the_usage() {
     let usage = crate::switch_cli::USAGE;
     assert_eq!(usage.matches(&format!("<{joined}>")).count(), 2, "{usage}");
     let list = rows().find(|r| r.command == "switches").unwrap();
-    assert!(list.summary.starts_with("the seven daemon switches: "));
+    assert!(list.summary.starts_with("the eight daemon switches: "));
     assert!(
         list.summary.ends_with(&names.join(", ")),
         "{}",

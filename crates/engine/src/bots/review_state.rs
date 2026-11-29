@@ -1,0 +1,284 @@
+use rusqlite::{params, OptionalExtension};
+
+use super::store::{BotStore, StoreError};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectRepo {
+    pub project: String,
+    pub repo: String,
+    pub root: String,
+    pub trusted: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Poll {
+    pub etag: Option<String>,
+    pub state: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewRow {
+    pub project: String,
+    pub repo: String,
+    pub pull: u64,
+    pub head_sha: String,
+    pub run: String,
+    pub output: String,
+    pub verdict: String,
+    pub total: u32,
+    pub high: u32,
+    pub medium: u32,
+    pub low: u32,
+    pub too_large: bool,
+    pub created_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Feedback {
+    pub digest: String,
+    pub project: String,
+    pub useful: bool,
+    pub findings: u32,
+    pub at_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Precision {
+    pub useful: u32,
+    pub not_useful: u32,
+}
+
+const REVIEW_PREFIX: &str = "bot-review:";
+
+pub fn review_key(project: &str, repo: &str, pull: u64, head_sha: &str) -> String {
+    format!("{REVIEW_PREFIX}{project}:{repo}#{pull}@{head_sha}")
+}
+
+fn review_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewRow> {
+    Ok(ReviewRow {
+        project: r.get(0)?,
+        repo: r.get(1)?,
+        pull: r.get::<_, i64>(2)? as u64,
+        head_sha: r.get(3)?,
+        run: r.get(4)?,
+        output: r.get(5)?,
+        verdict: r.get(6)?,
+        total: r.get(7)?,
+        high: r.get(8)?,
+        medium: r.get(9)?,
+        low: r.get(10)?,
+        too_large: r.get(11)?,
+        created_ms: r.get(12)?,
+    })
+}
+
+impl BotStore {
+    pub fn set_project_repo(&self, p: &ProjectRepo) -> Result<(), StoreError> {
+        let db = self.lock();
+        let trusted = serde_json::to_string(&p.trusted).unwrap_or_else(|_| "[]".into());
+        db.execute(
+            "INSERT INTO bot_projects (project, repo, root, trusted) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(project) DO UPDATE SET repo = ?2, root = ?3, trusted = ?4",
+            params![p.project, p.repo, p.root, trusted],
+        )?;
+        Ok(())
+    }
+
+    pub fn project_repo(&self, project: &str) -> Result<Option<ProjectRepo>, StoreError> {
+        let db = self.lock();
+        let row = db
+            .query_row(
+                "SELECT project, repo, root, trusted FROM bot_projects WHERE project = ?1",
+                params![project],
+                |r| {
+                    let trusted: String = r.get(3)?;
+                    Ok(ProjectRepo {
+                        project: r.get(0)?,
+                        repo: r.get(1)?,
+                        root: r.get(2)?,
+                        trusted: serde_json::from_str(&trusted).unwrap_or_default(),
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn poll(&self, bot: &str, project: &str) -> Result<Poll, StoreError> {
+        let db = self.lock();
+        let row = db
+            .query_row(
+                "SELECT etag, state FROM bot_poll WHERE bot = ?1 AND project = ?2",
+                params![bot, project],
+                |r| {
+                    Ok(Poll {
+                        etag: r.get(0)?,
+                        state: r.get(1)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row.unwrap_or_default())
+    }
+
+    pub fn set_poll(&self, bot: &str, project: &str, poll: &Poll) -> Result<(), StoreError> {
+        let db = self.lock();
+        db.execute(
+            "INSERT INTO bot_poll (bot, project, etag, state) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(bot, project) DO UPDATE SET etag = ?3, state = ?4",
+            params![bot, project, poll.etag, poll.state],
+        )?;
+        Ok(())
+    }
+
+    pub fn has_review(
+        &self,
+        project: &str,
+        repo: &str,
+        pull: u64,
+        head_sha: &str,
+    ) -> Result<bool, StoreError> {
+        let db = self.lock();
+        let found: Option<i64> = db
+            .query_row(
+                "SELECT n FROM bot_reviews
+                 WHERE project = ?1 AND repo = ?2 AND pull = ?3 AND head_sha = ?4",
+                params![project, repo, pull as i64, head_sha],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn add_review(&self, r: &ReviewRow) -> Result<bool, StoreError> {
+        let db = self.lock();
+        let added = db.execute(
+            "INSERT OR IGNORE INTO bot_reviews
+                 (project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
+                  too_large, created_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                r.project,
+                r.repo,
+                r.pull as i64,
+                r.head_sha,
+                r.run,
+                r.output,
+                r.verdict,
+                r.total,
+                r.high,
+                r.medium,
+                r.low,
+                r.too_large,
+                r.created_ms
+            ],
+        )?;
+        Ok(added > 0)
+    }
+
+    pub fn undigested_reviews(&self, project: &str) -> Result<Vec<ReviewRow>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(
+            "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
+                    too_large, created_ms
+             FROM bot_reviews WHERE project = ?1 AND digested_ms IS NULL ORDER BY n",
+        )?;
+        let rows = query.query_map(params![project], review_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn latest_reviews(&self, project: &str, limit: u32) -> Result<Vec<ReviewRow>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(
+            "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
+                    too_large, created_ms
+             FROM bot_reviews
+             WHERE project = ?1 AND n IN (
+                 SELECT MAX(n) FROM bot_reviews WHERE project = ?1 GROUP BY repo, pull)
+             ORDER BY n DESC LIMIT ?2",
+        )?;
+        let rows = query.query_map(params![project, limit], review_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn review_at(
+        &self,
+        project: &str,
+        repo: &str,
+        pull: u64,
+        head_sha: &str,
+    ) -> Result<Option<ReviewRow>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium,
+                        low, too_large, created_ms
+                 FROM bot_reviews
+                 WHERE project = ?1 AND repo = ?2 AND pull = ?3 AND head_sha = ?4",
+                params![project, repo, pull as i64, head_sha],
+                review_of,
+            )
+            .optional()?)
+    }
+
+    pub fn feedback_of(&self, digest: &str) -> Result<Option<bool>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT useful FROM bot_review_feedback WHERE digest = ?1",
+                params![digest],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn mark_digested(&self, project: &str, at_ms: i64) -> Result<usize, StoreError> {
+        let db = self.lock();
+        Ok(db.execute(
+            "UPDATE bot_reviews SET digested_ms = ?2 WHERE project = ?1 AND digested_ms IS NULL",
+            params![project, at_ms],
+        )?)
+    }
+
+    pub fn mark_digested_through(
+        &self,
+        project: &str,
+        at_ms: i64,
+        through_ms: i64,
+    ) -> Result<usize, StoreError> {
+        let db = self.lock();
+        Ok(db.execute(
+            "UPDATE bot_reviews SET digested_ms = ?2
+             WHERE project = ?1 AND digested_ms IS NULL AND created_ms <= ?3",
+            params![project, at_ms, through_ms],
+        )?)
+    }
+
+    pub fn record_feedback(&self, f: &Feedback) -> Result<bool, StoreError> {
+        let db = self.lock();
+        let added = db.execute(
+            "INSERT INTO bot_review_feedback (digest, project, useful, findings, at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(digest) DO UPDATE SET
+                 useful = excluded.useful, findings = excluded.findings, at_ms = excluded.at_ms
+             WHERE useful != excluded.useful",
+            params![f.digest, f.project, f.useful, f.findings, f.at_ms],
+        )?;
+        Ok(added > 0)
+    }
+
+    pub fn precision(&self, project: &str) -> Result<Precision, StoreError> {
+        let db = self.lock();
+        let (useful, not_useful): (Option<i64>, Option<i64>) = db.query_row(
+            "SELECT SUM(CASE WHEN useful THEN findings ELSE 0 END),
+                    SUM(CASE WHEN useful THEN 0 ELSE findings END)
+             FROM bot_review_feedback WHERE project = ?1 AND substr(digest, 1, ?2) = ?3",
+            params![project, REVIEW_PREFIX.len() as i64, REVIEW_PREFIX],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(Precision {
+            useful: useful.unwrap_or(0) as u32,
+            not_useful: not_useful.unwrap_or(0) as u32,
+        })
+    }
+}

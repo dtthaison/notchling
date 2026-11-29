@@ -1,0 +1,281 @@
+use crate::acting_ops::now_ms;
+use crate::bots_ports::{Cards, LimitsGate, Notices, Reading};
+use crate::bots_review_ports::{Setup, SetupNotices};
+use crate::inbox_ops::InboxOps;
+use crate::limits_ops::LimitsOps;
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::quota::{self, Ready, Window};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
+use notchling_locale as t;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub const CARD_PREFIX: &str = "bot-card:";
+pub const LIMIT_PREFIX: &str = "bot-limit:";
+pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
+pub const SETUP_PREFIX: &str = "bot-setup:";
+pub const GRANT_PREFIX: &str = "bot-grant:";
+
+pub struct RealLimits {
+    limits: Arc<LimitsOps>,
+    quota_dir: PathBuf,
+}
+
+impl RealLimits {
+    pub fn new(limits: Arc<LimitsOps>, quota_dir: PathBuf) -> RealLimits {
+        RealLimits { limits, quota_dir }
+    }
+}
+
+fn five_hour(label: &str) -> bool {
+    let label = label.to_lowercase();
+    label.starts_with("5h") || label.starts_with("5-hour")
+}
+
+fn weekly(label: &str) -> bool {
+    let label = label.to_lowercase();
+    label.starts_with("week")
+}
+
+fn highest(windows: &[Window], wanted: fn(&str) -> bool) -> Option<f64> {
+    windows
+        .iter()
+        .filter(|w| wanted(&w.label))
+        .map(|w| w.percent)
+        .reduce(f64::max)
+}
+
+pub fn reading_of(ready: &Ready) -> Reading {
+    let windows: Vec<Window> = ready
+        .pools
+        .iter()
+        .flat_map(|p| p.windows.iter().cloned())
+        .collect();
+    Reading {
+        usable: ready.usable,
+        five_hour: highest(&windows, five_hour),
+        weekly: highest(&windows, weekly),
+    }
+}
+
+impl LimitsGate for RealLimits {
+    fn reading(&self, tool: &str) -> Option<Reading> {
+        let now = now_ms() as f64 / 1000.0;
+        let ready = match tool {
+            "claude" => {
+                let seen = self.limits.claude_observed()?;
+                let windows = seen
+                    .windows
+                    .iter()
+                    .map(|(label, percent, resets_at)| Window {
+                        label: label.clone(),
+                        percent: *percent,
+                        resets_at: *resets_at,
+                    })
+                    .collect();
+                quota::readiness_of_windows(seen.checked, true, windows, now)
+            }
+            other => return file_reading(&self.quota_dir, Tool::from_name(other)?, now),
+        };
+        Some(reading_of(&ready))
+    }
+}
+
+pub fn file_reading(dir: &Path, tool: Tool, now: f64) -> Option<Reading> {
+    let saved = quota::load(dir, tool)?;
+    Some(reading_of(&quota::readiness(Some(&saved), tool, now)))
+}
+
+pub struct InboxCards {
+    inbox: Arc<InboxOps>,
+}
+
+impl InboxCards {
+    pub fn new(inbox: Arc<InboxOps>) -> InboxCards {
+        InboxCards { inbox }
+    }
+}
+
+impl Cards for InboxCards {
+    fn open(&self) -> usize {
+        self.inbox
+            .items()
+            .iter()
+            .filter(|i| i.id.starts_with(CARD_PREFIX) && i.state == State::Open)
+            .count()
+    }
+}
+
+pub struct InboxNotices {
+    inbox: Arc<InboxOps>,
+}
+
+impl InboxNotices {
+    pub fn new(inbox: Arc<InboxOps>) -> InboxNotices {
+        InboxNotices { inbox }
+    }
+}
+
+fn tool_title(tool: &str) -> String {
+    match tool {
+        "claude" => "Claude Code".to_string(),
+        "codex" => "Codex".to_string(),
+        "agy" => "Antigravity".to_string(),
+        _ => t::inbox::bots_tool_other().to_string(),
+    }
+}
+
+pub struct InboxSetup {
+    inbox: Arc<InboxOps>,
+}
+
+impl InboxSetup {
+    pub fn new(inbox: Arc<InboxOps>) -> InboxSetup {
+        InboxSetup { inbox }
+    }
+}
+
+pub fn setup_item(what: Setup, day: i64, created_ms: i64) -> Item {
+    let (name, title, detail) = match what {
+        Setup::NoGh => (
+            "gh",
+            t::inbox::bots_no_gh_title(),
+            t::inbox::bots_no_gh_detail(),
+        ),
+        Setup::NoAuth => (
+            "auth",
+            t::inbox::bots_no_auth_title(),
+            t::inbox::bots_no_auth_detail(),
+        ),
+        Setup::NoPick => (
+            "pick",
+            t::inbox::bots_no_pick_title(),
+            t::inbox::bots_no_pick_detail(),
+        ),
+        Setup::NoRepo => (
+            "repo",
+            t::inbox::bots_no_repo_title(),
+            t::inbox::bots_no_repo_detail(),
+        ),
+    };
+    Item {
+        id: format!("{SETUP_PREFIX}{name}:{day}"),
+        kind: Kind::Notice,
+        title: title.to_string(),
+        detail: detail.to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some((day + 1) * 86_400_000),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+impl SetupNotices for InboxSetup {
+    fn missing(&self, what: Setup, day: i64) {
+        self.inbox.raise(setup_item(what, day, now_ms()), None);
+    }
+}
+
+pub fn limit_item(tool: &str, day: i64, resets_at: i64, created_ms: i64) -> Item {
+    Item {
+        id: format!("{LIMIT_PREFIX}{tool}:{day}"),
+        kind: Kind::Notice,
+        title: t::inbox::bots_limit_title(&tool_title(tool)),
+        detail: t::inbox::bots_limit_detail().to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(resets_at + crate::bots_dispatch::JITTER_HIGH_MS),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+pub fn grant_item(bot: &str, project: &str, card: &str, today: bool, created_ms: i64) -> Item {
+    let stage = if today { "today" } else { "soon" };
+    Item {
+        id: format!("{GRANT_PREFIX}{bot}:{project}:{card}:{stage}"),
+        kind: Kind::Notice,
+        title: if today {
+            t::inbox::bots_grant_today_title().to_string()
+        } else {
+            t::inbox::bots_grant_soon_title().to_string()
+        },
+        detail: t::inbox::bots_grant_detail(bot, project),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(created_ms + 3 * 86_400_000),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+pub fn unreadable_item(tool: &str, day: i64, created_ms: i64) -> Item {
+    Item {
+        id: format!("{UNREADABLE_PREFIX}{tool}:{day}"),
+        kind: Kind::Notice,
+        title: t::inbox::bots_unreadable_title(&tool_title(tool)),
+        detail: t::inbox::bots_unreadable_detail().to_string(),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some((day + 1) * 86_400_000),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+impl Notices for InboxNotices {
+    fn unreadable(&self, tool: &str, day: i64) {
+        self.inbox.raise(unreadable_item(tool, day, now_ms()), None);
+    }
+
+    fn grant_ending(&self, bot: &str, project: &str, card: &str, today: bool) {
+        self.inbox
+            .raise(grant_item(bot, project, card, today, now_ms()), None);
+    }
+
+    fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, _parked: usize) {
+        self.inbox
+            .raise(limit_item(tool, day, resets_at, now_ms()), None);
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_real_tests.rs"]
+mod tests;

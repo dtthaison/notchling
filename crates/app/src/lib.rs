@@ -6,6 +6,7 @@ pub mod actions;
 pub mod activity;
 pub mod appearance;
 pub mod attention;
+pub mod bots;
 pub mod chat;
 pub mod cli;
 pub mod cluster;

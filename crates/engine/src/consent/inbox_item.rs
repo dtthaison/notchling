@@ -1,7 +1,7 @@
 use super::alerts::alert_actions;
 use super::kinds::{
-    spec, ACCOUNT, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB, JOB_STOP, MACHINE, MODEL,
-    SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    spec, ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB, JOB_STOP, MACHINE,
+    MODEL, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -182,6 +182,7 @@ pub fn title_of(row: &Consent) -> String {
         INSTALL => format!("{who} asks to set up Notchling"),
         COST_PROFILE => format!("{who} asks to change the Cost Profile"),
         MODEL => format!("{who} asks to download a model"),
+        BOT_CHANGE => format!("{who} asks to set up a bot"),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -208,7 +209,7 @@ pub fn detail_of(row: &Consent) -> String {
         }
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
-        CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL => {
+        CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE => {
             "Open the card on your Mac to read what it would do.".to_string()
         }
         _ => String::new(),

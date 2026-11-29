@@ -1,6 +1,6 @@
 use crate::kinds::{
-    accounts, agents, diagnostics, inbox, performance, phone, secrets, security, security_log,
-    settings,
+    accounts, agents, bots, diagnostics, inbox, performance, phone, secrets, security,
+    security_log, settings,
 };
 use crate::spec::KindSpec;
 
@@ -36,11 +36,12 @@ pub const COMMIT_KINDS: &[&str] = &[
     "agent.named",
 ];
 
-const LISTS: [&[&KindSpec]; 10] = [
+const LISTS: [&[&KindSpec]; 11] = [
     security::KINDS,
     security_log::KINDS,
     secrets::KINDS,
     agents::KINDS,
+    bots::KINDS,
     inbox::KINDS,
     accounts::KINDS,
     phone::KINDS,

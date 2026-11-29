@@ -287,7 +287,7 @@ pub const BASE: &[Row] = &[
     ))),
     idempotent(waits(row(
         "switch on",
-        "notchling switch on <acting|bridge|accounts|vault|install|cluster|machines> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
         "ask the user to turn a switch on for this run; only the Mac's app turns it on, when the user allows",
         &[acts("switch.request")],
         "request",
@@ -297,7 +297,7 @@ pub const BASE: &[Row] = &[
     ))),
     row(
         "switch off",
-        "notchling switch off <acting|bridge|accounts|vault|install|cluster|machines> [--json]",
+        "notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]",
         "turn a switch off; no yes needed, and the user sees a notice with Turn On",
         &[acts("switch.off")],
         "none",
@@ -361,7 +361,7 @@ const BASE_REST: &[Row] = &[
     row(
         "switches",
         "notchling switches [--json] [--socket <path>]",
-        "the seven daemon switches: acting, bridge, accounts, vault, install, cluster, machines",
+        "the eight daemon switches: acting, bridge, accounts, vault, install, cluster, machines, bots",
         &[read("settings.switches")],
         "none",
         true,
@@ -664,6 +664,8 @@ const VALUES: &str = "Values never reach an agent.";
 const DRIVES: &str = "It changes which machine drives the user's sessions.";
 const CARD: &str = "The card is the user's yes.";
 const SCOPE: &str = "It changes what an agent may see.";
+const VERDICT: &str =
+    "The rating is the user's measure of the reviewer: an agent would mark its own work useful.";
 
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
@@ -699,6 +701,7 @@ pub const USER_ONLY: &[UserOnly] = &[
         SCOPE,
     ),
     only("organizations.delete", "Delete an organization", SCOPE),
+    only("bots.feedback", "Rate a review's findings", VERDICT),
 ];
 
 pub struct Internal {
@@ -819,6 +822,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_search::ROWS.iter())
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
+        .chain(crate::commands_bots::ROWS.iter())
 }
 
 pub fn all_ops() -> Vec<&'static str> {

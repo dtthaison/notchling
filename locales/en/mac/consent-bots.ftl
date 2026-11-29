@@ -1,0 +1,29 @@
+### The Inbox card that asks you to allow bots for a project. The maintainer reviews every change to this file, in every language.
+
+## What the request does
+
+# What a bot request does: set up the bots of a template. $template is the template's name; $count is how many bots it sets up.
+consent-bots-install = { $count ->
+    [one] Sets up { $count } bot from the { $template } template
+   *[other] Sets up { $count } bots from the { $template } template
+}
+
+## What the bots may do
+
+# Names the project the bots would work on. $project is the project's name.
+consent-bots-project = For the project { $project }
+# What the bots may do for the next days. $tools and $commands are lists of names; $days is how many days it lasts.
+consent-bots-grant = They may use { $tools } and run { $commands }. This lasts { $days } days.
+# The same, for bots that run no commands. $tools is a list of names; $days is how many days it lasts.
+consent-bots-grant-read = They may use { $tools }. This lasts { $days } days.
+# The same, for bots that use no tools and run no commands. $days is how many days it lasts.
+consent-bots-grant-none = They use no tools and run no commands. This lasts { $days } days.
+# The schedule the first bot would run on. $schedule is a cron expression and $zone is the time zone it is read in.
+consent-bots-schedule = Runs on the schedule { $schedule } in the time zone { $zone }
+
+## What a repository request does
+
+# What a repository request does: names the GitHub repository the reviewer reads for a project. $repo is owner/name.
+consent-bots-repository = Sets the project's GitHub repository to { $repo }
+# The folder of the project on this Mac. $root is an absolute path.
+consent-bots-root = Its folder on this Mac is { $root }

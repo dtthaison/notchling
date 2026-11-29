@@ -801,7 +801,8 @@ impl InboxOps {
                 format!("Only the Mac or a paired phone may allow {what}."),
             ));
         }
-        if let Some(responder) = inner.responders.get(id).cloned() {
+        let responder = inner.responders.get(id).cloned();
+        if let Some(responder) = responder {
             if !responder.answered_with(&current, action, by, note) {
                 return Ok(refused(&current));
             }

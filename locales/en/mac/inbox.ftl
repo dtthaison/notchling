@@ -123,3 +123,38 @@ inbox-decided-withdrawn = Withdrawn
 inbox-by-mac = Mac
 # Who answered a request, from the phone.
 inbox-by-phone = Phone
+
+## Maintainer bots
+
+# Title of an Inbox notice: a maintainer bot reached the usage limit of a tool. $tool is the tool, such as Claude Code.
+inbox-bots-limit-title = A maintainer bot reached the usage limit of { $tool }
+# The line under that title: what happens next.
+inbox-bots-limit-detail = Bot runs wait for the limit to reset, then each continues once.
+# Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
+inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
+# The line under that title: what happens next.
+inbox-bots-unreadable-detail = Bot runs wait until the usage can be read again.
+# Stands in for the tool's name in that title when the tool is not one Notchling knows.
+inbox-bots-tool-other = A tool
+# Title of an Inbox notice: the maintainer bots cannot find the gh tool of GitHub, so they cannot read pull requests.
+inbox-bots-no-gh-title = Maintainer bots cannot find the gh tool of GitHub
+# The line under that title: what to do and what happens next.
+inbox-bots-no-gh-detail = Install gh and sign in with it. Reviews start again by themselves.
+# Title of an Inbox notice: gh, the GitHub tool, is not signed in, so the maintainer bots cannot read pull requests.
+inbox-bots-no-auth-title = Maintainer bots cannot sign in to GitHub
+# The line under that title: what to do and what happens next.
+inbox-bots-no-auth-detail = Sign in with gh by running gh auth login. Reviews start again by themselves.
+# Title of an Inbox notice: a project of the maintainer bots has no GitHub repository, so its reviews cannot start.
+inbox-bots-no-repo-title = A maintainer bot has a project with no GitHub repository
+# The line under that title: what to do. Set Repository is the button on the Bots board.
+inbox-bots-no-repo-detail = Open Bots and choose Set Repository on the project. Reviews start again by themselves.
+# Title of an Inbox notice: the permission of a maintainer bot ends in two days.
+inbox-bots-grant-soon-title = The permission of a maintainer bot ends in two days
+# Title of an Inbox notice: the permission of a maintainer bot ends today.
+inbox-bots-grant-today-title = The permission of a maintainer bot ends today
+# The line under those titles: what happens and what to do. $bot is the bot and $project is the project.
+inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. Install the bot again to renew it.
+# Title of an Inbox notice: no Antigravity model is chosen for the review role, so the Reviewer cannot run.
+inbox-bots-no-pick-title = Maintainer bots have no Antigravity model to review with
+# The line under that title: what to do.
+inbox-bots-no-pick-detail = Choose an Antigravity model for the review role in Models & Costs.

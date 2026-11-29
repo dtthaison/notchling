@@ -29,6 +29,9 @@ fn on_and_off_parse_with_the_common_flags() {
     let off = parse(&words(&["off", "cluster"])).unwrap();
     assert!(!off.on);
     assert_eq!(off.name, "cluster");
+    let bots = parse(&words(&["on", "bots"])).unwrap();
+    assert!(bots.on);
+    assert_eq!(bots.name, "bots");
 }
 
 #[test]

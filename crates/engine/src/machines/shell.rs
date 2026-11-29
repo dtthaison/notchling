@@ -236,8 +236,14 @@ pub fn absolute(p: &str, home: &str) -> Option<String> {
     Some(p.into())
 }
 
+pub const TOOL_FOLDERS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
+
 pub fn tool_path(name: &str) -> String {
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+    tool_path_in(name, &TOOL_FOLDERS)
+}
+
+pub fn tool_path_in(name: &str, folders: &[&str]) -> String {
+    for dir in folders {
         let candidate = format!("{dir}/{name}");
         if std::path::Path::new(&candidate).is_file() {
             return candidate;

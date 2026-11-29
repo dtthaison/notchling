@@ -39,6 +39,21 @@ pub mod ask_wiring;
 pub mod attach;
 pub mod awake_loop;
 pub mod awake_ops;
+pub mod bots_acts;
+pub mod bots_asks;
+pub mod bots_cli;
+pub mod bots_digest;
+pub mod bots_dispatch;
+pub mod bots_loop;
+pub mod bots_ops;
+pub mod bots_ports;
+pub mod bots_reads;
+pub mod bots_real;
+pub mod bots_recipe;
+pub mod bots_review;
+pub mod bots_review_ports;
+pub mod bots_review_real;
+pub mod bots_reviews;
 pub mod bridge_backend;
 pub mod bridge_cluster;
 pub mod bridge_machines;
@@ -125,6 +140,7 @@ pub mod codex_fence;
 pub mod codex_ops;
 pub mod commands;
 pub mod commands_accounts;
+pub mod commands_bots;
 pub mod commands_cluster;
 mod commands_inbox;
 pub mod commands_jobs;
@@ -157,6 +173,7 @@ pub mod cost_report_text;
 pub mod cost_setup_cli;
 pub mod daemon;
 pub mod daemon_wiring;
+pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_embed;
 pub mod daemon_wiring_install;
 pub mod daemon_wiring_machines;
@@ -250,6 +267,7 @@ pub mod phase8_cli;
 pub mod postmen_wiring;
 mod presence;
 mod process_facts;
+pub mod project_cli;
 pub mod prompts;
 pub mod providers_cli;
 pub mod providers_daemon;
@@ -323,6 +341,8 @@ pub mod versions_ops;
 pub mod versions_update;
 pub mod wake_loop;
 pub mod watch_cli;
+pub mod work_cli;
+pub mod work_ops;
 
 #[cfg(test)]
 mod accounts_late_tests;
@@ -372,6 +392,10 @@ mod ask_testkit;
 mod awake_follow_tests;
 #[cfg(test)]
 mod awake_loop_tests;
+#[cfg(test)]
+mod bots_dispatch_tests;
+#[cfg(test)]
+mod bots_review_tests;
 #[cfg(test)]
 mod bridge_models_tests;
 #[cfg(test)]
@@ -716,6 +740,9 @@ pub fn run(command: Command) -> i32 {
         }
         Command::Read { name, args } => reads_cli::run(&name, &args),
         Command::Machines { args } => machines_cli::run(&args),
+        Command::Bot { args } => bots_cli::run(&args),
+        Command::Work { args } => work_cli::run(&args),
+        Command::Project { args } => project_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),
         Command::Install { args } => install_cli::run(&args),
         Command::CheckUpdates { args } => versions_cli::check_updates(&args),

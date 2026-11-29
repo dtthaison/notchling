@@ -99,6 +99,10 @@ consent-card-switch-cluster-unlocks = This Mac may link to your other machines.
 consent-card-switch-machines = Turn on Machines
 # What turning on Machines unlocks, on the consent card.
 consent-card-switch-machines-unlocks = Notchling may connect to your machines over ssh and ask your network about them.
+# What the request does: turn on Bots.
+consent-card-switch-bots = Turn on Bots
+# What turning on Bots unlocks, on the consent card.
+consent-card-switch-bots-unlocks = Notchling may run its maintainer bots on your projects.
 # Said on every switch request: the yes lasts until Notchling restarts.
 consent-card-switch-until-restart = It turns off again when Notchling restarts.
 

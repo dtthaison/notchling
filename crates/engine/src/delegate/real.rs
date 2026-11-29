@@ -57,6 +57,8 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
             dir,
             clock: crate::transcript::util::now_secs,
         }),
+        reply_limits: true,
+        tools_off: false,
     }
 }
 

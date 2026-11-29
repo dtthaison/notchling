@@ -11,13 +11,13 @@ use notchling_local_api::{ops, ApiError, Caller, ClientKind, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};
 
-pub const NAMES: [&str; 7] = [
-    "acting", "bridge", "accounts", "vault", "install", "cluster", "machines",
+pub const NAMES: [&str; 8] = [
+    "acting", "bridge", "accounts", "vault", "install", "cluster", "machines", "bots",
 ];
 pub const ALREADY_ON: &str = "It is already on.";
 const ONLY_ON: &str = "A request only turns a switch on.";
-const REQUEST_USAGE: &str = "switch.request takes {\"switch\": \"acting\"|\"bridge\"|\"accounts\"|\"vault\"|\"install\"|\"cluster\"|\"machines\", \"on\": true}";
-const OFF_USAGE: &str = "switch.off takes {\"switch\": \"acting\"|\"bridge\"|\"accounts\"|\"vault\"|\"install\"|\"cluster\"|\"machines\"}";
+const REQUEST_USAGE: &str = "switch.request takes {\"switch\": \"acting\"|\"bridge\"|\"accounts\"|\"vault\"|\"install\"|\"cluster\"|\"machines\"|\"bots\", \"on\": true}";
+const OFF_USAGE: &str = "switch.off takes {\"switch\": \"acting\"|\"bridge\"|\"accounts\"|\"vault\"|\"install\"|\"cluster\"|\"machines\"|\"bots\"}";
 const APP_OPS: [&str; 3] = [
     ops::SETTINGS_SET_ACTING,
     ops::BRIDGE_SET,
@@ -59,6 +59,7 @@ fn switch_title(name: &str) -> &'static str {
         "vault" => "the Vault",
         "install" => "Install",
         "machines" => "Machines",
+        "bots" => "Bots",
         _ => "the cluster",
     }
 }

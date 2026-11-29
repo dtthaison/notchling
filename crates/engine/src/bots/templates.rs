@@ -1,0 +1,211 @@
+use sha2::{Digest, Sha256};
+
+use super::model::{
+    CatchUp, Follow, Grant, Instance, Level, Overlap, TemplateRef, Trigger, TriggerKind,
+};
+
+pub const HEADS_RECIPE: &str = "review_heads";
+pub const DIGEST_RECIPE: &str = "review_digest";
+pub const HEADS_CRON: &str = "0 * * * *";
+pub const DIGEST_CRON: &str = "0 9 * * 1-5";
+pub const HEADS_BUDGET_SHARE: u32 = 50;
+pub const DIGEST_BUDGET_SHARE: u32 = 0;
+pub const REVIEW_TOOLS: &[&str] = &[];
+
+pub struct Schedule {
+    pub recipe: &'static str,
+    pub cron: &'static str,
+    pub share: u32,
+}
+
+pub struct BotSpec {
+    pub bot: &'static str,
+    pub recipe: &'static str,
+    pub enabled: bool,
+    pub tools: &'static [&'static str],
+    pub commands: &'static [&'static str],
+    pub project_paths: bool,
+    pub schedules: &'static [Schedule],
+}
+
+pub struct Template {
+    pub id: &'static str,
+    pub version: u32,
+    pub level: Level,
+    pub bots: &'static [BotSpec],
+}
+
+pub const GRANT_TTL_MS: i64 = 14 * 86_400_000;
+
+const REVIEWER: BotSpec = BotSpec {
+    bot: "reviewer",
+    recipe: HEADS_RECIPE,
+    enabled: true,
+    tools: REVIEW_TOOLS,
+    commands: &[],
+    project_paths: false,
+    schedules: &[
+        Schedule {
+            recipe: HEADS_RECIPE,
+            cron: HEADS_CRON,
+            share: HEADS_BUDGET_SHARE,
+        },
+        Schedule {
+            recipe: DIGEST_RECIPE,
+            cron: DIGEST_CRON,
+            share: DIGEST_BUDGET_SHARE,
+        },
+    ],
+};
+const PLANNER: BotSpec = BotSpec {
+    bot: "planner",
+    recipe: "plan",
+    enabled: false,
+    tools: &["Read", "Grep", "Glob"],
+    commands: &[
+        "notchling work task",
+        "notchling work note",
+        "notchling work report",
+        "notchling work propose",
+    ],
+    project_paths: true,
+    schedules: &[],
+};
+const BUILDER: BotSpec = BotSpec {
+    bot: "builder",
+    recipe: "build",
+    enabled: false,
+    tools: &["Read", "Grep", "Glob", "Edit", "Write"],
+    commands: &[
+        "notchling work task",
+        "notchling work note",
+        "notchling work report",
+    ],
+    project_paths: true,
+    schedules: &[],
+};
+const SCOUT: BotSpec = BotSpec {
+    bot: "scout",
+    recipe: "scout",
+    enabled: false,
+    tools: &["Read", "Grep", "Glob"],
+    commands: &["notchling work note", "notchling work propose"],
+    project_paths: true,
+    schedules: &[],
+};
+
+pub const TEMPLATES: &[Template] = &[
+    Template {
+        id: "review-only",
+        version: 1,
+        level: Level::ReviewOnly,
+        bots: &[REVIEWER],
+    },
+    Template {
+        id: "maintainer",
+        version: 1,
+        level: Level::Active,
+        bots: &[PLANNER, BUILDER, REVIEWER, SCOUT],
+    },
+];
+
+pub fn find(id: &str) -> Option<&'static Template> {
+    TEMPLATES.iter().find(|t| t.id == id)
+}
+
+pub fn hash_of(template: &Template) -> String {
+    let mut text = format!("{}:{}", template.id, template.version);
+    for b in template.bots {
+        text.push_str(&format!(
+            "|{}:{}:{}",
+            b.bot,
+            b.tools.join(","),
+            b.commands.join(",")
+        ));
+    }
+    let digest = Sha256::digest(text.as_bytes());
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+impl BotSpec {
+    pub fn triggers(&self, project: &str, since: i64) -> Vec<Trigger> {
+        self.schedules
+            .iter()
+            .map(|schedule| Trigger {
+                id: format!("{project}:{}:{}", self.bot, schedule.recipe),
+                bot: self.bot.to_string(),
+                project: project.to_string(),
+                kind: TriggerKind::Cron {
+                    expr: schedule.cron.to_string(),
+                    tz: "UTC".to_string(),
+                },
+                recipe: schedule.recipe.to_string(),
+                active_hours: None,
+                overlap: Overlap::Skip,
+                catch_up: CatchUp::Merge,
+                budget_share: schedule.share,
+                on: true,
+                since,
+            })
+            .collect()
+    }
+}
+
+impl Template {
+    pub fn enabled_bots(&self) -> Vec<&'static str> {
+        self.bots
+            .iter()
+            .filter(|b| b.enabled)
+            .map(|b| b.bot)
+            .collect()
+    }
+
+    pub fn runs(&self, bot: &str) -> bool {
+        self.bots.iter().any(|b| b.bot == bot && b.enabled)
+    }
+
+    pub fn bot_names(&self) -> Vec<&'static str> {
+        self.bots.iter().map(|b| b.bot).collect()
+    }
+
+    pub fn instances(
+        &self,
+        project: &str,
+        organization: &str,
+        only: &[String],
+    ) -> Vec<(Instance, Grant)> {
+        self.bots
+            .iter()
+            .filter(|b| only.is_empty() || only.iter().any(|o| o == b.bot))
+            .map(|b| {
+                let instance = Instance {
+                    bot: b.bot.to_string(),
+                    project: project.to_string(),
+                    organization: organization.to_string(),
+                    level: self.level,
+                    follow: Follow::Follow,
+                    template: TemplateRef {
+                        id: self.id.to_string(),
+                        version: self.version,
+                        hash: hash_of(self),
+                    },
+                };
+                let grant = Grant {
+                    bot: b.bot.to_string(),
+                    project: project.to_string(),
+                    tools: b.tools.iter().map(|s| s.to_string()).collect(),
+                    paths: if b.project_paths {
+                        vec![project.to_string()]
+                    } else {
+                        Vec::new()
+                    },
+                    network: Vec::new(),
+                    commands: b.commands.iter().map(|s| s.to_string()).collect(),
+                    card_id: String::new(),
+                    expires_at: 0,
+                };
+                (instance, grant)
+            })
+            .collect()
+    }
+}
