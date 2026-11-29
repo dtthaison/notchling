@@ -251,7 +251,9 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
         (State::WaitingForYou(Ask::Plan), Event::SplitApproved) => State::Split,
         (State::Split, Event::ChildrenDone) => State::Done,
         (State::Queued, Event::Refused) => State::Blocked(Resume::Queued),
-        (State::Planning, Event::Refused) => State::Blocked(Resume::Planning),
+        (State::Planning | State::WaitingForYou(Ask::Plan), Event::Refused) => {
+            State::Blocked(Resume::Planning)
+        }
         (State::Parked(r), Event::LimitReset) => r.state(),
         (s, Event::Question) => match s.resumable() {
             Some(Resume::Queued) | None => return Err(refused),
@@ -426,6 +428,11 @@ mod tests {
                 Event::Refused,
                 State::Blocked(Resume::Planning),
             ),
+            (
+                State::WaitingForYou(Ask::Plan),
+                Event::Refused,
+                State::Blocked(Resume::Planning),
+            ),
             (State::Review, Event::Park, State::Parked(Resume::Review)),
             (
                 State::Building,
@@ -447,7 +454,7 @@ mod tests {
         assert_eq!(ok, OK_PAIRS);
     }
 
-    const OK_PAIRS: usize = 72;
+    const OK_PAIRS: usize = 73;
 
     #[test]
     fn split_and_park_refusals() {

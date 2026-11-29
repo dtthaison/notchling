@@ -3,7 +3,7 @@ use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
 use crate::setup_cards::fact;
 use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::outputs::Trust;
-use notchling_engine::bots::preflight::{check, Preflight};
+use notchling_engine::bots::preflight::{check, Preflight, Reason};
 use notchling_engine::bots::propose::Proposal;
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -175,6 +175,24 @@ impl PlanApply {
         Actor::by(&who).card(Some(&row.id))
     }
 
+    fn refuse(&self, row: &Consent, reason: Reason) {
+        let Ok(item) = self.item_of(row) else {
+            return;
+        };
+        if Self::waiting(&item).is_err() {
+            return;
+        }
+        let event = if reason.closes() {
+            ItemEvent::Closed
+        } else {
+            ItemEvent::Refused
+        };
+        let actor = Actor::code().card(Some(&row.id)).detail(reason.code());
+        let _ = self
+            .store
+            .apply_by(&item.id, event, (self.now)(), None, &actor);
+    }
+
     fn make_children(&self, item: &WorkItem, row: &Consent, now: i64) -> Result<(), String> {
         let parts = row.change["split"].as_array().cloned().unwrap_or_default();
         for part in &parts {
@@ -263,7 +281,10 @@ impl Handler for PlanApply {
         let repo = Repo::parse(&mapped.repo).map_err(|_| "no_repository".to_string())?;
         match check(self.github.as_ref(), &repo, number, Some(sha)) {
             Preflight::Ready(_) => Ok(()),
-            Preflight::Refused(reason) => Err(reason.code().to_string()),
+            Preflight::Refused(reason) => {
+                self.refuse(row, reason);
+                Err(reason.code().to_string())
+            }
             Preflight::Failed(_) => Err("unreadable".to_string()),
         }
     }

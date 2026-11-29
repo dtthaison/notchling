@@ -7,6 +7,7 @@ use crate::limits_ops_tests::TempDir;
 use notchling_engine::bots::outputs::{NewOutput, OutputQuery, OutputStore};
 use notchling_engine::bots::preflight::{text_sha256, QUEUED};
 use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::bots::Resume;
 use notchling_engine::consent::ConsentStore;
 use notchling_engine::github::FakeGitHub;
 use notchling_events::{MemorySink, Salt};
@@ -31,8 +32,13 @@ impl Drop for Rig {
 }
 
 fn serve(github: &FakeGitHub, body: &str) {
+    serve_labelled(github, body, &[QUEUED]);
+}
+
+fn serve_labelled(github: &FakeGitHub, body: &str, labels: &[&str]) {
+    let labels: Vec<Value> = labels.iter().map(|l| json!({"name": l})).collect();
     let issue = json!({"number": 5, "state": "open", "updated_at": "2026-11-08T12:00:00Z",
-        "labels": [{"name": QUEUED}], "title": TITLE, "body": body,
+        "labels": labels, "title": TITLE, "body": body,
         "user": {"login": "reporter"}});
     let queued = json!([{"event": "labeled", "created_at": "2026-11-08T10:00:00Z",
         "label": {"name": QUEUED, "color": "ededed"},
@@ -50,6 +56,10 @@ fn serve(github: &FakeGitHub, body: &str) {
 }
 
 fn rig(tag: &str, served_body: &str) -> Rig {
+    rig_serving(tag, &|github| serve(github, served_body))
+}
+
+fn rig_serving(tag: &str, serving: &dyn Fn(&FakeGitHub)) -> Rig {
     let tmp = TempDir::new(&format!("plan-card-{tag}"));
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
@@ -74,7 +84,7 @@ fn rig(tag: &str, served_body: &str) -> Rig {
         })
         .unwrap();
     let github = Arc::new(FakeGitHub::fake());
-    serve(&github, served_body);
+    serving(&github);
     consent.register(PLAN, PlanApply::new(store.clone(), github, now));
     let item = WorkItem {
         state: State::WaitingForYou(Ask::Plan),
@@ -355,12 +365,41 @@ fn an_expired_card_leaves_the_item_waiting_for_you() {
 }
 
 #[test]
-fn an_issue_that_changed_since_the_plan_withdraws_the_card_and_changes_nothing() {
+fn an_issue_whose_text_changed_withdraws_the_card_and_blocks_the_item_for_planning() {
     let r = rig("changed", "an edited body");
     let card = open(&r, spec_of(Vec::new()));
     r.consent.decide(&card, true, None, "mac", None).unwrap();
     settled(&r, &card, "withdrawn");
+    let blocked = item(&r);
+    assert_eq!(blocked.state, State::Blocked(Resume::Planning));
+    assert_eq!(blocked.detail.as_deref(), Some("text_changed"));
+    assert_eq!(last_event(&r), ("code".to_string(), Some(card)));
+    assert!(r.store.children_of(ITEM).unwrap().is_empty());
+}
+
+#[test]
+fn an_issue_that_lost_the_label_withdraws_the_card_and_closes_the_item() {
+    let r = rig_serving("unlabelled", &|github| {
+        serve_labelled(github, BODY, &[]);
+    });
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    let closed = item(&r);
+    assert_eq!(closed.state, State::Closed);
+    assert_eq!(closed.detail.as_deref(), Some("not_queued"));
+    assert_eq!(last_event(&r), ("code".to_string(), Some(card)));
+}
+
+#[test]
+fn an_unreadable_issue_withdraws_the_card_and_leaves_the_item_waiting() {
+    let r = rig_serving("unreadable", &|_| {});
+    let card = open(&r, spec_of(Vec::new()));
+    let before = r.store.events(ITEM).unwrap().len();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
     assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(r.store.events(ITEM).unwrap().len(), before);
 }
 
 #[test]
