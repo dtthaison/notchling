@@ -1,6 +1,5 @@
 use super::plan_reader::{
-    fence_tools, flag_names, settings_json, start_args, Grant, ReaderStart,
-    NEVER_TOOLS,
+    fence_tools, flag_names, settings_json, start_args, Grant, ReaderStart, NEVER_TOOLS,
 };
 use super::templates;
 use serde_json::{json, Value};

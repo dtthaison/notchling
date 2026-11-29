@@ -45,6 +45,10 @@ pub trait PlanSession: Send + Sync {
     fn alive(&self, opened: &Opened) -> bool;
 
     fn stop(&self, opened: &Opened);
+
+    fn limit_hit(&self, _opened: &Opened) -> Option<i64> {
+        None
+    }
 }
 
 pub struct FenceDir {
@@ -66,6 +70,11 @@ impl FenceDir {
         let target = self
             .path(&fence.run)
             .ok_or_else(|| std::io::Error::other("a run name that is not a file name"))?;
+        if BotFence::parse(&fence.to_bytes()).is_none() {
+            return Err(std::io::Error::other(
+                "a fence the hook could not read back",
+            ));
+        }
         make_private_dir(&self.dir)?;
         let tmp = self.dir.join(format!(".{}.tmp", fence.run));
         let _ = std::fs::remove_file(&tmp);

@@ -84,7 +84,10 @@ fn a_bot_run_with_no_fence_file_is_denied_every_call() {
         NO_FENCE
     );
     assert_eq!(
-        reason(s.ask("run-1", &pre("s-1", "Read", json!({"file_path": "src/a.rs"})))),
+        reason(s.ask(
+            "run-1",
+            &pre("s-1", "Read", json!({"file_path": "src/a.rs"}))
+        )),
         NO_FENCE
     );
     assert_eq!(
@@ -215,10 +218,7 @@ fn a_run_name_that_is_not_a_file_name_has_no_fence_and_is_denied() {
         reason(s.ask("../x", &pre("s-1", "Write", json!({})))),
         NO_FENCE
     );
-    assert_eq!(
-        reason(s.ask("", &pre("s-1", "Write", json!({})))),
-        NO_FENCE
-    );
+    assert_eq!(reason(s.ask("", &pre("s-1", "Write", json!({})))), NO_FENCE);
 }
 
 #[test]

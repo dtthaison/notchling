@@ -151,7 +151,7 @@ fn a_bind_that_is_refused_stops_the_session_and_sends_nothing() {
 }
 
 #[test]
-fn a_session_name_that_cannot_be_a_file_stops_the_session() {
+fn a_fence_the_hook_could_not_read_back_stops_the_session() {
     let s = Scratch::new("badname");
     let fences = FenceDir::new(&s.0);
     let bad = Opened {
