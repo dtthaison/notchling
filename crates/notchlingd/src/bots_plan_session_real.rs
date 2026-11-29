@@ -3,6 +3,7 @@ use crate::bots_recipe::CancelToken;
 use crate::outbox_ops::{OutboxOps, SendArgs, NO_SESSION};
 use notchling_engine::bots::plan_fence::session_name_ok;
 use notchling_engine::bots::plan_reader::{settings_json, start_args, Grant, ReaderStart};
+use notchling_engine::install::{bot_hook_command, hook_program};
 use notchling_engine::control::{job_id_in_launch_output, Command, Launcher};
 use notchling_engine::outbox::Via;
 use serde_json::Value;
@@ -90,17 +91,15 @@ impl ClaudePlanSession {
     }
 
     fn write_settings(&self, start: &PlanStart) -> Option<PathBuf> {
+        if !hook_binary_ok(&start.hook_command) {
+            return None;
+        }
         let dir = self.run_dir(&start.run)?;
         let _ = std::fs::remove_dir_all(&dir);
         make_dir(&dir).ok()?;
         let path = dir.join(SETTINGS_FILE);
-        let tools: Vec<&str> = start.tools.iter().map(String::as_str).collect();
-        let commands: Vec<&str> = start.commands.iter().map(String::as_str).collect();
-        let grant = Grant {
-            tools: &tools,
-            commands: &commands,
-        };
-        let text = serde_json::to_vec_pretty(&settings_json(&grant, &start.hook_command)).ok()?;
+        let command = bot_hook_command(&start.hook_command, &start.run);
+        let text = serde_json::to_vec_pretty(&settings_json(&command)).ok()?;
         let mut file = create_private(&path).ok()?;
         file.write_all(&text).ok()?;
         file.sync_all().ok()?;
@@ -159,6 +158,12 @@ impl ClaudePlanSession {
         let command = Command::new(&["claude", "stop", job]).for_config_dir(None);
         let _ = self.launcher.run(&command, STOP_TIMEOUT);
     }
+}
+
+pub fn hook_binary_ok(command: &str) -> bool {
+    hook_program(command)
+        .map(PathBuf::from)
+        .is_some_and(|p| p.is_absolute() && p.is_file())
 }
 
 fn read_small(path: &Path) -> Option<Vec<u8>> {

@@ -98,7 +98,7 @@ fn the_fence_file_names_the_run_the_root_and_the_grant() {
         &CancelToken::new(),
     )
     .unwrap();
-    let path = fences.path(&opened().session).unwrap();
+    let path = fences.path("run-1").unwrap();
     assert!(path.starts_with(s.0.join(FENCE_DIR)));
     let fence = BotFence::parse(&std::fs::read(path).unwrap()).unwrap();
     let root = std::fs::canonicalize(s.0.join("project")).unwrap();
@@ -128,7 +128,7 @@ fn the_fence_folder_and_file_are_private() {
     .unwrap();
     let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&s.0.join(FENCE_DIR)), 0o700);
-    assert_eq!(mode(&fences.path(&opened().session).unwrap()), 0o600);
+    assert_eq!(mode(&fences.path("run-1").unwrap()), 0o600);
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn a_bind_that_is_refused_stops_the_session_and_sends_nothing() {
     assert_eq!(got, Err(PlanError::Failed));
     assert_eq!(port.events(), ["open", "stop"]);
     assert!(port.sent().is_empty());
-    assert!(!fences.exists(&opened().session));
+    assert!(!fences.exists("run-1"));
 }
 
 #[test]
@@ -268,7 +268,7 @@ fn a_second_write_replaces_the_fence() {
     fences.write(&fence).unwrap();
     fence.expires = 77;
     fences.write(&fence).unwrap();
-    let back = BotFence::parse(&std::fs::read(fences.path(&fence.session).unwrap()).unwrap());
+    let back = BotFence::parse(&std::fs::read(fences.path(&fence.run).unwrap()).unwrap());
     assert_eq!(back.unwrap().expires, 77);
 }
 
@@ -279,15 +279,29 @@ fn the_sweep_removes_fences_long_expired_and_keeps_the_rest() {
     let mut old = fence_for(&s.start(), &opened(), "/tmp");
     old.expires = 1_000;
     let mut fresh = fence_for(&s.start(), &opened(), "/tmp");
-    fresh.session = "fresh-1".into();
+    fresh.run = "fresh-1".into();
     fresh.expires = 1_000 + FENCE_KEEP_MS;
     fences.write(&old).unwrap();
     fences.write(&fresh).unwrap();
     let now = 1_000 + FENCE_KEEP_MS;
-    assert_eq!(fences.sweep(now), 1);
-    assert!(!fences.exists(&old.session));
+    assert_eq!(fences.sweep(now, &|_| false), 1);
+    assert!(!fences.exists(&old.run));
     assert!(fences.exists("fresh-1"));
-    assert_eq!(fences.sweep(now), 0);
+    assert_eq!(fences.sweep(now, &|_| false), 0);
+}
+
+#[test]
+fn the_sweep_keeps_the_fence_of_a_run_that_is_still_live() {
+    let s = Scratch::new("sweep-live");
+    let fences = FenceDir::new(&s.0);
+    let mut old = fence_for(&s.start(), &opened(), "/tmp");
+    old.expires = 1_000;
+    fences.write(&old).unwrap();
+    let now = 1_000 + FENCE_KEEP_MS * 3;
+    assert_eq!(fences.sweep(now, &|run| run == "run-1"), 0);
+    assert!(fences.exists("run-1"));
+    assert_eq!(fences.sweep(now, &|_| false), 1);
+    assert!(!fences.exists("run-1"));
 }
 
 #[test]
@@ -296,12 +310,12 @@ fn the_sweep_leaves_a_file_it_cannot_read_as_a_fence_when_it_is_new() {
     let fences = FenceDir::new(&s.0);
     std::fs::create_dir_all(s.0.join(FENCE_DIR)).unwrap();
     std::fs::write(s.0.join(FENCE_DIR).join("junk.json"), b"x").unwrap();
-    assert_eq!(fences.sweep(i64::MAX), 0);
+    assert_eq!(fences.sweep(i64::MAX, &|_| false), 0);
     assert!(s.0.join(FENCE_DIR).join("junk.json").exists());
 }
 
 #[test]
 fn the_sweep_of_a_missing_folder_is_zero() {
     let s = Scratch::new("sweep-none");
-    assert_eq!(FenceDir::new(&s.0).sweep(1), 0);
+    assert_eq!(FenceDir::new(&s.0).sweep(1, &|_| false), 0);
 }

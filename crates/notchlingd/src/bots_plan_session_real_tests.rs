@@ -19,7 +19,12 @@ impl Scratch {
         std::fs::create_dir_all(dir.join("project")).unwrap();
         std::fs::create_dir_all(dir.join("claude/jobs/6ce4c19c")).unwrap();
         std::fs::create_dir_all(dir.join("claude/sessions")).unwrap();
+        std::fs::write(dir.join("notchling-bin"), b"x").unwrap();
         Scratch(dir)
+    }
+
+    fn hook_base(&self) -> String {
+        format!("{} hook", self.0.join("notchling-bin").display())
     }
 
     fn start(&self) -> PlanStart {
@@ -40,7 +45,7 @@ impl Scratch {
             ]
             .map(String::from)
             .to_vec(),
-            hook_command: "/Applications/Notchling.app/Contents/MacOS/notchling hook".into(),
+            hook_command: self.hook_base(),
             expires_at: 9_000,
         }
     }
@@ -156,7 +161,14 @@ fn the_settings_file_is_written_from_the_grant_and_is_private() {
     let path = s.0.join("runs/run-1").join(SETTINGS_FILE);
     let got: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let mut got = got;
+    let command = format!("{} --bot-run run-1", s.hook_base());
+    assert_eq!(got["hooks"]["PreToolUse"][0]["hooks"][0]["command"], command);
+    got["hooks"]["PreToolUse"][0]["hooks"][0]["command"] =
+        fixture["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"].clone();
     assert_eq!(got, fixture["settings"]);
+    assert!(got["permissions"].get("allow").is_none());
+    assert_eq!(got["disableAllHooks"], false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -178,6 +190,30 @@ fn a_run_name_that_is_not_a_folder_name_starts_nothing() {
         Err(PlanError::Failed)
     );
     assert!(launcher.calls().is_empty());
+}
+
+#[test]
+fn a_hook_binary_that_is_empty_missing_or_not_a_file_starts_nothing() {
+    let s = Scratch::new("nohook");
+    let (launcher, messenger) = parts();
+    let port = session(&s, &launcher, &messenger);
+    for command in [
+        String::new(),
+        "'' hook".to_string(),
+        "notchling hook".to_string(),
+        format!("{} hook", s.0.join("gone").display()),
+        format!("{} hook", s.0.join("project").display()),
+    ] {
+        let mut start = s.start();
+        start.hook_command = command.clone();
+        assert_eq!(
+            port.open(&start, &CancelToken::new()),
+            Err(PlanError::Failed),
+            "{command}"
+        );
+    }
+    assert!(launcher.calls().is_empty());
+    assert!(!s.0.join("runs/run-1").join(SETTINGS_FILE).exists());
 }
 
 #[test]
