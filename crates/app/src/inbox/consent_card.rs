@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::consent_family::{self, fact_line as family_line, Family, FamilyApply, Part};
 use super::consent_lines::{account_line, cluster_line};
+use super::consent_work::{self, Labels};
 use crate::chat::format::duration;
 
 pub const ALLOW_DELAY_MS: i64 = 1000;
@@ -71,6 +72,7 @@ pub struct ConsentCard {
     pub family_apply: Option<FamilyApply>,
     pub parts: Vec<Part>,
     pub asked_again: Option<String>,
+    pub labels: Labels,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -340,6 +342,9 @@ fn facts(view: &Value) -> Vec<String> {
     if Family::of(view) == Some(Family::Bots) {
         out.extend(consent_family::bots_lines(view));
     }
+    if Family::of(view) == Some(Family::Work) {
+        out.extend(consent_work::lines(view));
+    }
     if let Some((_, unlocks)) = switch_of(view).as_deref().and_then(switch_words) {
         out.push(unlocks.to_owned());
         out.push(t::consent::card_switch_until_restart().to_owned());
@@ -388,7 +393,7 @@ fn says(view: &Value) -> Option<Untrusted> {
     text(view, "reason").map(|reason| Untrusted {
         label: t::consent::card_untrusted_label().to_owned(),
         note: Some(t::consent::card_untrusted_note().to_owned()),
-        text: if Family::of(view) == Some(Family::Bots) {
+        text: if matches!(Family::of(view), Some(Family::Bots | Family::Work)) {
             consent_family::capped(reason)
         } else {
             reason.to_owned()
@@ -397,6 +402,9 @@ fn says(view: &Value) -> Option<Untrusted> {
 }
 
 fn new_value(view: &Value) -> Option<Untrusted> {
+    if Family::of(view) == Some(Family::Work) {
+        return consent_work::words(view);
+    }
     if is_session(view) {
         let change = view.get("change")?;
         let message = text(change, "message")?;
@@ -490,6 +498,7 @@ impl ConsentCard {
                 .get("change")
                 .and_then(|change| text(change, "priorNote"))
                 .map(str::to_owned),
+            labels: consent_work::labels(view),
         })
     }
 }

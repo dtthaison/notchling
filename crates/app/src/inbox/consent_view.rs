@@ -106,14 +106,14 @@ pub fn buttons(card: &ConsentCard, busy: bool, a: Appearance) -> Buttons {
     Buttons {
         allow: button(
             key("allow"),
-            t::consent::allow(),
+            card.labels.allow.unwrap_or(t::consent::allow()),
             ButtonKind::Secondary,
             allow_state,
             a,
         ),
         deny: button(
             key("deny"),
-            t::consent::deny(),
+            card.labels.deny.unwrap_or(t::consent::deny()),
             ButtonKind::Secondary,
             deny_state,
             a,

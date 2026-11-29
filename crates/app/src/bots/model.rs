@@ -17,6 +17,7 @@ pub struct Raw {
     pub items: Vec<(String, Value)>,
     pub details: Vec<(String, Value)>,
     pub reviews: Vec<(String, Value)>,
+    pub work: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
