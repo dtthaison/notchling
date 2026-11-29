@@ -1,0 +1,117 @@
+{
+ "answerOn": "mac_or_phone",
+ "appliedBy": "daemon",
+ "change": {
+  "action": "plan",
+  "adds": [
+   "crates/b.rs"
+  ],
+  "agentPath": "cargo test",
+  "doneWhen": [
+   "It works"
+  ],
+  "goal": "Make it work",
+  "issue": {
+   "number": 5,
+   "sha256": "b5e0debb5d5ad03d3748f75918651a9a789b19d72065eed4694be59fb6e1a933"
+  },
+  "item": "w-1",
+  "kind": "refactor",
+  "outOfScope": [
+   "Everything else"
+  ],
+  "outside": false,
+  "project": "p",
+  "protected": [
+   "Cargo.lock"
+  ],
+  "size": "L",
+  "spec": {
+   "adds": [
+    "crates/b.rs"
+   ],
+   "agentPath": "cargo test",
+   "doneWhen": [
+    "It works"
+   ],
+   "goal": "Make it work",
+   "issue": {
+    "number": 5,
+    "sha256": "b5e0debb5d5ad03d3748f75918651a9a789b19d72065eed4694be59fb6e1a933"
+   },
+   "kind": "refactor",
+   "outOfScope": [
+    "Everything else"
+   ],
+   "outside": false,
+   "protected": [
+    "Cargo.lock"
+   ],
+   "size": "L",
+   "split": [
+    {
+     "size": "S",
+     "title": "Write the retry",
+     "where": [
+      "crates/a.rs"
+     ],
+     "why": "because"
+    },
+    {
+     "size": "S",
+     "title": "Cover it with a test",
+     "where": [
+      "crates/a.rs"
+     ],
+     "why": "because"
+    }
+   ],
+   "v": 1,
+   "where": [
+    "crates/a.rs"
+   ]
+  },
+  "split": [
+   {
+    "size": "S",
+    "title": "Write the retry",
+    "where": [
+     "crates/a.rs"
+    ],
+    "why": "because"
+   },
+   {
+    "size": "S",
+    "title": "Cover it with a test",
+    "where": [
+     "crates/a.rs"
+    ],
+    "why": "because"
+   }
+  ],
+  "where": [
+   "crates/a.rs"
+  ]
+ },
+ "createdMs": 1000000,
+ "expiresMs": 44200000,
+ "facts": [
+  {
+   "args": {
+    "issue": 5,
+    "project": "p"
+   },
+   "line": "consent-bots-plan"
+  }
+ ],
+ "id": "c7811f52692075c0cdf957ccdc5868ea7",
+ "kind": "plan",
+ "scope": {
+  "once": true,
+  "until": 44200000
+ },
+ "state": "waiting",
+ "target": "w-1",
+ "tool": "shell",
+ "verified": false
+}

@@ -1,0 +1,45 @@
+{
+ "answerOn": "mac",
+ "appliedBy": "daemon",
+ "change": {
+  "action": "remove",
+  "bot": "",
+  "id": "o-1",
+  "kind": "report",
+  "name": "findings.md",
+  "project": "acme/app",
+  "size": 11,
+  "step": "Check the retry"
+ },
+ "createdMs": 1795921044433,
+ "expiresMs": 1795921944433,
+ "facts": [
+  {
+   "args": {
+    "bot": "",
+    "id": "o-1",
+    "kind": "report"
+   },
+   "line": "consent-output-remove"
+  },
+  {
+   "args": {
+    "id": "o-1"
+   },
+   "line": "consent-output-remove-record"
+  }
+ ],
+ "id": "cfa24a07b585a61345242bb45b5cb7c29",
+ "kind": "output_change",
+ "root": "Terminal",
+ "scope": {
+  "once": true,
+  "session": "parent",
+  "until": 1795921944433
+ },
+ "session": "parent",
+ "state": "waiting",
+ "target": "o-1",
+ "tool": "claude",
+ "verified": true
+}

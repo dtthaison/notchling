@@ -270,3 +270,89 @@ fn the_agents_purpose_on_a_work_card_is_capped_too() {
     let says = card(&view).says.expect("says");
     assert_eq!(says.text.chars().count(), 201);
 }
+
+#[test]
+fn a_priority_card_with_the_old_value_says_from_and_to() {
+    let card = card(&view_of(
+        "work_priority",
+        json!({"action": "priority", "item": "w1", "project": "docs", "from": "low",
+               "title": "Rename the footer",
+               "apply": {"op": "work.priority.set", "args": {"id": "w1", "priority": "high"}}}),
+    ));
+    assert_eq!(
+        card.facts,
+        vec!["Changes the priority of an item in the project docs from low to high"]
+    );
+}
+
+#[test]
+fn an_output_card_names_the_file_when_the_daemon_does() {
+    let mut view = output_view();
+    view["change"]["name"] = json!("find\u{200b}ings.md");
+    view["change"]["step"] = json!("Check the retry");
+    assert_eq!(
+        card(&view).facts,
+        vec![
+            "Removes the output o-4, a log from builder",
+            "The record of o-4 stays in the list, marked removed",
+            "The file findings.md",
+            "A log file of 3 KB"
+        ]
+    );
+}
+
+#[test]
+fn a_refactor_plan_still_says_its_size_and_kind() {
+    let mut view = plan_view();
+    view["change"]["kind"] = json!("refactor");
+    let facts = card(&view).facts;
+    assert!(facts.iter().any(|f| f.contains("refactor")), "{facts:?}");
+}
+
+fn recorded(sample: &str) -> Value {
+    let mut view: Value = serde_json::from_str(sample).expect("json");
+    view["expiresMs"] = json!(crate::inbox::family_fixtures::NOW + 14 * 60_000);
+    view
+}
+
+#[test]
+fn the_daemons_plan_card_makes_the_card_the_app_reads() {
+    let card = card(&recorded(include_str!("../bots/samples/card_plan.json")));
+    assert_eq!(card.labels, labels(&json!({"kind": "plan"})));
+    assert_eq!(
+        card.facts,
+        vec![
+            "1 protected file is touched: Cargo.lock",
+            "Changes 1 file: crates/a.rs",
+            "Adds 1 file: crates/b.rs",
+            "Size L, kind refactor",
+            "For issue #5",
+            "Split into 2 parts",
+        ]
+    );
+    let words = card.value.expect("box");
+    assert!(words.text.contains("Make it work"));
+    assert!(words.text.contains("- Write the retry"));
+}
+
+#[test]
+fn the_daemons_approve_and_priority_cards_make_the_cards_the_app_reads() {
+    let approve = card(&recorded(include_str!("../bots/samples/card_work_approve.json")));
+    assert_eq!(
+        approve.facts,
+        vec!["Approves a proposed item in the project acme/app"]
+    );
+    assert_eq!(approve.value.expect("box").text, "Retry the upload");
+    let priority = card(&recorded(include_str!("../bots/samples/card_work_priority.json")));
+    assert_eq!(
+        priority.facts,
+        vec!["Changes the priority of an item in the project acme/app from low to high"]
+    );
+    assert_eq!(priority.value.expect("box").text, "Retry the upload");
+}
+
+#[test]
+fn the_daemons_output_card_names_the_file() {
+    let card = card(&recorded(include_str!("../bots/samples/card_output_change.json")));
+    assert!(card.facts.contains(&"The file findings.md".to_string()), "{:?}", card.facts);
+}

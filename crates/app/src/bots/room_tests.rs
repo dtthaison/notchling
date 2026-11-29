@@ -19,6 +19,7 @@ fn the_timeline_runs_oldest_first_and_says_who_did_each_step() {
             "Moved from Waiting for You to Building, by you",
             "A step started, by builder",
             "A note was added, by you",
+            "A run started",
         ]
     );
     assert!(room.timeline.windows(2).all(|w| w[0].at_ms <= w[1].at_ms));
@@ -194,12 +195,14 @@ fn the_daemons_work_get_and_outputs_replies_make_a_room() {
     assert_eq!(room.notes[0].for_line, "For next");
     assert_eq!(room.notes[0].used_line, "Not used yet");
     assert_eq!(room.notes[1].text.as_deref(), Some("Use the old client"));
-    assert!(!room.has_more && room.children.is_empty() && room.session.is_none());
+    assert!(!room.has_more && room.session.is_none());
+    assert_eq!(room.children.len(), 1);
+    assert_eq!(room.children[0].title, "Cover the retry with a test");
     assert_eq!(room.outputs.len(), 1);
-    assert_eq!(room.outputs[0].name, "o-1");
+    assert_eq!(room.outputs[0].name, "findings.md");
     assert_eq!(
         room.outputs[0].line,
-        "report, 1 KB from planner, written by a bot"
+        "report, 1 KB from builder, written by a bot"
     );
 }
 
@@ -221,4 +224,19 @@ fn the_outputs_and_steer_requests_use_the_daemons_ops() {
     assert_eq!(outputs.args["id"], json!("w3"));
     assert_eq!(room_request("w3", 50).op, ops::WORK_GET);
     assert_eq!(steer_request("w3", "x", false, "k").op, ops::WORK_STEER);
+}
+
+#[test]
+fn an_output_shows_its_name_and_a_child_its_title_when_the_daemon_gives_them() {
+    let reply = json!({"id": "i", "title": "t", "state": "building", "shown": "building",
+                       "children": [{"id": "w-2", "shown": "queued", "title": "Write the\u{200b} retry"},
+                                    {"id": "w-3", "shown": "queued"}]});
+    let outputs = json!({"outputs": [
+        {"id": "o-1", "kind": "report", "name": "find\u{200b}ings.md", "size": 5, "bot": "planner", "trust": "bot"},
+        {"id": "o-2", "kind": "report", "name": "", "size": 5, "bot": "planner", "trust": "bot"}]});
+    let room = Room::from_reply(&reply, Some(&outputs)).expect("room");
+    assert_eq!(room.outputs[0].name, "findings.md");
+    assert_eq!(room.outputs[1].name, "o-2");
+    assert_eq!(room.children[0].title, "Write the retry");
+    assert_eq!(room.children[1].title, "w-3");
 }

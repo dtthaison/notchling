@@ -591,3 +591,46 @@ fn the_sweep_removes_old_outputs_of_closed_items_and_keeps_the_pinned() {
     assert!(!o.r.store.output(pinned).unwrap().unwrap().removed());
     assert!(o.data.root().exists());
 }
+
+#[test]
+fn an_added_output_keeps_the_file_name_and_the_step_and_the_removal_card_shows_them() {
+    let o = out("o-name", true);
+    let item = o.item("p", "k");
+    o.r.store
+        .add_task(&notchling_engine::bots::Task {
+            item: item.clone(),
+            id: "1".to_string(),
+            title: "Check the retry".to_string(),
+            status: notchling_engine::bots::TaskStatus::Doing,
+            order: 1,
+        })
+        .unwrap();
+    o.hold(&item, "run-1");
+    let path = o.file("findings.md", "found a bug");
+    let added = o
+        .agent(
+            ops::WORK_OUTPUT_ADD,
+            json!({"id": item, "path": path, "kind": "report"}),
+        )
+        .unwrap();
+    assert_eq!(added["output"]["name"], "findings.md");
+    assert_eq!(added["output"]["step"], "Check the retry");
+    let id = added["output"]["id"].as_str().unwrap().to_string();
+    let listed = o.app(ops::OUTPUTS_LIST, json!({})).unwrap();
+    assert_eq!(listed["outputs"][0]["name"], "findings.md");
+    let direct = o.direct("p", Some(&item), "report", "text", "run-2");
+    let bare = o
+        .app(ops::OUTPUTS_GET, json!({"id": id_of(direct)}))
+        .unwrap();
+    assert_eq!(bare["output"]["name"], Value::Null);
+    let asked = o.agent(ops::OUTPUTS_REMOVE, json!({"id": id})).unwrap();
+    let change = o
+        .r
+        .c
+        .consent
+        .get_row(asked["request"]["id"].as_str().unwrap())
+        .unwrap()
+        .change;
+    assert_eq!(change["name"], "findings.md");
+    assert_eq!(change["step"], "Check the retry");
+}

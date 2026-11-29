@@ -1,0 +1,39 @@
+{
+ "answerOn": "mac_or_phone",
+ "appliedBy": "daemon",
+ "change": {
+  "action": "approve",
+  "apply": {
+   "args": {
+    "id": "w-6a287e3e33c2"
+   },
+   "op": "work.approve"
+  },
+  "item": "w-6a287e3e33c2",
+  "project": "acme/app",
+  "title": "Retry the upload"
+ },
+ "createdMs": 1795921044417,
+ "expiresMs": 1795921944417,
+ "facts": [
+  {
+   "args": {
+    "project": "acme/app"
+   },
+   "line": "consent-bots-work-approve"
+  }
+ ],
+ "id": "ccfb5c29e517f5d59dd96053a015653ee",
+ "kind": "work_approve",
+ "root": "Terminal",
+ "scope": {
+  "once": true,
+  "session": "parent",
+  "until": 1795921944417
+ },
+ "session": "parent",
+ "state": "waiting",
+ "target": "w-6a287e3e33c2",
+ "tool": "claude",
+ "verified": true
+}

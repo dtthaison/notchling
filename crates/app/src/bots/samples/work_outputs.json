@@ -3,19 +3,21 @@
  "next": null,
  "outputs": [
   {
-   "bot": "planner",
-   "createdMs": 5,
+   "bot": "builder",
+   "createdMs": 1000000,
    "id": "o-1",
    "item": "w-6a287e3e33c2",
    "kind": "report",
    "masked": 0,
    "mime": "text/markdown",
+   "name": "findings.md",
    "pinned": false,
    "project": "acme/app",
    "removed": false,
    "removedMs": null,
    "run": "run-1",
-   "size": 5,
+   "size": 11,
+   "step": "Check the retry",
    "trust": "bot"
   }
  ]
