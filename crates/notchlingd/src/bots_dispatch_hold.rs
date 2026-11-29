@@ -1,4 +1,6 @@
 use super::*;
+use notchling_engine::bots::plan_runs::KEY_PREFIX;
+use notchling_engine::bots::templates::PLAN_RECIPE;
 
 impl Dispatcher {
     pub(super) fn permitted(&self, instance: &Instance, generation: u64) -> bool {
@@ -247,9 +249,23 @@ impl Dispatcher {
             return false;
         }
         let cycle = hold.cycle + 1;
-        let key = format!("resume:{}:{cycle}", hold.origin);
-        let id = format!("run-resume-{}-{cycle}", hold.origin);
         let item = hold.items.first().cloned();
+        let key = match item.as_deref() {
+            Some(item) if hold.trigger.recipe == PLAN_RECIPE => {
+                if let Err(why) = self.check_plan_cap(&hold.instance.project, now) {
+                    report.skip(why);
+                    return false;
+                }
+                let Ok(attempts) = self.parts.store.plan_attempts(item) else {
+                    report.skip(Why::Store);
+                    return false;
+                };
+                let item_cycle = attempts.ended.max(i64::from(cycle));
+                format!("{KEY_PREFIX}{item}:r{item_cycle}")
+            }
+            _ => format!("resume:{}:{cycle}", hold.origin),
+        };
+        let id = format!("run-resume-{}-{cycle}", hold.origin);
         let run = self.new_run(id, key, &hold.trigger, item);
         match self.parts.store.start_run(&run) {
             Ok(RunStart::Existing(_)) => true,
