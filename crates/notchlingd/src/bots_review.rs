@@ -18,6 +18,7 @@ pub const BOT: &str = "reviewer";
 pub const REVIEW_LABEL: &str = "notchling:review";
 pub const MAX_PER_RUN: usize = 5;
 pub const MAX_ATTEMPTS: u32 = 2;
+pub const MAX_WALLS: u32 = 3;
 pub const REVIEW_DAILY_CAP: u32 = 40;
 const QUOTA_KIND: &str = "review.model";
 pub const TOOL: &str = "agy";
@@ -100,6 +101,10 @@ impl ReviewHeads {
         let count = tally.attempts.entry(key.clone()).or_insert(0);
         *count += 1;
         *count
+    }
+
+    fn tried(&self, key: &Key) -> u32 {
+        self.tally().attempts.get(key).copied().unwrap_or(0)
     }
 
     fn forget(&self, key: &Key) {
@@ -261,6 +266,13 @@ impl Pass<'_> {
                 self.save(pull, &repo, &bytes, Some(&done.findings), Outcome::Reviewed)
             }
             Err(ReviewError::Limit { resets_at }) => Step::Limit { resets_at },
+            Err(ReviewError::ReplyLimit { resets_at }) => {
+                if self.recipe.failed_once(&key) < MAX_WALLS {
+                    Step::Limit { resets_at }
+                } else {
+                    self.give_up(&key, pull, &repo, true)
+                }
+            }
             Err(ReviewError::Cancelled) => Step::Stopped,
             Err(ReviewError::NoPick) => Step::Skipped,
             Err(ReviewError::Unparsable) => self.give_up(&key, pull, &repo, true),
@@ -392,7 +404,16 @@ impl Recipe for ReviewHeads {
             cancel: &cancel,
             repo: repo.clone(),
         };
-        for pull in fresh.iter().take(MAX_PER_RUN) {
+        let mut ordered: Vec<&Pull> = fresh.iter().collect();
+        ordered.sort_by_key(|p| {
+            self.tried(&(
+                project.clone(),
+                repo.full(),
+                p.number,
+                p.head_sha.clone(),
+            ))
+        });
+        for pull in ordered.into_iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {
                 persist(&state, saved.etag.clone());
                 return RecipeOutcome::Failed;

@@ -292,7 +292,7 @@ pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, Review
     match review::parse(&reply) {
         Ok(findings) => Ok(Reviewed { findings, model }),
         Err(review::ParseError::NotJson) if quota::detect(&reply).is_some() => {
-            Err(ReviewError::Limit {
+            Err(ReviewError::ReplyLimit {
                 resets_at: now + DEFAULT_WAIT_MS,
             })
         }

@@ -73,7 +73,7 @@ impl Notices for Told {
             .push((tool.to_string(), day));
     }
 
-    fn limit_reached(&self, tool: &str, resets_at: i64, parked: usize) {
+    fn limit_reached(&self, tool: &str, _day: i64, resets_at: i64, parked: usize) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push((
             tool.to_string(),
             resets_at,
@@ -528,6 +528,39 @@ fn a_limit_hit_parks_notices_once_and_resumes_once() {
     assert_eq!(r.dispatcher.tick().resumed, 0);
     assert!(r.dispatcher.wait_idle(WAIT));
     assert_eq!(first.runs().len(), 2);
+    assert_eq!(r.told.count(), 1);
+}
+
+#[test]
+fn a_wall_that_keeps_coming_back_gives_one_notice_a_day_and_one_run_name() {
+    let recipe = FakeRecipe::on_item(
+        "r1",
+        "w1",
+        vec![
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 11 * HOUR,
+            }),
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 13 * HOUR + 7 * 60_000,
+            }),
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 15 * HOUR + 3 * 60_000,
+            }),
+        ],
+    );
+    let r = rig(Recipes::new().with(recipe.clone()));
+    set_up(&r, &[one_off("t1", "p", "r1", HOUR)]);
+    r.store.insert_item(&item("w1")).expect("item");
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    for at in [12 * HOUR, 14 * HOUR] {
+        r.clock.set(at);
+        assert_eq!(r.dispatcher.tick().resumed, 1);
+        assert!(r.dispatcher.wait_idle(WAIT));
+    }
+    let ids = recipe.runs();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(ids[1].len(), ids[2].len());
     assert_eq!(r.told.count(), 1);
 }
 

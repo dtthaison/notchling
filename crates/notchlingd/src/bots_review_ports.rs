@@ -25,6 +25,7 @@ pub struct Reviewed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewError {
     Limit { resets_at: i64 },
+    ReplyLimit { resets_at: i64 },
     Cancelled,
     NoPick,
     Unparsable,

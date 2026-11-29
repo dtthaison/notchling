@@ -222,7 +222,7 @@ fn an_antigravity_quota_wall_in_the_reply_parks_the_run_for_an_hour_and_saves_no
     let wall = "Individual quota reached. Resets in 134h";
     assert_eq!(
         interpret(&said(wall), "m".into(), 5_000),
-        Err(ReviewError::Limit {
+        Err(ReviewError::ReplyLimit {
             resets_at: 5_000 + DEFAULT_WAIT_MS
         })
     );

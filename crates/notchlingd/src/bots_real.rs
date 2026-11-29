@@ -175,12 +175,9 @@ impl SetupNotices for InboxSetup {
     }
 }
 
-pub fn limit_item(tool: &str, resets_at: i64, created_ms: i64) -> Item {
+pub fn limit_item(tool: &str, day: i64, resets_at: i64, created_ms: i64) -> Item {
     Item {
-        id: format!(
-            "{LIMIT_PREFIX}{tool}:{}",
-            resets_at.div_euclid(crate::bots_dispatch::WINDOW_MS)
-        ),
+        id: format!("{LIMIT_PREFIX}{tool}:{day}"),
         kind: Kind::Notice,
         title: t::inbox::bots_limit_title(&tool_title(tool)),
         detail: t::inbox::bots_limit_detail().to_string(),
@@ -229,9 +226,9 @@ impl Notices for InboxNotices {
         self.inbox.raise(unreadable_item(tool, day, now_ms()), None);
     }
 
-    fn limit_reached(&self, tool: &str, resets_at: i64, _parked: usize) {
+    fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, _parked: usize) {
         self.inbox
-            .raise(limit_item(tool, resets_at, now_ms()), None);
+            .raise(limit_item(tool, day, resets_at, now_ms()), None);
     }
 }
 
