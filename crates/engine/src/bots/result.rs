@@ -176,13 +176,9 @@ impl BotStore {
                 .filter_map(|t| t.id.parse::<u32>().ok())
                 .max()
                 .unwrap_or(0);
-            let mut total = have.len();
-            for (title, status) in &parsed.tasks {
-                if total >= MAX_TASKS {
-                    break;
-                }
+            let room = MAX_TASKS.saturating_sub(have.len());
+            for (title, status) in parsed.tasks.iter().take(room) {
                 next += 1;
-                total += 1;
                 self.add_task(&Task {
                     item: ctx.item.id.clone(),
                     id: next.to_string(),
@@ -193,13 +189,10 @@ impl BotStore {
                 applied.tasks += 1;
             }
         }
-        let mut used = self.agent_note_count(&ctx.item.id)?;
-        for note in &parsed.notes {
-            if used >= AGENT_NOTES_PER_ITEM {
-                break;
-            }
+        let used = self.agent_note_count(&ctx.item.id)?;
+        let room = AGENT_NOTES_PER_ITEM.saturating_sub(used);
+        for note in parsed.notes.iter().take(room as usize) {
             self.add_note(&ctx.item.id, "note", ctx.by, note, ctx.now)?;
-            used += 1;
             applied.notes += 1;
         }
         for one in &parsed.proposals {

@@ -211,10 +211,11 @@ impl BotStore {
         }
         for id in splits {
             let kids = self.children_of(&id)?;
-            if !kids.is_empty() && kids.iter().all(|(_, s)| *s == State::Done) {
-                if self.apply(&id, Event::ChildrenDone, now, None).is_ok() {
-                    out.finished.push(id);
-                }
+            if !kids.is_empty()
+                && kids.iter().all(|(_, s)| *s == State::Done)
+                && self.apply(&id, Event::ChildrenDone, now, None).is_ok()
+            {
+                out.finished.push(id);
             }
         }
         Ok(out)

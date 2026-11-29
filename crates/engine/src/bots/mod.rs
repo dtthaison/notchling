@@ -1,6 +1,7 @@
 pub mod dedupe;
 pub mod issue_form;
 pub mod items;
+pub mod leases;
 pub mod links;
 pub mod machine;
 pub mod model;
@@ -16,6 +17,7 @@ pub mod review;
 pub mod review_state;
 pub mod run_sessions;
 pub mod store;
+pub mod tasks;
 pub mod templates;
 pub mod title_code;
 pub mod trigger;

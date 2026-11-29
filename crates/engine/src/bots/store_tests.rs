@@ -1,5 +1,6 @@
 use super::*;
 use crate::bots::machine::{Ask, Resume};
+use crate::bots::{Task, TaskStatus};
 
 fn trigger(id: &str, share: u32) -> Trigger {
     Trigger {
