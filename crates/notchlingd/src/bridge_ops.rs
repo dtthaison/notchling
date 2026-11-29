@@ -49,6 +49,7 @@ pub struct BridgeOps {
     served: Mutex<crate::cluster_relay::Served>,
     replica: Arc<OnceLock<Replica>>,
     events: Option<Events>,
+    work: Arc<crate::bridge_work::WorkBridge>,
 }
 
 impl BridgeOps {
@@ -62,12 +63,14 @@ impl BridgeOps {
     ) -> BridgeOps {
         let approvals = Arc::new(Approvals::new(room.clone(), setup.approval_wait));
         let cluster = PhoneCluster::none();
+        let work = crate::bridge_work::WorkBridge::new();
         let backend = LiveBackend::new(
             DaemonSources {
                 sessions: sessions.clone(),
                 acting: acting.clone(),
                 approvals: approvals.clone(),
                 inbox,
+                work: work.clone(),
                 every,
                 cluster: cluster.clone(),
                 projects_dir: setup.projects_dir.clone(),
@@ -106,7 +109,12 @@ impl BridgeOps {
                 fingerprint: None,
             }),
             events: None,
+            work,
         }
+    }
+
+    pub fn work(&self) -> &Arc<crate::bridge_work::WorkBridge> {
+        &self.work
     }
 
     pub fn cluster(&self) -> Arc<PhoneCluster> {

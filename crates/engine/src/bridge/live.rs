@@ -81,6 +81,13 @@ pub trait Sources: Send + Sync {
     ) -> Result<InboxOutcome, BridgeFailure> {
         Err(BridgeFailure::not_found("No such inbox item."))
     }
+    fn work(
+        &self,
+        _op: &str,
+        _args: serde_json::Value,
+    ) -> Result<serde_json::Value, BridgeFailure> {
+        Err(BridgeFailure::invalid("This Mac has no bots."))
+    }
     fn follow_remote(&self, _session: &Session) {}
     fn now_ms(&self) -> f64;
 }
@@ -438,6 +445,10 @@ impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
 
     fn inbox_answer(&self, item_id: &str, action: ActionId) -> Result<InboxOutcome, BridgeFailure> {
         self.sources.inbox_answer(item_id, action)
+    }
+
+    fn work(&self, op: &str, args: serde_json::Value) -> Result<serde_json::Value, BridgeFailure> {
+        self.sources.work(op, args)
     }
 }
 

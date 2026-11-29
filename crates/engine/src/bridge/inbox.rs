@@ -19,6 +19,14 @@ pub fn action_from(text: &str) -> Option<ActionId> {
     serde_json::from_value(serde_json::Value::from(text)).ok()
 }
 
+fn open_text(item: &Item, key: &str) -> Option<String> {
+    item.open
+        .as_ref()
+        .and_then(|open| open.get(key))
+        .and_then(serde_json::Value::as_str)
+        .map(String::from)
+}
+
 pub fn wire_item(item: &Item) -> wire::InboxItem {
     let source = &item.source;
     let has_source = source.node.is_some() || source.session.is_some() || source.job.is_some();
@@ -59,6 +67,8 @@ pub fn wire_item(item: &Item) -> wire::InboxItem {
             reason: outcome.reason.clone(),
             at_ms: outcome.at_ms,
         }),
+        work_item: open_text(item, "workItem"),
+        project: open_text(item, "project"),
         place: item.place.as_ref().map(|place| wire::InboxItemPlace {
             machine: place.machine.clone(),
             machine_name: place.machine_name.clone(),
