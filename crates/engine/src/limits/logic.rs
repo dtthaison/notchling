@@ -8,6 +8,7 @@ pub const DEFAULT_SWITCH_AT: i64 = 95;
 pub const FRESH_FOR: f64 = 10.0 * 60.0;
 pub const IN_USE_FRESH_FOR: f64 = 15.0 * 60.0;
 pub const ROOM_BELOW: f64 = 80.0;
+const RESET_TIE: f64 = 3600.0;
 pub const SWITCH_GAP: f64 = 30.0 * 60.0;
 pub const DEFAULT_BLOCK: f64 = 5.0 * 3600.0;
 
@@ -52,7 +53,16 @@ pub struct Candidate {
     pub fetched: f64,
     pub session: Option<f64>,
     pub week: Option<f64>,
+    pub week_resets_at: Option<f64>,
     pub needs_login: bool,
+    pub in_use: bool,
+}
+
+pub(super) enum Refusal {
+    Stale,
+    NeedsLogin,
+    Full,
+    Blocked,
 }
 
 impl Candidate {
@@ -62,7 +72,9 @@ impl Candidate {
             fetched,
             session,
             week,
+            week_resets_at: None,
             needs_login: false,
+            in_use: false,
         }
     }
 
@@ -72,16 +84,12 @@ impl Candidate {
         primary_group: Option<&str>,
         needs_login: bool,
     ) -> Candidate {
-        let bars: Vec<Bar> = report
-            .map(|r| {
-                watched_bars(r, primary_group)
-                    .into_iter()
-                    .map(|(_, b)| b.clone())
-                    .collect()
-            })
+        let bars = report
+            .map(|r| watched_bars(r, primary_group))
             .unwrap_or_default();
         let top = |pick: &dyn Fn(&Bar) -> bool| {
             bars.iter()
+                .map(|(_, b)| *b)
                 .filter(|b| pick(b))
                 .map(|b| b.percent)
                 .fold(None, |best: Option<f64>, p| {
@@ -93,8 +101,39 @@ impl Candidate {
             fetched: report.map_or(f64::NEG_INFINITY, |r| r.fetched),
             session: top(&|b| b.kind != BarKind::Week),
             week: top(&|b| b.kind == BarKind::Week),
+            week_resets_at: bars
+                .iter()
+                .filter(|(_, b)| b.kind == BarKind::Week)
+                .filter_map(|(_, b)| b.resets_at)
+                .min_by(f64::total_cmp),
             needs_login,
+            in_use: false,
         }
+    }
+
+    pub(super) fn refusal(
+        &self,
+        now: f64,
+        threshold: f64,
+        blocked_until: &HashMap<String, f64>,
+    ) -> Option<Refusal> {
+        if self.needs_login {
+            return Some(Refusal::NeedsLogin);
+        }
+        if now - self.fetched > FRESH_FOR || (self.session.is_none() && self.week.is_none()) {
+            return Some(Refusal::Stale);
+        }
+        if !(self.session.unwrap_or(0.0) < threshold && self.week.unwrap_or(0.0) < threshold) {
+            return Some(Refusal::Full);
+        }
+        if self.in_use
+            || !blocked_until
+                .get(&self.id)
+                .is_none_or(|until| *until <= now)
+        {
+            return Some(Refusal::Blocked);
+        }
+        None
     }
 }
 
@@ -106,20 +145,27 @@ pub fn pick_target<'a>(
     all: &'a [Candidate],
     active_id: Option<&str>,
     now: f64,
+    switch_at: i64,
     blocked_until: &HashMap<String, f64>,
 ) -> Option<&'a Candidate> {
-    all.iter()
+    let pick_below = |threshold| {
+        pick_by_reset(all.iter().filter(move |c| {
+            Some(c.id.as_str()) != active_id && c.refusal(now, threshold, blocked_until).is_none()
+        }))
+    };
+    pick_below(ROOM_BELOW).or_else(|| pick_below(switch_at as f64))
+}
+
+fn pick_by_reset<'a>(
+    eligible: impl Iterator<Item = &'a Candidate> + Clone,
+) -> Option<&'a Candidate> {
+    let earliest = eligible
+        .clone()
+        .filter_map(|c| c.week_resets_at)
+        .min_by(f64::total_cmp);
+    eligible
         .filter(|c| {
-            if Some(c.id.as_str()) == active_id
-                || c.needs_login
-                || now - c.fetched > FRESH_FOR
-                || (c.session.is_none() && c.week.is_none())
-                || c.session.unwrap_or(0.0) >= ROOM_BELOW
-                || c.week.unwrap_or(0.0) >= ROOM_BELOW
-            {
-                return false;
-            }
-            blocked_until.get(&c.id).is_none_or(|until| *until <= now)
+            earliest.is_none_or(|reset| c.week_resets_at.is_some_and(|r| r - reset <= RESET_TIE))
         })
         .min_by(|a, b| {
             room_used(a)
@@ -254,7 +300,7 @@ pub fn decide_switch(
     {
         return SwitchDecision::Stay;
     }
-    let Some(target) = pick_target(candidates, active_id, now, blocked_until) else {
+    let Some(target) = pick_target(candidates, active_id, now, switch_at, blocked_until) else {
         return SwitchDecision::NoRoom;
     };
     if can_switch_now() {
@@ -271,7 +317,7 @@ pub fn codex_idle_for_auto_switch(app_running: bool, sessions: usize) -> bool {
 pub fn lane_pool(mut pool: Vec<Candidate>, main_active: Option<&str>) -> Vec<Candidate> {
     for c in &mut pool {
         if Some(c.id.as_str()) == main_active {
-            c.needs_login = true;
+            c.in_use = true;
         }
     }
     pool
