@@ -266,6 +266,10 @@ pub fn hidden_queued(queued: &[String], rows: &[OutboxRow]) -> Option<usize> {
     })
 }
 
+pub fn hidden_by_bubbles(_queued: &[String], _bubbles: &[Bubble]) -> Vec<usize> {
+    Vec::new()
+}
+
 pub fn unbubbled(outgoing: Vec<String>, bubbles: &[Bubble]) -> Vec<String> {
     let mut covered: Vec<String> = bubbles.iter().map(|b| squeeze(&b.text)).collect();
     outgoing
