@@ -48,6 +48,7 @@ pub mod bots_dispatch;
 pub mod bots_loop;
 pub mod bots_ops;
 pub mod bots_plan;
+pub mod bots_plan_card;
 pub mod bots_plan_card_port;
 pub mod bots_plan_notices;
 pub mod bots_plan_session;

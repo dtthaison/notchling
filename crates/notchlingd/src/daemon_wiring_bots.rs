@@ -4,7 +4,8 @@ use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
 use crate::bots_ops::BotsOps;
 use crate::bots_plan::{GitFiles, PlanParts, PlanQueue, PlanRecipe};
-use crate::bots_plan_card_port::NoPlanCards;
+use crate::bots_plan_card::{PlanApply, RealPlanCards};
+use crate::bots_plan_card_port::PlanCards;
 use crate::bots_plan_notices::InboxPlanNotices;
 use crate::bots_plan_session::FenceDir;
 use crate::bots_plan_session_real::ClaudePlanSession;
@@ -19,6 +20,7 @@ use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
+use notchling_engine::consent::PLAN;
 use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
 use notchling_engine::github::{GhCli, GitHub};
@@ -40,7 +42,12 @@ fn hook_command() -> String {
     notchling_engine::install::hook_command(&binary, Os::current())
 }
 
-pub fn recipes(layout: &Layout, wired: &Wired, fences: Arc<FenceDir>) -> Recipes {
+pub fn recipes(
+    layout: &Layout,
+    wired: &Wired,
+    fences: Arc<FenceDir>,
+    cards: Arc<dyn PlanCards>,
+) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -70,7 +77,7 @@ pub fn recipes(layout: &Layout, wired: &Wired, fences: Arc<FenceDir>) -> Recipes
         session: Arc::new(session),
         fences,
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
-        cards: Arc::new(NoPlanCards),
+        cards,
         notices: Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
         files: Arc::new(GitFiles),
         hook_command: hook_command(),
@@ -82,11 +89,24 @@ pub fn recipes(layout: &Layout, wired: &Wired, fences: Arc<FenceDir>) -> Recipes
         .with(Arc::new(plan))
 }
 
+pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCards> {
+    wired.consent.register(
+        PLAN,
+        PlanApply::new(
+            store.clone(),
+            Arc::new(GhCli::gh()),
+            Arc::new(crate::acting_ops::now_ms),
+        ),
+    );
+    Arc::new(RealPlanCards::new(wired.consent.clone()))
+}
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let Ok(store) = BotStore::open(&layout.data_dir) else {
         return ops;
     };
     let store = Arc::new(store);
+    let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
     let made = BotsLoop::for_daemon(
@@ -96,7 +116,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.limits.clone(),
         wired.inbox.clone(),
         events,
-        recipes(layout, wired, fences.clone()),
+        recipes(layout, wired, fences.clone(), plan_cards),
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
     let outputs = Arc::new(OutputStore::new(&layout.data_dir));
