@@ -29,7 +29,7 @@ fn clock_of(word: &str, next: Option<&str>) -> Option<(u32, u32)> {
     Some((hour, minute))
 }
 
-pub fn reset_secs(text: &str, now: i64, offset: fn(f64) -> i64) -> Option<i64> {
+pub fn reset_secs(text: &str, reference: i64, offset: fn(f64) -> i64) -> Option<i64> {
     let lower = text.to_lowercase();
     let at = lower.find("resets ")?;
     let rest = lower[at + "resets ".len()..]
@@ -44,8 +44,8 @@ pub fn reset_secs(text: &str, now: i64, offset: fn(f64) -> i64) -> Option<i64> {
         .iter()
         .enumerate()
         .find_map(|(i, w)| clock_of(w, words.get(i + 1).copied()))?;
-    let local = offset(now as f64);
-    let today = civil_at(now as f64, local);
+    let local = offset(reference as f64);
+    let today = civil_at(reference as f64, local);
     let named = words.iter().enumerate().find_map(|(i, w)| {
         let month = MONTHS.iter().position(|m| w.starts_with(m))? as i64 + 1;
         let day = words.get(i + 1)?.parse::<i64>().ok()?;
@@ -60,7 +60,7 @@ pub fn reset_secs(text: &str, now: i64, offset: fn(f64) -> i64) -> Option<i64> {
     let secs = match named {
         Some((month, day)) => {
             let this = from(today.year, month, day);
-            if this > now {
+            if this >= reference {
                 this
             } else {
                 from(today.year + 1, month, day)
@@ -68,7 +68,7 @@ pub fn reset_secs(text: &str, now: i64, offset: fn(f64) -> i64) -> Option<i64> {
         }
         None => {
             let this = from(today.year, i64::from(today.month), i64::from(today.day));
-            if this > now {
+            if this >= reference {
                 this
             } else {
                 this + 86_400
@@ -112,6 +112,14 @@ mod tests {
         let got = reset_secs(text, NOON, UTC).unwrap();
         assert_eq!((got - 10 * 3_600) % 86_400, 0);
         assert!(got > NOON);
+    }
+
+    #[test]
+    fn rereview_a_reset_at_the_hit_time_does_not_roll_forward() {
+        let midnight = super::days_from_civil(2026, 11, 29) * 86_400;
+        let at = midnight + 17 * 3_600;
+        assert_eq!(reset_secs("resets 5pm", at, UTC), Some(at));
+        assert_eq!(reset_secs("resets Nov 29, 5pm", at, UTC), Some(at));
     }
 
     #[test]

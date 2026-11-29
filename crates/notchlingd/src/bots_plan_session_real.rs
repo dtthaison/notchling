@@ -174,10 +174,13 @@ impl ClaudePlanSession {
     fn limit_at(&self, session: &str) -> Option<i64> {
         let path = self.transcript_of(session)?;
         let hit = limit_hit_in_file(path.to_str()?)?;
-        let now = crate::acting_ops::now_ms() / 1000;
-        let secs =
-            reset_secs(&hit.text, now, local_offset_secs).unwrap_or(now + LIMIT_FALLBACK_SECS);
-        Some(secs.saturating_mul(1000))
+        let now = crate::acting_ops::now_ms();
+        let at = hit.at.map_or(now / 1000, |at| at.floor() as i64);
+        let resets_at = reset_secs(&hit.text, at, local_offset_secs)
+            .map_or(now + LIMIT_FALLBACK_SECS * 1000, |secs| {
+                secs.saturating_mul(1000)
+            });
+        Some(resets_at.max(now))
     }
 
     fn watch_limit(&self, opened: &Opened) -> Result<(), PlanError> {

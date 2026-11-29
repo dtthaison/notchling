@@ -360,7 +360,7 @@ fn a_send_that_never_finds_the_session_or_fails_is_an_error() {
     assert_eq!(port.send(&opened, "b"), Err(PlanError::NoSession));
 }
 
-const LIMIT_LINE: &str = r#"{"type":"assistant","uuid":"u-limit","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2026-11-01T10:00:01.500Z","message":{"content":[{"type":"text","text":"You've hit your session limit · resets 5pm"}]}}"#;
+const LIMIT_LINE: &str = r#"{"type":"assistant","uuid":"u-limit","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2020-11-01T10:00:01.500Z","message":{"content":[{"type":"text","text":"You've hit your session limit · resets 5pm"}]}}"#;
 
 fn put_transcript(s: &Scratch, body: &str) {
     let dir = s.0.join("claude/projects/-work-app");
@@ -377,26 +377,25 @@ fn opened_session() -> Opened {
 }
 
 #[test]
-fn a_usage_limit_in_the_transcript_after_the_brief_is_a_limit_with_a_reset_time() {
+fn rereview_a_usage_reset_already_passed_is_clamped_to_the_time_checked() {
     let s = Scratch::new("limit-send");
     let (launcher, messenger) = parts();
-    put_transcript(
-        &s,
-        &format!("{{\"type\":\"user\",\"message\":{{\"content\":\"go\"}}}}\n{LIMIT_LINE}\n"),
-    );
     let port = session(&s, &launcher, &messenger);
-    let got = port.send(&opened_session(), "the brief");
-    match got {
-        Err(PlanError::Limit { resets_at }) => {
-            let now = crate::acting_ops::now_ms();
-            assert!(
-                resets_at > now && resets_at <= now + 25 * 3_600_000,
-                "{resets_at}"
-            );
-        }
-        other => panic!("{other:?}"),
+    for line in [
+        LIMIT_LINE.to_string(),
+        LIMIT_LINE.replace("5pm", "Nov 2, 5pm"),
+    ] {
+        put_transcript(&s, &format!("{line}\n"));
+        let before = crate::acting_ops::now_ms();
+        let Err(PlanError::Limit { resets_at }) = port.send(&opened_session(), "the brief") else {
+            panic!("expected a limit hit");
+        };
+        assert!(
+            (before..=crate::acting_ops::now_ms()).contains(&resets_at),
+            "{resets_at}"
+        );
     }
-    assert_eq!(messenger.sent.lock().unwrap().len(), 1);
+    assert_eq!(messenger.sent.lock().unwrap().len(), 2);
     assert!(port.limit_hit(&opened_session()).is_some());
 }
 
