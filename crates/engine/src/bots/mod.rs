@@ -2,6 +2,7 @@ pub mod machine;
 pub mod model;
 pub mod notes;
 pub mod outputs;
+pub mod preflight;
 pub mod review;
 pub mod review_state;
 pub mod run_sessions;
@@ -9,6 +10,8 @@ pub mod store;
 pub mod templates;
 pub mod trigger;
 
+#[cfg(test)]
+mod preflight_tests;
 #[cfg(test)]
 mod review_tests;
 

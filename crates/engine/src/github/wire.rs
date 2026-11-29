@@ -1,4 +1,7 @@
-use super::model::{CheckSummary, Diff, Issue, Pull, PullFile, MAX_DIFF, MAX_FAILING, NAME_CUT};
+use super::model::{
+    CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage, MAX_DIFF,
+    MAX_FAILING, NAME_CUT,
+};
 use super::types::{hash_text, Error, Untrusted};
 use serde::Deserialize;
 
@@ -122,6 +125,7 @@ fn issue(raw: RawIssue) -> Issue {
     let body = raw.body.unwrap_or_default();
     Issue {
         number: raw.number,
+        is_pull_request: raw.pull_request.is_some(),
         state: cut(&raw.state, 20),
         author: author(raw.user),
         labels: labels(raw.labels),
@@ -205,4 +209,77 @@ pub fn checks(text: &str) -> Result<CheckSummary, Error> {
         }
     }
     Ok(summary)
+}
+
+pub fn timestamp(text: &str) -> Result<u64, Error> {
+    let shaped = text.len() == 20 && text.ends_with('Z');
+    let ms = shaped
+        .then(|| crate::sessions::iso::parse_iso_ms(text))
+        .flatten()
+        .ok_or(Error::Unreadable("a timestamp"))?;
+    u64::try_from(ms / 1000).map_err(|_| Error::Unreadable("a timestamp"))
+}
+
+fn field<'a>(value: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    value.as_object()?.get(name)
+}
+
+fn text_of(value: Option<&serde_json::Value>, max: usize) -> Option<String> {
+    value?.as_str().map(|s| cut(s, max))
+}
+
+pub fn timeline(text: &str) -> Result<TimelinePage, Error> {
+    let raw: Vec<serde_json::Value> = json(text)?;
+    let events = raw
+        .iter()
+        .filter(|e| e.is_object())
+        .map(|e| TimelineEvent {
+            event: text_of(field(e, "event"), 50).unwrap_or_default(),
+            label: text_of(field(e, "label").and_then(|l| field(l, "name")), LABEL_MAX),
+            actor: text_of(field(e, "actor").and_then(|a| field(a, "login")), 100),
+            created_at: text_of(field(e, "created_at"), 40),
+        })
+        .collect();
+    Ok(TimelinePage {
+        count: raw.len(),
+        events,
+    })
+}
+
+pub fn edits(text: &str) -> Result<EditHistory, Error> {
+    let bad = Error::Unreadable("the edit history");
+    let out: serde_json::Value = json(text)?;
+    let refused = match field(&out, "errors") {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Array(a)) => !a.is_empty(),
+        Some(_) => true,
+    };
+    if refused {
+        return Err(bad);
+    }
+    let node = field(&out, "data")
+        .and_then(|d| field(d, "repository"))
+        .and_then(|r| field(r, "issue"))
+        .ok_or_else(|| bad.clone())?;
+    let connection = field(node, "userContentEdits").ok_or_else(|| bad.clone())?;
+    let last = match field(node, "lastEditedAt").ok_or_else(|| bad.clone())? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => Some(timestamp(s)?),
+        _ => return Err(bad),
+    };
+    let nodes = field(connection, "nodes")
+        .and_then(|n| n.as_array())
+        .ok_or_else(|| bad.clone())?;
+    let times = nodes
+        .iter()
+        .map(|n| match field(n, "editedAt").and_then(|t| t.as_str()) {
+            Some(t) => timestamp(t),
+            None => Err(bad.clone()),
+        })
+        .collect::<Result<Vec<u64>, Error>>()?;
+    let more = field(connection, "pageInfo")
+        .and_then(|p| field(p, "hasNextPage"))
+        .and_then(|m| m.as_bool())
+        .ok_or(bad)?;
+    Ok(EditHistory { last, times, more })
 }

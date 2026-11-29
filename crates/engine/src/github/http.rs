@@ -85,8 +85,38 @@ impl Response {
     }
 }
 
+pub const ISSUE_EDITS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){lastEditedAt userContentEdits(first:100){nodes{editedAt deletedAt}pageInfo{hasNextPage}}}}}";
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct GraphQl {
+    pub query: &'static str,
+    pub owner: String,
+    pub name: String,
+    pub number: u64,
+}
+
+impl GraphQl {
+    pub fn issue_edits(owner: &str, name: &str, number: u64) -> GraphQl {
+        GraphQl {
+            query: ISSUE_EDITS_QUERY,
+            owner: owner.into(),
+            name: name.into(),
+            number,
+        }
+    }
+
+    pub fn read_only(&self) -> bool {
+        let lower = self.query.to_ascii_lowercase();
+        self.query == ISSUE_EDITS_QUERY
+            && lower.starts_with("query")
+            && !lower.contains("mutation")
+            && !lower.contains("subscription")
+    }
+}
+
 pub trait Transport: Send + Sync {
     fn get(&self, request: &Request) -> Result<Response, Error>;
+    fn graphql(&self, request: &GraphQl) -> Result<Response, Error>;
 }
 
 fn split_head(text: &str) -> (&str, &str) {

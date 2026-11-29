@@ -12,12 +12,15 @@ mod wire;
 pub use api::{Api, GitHub};
 pub use cli::{GhCli, GhTransport, GH_NOT_FOUND, GH_SIGNED_OUT};
 pub use fake::{FakeGitHub, FakeTransport};
-pub use http::{Request, Response, Transport};
-pub use model::{CheckSummary, Diff, Issue, Pull, PullFile};
+pub use http::{GraphQl, Request, Response, Transport, ISSUE_EDITS_QUERY};
+pub use model::{
+    CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelineEvent, TimelinePage,
+};
 pub use poll::PollState;
 pub use rate::{Backoff, RateLimit};
 pub use scrub::scrub;
 pub use types::{Error, Etag, Page, Repo, Untrusted};
+pub use wire::timestamp;
 
 #[cfg(test)]
 mod tests_api;
