@@ -1,0 +1,22 @@
+{
+ "hasMore": false,
+ "next": null,
+ "outputs": [
+  {
+   "bot": "planner",
+   "createdMs": 5,
+   "id": "o-1",
+   "item": "w-6a287e3e33c2",
+   "kind": "report",
+   "masked": 0,
+   "mime": "text/markdown",
+   "pinned": false,
+   "project": "acme/app",
+   "removed": false,
+   "removedMs": null,
+   "run": "run-1",
+   "size": 5,
+   "trust": "bot"
+  }
+ ]
+}

@@ -5,7 +5,7 @@ use notchling_locale as t;
 use super::items::RowAction;
 use super::room::{
     can_send, form_url, outputs_request, room_request, steer_key, steer_request, Room, RoomState,
-    PAGE,
+    EVENTS_MAX, PAGE,
 };
 use super::view::BotsView;
 
@@ -31,7 +31,7 @@ impl BotsView {
 
     pub(super) fn room_more(&mut self, cx: &mut Context<Self>) {
         if let Some(room) = self.room.as_mut() {
-            room.limit += PAGE;
+            room.limit = (room.limit + PAGE).min(EVENTS_MAX);
         }
         self.refresh_room(cx);
     }

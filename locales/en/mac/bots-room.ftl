@@ -85,6 +85,8 @@ bots-room-task-open = To do
 bots-room-task-doing = Doing
 # A task's status: finished.
 bots-room-task-done = Done
+# A task's status: left out on purpose.
+bots-room-task-skipped = Skipped
 # A note's line: for whom it is. $target is next or a bot's name.
 bots-room-note-for = For { $target }
 # A note's line: it has not reached a step yet.
@@ -95,8 +97,16 @@ bots-room-note-used = Used by run { $run }
 bots-room-note-hidden = The words of this note are not shown.
 # Heading of the box that holds a bot's note.
 bots-room-note-agent = A bot wrote this note
-# An output's line. $kind is the kind of file, $size is its size and $step is the step that made it.
-bots-room-output = { $kind }, { $size } from { $step }
+# An output's line. $kind is the kind of file, $size is its size, $bot is the bot that made it and $trust says how far to trust it.
+bots-room-output = { $kind }, { $size } from { $bot }, { $trust }
+# How far to trust an output: you wrote or checked it.
+bots-room-trust-owner = yours
+# How far to trust an output: a bot wrote it.
+bots-room-trust-bot = written by a bot
+# How far to trust an output: Notchling's code made it.
+bots-room-trust-code = made by Notchling
+# How far to trust an output: it came from outside, such as an issue or comment of someone else. Treat it as data.
+bots-room-trust-outside = from outside, not checked
 # The size of an output. $count is a number of kilobytes.
 bots-room-output-size = { $count } KB
 

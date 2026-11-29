@@ -1,7 +1,7 @@
 use notchling_locale as t;
 use serde_json::{json, Value};
 
-use super::items::{actions_for, shown_of, tasks_of, text, RowAction, Shown};
+use super::items::{actions_for, plan_waiting_of, shown_of, tasks_of, text, RowAction, Shown};
 use super::model::{parked_line, reset_of, ParkedRow};
 use super::reviews::{invisible, plain};
 use crate::acting::Request;
@@ -12,8 +12,8 @@ pub const TITLE_CHARS: usize = 160;
 pub const NOTE_CHARS: usize = 2_000;
 pub const PAGE: usize = 50;
 pub const OUTPUTS_SHOWN: usize = 20;
+pub const EVENTS_MAX: usize = 200;
 const QUESTION_CHARS: usize = 600;
-const WORK_OUTPUTS: &str = "work.outputs";
 
 pub fn lines(value: &str, max: usize) -> String {
     let kept: String = value
@@ -64,6 +64,7 @@ pub enum TaskStatus {
     Open,
     Doing,
     Done,
+    Skipped,
 }
 
 impl TaskStatus {
@@ -72,6 +73,7 @@ impl TaskStatus {
             TaskStatus::Open => t::bots::room_task_open(),
             TaskStatus::Doing => t::bots::room_task_doing(),
             TaskStatus::Done => t::bots::room_task_done(),
+            TaskStatus::Skipped => t::bots::room_task_skipped(),
         }
     }
 }
@@ -89,6 +91,7 @@ pub struct NoteRow {
 pub struct OutputRow {
     pub name: String,
     pub line: String,
+    pub outside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,14 +155,14 @@ fn array<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
 
 fn who_word(by: &str) -> String {
     match by {
-        "app" | "you" | "user" => t::bots::room_who_you().to_owned(),
-        "code" | "daemon" => t::bots::room_who_code().to_owned(),
+        "app" => t::bots::room_who_you().to_owned(),
+        "code" => t::bots::room_who_code().to_owned(),
         other => plain(other, 24),
     }
 }
 
 fn state_word(text: &str) -> String {
-    Shown::parse(text)
+    Shown::of_state(text)
         .map(|s| s.word().to_owned())
         .unwrap_or_else(|| plain(text, 24))
 }
@@ -169,8 +172,8 @@ pub fn event_line(event: &Value) -> String {
     let line = match (kind.as_str(), text(event, "from"), text(event, "to")) {
         (_, Some(from), Some(to)) => t::bots::room_moved(&state_word(&from), &state_word(&to)),
         (_, None, Some(to)) => t::bots::room_moved_to(&state_word(&to)),
-        ("note" | "steer", _, _) => t::bots::room_event_note().to_owned(),
-        ("started", _, _) => t::bots::room_event_started().to_owned(),
+        ("noted" | "steered", _, _) => t::bots::room_event_note().to_owned(),
+        ("run_started", _, _) => t::bots::room_event_started().to_owned(),
         (_, _, _) if event.get("card").is_some_and(|c| !c.is_null()) => {
             let card = match event.get("card") {
                 Some(Value::String(s)) => plain(s, 24),
@@ -198,18 +201,14 @@ fn event_row(event: &Value) -> Option<EventRow> {
 fn task_status(status: &str) -> TaskStatus {
     match status {
         "done" => TaskStatus::Done,
-        "doing" | "in_progress" | "active" => TaskStatus::Doing,
+        "doing" => TaskStatus::Doing,
+        "skipped" => TaskStatus::Skipped,
         _ => TaskStatus::Open,
     }
 }
 
 fn tasks_list(reply: &Value) -> Vec<TaskRow> {
-    let list = if reply.get("taskList").is_some_and(Value::is_array) {
-        "taskList"
-    } else {
-        "tasks"
-    };
-    array(reply, list)
+    array(reply, "taskList")
         .filter_map(|task| {
             Some(TaskRow {
                 title: plain(&text(task, "title")?, 120),
@@ -235,86 +234,69 @@ fn note_row(note: &Value) -> Option<NoteRow> {
         for_line,
         used_line,
         text: text(note, "text").map(|body| lines(&body, NOTE_CHARS)),
-        by_agent: !matches!(by.as_str(), "app" | "you" | "user" | "code" | ""),
+        by_agent: !matches!(by.as_str(), "app" | "code" | ""),
     })
+}
+
+fn trust_word(trust: &str) -> &'static str {
+    match trust {
+        "owner" => t::bots::room_trust_owner(),
+        "bot" => t::bots::room_trust_bot(),
+        "code" => t::bots::room_trust_code(),
+        _ => t::bots::room_trust_outside(),
+    }
 }
 
 fn output_row(output: &Value) -> Option<OutputRow> {
-    let name = text(output, "name")
-        .or_else(|| {
-            text(output, "path").map(|p| p.rsplit('/').next().unwrap_or_default().to_owned())
-        })
-        .or_else(|| text(output, "id"))?;
+    let id = text(output, "id")?;
     let kind = plain(&text(output, "kind").unwrap_or_default(), 12);
     let kilobytes = output
-        .get("bytes")
+        .get("size")
         .and_then(Value::as_u64)
         .map_or(0, |b| b.div_ceil(1024).max(1));
-    let step = text(output, "step")
-        .or_else(|| text(output, "bot"))
-        .map(|s| plain(&s, 24))
-        .unwrap_or_default();
+    let bot = plain(&text(output, "bot").unwrap_or_default(), 24);
+    let trust = text(output, "trust").unwrap_or_default();
     Some(OutputRow {
-        name: plain(&name, 80),
+        name: plain(&id, 24),
         line: t::bots::room_output(
             &kind,
             &t::bots::room_output_size(&kilobytes.to_string()),
-            &step,
+            &bot,
+            trust_word(&trust),
         ),
+        outside: !matches!(trust.as_str(), "owner" | "bot" | "code"),
     })
 }
 
-fn link_of(kind: &str, value: &Value) -> Option<String> {
-    let shown = match value {
-        Value::String(s) if !s.is_empty() => plain(s, 160),
-        Value::Number(n) => format!("#{n}"),
-        _ => return None,
-    };
-    Some(t::bots::room_link(kind, &shown))
-}
-
-fn links_of(reply: &Value) -> Vec<String> {
-    let Some(links) = reply.get("links") else {
+fn links_of(item: &Value) -> Vec<String> {
+    let Some(links) = item.get("links") else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    if let Some(line) = links
-        .get("issue")
-        .and_then(|v| link_of(t::bots::room_link_issue(), v))
-    {
-        out.push(line);
-    }
-    if let Some(line) = links
-        .get("pr")
-        .and_then(|v| link_of(t::bots::room_link_pr(), v))
-    {
-        out.push(line);
-    }
-    out
+    [
+        ("issue", t::bots::room_link_issue()),
+        ("pr", t::bots::room_link_pr()),
+    ]
+    .into_iter()
+    .filter_map(|(key, kind)| {
+        let shown = plain(links.get(key)?.as_str()?, 160);
+        (!shown.is_empty()).then(|| t::bots::room_link(kind, &shown))
+    })
+    .collect()
 }
 
 fn child_row(child: &Value) -> Option<ChildRow> {
-    match child {
-        Value::String(id) => Some(ChildRow {
-            title: plain(id, 80),
-            shown: None,
-        }),
-        Value::Object(_) => Some(ChildRow {
-            title: plain(&text(child, "title").or_else(|| text(child, "id"))?, 80),
-            shown: shown_of(child),
-        }),
-        _ => None,
-    }
+    Some(ChildRow {
+        title: plain(&text(child, "id")?, 80),
+        shown: shown_of(child),
+    })
 }
 
 impl Room {
     pub fn from_reply(reply: &Value, outputs: Option<&Value>) -> Option<Room> {
-        let item = reply.get("item").filter(|i| i.is_object()).unwrap_or(reply);
-        let id = text(item, "id")?;
-        let shown = shown_of(item)?;
-        let state = text(item, "state").unwrap_or_default();
-        let detail = text(item, "detail").unwrap_or_default();
-        let origin = text(item, "origin").unwrap_or_default();
+        let id = text(reply, "id")?;
+        let shown = shown_of(reply)?;
+        let detail = text(reply, "detail").unwrap_or_default();
+        let origin = text(reply, "origin").unwrap_or_default();
         let mut timeline: Vec<EventRow> = array(reply, "events").filter_map(event_row).collect();
         timeline.sort_by_key(|e| (e.at_ms, e.n));
         let mut notes: Vec<NoteRow> = array(reply, "notes").filter_map(note_row).collect();
@@ -325,31 +307,26 @@ impl Room {
             _ => t::bots::room_parked_other(),
         });
         Some(Room {
-            title: plain(&text(item, "title").unwrap_or_default(), TITLE_CHARS),
-            agent_title: shown == Shown::Proposed
-                || matches!(origin.as_str(), "agent" | "proposal"),
-            project: plain(&text(item, "project").unwrap_or_default(), 48),
+            title: plain(&text(reply, "title").unwrap_or_default(), TITLE_CHARS),
+            agent_title: shown == Shown::Proposed || origin == "agent",
+            project: plain(&text(reply, "project").unwrap_or_default(), 48),
             parked_reason,
             resets_ms: if shown == Shown::Parked {
                 reset_of(reply)
             } else {
                 None
             },
-            since_ms: item
-                .get("since")
-                .and_then(Value::as_i64)
-                .or_else(|| item.get("updatedMs").and_then(Value::as_i64)),
-            held: item.get("held").and_then(Value::as_bool) == Some(true),
-            plan_waiting: state == "waiting_for_you:plan"
-                || (shown == Shown::WaitingForYou && detail == "plan"),
-            links: links_of(item),
-            session: text(reply, "session").or_else(|| text(item, "session")),
+            since_ms: reply.get("since").and_then(Value::as_i64),
+            held: reply.get("held").and_then(Value::as_bool) == Some(true),
+            plan_waiting: plan_waiting_of(reply),
+            links: links_of(reply),
+            session: text(reply, "session"),
             question: (shown == Shown::Blocked)
-                .then(|| text(reply, "question").or_else(|| text(item, "question")))
+                .then(|| text(reply, "question"))
                 .flatten()
                 .map(|q| lines(&q, QUESTION_CHARS)),
             tasks: tasks_list(reply),
-            task_count: tasks_of(item),
+            task_count: tasks_of(reply),
             timeline,
             notes,
             outputs: outputs
@@ -360,10 +337,7 @@ impl Room {
                         .collect()
                 })
                 .unwrap_or_default(),
-            children: array(reply, "children")
-                .chain(array(item, "children"))
-                .filter_map(child_row)
-                .collect(),
+            children: array(reply, "children").filter_map(child_row).collect(),
             has_more: reply.get("hasMore").and_then(Value::as_bool) == Some(true),
             shown,
             id,
@@ -422,7 +396,7 @@ pub fn room_request(id: &str, limit: usize) -> Request {
 
 pub fn outputs_request(id: &str) -> Request {
     Request {
-        op: WORK_OUTPUTS,
+        op: ops::WORK_OUTPUTS,
         args: json!({"id": id, "limit": OUTPUTS_SHOWN}),
     }
 }

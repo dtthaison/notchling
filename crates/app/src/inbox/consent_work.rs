@@ -145,12 +145,8 @@ fn plan_lines(change: &Value) -> Vec<String> {
     out
 }
 
-fn priority(change: &Value, key: &str) -> Option<String> {
-    match change.get(key)? {
-        Value::Number(n) => Some(n.to_string()),
-        Value::String(s) => Some(plain(s, 12)).filter(|s| !s.is_empty()),
-        _ => None,
-    }
+fn applied<'a>(change: &'a Value, key: &str) -> Option<&'a Value> {
+    change.get("apply")?.get("args")?.get(key)
 }
 
 pub fn lines(view: &Value) -> Vec<String> {
@@ -168,25 +164,28 @@ pub fn lines(view: &Value) -> Vec<String> {
         "work_reject" => out.push(t::consent::work_reject(&project)),
         "work_retry" => out.push(t::consent::work_retry(&project)),
         "work_priority" => {
-            if let Some(to) = priority(change, "to") {
-                out.push(match priority(change, "from") {
-                    Some(from) => t::consent::work_priority(&project, &from, &to),
-                    None => t::consent::work_priority_to(&project, &to),
-                });
+            if let Some(to) = applied(change, "priority")
+                .and_then(Value::as_str)
+                .map(|p| plain(p, 12))
+                .filter(|p| !p.is_empty())
+            {
+                out.push(t::consent::work_priority_to(&project, &to));
             }
         }
         "work_steer" => {
-            let target = word(change, "for", 24).unwrap_or_else(|| "next".to_owned());
+            let target = applied(change, "for")
+                .and_then(Value::as_str)
+                .map(|f| plain(f, 24))
+                .filter(|f| !f.is_empty())
+                .unwrap_or_else(|| "next".to_owned());
             out.push(t::consent::work_steer(&target, &project));
         }
         "output_change" => {
-            out.push(t::consent::work_output_remove(&project));
-            let output = change.get("output").unwrap_or(&Value::Null);
-            let kilobytes = output
-                .get("bytes")
+            let kilobytes = change
+                .get("size")
                 .and_then(Value::as_u64)
                 .map(|b| b.div_ceil(1024).max(1).to_string());
-            if let (Some(kind), Some(kilobytes)) = (word(output, "kind", 12), kilobytes) {
+            if let (Some(kind), Some(kilobytes)) = (word(change, "kind", 12), kilobytes) {
                 out.push(t::consent::work_output_detail(&kind, &kilobytes));
             }
         }
@@ -247,10 +246,6 @@ pub fn words(view: &Value) -> Option<Untrusted> {
         "work_steer" => (
             t::consent::work_note_label(),
             text_lines(change.get("text")?.as_str()?, NOTE_CHARS),
-        ),
-        "output_change" => (
-            t::consent::work_output_label(),
-            word(change.get("output")?, "name", PATH_CHARS)?,
         ),
         _ => return None,
     };

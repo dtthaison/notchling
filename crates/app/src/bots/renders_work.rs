@@ -64,8 +64,9 @@ pub fn page(name: &str) -> Option<Page> {
 
 fn item(id: &str, project: &str, title: &str, shown: &str, ago_ms: i64, number: u64) -> Value {
     json!({"id": id, "project": project, "title": title, "state": shown, "shown": shown,
-           "since": NOW_MS - ago_ms, "priority": 0, "origin": "issue",
-           "links": {"issue": format!("https://github.com/acme/{project}/issues/{number}")},
+           "since": NOW_MS - ago_ms, "priority": "normal", "origin": "app",
+           "owner": null, "detail": null, "held": false,
+           "links": {"issue": format!("acme/{project}#{number}")},
            "tasks": {"done": 0, "total": 0}})
 }
 
@@ -78,7 +79,7 @@ pub fn work_list() -> Value {
         2 * HOUR,
         412,
     );
-    building["step"] = json!({"bot": "builder"});
+    building["owner"] = json!("builder");
     building["tasks"] = json!({"done": 3, "total": 5});
     let mut planning = item(
         "w4",
@@ -88,7 +89,7 @@ pub fn work_list() -> Value {
         20 * MINUTE,
         418,
     );
-    planning["step"] = json!({"bot": "planner"});
+    planning["owner"] = json!("planner");
     let mut review = item(
         "w5",
         "docs",
@@ -97,7 +98,7 @@ pub fn work_list() -> Value {
         3 * HOUR,
         77,
     );
-    review["step"] = json!({"bot": "reviewer"});
+    review["owner"] = json!("reviewer");
     review["tasks"] = json!({"done": 2, "total": 2});
     let mut plan = item(
         "w1",
@@ -108,7 +109,6 @@ pub fn work_list() -> Value {
         401,
     );
     plan["state"] = json!("waiting_for_you:plan");
-    plan["detail"] = json!("plan");
     let mut blocked = item(
         "w2",
         "notchling",
@@ -167,48 +167,61 @@ pub fn proposed_list() -> Value {
 pub fn room_get() -> Value {
     json!({
         "id": "w3", "project": "notchling", "title": "Add the Bots room", "state": "building",
-        "shown": "building", "since": NOW_MS - 2 * HOUR, "origin": "issue", "priority": 0,
-        "links": {"issue": "https://github.com/acme/notchling/issues/412"},
-        "step": {"bot": "builder"}, "session": "claude:0b1c2d3e4f5a",
-        "tasks": {"done": 3, "total": 5}, "hasMore": true,
+        "shown": "building", "since": NOW_MS - 2 * HOUR, "origin": "app", "priority": "normal",
+        "held": false, "detail": null, "owner": null, "parent": null,
+        "links": {"issue": "acme/notchling#412"},
+        "step": "Add the reply box", "session": "claude:0b1c2d3e4f5a",
+        "tasks": {"done": 3, "total": 5}, "hasMore": true, "children": [],
         "taskList": [
-            {"n": 1, "title": "Read the board code", "status": "done"},
-            {"n": 2, "title": "Draw the timeline", "status": "done"},
-            {"n": 3, "title": "Draw the notes", "status": "done"},
-            {"n": 4, "title": "Add the reply box", "status": "doing"},
-            {"n": 5, "title": "Write the render fixtures", "status": "open"}],
+            {"n": "1", "title": "Read the board code", "status": "done"},
+            {"n": "2", "title": "Draw the timeline", "status": "done"},
+            {"n": "3", "title": "Draw the notes", "status": "done"},
+            {"n": "4", "title": "Add the reply box", "status": "doing"},
+            {"n": "5", "title": "Write the render fixtures", "status": "todo"}],
         "events": [
-            {"n": 3, "atMs": NOW_MS - HOUR, "kind": "started", "by": "builder", "run": "r2"},
+            {"n": 3, "atMs": NOW_MS - HOUR, "kind": "run_started", "by": "builder", "run": "r2",
+             "card": null, "from": null, "to": null, "count": null},
             {"n": 1, "atMs": NOW_MS - 3 * HOUR, "kind": "transitioned", "from": "planning",
-             "to": "waiting_for_you:plan", "by": "planner"},
+             "to": "waiting_for_you:plan", "by": "planner", "card": null, "run": null, "count": null},
             {"n": 2, "atMs": NOW_MS - 2 * HOUR, "kind": "transitioned",
-             "from": "waiting_for_you:plan", "to": "building", "by": "app", "card": "c20"},
-            {"n": 4, "atMs": NOW_MS - 20 * MINUTE, "kind": "note", "by": "app"}],
+             "from": "waiting_for_you:plan", "to": "building", "by": "app", "card": "c20",
+             "run": null, "count": null},
+            {"n": 4, "atMs": NOW_MS - 20 * MINUTE, "kind": "steered", "by": "app", "card": null,
+             "from": null, "to": null, "run": null, "count": 3}],
         "notes": [
             {"n": 1, "kind": "steer", "by": "app", "atMs": NOW_MS - 50 * MINUTE,
-             "text": "Keep the reply box small.", "for": "next", "usedBy": "r2"},
+             "text": "Keep the reply box small.", "for": null, "usedBy": "r2"},
             {"n": 2, "kind": "note", "by": "builder", "atMs": NOW_MS - 30 * MINUTE,
-             "text": "The room reuses the board's header.\u{202e}", "for": "next"},
+             "text": "The room reuses the board's header.\u{202e}", "for": null, "usedBy": null},
             {"n": 3, "kind": "steer", "by": "app", "atMs": NOW_MS - 10 * MINUTE,
-             "text": "Show the outputs last.", "for": "builder"}]
+             "text": "Show the outputs last.", "for": "builder", "usedBy": null}]
     })
 }
 
 pub fn room_outputs() -> Value {
     json!({"outputs": [
-        {"id": "o-12", "kind": "markdown", "name": "plan.md", "bytes": 2400, "run": "r1", "step": "planner"},
-        {"id": "o-13", "kind": "log", "name": "build.log", "bytes": 40960, "run": "r2", "step": "builder"}]})
+        {"id": "o-12", "kind": "report", "mime": "text/markdown", "size": 2400, "run": "r1",
+         "item": "w3", "bot": "planner", "project": "notchling", "trust": "bot", "pinned": false,
+         "masked": 0, "createdMs": NOW_MS - 3 * HOUR, "removed": false, "removedMs": null},
+        {"id": "o-13", "kind": "log", "mime": "text/plain", "size": 40960, "run": "r2",
+         "item": "w3", "bot": "builder", "project": "notchling", "trust": "outside",
+         "pinned": false, "masked": 0, "createdMs": NOW_MS - HOUR, "removed": false,
+         "removedMs": null}],
+        "hasMore": false, "next": null})
 }
 
 pub fn blocked_get() -> Value {
     json!({
         "id": "w2", "project": "notchling", "title": "Retry loop never ends", "state": "blocked:building",
-        "shown": "blocked", "detail": "question", "since": NOW_MS - DAY, "origin": "issue",
-        "links": {"issue": "https://github.com/acme/notchling/issues/403"},
+        "shown": "blocked", "detail": "question", "since": NOW_MS - DAY, "origin": "app",
+        "priority": "normal", "held": false, "owner": null,
+        "links": {"issue": "acme/notchling#403"},
         "question": "Should the retry stop after 3 tries, or keep going until the daemon is back?",
-        "tasks": {"done": 1, "total": 3},
+        "choices": null,
+        "tasks": {"done": 1, "total": 3}, "taskList": [], "children": [], "hasMore": false,
         "events": [{"n": 1, "atMs": NOW_MS - DAY, "kind": "transitioned", "from": "building",
-                    "to": "blocked:building", "by": "builder"}],
+                    "to": "blocked:building", "by": "builder", "card": null, "run": null,
+                    "count": null}],
         "notes": []
     })
 }
@@ -216,10 +229,13 @@ pub fn blocked_get() -> Value {
 pub fn parked_get() -> Value {
     json!({
         "id": "w6", "project": "website", "title": "Update the pricing page", "state": "parked:building",
-        "shown": "parked", "detail": "limit", "since": NOW_MS - 4 * HOUR, "origin": "issue",
-        "links": {"issue": "https://github.com/acme/website/issues/90"},
+        "shown": "parked", "detail": "limit", "since": NOW_MS - 4 * HOUR, "origin": "app",
+        "priority": "normal", "held": false, "owner": null,
+        "links": {"issue": "acme/website#90"},
+        "tasks": {"done": 0, "total": 0}, "taskList": [], "children": [], "hasMore": false,
         "events": [{"n": 1, "atMs": NOW_MS - 4 * HOUR, "kind": "transitioned", "from": "building",
-                    "to": "parked:building", "count": NOW_MS + 2 * HOUR + 5 * MINUTE}],
+                    "to": "parked:building", "by": "code", "card": null, "run": null,
+                    "count": NOW_MS + 2 * HOUR + 5 * MINUTE}],
         "notes": []
     })
 }

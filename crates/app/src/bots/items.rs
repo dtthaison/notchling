@@ -39,12 +39,11 @@ impl Shown {
     ];
 
     pub fn parse(text: &str) -> Option<Shown> {
-        let head = text.split(':').next().unwrap_or(text);
-        Some(match head {
+        Some(match text {
             "waiting_for_you" => Shown::WaitingForYou,
-            "blocked" | "stuck" => Shown::Blocked,
+            "blocked" => Shown::Blocked,
             "review" => Shown::Review,
-            "building" | "split" => Shown::Building,
+            "building" => Shown::Building,
             "planning" => Shown::Planning,
             "queued" => Shown::Queued,
             "parked" => Shown::Parked,
@@ -52,6 +51,15 @@ impl Shown {
             "done" => Shown::Done,
             "closed" => Shown::Closed,
             _ => return None,
+        })
+    }
+
+    pub fn of_state(text: &str) -> Option<Shown> {
+        let head = text.split(':').next().unwrap_or(text);
+        Shown::parse(match head {
+            "stuck" => "blocked",
+            "split" => "building",
+            other => other,
         })
     }
 
@@ -231,16 +239,7 @@ pub fn text(value: &Value, key: &str) -> Option<String> {
 }
 
 pub fn issue_number(links: &Value) -> Option<u64> {
-    let issue = links.get("issue")?;
-    match issue {
-        Value::Number(n) => n.as_u64(),
-        Value::String(s) => trailing_number(s),
-        Value::Object(_) => issue
-            .get("number")
-            .and_then(Value::as_u64)
-            .or_else(|| text(issue, "url").and_then(|u| trailing_number(&u))),
-        _ => None,
-    }
+    trailing_number(links.get("issue")?.as_str()?)
 }
 
 fn trailing_number(text: &str) -> Option<u64> {
@@ -257,18 +256,24 @@ fn trailing_number(text: &str) -> Option<u64> {
 }
 
 pub fn shown_of(item: &Value) -> Option<Shown> {
-    text(item, "shown")
-        .and_then(|s| Shown::parse(&s))
-        .or_else(|| text(item, "state").and_then(|s| Shown::parse(&s)))
+    Shown::parse(&text(item, "shown")?)
 }
 
 fn bot_of(item: &Value) -> Option<String> {
-    let step = item.get("step");
-    step.and_then(|s| text(s, "bot").or_else(|| s.as_str().map(str::to_owned)))
-        .or_else(|| text(item, "bot"))
-        .or_else(|| text(item, "owner"))
-        .map(|bot| plain(&bot, 24))
-        .filter(|bot| !bot.is_empty())
+    let bot = plain(&text(item, "owner")?, 24);
+    (!bot.is_empty()).then_some(bot)
+}
+
+pub fn priority_rank(item: &Value) -> i64 {
+    match item.get("priority").and_then(Value::as_str) {
+        Some("high") => 2,
+        Some("low") => 0,
+        _ => 1,
+    }
+}
+
+pub fn plan_waiting_of(item: &Value) -> bool {
+    text(item, "state").as_deref() == Some("waiting_for_you:plan")
 }
 
 pub fn tasks_of(item: &Value) -> Option<(i64, i64)> {
@@ -281,24 +286,18 @@ pub fn tasks_of(item: &Value) -> Option<(i64, i64)> {
 fn row_of(item: &Value) -> Option<WorkRow> {
     let id = text(item, "id")?;
     let shown = shown_of(item)?;
-    let state = text(item, "state").unwrap_or_default();
-    let detail = text(item, "detail").unwrap_or_default();
     let origin = text(item, "origin").unwrap_or_default();
     Some(WorkRow {
         project: plain(&text(item, "project").unwrap_or_default(), 48),
         title: plain(&text(item, "title").unwrap_or_default(), TITLE_CHARS),
         number: item.get("links").and_then(issue_number),
-        plan_waiting: state == "waiting_for_you:plan"
-            || (shown == Shown::WaitingForYou && detail == "plan"),
-        since_ms: item
-            .get("since")
-            .and_then(Value::as_i64)
-            .or_else(|| item.get("updatedMs").and_then(Value::as_i64)),
+        plan_waiting: plan_waiting_of(item),
+        since_ms: item.get("since").and_then(Value::as_i64),
         bot: bot_of(item),
         tasks: tasks_of(item),
         held: item.get("held").and_then(Value::as_bool) == Some(true),
-        agent_title: shown == Shown::Proposed || matches!(origin.as_str(), "agent" | "proposal"),
-        priority: item.get("priority").and_then(Value::as_i64).unwrap_or(0),
+        agent_title: shown == Shown::Proposed || origin == "agent",
+        priority: priority_rank(item),
         id,
         shown,
     })

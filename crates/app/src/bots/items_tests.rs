@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::*;
 use crate::bots::renders::NOW_MS;
@@ -161,32 +161,30 @@ fn a_proposed_row_keeps_the_agents_title_apart_and_clean() {
 #[test]
 fn titles_are_capped() {
     let long = "x".repeat(TITLE_CHARS + 40);
-    let reply = json!({"items": [{"id": "a", "title": long, "state": "queued", "project": "p"}]});
+    let reply = json!({"items": [{"id": "a", "title": long, "state": "queued", "shown": "queued",
+                                   "project": "p"}]});
     let board = WorkBoard::from_reply(&reply);
     assert_eq!(board.rows[0].title.chars().count(), TITLE_CHARS);
     assert!(board.rows[0].title.ends_with('\u{2026}'));
 }
 
 #[test]
-fn the_fine_state_text_still_places_an_item_when_shown_is_missing() {
+fn an_item_without_a_known_shown_state_is_left_out() {
     let reply = json!({"items": [
-        {"id": "a", "title": "t", "state": "waiting_for_you:plan"},
+        {"id": "a", "title": "t", "state": "waiting_for_you:plan", "shown": "waiting_for_you"},
         {"id": "b", "title": "t", "state": "parked:review"},
-        {"id": "c", "title": "t", "state": "split"},
-        {"id": "d", "title": "t", "state": "unheard_of"}]});
+        {"id": "c", "title": "t", "shown": "unheard_of"}]});
     let board = WorkBoard::from_reply(&reply);
-    let shown: Vec<Shown> = board.rows.iter().map(|r| r.shown).collect();
-    assert_eq!(
-        shown,
-        vec![Shown::WaitingForYou, Shown::Parked, Shown::Building]
-    );
+    assert_eq!(board.rows.len(), 1);
+    assert_eq!(board.rows[0].shown, Shown::WaitingForYou);
     assert!(board.rows[0].plan_waiting);
 }
 
 #[test]
-fn an_older_reply_without_the_new_fields_still_reads() {
+fn a_row_without_the_optional_fields_still_reads() {
     let reply = json!({"items": [{"id": "a", "project": "p", "title": "t", "state": "queued",
-                                   "tasks": {"done": 0, "total": 0}, "links": []}]});
+                                   "shown": "queued", "tasks": {"done": 0, "total": 0},
+                                   "links": {}}]});
     let board = WorkBoard::from_reply(&reply);
     let one = &board.rows[0];
     assert_eq!(one.number, None);
@@ -195,13 +193,37 @@ fn an_older_reply_without_the_new_fields_still_reads() {
 }
 
 #[test]
-fn issue_numbers_read_from_a_link_a_number_or_an_object() {
+fn issue_numbers_read_from_the_reference_the_daemon_stores() {
+    assert_eq!(issue_number(&json!({"issue": "acme/app#412"})), Some(412));
+    assert_eq!(issue_number(&json!({"issue": "#7"})), Some(7));
     assert_eq!(
         issue_number(&json!({"issue": "https://github.com/a/b/issues/12"})),
         Some(12)
     );
-    assert_eq!(issue_number(&json!({"issue": 7})), Some(7));
-    assert_eq!(issue_number(&json!({"issue": {"number": 9}})), Some(9));
     assert_eq!(issue_number(&json!({"issue": "none"})), None);
+    assert_eq!(issue_number(&json!({"issue": 7})), None);
     assert_eq!(issue_number(&json!({})), None);
+}
+
+#[test]
+fn priority_reads_the_daemons_words() {
+    let rank = |p: &str| priority_rank(&json!({"priority": p}));
+    assert!(rank("high") > rank("normal") && rank("normal") > rank("low"));
+    assert_eq!(priority_rank(&json!({})), rank("normal"));
+}
+
+#[test]
+fn the_daemons_work_list_reply_makes_a_board_row() {
+    let reply: Value = serde_json::from_str(include_str!("samples/work_list.json")).expect("json");
+    let board = WorkBoard::from_reply(&reply);
+    assert_eq!(board.rows.len(), 1);
+    let one = &board.rows[0];
+    assert_eq!(one.title, "Retry the upload");
+    assert_eq!(one.project, "acme/app");
+    assert_eq!(one.shown, Shown::WaitingForYou);
+    assert_eq!(one.number, Some(412));
+    assert_eq!(one.since_ms, Some(1_000_000));
+    assert_eq!(one.tasks, Some((1, 2)));
+    assert!(!one.plan_waiting && !one.held);
+    assert!(one.agent_title);
 }

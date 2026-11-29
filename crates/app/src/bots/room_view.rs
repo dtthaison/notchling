@@ -159,7 +159,7 @@ impl BotsView {
             let ink = match task.status {
                 super::room::TaskStatus::Done => Ink::Done,
                 super::room::TaskStatus::Doing => Ink::Working,
-                super::room::TaskStatus::Open => Ink::TextFaint,
+                super::room::TaskStatus::Open | super::room::TaskStatus::Skipped => Ink::TextFaint,
             };
             out = out.child(
                 div()
@@ -230,7 +230,16 @@ impl BotsView {
                     .items_center()
                     .gap(px(8.0))
                     .child(label(&output.name, TypeRole::Body, Ink::Text, a))
-                    .child(label(&output.line, TypeRole::Meta, Ink::TextMuted, a)),
+                    .child(label(
+                        &output.line,
+                        TypeRole::Meta,
+                        if output.outside {
+                            Ink::Needs
+                        } else {
+                            Ink::TextMuted
+                        },
+                        a,
+                    )),
             );
         }
         out
