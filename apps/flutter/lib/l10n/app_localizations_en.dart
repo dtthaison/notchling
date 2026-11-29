@@ -1002,6 +1002,178 @@ class AppL10nEn extends AppL10n {
   String get pairingWaiting => 'Waiting for the Mac to allow…';
 
   @override
+  String get phoneBotsActionApprove => 'Approve';
+
+  @override
+  String get phoneBotsActionPark => 'Park';
+
+  @override
+  String get phoneBotsActionReject => 'Reject';
+
+  @override
+  String get phoneBotsActionRetry => 'Retry';
+
+  @override
+  String get phoneBotsActionStop => 'Stop';
+
+  @override
+  String get phoneBotsEmptyBody =>
+      'Work the bots propose or take on shows up here.';
+
+  @override
+  String get phoneBotsEmptyTitle => 'No work yet';
+
+  @override
+  String get phoneBotsGroupBlocked => 'Blocked';
+
+  @override
+  String get phoneBotsGroupBuilding => 'Building';
+
+  @override
+  String get phoneBotsGroupClosed => 'Closed';
+
+  @override
+  String get phoneBotsGroupDone => 'Done';
+
+  @override
+  String get phoneBotsGroupParked => 'Parked';
+
+  @override
+  String get phoneBotsGroupPlanning => 'Planning';
+
+  @override
+  String get phoneBotsGroupProposed => 'Proposed';
+
+  @override
+  String get phoneBotsGroupQueued => 'Queued';
+
+  @override
+  String get phoneBotsGroupReview => 'Review';
+
+  @override
+  String get phoneBotsGroupWaitingForYou => 'Waiting for You';
+
+  @override
+  String get phoneBotsHeld => 'Held';
+
+  @override
+  String phoneBotsIssue(String number) {
+    return 'Issue #$number';
+  }
+
+  @override
+  String get phoneBotsLoadFailed => 'Couldn\'t load the board.';
+
+  @override
+  String phoneBotsLogBy(String by) {
+    return 'by $by';
+  }
+
+  @override
+  String phoneBotsLogOther(String kind) {
+    return '$kind';
+  }
+
+  @override
+  String phoneBotsLogState(String from, String to) {
+    return 'Moved from $from to $to';
+  }
+
+  @override
+  String get phoneBotsNoteHint => 'Write a note for the bots';
+
+  @override
+  String get phoneBotsNoteSend => 'Send Note';
+
+  @override
+  String get phoneBotsNoteSent => 'The Mac has your note.';
+
+  @override
+  String get phoneBotsOpenRoom => 'Open Item';
+
+  @override
+  String get phoneBotsOutputFailed => 'Couldn\'t load this output.';
+
+  @override
+  String phoneBotsOutputLabel(String kind, String bot) {
+    return '$kind from $bot';
+  }
+
+  @override
+  String get phoneBotsOutputTitle => 'Output';
+
+  @override
+  String get phoneBotsOutputTruncated =>
+      'The text is cut. The rest is on your Mac.';
+
+  @override
+  String phoneBotsOwner(String name) {
+    return 'With $name';
+  }
+
+  @override
+  String get phoneBotsPlanOpenOnMac => 'Open on your Mac';
+
+  @override
+  String get phoneBotsRoomLoadFailed => 'Couldn\'t load this item.';
+
+  @override
+  String get phoneBotsRoomLog => 'Log';
+
+  @override
+  String get phoneBotsRoomMore => 'More lines are on your Mac.';
+
+  @override
+  String get phoneBotsRoomNone => 'Nothing yet';
+
+  @override
+  String get phoneBotsRoomNotes => 'Notes';
+
+  @override
+  String get phoneBotsRoomOutputs => 'Outputs';
+
+  @override
+  String get phoneBotsRoomTasks => 'Tasks';
+
+  @override
+  String get phoneBotsRowIdle => 'Nothing waits for you';
+
+  @override
+  String phoneBotsRowWaiting(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString items wait for you',
+      one: '$countString item waits for you',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get phoneBotsTaskDoing => 'Doing';
+
+  @override
+  String get phoneBotsTaskDone => 'Done';
+
+  @override
+  String get phoneBotsTaskSkipped => 'Skipped';
+
+  @override
+  String get phoneBotsTaskTodo => 'To do';
+
+  @override
+  String phoneBotsTasks(String done, String total) {
+    return '$done of $total tasks';
+  }
+
+  @override
+  String get phoneBotsTitle => 'Bots';
+
+  @override
   String get sessionsAllProjects => 'All projects';
 
   @override
