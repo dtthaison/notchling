@@ -411,8 +411,6 @@ mod awake_loop_tests;
 #[cfg(test)]
 mod bots_dispatch_tests;
 #[cfg(test)]
-mod work_acts_retry_tests;
-#[cfg(test)]
 mod bots_review_tests;
 #[cfg(test)]
 mod bridge_models_tests;
@@ -684,6 +682,8 @@ mod versions_update_tests;
 mod wake_loop_tests;
 #[cfg(test)]
 mod watch_cli_tests;
+#[cfg(test)]
+mod work_acts_retry_tests;
 
 use cli::{Command, ServiceAction};
 use layout::Layout;

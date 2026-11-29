@@ -65,6 +65,7 @@ pub struct Checked {
     pub sha256: String,
     pub author: String,
     pub labels: Vec<String>,
+    pub labeled_at: u64,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -193,6 +194,7 @@ fn run(github: &dyn GitHub, repo: &Repo, number: u64, expect_sha256: Option<&str
         sha256,
         author: issue.author.clone(),
         labels: issue.labels.clone(),
+        labeled_at,
         title: issue.title,
         body: issue.body,
     }))

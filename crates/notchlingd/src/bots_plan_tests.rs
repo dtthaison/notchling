@@ -735,3 +735,33 @@ fn an_item_with_no_issue_is_blocked_once_and_does_not_run_again() {
     assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
     assert_eq!(go(&r), 0);
 }
+
+fn seed_closed(r: &Rig, id: &str, closed_ms: i64) {
+    let mut item = WorkItem::new(id, "p", "bug", TITLE, 1);
+    item.state = State::Closed;
+    item.origin = "issue".to_string();
+    item.organization = "personal".to_string();
+    item.issue = Some(5);
+    item.pinned_sha = Some(text_sha256(TITLE, BODY));
+    item.dedupe_key = Some("issue:5".to_string());
+    item.closed = Some(closed_ms);
+    r.store.insert_item(&item).unwrap();
+}
+
+#[test]
+fn an_issue_whose_item_was_closed_after_the_label_is_not_queued_again() {
+    let r = rig("queue-rejected", setup());
+    seed_closed(&r, "w-1", T1_MS + HOUR);
+    let queue = PlanQueue::new(r.gh.clone());
+    assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
+    assert_eq!(r.store.list_items(Some("p"), None).unwrap().len(), 1);
+}
+
+#[test]
+fn an_issue_labeled_again_after_its_item_was_closed_is_queued_again() {
+    let r = rig("queue-relabeled", setup());
+    seed_closed(&r, "w-1", T1_MS - HOUR);
+    let queue = PlanQueue::new(r.gh.clone());
+    assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
+    assert_eq!(r.store.list_items(Some("p"), None).unwrap().len(), 2);
+}

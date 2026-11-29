@@ -13,7 +13,7 @@ use notchling_engine::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
 use notchling_engine::bots::zone::ZoneSet;
 use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
 use notchling_engine::github::{GitHub, Page, Repo};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -149,6 +149,14 @@ impl Recipe for PlanQueue {
             .filter(|i| !i.state.is_terminal())
             .filter_map(|i| i.issue)
             .collect();
+        let mut last_closed: HashMap<i64, i64> = HashMap::new();
+        for item in items.iter().filter(|i| i.state.is_terminal()) {
+            if let Some(number) = item.issue {
+                let at = item.closed.unwrap_or(item.updated);
+                let slot = last_closed.entry(number).or_insert(at);
+                *slot = (*slot).max(at);
+            }
+        }
         let mut made = 0usize;
         let mut failed = false;
         for issue in issues.iter().filter(|i| !i.is_pull_request) {
@@ -158,11 +166,21 @@ impl Recipe for PlanQueue {
             if made >= MAX_NEW {
                 break;
             }
-            if i64::try_from(issue.number).is_ok_and(|n| known.contains(&n)) {
+            let number = i64::try_from(issue.number).ok();
+            if number.is_some_and(|n| known.contains(&n)) {
                 continue;
             }
             match preflight::check(&*self.github, &repo, issue.number, None) {
                 Preflight::Ready(checked) => {
+                    let labeled_ms = i64::try_from(checked.labeled_at)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(1000);
+                    if number
+                        .and_then(|n| last_closed.get(&n))
+                        .is_some_and(|closed| *closed >= labeled_ms)
+                    {
+                        continue;
+                    }
                     let now = ctx.clock.now_ms();
                     let key = format!("issue:{}", issue.number);
                     let id = item_id(&project, &key, now);
