@@ -35,7 +35,7 @@ fn rig(tag: &str) -> (Root, Wired, Ops) {
     (Root(root), wired, ops)
 }
 
-const READS_BY_AGENTS: [&str; 21] = [
+const READS_BY_AGENTS: [&str; 24] = [
     ops::JOBS_MINE,
     ops::JOBS_GET,
     ops::INBOX_MINE,
@@ -57,9 +57,12 @@ const READS_BY_AGENTS: [&str; 21] = [
     ops::PROJECTS_GET,
     ops::WORK_LIST,
     ops::WORK_GET,
+    ops::WORK_OUTPUTS,
+    ops::OUTPUTS_LIST,
+    ops::OUTPUTS_GET,
 ];
 
-const OWN_QUIET: [&str; 28] = [
+const OWN_QUIET: [&str; 31] = [
     ops::INBOX_MINE,
     ops::ACCOUNTS_SUMMARY,
     ops::LANES_SUMMARY,
@@ -88,9 +91,12 @@ const OWN_QUIET: [&str; 28] = [
     ops::PROJECTS_GET,
     ops::WORK_LIST,
     ops::WORK_GET,
+    ops::WORK_OUTPUTS,
+    ops::OUTPUTS_LIST,
+    ops::OUTPUTS_GET,
 ];
 
-const NEVER_QUIET: [&str; 207] = [
+const NEVER_QUIET: [&str; 210] = [
     ops::EMBED_REFRESH,
     ops::EMBED_STATUS,
     ops::EMBED_SETTINGS,
@@ -298,6 +304,9 @@ const NEVER_QUIET: [&str; 207] = [
     ops::WORK_RETRY,
     ops::WORK_PRIORITY_SET,
     ops::WORK_STEER,
+    ops::WORK_OUTPUT_ADD,
+    ops::OUTPUTS_PIN,
+    ops::OUTPUTS_REMOVE,
 ];
 
 const NEVER_QUIET_LIMITS: [&str; 3] = ["limits.set_mode", "cost.summary", "cost.report"];

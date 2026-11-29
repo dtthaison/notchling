@@ -451,7 +451,7 @@ impl BotStore {
         let mut out = Vec::new();
         for row in rows {
             let row = row?;
-            if q.kinds.is_empty() || q.kinds.iter().any(|k| *k == row.kind) {
+            if q.kinds.is_empty() || q.kinds.contains(&row.kind) {
                 out.push(row);
                 if out.len() >= limit {
                     break;
