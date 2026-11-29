@@ -184,7 +184,14 @@ fn the_account_kind_is_for_the_mac_the_app_applies_it_and_keeps_a_result() {
             INSTALL,
             COST_PROFILE,
             MODEL,
-            BOT_CHANGE
+            BOT_CHANGE,
+            WORK_APPROVE,
+            WORK_REJECT,
+            WORK_RETRY,
+            WORK_PRIORITY,
+            WORK_STEER,
+            PLAN,
+            OUTPUT_CHANGE
         ]
     );
 }
