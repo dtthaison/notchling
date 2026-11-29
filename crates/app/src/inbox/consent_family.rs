@@ -228,6 +228,11 @@ fn arg(args: &Value, key: &str) -> Option<String> {
     text(args, key)
 }
 
+fn clean(args: &Value, key: &str, max: usize) -> Option<String> {
+    let out = crate::bots::reviews::plain(&arg(args, key)?, max);
+    (!out.is_empty()).then_some(out)
+}
+
 fn count(args: &Value) -> Option<u64> {
     args.get("count").and_then(Value::as_u64)
 }
@@ -339,6 +344,12 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
         "consent-bots-install" => t::consent::bots_install(count(args)?, &arg(args, "template")?),
         "consent-bots-repository" => t::consent::bots_repository(&capped(&arg(args, "repo")?)),
+        "consent-output-remove" => t::consent::output_remove(
+            &clean(args, "id", 24)?,
+            &clean(args, "kind", 12)?,
+            &clean(args, "bot", 24)?,
+        ),
+        "consent-output-remove-record" => t::consent::output_remove_record(&clean(args, "id", 24)?),
         "consent-install-backup" => t::consent::install_backup().to_owned(),
         "consent-cost-backup" => t::consent::install_backup().to_owned(),
         _ => return None,

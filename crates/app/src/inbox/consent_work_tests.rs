@@ -145,7 +145,9 @@ fn view_of(kind: &str, change: Value) -> Value {
 fn an_approve_card_names_the_project_and_shows_the_title_as_data() {
     let view = view_of(
         "work_approve",
-        json!({"action": "approve", "project": "notchling", "title": "Rename\u{200b} the footer"}),
+        json!({"action": "approve", "item": "w7", "project": "notchling",
+               "apply": {"op": "work.approve", "args": {"id": "w7"}},
+               "title": "Rename\u{200b} the footer"}),
     );
     let card = card(&view);
     assert_eq!(
@@ -170,23 +172,17 @@ fn reject_and_retry_cards_say_what_they_do() {
 }
 
 #[test]
-fn a_priority_card_shows_the_old_and_new_value() {
-    let both = card(&view_of(
+fn a_priority_card_shows_the_new_value_the_daemon_applies() {
+    let card = card(&view_of(
         "work_priority",
-        json!({"project": "docs", "from": 1, "to": 3}),
+        json!({"action": "priority", "item": "w1", "project": "docs",
+               "apply": {"op": "work.priority.set", "args": {"id": "w1", "priority": "high"}}}),
     ));
     assert_eq!(
-        both.facts,
-        vec!["Changes the priority of an item in the project docs from 1 to 3"]
-    );
-    let only = card(&view_of(
-        "work_priority",
-        json!({"project": "docs", "to": "high"}),
-    ));
-    assert_eq!(
-        only.facts,
+        card.facts,
         vec!["Sets the priority of an item in the project docs to high"]
     );
+    assert!(card.value.is_none());
 }
 
 #[test]
@@ -194,7 +190,9 @@ fn a_steer_card_shows_the_note_in_the_box_for_an_agents_words() {
     let long = "n".repeat(NOTE_CHARS + 30);
     let view = view_of(
         "work_steer",
-        json!({"project": "docs", "for": "builder", "text": format!("Use the old path\u{200b}\n{long}")}),
+        json!({"action": "steer", "item": "w3", "project": "docs",
+               "apply": {"op": "work.steer", "args": {"id": "w3", "for": "builder", "key": "k"}},
+               "text": format!("Use the old path\u{200b}\n{long}")}),
     );
     let card = card(&view);
     assert_eq!(
@@ -208,21 +206,52 @@ fn a_steer_card_shows_the_note_in_the_box_for_an_agents_words() {
 }
 
 #[test]
-fn an_output_card_names_the_output_and_its_size() {
-    let view = view_of(
-        "output_change",
-        json!({"action": "remove", "project": "docs",
-               "output": {"id": "o-4", "kind": "log", "name": "build.log", "bytes": 3000}}),
+fn a_steer_card_without_a_target_says_next() {
+    let card = card(&view_of(
+        "work_steer",
+        json!({"action": "steer", "item": "w3", "project": "docs",
+               "apply": {"op": "work.steer", "args": {"id": "w3", "for": null, "key": "k"}},
+               "text": "Go on"}),
+    ));
+    assert_eq!(
+        card.facts,
+        vec!["Adds a note for next to an item in the project docs"]
     );
-    let card = card(&view);
+}
+
+fn output_view() -> Value {
+    family(
+        "output_change",
+        json!({"action": "remove", "id": "o-4", "kind": "log", "bot": "builder",
+               "project": "docs", "size": 3000}),
+        json!([
+            {"line": "consent-output-remove",
+             "args": {"id": "o-4", "kind": "log", "bot": "builder"}},
+            {"line": "consent-output-remove-record", "args": {"id": "o-4"}}]),
+        Value::Null,
+    )
+}
+
+#[test]
+fn an_output_card_says_what_goes_and_what_stays() {
+    let card = card(&output_view());
     assert_eq!(
         card.facts,
         vec![
-            "Removes an output of the project docs",
+            "Removes the output o-4, a log from builder",
+            "The record of o-4 stays in the list, marked removed",
             "A log file of 3 KB"
         ]
     );
-    assert_eq!(card.value.expect("box").text, "build.log");
+    assert!(card.value.is_none());
+}
+
+#[test]
+fn an_output_fact_cleans_what_the_bot_named() {
+    let mut view = output_view();
+    view["facts"][0]["args"]["bot"] = json!("bu\u{200b}ilder");
+    let line = card(&view).facts[0].clone();
+    assert!(!line.contains('\u{200b}'));
 }
 
 #[test]

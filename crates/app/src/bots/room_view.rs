@@ -230,7 +230,16 @@ impl BotsView {
                     .items_center()
                     .gap(px(8.0))
                     .child(label(&output.name, TypeRole::Body, Ink::Text, a))
-                    .child(label(&output.line, TypeRole::Meta, Ink::TextMuted, a)),
+                    .child(label(
+                        &output.line,
+                        TypeRole::Meta,
+                        if output.outside {
+                            Ink::Needs
+                        } else {
+                            Ink::TextMuted
+                        },
+                        a,
+                    )),
             );
         }
         out

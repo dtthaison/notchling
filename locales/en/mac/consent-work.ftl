@@ -57,19 +57,13 @@ consent-work-approve = Approves a proposed item in the project { $project }
 consent-work-reject = Rejects an item in the project { $project } and closes it
 # What a card asks: let an item go on. $project is the project's name.
 consent-work-retry = Lets an item in the project { $project } go on
-# What a card asks: change an item's priority. $project is the project's name, $from and $to are priorities.
-consent-work-priority = Changes the priority of an item in the project { $project } from { $from } to { $to }
 # What a card asks: change an item's priority, with no old value. $project is the project's name and $to is the priority.
 consent-work-priority-to = Sets the priority of an item in the project { $project } to { $to }
 # What a card asks: add a note that steers a bot. $project is the project's name and $target is next or a bot's name.
 consent-work-steer = Adds a note for { $target } to an item in the project { $project }
-# What a card asks: remove an output. $project is the project's name.
-consent-work-output-remove = Removes an output of the project { $project }
 # The kind and size of the output a card removes. $kind is the kind and $count is the size in kilobytes.
 consent-work-output-detail = A { $kind } file of { $count } KB
 # Heading of the box that holds an item's title.
 consent-work-title-label = The item
 # Heading of the box that holds the note an agent wants to add.
 consent-work-note-label = The note
-# Heading of the box that holds the name of an output.
-consent-work-output-label = The output

@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::*;
 use crate::bots::renders::NOW_MS;
@@ -55,7 +55,7 @@ fn a_bots_note_is_cleaned_of_invisible_characters() {
 
 #[test]
 fn a_note_whose_words_the_daemon_hides_stays_hidden() {
-    let reply = json!({"id": "i", "title": "t", "state": "building",
+    let reply = json!({"id": "i", "title": "t", "state": "building", "shown": "building",
                        "notes": [{"n": 1, "by": "app", "text": null}]});
     let room = Room::from_reply(&reply, None).expect("room");
     assert_eq!(room.notes[0].text, None);
@@ -64,16 +64,21 @@ fn a_note_whose_words_the_daemon_hides_stays_hidden() {
 #[test]
 fn outputs_show_name_kind_size_and_step() {
     let room = room();
-    assert_eq!(room.outputs[0].name, "plan.md");
-    assert_eq!(room.outputs[0].line, "markdown, 3 KB from planner");
-    assert_eq!(room.outputs[1].line, "log, 40 KB from builder");
+    assert_eq!(room.outputs[0].name, "o-12");
+    assert_eq!(room.outputs[0].line, "report, 3 KB from planner, written by a bot");
+    assert!(!room.outputs[0].outside);
+    assert_eq!(
+        room.outputs[1].line,
+        "log, 40 KB from builder, from outside, not checked"
+    );
+    assert!(room.outputs[1].outside);
 }
 
 #[test]
 fn links_show_as_text_with_their_kind() {
     assert_eq!(
         room().links,
-        vec!["Issue: https://github.com/acme/notchling/issues/412"]
+        vec!["Issue: acme/notchling#412"]
     );
 }
 
@@ -155,9 +160,62 @@ fn an_unknown_event_shows_its_name_as_data() {
 
 #[test]
 fn a_reply_without_the_new_fields_still_makes_a_room() {
-    let reply = json!({"id": "i", "title": "t", "state": "queued", "project": "p",
+    let reply = json!({"id": "i", "title": "t", "state": "queued", "shown": "queued",
+                       "project": "p",
                        "events": [{"atMs": 5, "kind": "transitioned", "to": "queued"}]});
     let room = Room::from_reply(&reply, None).expect("room");
     assert_eq!(room.timeline[0].line, "Moved to Queued");
     assert!(room.notes.is_empty() && room.children.is_empty() && !room.has_more);
+}
+
+#[test]
+fn the_daemons_work_get_and_outputs_replies_make_a_room() {
+    let get: Value = serde_json::from_str(include_str!("samples/work_get.json")).expect("json");
+    let outputs: Value =
+        serde_json::from_str(include_str!("samples/work_outputs.json")).expect("json");
+    let room = Room::from_reply(&get, Some(&outputs)).expect("room");
+    assert_eq!(room.title, "Retry the upload");
+    assert_eq!(room.shown, Shown::WaitingForYou);
+    assert_eq!(room.links, vec!["Issue: acme/app#412"]);
+    assert_eq!(room.task_count, Some((1, 2)));
+    assert_eq!(room.tasks[0].status, TaskStatus::Done);
+    assert_eq!(room.tasks[1].status, TaskStatus::Open);
+    let lines: Vec<&str> = room.timeline.iter().map(|e| e.line.as_str()).collect();
+    assert_eq!(
+        lines,
+        vec![
+            "Moved to Proposed, by session:parent",
+            "Moved from Proposed to Waiting for You, by you",
+            "A note was added, by Notchling",
+            "A note was added, by you",
+        ]
+    );
+    assert_eq!(room.notes.len(), 2);
+    assert_eq!(room.notes[0].for_line, "For next");
+    assert_eq!(room.notes[0].used_line, "Not used yet");
+    assert_eq!(room.notes[1].text.as_deref(), Some("Use the old client"));
+    assert!(!room.has_more && room.children.is_empty() && room.session.is_none());
+    assert_eq!(room.outputs.len(), 1);
+    assert_eq!(room.outputs[0].name, "o-1");
+    assert_eq!(room.outputs[0].line, "report, 1 KB from planner, written by a bot");
+}
+
+#[test]
+fn a_blocked_reply_keeps_the_question_and_a_skipped_task_its_word() {
+    let reply = json!({"id": "i", "title": "t", "state": "blocked:building", "shown": "blocked",
+                       "question": "Which one?", "choices": null,
+                       "taskList": [{"n": "1", "title": "x", "status": "skipped"}]});
+    let room = Room::from_reply(&reply, None).expect("room");
+    assert_eq!(room.question.as_deref(), Some("Which one?"));
+    assert_eq!(room.tasks[0].status, TaskStatus::Skipped);
+    assert_eq!(room.tasks[0].status.word(), "Skipped");
+}
+
+#[test]
+fn the_outputs_and_steer_requests_use_the_daemons_ops() {
+    let outputs = outputs_request("w3");
+    assert_eq!(outputs.op, ops::WORK_OUTPUTS);
+    assert_eq!(outputs.args["id"], json!("w3"));
+    assert_eq!(room_request("w3", 50).op, ops::WORK_GET);
+    assert_eq!(steer_request("w3", "x", false, "k").op, ops::WORK_STEER);
 }
