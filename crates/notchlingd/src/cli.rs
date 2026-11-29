@@ -30,6 +30,9 @@ pub enum Command {
     },
     HookFence,
     HookGuard,
+    HookBot {
+        run: String,
+    },
     AgySidecar,
     AgyHook {
         event: String,
@@ -176,7 +179,7 @@ pub fn usage() -> &'static str {
     static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| {
         format!(
-            "usage:\n  notchling daemon [--socket <path>]\n      serve the local API\n{}\n  notchling service install|uninstall|print [--dir <folder>]\n  notchling hook [--socket <path>]            Claude Code's hook: asks the daemon, passes on any trouble\n  notchling hook --fence                      Claude Code's PreToolUse hook for cluster sessions: reads the fence file only\n  notchling hook --guard                      Claude Code's cost guard hook (log only): records what it would have done and never changes a call\n  notchling agy-sidecar                       Antigravity's sidecar: carries the messages you write in Notchling into Antigravity conversations\n  notchling agy-hook pre-tool|pre-invocation  Antigravity's hooks for the sidecar channel: asks the daemon, passes on any trouble\n  notchling --version | --help\n\nNOTCHLING_DATA_ROOT=<dir> reads <dir>/claude and <dir>/notchling instead of your own folders.\nservice install writes the file and prints the command that loads it; it never loads it.\nEvery command but the hooks and the sidecar exits by one table: run `notchling help --json`.",
+            "usage:\n  notchling daemon [--socket <path>]\n      serve the local API\n{}\n  notchling service install|uninstall|print [--dir <folder>]\n  notchling hook [--socket <path>]            Claude Code's hook: asks the daemon, passes on any trouble\n  notchling hook --fence                      Claude Code's PreToolUse hook for cluster sessions: reads the fence file only\n  notchling hook --guard                      Claude Code's cost guard hook (log only): records what it would have done and never changes a call\n  notchling hook --bot-run <run>              Claude Code's PreToolUse hook for a maintainer bot's planning run: reads that run's fence file only and refuses without one\n  notchling agy-sidecar                     Antigravity's sidecar: carries the messages you write in Notchling into Antigravity conversations\n  notchling agy-hook pre-tool|pre-invocation  Antigravity's hooks for the sidecar channel: asks the daemon, passes on any trouble\n  notchling --version | --help\n\nNOTCHLING_DATA_ROOT=<dir> reads <dir>/claude and <dir>/notchling instead of your own folders.\nservice install writes the file and prints the command that loads it; it never loads it.\nEvery command but the hooks and the sidecar exits by one table: run `notchling help --json`.",
             crate::commands::usage_lines().join("\n")
         )
     })
@@ -204,6 +207,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
     }
     if args == ["hook", "--guard"] {
         return Ok(Command::HookGuard);
+    }
+    if let [hook, flag, run] = args.as_slice() {
+        if hook == "hook" && flag == "--bot-run" {
+            return Ok(Command::HookBot { run: run.clone() });
+        }
     }
     if args == ["agy-sidecar"] {
         return Ok(Command::AgySidecar);
@@ -638,6 +646,19 @@ mod tests {
         assert!(p(&["hook", "--socket", "/tmp/s.sock", "--guard"]).is_err());
         assert!(p(&["hook", "--guard", "--fence"]).is_err());
         assert!(usage().contains("notchling hook --guard"));
+    }
+
+    #[test]
+    fn the_bot_run_flag_is_a_command_of_its_own() {
+        assert_eq!(
+            p(&["hook", "--bot-run", "run-1"]),
+            Ok(Command::HookBot {
+                run: "run-1".into()
+            })
+        );
+        assert!(p(&["hook", "--bot-run"]).is_err());
+        assert!(p(&["hook", "--bot-run", "run-1", "--socket", "/tmp/s.sock"]).is_err());
+        assert!(usage().contains("notchling hook --bot-run"));
     }
 
     #[test]

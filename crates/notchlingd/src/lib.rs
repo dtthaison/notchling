@@ -800,6 +800,10 @@ pub fn run(command: Command) -> i32 {
             Some(l) => hook_guard::run(&l),
             None => 0,
         },
+        Command::HookBot { run } => match Layout::from_env(None) {
+            Some(l) => hook_bots::run(&l, &run),
+            None => 0,
+        },
         Command::Hook { socket } => match Layout::from_env(socket.as_deref()) {
             Some(l) => hook::run(&l),
             None => 0,

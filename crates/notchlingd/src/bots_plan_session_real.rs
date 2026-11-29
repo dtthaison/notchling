@@ -4,7 +4,11 @@ use crate::outbox_ops::{OutboxOps, SendArgs, NO_SESSION};
 use notchling_engine::bots::plan_fence::session_name_ok;
 use notchling_engine::bots::plan_reader::{settings_json, start_args, Grant, ReaderStart};
 use notchling_engine::control::{job_id_in_launch_output, Command, Launcher};
+use notchling_engine::install::{bot_hook_command, hook_program};
 use notchling_engine::outbox::Via;
+use notchling_engine::pages::clock::local_offset_secs;
+use notchling_engine::transcript::errors::limit_hit_in_file;
+use notchling_engine::transcript::limit_reset::reset_secs;
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -17,6 +21,8 @@ pub const ID_TRIES: u32 = 40;
 pub const SEND_TRIES: u32 = 20;
 pub const POLL_MS: u64 = 250;
 pub const SETTINGS_FILE: &str = "settings.json";
+pub const LIMIT_WATCH_TRIES: u32 = 16;
+pub const LIMIT_FALLBACK_SECS: i64 = 1_800;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessengerError {
@@ -90,17 +96,15 @@ impl ClaudePlanSession {
     }
 
     fn write_settings(&self, start: &PlanStart) -> Option<PathBuf> {
+        if !hook_binary_ok(&start.hook_command) {
+            return None;
+        }
         let dir = self.run_dir(&start.run)?;
         let _ = std::fs::remove_dir_all(&dir);
         make_dir(&dir).ok()?;
         let path = dir.join(SETTINGS_FILE);
-        let tools: Vec<&str> = start.tools.iter().map(String::as_str).collect();
-        let commands: Vec<&str> = start.commands.iter().map(String::as_str).collect();
-        let grant = Grant {
-            tools: &tools,
-            commands: &commands,
-        };
-        let text = serde_json::to_vec_pretty(&settings_json(&grant, &start.hook_command)).ok()?;
+        let command = bot_hook_command(&start.hook_command, &start.run);
+        let text = serde_json::to_vec_pretty(&settings_json(&command)).ok()?;
         let mut file = create_private(&path).ok()?;
         file.write_all(&text).ok()?;
         file.sync_all().ok()?;
@@ -155,10 +159,44 @@ impl ClaudePlanSession {
         })
     }
 
+    fn transcript_of(&self, session: &str) -> Option<PathBuf> {
+        let name = format!("{session}.jsonl");
+        let folders = std::fs::read_dir(self.claude_dir.join("projects")).ok()?;
+        folders
+            .flatten()
+            .map(|f| f.path().join(&name))
+            .find(|p| p.is_file())
+    }
+
+    fn limit_at(&self, session: &str) -> Option<i64> {
+        let path = self.transcript_of(session)?;
+        let hit = limit_hit_in_file(path.to_str()?)?;
+        let now = crate::acting_ops::now_ms() / 1000;
+        let secs =
+            reset_secs(&hit.text, now, local_offset_secs).unwrap_or(now + LIMIT_FALLBACK_SECS);
+        Some(secs.saturating_mul(1000))
+    }
+
+    fn watch_limit(&self, opened: &Opened) -> Result<(), PlanError> {
+        for _ in 0..LIMIT_WATCH_TRIES {
+            if let Some(resets_at) = self.limit_at(&opened.session) {
+                return Err(PlanError::Limit { resets_at });
+            }
+            (self.pause)(POLL_MS);
+        }
+        Ok(())
+    }
+
     fn stop_job(&self, job: &str) {
         let command = Command::new(&["claude", "stop", job]).for_config_dir(None);
         let _ = self.launcher.run(&command, STOP_TIMEOUT);
     }
+}
+
+pub fn hook_binary_ok(command: &str) -> bool {
+    hook_program(command)
+        .map(PathBuf::from)
+        .is_some_and(|p| p.is_absolute() && p.is_file())
 }
 
 fn read_small(path: &Path) -> Option<Vec<u8>> {
@@ -209,12 +247,16 @@ impl PlanSession for ClaudePlanSession {
     fn send(&self, opened: &Opened, text: &str) -> Result<(), PlanError> {
         for _ in 0..SEND_TRIES {
             match self.messenger.send(&opened.job, text) {
-                Ok(()) => return Ok(()),
+                Ok(()) => return self.watch_limit(opened),
                 Err(MessengerError::NoSession) => (self.pause)(POLL_MS),
                 Err(MessengerError::Failed) => return Err(PlanError::Failed),
             }
         }
         Err(PlanError::NoSession)
+    }
+
+    fn limit_hit(&self, opened: &Opened) -> Option<i64> {
+        self.limit_at(&opened.session)
     }
 
     fn alive(&self, opened: &Opened) -> bool {

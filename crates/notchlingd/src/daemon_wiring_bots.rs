@@ -27,11 +27,24 @@ use notchling_engine::github::{GhCli, GitHub};
 use notchling_platform::paths::Os;
 use std::sync::Arc;
 
-pub struct FenceSweep(Arc<FenceDir>);
+pub struct FenceSweep {
+    fences: Arc<FenceDir>,
+    store: Arc<BotStore>,
+}
+
+impl FenceSweep {
+    pub fn new(fences: Arc<FenceDir>, store: Arc<BotStore>) -> FenceSweep {
+        FenceSweep { fences, store }
+    }
+}
 
 impl Sweep for FenceSweep {
     fn sweep(&self, now_ms: i64) {
-        self.0.sweep(now_ms);
+        let Ok(open) = self.store.open_runs() else {
+            return;
+        };
+        let live = |run: &str| open.iter().any(|r| r.id == run);
+        self.fences.sweep(now_ms, &live);
     }
 }
 
@@ -123,7 +136,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let outputs = Arc::new(OutputStore::new(&layout.data_dir));
     if let Some(bots) = &made {
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
-        bots.add_sweep(Arc::new(FenceSweep(fences)));
+        bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
     }
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);

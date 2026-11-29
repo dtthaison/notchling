@@ -19,7 +19,12 @@ impl Scratch {
         std::fs::create_dir_all(dir.join("project")).unwrap();
         std::fs::create_dir_all(dir.join("claude/jobs/6ce4c19c")).unwrap();
         std::fs::create_dir_all(dir.join("claude/sessions")).unwrap();
+        std::fs::write(dir.join("notchling-bin"), b"x").unwrap();
         Scratch(dir)
+    }
+
+    fn hook_base(&self) -> String {
+        format!("{} hook", self.0.join("notchling-bin").display())
     }
 
     fn start(&self) -> PlanStart {
@@ -40,7 +45,7 @@ impl Scratch {
             ]
             .map(String::from)
             .to_vec(),
-            hook_command: "/Applications/Notchling.app/Contents/MacOS/notchling hook".into(),
+            hook_command: self.hook_base(),
             expires_at: 9_000,
         }
     }
@@ -156,7 +161,17 @@ fn the_settings_file_is_written_from_the_grant_and_is_private() {
     let path = s.0.join("runs/run-1").join(SETTINGS_FILE);
     let got: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
+    let mut got = got;
+    let command = format!("{} --bot-run run-1", s.hook_base());
+    assert_eq!(
+        got["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        command
+    );
+    got["hooks"]["PreToolUse"][0]["hooks"][0]["command"] =
+        fixture["settings"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"].clone();
     assert_eq!(got, fixture["settings"]);
+    assert!(got["permissions"].get("allow").is_none());
+    assert_eq!(got["disableAllHooks"], false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -178,6 +193,30 @@ fn a_run_name_that_is_not_a_folder_name_starts_nothing() {
         Err(PlanError::Failed)
     );
     assert!(launcher.calls().is_empty());
+}
+
+#[test]
+fn a_hook_binary_that_is_empty_missing_or_not_a_file_starts_nothing() {
+    let s = Scratch::new("nohook");
+    let (launcher, messenger) = parts();
+    let port = session(&s, &launcher, &messenger);
+    for command in [
+        String::new(),
+        "'' hook".to_string(),
+        "notchling hook".to_string(),
+        format!("{} hook", s.0.join("gone").display()),
+        format!("{} hook", s.0.join("project").display()),
+    ] {
+        let mut start = s.start();
+        start.hook_command = command.clone();
+        assert_eq!(
+            port.open(&start, &CancelToken::new()),
+            Err(PlanError::Failed),
+            "{command}"
+        );
+    }
+    assert!(launcher.calls().is_empty());
+    assert!(!s.0.join("runs/run-1").join(SETTINGS_FILE).exists());
 }
 
 #[test]
@@ -285,6 +324,60 @@ fn a_send_that_never_finds_the_session_or_fails_is_an_error() {
         .unwrap()
         .extend(std::iter::repeat_n(Err(MessengerError::NoSession), 20));
     assert_eq!(port.send(&opened, "b"), Err(PlanError::NoSession));
+}
+
+const LIMIT_LINE: &str = r#"{"type":"assistant","uuid":"u-limit","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2026-11-01T10:00:01.500Z","message":{"content":[{"type":"text","text":"You've hit your session limit · resets 5pm"}]}}"#;
+
+fn put_transcript(s: &Scratch, body: &str) {
+    let dir = s.0.join("claude/projects/-work-app");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{SESSION}.jsonl")), body).unwrap();
+}
+
+fn opened_session() -> Opened {
+    Opened {
+        job: "6ce4c19c".into(),
+        session: SESSION.into(),
+        pid: None,
+    }
+}
+
+#[test]
+fn a_usage_limit_in_the_transcript_after_the_brief_is_a_limit_with_a_reset_time() {
+    let s = Scratch::new("limit-send");
+    let (launcher, messenger) = parts();
+    put_transcript(
+        &s,
+        &format!("{{\"type\":\"user\",\"message\":{{\"content\":\"go\"}}}}\n{LIMIT_LINE}\n"),
+    );
+    let port = session(&s, &launcher, &messenger);
+    let got = port.send(&opened_session(), "the brief");
+    match got {
+        Err(PlanError::Limit { resets_at }) => {
+            let now = crate::acting_ops::now_ms();
+            assert!(
+                resets_at > now && resets_at <= now + 25 * 3_600_000,
+                "{resets_at}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(messenger.sent.lock().unwrap().len(), 1);
+    assert!(port.limit_hit(&opened_session()).is_some());
+}
+
+#[test]
+fn a_transcript_with_no_limit_or_none_at_all_is_a_normal_send() {
+    let s = Scratch::new("limit-none");
+    let (launcher, messenger) = parts();
+    let port = session(&s, &launcher, &messenger);
+    assert_eq!(port.send(&opened_session(), "b"), Ok(()));
+    assert_eq!(port.limit_hit(&opened_session()), None);
+    put_transcript(
+        &s,
+        "{\"type\":\"assistant\",\"uuid\":\"u\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}\n",
+    );
+    assert_eq!(port.send(&opened_session(), "b"), Ok(()));
 }
 
 #[test]

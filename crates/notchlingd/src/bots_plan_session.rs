@@ -45,6 +45,10 @@ pub trait PlanSession: Send + Sync {
     fn alive(&self, opened: &Opened) -> bool;
 
     fn stop(&self, opened: &Opened);
+
+    fn limit_hit(&self, _opened: &Opened) -> Option<i64> {
+        None
+    }
 }
 
 pub struct FenceDir {
@@ -58,16 +62,21 @@ impl FenceDir {
         }
     }
 
-    pub fn path(&self, session: &str) -> Option<PathBuf> {
-        Some(self.dir.join(file_name(session)?))
+    pub fn path(&self, run: &str) -> Option<PathBuf> {
+        Some(self.dir.join(file_name(run)?))
     }
 
     pub fn write(&self, fence: &BotFence) -> std::io::Result<()> {
         let target = self
-            .path(&fence.session)
-            .ok_or_else(|| std::io::Error::other("a session name that is not a file name"))?;
+            .path(&fence.run)
+            .ok_or_else(|| std::io::Error::other("a run name that is not a file name"))?;
+        if BotFence::parse(&fence.to_bytes()).is_none() {
+            return Err(std::io::Error::other(
+                "a fence the hook could not read back",
+            ));
+        }
         make_private_dir(&self.dir)?;
-        let tmp = self.dir.join(format!(".{}.tmp", fence.session));
+        let tmp = self.dir.join(format!(".{}.tmp", fence.run));
         let _ = std::fs::remove_file(&tmp);
         {
             let mut file = create_private(&tmp)?;
@@ -77,24 +86,31 @@ impl FenceDir {
         std::fs::rename(&tmp, &target)
     }
 
-    pub fn exists(&self, session: &str) -> bool {
-        self.path(session)
+    pub fn exists(&self, run: &str) -> bool {
+        self.path(run)
             .is_some_and(|p| std::fs::symlink_metadata(p).is_ok())
     }
 
-    pub fn remove(&self, session: &str) {
-        if let Some(path) = self.path(session) {
+    pub fn remove(&self, run: &str) {
+        if let Some(path) = self.path(run) {
             let _ = std::fs::remove_file(path);
         }
     }
 
-    pub fn sweep(&self, now: i64) -> usize {
+    pub fn sweep(&self, now: i64, live: &dyn Fn(&str) -> bool) -> usize {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return 0;
         };
         let mut removed = 0;
         for entry in entries.flatten() {
             let path = entry.path();
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            if live(stem) {
+                continue;
+            }
             let Ok(bytes) = std::fs::read(&path) else {
                 continue;
             };
@@ -245,6 +261,13 @@ impl FakePlanSession {
     pub fn starts(&self) -> Vec<PlanStart> {
         lock(&self.starts).clone()
     }
+
+    fn last_run(&self) -> String {
+        lock(&self.starts)
+            .last()
+            .map(|s| s.run.clone())
+            .unwrap_or_default()
+    }
 }
 
 impl PlanSession for FakePlanSession {
@@ -256,11 +279,11 @@ impl PlanSession for FakePlanSession {
             .unwrap_or(Err(PlanError::Failed))
     }
 
-    fn send(&self, opened: &Opened, text: &str) -> Result<(), PlanError> {
+    fn send(&self, _opened: &Opened, text: &str) -> Result<(), PlanError> {
         let fenced = self
             .fences
             .as_ref()
-            .is_some_and(|f| f.exists(&opened.session));
+            .is_some_and(|f| f.exists(&self.last_run()));
         lock(&self.events).push(format!("send fence={fenced}"));
         lock(&self.sent).push(text.to_string());
         lock(&self.sends).pop_front().unwrap_or(Ok(()))

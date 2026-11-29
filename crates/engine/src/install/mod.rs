@@ -7,7 +7,10 @@ pub(crate) mod render;
 pub mod skills;
 pub mod toml_edit;
 
-pub use command::{agy_hook_command, agy_hook_event, classify, hook_command, summary, Origin};
+pub use command::{
+    agy_hook_command, agy_hook_event, bot_hook_command, classify, hook_command, hook_program,
+    summary, Origin, BOT_RUN_FLAG,
+};
 pub use file::{
     apply, apply_expecting, before_hash, load, plan, text_hash, Applied, FileError, FilePlan, State,
 };
