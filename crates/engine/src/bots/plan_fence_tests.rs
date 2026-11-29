@@ -384,6 +384,30 @@ fn options_that_run_programs_or_write_files_are_denied() {
     denied(&t.bash("git log --textconv"), FLAG);
 }
 
+#[test]
+fn a_short_option_cluster_is_checked_at_every_suffix() {
+    let t = Tree::new("flags-cluster");
+    denied(&t.bash("rg -if/abs/file foo"), OUTSIDE);
+    denied(&t.bash("rg -in/etc/passwd foo"), OUTSIDE);
+    denied(&t.bash("rg -ie../x foo"), OUTSIDE);
+    denied(&t.bash("rg -f=/abs/file foo"), OUTSIDE);
+    assert_eq!(t.bash("rg -in foo src"), Verdict::Allow);
+    assert_eq!(t.bash("rg -C3 foo src"), Verdict::Allow);
+}
+
+#[test]
+fn git_options_are_banned_by_prefix_and_rg_options_are_not_abbreviated() {
+    let t = Tree::new("flags-prefix");
+    denied(&t.bash("git log --ext"), FLAG);
+    denied(&t.bash("git log --ext-d"), FLAG);
+    denied(&t.bash("git log --out=x.txt"), FLAG);
+    denied(&t.bash("git log --text"), FLAG);
+    denied(&t.bash("git log --no-ind"), FLAG);
+    assert_eq!(t.bash("git log --pretty=oneline"), Verdict::Allow);
+    assert_eq!(t.bash("git log --oneline"), Verdict::Allow);
+    assert_eq!(t.bash("rg --pretty foo"), Verdict::Allow);
+}
+
 const REPORT: &str = "notchling work report item-1 --outcome pass --summary \"done\" --result - <<'EOF'\n{\"spec\": {\"v\": 1, \"goal\": \"a; b | c `d` $(e) > f\"}}\nEOF";
 
 #[test]

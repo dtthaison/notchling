@@ -439,7 +439,7 @@ fn one_queued_issue_opens_one_card_across_ticks_and_a_restart() {
     let start = &r.session.inner.starts()[0];
     assert_eq!(start.model, "opus");
     assert_eq!(start.effort, "xhigh");
-    assert!(r.fences.exists("0f3a8c1e-2b4d-4e6f-8a9b-1c2d3e4f5a01"));
+    assert!(r.fences.exists(&start.run));
     let sent = r.session.inner.sent();
     assert!(sent[0].contains(TITLE) && sent[0].contains("w-1"));
     let stored = r.store.get_item("w-1").unwrap().unwrap();

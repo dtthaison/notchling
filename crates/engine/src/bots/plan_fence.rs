@@ -13,6 +13,8 @@ pub const HEREDOC_COMMAND: [&str; 3] = ["notchling", "work", "report"];
 pub const EXPIRED: &str = "This planning run's time is over. Nothing more is allowed.";
 pub const NOT_LISTED: &str =
     "That tool is not allowed in a planning run. Read, Grep, Glob and a few listed commands are.";
+pub const NO_FENCE: &str = "This planning run has no fence, so nothing is allowed.";
+pub const ALLOWED: &str = "Allowed by the planning fence.";
 pub const BAD_INPUT: &str = "That call could not be read, so it is refused.";
 pub const OUTSIDE: &str = "That path is outside the project. Use a path inside it.";
 pub const NO_ROOT: &str = "The project folder could not be found, so nothing is allowed.";
@@ -313,37 +315,34 @@ fn lex(line: &str) -> Result<Vec<String>, Verdict> {
     Ok(words)
 }
 
-const BAD_FLAGS: &[(&str, &[&str])] = &[
-    (
-        "rg",
-        &["--pre", "--pre-glob", "--hostname-bin", "--config-path"],
-    ),
-    (
-        "git",
-        &["--output", "--ext-diff", "--textconv", "--no-index"],
-    ),
+struct Banned {
+    program: &'static str,
+    flags: &'static [&'static str],
+    abbreviated: bool,
+}
+
+const BAD_FLAGS: &[Banned] = &[
+    Banned {
+        program: "rg",
+        flags: &["--pre", "--pre-glob", "--hostname-bin", "--config-path"],
+        abbreviated: false,
+    },
+    Banned {
+        program: "git",
+        flags: &["--output", "--ext-diff", "--textconv", "--no-index"],
+        abbreviated: true,
+    },
 ];
 
-fn word_ok(root: &Path, program: &str, word: &str, resolve: Resolve<'_>) -> Result<(), Verdict> {
-    let flag = word.starts_with('-');
-    if flag {
-        let name = word.split('=').next().unwrap_or(word);
-        let banned = BAD_FLAGS
+fn banned_flag(program: &str, name: &str) -> bool {
+    BAD_FLAGS.iter().filter(|b| b.program == program).any(|b| {
+        b.flags
             .iter()
-            .any(|(p, flags)| *p == program && flags.contains(&name));
-        if banned {
-            return Err(deny(FLAG));
-        }
-    }
-    let candidate = if flag {
-        match word.split_once('=') {
-            Some((_, value)) => value,
-            None if !word.starts_with("--") && word.len() > 2 => &word[2..],
-            None => return Ok(()),
-        }
-    } else {
-        word
-    };
+            .any(|f| *f == name || (b.abbreviated && name.len() > 2 && f.starts_with(name)))
+    })
+}
+
+fn path_like(root: &Path, candidate: &str, resolve: Resolve<'_>) -> Result<(), Verdict> {
     let candidate = candidate.strip_prefix('@').unwrap_or(candidate);
     if candidate.is_empty() {
         return Ok(());
@@ -358,4 +357,24 @@ fn word_ok(root: &Path, program: &str, word: &str, resolve: Resolve<'_>) -> Resu
         Some(found) if !found.starts_with(root) => Err(deny(OUTSIDE)),
         _ => Ok(()),
     }
+}
+
+fn word_ok(root: &Path, program: &str, word: &str, resolve: Resolve<'_>) -> Result<(), Verdict> {
+    if !word.starts_with('-') {
+        return path_like(root, word, resolve);
+    }
+    if word.starts_with("--") {
+        let (name, value) = match word.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (word, None),
+        };
+        if banned_flag(program, name) {
+            return Err(deny(FLAG));
+        }
+        return value.map_or(Ok(()), |v| path_like(root, v, resolve));
+    }
+    for (at, _) in word.char_indices().skip(1) {
+        path_like(root, &word[at..], resolve)?;
+    }
+    Ok(())
 }

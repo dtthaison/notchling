@@ -24,6 +24,16 @@ pub fn hook_command(binary: &Path, os: Os) -> String {
     }
 }
 
+pub const BOT_RUN_FLAG: &str = "--bot-run";
+
+pub fn bot_hook_command(base: &str, run: &str) -> String {
+    format!("{base} {BOT_RUN_FLAG} {run}")
+}
+
+pub fn hook_program(command: &str) -> Option<String> {
+    call(command).map(|(program, _, _)| program)
+}
+
 pub const AGY_HOOK: &str = "agy-hook";
 
 pub fn agy_hook_command(binary: &Path, event: &str, os: Os) -> String {

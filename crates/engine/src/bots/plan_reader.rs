@@ -13,6 +13,7 @@ pub const NEVER_TOOLS: [&str; 8] = [
     "Agent",
 ];
 pub const HOOK_TIMEOUT_SECS: u64 = 10;
+pub const SETTING_SOURCES: &str = "project";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Grant<'a> {
@@ -42,27 +43,13 @@ pub fn fence_tools(grant: &Grant<'_>) -> Vec<String> {
     tools
 }
 
-pub fn allow_rules(grant: &Grant<'_>) -> Vec<String> {
-    let mut rules: Vec<String> = fence_tools(grant)
-        .into_iter()
-        .filter(|t| t != "Bash")
-        .collect();
-    rules.extend(
-        grant
-            .commands
-            .iter()
-            .map(|command| format!("Bash({command}:*)")),
-    );
-    rules
-}
-
-pub fn settings_json(grant: &Grant<'_>, hook_command: &str) -> Value {
+pub fn settings_json(hook_command: &str) -> Value {
     json!({
         "permissions": {
             "defaultMode": PERMISSION_MODE,
-            "allow": allow_rules(grant),
             "deny": NEVER_TOOLS,
         },
+        "disableAllHooks": false,
         "hooks": {
             "PreToolUse": [{
                 "matcher": "*",
@@ -92,6 +79,7 @@ pub fn start_args(start: &ReaderStart<'_>, grant: &Grant<'_>) -> Vec<String> {
     flag("--permission-mode", PERMISSION_MODE);
     flag("--tools", &fence_tools(grant).join(","));
     flag("--disallowedTools", &NEVER_TOOLS.join(","));
+    flag("--setting-sources", SETTING_SOURCES);
     flag("--settings", start.settings_path);
     if !start.name.is_empty() {
         flag("--name", start.name);
