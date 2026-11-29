@@ -296,3 +296,47 @@ fn replies_are_served_in_order_then_the_last_repeats() {
         3
     );
 }
+
+#[test]
+fn the_timeline_skips_non_objects_and_counts_them() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(
+        "repos/octo/hello/issues/5/timeline?per_page=100&page=2",
+        r#"[1, {"event":"labeled","created_at":"2026-11-08T10:00:00Z","label":{"name":"x"},"actor":{"login":"a"}}, "s"]"#,
+        None,
+    );
+    let page = gh.issue_timeline(&repo(), 5, 2).unwrap().fresh().unwrap();
+    assert_eq!(page.count, 3);
+    assert_eq!(page.events.len(), 1);
+    assert_eq!(page.events[0].label.as_deref(), Some("x"));
+    assert_eq!(page.events[0].actor.as_deref(), Some("a"));
+}
+
+#[test]
+fn the_timeline_refuses_a_page_out_of_range() {
+    let gh = FakeGitHub::fake();
+    assert!(matches!(
+        gh.issue_timeline(&repo(), 5, 0),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        gh.issue_timeline(&repo(), 5, 51),
+        Err(Error::Invalid(_))
+    ));
+    assert!(gh.transport().requests().is_empty());
+}
+
+#[test]
+fn the_edit_history_reads_times_in_seconds() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(
+        "graphql",
+        r#"{"data":{"repository":{"issue":{"lastEditedAt":"2023-11-14T22:13:20Z","userContentEdits":{"nodes":[{"editedAt":"2023-11-14T22:13:20Z"}],"pageInfo":{"hasNextPage":false}}}}}}"#,
+        None,
+    );
+    let edits = gh.issue_edits(&repo(), 5).unwrap().fresh().unwrap();
+    assert_eq!(edits.last, Some(NOW));
+    assert_eq!(edits.times, vec![NOW]);
+    assert!(!edits.more);
+    assert_eq!(gh.transport().graphql_requests()[0].number, 5);
+}
