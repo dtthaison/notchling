@@ -247,7 +247,7 @@ fn notify_and_switch_only_notifies_while_busy_and_says_so() {
 fn notify_and_switch_says_when_no_other_account_has_room() {
     let fake = Fake::new(&[
         ("me", report(96.0, 10.0, NOW)),
-        ("other", report(90.0, 10.0, NOW)),
+        ("other", report(95.0, 10.0, NOW)),
     ]);
     let mut r = codex(fake, LimitMode::NotifyAndSwitch, true);
     r.watcher.check(NOW);

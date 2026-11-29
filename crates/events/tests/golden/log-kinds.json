@@ -271,6 +271,15 @@
     {"name":"used_pct","type":"percent","optional":false,"list":false,"choices":[]},
     {"name":"resets_at","type":"time","optional":true,"list":false,"choices":[]}
   ]},
+  {"name":"limits.no_target","kv":1,"group":"accounts","lock":"toggle","sinks":["activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"provider","type":"choice","optional":false,"list":false,"choices":["claude","claude_desktop","codex","agy","other"]},
+    {"name":"window","type":"choice","optional":true,"list":false,"choices":["five_hour","weekly","weekly_opus","weekly_sonnet","other"]},
+    {"name":"used_pct","type":"percent","optional":true,"list":false,"choices":[]},
+    {"name":"stale","type":"count","optional":false,"list":false,"choices":[]},
+    {"name":"needs_login","type":"count","optional":false,"list":false,"choices":[]},
+    {"name":"full","type":"count","optional":false,"list":false,"choices":[]},
+    {"name":"blocked","type":"count","optional":false,"list":false,"choices":[]}
+  ]},
   {"name":"usage.daily","kv":1,"group":"accounts","lock":"toggle","sinks":["activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"day","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"provider","type":"choice","optional":false,"list":false,"choices":["claude","claude_desktop","codex","agy","other"]},

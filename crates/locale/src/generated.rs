@@ -11874,7 +11874,29 @@ pub mod update {
     }
 }
 
-pub(crate) const COUNT: usize = 2178;
+pub mod usage {
+    use crate::Text;
+
+    pub const NO_TARGET_RECORDS: Text = Text(2178);
+
+    pub fn no_target_records() -> &'static str {
+        NO_TARGET_RECORDS.get()
+    }
+
+    pub const NO_TARGET_TITLE: Text = Text(2179);
+
+    pub fn no_target_title() -> &'static str {
+        NO_TARGET_TITLE.get()
+    }
+
+    pub const NO_TARGET_WHY: Text = Text(2180);
+
+    pub fn no_target_why() -> &'static str {
+        NO_TARGET_WHY.get()
+    }
+}
+
+pub(crate) const COUNT: usize = 2181;
 
 pub(crate) static KEYS: [(&str, Text); COUNT] = [
     ("accounts-renew-failed", Text(0)),
@@ -14055,6 +14077,9 @@ pub(crate) static KEYS: [(&str, Text); COUNT] = [
     ("units-yesterday", Text(2175)),
     ("update-menu-available", Text(2176)),
     ("update-open-release", Text(2177)),
+    ("usage-no-target-records", Text(2178)),
+    ("usage-no-target-title", Text(2179)),
+    ("usage-no-target-why", Text(2180)),
 ];
 
 pub(crate) static EN: [Body; COUNT] = [
@@ -16236,6 +16261,9 @@ pub(crate) static EN: [Body; COUNT] = [
     Body::Parts(&[Part::Lit("Yesterday "), Part::Str(0)]),
     Body::Parts(&[Part::Lit("Update Available: "), Part::Str(0), Part::Lit("…")]),
     Body::Plain("Open Release Page"),
+    Body::Plain("An account reached its switch threshold or hit a usage limit, and no saved account was available. The event counts why each alternative was skipped."),
+    Body::Plain("No Account Available for Limit Switch"),
+    Body::Plain("Shows why Notchling stayed on the account in use."),
 ];
 
 pub(crate) static TABLES: [(&str, Table); 1] = [
