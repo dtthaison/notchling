@@ -221,6 +221,10 @@ impl ClaudeLimits {
 }
 
 impl ClaudeSource for ClaudeLimits {
+    fn events(&self) -> &dyn notchling_events::Emit {
+        self.store.env().events.as_ref()
+    }
+
     fn sync_usage(&self) {
         self.sync_with(false);
     }

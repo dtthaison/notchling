@@ -4,6 +4,8 @@ use super::sources::{AccountInfo, ClaudeSource, LaneInfo, LimitWhy, StoppedJob, 
 use super::text::Zone;
 use super::usage::{AccountUsage, NamedWindow, UsageWindow};
 use crate::transcript::errors::LimitHit;
+use notchling_events::field::FieldValue;
+use notchling_events::{Emit, MemorySink};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -35,6 +37,7 @@ struct Store {
     lane_switched: Mutex<Vec<(String, String)>>,
     whys: Mutex<Vec<LimitWhy>>,
     fail: Mutex<bool>,
+    events: MemorySink,
 }
 
 impl Store {
@@ -52,6 +55,10 @@ impl Store {
 }
 
 impl ClaudeSource for Store {
+    fn events(&self) -> &dyn Emit {
+        &self.events
+    }
+
     fn sync_usage(&self) {}
     fn accounts(&self) -> Vec<AccountInfo> {
         let mut ids: Vec<String> = self.usage.lock().unwrap().keys().cloned().collect();
@@ -492,6 +499,89 @@ fn stopped(job: &str, config_dir: Option<&str>, id: &str, at: f64) -> StoppedJob
             text: "You've hit your session limit".into(),
         },
     }
+}
+
+#[test]
+fn no_target_activity_records_the_limit_and_refusal_counts() {
+    let store = Store::new(
+        "me",
+        &[
+            ("me", usage(10.0, 99.0, NOW)),
+            ("stale", usage(10.0, 10.0, NOW - 601.0)),
+            ("signed-out", usage(10.0, 10.0, NOW)),
+            ("full", usage(95.0, 10.0, NOW)),
+            ("in-lane", usage(10.0, 10.0, NOW)),
+        ],
+    );
+    store.signed_out.lock().unwrap().push("signed-out".into());
+    store.lanes.lock().unwrap().push(LaneInfo {
+        name: "work".into(),
+        path: "/l/work".into(),
+        account_id: "in-lane".into(),
+        email: "in-lane@x.com".into(),
+    });
+    let mut r = rig(store, LimitMode::NotifyAndSwitch);
+    r.watcher.check(NOW);
+    let events = r.store.events.events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    let event = &events[0];
+    assert_eq!(event.spec.name, "limits.no_target");
+    for (field, value) in [
+        ("provider", FieldValue::Name("claude")),
+        ("window", FieldValue::Name("weekly")),
+        ("used_pct", FieldValue::UInt(99)),
+        ("stale", FieldValue::UInt(1)),
+        ("needs_login", FieldValue::UInt(1)),
+        ("full", FieldValue::UInt(1)),
+        ("blocked", FieldValue::UInt(1)),
+    ] {
+        assert_eq!(event.fields.get(field), Some(&value), "{field}");
+    }
+}
+
+#[test]
+fn no_target_activity_is_throttled_per_active_account_for_30_minutes() {
+    let store = Store::new(
+        "me",
+        &[
+            ("me", usage(99.0, 10.0, NOW)),
+            ("other", usage(10.0, 99.0, NOW)),
+        ],
+    );
+    let mut r = rig(store, LimitMode::NotifyAndSwitch);
+    r.watcher.check(NOW);
+    r.watcher.check(NOW + 1.0);
+    assert_eq!(r.store.events.names(), ["limits.no_target"]);
+
+    *r.store.active.lock().unwrap() = Some("other".into());
+    r.watcher.check(NOW + 2.0);
+    assert_eq!(r.store.events.names().len(), 2);
+
+    *r.store.active.lock().unwrap() = Some("me".into());
+    let later = NOW + 1800.0;
+    r.store.set_usage("me", usage(99.0, 10.0, later - 1.0));
+    r.watcher.check(later - 1.0);
+    assert_eq!(r.store.events.names().len(), 2);
+    r.watcher.check(later);
+    assert_eq!(r.store.events.names().len(), 3);
+}
+
+#[test]
+fn no_target_activity_leaves_window_and_percent_unknown_for_a_transcript_hit() {
+    let store = Store::new("me", &[("me", usage(99.0, 10.0, NOW - 921.0))]);
+    let mut r = rig(store, LimitMode::NotifyAndSwitch);
+    r.watcher.check(NOW - 20.0);
+    assert!(r.store.events.names().is_empty());
+    r.jobs
+        .stopped
+        .lock()
+        .unwrap()
+        .push(stopped("j1", None, "e1", NOW - 1.0));
+    r.watcher.check(NOW);
+    let events = r.store.events.events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].fields.get("window"), Some(&FieldValue::Null));
+    assert_eq!(events[0].fields.get("used_pct"), Some(&FieldValue::Null));
 }
 
 #[test]

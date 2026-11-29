@@ -1,5 +1,5 @@
 use super::logic::{
-    announcement, blocked_until, lane_pool, may_switch, pick_target, Candidate, Mark,
+    announcement, blocked_until, lane_pool, may_switch, pick_target, Candidate, Mark, Refusal,
     IN_USE_FRESH_FOR, SWITCH_GAP,
 };
 use super::mode::{LimitConfig, LimitMode, CLAUDE};
@@ -7,6 +7,9 @@ use super::sources::{AccountInfo, ClaudeSource, LimitWhy, StoppedJob, StoppedJob
 use super::text::{climb, clock, Zone};
 use super::usage::{AccountUsage, UsageWindow};
 use crate::transcript::errors::LimitHit;
+use notchling_events::kinds::accounts::LimitsNoTarget;
+use notchling_events::kinds::choices::{LimitWindow, Provider};
+use notchling_events::{Count, Event, Outcome as EventOutcome, Percent};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -44,6 +47,7 @@ pub struct ClaudeWatcher {
     blocked: HashMap<String, f64>,
     last_switch: Option<f64>,
     last_no_room: Option<f64>,
+    last_no_target: HashMap<String, f64>,
     active_seen: Option<(String, f64)>,
     last_scan: f64,
     cached_hits: Vec<StoppedJob>,
@@ -72,6 +76,7 @@ impl ClaudeWatcher {
             blocked: HashMap::new(),
             last_switch: None,
             last_no_room: None,
+            last_no_target: HashMap::new(),
             active_seen: None,
             last_scan: f64::NEG_INFINITY,
             cached_hits: Vec::new(),
@@ -213,6 +218,7 @@ impl ClaudeWatcher {
         let target = pick_target(&candidates, Some(&active.id), now, switch_at, &self.blocked)
             .and_then(|t| accounts.iter().find(|a| a.id == t.id));
         let Some(to) = target else {
+            self.record_no_target(&active.id, usage, &candidates, now, switch_at);
             if self.last_no_room.is_some_and(|t| now - t <= SWITCH_GAP) {
                 return Outcome::Announced;
             }
@@ -273,6 +279,50 @@ impl ClaudeWatcher {
         Outcome::Switched
     }
 
+    fn record_no_target(
+        &mut self,
+        active_id: &str,
+        usage: Option<&AccountUsage>,
+        candidates: &[Candidate],
+        now: f64,
+        switch_at: i64,
+    ) {
+        self.last_no_target
+            .retain(|_, at| !may_switch(Some(*at), now));
+        if self.last_no_target.contains_key(active_id) {
+            return;
+        }
+        self.last_no_target.insert(active_id.to_owned(), now);
+
+        let why = limit_why(
+            usage.filter(|u| now - u.fetched <= IN_USE_FRESH_FOR),
+            switch_at as f64,
+        );
+        let mut event = LimitsNoTarget {
+            provider: Provider::Claude,
+            window: why.window,
+            used_pct: why.used_pct.map(|p| Percent::new(p.round() as u64)),
+            stale: Count(0),
+            needs_login: Count(0),
+            full: Count(0),
+            blocked: Count(0),
+        };
+        for c in candidates.iter().filter(|c| c.id != active_id) {
+            match c.refusal(now, switch_at as f64, &self.blocked) {
+                Some(Refusal::Stale) => event.stale.0 += 1,
+                Some(Refusal::NeedsLogin) => event.needs_login.0 += 1,
+                Some(Refusal::Full) => event.full.0 += 1,
+                Some(Refusal::Blocked) => event.blocked.0 += 1,
+                None => {}
+            }
+        }
+        self.source.events().push(Event::new(
+            &event,
+            EventOutcome::Refused,
+            (now * 1000.0) as i64,
+        ));
+    }
+
     fn candidates(&self, accounts: &[AccountInfo]) -> Vec<Candidate> {
         let in_lanes: HashSet<String> = self
             .source
@@ -302,7 +352,8 @@ impl ClaudeWatcher {
                     session: short,
                     week: u.as_ref().and_then(|u| u.week).map(|w| w.percent),
                     week_resets_at: u.as_ref().and_then(|u| u.week).and_then(|w| w.resets_at),
-                    needs_login: a.needs_login || in_lanes.contains(&a.id),
+                    needs_login: a.needs_login,
+                    in_use: in_lanes.contains(&a.id),
                 }
             })
             .collect()
@@ -407,28 +458,25 @@ impl ClaudeWatcher {
 }
 
 fn limit_why(usage: Option<&AccountUsage>, switch_at: f64) -> LimitWhy {
-    use notchling_events::kinds::choices::LimitWindow;
     let Some(usage) = usage else {
         return LimitWhy::default();
     };
-    let hit = |w: &Option<UsageWindow>| w.filter(|w| w.percent >= switch_at);
-    let (session, week) = (hit(&usage.session), hit(&usage.week));
-    let worst = usage
-        .stopping_windows()
-        .into_iter()
-        .filter(|w| w.percent >= switch_at)
-        .map(|w| w.percent)
-        .fold(None, |best: Option<f64>, p| {
-            Some(best.map_or(p, |b| b.max(p)))
-        });
-    let window = match (session, week) {
-        (Some(s), Some(w)) if w.percent > s.percent => Some(LimitWindow::Weekly),
-        (Some(_), _) => Some(LimitWindow::FiveHour),
-        (None, Some(_)) => Some(LimitWindow::Weekly),
-        (None, None) => None,
-    };
-    LimitWhy {
-        window,
-        used_pct: worst,
-    }
+    usage
+        .session
+        .iter()
+        .map(|w| (LimitWindow::FiveHour, w))
+        .chain(usage.week.iter().map(|w| (LimitWindow::Weekly, w)))
+        .chain(usage.other.iter().map(|w| (LimitWindow::Other, &w.window)))
+        .filter(|(_, w)| w.percent >= switch_at)
+        .reduce(|best, current| {
+            if current.1.percent > best.1.percent {
+                current
+            } else {
+                best
+            }
+        })
+        .map_or_else(LimitWhy::default, |(window, usage)| LimitWhy {
+            window: Some(window),
+            used_pct: Some(usage.percent),
+        })
 }
