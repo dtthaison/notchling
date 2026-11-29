@@ -300,10 +300,11 @@ impl PlanSession for ClaudePlanSession {
     }
 
     fn alive(&self, opened: &Opened) -> bool {
-        match opened.pid {
-            Some(pid) => crate::process_facts::start_time(pid).is_some(),
-            None => self.state_session(&opened.job).is_some(),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if let Some(pid) = opened.pid {
+            return crate::process_facts::start_time(pid).is_some();
         }
+        self.state_session(&opened.job).is_some()
     }
 
     fn stop(&self, opened: &Opened) {

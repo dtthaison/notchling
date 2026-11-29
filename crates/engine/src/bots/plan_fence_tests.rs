@@ -19,8 +19,8 @@ impl Tree {
         let root = base.join("root");
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::create_dir_all(base.join("outside")).unwrap();
-        std::fs::write(root.join("src/a.rs"), "x").unwrap();
-        std::fs::write(base.join("outside/secret"), "s").unwrap();
+        std::fs::write(root.join("src").join("a.rs"), "x").unwrap();
+        std::fs::write(base.join("outside").join("secret"), "s").unwrap();
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(base.join("outside"), root.join("out")).unwrap();
@@ -68,7 +68,11 @@ impl Tree {
     }
 
     fn path(&self, rel: &str) -> String {
-        self.root.join(rel).to_string_lossy().into_owned()
+        let mut out = self.root.clone();
+        for part in rel.split('/') {
+            out.push(part);
+        }
+        out.to_string_lossy().into_owned()
     }
 }
 
@@ -102,7 +106,17 @@ fn a_read_inside_the_root_passes() {
 #[test]
 fn a_read_outside_the_root_is_denied_after_links_are_resolved() {
     let t = Tree::new("read-out");
+    let outside = t.base.join("outside").join("secret");
     denied(&t.run("Read", json!({"file_path": "/etc/passwd"})), OUTSIDE);
+    denied(&t.run("Read", json!({"file_path": outside})), OUTSIDE);
+    denied(
+        &t.run("Read", json!({"file_path": "C:/outside/secret"})),
+        OUTSIDE,
+    );
+    denied(
+        &t.run("Read", json!({"file_path": "C:outside/secret"})),
+        OUTSIDE,
+    );
     denied(
         &t.run("Read", json!({"file_path": "../outside/secret"})),
         OUTSIDE,
@@ -111,18 +125,21 @@ fn a_read_outside_the_root_is_denied_after_links_are_resolved() {
         &t.run("Read", json!({"file_path": "src/../../outside/secret"})),
         OUTSIDE,
     );
-    denied(
-        &t.run("Read", json!({"file_path": t.path("out/secret")})),
-        OUTSIDE,
-    );
-    denied(
-        &t.run("Read", json!({"file_path": t.path("src/link.rs")})),
-        OUTSIDE,
-    );
-    denied(
-        &t.run("Read", json!({"file_path": t.path("out/new.txt")})),
-        OUTSIDE,
-    );
+    #[cfg(unix)]
+    {
+        denied(
+            &t.run("Read", json!({"file_path": t.path("out/secret")})),
+            OUTSIDE,
+        );
+        denied(
+            &t.run("Read", json!({"file_path": t.path("src/link.rs")})),
+            OUTSIDE,
+        );
+        denied(
+            &t.run("Read", json!({"file_path": t.path("out/new.txt")})),
+            OUTSIDE,
+        );
+    }
     denied(
         &t.run("Read", json!({"file_path": t.path("nope/../../x")})),
         OUTSIDE,
@@ -132,14 +149,13 @@ fn a_read_outside_the_root_is_denied_after_links_are_resolved() {
 #[test]
 fn a_sibling_folder_with_the_same_prefix_is_outside() {
     let t = Tree::new("prefix");
-    let sibling = format!("{}-other", t.root.display());
+    let sibling = t.base.join("root-other");
     std::fs::create_dir_all(&sibling).unwrap();
-    std::fs::write(format!("{sibling}/f"), "x").unwrap();
-    denied(
-        &t.run("Read", json!({"file_path": format!("{sibling}/f")})),
-        OUTSIDE,
-    );
-    let _ = std::fs::remove_dir_all(&sibling);
+    let file = sibling.join("f");
+    std::fs::write(&file, "x").unwrap();
+    denied(&t.run("Read", json!({"file_path": file})), OUTSIDE);
+    let canon = std::fs::canonicalize(&file).unwrap();
+    denied(&t.run("Read", json!({"file_path": canon})), OUTSIDE);
 }
 
 #[test]
@@ -166,6 +182,12 @@ fn grep_and_glob_check_their_paths_and_patterns() {
         &t.run("Grep", json!({"pattern": "x", "path": "/etc"})),
         OUTSIDE,
     );
+    let outside = t.base.join("outside");
+    denied(
+        &t.run("Grep", json!({"pattern": "x", "path": outside})),
+        OUTSIDE,
+    );
+    #[cfg(unix)]
     denied(
         &t.run("Grep", json!({"pattern": "x", "path": t.path("out")})),
         OUTSIDE,
@@ -178,11 +200,17 @@ fn grep_and_glob_check_their_paths_and_patterns() {
         &t.run("Grep", json!({"pattern": "x", "glob": "/etc/*"})),
         OUTSIDE,
     );
+    denied(
+        &t.run("Grep", json!({"pattern": "x", "glob": "C:/*"})),
+        OUTSIDE,
+    );
     assert_eq!(
         t.run("Glob", json!({"pattern": "src/**/*.rs"})),
         Verdict::Allow
     );
     denied(&t.run("Glob", json!({"pattern": "/etc/*"})), OUTSIDE);
+    denied(&t.run("Glob", json!({"pattern": "C:/*"})), OUTSIDE);
+    denied(&t.run("Glob", json!({"pattern": "\\etc\\*"})), OUTSIDE);
     denied(&t.run("Glob", json!({"pattern": "../*"})), OUTSIDE);
     denied(
         &t.run("Glob", json!({"pattern": "*", "path": "/"})),
@@ -354,17 +382,27 @@ fn quoted_operators_are_data_not_syntax() {
 fn paths_in_commands_stay_inside_the_root() {
     let t = Tree::new("cmd-paths");
     denied(&t.bash("rg foo /etc"), OUTSIDE);
+    denied(&t.bash("rg foo C:/etc"), OUTSIDE);
+    denied(&t.bash("rg foo 'C:\\Windows'"), OUTSIDE);
     denied(&t.bash("rg foo ../outside"), OUTSIDE);
     denied(&t.bash("rg foo src/../../outside"), OUTSIDE);
-    denied(&t.bash("rg foo out"), OUTSIDE);
-    denied(&t.bash("rg foo out/secret"), OUTSIDE);
-    denied(&t.bash("rg foo src/link.rs"), OUTSIDE);
+    #[cfg(unix)]
+    {
+        denied(&t.bash("rg foo out"), OUTSIDE);
+        denied(&t.bash("rg foo out/secret"), OUTSIDE);
+        denied(&t.bash("rg foo src/link.rs"), OUTSIDE);
+    }
     denied(&t.bash("rg --file=/etc/passwd foo"), OUTSIDE);
+    denied(&t.bash("rg --file=C:/etc/passwd foo"), OUTSIDE);
     denied(&t.bash("rg -f/etc/passwd foo"), OUTSIDE);
     denied(&t.bash("rg --ignore-file ../x foo"), OUTSIDE);
     denied(&t.bash("git log -- ../outside"), OUTSIDE);
     denied(
         &t.bash("notchling work report item-1 --result @/etc/passwd"),
+        OUTSIDE,
+    );
+    denied(
+        &t.bash("notchling work report item-1 --result @C:/etc/passwd"),
         OUTSIDE,
     );
     assert_eq!(t.bash("rg foo src"), Verdict::Allow);

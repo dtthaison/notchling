@@ -264,7 +264,8 @@ fn a_missing_project_folder_opens_nothing() {
 fn a_second_write_replaces_the_fence() {
     let s = Scratch::new("replace");
     let fences = FenceDir::new(&s.0);
-    let mut fence = fence_for(&s.start(), &opened(), "/tmp");
+    let root = s.0.to_string_lossy();
+    let mut fence = fence_for(&s.start(), &opened(), &root);
     fences.write(&fence).unwrap();
     fence.expires = 77;
     fences.write(&fence).unwrap();
@@ -276,9 +277,10 @@ fn a_second_write_replaces_the_fence() {
 fn the_sweep_removes_fences_long_expired_and_keeps_the_rest() {
     let s = Scratch::new("sweep");
     let fences = FenceDir::new(&s.0);
-    let mut old = fence_for(&s.start(), &opened(), "/tmp");
+    let root = s.0.to_string_lossy();
+    let mut old = fence_for(&s.start(), &opened(), &root);
     old.expires = 1_000;
-    let mut fresh = fence_for(&s.start(), &opened(), "/tmp");
+    let mut fresh = fence_for(&s.start(), &opened(), &root);
     fresh.run = "fresh-1".into();
     fresh.expires = 1_000 + FENCE_KEEP_MS;
     fences.write(&old).unwrap();
