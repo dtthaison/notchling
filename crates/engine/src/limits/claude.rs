@@ -210,7 +210,7 @@ impl ClaudeWatcher {
             return Outcome::Nothing;
         }
         let candidates = self.candidates(accounts);
-        let target = pick_target(&candidates, Some(&active.id), now, &self.blocked)
+        let target = pick_target(&candidates, Some(&active.id), now, switch_at, &self.blocked)
             .and_then(|t| accounts.iter().find(|a| a.id == t.id));
         let Some(to) = target else {
             if self.last_no_room.is_some_and(|t| now - t <= SWITCH_GAP) {
@@ -329,7 +329,7 @@ impl ClaudeWatcher {
                 continue;
             }
             let pool = lane_pool(self.candidates(&accounts), active_id.as_deref());
-            let target = pick_target(&pool, Some(&lane.account_id), now, &self.blocked)
+            let target = pick_target(&pool, Some(&lane.account_id), now, switch_at, &self.blocked)
                 .and_then(|t| accounts.iter().find(|a| a.id == t.id));
             let Some(to) = target else {
                 let due = self

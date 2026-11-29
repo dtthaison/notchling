@@ -57,7 +57,7 @@ fn pick_target_prefers_tuesday_over_a_roomier_wednesday() {
         weekly_candidate("tuesday", 50.0, Some(tuesday)),
     ];
     assert_eq!(
-        pick_target(&all, None, SUNDAY, &HashMap::new()).map(|c| c.id.as_str()),
+        pick_target(&all, None, SUNDAY, 80, &HashMap::new()).map(|c| c.id.as_str()),
         Some("tuesday")
     );
 }
@@ -71,7 +71,7 @@ fn pick_target_prefers_less_use_when_weekly_resets_are_within_an_hour() {
             weekly_candidate("less-used", 10.0, Some(tuesday + delay)),
         ];
         assert_eq!(
-            pick_target(&all, None, SUNDAY, &HashMap::new()).map(|c| c.id.as_str()),
+            pick_target(&all, None, SUNDAY, 80, &HashMap::new()).map(|c| c.id.as_str()),
             Some("less-used")
         );
     }
@@ -84,7 +84,7 @@ fn pick_target_puts_unknown_weekly_resets_last() {
         weekly_candidate("known", 50.0, Some(SUNDAY + 86_400.0)),
     ];
     assert_eq!(
-        pick_target(&all, None, SUNDAY, &HashMap::new()).map(|c| c.id.as_str()),
+        pick_target(&all, None, SUNDAY, 80, &HashMap::new()).map(|c| c.id.as_str()),
         Some("known")
     );
 }
@@ -139,7 +139,7 @@ fn pick_target_prefers_the_most_room() {
         cand("busy", NOW, Some(50.0), Some(10.0)),
         cand("roomy", NOW, Some(20.0), Some(30.0)),
     ];
-    let got = pick_target(&all, Some("active"), NOW, &HashMap::new());
+    let got = pick_target(&all, Some("active"), NOW, 80, &HashMap::new());
     assert_eq!(got.map(|c| c.id.as_str()), Some("roomy"));
 }
 
@@ -155,9 +155,9 @@ fn pick_target_skips_stale_full_blocked_and_signed_out() {
         cand("unknown", NOW, None, None),
     ];
     let blocked = HashMap::from([("blocked".to_string(), NOW + 60.0)]);
-    assert!(pick_target(&all, None, NOW, &blocked).is_none());
+    assert!(pick_target(&all, None, NOW, 80, &blocked).is_none());
     assert_eq!(
-        pick_target(&all, None, NOW + 61.0, &blocked).map(|c| c.id.as_str()),
+        pick_target(&all, None, NOW + 61.0, 80, &blocked).map(|c| c.id.as_str()),
         Some("blocked"),
         "once its reset passes, the blocked account is the only one with no other fault"
     );
@@ -167,9 +167,9 @@ fn pick_target_skips_stale_full_blocked_and_signed_out() {
 fn a_blocked_account_comes_back_after_its_reset() {
     let c = [cand("a", NOW, Some(1.0), Some(1.0))];
     let until = |t: f64| HashMap::from([("a".to_string(), t)]);
-    assert!(pick_target(&c, None, NOW, &until(NOW + 1.0)).is_none());
+    assert!(pick_target(&c, None, NOW, 80, &until(NOW + 1.0)).is_none());
     assert_eq!(
-        pick_target(&c, None, NOW, &until(NOW)).map(|c| c.id.as_str()),
+        pick_target(&c, None, NOW, 80, &until(NOW)).map(|c| c.id.as_str()),
         Some("a")
     );
 }
@@ -181,7 +181,7 @@ fn ties_go_to_the_first_listed() {
         cand("second", NOW, Some(10.0), Some(10.0)),
     ];
     assert_eq!(
-        pick_target(&all, None, NOW, &HashMap::new()).map(|c| c.id.as_str()),
+        pick_target(&all, None, NOW, 80, &HashMap::new()).map(|c| c.id.as_str()),
         Some("first")
     );
 }
@@ -258,7 +258,7 @@ fn a_candidate_from_a_report_takes_the_highest_short_and_weekly_bars() {
     );
     let none = Candidate::from_report("b", None, Some("Codex"), false);
     assert_eq!((none.session, none.week), (None, None));
-    assert!(pick_target(&[none], None, NOW, &HashMap::new()).is_none());
+    assert!(pick_target(&[none], None, NOW, 80, &HashMap::new()).is_none());
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn report_candidates_follow_the_same_room_and_freshness_rules_as_claude() {
         ),
     ];
     assert_eq!(
-        pick_target(&all, None, NOW, &HashMap::new()).map(|c| c.id.as_str()),
+        pick_target(&all, None, NOW, 80, &HashMap::new()).map(|c| c.id.as_str()),
         Some("roomier")
     );
 }
@@ -348,6 +348,28 @@ fn decide_simple(active: f64) -> SwitchDecision {
 }
 
 #[test]
+fn switches_to_an_account_at_85_percent_when_the_threshold_is_99() {
+    let all = [
+        cand("active", NOW, Some(5.0), Some(99.0)),
+        cand("other", NOW, Some(5.0), Some(85.0)),
+    ];
+    let windows = [("weekly".into(), w(99.0, Some(RESET)))];
+    assert_eq!(
+        decide_switch(
+            &windows,
+            99,
+            Some("active"),
+            &all,
+            &HashMap::new(),
+            None,
+            NOW,
+            &mut || true,
+        ),
+        SwitchDecision::SwitchTo("other".into())
+    );
+}
+
+#[test]
 fn switches_to_the_account_with_room() {
     assert_eq!(
         decide_simple(96.0),
@@ -364,7 +386,7 @@ fn stays_below_the_switch_point() {
 fn no_room_when_every_other_account_is_full_stale_or_blocked() {
     let full = vec![Candidate::from_report(
         "full",
-        Some(&report(85.0, 10.0, NOW, vec![])),
+        Some(&report(95.0, 10.0, NOW, vec![])),
         Some("Codex"),
         false,
     )];
@@ -425,7 +447,7 @@ fn a_busy_provider_blocks_the_switch_and_is_asked_only_when_a_target_exists() {
     );
     let full = vec![Candidate::from_report(
         "full",
-        Some(&report(85.0, 10.0, NOW, vec![])),
+        Some(&report(95.0, 10.0, NOW, vec![])),
         Some("Codex"),
         false,
     )];
@@ -453,7 +475,7 @@ fn the_lane_pool_cannot_take_the_main_logins_account() {
         Some("main"),
     );
     assert_eq!(
-        pick_target(&pool, None, NOW, &HashMap::new()).map(|c| c.id.as_str()),
+        pick_target(&pool, None, NOW, 80, &HashMap::new()).map(|c| c.id.as_str()),
         Some("free")
     );
 }

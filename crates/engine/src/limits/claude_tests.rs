@@ -254,12 +254,27 @@ fn no_switch_below_the_switch_point_but_the_climb_is_said() {
 }
 
 #[test]
+fn the_main_login_can_fall_back_to_an_account_below_the_switch_point() {
+    let store = Store::new(
+        "me",
+        &[
+            ("me", usage(10.0, 99.0, NOW)),
+            ("other", usage(10.0, 85.0, NOW)),
+        ],
+    );
+    let mut r = rig(store, LimitMode::NotifyAndSwitch);
+    r.config.set_switch_at(99).unwrap();
+    r.watcher.check(NOW);
+    assert_eq!(*r.store.switched.lock().unwrap(), ["other"]);
+}
+
+#[test]
 fn says_when_no_account_has_room_at_most_every_half_hour() {
     let store = Store::new(
         "me",
         &[
             ("me", usage(96.0, 10.0, NOW)),
-            ("other", usage(90.0, 10.0, NOW)),
+            ("other", usage(95.0, 10.0, NOW)),
         ],
     );
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
@@ -277,7 +292,7 @@ fn says_when_no_account_has_room_at_most_every_half_hour() {
     r.store
         .set_usage("me", usage(96.0, 10.0, NOW + 31.0 * 60.0));
     r.store
-        .set_usage("other", usage(90.0, 10.0, NOW + 31.0 * 60.0));
+        .set_usage("other", usage(95.0, 10.0, NOW + 31.0 * 60.0));
     r.watcher.check(NOW + 31.0 * 60.0);
     assert_eq!(said(&r).len(), 2);
     assert!(r.store.switched.lock().unwrap().is_empty());

@@ -110,6 +110,7 @@ pub fn pick_target<'a>(
     all: &'a [Candidate],
     active_id: Option<&str>,
     now: f64,
+    switch_at: i64,
     blocked_until: &HashMap<String, f64>,
 ) -> Option<&'a Candidate> {
     let eligible = all.iter().filter(|c| {
@@ -117,14 +118,17 @@ pub fn pick_target<'a>(
             || c.needs_login
             || now - c.fetched > FRESH_FOR
             || (c.session.is_none() && c.week.is_none())
-            || c.session.unwrap_or(0.0) >= ROOM_BELOW
-            || c.week.unwrap_or(0.0) >= ROOM_BELOW
         {
             return false;
         }
         blocked_until.get(&c.id).is_none_or(|until| *until <= now)
     });
-    pick_by_reset(eligible)
+    let pick_below = |threshold| {
+        pick_by_reset(eligible.clone().filter(move |c| {
+            c.session.unwrap_or(0.0) < threshold && c.week.unwrap_or(0.0) < threshold
+        }))
+    };
+    pick_below(ROOM_BELOW).or_else(|| pick_below(switch_at as f64))
 }
 
 fn pick_by_reset<'a>(
@@ -271,7 +275,7 @@ pub fn decide_switch(
     {
         return SwitchDecision::Stay;
     }
-    let Some(target) = pick_target(candidates, active_id, now, blocked_until) else {
+    let Some(target) = pick_target(candidates, active_id, now, switch_at, blocked_until) else {
         return SwitchDecision::NoRoom;
     };
     if can_switch_now() {
