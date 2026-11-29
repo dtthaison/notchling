@@ -1,0 +1,292 @@
+use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
+use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
+use crate::setup_cards::fact;
+use notchling_engine::bots::notes::STEER_CHARS;
+use notchling_engine::bots::outputs::Trust;
+use notchling_engine::bots::preflight::{check, Preflight};
+use notchling_engine::bots::propose::Proposal;
+use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::consent::{spec, Consent, MAX_EXPIRY_MS, PLAN};
+use notchling_engine::github::{GitHub, Repo};
+use notchling_events::kinds::choices::{Answerer, ConsentThen};
+use notchling_local_api::{Caller, ClientKind, Tier};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+const KEY_HASH_CHARS: usize = 32;
+const DEVICE_CHARS: usize = 32;
+const HIDDEN_FROM_AGENTS: [&str; 7] = [
+    "goal",
+    "doneWhen",
+    "agentPath",
+    "outOfScope",
+    "split",
+    "spec",
+    "where",
+];
+
+fn the_app() -> Caller {
+    Caller {
+        tier: Tier::App,
+        client: ClientKind::App,
+        peer: None,
+        pid: None,
+    }
+}
+
+pub fn spec_hash(spec: &Value) -> String {
+    sha256_hex(spec.to_string().as_bytes())
+}
+
+pub fn card_key(item: &str, spec: &Value) -> String {
+    let hash = spec_hash(spec);
+    format!("plan:{item}:{}", &hash[..KEY_HASH_CHARS])
+}
+
+fn pick(spec: &Value, key: &str, empty: Value) -> Value {
+    spec.get(key).cloned().unwrap_or(empty)
+}
+
+pub fn change_of(item: &WorkItem, plan: &PlanCardInput) -> Value {
+    let spec = &plan.spec;
+    json!({
+        "action": "plan",
+        "item": item.id,
+        "project": plan.project,
+        "issue": {"number": plan.issue, "sha256": plan.issue_sha},
+        "kind": pick(spec, "kind", Value::Null),
+        "size": pick(spec, "size", Value::Null),
+        "where": pick(spec, "where", json!([])),
+        "adds": pick(spec, "adds", json!([])),
+        "protected": spec.get("protected").filter(|p| p.is_array()).cloned().unwrap_or(json!(true)),
+        "goal": pick(spec, "goal", Value::Null),
+        "doneWhen": pick(spec, "doneWhen", json!([])),
+        "agentPath": pick(spec, "agentPath", Value::Null),
+        "outOfScope": pick(spec, "outOfScope", json!([])),
+        "split": pick(spec, "split", json!([])),
+        "outside": plan.outside,
+        "spec": spec,
+    })
+}
+
+pub struct RealPlanCards {
+    consent: Arc<ConsentOps>,
+}
+
+impl RealPlanCards {
+    pub fn new(consent: Arc<ConsentOps>) -> RealPlanCards {
+        RealPlanCards { consent }
+    }
+}
+
+impl PlanCards for RealPlanCards {
+    fn open(&self, item: &WorkItem, plan: &PlanCardInput) -> Result<String, String> {
+        let expires = spec(PLAN).map(|s| s.max_expiry_ms.min(MAX_EXPIRY_MS));
+        let opening = Opening {
+            parts: None,
+            kind: PLAN,
+            target: item.id.clone(),
+            request: json!({"op": "plan", "item": item.id, "spec": spec_hash(&plan.spec)}),
+            change: change_of(item, plan),
+            facts: json!([fact(
+                "consent-bots-plan",
+                json!({"project": plan.project, "issue": plan.issue})
+            )]),
+            reason: None,
+            expires_in_ms: expires,
+            key: Some(card_key(&item.id, &plan.spec)),
+            retry_of: None,
+        };
+        self.consent
+            .open(&the_app(), opening)
+            .map(|opened| opened.row().id.clone())
+            .map_err(|e| e.message)
+    }
+}
+
+pub struct PlanApply {
+    store: Arc<BotStore>,
+    github: Arc<dyn GitHub>,
+    now: Clock,
+}
+
+impl PlanApply {
+    pub fn new(store: Arc<BotStore>, github: Arc<dyn GitHub>, now: Clock) -> Arc<PlanApply> {
+        Arc::new(PlanApply { store, github, now })
+    }
+
+    fn item_of(&self, row: &Consent) -> Result<WorkItem, String> {
+        let id = row.change["item"].as_str().unwrap_or_default();
+        self.store
+            .get_item(id)
+            .map_err(|_| "the items can't be read".to_string())?
+            .ok_or_else(|| "There is no such item.".to_string())
+    }
+
+    fn waiting(item: &WorkItem) -> Result<(), String> {
+        if item.state == State::WaitingForYou(Ask::Plan) {
+            Ok(())
+        } else {
+            Err("That plan is not waiting for you.".to_string())
+        }
+    }
+
+    fn actor(row: &Consent, by: &str, device: Option<&str>) -> Actor {
+        let device: String = device
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            .take(DEVICE_CHARS)
+            .collect();
+        let who = if device.is_empty() {
+            by.to_string()
+        } else {
+            format!("{by}:{device}")
+        };
+        Actor::by(&who).card(Some(&row.id))
+    }
+
+    fn make_children(&self, item: &WorkItem, row: &Consent, now: i64) -> Result<(), String> {
+        let parts = row.change["split"].as_array().cloned().unwrap_or_default();
+        for part in &parts {
+            let title = part["title"].as_str().unwrap_or_default();
+            if title.is_empty() {
+                continue;
+            }
+            let paths: Vec<String> = part["where"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            let proposal = Proposal {
+                project: &item.project,
+                organization: &item.organization,
+                kind: &item.kind,
+                title,
+                why: part["why"].as_str().filter(|w| !w.is_empty()),
+                paths: &paths,
+                links: &[],
+                subject: None,
+                parent: Some(&item.id),
+                by: "code",
+                origin: "split",
+                run: None,
+                bot: None,
+                session: None,
+                unverified: false,
+                now,
+            };
+            self.store
+                .propose(&proposal)
+                .map_err(|_| "The parts can't be saved.".to_string())?;
+        }
+        Ok(())
+    }
+
+    fn edit_or_reject(&self, row: &Consent, device: Option<&str>) {
+        let Ok(item) = self.item_of(row) else {
+            return;
+        };
+        if Self::waiting(&item).is_err() {
+            return;
+        }
+        let now = (self.now)();
+        let by = row.by.as_deref().unwrap_or("app");
+        let actor = Self::actor(row, by, device);
+        let note: String = row
+            .note
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .chars()
+            .take(STEER_CHARS)
+            .collect();
+        if note.is_empty() {
+            let _ = self.store.apply_by(
+                &item.id,
+                ItemEvent::Closed,
+                now,
+                None,
+                &actor.detail("rejected"),
+            );
+            return;
+        }
+        let _ = self.store.add_steer(&item.id, by, device, None, &note, now);
+        let _ = self
+            .store
+            .apply_by(&item.id, ItemEvent::PlanEdited, now, None, &actor);
+    }
+}
+
+impl Handler for PlanApply {
+    fn recheck(&self, row: &Consent) -> Result<(), String> {
+        let project = row.change["project"].as_str().unwrap_or_default();
+        let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
+        let sha = row.change["issue"]["sha256"].as_str().unwrap_or_default();
+        let mapped = self
+            .store
+            .project_repo(project)
+            .map_err(|_| "the project can't be read".to_string())?
+            .ok_or_else(|| "no_repository".to_string())?;
+        let repo = Repo::parse(&mapped.repo).map_err(|_| "no_repository".to_string())?;
+        match check(self.github.as_ref(), &repo, number, Some(sha)) {
+            Preflight::Ready(_) => Ok(()),
+            Preflight::Refused(reason) => Err(reason.code().to_string()),
+            Preflight::Failed(_) => Err("unreadable".to_string()),
+        }
+    }
+
+    fn apply(
+        &self,
+        row: &Consent,
+        by: Option<Answerer>,
+        device: Option<&str>,
+    ) -> Result<Value, String> {
+        let item = self.item_of(row)?;
+        Self::waiting(&item)?;
+        let now = (self.now)();
+        let actor = Self::actor(row, by.map_or("app", |a| a.name()), device);
+        let parts = row.change["split"].as_array().map_or(0, Vec::len) >= 2;
+        let event = if parts {
+            ItemEvent::SplitApproved
+        } else {
+            ItemEvent::PlanApproved
+        };
+        let state = self
+            .store
+            .apply_by(&item.id, event, now, None, &actor)
+            .map_err(|_| "That plan can't be approved now.".to_string())?;
+        let _ = self
+            .store
+            .set_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);
+        if parts {
+            self.make_children(&item, row, now)?;
+        }
+        Ok(json!({"done": true, "result": {"id": item.id, "state": state.as_text(),
+            "shown": state.shown()}}))
+    }
+
+    fn ended(&self, row: &Consent, then: ConsentThen, device: Option<&str>) {
+        if then == ConsentThen::Denied {
+            self.edit_or_reject(row, device);
+        }
+    }
+
+    fn shape(&self, _row: &Consent, view: &mut Value, agent: bool) {
+        if !agent {
+            return;
+        }
+        if let Some(change) = view.get_mut("change").and_then(Value::as_object_mut) {
+            for key in HIDDEN_FROM_AGENTS {
+                change.remove(key);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_plan_card_tests.rs"]
+mod tests;

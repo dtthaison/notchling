@@ -40,3 +40,8 @@ consent-bots-work-retry = Brings a work item in { $project } back to work
 consent-bots-work-priority = Raises the priority of a work item in { $project }
 # What a request does: add a note that steers the bots on a work item. $project is the project's name.
 consent-bots-work-steer = Adds a note that steers the bots on a work item in { $project }
+
+## What a plan request does
+
+# What a request does: shows the plan the Planner made for a GitHub issue. $project is the project's name; $issue is the issue number.
+consent-bots-plan = A plan for issue #{ $issue } in { $project }

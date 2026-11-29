@@ -1,0 +1,331 @@
+use super::*;
+use crate::acting_ops_tests::FakeRoom;
+use crate::ask_testkit::until;
+use crate::inbox_ops::InboxOps;
+use crate::late_emit::Events;
+use crate::limits_ops_tests::TempDir;
+use notchling_engine::bots::outputs::{NewOutput, OutputQuery, OutputStore};
+use notchling_engine::bots::preflight::{text_sha256, QUEUED};
+use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::consent::ConsentStore;
+use notchling_engine::github::FakeGitHub;
+use notchling_events::{MemorySink, Salt};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+const TITLE: &str = "Fix the thing";
+const BODY: &str = "text";
+const ITEM: &str = "w-1";
+
+struct Rig {
+    tmp: TempDir,
+    store: Arc<BotStore>,
+    consent: Arc<ConsentOps>,
+    clock: Arc<AtomicI64>,
+    cards: RealPlanCards,
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.consent.close();
+    }
+}
+
+fn serve(github: &FakeGitHub, body: &str) {
+    let issue = json!({"number": 5, "state": "open", "updated_at": "2026-11-08T12:00:00Z",
+        "labels": [{"name": QUEUED}], "title": TITLE, "body": body,
+        "user": {"login": "reporter"}});
+    let queued = json!([{"event": "labeled", "created_at": "2026-11-08T10:00:00Z",
+        "label": {"name": QUEUED, "color": "ededed"},
+        "actor": {"login": "dtthaison", "type": "User"}}]);
+    let edits = json!({"data": {"repository": {"issue": {"lastEditedAt": null,
+        "userContentEdits": {"nodes": [], "pageInfo": {"hasNextPage": false}}}}}});
+    let t = github.transport();
+    t.ok("repos/dtthaison/r/issues/5", &issue.to_string(), None);
+    t.ok(
+        "repos/dtthaison/r/issues/5/timeline?per_page=100&page=1",
+        &queued.to_string(),
+        None,
+    );
+    t.ok("graphql", &edits.to_string(), None);
+}
+
+fn rig(tag: &str, served_body: &str) -> Rig {
+    let tmp = TempDir::new(&format!("plan-card-{tag}"));
+    let room = Arc::new(FakeRoom::default());
+    let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
+    let clock = Arc::new(AtomicI64::new(1_000_000));
+    let ticking = clock.clone();
+    let now: Clock = Arc::new(move || ticking.load(Ordering::SeqCst));
+    let consent = ConsentOps::with_clock(
+        Arc::new(ConsentStore::in_memory_for_tests()),
+        room,
+        Some(inbox),
+        Some(Events::fixed(Arc::new(MemorySink::new()), Salt([3; 32]))),
+        now.clone(),
+    );
+    consent.start();
+    let store = Arc::new(BotStore::in_memory_for_tests());
+    store
+        .set_project_repo(&ProjectRepo {
+            project: "p".to_string(),
+            repo: "dtthaison/r".to_string(),
+            root: "/tmp/p".to_string(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    let github = Arc::new(FakeGitHub::fake());
+    serve(&github, served_body);
+    consent.register(PLAN, PlanApply::new(store.clone(), github, now));
+    let item = WorkItem {
+        state: State::WaitingForYou(Ask::Plan),
+        origin: "issue".to_string(),
+        issue: Some(5),
+        ..WorkItem::new(ITEM, "p", "bug", TITLE, 1_000_000)
+    };
+    store.insert_item(&item).unwrap();
+    Rig {
+        tmp,
+        store,
+        cards: RealPlanCards::new(consent.clone()),
+        consent,
+        clock,
+    }
+}
+
+fn part(title: &str) -> Value {
+    json!({"title": title, "why": "because", "where": ["crates/a.rs"], "size": "S"})
+}
+
+fn spec_of(split: Vec<Value>) -> Value {
+    json!({"v": 1, "goal": "Make it work", "kind": "bug", "where": ["crates/a.rs"],
+        "adds": ["crates/b.rs"], "doneWhen": ["It works"], "agentPath": "cargo test",
+        "outOfScope": ["Everything else"], "size": if split.is_empty() { "S" } else { "L" },
+        "split": split, "protected": [], "outside": false,
+        "issue": {"number": 5, "sha256": text_sha256(TITLE, BODY)}})
+}
+
+fn input(spec: Value) -> PlanCardInput {
+    PlanCardInput {
+        project: "p".to_string(),
+        issue: 5,
+        issue_sha: text_sha256(TITLE, BODY),
+        spec,
+        outside: false,
+    }
+}
+
+fn item(r: &Rig) -> WorkItem {
+    r.store.get_item(ITEM).unwrap().unwrap()
+}
+
+fn open(r: &Rig, spec: Value) -> String {
+    r.cards.open(&item(r), &input(spec)).unwrap()
+}
+
+fn state_of(r: &Rig, card: &str) -> String {
+    r.consent.get_row(card).unwrap().state.as_str().to_string()
+}
+
+fn settled(r: &Rig, card: &str, state: &str) {
+    until("the card settles", || state_of(r, card) == state);
+}
+
+fn last_event(r: &Rig) -> (String, Option<String>) {
+    let events = r.store.events(ITEM).unwrap();
+    let last = events.last().unwrap();
+    (last.by.clone(), last.card.clone())
+}
+
+#[test]
+fn a_plan_opens_one_card_in_the_shape_the_app_reads() {
+    let r = rig("shape", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    let row = r.consent.get_row(&card).unwrap();
+    assert_eq!(row.kind, "plan");
+    assert_eq!(row.target, ITEM);
+    let change = &row.change;
+    assert_eq!(change["action"], "plan");
+    assert_eq!(change["item"], ITEM);
+    assert_eq!(change["project"], "p");
+    assert_eq!(change["issue"]["number"], 5);
+    assert_eq!(change["issue"]["sha256"], text_sha256(TITLE, BODY));
+    assert_eq!(change["kind"], "bug");
+    assert_eq!(change["size"], "S");
+    assert_eq!(change["where"], json!(["crates/a.rs"]));
+    assert_eq!(change["adds"], json!(["crates/b.rs"]));
+    assert_eq!(change["protected"], json!([]));
+    assert_eq!(change["goal"], "Make it work");
+    assert_eq!(change["doneWhen"], json!(["It works"]));
+    assert_eq!(change["agentPath"], "cargo test");
+    assert_eq!(change["outOfScope"], json!(["Everything else"]));
+    assert_eq!(change["split"], json!([]));
+    assert_eq!(change["outside"], false);
+    assert_eq!(change["spec"]["goal"], "Make it work");
+    assert_eq!(row.facts[0]["line"], "consent-bots-plan");
+    assert!(row.idem_key.as_deref().unwrap().starts_with("plan:w-1:"));
+}
+
+#[test]
+fn the_same_spec_opens_one_card_and_a_new_spec_opens_another() {
+    let r = rig("key", BODY);
+    let first = open(&r, spec_of(Vec::new()));
+    assert_eq!(open(&r, spec_of(Vec::new())), first);
+    assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
+    let mut other = spec_of(Vec::new());
+    other["goal"] = json!("Something else");
+    assert_ne!(open(&r, other), first);
+    assert_eq!(r.consent.store().open_rows().unwrap().len(), 2);
+}
+
+#[test]
+fn an_unreadable_protected_list_is_shown_as_protected() {
+    let r = rig("protected", BODY);
+    let mut spec = spec_of(Vec::new());
+    spec.as_object_mut().unwrap().remove("protected");
+    let card = open(&r, spec);
+    assert_eq!(r.consent.get_row(&card).unwrap().change["protected"], true);
+}
+
+#[test]
+fn an_agent_view_of_the_card_has_no_model_words() {
+    let r = rig("shape-agent", BODY);
+    let card = open(&r, spec_of(vec![part("One"), part("Two")]));
+    let row = r.consent.get_row(&card).unwrap();
+    let mut view = json!({"change": row.change.clone()});
+    PlanApply::new(
+        r.store.clone(),
+        Arc::new(FakeGitHub::fake()),
+        Arc::new(|| 0),
+    )
+    .shape(&row, &mut view, true);
+    let change = view["change"].as_object().unwrap();
+    for key in HIDDEN_FROM_AGENTS {
+        assert!(!change.contains_key(key), "{key}");
+    }
+    assert_eq!(change["issue"]["number"], 5);
+}
+
+#[test]
+fn approve_moves_the_item_to_building_and_records_the_card_and_device() {
+    let r = rig("approve", BODY);
+    let outputs = OutputStore::new(&r.tmp.path("outputs"));
+    outputs
+        .put(
+            &r.store,
+            &NewOutput {
+                kind: "spec",
+                mime: "application/json",
+                run: "run-1",
+                item: Some(ITEM),
+                bot: "planner",
+                project: "p",
+                trust: Trust::Outside,
+                created_ms: 1_000_000,
+            },
+            b"{}",
+        )
+        .unwrap();
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent
+        .decide(&card, true, None, "phone", Some("pixel-7".to_string()))
+        .unwrap();
+    settled(&r, &card, "applied");
+    let done = item(&r);
+    assert_eq!(done.state, State::Building);
+    assert_eq!(done.detail.as_deref(), Some("no_builder"));
+    assert_eq!(last_event(&r), ("phone:pixel-7".to_string(), Some(card)));
+    let rows = r
+        .store
+        .outputs(&OutputQuery {
+            item: Some(ITEM.to_string()),
+            limit: 10,
+            ..OutputQuery::default()
+        })
+        .unwrap();
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|o| o.trust == "owner"));
+}
+
+#[test]
+fn approve_of_a_split_makes_proposed_children_and_the_parent_split() {
+    let r = rig("split", BODY);
+    let card = open(&r, spec_of(vec![part("One"), part("Two")]));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "applied");
+    assert_eq!(item(&r).state, State::Split);
+    let kids = r.store.children_of(ITEM).unwrap();
+    assert_eq!(kids.len(), 2);
+    assert!(kids.iter().all(|(_, state)| *state == State::Proposed));
+    assert_eq!(last_event(&r).0, "mac");
+}
+
+#[test]
+fn edit_saves_the_note_for_the_planner_and_returns_the_item_to_planning() {
+    let r = rig("edit", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent
+        .decide_noted(
+            &card,
+            false,
+            (None, Some("Leave the zone alone")),
+            "mac",
+            Some("laptop".to_string()),
+        )
+        .unwrap();
+    until("the item plans again", || item(&r).state == State::Planning);
+    let notes = r.store.notes(ITEM, Some("steer")).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].text, "Leave the zone alone");
+    assert_eq!(last_event(&r), ("mac:laptop".to_string(), Some(card)));
+}
+
+#[test]
+fn reject_closes_the_item_as_rejected() {
+    let r = rig("reject", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent
+        .decide(&card, false, None, "phone", Some("pixel-7".to_string()))
+        .unwrap();
+    until("the item closes", || item(&r).state == State::Closed);
+    assert_eq!(item(&r).detail.as_deref(), Some("rejected"));
+    assert!(r.store.notes(ITEM, Some("steer")).unwrap().is_empty());
+    assert_eq!(last_event(&r), ("phone:pixel-7".to_string(), Some(card)));
+}
+
+#[test]
+fn an_expired_card_leaves_the_item_waiting_for_you() {
+    let r = rig("expired", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    let ends = r.consent.get_row(&card).unwrap().expires_ms;
+    r.clock.store(ends + 1, Ordering::SeqCst);
+    r.consent.tick();
+    settled(&r, &card, "expired");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+}
+
+#[test]
+fn an_issue_that_changed_since_the_plan_withdraws_the_card_and_changes_nothing() {
+    let r = rig("changed", "an edited body");
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+}
+
+#[test]
+fn a_card_for_an_item_that_is_no_longer_waiting_does_nothing() {
+    let r = rig("moved", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    r.store
+        .apply_by(
+            ITEM,
+            ItemEvent::PlanEdited,
+            1_000_001,
+            None,
+            &Actor::by("test"),
+        )
+        .unwrap();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "failed");
+    assert_eq!(item(&r).state, State::Planning);
+}

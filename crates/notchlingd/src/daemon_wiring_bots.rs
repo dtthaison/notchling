@@ -1,5 +1,6 @@
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
+use crate::bots_plan_card::{PlanApply, RealPlanCards};
 use crate::bots_ops::BotsOps;
 use crate::bots_real::InboxSetup;
 use crate::bots_recipe::Recipes;
@@ -12,6 +13,7 @@ use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
+use notchling_engine::consent::PLAN;
 use notchling_engine::github::GhCli;
 use std::sync::Arc;
 
@@ -34,11 +36,24 @@ pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
     Recipes::new().with(Arc::new(heads)).with(Arc::new(digest))
 }
 
+pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCards> {
+    wired.consent.register(
+        PLAN,
+        PlanApply::new(
+            store.clone(),
+            Arc::new(GhCli::gh()),
+            Arc::new(crate::acting_ops::now_ms),
+        ),
+    );
+    Arc::new(RealPlanCards::new(wired.consent.clone()))
+}
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let Ok(store) = BotStore::open(&layout.data_dir) else {
         return ops;
     };
     let store = Arc::new(store);
+    let _plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let made = BotsLoop::for_daemon(
         layout,
