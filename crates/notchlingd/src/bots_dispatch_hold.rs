@@ -26,8 +26,13 @@ impl Dispatcher {
     }
 
     pub(super) fn finished(&self, run_id: &str, outcome: RecipeOutcome) {
-        let Some(live) = self.lock().live.remove(run_id) else {
-            return;
+        let (live, lineage) = {
+            let mut inner = self.lock();
+            let lineage = inner.lineage.remove(run_id);
+            match inner.live.remove(run_id) {
+                Some(live) => (live, lineage),
+                None => return,
+            }
         };
         let now = self.parts.clock.now_ms();
         let ended = match outcome {
@@ -48,7 +53,7 @@ impl Dispatcher {
                     Some(run_id),
                 );
             }
-            self.park(&live, items.clone(), run_id, resets_at);
+            self.park(&live, items.clone(), (run_id, lineage), resets_at);
         }
         self.release_items(run_id, &live);
         let step = match outcome {
@@ -59,7 +64,15 @@ impl Dispatcher {
         self.log(step, None, 1, Some(run_id));
     }
 
-    pub(super) fn park(&self, live: &Live, items: Vec<String>, run_id: &str, resets_at: i64) {
+    pub(super) fn park(
+        &self,
+        live: &Live,
+        items: Vec<String>,
+        (run_id, lineage): (&str, Option<(String, u32)>),
+        resets_at: i64,
+    ) {
+        let (origin, cycle) = lineage.unwrap_or_else(|| (run_id.to_string(), 0));
+        let day = self.parts.clock.now_ms().div_euclid(DAY_MS);
         let jitter = self
             .parts
             .jitter
@@ -73,18 +86,17 @@ impl Dispatcher {
                 trigger: live.trigger.clone(),
                 items,
                 release_at: resets_at + jitter,
-                parked_run: run_id.to_string(),
+                origin,
+                cycle,
             },
         );
-        let fresh = inner
-            .noticed
-            .insert((live.tool.clone(), window_of(resets_at)));
+        let fresh = inner.noticed.insert((live.tool.clone(), day));
         let parked = inner.holds.len();
         drop(inner);
         if fresh {
             self.parts
                 .notices
-                .limit_reached(&live.tool, resets_at, parked);
+                .limit_reached(&live.tool, day, resets_at, parked);
             self.log(BotStep::Noticed, None, 1, None);
         }
     }
@@ -97,9 +109,7 @@ impl Dispatcher {
     ) {
         let due_now: Vec<(String, Hold)> = {
             let mut inner = self.lock();
-            inner
-                .noticed
-                .retain(|(_, window)| (window + 1) * WINDOW_MS + JITTER_HIGH_MS > now);
+            inner.noticed.retain(|(_, day)| (day + 1) * DAY_MS > now);
             inner.unreadable.retain(|(_, day)| (day + 1) * DAY_MS > now);
             let ids: Vec<String> = inner
                 .holds
@@ -117,6 +127,46 @@ impl Dispatcher {
             }
             if self.is_paused(&hold.instance) || !self.resume(&hold, now, generation, report) {
                 self.lock().holds.insert(id, hold);
+            }
+        }
+    }
+
+    pub(super) fn notice_grants(&self, instance: &Instance, now: i64) {
+        let Ok(grants) = self
+            .parts
+            .store
+            .live_grants(&instance.bot, &instance.project, now)
+        else {
+            return;
+        };
+        for grant in grants {
+            let today = grant.expires_at.div_euclid(DAY_MS) == now.div_euclid(DAY_MS);
+            if !today && grant.expires_at - now > GRANT_WARN_MS {
+                continue;
+            }
+            let key = |today: bool| {
+                (
+                    instance.bot.clone(),
+                    instance.project.clone(),
+                    grant.card_id.clone(),
+                    today,
+                )
+            };
+            let fresh = {
+                let mut inner = self.lock();
+                if today {
+                    inner.granted.insert(key(false));
+                }
+                inner.granted.insert(key(today))
+            };
+            if fresh {
+                self.parts.notices.grant_ending(
+                    &instance.bot,
+                    &instance.project,
+                    &grant.card_id,
+                    today,
+                );
+                self.log(BotStep::Noticed, None, 1, None);
             }
         }
     }
@@ -169,13 +219,17 @@ impl Dispatcher {
         if !self.permitted(&hold.instance, generation) {
             return false;
         }
-        let key = format!("resume:{}", hold.parked_run);
-        let id = format!("run-resume-{}", hold.parked_run);
+        let cycle = hold.cycle + 1;
+        let key = format!("resume:{}:{cycle}", hold.origin);
+        let id = format!("run-resume-{}-{cycle}", hold.origin);
         let item = hold.items.first().cloned();
         let run = self.new_run(id, key, &hold.trigger, item);
         match self.parts.store.start_run(&run) {
             Ok(RunStart::Existing(_)) => true,
             Ok(RunStart::Started(run)) => {
+                self.lock()
+                    .lineage
+                    .insert(run.id.clone(), (hold.origin.clone(), cycle));
                 for item in &hold.items {
                     let _ = self
                         .parts

@@ -53,9 +53,17 @@ impl LimitsGate for Limits {
 }
 
 #[derive(Default)]
-struct Told(Mutex<Vec<(String, i64, usize)>>, Mutex<Vec<(String, i64)>>);
+struct Told(
+    Mutex<Vec<(String, i64, usize)>>,
+    Mutex<Vec<(String, i64)>>,
+    Mutex<Vec<(String, String, bool)>>,
+);
 
 impl Told {
+    fn grants(&self) -> Vec<(String, String, bool)> {
+        self.2.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     fn unreadable(&self) -> usize {
         self.1.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
@@ -73,7 +81,15 @@ impl Notices for Told {
             .push((tool.to_string(), day));
     }
 
-    fn limit_reached(&self, tool: &str, resets_at: i64, parked: usize) {
+    fn grant_ending(&self, bot: &str, project: &str, _card: &str, today: bool) {
+        self.2.lock().unwrap_or_else(|e| e.into_inner()).push((
+            bot.to_string(),
+            project.to_string(),
+            today,
+        ));
+    }
+
+    fn limit_reached(&self, tool: &str, _day: i64, resets_at: i64, parked: usize) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).push((
             tool.to_string(),
             resets_at,
@@ -529,6 +545,68 @@ fn a_limit_hit_parks_notices_once_and_resumes_once() {
     assert!(r.dispatcher.wait_idle(WAIT));
     assert_eq!(first.runs().len(), 2);
     assert_eq!(r.told.count(), 1);
+}
+
+#[test]
+fn a_wall_that_keeps_coming_back_gives_one_notice_a_day_and_one_run_name() {
+    let recipe = FakeRecipe::on_item(
+        "r1",
+        "w1",
+        vec![
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 11 * HOUR,
+            }),
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 13 * HOUR + 7 * 60_000,
+            }),
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 15 * HOUR + 3 * 60_000,
+            }),
+        ],
+    );
+    let r = rig(Recipes::new().with(recipe.clone()));
+    set_up(&r, &[one_off("t1", "p", "r1", HOUR)]);
+    r.store.insert_item(&item("w1")).expect("item");
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    for at in [12 * HOUR, 14 * HOUR] {
+        r.clock.set(at);
+        assert_eq!(r.dispatcher.tick().resumed, 1);
+        assert!(r.dispatcher.wait_idle(WAIT));
+    }
+    let ids = recipe.runs();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(ids[1].len(), ids[2].len());
+    assert_eq!(r.told.count(), 1);
+}
+
+#[test]
+fn a_grant_that_ends_gives_a_notice_two_days_before_and_one_on_the_day() {
+    let r = rig(Recipes::new());
+    set_up(&r, &[]);
+    let ends = 10 * HOUR + 3 * 24 * HOUR;
+    let mut short = grant("p");
+    short.expires_at = ends;
+    r.store.upsert_grant(&short).expect("grant");
+    r.dispatcher.tick();
+    assert!(r.told.grants().is_empty());
+    r.clock.set(ends - 2 * 24 * HOUR + 1);
+    r.dispatcher.tick();
+    r.dispatcher.tick();
+    assert_eq!(
+        r.told.grants(),
+        vec![("reviewer".to_string(), "p".to_string(), false)]
+    );
+    r.clock.set(ends - HOUR);
+    r.dispatcher.tick();
+    r.dispatcher.tick();
+    assert_eq!(
+        r.told.grants(),
+        vec![
+            ("reviewer".to_string(), "p".to_string(), false),
+            ("reviewer".to_string(), "p".to_string(), true)
+        ]
+    );
 }
 
 #[test]

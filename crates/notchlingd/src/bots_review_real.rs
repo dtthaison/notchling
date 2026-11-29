@@ -36,6 +36,7 @@ pub struct RealReviewer {
 
 impl RealReviewer {
     pub fn new(folders: Folders, work_root: PathBuf) -> RealReviewer {
+        sweep(&work_root);
         let made = folders.clone();
         let make: MakeDeps = Arc::new(move |stop| real::deps(&made, stop));
         RealReviewer::with_deps(folders, make, work_root)
@@ -178,6 +179,40 @@ impl Drop for RunDir {
 }
 
 #[cfg(unix)]
+fn owned(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.uid() == crate::current_uid()
+}
+
+#[cfg(not(unix))]
+fn owned(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
+pub fn sweep(base: &Path) {
+    let Ok(meta) = std::fs::symlink_metadata(base) else {
+        return;
+    };
+    if !meta.is_dir() || !owned(&meta) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(found) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let _ = if found.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
+#[cfg(unix)]
 fn make_private(path: &Path) -> Option<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new().mode(0o700).create(path).ok()
@@ -292,7 +327,7 @@ pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, Review
     match review::parse(&reply) {
         Ok(findings) => Ok(Reviewed { findings, model }),
         Err(review::ParseError::NotJson) if quota::detect(&reply).is_some() => {
-            Err(ReviewError::Limit {
+            Err(ReviewError::ReplyLimit {
                 resets_at: now + DEFAULT_WAIT_MS,
             })
         }

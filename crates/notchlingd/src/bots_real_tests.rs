@@ -40,4 +40,29 @@ fn setup_notices_are_one_a_day_and_say_what_to_fix() {
     assert_ne!(gh.title, pick.title);
     assert!(gh.title.contains("gh"));
     assert!(pick.detail.contains("Antigravity"));
+    let auth = setup_item(Setup::NoAuth, 7, 1);
+    let repo = setup_item(Setup::NoRepo, 7, 1);
+    assert_eq!(auth.id, "bot-setup:auth:7");
+    assert_eq!(repo.id, "bot-setup:repo:7");
+    assert!(auth.detail.contains("gh auth login"));
+    assert!(repo.detail.contains("Set Repository"));
+}
+
+#[test]
+fn the_limit_notice_is_one_a_day_whatever_the_reset_time() {
+    let a = limit_item("agy", 7, 1_000, 1);
+    let b = limit_item("agy", 7, 900_000, 2);
+    assert_eq!(a.id, b.id);
+    assert_ne!(a.id, limit_item("agy", 8, 1_000, 1).id);
+}
+
+#[test]
+fn a_grant_notice_names_the_bot_and_the_project_and_has_a_stage() {
+    let soon = grant_item("reviewer", "acme/app", "c1", false, 5);
+    let today = grant_item("reviewer", "acme/app", "c1", true, 5);
+    assert_ne!(soon.id, today.id);
+    assert!(soon.title.contains("two days"));
+    assert!(today.title.contains("today"));
+    assert!(today.detail.contains("reviewer") && today.detail.contains("acme/app"));
+    assert_eq!(soon.actions.len(), 1);
 }

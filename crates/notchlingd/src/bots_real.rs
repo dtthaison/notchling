@@ -14,6 +14,7 @@ pub const CARD_PREFIX: &str = "bot-card:";
 pub const LIMIT_PREFIX: &str = "bot-limit:";
 pub const UNREADABLE_PREFIX: &str = "bot-unreadable:";
 pub const SETUP_PREFIX: &str = "bot-setup:";
+pub const GRANT_PREFIX: &str = "bot-grant:";
 
 pub struct RealLimits {
     limits: Arc<LimitsOps>,
@@ -141,10 +142,20 @@ pub fn setup_item(what: Setup, day: i64, created_ms: i64) -> Item {
             t::inbox::bots_no_gh_title(),
             t::inbox::bots_no_gh_detail(),
         ),
+        Setup::NoAuth => (
+            "auth",
+            t::inbox::bots_no_auth_title(),
+            t::inbox::bots_no_auth_detail(),
+        ),
         Setup::NoPick => (
             "pick",
             t::inbox::bots_no_pick_title(),
             t::inbox::bots_no_pick_detail(),
+        ),
+        Setup::NoRepo => (
+            "repo",
+            t::inbox::bots_no_repo_title(),
+            t::inbox::bots_no_repo_detail(),
         ),
     };
     Item {
@@ -175,12 +186,9 @@ impl SetupNotices for InboxSetup {
     }
 }
 
-pub fn limit_item(tool: &str, resets_at: i64, created_ms: i64) -> Item {
+pub fn limit_item(tool: &str, day: i64, resets_at: i64, created_ms: i64) -> Item {
     Item {
-        id: format!(
-            "{LIMIT_PREFIX}{tool}:{}",
-            resets_at.div_euclid(crate::bots_dispatch::WINDOW_MS)
-        ),
+        id: format!("{LIMIT_PREFIX}{tool}:{day}"),
         kind: Kind::Notice,
         title: t::inbox::bots_limit_title(&tool_title(tool)),
         detail: t::inbox::bots_limit_detail().to_string(),
@@ -191,6 +199,34 @@ pub fn limit_item(tool: &str, resets_at: i64, created_ms: i64) -> Item {
         },
         created_ms,
         expires_ms: Some(resets_at + crate::bots_dispatch::JITTER_HIGH_MS),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
+        state: State::Open,
+        ..Default::default()
+    }
+}
+
+pub fn grant_item(bot: &str, project: &str, card: &str, today: bool, created_ms: i64) -> Item {
+    let stage = if today { "today" } else { "soon" };
+    Item {
+        id: format!("{GRANT_PREFIX}{bot}:{project}:{card}:{stage}"),
+        kind: Kind::Notice,
+        title: if today {
+            t::inbox::bots_grant_today_title().to_string()
+        } else {
+            t::inbox::bots_grant_soon_title().to_string()
+        },
+        detail: t::inbox::bots_grant_detail(bot, project),
+        source: Source {
+            node: None,
+            session: None,
+            job: None,
+        },
+        created_ms,
+        expires_ms: Some(created_ms + 3 * 86_400_000),
         actions: vec![Action {
             id: ActionId::Done,
             label: t::inbox::decided_done().to_string(),
@@ -229,9 +265,14 @@ impl Notices for InboxNotices {
         self.inbox.raise(unreadable_item(tool, day, now_ms()), None);
     }
 
-    fn limit_reached(&self, tool: &str, resets_at: i64, _parked: usize) {
+    fn grant_ending(&self, bot: &str, project: &str, card: &str, today: bool) {
         self.inbox
-            .raise(limit_item(tool, resets_at, now_ms()), None);
+            .raise(grant_item(bot, project, card, today, now_ms()), None);
+    }
+
+    fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, _parked: usize) {
+        self.inbox
+            .raise(limit_item(tool, day, resets_at, now_ms()), None);
     }
 }
 

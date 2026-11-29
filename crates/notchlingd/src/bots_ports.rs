@@ -67,8 +67,9 @@ pub trait Cards: Send + Sync {
 }
 
 pub trait Notices: Send + Sync {
-    fn limit_reached(&self, tool: &str, resets_at: i64, parked: usize);
+    fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, parked: usize);
     fn unreadable(&self, _tool: &str, _day: i64) {}
+    fn grant_ending(&self, _bot: &str, _project: &str, _card: &str, _today: bool) {}
 }
 
 pub trait Jitter: Send + Sync {
@@ -114,7 +115,7 @@ impl Cards for NoCards {
 pub struct NoNotices;
 
 impl Notices for NoNotices {
-    fn limit_reached(&self, _tool: &str, _resets_at: i64, _parked: usize) {}
+    fn limit_reached(&self, _tool: &str, _day: i64, _resets_at: i64, _parked: usize) {}
 }
 
 pub trait ProjectStop: Send + Sync {

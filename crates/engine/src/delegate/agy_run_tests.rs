@@ -3,6 +3,7 @@ use crate::delegate::test_support::{rig, Rig};
 use crate::tools::acp::fake::{replaying, FakeHandle, FakeSpawner, Responder};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const RECORDING: &str = include_str!("../../tests/fixtures/notchling/acp-agy.jsonl");
 const READ_RECORDING: &str = include_str!("../../tests/fixtures/notchling/acp-agy-read.jsonl");
@@ -837,6 +838,20 @@ fn with_tools_off_the_first_tool_call_cancels_the_run_and_gives_no_reply() {
     let (outcome, _) = run_it(&open, &options);
     assert_eq!(outcome.error, None, "{outcome:?}");
     assert_eq!(outcome.reply, "ok");
+}
+
+#[test]
+fn a_tool_call_with_tools_off_kills_the_process_at_once() {
+    let mut rig = rig_with(recorded_of(READ_RECORDING));
+    rig.deps.tools_off = true;
+    rig.deps.cancel_grace = Duration::from_secs(5);
+    let mut options = rig.options(Tool::Agy, "Review");
+    options.session = Some("d67413c2-a0f3-4381-8a8e-e98b541d6d76".into());
+    let started = Instant::now();
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(outcome.error.as_deref(), Some(TOOLS_OFF_ERROR));
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(rig.agy.spawned().remove(0).killed());
 }
 
 #[test]

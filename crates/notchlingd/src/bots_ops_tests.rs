@@ -249,6 +249,21 @@ fn propose_stores_the_schedule_as_expr_and_tz() {
 }
 
 #[test]
+fn the_list_says_when_the_grant_of_each_instance_ends() {
+    let r = rig("grant-ends", true);
+    r.install("maintainer", "p");
+    let listed = r.agent(ops::BOTS_LIST, json!({"project": "p"})).unwrap();
+    let ends: Vec<i64> = listed["bots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|b| b["grantEnds"].as_i64())
+        .collect();
+    assert!(!ends.is_empty());
+    assert!(ends.contains(&(1_000_000 + 14 * 86_400_000)));
+}
+
+#[test]
 fn install_adds_the_reviewer_triggers_a_grant_with_no_tools_and_does_it_once() {
     let r = rig("install-defaults", true);
     r.install("maintainer", "p");

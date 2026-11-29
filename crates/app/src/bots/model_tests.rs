@@ -39,6 +39,27 @@ fn the_fixture_groups_by_project_and_folds_the_quiet_ones() {
 }
 
 #[test]
+fn a_bot_row_carries_the_end_of_its_grant_and_says_the_day() {
+    let raw = Raw {
+        on: true,
+        bots: json!({"bots": [
+            {"bot": "reviewer", "project": "p", "level": "review_only", "grantEnds": 1_797_076_800_000_i64},
+            {"bot": "planner", "project": "p", "level": "watch"}
+        ]}),
+        ..Default::default()
+    };
+    let board = Board::from_raw(&raw, NOW_MS);
+    let bots = &card(&board, "p").bots;
+    assert_eq!(bots[0].ends_ms, Some(1_797_076_800_000));
+    assert_eq!(bots[1].ends_ms, None);
+    assert_eq!(grant_line_in(1_797_076_800_000, NOW_MS, 0), "Ends Dec 12");
+    assert_eq!(
+        grant_line_in(1_798_977_600_000, NOW_MS, 0),
+        "Ends Jan 3, 2027"
+    );
+}
+
+#[test]
 fn runs_come_newest_first_and_at_most_five() {
     let many: Vec<Value> = (0..9)
         .map(|n| json!({"startedMs": n * 10, "outcome": "pass", "machine": "m1", "tool": "claude"}))

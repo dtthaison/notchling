@@ -47,6 +47,44 @@ fn a_reply_that_cannot_be_read_fails_the_head_at_once() {
 }
 
 #[test]
+fn a_wall_seen_only_in_the_reply_counts_per_head_goes_last_and_fails_the_head_after_three() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A), spec(8, SHA_B)], Some("W/\"e1\""));
+    rig.diff(7, DIFF);
+    rig.diff(8, DIFF);
+    let wall = Err(ReviewError::ReplyLimit { resets_at: 5_000 });
+    let reviewer = Arc::new(FakeReviewer::new(vec![
+        wall.clone(),
+        reviewed(&[]),
+        wall.clone(),
+        wall,
+    ]));
+    let recipe = rig.recipe(reviewer.clone());
+    assert_eq!(
+        rig.tick(&recipe, "r1"),
+        RecipeOutcome::LimitHit { resets_at: 5_000 }
+    );
+    assert!(rig.store.undigested_reviews("p1").unwrap().is_empty());
+    assert_eq!(
+        rig.tick(&recipe, "r2"),
+        RecipeOutcome::LimitHit { resets_at: 5_000 }
+    );
+    assert_eq!(row_of(&rig, 8, SHA_B).verdict, "merge");
+    assert_eq!(
+        reviewer.calls(),
+        vec![
+            (7, SHA_A.to_string()),
+            (8, SHA_B.to_string()),
+            (7, SHA_A.to_string())
+        ]
+    );
+    assert_eq!(rig.tick(&recipe, "r3"), RecipeOutcome::Pass);
+    assert_eq!(row_of(&rig, 7, SHA_A).verdict, "failed");
+    assert_eq!(rig.tick(&recipe, "r4"), RecipeOutcome::Pass);
+    assert_eq!(reviewer.calls().len(), 4);
+}
+
+#[test]
 fn a_diff_github_refuses_is_too_large_and_costs_no_model_run() {
     let rig = Rig::new();
     rig.list(&[spec(7, SHA_A)], Some("W/\"e1\""));

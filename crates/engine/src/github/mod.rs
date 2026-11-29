@@ -10,7 +10,7 @@ pub mod types;
 mod wire;
 
 pub use api::{Api, GitHub};
-pub use cli::{GhCli, GhTransport, GH_NOT_FOUND};
+pub use cli::{GhCli, GhTransport, GH_NOT_FOUND, GH_SIGNED_OUT};
 pub use fake::{FakeGitHub, FakeTransport};
 pub use http::{Request, Response, Transport};
 pub use model::{CheckSummary, Diff, Issue, Pull, PullFile};

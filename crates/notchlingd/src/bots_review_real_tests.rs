@@ -168,6 +168,26 @@ fn a_run_folder_that_already_exists_is_never_used() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn leftover_run_folders_are_removed_at_start_and_a_link_is_not_followed() {
+    let root = temp_dir();
+    let base = root.join("work");
+    let left = base.join("left-by-a-crash");
+    std::fs::create_dir_all(left.join("empty")).unwrap();
+    std::fs::write(left.join("prompt.txt"), "diff").unwrap();
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, base.join("link")).unwrap();
+    sweep(&base);
+    assert!(base.exists());
+    assert!(std::fs::read_dir(&base).unwrap().next().is_none());
+    assert!(outside.join("keep.txt").exists());
+    sweep(&root.join("missing"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_base_folder_that_is_a_link_is_refused_and_one_too_open_is_closed() {
@@ -222,7 +242,7 @@ fn an_antigravity_quota_wall_in_the_reply_parks_the_run_for_an_hour_and_saves_no
     let wall = "Individual quota reached. Resets in 134h";
     assert_eq!(
         interpret(&said(wall), "m".into(), 5_000),
-        Err(ReviewError::Limit {
+        Err(ReviewError::ReplyLimit {
             resets_at: 5_000 + DEFAULT_WAIT_MS
         })
     );

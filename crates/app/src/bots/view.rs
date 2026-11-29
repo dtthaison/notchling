@@ -15,8 +15,8 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::model::{
-    level_word, outcome_ink, outcome_word, parked_line, project_dot, run_line, Board, ProjectCard,
-    POLL_MS,
+    grant_line, level_word, outcome_ink, outcome_word, parked_line, project_dot, run_line, Board,
+    ProjectCard, POLL_MS,
 };
 use super::repo_form::{check, request as repo_request, FormError};
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
@@ -486,6 +486,14 @@ impl BotsView {
                         Ink::TextMuted,
                         a,
                     ));
+                if let Some(ends) = bot.ends_ms {
+                    row = row.child(label(
+                        &grant_line(ends, now),
+                        TypeRole::Meta,
+                        Ink::TextFaint,
+                        a,
+                    ));
+                }
                 if bot.paused {
                     row = row.child(label(
                         t::bots::board_paused(),

@@ -25,6 +25,7 @@ pub struct Reviewed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewError {
     Limit { resets_at: i64 },
+    ReplyLimit { resets_at: i64 },
     Cancelled,
     NoPick,
     Unparsable,
@@ -50,7 +51,9 @@ pub trait Reviewer: Send + Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Setup {
     NoGh,
+    NoAuth,
     NoPick,
+    NoRepo,
 }
 
 pub trait SetupNotices: Send + Sync {

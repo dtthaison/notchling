@@ -135,6 +135,12 @@ fn process_failures_become_errors() {
     );
     assert_eq!(
         cli(&runner).issue(&repo(), 1, None),
+        Err(Error::Unavailable(GH_SIGNED_OUT))
+    );
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(|_| true, CommandResult::new(1, "", "gh: something else"));
+    assert_eq!(
+        cli(&runner).issue(&repo(), 1, None),
         Err(Error::Unavailable("no reply from gh"))
     );
 }
