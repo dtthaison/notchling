@@ -16,6 +16,9 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[<bot>]", "")
             .sub("[--project <project>]", "")
             .sub("[--limit <n>]", "--limit 5"),
+        ex(GENERAL, "bot reviews <project> [--limit <n>] [--json] [--socket <path>]")
+            .sub("<project>", "p")
+            .sub("[--limit <n>]", "--limit 5"),
         ex(GENERAL, "bot templates [--json] [--socket <path>]"),
         ex(GENERAL, "bot stop --project <project> [--json]")
             .sub("<project>", "p")
@@ -38,13 +41,13 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--project <project>]", "")
             .sub("[--state <state>]", ""),
         ex(GENERAL, "work show <id> [--json] [--socket <path>]").parse_only(STATE),
-        ex(GENERAL, "work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--bot <bot>] [--json] [--socket <path>]")
+        ex(GENERAL, "work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--json] [--socket <path>]")
             .parse_only(STATE),
-        ex(GENERAL, "work task add <id> <title> [--run <run id>] [--json]").parse_only(STATE),
-        ex(GENERAL, "work task update <id> <task> [--status <status>] [--title <text>] [--run <run id>] [--json] [--socket <path>]")
+        ex(GENERAL, "work task add <id> <title> [--json]").parse_only(STATE),
+        ex(GENERAL, "work task update <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]")
             .parse_only(STATE),
         ex(GENERAL, "work note <id> <text> [--json] [--socket <path>]").parse_only(STATE),
-        ex(GENERAL, "work report <id> pass|issues|blocked [--summary <text>] [--run <run id>] [--json] [--socket <path>]")
+        ex(GENERAL, "work report <id> pass|issues|blocked [--summary <text>] [--json] [--socket <path>]")
             .parse_only(STATE),
         ex(GENERAL, "work approve <id> [--json] [--socket <path>]").parse_only(APPS),
         ex(GENERAL, "work reject <id> [--json] [--socket <path>]").parse_only(APPS),

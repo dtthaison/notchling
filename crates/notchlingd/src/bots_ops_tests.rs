@@ -816,9 +816,16 @@ fn work_propose_needs_the_switch_and_a_parent_in_the_same_project() {
     assert_eq!(reason(e), "switch_off");
 }
 
+fn repo_root(path: &str) -> String {
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    let path = path.replace('/', std::path::MAIN_SEPARATOR_STR);
+    format!("{drive}{path}")
+}
+
 #[test]
 fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
     let r = rig("project-repo", true);
+    let root = repo_root("/work/p");
     r.install("review-only", "p");
     let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
     assert_eq!(got["repo"], Value::Null);
@@ -829,7 +836,7 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
         ErrorCode::BadRequest
     );
     assert_eq!(
-        bad_args(json!({"project": "p", "repo": "no-slash", "root": "/work/p"})),
+        bad_args(json!({"project": "p", "repo": "no-slash", "root": root})),
         ErrorCode::BadRequest
     );
     assert_eq!(
@@ -837,9 +844,9 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
         ErrorCode::BadRequest
     );
     for root in [
-        "/work/../etc",
-        "/work/p\nx",
-        &format!("/{}", "x".repeat(1024)),
+        repo_root("/work/../etc"),
+        repo_root("/work/p\nx"),
+        repo_root(&format!("/{}", "x".repeat(1024))),
     ] {
         assert_eq!(
             bad_args(json!({"project": "p", "repo": "octo/hello", "root": root})),
@@ -850,12 +857,12 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
     assert_eq!(r.store.project_repo("p").unwrap(), None);
     r.app(
         ops::PROJECTS_SET,
-        json!({"project": "p", "repo": "octo/hello", "root": "/work/p"}),
+        json!({"project": "p", "repo": "octo/hello", "root": root}),
     )
     .unwrap();
     let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
     assert_eq!(got["repo"], "octo/hello");
-    assert_eq!(got["root"], "/work/p");
+    assert_eq!(got["root"], root);
     r.app(
         ops::PROJECTS_SET,
         json!({"project": "p", "repo": "octo/other"}),
@@ -864,18 +871,19 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
     let kept = r.store.project_repo("p").unwrap().unwrap();
     assert_eq!(
         (kept.repo.as_str(), kept.root.as_str()),
-        ("octo/other", "/work/p")
+        ("octo/other", root.as_str())
     );
 }
 
 #[test]
 fn a_repository_proposal_opens_a_card_and_the_app_applies_it_once() {
     let r = rig("propose-repository", true);
+    let root = repo_root("/work/p");
     r.install("review-only", "p");
     let out = r
         .agent(
             ops::BOTS_PROPOSE,
-            json!({"project": "p", "repo": "octo/hello", "root": "/work/p"}),
+            json!({"project": "p", "repo": "octo/hello", "root": root}),
         )
         .unwrap();
     assert_eq!(out["state"], "waiting", "{out}");
@@ -886,25 +894,26 @@ fn a_repository_proposal_opens_a_card_and_the_app_applies_it_once() {
     run_apply(&r, &id, |_| {}).unwrap();
     let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
     assert_eq!(got["repo"], "octo/hello");
-    assert_eq!(got["root"], "/work/p");
+    assert_eq!(got["root"], root);
     assert!(run_apply(&r, &id, |_| {}).is_err());
 }
 
 #[test]
 fn a_repository_proposal_needs_a_known_project_and_a_valid_name() {
     let r = rig("propose-repository-bad", true);
+    let root = repo_root("/work/p");
     r.install("review-only", "p");
     let unknown = r
         .agent(
             ops::BOTS_PROPOSE,
-            json!({"project": "nope", "repo": "octo/hello", "root": "/work/p"}),
+            json!({"project": "nope", "repo": "octo/hello", "root": root}),
         )
         .unwrap_err();
     assert_eq!(unknown.code, ErrorCode::BadRequest);
     let bad = r
         .agent(
             ops::BOTS_PROPOSE,
-            json!({"project": "p", "repo": "no-slash", "root": "/work/p"}),
+            json!({"project": "p", "repo": "no-slash", "root": root}),
         )
         .unwrap_err();
     assert_eq!(bad.code, ErrorCode::BadRequest);
@@ -914,8 +923,15 @@ fn a_repository_proposal_needs_a_known_project_and_a_valid_name() {
 fn a_repository_proposal_checks_the_folder_as_the_form_does_and_as_the_card_shows_it() {
     let r = rig("propose-repository-root", true);
     r.install("review-only", "p");
-    let long = format!("/{}", "x".repeat(200));
-    for root in ["relative/p", "/work/../etc", "/work/p\nx", long.as_str()] {
+    let prefix = repo_root("/");
+    let short = format!("{prefix}{}", "x".repeat(200 - prefix.len()));
+    let long = format!("{short}x");
+    for root in [
+        "relative/p".to_string(),
+        repo_root("/work/../etc"),
+        repo_root("/work/p\nx"),
+        long,
+    ] {
         let e = r
             .agent(
                 ops::BOTS_PROPOSE,
@@ -925,7 +941,6 @@ fn a_repository_proposal_checks_the_folder_as_the_form_does_and_as_the_card_show
         assert_eq!(e.code, ErrorCode::BadRequest, "{root:?}");
         assert_eq!(reason(e), "bad_value", "{root:?}");
     }
-    let short = format!("/{}", "x".repeat(199));
     let out = r
         .agent(
             ops::BOTS_PROPOSE,

@@ -417,5 +417,5 @@ fn root_ok(text: &str) -> bool {
     std::path::Path::new(text).is_absolute()
         && text.chars().count() <= ROOT_CHARS
         && !text.chars().any(char::is_control)
-        && !text.split('/').any(|part| part == "..")
+        && !text.split(std::path::is_separator).any(|part| part == "..")
 }
