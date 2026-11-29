@@ -347,6 +347,15 @@ impl Dispatcher {
         }
     }
 
+    fn stop_sessions_of(&self, run: &str) {
+        let Some(stop) = self.session_stop.get() else {
+            return;
+        };
+        for session in self.parts.store.run_sessions(run).unwrap_or_default() {
+            stop.stop(&session);
+        }
+    }
+
     pub fn reconcile(&self) {
         let now = self.parts.clock.now_ms();
         let mut interrupted = 0u64;
@@ -355,6 +364,7 @@ impl Dispatcher {
                 if self.lock().live.contains_key(&run.id) {
                     continue;
                 }
+                self.stop_sessions_of(&run.id);
                 if self
                     .parts
                     .store

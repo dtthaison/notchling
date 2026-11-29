@@ -1,6 +1,6 @@
 use crate::bots_bind::{Binding, Bindings};
 use crate::bots_plan_card_port::PlanCards;
-use crate::bots_ports::{Cards, Clock, Jitter, LimitsGate, Notices};
+use crate::bots_ports::{Cards, Clock, Jitter, LimitsGate, Notices, SessionStop};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, Recipes, RunCtx, LEASE_TTL_MS};
 use crate::late_emit::Events;
 use crate::switches::Switches;
@@ -14,7 +14,7 @@ use notchling_events::{Count, Event, Job, Ref};
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -155,6 +155,7 @@ pub struct Dispatcher {
     inner: Mutex<Inner>,
     idle: Condvar,
     pub(crate) generation: AtomicU64,
+    session_stop: OnceLock<Arc<dyn SessionStop>>,
 }
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
@@ -173,7 +174,12 @@ impl Dispatcher {
             inner: Mutex::new(Inner::default()),
             idle: Condvar::new(),
             generation: AtomicU64::new(0),
+            session_stop: OnceLock::new(),
         })
+    }
+
+    pub fn bind_session_stop(&self, stop: Arc<dyn SessionStop>) {
+        let _ = self.session_stop.set(stop);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {

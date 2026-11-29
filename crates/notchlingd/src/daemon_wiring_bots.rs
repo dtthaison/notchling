@@ -13,6 +13,7 @@ use crate::bots_real::InboxSetup;
 use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
+use crate::bots_session_stop::JobSessionStop;
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
 use crate::late_emit::Events;
@@ -138,6 +139,13 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     group.bind_room(wired.ask.room.clone());
     group.bind_outputs(outputs.clone());
     if let Some(dispatcher) = dispatcher {
+        let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
+        dispatcher.bind_session_stop(Arc::new(JobSessionStop::new(
+            Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
+                &real_home,
+            )))),
+            layout.claude_dir.clone(),
+        )));
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }

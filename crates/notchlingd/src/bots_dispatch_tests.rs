@@ -701,6 +701,9 @@ mod order;
 #[path = "bots_dispatch_stop_tests.rs"]
 mod stop;
 
+#[path = "bots_dispatch_orphan_tests.rs"]
+mod orphan;
+
 #[path = "bots_dispatch_bind_tests.rs"]
 mod bind;
 

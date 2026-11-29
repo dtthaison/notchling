@@ -118,6 +118,10 @@ impl Notices for NoNotices {
     fn limit_reached(&self, _tool: &str, _day: i64, _resets_at: i64, _parked: usize) {}
 }
 
+pub trait SessionStop: Send + Sync {
+    fn stop(&self, session: &notchling_engine::bots::RunSession);
+}
+
 pub trait ProjectStop: Send + Sync {
     fn stop_project(&self, project: &str) -> usize;
     fn stop_item(&self, _item: &str) -> bool {

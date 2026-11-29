@@ -61,6 +61,7 @@ pub mod bots_review;
 pub mod bots_review_ports;
 pub mod bots_review_real;
 pub mod bots_reviews;
+pub mod bots_session_stop;
 pub mod bridge_backend;
 pub mod bridge_cluster;
 pub mod bridge_machines;
