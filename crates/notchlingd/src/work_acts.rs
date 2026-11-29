@@ -2,7 +2,7 @@ use crate::bots_acts::PRIORITIES;
 use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFIED};
 use crate::consent_ops::{options, retry_of, Handler, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
-use crate::work_ops::{clean, KEY_REUSED};
+use crate::work_ops::{clean, title_for, KEY_REUSED};
 use notchling_engine::bots::issue_form::new_issue_url;
 use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
@@ -178,7 +178,11 @@ impl BotsOps {
             }
         }
         let mut change = json!({"action": a.action, "item": a.item.id,
-            "project": a.item.project, "apply": {"op": a.op, "args": a.inner}});
+            "project": a.item.project, "title": title_for(a.item, true),
+            "apply": {"op": a.op, "args": a.inner}});
+        if a.action == "priority" {
+            change["from"] = json!(a.item.priority);
+        }
         if let Some(text) = a.text {
             change["text"] = json!(text);
         }
@@ -196,8 +200,10 @@ impl BotsOps {
         };
         if dry_run(args) {
             let would = self.consent.would(&opening)?;
+            let mut change = opening.change.clone();
+            change["title"] = json!(title_for(a.item, false));
             return Ok(json!({"dryRun": true, "op": a.op, "would": "ask",
-                "change": opening.change, "request": would, "error": null}));
+                "change": change, "request": would, "error": null}));
         }
         let quota = format!("session:{session}");
         if !self
@@ -476,6 +482,11 @@ impl Handler for WorkApply {
     }
 
     fn shape(&self, row: &Consent, view: &mut Value, agent: bool) {
+        if agent {
+            if let Some(change) = view.get_mut("change").and_then(Value::as_object_mut) {
+                change.remove("title");
+            }
+        }
         if agent && row.change["action"] == json!("steer") {
             if let Some(change) = view.get_mut("change").and_then(Value::as_object_mut) {
                 change.remove("text");
