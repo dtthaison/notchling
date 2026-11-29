@@ -2,18 +2,27 @@ pub mod machine;
 pub mod model;
 pub mod notes;
 pub mod outputs;
+pub mod plan_brief;
 pub mod preflight;
 pub mod review;
 pub mod review_state;
 pub mod run_sessions;
+pub mod spec;
 pub mod store;
 pub mod templates;
 pub mod trigger;
+pub mod zone;
 
+#[cfg(test)]
+mod plan_brief_tests;
 #[cfg(test)]
 mod preflight_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod spec_tests;
+#[cfg(test)]
+mod zone_tests;
 
 pub use machine::{transition, Ask, Event as ItemEvent, Refusal, Resume, State};
 pub use model::*;
