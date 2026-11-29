@@ -90,6 +90,7 @@ pub struct DaemonSources {
     pub acting: Arc<ActingOps>,
     pub approvals: Arc<Approvals>,
     pub inbox: Arc<InboxOps>,
+    pub work: Arc<crate::bridge_work::WorkBridge>,
     pub every: Arc<EverySession>,
     pub cluster: Arc<PhoneCluster>,
     pub projects_dir: PathBuf,
@@ -172,6 +173,10 @@ impl Sources for DaemonSources {
             })
     }
 
+    fn work(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
+        self.work.call(op, args)
+    }
+
     fn relay(&self) -> Option<Arc<dyn Relay>> {
         self.cluster.relay()
     }
@@ -246,7 +251,7 @@ pub struct DaemonActing {
     pub cluster: Arc<PhoneCluster>,
 }
 
-fn bridge_caller() -> Caller {
+pub(crate) fn bridge_caller() -> Caller {
     Caller {
         tier: Tier::App,
         client: ClientKind::App,

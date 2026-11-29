@@ -98,34 +98,48 @@ impl Router {
         decided.map(|(_, reply)| reply).map_err(|(_, e)| e)
     }
 
-    fn work_decide(&self, op: &str, body: &Body) -> Result<(String, Value), (String, BridgeFailure)> {
+    fn work_decide(
+        &self,
+        op: &str,
+        body: &Body,
+    ) -> Result<(String, Value), (String, BridgeFailure)> {
         let fail = |line: &str, e: BridgeFailure| (line.to_string(), e);
         if op != "work.stop" && !self.backend.acting_on() {
-            return Err(fail(
-                op,
-                BridgeFailure::invalid(super::live::ACTING_OFF),
-            ));
+            return Err(fail(op, BridgeFailure::invalid(super::live::ACTING_OFF)));
         }
         let mut args = Body::new();
         let mut line = op.to_string();
         let key = named(body, "key").map_err(|e| fail(op, e))?;
-        if key.as_deref().is_some_and(|k| k.chars().count() > KEY_CHARS) {
+        if key
+            .as_deref()
+            .is_some_and(|k| k.chars().count() > KEY_CHARS)
+        {
             return Err(fail(op, BridgeFailure::invalid("\"key\" is too long.")));
         }
         put(&mut args, "key", key);
         match op {
             "work.steer" => {
-                args.insert("itemId".into(), needed(body, "itemId").map_err(|e| fail(op, e))?.into());
+                args.insert(
+                    "itemId".into(),
+                    needed(body, "itemId").map_err(|e| fail(op, e))?.into(),
+                );
                 let said = text(body, "text")
                     .ok_or_else(|| fail(op, BridgeFailure::invalid("Missing \"text\".")))?;
                 if said.chars().count() > STEER_CHARS {
                     return Err(fail(op, BridgeFailure::invalid("That note is too long.")));
                 }
                 args.insert("text".into(), said.into());
-                put(&mut args, "forBot", named(body, "forBot").map_err(|e| fail(op, e))?);
+                put(
+                    &mut args,
+                    "forBot",
+                    named(body, "forBot").map_err(|e| fail(op, e))?,
+                );
             }
             "work.decide" => {
-                args.insert("itemId".into(), needed(body, "itemId").map_err(|e| fail(op, e))?.into());
+                args.insert(
+                    "itemId".into(),
+                    needed(body, "itemId").map_err(|e| fail(op, e))?.into(),
+                );
                 let action = needed(body, "action").map_err(|e| fail(op, e))?;
                 if !ACTIONS.contains(&action.as_str()) {
                     return Err(fail(op, BridgeFailure::invalid("The action is not valid.")));
@@ -134,12 +148,23 @@ impl Router {
                 args.insert("action".into(), action.into());
             }
             _ => {
-                put(&mut args, "itemId", named(body, "itemId").map_err(|e| fail(op, e))?);
-                put(&mut args, "project", named(body, "project").map_err(|e| fail(op, e))?);
+                put(
+                    &mut args,
+                    "itemId",
+                    named(body, "itemId").map_err(|e| fail(op, e))?,
+                );
+                put(
+                    &mut args,
+                    "project",
+                    named(body, "project").map_err(|e| fail(op, e))?,
+                );
                 if body.get("all").and_then(Value::as_bool) == Some(true) {
                     args.insert("all".into(), json!(true));
                 }
-                if !["itemId", "project", "all"].iter().any(|k| args.contains_key(*k)) {
+                if !["itemId", "project", "all"]
+                    .iter()
+                    .any(|k| args.contains_key(*k))
+                {
                     return Err(fail(
                         op,
                         BridgeFailure::invalid("Name an item, a project or all."),

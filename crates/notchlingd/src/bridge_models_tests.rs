@@ -48,6 +48,7 @@ fn sources(ops: &Arc<ActingOps>) -> (DaemonSources, TempDir) {
             tmp.path("inbox"),
             Arc::new(crate::acting_ops_tests::FakeRoom::default()),
         ),
+        work: crate::bridge_work::WorkBridge::new(),
         every: Arc::new(EverySession::none()),
         cluster: crate::bridge_cluster::PhoneCluster::none(),
         projects_dir: PathBuf::from("/nonexistent/projects"),

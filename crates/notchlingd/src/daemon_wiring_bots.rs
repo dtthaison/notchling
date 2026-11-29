@@ -142,6 +142,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         group.bind_stopper(dispatcher);
     }
     let keep = OutputsOps::new(group.clone(), outputs);
+    wired.bridge.work().bind_bots(group.clone());
+    wired.bridge.work().bind_outputs(keep.clone());
     ops.with_group(group.clone())
         .with_group(keep)
         .with_cited(group)

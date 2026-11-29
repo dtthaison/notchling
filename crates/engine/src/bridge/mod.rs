@@ -55,9 +55,9 @@ mod router_machines_tests;
 #[cfg(test)]
 mod router_relay_tests;
 #[cfg(test)]
-mod router_work_tests;
-#[cfg(test)]
 mod router_tests;
+#[cfg(test)]
+mod router_work_tests;
 #[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]

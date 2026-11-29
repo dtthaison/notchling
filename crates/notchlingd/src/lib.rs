@@ -65,6 +65,7 @@ pub mod bridge_backend;
 pub mod bridge_cluster;
 pub mod bridge_machines;
 pub mod bridge_ops;
+pub mod bridge_work;
 pub mod caller_session;
 pub mod capabilities_ops;
 pub mod catalog_ops;
