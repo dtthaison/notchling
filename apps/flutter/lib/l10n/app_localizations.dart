@@ -1797,6 +1797,306 @@ abstract class AppL10n {
   /// **'Waiting for the Mac to allow…'**
   String get pairingWaiting;
 
+  /// Button on an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve'**
+  String get phoneBotsActionApprove;
+
+  /// Button on an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Park'**
+  String get phoneBotsActionPark;
+
+  /// Button on an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject'**
+  String get phoneBotsActionReject;
+
+  /// Button on an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get phoneBotsActionRetry;
+
+  /// Button on an item.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get phoneBotsActionStop;
+
+  /// Shown on the board when the bots have no work.
+  ///
+  /// In en, this message translates to:
+  /// **'Work the bots propose or take on shows up here.'**
+  String get phoneBotsEmptyBody;
+
+  /// Shown on the board when the bots have no work.
+  ///
+  /// In en, this message translates to:
+  /// **'No work yet'**
+  String get phoneBotsEmptyTitle;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked'**
+  String get phoneBotsGroupBlocked;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Building'**
+  String get phoneBotsGroupBuilding;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get phoneBotsGroupClosed;
+
+  /// Heading of a group on the board with how many items it holds. $name is the group's name and $count a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ({count})'**
+  String phoneBotsGroupCount(String name, String count);
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get phoneBotsGroupDone;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Parked'**
+  String get phoneBotsGroupParked;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Planning'**
+  String get phoneBotsGroupPlanning;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed'**
+  String get phoneBotsGroupProposed;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued'**
+  String get phoneBotsGroupQueued;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Review'**
+  String get phoneBotsGroupReview;
+
+  /// Heading of a group on the board.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for You'**
+  String get phoneBotsGroupWaitingForYou;
+
+  /// Beside a work item whose running step you stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Held'**
+  String get phoneBotsHeld;
+
+  /// On a work item's row. $number is the issue's number.
+  ///
+  /// In en, this message translates to:
+  /// **'Issue #{number}'**
+  String phoneBotsIssue(String number);
+
+  /// Joins two short facts about a work item in a row and for a screen reader. $first and $second are the facts.
+  ///
+  /// In en, this message translates to:
+  /// **'{first} · {second}'**
+  String phoneBotsJoin(String first, String second);
+
+  /// Shown on the board when it could not be loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the board.'**
+  String get phoneBotsLoadFailed;
+
+  /// A line of an item's log. $by is who did it.
+  ///
+  /// In en, this message translates to:
+  /// **'by {by}'**
+  String phoneBotsLogBy(String by);
+
+  /// A line of an item's log that the phone has no words for. $kind is the Mac's name for it.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind}'**
+  String phoneBotsLogOther(String kind);
+
+  /// A line of an item's log. $from and $to are state names.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved from {from} to {to}'**
+  String phoneBotsLogState(String from, String to);
+
+  /// Label of the box where you write a note to the bots.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a note for the bots'**
+  String get phoneBotsNoteHint;
+
+  /// Button that sends the note.
+  ///
+  /// In en, this message translates to:
+  /// **'Send Note'**
+  String get phoneBotsNoteSend;
+
+  /// Shown after a note was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'The Mac has your note.'**
+  String get phoneBotsNoteSent;
+
+  /// Button on a card in the Inbox that opens the item's room.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Item'**
+  String get phoneBotsOpenRoom;
+
+  /// Shown when an output's text could not be loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load this output.'**
+  String get phoneBotsOutputFailed;
+
+  /// Read aloud for a button that opens an output. $kind is its kind and $bot is the bot that made it.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind} from {bot}'**
+  String phoneBotsOutputLabel(String kind, String bot);
+
+  /// Title of the box that shows an output's text.
+  ///
+  /// In en, this message translates to:
+  /// **'Output'**
+  String get phoneBotsOutputTitle;
+
+  /// Shown under an output's text that was cut short.
+  ///
+  /// In en, this message translates to:
+  /// **'The text is cut. The rest is on your Mac.'**
+  String get phoneBotsOutputTruncated;
+
+  /// On a work item's row. $name is the bot that holds the item.
+  ///
+  /// In en, this message translates to:
+  /// **'With {name}'**
+  String phoneBotsOwner(String name);
+
+  /// Shown on an item that waits for a plan to be read. The plan opens only on the Mac.
+  ///
+  /// In en, this message translates to:
+  /// **'Open on your Mac'**
+  String get phoneBotsPlanOpenOnMac;
+
+  /// Shown in a room when the item could not be loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load this item.'**
+  String get phoneBotsRoomLoadFailed;
+
+  /// Heading of an item's log in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Log'**
+  String get phoneBotsRoomLog;
+
+  /// Shown under a room's log when the Mac holds more lines.
+  ///
+  /// In en, this message translates to:
+  /// **'More lines are on your Mac.'**
+  String get phoneBotsRoomMore;
+
+  /// Shown in a room under a heading that has nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing yet'**
+  String get phoneBotsRoomNone;
+
+  /// Heading of an item's notes in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get phoneBotsRoomNotes;
+
+  /// Heading of an item's outputs in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Outputs'**
+  String get phoneBotsRoomOutputs;
+
+  /// Heading of an item's tasks in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Tasks'**
+  String get phoneBotsRoomTasks;
+
+  /// Shown on the Bots row when nothing waits for you.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing waits for you'**
+  String get phoneBotsRowIdle;
+
+  /// Shown on the Bots row. $count is the number of work items that wait for you.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} item waits for you} other{{count} items wait for you}}'**
+  String phoneBotsRowWaiting(int count);
+
+  /// A task's status in a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Doing'**
+  String get phoneBotsTaskDoing;
+
+  /// A task's status in a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get phoneBotsTaskDone;
+
+  /// A task's status in a room.
+  ///
+  /// In en, this message translates to:
+  /// **'Skipped'**
+  String get phoneBotsTaskSkipped;
+
+  /// A task's status in a room.
+  ///
+  /// In en, this message translates to:
+  /// **'To do'**
+  String get phoneBotsTaskTodo;
+
+  /// On a work item's row. $done and $total are numbers of tasks.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} tasks'**
+  String phoneBotsTasks(String done, String total);
+
+  /// Title of the Bots row in the Sessions tab and of the board's screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Bots'**
+  String get phoneBotsTitle;
+
   /// Shown in the Sessions tab.
   ///
   /// In en, this message translates to:

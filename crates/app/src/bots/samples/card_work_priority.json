@@ -1,0 +1,41 @@
+{
+ "answerOn": "mac_or_phone",
+ "appliedBy": "daemon",
+ "change": {
+  "action": "priority",
+  "apply": {
+   "args": {
+    "id": "w-6a287e3e33c2",
+    "priority": "high"
+   },
+   "op": "work.priority.set"
+  },
+  "from": "low",
+  "item": "w-6a287e3e33c2",
+  "project": "acme/app",
+  "title": "Retry the upload"
+ },
+ "createdMs": 1795921044418,
+ "expiresMs": 1795921944418,
+ "facts": [
+  {
+   "args": {
+    "project": "acme/app"
+   },
+   "line": "consent-bots-work-priority"
+  }
+ ],
+ "id": "cf0d278cd91c3a2b86ce54d1ae5b9209b",
+ "kind": "work_priority",
+ "root": "Terminal",
+ "scope": {
+  "once": true,
+  "session": "parent",
+  "until": 1795921944418
+ },
+ "session": "parent",
+ "state": "waiting",
+ "target": "w-6a287e3e33c2",
+ "tool": "claude",
+ "verified": true
+}

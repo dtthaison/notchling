@@ -109,6 +109,7 @@ pub fn shown(name: &str) -> Option<Section> {
         | "inbox-consent-lane-switch" => Some(Section::Waiting),
         "inbox-panel-done" => Some(Section::Done),
         other if super::renders_p8::has(other) => Some(Section::Waiting),
+        other if super::renders_work::has(other) => Some(Section::Waiting),
         other => super::renders_b2::shown(other),
     }
 }

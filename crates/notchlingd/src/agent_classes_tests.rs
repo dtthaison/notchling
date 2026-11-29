@@ -41,7 +41,7 @@ fn rig() -> (Root, Ops) {
     (Root(root), ops)
 }
 
-const READS: [&str; 61] = [
+const READS: [&str; 64] = [
     ops::MACHINES_LIST,
     ops::MACHINES_CHECK,
     ops::MACHINES_PLAN,
@@ -103,9 +103,12 @@ const READS: [&str; 61] = [
     ops::PROJECTS_GET,
     ops::WORK_LIST,
     ops::WORK_GET,
+    ops::WORK_OUTPUTS,
+    ops::OUTPUTS_LIST,
+    ops::OUTPUTS_GET,
 ];
 
-const ACTS: [&str; 44] = [
+const ACTS: [&str; 54] = [
     ops::MACHINES_REQUEST,
     ops::INSTALL_REQUEST,
     ops::COST_REQUEST,
@@ -150,6 +153,16 @@ const ACTS: [&str; 44] = [
     ops::WORK_TASK_UPDATE,
     ops::WORK_NOTE,
     ops::WORK_REPORT,
+    ops::WORK_APPROVE,
+    ops::WORK_REJECT,
+    ops::WORK_PARK,
+    ops::WORK_STOP,
+    ops::WORK_RETRY,
+    ops::WORK_PRIORITY_SET,
+    ops::WORK_STEER,
+    ops::WORK_OUTPUT_ADD,
+    ops::OUTPUTS_PIN,
+    ops::OUTPUTS_REMOVE,
 ];
 
 const HOOKS: [&str; 4] = [

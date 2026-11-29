@@ -130,6 +130,12 @@ inbox-by-phone = Phone
 inbox-bots-limit-title = A maintainer bot reached the usage limit of { $tool }
 # The line under that title: what happens next.
 inbox-bots-limit-detail = Bot runs wait for the limit to reset, then each continues once.
+# Title of an Inbox notice: you or an agent stopped a work item of the maintainer bots. $project is the project's name.
+inbox-bots-stopped-title = A work item in { $project } was stopped
+# The line under that title: what happens next.
+inbox-bots-stopped-detail = The bots will not start it again until you resume it.
+# Button on that notice: let the bots work on the item again.
+inbox-bots-stopped-resume = Resume
 # Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
 inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 # The line under that title: what happens next.
@@ -158,3 +164,13 @@ inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. I
 inbox-bots-no-pick-title = Maintainer bots have no Antigravity model to review with
 # The line under that title: what to do.
 inbox-bots-no-pick-detail = Choose an Antigravity model for the review role in Models & Costs.
+# Title of an Inbox notice: the Planner of the maintainer bots failed twice to plan an issue, so the item is blocked. $project is the project's name.
+inbox-bots-plan-failed-title = The Planner could not plan an issue in { $project }
+# The line under that title: what to do.
+inbox-bots-plan-failed-detail = It tried twice and stopped. Open the item in Bots, add a note and retry it.
+inbox-bots-plan-settings-unreadable = The Planner could not verify the Claude settings in { $file }.
+inbox-bots-plan-settings-unsafe = The Planner cannot start because { $file } sets { $setting }.
+# Title of an Inbox notice: the Planner of the maintainer bots asks a question about an issue and waits. $project is the project's name.
+inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
+# The line under that title: what to do.
+inbox-bots-plan-question-detail = Open the item in Bots, read the question and answer it with a note.

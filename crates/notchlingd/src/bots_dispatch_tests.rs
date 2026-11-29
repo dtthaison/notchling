@@ -1,4 +1,5 @@
 use crate::bots_dispatch::{Dispatcher, Parts, Why, JITTER_LOW_MS};
+use crate::bots_plan_card_port::NoPlanCards;
 use crate::bots_ports::{Cards, Clock, FakeClock, FixedJitter, LimitsGate, Notices, Reading};
 use crate::bots_recipe::{FakeRecipe, RecipeOutcome, Recipes, Script};
 use crate::switches::Switches;
@@ -132,6 +133,7 @@ fn rig(recipes: Recipes) -> Rig {
         recipes: Arc::new(recipes),
         notices: told.clone(),
         cards: cards.clone(),
+        plans: Arc::new(NoPlanCards),
         jitter: Arc::new(FixedJitter(2 * JITTER_LOW_MS)),
         switches: switches.clone(),
         events: None,
@@ -217,6 +219,7 @@ fn item(id: &str) -> WorkItem {
         links: Vec::new(),
         created: 1,
         updated: 1,
+        ..WorkItem::new("", "", "", "", 0)
     }
 }
 
@@ -697,3 +700,12 @@ mod order;
 
 #[path = "bots_dispatch_stop_tests.rs"]
 mod stop;
+
+#[path = "bots_dispatch_orphan_tests.rs"]
+mod orphan;
+
+#[path = "bots_dispatch_bind_tests.rs"]
+mod bind;
+
+#[path = "bots_dispatch_sweep_tests.rs"]
+mod sweep;

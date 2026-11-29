@@ -176,6 +176,7 @@ class InboxItem {
     this.note,
     this.outcome,
     this.place,
+    this.workItem,
   });
 
   factory InboxItem.fromJson(Json json) => InboxItem(
@@ -197,6 +198,7 @@ class InboxItem {
     note: json.strOrNull('note'),
     outcome: json['outcome'] is Map<Object?, Object?> ? InboxOutcome.fromJson(json.object('outcome')) : null,
     place: json['place'] is Map<Object?, Object?> ? InboxPlace.fromJson(json.object('place')) : null,
+    workItem: json.strOrNull('workItem'),
   );
 
   final String id;
@@ -217,6 +219,7 @@ class InboxItem {
   final String? note;
   final InboxOutcome? outcome;
   final InboxPlace? place;
+  final String? workItem;
 
   bool get isOpen => state == 'open';
   bool get isBlocking => isOpen && blocking == true;
@@ -240,6 +243,7 @@ class InboxItem {
     note: note,
     outcome: outcome,
     place: place,
+    workItem: workItem,
   );
 
   String? answerLabel() {

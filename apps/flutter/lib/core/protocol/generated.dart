@@ -1337,6 +1337,8 @@ class InboxItem {
     this.note,
     this.outcome,
     this.place,
+    this.workItem,
+    this.project,
   });
 
   factory InboxItem.fromJson(JsonMap json) => InboxItem(
@@ -1360,6 +1362,8 @@ class InboxItem {
     note: _maybe(json, 'note', _asString),
     outcome: _maybe(json, 'outcome', (Object? v) => InboxItemOutcome.fromJson(_asMap(v))),
     place: _maybe(json, 'place', (Object? v) => InboxItemPlace.fromJson(_asMap(v))),
+    workItem: _maybe(json, 'workItem', _asString),
+    project: _maybe(json, 'project', _asString),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -1383,6 +1387,8 @@ class InboxItem {
     if (note != null) 'note': note,
     if (outcome != null) 'outcome': outcome!.toJson(),
     if (place != null) 'place': place!.toJson(),
+    if (workItem != null) 'workItem': workItem,
+    if (project != null) 'project': project,
   };
 
   final String id;
@@ -1433,6 +1439,12 @@ class InboxItem {
 
   /// Where the item came from, for a person to read.
   final InboxItemPlace? place;
+
+  /// The work item a bots card is about, so the phone can open its room.
+  final String? workItem;
+
+  /// The project of that work item.
+  final String? project;
 }
 
 /// Where the item came from.
@@ -4318,6 +4330,1047 @@ class ClusterPromoteResponseData {
   final String? needsConfirm;
 }
 
+/// A work item of the maintainer bots, as the board draws it. Every field but id may be missing; a title the Mac built from typed fields stands in for a proposal's own words.
+class WorkItem {
+  const WorkItem({
+    required this.id,
+    this.project,
+    this.parent,
+    this.kind,
+    this.title,
+    this.state,
+    this.shown,
+    this.detail,
+    this.owner,
+    this.priority,
+    this.origin,
+    this.seen,
+    this.rev,
+    this.held,
+    this.untilMs,
+    this.links,
+    this.children,
+    this.createdMs,
+    this.updatedMs,
+    this.since,
+    this.tasks,
+    this.step,
+  });
+
+  factory WorkItem.fromJson(JsonMap json) => WorkItem(
+    id: _need(json, 'id', _asString),
+    project: _maybe(json, 'project', _asString),
+    parent: _maybe(json, 'parent', _asString),
+    kind: _maybe(json, 'kind', _asString),
+    title: _maybe(json, 'title', _asString),
+    state: _maybe(json, 'state', _asString),
+    shown: _maybe(json, 'shown', _asString),
+    detail: _maybe(json, 'detail', _asString),
+    owner: _maybe(json, 'owner', _asString),
+    priority: _maybe(json, 'priority', _asString),
+    origin: _maybe(json, 'origin', _asString),
+    seen: _maybe(json, 'seen', _asBool),
+    rev: _maybe(json, 'rev', _asInt),
+    held: _maybe(json, 'held', _asBool),
+    untilMs: _maybe(json, 'untilMs', _asInt),
+    links: _maybe(json, 'links', (Object? v) => WorkItemLinks.fromJson(_asMap(v))),
+    children: _maybe(json, 'children', (Object? v) => _asList<WorkItemChildrenItem>(v, (Object? e) => WorkItemChildrenItem.fromJson(_asMap(e)))),
+    createdMs: _maybe(json, 'createdMs', _asInt),
+    updatedMs: _maybe(json, 'updatedMs', _asInt),
+    since: _maybe(json, 'since', _asInt),
+    tasks: _maybe(json, 'tasks', (Object? v) => WorkItemTasks.fromJson(_asMap(v))),
+    step: _maybe(json, 'step', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    if (project != null) 'project': project,
+    if (parent != null) 'parent': parent,
+    if (kind != null) 'kind': kind,
+    if (title != null) 'title': title,
+    if (state != null) 'state': state,
+    if (shown != null) 'shown': shown,
+    if (detail != null) 'detail': detail,
+    if (owner != null) 'owner': owner,
+    if (priority != null) 'priority': priority,
+    if (origin != null) 'origin': origin,
+    if (seen != null) 'seen': seen,
+    if (rev != null) 'rev': rev,
+    if (held != null) 'held': held,
+    if (untilMs != null) 'untilMs': untilMs,
+    if (links != null) 'links': links!.toJson(),
+    if (children != null) 'children': <Object?>[for (final WorkItemChildrenItem e in children!) e.toJson()],
+    if (createdMs != null) 'createdMs': createdMs,
+    if (updatedMs != null) 'updatedMs': updatedMs,
+    if (since != null) 'since': since,
+    if (tasks != null) 'tasks': tasks!.toJson(),
+    if (step != null) 'step': step,
+  };
+
+  final String id;
+  final String? project;
+
+  /// The parent item's id.
+  final String? parent;
+
+  /// bug, feature, docs or chore.
+  final String? kind;
+  final String? title;
+  final String? state;
+
+  /// The board group: waiting_for_you, blocked, review, building, planning, queued, parked, proposed, done or closed.
+  final String? shown;
+  final String? detail;
+
+  /// The bot that holds the item.
+  final String? owner;
+  final String? priority;
+
+  /// agent, issue or app.
+  final String? origin;
+  final bool? seen;
+  final int? rev;
+
+  /// True after a stop; the Mac's app resumes it.
+  final bool? held;
+
+  /// When a parked item returns.
+  final int? untilMs;
+
+  /// The issue and the pull request, as references.
+  final WorkItemLinks? links;
+  final List<WorkItemChildrenItem>? children;
+  final int? createdMs;
+  final int? updatedMs;
+
+  /// When the item entered its state, in ms.
+  final int? since;
+
+  /// Tasks done and in all.
+  final WorkItemTasks? tasks;
+
+  /// The task being done.
+  final String? step;
+}
+
+/// The issue and the pull request, as references.
+class WorkItemLinks {
+  const WorkItemLinks({
+    this.issue,
+    this.pr,
+  });
+
+  factory WorkItemLinks.fromJson(JsonMap json) => WorkItemLinks(
+    issue: _maybe(json, 'issue', _asString),
+    pr: _maybe(json, 'pr', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (issue != null) 'issue': issue,
+    if (pr != null) 'pr': pr,
+  };
+
+  final String? issue;
+  final String? pr;
+}
+
+/// A child item.
+class WorkItemChildrenItem {
+  const WorkItemChildrenItem({
+    required this.id,
+    this.shown,
+  });
+
+  factory WorkItemChildrenItem.fromJson(JsonMap json) => WorkItemChildrenItem(
+    id: _need(json, 'id', _asString),
+    shown: _maybe(json, 'shown', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    if (shown != null) 'shown': shown,
+  };
+
+  final String id;
+  final String? shown;
+}
+
+/// Tasks done and in all.
+class WorkItemTasks {
+  const WorkItemTasks({
+    this.done,
+    this.total,
+  });
+
+  factory WorkItemTasks.fromJson(JsonMap json) => WorkItemTasks(
+    done: _maybe(json, 'done', _asInt),
+    total: _maybe(json, 'total', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (done != null) 'done': done,
+    if (total != null) 'total': total,
+  };
+
+  final int? done;
+  final int? total;
+}
+
+/// One task of an item.
+class WorkTask {
+  const WorkTask({
+    required this.n,
+    this.title,
+    this.status,
+  });
+
+  factory WorkTask.fromJson(JsonMap json) => WorkTask(
+    n: _need(json, 'n', _asInt),
+    title: _maybe(json, 'title', _asString),
+    status: _maybe(json, 'status', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'n': n,
+    if (title != null) 'title': title,
+    if (status != null) 'status': status,
+  };
+
+  final int n;
+  final String? title;
+
+  /// todo, doing, done or skipped.
+  final String? status;
+}
+
+/// One line of an item's log.
+class WorkLogLine {
+  const WorkLogLine({
+    required this.n,
+    this.atMs,
+    this.kind,
+    this.by,
+    this.card,
+    this.device,
+    this.from,
+    this.to,
+    this.run,
+    this.count,
+  });
+
+  factory WorkLogLine.fromJson(JsonMap json) => WorkLogLine(
+    n: _need(json, 'n', _asInt),
+    atMs: _maybe(json, 'atMs', _asInt),
+    kind: _maybe(json, 'kind', _asString),
+    by: _maybe(json, 'by', _asString),
+    card: _maybe(json, 'card', _asString),
+    device: _maybe(json, 'device', _asString),
+    from: _maybe(json, 'from', _asString),
+    to: _maybe(json, 'to', _asString),
+    run: _maybe(json, 'run', _asString),
+    count: _maybe(json, 'count', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'n': n,
+    if (atMs != null) 'atMs': atMs,
+    if (kind != null) 'kind': kind,
+    if (by != null) 'by': by,
+    if (card != null) 'card': card,
+    if (device != null) 'device': device,
+    if (from != null) 'from': from,
+    if (to != null) 'to': to,
+    if (run != null) 'run': run,
+    if (count != null) 'count': count,
+  };
+
+  final int n;
+  final int? atMs;
+  final String? kind;
+  final String? by;
+
+  /// The consent card behind it.
+  final String? card;
+  final String? device;
+  final String? from;
+  final String? to;
+  final String? run;
+  final int? count;
+}
+
+/// A note on an item. A steering note's text never reaches a phone.
+class WorkNote {
+  const WorkNote({
+    required this.n,
+    this.kind,
+    this.by,
+    this.atMs,
+    this.forBot,
+    this.usedBy,
+    this.text,
+  });
+
+  factory WorkNote.fromJson(JsonMap json) => WorkNote(
+    n: _need(json, 'n', _asInt),
+    kind: _maybe(json, 'kind', _asString),
+    by: _maybe(json, 'by', _asString),
+    atMs: _maybe(json, 'atMs', _asInt),
+    forBot: _maybe(json, 'forBot', _asString),
+    usedBy: _maybe(json, 'usedBy', _asString),
+    text: _maybe(json, 'text', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'n': n,
+    if (kind != null) 'kind': kind,
+    if (by != null) 'by': by,
+    if (atMs != null) 'atMs': atMs,
+    if (forBot != null) 'forBot': forBot,
+    if (usedBy != null) 'usedBy': usedBy,
+    if (text != null) 'text': text,
+  };
+
+  final int n;
+  final String? kind;
+  final String? by;
+  final int? atMs;
+
+  /// The bot it is for.
+  final String? forBot;
+
+  /// The run that used it.
+  final String? usedBy;
+  final String? text;
+}
+
+/// An output a bot kept. Its text is read with output.get.
+class WorkOutput {
+  const WorkOutput({
+    required this.id,
+    this.kind,
+    this.mime,
+    this.size,
+    this.run,
+    this.item,
+    this.bot,
+    this.project,
+    this.trust,
+    this.pinned,
+    this.createdMs,
+  });
+
+  factory WorkOutput.fromJson(JsonMap json) => WorkOutput(
+    id: _need(json, 'id', _asString),
+    kind: _maybe(json, 'kind', _asString),
+    mime: _maybe(json, 'mime', _asString),
+    size: _maybe(json, 'size', _asInt),
+    run: _maybe(json, 'run', _asString),
+    item: _maybe(json, 'item', _asString),
+    bot: _maybe(json, 'bot', _asString),
+    project: _maybe(json, 'project', _asString),
+    trust: _maybe(json, 'trust', _asString),
+    pinned: _maybe(json, 'pinned', _asBool),
+    createdMs: _maybe(json, 'createdMs', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'id': id,
+    if (kind != null) 'kind': kind,
+    if (mime != null) 'mime': mime,
+    if (size != null) 'size': size,
+    if (run != null) 'run': run,
+    if (item != null) 'item': item,
+    if (bot != null) 'bot': bot,
+    if (project != null) 'project': project,
+    if (trust != null) 'trust': trust,
+    if (pinned != null) 'pinned': pinned,
+    if (createdMs != null) 'createdMs': createdMs,
+  };
+
+  final String id;
+  final String? kind;
+  final String? mime;
+  final int? size;
+  final String? run;
+  final String? item;
+  final String? bot;
+  final String? project;
+  final String? trust;
+  final bool? pinned;
+  final int? createdMs;
+}
+
+/// The state of the bots on the Mac.
+class WorkBots {
+  const WorkBots({
+    required this.enabled,
+    this.waiting,
+    this.waitingMax,
+    this.parkedUntil,
+    this.weekShare,
+  });
+
+  factory WorkBots.fromJson(JsonMap json) => WorkBots(
+    enabled: _need(json, 'enabled', _asBool),
+    waiting: _maybe(json, 'waiting', _asInt),
+    waitingMax: _maybe(json, 'waitingMax', _asInt),
+    parkedUntil: _maybe(json, 'parkedUntil', _asInt),
+    weekShare: _maybe(json, 'weekShare', _asDouble),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'enabled': enabled,
+    if (waiting != null) 'waiting': waiting,
+    if (waitingMax != null) 'waitingMax': waitingMax,
+    if (parkedUntil != null) 'parkedUntil': parkedUntil,
+    if (weekShare != null) 'weekShare': weekShare,
+  };
+
+  /// The Bots switch.
+  final bool enabled;
+
+  /// Items waiting for the user.
+  final int? waiting;
+  final int? waitingMax;
+  final int? parkedUntil;
+  final double? weekShare;
+}
+
+/// The board: the work items of the Mac, newest first.
+class WorkListRequest {
+  const WorkListRequest({
+    this.id,
+    this.op = 'work.list',
+    this.project,
+    this.states,
+    this.limit,
+    this.before,
+  });
+
+  factory WorkListRequest.fromJson(JsonMap json) => WorkListRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    project: _maybe(json, 'project', _asString),
+    states: _maybe(json, 'states', (Object? v) => _asList<String>(v, _asString)),
+    limit: _maybe(json, 'limit', _asInt),
+    before: _maybe(json, 'before', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    if (project != null) 'project': project,
+    if (states != null) 'states': states,
+    if (limit != null) 'limit': limit,
+    if (before != null) 'before': before,
+  };
+
+  final Object? id;
+  final String op;
+  final String? project;
+  final List<String>? states;
+
+  /// At most 200.
+  final int? limit;
+
+  /// The next value of the last page.
+  final String? before;
+}
+
+/// One item with its tasks, notes and log.
+class WorkGetRequest {
+  const WorkGetRequest({
+    this.id,
+    this.op = 'work.get',
+    required this.itemId,
+    this.after,
+    this.limit,
+  });
+
+  factory WorkGetRequest.fromJson(JsonMap json) => WorkGetRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _need(json, 'itemId', _asString),
+    after: _maybe(json, 'after', _asInt),
+    limit: _maybe(json, 'limit', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'itemId': itemId,
+    if (after != null) 'after': after,
+    if (limit != null) 'limit': limit,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The item's id.
+  final String itemId;
+
+  /// Only log lines after this number.
+  final int? after;
+
+  /// Log lines, at most 200.
+  final int? limit;
+}
+
+/// Leaves a note for an item's next step. Needs the Mac to be allowed to act. A repeated key acts once.
+class WorkSteerRequest {
+  const WorkSteerRequest({
+    this.id,
+    this.op = 'work.steer',
+    required this.itemId,
+    required this.text,
+    this.forBot,
+    this.key,
+  });
+
+  factory WorkSteerRequest.fromJson(JsonMap json) => WorkSteerRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _need(json, 'itemId', _asString),
+    text: _need(json, 'text', _asString),
+    forBot: _maybe(json, 'forBot', _asString),
+    key: _maybe(json, 'key', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'itemId': itemId,
+    'text': text,
+    if (forBot != null) 'forBot': forBot,
+    if (key != null) 'key': key,
+  };
+
+  final Object? id;
+  final String op;
+  final String itemId;
+
+  /// At most 2000 characters.
+  final String text;
+
+  /// next, or a bot.
+  final String? forBot;
+
+  /// Names the request; a repeat answers the first reply.
+  final String? key;
+}
+
+/// Approves, rejects, parks or retries an item. Needs the Mac to be allowed to act.
+class WorkDecideRequest {
+  const WorkDecideRequest({
+    this.id,
+    this.op = 'work.decide',
+    required this.itemId,
+    required this.action,
+    this.key,
+  });
+
+  factory WorkDecideRequest.fromJson(JsonMap json) => WorkDecideRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _need(json, 'itemId', _asString),
+    action: _need(json, 'action', _asString),
+    key: _maybe(json, 'key', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'itemId': itemId,
+    'action': action,
+    if (key != null) 'key': key,
+  };
+
+  final Object? id;
+  final String op;
+  final String itemId;
+
+  /// approve, reject, park or retry.
+  final String action;
+  final String? key;
+}
+
+/// Ends the running step of an item, a project's items or all. The state stays; the item is held until the Mac's app resumes it.
+class WorkStopRequest {
+  const WorkStopRequest({
+    this.id,
+    this.op = 'work.stop',
+    this.itemId,
+    this.project,
+    this.all,
+    this.key,
+  });
+
+  factory WorkStopRequest.fromJson(JsonMap json) => WorkStopRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _maybe(json, 'itemId', _asString),
+    project: _maybe(json, 'project', _asString),
+    all: _maybe(json, 'all', _asBool),
+    key: _maybe(json, 'key', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    if (itemId != null) 'itemId': itemId,
+    if (project != null) 'project': project,
+    if (all != null) 'all': all,
+    if (key != null) 'key': key,
+  };
+
+  final Object? id;
+  final String op;
+  final String? itemId;
+  final String? project;
+  final bool? all;
+  final String? key;
+}
+
+/// The outputs bots kept, for an item, a bot or a project.
+class WorkOutputsRequest {
+  const WorkOutputsRequest({
+    this.id,
+    this.op = 'work.outputs',
+    this.itemId,
+    this.bot,
+    this.project,
+    this.before,
+  });
+
+  factory WorkOutputsRequest.fromJson(JsonMap json) => WorkOutputsRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _maybe(json, 'itemId', _asString),
+    bot: _maybe(json, 'bot', _asString),
+    project: _maybe(json, 'project', _asString),
+    before: _maybe(json, 'before', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    if (itemId != null) 'itemId': itemId,
+    if (bot != null) 'bot': bot,
+    if (project != null) 'project': project,
+    if (before != null) 'before': before,
+  };
+
+  final Object? id;
+  final String op;
+  final String? itemId;
+  final String? bot;
+  final String? project;
+  final String? before;
+}
+
+/// The text of one output, cut to 64 KB. An output from outside data is refused.
+class OutputGetRequest {
+  const OutputGetRequest({
+    this.id,
+    this.op = 'output.get',
+    required this.outputId,
+  });
+
+  factory OutputGetRequest.fromJson(JsonMap json) => OutputGetRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    outputId: _need(json, 'outputId', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'outputId': outputId,
+  };
+
+  final Object? id;
+  final String op;
+  final String outputId;
+}
+
+/// The board's items.
+class WorkListResponse {
+  const WorkListResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkListResponse.fromJson(JsonMap json) => WorkListResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkListResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkListResponseData data;
+}
+
+/// The answer.
+class WorkListResponseData {
+  const WorkListResponseData({
+    required this.items,
+    this.next,
+    this.bots,
+    this.stale,
+  });
+
+  factory WorkListResponseData.fromJson(JsonMap json) => WorkListResponseData(
+    items: _need(json, 'items', (Object? v) => _asList<WorkItem>(v, (Object? e) => WorkItem.fromJson(_asMap(e)))),
+    next: _maybe(json, 'next', _asString),
+    bots: _maybe(json, 'bots', (Object? v) => WorkBots.fromJson(_asMap(v))),
+    stale: _maybe(json, 'stale', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'items': <Object?>[for (final WorkItem e in items) e.toJson()],
+    if (next != null) 'next': next,
+    if (bots != null) 'bots': bots!.toJson(),
+    if (stale != null) 'stale': stale,
+  };
+
+  final List<WorkItem> items;
+
+  /// Pass as before for the next page.
+  final String? next;
+  final WorkBots? bots;
+  final bool? stale;
+}
+
+/// One item.
+class WorkGetResponse {
+  const WorkGetResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkGetResponse.fromJson(JsonMap json) => WorkGetResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkGetResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkGetResponseData data;
+}
+
+/// The answer.
+class WorkGetResponseData {
+  const WorkGetResponseData({
+    required this.item,
+    required this.tasks,
+    required this.events,
+    required this.notes,
+    required this.hasMore,
+  });
+
+  factory WorkGetResponseData.fromJson(JsonMap json) => WorkGetResponseData(
+    item: _need(json, 'item', (Object? v) => WorkItem.fromJson(_asMap(v))),
+    tasks: _need(json, 'tasks', (Object? v) => _asList<WorkTask>(v, (Object? e) => WorkTask.fromJson(_asMap(e)))),
+    events: _need(json, 'events', (Object? v) => _asList<WorkLogLine>(v, (Object? e) => WorkLogLine.fromJson(_asMap(e)))),
+    notes: _need(json, 'notes', (Object? v) => _asList<WorkNote>(v, (Object? e) => WorkNote.fromJson(_asMap(e)))),
+    hasMore: _need(json, 'hasMore', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'item': item.toJson(),
+    'tasks': <Object?>[for (final WorkTask e in tasks) e.toJson()],
+    'events': <Object?>[for (final WorkLogLine e in events) e.toJson()],
+    'notes': <Object?>[for (final WorkNote e in notes) e.toJson()],
+    'hasMore': hasMore,
+  };
+
+  final WorkItem item;
+  final List<WorkTask> tasks;
+  final List<WorkLogLine> events;
+  final List<WorkNote> notes;
+  final bool hasMore;
+}
+
+/// Whether the note was taken.
+class WorkSteerResponse {
+  const WorkSteerResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkSteerResponse.fromJson(JsonMap json) => WorkSteerResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkSteerResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkSteerResponseData data;
+}
+
+/// The answer.
+class WorkSteerResponseData {
+  const WorkSteerResponseData({
+    this.noted,
+    this.n,
+    this.held,
+  });
+
+  factory WorkSteerResponseData.fromJson(JsonMap json) => WorkSteerResponseData(
+    noted: _maybe(json, 'noted', _asBool),
+    n: _maybe(json, 'n', _asInt),
+    held: _maybe(json, 'held', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (noted != null) 'noted': noted,
+    if (n != null) 'n': n,
+    if (held != null) 'held': held,
+  };
+
+  final bool? noted;
+
+  /// The note's number.
+  final int? n;
+
+  /// True when the note waits for the user on the Mac.
+  final bool? held;
+}
+
+/// The item's state after the decision.
+class WorkDecideResponse {
+  const WorkDecideResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkDecideResponse.fromJson(JsonMap json) => WorkDecideResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkDecideResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkDecideResponseData data;
+}
+
+/// The answer.
+class WorkDecideResponseData {
+  const WorkDecideResponseData({
+    required this.state,
+    this.formUrl,
+    this.held,
+  });
+
+  factory WorkDecideResponseData.fromJson(JsonMap json) => WorkDecideResponseData(
+    state: _need(json, 'state', _asString),
+    formUrl: _maybe(json, 'formUrl', _asString),
+    held: _maybe(json, 'held', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'state': state,
+    if (formUrl != null) 'formUrl': formUrl,
+    if (held != null) 'held': held,
+  };
+
+  final String state;
+
+  /// Where the Mac opens the new-issue form.
+  final String? formUrl;
+
+  /// True when the decision waits for the user on the Mac.
+  final bool? held;
+}
+
+/// How many items were stopped.
+class WorkStopResponse {
+  const WorkStopResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkStopResponse.fromJson(JsonMap json) => WorkStopResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkStopResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkStopResponseData data;
+}
+
+/// The answer.
+class WorkStopResponseData {
+  const WorkStopResponseData({
+    required this.stopped,
+    this.held,
+  });
+
+  factory WorkStopResponseData.fromJson(JsonMap json) => WorkStopResponseData(
+    stopped: _need(json, 'stopped', _asInt),
+    held: _maybe(json, 'held', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'stopped': stopped,
+    if (held != null) 'held': held,
+  };
+
+  final int stopped;
+  final bool? held;
+}
+
+/// The outputs.
+class WorkOutputsResponse {
+  const WorkOutputsResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkOutputsResponse.fromJson(JsonMap json) => WorkOutputsResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkOutputsResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkOutputsResponseData data;
+}
+
+/// The answer.
+class WorkOutputsResponseData {
+  const WorkOutputsResponseData({
+    required this.outputs,
+    required this.hasMore,
+  });
+
+  factory WorkOutputsResponseData.fromJson(JsonMap json) => WorkOutputsResponseData(
+    outputs: _need(json, 'outputs', (Object? v) => _asList<WorkOutput>(v, (Object? e) => WorkOutput.fromJson(_asMap(e)))),
+    hasMore: _need(json, 'hasMore', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'outputs': <Object?>[for (final WorkOutput e in outputs) e.toJson()],
+    'hasMore': hasMore,
+  };
+
+  final List<WorkOutput> outputs;
+  final bool hasMore;
+}
+
+/// The output's text.
+class OutputGetResponse {
+  const OutputGetResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory OutputGetResponse.fromJson(JsonMap json) => OutputGetResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => OutputGetResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final OutputGetResponseData data;
+}
+
+/// The answer.
+class OutputGetResponseData {
+  const OutputGetResponseData({
+    required this.text,
+    required this.truncated,
+    this.output,
+  });
+
+  factory OutputGetResponseData.fromJson(JsonMap json) => OutputGetResponseData(
+    text: _need(json, 'text', _asString),
+    truncated: _need(json, 'truncated', _asBool),
+    output: _maybe(json, 'output', (Object? v) => WorkOutput.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'text': text,
+    'truncated': truncated,
+    if (output != null) 'output': output!.toJson(),
+  };
+
+  final String text;
+  final bool truncated;
+  final WorkOutput? output;
+}
+
 /// Parses a map as the type named by the key and writes it back.
 final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Function(JsonMap)>{
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
@@ -4424,4 +5477,24 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'ClusterPromoteRequest': (JsonMap json) => ClusterPromoteRequest.fromJson(json).toJson(),
   'ClusterMachinesResponse': (JsonMap json) => ClusterMachinesResponse.fromJson(json).toJson(),
   'ClusterPromoteResponse': (JsonMap json) => ClusterPromoteResponse.fromJson(json).toJson(),
+  'WorkItem': (JsonMap json) => WorkItem.fromJson(json).toJson(),
+  'WorkTask': (JsonMap json) => WorkTask.fromJson(json).toJson(),
+  'WorkLogLine': (JsonMap json) => WorkLogLine.fromJson(json).toJson(),
+  'WorkNote': (JsonMap json) => WorkNote.fromJson(json).toJson(),
+  'WorkOutput': (JsonMap json) => WorkOutput.fromJson(json).toJson(),
+  'WorkBots': (JsonMap json) => WorkBots.fromJson(json).toJson(),
+  'WorkListRequest': (JsonMap json) => WorkListRequest.fromJson(json).toJson(),
+  'WorkGetRequest': (JsonMap json) => WorkGetRequest.fromJson(json).toJson(),
+  'WorkSteerRequest': (JsonMap json) => WorkSteerRequest.fromJson(json).toJson(),
+  'WorkDecideRequest': (JsonMap json) => WorkDecideRequest.fromJson(json).toJson(),
+  'WorkStopRequest': (JsonMap json) => WorkStopRequest.fromJson(json).toJson(),
+  'WorkOutputsRequest': (JsonMap json) => WorkOutputsRequest.fromJson(json).toJson(),
+  'OutputGetRequest': (JsonMap json) => OutputGetRequest.fromJson(json).toJson(),
+  'WorkListResponse': (JsonMap json) => WorkListResponse.fromJson(json).toJson(),
+  'WorkGetResponse': (JsonMap json) => WorkGetResponse.fromJson(json).toJson(),
+  'WorkSteerResponse': (JsonMap json) => WorkSteerResponse.fromJson(json).toJson(),
+  'WorkDecideResponse': (JsonMap json) => WorkDecideResponse.fromJson(json).toJson(),
+  'WorkStopResponse': (JsonMap json) => WorkStopResponse.fromJson(json).toJson(),
+  'WorkOutputsResponse': (JsonMap json) => WorkOutputsResponse.fromJson(json).toJson(),
+  'OutputGetResponse': (JsonMap json) => OutputGetResponse.fromJson(json).toJson(),
 };

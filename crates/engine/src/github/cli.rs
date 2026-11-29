@@ -1,5 +1,5 @@
 use super::api::Api;
-use super::http::{parse_gh_output, Request, Response, Transport};
+use super::http::{parse_gh_output, GraphQl, Request, Response, Transport};
 use super::types::Error;
 use crate::machines::process::ProcessRunner;
 use crate::machines::runner::{Call, Runner, NOT_FOUND, REFUSED, TIMED_OUT};
@@ -85,20 +85,33 @@ impl GhTransport {
         argv.push(request.path.clone());
         argv
     }
-}
 
-impl Default for GhTransport {
-    fn default() -> GhTransport {
-        GhTransport::new()
+    pub fn graphql_argv(&self, request: &GraphQl) -> Vec<String> {
+        [
+            self.gh().as_str(),
+            "api",
+            "graphql",
+            "-i",
+            "--method",
+            "POST",
+            "-H",
+            &format!("X-GitHub-Api-Version: {API_VERSION}"),
+            "-f",
+            &format!("query={}", request.query),
+            "-f",
+            &format!("owner={}", request.owner),
+            "-f",
+            &format!("name={}", request.name),
+            "-F",
+            &format!("number={}", request.number),
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
     }
-}
 
-impl Transport for GhTransport {
-    fn get(&self, request: &Request) -> Result<Response, Error> {
-        if request.path.starts_with('-') || request.path.starts_with('/') {
-            return Err(Error::Invalid("path"));
-        }
-        let mut call = Call::new(self.argv(request), self.timeout);
+    fn call(&self, argv: Vec<String>) -> Result<Response, Error> {
+        let mut call = Call::new(argv, self.timeout);
         call.env = self.env.clone();
         let result = self.runner.run(&call);
         match result.code {
@@ -112,6 +125,28 @@ impl Transport for GhTransport {
         } else {
             "no reply from gh"
         }))
+    }
+}
+
+impl Default for GhTransport {
+    fn default() -> GhTransport {
+        GhTransport::new()
+    }
+}
+
+impl Transport for GhTransport {
+    fn get(&self, request: &Request) -> Result<Response, Error> {
+        if request.path.starts_with('-') || request.path.starts_with('/') {
+            return Err(Error::Invalid("path"));
+        }
+        self.call(self.argv(request))
+    }
+
+    fn graphql(&self, request: &GraphQl) -> Result<Response, Error> {
+        if !request.read_only() {
+            return Err(Error::Invalid("the query is not read-only"));
+        }
+        self.call(self.graphql_argv(request))
     }
 }
 

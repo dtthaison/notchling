@@ -587,6 +587,12 @@ pub struct InboxItem {
     /// Where the item came from, for a person to read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<InboxItemPlace>,
+    /// The work item a bots card is about, so the phone can open its room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_item: Option<String>,
+    /// The project of that work item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// Where the item came from.
@@ -1726,6 +1732,450 @@ pub struct ClusterPromoteResponseData {
     pub needs_confirm: Option<String>,
 }
 
+/// A work item of the maintainer bots, as the board draws it. Every field but id may be missing; a title the Mac built from typed fields stands in for a proposal's own words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItem {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The parent item's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// bug, feature, docs or chore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The board group: waiting_for_you, blocked, review, building, planning, queued, parked, proposed, done or closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The bot that holds the item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    /// agent, issue or app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<i64>,
+    /// True after a stop; the Mac's app resumes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+    /// When a parked item returns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<i64>,
+    /// The issue and the pull request, as references.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<WorkItemLinks>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<WorkItemChildrenItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_ms: Option<i64>,
+    /// When the item entered its state, in ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
+    /// Tasks done and in all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tasks: Option<WorkItemTasks>,
+    /// The task being done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+}
+
+/// The issue and the pull request, as references.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemLinks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<String>,
+}
+
+/// A child item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemChildrenItem {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<String>,
+}
+
+/// Tasks done and in all.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkItemTasks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+}
+
+/// One task of an item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkTask {
+    pub n: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// todo, doing, done or skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+/// One line of an item's log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkLogLine {
+    pub n: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The consent card behind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i64>,
+}
+
+/// A note on an item. A steering note's text never reaches a phone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkNote {
+    pub n: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<i64>,
+    /// The bot it is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_bot: Option<String>,
+    /// The run that used it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// An output a bot kept. Its text is read with output.get.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOutput {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_ms: Option<i64>,
+}
+
+/// The state of the bots on the Mac.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkBots {
+    /// The Bots switch.
+    pub enabled: bool,
+    /// Items waiting for the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_max: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_until: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_share: Option<f64>,
+}
+
+/// The board: the work items of the Mac, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkListRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub states: Option<Vec<String>>,
+    /// At most 200.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
+    /// The next value of the last page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+}
+
+/// One item with its tasks, notes and log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkGetRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The item's id.
+    pub item_id: String,
+    /// Only log lines after this number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<i64>,
+    /// Log lines, at most 200.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
+}
+
+/// Leaves a note for an item's next step. Needs the Mac to be allowed to act. A repeated key acts once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkSteerRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    pub item_id: String,
+    /// At most 2000 characters.
+    pub text: String,
+    /// next, or a bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_bot: Option<String>,
+    /// Names the request; a repeat answers the first reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// Approves, rejects, parks or retries an item. Needs the Mac to be allowed to act.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkDecideRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    pub item_id: String,
+    /// approve, reject, park or retry.
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// Ends the running step of an item, a project's items or all. The state stays; the item is held until the Mac's app resumes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkStopRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+/// The outputs bots kept, for an item, a bot or a project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOutputsRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+}
+
+/// The text of one output, cut to 64 KB. An output from outside data is refused.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputGetRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    pub output_id: String,
+}
+
+/// The board's items.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkListResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkListResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkListResponseData {
+    pub items: Vec<WorkItem>,
+    /// Pass as before for the next page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bots: Option<WorkBots>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<bool>,
+}
+
+/// One item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkGetResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkGetResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkGetResponseData {
+    pub item: WorkItem,
+    pub tasks: Vec<WorkTask>,
+    pub events: Vec<WorkLogLine>,
+    pub notes: Vec<WorkNote>,
+    pub has_more: bool,
+}
+
+/// Whether the note was taken.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkSteerResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkSteerResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkSteerResponseData {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noted: Option<bool>,
+    /// The note's number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n: Option<i64>,
+    /// True when the note waits for the user on the Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+}
+
+/// The item's state after the decision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkDecideResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkDecideResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkDecideResponseData {
+    pub state: String,
+    /// Where the Mac opens the new-issue form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_url: Option<String>,
+    /// True when the decision waits for the user on the Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+}
+
+/// How many items were stopped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkStopResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkStopResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkStopResponseData {
+    pub stopped: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
+}
+
+/// The outputs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkOutputsResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkOutputsResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkOutputsResponseData {
+    pub outputs: Vec<WorkOutput>,
+    pub has_more: bool,
+}
+
+/// The output's text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputGetResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: OutputGetResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputGetResponseData {
+    pub text: String,
+    pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<WorkOutput>,
+}
+
 fn round<T: DeserializeOwned + Serialize>(value: &Value) -> Result<Value, serde_json::Error> {
     let typed: T = serde_json::from_value(value.clone())?;
     serde_json::to_value(typed)
@@ -1838,6 +2288,26 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "ClusterPromoteRequest" => round::<ClusterPromoteRequest>(value),
         "ClusterMachinesResponse" => round::<ClusterMachinesResponse>(value),
         "ClusterPromoteResponse" => round::<ClusterPromoteResponse>(value),
+        "WorkItem" => round::<WorkItem>(value),
+        "WorkTask" => round::<WorkTask>(value),
+        "WorkLogLine" => round::<WorkLogLine>(value),
+        "WorkNote" => round::<WorkNote>(value),
+        "WorkOutput" => round::<WorkOutput>(value),
+        "WorkBots" => round::<WorkBots>(value),
+        "WorkListRequest" => round::<WorkListRequest>(value),
+        "WorkGetRequest" => round::<WorkGetRequest>(value),
+        "WorkSteerRequest" => round::<WorkSteerRequest>(value),
+        "WorkDecideRequest" => round::<WorkDecideRequest>(value),
+        "WorkStopRequest" => round::<WorkStopRequest>(value),
+        "WorkOutputsRequest" => round::<WorkOutputsRequest>(value),
+        "OutputGetRequest" => round::<OutputGetRequest>(value),
+        "WorkListResponse" => round::<WorkListResponse>(value),
+        "WorkGetResponse" => round::<WorkGetResponse>(value),
+        "WorkSteerResponse" => round::<WorkSteerResponse>(value),
+        "WorkDecideResponse" => round::<WorkDecideResponse>(value),
+        "WorkStopResponse" => round::<WorkStopResponse>(value),
+        "WorkOutputsResponse" => round::<WorkOutputsResponse>(value),
+        "OutputGetResponse" => round::<OutputGetResponse>(value),
         _ => return None,
     })
 }

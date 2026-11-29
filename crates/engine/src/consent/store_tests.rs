@@ -188,7 +188,7 @@ fn a_database_from_before_the_table_gets_it_and_an_older_build_reads_the_newer_o
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     assert_eq!(store::meta(&db, "kept").unwrap().as_deref(), Some("yes"));
     drop(db);
     let reopened = ConsentStore::open(&dir).unwrap();
@@ -397,7 +397,7 @@ fn a_version_nine_database_opens_as_ten_and_keeps_every_row() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     for table in [
         "meta", "settings", "drafts", "docs", "inbox", "outbox", "consents",
     ] {
@@ -673,4 +673,59 @@ fn a_database_saved_before_the_note_column_gets_it_and_old_rows_read_none() {
     let store = ConsentStore::open(&dir).unwrap();
     let row = store.insert(&new("s1", "k1"), 1_000).unwrap();
     assert_eq!(row.row().note, None);
+}
+
+fn plan_card(pid: u32, key: &str) -> New {
+    let mut asked = new("none", "w-1");
+    asked.kind = PLAN.to_string();
+    asked.verified = false;
+    asked.session = None;
+    asked.root = None;
+    asked.pid = pid;
+    asked.pid_start = Some(u64::from(pid));
+    asked.idem_key = Some(key.to_string());
+    asked.request = json!({"op": "plan", "item": "w-1"});
+    asked.expires_in_ms = MAX_EXPIRY_MS;
+    asked
+}
+
+#[test]
+fn a_daemon_key_is_held_by_an_open_row_whatever_process_asks() {
+    let store = ConsentStore::in_memory_for_tests();
+    let id = store
+        .insert(&plan_card(7, "plan:w-1:a"), 1_000)
+        .unwrap()
+        .row()
+        .id
+        .clone();
+    let again = store.insert(&plan_card(9, "plan:w-1:a"), 2_000).unwrap();
+    assert!(matches!(&again, Opened::Same(r) if r.id == id), "{again:?}");
+}
+
+#[test]
+fn a_daemon_key_is_free_again_once_its_row_closed() {
+    let store = ConsentStore::in_memory_for_tests();
+    let id = store
+        .insert(&plan_card(7, "plan:w-1:a"), 1_000)
+        .unwrap()
+        .row()
+        .id
+        .clone();
+    store.finish(&id, State::Expired, None, 2_000).unwrap();
+    let again = store.insert(&plan_card(7, "plan:w-1:a"), 3_000).unwrap();
+    assert!(
+        matches!(&again, Opened::Fresh(r) if r.id != id),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn a_session_key_on_a_closed_row_still_gives_the_same_request() {
+    let store = ConsentStore::in_memory_for_tests();
+    let mut first = new("s1", "k1");
+    first.idem_key = Some("key-1".to_string());
+    let id = store.insert(&first, 1_000).unwrap().row().id.clone();
+    store.finish(&id, State::Cancelled, None, 2_000).unwrap();
+    let again = store.insert(&first, 3_000).unwrap();
+    assert!(matches!(&again, Opened::Same(r) if r.id == id), "{again:?}");
 }

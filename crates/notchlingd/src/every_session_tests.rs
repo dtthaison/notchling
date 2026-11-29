@@ -196,6 +196,7 @@ pub(crate) fn sources(
         acting: Arc::new(setup(false, &[], json!([])).ops),
         approvals: Arc::new(Approvals::new(room.clone(), Duration::from_secs(1))),
         inbox: InboxOps::new(dir.join("inbox"), room),
+        work: crate::bridge_work::WorkBridge::new(),
         every,
         cluster: crate::bridge_cluster::PhoneCluster::none(),
         projects_dir: dir.join("projects"),

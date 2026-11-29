@@ -2,16 +2,20 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use super::outputs_scan::{self as scan, Class};
 use super::store::{BotStore, StoreError};
 
 pub const FOLDER: &str = "outputs";
-pub const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+pub const MAX_OUTPUT: usize = scan::LOG_CAP;
+pub const ID_PREFIX: &str = "o-";
+pub const LIST_MAX: u32 = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trust {
+    Owner,
     Bot,
     Code,
     Outside,
@@ -20,9 +24,20 @@ pub enum Trust {
 impl Trust {
     pub fn as_str(self) -> &'static str {
         match self {
+            Trust::Owner => "owner",
             Trust::Bot => "bot",
             Trust::Code => "code",
             Trust::Outside => "outside",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Trust> {
+        match text {
+            "owner" => Some(Trust::Owner),
+            "bot" => Some(Trust::Bot),
+            "code" => Some(Trust::Code),
+            "outside" => Some(Trust::Outside),
+            _ => None,
         }
     }
 }
@@ -39,8 +54,44 @@ pub struct NewOutput<'a> {
     pub created_ms: i64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extra<'a> {
+    pub trigger: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub step: Option<&'a str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub n: i64,
+    pub sha: String,
+    pub size: u64,
+    pub masked: u32,
+    pub cut: bool,
+    pub fresh: bool,
+}
+
+impl Saved {
+    pub fn id(&self) -> String {
+        id_of(self.n)
+    }
+}
+
+pub fn id_of(n: i64) -> String {
+    format!("{ID_PREFIX}{n}")
+}
+
+pub fn parse_id(text: &str) -> Option<i64> {
+    let digits = text.strip_prefix(ID_PREFIX)?;
+    if digits.is_empty() || digits.len() > 18 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<i64>().ok().filter(|n| *n > 0)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputRow {
+    pub n: i64,
     pub sha: String,
     pub kind: String,
     pub mime: String,
@@ -52,12 +103,32 @@ pub struct OutputRow {
     pub trust: String,
     pub created_ms: i64,
     pub pinned: bool,
+    pub trigger: Option<String>,
+    pub keep: String,
+    pub masked: u32,
+    pub removed_ms: Option<i64>,
+    pub place: String,
+    pub name: Option<String>,
+    pub step: Option<String>,
+}
+
+impl OutputRow {
+    pub fn id(&self) -> String {
+        id_of(self.n)
+    }
+
+    pub fn removed(&self) -> bool {
+        self.removed_ms.is_some()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum OutputError {
     Store(StoreError),
     TooBig,
+    Kind,
+    NotText,
+    Shape,
     Io(String),
     Missing,
 }
@@ -67,6 +138,9 @@ impl std::fmt::Display for OutputError {
         match self {
             OutputError::Store(e) => write!(f, "{e}"),
             OutputError::TooBig => write!(f, "output too big"),
+            OutputError::Kind => write!(f, "output kind not kept"),
+            OutputError::NotText => write!(f, "output is not text"),
+            OutputError::Shape => write!(f, "output has the wrong shape"),
             OutputError::Io(e) => write!(f, "{e}"),
             OutputError::Missing => write!(f, "output not found"),
         }
@@ -102,6 +176,65 @@ pub struct OutputStore {
     dir: PathBuf,
 }
 
+struct Prepared {
+    bytes: Vec<u8>,
+    masked: u32,
+    cut: bool,
+    class: Class,
+}
+
+fn prepare(kind: &str, mime: &str, bytes: &[u8]) -> Result<Prepared, OutputError> {
+    let class = Class::from_mime(mime).ok_or(OutputError::Kind)?;
+    if bytes.len() > scan::MAX_INPUT || (class != Class::Log && bytes.len() > class.cap()) {
+        return Err(OutputError::TooBig);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| OutputError::NotText)?;
+    let (masked_text, masked) = scan::mask(text);
+    let (final_text, cut) = if class == Class::Log {
+        scan::cut_middle(&masked_text, class.cap())
+    } else {
+        (masked_text, false)
+    };
+    if final_text.len() > class.cap() {
+        return Err(OutputError::TooBig);
+    }
+    if !scan::shape_ok(kind, &final_text) {
+        return Err(OutputError::Shape);
+    }
+    Ok(Prepared {
+        bytes: final_text.into_bytes(),
+        masked,
+        cut,
+        class,
+    })
+}
+
+const COLUMNS: &str = "n, sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned, trigger_id, keep, masked, removed_ms, place, name, step";
+
+fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<OutputRow> {
+    Ok(OutputRow {
+        n: r.get(0)?,
+        sha: r.get(1)?,
+        kind: r.get(2)?,
+        mime: r.get(3)?,
+        size: r.get::<_, i64>(4)? as u64,
+        run: r.get(5)?,
+        item: r.get(6)?,
+        bot: r.get(7)?,
+        project: r.get(8)?,
+        trust: r.get(9)?,
+        created_ms: r.get(10)?,
+        pinned: r.get(11)?,
+        trigger: r.get(12)?,
+        keep: r.get(13)?,
+        masked: r.get::<_, i64>(14)?.max(0) as u32,
+        removed_ms: r.get(15)?,
+        place: r.get(16)?,
+        name: r.get(17)?,
+        step: r.get(18)?,
+    })
+}
+
 impl OutputStore {
     pub fn new(data_dir: &Path) -> OutputStore {
         OutputStore {
@@ -123,30 +256,74 @@ impl OutputStore {
         new: &NewOutput<'_>,
         bytes: &[u8],
     ) -> Result<String, OutputError> {
-        if bytes.len() > MAX_OUTPUT {
-            return Err(OutputError::TooBig);
-        }
-        let sha = sha_of(bytes);
-        self.write_blob(&sha, bytes)?;
+        self.save(store, new, &Extra::default(), bytes)
+            .map(|saved| saved.sha)
+    }
+
+    pub fn save(
+        &self,
+        store: &BotStore,
+        new: &NewOutput<'_>,
+        extra: &Extra<'_>,
+        bytes: &[u8],
+    ) -> Result<Saved, OutputError> {
+        let ready = prepare(new.kind, new.mime, bytes)?;
+        let sha = sha_of(&ready.bytes);
+        let size = ready.bytes.len() as u64;
         let db = store.lock();
+        let known: Option<(i64, Option<i64>)> = db
+            .query_row(
+                "SELECT n, removed_ms FROM bot_outputs
+                 WHERE sha = ?1 AND run = ?2 AND kind = ?3 ORDER BY n LIMIT 1",
+                params![sha, new.run, new.kind],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let saved = |n: i64, fresh: bool| Saved {
+            n,
+            sha: sha.clone(),
+            size,
+            masked: ready.masked,
+            cut: ready.cut,
+            fresh,
+        };
+        match known {
+            Some((n, None)) => return Ok(saved(n, false)),
+            Some((n, Some(_))) => {
+                self.write_blob(&sha, &ready.bytes)?;
+                db.execute(
+                    "UPDATE bot_outputs SET removed_ms = NULL WHERE n = ?1",
+                    params![n],
+                )?;
+                return Ok(saved(n, true));
+            }
+            None => {}
+        }
+        self.write_blob(&sha, &ready.bytes)?;
         db.execute(
             "INSERT INTO bot_outputs
-                 (sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0)",
+                 (sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned,
+                  trigger_id, keep, masked, name, step)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15)",
             params![
                 sha,
                 new.kind,
-                new.mime,
-                bytes.len() as i64,
+                ready.class.mime(),
+                size as i64,
                 new.run,
                 new.item,
                 new.bot,
                 new.project,
                 new.trust.as_str(),
-                new.created_ms
+                new.created_ms,
+                extra.trigger,
+                ready.class.name(),
+                ready.masked as i64,
+                extra.name,
+                extra.step
             ],
         )?;
-        Ok(sha)
+        Ok(saved(db.last_insert_rowid(), true))
     }
 
     fn write_blob(&self, sha: &str, bytes: &[u8]) -> Result<(), OutputError> {
@@ -172,30 +349,230 @@ impl OutputStore {
         }
         Ok(bytes)
     }
+
+    pub fn remove(&self, store: &BotStore, n: i64, now: i64) -> Result<bool, OutputError> {
+        let db = store.lock();
+        self.remove_row(&db, n, now)
+    }
+
+    pub(super) fn remove_row(
+        &self,
+        db: &Connection,
+        n: i64,
+        now: i64,
+    ) -> Result<bool, OutputError> {
+        let found: Option<(String, Option<i64>)> = db
+            .query_row(
+                "SELECT sha, removed_ms FROM bot_outputs WHERE n = ?1",
+                params![n],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((sha, removed)) = found else {
+            return Err(OutputError::Missing);
+        };
+        if removed.is_some() {
+            return Ok(false);
+        }
+        db.execute(
+            "UPDATE bot_outputs SET removed_ms = ?2 WHERE n = ?1",
+            params![n, now],
+        )?;
+        let others: i64 = db.query_row(
+            "SELECT COUNT(*) FROM bot_outputs WHERE sha = ?1 AND removed_ms IS NULL",
+            params![sha],
+            |r| r.get(0),
+        )?;
+        if others == 0 {
+            if let Some(path) = self.path_of(&sha) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        Ok(true)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct OutputQuery {
+    pub project: Option<String>,
+    pub bot: Option<String>,
+    pub item: Option<String>,
+    pub run: Option<String>,
+    pub kinds: Vec<String>,
+    pub pinned: Option<bool>,
+    pub before: Option<i64>,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemFacts {
+    pub project: String,
+    pub organization: String,
+    pub issue: Option<i64>,
 }
 
 impl BotStore {
     pub fn outputs_of_run(&self, run: &str) -> Result<Vec<OutputRow>, StoreError> {
         let db = self.lock();
-        let mut query = db.prepare(
-            "SELECT sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned
-             FROM bot_outputs WHERE run = ?1 ORDER BY n",
-        )?;
-        let rows = query.query_map(params![run], |r| {
-            Ok(OutputRow {
-                sha: r.get(0)?,
-                kind: r.get(1)?,
-                mime: r.get(2)?,
-                size: r.get::<_, i64>(3)? as u64,
-                run: r.get(4)?,
-                item: r.get(5)?,
-                bot: r.get(6)?,
-                project: r.get(7)?,
-                trust: r.get(8)?,
-                created_ms: r.get(9)?,
-                pinned: r.get(10)?,
-            })
-        })?;
+        let mut query = db.prepare(&format!(
+            "SELECT {COLUMNS} FROM bot_outputs WHERE run = ?1 ORDER BY n"
+        ))?;
+        let rows = query.query_map(params![run], row_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn output(&self, n: i64) -> Result<Option<OutputRow>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM bot_outputs WHERE n = ?1"),
+                params![n],
+                row_of,
+            )
+            .optional()?)
+    }
+
+    pub fn outputs(&self, q: &OutputQuery) -> Result<Vec<OutputRow>, StoreError> {
+        let db = self.lock();
+        let mut query = db.prepare(&format!(
+            "SELECT {COLUMNS} FROM bot_outputs
+             WHERE (?1 IS NULL OR project = ?1)
+               AND (?2 IS NULL OR bot = ?2)
+               AND (?3 IS NULL OR item = ?3)
+               AND (?4 IS NULL OR run = ?4)
+               AND (?5 IS NULL OR pinned = ?5)
+               AND (?6 IS NULL OR n < ?6)
+             ORDER BY n DESC"
+        ))?;
+        let rows = query.query_map(
+            params![
+                q.project,
+                q.bot,
+                q.item,
+                q.run,
+                q.pinned.map(i64::from),
+                q.before
+            ],
+            row_of,
+        )?;
+        let limit = q.limit.clamp(1, LIST_MAX) as usize;
+        let mut out = Vec::new();
+        for row in rows {
+            let row = row?;
+            if q.kinds.is_empty() || q.kinds.contains(&row.kind) {
+                out.push(row);
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn count_outputs_of_run(&self, run: &str) -> Result<u32, StoreError> {
+        let db = self.lock();
+        let n: i64 = db.query_row(
+            "SELECT COUNT(*) FROM bot_outputs WHERE run = ?1",
+            params![run],
+            |r| r.get(0),
+        )?;
+        Ok(n.max(0) as u32)
+    }
+
+    pub fn pinned_bytes(&self, project: &str) -> Result<u64, StoreError> {
+        let db = self.lock();
+        let n: i64 = db.query_row(
+            "SELECT COALESCE(SUM(size), 0) FROM bot_outputs
+             WHERE project = ?1 AND pinned = 1 AND removed_ms IS NULL",
+            params![project],
+            |r| r.get(0),
+        )?;
+        Ok(n.max(0) as u64)
+    }
+
+    pub fn set_output_pinned(&self, n: i64, pinned: bool) -> Result<bool, StoreError> {
+        let db = self.lock();
+        Ok(db.execute(
+            "UPDATE bot_outputs SET pinned = ?2 WHERE n = ?1",
+            params![n, i64::from(pinned)],
+        )? > 0)
+    }
+
+    pub fn set_output_trust(&self, n: i64, trust: Trust) -> Result<bool, StoreError> {
+        let db = self.lock();
+        Ok(db.execute(
+            "UPDATE bot_outputs SET trust = ?2 WHERE n = ?1",
+            params![n, trust.as_str()],
+        )? > 0)
+    }
+
+    pub fn set_item_outputs_trust(
+        &self,
+        item: &str,
+        kinds: &[&str],
+        trust: Trust,
+    ) -> Result<u32, StoreError> {
+        let db = self.lock();
+        let mut changed = 0u32;
+        for kind in kinds {
+            changed += db.execute(
+                "UPDATE bot_outputs SET trust = ?3
+                 WHERE item = ?1 AND kind = ?2 AND trust != ?3",
+                params![item, kind, trust.as_str()],
+            )? as u32;
+        }
+        Ok(changed)
+    }
+
+    pub fn set_latest_item_outputs_trust(
+        &self,
+        item: &str,
+        kinds: &[&str],
+        trust: Trust,
+    ) -> Result<u32, StoreError> {
+        let db = self.lock();
+        let mut changed = 0u32;
+        for kind in kinds {
+            changed += db.execute(
+                "UPDATE bot_outputs SET trust = ?3
+                 WHERE item = ?1 AND kind = ?2 AND trust != ?3
+                   AND n = (SELECT MAX(n) FROM bot_outputs WHERE item = ?1 AND kind = ?2)",
+                params![item, kind, trust.as_str()],
+            )? as u32;
+        }
+        Ok(changed)
+    }
+
+    pub fn output_item_facts(&self, item: &str) -> Result<Option<ItemFacts>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT project, organization, issue FROM work_items WHERE id = ?1",
+                params![item],
+                |r| {
+                    Ok(ItemFacts {
+                        project: r.get(0)?,
+                        organization: r.get(1)?,
+                        issue: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn output_run_bot(
+        &self,
+        run: &str,
+    ) -> Result<Option<(String, Option<String>)>, StoreError> {
+        let db = self.lock();
+        Ok(db
+            .query_row(
+                "SELECT t.bot, r.trigger_id FROM bot_runs r
+                 LEFT JOIN bot_triggers t ON t.id = r.trigger_id WHERE r.id = ?1",
+                params![run],
+                |r| Ok((r.get::<_, Option<String>>(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .map(|(bot, trigger)| (bot.unwrap_or_default(), trigger)))
     }
 }

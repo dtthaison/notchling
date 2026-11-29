@@ -1,0 +1,634 @@
+use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
+use crate::bots_plan_notices::{Blocked, PlanNotices};
+use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
+use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use notchling_engine::bots::dedupe::item_id;
+use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_engine::bots::plan_brief::{brief, BriefInput};
+use notchling_engine::bots::plan_reader::{commands_of, fence_tools, Grant};
+use notchling_engine::bots::preflight::{self, Preflight, Reason, QUEUED};
+use notchling_engine::bots::reports::Report;
+use notchling_engine::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
+use notchling_engine::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
+use notchling_engine::bots::zone::ZoneSet;
+use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
+use notchling_engine::github::{Error, GitHub, Page, Repo};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub const MODEL: &str = "opus";
+pub const EFFORT: &str = "xhigh";
+pub const NONE_TOOL: &str = "none";
+pub const RUN_LIMIT: Duration = Duration::from_secs(20 * 60);
+pub const POLL: Duration = Duration::from_secs(2);
+pub const FAILS_BEFORE_BLOCK: i64 = 2;
+const MAX_NEW: usize = 20;
+const GRACE_MS: i64 = 10 * 60_000;
+const SPEC_KIND: &str = "spec";
+const REPORT_KIND: &str = "report";
+const REPORT_MIME: &str = "text/markdown";
+
+pub trait TrackedFiles: Send + Sync {
+    fn list(&self, root: &Path) -> Option<Vec<String>>;
+}
+
+pub struct GitFiles;
+
+impl TrackedFiles for GitFiles {
+    fn list(&self, root: &Path) -> Option<Vec<String>> {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["ls-files", "-z"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(
+            out.stdout
+                .split(|b| *b == 0)
+                .filter(|part| !part.is_empty())
+                .map(|part| String::from_utf8_lossy(part).into_owned())
+                .collect(),
+        )
+    }
+}
+
+pub struct FakeFiles(pub Vec<String>);
+
+impl TrackedFiles for FakeFiles {
+    fn list(&self, _root: &Path) -> Option<Vec<String>> {
+        Some(self.0.clone())
+    }
+}
+
+fn kind_of(labels: &[String]) -> &'static str {
+    let has = |name: &str| labels.iter().any(|l| l.eq_ignore_ascii_case(name));
+    if has("bug") {
+        "bug"
+    } else if has("documentation") || has("docs") {
+        "docs"
+    } else {
+        "feature"
+    }
+}
+
+pub struct PlanQueue {
+    github: Arc<dyn GitHub>,
+}
+
+impl PlanQueue {
+    pub fn new(github: Arc<dyn GitHub>) -> PlanQueue {
+        PlanQueue { github }
+    }
+
+    fn close_gone(&self, ctx: &RunCtx, repo: &Repo, items: &[WorkItem], queued: &HashSet<u64>) {
+        for item in items {
+            let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
+                continue;
+            };
+            let settled = matches!(
+                item.state,
+                State::Review | State::WaitingForYou(notchling_engine::bots::Ask::Merge)
+            );
+            if item.state.is_terminal() || settled || item.origin != "issue" {
+                continue;
+            }
+            if queued.contains(&number) {
+                continue;
+            }
+            let Ok(Page::Fresh { value, .. }) = self.github.issue(repo, number, None) else {
+                continue;
+            };
+            if value.state == "open" && value.has_label(QUEUED) {
+                continue;
+            }
+            let _ = ctx.store.apply_by(
+                &item.id,
+                ItemEvent::Closed,
+                ctx.clock.now_ms(),
+                Some(&ctx.run.id),
+                &Actor::code().detail("unqueued"),
+            );
+        }
+    }
+}
+
+impl Recipe for PlanQueue {
+    fn name(&self) -> &str {
+        PLAN_QUEUE_RECIPE
+    }
+
+    fn tool(&self) -> String {
+        NONE_TOOL.to_string()
+    }
+
+    fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
+        let project = ctx.instance.project.clone();
+        let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
+            return RecipeOutcome::Blocked;
+        };
+        let Ok(repo) = Repo::parse(&mapped.repo) else {
+            return RecipeOutcome::Blocked;
+        };
+        let Ok(Page::Fresh { value: issues, .. }) =
+            self.github.issues_with_label(&repo, QUEUED, None)
+        else {
+            return RecipeOutcome::Failed;
+        };
+        let Ok(items) = ctx.store.list_items(Some(&project), None) else {
+            return RecipeOutcome::Failed;
+        };
+        let queued: HashSet<u64> = issues.iter().map(|i| i.number).collect();
+        self.close_gone(&ctx, &repo, &items, &queued);
+        let known: HashSet<i64> = items
+            .iter()
+            .filter(|i| !i.state.is_terminal())
+            .filter_map(|i| i.issue)
+            .collect();
+        let mut last_closed: HashMap<i64, i64> = HashMap::new();
+        for item in items.iter().filter(|i| i.state.is_terminal()) {
+            if let Some(number) = item.issue {
+                let at = item.closed.unwrap_or(item.updated);
+                let slot = last_closed.entry(number).or_insert(at);
+                *slot = (*slot).max(at);
+            }
+        }
+        let mut made = 0usize;
+        let mut failed = false;
+        for issue in issues.iter().filter(|i| !i.is_pull_request) {
+            if cancel.is_cancelled() {
+                return RecipeOutcome::Failed;
+            }
+            if made >= MAX_NEW {
+                break;
+            }
+            let number = i64::try_from(issue.number).ok();
+            if number.is_some_and(|n| known.contains(&n)) {
+                continue;
+            }
+            match preflight::check(&*self.github, &repo, issue.number, None) {
+                Preflight::Ready(checked) => {
+                    let labeled_ms = i64::try_from(checked.labeled_at)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(1000);
+                    if number
+                        .and_then(|n| last_closed.get(&n))
+                        .is_some_and(|closed| *closed >= labeled_ms)
+                    {
+                        continue;
+                    }
+                    let now = ctx.clock.now_ms();
+                    let key = format!("issue:{}", issue.number);
+                    let id = item_id(&project, &key, now);
+                    let mut item = WorkItem::new(
+                        &id,
+                        &project,
+                        kind_of(&checked.labels),
+                        checked.title.expose(),
+                        now,
+                    );
+                    item.state = State::Queued;
+                    item.organization = ctx.instance.organization.clone();
+                    item.origin = "issue".to_string();
+                    item.issue = i64::try_from(issue.number).ok();
+                    item.pinned_sha = Some(checked.sha256.clone());
+                    item.dedupe_key = Some(key);
+                    match ctx.store.insert_item(&item) {
+                        Ok(inserted) if inserted.fresh => made += 1,
+                        Ok(_) => {}
+                        Err(_) => failed = true,
+                    }
+                }
+                Preflight::Refused(_) => {}
+                Preflight::Failed(_) => failed = true,
+            }
+        }
+        if failed && made == 0 {
+            RecipeOutcome::Failed
+        } else {
+            RecipeOutcome::Pass
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PlanTiming {
+    pub limit: Duration,
+    pub poll: Duration,
+}
+
+impl Default for PlanTiming {
+    fn default() -> PlanTiming {
+        PlanTiming {
+            limit: RUN_LIMIT,
+            poll: POLL,
+        }
+    }
+}
+
+pub struct PlanParts {
+    pub github: Arc<dyn GitHub>,
+    pub session: Arc<dyn PlanSession>,
+    pub fences: Arc<FenceDir>,
+    pub outputs: Arc<OutputStore>,
+    pub cards: Arc<dyn PlanCards>,
+    pub notices: Arc<dyn PlanNotices>,
+    pub files: Arc<dyn TrackedFiles>,
+    pub hook_command: String,
+}
+
+pub struct PlanRecipe {
+    parts: PlanParts,
+    timing: PlanTiming,
+}
+
+enum Wait {
+    Report(Report),
+    Cancelled,
+    Gone,
+    Timeout,
+}
+
+impl PlanRecipe {
+    pub fn new(parts: PlanParts) -> PlanRecipe {
+        PlanRecipe {
+            parts,
+            timing: PlanTiming::default(),
+        }
+    }
+
+    pub fn with_timing(mut self, timing: PlanTiming) -> PlanRecipe {
+        self.timing = timing;
+        self
+    }
+
+    fn refuse(&self, ctx: &RunCtx, item: &WorkItem, reason: Reason) -> RecipeOutcome {
+        let event = if reason.closes() {
+            ItemEvent::Closed
+        } else {
+            ItemEvent::Refused
+        };
+        let _ = ctx.store.apply_by(
+            &item.id,
+            event,
+            ctx.clock.now_ms(),
+            Some(&ctx.run.id),
+            &Actor::by(&ctx.instance.bot).detail(reason.code()),
+        );
+        RecipeOutcome::Blocked
+    }
+
+    fn no_issue(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+        let now = ctx.clock.now_ms();
+        let by = Actor::by(&ctx.instance.bot);
+        if item.state == State::Queued {
+            let _ = ctx
+                .store
+                .apply_by(&item.id, ItemEvent::Started, now, Some(&ctx.run.id), &by);
+        }
+        let blocked = ctx.store.apply_by(
+            &item.id,
+            ItemEvent::Question,
+            now,
+            Some(&ctx.run.id),
+            &by.detail("no_issue"),
+        );
+        if blocked.is_ok() {
+            self.parts.notices.blocked(item, Blocked::Question);
+        }
+        RecipeOutcome::Blocked
+    }
+
+    fn failed(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+        self.failed_with_reason(ctx, item, None)
+    }
+
+    fn failed_with_reason(
+        &self,
+        ctx: &RunCtx,
+        item: &WorkItem,
+        reason: Option<String>,
+    ) -> RecipeOutcome {
+        let before = ctx
+            .store
+            .plan_attempts(&item.id)
+            .map(|a| a.failed)
+            .unwrap_or(0);
+        if (before + 1) % FAILS_BEFORE_BLOCK == 0 {
+            let now = ctx.clock.now_ms();
+            let by = Actor::by(&ctx.instance.bot);
+            if ctx
+                .store
+                .get_item(&item.id)
+                .ok()
+                .flatten()
+                .is_some_and(|i| i.state == State::Queued)
+            {
+                let _ =
+                    ctx.store
+                        .apply_by(&item.id, ItemEvent::Started, now, Some(&ctx.run.id), &by);
+            }
+            let blocked = ctx.store.apply_by(
+                &item.id,
+                ItemEvent::Question,
+                now,
+                Some(&ctx.run.id),
+                &by.detail("failed"),
+            );
+            if blocked.is_ok() {
+                self.parts
+                    .notices
+                    .blocked(item, reason.map_or(Blocked::Failed, Blocked::Settings));
+            }
+        }
+        RecipeOutcome::Failed
+    }
+
+    fn report_of(&self, ctx: &RunCtx, item: &str) -> Option<Report> {
+        ctx.store
+            .reports(item)
+            .ok()?
+            .into_iter()
+            .find(|r| r.run == ctx.run.id)
+    }
+
+    fn wait(&self, ctx: &RunCtx, item: &str, opened: &Opened, cancel: &CancelToken) -> Wait {
+        let deadline = Instant::now() + self.timing.limit;
+        loop {
+            let alive = self.parts.session.alive(opened);
+            if cancel.is_cancelled() {
+                return Wait::Cancelled;
+            }
+            if let Some(report) = self.report_of(ctx, item) {
+                return Wait::Report(report);
+            }
+            if !alive {
+                return Wait::Gone;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Wait::Timeout;
+            }
+            cancel.wait(self.timing.poll.min(left));
+        }
+    }
+
+    fn start_of(&self, ctx: &RunCtx, item: &WorkItem, root: &str) -> PlanStart {
+        let planner = templates::planner();
+        let grant = Grant {
+            tools: planner.tools,
+            commands: planner.commands,
+        };
+        PlanStart {
+            run: ctx.run.id.clone(),
+            item: item.id.clone(),
+            folder: PathBuf::from(root),
+            model: MODEL.to_string(),
+            effort: EFFORT.to_string(),
+            tools: fence_tools(&grant),
+            commands: commands_of(&grant),
+            hook_command: self.parts.hook_command.clone(),
+            expires_at: ctx.clock.now_ms() + self.timing.limit.as_millis() as i64 + GRACE_MS,
+        }
+    }
+
+    fn finish(
+        &self,
+        ctx: &RunCtx,
+        item: &WorkItem,
+        report: &Report,
+        (repo, root, number): (&Repo, &str, u64),
+        checked: &preflight::Checked,
+    ) -> RecipeOutcome {
+        let now = ctx.clock.now_ms();
+        let by = Actor::by(&ctx.instance.bot);
+        if report.outcome == "blocked" {
+            let asked = ctx.store.apply_by(
+                &item.id,
+                ItemEvent::Question,
+                now,
+                Some(&ctx.run.id),
+                &by.detail("question"),
+            );
+            if asked.is_ok() {
+                self.parts.notices.blocked(item, Blocked::Question);
+            }
+            return RecipeOutcome::Blocked;
+        }
+        let Some(plan) = self.read_plan(report, (repo, root, number), checked) else {
+            return self.failed(ctx, item);
+        };
+        let json = plan.to_json();
+        let size = plan.spec.size.as_str();
+        if ctx
+            .store
+            .set_spec(&item.id, Some(&json.to_string()), Some(size), now)
+            .is_err()
+        {
+            return self.failed(ctx, item);
+        }
+        let new = NewOutput {
+            kind: REPORT_KIND,
+            mime: REPORT_MIME,
+            run: &ctx.run.id,
+            item: Some(&item.id),
+            bot: &ctx.instance.bot,
+            project: &item.project,
+            trust: Trust::Bot,
+            created_ms: now,
+        };
+        let _ = self
+            .parts
+            .outputs
+            .put(&ctx.store, &new, plan.markdown().as_bytes());
+        if plan.outside {
+            let _ = ctx.store.set_item_outputs_trust(
+                &item.id,
+                &[SPEC_KIND, REPORT_KIND],
+                Trust::Outside,
+            );
+        }
+        if ctx
+            .store
+            .apply_by(&item.id, ItemEvent::PlanReady, now, Some(&ctx.run.id), &by)
+            .is_err()
+        {
+            return self.failed(ctx, item);
+        }
+        let Some(fresh) = ctx.store.get_item(&item.id).ok().flatten() else {
+            return self.failed(ctx, item);
+        };
+        let input = PlanCardInput {
+            project: item.project.clone(),
+            issue: plan.issue_number,
+            issue_sha: plan.issue_sha256.clone(),
+            spec: json,
+            outside: plan.outside,
+        };
+        if self.parts.cards.open(&fresh, &input).is_err() {
+            let _ =
+                ctx.store
+                    .apply_by(&item.id, ItemEvent::PlanEdited, now, Some(&ctx.run.id), &by);
+            return self.failed(ctx, item);
+        }
+        RecipeOutcome::Pass
+    }
+
+    fn read_plan(
+        &self,
+        report: &Report,
+        (repo, root, number): (&Repo, &str, u64),
+        checked: &preflight::Checked,
+    ) -> Option<Planned> {
+        if report.outcome != "pass" {
+            return None;
+        }
+        let bytes = self
+            .parts
+            .outputs
+            .read(report.result_sha.as_deref()?)
+            .ok()?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        let files = self.parts.files.list(Path::new(root))?;
+        let tracked = Tracked::from_files(files.iter().map(String::as_str));
+        let spec = Spec::parse(&value, &tracked).ok()?;
+        let zones = ZoneSet::load(Path::new(root));
+        Some(Planned::build(
+            spec,
+            &PlanInput {
+                zones: zones.as_ref(),
+                tracked: &tracked,
+                issue_number: number,
+                issue_sha256: &checked.sha256,
+                author: &checked.author,
+                maintainer: repo.owner(),
+            },
+        ))
+    }
+}
+
+impl Recipe for PlanRecipe {
+    fn name(&self) -> &str {
+        PLAN_RECIPE
+    }
+
+    fn model(&self) -> &str {
+        MODEL
+    }
+
+    fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
+        let Some(id) = ctx.run.item.clone() else {
+            return RecipeOutcome::Failed;
+        };
+        let Ok(Some(item)) = ctx.store.get_item(&id) else {
+            return RecipeOutcome::Failed;
+        };
+        if !matches!(item.state, State::Queued | State::Planning) {
+            return RecipeOutcome::Pass;
+        }
+        let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
+            return self.no_issue(&ctx, &item);
+        };
+        let Ok(Some(mapped)) = ctx.store.project_repo(&item.project) else {
+            return RecipeOutcome::Blocked;
+        };
+        let Ok(repo) = Repo::parse(&mapped.repo) else {
+            return RecipeOutcome::Blocked;
+        };
+        let checked = match preflight::check(
+            &*self.parts.github,
+            &repo,
+            number,
+            item.pinned_sha.as_deref(),
+        ) {
+            Preflight::Ready(checked) => checked,
+            Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
+            Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
+            Preflight::Failed(_) => return self.failed(&ctx, &item),
+        };
+        let by = Actor::by(&ctx.instance.bot);
+        if item.state == State::Queued {
+            let started = ctx.store.apply_by(
+                &item.id,
+                ItemEvent::Started,
+                ctx.clock.now_ms(),
+                Some(&ctx.run.id),
+                &by,
+            );
+            if started.is_err() {
+                return RecipeOutcome::Failed;
+            }
+        }
+        let notes: Vec<String> = ctx
+            .store
+            .use_steers(&item.id, &ctx.instance.bot, ctx.run.started)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|n| n.text)
+            .collect();
+        let full = repo.full();
+        let Some(text) = brief(&BriefInput {
+            item: &item.id,
+            repo: &full,
+            number,
+            title: checked.title.expose(),
+            body: checked.body.expose(),
+            notes: &notes,
+        }) else {
+            return self.failed(&ctx, &item);
+        };
+        let start = self.start_of(&ctx, &item, &mapped.root);
+        let bind = |session: &str, tool: &str, pid: Option<u32>| ctx.bind(session, tool, pid);
+        let opened = match begin(
+            &*self.parts.session,
+            &self.parts.fences,
+            &bind,
+            &start,
+            &text,
+            &cancel,
+        ) {
+            Ok(opened) => opened,
+            Err(PlanError::Cancelled) => return RecipeOutcome::Blocked,
+            Err(PlanError::Limit { resets_at }) => return RecipeOutcome::LimitHit { resets_at },
+            Err(PlanError::Failed { reason }) => {
+                return self.failed_with_reason(&ctx, &item, reason)
+            }
+            Err(_) => return self.failed(&ctx, &item),
+        };
+        let waited = self.wait(&ctx, &item.id, &opened, &cancel);
+        let limit = match waited {
+            Wait::Gone | Wait::Timeout => self.parts.session.limit_hit(&opened),
+            _ => None,
+        };
+        self.parts.session.stop(&opened);
+        match waited {
+            Wait::Report(report) => self.finish(
+                &ctx,
+                &item,
+                &report,
+                (&repo, &mapped.root, number),
+                &checked,
+            ),
+            Wait::Cancelled => RecipeOutcome::Blocked,
+            Wait::Gone | Wait::Timeout => match limit {
+                Some(resets_at) => RecipeOutcome::LimitHit { resets_at },
+                None => self.failed(&ctx, &item),
+            },
+        }
+    }
+}
+
+fn offline(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Timeout | Error::Unavailable(_) | Error::Server(_) | Error::RateLimited(_)
+    )
+}
+
+#[cfg(test)]
+#[path = "bots_plan_tests.rs"]
+mod tests;

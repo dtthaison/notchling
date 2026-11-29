@@ -7,6 +7,21 @@ fn plan(text: &str, wanted: &Wanted) -> HookPlan {
     plan_hooks(text, wanted).unwrap()
 }
 
+#[test]
+fn a_bot_run_hook_command_is_ours_and_names_its_program() {
+    let base = super::command::hook_command(
+        std::path::Path::new("/Applications/Notchling.app/Contents/MacOS/notchling"),
+        notchling_platform::paths::Os::Mac,
+    );
+    let command = super::command::bot_hook_command(&base, "run-1");
+    assert!(command.ends_with(" hook --bot-run run-1"));
+    assert_eq!(classify(&command), Some(Origin::Notchling));
+    assert_eq!(
+        super::command::hook_program(&command).as_deref(),
+        Some("/Applications/Notchling.app/Contents/MacOS/notchling")
+    );
+}
+
 fn without_ours(mut v: Value) -> Value {
     let Some(hooks) = v.get_mut("hooks").and_then(Value::as_object_mut) else {
         return v;

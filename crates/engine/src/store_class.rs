@@ -28,7 +28,11 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "bot_poll"
         | "bot_reviews"
         | "bot_review_feedback"
-        | "bot_outputs" => Some(Class::Node),
+        | "bot_outputs"
+        | "bot_run_sessions"
+        | "work_links"
+        | "work_reports"
+        | "work_requests" => Some(Class::Node),
         "inbox" => Some(Class::Cluster),
         _ => None,
     }

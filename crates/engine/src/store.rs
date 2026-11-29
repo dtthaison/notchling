@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 15;
+const SCHEMA: i64 = 16;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -283,8 +283,10 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              links TEXT NOT NULL,
              created_ms INTEGER NOT NULL,
              updated_ms INTEGER NOT NULL);
-         CREATE UNIQUE INDEX IF NOT EXISTS work_items_dedupe
-             ON work_items(project, dedupe_key) WHERE dedupe_key IS NOT NULL;
+         DROP INDEX IF EXISTS work_items_dedupe;
+         CREATE UNIQUE INDEX IF NOT EXISTS work_items_open_key
+             ON work_items(project, dedupe_key)
+             WHERE dedupe_key IS NOT NULL AND state NOT IN ('done', 'closed');
          CREATE INDEX IF NOT EXISTS work_items_state ON work_items(project, state);
          CREATE TABLE IF NOT EXISTS work_tasks (
              item TEXT NOT NULL,
@@ -373,13 +375,47 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              created_ms INTEGER NOT NULL,
              pinned INTEGER NOT NULL DEFAULT 0);
          CREATE INDEX IF NOT EXISTS bot_outputs_sha ON bot_outputs(sha);
-         CREATE INDEX IF NOT EXISTS bot_outputs_run ON bot_outputs(run);",
+         CREATE INDEX IF NOT EXISTS bot_outputs_run ON bot_outputs(run);
+         CREATE TABLE IF NOT EXISTS bot_run_sessions (
+             run TEXT NOT NULL,
+             session TEXT NOT NULL,
+             tool TEXT NOT NULL,
+             pid INTEGER,
+             bound_ms INTEGER NOT NULL,
+             PRIMARY KEY (run, session));
+         CREATE INDEX IF NOT EXISTS bot_run_sessions_session ON bot_run_sessions(session);
+         CREATE TABLE IF NOT EXISTS work_links (
+             item TEXT NOT NULL,
+             kind TEXT NOT NULL,
+             ref TEXT NOT NULL,
+             at_ms INTEGER NOT NULL,
+             PRIMARY KEY (item, kind, ref));
+         CREATE TABLE IF NOT EXISTS work_reports (
+             run TEXT PRIMARY KEY,
+             item TEXT NOT NULL,
+             outcome TEXT NOT NULL,
+             summary TEXT NOT NULL,
+             result_sha TEXT,
+             question TEXT,
+             choices TEXT,
+             at_ms INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS work_reports_item ON work_reports(item, at_ms);
+         CREATE TABLE IF NOT EXISTS work_requests (
+             caller TEXT NOT NULL,
+             op TEXT NOT NULL,
+             key TEXT NOT NULL,
+             args_sha TEXT NOT NULL,
+             reply TEXT NOT NULL,
+             at_ms INTEGER NOT NULL,
+             PRIMARY KEY (caller, op, key));",
         )
     })?;
-    let finished = add_missing_columns(db).and_then(|()| {
-        db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
-            .map_err(|e| e.to_string())
-    });
+    let finished = add_missing_columns(db)
+        .and_then(|()| backfill(db))
+        .and_then(|()| {
+            db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
+                .map_err(|e| e.to_string())
+        });
     if finished.is_err() {
         let _ = db.execute_batch("ROLLBACK");
     }
@@ -402,7 +438,47 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("consents", "extended", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "note", "TEXT"),
     ("bot_instances", "paused", "INTEGER NOT NULL DEFAULT 0"),
+    ("work_items", "organization", "TEXT NOT NULL DEFAULT ''"),
+    ("work_items", "origin", "TEXT NOT NULL DEFAULT 'agent'"),
+    ("work_items", "detail", "TEXT"),
+    ("work_items", "since_ms", "INTEGER"),
+    ("work_items", "rev", "INTEGER NOT NULL DEFAULT 0"),
+    ("work_items", "seen", "INTEGER NOT NULL DEFAULT 1"),
+    ("work_items", "size", "TEXT"),
+    ("work_items", "proposed_by", "TEXT"),
+    ("work_items", "issue", "INTEGER"),
+    ("work_items", "pinned_sha", "TEXT"),
+    ("work_items", "closed_ms", "INTEGER"),
+    ("work_items", "until_ms", "INTEGER"),
+    ("work_items", "attempt", "INTEGER NOT NULL DEFAULT 0"),
+    ("work_items", "held", "INTEGER NOT NULL DEFAULT 0"),
+    ("work_items", "spec", "TEXT"),
+    ("work_events", "by", "TEXT NOT NULL DEFAULT 'code'"),
+    ("work_events", "card", "TEXT"),
+    ("work_events", "device", "TEXT"),
+    ("work_notes", "for_bot", "TEXT"),
+    ("work_notes", "used_by", "TEXT"),
+    ("work_notes", "used_ms", "INTEGER"),
+    ("work_notes", "device", "TEXT"),
+    ("bot_outputs", "trigger_id", "TEXT"),
+    ("bot_outputs", "keep", "TEXT NOT NULL DEFAULT 'text'"),
+    ("bot_outputs", "masked", "INTEGER NOT NULL DEFAULT 0"),
+    ("bot_outputs", "removed_ms", "INTEGER"),
+    ("bot_outputs", "place", "TEXT NOT NULL DEFAULT 'home'"),
+    ("bot_outputs", "name", "TEXT"),
+    ("bot_outputs", "step", "TEXT"),
 ];
+
+fn backfill(db: &Connection) -> Result<(), String> {
+    db.execute_batch(
+        "UPDATE work_items SET organization = COALESCE(
+             (SELECT organization FROM bot_instances i WHERE i.project = work_items.project LIMIT 1),
+             '')
+         WHERE organization = '';
+         UPDATE work_items SET since_ms = updated_ms WHERE since_ms IS NULL;",
+    )
+    .map_err(|e| e.to_string())
+}
 
 fn add_missing_columns(db: &Connection) -> Result<(), String> {
     for (table, column, kind) in ADDED_COLUMNS {
@@ -641,6 +717,10 @@ pub fn import_file(
     std::fs::remove_file(old).map_err(|e| e.to_string())?;
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "store_v16_tests.rs"]
+mod store_v16_tests;
 
 #[cfg(test)]
 mod tests {

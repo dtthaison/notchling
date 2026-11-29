@@ -109,6 +109,7 @@ pub fn fetch(read: &dyn Fn(&Request) -> Result<Value, String>) -> Result<Raw, St
         }
         raw.items.push((project, items));
     }
+    raw.work = read(&super::items::list_request()).ok();
     raw.bots = bots;
     Ok(raw)
 }

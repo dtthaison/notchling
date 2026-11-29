@@ -1,4 +1,5 @@
 use crate::bots_dispatch::{Dispatcher, Parts};
+use crate::bots_plan_card_port::PlanCards;
 use crate::bots_ports::{RandomJitter, SystemClock};
 use crate::bots_real::{InboxCards, InboxNotices, RealLimits};
 use crate::bots_recipe::Recipes;
@@ -15,8 +16,46 @@ use std::time::Duration;
 pub const TICK_EVERY: Duration = Duration::from_secs(30);
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
+pub const SWEEP_EVERY_MS: i64 = 3_600_000;
+
+pub trait Sweep: Send + Sync {
+    fn sweep(&self, now_ms: i64);
+}
+
+#[derive(Default)]
+pub struct Sweeps {
+    list: Mutex<Vec<Registered>>,
+}
+
+type Registered = (Arc<dyn Sweep>, Option<i64>);
+
+impl Sweeps {
+    pub fn add(&self, sweep: Arc<dyn Sweep>) {
+        lock(&self.list).push((sweep, None));
+    }
+
+    pub fn run_due(&self, now_ms: i64, bots_on: bool) -> usize {
+        if !bots_on {
+            return 0;
+        }
+        let due: Vec<Arc<dyn Sweep>> = lock(&self.list)
+            .iter_mut()
+            .filter(|(_, last)| last.is_none_or(|at| now_ms - at >= SWEEP_EVERY_MS))
+            .map(|(sweep, last)| {
+                *last = Some(now_ms);
+                sweep.clone()
+            })
+            .collect();
+        for sweep in &due {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sweep.sweep(now_ms)));
+        }
+        due.len()
+    }
+}
+
 pub struct BotsLoop {
     dispatcher: Arc<Dispatcher>,
+    sweeps: Arc<Sweeps>,
     tick: Duration,
     stop: Mutex<Option<Sender<()>>>,
     exited: Mutex<Option<Receiver<()>>>,
@@ -34,12 +73,14 @@ impl BotsLoop {
     pub fn with_tick(dispatcher: Arc<Dispatcher>, tick: Duration) -> Arc<BotsLoop> {
         Arc::new(BotsLoop {
             dispatcher,
+            sweeps: Arc::new(Sweeps::default()),
             tick,
             stop: Mutex::new(None),
             exited: Mutex::new(None),
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn for_daemon(
         layout: &Layout,
         store: Arc<BotStore>,
@@ -48,6 +89,7 @@ impl BotsLoop {
         inbox: Arc<InboxOps>,
         events: Events,
         recipes: Recipes,
+        plans: Arc<dyn PlanCards>,
     ) -> Option<Arc<BotsLoop>> {
         let dispatcher = Dispatcher::new(Parts {
             store,
@@ -59,6 +101,7 @@ impl BotsLoop {
             recipes: Arc::new(recipes),
             notices: Arc::new(InboxNotices::new(inbox.clone())),
             cards: Arc::new(InboxCards::new(inbox)),
+            plans,
             jitter: Arc::new(RandomJitter),
             switches,
             events: Some(events),
@@ -68,6 +111,10 @@ impl BotsLoop {
 
     pub fn dispatcher(&self) -> &Arc<Dispatcher> {
         &self.dispatcher
+    }
+
+    pub fn add_sweep(&self, sweep: Arc<dyn Sweep>) {
+        self.sweeps.add(sweep);
     }
 
     pub fn spawn_loop(self: &Arc<Self>) {
@@ -81,6 +128,7 @@ impl BotsLoop {
         *lock(&self.stop) = Some(stop_tx);
         let (exit_tx, exit_rx) = channel::<()>();
         let dispatcher = self.dispatcher.clone();
+        let sweeps = self.sweeps.clone();
         let tick = self.tick;
         let spawned = std::thread::Builder::new()
             .name("notchling-bots".into())
@@ -88,6 +136,7 @@ impl BotsLoop {
                 let _alive = exit_tx;
                 while let Err(RecvTimeoutError::Timeout) = stop_rx.recv_timeout(tick) {
                     dispatcher.tick();
+                    sweeps.run_due(dispatcher.now_ms(), dispatcher.bots_on());
                 }
             });
         if spawned.is_ok() {

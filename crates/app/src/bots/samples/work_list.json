@@ -1,0 +1,66 @@
+{
+ "items": [
+  {
+   "children": [],
+   "createdMs": 1000000,
+   "detail": null,
+   "held": false,
+   "id": "w-f68d251c14d3",
+   "kind": "bug",
+   "links": {},
+   "origin": "app",
+   "owner": null,
+   "parent": "w-6a287e3e33c2",
+   "priority": "normal",
+   "project": "acme/app",
+   "rev": 0,
+   "seen": 1,
+   "shown": "proposed",
+   "since": 1000000,
+   "state": "proposed",
+   "tasks": {
+    "done": 0,
+    "total": 0
+   },
+   "title": "Cover the retry with a test",
+   "untilMs": null,
+   "updatedMs": 1000000
+  },
+  {
+   "children": [
+    {
+     "id": "w-f68d251c14d3",
+     "shown": "proposed",
+     "title": "Cover the retry with a test"
+    }
+   ],
+   "createdMs": 1000000,
+   "detail": null,
+   "held": false,
+   "id": "w-6a287e3e33c2",
+   "kind": "bug",
+   "links": {
+    "issue": "acme/app#412"
+   },
+   "origin": "agent",
+   "owner": "builder",
+   "parent": null,
+   "priority": "normal",
+   "project": "acme/app",
+   "rev": 1,
+   "seen": 1,
+   "shown": "waiting_for_you",
+   "since": 1000000,
+   "state": "waiting_for_you:issue",
+   "tasks": {
+    "done": 1,
+    "total": 2
+   },
+   "title": "Retry the upload",
+   "untilMs": null,
+   "updatedMs": 1000000
+  }
+ ],
+ "next": null,
+ "organization": "personal"
+}

@@ -1,10 +1,11 @@
 use super::api::Api;
-use super::http::{Request, Response, Transport};
+use super::http::{GraphQl, Request, Response, Transport};
 use super::types::Error;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 pub const NOW: u64 = 1_700_000_000;
+pub const GRAPHQL: &str = "graphql";
 
 #[derive(Clone)]
 enum Reply {
@@ -16,6 +17,7 @@ enum Reply {
 pub struct FakeTransport {
     routes: Mutex<BTreeMap<String, VecDeque<Reply>>>,
     seen: Mutex<Vec<Request>>,
+    seen_graphql: Mutex<Vec<GraphQl>>,
 }
 
 pub type FakeGitHub = Api<FakeTransport>;
@@ -64,6 +66,10 @@ impl FakeTransport {
         lock(&self.seen).clone()
     }
 
+    pub fn graphql_requests(&self) -> Vec<GraphQl> {
+        lock(&self.seen_graphql).clone()
+    }
+
     fn next(&self, key: &str) -> Option<Reply> {
         let mut routes = lock(&self.routes);
         let route = routes
@@ -81,6 +87,15 @@ impl FakeTransport {
 }
 
 impl Transport for FakeTransport {
+    fn graphql(&self, request: &GraphQl) -> Result<Response, Error> {
+        lock(&self.seen_graphql).push(request.clone());
+        match self.next(GRAPHQL) {
+            None => Err(Error::Unavailable("no fake route")),
+            Some(Reply::Fail(error)) => Err(error),
+            Some(Reply::Response(response)) => Ok(response),
+        }
+    }
+
     fn get(&self, request: &Request) -> Result<Response, Error> {
         lock(&self.seen).push(request.clone());
         match self.next(&request.key()) {

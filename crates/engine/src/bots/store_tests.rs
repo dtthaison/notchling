@@ -1,5 +1,6 @@
 use super::*;
 use crate::bots::machine::{Ask, Resume};
+use crate::bots::{Task, TaskStatus};
 
 fn trigger(id: &str, share: u32) -> Trigger {
     Trigger {
@@ -37,6 +38,7 @@ fn item(id: &str, key: Option<&str>) -> WorkItem {
         links: vec!["issue:12".to_string()],
         created: 100,
         updated: 100,
+        ..WorkItem::new("", "", "", "", 0)
     }
 }
 
@@ -345,6 +347,29 @@ fn state_changes_only_through_the_machine() {
 }
 
 #[test]
+fn an_event_keeps_who_which_device_and_which_card_apart() {
+    let s = BotStore::in_memory_for_tests();
+    let mut waiting = item("w1", None);
+    waiting.state = State::WaitingForYou(Ask::Plan);
+    s.insert_item(&waiting).expect("insert");
+    let actor = Actor::by("phone")
+        .card(Some("c-1"))
+        .device(Some("Pixel 7;x/y"));
+    s.apply_by("w1", Event::PlanApproved, 300, None, &actor)
+        .expect("apply");
+    let log = s.events("w1").expect("events");
+    let last = log.last().expect("event");
+    assert_eq!(last.by, "phone");
+    assert_eq!(last.device.as_deref(), Some("Pixel7xy"));
+    assert_eq!(last.card.as_deref(), Some("c-1"));
+    assert_eq!(log[0].device, None);
+    let blank = Actor::by("mac").device(Some(" ;/ "));
+    assert_eq!(blank.device, None);
+    let long = Actor::by("mac").device(Some(&"d".repeat(80)));
+    assert_eq!(long.device.map(|d| d.len()), Some(32));
+}
+
+#[test]
 fn tasks_keep_their_order_and_status() {
     let s = BotStore::in_memory_for_tests();
     for (i, id) in ["b", "a"].iter().enumerate() {
@@ -409,7 +434,7 @@ fn migrates_a_schema_11_database() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let kept: String = db
         .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
             r.get(0)
@@ -453,7 +478,7 @@ fn migrating_from_schema_14_adds_the_priority_table_and_keeps_the_rest() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let found: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'bot_priority'",
@@ -488,7 +513,7 @@ fn migrating_from_schema_13_adds_the_review_tables_and_keeps_the_rest() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     for table in [
         "bot_projects",
         "bot_poll",

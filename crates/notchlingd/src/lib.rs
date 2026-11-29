@@ -41,11 +41,18 @@ pub mod awake_loop;
 pub mod awake_ops;
 pub mod bots_acts;
 pub mod bots_asks;
+pub mod bots_bind;
 pub mod bots_cli;
 pub mod bots_digest;
 pub mod bots_dispatch;
 pub mod bots_loop;
 pub mod bots_ops;
+pub mod bots_plan;
+pub mod bots_plan_card;
+pub mod bots_plan_card_port;
+pub mod bots_plan_notices;
+pub mod bots_plan_session;
+pub mod bots_plan_session_real;
 pub mod bots_ports;
 pub mod bots_reads;
 pub mod bots_real;
@@ -54,10 +61,12 @@ pub mod bots_review;
 pub mod bots_review_ports;
 pub mod bots_review_real;
 pub mod bots_reviews;
+pub mod bots_session_stop;
 pub mod bridge_backend;
 pub mod bridge_cluster;
 pub mod bridge_machines;
 pub mod bridge_ops;
+pub mod bridge_work;
 pub mod caller_session;
 pub mod capabilities_ops;
 pub mod catalog_ops;
@@ -205,6 +214,7 @@ pub mod grant_use;
 pub mod grant_wiring;
 pub mod help_cli;
 pub mod hook;
+pub mod hook_bots;
 pub mod hook_fence;
 pub mod hook_guard;
 pub mod hook_ops;
@@ -261,6 +271,10 @@ mod outbox_rows;
 pub mod outbox_runners;
 mod outbox_settle;
 pub mod outbox_verify;
+pub mod outputs_acts;
+pub mod outputs_cli;
+pub mod outputs_ops;
+mod outputs_path;
 pub mod pages_cli;
 pub mod pages_ops;
 pub mod phase8_cli;
@@ -341,8 +355,11 @@ pub mod versions_ops;
 pub mod versions_update;
 pub mod wake_loop;
 pub mod watch_cli;
+pub mod work_acts;
 pub mod work_cli;
 pub mod work_ops;
+pub mod work_stop;
+pub mod work_tell;
 
 #[cfg(test)]
 mod accounts_late_tests;
@@ -394,6 +411,8 @@ mod awake_follow_tests;
 mod awake_loop_tests;
 #[cfg(test)]
 mod bots_dispatch_tests;
+#[cfg(test)]
+mod bots_gate_tests;
 #[cfg(test)]
 mod bots_review_tests;
 #[cfg(test)]
@@ -666,6 +685,8 @@ mod versions_update_tests;
 mod wake_loop_tests;
 #[cfg(test)]
 mod watch_cli_tests;
+#[cfg(test)]
+mod work_acts_retry_tests;
 
 use cli::{Command, ServiceAction};
 use layout::Layout;
@@ -743,6 +764,8 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Outputs { args } => outputs_cli::run_list(&args),
+        Command::Output { args } => outputs_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),
         Command::Install { args } => install_cli::run(&args),
         Command::CheckUpdates { args } => versions_cli::check_updates(&args),
@@ -780,6 +803,10 @@ pub fn run(command: Command) -> i32 {
         },
         Command::HookGuard => match Layout::from_env(None) {
             Some(l) => hook_guard::run(&l),
+            None => 0,
+        },
+        Command::HookBot { run } => match Layout::from_env(None) {
+            Some(l) => hook_bots::run(&l, &run),
             None => 0,
         },
         Command::Hook { socket } => match Layout::from_env(socket.as_deref()) {

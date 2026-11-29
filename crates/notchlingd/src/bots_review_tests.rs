@@ -188,6 +188,7 @@ impl Rig {
             instance,
             store: self.store.clone(),
             clock: self.clock.clone(),
+            bound: Default::default(),
             held: Arc::new(Mutex::new(Vec::new())),
         }
     }

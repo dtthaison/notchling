@@ -256,6 +256,12 @@ pub mod ops {
     pub const WORK_RETRY: &str = "work.retry";
     pub const WORK_PRIORITY_SET: &str = "work.priority.set";
     pub const WORK_STEER: &str = "work.steer";
+    pub const WORK_OUTPUTS: &str = "work.outputs";
+    pub const WORK_OUTPUT_ADD: &str = "work.output.add";
+    pub const OUTPUTS_LIST: &str = "outputs.list";
+    pub const OUTPUTS_GET: &str = "outputs.get";
+    pub const OUTPUTS_PIN: &str = "outputs.pin";
+    pub const OUTPUTS_REMOVE: &str = "outputs.remove";
     pub const SESSION_START: &str = "session.start";
     pub const SESSION_SAY: &str = "session.say";
     pub const SESSION_HALT: &str = "session.halt";
@@ -358,11 +364,15 @@ pub mod topics {
     pub const MINE_CONSENTS: &str = "mine.consents";
     pub const MINE_ASKS: &str = "mine.asks";
     pub const MINE_INBOX: &str = "mine.inbox";
+    pub const MINE_WORK: &str = "mine.work";
+    pub const WORK: &str = "work";
+    pub const WORK_CHANGED: &str = "work.changed";
+    pub const WORK_REMOVED: &str = "work.removed";
     pub const MINE_JOBS: &str = "mine.jobs";
     pub const MINE_SESSIONS: &str = "mine.sessions";
     pub const CONSENT_CHANGED: &str = "consent.changed";
     pub const MINE_PREFIX: &str = "mine.";
-    pub const SCOPED: [&str; 3] = [MINE_CONSENTS, MINE_ASKS, MINE_INBOX];
+    pub const SCOPED: [&str; 4] = [MINE_CONSENTS, MINE_ASKS, MINE_INBOX, MINE_WORK];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

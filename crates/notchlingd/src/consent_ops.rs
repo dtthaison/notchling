@@ -9,7 +9,8 @@ use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use crate::presence::{Presence, GRACE_MS};
 use notchling_engine::consent::{
-    item, spec, Consent, ConsentStore, Opened, Refusal, State, MAX_EXPIRY_MS, MIN_EXPIRY_MS,
+    daemon_only, item, phone_may_allow, spec, Consent, ConsentStore, Opened, Refusal, State,
+    MAX_EXPIRY_MS, MIN_EXPIRY_MS,
 };
 use notchling_engine::inbox::{self, Action, ActionId, OutcomeState, State as ItemState};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};
@@ -44,6 +45,8 @@ pub(crate) const SLICE: Duration = Duration::from_millis(250);
 pub(crate) const NO_SUCH: &str = "No such request.";
 pub(crate) const OTHER_SESSION: &str = "Only the agent that asked can see this request.";
 const LOG_DOWN: &str = "the audit log can't be written";
+const DAEMON_ONLY: &str = "Only the daemon opens that kind of request.";
+const NOT_DAEMON: &str = "That kind of request is opened by its caller.";
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 #[cfg(test)]
@@ -295,6 +298,9 @@ impl ConsentOps {
     }
 
     pub fn would(&self, o: &Opening) -> Result<Value, ApiError> {
+        if daemon_only(o.kind) {
+            return Err(forbidden(DAEMON_ONLY, "other"));
+        }
         let spec = spec(o.kind).ok_or_else(|| ApiError::internal("no such kind"))?;
         let ms = Self::expiry(o.kind, o.expires_in_ms)?;
         Ok(json!({
@@ -306,6 +312,26 @@ impl ConsentOps {
     }
 
     pub fn open(&self, caller: &Caller, o: Opening) -> Result<Opened, ApiError> {
+        if daemon_only(o.kind) {
+            return Err(forbidden(DAEMON_ONLY, "other"));
+        }
+        self.open_as(caller, o)
+    }
+
+    pub fn open_own(&self, o: Opening) -> Result<Opened, ApiError> {
+        if !daemon_only(o.kind) {
+            return Err(forbidden(NOT_DAEMON, "other"));
+        }
+        let own = Caller {
+            tier: Tier::App,
+            client: ClientKind::App,
+            peer: None,
+            pid: Some(std::process::id()),
+        };
+        self.open_as(&own, o)
+    }
+
+    fn open_as(&self, caller: &Caller, o: Opening) -> Result<Opened, ApiError> {
         crate::consent_parts::check_opening(o.kind, o.parts.as_ref())?;
         let retry = o.retry_of.clone();
         let mut new = self.build(caller, o)?;
@@ -484,6 +510,12 @@ impl ConsentOps {
             }
             if !row.answer_on.may_allow(by) {
                 return Err(forbidden("Only the Mac may allow this.", "app_only"));
+            }
+            if by == "phone" && !phone_may_allow(&row.kind, &row.change) {
+                return Err(forbidden(
+                    "This plan shows outside text or protected paths. Allow it on your Mac.",
+                    "app_only",
+                ));
             }
         }
         let to = if allow && self.stale_at_allow(&row) {

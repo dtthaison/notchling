@@ -1,5 +1,6 @@
 use crate::consent_ops::{ConsentOps, Opening};
-use notchling_engine::consent::{clean_reason, spec, Consent, New};
+use notchling_engine::consent::{clean_reason, spec, Consent, New, State};
+use notchling_events::kinds::choices::ConsentThen;
 use notchling_local_api::{ApiError, Caller};
 use serde_json::Value;
 
@@ -61,5 +62,19 @@ impl ConsentOps {
         self.store
             .earlier(&probe, self.now())
             .map_err(Self::refusal)
+    }
+
+    pub fn withdraw_others(&self, kind: &str, target: &str, keep_key: &str) {
+        let open = self.store.open_rows().unwrap_or_default();
+        for row in open.into_iter().filter(|r| {
+            r.kind == kind && r.target == target && r.idem_key.as_deref() != Some(keep_key)
+        }) {
+            if let Ok(Some(done)) = self
+                .store
+                .finish(&row.id, State::Withdrawn, None, self.now())
+            {
+                self.closed(&done, ConsentThen::Withdrawn);
+            }
+        }
     }
 }

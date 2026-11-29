@@ -107,6 +107,8 @@ pub struct FakeState {
     pub inbox_answers: Vec<(String, ActionId)>,
     pub inbox_answer_calls: usize,
     pub inbox_answer_devices: Vec<Option<String>>,
+    pub work_replies: HashMap<String, Value>,
+    pub work_calls: Vec<(String, Value)>,
     pub acting_off: bool,
     pub relay: Option<Arc<dyn Relay>>,
     pub machines: Vec<wire::ClusterMachine>,
@@ -251,6 +253,15 @@ impl BridgeBackend for FakeBackend {
             s.promote_answer
                 .clone()
                 .unwrap_or(Ok(json!({"step": "bump"})))
+        })
+    }
+    fn work(&self, op: &str, args: Value) -> Result<Value, BridgeFailure> {
+        self.with(|s| {
+            s.work_calls.push((op.to_string(), args));
+            s.work_replies
+                .get(op)
+                .cloned()
+                .ok_or_else(|| BridgeFailure::invalid("This Mac has no bots."))
         })
     }
     fn inbox_items(&self) -> Vec<Item> {

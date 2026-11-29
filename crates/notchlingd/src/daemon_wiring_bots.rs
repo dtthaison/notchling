@@ -1,20 +1,67 @@
+use crate::attach::LiveLauncher;
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
+use crate::bots_loop::Sweep;
 use crate::bots_ops::BotsOps;
+use crate::bots_plan::{GitFiles, PlanParts, PlanQueue, PlanRecipe};
+use crate::bots_plan_card::{PlanApply, RealPlanCards};
+use crate::bots_plan_card_port::PlanCards;
+use crate::bots_plan_notices::InboxPlanNotices;
+use crate::bots_plan_session::FenceDir;
+use crate::bots_plan_session_real::ClaudePlanSession;
 use crate::bots_real::InboxSetup;
 use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
+use crate::bots_session_stop::JobSessionStop;
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
 use crate::late_emit::Events;
 use crate::layout::Layout;
+use crate::outputs_ops::{OutputSweep, OutputsOps};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
-use notchling_engine::github::GhCli;
+use notchling_engine::consent::PLAN;
+use notchling_engine::control::launcher::claude_path;
+use notchling_engine::control::RealLauncher;
+use notchling_engine::github::{GhCli, GitHub};
+use notchling_platform::paths::Os;
 use std::sync::Arc;
 
-pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
+pub struct FenceSweep {
+    fences: Arc<FenceDir>,
+    store: Arc<BotStore>,
+}
+
+impl FenceSweep {
+    pub fn new(fences: Arc<FenceDir>, store: Arc<BotStore>) -> FenceSweep {
+        FenceSweep { fences, store }
+    }
+}
+
+impl Sweep for FenceSweep {
+    fn sweep(&self, now_ms: i64) {
+        let Ok(open) = self.store.open_runs() else {
+            return;
+        };
+        let live = |run: &str| open.iter().any(|r| r.id == run);
+        self.fences.sweep(now_ms, &live);
+    }
+}
+
+fn hook_command() -> String {
+    let binary = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_default();
+    notchling_engine::install::hook_command(&binary, Os::current())
+}
+
+pub fn recipes(
+    layout: &Layout,
+    wired: &Wired,
+    fences: Arc<FenceDir>,
+    cards: Arc<dyn PlanCards>,
+) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
         layout,
@@ -30,7 +77,42 @@ pub fn recipes(layout: &Layout, wired: &Wired) -> Recipes {
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
-    Recipes::new().with(Arc::new(heads)).with(Arc::new(digest))
+    let github: Arc<dyn GitHub> = Arc::new(GhCli::gh());
+    let session = ClaudePlanSession::new(
+        Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
+            &real_home,
+        )))),
+        wired.outbox.clone(),
+        layout.claude_dir.clone(),
+        layout.data_dir.join("bots").join("plan-runs"),
+    );
+    let plan = PlanRecipe::new(PlanParts {
+        github: github.clone(),
+        session: Arc::new(session),
+        fences,
+        outputs: Arc::new(OutputStore::new(&layout.data_dir)),
+        cards,
+        notices: Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
+        files: Arc::new(GitFiles),
+        hook_command: hook_command(),
+    });
+    Recipes::new()
+        .with(Arc::new(heads))
+        .with(Arc::new(digest))
+        .with(Arc::new(PlanQueue::new(github)))
+        .with(Arc::new(plan))
+}
+
+pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCards> {
+    wired.consent.register(
+        PLAN,
+        PlanApply::new(
+            store.clone(),
+            Arc::new(GhCli::gh()),
+            Arc::new(crate::acting_ops::now_ms),
+        ),
+    );
+    Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
@@ -38,7 +120,9 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     };
     let store = Arc::new(store);
+    let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
+    let fences = Arc::new(FenceDir::new(&layout.data_dir));
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -46,9 +130,15 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.limits.clone(),
         wired.inbox.clone(),
         events,
-        recipes(layout, wired),
+        recipes(layout, wired, fences.clone(), plan_cards.clone()),
+        plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
+    let outputs = Arc::new(OutputStore::new(&layout.data_dir));
+    if let Some(bots) = &made {
+        bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
+        bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
+    }
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);
     }
@@ -58,9 +148,25 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
     );
-    group.bind_outputs(Arc::new(OutputStore::new(&layout.data_dir)));
+    group.bind_inbox(wired.inbox.clone());
+    group.bind_room(wired.ask.room.clone());
+    group.bind_outputs(outputs.clone());
     if let Some(dispatcher) = dispatcher {
+        let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
+        dispatcher.bind_session_stop(Arc::new(JobSessionStop::new(
+            Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
+                &real_home,
+            )))),
+            layout.claude_dir.clone(),
+        )));
+        dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
+        group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }
-    ops.with_group(group.clone()).with_cited(group)
+    let keep = OutputsOps::new(group.clone(), outputs);
+    wired.bridge.work().bind_bots(group.clone());
+    wired.bridge.work().bind_outputs(keep.clone());
+    ops.with_group(group.clone())
+        .with_group(keep)
+        .with_cited(group)
 }

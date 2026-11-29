@@ -1,4 +1,6 @@
 use super::*;
+use notchling_engine::bots::plan_runs::KEY_PREFIX;
+use notchling_engine::bots::templates::PLAN_RECIPE;
 
 impl Dispatcher {
     pub(super) fn permitted(&self, instance: &Instance, generation: u64) -> bool {
@@ -40,6 +42,7 @@ impl Dispatcher {
             RecipeOutcome::Issues => Outcome::Issues,
             RecipeOutcome::Blocked => Outcome::Blocked,
             RecipeOutcome::Failed => Outcome::Failed,
+            RecipeOutcome::Offline => Outcome::Offline,
             RecipeOutcome::LimitHit { .. } => Outcome::Parked,
         };
         let _ = self.parts.store.end_run(run_id, now, ended);
@@ -53,7 +56,11 @@ impl Dispatcher {
                     Some(run_id),
                 );
             }
-            self.park(&live, items.clone(), (run_id, lineage), resets_at);
+            self.park(&live, items.clone(), (run_id, lineage.clone()), resets_at);
+        }
+        if outcome == RecipeOutcome::Offline {
+            let items = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            self.back_off(&live, items, (run_id, lineage), now);
         }
         self.release_items(run_id, &live);
         let step = match outcome {
@@ -62,6 +69,28 @@ impl Dispatcher {
             _ => BotStep::Ended,
         };
         self.log(step, None, 1, Some(run_id));
+    }
+
+    fn back_off(
+        &self,
+        live: &Live,
+        items: Vec<String>,
+        (run_id, lineage): (&str, Option<(String, u32)>),
+        now: i64,
+    ) {
+        let (origin, cycle) = lineage.unwrap_or_else(|| (run_id.to_string(), 0));
+        let wait = (OFFLINE_BASE_MS << cycle.min(OFFLINE_DOUBLINGS)).min(OFFLINE_CAP_MS);
+        self.lock().holds.insert(
+            live.trigger.id.clone(),
+            Hold {
+                instance: live.instance.clone(),
+                trigger: live.trigger.clone(),
+                items,
+                release_at: now + wait,
+                origin,
+                cycle,
+            },
+        );
     }
 
     pub(super) fn park(
@@ -220,9 +249,23 @@ impl Dispatcher {
             return false;
         }
         let cycle = hold.cycle + 1;
-        let key = format!("resume:{}:{cycle}", hold.origin);
-        let id = format!("run-resume-{}-{cycle}", hold.origin);
         let item = hold.items.first().cloned();
+        let key = match item.as_deref() {
+            Some(item) if hold.trigger.recipe == PLAN_RECIPE => {
+                if let Err(why) = self.check_plan_cap(&hold.instance.project, now) {
+                    report.skip(why);
+                    return false;
+                }
+                let Ok(attempts) = self.parts.store.plan_attempts(item) else {
+                    report.skip(Why::Store);
+                    return false;
+                };
+                let item_cycle = attempts.ended.max(i64::from(cycle));
+                format!("{KEY_PREFIX}{item}:r{item_cycle}")
+            }
+            _ => format!("resume:{}:{cycle}", hold.origin),
+        };
+        let id = format!("run-resume-{}-{cycle}", hold.origin);
         let run = self.new_run(id, key, &hold.trigger, item);
         match self.parts.store.start_run(&run) {
             Ok(RunStart::Existing(_)) => true,
@@ -259,6 +302,7 @@ impl Dispatcher {
     }
 
     pub(super) fn beat(&self, now: i64) {
+        let _ = self.parts.store.sweep(now);
         let due: Vec<(String, Vec<String>, CancelToken)> = {
             let mut inner = self.lock();
             inner
@@ -290,6 +334,30 @@ impl Dispatcher {
         self.generation.fetch_add(1, Ordering::SeqCst);
         let stopped: Vec<(String, Live)> = self.lock().live.drain().collect();
         self.end_stopped(stopped);
+    }
+
+    pub fn stop_item(&self, item: &str) -> bool {
+        let stopped: Vec<(String, Live)> = {
+            let mut inner = self.lock();
+            let ids: Vec<String> = inner
+                .live
+                .iter()
+                .filter(|(_, l)| {
+                    l.held
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .iter()
+                        .any(|h| h == item)
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| inner.live.remove(&id).map(|l| (id, l)))
+                .collect()
+        };
+        let any = !stopped.is_empty();
+        self.end_stopped(stopped);
+        any
     }
 
     pub fn stop_project(&self, project: &str) -> usize {
@@ -325,10 +393,15 @@ impl Dispatcher {
     pub fn reconcile(&self) {
         let now = self.parts.clock.now_ms();
         let mut interrupted = 0u64;
+        let stop = self.session_stop.get();
+        let mut sessions = Vec::new();
         if let Ok(open) = self.parts.store.open_runs() {
             for run in open {
                 if self.lock().live.contains_key(&run.id) {
                     continue;
+                }
+                if stop.is_some() {
+                    sessions.extend(self.parts.store.run_sessions(&run.id).unwrap_or_default());
                 }
                 if self
                     .parts
@@ -353,6 +426,10 @@ impl Dispatcher {
                     .unwrap_or(false)
                 {
                     let _ = self.parts.store.append_event(&LogEvent {
+                        n: 0,
+                        by: "code".to_string(),
+                        card: None,
+                        device: None,
                         item: lease.item.clone(),
                         at: now,
                         kind: EventKind::LeaseExpired,
@@ -371,11 +448,24 @@ impl Dispatcher {
         if freed > 0 {
             self.log(BotStep::Tick, None, freed, None);
         }
+        if let Some(stop) = stop.cloned().filter(|_| !sessions.is_empty()) {
+            let _ = std::thread::Builder::new()
+                .name("notchling-bot-orphan-stop".into())
+                .spawn(move || {
+                    for session in sessions {
+                        stop.stop(&session);
+                    }
+                });
+        }
     }
 }
 
 impl crate::bots_ports::ProjectStop for Dispatcher {
     fn stop_project(&self, project: &str) -> usize {
         Dispatcher::stop_project(self, project)
+    }
+
+    fn stop_item(&self, item: &str) -> bool {
+        Dispatcher::stop_item(self, item)
     }
 }

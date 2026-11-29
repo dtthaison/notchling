@@ -79,6 +79,7 @@ pub enum State {
     Parked(Resume),
     Blocked(Resume),
     Stuck,
+    Split,
 }
 
 impl State {
@@ -96,6 +97,21 @@ impl State {
         }
     }
 
+    pub fn shown(self) -> &'static str {
+        match self {
+            State::Proposed => "proposed",
+            State::Queued => "queued",
+            State::Planning => "planning",
+            State::Building | State::Split => "building",
+            State::Review => "review",
+            State::WaitingForYou(_) => "waiting_for_you",
+            State::Done => "done",
+            State::Closed => "closed",
+            State::Parked(_) => "parked",
+            State::Blocked(_) | State::Stuck => "blocked",
+        }
+    }
+
     pub fn as_text(self) -> String {
         match self {
             State::Proposed => "proposed".to_string(),
@@ -109,6 +125,7 @@ impl State {
             State::Parked(r) => format!("parked:{}", r.as_str()),
             State::Blocked(r) => format!("blocked:{}", r.as_str()),
             State::Stuck => "stuck".to_string(),
+            State::Split => "split".to_string(),
         }
     }
 
@@ -126,6 +143,7 @@ impl State {
             ("done", None) => Some(State::Done),
             ("closed", None) => Some(State::Closed),
             ("stuck", None) => Some(State::Stuck),
+            ("split", None) => Some(State::Split),
             ("waiting_for_you", Some(t)) => Ask::parse(t).map(State::WaitingForYou),
             ("parked", Some(t)) => Resume::parse(t).map(State::Parked),
             ("blocked", Some(t)) => Resume::parse(t).map(State::Blocked),
@@ -152,6 +170,11 @@ pub enum Event {
     Merged,
     Closed,
     Stop,
+    PlanEdited,
+    SplitApproved,
+    ChildrenDone,
+    Refused,
+    Park,
 }
 
 impl Event {
@@ -173,6 +196,11 @@ impl Event {
             Event::Merged => "merged",
             Event::Closed => "closed",
             Event::Stop => "stop",
+            Event::PlanEdited => "plan_edited",
+            Event::SplitApproved => "split_approved",
+            Event::ChildrenDone => "children_done",
+            Event::Refused => "refused",
+            Event::Park => "park",
         }
     }
 }
@@ -215,10 +243,17 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
             }
         }
         (State::Review | State::WaitingForYou(Ask::Merge), Event::Merged) => State::Done,
-        (s, Event::LimitHit { .. }) => match s.resumable() {
+        (s, Event::LimitHit { .. } | Event::Park) => match s.resumable() {
             Some(r) => State::Parked(r),
             None => return Err(refused),
         },
+        (State::WaitingForYou(Ask::Plan), Event::PlanEdited) => State::Planning,
+        (State::WaitingForYou(Ask::Plan), Event::SplitApproved) => State::Split,
+        (State::Split, Event::ChildrenDone) => State::Done,
+        (State::Queued, Event::Refused) => State::Blocked(Resume::Queued),
+        (State::Planning | State::WaitingForYou(Ask::Plan), Event::Refused) => {
+            State::Blocked(Resume::Planning)
+        }
         (State::Parked(r), Event::LimitReset) => r.state(),
         (s, Event::Question) => match s.resumable() {
             Some(Resume::Queued) | None => return Err(refused),
@@ -257,6 +292,7 @@ mod tests {
             State::Done,
             State::Closed,
             State::Stuck,
+            State::Split,
         ];
         for r in resumes {
             out.push(State::Parked(r));
@@ -284,6 +320,11 @@ mod tests {
             Event::Merged,
             Event::Closed,
             Event::Stop,
+            Event::PlanEdited,
+            Event::SplitApproved,
+            Event::ChildrenDone,
+            Event::Refused,
+            Event::Park,
         ]
     }
 
@@ -365,6 +406,39 @@ mod tests {
             ),
             (State::Building, Event::Stop, State::Stuck),
             (State::Blocked(Resume::Review), Event::Stop, State::Stuck),
+            (
+                State::WaitingForYou(Ask::Plan),
+                Event::PlanEdited,
+                State::Planning,
+            ),
+            (
+                State::WaitingForYou(Ask::Plan),
+                Event::SplitApproved,
+                State::Split,
+            ),
+            (State::Split, Event::ChildrenDone, State::Done),
+            (State::Split, Event::Closed, State::Closed),
+            (
+                State::Queued,
+                Event::Refused,
+                State::Blocked(Resume::Queued),
+            ),
+            (
+                State::Planning,
+                Event::Refused,
+                State::Blocked(Resume::Planning),
+            ),
+            (
+                State::WaitingForYou(Ask::Plan),
+                Event::Refused,
+                State::Blocked(Resume::Planning),
+            ),
+            (State::Review, Event::Park, State::Parked(Resume::Review)),
+            (
+                State::Building,
+                Event::Park,
+                State::Parked(Resume::Building),
+            ),
         ];
         for (from, event, to) in &legal {
             assert_eq!(transition(*from, *event), Ok(*to), "{from:?} {event:?}");
@@ -380,7 +454,21 @@ mod tests {
         assert_eq!(ok, OK_PAIRS);
     }
 
-    const OK_PAIRS: usize = 61;
+    const OK_PAIRS: usize = 73;
+
+    #[test]
+    fn split_and_park_refusals() {
+        assert!(transition(State::Split, Event::Park).is_err());
+        assert!(transition(State::Split, Event::LimitHit { resets_at: 1 }).is_err());
+        assert!(transition(State::Proposed, Event::Park).is_err());
+        assert!(transition(State::Building, Event::Refused).is_err());
+        assert!(transition(State::WaitingForYou(Ask::Merge), Event::PlanEdited).is_err());
+        assert_eq!(State::Split.shown(), "building");
+        assert_eq!(State::Stuck.shown(), "blocked");
+        assert_eq!(State::WaitingForYou(Ask::Issue).shown(), "waiting_for_you");
+        assert_eq!(State::Parked(Resume::Queued).shown(), "parked");
+        assert_eq!(State::parse("split"), Some(State::Split));
+    }
 
     #[test]
     fn terminal_states_refuse_everything() {

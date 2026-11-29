@@ -50,6 +50,7 @@ text_enum!(Outcome {
     Interrupted => "interrupted",
     Parked => "parked",
     Failed => "failed",
+    Offline => "offline",
 });
 
 text_enum!(TaskStatus {
@@ -72,6 +73,10 @@ text_enum!(EventKind {
     Reported => "reported",
     Steered => "steered",
     PriorityChanged => "priority_changed",
+    Seen => "seen",
+    Held => "held",
+    Released => "released",
+    Swept => "swept",
 });
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +171,55 @@ pub struct WorkItem {
     pub links: Vec<String>,
     pub created: i64,
     pub updated: i64,
+    pub organization: String,
+    pub origin: String,
+    pub detail: Option<String>,
+    pub since: i64,
+    pub rev: i64,
+    pub seen: i64,
+    pub size: Option<String>,
+    pub proposed_by: Option<String>,
+    pub issue: Option<i64>,
+    pub pinned_sha: Option<String>,
+    pub closed: Option<i64>,
+    pub until: Option<i64>,
+    pub attempt: i64,
+    pub held: bool,
+    pub spec: Option<String>,
+}
+
+impl WorkItem {
+    pub fn new(id: &str, project: &str, kind: &str, title: &str, now: i64) -> WorkItem {
+        WorkItem {
+            id: id.to_string(),
+            project: project.to_string(),
+            parent: None,
+            kind: kind.to_string(),
+            title: title.to_string(),
+            state: State::Proposed,
+            owner: None,
+            priority: "normal".to_string(),
+            dedupe_key: None,
+            links: Vec::new(),
+            created: now,
+            updated: now,
+            organization: String::new(),
+            origin: "agent".to_string(),
+            detail: None,
+            since: now,
+            rev: 0,
+            seen: 1,
+            size: None,
+            proposed_by: None,
+            issue: None,
+            pinned_sha: None,
+            closed: None,
+            until: None,
+            attempt: 0,
+            held: false,
+            spec: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -187,6 +241,10 @@ pub struct Lease {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogEvent {
+    pub n: i64,
+    pub by: String,
+    pub card: Option<String>,
+    pub device: Option<String>,
     pub item: String,
     pub at: i64,
     pub kind: EventKind,

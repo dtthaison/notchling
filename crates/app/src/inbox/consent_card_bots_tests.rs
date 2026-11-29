@@ -26,7 +26,7 @@ fn a_bot_card_names_the_template_the_project_and_what_the_bots_may_do() {
     assert_eq!(card.facts[1], "For the project notchling");
     assert_eq!(
         card.facts[2],
-        "They may use Read, Grep, Glob, Edit, Write and run notchling work task, notchling work note, notchling work report, notchling work propose. This lasts 14 days."
+        "They may use Read, Grep, Glob, Edit, Write and run git log, rg, notchling work task, notchling work note, notchling work report, notchling work propose. This lasts 14 days."
     );
     assert_eq!(
         card.facts[3],

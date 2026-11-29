@@ -14,18 +14,20 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::items::{Filter, WorkBoard};
 use super::model::{
     grant_line, level_word, outcome_ink, outcome_word, parked_line, project_dot, run_line, Board,
     ProjectCard, POLL_MS,
 };
 use super::repo_form::{check, request as repo_request, FormError};
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
+use super::room::RoomState;
 use super::wire;
 use crate::acting::Request;
 use crate::actions::Actions;
 use crate::mac::gate;
 use crate::phone::bridge::now_ms;
-use crate::sheets::header::sheet_header;
+use crate::sheets::header::{sheet_header, sheet_header_closing};
 use crate::sheets::view::Dismiss;
 
 struct RepoForm {
@@ -37,14 +39,20 @@ struct RepoForm {
 }
 
 pub struct BotsView {
-    actions: Option<Arc<Actions>>,
+    pub(super) actions: Option<Arc<Actions>>,
     fixed_now: Option<i64>,
     board: Option<Board>,
     error: Option<String>,
-    note: Option<String>,
-    busy: bool,
+    pub(super) note: Option<String>,
+    pub(super) busy: bool,
     quiet_open: bool,
     repo_form: Option<RepoForm>,
+    pub(super) work: Option<WorkBoard>,
+    pub(super) filter: Filter,
+    pub(super) room: Option<RoomState>,
+    pub(super) reply: Option<Entity<TextEditor>>,
+    pub(super) reply_events: Vec<Subscription>,
+    pub(super) sent: u32,
 }
 
 impl EventEmitter<Dismiss> for BotsView {}
@@ -60,6 +68,12 @@ impl BotsView {
             busy: false,
             quiet_open: false,
             repo_form: None,
+            work: None,
+            filter: Filter::default(),
+            room: None,
+            reply: None,
+            reply_events: Vec::new(),
+            sent: 0,
         };
         view.refresh(cx);
         cx.spawn(async move |this, cx| loop {
@@ -84,14 +98,20 @@ impl BotsView {
             busy: false,
             quiet_open,
             repo_form: None,
+            work: None,
+            filter: Filter::default(),
+            room: None,
+            reply: None,
+            reply_events: Vec::new(),
+            sent: 0,
         }
     }
 
-    fn now(&self) -> i64 {
+    pub(super) fn now(&self) -> i64 {
         self.fixed_now.unwrap_or_else(now_ms)
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(actions) = self.actions.clone() else {
             return;
         };
@@ -109,6 +129,7 @@ impl BotsView {
                 match reply {
                     Ok(raw) => {
                         view.board = Some(Board::from_raw(&raw, now_ms()));
+                        view.work = raw.work.as_ref().map(WorkBoard::from_reply);
                         view.error = None;
                     }
                     Err(reason) => view.error = Some(reason),
@@ -118,6 +139,7 @@ impl BotsView {
             .ok();
         })
         .detach();
+        self.refresh_room(cx);
     }
 
     fn act(&mut self, request: Request, cx: &mut Context<Self>) {
@@ -644,6 +666,9 @@ impl BotsView {
                 a,
             )));
         }
+        if let Some(work) = self.work_section(a, cx) {
+            body = body.child(work);
+        }
         if board.is_empty() {
             return body.child(label(
                 t::bots::board_empty(),
@@ -662,10 +687,27 @@ impl BotsView {
 impl Render for BotsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let a = window_appearance(window);
-        let stop = self.stop_all(a, cx);
-        let body = match self.repo_form_body(window, a, cx) {
-            Some(form) => form,
-            None => self.body(a, cx),
+        let in_room = self.room.is_some();
+        let header = if in_room {
+            sheet_header_closing(
+                Icon::Cpu,
+                t::bots::board_title(),
+                Vec::new(),
+                a,
+                cx,
+                |this: &mut BotsView, _, cx| this.close_room(cx),
+            )
+        } else {
+            let stop = self.stop_all(a, cx);
+            sheet_header(Icon::Cpu, t::bots::board_title(), vec![stop], a, cx)
+        };
+        let body = if in_room {
+            self.room_page(window, a, cx)
+        } else {
+            match self.repo_form_body(window, a, cx) {
+                Some(form) => form,
+                None => self.body(a, cx),
+            }
         };
         div()
             .relative()
@@ -676,13 +718,7 @@ impl Render for BotsView {
             .overflow_hidden()
             .fill(Ink::Window, a)
             .part("Bots Board", a, cx)
-            .child(sheet_header(
-                Icon::Cpu,
-                t::bots::board_title(),
-                vec![stop],
-                a,
-                cx,
-            ))
+            .child(header)
             .child(div().flex_1().min_h(px(0.0)).child(scrollable(
                 div().id("bots-body").p(px(SIDE_PADDING)).child(body),
             )))
@@ -691,7 +727,9 @@ impl Render for BotsView {
 
 pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
     use super::renders::{board, shown, NOW_MS};
-    let which = shown(name)?;
+    let Some(which) = shown(name) else {
+        return super::renders_work::build(name, cx);
+    };
     Some(
         cx.new(|_| BotsView::fixed(board(which), NOW_MS, which.quiet_open()))
             .into(),

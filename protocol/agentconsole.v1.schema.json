@@ -1185,6 +1185,14 @@
           },
           "required": [],
           "additionalProperties": true
+        },
+        "workItem": {
+          "type": "string",
+          "description": "The work item a bots card is about, so the phone can open its room."
+        },
+        "project": {
+          "type": "string",
+          "description": "The project of that work item."
         }
       },
       "required": [
@@ -3309,6 +3317,27 @@
         },
         {
           "$ref": "#/$defs/ClusterPromoteRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkListRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkGetRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkSteerRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkDecideRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkStopRequest"
+        },
+        {
+          "$ref": "#/$defs/WorkOutputsRequest"
+        },
+        {
+          "$ref": "#/$defs/OutputGetRequest"
         }
       ]
     },
@@ -3493,6 +3522,785 @@
             }
           },
           "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkItem": {
+      "type": "object",
+      "description": "A work item of the maintainer bots, as the board draws it. Every field but id may be missing; a title the Mac built from typed fields stands in for a proposal's own words.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string",
+          "description": "The parent item's id."
+        },
+        "kind": {
+          "type": "string",
+          "description": "bug, feature, docs or chore."
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "shown": {
+          "type": "string",
+          "description": "The board group: waiting_for_you, blocked, review, building, planning, queued, parked, proposed, done or closed."
+        },
+        "detail": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string",
+          "description": "The bot that holds the item."
+        },
+        "priority": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "description": "agent, issue or app."
+        },
+        "seen": {
+          "type": "boolean"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "True after a stop; the Mac's app resumes it."
+        },
+        "untilMs": {
+          "type": "integer",
+          "description": "When a parked item returns."
+        },
+        "links": {
+          "type": "object",
+          "description": "The issue and the pull request, as references.",
+          "properties": {
+            "issue": {
+              "type": "string"
+            },
+            "pr": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A child item.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "shown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "createdMs": {
+          "type": "integer"
+        },
+        "updatedMs": {
+          "type": "integer"
+        },
+        "since": {
+          "type": "integer",
+          "description": "When the item entered its state, in ms."
+        },
+        "tasks": {
+          "type": "object",
+          "description": "Tasks done and in all.",
+          "properties": {
+            "done": {
+              "type": "integer"
+            },
+            "total": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "step": {
+          "type": "string",
+          "description": "The task being done."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "WorkTask": {
+      "type": "object",
+      "description": "One task of an item.",
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "todo, doing, done or skipped."
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "additionalProperties": true
+    },
+    "WorkLogLine": {
+      "type": "object",
+      "description": "One line of an item's log.",
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "atMs": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "card": {
+          "type": "string",
+          "description": "The consent card behind it."
+        },
+        "device": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "additionalProperties": true
+    },
+    "WorkNote": {
+      "type": "object",
+      "description": "A note on an item. A steering note's text never reaches a phone.",
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "atMs": {
+          "type": "integer"
+        },
+        "forBot": {
+          "type": "string",
+          "description": "The bot it is for."
+        },
+        "usedBy": {
+          "type": "string",
+          "description": "The run that used it."
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "additionalProperties": true
+    },
+    "WorkOutput": {
+      "type": "object",
+      "description": "An output a bot kept. Its text is read with output.get.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "run": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "trust": {
+          "type": "string"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "createdMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": true
+    },
+    "WorkBots": {
+      "type": "object",
+      "description": "The state of the bots on the Mac.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "The Bots switch."
+        },
+        "waiting": {
+          "type": "integer",
+          "description": "Items waiting for the user."
+        },
+        "waitingMax": {
+          "type": "integer"
+        },
+        "parkedUntil": {
+          "type": "integer"
+        },
+        "weekShare": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": true
+    },
+    "WorkListRequest": {
+      "type": "object",
+      "description": "The board: the work items of the Mac, newest first.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.list"
+        },
+        "project": {
+          "type": "string"
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "description": "At most 200."
+        },
+        "before": {
+          "type": "string",
+          "description": "The next value of the last page."
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": true
+    },
+    "WorkGetRequest": {
+      "type": "object",
+      "description": "One item with its tasks, notes and log.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.get"
+        },
+        "itemId": {
+          "type": "string",
+          "description": "The item's id."
+        },
+        "after": {
+          "type": "integer",
+          "description": "Only log lines after this number."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Log lines, at most 200."
+        }
+      },
+      "required": [
+        "op",
+        "itemId"
+      ],
+      "additionalProperties": true
+    },
+    "WorkSteerRequest": {
+      "type": "object",
+      "description": "Leaves a note for an item's next step. Needs the Mac to be allowed to act. A repeated key acts once.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.steer"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "At most 2000 characters."
+        },
+        "forBot": {
+          "type": "string",
+          "description": "next, or a bot."
+        },
+        "key": {
+          "type": "string",
+          "description": "Names the request; a repeat answers the first reply."
+        }
+      },
+      "required": [
+        "op",
+        "itemId",
+        "text"
+      ],
+      "additionalProperties": true
+    },
+    "WorkDecideRequest": {
+      "type": "object",
+      "description": "Approves, rejects, parks or retries an item. Needs the Mac to be allowed to act.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.decide"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "description": "approve, reject, park or retry."
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "itemId",
+        "action"
+      ],
+      "additionalProperties": true
+    },
+    "WorkStopRequest": {
+      "type": "object",
+      "description": "Ends the running step of an item, a project's items or all. The state stays; the item is held until the Mac's app resumes it.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.stop"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "all": {
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": true
+    },
+    "WorkOutputsRequest": {
+      "type": "object",
+      "description": "The outputs bots kept, for an item, a bot or a project.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.outputs"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": true
+    },
+    "OutputGetRequest": {
+      "type": "object",
+      "description": "The text of one output, cut to 64 KB. An output from outside data is refused.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "output.get"
+        },
+        "outputId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "outputId"
+      ],
+      "additionalProperties": true
+    },
+    "WorkListResponse": {
+      "type": "object",
+      "description": "The board's items.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WorkItem"
+              }
+            },
+            "next": {
+              "type": "string",
+              "description": "Pass as before for the next page."
+            },
+            "bots": {
+              "$ref": "#/$defs/WorkBots"
+            },
+            "stale": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkGetResponse": {
+      "type": "object",
+      "description": "One item.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "item": {
+              "$ref": "#/$defs/WorkItem"
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WorkTask"
+              }
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WorkLogLine"
+              }
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WorkNote"
+              }
+            },
+            "hasMore": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "item",
+            "tasks",
+            "events",
+            "notes",
+            "hasMore"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkSteerResponse": {
+      "type": "object",
+      "description": "Whether the note was taken.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "noted": {
+              "type": "boolean"
+            },
+            "n": {
+              "type": "integer",
+              "description": "The note's number."
+            },
+            "held": {
+              "type": "boolean",
+              "description": "True when the note waits for the user on the Mac."
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkDecideResponse": {
+      "type": "object",
+      "description": "The item's state after the decision.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "formUrl": {
+              "type": "string",
+              "description": "Where the Mac opens the new-issue form."
+            },
+            "held": {
+              "type": "boolean",
+              "description": "True when the decision waits for the user on the Mac."
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkStopResponse": {
+      "type": "object",
+      "description": "How many items were stopped.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "stopped": {
+              "type": "integer"
+            },
+            "held": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "stopped"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkOutputsResponse": {
+      "type": "object",
+      "description": "The outputs.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "outputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WorkOutput"
+              }
+            },
+            "hasMore": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "outputs",
+            "hasMore"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "OutputGetResponse": {
+      "type": "object",
+      "description": "The output's text.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "output": {
+              "$ref": "#/$defs/WorkOutput"
+            }
+          },
+          "required": [
+            "text",
+            "truncated"
+          ],
           "additionalProperties": true
         }
       },

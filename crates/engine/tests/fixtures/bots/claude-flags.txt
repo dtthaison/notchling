@@ -1,0 +1,21 @@
+claude --version
+2.1.332 (Claude Code)
+
+claude --help, the lines for the flags the planning session uses
+--model <model>                       Model for the current session. Use an alias for the latest model (e.g. 'fable', 'opus', or 'sonnet') or a model's full name.
+--effort <level>                      Effort level for the current session (low, medium, high, xhigh, max)
+--permission-mode <mode>              Permission mode to use for the session (choices: "acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan")
+--tools <tools...>                    Built-in tools to make available: "" for none, "default" for the default set, or tool names (e.g. "Bash,Edit,Read")
+--disallowedTools, --disallowed-tools <tools...>   Comma or space-separated list of tool names to deny (e.g. "Bash(git *)" Edit")
+--allowedTools, --allowed-tools <tools...>         Comma or space-separated list of tool names to allow (e.g. "Bash(git *)" Edit")
+--settings <file-or-json>             Settings file or JSON string to load more settings from
+--name <name>, -n                     Set a display name for this session
+--session-id <uuid>                   Use a specific session ID for the conversation (must be a valid UUID)
+--strict-mcp-config                   Only use MCP servers from --mcp-config, ignoring all other MCP configurations
+--disable-slash-commands              Disable all skills and commands
+--bg, --background                    Start the session in the background and return immediately. Prints the id that `claude attach`, `logs`, `stop` and `rm` take
+--setting-sources <sources>           Comma-separated list of setting sources to load (user, project, local)
+--permission-prompts <target>         Who answers permission prompts with --print: "host" or "none"
+--restricted                          Restricted mode: removes the built-in tools that run commands or code unless --tools names them, and ignores user, project and local settings files (managed settings and --settings still apply)
+
+Read from the help text only. No session was started. Not tried: that --settings loads under --bg, that --session-id is honoured with --bg, what dontAsk does to a Bash rule, and whether a PreToolUse deny beats an allow rule.

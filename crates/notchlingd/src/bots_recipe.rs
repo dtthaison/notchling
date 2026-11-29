@@ -1,3 +1,4 @@
+use crate::bots_bind::{note_binding, Binding, Bindings};
 use crate::bots_ports::Clock;
 use notchling_engine::bots::{BotStore, Instance, LeaseError, Run, Trigger};
 use std::collections::HashMap;
@@ -13,6 +14,7 @@ pub enum RecipeOutcome {
     Blocked,
     LimitHit { resets_at: i64 },
     Failed,
+    Offline,
 }
 
 #[derive(Clone)]
@@ -71,6 +73,7 @@ pub struct RunCtx {
     pub store: Arc<BotStore>,
     pub clock: Arc<dyn Clock>,
     pub(crate) held: Arc<Mutex<Vec<String>>>,
+    pub(crate) bound: Bindings,
 }
 
 pub const LEASE_TTL_MS: i64 = 10 * 60_000;
@@ -78,6 +81,22 @@ pub const LEASE_TTL_MS: i64 = 10 * 60_000;
 impl RunCtx {
     pub fn items(&self) -> Vec<String> {
         self.held.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn bind(&self, session: &str, tool: &str, pid: Option<u32>) -> bool {
+        let started = pid.and_then(crate::process_facts::start_time);
+        note_binding(
+            &self.bound,
+            &self.store,
+            &self.run.id,
+            Binding {
+                session: session.to_string(),
+                tool: tool.to_string(),
+                pid,
+                started,
+            },
+            self.clock.now_ms(),
+        )
     }
 
     pub fn claim(&self, item: &str) -> Result<(), LeaseError> {

@@ -27,3 +27,21 @@ consent-bots-schedule = Runs on the schedule { $schedule } in the time zone { $z
 consent-bots-repository = Sets the project's GitHub repository to { $repo }
 # The folder of the project on this Mac. $root is an absolute path.
 consent-bots-root = Its folder on this Mac is { $root }
+
+## What a work item request does
+
+# What a request does: let the bots start a work item. $project is the project's name.
+consent-bots-work-approve = Lets the bots start a work item in { $project }
+# What a request does: close a work item. $project is the project's name.
+consent-bots-work-reject = Closes a work item in { $project }
+# What a request does: bring a stopped, parked or blocked work item back. $project is the project's name.
+consent-bots-work-retry = Brings a work item in { $project } back to work
+# What a request does: raise the priority of a work item. $project is the project's name.
+consent-bots-work-priority = Raises the priority of a work item in { $project }
+# What a request does: add a note that steers the bots on a work item. $project is the project's name.
+consent-bots-work-steer = Adds a note that steers the bots on a work item in { $project }
+
+## What a plan request does
+
+# What a request does: shows the plan the Planner made for a GitHub issue. $project is the project's name; $issue is the issue number.
+consent-bots-plan = A plan for issue #{ $issue } in { $project }

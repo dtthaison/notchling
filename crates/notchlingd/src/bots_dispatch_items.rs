@@ -1,0 +1,165 @@
+use super::{opaque, Dispatcher, TickReport, Why, DAY_MS};
+use crate::work_ops::same_org;
+use notchling_engine::bots::plan_runs::run_key;
+use notchling_engine::bots::templates::ITEM_STATE_PREFIX;
+use notchling_engine::bots::{
+    Ask, Instance, Level, RunStart, State, Trigger, TriggerKind, WorkItem,
+};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+pub const PLAN_DAILY_CAP: u32 = 5;
+
+fn state_of(trigger: &Trigger) -> Option<State> {
+    let TriggerKind::Event { name } = &trigger.kind else {
+        return None;
+    };
+    name.strip_prefix(ITEM_STATE_PREFIX).and_then(State::parse)
+}
+
+impl Dispatcher {
+    pub(super) fn scan_items(
+        self: &Arc<Self>,
+        instances: &[Instance],
+        now: i64,
+        generation: u64,
+        report: &mut TickReport,
+    ) {
+        for instance in instances {
+            if instance.level == notchling_engine::bots::Level::Off {
+                continue;
+            }
+            match self.parts.store.paused(&instance.bot, &instance.project) {
+                Ok(false) => {}
+                Ok(true) => continue,
+                Err(_) => {
+                    report.skip(Why::Store);
+                    continue;
+                }
+            }
+            let Ok(triggers) = self
+                .parts
+                .store
+                .list_triggers(&instance.bot, &instance.project)
+            else {
+                report.skip(Why::Store);
+                continue;
+            };
+            for trigger in triggers.iter().filter(|t| t.on) {
+                let Some(state) = state_of(trigger) else {
+                    continue;
+                };
+                let Ok(items) = self
+                    .parts
+                    .store
+                    .list_items(Some(&instance.project), Some(state))
+                else {
+                    report.skip(Why::Store);
+                    continue;
+                };
+                for item in items {
+                    if item.held || !same_org(&item.organization, &instance.organization) {
+                        continue;
+                    }
+                    self.fire_item(instance, trigger, &item, (now, generation), report);
+                }
+            }
+        }
+    }
+
+    pub(super) fn reopen_plans(&self, instances: &[Instance]) {
+        let mut seen = HashSet::new();
+        for instance in instances {
+            if instance.level == Level::Off || !seen.insert(instance.project.as_str()) {
+                continue;
+            }
+            let Ok(items) = self.parts.store.list_items(
+                Some(&instance.project),
+                Some(State::WaitingForYou(Ask::Plan)),
+            ) else {
+                continue;
+            };
+            for item in items {
+                if item.held || !same_org(&item.organization, &instance.organization) {
+                    continue;
+                }
+                let _ = self.parts.plans.reopen(&item);
+            }
+        }
+    }
+
+    fn leased(&self, item: &str, now: i64) -> bool {
+        matches!(self.parts.store.lease(item), Ok(Some(lease)) if lease.expires > now)
+    }
+
+    pub(super) fn check_plan_cap(&self, project: &str, now: i64) -> Result<(), Why> {
+        match self.parts.store.plan_runs_since(project, now - DAY_MS) {
+            Ok(count) if count >= PLAN_DAILY_CAP => Err(Why::Capped),
+            Ok(_) => Ok(()),
+            Err(_) => Err(Why::Store),
+        }
+    }
+
+    fn fire_item(
+        self: &Arc<Self>,
+        instance: &Instance,
+        trigger: &Trigger,
+        item: &WorkItem,
+        (now, generation): (i64, u64),
+        report: &mut TickReport,
+    ) {
+        if self.leased(&item.id, now) {
+            return;
+        }
+        let Some(recipe) = self.parts.recipes.get(&trigger.recipe) else {
+            return;
+        };
+        let Ok(attempts) = self.parts.store.plan_attempts(&item.id) else {
+            report.skip(Why::Store);
+            return;
+        };
+        let id = format!("run-{}-{}", opaque(&item.id), attempts.ended);
+        if matches!(self.parts.store.get_run(&id), Ok(Some(_))) {
+            return;
+        }
+        if self.lock().holds.contains_key(&trigger.id) {
+            report.skip(Why::Held);
+            return;
+        }
+        if let Err(why) = self.check_plan_cap(&instance.project, now) {
+            report.skip(why);
+            return;
+        }
+        let items = vec![item.id.clone()];
+        if let Err(why) = self.admit(instance, &recipe.tool(), &items, now) {
+            report.skip(why);
+            return;
+        }
+        if !self.permitted(instance, generation) {
+            report.skip(Why::Held);
+            return;
+        }
+        let run = self.new_run(
+            id,
+            run_key(&item.id, attempts.ended),
+            trigger,
+            Some(item.id.clone()),
+        );
+        match self.parts.store.start_run(&run) {
+            Ok(RunStart::Existing(_)) => {}
+            Ok(RunStart::Started(run)) => {
+                if self.launch(instance, trigger, recipe, run, items, (now, generation)) {
+                    report.fired += 1;
+                    self.lock().served.insert(instance.project.clone(), now);
+                } else {
+                    report.skip(Why::Lease);
+                }
+            }
+            Err(_) => report.skip(Why::Store),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_dispatch_items_tests.rs"]
+mod tests;

@@ -1,0 +1,10 @@
+{
+  "id": 61,
+  "limit": 100,
+  "op": "work.list",
+  "project": "notchling",
+  "states": [
+    "building",
+    "waiting_for_you"
+  ]
+}
