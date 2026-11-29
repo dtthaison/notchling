@@ -1,0 +1,233 @@
+use crate::bots_plan_session::{create_private, Opened, PlanError, PlanSession, PlanStart};
+use crate::bots_recipe::CancelToken;
+use crate::outbox_ops::{OutboxOps, SendArgs, NO_SESSION};
+use notchling_engine::bots::plan_fence::session_name_ok;
+use notchling_engine::bots::plan_reader::{settings_json, start_args, Grant, ReaderStart};
+use notchling_engine::control::{job_id_in_launch_output, Command, Launcher};
+use notchling_engine::outbox::Via;
+use serde_json::Value;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub const START_TIMEOUT: Duration = Duration::from_secs(60);
+pub const STOP_TIMEOUT: Duration = Duration::from_secs(60);
+pub const ID_TRIES: u32 = 40;
+pub const SEND_TRIES: u32 = 20;
+pub const POLL_MS: u64 = 250;
+pub const SETTINGS_FILE: &str = "settings.json";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessengerError {
+    NoSession,
+    Failed,
+}
+
+pub trait Messenger: Send + Sync {
+    fn send(&self, job: &str, text: &str) -> Result<(), MessengerError>;
+}
+
+impl Messenger for OutboxOps {
+    fn send(&self, job: &str, text: &str) -> Result<(), MessengerError> {
+        let args = SendArgs {
+            id: job.to_string(),
+            text: text.to_string(),
+            clear_box: false,
+            options: None,
+            via: Via::Agent,
+        };
+        match OutboxOps::send(self, &args) {
+            Ok(_) => Ok(()),
+            Err(e) if e.message == NO_SESSION => Err(MessengerError::NoSession),
+            Err(_) => Err(MessengerError::Failed),
+        }
+    }
+}
+
+pub struct ClaudePlanSession {
+    launcher: Arc<dyn Launcher>,
+    messenger: Arc<dyn Messenger>,
+    claude_dir: PathBuf,
+    runs_dir: PathBuf,
+    pause: Arc<dyn Fn(u64) + Send + Sync>,
+}
+
+impl ClaudePlanSession {
+    pub fn new(
+        launcher: Arc<dyn Launcher>,
+        messenger: Arc<dyn Messenger>,
+        claude_dir: PathBuf,
+        runs_dir: PathBuf,
+    ) -> ClaudePlanSession {
+        ClaudePlanSession::with_pause(
+            launcher,
+            messenger,
+            claude_dir,
+            runs_dir,
+            Arc::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
+        )
+    }
+
+    pub fn with_pause(
+        launcher: Arc<dyn Launcher>,
+        messenger: Arc<dyn Messenger>,
+        claude_dir: PathBuf,
+        runs_dir: PathBuf,
+        pause: Arc<dyn Fn(u64) + Send + Sync>,
+    ) -> ClaudePlanSession {
+        ClaudePlanSession {
+            launcher,
+            messenger,
+            claude_dir,
+            runs_dir,
+            pause,
+        }
+    }
+
+    pub fn run_dir(&self, run: &str) -> Option<PathBuf> {
+        session_name_ok(run).then(|| self.runs_dir.join(run))
+    }
+
+    fn write_settings(&self, start: &PlanStart) -> Option<PathBuf> {
+        let dir = self.run_dir(&start.run)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        make_dir(&dir).ok()?;
+        let path = dir.join(SETTINGS_FILE);
+        let tools: Vec<&str> = start.tools.iter().map(String::as_str).collect();
+        let commands: Vec<&str> = start.commands.iter().map(String::as_str).collect();
+        let grant = Grant {
+            tools: &tools,
+            commands: &commands,
+        };
+        let text = serde_json::to_vec_pretty(&settings_json(&grant, &start.hook_command)).ok()?;
+        let mut file = create_private(&path).ok()?;
+        file.write_all(&text).ok()?;
+        file.sync_all().ok()?;
+        Some(path)
+    }
+
+    pub fn start_command(&self, start: &PlanStart, settings: &Path) -> Command {
+        let tools: Vec<&str> = start.tools.iter().map(String::as_str).collect();
+        let commands: Vec<&str> = start.commands.iter().map(String::as_str).collect();
+        let grant = Grant {
+            tools: &tools,
+            commands: &commands,
+        };
+        let name = format!("plan-{}", start.item);
+        let settings = settings.to_string_lossy();
+        let mut args = start_args(
+            &ReaderStart {
+                model: &start.model,
+                effort: &start.effort,
+                name: &name,
+                settings_path: &settings,
+                session_id: None,
+            },
+            &grant,
+        );
+        args.push("--bg".to_string());
+        Command::from_args("claude", &args)
+            .in_dir(&start.folder.to_string_lossy())
+            .for_config_dir(None)
+    }
+
+    fn state_session(&self, job: &str) -> Option<String> {
+        let path = self.claude_dir.join("jobs").join(job).join("state.json");
+        let state: Value = serde_json::from_slice(&read_small(&path)?).ok()?;
+        let id = state.get("sessionId")?.as_str()?;
+        session_name_ok(id).then(|| id.to_string())
+    }
+
+    fn pid_of(&self, session: &str) -> Option<u32> {
+        let entries = std::fs::read_dir(self.claude_dir.join("sessions")).ok()?;
+        entries.flatten().find_map(|entry| {
+            let value: Value = serde_json::from_slice(&read_small(&entry.path())?).ok()?;
+            (value.get("sessionId")?.as_str()? == session)
+                .then(|| {
+                    value
+                        .get("pid")?
+                        .as_u64()
+                        .and_then(|p| u32::try_from(p).ok())
+                })
+                .flatten()
+        })
+    }
+
+    fn stop_job(&self, job: &str) {
+        let command = Command::new(&["claude", "stop", job]).for_config_dir(None);
+        let _ = self.launcher.run(&command, STOP_TIMEOUT);
+    }
+}
+
+fn read_small(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(256 * 1024).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+#[cfg(unix)]
+fn make_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
+
+#[cfg(not(unix))]
+fn make_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
+impl PlanSession for ClaudePlanSession {
+    fn open(&self, start: &PlanStart, cancel: &CancelToken) -> Result<Opened, PlanError> {
+        let settings = self.write_settings(start).ok_or(PlanError::Failed)?;
+        let command = self.start_command(start, &settings);
+        let out = self
+            .launcher
+            .run(&command, START_TIMEOUT)
+            .map_err(|_| PlanError::Failed)?;
+        let job = job_id_in_launch_output(&out.combined()).ok_or(PlanError::Failed)?;
+        for _ in 0..ID_TRIES {
+            if let Some(session) = self.state_session(&job) {
+                let pid = self.pid_of(&session);
+                return Ok(Opened { job, session, pid });
+            }
+            if cancel.wait(Duration::from_millis(POLL_MS)) {
+                self.stop_job(&job);
+                return Err(PlanError::Cancelled);
+            }
+        }
+        self.stop_job(&job);
+        Err(PlanError::NoSession)
+    }
+
+    fn send(&self, opened: &Opened, text: &str) -> Result<(), PlanError> {
+        for _ in 0..SEND_TRIES {
+            match self.messenger.send(&opened.job, text) {
+                Ok(()) => return Ok(()),
+                Err(MessengerError::NoSession) => (self.pause)(POLL_MS),
+                Err(MessengerError::Failed) => return Err(PlanError::Failed),
+            }
+        }
+        Err(PlanError::NoSession)
+    }
+
+    fn alive(&self, opened: &Opened) -> bool {
+        match opened.pid {
+            Some(pid) => crate::process_facts::start_time(pid).is_some(),
+            None => self.state_session(&opened.job).is_some(),
+        }
+    }
+
+    fn stop(&self, opened: &Opened) {
+        self.stop_job(&opened.job);
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_plan_session_real_tests.rs"]
+mod tests;

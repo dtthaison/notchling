@@ -3,6 +3,8 @@ pub mod model;
 pub mod notes;
 pub mod outputs;
 pub mod plan_brief;
+pub mod plan_fence;
+pub mod plan_reader;
 pub mod preflight;
 pub mod review;
 pub mod review_state;
@@ -15,6 +17,10 @@ pub mod zone;
 
 #[cfg(test)]
 mod plan_brief_tests;
+#[cfg(test)]
+mod plan_fence_tests;
+#[cfg(test)]
+mod plan_reader_tests;
 #[cfg(test)]
 mod preflight_tests;
 #[cfg(test)]

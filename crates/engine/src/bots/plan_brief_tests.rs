@@ -83,7 +83,7 @@ fn a_token_in_a_note_is_a_clash_too() {
 fn the_body_is_cut_at_its_limit() {
     let body = "x".repeat(MAX_BODY + 500);
     let text = brief(&input("t", &body, &[])).unwrap();
-    assert_eq!(text.matches('x').count() >= MAX_BODY, true);
+    assert!(text.matches('x').count() >= MAX_BODY);
     assert!(!text.contains(&"x".repeat(MAX_BODY + 1)));
 }
 

@@ -52,7 +52,7 @@ pub fn brief_by(
 
 pub fn report_command(item: &str) -> String {
     format!(
-        "notchling work report {item} --outcome pass --summary \"<one plain line>\" --result - <<'EOF'\n{{\"spec\": {{ ...the plan... }}}}\nEOF"
+        "notchling work report {item} pass --summary \"<one plain line>\" --result - <<'EOF'\n{{\"spec\": {{ ...the plan... }}}}\nEOF"
     )
 }
 
@@ -71,7 +71,7 @@ Read AGENTS.md first (it is already loaded), then docs/feature-map.md for the fo
 - Tools: Read, Grep, Glob, and Bash only for `git log`, `rg` and `notchling work task|note|report|propose`.\n\
 - No other tool, no web, no other shell line, and no path outside the project. A refused call ends nothing; plan with what you can read.\n\
 - Add at most a few tasks with `notchling work task add {item} \"<title>\"` to show your steps.\n\
-- If the issue cannot be planned because a decision is the maintainer's, report with `--outcome blocked --question \"<one plain question>\"` instead of guessing.\n\
+- If the issue cannot be planned because a decision is the maintainer's, report with `notchling work report {item} blocked --summary \"<one plain question>\"` instead of guessing.\n\
 \n\
 {h3}\n\
 \n\

@@ -1,0 +1,45 @@
+{
+  "args": [
+    "--model", "opus",
+    "--effort", "xhigh",
+    "--permission-mode", "dontAsk",
+    "--tools", "Read,Grep,Glob,Bash",
+    "--disallowedTools", "Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,Agent",
+    "--settings", "/tmp/nl-bots/run-1/settings.json",
+    "--name", "plan-item-1",
+    "--strict-mcp-config",
+    "--disable-slash-commands"
+  ],
+  "settings": {
+    "permissions": {
+      "defaultMode": "dontAsk",
+      "allow": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash(git log:*)",
+        "Bash(rg:*)",
+        "Bash(notchling work task:*)",
+        "Bash(notchling work note:*)",
+        "Bash(notchling work report:*)",
+        "Bash(notchling work propose:*)"
+      ],
+      "deny": ["Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"]
+    },
+    "hooks": {
+      "PreToolUse": [
+        {
+          "matcher": "*",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "/Applications/Notchling.app/Contents/MacOS/notchling hook",
+              "timeout": 10
+            }
+          ]
+        }
+      ]
+    },
+    "enableAllProjectMcpServers": false
+  }
+}
