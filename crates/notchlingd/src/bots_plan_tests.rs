@@ -17,7 +17,7 @@ use notchling_engine::bots::{
     Ask, BotStore, Follow, Grant, Instance, Level, Resume, Run, State, TemplateRef, Trigger,
     TriggerKind, WorkItem,
 };
-use notchling_engine::github::{FakeGitHub, GitHub};
+use notchling_engine::github::{Error, FakeGitHub, GitHub};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -64,6 +64,7 @@ enum Step {
     Pass(Value),
     Blocked,
     Silent,
+    Hang,
 }
 
 struct Scripted {
@@ -72,6 +73,7 @@ struct Scripted {
     outputs: Arc<OutputStore>,
     script: Mutex<VecDeque<Step>>,
     last: Mutex<(String, String)>,
+    limit: Option<i64>,
 }
 
 impl PlanSession for Scripted {
@@ -126,6 +128,7 @@ impl PlanSession for Scripted {
                     .unwrap();
             }
             Step::Silent => self.inner.set_alive(false),
+            Step::Hang => {}
         }
         Ok(())
     }
@@ -136,6 +139,10 @@ impl PlanSession for Scripted {
 
     fn stop(&self, opened: &Opened) {
         self.inner.stop(opened)
+    }
+
+    fn limit_hit(&self, _opened: &Opened) -> Option<i64> {
+        self.limit
     }
 }
 
@@ -175,6 +182,8 @@ struct Setup {
     edited: bool,
     script: Vec<Step>,
     timing: PlanTiming,
+    outage: Vec<Error>,
+    limit: Option<i64>,
 }
 
 fn setup() -> Setup {
@@ -183,6 +192,8 @@ fn setup() -> Setup {
         labeler: OWNER,
         edited: false,
         script: Vec::new(),
+        outage: Vec::new(),
+        limit: None,
         timing: PlanTiming {
             limit: Duration::from_millis(400),
             poll: Duration::from_millis(5),
@@ -192,6 +203,9 @@ fn setup() -> Setup {
 
 fn serve(gh: &FakeGitHub, s: &Setup) {
     let t = gh.transport();
+    for error in &s.outage {
+        t.fail("repos/dtthaison/r/issues/5", error.clone());
+    }
     t.ok(
         "repos/dtthaison/r/issues/5",
         &json!({"number": 5, "state": "open", "updated_at": T3,
@@ -250,6 +264,7 @@ fn rig(name: &str, s: Setup) -> Rig {
         outputs: outputs.clone(),
         script: Mutex::new(s.script.into()),
         last: Mutex::new((String::new(), String::new())),
+        limit: s.limit,
     });
     let cards = Arc::new(FakePlanCards::new());
     let notices = FakePlanNotices::new();
@@ -718,4 +733,163 @@ fn the_planner_template_has_three_triggers_and_stays_off() {
     let maintainer = templates::find("maintainer").unwrap();
     assert!(!maintainer.runs("planner"));
     assert!(!maintainer.enabled_bots().contains(&"planner"));
+}
+
+const T1_MS: i64 = 1_794_132_000_000;
+
+#[test]
+fn an_item_with_no_issue_is_blocked_once_and_does_not_run_again() {
+    let r = rig("no-issue", setup());
+    let mut item = WorkItem::new("w-1", "p", "bug", TITLE, 1);
+    item.state = State::Queued;
+    item.organization = "personal".to_string();
+    r.store.insert_item(&item).unwrap();
+    go(&r);
+    assert!(matches!(state(&r, "w-1"), State::Blocked(_)));
+    assert_eq!(detail(&r, "w-1").as_deref(), Some("no_issue"));
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
+    assert_eq!(go(&r), 0);
+}
+
+fn seed_closed(r: &Rig, id: &str, closed_ms: i64) {
+    let mut item = WorkItem::new(id, "p", "bug", TITLE, 1);
+    item.state = State::Closed;
+    item.origin = "issue".to_string();
+    item.organization = "personal".to_string();
+    item.issue = Some(5);
+    item.pinned_sha = Some(text_sha256(TITLE, BODY));
+    item.dedupe_key = Some("issue:5".to_string());
+    item.closed = Some(closed_ms);
+    r.store.insert_item(&item).unwrap();
+}
+
+#[test]
+fn an_issue_whose_item_was_closed_after_the_label_is_not_queued_again() {
+    let r = rig("queue-rejected", setup());
+    seed_closed(&r, "w-1", T1_MS + HOUR);
+    let queue = PlanQueue::new(r.gh.clone());
+    assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
+    assert_eq!(r.store.list_items(Some("p"), None).unwrap().len(), 1);
+}
+
+#[test]
+fn an_issue_labeled_again_after_its_item_was_closed_is_queued_again() {
+    let r = rig("queue-relabeled", setup());
+    seed_closed(&r, "w-1", T1_MS - HOUR);
+    let queue = PlanQueue::new(r.gh.clone());
+    assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
+    assert_eq!(r.store.list_items(Some("p"), None).unwrap().len(), 2);
+}
+
+#[test]
+fn a_github_outage_ends_the_run_offline_and_holds_the_trigger() {
+    let r = rig(
+        "offline",
+        Setup {
+            outage: vec![Error::Timeout],
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    assert_eq!(state(&r, "w-1"), State::Queued);
+    assert!(r.notices.told().is_empty());
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
+    assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 0);
+    assert_eq!(r.dispatcher.holds(), 1);
+    assert_eq!(go(&r), 0);
+    assert_eq!(r.session.inner.starts().len(), 0);
+    r.clock.advance(61_000);
+    assert_eq!(r.dispatcher.tick().resumed, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    assert_eq!(r.session.inner.starts().len(), 1);
+    assert_eq!(r.dispatcher.holds(), 0);
+}
+
+#[test]
+fn a_long_outage_backs_off_and_never_blocks_the_item() {
+    let r = rig(
+        "offline-long",
+        Setup {
+            outage: (0..9).map(|_| Error::Unavailable("gh")).collect(),
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    for _ in 0..8 {
+        r.clock.advance(31 * 60_000);
+        assert_eq!(r.dispatcher.tick().resumed, 1);
+        assert!(r.dispatcher.wait_idle(WAIT));
+    }
+    assert_eq!(state(&r, "w-1"), State::Queued);
+    assert!(r.notices.told().is_empty());
+    assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 0);
+}
+
+#[test]
+fn a_report_seen_with_a_stop_does_not_open_a_card() {
+    let r = rig("cancel-first", setup());
+    seed(&r, "w-1", State::Queued);
+    let c = ctx(&r);
+    let report = Report {
+        run: c.run.id.clone(),
+        item: "w-1".to_string(),
+        outcome: "pass".to_string(),
+        summary: String::new(),
+        result_sha: None,
+        question: None,
+        choices: None,
+        at: 1,
+    };
+    r.store.put_report(&report, "bot").unwrap();
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let session = opened(1).unwrap();
+    assert!(matches!(
+        r.recipe.wait(&c, "w-1", &session, &cancel),
+        super::Wait::Cancelled
+    ));
+}
+
+#[test]
+fn a_bot_the_filter_keeps_off_gets_no_run_even_with_a_trigger() {
+    let r = rig("bot-off", setup());
+    seed(&r, "w-1", State::Queued);
+    r.dispatcher
+        .bind_bot_filter(Arc::new(|bot| bot != "planner"));
+    assert_eq!(go(&r), 0);
+    assert_eq!(r.session.inner.starts().len(), 0);
+    assert_eq!(state(&r, "w-1"), State::Queued);
+}
+
+#[test]
+fn a_session_that_hung_on_a_usage_limit_parks_the_item_without_a_failure() {
+    let r = rig(
+        "limit-after-timeout",
+        Setup {
+            script: vec![Step::Hang],
+            limit: Some(11 * HOUR),
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    assert_eq!(state(&r, "w-1"), State::Parked(Resume::Planning));
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
+}
+
+#[test]
+fn a_session_that_died_on_a_usage_limit_parks_the_item_without_a_failure() {
+    let r = rig(
+        "limit-after-gone",
+        Setup {
+            script: vec![Step::Silent],
+            limit: Some(11 * HOUR),
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    assert_eq!(state(&r, "w-1"), State::Parked(Resume::Planning));
 }

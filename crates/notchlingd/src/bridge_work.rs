@@ -261,7 +261,9 @@ impl WorkBridge {
             Some("retry") => ops::WORK_RETRY,
             _ => return Err(BridgeFailure::invalid("The action is not valid.")),
         };
-        let reply = self.run(bots.as_ref(), op, json!({"id": id}))?;
+        let mut ask = json!({"id": id});
+        copy(args, &mut ask, &[("key", "key")]);
+        let reply = self.run(bots.as_ref(), op, ask)?;
         let mut out =
             json!({"state": reply["shown"].as_str().or(reply["state"].as_str()).unwrap_or("")});
         copy(&reply, &mut out, &[("form", "formUrl")]);

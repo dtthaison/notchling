@@ -8,7 +8,7 @@ use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{
-    Consent, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    Consent, PLAN, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
@@ -100,7 +100,27 @@ impl BotsOps {
                 &self.stamp(by, card).detail("rejected"),
             )
             .map_err(store_error)?;
+        self.consent.withdraw_others(PLAN, &item.id, "");
         Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown()}))
+    }
+
+    fn keyed(
+        &self,
+        op: &str,
+        args: &Value,
+        item: &WorkItem,
+        run: impl FnOnce() -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        let Some(key) = text_of(args, "key").filter(|k| !k.is_empty() && k.len() <= 128) else {
+            return run();
+        };
+        let sha = sha256_hex(json!({"id": item.id}).to_string().as_bytes());
+        if let Some(first) = self.replayed("app", op, key, &sha)? {
+            return Ok(first);
+        }
+        let reply = run()?;
+        self.remember("app", op, key, &sha, &reply);
+        Ok(reply)
     }
 
     pub(crate) fn do_retry(
@@ -109,16 +129,15 @@ impl BotsOps {
         by: &str,
         card: Option<&str>,
     ) -> Result<Value, ApiError> {
+        check_retry(item)?;
         let now = self.now();
-        let released = self
-            .store
+        self.store
             .set_held(&item.id, false, by, card, now)
             .map_err(store_error)?;
         let event = match item.state {
             State::Parked(_) => Some(ItemEvent::LimitReset),
             State::Blocked(_) | State::Stuck => Some(ItemEvent::Answered),
-            _ if released => None,
-            _ => Some(ItemEvent::QueuedLabel),
+            _ => None,
         };
         let state = match event {
             Some(event) => self
@@ -222,7 +241,9 @@ impl BotsOps {
         self.gate()?;
         let item = self.item_of(caller, args)?;
         if caller.tier == Tier::App {
-            return self.do_approve(&item, "app", None);
+            return self.keyed(ops::WORK_APPROVE, args, &item, || {
+                self.do_approve(&item, "app", None)
+            });
         }
         self.ask(
             caller,
@@ -242,7 +263,9 @@ impl BotsOps {
     pub(crate) fn work_reject(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let item = self.item_of(caller, args)?;
         if caller.tier == Tier::App {
-            return self.do_reject(&item, "app", None);
+            return self.keyed(ops::WORK_REJECT, args, &item, || {
+                self.do_reject(&item, "app", None)
+            });
         }
         let who = self.caller_key(caller);
         let own = who != UNVERIFIED
@@ -270,8 +293,11 @@ impl BotsOps {
         self.gate()?;
         let item = self.item_of(caller, args)?;
         if caller.tier == Tier::App {
-            return self.do_retry(&item, "app", None);
+            return self.keyed(ops::WORK_RETRY, args, &item, || {
+                self.do_retry(&item, "app", None)
+            });
         }
+        check_retry(&item)?;
         self.ask(
             caller,
             args,
@@ -500,6 +526,17 @@ impl Handler for WorkApply {
             }
         }
     }
+}
+
+fn check_retry(item: &WorkItem) -> Result<(), ApiError> {
+    let waiting = matches!(
+        item.state,
+        State::Parked(_) | State::Blocked(_) | State::Stuck
+    );
+    if item.held || waiting {
+        return Ok(());
+    }
+    Err(refuse("That item has nothing to retry.", "bad_state"))
 }
 
 #[cfg(test)]

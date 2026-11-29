@@ -12,8 +12,8 @@ use notchling_engine::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
 use notchling_engine::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
 use notchling_engine::bots::zone::ZoneSet;
 use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
-use notchling_engine::github::{GitHub, Page, Repo};
-use std::collections::HashSet;
+use notchling_engine::github::{Error, GitHub, Page, Repo};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -149,6 +149,14 @@ impl Recipe for PlanQueue {
             .filter(|i| !i.state.is_terminal())
             .filter_map(|i| i.issue)
             .collect();
+        let mut last_closed: HashMap<i64, i64> = HashMap::new();
+        for item in items.iter().filter(|i| i.state.is_terminal()) {
+            if let Some(number) = item.issue {
+                let at = item.closed.unwrap_or(item.updated);
+                let slot = last_closed.entry(number).or_insert(at);
+                *slot = (*slot).max(at);
+            }
+        }
         let mut made = 0usize;
         let mut failed = false;
         for issue in issues.iter().filter(|i| !i.is_pull_request) {
@@ -158,11 +166,21 @@ impl Recipe for PlanQueue {
             if made >= MAX_NEW {
                 break;
             }
-            if i64::try_from(issue.number).is_ok_and(|n| known.contains(&n)) {
+            let number = i64::try_from(issue.number).ok();
+            if number.is_some_and(|n| known.contains(&n)) {
                 continue;
             }
             match preflight::check(&*self.github, &repo, issue.number, None) {
                 Preflight::Ready(checked) => {
+                    let labeled_ms = i64::try_from(checked.labeled_at)
+                        .unwrap_or(i64::MAX)
+                        .saturating_mul(1000);
+                    if number
+                        .and_then(|n| last_closed.get(&n))
+                        .is_some_and(|closed| *closed >= labeled_ms)
+                    {
+                        continue;
+                    }
                     let now = ctx.clock.now_ms();
                     let key = format!("issue:{}", issue.number);
                     let id = item_id(&project, &key, now);
@@ -264,6 +282,27 @@ impl PlanRecipe {
         RecipeOutcome::Blocked
     }
 
+    fn no_issue(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+        let now = ctx.clock.now_ms();
+        let by = Actor::by(&ctx.instance.bot);
+        if item.state == State::Queued {
+            let _ = ctx
+                .store
+                .apply_by(&item.id, ItemEvent::Started, now, Some(&ctx.run.id), &by);
+        }
+        let blocked = ctx.store.apply_by(
+            &item.id,
+            ItemEvent::Question,
+            now,
+            Some(&ctx.run.id),
+            &by.detail("no_issue"),
+        );
+        if blocked.is_ok() {
+            self.parts.notices.blocked(item, Blocked::Question);
+        }
+        RecipeOutcome::Blocked
+    }
+
     fn failed(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
         let before = ctx
             .store
@@ -310,11 +349,11 @@ impl PlanRecipe {
         let deadline = Instant::now() + self.timing.limit;
         loop {
             let alive = self.parts.session.alive(opened);
-            if let Some(report) = self.report_of(ctx, item) {
-                return Wait::Report(report);
-            }
             if cancel.is_cancelled() {
                 return Wait::Cancelled;
+            }
+            if let Some(report) = self.report_of(ctx, item) {
+                return Wait::Report(report);
             }
             if !alive {
                 return Wait::Gone;
@@ -480,10 +519,10 @@ impl Recipe for PlanRecipe {
         if !matches!(item.state, State::Queued | State::Planning) {
             return RecipeOutcome::Pass;
         }
-        let (Some(number), Ok(Some(mapped))) = (
-            item.issue.and_then(|n| u64::try_from(n).ok()),
-            ctx.store.project_repo(&item.project),
-        ) else {
+        let Some(number) = item.issue.and_then(|n| u64::try_from(n).ok()) else {
+            return self.no_issue(&ctx, &item);
+        };
+        let Ok(Some(mapped)) = ctx.store.project_repo(&item.project) else {
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
@@ -497,6 +536,7 @@ impl Recipe for PlanRecipe {
         ) {
             Preflight::Ready(checked) => checked,
             Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
+            Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
             Preflight::Failed(_) => return self.failed(&ctx, &item),
         };
         let by = Actor::by(&ctx.instance.bot);
@@ -546,6 +586,10 @@ impl Recipe for PlanRecipe {
             Err(_) => return self.failed(&ctx, &item),
         };
         let waited = self.wait(&ctx, &item.id, &opened, &cancel);
+        let limit = match waited {
+            Wait::Gone | Wait::Timeout => self.parts.session.limit_hit(&opened),
+            _ => None,
+        };
         self.parts.session.stop(&opened);
         match waited {
             Wait::Report(report) => self.finish(
@@ -556,9 +600,19 @@ impl Recipe for PlanRecipe {
                 &checked,
             ),
             Wait::Cancelled => RecipeOutcome::Blocked,
-            Wait::Gone | Wait::Timeout => self.failed(&ctx, &item),
+            Wait::Gone | Wait::Timeout => match limit {
+                Some(resets_at) => RecipeOutcome::LimitHit { resets_at },
+                None => self.failed(&ctx, &item),
+            },
         }
     }
+}
+
+fn offline(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Timeout | Error::Unavailable(_) | Error::Server(_) | Error::RateLimited(_)
+    )
 }
 
 #[cfg(test)]

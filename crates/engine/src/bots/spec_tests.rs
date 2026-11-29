@@ -435,3 +435,25 @@ fn only_so_many_protected_paths_are_shown() {
     assert_eq!(p.protected.len(), 80);
     assert_eq!(p.shown_protected().len(), 50);
 }
+
+#[test]
+fn bidi_and_invisible_characters_are_stripped_from_lines() {
+    let spec = parse(&with(
+        "goal",
+        json!("Show\u{202e} the\u{200b} count\u{feff}"),
+    ))
+    .unwrap();
+    assert_eq!(spec.goal, "Show the count");
+    let spec = parse(&with("doneWhen", json!(["A\u{2066}test\u{e0041} passes"]))).unwrap();
+    assert_eq!(spec.done_when, vec!["Atest passes"]);
+}
+
+#[test]
+fn a_line_of_only_invisible_characters_is_empty() {
+    assert!(parse(&with("goal", json!("\u{200b}\u{202e}"))).is_err());
+}
+
+#[test]
+fn a_path_with_invisible_characters_is_refused() {
+    assert_eq!(clean_path("crates/app/src/\u{202e}inbox/view.rs"), None);
+}

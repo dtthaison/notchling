@@ -36,7 +36,8 @@ impl BotStore {
             "SELECT COUNT(*) FROM bot_runs
              WHERE substr(idem_key, 1, length(?1)) = ?1
                AND substr(trigger_id, 1, length(?2)) = ?2
-               AND started_ms >= ?3",
+               AND started_ms >= ?3
+               AND COALESCE(outcome, '') != 'offline'",
             params![KEY_PREFIX, owner, since],
             |r| r.get(0),
         )?;

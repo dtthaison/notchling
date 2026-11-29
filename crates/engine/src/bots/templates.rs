@@ -146,6 +146,19 @@ pub fn planner() -> &'static BotSpec {
     &PLANNER
 }
 
+pub fn bot_runs(bot: &str) -> bool {
+    let mut seen = false;
+    for spec in TEMPLATES.iter().flat_map(|t| t.bots.iter()) {
+        if spec.bot == bot {
+            seen = true;
+            if spec.enabled {
+                return true;
+            }
+        }
+    }
+    !seen
+}
+
 pub fn find(id: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.id == id)
 }

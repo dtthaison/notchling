@@ -147,3 +147,20 @@ fn model_text_is_stripped_and_capped() {
     assert!(cleaned.get("gone").is_none());
     assert_eq!(cleaned["list"][0], json!({"b": "ok"}));
 }
+
+#[test]
+fn a_repeated_decide_with_the_same_key_answers_the_first_reply() {
+    let r = rig("phone-decide-key", true);
+    let id = proposed(&r);
+    let bridge = phone(&r);
+    let ask = json!({"itemId": id, "action": "approve", "key": "d-1"});
+    let first = bridge.call("work.decide", ask.clone()).unwrap();
+    let again = bridge.call("work.decide", ask).unwrap();
+    assert_eq!(first["state"], again["state"]);
+    assert!(bridge
+        .call(
+            "work.decide",
+            json!({"itemId": id, "action": "approve", "key": "d-2"})
+        )
+        .is_err());
+}

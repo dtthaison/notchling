@@ -1,6 +1,6 @@
 use crate::bots_bind::{Binding, Bindings};
 use crate::bots_plan_card_port::PlanCards;
-use crate::bots_ports::{Cards, Clock, Jitter, LimitsGate, Notices};
+use crate::bots_ports::{Cards, Clock, Jitter, LimitsGate, Notices, SessionStop};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, Recipes, RunCtx, LEASE_TTL_MS};
 use crate::late_emit::Events;
 use crate::switches::Switches;
@@ -14,7 +14,7 @@ use notchling_events::{Count, Event, Job, Ref};
 use std::collections::{HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -27,6 +27,9 @@ pub const BEAT_EVERY_MS: i64 = 60_000;
 pub const JITTER_LOW_MS: i64 = 60_000;
 pub const JITTER_HIGH_MS: i64 = 600_000;
 const DAY_MS: i64 = 86_400_000;
+const OFFLINE_BASE_MS: i64 = 60_000;
+const OFFLINE_DOUBLINGS: u32 = 5;
+const OFFLINE_CAP_MS: i64 = 30 * 60_000;
 const GRANT_WARN_MS: i64 = 2 * DAY_MS;
 const MACHINE: &str = "local";
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
@@ -155,7 +158,11 @@ pub struct Dispatcher {
     inner: Mutex<Inner>,
     idle: Condvar,
     pub(crate) generation: AtomicU64,
+    session_stop: OnceLock<Arc<dyn SessionStop>>,
+    bot_filter: OnceLock<BotFilter>,
 }
+
+pub type BotFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
     format!("trigger:{trigger}:{fire_at}")
@@ -173,7 +180,17 @@ impl Dispatcher {
             inner: Mutex::new(Inner::default()),
             idle: Condvar::new(),
             generation: AtomicU64::new(0),
+            session_stop: OnceLock::new(),
+            bot_filter: OnceLock::new(),
         })
+    }
+
+    pub fn bind_session_stop(&self, stop: Arc<dyn SessionStop>) {
+        let _ = self.session_stop.set(stop);
+    }
+
+    pub fn bind_bot_filter(&self, filter: BotFilter) {
+        let _ = self.bot_filter.set(filter);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -437,6 +454,13 @@ impl Dispatcher {
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
+        if self
+            .bot_filter
+            .get()
+            .is_some_and(|runs| !runs(&instance.bot))
+        {
+            return Err(Why::NoGrant);
+        }
         let grants = self
             .parts
             .store

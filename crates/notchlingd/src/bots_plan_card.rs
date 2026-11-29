@@ -4,7 +4,7 @@ use crate::setup_cards::fact;
 use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::outputs::Trust;
 use notchling_engine::bots::preflight::{check, Preflight, Reason};
-use notchling_engine::bots::propose::Proposal;
+use notchling_engine::bots::propose::{Proposal, Proposed};
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, MAX_EXPIRY_MS, PLAN};
@@ -181,6 +181,7 @@ impl PlanApply {
 
     fn make_children(&self, item: &WorkItem, row: &Consent, now: i64) -> Result<(), String> {
         let parts = row.change["split"].as_array().cloned().unwrap_or_default();
+        let mut made: Vec<String> = Vec::new();
         for part in &parts {
             let title = part["title"].as_str().unwrap_or_default();
             if title.is_empty() {
@@ -211,11 +212,28 @@ impl PlanApply {
                 unverified: false,
                 now,
             };
-            self.store
-                .propose(&proposal)
-                .map_err(|_| "The parts can't be saved.".to_string())?;
+            match self.store.propose(&proposal) {
+                Ok(Proposed::Created { id, .. }) => made.push(id),
+                Ok(Proposed::Duplicate { .. }) => {}
+                _ => {
+                    self.close_children(&made, now);
+                    return Err("The parts can't all be made now.".to_string());
+                }
+            }
         }
         Ok(())
+    }
+
+    fn close_children(&self, made: &[String], now: i64) {
+        for id in made {
+            let _ = self.store.apply_by(
+                id,
+                ItemEvent::Closed,
+                now,
+                None,
+                &Actor::code().detail("split_failed"),
+            );
+        }
     }
 
     fn edit_or_reject(&self, row: &Consent, device: Option<&str>) {
@@ -291,16 +309,16 @@ impl Handler for PlanApply {
         } else {
             ItemEvent::PlanApproved
         };
+        if parts {
+            self.make_children(&item, row, now)?;
+        }
         let state = self
             .store
             .apply_by(&item.id, event, now, None, &actor)
             .map_err(|_| "That plan can't be approved now.".to_string())?;
-        let _ = self
-            .store
-            .set_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);
-        if parts {
-            self.make_children(&item, row, now)?;
-        }
+        let _ =
+            self.store
+                .set_latest_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);
         Ok(
             json!({"done": true, "result": {"id": item.id, "state": state.as_text(),
             "shown": state.shown()}}),

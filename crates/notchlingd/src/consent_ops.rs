@@ -9,8 +9,8 @@ use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use crate::presence::{Presence, GRACE_MS};
 use notchling_engine::consent::{
-    daemon_only, item, spec, Consent, ConsentStore, Opened, Refusal, State, MAX_EXPIRY_MS,
-    MIN_EXPIRY_MS,
+    daemon_only, item, phone_may_allow, spec, Consent, ConsentStore, Opened, Refusal, State,
+    MAX_EXPIRY_MS, MIN_EXPIRY_MS,
 };
 use notchling_engine::inbox::{self, Action, ActionId, OutcomeState, State as ItemState};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};
@@ -510,6 +510,12 @@ impl ConsentOps {
             }
             if !row.answer_on.may_allow(by) {
                 return Err(forbidden("Only the Mac may allow this.", "app_only"));
+            }
+            if by == "phone" && !phone_may_allow(&row.kind, &row.change) {
+                return Err(forbidden(
+                    "This plan shows outside text or protected paths. Allow it on your Mac.",
+                    "app_only",
+                ));
             }
         }
         let to = if allow && self.stale_at_allow(&row) {

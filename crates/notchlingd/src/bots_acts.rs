@@ -211,6 +211,9 @@ impl BotsOps {
         let project = project_of(args, TRIGGER_USAGE)?;
         let recipe = need(args, "recipe", TRIGGER_USAGE)?;
         self.known_bot(bot, &project)?;
+        if !templates::bot_runs(bot) {
+            return Err(bad("That bot is off.").with_reason("bot_off"));
+        }
         let kind = match text_of(args, "kind").ok_or_else(|| bad(TRIGGER_USAGE))? {
             "cron" => TriggerKind::Cron {
                 expr: need(args, "expr", TRIGGER_USAGE)?.to_string(),
