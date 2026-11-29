@@ -512,7 +512,10 @@ fn a_phone_cannot_allow_a_plan_with_outside_text_or_protected_paths() {
     let mut protected = spec_of(Vec::new());
     protected["protected"] = json!(["docs/notes/inbox.md"]);
     let second = open_with(&r, protected, false);
-    assert!(r.consent.decide(&second, true, None, "phone", None).is_err());
+    assert!(r
+        .consent
+        .decide(&second, true, None, "phone", None)
+        .is_err());
     assert_eq!(state_of(&r, &second), "waiting");
     r.consent.decide(&second, true, None, "mac", None).unwrap();
     settled(&r, &second, "applied");

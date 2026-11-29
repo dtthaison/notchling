@@ -454,7 +454,11 @@ impl Dispatcher {
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
-        if self.bot_filter.get().is_some_and(|runs| !runs(&instance.bot)) {
+        if self
+            .bot_filter
+            .get()
+            .is_some_and(|runs| !runs(&instance.bot))
+        {
             return Err(Why::NoGrant);
         }
         let grants = self

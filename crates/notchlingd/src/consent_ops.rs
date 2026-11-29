@@ -9,8 +9,8 @@ use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use crate::presence::{Presence, GRACE_MS};
 use notchling_engine::consent::{
-    daemon_only, item, phone_may_allow, spec, Consent, ConsentStore, Opened, Refusal, State, MAX_EXPIRY_MS,
-    MIN_EXPIRY_MS,
+    daemon_only, item, phone_may_allow, spec, Consent, ConsentStore, Opened, Refusal, State,
+    MAX_EXPIRY_MS, MIN_EXPIRY_MS,
 };
 use notchling_engine::inbox::{self, Action, ActionId, OutcomeState, State as ItemState};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};

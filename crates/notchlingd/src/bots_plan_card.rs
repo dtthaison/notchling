@@ -316,9 +316,9 @@ impl Handler for PlanApply {
             .store
             .apply_by(&item.id, event, now, None, &actor)
             .map_err(|_| "That plan can't be approved now.".to_string())?;
-        let _ = self
-            .store
-            .set_latest_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);
+        let _ =
+            self.store
+                .set_latest_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);
         Ok(
             json!({"done": true, "result": {"id": item.id, "state": state.as_text(),
             "shown": state.shown()}}),

@@ -438,7 +438,11 @@ fn only_so_many_protected_paths_are_shown() {
 
 #[test]
 fn bidi_and_invisible_characters_are_stripped_from_lines() {
-    let spec = parse(&with("goal", json!("Show\u{202e} the\u{200b} count\u{feff}"))).unwrap();
+    let spec = parse(&with(
+        "goal",
+        json!("Show\u{202e} the\u{200b} count\u{feff}"),
+    ))
+    .unwrap();
     assert_eq!(spec.goal, "Show the count");
     let spec = parse(&with("doneWhen", json!(["A\u{2066}test\u{e0041} passes"]))).unwrap();
     assert_eq!(spec.done_when, vec!["Atest passes"]);

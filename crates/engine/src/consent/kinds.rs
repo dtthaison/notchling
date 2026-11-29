@@ -336,8 +336,7 @@ pub fn daemon_only(name: &str) -> bool {
 
 pub fn phone_may_allow(kind: &str, change: &serde_json::Value) -> bool {
     kind != PLAN
-        || (change["outside"] != true
-            && change["protected"].as_array().is_some_and(Vec::is_empty))
+        || (change["outside"] != true && change["protected"].as_array().is_some_and(Vec::is_empty))
 }
 
 pub fn spec(name: &str) -> Option<&'static KindSpec> {

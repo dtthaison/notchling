@@ -846,7 +846,8 @@ fn a_report_seen_with_a_stop_does_not_open_a_card() {
 fn a_bot_the_filter_keeps_off_gets_no_run_even_with_a_trigger() {
     let r = rig("bot-off", setup());
     seed(&r, "w-1", State::Queued);
-    r.dispatcher.bind_bot_filter(Arc::new(|bot| bot != "planner"));
+    r.dispatcher
+        .bind_bot_filter(Arc::new(|bot| bot != "planner"));
     assert_eq!(go(&r), 0);
     assert_eq!(r.session.inner.starts().len(), 0);
     assert_eq!(state(&r, "w-1"), State::Queued);
