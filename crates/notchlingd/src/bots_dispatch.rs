@@ -159,7 +159,10 @@ pub struct Dispatcher {
     idle: Condvar,
     pub(crate) generation: AtomicU64,
     session_stop: OnceLock<Arc<dyn SessionStop>>,
+    bot_filter: OnceLock<BotFilter>,
 }
+
+pub type BotFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
     format!("trigger:{trigger}:{fire_at}")
@@ -178,11 +181,16 @@ impl Dispatcher {
             idle: Condvar::new(),
             generation: AtomicU64::new(0),
             session_stop: OnceLock::new(),
+            bot_filter: OnceLock::new(),
         })
     }
 
     pub fn bind_session_stop(&self, stop: Arc<dyn SessionStop>) {
         let _ = self.session_stop.set(stop);
+    }
+
+    pub fn bind_bot_filter(&self, filter: BotFilter) {
+        let _ = self.bot_filter.set(filter);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -446,6 +454,9 @@ impl Dispatcher {
         items: &[String],
         now: i64,
     ) -> Result<(), Why> {
+        if self.bot_filter.get().is_some_and(|runs| !runs(&instance.bot)) {
+            return Err(Why::NoGrant);
+        }
         let grants = self
             .parts
             .store

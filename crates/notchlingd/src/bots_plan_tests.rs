@@ -816,3 +816,38 @@ fn a_long_outage_backs_off_and_never_blocks_the_item() {
     assert!(r.notices.told().is_empty());
     assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 0);
 }
+
+#[test]
+fn a_report_seen_with_a_stop_does_not_open_a_card() {
+    let r = rig("cancel-first", setup());
+    seed(&r, "w-1", State::Queued);
+    let c = ctx(&r);
+    let report = Report {
+        run: c.run.id.clone(),
+        item: "w-1".to_string(),
+        outcome: "pass".to_string(),
+        summary: String::new(),
+        result_sha: None,
+        question: None,
+        choices: None,
+        at: 1,
+    };
+    r.store.put_report(&report, "bot").unwrap();
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let session = opened(1).unwrap();
+    assert!(matches!(
+        r.recipe.wait(&c, "w-1", &session, &cancel),
+        super::Wait::Cancelled
+    ));
+}
+
+#[test]
+fn a_bot_the_filter_keeps_off_gets_no_run_even_with_a_trigger() {
+    let r = rig("bot-off", setup());
+    seed(&r, "w-1", State::Queued);
+    r.dispatcher.bind_bot_filter(Arc::new(|bot| bot != "planner"));
+    assert_eq!(go(&r), 0);
+    assert_eq!(r.session.inner.starts().len(), 0);
+    assert_eq!(state(&r, "w-1"), State::Queued);
+}

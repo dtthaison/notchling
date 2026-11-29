@@ -1,4 +1,5 @@
 use super::zone::{protected, ZoneSet};
+use crate::cluster::text::unseen;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -170,10 +171,13 @@ fn line(value: Option<&Value>, max: usize, required: bool) -> Option<String> {
         Some(Value::String(s)) => s.trim(),
         _ => return None,
     };
-    let ok = !text.chars().any(char::is_control)
-        && text.chars().count() <= max
-        && (!required || !text.is_empty());
-    ok.then(|| text.to_string())
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let shown: String = text.chars().filter(|c| !unseen(*c)).collect();
+    let shown = shown.trim();
+    let ok = shown.chars().count() <= max && (!required || !shown.is_empty());
+    ok.then(|| shown.to_string())
 }
 
 fn lines(value: Option<&Value>, min: usize, max: usize) -> Option<Vec<String>> {
@@ -196,7 +200,7 @@ pub fn clean_path(text: &str) -> Option<String> {
     let ok = (1..=MAX_PATH).contains(&path.chars().count())
         && !path.starts_with('/')
         && !path.contains('\\')
-        && !path.chars().any(char::is_control)
+        && !path.chars().any(unseen)
         && path
             .split('/')
             .all(|c| !c.is_empty() && c != "." && c != "..");

@@ -349,11 +349,11 @@ impl PlanRecipe {
         let deadline = Instant::now() + self.timing.limit;
         loop {
             let alive = self.parts.session.alive(opened);
-            if let Some(report) = self.report_of(ctx, item) {
-                return Wait::Report(report);
-            }
             if cancel.is_cancelled() {
                 return Wait::Cancelled;
+            }
+            if let Some(report) = self.report_of(ctx, item) {
+                return Wait::Report(report);
             }
             if !alive {
                 return Wait::Gone;

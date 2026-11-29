@@ -684,6 +684,8 @@ mod wake_loop_tests;
 #[cfg(test)]
 mod watch_cli_tests;
 #[cfg(test)]
+mod bots_gate_tests;
+#[cfg(test)]
 mod work_acts_retry_tests;
 
 use cli::{Command, ServiceAction};

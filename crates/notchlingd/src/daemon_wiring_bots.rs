@@ -146,6 +146,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             )))),
             layout.claude_dir.clone(),
         )));
+        dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }
