@@ -1,5 +1,5 @@
 use super::plan_reader::{
-    allow_rules, fence_tools, flag_names, settings_json, start_args, Grant, ReaderStart,
+    fence_tools, flag_names, settings_json, start_args, Grant, ReaderStart,
     NEVER_TOOLS,
 };
 use super::templates;
@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 const FIXTURE: &str = include_str!("../../tests/fixtures/bots/plan-reader.json");
 const FLAGS: &str = include_str!("../../tests/fixtures/bots/claude-flags.txt");
-const HOOK: &str = "/Applications/Notchling.app/Contents/MacOS/notchling hook";
+const HOOK: &str = "/Applications/Notchling.app/Contents/MacOS/notchling hook --bot-run run-1";
 
 fn planner() -> Grant<'static> {
     let bot = templates::planner();
@@ -32,7 +32,7 @@ fn the_arguments_and_settings_match_the_fixture() {
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
     let args = start_args(&start(), &planner());
     assert_eq!(json!(args), fixture["args"]);
-    assert_eq!(settings_json(&planner(), HOOK), fixture["settings"]);
+    assert_eq!(settings_json(HOOK), fixture["settings"]);
 }
 
 #[test]
@@ -100,16 +100,11 @@ fn no_flag_loosens_the_reader() {
 fn the_grant_decides_the_tools_and_rules() {
     let grant = planner();
     assert_eq!(fence_tools(&grant), ["Read", "Grep", "Glob", "Bash"]);
-    let rules = allow_rules(&grant);
-    assert!(rules.contains(&"Bash(rg:*)".to_string()));
-    assert!(rules.contains(&"Bash(git log:*)".to_string()));
-    assert!(!rules.iter().any(|r| r == "Bash"));
     let read_only = Grant {
         tools: &["Read"],
         commands: &[],
     };
     assert_eq!(fence_tools(&read_only), ["Read"]);
-    assert_eq!(allow_rules(&read_only), ["Read"]);
 }
 
 #[test]
@@ -119,8 +114,8 @@ fn a_tool_outside_the_reader_set_is_never_carried() {
         commands: &[],
     };
     assert_eq!(fence_tools(&wide), ["Read"]);
-    let settings = settings_json(&wide, HOOK);
-    assert_eq!(settings["permissions"]["allow"], json!(["Read"]));
+    let settings = settings_json(HOOK);
+    assert!(settings["permissions"].get("allow").is_none());
     for tool in NEVER_TOOLS {
         assert!(settings["permissions"]["deny"]
             .as_array()
@@ -137,4 +132,23 @@ fn the_planner_template_grants_the_reader_set_only() {
     }
     assert!(bot.commands.contains(&"git log"));
     assert!(bot.commands.contains(&"rg"));
+}
+
+#[test]
+fn the_settings_grant_nothing_and_keep_the_hooks_on() {
+    let settings = settings_json(HOOK);
+    assert!(settings["permissions"].get("allow").is_none());
+    assert_eq!(settings["permissions"]["defaultMode"], "dontAsk");
+    assert_eq!(settings["disableAllHooks"], false);
+    assert_eq!(
+        settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        HOOK
+    );
+}
+
+#[test]
+fn only_the_project_settings_are_loaded() {
+    let args = start_args(&start(), &planner());
+    let at = args.iter().position(|a| a == "--setting-sources").unwrap();
+    assert_eq!(args[at + 1], "project");
 }
