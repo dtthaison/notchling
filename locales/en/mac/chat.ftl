@@ -296,6 +296,8 @@ chat-messages-wait = { $count ->
 }
 # The status lines under a message Notchling keeps until the session takes it.
 chat-outbox-queued = Queued
+chat-codex-open-elsewhere = This session is open in another { -brand-codex } app.
+chat-codex-turn-not-started = { -brand-codex } didn't start the turn.
 chat-outbox-retry = Couldn't reach the session, trying again
 # The session said it can't wake, because its conversation is open in another terminal or in Claude Desktop. Claude Code only lets one place hold a conversation. The message stays here and goes in once it is closed there.
 chat-outbox-wake-elsewhere = Open somewhere else, so it can't wake. Close it there, trying again

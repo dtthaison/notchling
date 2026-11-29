@@ -406,7 +406,9 @@ impl SessionSource {
 
     pub fn outbox_bubbles(&self, agent: &Agent, conversation: &Conversation) -> Vec<Bubble> {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.outbox.bubbles_for_in(agent, conversation)
+        state
+            .outbox
+            .bubbles_for_in_at(agent, conversation, now_ms())
     }
 
     pub fn ask_rows(&self, agent: &Agent) -> Vec<asks::AskRow> {

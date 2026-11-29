@@ -22,6 +22,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const T0: i64 = 1_794_697_060_000;
+const THREAD_STARTED: &str =
+    r#"{"type":"thread.started","thread_id":"019a5c3e-aaaa-7bbb-8ccc-000000000001"}"#;
+const TURN_STARTED: &str = r#"{"type":"turn.started"}"#;
 const DONE: &str = r#"{"type":"turn.completed","usage":{}}"#;
 
 struct Bench {
@@ -166,7 +169,7 @@ impl CodexBench {
 fn busy_codex_waits_turn_then_starts() {
     let c = codex("busy");
     c.running_turn();
-    c.s.spawner.push(FakeRun::ok(&[DONE]));
+    c.s.spawner.push(FakeRun::ok(&[TURN_STARTED, DONE]));
     let row = c.b.send(&c.id, "hi there");
     let mut p = c.b.postmen.postman(&row.session);
     assert_eq!(p.pass(c.b.at(T0)), Next::At(T0 + 1_000));
@@ -212,9 +215,72 @@ fn codex_spawn_error_retries_with_error_on_row() {
 }
 
 #[test]
+fn codex_exit_before_turn_started_retries_with_error_on_row() {
+    let c = codex("early-exit");
+    c.s.spawner.push(
+        FakeRun::ok(&[THREAD_STARTED])
+            .stderr("Error: thread is open in another process")
+            .exiting(1),
+    );
+    let row = c.b.send(&c.id, "hi");
+    c.b.postmen.postman(&row.session).pass(c.b.at(T0));
+    c.s.idle();
+    assert_eq!(c.b.state(&row.id), Some((State::Waiting, Some(Why::Retry))));
+    assert!(c
+        .b
+        .outbox
+        .note(&row.id)
+        .unwrap()
+        .contains("another process"));
+    assert!(c.b.removed().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn codex_refuses_an_externally_locked_thread() {
+    let c = codex("writer-lock");
+    let file = lock_codex_thread(&c);
+    let result = c.s.call(ops::CODEX_SEND, json!({"id": c.id, "text": "hi"}));
+    assert!(c.s.spawner.specs().is_empty());
+    let error = result.unwrap_err();
+    assert!(error.message.contains("open in another Codex app"));
+    assert!(c.b.outbox.store().list(None).unwrap().is_empty());
+    file.unlock().unwrap();
+    c.b.send(&c.id, "hi");
+}
+
+#[cfg(unix)]
+fn lock_codex_thread(c: &CodexBench) -> std::fs::File {
+    let dir = c.s.dir.0.join("home/codex/thread-writer-locks");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::File::create(dir.join(format!("{CODEX_SESSION}.lock"))).unwrap();
+    file.try_lock().unwrap();
+    file
+}
+
+#[cfg(unix)]
+#[test]
+fn codex_reply_queued_before_external_lock_waits_without_spawning() {
+    let c = codex("writer-lock-after-queue");
+    c.s.spawner.push(FakeRun::ok(&[TURN_STARTED, DONE]));
+    let row = c.b.send(&c.id, "hi");
+    let file = lock_codex_thread(&c);
+    let mut postman = c.b.postmen.postman(&row.session);
+    postman.pass(c.b.at(T0));
+    assert_eq!(c.b.state(&row.id), Some((State::Waiting, Some(Why::Turn))));
+    assert_eq!(c.b.row(&row.id).unwrap().tries, 0);
+    assert!(c.s.spawner.specs().is_empty());
+    file.unlock().unwrap();
+    postman.pass(c.b.at(T0 + 1_000));
+    assert!(c.b.row(&row.id).is_none());
+    assert_eq!(c.s.spawner.specs().len(), 1);
+    c.s.idle();
+}
+
+#[test]
 fn runner_started_is_sent_without_transcript_codex() {
     let c = codex("sent");
-    c.s.spawner.push(FakeRun::ok(&[DONE]));
+    c.s.spawner.push(FakeRun::ok(&[TURN_STARTED, DONE]));
     let row = c.b.send(&c.id, "go");
     c.b.postmen.postman(&row.session).pass(c.b.at(T0));
     assert_eq!(c.b.row(&row.id), None);
@@ -239,7 +305,7 @@ fn codex_options_are_checked_again_at_delivery() {
 #[test]
 fn codex_options_reach_the_turn() {
     let c = codex("pick");
-    c.s.spawner.push(FakeRun::ok(&[DONE]));
+    c.s.spawner.push(FakeRun::ok(&[TURN_STARTED, DONE]));
     let row = c.b.send_with(&c.id, "hi", Some(json!({"model": "gpt-6"})));
     c.b.postmen.postman(&row.session).pass(c.b.at(T0));
     c.s.idle();

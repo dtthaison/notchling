@@ -22,7 +22,9 @@ use crate::acting::{Acting, Control, Request};
 use crate::actions::SendFailure;
 use crate::chat::claude_picker::{self, Hint, Kind};
 use crate::chat::data::{Session, Tool};
-use crate::chat::outbox::{deliver, drop_covered, forget, hidden_queued, unbubbled, Bubble};
+use crate::chat::outbox::{
+    deliver, drop_covered, forget, hidden_by_bubbles, hidden_queued, unbubbled_entries, Bubble,
+};
 use crate::chat::outgoing::Outgoing;
 use crate::chat::prompts::is_dialog;
 use crate::chat::remote::BringBack;
@@ -205,20 +207,20 @@ impl ChatTools {
 }
 
 impl ChatView {
-    pub(super) fn outgoing_texts(&self) -> Vec<String> {
+    pub(super) fn outgoing_entries(&self, bubbles: &[Bubble]) -> Vec<(String, Option<String>)> {
         let now = now_ms();
-        let texts: Vec<String> = self
+        let entries: Vec<(String, Option<String>)> = self
             .selected
             .as_deref()
             .and_then(|row| self.tools.outgoing.get(row))
             .map(|list| {
                 list.iter()
                     .filter(|o| o.keep(&self.conversation, now))
-                    .map(|o| o.text.clone())
+                    .map(|o| (o.text.clone(), o.boxed.clone()))
                     .collect()
             })
             .unwrap_or_default();
-        unbubbled(texts, &self.outbox_bubbles())
+        unbubbled_entries(entries, bubbles)
     }
 
     pub(super) fn tail_rows_for(&self, shown: &Conversation) -> Vec<Row> {
@@ -234,18 +236,42 @@ impl ChatView {
         let outboxed = self
             .selected_session()
             .is_some_and(|s| !is_draft(&s.agent.id));
-        let queue: &[String] = if self.outbox_preview.is_some() {
-            &[]
+        let bubbles = self.outbox_bubbles();
+        let queue: Vec<String> = if self.outbox_preview.is_some() {
+            Vec::new()
         } else {
-            &shown.queued
+            let folded = hidden_by_bubbles(&shown.queued, &bubbles);
+            shown
+                .queued
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| !folded.contains(at))
+                .map(|(_, text)| text.clone())
+                .collect()
         };
-        let mut tail = tail_rows(
-            queue,
-            hidden,
-            &self.outbox_bubbles(),
-            &self.outgoing_texts(),
-            outboxed,
-        );
+        let hidden = hidden.and_then(|at| {
+            let folded = hidden_by_bubbles(&shown.queued, &bubbles);
+            let before = folded.iter().filter(|f| **f < at).count();
+            (!folded.contains(&at)).then_some(at - before)
+        });
+        let entries = self.outgoing_entries(&bubbles);
+        let texts: Vec<String> = entries.iter().map(|(text, _)| text.clone()).collect();
+        let mut tail = tail_rows(&queue, hidden, &bubbles, &texts, outboxed);
+        if outboxed {
+            let first = tail.len().saturating_sub(entries.len());
+            for (row, (_, id)) in tail[first..].iter_mut().zip(&entries) {
+                if let (
+                    Row::User {
+                        outbox: Some(bubble),
+                        ..
+                    },
+                    Some(id),
+                ) = (row, id)
+                {
+                    bubble.id = id.clone();
+                }
+            }
+        }
         if let Some(live) = self.shell_live_row(shown) {
             tail.insert(0, live);
         }
