@@ -12,7 +12,7 @@ use notchling_engine::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
 use notchling_engine::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
 use notchling_engine::bots::zone::ZoneSet;
 use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
-use notchling_engine::github::{GitHub, Page, Repo};
+use notchling_engine::github::{Error, GitHub, Page, Repo};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -536,6 +536,7 @@ impl Recipe for PlanRecipe {
         ) {
             Preflight::Ready(checked) => checked,
             Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),
+            Preflight::Failed(error) if offline(&error) => return RecipeOutcome::Offline,
             Preflight::Failed(_) => return self.failed(&ctx, &item),
         };
         let by = Actor::by(&ctx.instance.bot);
@@ -598,6 +599,13 @@ impl Recipe for PlanRecipe {
             Wait::Gone | Wait::Timeout => self.failed(&ctx, &item),
         }
     }
+}
+
+fn offline(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Timeout | Error::Unavailable(_) | Error::Server(_) | Error::RateLimited(_)
+    )
 }
 
 #[cfg(test)]

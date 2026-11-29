@@ -17,7 +17,7 @@ use notchling_engine::bots::{
     Ask, BotStore, Follow, Grant, Instance, Level, Resume, Run, State, TemplateRef, Trigger,
     TriggerKind, WorkItem,
 };
-use notchling_engine::github::{FakeGitHub, GitHub};
+use notchling_engine::github::{Error, FakeGitHub, GitHub};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -175,6 +175,7 @@ struct Setup {
     edited: bool,
     script: Vec<Step>,
     timing: PlanTiming,
+    outage: Vec<Error>,
 }
 
 fn setup() -> Setup {
@@ -183,6 +184,7 @@ fn setup() -> Setup {
         labeler: OWNER,
         edited: false,
         script: Vec::new(),
+        outage: Vec::new(),
         timing: PlanTiming {
             limit: Duration::from_millis(400),
             poll: Duration::from_millis(5),
@@ -192,6 +194,9 @@ fn setup() -> Setup {
 
 fn serve(gh: &FakeGitHub, s: &Setup) {
     let t = gh.transport();
+    for error in &s.outage {
+        t.fail("repos/dtthaison/r/issues/5", error.clone());
+    }
     t.ok(
         "repos/dtthaison/r/issues/5",
         &json!({"number": 5, "state": "open", "updated_at": T3,
@@ -764,4 +769,50 @@ fn an_issue_labeled_again_after_its_item_was_closed_is_queued_again() {
     let queue = PlanQueue::new(r.gh.clone());
     assert_eq!(queue.run(ctx(&r), CancelToken::new()), RecipeOutcome::Pass);
     assert_eq!(r.store.list_items(Some("p"), None).unwrap().len(), 2);
+}
+
+#[test]
+fn a_github_outage_ends_the_run_offline_and_holds_the_trigger() {
+    let r = rig(
+        "offline",
+        Setup {
+            outage: vec![Error::Timeout],
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    assert_eq!(state(&r, "w-1"), State::Queued);
+    assert!(r.notices.told().is_empty());
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
+    assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 0);
+    assert_eq!(r.dispatcher.holds(), 1);
+    assert_eq!(go(&r), 0);
+    assert_eq!(r.session.inner.starts().len(), 0);
+    r.clock.advance(61_000);
+    assert_eq!(r.dispatcher.tick().resumed, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    assert_eq!(r.session.inner.starts().len(), 1);
+    assert_eq!(r.dispatcher.holds(), 0);
+}
+
+#[test]
+fn a_long_outage_backs_off_and_never_blocks_the_item() {
+    let r = rig(
+        "offline-long",
+        Setup {
+            outage: (0..9).map(|_| Error::Unavailable("gh")).collect(),
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    for _ in 0..8 {
+        r.clock.advance(31 * 60_000);
+        assert_eq!(r.dispatcher.tick().resumed, 1);
+        assert!(r.dispatcher.wait_idle(WAIT));
+    }
+    assert_eq!(state(&r, "w-1"), State::Queued);
+    assert!(r.notices.told().is_empty());
+    assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 0);
 }

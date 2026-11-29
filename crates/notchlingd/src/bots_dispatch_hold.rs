@@ -40,6 +40,7 @@ impl Dispatcher {
             RecipeOutcome::Issues => Outcome::Issues,
             RecipeOutcome::Blocked => Outcome::Blocked,
             RecipeOutcome::Failed => Outcome::Failed,
+            RecipeOutcome::Offline => Outcome::Offline,
             RecipeOutcome::LimitHit { .. } => Outcome::Parked,
         };
         let _ = self.parts.store.end_run(run_id, now, ended);
@@ -53,7 +54,11 @@ impl Dispatcher {
                     Some(run_id),
                 );
             }
-            self.park(&live, items.clone(), (run_id, lineage), resets_at);
+            self.park(&live, items.clone(), (run_id, lineage.clone()), resets_at);
+        }
+        if outcome == RecipeOutcome::Offline {
+            let items = live.held.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            self.back_off(&live, items, (run_id, lineage), now);
         }
         self.release_items(run_id, &live);
         let step = match outcome {
@@ -62,6 +67,28 @@ impl Dispatcher {
             _ => BotStep::Ended,
         };
         self.log(step, None, 1, Some(run_id));
+    }
+
+    fn back_off(
+        &self,
+        live: &Live,
+        items: Vec<String>,
+        (run_id, lineage): (&str, Option<(String, u32)>),
+        now: i64,
+    ) {
+        let (origin, cycle) = lineage.unwrap_or_else(|| (run_id.to_string(), 0));
+        let wait = (OFFLINE_BASE_MS << cycle.min(OFFLINE_DOUBLINGS)).min(OFFLINE_CAP_MS);
+        self.lock().holds.insert(
+            live.trigger.id.clone(),
+            Hold {
+                instance: live.instance.clone(),
+                trigger: live.trigger.clone(),
+                items,
+                release_at: now + wait,
+                origin,
+                cycle,
+            },
+        );
     }
 
     pub(super) fn park(

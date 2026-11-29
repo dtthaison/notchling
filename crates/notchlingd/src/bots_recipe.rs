@@ -14,6 +14,7 @@ pub enum RecipeOutcome {
     Blocked,
     LimitHit { resets_at: i64 },
     Failed,
+    Offline,
 }
 
 #[derive(Clone)]
