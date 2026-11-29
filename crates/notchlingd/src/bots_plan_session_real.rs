@@ -217,8 +217,9 @@ fn check_project_settings(root: &Path) -> Result<(), PlanError> {
             _ => return Err(unreadable()),
         }
         let bytes = std::fs::read(path).map_err(|_| unreadable())?;
-        let settings: serde_json::Map<String, Value> =
-            serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
+        let settings = notchling_engine::sessions::jobs::parse_object(&bytes)
+            .and_then(|v| v.as_object().cloned())
+            .ok_or_else(unreadable)?;
         let setting = if settings
             .get("permissions")
             .and_then(|p| p.get("allow"))
