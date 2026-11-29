@@ -37,26 +37,43 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "bot trigger remove <id> [--json] [--socket <path>]").parse_only(APPS),
         ex(GENERAL, "bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]")
             .parse_only(APPS),
-        ex(GENERAL, "work list [--project <project>] [--state <state>] [--json] [--socket <path>]")
+        ex(GENERAL, "work list|mine [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]")
+            .sub("list|mine", "list")
             .sub("[--project <project>]", "")
-            .sub("[--state <state>]", ""),
-        ex(GENERAL, "work show <id> [--json] [--socket <path>]").parse_only(STATE),
-        ex(GENERAL, "work propose --project <project> --title <text> --kind <kind> --dedupe <key> [--parent <id>] [--why <text>] [--json] [--socket <path>]")
+            .sub("[--state <state>]", "")
+            .sub("[--parent <id>]", "")
+            .sub("[--limit <n>]", "--limit 5")
+            .sub("[--before <cursor>]", ""),
+        ex(GENERAL, "work show <id> [--after <n>] [--limit <n>] [--json] [--socket <path>]").parse_only(STATE),
+        ex(GENERAL, "work propose --project <project> --title <text> --kind bug|feature|docs|chore --key <text> [--why <text>] [--where <path,path>] [--link <type:ref>] [--subject <type:ref>] [--parent <id>] [--json] [--socket <path>]")
             .parse_only(STATE),
         ex(GENERAL, "work task add <id> <title> [--json]").parse_only(STATE),
-        ex(GENERAL, "work task update <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]")
+        ex(GENERAL, "work task update|set <id> <task> [--status <status>] [--title <text>] [--json] [--socket <path>]")
             .parse_only(STATE),
         ex(GENERAL, "work note <id> <text> [--json] [--socket <path>]").parse_only(STATE),
-        ex(GENERAL, "work report <id> pass|issues|blocked [--summary <text>] [--json] [--socket <path>]")
+        ex(GENERAL, "work report <id> pass|issues|blocked [--summary <text>] [--result <path>|-] [--question <text>] [--choices <a,b>] [--json] [--socket <path>]")
             .parse_only(STATE),
-        ex(GENERAL, "work approve <id> [--json] [--socket <path>]").parse_only(APPS),
-        ex(GENERAL, "work reject <id> [--json] [--socket <path>]").parse_only(APPS),
+        ex(GENERAL, "work approve <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]").parse_only(APPS),
+        ex(GENERAL, "work reject <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]").parse_only(APPS),
         ex(GENERAL, "work park <id> [--until <ms>] [--json] [--socket <path>]").parse_only(APPS),
         ex(GENERAL, "work stop <id> [--json] [--socket <path>]").parse_only(APPS),
-        ex(GENERAL, "work retry <id> [--json] [--socket <path>]").parse_only(APPS),
-        ex(GENERAL, "work priority <id> high|normal|low [--json] [--socket <path>]")
+        ex(GENERAL, "work retry <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]").parse_only(APPS),
+        ex(GENERAL, "work priority <id> high|normal|low [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
             .parse_only(APPS),
-        ex(GENERAL, "work steer <id> <text> [--json] [--socket <path>]").parse_only(APPS),
+        ex(GENERAL, "work steer|answer <id> <text> --key <text> [--for next|<bot>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--retry-of <id>] [--dry-run] [--json]").parse_only(APPS),
+        ex(GENERAL, "work output add <item> <path> --kind <kind> [--json] [--socket <path>]").parse_only(STATE),
+        ex(GENERAL, "work outputs <item> [--kind <kind>[,<kind>]] [--run <run>] [--limit <n>] [--before <id>] [--json] [--socket <path>]")
+            .parse_only(STATE),
+        ex(GENERAL, "outputs [--project <project>] [--bot <bot>] [--kind <kind>[,<kind>]] [--pinned true|false] [--limit <n>] [--before <id>] [--json] [--socket <path>]")
+            .sub("[--project <project>]", "")
+            .sub("[--bot <bot>]", "")
+            .sub("[--kind <kind>[,<kind>]]", "")
+            .sub("[--pinned true|false]", "")
+            .sub("[--limit <n>]", "--limit 5")
+            .sub("[--before <id>]", ""),
+        ex(GENERAL, "output <id> [--save <absolute path>] [--max-bytes <n>] [--json] [--socket <path>]").parse_only(STATE),
+        ex(GENERAL, "output pin <id> [--json] [--socket <path>]").parse_only(STATE),
+        ex(GENERAL, "output remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]").parse_only(APPS),
         ex(GENERAL, "project list [--json] [--socket <path>]"),
         ex(GENERAL, "project show <project> [--json] [--socket <path>]").parse_only(STATE),
         ex(GENERAL, "project set <project> [--priority high|normal|low] [--level <level>] [--paused true|false] [--repo owner/name] [--root <path>] [--json] [--socket <path>]")
