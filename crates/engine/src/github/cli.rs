@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const GH_NOT_FOUND: &str = "gh not found";
+pub const GH_SIGNED_OUT: &str = "gh signed out";
+const GH_AUTH_EXIT: i32 = 4;
 pub const API_VERSION: &str = "2022-11-28";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -105,7 +107,11 @@ impl Transport for GhTransport {
             REFUSED => return Err(Error::Unavailable("gh refused")),
             _ => {}
         }
-        parse_gh_output(&result.out).ok_or(Error::Unavailable("no reply from gh"))
+        parse_gh_output(&result.out).ok_or(Error::Unavailable(if result.code == GH_AUTH_EXIT {
+            GH_SIGNED_OUT
+        } else {
+            "no reply from gh"
+        }))
     }
 }
 

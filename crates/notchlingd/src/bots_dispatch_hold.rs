@@ -131,6 +131,46 @@ impl Dispatcher {
         }
     }
 
+    pub(super) fn notice_grants(&self, instance: &Instance, now: i64) {
+        let Ok(grants) = self
+            .parts
+            .store
+            .live_grants(&instance.bot, &instance.project, now)
+        else {
+            return;
+        };
+        for grant in grants {
+            let today = grant.expires_at.div_euclid(DAY_MS) == now.div_euclid(DAY_MS);
+            if !today && grant.expires_at - now > GRANT_WARN_MS {
+                continue;
+            }
+            let key = |today: bool| {
+                (
+                    instance.bot.clone(),
+                    instance.project.clone(),
+                    grant.card_id.clone(),
+                    today,
+                )
+            };
+            let fresh = {
+                let mut inner = self.lock();
+                if today {
+                    inner.granted.insert(key(false));
+                }
+                inner.granted.insert(key(today))
+            };
+            if fresh {
+                self.parts.notices.grant_ending(
+                    &instance.bot,
+                    &instance.project,
+                    &grant.card_id,
+                    today,
+                );
+                self.log(BotStep::Noticed, None, 1, None);
+            }
+        }
+    }
+
     pub(super) fn is_paused(&self, instance: &Instance) -> bool {
         self.parts
             .store

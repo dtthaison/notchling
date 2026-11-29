@@ -70,12 +70,24 @@ impl BotsOps {
 
     pub(crate) fn list(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let project = text_of(args, "project");
+        let now = self.now();
         let bots: Vec<Value> = self
             .instances_for(caller, project)?
             .iter()
             .map(|i| {
                 let paused = self.store.paused(&i.bot, &i.project).unwrap_or(false);
-                crate::bots_ops::instance_json(i, paused)
+                let mut out = crate::bots_ops::instance_json(i, paused);
+                let ends = self
+                    .store
+                    .live_grants(&i.bot, &i.project, now)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|g| g.expires_at)
+                    .max();
+                if let Some(ends) = ends {
+                    out["grantEnds"] = json!(ends);
+                }
+                out
             })
             .collect();
         Ok(json!({"bots": bots, "on": self.switch.is_on()}))

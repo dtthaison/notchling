@@ -51,7 +51,9 @@ pub trait Reviewer: Send + Sync {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Setup {
     NoGh,
+    NoAuth,
     NoPick,
+    NoRepo,
 }
 
 pub trait SetupNotices: Send + Sync {

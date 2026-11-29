@@ -58,6 +58,9 @@ bots-board-level-watch = Watch
 # How active a bot is: it does nothing.
 bots-board-level-off = Off
 
+# What a bot row says about the end of its permission. $date is the day it ends, such as Dec 12.
+bots-board-grant-ends = Ends { $date }
+
 ## Runs
 
 # Heading of a project's last runs.

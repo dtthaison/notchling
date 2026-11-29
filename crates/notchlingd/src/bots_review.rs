@@ -10,7 +10,9 @@ use notchling_engine::bots::review::{
 use notchling_engine::bots::review_state::{Poll, ReviewRow};
 use notchling_engine::bots::templates::HEADS_RECIPE;
 use notchling_engine::bots::Instance;
-use notchling_engine::github::{Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND};
+use notchling_engine::github::{
+    Error, Etag, GitHub, Page, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -352,10 +354,15 @@ impl Recipe for ReviewHeads {
 
     fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
         let project = ctx.instance.project.clone();
-        let Ok(Some(mapped)) = ctx.store.project_repo(&project) else {
+        let Ok(mapped) = ctx.store.project_repo(&project) else {
+            return RecipeOutcome::Blocked;
+        };
+        let Some(mapped) = mapped else {
+            self.missing(Setup::NoRepo, ctx.clock.now_ms());
             return RecipeOutcome::Blocked;
         };
         let Ok(repo) = Repo::parse(&mapped.repo) else {
+            self.missing(Setup::NoRepo, ctx.clock.now_ms());
             return RecipeOutcome::Blocked;
         };
         if !self.reviewer.ready() {
@@ -371,6 +378,10 @@ impl Recipe for ReviewHeads {
             Ok(page) => page,
             Err(Error::Unavailable(GH_NOT_FOUND)) => {
                 self.missing(Setup::NoGh, ctx.clock.now_ms());
+                return RecipeOutcome::Blocked;
+            }
+            Err(Error::Unavailable(GH_SIGNED_OUT)) => {
+                self.missing(Setup::NoAuth, ctx.clock.now_ms());
                 return RecipeOutcome::Blocked;
             }
             Err(_) => return RecipeOutcome::Failed,
@@ -406,12 +417,7 @@ impl Recipe for ReviewHeads {
         };
         let mut ordered: Vec<&Pull> = fresh.iter().collect();
         ordered.sort_by_key(|p| {
-            self.tried(&(
-                project.clone(),
-                repo.full(),
-                p.number,
-                p.head_sha.clone(),
-            ))
+            self.tried(&(project.clone(), repo.full(), p.number, p.head_sha.clone()))
         });
         for pull in ordered.into_iter().take(MAX_PER_RUN) {
             if cancel.is_cancelled() {

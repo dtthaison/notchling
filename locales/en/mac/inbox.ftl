@@ -140,6 +140,20 @@ inbox-bots-tool-other = A tool
 inbox-bots-no-gh-title = Maintainer bots cannot find the gh tool of GitHub
 # The line under that title: what to do and what happens next.
 inbox-bots-no-gh-detail = Install gh and sign in with it. Reviews start again by themselves.
+# Title of an Inbox notice: gh, the GitHub tool, is not signed in, so the maintainer bots cannot read pull requests.
+inbox-bots-no-auth-title = Maintainer bots cannot sign in to GitHub
+# The line under that title: what to do and what happens next.
+inbox-bots-no-auth-detail = Sign in with gh by running gh auth login. Reviews start again by themselves.
+# Title of an Inbox notice: a project of the maintainer bots has no GitHub repository, so its reviews cannot start.
+inbox-bots-no-repo-title = A maintainer bot has a project with no GitHub repository
+# The line under that title: what to do. Set Repository is the button on the Bots board.
+inbox-bots-no-repo-detail = Open Bots and choose Set Repository on the project. Reviews start again by themselves.
+# Title of an Inbox notice: the permission of a maintainer bot ends in two days.
+inbox-bots-grant-soon-title = The permission of a maintainer bot ends in two days
+# Title of an Inbox notice: the permission of a maintainer bot ends today.
+inbox-bots-grant-today-title = The permission of a maintainer bot ends today
+# The line under those titles: what happens and what to do. $bot is the bot and $project is the project.
+inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. Install the bot again to renew it.
 # Title of an Inbox notice: no Antigravity model is chosen for the review role, so the Reviewer cannot run.
 inbox-bots-no-pick-title = Maintainer bots have no Antigravity model to review with
 # The line under that title: what to do.

@@ -25,6 +25,7 @@ pub const BEAT_EVERY_MS: i64 = 60_000;
 pub const JITTER_LOW_MS: i64 = 60_000;
 pub const JITTER_HIGH_MS: i64 = 600_000;
 const DAY_MS: i64 = 86_400_000;
+const GRANT_WARN_MS: i64 = 2 * DAY_MS;
 const MACHINE: &str = "local";
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
@@ -110,6 +111,7 @@ struct Inner {
     noticed: HashSet<(String, i64)>,
     unreadable: HashSet<(String, i64)>,
     lineage: HashMap<String, (String, u32)>,
+    granted: HashSet<(String, String, String, bool)>,
     workers: Vec<JoinHandle<()>>,
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
@@ -247,6 +249,7 @@ impl Dispatcher {
             Ok(instances) => {
                 let mut ready = Vec::new();
                 for instance in instances.iter().filter(|i| i.level != Level::Off) {
+                    self.notice_grants(instance, now);
                     match self.parts.store.paused(&instance.bot, &instance.project) {
                         Ok(false) => self.visit(instance, now, &mut ready, &mut report),
                         Ok(true) => {}

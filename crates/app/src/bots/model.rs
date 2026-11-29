@@ -24,6 +24,7 @@ pub struct BotRow {
     pub bot: String,
     pub level: String,
     pub paused: bool,
+    pub ends_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +120,7 @@ fn card_of(raw: &Raw, name: String) -> ProjectCard {
                 bot: text(b, "bot")?,
                 level: text(b, "level").unwrap_or_default(),
                 paused: b.get("paused").and_then(Value::as_bool) == Some(true),
+                ends_ms: b.get("grantEnds").and_then(Value::as_i64),
             })
         })
         .collect();
@@ -236,6 +238,23 @@ pub fn level_word(level: &str) -> String {
         "off" => t::bots::board_level_off().to_owned(),
         other => other.to_owned(),
     }
+}
+
+pub fn grant_line_in(ends_ms: i64, now_ms: i64, offset: i64) -> String {
+    t::bots::board_grant_ends(&crate::chat::message_meta::date_text(
+        now_ms as f64 / 1000.0,
+        ends_ms as f64 / 1000.0,
+        offset,
+    ))
+}
+
+pub fn grant_line(ends_ms: i64, now_ms: i64) -> String {
+    let at = ends_ms as f64 / 1000.0;
+    grant_line_in(
+        ends_ms,
+        now_ms,
+        notchling_engine::pages::clock::local_offset_secs(at),
+    )
 }
 
 pub fn run_line(run: &RunRow, now_ms: i64) -> String {

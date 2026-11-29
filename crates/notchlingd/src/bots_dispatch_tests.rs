@@ -53,9 +53,17 @@ impl LimitsGate for Limits {
 }
 
 #[derive(Default)]
-struct Told(Mutex<Vec<(String, i64, usize)>>, Mutex<Vec<(String, i64)>>);
+struct Told(
+    Mutex<Vec<(String, i64, usize)>>,
+    Mutex<Vec<(String, i64)>>,
+    Mutex<Vec<(String, String, bool)>>,
+);
 
 impl Told {
+    fn grants(&self) -> Vec<(String, String, bool)> {
+        self.2.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     fn unreadable(&self) -> usize {
         self.1.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
@@ -71,6 +79,14 @@ impl Notices for Told {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push((tool.to_string(), day));
+    }
+
+    fn grant_ending(&self, bot: &str, project: &str, _card: &str, today: bool) {
+        self.2.lock().unwrap_or_else(|e| e.into_inner()).push((
+            bot.to_string(),
+            project.to_string(),
+            today,
+        ));
     }
 
     fn limit_reached(&self, tool: &str, _day: i64, resets_at: i64, parked: usize) {
@@ -562,6 +578,35 @@ fn a_wall_that_keeps_coming_back_gives_one_notice_a_day_and_one_run_name() {
     assert_eq!(ids.len(), 3);
     assert_eq!(ids[1].len(), ids[2].len());
     assert_eq!(r.told.count(), 1);
+}
+
+#[test]
+fn a_grant_that_ends_gives_a_notice_two_days_before_and_one_on_the_day() {
+    let r = rig(Recipes::new());
+    set_up(&r, &[]);
+    let ends = 10 * HOUR + 3 * 24 * HOUR;
+    let mut short = grant("p");
+    short.expires_at = ends;
+    r.store.upsert_grant(&short).expect("grant");
+    r.dispatcher.tick();
+    assert!(r.told.grants().is_empty());
+    r.clock.set(ends - 2 * 24 * HOUR + 1);
+    r.dispatcher.tick();
+    r.dispatcher.tick();
+    assert_eq!(
+        r.told.grants(),
+        vec![("reviewer".to_string(), "p".to_string(), false)]
+    );
+    r.clock.set(ends - HOUR);
+    r.dispatcher.tick();
+    r.dispatcher.tick();
+    assert_eq!(
+        r.told.grants(),
+        vec![
+            ("reviewer".to_string(), "p".to_string(), false),
+            ("reviewer".to_string(), "p".to_string(), true)
+        ]
+    );
 }
 
 #[test]
