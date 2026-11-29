@@ -179,7 +179,12 @@ impl PlanApply {
             .apply_by(&item.id, event, (self.now)(), None, &actor);
     }
 
-    fn make_children(&self, item: &WorkItem, row: &Consent, now: i64) -> Result<(), String> {
+    fn make_children(
+        &self,
+        item: &WorkItem,
+        row: &Consent,
+        now: i64,
+    ) -> Result<Vec<String>, String> {
         let parts = row.change["split"].as_array().cloned().unwrap_or_default();
         let mut made: Vec<String> = Vec::new();
         for part in &parts {
@@ -214,14 +219,22 @@ impl PlanApply {
             };
             match self.store.propose(&proposal) {
                 Ok(Proposed::Created { id, .. }) => made.push(id),
-                Ok(Proposed::Duplicate { .. }) => {}
+                Ok(Proposed::Duplicate { id, .. })
+                    if self.store.get_item(&id).is_ok_and(|child| {
+                        child.is_some_and(|c| c.parent.as_deref() == Some(item.id.as_str()))
+                    }) =>
+                {
+                    if !made.contains(&id) {
+                        made.push(id);
+                    }
+                }
                 _ => {
                     self.close_children(&made, now);
                     return Err("The parts can't all be made now.".to_string());
                 }
             }
         }
-        Ok(())
+        Ok(made)
     }
 
     fn close_children(&self, made: &[String], now: i64) {
@@ -304,18 +317,21 @@ impl Handler for PlanApply {
         let now = (self.now)();
         let actor = Self::actor(row, by.map_or("app", |a| a.name()), device);
         let parts = row.change["split"].as_array().map_or(0, Vec::len) >= 2;
-        let event = if parts {
-            ItemEvent::SplitApproved
+        let (event, made) = if parts {
+            (
+                ItemEvent::SplitApproved,
+                self.make_children(&item, row, now)?,
+            )
         } else {
-            ItemEvent::PlanApproved
+            (ItemEvent::PlanApproved, Vec::new())
         };
-        if parts {
-            self.make_children(&item, row, now)?;
-        }
         let state = self
             .store
             .apply_by(&item.id, event, now, None, &actor)
-            .map_err(|_| "That plan can't be approved now.".to_string())?;
+            .map_err(|_| {
+                self.close_children(&made, now);
+                "That plan can't be approved now.".to_string()
+            })?;
         let _ =
             self.store
                 .set_latest_item_outputs_trust(&item.id, &["spec", "report"], Trust::Owner);

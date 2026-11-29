@@ -323,6 +323,79 @@ fn approve_of_a_split_makes_proposed_children_and_the_parent_split() {
     assert_eq!(last_event(&r), ("mac".to_string(), None, Some(card)));
 }
 
+fn split_duplicate(r: &Rig, title: &str, parent: Option<&str>) -> String {
+    let Proposed::Created { id, .. } = r
+        .store
+        .propose(&Proposal {
+            project: "p",
+            organization: "personal",
+            kind: "bug",
+            title,
+            why: None,
+            paths: &["crates/a.rs".to_string()],
+            links: &[],
+            subject: None,
+            parent,
+            by: "code",
+            origin: "split",
+            run: None,
+            bot: None,
+            session: None,
+            unverified: false,
+            now: 1_000_000,
+        })
+        .unwrap()
+    else {
+        panic!("expected a new proposal");
+    };
+    id
+}
+
+#[test]
+fn rereview_a_rejected_parent_closes_new_and_matching_split_children() {
+    let r = rig("split-rejected", BODY);
+    let duplicate = split_duplicate(&r, "One", Some(ITEM));
+    let card = open(&r, spec_of(vec![part("One"), part("Two")]));
+    let row = r.consent.get_row(&card).unwrap();
+    let store = r.store.clone();
+    let handler = PlanApply::new(
+        r.store.clone(),
+        Arc::new(FakeGitHub::fake()),
+        Arc::new(move || {
+            store
+                .apply(ITEM, ItemEvent::Closed, 1_000_001, None)
+                .unwrap();
+            1_000_002
+        }),
+    );
+
+    assert!(handler.apply(&row, None, None).is_err());
+    let kids = r.store.children_of(ITEM).unwrap();
+    assert_eq!(kids.len(), 2);
+    assert!(kids.iter().any(|(id, _)| id == &duplicate));
+    for (id, state) in kids {
+        assert_eq!(state, State::Closed);
+        let child = r.store.get_item(&id).unwrap().unwrap();
+        assert_eq!(child.detail.as_deref(), Some("split_failed"));
+    }
+}
+
+#[test]
+fn rereview_an_unrelated_duplicate_cannot_fill_a_split_part() {
+    let r = rig("split-duplicate", BODY);
+    let unrelated = split_duplicate(&r, "Two", None);
+    let card = open(&r, spec_of(vec![part("One"), part("Two")]));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "failed");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    let kids = r.store.children_of(ITEM).unwrap();
+    assert_eq!(kids.len(), 1);
+    assert_eq!(kids[0].1, State::Closed);
+    let unrelated = r.store.get_item(&unrelated).unwrap().unwrap();
+    assert_eq!(unrelated.state, State::Proposed);
+    assert!(unrelated.parent.is_none());
+}
+
 #[test]
 fn edit_saves_the_note_for_the_planner_and_returns_the_item_to_planning() {
     let r = rig("edit", BODY);
