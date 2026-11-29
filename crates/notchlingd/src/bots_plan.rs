@@ -586,6 +586,10 @@ impl Recipe for PlanRecipe {
             Err(_) => return self.failed(&ctx, &item),
         };
         let waited = self.wait(&ctx, &item.id, &opened, &cancel);
+        let limit = match waited {
+            Wait::Gone | Wait::Timeout => self.parts.session.limit_hit(&opened),
+            _ => None,
+        };
         self.parts.session.stop(&opened);
         match waited {
             Wait::Report(report) => self.finish(
@@ -596,7 +600,10 @@ impl Recipe for PlanRecipe {
                 &checked,
             ),
             Wait::Cancelled => RecipeOutcome::Blocked,
-            Wait::Gone | Wait::Timeout => self.failed(&ctx, &item),
+            Wait::Gone | Wait::Timeout => match limit {
+                Some(resets_at) => RecipeOutcome::LimitHit { resets_at },
+                None => self.failed(&ctx, &item),
+            },
         }
     }
 }

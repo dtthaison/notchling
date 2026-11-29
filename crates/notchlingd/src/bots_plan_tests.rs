@@ -64,6 +64,7 @@ enum Step {
     Pass(Value),
     Blocked,
     Silent,
+    Hang,
 }
 
 struct Scripted {
@@ -72,6 +73,7 @@ struct Scripted {
     outputs: Arc<OutputStore>,
     script: Mutex<VecDeque<Step>>,
     last: Mutex<(String, String)>,
+    limit: Option<i64>,
 }
 
 impl PlanSession for Scripted {
@@ -126,6 +128,7 @@ impl PlanSession for Scripted {
                     .unwrap();
             }
             Step::Silent => self.inner.set_alive(false),
+            Step::Hang => {}
         }
         Ok(())
     }
@@ -136,6 +139,10 @@ impl PlanSession for Scripted {
 
     fn stop(&self, opened: &Opened) {
         self.inner.stop(opened)
+    }
+
+    fn limit_hit(&self, _opened: &Opened) -> Option<i64> {
+        self.limit
     }
 }
 
@@ -176,6 +183,7 @@ struct Setup {
     script: Vec<Step>,
     timing: PlanTiming,
     outage: Vec<Error>,
+    limit: Option<i64>,
 }
 
 fn setup() -> Setup {
@@ -185,6 +193,7 @@ fn setup() -> Setup {
         edited: false,
         script: Vec::new(),
         outage: Vec::new(),
+        limit: None,
         timing: PlanTiming {
             limit: Duration::from_millis(400),
             poll: Duration::from_millis(5),
@@ -255,6 +264,7 @@ fn rig(name: &str, s: Setup) -> Rig {
         outputs: outputs.clone(),
         script: Mutex::new(s.script.into()),
         last: Mutex::new((String::new(), String::new())),
+        limit: s.limit,
     });
     let cards = Arc::new(FakePlanCards::new());
     let notices = FakePlanNotices::new();
@@ -851,4 +861,35 @@ fn a_bot_the_filter_keeps_off_gets_no_run_even_with_a_trigger() {
     assert_eq!(go(&r), 0);
     assert_eq!(r.session.inner.starts().len(), 0);
     assert_eq!(state(&r, "w-1"), State::Queued);
+}
+
+#[test]
+fn a_session_that_hung_on_a_usage_limit_parks_the_item_without_a_failure() {
+    let r = rig(
+        "limit-after-timeout",
+        Setup {
+            script: vec![Step::Hang],
+            limit: Some(11 * HOUR),
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    assert_eq!(state(&r, "w-1"), State::Parked(Resume::Planning));
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 0);
+}
+
+#[test]
+fn a_session_that_died_on_a_usage_limit_parks_the_item_without_a_failure() {
+    let r = rig(
+        "limit-after-gone",
+        Setup {
+            script: vec![Step::Silent],
+            limit: Some(11 * HOUR),
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    assert_eq!(go(&r), 1);
+    assert_eq!(state(&r, "w-1"), State::Parked(Resume::Planning));
 }
