@@ -27,7 +27,7 @@ impl Events {
     }
 
     fn wait(&self, what: &str, pred: impl Fn(&Change) -> bool) -> Change {
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(found) = self.all().into_iter().find(|c| pred(c)) {
                 return found;

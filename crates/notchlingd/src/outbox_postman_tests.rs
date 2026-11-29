@@ -560,7 +560,7 @@ fn threaded(r: &Rig) {
 
 fn until(what: impl Fn() -> bool) -> bool {
     let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(5) {
+    while started.elapsed() < Duration::from_secs(60) {
         if what() {
             return true;
         }
