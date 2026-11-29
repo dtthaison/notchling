@@ -114,6 +114,7 @@ fn parts() -> (Arc<FakeLauncher>, Arc<FakeMessenger>) {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn the_start_command_is_the_fixture_with_the_run_s_settings_file_and_bg() {
     let s = Scratch::new("command");
@@ -150,6 +151,7 @@ fn the_start_command_is_the_fixture_with_the_run_s_settings_file_and_bg() {
     assert_eq!(commands[0].cwd.as_deref(), Some(folder.as_str()));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_settings_file_is_written_from_the_grant_and_is_private() {
     let s = Scratch::new("settings");
@@ -219,6 +221,7 @@ fn a_hook_binary_that_is_empty_missing_or_not_a_file_starts_nothing() {
     assert!(!s.0.join("runs/run-1").join(SETTINGS_FILE).exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn rereview_project_settings_with_unattended_effects_prevent_launch() {
     let s = Scratch::new("unsafe-project-settings");
@@ -270,6 +273,7 @@ fn a_launch_that_fails_or_names_no_job_is_a_failure() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_id_that_never_shows_stops_the_job() {
     let s = Scratch::new("noid");
@@ -289,6 +293,7 @@ fn a_session_id_that_never_shows_stops_the_job() {
     assert_eq!(last.argv, ["claude", "stop", "6ce4c19c"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_unsafe_session_id_in_the_job_state_is_not_taken() {
     let s = Scratch::new("badid");
@@ -302,6 +307,7 @@ fn an_unsafe_session_id_in_the_job_state_is_not_taken() {
     assert_eq!(port.open(&s.start(), &cancel), Err(PlanError::Cancelled));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_with_no_session_file_has_no_pid_but_opens() {
     let s = Scratch::new("nopid");
