@@ -75,8 +75,9 @@ fn links_json(links: &[(String, String)]) -> Value {
 
 pub(crate) struct View<'a> {
     pub tasks: &'a [Task],
-    pub children: &'a [(String, State)],
+    pub children: &'a [(String, State, String)],
     pub links: &'a [(String, String)],
+    pub bot: Option<String>,
     pub app: bool,
 }
 
@@ -95,7 +96,7 @@ pub(crate) fn item_json(i: &WorkItem, v: &View<'_>) -> Value {
         "state": i.state.as_text(),
         "shown": i.state.shown(),
         "detail": i.detail,
-        "owner": i.owner,
+        "owner": v.bot.clone().or_else(|| i.owner.clone()),
         "priority": i.priority,
         "origin": i.origin,
         "seen": i.seen,
@@ -103,7 +104,7 @@ pub(crate) fn item_json(i: &WorkItem, v: &View<'_>) -> Value {
         "held": i.held,
         "untilMs": i.until,
         "links": links_json(v.links),
-        "children": v.children.iter().map(|(id, s)| json!({"id": id, "shown": s.shown()})).collect::<Vec<_>>(),
+        "children": v.children.iter().map(|(id, s, title)| json!({"id": id, "shown": s.shown(), "title": title})).collect::<Vec<_>>(),
         "createdMs": i.created,
         "updatedMs": i.updated,
         "since": i.since,
@@ -216,14 +217,23 @@ impl BotsOps {
 
     pub(crate) fn view_of(&self, item: &WorkItem, app: bool) -> Result<Value, ApiError> {
         let tasks = self.store.list_tasks(&item.id).map_err(store_error)?;
-        let children = self.store.children_of(&item.id).map_err(store_error)?;
+        let mut children = Vec::new();
+        for (id, state) in self.store.children_of(&item.id).map_err(store_error)? {
+            let title = match self.store.get_item(&id).map_err(store_error)? {
+                Some(child) => title_for(&child, app),
+                None => String::new(),
+            };
+            children.push((id, state, title));
+        }
         let links = self.store.links(&item.id).map_err(store_error)?;
+        let bot = self.store.item_bot(&item.id).map_err(store_error)?;
         Ok(item_json(
             item,
             &View {
                 tasks: &tasks,
                 children: &children,
                 links: &links,
+                bot,
                 app,
             },
         ))
