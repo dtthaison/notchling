@@ -14,7 +14,6 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 const KEY_HASH_CHARS: usize = 32;
-const DEVICE_CHARS: usize = 32;
 const HIDDEN_FROM_AGENTS: [&str; 7] = [
     "goal",
     "doneWhen",
@@ -159,18 +158,7 @@ impl PlanApply {
     }
 
     fn actor(row: &Consent, by: &str, device: Option<&str>) -> Actor {
-        let device: String = device
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-            .take(DEVICE_CHARS)
-            .collect();
-        let who = if device.is_empty() {
-            by.to_string()
-        } else {
-            format!("{by}:{device}")
-        };
-        Actor::by(&who).card(Some(&row.id))
+        Actor::by(by).card(Some(&row.id)).device(device)
     }
 
     fn refuse(&self, row: &Consent, reason: Reason) {

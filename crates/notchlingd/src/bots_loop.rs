@@ -80,6 +80,7 @@ impl BotsLoop {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn for_daemon(
         layout: &Layout,
         store: Arc<BotStore>,

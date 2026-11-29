@@ -148,10 +148,10 @@ fn settled(r: &Rig, card: &str, state: &str) {
     until("the card settles", || state_of(r, card) == state);
 }
 
-fn last_event(r: &Rig) -> (String, Option<String>) {
+fn last_event(r: &Rig) -> (String, Option<String>, Option<String>) {
     let events = r.store.events(ITEM).unwrap();
     let last = events.last().unwrap();
-    (last.by.clone(), last.card.clone())
+    (last.by.clone(), last.device.clone(), last.card.clone())
 }
 
 #[test]
@@ -294,7 +294,10 @@ fn approve_moves_the_item_to_building_and_records_the_card_and_device() {
     let done = item(&r);
     assert_eq!(done.state, State::Building);
     assert_eq!(done.detail.as_deref(), Some("no_builder"));
-    assert_eq!(last_event(&r), ("phone:pixel-7".to_string(), Some(card)));
+    assert_eq!(
+        last_event(&r),
+        ("phone".to_string(), Some("pixel-7".to_string()), Some(card))
+    );
     let rows = r
         .store
         .outputs(&OutputQuery {
@@ -317,7 +320,7 @@ fn approve_of_a_split_makes_proposed_children_and_the_parent_split() {
     let kids = r.store.children_of(ITEM).unwrap();
     assert_eq!(kids.len(), 2);
     assert!(kids.iter().all(|(_, state)| *state == State::Proposed));
-    assert_eq!(last_event(&r).0, "mac");
+    assert_eq!(last_event(&r), ("mac".to_string(), None, Some(card)));
 }
 
 #[test]
@@ -337,7 +340,10 @@ fn edit_saves_the_note_for_the_planner_and_returns_the_item_to_planning() {
     let notes = r.store.notes(ITEM, Some("steer")).unwrap();
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].text, "Leave the zone alone");
-    assert_eq!(last_event(&r), ("mac:laptop".to_string(), Some(card)));
+    assert_eq!(
+        last_event(&r),
+        ("mac".to_string(), Some("laptop".to_string()), Some(card))
+    );
 }
 
 #[test]
@@ -350,7 +356,10 @@ fn reject_closes_the_item_as_rejected() {
     until("the item closes", || item(&r).state == State::Closed);
     assert_eq!(item(&r).detail.as_deref(), Some("rejected"));
     assert!(r.store.notes(ITEM, Some("steer")).unwrap().is_empty());
-    assert_eq!(last_event(&r), ("phone:pixel-7".to_string(), Some(card)));
+    assert_eq!(
+        last_event(&r),
+        ("phone".to_string(), Some("pixel-7".to_string()), Some(card))
+    );
 }
 
 #[test]
@@ -373,7 +382,7 @@ fn an_issue_whose_text_changed_withdraws_the_card_and_blocks_the_item_for_planni
     let blocked = item(&r);
     assert_eq!(blocked.state, State::Blocked(Resume::Planning));
     assert_eq!(blocked.detail.as_deref(), Some("text_changed"));
-    assert_eq!(last_event(&r), ("code".to_string(), Some(card)));
+    assert_eq!(last_event(&r), ("code".to_string(), None, Some(card)));
     assert!(r.store.children_of(ITEM).unwrap().is_empty());
 }
 
@@ -388,7 +397,7 @@ fn an_issue_that_lost_the_label_withdraws_the_card_and_closes_the_item() {
     let closed = item(&r);
     assert_eq!(closed.state, State::Closed);
     assert_eq!(closed.detail.as_deref(), Some("not_queued"));
-    assert_eq!(last_event(&r), ("code".to_string(), Some(card)));
+    assert_eq!(last_event(&r), ("code".to_string(), None, Some(card)));
 }
 
 #[test]
