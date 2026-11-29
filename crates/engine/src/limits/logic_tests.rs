@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 const NOW: f64 = 1_800_000_000.0;
 const RESET: f64 = NOW + 3600.0;
+const SUNDAY: f64 = 1_800_144_000.0;
 
 fn w(percent: f64, resets_at: Option<f64>) -> UsageWindow {
     UsageWindow { percent, resets_at }
@@ -39,6 +40,53 @@ fn report(session: f64, week: f64, fetched: f64, extra: Vec<Group>) -> UsageRepo
 
 fn cand(id: &str, fetched: f64, session: Option<f64>, week: Option<f64>) -> Candidate {
     Candidate::new(id, fetched, session, week)
+}
+
+fn weekly_candidate(id: &str, percent: f64, resets_at: Option<f64>) -> Candidate {
+    let mut report = report(5.0, percent, SUNDAY, vec![]);
+    report.groups[0].bars[1].resets_at = resets_at;
+    Candidate::from_report(id, Some(&report), Some("Codex"), false)
+}
+
+#[test]
+fn pick_target_prefers_tuesday_over_a_roomier_wednesday() {
+    let tuesday = SUNDAY + 2.0 * 86_400.0;
+    let wednesday = tuesday + 86_400.0;
+    let all = [
+        weekly_candidate("wednesday", 10.0, Some(wednesday)),
+        weekly_candidate("tuesday", 50.0, Some(tuesday)),
+    ];
+    assert_eq!(
+        pick_target(&all, None, SUNDAY, &HashMap::new()).map(|c| c.id.as_str()),
+        Some("tuesday")
+    );
+}
+
+#[test]
+fn pick_target_prefers_less_use_when_weekly_resets_are_within_an_hour() {
+    let tuesday = SUNDAY + 2.0 * 86_400.0;
+    for delay in [0.0, 3600.0] {
+        let all = [
+            weekly_candidate("more-used", 50.0, Some(tuesday)),
+            weekly_candidate("less-used", 10.0, Some(tuesday + delay)),
+        ];
+        assert_eq!(
+            pick_target(&all, None, SUNDAY, &HashMap::new()).map(|c| c.id.as_str()),
+            Some("less-used")
+        );
+    }
+}
+
+#[test]
+fn pick_target_puts_unknown_weekly_resets_last() {
+    let all = [
+        weekly_candidate("unknown", 10.0, None),
+        weekly_candidate("known", 50.0, Some(SUNDAY + 86_400.0)),
+    ];
+    assert_eq!(
+        pick_target(&all, None, SUNDAY, &HashMap::new()).map(|c| c.id.as_str()),
+        Some("known")
+    );
 }
 
 #[test]

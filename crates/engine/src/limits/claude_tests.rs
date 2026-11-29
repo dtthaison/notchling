@@ -343,6 +343,54 @@ fn the_account_left_behind_stays_blocked_until_its_reset() {
 }
 
 #[test]
+fn the_main_login_prefers_the_earlier_weekly_reset() {
+    let mut later = usage(5.0, 10.0, NOW);
+    later.week.as_mut().unwrap().resets_at = Some(NOW + 3.0 * 86_400.0);
+    let mut earlier = usage(5.0, 50.0, NOW);
+    earlier.week.as_mut().unwrap().resets_at = Some(NOW + 2.0 * 86_400.0);
+    let store = Store::new(
+        "main",
+        &[
+            ("main", usage(99.0, 5.0, NOW)),
+            ("later", later),
+            ("earlier", earlier),
+        ],
+    );
+    let mut r = rig(store, LimitMode::NotifyAndSwitch);
+    r.watcher.check(NOW);
+    assert_eq!(*r.store.switched.lock().unwrap(), ["earlier"]);
+}
+
+#[test]
+fn a_lane_prefers_the_earlier_weekly_reset() {
+    let mut later = usage(5.0, 10.0, NOW);
+    later.week.as_mut().unwrap().resets_at = Some(NOW + 3.0 * 86_400.0);
+    let mut earlier = usage(5.0, 50.0, NOW);
+    earlier.week.as_mut().unwrap().resets_at = Some(NOW + 2.0 * 86_400.0);
+    let store = Store::new(
+        "main",
+        &[
+            ("main", usage(1.0, 5.0, NOW)),
+            ("laned", usage(99.0, 5.0, NOW)),
+            ("later", later),
+            ("earlier", earlier),
+        ],
+    );
+    store.lanes.lock().unwrap().push(LaneInfo {
+        name: "work".into(),
+        path: "/l/work".into(),
+        account_id: "laned".into(),
+        email: "laned@x.com".into(),
+    });
+    let mut r = rig(store, LimitMode::NotifyAndSwitch);
+    r.watcher.check(NOW);
+    assert_eq!(
+        *r.store.lane_switched.lock().unwrap(),
+        [("work".to_string(), "earlier".to_string())]
+    );
+}
+
+#[test]
 fn a_lane_switches_on_its_own_to_an_account_live_nowhere() {
     let store = Store::new(
         "main",

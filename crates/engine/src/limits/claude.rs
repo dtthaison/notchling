@@ -301,6 +301,7 @@ impl ClaudeWatcher {
                     fetched: u.as_ref().map_or(f64::NEG_INFINITY, |u| u.fetched),
                     session: short,
                     week: u.as_ref().and_then(|u| u.week).map(|w| w.percent),
+                    week_resets_at: u.as_ref().and_then(|u| u.week).and_then(|w| w.resets_at),
                     needs_login: a.needs_login || in_lanes.contains(&a.id),
                 }
             })

@@ -8,6 +8,7 @@ pub const DEFAULT_SWITCH_AT: i64 = 95;
 pub const FRESH_FOR: f64 = 10.0 * 60.0;
 pub const IN_USE_FRESH_FOR: f64 = 15.0 * 60.0;
 pub const ROOM_BELOW: f64 = 80.0;
+const RESET_TIE: f64 = 3600.0;
 pub const SWITCH_GAP: f64 = 30.0 * 60.0;
 pub const DEFAULT_BLOCK: f64 = 5.0 * 3600.0;
 
@@ -52,6 +53,7 @@ pub struct Candidate {
     pub fetched: f64,
     pub session: Option<f64>,
     pub week: Option<f64>,
+    pub week_resets_at: Option<f64>,
     pub needs_login: bool,
 }
 
@@ -62,6 +64,7 @@ impl Candidate {
             fetched,
             session,
             week,
+            week_resets_at: None,
             needs_login: false,
         }
     }
@@ -72,16 +75,12 @@ impl Candidate {
         primary_group: Option<&str>,
         needs_login: bool,
     ) -> Candidate {
-        let bars: Vec<Bar> = report
-            .map(|r| {
-                watched_bars(r, primary_group)
-                    .into_iter()
-                    .map(|(_, b)| b.clone())
-                    .collect()
-            })
+        let bars = report
+            .map(|r| watched_bars(r, primary_group))
             .unwrap_or_default();
         let top = |pick: &dyn Fn(&Bar) -> bool| {
             bars.iter()
+                .map(|(_, b)| *b)
                 .filter(|b| pick(b))
                 .map(|b| b.percent)
                 .fold(None, |best: Option<f64>, p| {
@@ -93,6 +92,11 @@ impl Candidate {
             fetched: report.map_or(f64::NEG_INFINITY, |r| r.fetched),
             session: top(&|b| b.kind != BarKind::Week),
             week: top(&|b| b.kind == BarKind::Week),
+            week_resets_at: bars
+                .iter()
+                .filter(|(_, b)| b.kind == BarKind::Week)
+                .filter_map(|(_, b)| b.resets_at)
+                .min_by(f64::total_cmp),
             needs_login,
         }
     }
@@ -108,18 +112,31 @@ pub fn pick_target<'a>(
     now: f64,
     blocked_until: &HashMap<String, f64>,
 ) -> Option<&'a Candidate> {
-    all.iter()
+    let eligible = all.iter().filter(|c| {
+        if Some(c.id.as_str()) == active_id
+            || c.needs_login
+            || now - c.fetched > FRESH_FOR
+            || (c.session.is_none() && c.week.is_none())
+            || c.session.unwrap_or(0.0) >= ROOM_BELOW
+            || c.week.unwrap_or(0.0) >= ROOM_BELOW
+        {
+            return false;
+        }
+        blocked_until.get(&c.id).is_none_or(|until| *until <= now)
+    });
+    pick_by_reset(eligible)
+}
+
+fn pick_by_reset<'a>(
+    eligible: impl Iterator<Item = &'a Candidate> + Clone,
+) -> Option<&'a Candidate> {
+    let earliest = eligible
+        .clone()
+        .filter_map(|c| c.week_resets_at)
+        .min_by(f64::total_cmp);
+    eligible
         .filter(|c| {
-            if Some(c.id.as_str()) == active_id
-                || c.needs_login
-                || now - c.fetched > FRESH_FOR
-                || (c.session.is_none() && c.week.is_none())
-                || c.session.unwrap_or(0.0) >= ROOM_BELOW
-                || c.week.unwrap_or(0.0) >= ROOM_BELOW
-            {
-                return false;
-            }
-            blocked_until.get(&c.id).is_none_or(|until| *until <= now)
+            earliest.is_none_or(|reset| c.week_resets_at.is_some_and(|r| r - reset <= RESET_TIE))
         })
         .min_by(|a, b| {
             room_used(a)
