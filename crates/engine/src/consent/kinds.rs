@@ -334,6 +334,12 @@ pub fn daemon_only(name: &str) -> bool {
     spec(name).is_some_and(|k| k.opener == Opener::Daemon)
 }
 
+pub fn phone_may_allow(kind: &str, change: &serde_json::Value) -> bool {
+    kind != PLAN
+        || (change["outside"] != true
+            && change["protected"].as_array().is_some_and(Vec::is_empty))
+}
+
 pub fn spec(name: &str) -> Option<&'static KindSpec> {
     KINDS.iter().find(|k| k.name == name)
 }

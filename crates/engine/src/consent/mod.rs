@@ -10,7 +10,7 @@ mod worker_switch;
 pub use alerts::alert_actions;
 pub use inbox_item::{consent_of, detail_of, item, item_id, title_of, DETAIL_CHARS, TITLE_CHARS};
 pub use kinds::{
-    daemon_only, spec, KindSpec, Opener, Outcome, ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE,
+    daemon_only, phone_may_allow, spec, KindSpec, Opener, Outcome, ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE,
     DISPATCH, INSTALL, JOB, JOB_STOP, KINDS, MACHINE, MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST,
     SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT,
     WORK_RETRY, WORK_STEER,

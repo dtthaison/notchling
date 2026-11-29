@@ -472,3 +472,100 @@ fn an_unreadable_issue_at_approve_leaves_the_item_waiting_and_the_next_open_make
     assert_ne!(second, first);
     assert_eq!(state_of(&r, &second), "waiting");
 }
+
+fn put_output(r: &Rig, kind: &str, run: &str, bytes: &[u8]) {
+    let outputs = OutputStore::new(&r.tmp.path("outputs"));
+    outputs
+        .put(
+            &r.store,
+            &NewOutput {
+                kind,
+                mime: "application/json",
+                run,
+                item: Some(ITEM),
+                bot: "planner",
+                project: "p",
+                trust: Trust::Outside,
+                created_ms: 1_000_000,
+            },
+            bytes,
+        )
+        .unwrap();
+}
+
+fn open_with(r: &Rig, spec: Value, outside: bool) -> String {
+    shown(r, &spec);
+    let plan = PlanCardInput {
+        outside,
+        ..input(spec)
+    };
+    r.cards.open(&item(r), &plan).unwrap()
+}
+
+#[test]
+fn a_phone_cannot_allow_a_plan_with_outside_text_or_protected_paths() {
+    let r = rig("phone-outside", BODY);
+    let card = open_with(&r, spec_of(Vec::new()), true);
+    assert!(r.consent.decide(&card, true, None, "phone", None).is_err());
+    assert_eq!(state_of(&r, &card), "waiting");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    let mut protected = spec_of(Vec::new());
+    protected["protected"] = json!(["docs/notes/inbox.md"]);
+    let second = open_with(&r, protected, false);
+    assert!(r.consent.decide(&second, true, None, "phone", None).is_err());
+    assert_eq!(state_of(&r, &second), "waiting");
+    r.consent.decide(&second, true, None, "mac", None).unwrap();
+    settled(&r, &second, "applied");
+    assert_eq!(item(&r).state, State::Building);
+}
+
+#[test]
+fn a_phone_may_deny_any_plan() {
+    let r = rig("phone-deny", BODY);
+    let card = open_with(&r, spec_of(Vec::new()), true);
+    r.consent.decide(&card, false, None, "phone", None).unwrap();
+    settled(&r, &card, "denied");
+}
+
+#[test]
+fn a_split_that_cannot_make_every_part_makes_none_and_leaves_the_plan_waiting() {
+    let r = rig("split-capped", BODY);
+    let parts: Vec<Value> = (0..7).map(|n| part(&format!("Part {n}"))).collect();
+    let card = open(&r, spec_of(parts));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "failed");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    let kids = r.store.children_of(ITEM).unwrap();
+    assert!(kids.iter().all(|(_, state)| *state == State::Closed));
+    for (id, _) in &kids {
+        let closed = r.store.get_item(id).unwrap().unwrap();
+        assert_eq!(closed.detail.as_deref(), Some("split_failed"));
+    }
+}
+
+#[test]
+fn approve_makes_only_the_latest_spec_and_report_owner_trusted() {
+    let r = rig("trust-latest", BODY);
+    put_output(&r, "spec", "run-1", b"{\"a\":1}");
+    put_output(&r, "report", "run-1", b"first");
+    put_output(&r, "spec", "run-2", b"{\"a\":2}");
+    put_output(&r, "report", "run-2", b"second");
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "applied");
+    let rows = r
+        .store
+        .outputs(&OutputQuery {
+            item: Some(ITEM.to_string()),
+            limit: 10,
+            ..OutputQuery::default()
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 4);
+    for kind in ["spec", "report"] {
+        let mut of_kind: Vec<_> = rows.iter().filter(|o| o.kind == kind).collect();
+        of_kind.sort_by_key(|o| o.n);
+        assert_eq!(of_kind.last().map(|o| o.trust.as_str()), Some("owner"));
+        assert_eq!(of_kind.first().map(|o| o.trust.as_str()), Some("outside"));
+    }
+}

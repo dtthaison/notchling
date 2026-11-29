@@ -524,6 +524,25 @@ impl BotStore {
         Ok(changed)
     }
 
+    pub fn set_latest_item_outputs_trust(
+        &self,
+        item: &str,
+        kinds: &[&str],
+        trust: Trust,
+    ) -> Result<u32, StoreError> {
+        let db = self.lock();
+        let mut changed = 0u32;
+        for kind in kinds {
+            changed += db.execute(
+                "UPDATE bot_outputs SET trust = ?3
+                 WHERE item = ?1 AND kind = ?2 AND trust != ?3
+                   AND n = (SELECT MAX(n) FROM bot_outputs WHERE item = ?1 AND kind = ?2)",
+                params![item, kind, trust.as_str()],
+            )? as u32;
+        }
+        Ok(changed)
+    }
+
     pub fn output_item_facts(&self, item: &str) -> Result<Option<ItemFacts>, StoreError> {
         let db = self.lock();
         Ok(db
