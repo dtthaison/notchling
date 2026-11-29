@@ -23,8 +23,10 @@ pub trait Sweep: Send + Sync {
 
 #[derive(Default)]
 pub struct Sweeps {
-    list: Mutex<Vec<(Arc<dyn Sweep>, Option<i64>)>>,
+    list: Mutex<Vec<Registered>>,
 }
+
+type Registered = (Arc<dyn Sweep>, Option<i64>);
 
 impl Sweeps {
     pub fn add(&self, sweep: Arc<dyn Sweep>) {
