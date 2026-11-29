@@ -41,6 +41,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
         "inbox-consent-account-move-all" => consent_model(11),
         "inbox-consent-lane-switch" => consent_model(12),
         other if super::renders_p8::has(other) => super::renders_p8::model(other),
+        other if super::renders_work::has(other) => super::renders_work::model(other),
         other if super::renders_b2::has(other) => super::renders_b2::model(other),
         _ if consent => consent_model(1),
         _ => model(),
