@@ -212,7 +212,7 @@
   {"name":"agent.consent","kv":1,"group":"agents","lock":"always","sinks":["audit","activity"],"default":"on","durability":"commit_from_agent","emitters":["daemon"],"retired":false,"fields":[
     {"name":"consent","type":"ref:consent","optional":false,"list":false,"choices":[]},
     {"name":"then","type":"choice","optional":false,"list":false,"choices":["asked","refused","opened","allowed","denied","expired","cancelled","withdrawn","applied","failed","restored","handed_over","other"]},
-    {"name":"kind","type":"choice","optional":false,"list":false,"choices":["setting","secret_request","switch","session","session_stop","dispatch","job","job_stop","cluster","account","machine","install","cost_profile","update","model","bot_change","other"]},
+    {"name":"kind","type":"choice","optional":false,"list":false,"choices":["setting","secret_request","switch","session","session_stop","dispatch","job","job_stop","cluster","account","machine","install","cost_profile","update","model","bot_change","work_approve","work_reject","work_retry","work_priority","work_steer","plan","output_change","other"]},
     {"name":"by","type":"choice","optional":true,"list":false,"choices":["mac","phone","none","main","other"]},
     {"name":"answer_on","type":"choice","optional":false,"list":false,"choices":["mac","mac_or_phone","other"]},
     {"name":"switch","type":"choice","optional":true,"list":false,"choices":["acting","bridge","accounts","vault","install","cluster","machines","bots","other"]},
@@ -237,7 +237,7 @@
   ]},
   {"name":"bots.step","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"step","type":"choice","optional":false,"list":false,"choices":["tick","fired","skipped","parked","resumed","interrupted","ended","failed","noticed","other"]},
-    {"name":"why","type":"choice","optional":true,"list":false,"choices":["no_grant","five_hour","weekly","unusable","sessions","sessions_in_project","cards","lease","held","overlap","no_recipe","store","other"]},
+    {"name":"why","type":"choice","optional":true,"list":false,"choices":["no_grant","five_hour","weekly","unusable","no_reading","sessions","sessions_in_project","cards","lease","held","overlap","capped","no_recipe","store","other"]},
     {"name":"count","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"run","type":"ref:job","optional":true,"list":false,"choices":[]}
   ]},
