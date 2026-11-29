@@ -1,5 +1,7 @@
 use crate::bots_bind::LiveRuns;
-use crate::bots_ports::{Notices, ProjectStop};
+use crate::acting_ops::Room;
+use crate::bots_ports::ProjectStop;
+use crate::inbox_ops::InboxOps;
 use crate::consent_ops::ConsentOps;
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
@@ -8,21 +10,23 @@ use crate::work_acts::WorkApply;
 use notchling_engine::consent::{WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::{BotStore, Instance, StoreError};
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 pub(crate) const UNVERIFIED: &str = "unverified";
 
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub struct BotsOps {
+    pub(crate) me: Weak<BotsOps>,
     pub(crate) store: Arc<BotStore>,
     pub(crate) consent: Arc<ConsentOps>,
     pub(crate) switch: Arc<SwitchFlag>,
     pub(crate) now: Clock,
     pub(crate) stopper: OnceLock<Arc<dyn ProjectStop>>,
-    pub(crate) notices: OnceLock<Arc<dyn Notices>>,
+    pub(crate) inbox: OnceLock<Arc<InboxOps>>,
+    pub(crate) room: OnceLock<Arc<dyn Room>>,
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
     pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
@@ -112,13 +116,15 @@ impl BotsOps {
         switch: Arc<SwitchFlag>,
         now: Clock,
     ) -> Arc<BotsOps> {
-        let ops = Arc::new(BotsOps {
+        let ops = Arc::new_cyclic(|me| BotsOps {
+            me: me.clone(),
             store,
             consent: consent.clone(),
             switch,
             now,
             stopper: OnceLock::new(),
-            notices: OnceLock::new(),
+            inbox: OnceLock::new(),
+            room: OnceLock::new(),
             outputs: OnceLock::new(),
             live: OnceLock::new(),
             processes: OnceLock::new(),
@@ -136,8 +142,12 @@ impl BotsOps {
         ops
     }
 
-    pub fn bind_notices(&self, notices: Arc<dyn Notices>) {
-        let _ = self.notices.set(notices);
+    pub fn bind_inbox(&self, inbox: Arc<InboxOps>) {
+        let _ = self.inbox.set(inbox);
+    }
+
+    pub fn bind_room(&self, room: Arc<dyn Room>) {
+        let _ = self.room.set(room);
     }
 
     pub fn bind_stopper(&self, stopper: Arc<dyn ProjectStop>) {
@@ -224,6 +234,14 @@ impl OpGroup for BotsOps {
             other if other.starts_with("work.") => self.work(caller, other, args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
+    }
+
+    fn topics(&self) -> &[&'static str] {
+        &[topics::WORK]
+    }
+
+    fn topic_tier(&self, topic: &str) -> Option<Tier> {
+        (topic == topics::WORK).then_some(Tier::App)
     }
 }
 

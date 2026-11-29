@@ -237,7 +237,7 @@ impl BotsOps {
                 kind: WORK_APPROVE,
                 op: ops::WORK_APPROVE,
                 action: "approve",
-                line: "consent-work-approve",
+                line: "consent-bots-work-approve",
                 item: &item,
                 inner: json!({"id": item.id}),
                 text: None,
@@ -264,7 +264,7 @@ impl BotsOps {
                 kind: WORK_REJECT,
                 op: ops::WORK_REJECT,
                 action: "reject",
-                line: "consent-work-reject",
+                line: "consent-bots-work-reject",
                 item: &item,
                 inner: json!({"id": item.id}),
                 text: None,
@@ -285,7 +285,7 @@ impl BotsOps {
                 kind: WORK_RETRY,
                 op: ops::WORK_RETRY,
                 action: "retry",
-                line: "consent-work-retry",
+                line: "consent-bots-work-retry",
                 item: &item,
                 inner: json!({"id": item.id}),
                 text: None,
@@ -309,7 +309,7 @@ impl BotsOps {
                 kind: WORK_PRIORITY,
                 op: ops::WORK_PRIORITY_SET,
                 action: "priority",
-                line: "consent-work-priority",
+                line: "consent-bots-work-priority",
                 item: &item,
                 inner: json!({"id": item.id, "priority": priority}),
                 text: None,
@@ -345,7 +345,7 @@ impl BotsOps {
                     kind: WORK_STEER,
                     op: ops::WORK_STEER,
                     action: "steer",
-                    line: "consent-work-steer",
+                    line: "consent-bots-work-steer",
                     item: &item,
                     inner: json!({"id": item.id, "text": text, "for": target, "key": key}),
                     text: Some(&text),
@@ -392,9 +392,7 @@ impl BotsOps {
             stopper.stop_item(&item.id);
         }
         if changed {
-            if let Some(notices) = self.notices.get() {
-                notices.item_stopped(&item.project, &item.id);
-            }
+            self.raise_stopped(&item);
         }
         Ok(json!({"id": item.id, "state": item.state.as_text(), "shown": item.state.shown(),
             "held": true}))

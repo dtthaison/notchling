@@ -130,6 +130,12 @@ inbox-by-phone = Phone
 inbox-bots-limit-title = A maintainer bot reached the usage limit of { $tool }
 # The line under that title: what happens next.
 inbox-bots-limit-detail = Bot runs wait for the limit to reset, then each continues once.
+# Title of an Inbox notice: you or an agent stopped a work item of the maintainer bots. $project is the project's name.
+inbox-bots-stopped-title = A work item in { $project } was stopped
+# The line under that title: what happens next.
+inbox-bots-stopped-detail = The bots will not start it again until you resume it.
+# Button on that notice: let the bots work on the item again.
+inbox-bots-stopped-resume = Resume
 # Title of an Inbox notice: Notchling could not read a tool's usage, so maintainer bots do not start model runs with it. $tool is the tool, such as Claude Code.
 inbox-bots-unreadable-title = Maintainer bots cannot read the usage of { $tool }
 # The line under that title: what happens next.

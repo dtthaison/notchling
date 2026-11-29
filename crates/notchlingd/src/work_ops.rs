@@ -108,12 +108,11 @@ pub(crate) fn item_json(i: &WorkItem, v: &View<'_>) -> Value {
         "rev": i.rev,
         "held": i.held,
         "untilMs": i.until,
-        "dedupeKey": i.dedupe_key,
         "links": links_json(v.links),
         "children": v.children.iter().map(|(id, s)| json!({"id": id, "shown": s.shown()})).collect::<Vec<_>>(),
         "createdMs": i.created,
         "updatedMs": i.updated,
-        "sinceMs": i.since,
+        "since": i.since,
         "tasks": {"done": done, "total": v.tasks.len()},
     })
 }
@@ -161,7 +160,7 @@ fn sha_of(args: &Value) -> String {
 
 impl BotsOps {
     pub(crate) fn work(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        match op {
+        let reply = match op {
             ops::WORK_LIST => self.work_list(caller, args),
             ops::WORK_GET => self.work_get(caller, args),
             ops::WORK_PROPOSE => self.work_propose(caller, args),
@@ -177,7 +176,17 @@ impl BotsOps {
             ops::WORK_PARK => self.work_park(caller, args),
             ops::WORK_RETRY => self.work_retry(caller, args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
+        }?;
+        if crate::work_tell::changes(op) {
+            if let Some(id) = reply
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| text_of(args, "id"))
+            {
+                self.announce(id);
+            }
         }
+        Ok(reply)
     }
 
     pub(crate) fn org_of(&self, caller: &Caller) -> Option<String> {
@@ -208,7 +217,7 @@ impl BotsOps {
         Ok(item)
     }
 
-    fn view_of(&self, item: &WorkItem, app: bool) -> Result<Value, ApiError> {
+    pub(crate) fn view_of(&self, item: &WorkItem, app: bool) -> Result<Value, ApiError> {
         let tasks = self.store.list_tasks(&item.id).map_err(store_error)?;
         let children = self.store.children_of(&item.id).map_err(store_error)?;
         let links = self.store.links(&item.id).map_err(store_error)?;
@@ -337,6 +346,29 @@ impl BotsOps {
         out["notes"] = json!(notes);
         out["events"] = json!(shown);
         out["hasMore"] = json!(has_more || (args.get("after").is_none() && cut > 0));
+        if app {
+            if let Some(l) = lease.as_ref() {
+                let bound = self.store.run_sessions(&l.holder).map_err(store_error)?;
+                out["session"] = json!(bound.first().map(|s| format!("{}:{}", s.tool, s.session)));
+            }
+            if matches!(item.state, State::Blocked(_)) {
+                let asked = self
+                    .store
+                    .reports(&item.id)
+                    .map_err(store_error)?
+                    .into_iter()
+                    .rev()
+                    .find(|r| r.question.is_some());
+                if let Some(r) = asked {
+                    out["question"] = json!(r.question);
+                    out["choices"] = r
+                        .choices
+                        .as_deref()
+                        .and_then(|c| serde_json::from_str::<Value>(c).ok())
+                        .unwrap_or(Value::Null);
+                }
+            }
+        }
         out["lease"] = json!(lease.map(|l| json!({"holder": l.holder, "expiresMs": l.expires})));
         Ok(out)
     }

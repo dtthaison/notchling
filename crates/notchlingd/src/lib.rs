@@ -343,6 +343,8 @@ pub mod versions_update;
 pub mod wake_loop;
 pub mod watch_cli;
 pub mod work_acts;
+pub mod work_stop;
+pub mod work_tell;
 pub mod work_cli;
 pub mod work_ops;
 

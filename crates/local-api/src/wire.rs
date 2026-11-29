@@ -358,11 +358,15 @@ pub mod topics {
     pub const MINE_CONSENTS: &str = "mine.consents";
     pub const MINE_ASKS: &str = "mine.asks";
     pub const MINE_INBOX: &str = "mine.inbox";
+    pub const MINE_WORK: &str = "mine.work";
+    pub const WORK: &str = "work";
+    pub const WORK_CHANGED: &str = "work.changed";
+    pub const WORK_REMOVED: &str = "work.removed";
     pub const MINE_JOBS: &str = "mine.jobs";
     pub const MINE_SESSIONS: &str = "mine.sessions";
     pub const CONSENT_CHANGED: &str = "consent.changed";
     pub const MINE_PREFIX: &str = "mine.";
-    pub const SCOPED: [&str; 3] = [MINE_CONSENTS, MINE_ASKS, MINE_INBOX];
+    pub const SCOPED: [&str; 4] = [MINE_CONSENTS, MINE_ASKS, MINE_INBOX, MINE_WORK];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

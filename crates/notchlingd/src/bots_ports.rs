@@ -70,7 +70,6 @@ pub trait Notices: Send + Sync {
     fn limit_reached(&self, tool: &str, day: i64, resets_at: i64, parked: usize);
     fn unreadable(&self, _tool: &str, _day: i64) {}
     fn grant_ending(&self, _bot: &str, _project: &str, _card: &str, _today: bool) {}
-    fn item_stopped(&self, _project: &str, _item: &str) {}
 }
 
 pub trait Jitter: Send + Sync {
