@@ -190,7 +190,7 @@ fn a_run_name_that_is_not_a_folder_name_starts_nothing() {
     let port = session(&s, &launcher, &messenger);
     assert_eq!(
         port.open(&start, &CancelToken::new()),
-        Err(PlanError::Failed)
+        Err(PlanError::FAILED)
     );
     assert!(launcher.calls().is_empty());
 }
@@ -211,12 +211,46 @@ fn a_hook_binary_that_is_empty_missing_or_not_a_file_starts_nothing() {
         start.hook_command = command.clone();
         assert_eq!(
             port.open(&start, &CancelToken::new()),
-            Err(PlanError::Failed),
+            Err(PlanError::FAILED),
             "{command}"
         );
     }
     assert!(launcher.calls().is_empty());
     assert!(!s.0.join("runs/run-1").join(SETTINGS_FILE).exists());
+}
+
+#[test]
+fn rereview_project_settings_with_unattended_effects_prevent_launch() {
+    let s = Scratch::new("unsafe-project-settings");
+    let (launcher, messenger) = parts();
+    s.job_state(json!({"sessionId": SESSION}));
+    let port = session(&s, &launcher, &messenger);
+    let dir = s.0.join("project/.claude");
+    std::fs::create_dir(&dir).unwrap();
+    for name in [SETTINGS_FILE, "settings.local.json"] {
+        let path = dir.join(name);
+        for (key, settings) in [
+            ("permissions.allow", json!({"permissions": {"allow": []}})),
+            ("hooks", json!({"hooks": {}})),
+            ("disableAllHooks", json!({"disableAllHooks": false})),
+            ("env", json!({"env": {}})),
+            ("enabledPlugins", json!({"enabledPlugins": {}})),
+        ] {
+            std::fs::write(&path, settings.to_string()).unwrap();
+            launcher.push_output(Ok(backgrounded()));
+            let Err(PlanError::Failed {
+                reason: Some(reason),
+            }) = port.open(&s.start(), &CancelToken::new())
+            else {
+                panic!("expected a settings failure for {name}: {key}");
+            };
+            assert!(reason.contains(name) && reason.contains(key), "{reason}");
+            assert!(launcher.calls().is_empty());
+        }
+        std::fs::write(path, json!({"permissions": {"deny": ["Bash"]}}).to_string()).unwrap();
+    }
+    assert!(port.open(&s.start(), &CancelToken::new()).is_ok());
+    assert_eq!(launcher.calls().len(), 1);
 }
 
 #[test]
@@ -228,11 +262,11 @@ fn a_launch_that_fails_or_names_no_job_is_a_failure() {
     let port = session(&s, &launcher, &messenger);
     assert_eq!(
         port.open(&s.start(), &CancelToken::new()),
-        Err(PlanError::Failed)
+        Err(PlanError::FAILED)
     );
     assert_eq!(
         port.open(&s.start(), &CancelToken::new()),
-        Err(PlanError::Failed)
+        Err(PlanError::FAILED)
     );
 }
 
@@ -317,7 +351,7 @@ fn a_send_that_never_finds_the_session_or_fails_is_an_error() {
         .lock()
         .unwrap()
         .push_back(Err(MessengerError::Failed));
-    assert_eq!(port.send(&opened, "b"), Err(PlanError::Failed));
+    assert_eq!(port.send(&opened, "b"), Err(PlanError::FAILED));
     messenger
         .script
         .lock()
@@ -326,7 +360,7 @@ fn a_send_that_never_finds_the_session_or_fails_is_an_error() {
     assert_eq!(port.send(&opened, "b"), Err(PlanError::NoSession));
 }
 
-const LIMIT_LINE: &str = r#"{"type":"assistant","uuid":"u-limit","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2026-11-01T10:00:01.500Z","message":{"content":[{"type":"text","text":"You've hit your session limit · resets 5pm"}]}}"#;
+const LIMIT_LINE: &str = r#"{"type":"assistant","uuid":"u-limit","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2020-11-01T10:00:01.500Z","message":{"content":[{"type":"text","text":"You've hit your session limit · resets 5pm"}]}}"#;
 
 fn put_transcript(s: &Scratch, body: &str) {
     let dir = s.0.join("claude/projects/-work-app");
@@ -343,26 +377,25 @@ fn opened_session() -> Opened {
 }
 
 #[test]
-fn a_usage_limit_in_the_transcript_after_the_brief_is_a_limit_with_a_reset_time() {
+fn rereview_a_usage_reset_already_passed_is_clamped_to_the_time_checked() {
     let s = Scratch::new("limit-send");
     let (launcher, messenger) = parts();
-    put_transcript(
-        &s,
-        &format!("{{\"type\":\"user\",\"message\":{{\"content\":\"go\"}}}}\n{LIMIT_LINE}\n"),
-    );
     let port = session(&s, &launcher, &messenger);
-    let got = port.send(&opened_session(), "the brief");
-    match got {
-        Err(PlanError::Limit { resets_at }) => {
-            let now = crate::acting_ops::now_ms();
-            assert!(
-                resets_at > now && resets_at <= now + 25 * 3_600_000,
-                "{resets_at}"
-            );
-        }
-        other => panic!("{other:?}"),
+    for line in [
+        LIMIT_LINE.to_string(),
+        LIMIT_LINE.replace("5pm", "Nov 2, 5pm"),
+    ] {
+        put_transcript(&s, &format!("{line}\n"));
+        let before = crate::acting_ops::now_ms();
+        let Err(PlanError::Limit { resets_at }) = port.send(&opened_session(), "the brief") else {
+            panic!("expected a limit hit");
+        };
+        assert!(
+            (before..=crate::acting_ops::now_ms()).contains(&resets_at),
+            "{resets_at}"
+        );
     }
-    assert_eq!(messenger.sent.lock().unwrap().len(), 1);
+    assert_eq!(messenger.sent.lock().unwrap().len(), 2);
     assert!(port.limit_hit(&opened_session()).is_some());
 }
 

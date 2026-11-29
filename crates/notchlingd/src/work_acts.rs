@@ -89,6 +89,7 @@ impl BotsOps {
         item: &WorkItem,
         by: &str,
         card: Option<&str>,
+        device: Option<&str>,
     ) -> Result<Value, ApiError> {
         let state = self
             .store
@@ -97,7 +98,7 @@ impl BotsOps {
                 ItemEvent::Closed,
                 self.now(),
                 None,
-                &self.stamp(by, card).detail("rejected"),
+                &self.stamp(by, card).device(device).detail("rejected"),
             )
             .map_err(store_error)?;
         self.consent.withdraw_others(PLAN, &item.id, "");
@@ -260,11 +261,17 @@ impl BotsOps {
         )
     }
 
-    pub(crate) fn work_reject(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn work_reject(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        device: Option<&str>,
+    ) -> Result<Value, ApiError> {
         let item = self.item_of(caller, args)?;
         if caller.tier == Tier::App {
+            let by = device.map_or("app", |_| Answerer::Phone.name());
             return self.keyed(ops::WORK_REJECT, args, &item, || {
-                self.do_reject(&item, "app", None)
+                self.do_reject(&item, by, None, device)
             });
         }
         let who = self.caller_key(caller);
@@ -272,7 +279,7 @@ impl BotsOps {
             && item.state == State::Proposed
             && item.proposed_by.as_deref() == Some(who.as_str());
         if own {
-            return self.do_reject(&item, &who, None);
+            return self.do_reject(&item, &who, None, None);
         }
         self.ask(
             caller,
@@ -454,6 +461,7 @@ impl BotsOps {
         &self,
         row: &Consent,
         by: Option<Answerer>,
+        device: Option<&str>,
     ) -> Result<Value, ApiError> {
         let id = row.change["item"].as_str().unwrap_or_default();
         let item = self
@@ -466,7 +474,7 @@ impl BotsOps {
         let card = Some(row.id.as_str());
         match row.change["action"].as_str() {
             Some("approve") => self.do_approve(&item, who, card),
-            Some("reject") => self.do_reject(&item, who, card),
+            Some("reject") => self.do_reject(&item, who, card, device),
             Some("retry") => self.do_retry(&item, who, card),
             Some("priority") => {
                 let priority = text_of(args, "priority")
@@ -496,11 +504,11 @@ impl Handler for WorkApply {
         &self,
         row: &Consent,
         by: Option<Answerer>,
-        _device: Option<&str>,
+        device: Option<&str>,
     ) -> Result<Value, String> {
         match self.0.upgrade() {
             Some(ops) => ops
-                .apply_card(row, by)
+                .apply_card(row, by, device)
                 .map(|done| json!({"done": true, "result": done}))
                 .map_err(|e| e.message),
             None => Err("stopping".to_string()),

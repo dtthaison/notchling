@@ -92,6 +92,14 @@ impl Dispatcher {
         matches!(self.parts.store.lease(item), Ok(Some(lease)) if lease.expires > now)
     }
 
+    pub(super) fn check_plan_cap(&self, project: &str, now: i64) -> Result<(), Why> {
+        match self.parts.store.plan_runs_since(project, now - DAY_MS) {
+            Ok(count) if count >= PLAN_DAILY_CAP => Err(Why::Capped),
+            Ok(_) => Ok(()),
+            Err(_) => Err(Why::Store),
+        }
+    }
+
     fn fire_item(
         self: &Arc<Self>,
         instance: &Instance,
@@ -118,20 +126,9 @@ impl Dispatcher {
             report.skip(Why::Held);
             return;
         }
-        match self
-            .parts
-            .store
-            .plan_runs_since(&instance.project, now - DAY_MS)
-        {
-            Ok(count) if count >= PLAN_DAILY_CAP => {
-                report.skip(Why::Capped);
-                return;
-            }
-            Ok(_) => {}
-            Err(_) => {
-                report.skip(Why::Store);
-                return;
-            }
+        if let Err(why) = self.check_plan_cap(&instance.project, now) {
+            report.skip(why);
+            return;
         }
         let items = vec![item.id.clone()];
         if let Err(why) = self.admit(instance, &recipe.tool(), &items, now) {

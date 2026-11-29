@@ -9,8 +9,9 @@ use notchling_engine::outbox::Via;
 use notchling_engine::pages::clock::local_offset_secs;
 use notchling_engine::transcript::errors::limit_hit_in_file;
 use notchling_engine::transcript::limit_reset::reset_secs;
+use notchling_locale as t;
 use serde_json::Value;
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -95,20 +96,22 @@ impl ClaudePlanSession {
         session_name_ok(run).then(|| self.runs_dir.join(run))
     }
 
-    fn write_settings(&self, start: &PlanStart) -> Option<PathBuf> {
+    fn write_settings(&self, start: &PlanStart) -> Result<PathBuf, PlanError> {
+        check_project_settings(&start.folder)?;
         if !hook_binary_ok(&start.hook_command) {
-            return None;
+            return Err(PlanError::FAILED);
         }
-        let dir = self.run_dir(&start.run)?;
+        let dir = self.run_dir(&start.run).ok_or(PlanError::FAILED)?;
         let _ = std::fs::remove_dir_all(&dir);
-        make_dir(&dir).ok()?;
+        make_dir(&dir).map_err(|_| PlanError::FAILED)?;
         let path = dir.join(SETTINGS_FILE);
         let command = bot_hook_command(&start.hook_command, &start.run);
-        let text = serde_json::to_vec_pretty(&settings_json(&command)).ok()?;
-        let mut file = create_private(&path).ok()?;
-        file.write_all(&text).ok()?;
-        file.sync_all().ok()?;
-        Some(path)
+        let text =
+            serde_json::to_vec_pretty(&settings_json(&command)).map_err(|_| PlanError::FAILED)?;
+        let mut file = create_private(&path).map_err(|_| PlanError::FAILED)?;
+        file.write_all(&text).map_err(|_| PlanError::FAILED)?;
+        file.sync_all().map_err(|_| PlanError::FAILED)?;
+        Ok(path)
     }
 
     pub fn start_command(&self, start: &PlanStart, settings: &Path) -> Command {
@@ -171,10 +174,13 @@ impl ClaudePlanSession {
     fn limit_at(&self, session: &str) -> Option<i64> {
         let path = self.transcript_of(session)?;
         let hit = limit_hit_in_file(path.to_str()?)?;
-        let now = crate::acting_ops::now_ms() / 1000;
-        let secs =
-            reset_secs(&hit.text, now, local_offset_secs).unwrap_or(now + LIMIT_FALLBACK_SECS);
-        Some(secs.saturating_mul(1000))
+        let now = crate::acting_ops::now_ms();
+        let at = hit.at.map_or(now / 1000, |at| at.floor() as i64);
+        let resets_at = reset_secs(&hit.text, at, local_offset_secs)
+            .map_or(now + LIMIT_FALLBACK_SECS * 1000, |secs| {
+                secs.saturating_mul(1000)
+            });
+        Some(resets_at.max(now))
     }
 
     fn watch_limit(&self, opened: &Opened) -> Result<(), PlanError> {
@@ -199,8 +205,42 @@ pub fn hook_binary_ok(command: &str) -> bool {
         .is_some_and(|p| p.is_absolute() && p.is_file())
 }
 
+fn check_project_settings(root: &Path) -> Result<(), PlanError> {
+    for name in [".claude/settings.json", ".claude/settings.local.json"] {
+        let path = root.join(name);
+        let unreadable = || PlanError::Failed {
+            reason: Some(t::inbox::bots_plan_settings_unreadable(name)),
+        };
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            _ => return Err(unreadable()),
+        }
+        let bytes = std::fs::read(path).map_err(|_| unreadable())?;
+        let settings = notchling_engine::sessions::jobs::parse_object(&bytes)
+            .and_then(|v| v.as_object().cloned())
+            .ok_or_else(unreadable)?;
+        let setting = if settings
+            .get("permissions")
+            .and_then(|p| p.get("allow"))
+            .is_some()
+        {
+            Some("permissions.allow")
+        } else {
+            ["hooks", "disableAllHooks", "env", "enabledPlugins"]
+                .into_iter()
+                .find(|key| settings.contains_key(*key))
+        };
+        if let Some(setting) = setting {
+            return Err(PlanError::Failed {
+                reason: Some(t::inbox::bots_plan_settings_unsafe(name, setting)),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn read_small(path: &Path) -> Option<Vec<u8>> {
-    use std::io::Read;
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     file.take(256 * 1024).read_to_end(&mut bytes).ok()?;
@@ -223,13 +263,13 @@ fn make_dir(dir: &Path) -> std::io::Result<()> {
 
 impl PlanSession for ClaudePlanSession {
     fn open(&self, start: &PlanStart, cancel: &CancelToken) -> Result<Opened, PlanError> {
-        let settings = self.write_settings(start).ok_or(PlanError::Failed)?;
+        let settings = self.write_settings(start)?;
         let command = self.start_command(start, &settings);
         let out = self
             .launcher
             .run(&command, START_TIMEOUT)
-            .map_err(|_| PlanError::Failed)?;
-        let job = job_id_in_launch_output(&out.combined()).ok_or(PlanError::Failed)?;
+            .map_err(|_| PlanError::FAILED)?;
+        let job = job_id_in_launch_output(&out.combined()).ok_or(PlanError::FAILED)?;
         for _ in 0..ID_TRIES {
             if let Some(session) = self.state_session(&job) {
                 let pid = self.pid_of(&session);
@@ -249,7 +289,7 @@ impl PlanSession for ClaudePlanSession {
             match self.messenger.send(&opened.job, text) {
                 Ok(()) => return self.watch_limit(opened),
                 Err(MessengerError::NoSession) => (self.pause)(POLL_MS),
-                Err(MessengerError::Failed) => return Err(PlanError::Failed),
+                Err(MessengerError::Failed) => return Err(PlanError::FAILED),
             }
         }
         Err(PlanError::NoSession)

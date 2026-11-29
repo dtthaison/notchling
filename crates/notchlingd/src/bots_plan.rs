@@ -304,6 +304,15 @@ impl PlanRecipe {
     }
 
     fn failed(&self, ctx: &RunCtx, item: &WorkItem) -> RecipeOutcome {
+        self.failed_with_reason(ctx, item, None)
+    }
+
+    fn failed_with_reason(
+        &self,
+        ctx: &RunCtx,
+        item: &WorkItem,
+        reason: Option<String>,
+    ) -> RecipeOutcome {
         let before = ctx
             .store
             .plan_attempts(&item.id)
@@ -331,7 +340,9 @@ impl PlanRecipe {
                 &by.detail("failed"),
             );
             if blocked.is_ok() {
-                self.parts.notices.blocked(item, Blocked::Failed);
+                self.parts
+                    .notices
+                    .blocked(item, reason.map_or(Blocked::Failed, Blocked::Settings));
             }
         }
         RecipeOutcome::Failed
@@ -583,6 +594,9 @@ impl Recipe for PlanRecipe {
             Ok(opened) => opened,
             Err(PlanError::Cancelled) => return RecipeOutcome::Blocked,
             Err(PlanError::Limit { resets_at }) => return RecipeOutcome::LimitHit { resets_at },
+            Err(PlanError::Failed { reason }) => {
+                return self.failed_with_reason(&ctx, &item, reason)
+            }
             Err(_) => return self.failed(&ctx, &item),
         };
         let waited = self.wait(&ctx, &item.id, &opened, &cancel);

@@ -144,7 +144,7 @@ fn a_bind_that_is_refused_stops_the_session_and_sends_nothing() {
         "b",
         &CancelToken::new(),
     );
-    assert_eq!(got, Err(PlanError::Failed));
+    assert_eq!(got, Err(PlanError::FAILED));
     assert_eq!(port.events(), ["open", "stop"]);
     assert!(port.sent().is_empty());
     assert!(!fences.exists("run-1"));
@@ -167,7 +167,7 @@ fn a_fence_the_hook_could_not_read_back_stops_the_session() {
         "b",
         &CancelToken::new(),
     );
-    assert_eq!(got, Err(PlanError::Failed));
+    assert_eq!(got, Err(PlanError::FAILED));
     assert_eq!(port.events(), ["open", "stop"]);
     assert!(port.sent().is_empty());
 }
@@ -256,7 +256,7 @@ fn a_missing_project_folder_opens_nothing() {
         "b",
         &CancelToken::new(),
     );
-    assert_eq!(got, Err(PlanError::Failed));
+    assert_eq!(got, Err(PlanError::FAILED));
     assert!(port.events().is_empty());
 }
 

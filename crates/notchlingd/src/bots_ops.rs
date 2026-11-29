@@ -231,7 +231,7 @@ impl OpGroup for BotsOps {
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
             ops::PROJECTS_SET => self.projects_set(caller, args),
-            other if other.starts_with("work.") => self.work(caller, other, args),
+            other if other.starts_with("work.") => self.work(caller, other, args, None),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

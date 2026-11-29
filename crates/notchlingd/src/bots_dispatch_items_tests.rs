@@ -56,12 +56,13 @@ fn triggers() -> Vec<Trigger> {
 }
 
 fn rig(level: Level, recipes: usize) -> Rig {
+    rig_with_scripts(level, vec![Script::Finish(RecipeOutcome::Pass); recipes])
+}
+
+fn rig_with_scripts(level: Level, scripts: Vec<Script>) -> Rig {
     let store = Arc::new(BotStore::in_memory_for_tests());
     let clock = FakeClock::at(10 * HOUR);
-    let recipe = FakeRecipe::new(
-        templates::PLAN_RECIPE,
-        vec![Script::Finish(RecipeOutcome::Pass); recipes],
-    );
+    let recipe = FakeRecipe::new(templates::PLAN_RECIPE, scripts);
     store.upsert_instance(&instance(level)).unwrap();
     store
         .upsert_grant(&Grant {
@@ -196,6 +197,59 @@ fn the_sixth_plan_run_of_a_day_is_capped_and_the_next_day_runs_again() {
     assert!(again.skipped(Why::Capped) >= 1);
     r.clock.advance(DAY);
     assert_eq!(tick(&r).fired, PLAN_DAILY_CAP);
+}
+
+#[test]
+fn rereview_resumed_plans_count_toward_the_cap_and_failure_total() {
+    let r = rig_with_scripts(
+        Level::Active,
+        vec![
+            Script::Finish(RecipeOutcome::LimitHit {
+                resets_at: 11 * HOUR,
+            }),
+            Script::Finish(RecipeOutcome::Offline),
+            Script::Finish(RecipeOutcome::Failed),
+        ],
+    );
+    r.store
+        .insert_item(&item("w-1", State::Planning, "personal"))
+        .unwrap();
+    assert_eq!(tick(&r).fired, 1);
+    r.clock.set(12 * HOUR);
+    assert_eq!(tick(&r).resumed, 1);
+    assert_eq!(r.store.plan_runs_since("p", 0).unwrap(), 1);
+    for n in 0..PLAN_DAILY_CAP - 1 {
+        let run = notchling_engine::bots::Run {
+            id: format!("seed-{n}"),
+            item: None,
+            trigger: Some(triggers()[0].id.clone()),
+            machine: "local".into(),
+            tool: "claude".into(),
+            model: String::new(),
+            idem_key: format!("plan:other-{n}:0"),
+            started: 9 * HOUR + i64::from(n),
+            ended: None,
+            outcome: None,
+        };
+        r.store.start_run(&run).unwrap();
+        r.store
+            .end_run(&run.id, run.started, notchling_engine::bots::Outcome::Pass)
+            .unwrap();
+    }
+    r.clock.set(13 * HOUR);
+    let capped = tick(&r);
+    assert_eq!(capped.resumed, 0);
+    assert_eq!(capped.skipped(Why::Capped), 1);
+    r.clock.set(DAY + 9 * HOUR + 1);
+    assert_eq!(tick(&r).resumed, 1);
+    assert_eq!(
+        r.store.plan_runs_since("p", 9 * HOUR + 1).unwrap(),
+        PLAN_DAILY_CAP
+    );
+    assert_eq!(r.store.plan_attempts("w-1").unwrap().failed, 1);
+    let runs = r.recipe.runs();
+    let resumed = r.store.get_run(&runs[2]).unwrap().unwrap();
+    assert_eq!(resumed.idem_key, "plan:w-1:r2");
 }
 
 #[test]
