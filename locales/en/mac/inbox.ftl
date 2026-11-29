@@ -168,6 +168,8 @@ inbox-bots-no-pick-detail = Choose an Antigravity model for the review role in M
 inbox-bots-plan-failed-title = The Planner could not plan an issue in { $project }
 # The line under that title: what to do.
 inbox-bots-plan-failed-detail = It tried twice and stopped. Open the item in Bots, add a note and retry it.
+inbox-bots-plan-settings-unreadable = The Planner could not verify the Claude settings in { $file }.
+inbox-bots-plan-settings-unsafe = The Planner cannot start because { $file } sets { $setting }.
 # Title of an Inbox notice: the Planner of the maintainer bots asks a question about an issue and waits. $project is the project's name.
 inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
 # The line under that title: what to do.

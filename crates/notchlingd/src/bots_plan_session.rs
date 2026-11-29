@@ -34,7 +34,11 @@ pub enum PlanError {
     Limit { resets_at: i64 },
     NoSession,
     Refused,
-    Failed,
+    Failed { reason: Option<String> },
+}
+
+impl PlanError {
+    pub const FAILED: PlanError = PlanError::Failed { reason: None };
 }
 
 pub trait PlanSession: Send + Sync {
@@ -190,17 +194,17 @@ pub fn begin(
     let root = std::fs::canonicalize(&start.folder)
         .ok()
         .and_then(|p| p.to_str().map(String::from))
-        .ok_or(PlanError::Failed)?;
+        .ok_or(PlanError::FAILED)?;
     let opened = port.open(start, cancel)?;
     let stop = |error: PlanError| {
         port.stop(&opened);
         error
     };
     if !bind(&opened.session, TOOL, opened.pid) {
-        return Err(stop(PlanError::Failed));
+        return Err(stop(PlanError::FAILED));
     }
     if fences.write(&fence_for(start, &opened, &root)).is_err() {
-        return Err(stop(PlanError::Failed));
+        return Err(stop(PlanError::FAILED));
     }
     if cancel.is_cancelled() {
         return Err(stop(PlanError::Cancelled));
@@ -276,7 +280,7 @@ impl PlanSession for FakePlanSession {
         lock(&self.starts).push(start.clone());
         lock(&self.opens)
             .pop_front()
-            .unwrap_or(Err(PlanError::Failed))
+            .unwrap_or(Err(PlanError::FAILED))
     }
 
     fn send(&self, _opened: &Opened, text: &str) -> Result<(), PlanError> {

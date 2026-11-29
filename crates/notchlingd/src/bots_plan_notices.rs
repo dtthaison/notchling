@@ -8,17 +8,19 @@ use std::sync::{Arc, Mutex};
 pub const PLAN_PREFIX: &str = "bot-plan:";
 const NOTICE_DAYS_MS: i64 = 7 * 86_400_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Blocked {
     Failed,
     Question,
+    Settings(String),
 }
 
 impl Blocked {
-    fn name(self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self {
             Blocked::Failed => "failed",
             Blocked::Question => "question",
+            Blocked::Settings(_) => "settings",
         }
     }
 }
@@ -68,6 +70,7 @@ impl InboxPlanNotices {
 }
 
 pub fn blocked_item(item: &WorkItem, why: Blocked, created_ms: i64) -> Item {
+    let id = format!("{PLAN_PREFIX}{}:{}:{}", why.name(), item.id, item.rev);
     let (title, detail) = match why {
         Blocked::Failed => (
             t::inbox::bots_plan_failed_title(&item.project),
@@ -77,9 +80,10 @@ pub fn blocked_item(item: &WorkItem, why: Blocked, created_ms: i64) -> Item {
             t::inbox::bots_plan_question_title(&item.project),
             t::inbox::bots_plan_question_detail().to_string(),
         ),
+        Blocked::Settings(reason) => (t::inbox::bots_plan_failed_title(&item.project), reason),
     };
     Item {
-        id: format!("{PLAN_PREFIX}{}:{}:{}", why.name(), item.id, item.rev),
+        id,
         kind: Kind::Notice,
         title,
         detail,
