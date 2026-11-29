@@ -146,3 +146,98 @@ fn a_local_message_tied_to_a_row_gives_way_to_that_row_whatever_its_words() {
     let kept = unbubbled_entries(entries, &bubbles);
     assert_eq!(kept, vec![("other".to_owned(), Some("o2".to_owned()))]);
 }
+
+fn two_rows(first: (&str, &str, &str), second: (&str, &str, &str)) -> OutboxFeed {
+    let mut feed = OutboxFeed::default();
+    let one = |(id, state, text): (&str, &str, &str), at: i64| {
+        let mut row = wire(state, text);
+        row["id"] = json!(id);
+        row["queuedMs"] = json!(at);
+        row["position"] = json!(at);
+        row
+    };
+    feed.seed(&[one(first, QUEUED_MS), one(second, QUEUED_MS + 1)]);
+    feed
+}
+
+#[test]
+fn an_unsure_message_keeps_its_status_and_buttons() {
+    let feed = feed_with("unsure", "ok");
+    let bubbles = feed.bubbles_for_in(&agent(), &queued(&["ok"]));
+    assert_eq!(bubbles[0].status, Status::MayBeIn);
+    assert!(!bubbles[0].buttons.is_empty());
+}
+
+#[test]
+fn an_unsure_message_does_not_take_the_entry_of_a_queued_one() {
+    let feed = two_rows(("o1", "unsure", "ok"), ("o2", "in_queue", "ok"));
+    let conversation = queued(&["ok"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &conversation);
+    assert_eq!(bubbles[0].status, Status::MayBeIn);
+    assert!(matches!(bubbles[1].status, Status::QueuedInSession(_)));
+    assert_eq!(hidden_by_bubbles(&conversation.queued, &bubbles), vec![0]);
+}
+
+#[test]
+fn a_pending_row_claims_the_entry_before_a_sent_bubble() {
+    let mut feed = sent_feed("ok");
+    let mut row = wire("sending", "ok");
+    row["id"] = json!("o2");
+    row["queuedMs"] = json!(SENT_MS + 1);
+    feed.seed(&[row]);
+    let conversation = queued(&["ok"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &conversation);
+    let sending = bubbles.iter().find(|b| b.id == "o2").expect("the row");
+    assert!(
+        matches!(sending.status, Status::QueuedInSession(_)),
+        "{:?}",
+        sending.status
+    );
+}
+
+#[test]
+fn a_sent_bubble_does_not_hide_an_entry_a_pending_row_holds() {
+    let mut feed = sent_feed("ok");
+    let mut row = wire("in_queue", "ok");
+    row["id"] = json!("o2");
+    row["queuedMs"] = json!(SENT_MS + 1);
+    feed.seed(&[row]);
+    let conversation = queued(&["ok", "ok"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &conversation);
+    assert_eq!(bubbles.len(), 2);
+    assert_eq!(
+        hidden_by_bubbles(&conversation.queued, &bubbles).len(),
+        2,
+        "each bubble hides its own entry"
+    );
+    let one_entry = queued(&["ok"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &one_entry);
+    assert_eq!(hidden_by_bubbles(&one_entry.queued, &bubbles).len(), 1);
+    assert!(matches!(
+        bubbles.iter().find(|b| b.id == "o2").unwrap().status,
+        Status::QueuedInSession(_)
+    ));
+}
+
+#[test]
+fn an_old_sent_bubble_no_longer_hides_an_entry() {
+    let feed = sent_feed("ok");
+    let conversation = queued(&["ok"]);
+    let late = SENT_MS + super::outgoing::GRACE_MS;
+    let bubbles = feed.bubbles_for_in_at(&agent(), &conversation, late);
+    assert!(bubbles.is_empty(), "{bubbles:?}");
+    let soon = feed.bubbles_for_in_at(&agent(), &conversation, SENT_MS + 1_000);
+    assert_eq!(hidden_by_bubbles(&conversation.queued, &soon), vec![0]);
+}
+
+#[test]
+fn a_bubble_taken_by_id_is_not_taken_again_by_words() {
+    let feed = feed_with("sending", "ok");
+    let bubbles = feed.bubbles_for_in(&agent(), &Conversation::default());
+    let entries = vec![
+        ("ok".to_owned(), Some("o1".to_owned())),
+        ("ok".to_owned(), None),
+    ];
+    let kept = unbubbled_entries(entries, &bubbles);
+    assert_eq!(kept, vec![("ok".to_owned(), None)]);
+}
