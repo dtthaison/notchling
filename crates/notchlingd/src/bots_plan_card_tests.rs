@@ -80,6 +80,7 @@ fn rig(tag: &str, served_body: &str) -> Rig {
         state: State::WaitingForYou(Ask::Plan),
         origin: "issue".to_string(),
         issue: Some(5),
+        pinned_sha: Some(text_sha256(TITLE, BODY)),
         ..WorkItem::new(ITEM, "p", "bug", TITLE, 1_000_000)
     };
     store.insert_item(&item).unwrap();
@@ -118,7 +119,14 @@ fn item(r: &Rig) -> WorkItem {
     r.store.get_item(ITEM).unwrap().unwrap()
 }
 
+fn shown(r: &Rig, spec: &Value) {
+    r.store
+        .set_spec(ITEM, Some(&spec.to_string()), Some("S"), 1_000_000)
+        .unwrap();
+}
+
 fn open(r: &Rig, spec: Value) -> String {
+    shown(r, &spec);
     r.cards.open(&item(r), &input(spec)).unwrap()
 }
 
@@ -166,15 +174,58 @@ fn a_plan_opens_one_card_in_the_shape_the_app_reads() {
 }
 
 #[test]
-fn the_same_spec_opens_one_card_and_a_new_spec_waits_for_the_free_slot() {
+fn the_same_spec_opens_one_card_and_a_new_spec_withdraws_the_old_card() {
     let r = rig("key", BODY);
     let first = open(&r, spec_of(Vec::new()));
     assert_eq!(open(&r, spec_of(Vec::new())), first);
     assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
     let mut other = spec_of(Vec::new());
     other["goal"] = json!("Something else");
-    assert!(r.cards.open(&item(&r), &input(other)).is_err());
-    assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
+    let second = open(&r, other);
+    assert_ne!(second, first);
+    assert_eq!(state_of(&r, &first), "withdrawn");
+    let open_rows = r.consent.store().open_rows().unwrap();
+    assert_eq!(open_rows.len(), 1);
+    assert_eq!(open_rows[0].id, second);
+}
+
+#[test]
+fn approve_of_a_card_for_a_spec_that_was_replaced_withdraws_it_and_changes_nothing() {
+    let r = rig("replaced", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    let mut other = spec_of(Vec::new());
+    other["goal"] = json!("Something else");
+    shown(&r, &other);
+    let before = r.store.events(ITEM).unwrap().len();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    let kept = item(&r);
+    assert_eq!(kept.state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(kept.detail, None);
+    assert_eq!(r.store.events(ITEM).unwrap().len(), before);
+    assert!(r.store.children_of(ITEM).unwrap().is_empty());
+    let trust = r
+        .store
+        .outputs(&OutputQuery {
+            item: Some(ITEM.to_string()),
+            limit: 10,
+            ..OutputQuery::default()
+        })
+        .unwrap();
+    assert!(trust.iter().all(|o| o.trust != "owner"));
+}
+
+#[test]
+fn approve_of_a_card_for_another_issue_text_withdraws_it() {
+    let r = rig("pin", BODY);
+    let spec = spec_of(Vec::new());
+    shown(&r, &spec);
+    let mut stale = input(spec);
+    stale.issue_sha = "other".to_string();
+    let card = r.cards.open(&item(&r), &stale).unwrap();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
 }
 
 #[test]
@@ -326,6 +377,6 @@ fn a_card_for_an_item_that_is_no_longer_waiting_does_nothing() {
         )
         .unwrap();
     r.consent.decide(&card, true, None, "mac", None).unwrap();
-    settled(&r, &card, "failed");
+    settled(&r, &card, "withdrawn");
     assert_eq!(item(&r).state, State::Planning);
 }

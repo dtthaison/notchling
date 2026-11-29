@@ -97,6 +97,9 @@ impl PlanCards for RealPlanCards {
             key: Some(card_key(&item.id, &plan.spec)),
             retry_of: None,
         };
+        if let Some(key) = &opening.key {
+            self.consent.withdraw_others(PLAN, &item.id, key);
+        }
         self.consent
             .open(&the_app(), opening)
             .map_err(|e| e.message)
@@ -135,6 +138,25 @@ impl PlanApply {
             Ok(())
         } else {
             Err("That plan is not waiting for you.".to_string())
+        }
+    }
+
+    fn fits(item: &WorkItem, row: &Consent) -> Result<(), String> {
+        Self::waiting(item)?;
+        let spec: Value = item
+            .spec
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .ok_or_else(|| "That plan has changed.".to_string())?;
+        let same_spec = row.request["spec"].as_str() == Some(spec_hash(&spec).as_str());
+        let same_issue = item
+            .pinned_sha
+            .as_deref()
+            .is_some_and(|sha| row.change["issue"]["sha256"].as_str() == Some(sha));
+        if same_spec && same_issue {
+            Ok(())
+        } else {
+            Err("That plan has changed.".to_string())
         }
     }
 
@@ -229,6 +251,7 @@ impl PlanApply {
 
 impl Handler for PlanApply {
     fn recheck(&self, row: &Consent) -> Result<(), String> {
+        Self::fits(&self.item_of(row)?, row)?;
         let project = row.change["project"].as_str().unwrap_or_default();
         let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
         let sha = row.change["issue"]["sha256"].as_str().unwrap_or_default();
@@ -252,7 +275,7 @@ impl Handler for PlanApply {
         device: Option<&str>,
     ) -> Result<Value, String> {
         let item = self.item_of(row)?;
-        Self::waiting(&item)?;
+        Self::fits(&item, row)?;
         let now = (self.now)();
         let actor = Self::actor(row, by.map_or("app", |a| a.name()), device);
         let parts = row.change["split"].as_array().map_or(0, Vec::len) >= 2;
