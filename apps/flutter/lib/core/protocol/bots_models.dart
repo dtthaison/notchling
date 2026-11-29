@@ -8,7 +8,9 @@ class BotsInfo {
     final Json json = raw.cast<String, Object?>();
     return BotsInfo(
       enabled: json.boolean('enabled', orElse: true),
-      waiting: json['waiting'] is num ? json.integer('waiting', orElse: 0) : null,
+      waiting: json['waiting'] is num
+          ? json.integer('waiting', orElse: 0)
+          : null,
     );
   }
 
@@ -51,7 +53,8 @@ String? _linkText(Object? value) {
   return null;
 }
 
-int? _intOrNull(Json json, String key) => json[key] is num ? json.integer(key, orElse: 0) : null;
+int? _intOrNull(Json json, String key) =>
+    json[key] is num ? json.integer(key, orElse: 0) : null;
 
 List<T> parseBotList<T>(Object? raw, T Function(Json json) read) {
   if (raw is! List<Object?>) return <T>[];
@@ -70,7 +73,8 @@ List<T> parseBotList<T>(Object? raw, T Function(Json json) read) {
 class BotChild {
   const BotChild({required this.id, this.shown});
 
-  factory BotChild.fromJson(Json json) => BotChild(id: json.str('id'), shown: json.strOrNull('shown'));
+  factory BotChild.fromJson(Json json) =>
+      BotChild(id: json.str('id'), shown: json.strOrNull('shown'));
 
   final String id;
   final String? shown;
@@ -99,8 +103,12 @@ class BotItem {
   });
 
   factory BotItem.fromJson(Json json) {
-    final Json links = json['links'] is Map<Object?, Object?> ? json.object('links') : const <String, Object?>{};
-    final Json tasks = json['tasks'] is Map<Object?, Object?> ? json.object('tasks') : const <String, Object?>{};
+    final Json links = json['links'] is Map<Object?, Object?>
+        ? json.object('links')
+        : const <String, Object?>{};
+    final Json tasks = json['tasks'] is Map<Object?, Object?>
+        ? json.object('tasks')
+        : const <String, Object?>{};
     return BotItem(
       id: json.str('id'),
       project: json.strOrNull('project'),
@@ -142,7 +150,9 @@ class BotItem {
   final int? tasksDone;
   final int? tasksTotal;
 
-  String get group => (shown != null && botGroups.contains(shown)) ? shown! : botGroupOfState(state);
+  String get group => (shown != null && botGroups.contains(shown))
+      ? shown!
+      : botGroupOfState(state);
   String get label => (title != null && title!.isNotEmpty) ? title! : id;
   bool get planWaiting => state == 'waiting_for_you:plan';
 
@@ -150,11 +160,19 @@ class BotItem {
     'proposed' => const <BotAction>[BotAction.approve, BotAction.reject],
     'waiting_for_you' when planWaiting => const <BotAction>[BotAction.reject],
     'waiting_for_you' => const <BotAction>[BotAction.park, BotAction.reject],
-    'blocked' => const <BotAction>[BotAction.retry, BotAction.park, BotAction.reject],
+    'blocked' => const <BotAction>[
+      BotAction.retry,
+      BotAction.park,
+      BotAction.reject,
+    ],
     'parked' => const <BotAction>[BotAction.retry, BotAction.reject],
     'queued' => const <BotAction>[BotAction.park, BotAction.reject],
-    'review' || 'building' || 'planning' when held => const <BotAction>[BotAction.retry, BotAction.park],
-    'review' || 'building' || 'planning' => const <BotAction>[BotAction.stop, BotAction.park],
+    'review' ||
+    'building' ||
+    'planning' when held => const <BotAction>[BotAction.retry, BotAction.park],
+    'review' ||
+    'building' ||
+    'planning' => const <BotAction>[BotAction.stop, BotAction.park],
     _ => const <BotAction>[],
   };
 }
@@ -174,7 +192,15 @@ class BotTask {
 }
 
 class BotLogLine {
-  const BotLogLine({required this.n, this.atMs, this.kind, this.by, this.from, this.to, this.count});
+  const BotLogLine({
+    required this.n,
+    this.atMs,
+    this.kind,
+    this.by,
+    this.from,
+    this.to,
+    this.count,
+  });
 
   factory BotLogLine.fromJson(Json json) => BotLogLine(
     n: json.integer('n', orElse: 0),
@@ -196,7 +222,14 @@ class BotLogLine {
 }
 
 class BotNote {
-  const BotNote({required this.n, this.kind, this.by, this.atMs, this.forBot, this.text});
+  const BotNote({
+    required this.n,
+    this.kind,
+    this.by,
+    this.atMs,
+    this.forBot,
+    this.text,
+  });
 
   factory BotNote.fromJson(Json json) => BotNote(
     n: json.integer('n', orElse: 0),
@@ -216,7 +249,15 @@ class BotNote {
 }
 
 class BotOutput {
-  const BotOutput({required this.id, this.kind, this.mime, this.size, this.bot, this.createdMs, this.trust});
+  const BotOutput({
+    required this.id,
+    this.kind,
+    this.mime,
+    this.size,
+    this.bot,
+    this.createdMs,
+    this.trust,
+  });
 
   factory BotOutput.fromJson(Json json) => BotOutput(
     id: json.str('id'),

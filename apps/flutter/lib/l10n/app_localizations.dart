@@ -1857,6 +1857,12 @@ abstract class AppL10n {
   /// **'Closed'**
   String get phoneBotsGroupClosed;
 
+  /// Heading of a group on the board with how many items it holds. $name is the group's name and $count a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} ({count})'**
+  String phoneBotsGroupCount(String name, String count);
+
   /// Heading of a group on the board.
   ///
   /// In en, this message translates to:
@@ -1910,6 +1916,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Issue #{number}'**
   String phoneBotsIssue(String number);
+
+  /// Joins two short facts about a work item in a row and for a screen reader. $first and $second are the facts.
+  ///
+  /// In en, this message translates to:
+  /// **'{first} · {second}'**
+  String phoneBotsJoin(String first, String second);
 
   /// Shown on the board when it could not be loaded.
   ///

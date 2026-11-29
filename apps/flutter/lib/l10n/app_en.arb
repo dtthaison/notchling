@@ -1375,6 +1375,18 @@
   "@phoneBotsGroupClosed": {
     "description": "Heading of a group on the board."
   },
+  "phoneBotsGroupCount": "{name} ({count})",
+  "@phoneBotsGroupCount": {
+    "description": "Heading of a group on the board with how many items it holds. $name is the group's name and $count a number.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "phoneBotsGroupDone": "Done",
   "@phoneBotsGroupDone": {
     "description": "Heading of a group on the board."
@@ -1412,6 +1424,18 @@
     "description": "On a work item's row. $number is the issue's number.",
     "placeholders": {
       "number": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsJoin": "{first} · {second}",
+  "@phoneBotsJoin": {
+    "description": "Joins two short facts about a work item in a row and for a screen reader. $first and $second are the facts.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
         "type": "String"
       }
     }

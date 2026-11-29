@@ -147,3 +147,9 @@ phone-bots-open-room = Open Item
 
 # Read aloud for a button that opens an output. $kind is its kind and $bot is the bot that made it.
 phone-bots-output-label = { $kind } from { $bot }
+
+# Joins two short facts about a work item in a row and for a screen reader. $first and $second are the facts.
+phone-bots-join = { $first } · { $second }
+
+# Heading of a group on the board with how many items it holds. $name is the group's name and $count a number.
+phone-bots-group-count = { $name } ({ $count })

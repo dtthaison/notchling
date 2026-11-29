@@ -10,23 +10,32 @@ import 'bots_api.dart';
 enum BotsPhase { loading, ready, unsupported, error }
 
 class BotsState {
-  const BotsState({this.phase = BotsPhase.loading, this.items = const <BotItem>[], this.info = const BotsInfo(), this.error});
+  const BotsState({
+    this.phase = BotsPhase.loading,
+    this.items = const <BotItem>[],
+    this.info = const BotsInfo(),
+    this.error,
+  });
 
   final BotsPhase phase;
   final List<BotItem> items;
   final BotsInfo info;
   final BridgeException? error;
 
-  bool get visible => phase == BotsPhase.ready || (phase == BotsPhase.error && items.isNotEmpty);
+  bool get visible =>
+      phase == BotsPhase.ready ||
+      (phase == BotsPhase.error && items.isNotEmpty);
 
-  int get waiting => info.waiting ?? items.where((BotItem i) => i.group == 'waiting_for_you').length;
+  int get waiting =>
+      info.waiting ??
+      items.where((BotItem i) => i.group == 'waiting_for_you').length;
 
-  List<BotItem> inGroup(String group) => items.where((BotItem i) => i.group == group).toList();
+  List<BotItem> inGroup(String group) =>
+      items.where((BotItem i) => i.group == group).toList();
 }
 
-final NotifierProvider<BotsBoardNotifier, BotsState> botsBoardProvider = NotifierProvider<BotsBoardNotifier, BotsState>(
-  BotsBoardNotifier.new,
-);
+final NotifierProvider<BotsBoardNotifier, BotsState> botsBoardProvider =
+    NotifierProvider<BotsBoardNotifier, BotsState>(BotsBoardNotifier.new);
 
 class BotsBoardNotifier extends Notifier<BotsState> {
   int _generation = 0;
@@ -44,21 +53,33 @@ class BotsBoardNotifier extends Notifier<BotsState> {
   Future<void> _load(BridgeClient client) async {
     final int generation = ++_generation;
     try {
-      final ({List<BotItem> items, BotsInfo info}) board = await client.workList();
+      final ({List<BotItem> items, BotsInfo info}) board = await client
+          .workList();
       if (!_current(client, generation)) return;
-      state = BotsState(phase: BotsPhase.ready, items: board.items, info: board.info);
+      state = BotsState(
+        phase: BotsPhase.ready,
+        items: board.items,
+        info: board.info,
+      );
     } on BridgeException catch (error) {
       if (!_current(client, generation)) return;
       if (error.code == 'invalid' || error.code == 'not_found') {
         state = const BotsState(phase: BotsPhase.unsupported);
       } else {
-        state = BotsState(phase: BotsPhase.error, items: state.items, info: state.info, error: error);
+        state = BotsState(
+          phase: BotsPhase.error,
+          items: state.items,
+          info: state.info,
+          error: error,
+        );
       }
     }
   }
 
   bool _current(BridgeClient client, int generation) =>
-      ref.mounted && generation == _generation && identical(ref.read(bridgeClientProvider), client);
+      ref.mounted &&
+      generation == _generation &&
+      identical(ref.read(bridgeClientProvider), client);
 
   Future<void> refresh() async {
     final BridgeClient? client = ref.read(bridgeClientProvider);
@@ -106,7 +127,8 @@ class BotRoomState {
   );
 }
 
-final botRoomProvider = NotifierProvider.autoDispose.family<BotRoomNotifier, BotRoomState, String>(BotRoomNotifier.new);
+final botRoomProvider = NotifierProvider.autoDispose
+    .family<BotRoomNotifier, BotRoomState, String>(BotRoomNotifier.new);
 
 class BotRoomNotifier extends Notifier<BotRoomState> {
   BotRoomNotifier(this.itemId);
@@ -133,7 +155,12 @@ class BotRoomNotifier extends Notifier<BotRoomState> {
         outputs = state.outputs;
       }
       if (!ref.mounted) return;
-      state = state.copyWith(loading: false, room: room, outputs: outputs, clearLoadError: true);
+      state = state.copyWith(
+        loading: false,
+        room: room,
+        outputs: outputs,
+        clearLoadError: true,
+      );
     } on BridgeException catch (error) {
       if (!ref.mounted) return;
       state = state.copyWith(loading: false, loadError: error);

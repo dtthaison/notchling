@@ -1033,6 +1033,11 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsGroupClosed => 'Closed';
 
   @override
+  String phoneBotsGroupCount(String name, String count) {
+    return '$name ($count)';
+  }
+
+  @override
   String get phoneBotsGroupDone => 'Done';
 
   @override
@@ -1059,6 +1064,11 @@ class AppL10nEn extends AppL10n {
   @override
   String phoneBotsIssue(String number) {
     return 'Issue #$number';
+  }
+
+  @override
+  String phoneBotsJoin(String first, String second) {
+    return '$first · $second';
   }
 
   @override
