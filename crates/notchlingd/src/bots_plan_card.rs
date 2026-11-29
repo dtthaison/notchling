@@ -7,7 +7,7 @@ use notchling_engine::bots::preflight::{check, Preflight};
 use notchling_engine::bots::propose::Proposal;
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::{spec, Consent, MAX_EXPIRY_MS, PLAN};
+use notchling_engine::consent::{Consent, PLAN, ROOT_MAX_EXPIRY_MS};
 use notchling_engine::github::{GitHub, Repo};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};
 use notchling_local_api::{Caller, ClientKind, Tier};
@@ -31,7 +31,7 @@ fn the_app() -> Caller {
         tier: Tier::App,
         client: ClientKind::App,
         peer: None,
-        pid: None,
+        pid: Some(std::process::id()),
     }
 }
 
@@ -82,7 +82,6 @@ impl RealPlanCards {
 
 impl PlanCards for RealPlanCards {
     fn open(&self, item: &WorkItem, plan: &PlanCardInput) -> Result<String, String> {
-        let expires = spec(PLAN).map(|s| s.max_expiry_ms.min(MAX_EXPIRY_MS));
         let opening = Opening {
             parts: None,
             kind: PLAN,
@@ -94,14 +93,21 @@ impl PlanCards for RealPlanCards {
                 json!({"project": plan.project, "issue": plan.issue})
             )]),
             reason: None,
-            expires_in_ms: expires,
+            expires_in_ms: Some(ROOT_MAX_EXPIRY_MS),
             key: Some(card_key(&item.id, &plan.spec)),
             retry_of: None,
         };
         self.consent
             .open(&the_app(), opening)
-            .map(|opened| opened.row().id.clone())
             .map_err(|e| e.message)
+            .and_then(|opened| {
+                let row = opened.row();
+                if row.state.closed() {
+                    Err("The plan card has closed.".to_string())
+                } else {
+                    Ok(row.id.clone())
+                }
+            })
     }
 }
 
@@ -265,8 +271,10 @@ impl Handler for PlanApply {
         if parts {
             self.make_children(&item, row, now)?;
         }
-        Ok(json!({"done": true, "result": {"id": item.id, "state": state.as_text(),
-            "shown": state.shown()}}))
+        Ok(
+            json!({"done": true, "result": {"id": item.id, "state": state.as_text(),
+            "shown": state.shown()}}),
+        )
     }
 
     fn ended(&self, row: &Consent, then: ConsentThen, device: Option<&str>) {

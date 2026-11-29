@@ -166,15 +166,15 @@ fn a_plan_opens_one_card_in_the_shape_the_app_reads() {
 }
 
 #[test]
-fn the_same_spec_opens_one_card_and_a_new_spec_opens_another() {
+fn the_same_spec_opens_one_card_and_a_new_spec_waits_for_the_free_slot() {
     let r = rig("key", BODY);
     let first = open(&r, spec_of(Vec::new()));
     assert_eq!(open(&r, spec_of(Vec::new())), first);
     assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
     let mut other = spec_of(Vec::new());
     other["goal"] = json!("Something else");
-    assert_ne!(open(&r, other), first);
-    assert_eq!(r.consent.store().open_rows().unwrap().len(), 2);
+    assert!(r.cards.open(&item(&r), &input(other)).is_err());
+    assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
 }
 
 #[test]
