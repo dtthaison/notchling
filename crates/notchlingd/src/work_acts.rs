@@ -299,7 +299,7 @@ impl BotsOps {
         let priority = text_of(args, "priority")
             .filter(|p| PRIORITIES.contains(p))
             .ok_or_else(|| bad("work.priority.set takes {\"id\": text, \"priority\": \"high\"|\"normal\"|\"low\"}"))?;
-        if caller.tier == Tier::App || rank(priority) <= rank(&item.priority) {
+        if caller.tier == Tier::App || rank(priority) >= rank(&item.priority) {
             return self.do_priority(&item, priority);
         }
         self.ask(
@@ -492,3 +492,7 @@ impl Handler for WorkApply {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "work_acts_tests.rs"]
+mod tests;
