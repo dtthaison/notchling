@@ -134,7 +134,7 @@ impl ClaudePlanSession {
 
     fn state_session(&self, job: &str) -> Option<String> {
         let path = self.claude_dir.join("jobs").join(job).join("state.json");
-        let state: Value = serde_json::from_slice(&read_small(&path)?).ok()?;
+        let state: Value = notchling_engine::sessions::jobs::parse_object(&read_small(&path)?)?;
         let id = state.get("sessionId")?.as_str()?;
         session_name_ok(id).then(|| id.to_string())
     }
@@ -142,7 +142,8 @@ impl ClaudePlanSession {
     fn pid_of(&self, session: &str) -> Option<u32> {
         let entries = std::fs::read_dir(self.claude_dir.join("sessions")).ok()?;
         entries.flatten().find_map(|entry| {
-            let value: Value = serde_json::from_slice(&read_small(&entry.path())?).ok()?;
+            let value: Value =
+                notchling_engine::sessions::jobs::parse_object(&read_small(&entry.path())?)?;
             (value.get("sessionId")?.as_str()? == session)
                 .then(|| {
                     value
