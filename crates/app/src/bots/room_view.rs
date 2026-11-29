@@ -159,7 +159,7 @@ impl BotsView {
             let ink = match task.status {
                 super::room::TaskStatus::Done => Ink::Done,
                 super::room::TaskStatus::Doing => Ink::Working,
-                super::room::TaskStatus::Open => Ink::TextFaint,
+                super::room::TaskStatus::Open | super::room::TaskStatus::Skipped => Ink::TextFaint,
             };
             out = out.child(
                 div()

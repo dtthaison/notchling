@@ -109,7 +109,7 @@ pub fn work_list() -> Value {
         401,
     );
     plan["state"] = json!("waiting_for_you:plan");
-        let mut blocked = item(
+    let mut blocked = item(
         "w2",
         "notchling",
         "Retry loop never ends",

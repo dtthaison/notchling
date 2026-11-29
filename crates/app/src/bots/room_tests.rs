@@ -65,7 +65,10 @@ fn a_note_whose_words_the_daemon_hides_stays_hidden() {
 fn outputs_show_name_kind_size_and_step() {
     let room = room();
     assert_eq!(room.outputs[0].name, "o-12");
-    assert_eq!(room.outputs[0].line, "report, 3 KB from planner, written by a bot");
+    assert_eq!(
+        room.outputs[0].line,
+        "report, 3 KB from planner, written by a bot"
+    );
     assert!(!room.outputs[0].outside);
     assert_eq!(
         room.outputs[1].line,
@@ -76,10 +79,7 @@ fn outputs_show_name_kind_size_and_step() {
 
 #[test]
 fn links_show_as_text_with_their_kind() {
-    assert_eq!(
-        room().links,
-        vec!["Issue: acme/notchling#412"]
-    );
+    assert_eq!(room().links, vec!["Issue: acme/notchling#412"]);
 }
 
 #[test]
@@ -197,7 +197,10 @@ fn the_daemons_work_get_and_outputs_replies_make_a_room() {
     assert!(!room.has_more && room.children.is_empty() && room.session.is_none());
     assert_eq!(room.outputs.len(), 1);
     assert_eq!(room.outputs[0].name, "o-1");
-    assert_eq!(room.outputs[0].line, "report, 1 KB from planner, written by a bot");
+    assert_eq!(
+        room.outputs[0].line,
+        "report, 1 KB from planner, written by a bot"
+    );
 }
 
 #[test]
