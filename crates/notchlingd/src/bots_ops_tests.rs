@@ -59,7 +59,7 @@ impl Rig {
     pub(crate) fn propose(&self, project: &str, key: &str) -> Value {
         self.agent(
             ops::WORK_PROPOSE,
-            json!({"project": project, "title": "Fix the thing", "kind": "fix", "dedupeKey": key}),
+            json!({"project": project, "title": format!("Fix the thing {key}"), "kind": "bug", "key": key}),
         )
         .unwrap()
     }
@@ -94,6 +94,13 @@ fn every_op_has_the_tier_the_plan_names() {
         ops::WORK_TASK_UPDATE,
         ops::WORK_NOTE,
         ops::WORK_REPORT,
+        ops::WORK_STOP,
+        ops::WORK_PARK,
+        ops::WORK_APPROVE,
+        ops::WORK_REJECT,
+        ops::WORK_RETRY,
+        ops::WORK_PRIORITY_SET,
+        ops::WORK_STEER,
     ] {
         assert_eq!(r.ops.spec(op), Some(OpSpec::AGENT_ACTS), "{op}");
     }
@@ -105,13 +112,6 @@ fn every_op_has_the_tier_the_plan_names() {
         ops::BOTS_TRIGGER_REMOVE,
         ops::BOTS_LEVEL_SET,
         ops::PROJECTS_SET,
-        ops::WORK_APPROVE,
-        ops::WORK_REJECT,
-        ops::WORK_PARK,
-        ops::WORK_STOP,
-        ops::WORK_RETRY,
-        ops::WORK_PRIORITY_SET,
-        ops::WORK_STEER,
     ] {
         assert_eq!(r.ops.spec(op), Some(OpSpec::APP), "{op}");
     }
@@ -708,46 +708,42 @@ fn runs_default_and_cap_their_limit() {
 }
 
 #[test]
-fn work_propose_is_always_proposed_and_dedupes_without_spending_the_quota() {
+fn work_propose_is_always_proposed_and_a_repeat_answers_the_first() {
     let r = rig("wp", true);
     r.install("maintainer", "p");
     let first = r.propose("p", "k1");
     assert_eq!(first["state"], "proposed");
     assert_eq!(first["created"], true);
     let again = r.propose("p", "k1");
-    assert_eq!(again["created"], false);
-    assert_eq!(again["duplicateOf"], first["id"]);
-    for n in 0..9 {
-        r.propose("p", &format!("more{n}"));
-    }
-    let again = r.propose("p", "k1");
-    assert_eq!(again["created"], false);
-    let e = r
+    assert_eq!(again, first);
+    let same = r
         .agent(
             ops::WORK_PROPOSE,
-            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "last"}),
+            json!({"project": "p", "title": "Fix the thing k1", "kind": "bug", "key": "k2"}),
         )
-        .unwrap_err();
-    assert_eq!(reason(e), "cap");
+        .unwrap();
+    assert_eq!(same["created"], false);
+    assert_eq!(same["duplicateOf"], first["id"]);
     let item = r.agent(ops::WORK_GET, json!({"id": first["id"]})).unwrap();
     assert_eq!(item["state"], "proposed");
+    assert!(item.get("dedupeKey").is_none());
 }
 
 #[test]
-fn work_propose_quota_counts_per_session_whatever_bot_is_named() {
+fn work_propose_is_capped_per_session_whatever_bot_is_named() {
     let r = rig("wp-bot", true);
     r.install("maintainer", "p");
     for n in 0..10 {
         r.agent(
             ops::WORK_PROPOSE,
-            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": format!("s{n}"), "bot": "scout"}),
+            json!({"project": "p", "title": format!("t{n}"), "kind": "bug", "key": format!("s{n}"), "bot": "scout"}),
         )
         .unwrap();
     }
     let e = r
         .agent(
             ops::WORK_PROPOSE,
-            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "other", "bot": "planner"}),
+            json!({"project": "p", "title": "t-last", "kind": "bug", "key": "other", "bot": "planner"}),
         )
         .unwrap_err();
     assert_eq!(reason(e), "cap");
@@ -757,28 +753,35 @@ fn work_propose_quota_counts_per_session_whatever_bot_is_named() {
 fn work_propose_validates_its_fields() {
     let r = rig("wp-bad", true);
     r.install("maintainer", "p");
-    let base = json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "k"});
+    let base = json!({"project": "p", "title": "t", "kind": "bug", "key": "k"});
     let with = |key: &str, value: Value| {
         let mut args = base.clone();
         args[key] = value;
         r.agent(ops::WORK_PROPOSE, args).unwrap_err()
     };
     assert_eq!(with("kind", json!("Bad Kind")).code, ErrorCode::BadRequest);
+    assert_eq!(with("kind", json!("fix")).code, ErrorCode::BadRequest);
     assert_eq!(
-        with("title", json!("x".repeat(201))).code,
+        with("title", json!("x".repeat(81))).code,
         ErrorCode::BadRequest
     );
     assert_eq!(
-        with("dedupeKey", json!("k".repeat(129))).code,
+        with("key", json!("k".repeat(129))).code,
         ErrorCode::BadRequest
     );
     assert_eq!(
-        with("why", json!("w".repeat(501))).code,
+        with("why", json!("w".repeat(401))).code,
         ErrorCode::BadRequest
     );
     assert_eq!(reason(with("project", json!("ghost"))), "no_project");
     assert_eq!(reason(with("parent", json!("w-none"))), "no_item");
     assert_eq!(with("title", json!("   ")).code, ErrorCode::BadRequest);
+    let mut no_key = base.clone();
+    no_key.as_object_mut().unwrap().remove("key");
+    assert_eq!(
+        r.agent(ops::WORK_PROPOSE, no_key).unwrap_err().code,
+        ErrorCode::BadRequest
+    );
 }
 
 #[test]
@@ -790,7 +793,7 @@ fn work_propose_needs_the_switch_and_a_parent_in_the_same_project() {
     let ok = r
         .agent(
             ops::WORK_PROPOSE,
-            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "child", "parent": parent["id"], "why": "because"}),
+            json!({"project": "p", "title": "child", "kind": "bug", "key": "child", "parent": parent["id"], "why": "because"}),
         )
         .unwrap();
     let got = r.agent(ops::WORK_GET, json!({"id": ok["id"]})).unwrap();
@@ -799,7 +802,7 @@ fn work_propose_needs_the_switch_and_a_parent_in_the_same_project() {
     let e = r
         .agent(
             ops::WORK_PROPOSE,
-            json!({"project": "q", "title": "t", "kind": "fix", "dedupeKey": "x", "parent": parent["id"]}),
+            json!({"project": "q", "title": "t", "kind": "bug", "key": "x", "parent": parent["id"]}),
         )
         .unwrap_err();
     assert_eq!(reason(e), "no_item");
@@ -807,7 +810,7 @@ fn work_propose_needs_the_switch_and_a_parent_in_the_same_project() {
     let e = r
         .agent(
             ops::WORK_PROPOSE,
-            json!({"project": "p", "title": "t", "kind": "fix", "dedupeKey": "off"}),
+            json!({"project": "p", "title": "t", "kind": "bug", "key": "off"}),
         )
         .unwrap_err();
     assert_eq!(reason(e), "switch_off");

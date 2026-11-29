@@ -1,5 +1,5 @@
 use super::*;
-use crate::bots::{Ask, ItemEvent, Resume};
+use crate::bots::{Ask, ItemEvent, LeaseError, Resume};
 
 const T0: i64 = 100 * DAY_MS;
 
@@ -215,4 +215,17 @@ fn the_plan_edit_and_split_paths_set_details() {
     let item = store.get_item("w-3").unwrap().unwrap();
     assert_eq!(item.state, State::Blocked(Resume::Queued));
     assert_eq!(item.detail.as_deref(), Some("refused"));
+}
+
+#[test]
+fn a_held_item_is_not_picked_up_and_a_release_lets_it_go() {
+    let store = BotStore::in_memory_for_tests();
+    put(&store, "w-1", State::Building, None, T0);
+    store.set_held("w-1", true, "app", None, T0 + 1).unwrap();
+    assert!(matches!(
+        store.acquire("w-1", "r1", T0 + 2, 1000),
+        Err(LeaseError::Lost)
+    ));
+    store.set_held("w-1", false, "app", None, T0 + 3).unwrap();
+    assert!(store.acquire("w-1", "r1", T0 + 4, 1000).is_ok());
 }

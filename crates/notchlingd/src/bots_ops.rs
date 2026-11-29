@@ -1,9 +1,11 @@
 use crate::bots_bind::LiveRuns;
-use crate::bots_ports::ProjectStop;
+use crate::bots_ports::{Notices, ProjectStop};
 use crate::consent_ops::ConsentOps;
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 use crate::vault_caller::Processes;
+use crate::work_acts::WorkApply;
+use notchling_engine::consent::{WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::{BotStore, Instance, StoreError};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
@@ -20,6 +22,7 @@ pub struct BotsOps {
     pub(crate) switch: Arc<SwitchFlag>,
     pub(crate) now: Clock,
     pub(crate) stopper: OnceLock<Arc<dyn ProjectStop>>,
+    pub(crate) notices: OnceLock<Arc<dyn Notices>>,
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
     pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
@@ -78,14 +81,21 @@ const READS: [&str; 6] = [
 ];
 const PROJECT_READS: [&str; 2] = [ops::PROJECTS_LIST, ops::PROJECTS_GET];
 const WORK_READS: [&str; 2] = [ops::WORK_LIST, ops::WORK_GET];
-const WORK_ACTS: [&str; 5] = [
+const WORK_ACTS: [&str; 12] = [
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,
     ops::WORK_TASK_UPDATE,
     ops::WORK_NOTE,
     ops::WORK_REPORT,
+    ops::WORK_STOP,
+    ops::WORK_PARK,
+    ops::WORK_APPROVE,
+    ops::WORK_REJECT,
+    ops::WORK_RETRY,
+    ops::WORK_PRIORITY_SET,
+    ops::WORK_STEER,
 ];
-const APP_OPS: [&str; 14] = [
+const APP_OPS: [&str; 7] = [
     ops::BOTS_INSTALL,
     ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
@@ -93,13 +103,6 @@ const APP_OPS: [&str; 14] = [
     ops::BOTS_TRIGGER_REMOVE,
     ops::BOTS_LEVEL_SET,
     ops::PROJECTS_SET,
-    ops::WORK_APPROVE,
-    ops::WORK_REJECT,
-    ops::WORK_PARK,
-    ops::WORK_STOP,
-    ops::WORK_RETRY,
-    ops::WORK_PRIORITY_SET,
-    ops::WORK_STEER,
 ];
 
 impl BotsOps {
@@ -109,16 +112,32 @@ impl BotsOps {
         switch: Arc<SwitchFlag>,
         now: Clock,
     ) -> Arc<BotsOps> {
-        Arc::new(BotsOps {
+        let ops = Arc::new(BotsOps {
             store,
-            consent,
+            consent: consent.clone(),
             switch,
             now,
             stopper: OnceLock::new(),
+            notices: OnceLock::new(),
             outputs: OnceLock::new(),
             live: OnceLock::new(),
             processes: OnceLock::new(),
-        })
+        });
+        let handler = WorkApply::handler(&ops);
+        for kind in [
+            WORK_APPROVE,
+            WORK_REJECT,
+            WORK_RETRY,
+            WORK_PRIORITY,
+            WORK_STEER,
+        ] {
+            consent.register(kind, handler.clone());
+        }
+        ops
+    }
+
+    pub fn bind_notices(&self, notices: Arc<dyn Notices>) {
+        let _ = self.notices.set(notices);
     }
 
     pub fn bind_stopper(&self, stopper: Arc<dyn ProjectStop>) {

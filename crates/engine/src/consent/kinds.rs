@@ -36,6 +36,13 @@ pub const INSTALL: &str = "install";
 pub const COST_PROFILE: &str = "cost_profile";
 pub const MODEL: &str = "model";
 pub const BOT_CHANGE: &str = "bot_change";
+pub const WORK_APPROVE: &str = "work_approve";
+pub const WORK_REJECT: &str = "work_reject";
+pub const WORK_RETRY: &str = "work_retry";
+pub const WORK_PRIORITY: &str = "work_priority";
+pub const WORK_STEER: &str = "work_steer";
+pub const PLAN: &str = "plan";
+pub const OUTPUT_CHANGE: &str = "output_change";
 
 pub const KINDS: &[KindSpec] = &[
     KindSpec {
@@ -208,6 +215,83 @@ pub const KINDS: &[KindSpec] = &[
         title: "Set up a bot",
         answer_on: AnswerOn::Mac,
         applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: WORK_APPROVE,
+        title: "Start a work item",
+        answer_on: AnswerOn::MacOrPhone,
+        applied_by: AppliedBy::Daemon,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: WORK_REJECT,
+        title: "Close a work item",
+        answer_on: AnswerOn::MacOrPhone,
+        applied_by: AppliedBy::Daemon,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: WORK_RETRY,
+        title: "Retry a work item",
+        answer_on: AnswerOn::MacOrPhone,
+        applied_by: AppliedBy::Daemon,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: WORK_PRIORITY,
+        title: "Raise a work item's priority",
+        answer_on: AnswerOn::MacOrPhone,
+        applied_by: AppliedBy::Daemon,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: WORK_STEER,
+        title: "Steer a work item",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::Daemon,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: PLAN,
+        title: "Approve a plan",
+        answer_on: AnswerOn::MacOrPhone,
+        applied_by: AppliedBy::Daemon,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+    },
+    KindSpec {
+        name: OUTPUT_CHANGE,
+        title: "Change an output",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::Daemon,
         result: Outcome::Stored,
         item: ItemKind::Consent,
         default_expiry_ms: DEFAULT_EXPIRY_MS,

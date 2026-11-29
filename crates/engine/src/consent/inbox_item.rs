@@ -1,7 +1,8 @@
 use super::alerts::alert_actions;
 use super::kinds::{
     spec, ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH, INSTALL, JOB, JOB_STOP, MACHINE,
-    MODEL, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -183,6 +184,13 @@ pub fn title_of(row: &Consent) -> String {
         COST_PROFILE => format!("{who} asks to change the Cost Profile"),
         MODEL => format!("{who} asks to download a model"),
         BOT_CHANGE => format!("{who} asks to set up a bot"),
+        WORK_APPROVE => format!("{who} asks to start a work item"),
+        WORK_REJECT => format!("{who} asks to close a work item"),
+        WORK_RETRY => format!("{who} asks to retry a work item"),
+        WORK_PRIORITY => format!("{who} asks to raise a work item's priority"),
+        WORK_STEER => format!("{who} asks to steer a work item"),
+        PLAN => format!("{who} has a plan for you"),
+        OUTPUT_CHANGE => format!("{who} asks to change an output"),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -209,7 +217,9 @@ pub fn detail_of(row: &Consent) -> String {
         }
         SESSION | SESSION_STOP => session_detail(row),
         DISPATCH | JOB | JOB_STOP => job_detail(row),
-        CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE => {
+        CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
+        | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
+        | OUTPUT_CHANGE => {
             "Open the card on your Mac to read what it would do.".to_string()
         }
         _ => String::new(),

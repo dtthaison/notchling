@@ -187,6 +187,13 @@ log_choice! {
         Update = "update",
         Model = "model",
         BotChange = "bot_change",
+        WorkApprove = "work_approve",
+        WorkReject = "work_reject",
+        WorkRetry = "work_retry",
+        WorkPriority = "work_priority",
+        WorkSteer = "work_steer",
+        Plan = "plan",
+        OutputChange = "output_change",
     }
 }
 

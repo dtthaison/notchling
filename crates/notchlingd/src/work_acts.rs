@@ -1,0 +1,496 @@
+use crate::bots_acts::PRIORITIES;
+use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFIED};
+use crate::consent_ops::{options, retry_of, Handler, Opening};
+use crate::setup_cards::{dry_run, fact, session_of, shown};
+use crate::work_ops::{clean, KEY_REUSED};
+use notchling_engine::bots::issue_form::new_issue_url;
+use notchling_engine::bots::notes::STEER_CHARS;
+use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::consent::{
+    Consent, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+};
+use notchling_events::kinds::choices::Answerer;
+use notchling_local_api::{ops, ApiError, Caller, Tier};
+use serde_json::{json, Value};
+use std::sync::{Arc, Weak};
+
+const ASKS_PER_DAY: u32 = 20;
+const STEER_USAGE: &str = "work.steer takes {\"id\": text, \"text\": text (2000), \"key\": text, \"for\": \"next\"|bot?, \"answer\": bool?}";
+
+fn rank(priority: &str) -> usize {
+    PRIORITIES
+        .iter()
+        .position(|p| *p == priority)
+        .unwrap_or(1)
+}
+
+pub(crate) struct Ask<'a> {
+    pub kind: &'static str,
+    pub op: &'static str,
+    pub action: &'static str,
+    pub line: &'static str,
+    pub item: &'a WorkItem,
+    pub inner: Value,
+    pub text: Option<&'a str>,
+}
+
+impl BotsOps {
+    fn stamp(&self, by: &str, card: Option<&str>) -> Actor {
+        Actor::by(by).card(card)
+    }
+
+    pub(crate) fn do_approve(
+        &self,
+        item: &WorkItem,
+        by: &str,
+        card: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let state = self
+            .store
+            .apply_by(
+                &item.id,
+                ItemEvent::Approved,
+                self.now(),
+                None,
+                &self.stamp(by, card),
+            )
+            .map_err(store_error)?;
+        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
+            "form": self.form_of(item)}))
+    }
+
+    fn form_of(&self, item: &WorkItem) -> Value {
+        let Some(repo) = self
+            .mapping_of(&item.project, None, None)
+            .ok()
+            .flatten()
+        else {
+            return Value::Null;
+        };
+        let notes = self.store.notes(&item.id, None).unwrap_or_default();
+        let why = notes
+            .iter()
+            .find(|n| n.kind == "why")
+            .map(|n| n.text.clone());
+        let paths: Vec<String> = notes
+            .iter()
+            .find(|n| n.kind == "where")
+            .map(|n| n.text.lines().map(str::to_string).collect())
+            .unwrap_or_default();
+        new_issue_url(
+            &repo.repo,
+            &item.id,
+            &item.kind,
+            &item.title,
+            why.as_deref(),
+            &paths,
+        )
+        .map_or(Value::Null, Value::from)
+    }
+
+    pub(crate) fn do_reject(
+        &self,
+        item: &WorkItem,
+        by: &str,
+        card: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let state = self
+            .store
+            .apply_by(
+                &item.id,
+                ItemEvent::Closed,
+                self.now(),
+                None,
+                &self.stamp(by, card).detail("rejected"),
+            )
+            .map_err(store_error)?;
+        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown()}))
+    }
+
+    pub(crate) fn do_retry(
+        &self,
+        item: &WorkItem,
+        by: &str,
+        card: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let now = self.now();
+        let released = self
+            .store
+            .set_held(&item.id, false, by, card, now)
+            .map_err(store_error)?;
+        let event = match item.state {
+            State::Parked(_) => Some(ItemEvent::LimitReset),
+            State::Blocked(_) | State::Stuck => Some(ItemEvent::Answered),
+            _ if released => None,
+            _ => Some(ItemEvent::QueuedLabel),
+        };
+        let state = match event {
+            Some(event) => self
+                .store
+                .apply_by(&item.id, event, now, None, &self.stamp(by, card))
+                .map_err(store_error)?,
+            None => item.state,
+        };
+        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
+            "held": false}))
+    }
+
+    pub(crate) fn do_priority(
+        &self,
+        item: &WorkItem,
+        priority: &str,
+    ) -> Result<Value, ApiError> {
+        self.store
+            .set_priority(&item.id, priority, self.now())
+            .map_err(store_error)?;
+        Ok(json!({"id": item.id, "priority": priority}))
+    }
+
+    pub(crate) fn do_steer(
+        &self,
+        item: &WorkItem,
+        text: &str,
+        target: Option<&str>,
+        by: &str,
+        device: Option<&str>,
+    ) -> Result<Value, ApiError> {
+        let for_bot = target.filter(|t| *t != "next");
+        let n = self
+            .store
+            .add_steer(&item.id, by, device, for_bot, text, self.now())
+            .map_err(store_error)?
+            .ok_or_else(|| {
+                refuse("That item has enough open notes.", "cap").with_field("capOpen", json!(5))
+            })?;
+        Ok(json!({"note": {"n": n}}))
+    }
+
+    pub(crate) fn ask(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        a: Ask<'_>,
+    ) -> Result<Value, ApiError> {
+        let who = self.consent.who(caller);
+        let session = session_of(&who)?;
+        let (reason, expires_in_ms, key) = options(args);
+        let key = key.or_else(|| text_of(args, "key").map(str::to_string));
+        let digest = sha256_hex(a.inner.to_string().as_bytes());
+        let request = json!({"op": a.op, "action": a.action, "item": a.item.id, "digest": digest});
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, a.kind, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let mut change = json!({"action": a.action, "item": a.item.id,
+            "project": a.item.project, "apply": {"op": a.op, "args": a.inner}});
+        if let Some(text) = a.text {
+            change["text"] = json!(text);
+        }
+        let opening = Opening {
+            parts: None,
+            kind: a.kind,
+            target: a.item.id.clone(),
+            request,
+            change,
+            facts: json!([fact(a.line, json!({"project": a.item.project}))]),
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(json!({"dryRun": true, "op": a.op, "would": "ask",
+                "change": opening.change, "request": would, "error": null}));
+        }
+        let quota = format!("session:{session}");
+        if !self
+            .store
+            .take_quota(&quota, "work.ask", ASKS_PER_DAY, self.now())
+            .map_err(store_error)?
+        {
+            return Err(refuse("That is enough requests for today.", "cap")
+                .with_field("capPerDay", json!(ASKS_PER_DAY)));
+        }
+        let opened = self.consent.open(caller, opening)?;
+        Ok(shown(&self.consent, opened.row()))
+    }
+
+    pub(crate) fn work_approve(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.gate()?;
+        let item = self.item_of(caller, args)?;
+        if caller.tier == Tier::App {
+            return self.do_approve(&item, "app", None);
+        }
+        self.ask(
+            caller,
+            args,
+            Ask {
+                kind: WORK_APPROVE,
+                op: ops::WORK_APPROVE,
+                action: "approve",
+                line: "consent-work-approve",
+                item: &item,
+                inner: json!({"id": item.id}),
+                text: None,
+            },
+        )
+    }
+
+    pub(crate) fn work_reject(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let item = self.item_of(caller, args)?;
+        if caller.tier == Tier::App {
+            return self.do_reject(&item, "app", None);
+        }
+        let who = self.caller_key(caller);
+        let own = who != UNVERIFIED
+            && item.state == State::Proposed
+            && item.proposed_by.as_deref() == Some(who.as_str());
+        if own {
+            return self.do_reject(&item, &who, None);
+        }
+        self.ask(
+            caller,
+            args,
+            Ask {
+                kind: WORK_REJECT,
+                op: ops::WORK_REJECT,
+                action: "reject",
+                line: "consent-work-reject",
+                item: &item,
+                inner: json!({"id": item.id}),
+                text: None,
+            },
+        )
+    }
+
+    pub(crate) fn work_retry(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.gate()?;
+        let item = self.item_of(caller, args)?;
+        if caller.tier == Tier::App {
+            return self.do_retry(&item, "app", None);
+        }
+        self.ask(
+            caller,
+            args,
+            Ask {
+                kind: WORK_RETRY,
+                op: ops::WORK_RETRY,
+                action: "retry",
+                line: "consent-work-retry",
+                item: &item,
+                inner: json!({"id": item.id}),
+                text: None,
+            },
+        )
+    }
+
+    pub(crate) fn work_priority(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.gate()?;
+        let item = self.item_of(caller, args)?;
+        let priority = text_of(args, "priority")
+            .filter(|p| PRIORITIES.contains(p))
+            .ok_or_else(|| bad("work.priority.set takes {\"id\": text, \"priority\": \"high\"|\"normal\"|\"low\"}"))?;
+        if caller.tier == Tier::App || rank(priority) <= rank(&item.priority) {
+            return self.do_priority(&item, priority);
+        }
+        self.ask(
+            caller,
+            args,
+            Ask {
+                kind: WORK_PRIORITY,
+                op: ops::WORK_PRIORITY_SET,
+                action: "priority",
+                line: "consent-work-priority",
+                item: &item,
+                inner: json!({"id": item.id, "priority": priority}),
+                text: None,
+            },
+        )
+    }
+
+    pub(crate) fn work_steer(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.gate()?;
+        let item = self.item_of(caller, args)?;
+        let text = clean(
+            need(args, "text", STEER_USAGE)?,
+            STEER_CHARS,
+            STEER_USAGE,
+        )?;
+        let key = need(args, "key", STEER_USAGE)?;
+        if key.len() > 128 {
+            return Err(bad(STEER_USAGE).with_reason("bad_value"));
+        }
+        let target = text_of(args, "for");
+        let answer = args.get("answer").and_then(Value::as_bool) == Some(true);
+        if caller.tier != Tier::App {
+            if answer {
+                return Err(refuse(
+                    "Only you can answer a question for the bots.",
+                    "answer_app_only",
+                ));
+            }
+            return self.ask(
+                caller,
+                args,
+                Ask {
+                    kind: WORK_STEER,
+                    op: ops::WORK_STEER,
+                    action: "steer",
+                    line: "consent-work-steer",
+                    item: &item,
+                    inner: json!({"id": item.id, "text": text, "for": target, "key": key}),
+                    text: Some(&text),
+                },
+            );
+        }
+        if answer && !matches!(item.state, State::Blocked(_) | State::Stuck) {
+            return Err(refuse("That item is not waiting for an answer.", "bad_state"));
+        }
+        let sha = sha256_hex(json!({"id": item.id, "text": text, "for": target}).to_string().as_bytes());
+        if let Some(first) = self.replayed("app", ops::WORK_STEER, key, &sha)? {
+            return Ok(first);
+        }
+        let mut reply = self.do_steer(&item, &text, target, "app", None)?;
+        if answer {
+            let state = self
+                .store
+                .apply_by(
+                    &item.id,
+                    ItemEvent::Answered,
+                    self.now(),
+                    None,
+                    &Actor::by("app"),
+                )
+                .map_err(store_error)?;
+            reply["state"] = json!(state.as_text());
+            reply["shown"] = json!(state.shown());
+        }
+        self.remember("app", ops::WORK_STEER, key, &sha, &reply);
+        Ok(reply)
+    }
+
+    pub(crate) fn work_stop(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let item = self.item_of(caller, args)?;
+        if item.state.is_terminal() {
+            return Err(refuse("That item is finished.", "bad_state"));
+        }
+        let by = self.author(caller);
+        let changed = self
+            .store
+            .set_held(&item.id, true, &by, None, self.now())
+            .map_err(store_error)?;
+        if let Some(stopper) = self.stopper.get() {
+            stopper.stop_item(&item.id);
+        }
+        if changed {
+            if let Some(notices) = self.notices.get() {
+                notices.item_stopped(&item.project, &item.id);
+            }
+        }
+        Ok(json!({"id": item.id, "state": item.state.as_text(), "shown": item.state.shown(),
+            "held": true}))
+    }
+
+    pub(crate) fn work_park(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let item = self.item_of(caller, args)?;
+        let until = match args.get("until").filter(|u| !u.is_null()) {
+            Some(u) => {
+                let at = u
+                    .as_i64()
+                    .filter(|at| *at > self.now())
+                    .ok_or_else(|| bad("until is a time in the future, in milliseconds.").with_reason("bad_value"))?;
+                Some(at)
+            }
+            None => None,
+        };
+        let state = self
+            .store
+            .apply_by(
+                &item.id,
+                ItemEvent::Park,
+                self.now(),
+                None,
+                &Actor::by(&self.author(caller)).until(until),
+            )
+            .map_err(store_error)?;
+        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
+            "untilMs": until}))
+    }
+
+    pub(crate) fn apply_card(&self, row: &Consent, by: Option<Answerer>) -> Result<Value, ApiError> {
+        let id = row.change["item"].as_str().unwrap_or_default();
+        let item = self
+            .store
+            .get_item(id)
+            .map_err(store_error)?
+            .ok_or_else(|| bad("There is no such item.").with_reason("no_item"))?;
+        let args = &row.change["apply"]["args"];
+        let who = by.map_or("app", |a| a.name());
+        let card = Some(row.id.as_str());
+        match row.change["action"].as_str() {
+            Some("approve") => self.do_approve(&item, who, card),
+            Some("reject") => self.do_reject(&item, who, card),
+            Some("retry") => self.do_retry(&item, who, card),
+            Some("priority") => {
+                let priority = text_of(args, "priority")
+                    .filter(|p| PRIORITIES.contains(p))
+                    .ok_or_else(|| bad("That is not a priority."))?;
+                self.do_priority(&item, priority)
+            }
+            Some("steer") => {
+                let text = need(args, "text", STEER_USAGE)?;
+                self.do_steer(&item, text, text_of(args, "for"), who, None)
+            }
+            _ => Err(ApiError::internal("that card is not applied here")),
+        }
+    }
+}
+
+pub(crate) struct WorkApply(pub Weak<BotsOps>);
+
+impl WorkApply {
+    pub(crate) fn handler(ops: &Arc<BotsOps>) -> Arc<WorkApply> {
+        Arc::new(WorkApply(Arc::downgrade(ops)))
+    }
+}
+
+impl Handler for WorkApply {
+    fn apply(
+        &self,
+        row: &Consent,
+        by: Option<Answerer>,
+        _device: Option<&str>,
+    ) -> Result<Value, String> {
+        match self.0.upgrade() {
+            Some(ops) => ops
+                .apply_card(row, by)
+                .map(|done| json!({"done": true, "result": done}))
+                .map_err(|e| e.message),
+            None => Err("stopping".to_string()),
+        }
+    }
+
+    fn shape(&self, row: &Consent, view: &mut Value, agent: bool) {
+        if agent && row.change["action"] == json!("steer") {
+            if let Some(change) = view.get_mut("change").and_then(Value::as_object_mut) {
+                change.remove("text");
+                if let Some(args) = change
+                    .get_mut("apply")
+                    .and_then(|a| a.get_mut("args"))
+                    .and_then(Value::as_object_mut)
+                {
+                    args.remove("text");
+                }
+            }
+        }
+    }
+}
