@@ -138,11 +138,7 @@ pub fn parse(data: &Value) -> Result<Parsed, &'static str> {
                 .and_then(|t| text(t, TASK_CHARS))
                 .ok_or("tasks")?;
             let status = match task.get("status").filter(|s| !s.is_null()) {
-                Some(s) => Some(
-                    s.as_str()
-                        .and_then(TaskStatus::parse)
-                        .ok_or("tasks")?,
-                ),
+                Some(s) => Some(s.as_str().and_then(TaskStatus::parse).ok_or("tasks")?),
                 None => None,
             };
             out.tasks.push((title, status));
@@ -154,7 +150,8 @@ pub fn parse(data: &Value) -> Result<Parsed, &'static str> {
             return Err("proposals");
         }
         for one in list {
-            out.proposals.push(clean_proposal(one).map_err(|_| "proposals")?);
+            out.proposals
+                .push(clean_proposal(one).map_err(|_| "proposals")?);
         }
     }
     if let Some(list) = object.get("notes").filter(|n| !n.is_null()) {

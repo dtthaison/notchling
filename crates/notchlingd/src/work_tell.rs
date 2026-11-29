@@ -51,7 +51,8 @@ impl BotsOps {
         }
         owners.sort();
         owners.dedup();
-        let data = json!({"item": item.id, "state": item.state.as_text(), "shown": item.state.shown()});
+        let data =
+            json!({"item": item.id, "state": item.state.as_text(), "shown": item.state.shown()});
         for owner in owners {
             room.publish_to(&owner, topics::MINE_WORK, topics::WORK_CHANGED, &data);
         }

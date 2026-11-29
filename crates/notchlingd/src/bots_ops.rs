@@ -1,15 +1,15 @@
-use crate::bots_bind::LiveRuns;
 use crate::acting_ops::Room;
+use crate::bots_bind::LiveRuns;
 use crate::bots_ports::ProjectStop;
-use crate::inbox_ops::InboxOps;
 use crate::consent_ops::ConsentOps;
+use crate::inbox_ops::InboxOps;
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 use crate::vault_caller::Processes;
 use crate::work_acts::WorkApply;
-use notchling_engine::consent::{WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::{BotStore, Instance, StoreError};
+use notchling_engine::consent::{WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER};
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};

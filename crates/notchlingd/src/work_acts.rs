@@ -19,10 +19,7 @@ const ASKS_PER_DAY: u32 = 20;
 const STEER_USAGE: &str = "work.steer takes {\"id\": text, \"text\": text (2000), \"key\": text, \"for\": \"next\"|bot?, \"answer\": bool?}";
 
 fn rank(priority: &str) -> usize {
-    PRIORITIES
-        .iter()
-        .position(|p| *p == priority)
-        .unwrap_or(1)
+    PRIORITIES.iter().position(|p| *p == priority).unwrap_or(1)
 }
 
 pub(crate) struct Ask<'a> {
@@ -56,16 +53,14 @@ impl BotsOps {
                 &self.stamp(by, card),
             )
             .map_err(store_error)?;
-        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
-            "form": self.form_of(item)}))
+        Ok(
+            json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
+            "form": self.form_of(item)}),
+        )
     }
 
     fn form_of(&self, item: &WorkItem) -> Value {
-        let Some(repo) = self
-            .mapping_of(&item.project, None, None)
-            .ok()
-            .flatten()
-        else {
+        let Some(repo) = self.mapping_of(&item.project, None, None).ok().flatten() else {
             return Value::Null;
         };
         let notes = self.store.notes(&item.id, None).unwrap_or_default();
@@ -132,15 +127,13 @@ impl BotsOps {
                 .map_err(store_error)?,
             None => item.state,
         };
-        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
-            "held": false}))
+        Ok(
+            json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
+            "held": false}),
+        )
     }
 
-    pub(crate) fn do_priority(
-        &self,
-        item: &WorkItem,
-        priority: &str,
-    ) -> Result<Value, ApiError> {
+    pub(crate) fn do_priority(&self, item: &WorkItem, priority: &str) -> Result<Value, ApiError> {
         self.store
             .set_priority(&item.id, priority, self.now())
             .map_err(store_error)?;
@@ -166,12 +159,7 @@ impl BotsOps {
         Ok(json!({"note": {"n": n}}))
     }
 
-    pub(crate) fn ask(
-        &self,
-        caller: &Caller,
-        args: &Value,
-        a: Ask<'_>,
-    ) -> Result<Value, ApiError> {
+    pub(crate) fn ask(&self, caller: &Caller, args: &Value, a: Ask<'_>) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         let session = session_of(&who)?;
         let (reason, expires_in_ms, key) = options(args);
@@ -320,11 +308,7 @@ impl BotsOps {
     pub(crate) fn work_steer(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.gate()?;
         let item = self.item_of(caller, args)?;
-        let text = clean(
-            need(args, "text", STEER_USAGE)?,
-            STEER_CHARS,
-            STEER_USAGE,
-        )?;
+        let text = clean(need(args, "text", STEER_USAGE)?, STEER_CHARS, STEER_USAGE)?;
         let key = need(args, "key", STEER_USAGE)?;
         if key.len() > 128 {
             return Err(bad(STEER_USAGE).with_reason("bad_value"));
@@ -353,9 +337,16 @@ impl BotsOps {
             );
         }
         if answer && !matches!(item.state, State::Blocked(_) | State::Stuck) {
-            return Err(refuse("That item is not waiting for an answer.", "bad_state"));
+            return Err(refuse(
+                "That item is not waiting for an answer.",
+                "bad_state",
+            ));
         }
-        let sha = sha256_hex(json!({"id": item.id, "text": text, "for": target}).to_string().as_bytes());
+        let sha = sha256_hex(
+            json!({"id": item.id, "text": text, "for": target})
+                .to_string()
+                .as_bytes(),
+        );
         if let Some(first) = self.replayed("app", ops::WORK_STEER, key, &sha)? {
             return Ok(first);
         }
@@ -394,18 +385,19 @@ impl BotsOps {
         if changed {
             self.raise_stopped(&item);
         }
-        Ok(json!({"id": item.id, "state": item.state.as_text(), "shown": item.state.shown(),
-            "held": true}))
+        Ok(
+            json!({"id": item.id, "state": item.state.as_text(), "shown": item.state.shown(),
+            "held": true}),
+        )
     }
 
     pub(crate) fn work_park(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let item = self.item_of(caller, args)?;
         let until = match args.get("until").filter(|u| !u.is_null()) {
             Some(u) => {
-                let at = u
-                    .as_i64()
-                    .filter(|at| *at > self.now())
-                    .ok_or_else(|| bad("until is a time in the future, in milliseconds.").with_reason("bad_value"))?;
+                let at = u.as_i64().filter(|at| *at > self.now()).ok_or_else(|| {
+                    bad("until is a time in the future, in milliseconds.").with_reason("bad_value")
+                })?;
                 Some(at)
             }
             None => None,
@@ -420,11 +412,17 @@ impl BotsOps {
                 &Actor::by(&self.author(caller)).until(until),
             )
             .map_err(store_error)?;
-        Ok(json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
-            "untilMs": until}))
+        Ok(
+            json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
+            "untilMs": until}),
+        )
     }
 
-    pub(crate) fn apply_card(&self, row: &Consent, by: Option<Answerer>) -> Result<Value, ApiError> {
+    pub(crate) fn apply_card(
+        &self,
+        row: &Consent,
+        by: Option<Answerer>,
+    ) -> Result<Value, ApiError> {
         let id = row.change["item"].as_str().unwrap_or_default();
         let item = self
             .store

@@ -50,7 +50,9 @@ fn pair(text: &str, what: &str) -> Result<Value, String> {
         Some((kind, reference)) if !kind.is_empty() && !reference.is_empty() => {
             Ok(json!({"type": kind, "ref": reference}))
         }
-        _ => Err(format!("--{what} takes <type>:<ref>, like issue:12.\n{USAGE}")),
+        _ => Err(format!(
+            "--{what} takes <type>:<ref>, like issue:12.\n{USAGE}"
+        )),
     }
 }
 

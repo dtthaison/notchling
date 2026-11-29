@@ -1,15 +1,13 @@
 use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFIED};
 use notchling_engine::bots::items::{parse_cursor, ItemQuery};
 use notchling_engine::bots::links::clean_link;
-use notchling_engine::bots::propose::{Proposal, Proposed};
 use notchling_engine::bots::notes::Note;
+use notchling_engine::bots::propose::{Proposal, Proposed};
 use notchling_engine::bots::reports::Report;
 use notchling_engine::bots::requests::Request;
 use notchling_engine::bots::result as fields;
 use notchling_engine::bots::title_code::code_title;
-use notchling_engine::bots::{
-    LogEvent, Outcome, State, StoreError, Task, TaskStatus, WorkItem,
-};
+use notchling_engine::bots::{LogEvent, Outcome, State, StoreError, Task, TaskStatus, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller, Tier};
@@ -63,12 +61,7 @@ pub(crate) fn title_for(i: &WorkItem, app: bool) -> String {
 }
 
 fn links_json(links: &[(String, String)]) -> Value {
-    let first = |kind: &str| {
-        links
-            .iter()
-            .find(|(k, _)| k == kind)
-            .map(|(_, r)| json!(r))
-    };
+    let first = |kind: &str| links.iter().find(|(k, _)| k == kind).map(|(_, r)| json!(r));
     let mut out = json!({});
     if let Some(issue) = first("issue") {
         out["issue"] = issue;
@@ -132,7 +125,9 @@ fn event_json(e: &LogEvent) -> Value {
 }
 
 fn note_json(n: &Note, item: &WorkItem, app: bool) -> Value {
-    let hidden = !app && (n.kind == "steer" || (n.kind == "why" || n.kind == "where") && words_hidden(item, false));
+    let hidden = !app
+        && (n.kind == "steer"
+            || (n.kind == "why" || n.kind == "where") && words_hidden(item, false));
     json!({"n": n.n, "kind": n.kind, "by": n.by, "atMs": n.at,
         "for": n.for_bot, "usedBy": n.used_by,
         "text": if hidden { Value::Null } else { json!(n.text) }})
@@ -454,10 +449,9 @@ impl BotsOps {
         let parent = match text_of(args, "parent") {
             Some(id) => {
                 let found = self.store.get_item(id).map_err(store_error)?;
-                if found
-                    .as_ref()
-                    .is_none_or(|p| p.project != project || !same_org(&p.organization, &organization))
-                {
+                if found.as_ref().is_none_or(|p| {
+                    p.project != project || !same_org(&p.organization, &organization)
+                }) {
                     return Err(bad("There is no such parent.").with_reason("no_item"));
                 }
                 Some(id.to_string())
@@ -482,11 +476,12 @@ impl BotsOps {
             .and_then(|t| self.store.trigger_owner(&t).ok().flatten())
             .map(|(bot, _)| bot);
         let session = who.strip_prefix("session:");
-        let subject = one
-            .subject
-            .as_ref()
-            .map(|(k, r)| (k.as_str(), r.as_str()));
-        let origin = if caller.tier == Tier::App { "app" } else { "agent" };
+        let subject = one.subject.as_ref().map(|(k, r)| (k.as_str(), r.as_str()));
+        let origin = if caller.tier == Tier::App {
+            "app"
+        } else {
+            "agent"
+        };
         let proposal = Proposal {
             project,
             organization: &organization,
@@ -508,18 +503,18 @@ impl BotsOps {
         let reply = match self.store.propose(&proposal) {
             Ok(Proposed::Created { id, key: dedupe }) => {
                 if !one.paths.is_empty() {
-                    let _ = self.store.add_note(
-                        &id,
-                        "where",
-                        &by,
-                        &one.paths.join("\n"),
-                        self.now(),
-                    );
+                    let _ =
+                        self.store
+                            .add_note(&id, "where", &by, &one.paths.join("\n"), self.now());
                 }
                 json!({"id": id, "state": "proposed", "shown": "proposed", "created": true,
                     "dedupeKey": dedupe})
             }
-            Ok(Proposed::Duplicate { id, key: dedupe, seen }) => {
+            Ok(Proposed::Duplicate {
+                id,
+                key: dedupe,
+                seen,
+            }) => {
                 json!({"id": id, "state": "proposed", "shown": "proposed", "created": false,
                     "dedupeKey": dedupe, "duplicateOf": id, "seen": seen})
             }
@@ -738,8 +733,9 @@ impl BotsOps {
         let run = if caller.tier == Tier::App {
             format!("app-{now}")
         } else {
-            self.holding_run(caller, &item.id)
-                .ok_or_else(|| refuse("Only the run that holds the item may do that.", "no_lease"))?
+            self.holding_run(caller, &item.id).ok_or_else(|| {
+                refuse("Only the run that holds the item may do that.", "no_lease")
+            })?
         };
         let by = self.author(caller);
         let report = Report {
@@ -752,10 +748,7 @@ impl BotsOps {
             choices,
             at: now,
         };
-        let (kept, fresh) = self
-            .store
-            .put_report(&report, &by)
-            .map_err(store_error)?;
+        let (kept, fresh) = self.store.put_report(&report, &by).map_err(store_error)?;
         let mut applied = json!(null);
         if fresh {
             if let Some(parsed) = parsed {
@@ -782,8 +775,10 @@ impl BotsOps {
                     "proposals": done.proposals.len()});
             }
         }
-        Ok(json!({"recorded": true, "repeat": !fresh, "outcome": kept.outcome,
-            "applied": applied}))
+        Ok(
+            json!({"recorded": true, "repeat": !fresh, "outcome": kept.outcome,
+            "applied": applied}),
+        )
     }
 }
 

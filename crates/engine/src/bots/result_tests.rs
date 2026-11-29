@@ -35,7 +35,10 @@ fn it_parses_every_field() {
     let parsed = parse(&data).unwrap();
     assert_eq!(parsed.tasks.len(), 2);
     assert_eq!(parsed.tasks[1].1, Some(TaskStatus::Done));
-    assert_eq!(parsed.proposals[0].subject, Some(("issue".into(), "#4".into())));
+    assert_eq!(
+        parsed.proposals[0].subject,
+        Some(("issue".into(), "#4".into()))
+    );
     assert_eq!(parsed.notes, vec!["a note".to_string()]);
     assert!(parsed.spec.is_some());
 }
@@ -73,13 +76,23 @@ fn it_applies_tasks_notes_and_proposals_and_changes_no_state() {
         "proposals": [{"kind": "bug", "title": "Found", "subject": {"type": "issue", "ref": "9"}}]
     }))
     .unwrap();
-    let applied = store.apply_result(&ctx(&item, Some("r1"), T0 + 1), &parsed).unwrap();
+    let applied = store
+        .apply_result(&ctx(&item, Some("r1"), T0 + 1), &parsed)
+        .unwrap();
     assert_eq!((applied.tasks, applied.notes), (1, 1));
     assert!(matches!(applied.proposals[0], Proposed::Created { .. }));
     assert_eq!(store.list_tasks("w-1").unwrap().len(), 1);
-    assert_eq!(store.get_item("w-1").unwrap().unwrap().state, State::Building);
-    let again = store.apply_result(&ctx(&item, Some("r1"), T0 + 2), &parsed).unwrap();
-    assert!(matches!(again.proposals[0], Proposed::Duplicate { seen: 2, .. }));
+    assert_eq!(
+        store.get_item("w-1").unwrap().unwrap().state,
+        State::Building
+    );
+    let again = store
+        .apply_result(&ctx(&item, Some("r1"), T0 + 2), &parsed)
+        .unwrap();
+    assert!(matches!(
+        again.proposals[0],
+        Proposed::Duplicate { seen: 2, .. }
+    ));
     assert_eq!(store.list_items(Some("acme/app"), None).unwrap().len(), 2);
 }
 
@@ -90,16 +103,27 @@ fn it_holds_the_caps_of_the_ops() {
         let parsed = parse(&json!({"proposals": [
             {"kind": "bug", "title": format!("p{n}")}]}))
         .unwrap();
-        store.apply_result(&ctx(&item, Some("r1"), T0 + n), &parsed).unwrap();
+        store
+            .apply_result(&ctx(&item, Some("r1"), T0 + n), &parsed)
+            .unwrap();
     }
     let parsed = parse(&json!({"proposals": [{"kind": "bug", "title": "fourth"}]})).unwrap();
-    let applied = store.apply_result(&ctx(&item, Some("r1"), T0 + 9), &parsed).unwrap();
-    assert_eq!(applied.proposals, vec![Proposed::Capped { reason: "per_run" }]);
+    let applied = store
+        .apply_result(&ctx(&item, Some("r1"), T0 + 9), &parsed)
+        .unwrap();
+    assert_eq!(
+        applied.proposals,
+        vec![Proposed::Capped { reason: "per_run" }]
+    );
     let tasks: Vec<Value> = (0..20).map(|n| json!({"title": format!("t{n}")})).collect();
     let parsed = parse(&json!({"tasks": tasks})).unwrap();
-    store.apply_result(&ctx(&item, None, T0 + 10), &parsed).unwrap();
+    store
+        .apply_result(&ctx(&item, None, T0 + 10), &parsed)
+        .unwrap();
     let more = parse(&json!({"tasks": [{"title": "extra"}]})).unwrap();
-    let applied = store.apply_result(&ctx(&item, None, T0 + 11), &more).unwrap();
+    let applied = store
+        .apply_result(&ctx(&item, None, T0 + 11), &more)
+        .unwrap();
     assert_eq!(applied.tasks, 0);
     assert_eq!(store.list_tasks("w-1").unwrap().len(), 20);
 }

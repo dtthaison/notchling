@@ -93,10 +93,7 @@ fn stop_holds_and_keeps_the_state_and_retry_clears_it() {
     assert_eq!(stopped["state"], "proposed");
     let got = r.app(ops::WORK_GET, json!({"id": id})).unwrap();
     assert_eq!(got["held"], true);
-    assert!(r
-        .store
-        .acquire(&id, "run-x", 1_000_000, 60_000)
-        .is_err());
+    assert!(r.store.acquire(&id, "run-x", 1_000_000, 60_000).is_err());
     let asked = r.agent(ops::WORK_RETRY, json!({"id": id})).unwrap();
     assert_eq!(asked["state"], "waiting");
     assert_eq!(
@@ -133,7 +130,10 @@ fn lowering_priority_is_free_and_raising_asks() {
         .unwrap();
     assert_eq!(low["priority"], "low");
     let asked = r
-        .agent(ops::WORK_PRIORITY_SET, json!({"id": id, "priority": "high"}))
+        .agent(
+            ops::WORK_PRIORITY_SET,
+            json!({"id": id, "priority": "high"}),
+        )
         .unwrap();
     assert_eq!(asked["state"], "waiting");
     assert_eq!(
@@ -261,7 +261,10 @@ fn an_agents_reads_never_carry_a_proposals_words_and_the_app_gets_them() {
         .unwrap()
         .to_string();
     let listed = r.agent(ops::WORK_LIST, json!({})).unwrap().to_string();
-    let got = r.agent(ops::WORK_GET, json!({"id": id})).unwrap().to_string();
+    let got = r
+        .agent(ops::WORK_GET, json!({"id": id}))
+        .unwrap()
+        .to_string();
     for text in [&listed, &got] {
         assert!(!text.contains("Rotate"), "{text}");
         assert!(!text.contains("because secret"), "{text}");
@@ -329,8 +332,11 @@ fn park_and_stop_answer_with_the_switch_off_and_the_rest_do_not() {
     r.switch.set(false);
     assert_eq!(
         reason(
-            r.agent(ops::WORK_PRIORITY_SET, json!({"id": id, "priority": "high"}))
-                .unwrap_err()
+            r.agent(
+                ops::WORK_PRIORITY_SET,
+                json!({"id": id, "priority": "high"})
+            )
+            .unwrap_err()
         ),
         "switch_off"
     );

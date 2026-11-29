@@ -219,9 +219,7 @@ pub fn detail_of(row: &Consent) -> String {
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
-        | OUTPUT_CHANGE => {
-            "Open the card on your Mac to read what it would do.".to_string()
-        }
+        | OUTPUT_CHANGE => "Open the card on your Mac to read what it would do.".to_string(),
         _ => String::new(),
     };
     cut(&text, DETAIL_CHARS)

@@ -590,9 +590,11 @@ impl BotStore {
         let mut db = self.lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let held: Option<i64> = tx
-            .query_row("SELECT held FROM work_items WHERE id = ?1", params![item], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT held FROM work_items WHERE id = ?1",
+                params![item],
+                |r| r.get(0),
+            )
             .optional()?;
         if held.is_some_and(|h| h != 0) {
             return Err(LeaseError::Lost);
