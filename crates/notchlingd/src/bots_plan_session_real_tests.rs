@@ -128,7 +128,7 @@ fn the_start_command_is_the_fixture_with_the_run_s_settings_file_and_bg() {
     );
     let commands = launcher.commands();
     assert_eq!(commands.len(), 1);
-    let settings_path = s.0.join("runs/run-1").join(SETTINGS_FILE);
+    let settings_path = s.0.join("runs").join("run-1").join(SETTINGS_FILE);
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
     let mut want: Vec<String> = fixture["args"]
         .as_array()
@@ -153,7 +153,7 @@ fn the_settings_file_is_written_from_the_grant_and_is_private() {
     s.job_state(json!({"sessionId": SESSION}));
     let port = session(&s, &launcher, &messenger);
     port.open(&s.start(), &CancelToken::new()).unwrap();
-    let path = s.0.join("runs/run-1").join(SETTINGS_FILE);
+    let path = s.0.join("runs").join("run-1").join(SETTINGS_FILE);
     let got: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let fixture: Value = serde_json::from_str(FIXTURE).unwrap();
     assert_eq!(got, fixture["settings"]);
@@ -314,6 +314,7 @@ fn a_session_is_alive_while_its_process_or_job_state_is() {
         session: SESSION.into(),
         pid: Some(std::process::id()),
     };
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     assert!(port.alive(&me));
     let none = Opened {
         pid: None,
@@ -322,6 +323,7 @@ fn a_session_is_alive_while_its_process_or_job_state_is() {
     assert!(!port.alive(&none));
     s.job_state(json!({"sessionId": SESSION}));
     assert!(port.alive(&none));
+    assert!(port.alive(&me));
 }
 
 #[test]

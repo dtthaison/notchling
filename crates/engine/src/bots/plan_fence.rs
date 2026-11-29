@@ -150,9 +150,28 @@ pub fn decide(fence: &BotFence, event: &Value, now: i64, resolve: Resolve<'_>) -
     }
 }
 
+fn has_drive(s: &str) -> bool {
+    s.as_bytes().get(1) == Some(&b':') && s.as_bytes()[0].is_ascii_alphabetic()
+}
+
+fn drive_root(s: &str) -> bool {
+    has_drive(s) && matches!(s.as_bytes().get(2), None | Some(b'/' | b'\\'))
+}
+
+fn strip_verbatim(path: &Path) -> &Path {
+    path.to_str()
+        .and_then(|s| s.strip_prefix(r"\\?\"))
+        .filter(|s| drive_root(s))
+        .map_or(path, Path::new)
+}
+
+fn under_root(path: &Path, root: &Path) -> bool {
+    strip_verbatim(path).starts_with(strip_verbatim(root))
+}
+
 fn pattern_ok(pattern: &str) -> Result<(), Verdict> {
-    if pattern.starts_with('/')
-        || pattern.starts_with('~')
+    if pattern.starts_with(['/', '\\', '~'])
+        || has_drive(pattern)
         || pattern.split(['/', '\\']).any(|part| part == "..")
     {
         return Err(deny(OUTSIDE));
@@ -162,6 +181,9 @@ fn pattern_ok(pattern: &str) -> Result<(), Verdict> {
 
 fn inside(root: &Path, raw: &str, resolve: Resolve<'_>) -> Result<(), Verdict> {
     let given = Path::new(raw);
+    if !given.is_absolute() && (raw.starts_with(['/', '\\']) || has_drive(raw)) {
+        return Err(deny(OUTSIDE));
+    }
     let absolute = if given.is_absolute() {
         given.to_path_buf()
     } else {
@@ -182,14 +204,14 @@ fn inside(root: &Path, raw: &str, resolve: Resolve<'_>) -> Result<(), Verdict> {
             return Err(deny(OUTSIDE));
         }
     };
-    if absolute
+    let has_parent = absolute
         .components()
         .any(|c| matches!(c, Component::ParentDir))
-        && !rest.is_empty()
-    {
+        || raw.split(['/', '\\']).any(|part| part == "..");
+    if has_parent && !rest.is_empty() {
         return Err(deny(OUTSIDE));
     }
-    if resolved.starts_with(root) {
+    if under_root(&resolved, root) {
         Ok(())
     } else {
         Err(deny(OUTSIDE))
@@ -348,14 +370,14 @@ fn word_ok(root: &Path, program: &str, word: &str, resolve: Resolve<'_>) -> Resu
     if candidate.is_empty() {
         return Ok(());
     }
-    if candidate.starts_with('/')
-        || candidate.starts_with('~')
+    if candidate.starts_with(['/', '\\', '~'])
+        || drive_root(candidate)
         || candidate.split(['/', '\\']).any(|part| part == "..")
     {
         return Err(deny(OUTSIDE));
     }
     match resolve(&root.join(candidate)) {
-        Some(found) if !found.starts_with(root) => Err(deny(OUTSIDE)),
+        Some(found) if !under_root(&found, root) => Err(deny(OUTSIDE)),
         _ => Ok(()),
     }
 }

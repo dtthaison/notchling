@@ -63,16 +63,18 @@ fn one_output_reads_pins_and_saves_to_an_absolute_path() {
         call(&["o-3"], plan, USAGE).unwrap(),
         (ops::OUTPUTS_GET, json!({"id": "o-3"}))
     );
+    let dir = std::env::temp_dir();
+    let save_path = dir.join("out.md").to_string_lossy().into_owned();
     assert_eq!(
         call(
-            &["o-3", "--save", "/tmp/out.md", "--max-bytes", "100"],
+            &["o-3", "--save", &save_path, "--max-bytes", "100"],
             plan,
             USAGE
         )
         .unwrap(),
         (
             ops::OUTPUTS_GET,
-            json!({"id": "o-3", "save": "/tmp/out.md", "maxBytes": 100})
+            json!({"id": "o-3", "save": save_path, "maxBytes": 100})
         )
     );
     let (_, relative) = call(&["o-3", "--save", "out.md"], plan, USAGE).unwrap();
@@ -127,8 +129,10 @@ fn the_work_commands_map_to_their_ops() {
             json!({"id": "w-1", "kinds": ["spec"], "run": "r1", "limit": 3})
         )
     );
+    let dir = std::env::temp_dir().join("work");
+    let spec_file_path = dir.join("spec.json").to_string_lossy().into_owned();
     let (op, args) = call(
-        &["output", "add", "w-1", "/work/spec.json", "--kind", "spec"],
+        &["output", "add", "w-1", &spec_file_path, "--kind", "spec"],
         work_plan,
         WORK_USAGE,
     )
@@ -136,7 +140,7 @@ fn the_work_commands_map_to_their_ops() {
     assert_eq!(op, ops::WORK_OUTPUT_ADD);
     assert_eq!(
         args,
-        json!({"id": "w-1", "path": "/work/spec.json", "kind": "spec"})
+        json!({"id": "w-1", "path": spec_file_path, "kind": "spec"})
     );
     assert!(call(&["output", "add", "w-1", "/x"], work_plan, WORK_USAGE)
         .unwrap_err()
