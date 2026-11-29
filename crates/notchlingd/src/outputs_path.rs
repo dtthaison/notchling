@@ -1,6 +1,5 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +70,7 @@ pub(crate) fn read_inside(bases: &[PathBuf], path: &str, max: usize) -> Result<V
     }
     let file = fs::File::open(&at).map_err(|e| io_kind(&e))?;
     let held = file.metadata().map_err(|e| io_kind(&e))?;
-    if held.dev() != meta.dev() || held.ino() != meta.ino() || !held.is_file() {
+    if !same_file(&held, &meta) || !held.is_file() {
         return Err(PathError::Link);
     }
     if held.len() > max as u64 {
@@ -102,13 +101,37 @@ pub(crate) fn write_new(path: &str, bytes: &[u8]) -> Result<PathBuf, PathError> 
     if !fs::metadata(parent).map_err(|e| io_kind(&e))?.is_dir() {
         return Err(PathError::NotFile);
     }
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(target)
-        .map_err(|e| io_kind(&e))?;
+    let mut file = create_new_private(target).map_err(|e| io_kind(&e))?;
     file.write_all(bytes).map_err(|e| io_kind(&e))?;
     file.sync_all().map_err(|e| io_kind(&e))?;
     Ok(target.to_path_buf())
+}
+
+#[cfg(unix)]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    a.len() == b.len() && a.modified().ok() == b.modified().ok()
+}
+
+#[cfg(unix)]
+fn create_new_private(path: &Path) -> std::io::Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn create_new_private(path: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
 }
