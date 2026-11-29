@@ -12,6 +12,7 @@ pub(crate) struct Rig {
     pub store: Arc<BotStore>,
     pub switch: Arc<SwitchFlag>,
     pub clock: Arc<AtomicI64>,
+    pub live: Arc<crate::bots_bind::FakeLive>,
 }
 
 pub(crate) fn rig(tag: &str, on: bool) -> Rig {
@@ -26,12 +27,15 @@ pub(crate) fn rig(tag: &str, on: bool) -> Rig {
         switch.clone(),
         Arc::new(move || seen.load(Ordering::SeqCst)),
     );
+    let live = Arc::new(crate::bots_bind::FakeLive::default());
+    ops.bind_live(live.clone());
     Rig {
         c,
         ops,
         store,
         switch,
         clock,
+        live,
     }
 }
 

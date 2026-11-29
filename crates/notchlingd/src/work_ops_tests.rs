@@ -1,14 +1,26 @@
+use crate::bots_bind::Binding;
 use crate::bots_ops::tests::{reason, rig, Rig};
+use crate::op_group::OpGroup;
 use crate::work_ops::{AGENT_NOTES_PER_ITEM, NOTES_PER_DAY};
 use notchling_engine::bots::{State, WorkItem};
 use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
+fn parent_binding() -> Binding {
+    Binding {
+        session: "parent".to_string(),
+        tool: "claude".to_string(),
+        pid: None,
+        started: None,
+    }
+}
+
 fn lease(r: &Rig, id: &str, holder: &str) {
     r.store
         .acquire(id, holder, r.clock.load(Ordering::SeqCst), 60_000)
         .unwrap();
+    r.live.bind(holder, parent_binding());
 }
 
 #[test]
@@ -21,15 +33,18 @@ fn tasks_need_the_lease_holder_for_an_agent_and_not_for_the_app() {
         reason(r.agent(ops::WORK_TASK_ADD, args.clone()).unwrap_err()),
         "no_lease"
     );
-    lease(&r, &id, "run-1");
-    let mut named = args.clone();
-    named["run"] = json!("run-1");
-    assert_eq!(
-        reason(r.agent(ops::WORK_TASK_ADD, named).unwrap_err()),
-        "no_lease"
-    );
-    r.store.release(&id, "run-1").unwrap();
-    lease(&r, &id, "parent");
+    r.store
+        .acquire(&id, "run-1", r.clock.load(Ordering::SeqCst), 60_000)
+        .unwrap();
+    for extra in ["run", "holder", "session"] {
+        let mut named = args.clone();
+        named[extra] = json!("run-1");
+        assert_eq!(
+            reason(r.agent(ops::WORK_TASK_ADD, named).unwrap_err()),
+            "no_lease"
+        );
+    }
+    r.live.bind("run-1", parent_binding());
     let right = args.clone();
     let added = r.agent(ops::WORK_TASK_ADD, right).unwrap();
     assert_eq!(added["total"], 1);
@@ -142,17 +157,17 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
     let r = rig("report", true);
     r.install("maintainer", "p");
     let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
-    lease(&r, &id, "parent");
+    lease(&r, &id, "run-1");
     let args = json!({"id": id, "outcome": "pass", "summary": "all green"});
     r.agent(ops::WORK_REPORT, args).unwrap();
-    r.store.release(&id, "parent").unwrap();
+    r.store.release(&id, "run-1").unwrap();
     assert_eq!(
         r.agent(ops::WORK_REPORT, json!({"id": id, "outcome": "pass"}))
             .unwrap_err()
             .code,
         ErrorCode::Forbidden
     );
-    lease(&r, &id, "parent");
+    lease(&r, &id, "run-1");
     assert_eq!(
         r.agent(ops::WORK_REPORT, json!({"id": id, "outcome": "parked"}))
             .unwrap_err()
@@ -160,7 +175,7 @@ fn a_report_needs_the_lease_and_a_known_outcome() {
         ErrorCode::BadRequest
     );
     let got = r.agent(ops::WORK_GET, json!({"id": id})).unwrap();
-    assert_eq!(got["lease"]["holder"], "parent");
+    assert_eq!(got["lease"]["holder"], "run-1");
     assert!(got["notes"]
         .as_array()
         .unwrap()
@@ -382,4 +397,49 @@ fn notes_have_a_cap_per_item_and_a_cap_per_day() {
     let third = r.propose("p", "k3")["id"].as_str().unwrap().to_string();
     r.agent(ops::WORK_NOTE, json!({"id": third, "text": "next day"}))
         .unwrap();
+}
+
+#[test]
+fn a_sibling_session_and_a_run_that_ended_are_refused_and_with_no_dispatcher_all_are() {
+    let r = rig("siblings", true);
+    r.install("maintainer", "p");
+    let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    lease(&r, &id, "run-1");
+    let args = json!({"id": id, "title": "write the test"});
+    r.agent(ops::WORK_TASK_ADD, args.clone()).unwrap();
+    *r.c.who.lock().unwrap() = crate::consent_testkit::verified("sibling");
+    assert_eq!(
+        reason(r.agent(ops::WORK_TASK_ADD, args.clone()).unwrap_err()),
+        "no_lease"
+    );
+    *r.c.who.lock().unwrap() = crate::consent_testkit::verified("parent");
+    r.agent(ops::WORK_TASK_ADD, args.clone()).unwrap();
+    r.live.end("run-1");
+    assert_eq!(
+        reason(r.agent(ops::WORK_TASK_ADD, args.clone()).unwrap_err()),
+        "no_lease"
+    );
+    r.app(ops::WORK_TASK_ADD, args).unwrap();
+}
+
+#[test]
+fn with_no_dispatcher_bound_every_holder_check_refuses() {
+    let r = rig("no-live", true);
+    r.install("maintainer", "p");
+    let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    r.store
+        .acquire(&id, "run-1", r.clock.load(Ordering::SeqCst), 60_000)
+        .unwrap();
+    let bare = crate::bots_ops::BotsOps::new(
+        r.store.clone(),
+        r.c.consent.clone(),
+        r.switch.clone(),
+        std::sync::Arc::new(|| 1_000_000),
+    );
+    let call = bare.call(
+        &crate::consent_testkit::agent_caller(),
+        ops::WORK_TASK_ADD,
+        &json!({"id": id, "title": "t"}),
+    );
+    assert_eq!(reason(call.unwrap_err()), "no_lease");
 }

@@ -410,10 +410,12 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              PRIMARY KEY (caller, op, key));",
         )
     })?;
-    let finished = add_missing_columns(db).and_then(|()| backfill(db)).and_then(|()| {
-        db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
-            .map_err(|e| e.to_string())
-    });
+    let finished = add_missing_columns(db)
+        .and_then(|()| backfill(db))
+        .and_then(|()| {
+            db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
+                .map_err(|e| e.to_string())
+        });
     if finished.is_err() {
         let _ = db.execute_batch("ROLLBACK");
     }

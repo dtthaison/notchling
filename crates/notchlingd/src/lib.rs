@@ -41,6 +41,7 @@ pub mod awake_loop;
 pub mod awake_ops;
 pub mod bots_acts;
 pub mod bots_asks;
+pub mod bots_bind;
 pub mod bots_cli;
 pub mod bots_digest;
 pub mod bots_dispatch;

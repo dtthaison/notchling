@@ -253,18 +253,13 @@ impl BotsOps {
     }
 
     fn holder_or_app(&self, caller: &Caller, item: &WorkItem) -> Result<(), ApiError> {
-        if caller.tier == Tier::App {
+        if self.holds_lease(caller, &item.id) {
             return Ok(());
         }
-        let who = self.consent.who(caller);
-        let lease = self.store.lease(&item.id).map_err(store_error)?;
-        match (who.session.filter(|_| who.verified), lease) {
-            (Some(session), Some(l)) if l.holder == session && l.expires > self.now() => Ok(()),
-            _ => Err(refuse(
-                "Only the run that holds the item may do that.",
-                "no_lease",
-            )),
-        }
+        Err(refuse(
+            "Only the run that holds the item may do that.",
+            "no_lease",
+        ))
     }
 
     fn task_add(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {

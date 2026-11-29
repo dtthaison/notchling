@@ -1,3 +1,4 @@
+use crate::bots_bind::{Binding, Bindings};
 use crate::bots_ports::{Cards, Clock, Jitter, LimitsGate, Notices};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, Recipes, RunCtx, LEASE_TTL_MS};
 use crate::late_emit::Events;
@@ -89,6 +90,7 @@ impl TickReport {
 struct Live {
     cancel: CancelToken,
     held: Arc<Mutex<Vec<String>>>,
+    bound: Bindings,
     instance: Instance,
     trigger: Trigger,
     tool: String,
@@ -191,6 +193,25 @@ impl Dispatcher {
         } else {
             self.stop_all();
         }
+    }
+
+    pub(crate) fn live_bindings(&self) -> Vec<(String, Vec<Binding>)> {
+        self.lock()
+            .live
+            .iter()
+            .map(|(run, live)| {
+                let bound = live.bound.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                (run.clone(), bound)
+            })
+            .collect()
+    }
+
+    pub(crate) fn bots_on(&self) -> bool {
+        self.parts.switches.bots.is_on()
+    }
+
+    pub(crate) fn now_ms(&self) -> i64 {
+        self.parts.clock.now_ms()
     }
 
     pub fn live_runs(&self) -> usize {
@@ -538,6 +559,7 @@ impl Dispatcher {
         }
         let cancel = CancelToken::new();
         let held = Arc::new(Mutex::new(items));
+        let bound: Bindings = Arc::new(Mutex::new(Vec::new()));
         let ctx = RunCtx {
             run: run.clone(),
             trigger: trigger.clone(),
@@ -545,6 +567,7 @@ impl Dispatcher {
             store: self.parts.store.clone(),
             clock: self.parts.clock.clone(),
             held: held.clone(),
+            bound: bound.clone(),
         };
         let mut inner = self.lock();
         if !self.permitted(instance, generation) {
@@ -557,6 +580,7 @@ impl Dispatcher {
             Live {
                 cancel: cancel.clone(),
                 held,
+                bound,
                 instance: instance.clone(),
                 trigger: trigger.clone(),
                 tool: run.tool.clone(),

@@ -129,7 +129,10 @@ fn the_old_dedupe_index_is_gone_and_the_open_key_index_is_there() {
         .collect::<Result<_, _>>()
         .expect("names");
     assert!(!names.iter().any(|n| n == "work_items_dedupe"), "{names:?}");
-    assert!(names.iter().any(|n| n == "work_items_open_key"), "{names:?}");
+    assert!(
+        names.iter().any(|n| n == "work_items_open_key"),
+        "{names:?}"
+    );
 }
 
 fn add(db: &Connection, id: &str, key: &str, state: &str) -> rusqlite::Result<usize> {
