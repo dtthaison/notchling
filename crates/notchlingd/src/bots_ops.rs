@@ -1,7 +1,9 @@
+use crate::bots_bind::LiveRuns;
 use crate::bots_ports::ProjectStop;
 use crate::consent_ops::ConsentOps;
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
+use crate::vault_caller::Processes;
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::{BotStore, Instance, StoreError};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
@@ -19,6 +21,8 @@ pub struct BotsOps {
     pub(crate) now: Clock,
     pub(crate) stopper: OnceLock<Arc<dyn ProjectStop>>,
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
+    pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
+    pub(crate) processes: OnceLock<Arc<dyn Processes>>,
 }
 
 pub(crate) fn bad(text: &str) -> ApiError {
@@ -112,6 +116,8 @@ impl BotsOps {
             now,
             stopper: OnceLock::new(),
             outputs: OnceLock::new(),
+            live: OnceLock::new(),
+            processes: OnceLock::new(),
         })
     }
 

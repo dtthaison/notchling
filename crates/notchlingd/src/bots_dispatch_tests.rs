@@ -697,3 +697,9 @@ mod order;
 
 #[path = "bots_dispatch_stop_tests.rs"]
 mod stop;
+
+#[path = "bots_dispatch_bind_tests.rs"]
+mod bind;
+
+#[path = "bots_dispatch_sweep_tests.rs"]
+mod sweep;
