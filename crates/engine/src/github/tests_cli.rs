@@ -202,3 +202,42 @@ fn a_gh_installed_after_the_start_is_found_on_the_next_call() {
     assert_eq!(transport.argv(&request)[0], format!("{folder}/gh"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_edit_history_is_the_one_post_and_its_query_is_the_constant() {
+    let runner = Arc::new(ScriptedRunner::new());
+    let body = output("HTTP/2.0 200 OK", "", r#"{"data":null}"#);
+    runner.on(|_| true, CommandResult::ok(&body));
+    let request = GraphQl::issue_edits("octo", "hello", 7);
+    let reply = cli(&runner).transport().graphql(&request).unwrap();
+    assert_eq!(reply.status, 200);
+    let call = first(&runner);
+    let text = call.text();
+    assert!(text.contains("api graphql"));
+    assert!(text.contains("--method POST"));
+    assert!(text.contains(&format!("query={ISSUE_EDITS_QUERY}")));
+    assert!(text.contains("-f owner=octo"));
+    assert!(text.contains("-f name=hello"));
+    assert!(text.contains("-F number=7"));
+    assert!(!text.contains("mutation"));
+}
+
+#[test]
+fn a_query_that_is_not_the_constant_never_reaches_gh() {
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.on(|_| true, CommandResult::ok("HTTP/2.0 200 OK\r\n\r\n{}"));
+    let mut request = GraphQl::issue_edits("octo", "hello", 7);
+    request.query = "mutation{addLabelsToLabelable}";
+    assert!(!request.read_only());
+    let err = cli(&runner).transport().graphql(&request).unwrap_err();
+    assert!(matches!(err, Error::Invalid(_)));
+    assert!(runner.calls().is_empty());
+}
+
+#[test]
+fn the_edit_history_query_has_no_write_in_it() {
+    let query = ISSUE_EDITS_QUERY.to_ascii_lowercase();
+    assert!(query.starts_with("query"));
+    assert!(!query.contains("mutation") && !query.contains("subscription"));
+    assert!(GraphQl::issue_edits("o", "r", 1).read_only());
+}

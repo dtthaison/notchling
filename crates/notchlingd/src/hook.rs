@@ -1,4 +1,5 @@
 use crate::acting_ops::HOOK_WAIT;
+use crate::hook_bots;
 use crate::hook_output::{is_prompt_event, output, parse_event};
 use crate::hook_pages::{self, PagesEnv};
 use crate::layout::Layout;
@@ -72,6 +73,9 @@ fn decide_event(event: &Value, options: &HookOptions) -> Option<Value> {
 
 fn answer(input: &[u8], layout: &Layout) -> Option<Value> {
     let event = parse_event(input)?;
+    if let Some(decided) = hook_bots::answer(&event, &layout.data_dir) {
+        return decided;
+    }
     if pages::hook::handles(&event) {
         return hook_pages::answer(event, PagesEnv::for_process(layout));
     }

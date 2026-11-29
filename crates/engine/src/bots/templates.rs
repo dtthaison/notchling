@@ -63,6 +63,8 @@ const PLANNER: BotSpec = BotSpec {
     enabled: false,
     tools: &["Read", "Grep", "Glob"],
     commands: &[
+        "git log",
+        "rg",
         "notchling work task",
         "notchling work note",
         "notchling work report",
@@ -108,6 +110,10 @@ pub const TEMPLATES: &[Template] = &[
         bots: &[PLANNER, BUILDER, REVIEWER, SCOUT],
     },
 ];
+
+pub fn planner() -> &'static BotSpec {
+    &PLANNER
+}
 
 pub fn find(id: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.id == id)

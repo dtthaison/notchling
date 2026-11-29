@@ -36,6 +36,7 @@ pub struct PullFile {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Issue {
     pub number: u64,
+    pub is_pull_request: bool,
     pub state: String,
     pub author: String,
     pub labels: Vec<String>,
@@ -72,4 +73,25 @@ impl CheckSummary {
     pub fn all_green(&self) -> bool {
         self.total > 0 && self.failed == 0 && self.pending == 0 && !self.truncated
     }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TimelineEvent {
+    pub event: String,
+    pub label: Option<String>,
+    pub actor: Option<String>,
+    pub created_at: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TimelinePage {
+    pub count: usize,
+    pub events: Vec<TimelineEvent>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EditHistory {
+    pub last: Option<u64>,
+    pub times: Vec<u64>,
+    pub more: bool,
 }

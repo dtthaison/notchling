@@ -1,10 +1,11 @@
-use super::http::{Request, Response, Transport, DIFF, JSON};
-use super::model::{CheckSummary, Diff, Issue, Pull, PullFile};
+use super::http::{GraphQl, Request, Response, Transport, DIFF, JSON};
+use super::model::{CheckSummary, Diff, EditHistory, Issue, Pull, PullFile, TimelinePage};
 use super::types::{Error, Etag, Page, Repo};
 use super::wire;
 
 const PER_PAGE: &str = "100";
 const LABEL_MAX: usize = 50;
+const MAX_PAGE: u32 = 50;
 
 pub trait GitHub: Send + Sync {
     fn open_pulls(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Pull>>, Error>;
@@ -24,6 +25,13 @@ pub trait GitHub: Send + Sync {
         label: &str,
         etag: Option<&Etag>,
     ) -> Result<Page<Vec<Issue>>, Error>;
+    fn issue_timeline(
+        &self,
+        repo: &Repo,
+        number: u64,
+        page: u32,
+    ) -> Result<Page<TimelinePage>, Error>;
+    fn issue_edits(&self, repo: &Repo, number: u64) -> Result<Page<EditHistory>, Error>;
     fn check_runs(
         &self,
         repo: &Repo,
@@ -103,6 +111,14 @@ impl<T: Transport> Api<T> {
         parse: impl FnOnce(&Response) -> Result<V, Error>,
     ) -> Result<Page<V>, Error> {
         let response = self.transport.get(&request)?;
+        self.answer(response, parse)
+    }
+
+    fn answer<V>(
+        &self,
+        response: Response,
+        parse: impl FnOnce(&Response) -> Result<V, Error>,
+    ) -> Result<Page<V>, Error> {
         let rate = response.rate();
         let status = response.status;
         match status {
@@ -202,6 +218,32 @@ impl<T: Transport> GitHub for Api<T> {
     ) -> Result<Page<CheckSummary>, Error> {
         valid_sha(sha)?;
         self.checks(Request::new(repo.path(&format!("commits/{sha}/check-runs")), JSON).etag(etag))
+    }
+
+    fn issue_timeline(
+        &self,
+        repo: &Repo,
+        number: u64,
+        page: u32,
+    ) -> Result<Page<TimelinePage>, Error> {
+        valid_number(number)?;
+        if !(1..=MAX_PAGE).contains(&page) {
+            return Err(Error::Invalid("page out of range"));
+        }
+        let request = Request::new(repo.path(&format!("issues/{number}/timeline")), JSON)
+            .query("per_page", PER_PAGE)
+            .query("page", &page.to_string());
+        self.fetch(request, |r| wire::timeline(&r.body))
+    }
+
+    fn issue_edits(&self, repo: &Repo, number: u64) -> Result<Page<EditHistory>, Error> {
+        valid_number(number)?;
+        let request = GraphQl::issue_edits(repo.owner(), repo.name(), number);
+        if !request.read_only() {
+            return Err(Error::Invalid("the query is not read-only"));
+        }
+        let response = self.transport.graphql(&request)?;
+        self.answer(response, |r| wire::edits(&r.body))
     }
 
     fn default_branch_ci(
