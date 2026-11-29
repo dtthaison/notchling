@@ -36,6 +36,7 @@ pub struct RealReviewer {
 
 impl RealReviewer {
     pub fn new(folders: Folders, work_root: PathBuf) -> RealReviewer {
+        sweep(&work_root);
         let made = folders.clone();
         let make: MakeDeps = Arc::new(move |stop| real::deps(&made, stop));
         RealReviewer::with_deps(folders, make, work_root)
@@ -174,6 +175,40 @@ impl RunDir {
 impl Drop for RunDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[cfg(unix)]
+fn owned(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.uid() == crate::current_uid()
+}
+
+#[cfg(not(unix))]
+fn owned(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
+pub fn sweep(base: &Path) {
+    let Ok(meta) = std::fs::symlink_metadata(base) else {
+        return;
+    };
+    if !meta.is_dir() || !owned(&meta) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(found) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let _ = if found.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
     }
 }
 
