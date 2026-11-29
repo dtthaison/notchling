@@ -164,3 +164,11 @@ inbox-bots-grant-detail = { $bot } in { $project } stops working when it ends. I
 inbox-bots-no-pick-title = Maintainer bots have no Antigravity model to review with
 # The line under that title: what to do.
 inbox-bots-no-pick-detail = Choose an Antigravity model for the review role in Models & Costs.
+# Title of an Inbox notice: the Planner of the maintainer bots failed twice to plan an issue, so the item is blocked. $project is the project's name.
+inbox-bots-plan-failed-title = The Planner could not plan an issue in { $project }
+# The line under that title: what to do.
+inbox-bots-plan-failed-detail = It tried twice and stopped. Open the item in Bots, add a note and retry it.
+# Title of an Inbox notice: the Planner of the maintainer bots asks a question about an issue and waits. $project is the project's name.
+inbox-bots-plan-question-title = The Planner has a question about an issue in { $project }
+# The line under that title: what to do.
+inbox-bots-plan-question-detail = Open the item in Bots, read the question and answer it with a note.
