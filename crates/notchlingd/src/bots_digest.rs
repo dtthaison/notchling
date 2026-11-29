@@ -2,7 +2,7 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use crate::inbox_ops::InboxOps;
 use notchling_engine::bots::review_state::ReviewRow;
 use notchling_engine::bots::templates::DIGEST_RECIPE;
-use notchling_engine::inbox::{Item, Kind, Source, State};
+use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_locale as t;
 use std::sync::Arc;
 
@@ -124,6 +124,11 @@ pub fn digest_item(digest: &Digest) -> Item {
         },
         created_ms: digest.at_ms,
         expires_ms: Some(digest.at_ms + KEEP_MS),
+        actions: vec![Action {
+            id: ActionId::Done,
+            label: t::inbox::decided_done().to_string(),
+            primary: false,
+        }],
         state: State::Open,
         ..Default::default()
     }

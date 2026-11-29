@@ -30,3 +30,16 @@ fn a_row_saved_after_the_read_is_not_marked_digested() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].head_sha, "b");
 }
+
+#[test]
+fn the_digest_notice_can_be_closed_with_done() {
+    let digest = Digest {
+        id: format!("{DIGEST_PREFIX}p1:1"),
+        project: "p1".into(),
+        summary: Summary::default(),
+        at_ms: 5,
+    };
+    let item = digest_item(&digest);
+    let actions: Vec<_> = item.actions.iter().map(|a| a.id).collect();
+    assert_eq!(actions, vec![ActionId::Done]);
+}

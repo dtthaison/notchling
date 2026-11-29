@@ -50,7 +50,6 @@ enum Msg {
 struct Inner {
     book: Book,
     responders: HashMap<String, Arc<dyn Responder>>,
-    prefixed: Vec<(String, Arc<dyn Responder>)>,
     writes: Option<Sender<Msg>>,
     events: Option<Events>,
     paused: Option<Vec<Change>>,
@@ -280,7 +279,6 @@ impl InboxOps {
         let inner = Inner {
             book: Book::new(),
             responders: HashMap::new(),
-            prefixed: Vec::new(),
             writes: Some(writes),
             events: None,
             paused: None,
@@ -382,12 +380,6 @@ impl InboxOps {
         inner.responders.clear();
         inner.note(&withdrawn);
         inner.send(withdrawn);
-    }
-
-    pub fn answer_with_for_prefix(&self, prefix: &str, responder: Arc<dyn Responder>) {
-        lock(&self.inner)
-            .prefixed
-            .push((prefix.to_string(), responder));
     }
 
     pub fn raise(&self, item: Item, responder: Option<Arc<dyn Responder>>) -> String {
@@ -809,13 +801,7 @@ impl InboxOps {
                 format!("Only the Mac or a paired phone may allow {what}."),
             ));
         }
-        let responder = inner.responders.get(id).cloned().or_else(|| {
-            inner
-                .prefixed
-                .iter()
-                .find(|(prefix, _)| id.starts_with(prefix.as_str()))
-                .map(|(_, r)| r.clone())
-        });
+        let responder = inner.responders.get(id).cloned();
         if let Some(responder) = responder {
             if !responder.answered_with(&current, action, by, note) {
                 return Ok(refused(&current));

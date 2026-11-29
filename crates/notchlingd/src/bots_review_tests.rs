@@ -12,7 +12,9 @@ use notchling_engine::bots::review_state::{Poll, ProjectRepo, ReviewRow};
 use notchling_engine::bots::{
     BotStore, CatchUp, Follow, Instance, Level, Overlap, Run, TemplateRef, Trigger, TriggerKind,
 };
-use notchling_engine::github::{Error, FakeGitHub, GitHub, PollState, Pull, Repo, GH_NOT_FOUND};
+use notchling_engine::github::{
+    Error, FakeGitHub, GitHub, PollState, Pull, Repo, GH_NOT_FOUND, GH_SIGNED_OUT,
+};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -596,7 +598,8 @@ fn the_digest_item_carries_the_counts_and_no_rating_buttons() {
     assert!(!item.id.starts_with(crate::bots_real::CARD_PREFIX));
     assert!(item.title.contains('2'));
     assert!(item.detail.contains('4'));
-    assert!(item.actions.is_empty());
+    let ids: Vec<_> = item.actions.iter().map(|a| a.id).collect();
+    assert_eq!(ids, vec![notchling_engine::inbox::ActionId::Done]);
 }
 
 #[test]
@@ -678,4 +681,34 @@ fn a_missing_gh_is_one_notice_a_day_and_a_blocked_run() {
     assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
     assert_eq!(notices.seen(), vec![(Setup::NoGh, 0)]);
     assert!(reviewer.calls().is_empty());
+}
+
+#[test]
+fn a_signed_out_gh_is_one_notice_a_day_and_a_blocked_run() {
+    let rig = Rig::new();
+    rig.github
+        .transport()
+        .fail(PULLS, Error::Unavailable(GH_SIGNED_OUT));
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer.clone()).with_notices(notices.clone());
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert_eq!(notices.seen(), vec![(Setup::NoAuth, 0)]);
+    assert!(reviewer.calls().is_empty());
+}
+
+#[test]
+fn a_project_without_a_repository_is_one_notice_a_day_and_a_blocked_run() {
+    let mut rig = Rig::new();
+    rig.store = Arc::new(BotStore::in_memory_for_tests());
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let notices = Arc::new(FakeSetupNotices::default());
+    let recipe = rig.recipe(reviewer.clone()).with_notices(notices.clone());
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Blocked);
+    assert_eq!(rig.tick(&recipe, "r2"), RecipeOutcome::Blocked);
+    assert_eq!(notices.seen(), vec![(Setup::NoRepo, 0)]);
+    rig.clock.set(1_000 + 86_400_000);
+    rig.tick(&recipe, "r3");
+    assert_eq!(notices.seen().len(), 2);
 }
