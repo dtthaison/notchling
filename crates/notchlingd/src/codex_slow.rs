@@ -3,6 +3,7 @@ use crate::late_reply;
 use crate::outbox_ops::SendArgs;
 use crate::outbox_runners::Delivery;
 use notchling_engine::outbox::Via;
+use notchling_locale::chat;
 
 const DRAFT_PREFIX: &str = "codex-new:";
 const MAX_DRAFT_BYTES: usize = 80;
@@ -21,6 +22,9 @@ pub(super) fn sent_json(sent: Sent) -> Value {
 pub(super) fn send_error(e: SendError) -> ApiError {
     match e {
         SendError::NotAllowed => forbidden(ACTING_OFF),
+        SendError::TurnNotStarted => {
+            ApiError::new(ErrorCode::Failed, chat::codex_turn_not_started())
+        }
         other => ApiError::new(ErrorCode::Failed, other.to_string()),
     }
 }
@@ -46,14 +50,51 @@ impl CodexOps {
     }
 
     pub(crate) fn check_session(&self, session: &str) -> Result<(), ApiError> {
-        if self.runs.is_running(session) || find_rollout(&self.sessions_dir(), session).is_some() {
+        if self.runs.is_running(session) {
             return Ok(());
         }
-        Err(bad("No such session."))
+        if find_rollout(&self.sessions_dir(), session).is_none() {
+            return Err(bad("No such session."));
+        }
+        self.check_writer(session)
+    }
+
+    pub(super) fn check_writer(&self, session: &str) -> Result<(), ApiError> {
+        if self.writer_locked(session) && !self.runs.is_running(session) {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                chat::codex_open_elsewhere(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn writer_locked(&self, session: &str) -> bool {
+        if !valid_session_id(session) {
+            return false;
+        }
+        let path = self
+            .setup
+            .codex_home
+            .join("thread-writer-locks")
+            .join(format!("{session}.lock"));
+        let mut options = std::fs::File::options();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        options.open(path).is_ok_and(|file| {
+            matches!(
+                file.try_lock_shared(),
+                Err(std::fs::TryLockError::WouldBlock)
+            )
+        })
     }
 
     pub(crate) fn is_busy(&self, session: &str) -> bool {
-        self.runs.is_running(session)
+        self.runs.is_running(session) || self.writer_locked(session)
     }
 
     pub(super) fn enqueue(
@@ -86,6 +127,9 @@ impl CodexOps {
         options: Option<&Value>,
     ) -> Result<(), Delivery> {
         self.fenced(session).map_err(failed_with)?;
+        if self.is_busy(session) {
+            return Err(Delivery::Busy);
+        }
         let pick = self
             .pick(options.unwrap_or(&Value::Null))
             .map_err(failed_with)?;
@@ -105,7 +149,7 @@ impl CodexOps {
             Ok(_) => Ok(()),
             Err(SendError::Busy | SendError::NotAllowed) => Err(Delivery::Busy),
             Err(SendError::Cut) => Err(Delivery::Cut),
-            Err(other) => Err(Delivery::Failed(other.to_string())),
+            Err(other) => Err(failed_with(send_error(other))),
         }
     }
 

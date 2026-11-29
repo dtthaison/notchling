@@ -46,7 +46,7 @@ When an agent stops and waits for your answer, the item is **Blocking**: it show
 
 Accounts for **Claude Code**, **Claude Desktop**, **Codex** and **Antigravity** are saved, and one click switches to another without signing in again. Each account shows its limits and when they reset. The Accounts window also has a **Token Cost** tab: what your use would cost at API prices.
 
-Switching needs **Logins and Lanes** on. For the Claude Code account in use, Settings has a limit choice: **Off**, **Notify** or **Notify and Switch**, which moves to the saved account with the most room. Codex and Antigravity have their own limit choices. A **lane** is a Claude Code config folder signed in to another account, so sessions on two accounts can run at once.
+Switching needs **Logins and Lanes** on. For the Claude Code account in use, Settings has a limit choice: **Off**, **Notify** or **Notify and Switch**, which prefers the available saved account whose weekly limit resets soonest. Codex and Antigravity have their own limit choices. A **lane** is a Claude Code config folder signed in to another account, so sessions on two accounts can run at once.
 
 Notchling never renews the token of the account in use, because the session holding the old one would be signed out. Claude Desktop and Antigravity read their login when they start, so switching them restarts them.
 

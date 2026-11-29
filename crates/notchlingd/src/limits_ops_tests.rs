@@ -107,6 +107,7 @@ impl ProviderSource for Untouchable {
 #[derive(Default)]
 pub(crate) struct Claude {
     pub(crate) me: Mutex<f64>,
+    pub(crate) active: Option<&'static str>,
     syncs: AtomicU32,
     switched: Mutex<Vec<String>>,
 }
@@ -131,7 +132,7 @@ impl ClaudeSource for Claude {
         self.syncs.fetch_add(1, Ordering::SeqCst);
     }
     fn accounts(&self) -> Vec<AccountInfo> {
-        ["me", "other"]
+        [self.active.unwrap_or("me"), "other"]
             .iter()
             .map(|id| AccountInfo {
                 id: id.to_string(),
@@ -141,10 +142,10 @@ impl ClaudeSource for Claude {
             .collect()
     }
     fn active_id(&self) -> Option<String> {
-        Some("me".into())
+        Some(self.active.unwrap_or("me").into())
     }
     fn usage(&self, id: &str) -> Option<AccountUsage> {
-        Some(usage(if id == "me" {
+        Some(usage(if id == self.active.unwrap_or("me") {
             *self.me.lock().unwrap()
         } else {
             10.0

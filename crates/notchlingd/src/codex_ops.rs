@@ -220,6 +220,7 @@ impl CodexOps {
                     return self.enqueue(outbox, &session, text, &pick);
                 }
                 let folder = self.folder_of(&session)?;
+                self.check_writer(&session)?;
                 (Some(session), folder)
             }
             (None, Some(_)) => (None, self.draft_folder(text_arg(args, "draft_folder")?)?),

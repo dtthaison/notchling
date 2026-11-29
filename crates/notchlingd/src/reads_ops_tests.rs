@@ -70,24 +70,6 @@ impl AccountProvider for Planted {
 
 fn planted_registry() -> ProviderRegistry {
     let mut registry = ProviderRegistry::new();
-    let claude = ProviderState {
-        accounts: vec![
-            ProviderAccount::new("acc-work", "alice@work-corp.com", Some("max")),
-            ProviderAccount::new("acc-far", "bob@far-secret.com", Some("pro")),
-            ProviderAccount::new(
-                "email:erin@work-corp.com",
-                "erin@work-corp.com",
-                Some("pro"),
-            ),
-        ],
-        active_id: Some("acc-work".into()),
-        sign_in_url: Some("https://login.example/TOKEN-SECRET".into()),
-        ..ProviderState::default()
-    };
-    registry.register(Arc::new(Planted {
-        id: ProviderId::CLAUDE_CODE,
-        state: claude,
-    }));
     let codex = ProviderState {
         accounts: vec![ProviderAccount::new(
             "cdx-far",
@@ -95,6 +77,7 @@ fn planted_registry() -> ProviderRegistry {
             None,
         )],
         active_id: Some("cdx-far".into()),
+        sign_in_url: Some("https://login.example/TOKEN-SECRET".into()),
         ..ProviderState::default()
     };
     registry.register(Arc::new(Planted {
@@ -155,7 +138,9 @@ fn rig_with(tag: &str, registry: ProviderRegistry) -> Rig {
 fn rig_seen(tag: &str, registry: ProviderRegistry, claude_at: Option<f64>) -> Rig {
     let (limits_tmp, flag, room, limits) = limits_rig();
     if let Some(percent) = claude_at {
-        let claude = Arc::new(Claude::default());
+        let mut claude = Claude::default();
+        claude.active = Some("a1a1:0101");
+        let claude = Arc::new(claude);
         *claude.me.lock().unwrap() = percent;
         limits
             .config()
@@ -574,50 +559,48 @@ fn a_shell_with_planted_accounts_still_gets_nothing_from_any_read() {
     }
 }
 
-fn claude_registry(active: &str, needs_login: bool) -> ProviderRegistry {
-    let mut registry = ProviderRegistry::new();
-    let mut me = ProviderAccount::new("me", "me@mine.test", None);
-    me.needs_login = needs_login;
-    let state = ProviderState {
-        accounts: vec![me, ProviderAccount::new("other", "other@mine.test", None)],
-        active_id: Some(active.into()),
-        ..ProviderState::default()
-    };
-    registry.register(Arc::new(Planted {
-        id: ProviderId::CLAUDE_CODE,
-        state,
-    }));
-    registry
-}
-
 fn claude_limits(rig: &Rig) -> Value {
-    let _bound = bind_identity(Some(who(true, "s2", Some("personal"))));
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
     read(rig, ops::LIMITS_SUMMARY, json!({"tool": "claude"}))["tool"].clone()
 }
 
 #[cfg(unix)]
 #[test]
-fn claude_with_no_reading_yet_is_usable_for_its_own_organization() {
-    let rig = rig_seen("claude-none", claude_registry("me", false), None);
-    let tool = claude_limits(&rig);
-    assert_eq!(tool["usable"], json!(true), "{tool}");
-    assert_eq!(tool["reason"], Value::Null, "{tool}");
+fn claude_limits_reads_the_active_account_from_the_store() {
+    let rig = rig("claude-limits-store");
+    plant_claude(&rig);
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "claude"}));
+    assert_eq!(reply["tool"]["reason"], Value::Null, "{reply}");
+    assert_eq!(reply["tool"]["usable"], json!(true), "{reply}");
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_limits_hides_the_active_account_from_other_organizations() {
+    let rig = rig("claude-limits-other");
+    plant_claude(&rig);
+    let _bound = bind_identity(Some(who(true, "s2", Some(PERSONAL_ID))));
+    let reply = read(&rig, ops::LIMITS_SUMMARY, json!({"tool": "claude"}));
+    assert_eq!(
+        reply["tool"]["reason"],
+        json!("other_organization"),
+        "{reply}"
+    );
+    assert_eq!(reply["tool"]["usable"], Value::Null, "{reply}");
 }
 
 #[cfg(unix)]
 #[test]
 fn claude_uses_the_reading_of_the_active_account_only() {
-    let seen = rig_seen("claude-same", claude_registry("me", false), Some(99.0));
-    let tool = claude_limits(&seen);
+    let rig = rig_seen("claude-same", ProviderRegistry::new(), Some(99.0));
+    plant_claude(&rig);
+    let tool = claude_limits(&rig);
     assert_eq!(tool["usable"], json!(false), "{tool}");
     assert_eq!(tool["reason"], json!("pool_full"), "{tool}");
 
-    let switched = rig_seen(
-        "claude-switched",
-        claude_registry("other", false),
-        Some(99.0),
-    );
-    let tool = claude_limits(&switched);
+    set_live_claude(&rig, "a2a2", "0202", "bob@work-corp.com");
+    let tool = claude_limits(&rig);
     assert_eq!(
         tool["usable"],
         json!(true),
@@ -630,7 +613,16 @@ fn claude_uses_the_reading_of_the_active_account_only() {
 #[test]
 fn a_signed_out_claude_account_is_not_usable_with_or_without_a_reading() {
     for (tag, seen) in [("claude-out-seen", Some(10.0)), ("claude-out-none", None)] {
-        let rig = rig_seen(tag, claude_registry("me", true), seen);
+        let rig = rig_seen(tag, ProviderRegistry::new(), seen);
+        plant_claude(&rig);
+        let mut accounts = rig.claude.snapshot().accounts;
+        accounts[0].needs_login = true;
+        notchling_engine::store::put_doc(
+            &rig.data,
+            Kind::Claude.doc(),
+            &serde_json::to_string(&accounts).unwrap(),
+        )
+        .unwrap();
         let tool = claude_limits(&rig);
         assert_eq!(tool["usable"], json!(false), "{tag}: {tool}");
         assert_eq!(tool["reason"], json!("signed_out"), "{tag}: {tool}");
@@ -710,7 +702,7 @@ fn a_row_with_an_empty_folder_is_dropped_and_never_placed_in_personal() {
 #[cfg(unix)]
 #[test]
 fn account_ids_in_the_summary_are_opaque_stable_and_resolve_back() {
-    let rig = rig_with("opaque-ids", planted_registry());
+    let rig = rig("opaque-ids");
     assign_work(&rig);
     let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
     let first = read(&rig, ops::ACCOUNTS_SUMMARY, json!({}));
@@ -774,27 +766,37 @@ fn plant_claude(rig: &Rig) -> Vec<String> {
         folder: None,
     };
     LaneStore::new(&rig.home, &rig.data).save(&[lane]).unwrap();
-    std::fs::write(
-        rig.home.join(".claude.json"),
-        r#"{"oauthAccount": {"accountUuid": "a1a1", "organizationUuid": "0101", "emailAddress": "ann@work-corp.com"}}"#,
-    )
-    .unwrap();
-    rig.chain.put(
-        LIVE_SERVICE,
-        "me",
-        r#"{"claudeAiOauth":{"accessToken":"test-access-1"}}"#,
-    );
-    rig.http.answer(
-        PROFILE_URL,
-        200,
-        &crate::accounts_ops_tests::profile("a1a1:0101", "ann@work-corp.com"),
-    );
-    rig.claude.sync().unwrap();
+    set_live_claude(rig, "a1a1", "0101", "ann@work-corp.com");
     LaneStore::new(&rig.home, &rig.data)
         .all()
         .iter()
         .map(|l| l.name.clone())
         .collect()
+}
+
+fn set_live_claude(rig: &Rig, account: &str, organization: &str, email: &str) {
+    let id = format!("{account}:{organization}");
+    std::fs::write(
+        rig.home.join(".claude.json"),
+        json!({"oauthAccount": {
+            "accountUuid": account,
+            "organizationUuid": organization,
+            "emailAddress": email,
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    rig.chain.put(
+        LIVE_SERVICE,
+        "me",
+        &json!({"claudeAiOauth": {"accessToken": format!("test-access-{account}")}}).to_string(),
+    );
+    rig.http.answer(
+        PROFILE_URL,
+        200,
+        &crate::accounts_ops_tests::profile(&id, email),
+    );
+    rig.claude.sync().unwrap();
 }
 
 #[cfg(unix)]

@@ -3,6 +3,7 @@ use super::report::UsageReport;
 use super::usage::AccountUsage;
 use crate::transcript::errors::{limit_hit_in_file, LimitHit};
 use crate::transcript::locate::successor;
+use notchling_events::{Emit, NoEmit};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountInfo {
@@ -26,6 +27,10 @@ pub struct LimitWhy {
 }
 
 pub trait ClaudeSource: Send + Sync {
+    fn events(&self) -> &dyn Emit {
+        &NoEmit
+    }
+
     fn sync_usage(&self);
     fn sync_usage_now(&self) {
         self.sync_usage();
