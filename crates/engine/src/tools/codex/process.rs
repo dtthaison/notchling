@@ -103,6 +103,16 @@ impl ToolSpawner for RealSpawner {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         command.env_remove("NO_COLOR");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                command.pre_exec(|| {
+                    libc::signal(libc::SIGINT, libc::SIG_DFL);
+                    Ok(())
+                });
+            }
+        }
         for (key, value) in &spec.env {
             match value {
                 Some(v) => command.env(key, v),

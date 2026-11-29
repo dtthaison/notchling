@@ -61,7 +61,9 @@ fn it_runs_in_the_given_folder() {
 #[test]
 fn interrupt_is_sigint_and_a_stop_is_not_a_failure() {
     let process = RealSpawner
-        .spawn(&sh("echo ready; exec sleep 30"))
+        .spawn(&sh(
+            "trap 'kill $child; exit 130' INT; sleep 30 & child=$!; echo ready; wait",
+        ))
         .expect("starts");
     assert_eq!(process.next(), Next::Line(out("ready")));
     process.interrupt();
