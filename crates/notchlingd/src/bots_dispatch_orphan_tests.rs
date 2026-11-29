@@ -1,16 +1,17 @@
 use super::*;
 use crate::bots_ports::SessionStop;
 use notchling_engine::bots::RunSession;
+use std::sync::mpsc::{channel, Receiver, Sender};
 
-#[derive(Default)]
-struct Stopped(Mutex<Vec<String>>);
+struct Stopped {
+    called: Sender<String>,
+    release: Mutex<Receiver<()>>,
+}
 
 impl SessionStop for Stopped {
     fn stop(&self, session: &RunSession) {
-        self.0
-            .lock()
-            .expect("stopped")
-            .push(session.session.clone());
+        self.called.send(session.session.clone()).unwrap();
+        let _ = self.release.lock().unwrap().recv_timeout(WAIT);
     }
 }
 
@@ -31,10 +32,14 @@ fn open_run(r: &Rig, id: &str) {
 }
 
 #[test]
-fn reconcile_stops_the_sessions_of_the_runs_it_ends() {
+fn rereview_reconcile_ends_orphan_runs_without_waiting_for_session_stops() {
     let r = rig(Recipes::new());
-    let stopped = Arc::new(Stopped::default());
-    r.dispatcher.bind_session_stop(stopped.clone());
+    let (called, stopping) = channel();
+    let (release, waiting) = channel();
+    r.dispatcher.bind_session_stop(Arc::new(Stopped {
+        called,
+        release: Mutex::new(waiting),
+    }));
     r.store.insert_item(&item("w1")).expect("item");
     open_run(&r, "orphan");
     open_run(&r, "other");
@@ -49,8 +54,22 @@ fn reconcile_stops_the_sessions_of_the_runs_it_ends() {
             })
             .expect("record");
     }
-    r.dispatcher.reconcile();
-    let mut got = stopped.0.lock().expect("stopped").clone();
+    let (returned, done) = channel();
+    let dispatcher = r.dispatcher.clone();
+    let reconcile = std::thread::spawn(move || {
+        dispatcher.reconcile();
+        returned.send(()).unwrap();
+    });
+    let first = stopping.recv_timeout(WAIT).unwrap();
+    let returned_without_waiting = done.recv_timeout(Duration::from_secs(1));
+    drop(release);
+    let mut got = vec![
+        first,
+        stopping.recv_timeout(WAIT).unwrap(),
+        stopping.recv_timeout(WAIT).unwrap(),
+    ];
+    reconcile.join().unwrap();
+    assert!(returned_without_waiting.is_ok());
     got.sort();
     assert_eq!(got, vec!["s-1", "s-2", "s-3"]);
     let ended = r.store.get_run("orphan").expect("get").expect("run");

@@ -374,24 +374,19 @@ impl Dispatcher {
         }
     }
 
-    fn stop_sessions_of(&self, run: &str) {
-        let Some(stop) = self.session_stop.get() else {
-            return;
-        };
-        for session in self.parts.store.run_sessions(run).unwrap_or_default() {
-            stop.stop(&session);
-        }
-    }
-
     pub fn reconcile(&self) {
         let now = self.parts.clock.now_ms();
         let mut interrupted = 0u64;
+        let stop = self.session_stop.get();
+        let mut sessions = Vec::new();
         if let Ok(open) = self.parts.store.open_runs() {
             for run in open {
                 if self.lock().live.contains_key(&run.id) {
                     continue;
                 }
-                self.stop_sessions_of(&run.id);
+                if stop.is_some() {
+                    sessions.extend(self.parts.store.run_sessions(&run.id).unwrap_or_default());
+                }
                 if self
                     .parts
                     .store
@@ -436,6 +431,15 @@ impl Dispatcher {
         }
         if freed > 0 {
             self.log(BotStep::Tick, None, freed, None);
+        }
+        if let Some(stop) = stop.cloned().filter(|_| !sessions.is_empty()) {
+            let _ = std::thread::Builder::new()
+                .name("notchling-bot-orphan-stop".into())
+                .spawn(move || {
+                    for session in sessions {
+                        stop.stop(&session);
+                    }
+                });
         }
     }
 }
