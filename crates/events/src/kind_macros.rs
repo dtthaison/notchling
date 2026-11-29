@@ -9,9 +9,9 @@ macro_rules! kinds {
         group: $group:expr,
         $(
             $name:ident = $kind:literal, kv $kv:literal {
-                title: $title:literal,
-                records: $records:literal,
-                why: $why:literal,
+                title: $title:expr,
+                records: $records:expr,
+                why: $why:expr,
                 default: $default:ident,
                 lock: $lock:expr,
                 sinks: $($sink:ident)|+,

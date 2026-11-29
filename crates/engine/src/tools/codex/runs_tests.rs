@@ -51,6 +51,7 @@ fn request(text: &str, session: Option<&str>) -> Request {
 }
 
 const STARTED: &str = r#"{"type":"thread.started","thread_id":"sess-1"}"#;
+const TURN_STARTED: &str = r#"{"type":"turn.started"}"#;
 const DONE: &str = r#"{"type":"turn.completed","usage":{}}"#;
 
 fn ended(session: &str, failure: Option<&str>) -> TurnEvent {
@@ -132,7 +133,7 @@ fn send_if_idle_refuses_busy_without_queueing() {
 #[test]
 fn send_if_idle_starts_a_turn_on_an_idle_session() {
     let (runs, spawner, sink) = setup();
-    spawner.push(FakeRun::ok(&[DONE]));
+    spawner.push(FakeRun::ok(&[STARTED, TURN_STARTED, DONE]));
     let sent = runs
         .send_if_idle(request("more", Some("abc")))
         .expect("starts");
@@ -144,6 +145,34 @@ fn send_if_idle_starts_a_turn_on_an_idle_session() {
     );
     assert_eq!(sink.wait_for(2), [started("abc"), ended("abc", None)]);
     idle(&runs);
+}
+
+#[test]
+fn send_if_idle_reports_an_exit_before_turn_started() {
+    let (runs, spawner, sink) = setup();
+    runs.set_announce_wait(Duration::from_secs(2));
+    let why = "Error: thread is open in another process";
+    spawner.push(FakeRun::ok(&[STARTED]).stderr(why).exiting(1));
+    let sent = runs.send_if_idle(request("more", Some("sess-1")));
+    assert_eq!(
+        sink.wait_for(2),
+        [started("sess-1"), ended("sess-1", Some(why))]
+    );
+    assert_eq!(sent, Err(SendError::NotStarted(why.into())));
+}
+
+#[test]
+fn send_if_idle_interrupts_when_turn_started_never_arrives() {
+    let (runs, spawner, sink) = setup();
+    runs.set_announce_wait(Duration::from_millis(50));
+    spawner.push(FakeRun::held(&[STARTED]));
+    let sent = runs.send_if_idle(request("more", Some("sess-1")));
+    let process = &spawner.processes()[0];
+    let interrupts = process.interrupts();
+    process.release();
+    sink.wait_for(2);
+    assert_eq!(sent, Err(SendError::TurnNotStarted));
+    assert_eq!(interrupts, 1);
 }
 
 #[test]

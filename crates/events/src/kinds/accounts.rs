@@ -91,6 +91,28 @@ kinds! {
             resets_at: Option<Time>,
         }
     }
+    LimitsNoTarget = "limits.no_target", kv 1 {
+        title: notchling_locale::usage::NO_TARGET_TITLE.english(),
+        records: notchling_locale::usage::NO_TARGET_RECORDS.english(),
+        why: notchling_locale::usage::NO_TARGET_WHY.english(),
+        default: On,
+        lock: Lock::Toggle,
+        sinks: ACTIVITY,
+        durability: Durability::Push,
+        level: Level::Warn,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 30,
+        fields {
+            provider: Provider,
+            window: Option<LimitWindow>,
+            used_pct: Option<Percent>,
+            stale: Count,
+            needs_login: Count,
+            full: Count,
+            blocked: Count,
+        }
+    }
     UsageDaily = "usage.daily", kv 1 {
         title: "Daily Use and Cost",
         records: "Once a day for each account and model: tokens used, and the cost when the model has a price.",

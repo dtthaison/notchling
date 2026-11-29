@@ -9,9 +9,13 @@ impl Text {
         state::current().get(self)
     }
 
-    pub fn english(self) -> &'static str {
-        match EN.get(self.0 as usize) {
-            Some(Body::Plain(text)) => text,
+    pub const fn english(self) -> &'static str {
+        let index = self.0 as usize;
+        if index >= EN.len() {
+            return "";
+        }
+        match EN[index] {
+            Body::Plain(text) => text,
             _ => "",
         }
     }
