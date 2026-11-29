@@ -11,10 +11,21 @@ pub const DIGEST_CRON: &str = "0 9 * * 1-5";
 pub const HEADS_BUDGET_SHARE: u32 = 50;
 pub const DIGEST_BUDGET_SHARE: u32 = 0;
 pub const REVIEW_TOOLS: &[&str] = &[];
+pub const PLAN_RECIPE: &str = "plan";
+pub const PLAN_QUEUE_RECIPE: &str = "plan_queue";
+pub const PLAN_QUEUE_CRON: &str = "*/5 * * * *";
+pub const PLAN_BUDGET_SHARE: u32 = 50;
+pub const ITEM_STATE_PREFIX: &str = "item.state:";
 
 pub struct Schedule {
     pub recipe: &'static str,
     pub cron: &'static str,
+    pub share: u32,
+}
+
+pub struct ItemSchedule {
+    pub recipe: &'static str,
+    pub state: &'static str,
     pub share: u32,
 }
 
@@ -26,6 +37,7 @@ pub struct BotSpec {
     pub commands: &'static [&'static str],
     pub project_paths: bool,
     pub schedules: &'static [Schedule],
+    pub items: &'static [ItemSchedule],
 }
 
 pub struct Template {
@@ -56,6 +68,7 @@ const REVIEWER: BotSpec = BotSpec {
             share: DIGEST_BUDGET_SHARE,
         },
     ],
+    items: &[],
 };
 const PLANNER: BotSpec = BotSpec {
     bot: "planner",
@@ -71,7 +84,23 @@ const PLANNER: BotSpec = BotSpec {
         "notchling work propose",
     ],
     project_paths: true,
-    schedules: &[],
+    schedules: &[Schedule {
+        recipe: PLAN_QUEUE_RECIPE,
+        cron: PLAN_QUEUE_CRON,
+        share: 0,
+    }],
+    items: &[
+        ItemSchedule {
+            recipe: PLAN_RECIPE,
+            state: "queued",
+            share: PLAN_BUDGET_SHARE,
+        },
+        ItemSchedule {
+            recipe: PLAN_RECIPE,
+            state: "planning",
+            share: PLAN_BUDGET_SHARE,
+        },
+    ],
 };
 const BUILDER: BotSpec = BotSpec {
     bot: "builder",
@@ -85,6 +114,7 @@ const BUILDER: BotSpec = BotSpec {
     ],
     project_paths: true,
     schedules: &[],
+    items: &[],
 };
 const SCOUT: BotSpec = BotSpec {
     bot: "scout",
@@ -94,6 +124,7 @@ const SCOUT: BotSpec = BotSpec {
     commands: &["notchling work note", "notchling work propose"],
     project_paths: true,
     schedules: &[],
+    items: &[],
 };
 
 pub const TEMPLATES: &[Template] = &[
@@ -135,7 +166,8 @@ pub fn hash_of(template: &Template) -> String {
 
 impl BotSpec {
     pub fn triggers(&self, project: &str, since: i64) -> Vec<Trigger> {
-        self.schedules
+        let mut out: Vec<Trigger> = self
+            .schedules
             .iter()
             .map(|schedule| Trigger {
                 id: format!("{project}:{}:{}", self.bot, schedule.recipe),
@@ -153,7 +185,23 @@ impl BotSpec {
                 on: true,
                 since,
             })
-            .collect()
+            .collect();
+        out.extend(self.items.iter().map(|item| Trigger {
+            id: format!("{project}:{}:{}:{}", self.bot, item.recipe, item.state),
+            bot: self.bot.to_string(),
+            project: project.to_string(),
+            kind: TriggerKind::Event {
+                name: format!("{ITEM_STATE_PREFIX}{}", item.state),
+            },
+            recipe: item.recipe.to_string(),
+            active_hours: None,
+            overlap: Overlap::Skip,
+            catch_up: CatchUp::Merge,
+            budget_share: item.share,
+            on: true,
+            since,
+        }));
+        out
     }
 }
 
