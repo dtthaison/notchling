@@ -251,6 +251,20 @@ impl ReadsOps {
 
     pub fn account_for_opaque(&self, caller: &Caller, tool: &str, opaque: &str) -> Option<String> {
         let (org, _) = self.mine(caller)?;
+        if tool == "claude" {
+            return self
+                .claude
+                .snapshot()
+                .accounts
+                .into_iter()
+                .filter(|a| self.owner_of(Kind::Claude, &a.id).as_deref() == Some(org.as_str()))
+                .find(|a| {
+                    self.opaque_account_id(ProviderId::CLAUDE_CODE, &a.id)
+                        .as_deref()
+                        == Some(opaque)
+                })
+                .map(|a| a.id);
+        }
         self.providers
             .states()
             .into_iter()
@@ -285,15 +299,15 @@ impl ReadsOps {
                 .and_then(|(_, s)| s.active_id.clone())
         };
         let mut tools = serde_json::Map::new();
-        let claude_account = states
-            .iter()
-            .find(|(p, _)| p == ProviderId::CLAUDE_CODE)
-            .and_then(|(_, s)| {
-                let id = s.active_id.clone()?;
-                let needs_login = s.accounts.iter().any(|a| a.id == id && a.needs_login);
-                Some((id, needs_login))
+        let snap = self.claude.snapshot();
+        let claude_account = snap
+            .accounts
+            .into_iter()
+            .find(|a| {
+                snap.active.as_deref() == Some(a.id.as_str())
+                    && self.owner_of(Kind::Claude, &a.id).as_deref() == Some(org.as_str())
             })
-            .filter(|(id, _)| self.active_in(Kind::Claude, Some(id), &org));
+            .map(|a| (a.id, a.needs_login));
         let ready = claude_account.map(|(id, needs_login)| {
             let seen = self
                 .limits
