@@ -18,6 +18,7 @@ import 'archive_store.dart';
 import 'held_section.dart';
 import 'session_list_parts.dart';
 import 'new_session_sheet.dart';
+import '../bots/bots_board_screen.dart';
 import '../chat/takeover_flow.dart';
 import 'session_row.dart';
 import 'takeover_row_button.dart';
@@ -80,7 +81,7 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
           r.id,
     };
     return SessionsView(
-      banner: const HeldSection(),
+      banner: const Column(children: <Widget>[HeldSection(), BotsRow()]),
       state: sessions,
       computers: <ComputerHeading>[
         for (final ComputerSessions c in all) ComputerHeading(id: c.computer.id, name: c.computer.name, status: c.status),

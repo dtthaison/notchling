@@ -13,6 +13,7 @@ import '../connection/bridge_errors.dart';
 import '../connection/connection.dart';
 import '../machines/machines_notifier.dart';
 import '../machines/machines_sheet.dart';
+import '../bots/bots_room_screen.dart';
 import 'inbox_alerts.dart';
 import 'inbox_notifier.dart';
 import 'promote_confirm.dart';
@@ -164,6 +165,17 @@ class _InboxCardState extends ConsumerState<InboxCard> {
                 spacing: Space.sm,
                 runSpacing: Space.xs,
                 children: <Widget>[for (final String label in item.place!.labels) PlaceChip(label: label)],
+              ),
+            ],
+            if (item.workItem != null) ...<Widget>[
+              const SizedBox(height: Space.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SecondaryButton(
+                  label: l10n.phoneBotsOpenRoom,
+                  icon: Icons.smart_toy_outlined,
+                  onPressed: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (BuildContext context) => BotsRoomScreen(itemId: item.workItem!)))),
+                ),
               ),
             ],
             const SizedBox(height: Space.md),

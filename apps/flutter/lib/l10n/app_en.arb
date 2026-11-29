@@ -1335,6 +1335,272 @@
   "@pairingWaiting": {
     "description": "Shown in pairing with a Mac."
   },
+  "phoneBotsActionApprove": "Approve",
+  "@phoneBotsActionApprove": {
+    "description": "Button on an item."
+  },
+  "phoneBotsActionPark": "Park",
+  "@phoneBotsActionPark": {
+    "description": "Button on an item."
+  },
+  "phoneBotsActionReject": "Reject",
+  "@phoneBotsActionReject": {
+    "description": "Button on an item."
+  },
+  "phoneBotsActionRetry": "Retry",
+  "@phoneBotsActionRetry": {
+    "description": "Button on an item."
+  },
+  "phoneBotsActionStop": "Stop",
+  "@phoneBotsActionStop": {
+    "description": "Button on an item."
+  },
+  "phoneBotsEmptyBody": "Work the bots propose or take on shows up here.",
+  "@phoneBotsEmptyBody": {
+    "description": "Shown on the board when the bots have no work."
+  },
+  "phoneBotsEmptyTitle": "No work yet",
+  "@phoneBotsEmptyTitle": {
+    "description": "Shown on the board when the bots have no work."
+  },
+  "phoneBotsGroupBlocked": "Blocked",
+  "@phoneBotsGroupBlocked": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupBuilding": "Building",
+  "@phoneBotsGroupBuilding": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupClosed": "Closed",
+  "@phoneBotsGroupClosed": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupCount": "{name} ({count})",
+  "@phoneBotsGroupCount": {
+    "description": "Heading of a group on the board with how many items it holds. $name is the group's name and $count a number.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsGroupDone": "Done",
+  "@phoneBotsGroupDone": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupParked": "Parked",
+  "@phoneBotsGroupParked": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupPlanning": "Planning",
+  "@phoneBotsGroupPlanning": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupProposed": "Proposed",
+  "@phoneBotsGroupProposed": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupQueued": "Queued",
+  "@phoneBotsGroupQueued": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupReview": "Review",
+  "@phoneBotsGroupReview": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsGroupWaitingForYou": "Waiting for You",
+  "@phoneBotsGroupWaitingForYou": {
+    "description": "Heading of a group on the board."
+  },
+  "phoneBotsHeld": "Held",
+  "@phoneBotsHeld": {
+    "description": "Beside a work item whose running step you stopped."
+  },
+  "phoneBotsIssue": "Issue #{number}",
+  "@phoneBotsIssue": {
+    "description": "On a work item's row. $number is the issue's number.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsJoin": "{first} · {second}",
+  "@phoneBotsJoin": {
+    "description": "Joins two short facts about a work item in a row and for a screen reader. $first and $second are the facts.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsLoadFailed": "Couldn't load the board.",
+  "@phoneBotsLoadFailed": {
+    "description": "Shown on the board when it could not be loaded."
+  },
+  "phoneBotsLogBy": "by {by}",
+  "@phoneBotsLogBy": {
+    "description": "A line of an item's log. $by is who did it.",
+    "placeholders": {
+      "by": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsLogOther": "{kind}",
+  "@phoneBotsLogOther": {
+    "description": "A line of an item's log that the phone has no words for. $kind is the Mac's name for it.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsLogState": "Moved from {from} to {to}",
+  "@phoneBotsLogState": {
+    "description": "A line of an item's log. $from and $to are state names.",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsNoteHint": "Write a note for the bots",
+  "@phoneBotsNoteHint": {
+    "description": "Label of the box where you write a note to the bots."
+  },
+  "phoneBotsNoteSend": "Send Note",
+  "@phoneBotsNoteSend": {
+    "description": "Button that sends the note."
+  },
+  "phoneBotsNoteSent": "The Mac has your note.",
+  "@phoneBotsNoteSent": {
+    "description": "Shown after a note was sent."
+  },
+  "phoneBotsOpenRoom": "Open Item",
+  "@phoneBotsOpenRoom": {
+    "description": "Button on a card in the Inbox that opens the item's room."
+  },
+  "phoneBotsOutputFailed": "Couldn't load this output.",
+  "@phoneBotsOutputFailed": {
+    "description": "Shown when an output's text could not be loaded."
+  },
+  "phoneBotsOutputLabel": "{kind} from {bot}",
+  "@phoneBotsOutputLabel": {
+    "description": "Read aloud for a button that opens an output. $kind is its kind and $bot is the bot that made it.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsOutputTitle": "Output",
+  "@phoneBotsOutputTitle": {
+    "description": "Title of the box that shows an output's text."
+  },
+  "phoneBotsOutputTruncated": "The text is cut. The rest is on your Mac.",
+  "@phoneBotsOutputTruncated": {
+    "description": "Shown under an output's text that was cut short."
+  },
+  "phoneBotsOwner": "With {name}",
+  "@phoneBotsOwner": {
+    "description": "On a work item's row. $name is the bot that holds the item.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsPlanOpenOnMac": "Open on your Mac",
+  "@phoneBotsPlanOpenOnMac": {
+    "description": "Shown on an item that waits for a plan to be read. The plan opens only on the Mac."
+  },
+  "phoneBotsRoomLoadFailed": "Couldn't load this item.",
+  "@phoneBotsRoomLoadFailed": {
+    "description": "Shown in a room when the item could not be loaded."
+  },
+  "phoneBotsRoomLog": "Log",
+  "@phoneBotsRoomLog": {
+    "description": "Heading of an item's log in its room."
+  },
+  "phoneBotsRoomMore": "More lines are on your Mac.",
+  "@phoneBotsRoomMore": {
+    "description": "Shown under a room's log when the Mac holds more lines."
+  },
+  "phoneBotsRoomNone": "Nothing yet",
+  "@phoneBotsRoomNone": {
+    "description": "Shown in a room under a heading that has nothing."
+  },
+  "phoneBotsRoomNotes": "Notes",
+  "@phoneBotsRoomNotes": {
+    "description": "Heading of an item's notes in its room."
+  },
+  "phoneBotsRoomOutputs": "Outputs",
+  "@phoneBotsRoomOutputs": {
+    "description": "Heading of an item's outputs in its room."
+  },
+  "phoneBotsRoomTasks": "Tasks",
+  "@phoneBotsRoomTasks": {
+    "description": "Heading of an item's tasks in its room."
+  },
+  "phoneBotsRowIdle": "Nothing waits for you",
+  "@phoneBotsRowIdle": {
+    "description": "Shown on the Bots row when nothing waits for you."
+  },
+  "phoneBotsRowWaiting": "{count, plural, one{{count} item waits for you} other{{count} items wait for you}}",
+  "@phoneBotsRowWaiting": {
+    "description": "Shown on the Bots row. $count is the number of work items that wait for you.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "phoneBotsTaskDoing": "Doing",
+  "@phoneBotsTaskDoing": {
+    "description": "A task's status in a room."
+  },
+  "phoneBotsTaskDone": "Done",
+  "@phoneBotsTaskDone": {
+    "description": "A task's status in a room."
+  },
+  "phoneBotsTaskSkipped": "Skipped",
+  "@phoneBotsTaskSkipped": {
+    "description": "A task's status in a room."
+  },
+  "phoneBotsTaskTodo": "To do",
+  "@phoneBotsTaskTodo": {
+    "description": "A task's status in a room."
+  },
+  "phoneBotsTasks": "{done} of {total} tasks",
+  "@phoneBotsTasks": {
+    "description": "On a work item's row. $done and $total are numbers of tasks.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsTitle": "Bots",
+  "@phoneBotsTitle": {
+    "description": "Title of the Bots row in the Sessions tab and of the board's screen."
+  },
   "sessionsAllProjects": "All projects",
   "@sessionsAllProjects": {
     "description": "Shown in the Sessions tab."
