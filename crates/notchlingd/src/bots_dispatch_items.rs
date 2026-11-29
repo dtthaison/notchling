@@ -2,7 +2,10 @@ use super::{opaque, Dispatcher, TickReport, Why, DAY_MS};
 use crate::work_ops::same_org;
 use notchling_engine::bots::plan_runs::run_key;
 use notchling_engine::bots::templates::ITEM_STATE_PREFIX;
-use notchling_engine::bots::{Instance, RunStart, State, Trigger, TriggerKind, WorkItem};
+use notchling_engine::bots::{
+    Ask, Instance, Level, RunStart, State, Trigger, TriggerKind, WorkItem,
+};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 pub const PLAN_DAILY_CAP: u32 = 5;
@@ -60,6 +63,27 @@ impl Dispatcher {
                     }
                     self.fire_item(instance, trigger, &item, (now, generation), report);
                 }
+            }
+        }
+    }
+
+    pub(super) fn reopen_plans(&self, instances: &[Instance]) {
+        let mut seen = HashSet::new();
+        for instance in instances {
+            if instance.level == Level::Off || !seen.insert(instance.project.as_str()) {
+                continue;
+            }
+            let Ok(items) = self.parts.store.list_items(
+                Some(&instance.project),
+                Some(State::WaitingForYou(Ask::Plan)),
+            ) else {
+                continue;
+            };
+            for item in items {
+                if item.held || !same_org(&item.organization, &instance.organization) {
+                    continue;
+                }
+                let _ = self.parts.plans.reopen(&item);
             }
         }
     }

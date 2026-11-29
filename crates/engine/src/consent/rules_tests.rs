@@ -304,3 +304,122 @@ fn a_retry_of_a_row_that_was_not_a_noted_deny_gets_no_exemption() {
     }
     busy(store.insert(&retrying("s1", "other", &plain), 3_000));
 }
+
+fn plan(target: &str) -> New {
+    let mut asked = new("none", target);
+    asked.kind = PLAN.to_string();
+    asked.verified = false;
+    asked.session = None;
+    asked.root = None;
+    asked.pid = 0;
+    asked.pid_start = None;
+    asked.expires_in_ms = MAX_EXPIRY_MS;
+    asked
+}
+
+fn open_plans(store: &ConsentStore, n: usize, at: i64) {
+    for i in 0..n {
+        store
+            .insert(&plan(&format!("w-{i}")), at + i as i64)
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_twelve_hour_plan_card_opens_while_the_unverified_bucket_is_full() {
+    let store = ConsentStore::in_memory_for_tests();
+    store.insert(&stranger("cli:a", "k1"), 1_000).unwrap();
+    assert!(matches!(
+        store.insert(&stranger("cli:b", "k2"), 1_100),
+        Err(Refusal::Busy { .. })
+    ));
+    let opened = store.insert(&plan("w-1"), 1_200).unwrap();
+    assert_eq!(opened.row().bucket(), DAEMON_BUCKET);
+    assert_eq!(
+        opened.row().expires_ms - opened.row().created_ms,
+        MAX_EXPIRY_MS
+    );
+}
+
+#[test]
+fn ten_plan_cards_wait_and_the_eleventh_is_busy() {
+    let store = ConsentStore::in_memory_for_tests();
+    open_plans(&store, DAEMON_WAITING, 1_000);
+    assert!(matches!(
+        store.insert(&plan("w-x"), 2_000),
+        Err(Refusal::Busy { .. })
+    ));
+}
+
+#[test]
+fn ten_plan_cards_an_hour_count_closed_ones() {
+    let store = ConsentStore::in_memory_for_tests();
+    for n in 0..DAEMON_PER_HOUR {
+        let id = store
+            .insert(&plan(&format!("w-{n}")), 1_000 + n as i64)
+            .unwrap()
+            .row()
+            .id
+            .clone();
+        store.finish(&id, State::Cancelled, None, 2_000).unwrap();
+    }
+    assert!(matches!(
+        store.insert(&plan("w-x"), 3_000),
+        Err(Refusal::Busy { .. })
+    ));
+    store.insert(&plan("w-x"), 1_000 + HOUR_MS + 1_000).unwrap();
+}
+
+#[test]
+fn a_plan_card_denied_without_a_note_cools_only_that_item() {
+    let store = ConsentStore::in_memory_for_tests();
+    let id = store.insert(&plan("w-1"), 1_000).unwrap().row().id.clone();
+    store
+        .answer(&id, State::Denied, "mac", None, 2_000)
+        .unwrap();
+    assert!(matches!(
+        store.insert(&plan("w-1"), 3_000),
+        Err(Refusal::Busy { .. })
+    ));
+    store.insert(&plan("w-2"), 3_000).unwrap();
+}
+
+#[test]
+fn plan_cards_leave_every_session_and_unverified_limit_where_it_was() {
+    let store = ConsentStore::in_memory_for_tests();
+    open_plans(&store, DAEMON_WAITING, 1_000);
+    for n in 0..6 {
+        open_rows(&store, WAITING_PER_SESSION, &format!("s{n}"), 2_000);
+    }
+    open_rows(&store, 2, "s6", 2_000);
+    assert!(matches!(
+        store.insert(&new("s9", "x"), 3_000),
+        Err(Refusal::Busy { .. })
+    ));
+    let other = ConsentStore::in_memory_for_tests();
+    open_plans(&other, DAEMON_WAITING, 1_000);
+    open_rows(&other, WAITING_PER_SESSION, "s1", 2_000);
+    assert!(matches!(
+        other.insert(&new("s1", "more"), 3_000),
+        Err(Refusal::Busy { .. })
+    ));
+    other.insert(&stranger("cli:a", "k1"), 3_000).unwrap();
+    assert!(matches!(
+        other.insert(&stranger("cli:b", "k2"), 3_100),
+        Err(Refusal::Busy { .. })
+    ));
+    let mut long = new("s2", "k1");
+    long.expires_in_ms = LONG_EXPIRY_MS + 1;
+    other.insert(&long, 3_200).unwrap();
+}
+
+#[test]
+fn plan_cards_do_not_fill_the_long_slots_of_sessions() {
+    let store = ConsentStore::in_memory_for_tests();
+    open_plans(&store, DAEMON_WAITING, 1_000);
+    for n in 0..LONG_ALL {
+        let mut long = new(&format!("s{n}"), "k1");
+        long.expires_in_ms = LONG_EXPIRY_MS + 1;
+        store.insert(&long, 2_000 + n as i64).unwrap();
+    }
+}

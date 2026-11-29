@@ -63,6 +63,7 @@ impl BotStore {
                     n: 0,
                     by: "code".to_string(),
                     card: None,
+                    device: None,
                     item: item.to_string(),
                     at: now,
                     kind: EventKind::LeaseAcquired,

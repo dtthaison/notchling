@@ -129,6 +129,7 @@ impl BotStore {
                 n: 0,
                 by: by.to_string(),
                 card: card.map(str::to_string),
+                device: None,
                 item: id.to_string(),
                 at: now,
                 kind: if held {

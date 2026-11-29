@@ -117,7 +117,7 @@ fn each_state_offers_its_own_buttons() {
     );
     assert_eq!(
         actions_for(Shown::WaitingForYou, false, true),
-        vec![OpenPlan, Park, Reject]
+        vec![OpenPlan, Reject]
     );
     assert_eq!(
         actions_for(Shown::Blocked, false, false),

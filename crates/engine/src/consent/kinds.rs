@@ -8,6 +8,12 @@ pub enum Outcome {
     Handover,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    Anyone,
+    Daemon,
+}
+
 pub struct KindSpec {
     pub name: &'static str,
     pub title: &'static str,
@@ -18,6 +24,7 @@ pub struct KindSpec {
     pub default_expiry_ms: i64,
     pub max_expiry_ms: i64,
     pub parts: bool,
+    pub opener: Opener,
 }
 
 pub const SETTING: &str = "setting";
@@ -55,6 +62,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: SECRET_REQUEST,
@@ -66,6 +74,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: SWITCH,
@@ -77,6 +86,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: SESSION,
@@ -88,6 +98,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: SESSION_STOP,
@@ -99,6 +110,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: DISPATCH,
@@ -110,6 +122,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: JOB,
@@ -121,6 +134,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: JOB_STOP,
@@ -132,6 +146,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: CLUSTER,
@@ -143,6 +158,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: ACCOUNT,
@@ -154,6 +170,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: MACHINE,
@@ -165,6 +182,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: UPDATE,
@@ -176,6 +194,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: INSTALL,
@@ -187,6 +206,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: true,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: COST_PROFILE,
@@ -198,6 +218,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: true,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: MODEL,
@@ -209,6 +230,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: BOT_CHANGE,
@@ -220,6 +242,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: WORK_APPROVE,
@@ -231,6 +254,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: WORK_REJECT,
@@ -242,6 +266,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: WORK_RETRY,
@@ -253,6 +278,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: WORK_PRIORITY,
@@ -264,6 +290,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: WORK_STEER,
@@ -275,6 +302,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
     KindSpec {
         name: PLAN,
@@ -286,6 +314,7 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Daemon,
     },
     KindSpec {
         name: OUTPUT_CHANGE,
@@ -297,8 +326,13 @@ pub const KINDS: &[KindSpec] = &[
         default_expiry_ms: DEFAULT_EXPIRY_MS,
         max_expiry_ms: MAX_EXPIRY_MS,
         parts: false,
+        opener: Opener::Anyone,
     },
 ];
+
+pub fn daemon_only(name: &str) -> bool {
+    spec(name).is_some_and(|k| k.opener == Opener::Daemon)
+}
 
 pub fn spec(name: &str) -> Option<&'static KindSpec> {
     KINDS.iter().find(|k| k.name == name)

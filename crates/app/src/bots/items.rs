@@ -188,7 +188,7 @@ pub fn actions_for(shown: Shown, held: bool, plan_waiting: bool) -> Vec<RowActio
     match shown {
         Shown::Proposed => vec![RowAction::Approve, RowAction::Reject],
         Shown::WaitingForYou if plan_waiting => {
-            vec![RowAction::OpenPlan, RowAction::Park, RowAction::Reject]
+            vec![RowAction::OpenPlan, RowAction::Reject]
         }
         Shown::WaitingForYou => vec![RowAction::Park, RowAction::Reject],
         Shown::Blocked => vec![RowAction::Retry, RowAction::Park, RowAction::Reject],

@@ -455,6 +455,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("work_items", "spec", "TEXT"),
     ("work_events", "by", "TEXT NOT NULL DEFAULT 'code'"),
     ("work_events", "card", "TEXT"),
+    ("work_events", "device", "TEXT"),
     ("work_notes", "for_bot", "TEXT"),
     ("work_notes", "used_by", "TEXT"),
     ("work_notes", "used_ms", "INTEGER"),

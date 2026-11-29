@@ -3,19 +3,17 @@ use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
 use crate::setup_cards::fact;
 use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::outputs::Trust;
-use notchling_engine::bots::preflight::{check, Preflight};
+use notchling_engine::bots::preflight::{check, Preflight, Reason};
 use notchling_engine::bots::propose::Proposal;
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::{Consent, PLAN, ROOT_MAX_EXPIRY_MS};
+use notchling_engine::consent::{Consent, MAX_EXPIRY_MS, PLAN};
 use notchling_engine::github::{GitHub, Repo};
 use notchling_events::kinds::choices::{Answerer, ConsentThen};
-use notchling_local_api::{Caller, ClientKind, Tier};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 const KEY_HASH_CHARS: usize = 32;
-const DEVICE_CHARS: usize = 32;
 const HIDDEN_FROM_AGENTS: [&str; 7] = [
     "goal",
     "doneWhen",
@@ -25,15 +23,6 @@ const HIDDEN_FROM_AGENTS: [&str; 7] = [
     "spec",
     "where",
 ];
-
-fn the_app() -> Caller {
-    Caller {
-        tier: Tier::App,
-        client: ClientKind::App,
-        peer: None,
-        pid: Some(std::process::id()),
-    }
-}
 
 pub fn spec_hash(spec: &Value) -> String {
     sha256_hex(spec.to_string().as_bytes())
@@ -82,6 +71,14 @@ impl RealPlanCards {
 
 impl PlanCards for RealPlanCards {
     fn open(&self, item: &WorkItem, plan: &PlanCardInput) -> Result<String, String> {
+        PlanApply::waiting(item)?;
+        let stored: Option<Value> = item
+            .spec
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok());
+        if stored.as_ref().map(spec_hash) != Some(spec_hash(&plan.spec)) {
+            return Err("That plan has changed.".to_string());
+        }
         let opening = Opening {
             parts: None,
             kind: PLAN,
@@ -93,12 +90,15 @@ impl PlanCards for RealPlanCards {
                 json!({"project": plan.project, "issue": plan.issue})
             )]),
             reason: None,
-            expires_in_ms: Some(ROOT_MAX_EXPIRY_MS),
+            expires_in_ms: Some(MAX_EXPIRY_MS),
             key: Some(card_key(&item.id, &plan.spec)),
             retry_of: None,
         };
+        if let Some(key) = &opening.key {
+            self.consent.withdraw_others(PLAN, &item.id, key);
+        }
         self.consent
-            .open(&the_app(), opening)
+            .open_own(opening)
             .map_err(|e| e.message)
             .and_then(|opened| {
                 let row = opened.row();
@@ -138,19 +138,45 @@ impl PlanApply {
         }
     }
 
-    fn actor(row: &Consent, by: &str, device: Option<&str>) -> Actor {
-        let device: String = device
-            .unwrap_or_default()
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-            .take(DEVICE_CHARS)
-            .collect();
-        let who = if device.is_empty() {
-            by.to_string()
+    fn fits(item: &WorkItem, row: &Consent) -> Result<(), String> {
+        Self::waiting(item)?;
+        let spec: Value = item
+            .spec
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .ok_or_else(|| "That plan has changed.".to_string())?;
+        let same_spec = row.request["spec"].as_str() == Some(spec_hash(&spec).as_str());
+        let same_issue = item
+            .pinned_sha
+            .as_deref()
+            .is_some_and(|sha| row.change["issue"]["sha256"].as_str() == Some(sha));
+        if same_spec && same_issue {
+            Ok(())
         } else {
-            format!("{by}:{device}")
+            Err("That plan has changed.".to_string())
+        }
+    }
+
+    fn actor(row: &Consent, by: &str, device: Option<&str>) -> Actor {
+        Actor::by(by).card(Some(&row.id)).device(device)
+    }
+
+    fn refuse(&self, row: &Consent, reason: Reason) {
+        let Ok(item) = self.item_of(row) else {
+            return;
         };
-        Actor::by(&who).card(Some(&row.id))
+        if Self::waiting(&item).is_err() {
+            return;
+        }
+        let event = if reason.closes() {
+            ItemEvent::Closed
+        } else {
+            ItemEvent::Refused
+        };
+        let actor = Actor::code().card(Some(&row.id)).detail(reason.code());
+        let _ = self
+            .store
+            .apply_by(&item.id, event, (self.now)(), None, &actor);
     }
 
     fn make_children(&self, item: &WorkItem, row: &Consent, now: i64) -> Result<(), String> {
@@ -229,6 +255,7 @@ impl PlanApply {
 
 impl Handler for PlanApply {
     fn recheck(&self, row: &Consent) -> Result<(), String> {
+        Self::fits(&self.item_of(row)?, row)?;
         let project = row.change["project"].as_str().unwrap_or_default();
         let number = row.change["issue"]["number"].as_u64().unwrap_or_default();
         let sha = row.change["issue"]["sha256"].as_str().unwrap_or_default();
@@ -240,7 +267,10 @@ impl Handler for PlanApply {
         let repo = Repo::parse(&mapped.repo).map_err(|_| "no_repository".to_string())?;
         match check(self.github.as_ref(), &repo, number, Some(sha)) {
             Preflight::Ready(_) => Ok(()),
-            Preflight::Refused(reason) => Err(reason.code().to_string()),
+            Preflight::Refused(reason) => {
+                self.refuse(row, reason);
+                Err(reason.code().to_string())
+            }
             Preflight::Failed(_) => Err("unreadable".to_string()),
         }
     }
@@ -252,7 +282,7 @@ impl Handler for PlanApply {
         device: Option<&str>,
     ) -> Result<Value, String> {
         let item = self.item_of(row)?;
-        Self::waiting(&item)?;
+        Self::fits(&item, row)?;
         let now = (self.now)();
         let actor = Self::actor(row, by.map_or("app", |a| a.name()), device);
         let parts = row.change["split"].as_array().map_or(0, Vec::len) >= 2;

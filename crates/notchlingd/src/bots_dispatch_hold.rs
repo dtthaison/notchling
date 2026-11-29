@@ -381,6 +381,7 @@ impl Dispatcher {
                         n: 0,
                         by: "code".to_string(),
                         card: None,
+                        device: None,
                         item: lease.item.clone(),
                         at: now,
                         kind: EventKind::LeaseExpired,

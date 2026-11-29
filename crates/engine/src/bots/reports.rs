@@ -64,6 +64,7 @@ impl BotStore {
                 n: 0,
                 by: by.to_string(),
                 card: None,
+                device: None,
                 item: report.item.clone(),
                 at: report.at,
                 kind: EventKind::Reported,

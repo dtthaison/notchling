@@ -118,6 +118,7 @@ fn event_json(e: &LogEvent) -> Value {
         "kind": e.kind.as_str(),
         "by": e.by,
         "card": e.card,
+        "device": e.device,
         "from": e.from.map(State::as_text),
         "to": e.to.map(State::as_text),
         "run": e.run,

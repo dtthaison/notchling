@@ -10,8 +10,26 @@ pub struct PlanCardInput {
     pub outside: bool,
 }
 
+impl PlanCardInput {
+    pub fn of_item(item: &WorkItem) -> Option<PlanCardInput> {
+        let spec: serde_json::Value = serde_json::from_str(item.spec.as_deref()?).ok()?;
+        Some(PlanCardInput {
+            project: item.project.clone(),
+            issue: u64::try_from(item.issue?).ok()?,
+            issue_sha: item.pinned_sha.clone()?,
+            outside: spec["outside"].as_bool().unwrap_or(true),
+            spec,
+        })
+    }
+}
+
 pub trait PlanCards: Send + Sync {
     fn open(&self, item: &WorkItem, plan: &PlanCardInput) -> Result<String, String>;
+
+    fn reopen(&self, item: &WorkItem) -> Result<String, String> {
+        let input = PlanCardInput::of_item(item).ok_or_else(|| "That plan is gone.".to_string())?;
+        self.open(item, &input)
+    }
 }
 
 pub struct NoPlanCards;

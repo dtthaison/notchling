@@ -77,10 +77,13 @@ pub struct BotStore {
     db: Mutex<Connection>,
 }
 
+const DEVICE_CHARS: usize = 32;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Actor {
     pub by: String,
     pub card: Option<String>,
+    pub device: Option<String>,
     pub detail: Option<&'static str>,
     pub until: Option<i64>,
 }
@@ -94,6 +97,7 @@ impl Actor {
         Actor {
             by: by.to_string(),
             card: None,
+            device: None,
             detail: None,
             until: None,
         }
@@ -106,6 +110,18 @@ impl Actor {
 
     pub fn card(mut self, card: Option<&str>) -> Actor {
         self.card = card.map(str::to_string);
+        self
+    }
+
+    pub fn device(mut self, device: Option<&str>) -> Actor {
+        self.device = device
+            .map(|d| {
+                d.chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                    .take(DEVICE_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|d| !d.is_empty());
         self
     }
 
@@ -484,6 +500,7 @@ impl BotStore {
                     n: 0,
                     by: "code".to_string(),
                     card: None,
+                    device: None,
                     item: item.clone(),
                     at: run.started,
                     kind: EventKind::RunStarted,
@@ -525,6 +542,7 @@ impl BotStore {
                         n: 0,
                         by: "code".to_string(),
                         card: None,
+                        device: None,
                         item: item.clone(),
                         at: ended,
                         kind: EventKind::RunEnded,
@@ -573,8 +591,8 @@ impl BotStore {
 
     pub(super) fn log(db: &Connection, e: &LogEvent) -> rusqlite::Result<()> {
         db.execute(
-            "INSERT INTO work_events (item, at_ms, kind, from_state, to_state, run, count, by, card)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO work_events (item, at_ms, kind, from_state, to_state, run, count, by, card, device)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 e.item,
                 e.at,
@@ -584,7 +602,8 @@ impl BotStore {
                 e.run,
                 e.count,
                 e.by,
-                e.card
+                e.card,
+                e.device
             ],
         )?;
         Ok(())
@@ -597,7 +616,7 @@ impl BotStore {
     pub fn events(&self, item: &str) -> Result<Vec<LogEvent>, StoreError> {
         let db = self.lock();
         let mut query = db.prepare(
-            "SELECT item, at_ms, kind, from_state, to_state, run, count, n, by, card
+            "SELECT item, at_ms, kind, from_state, to_state, run, count, n, by, card, device
              FROM work_events WHERE item = ?1 ORDER BY n",
         )?;
         let rows = query.query_map(params![item], |r| {
@@ -607,6 +626,7 @@ impl BotStore {
                 n: r.get(7)?,
                 by: r.get(8)?,
                 card: r.get(9)?,
+                device: r.get(10)?,
                 item: r.get(0)?,
                 at: r.get(1)?,
                 kind: parsed(2, EventKind::parse(&r.get::<_, String>(2)?))?,
@@ -739,6 +759,7 @@ impl BotStore {
                     .clone()
                     .unwrap_or_else(|| "code".to_string()),
                 card: None,
+                device: None,
                 item: item.id.clone(),
                 at: item.created,
                 kind: EventKind::Created,
@@ -857,6 +878,7 @@ impl BotStore {
                 n: 0,
                 by: actor.by.clone(),
                 card: actor.card.clone(),
+                device: actor.device.clone(),
                 item: id.to_string(),
                 at: now,
                 kind: EventKind::Transitioned,

@@ -5,7 +5,7 @@ use crate::consent_testkit::{
 };
 use crate::event_assert::{of, text};
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::consent::{ConsentStore, SECRET_REQUEST, SETTING};
+use notchling_engine::consent::{ConsentStore, PLAN, SECRET_REQUEST, SETTING};
 use notchling_events::{MemorySink, Salt};
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -423,4 +423,52 @@ fn a_reason_is_cut_to_the_limit_and_never_reaches_the_item_or_an_event() {
         json!({"id": row.id}),
     );
     assert_eq!(r.store.get(&row.id).unwrap().unwrap().reason, None);
+}
+
+#[test]
+fn no_caller_opens_a_plan_card_and_the_daemon_opens_nothing_else() {
+    let r = rig("daemon-kind");
+    for caller in [app_caller(), at(1), at(3)] {
+        let err = r
+            .consent
+            .open(&caller, opening(PLAN, "w-1", None))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Forbidden);
+        assert!(r.consent.would(&opening(PLAN, "w-1", None)).is_err());
+    }
+    assert!(r.store.open_rows().unwrap().is_empty());
+    let err = r
+        .consent
+        .open_own(opening(SETTING, "limitMode", None))
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    let row = r
+        .consent
+        .open_own(opening(PLAN, "w-1", None))
+        .unwrap()
+        .row()
+        .clone();
+    assert_eq!(row.kind, PLAN);
+    assert_eq!(row.bucket(), "daemon");
+}
+
+#[test]
+fn an_agent_can_neither_read_nor_cancel_a_plan_card_it_holds_the_id_of() {
+    let r = rig("daemon-read");
+    let row = r
+        .consent
+        .open_own(opening(PLAN, "w-1", None))
+        .unwrap()
+        .row()
+        .clone();
+    let id = json!({"id": row.id});
+    for pid in [1, 2, 3] {
+        for op in [ops::CONSENT_GET, ops::CONSENT_CANCEL] {
+            let err = r.consent.call(&at(pid), op, &id).unwrap_err();
+            assert_eq!(err.code, ErrorCode::Forbidden, "pid {pid} {op}");
+        }
+    }
+    assert_eq!(r.state(&row.id), "waiting");
+    let got = call_op(&r.consent, &app_caller(), ops::CONSENT_GET, id);
+    assert_eq!(got["state"], "waiting");
 }

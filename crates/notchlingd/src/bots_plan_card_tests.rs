@@ -7,6 +7,7 @@ use crate::limits_ops_tests::TempDir;
 use notchling_engine::bots::outputs::{NewOutput, OutputQuery, OutputStore};
 use notchling_engine::bots::preflight::{text_sha256, QUEUED};
 use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::bots::Resume;
 use notchling_engine::consent::ConsentStore;
 use notchling_engine::github::FakeGitHub;
 use notchling_events::{MemorySink, Salt};
@@ -31,8 +32,13 @@ impl Drop for Rig {
 }
 
 fn serve(github: &FakeGitHub, body: &str) {
+    serve_labelled(github, body, &[QUEUED]);
+}
+
+fn serve_labelled(github: &FakeGitHub, body: &str, labels: &[&str]) {
+    let labels: Vec<Value> = labels.iter().map(|l| json!({"name": l})).collect();
     let issue = json!({"number": 5, "state": "open", "updated_at": "2026-11-08T12:00:00Z",
-        "labels": [{"name": QUEUED}], "title": TITLE, "body": body,
+        "labels": labels, "title": TITLE, "body": body,
         "user": {"login": "reporter"}});
     let queued = json!([{"event": "labeled", "created_at": "2026-11-08T10:00:00Z",
         "label": {"name": QUEUED, "color": "ededed"},
@@ -50,6 +56,10 @@ fn serve(github: &FakeGitHub, body: &str) {
 }
 
 fn rig(tag: &str, served_body: &str) -> Rig {
+    rig_serving(tag, &|github| serve(github, served_body))
+}
+
+fn rig_serving(tag: &str, serving: &dyn Fn(&FakeGitHub)) -> Rig {
     let tmp = TempDir::new(&format!("plan-card-{tag}"));
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
@@ -74,12 +84,13 @@ fn rig(tag: &str, served_body: &str) -> Rig {
         })
         .unwrap();
     let github = Arc::new(FakeGitHub::fake());
-    serve(&github, served_body);
+    serving(&github);
     consent.register(PLAN, PlanApply::new(store.clone(), github, now));
     let item = WorkItem {
         state: State::WaitingForYou(Ask::Plan),
         origin: "issue".to_string(),
         issue: Some(5),
+        pinned_sha: Some(text_sha256(TITLE, BODY)),
         ..WorkItem::new(ITEM, "p", "bug", TITLE, 1_000_000)
     };
     store.insert_item(&item).unwrap();
@@ -118,7 +129,14 @@ fn item(r: &Rig) -> WorkItem {
     r.store.get_item(ITEM).unwrap().unwrap()
 }
 
+fn shown(r: &Rig, spec: &Value) {
+    r.store
+        .set_spec(ITEM, Some(&spec.to_string()), Some("S"), 1_000_000)
+        .unwrap();
+}
+
 fn open(r: &Rig, spec: Value) -> String {
+    shown(r, &spec);
     r.cards.open(&item(r), &input(spec)).unwrap()
 }
 
@@ -130,10 +148,10 @@ fn settled(r: &Rig, card: &str, state: &str) {
     until("the card settles", || state_of(r, card) == state);
 }
 
-fn last_event(r: &Rig) -> (String, Option<String>) {
+fn last_event(r: &Rig) -> (String, Option<String>, Option<String>) {
     let events = r.store.events(ITEM).unwrap();
     let last = events.last().unwrap();
-    (last.by.clone(), last.card.clone())
+    (last.by.clone(), last.device.clone(), last.card.clone())
 }
 
 #[test]
@@ -166,15 +184,58 @@ fn a_plan_opens_one_card_in_the_shape_the_app_reads() {
 }
 
 #[test]
-fn the_same_spec_opens_one_card_and_a_new_spec_waits_for_the_free_slot() {
+fn the_same_spec_opens_one_card_and_a_new_spec_withdraws_the_old_card() {
     let r = rig("key", BODY);
     let first = open(&r, spec_of(Vec::new()));
     assert_eq!(open(&r, spec_of(Vec::new())), first);
     assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
     let mut other = spec_of(Vec::new());
     other["goal"] = json!("Something else");
-    assert!(r.cards.open(&item(&r), &input(other)).is_err());
-    assert_eq!(r.consent.store().open_rows().unwrap().len(), 1);
+    let second = open(&r, other);
+    assert_ne!(second, first);
+    assert_eq!(state_of(&r, &first), "withdrawn");
+    let open_rows = r.consent.store().open_rows().unwrap();
+    assert_eq!(open_rows.len(), 1);
+    assert_eq!(open_rows[0].id, second);
+}
+
+#[test]
+fn approve_of_a_card_for_a_spec_that_was_replaced_withdraws_it_and_changes_nothing() {
+    let r = rig("replaced", BODY);
+    let card = open(&r, spec_of(Vec::new()));
+    let mut other = spec_of(Vec::new());
+    other["goal"] = json!("Something else");
+    shown(&r, &other);
+    let before = r.store.events(ITEM).unwrap().len();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    let kept = item(&r);
+    assert_eq!(kept.state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(kept.detail, None);
+    assert_eq!(r.store.events(ITEM).unwrap().len(), before);
+    assert!(r.store.children_of(ITEM).unwrap().is_empty());
+    let trust = r
+        .store
+        .outputs(&OutputQuery {
+            item: Some(ITEM.to_string()),
+            limit: 10,
+            ..OutputQuery::default()
+        })
+        .unwrap();
+    assert!(trust.iter().all(|o| o.trust != "owner"));
+}
+
+#[test]
+fn approve_of_a_card_for_another_issue_text_withdraws_it() {
+    let r = rig("pin", BODY);
+    let spec = spec_of(Vec::new());
+    shown(&r, &spec);
+    let mut stale = input(spec);
+    stale.issue_sha = "other".to_string();
+    let card = r.cards.open(&item(&r), &stale).unwrap();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
 }
 
 #[test]
@@ -233,7 +294,10 @@ fn approve_moves_the_item_to_building_and_records_the_card_and_device() {
     let done = item(&r);
     assert_eq!(done.state, State::Building);
     assert_eq!(done.detail.as_deref(), Some("no_builder"));
-    assert_eq!(last_event(&r), ("phone:pixel-7".to_string(), Some(card)));
+    assert_eq!(
+        last_event(&r),
+        ("phone".to_string(), Some("pixel-7".to_string()), Some(card))
+    );
     let rows = r
         .store
         .outputs(&OutputQuery {
@@ -256,7 +320,7 @@ fn approve_of_a_split_makes_proposed_children_and_the_parent_split() {
     let kids = r.store.children_of(ITEM).unwrap();
     assert_eq!(kids.len(), 2);
     assert!(kids.iter().all(|(_, state)| *state == State::Proposed));
-    assert_eq!(last_event(&r).0, "mac");
+    assert_eq!(last_event(&r), ("mac".to_string(), None, Some(card)));
 }
 
 #[test]
@@ -276,7 +340,10 @@ fn edit_saves_the_note_for_the_planner_and_returns_the_item_to_planning() {
     let notes = r.store.notes(ITEM, Some("steer")).unwrap();
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].text, "Leave the zone alone");
-    assert_eq!(last_event(&r), ("mac:laptop".to_string(), Some(card)));
+    assert_eq!(
+        last_event(&r),
+        ("mac".to_string(), Some("laptop".to_string()), Some(card))
+    );
 }
 
 #[test]
@@ -289,7 +356,10 @@ fn reject_closes_the_item_as_rejected() {
     until("the item closes", || item(&r).state == State::Closed);
     assert_eq!(item(&r).detail.as_deref(), Some("rejected"));
     assert!(r.store.notes(ITEM, Some("steer")).unwrap().is_empty());
-    assert_eq!(last_event(&r), ("phone:pixel-7".to_string(), Some(card)));
+    assert_eq!(
+        last_event(&r),
+        ("phone".to_string(), Some("pixel-7".to_string()), Some(card))
+    );
 }
 
 #[test]
@@ -304,12 +374,41 @@ fn an_expired_card_leaves_the_item_waiting_for_you() {
 }
 
 #[test]
-fn an_issue_that_changed_since_the_plan_withdraws_the_card_and_changes_nothing() {
+fn an_issue_whose_text_changed_withdraws_the_card_and_blocks_the_item_for_planning() {
     let r = rig("changed", "an edited body");
     let card = open(&r, spec_of(Vec::new()));
     r.consent.decide(&card, true, None, "mac", None).unwrap();
     settled(&r, &card, "withdrawn");
+    let blocked = item(&r);
+    assert_eq!(blocked.state, State::Blocked(Resume::Planning));
+    assert_eq!(blocked.detail.as_deref(), Some("text_changed"));
+    assert_eq!(last_event(&r), ("code".to_string(), None, Some(card)));
+    assert!(r.store.children_of(ITEM).unwrap().is_empty());
+}
+
+#[test]
+fn an_issue_that_lost_the_label_withdraws_the_card_and_closes_the_item() {
+    let r = rig_serving("unlabelled", &|github| {
+        serve_labelled(github, BODY, &[]);
+    });
+    let card = open(&r, spec_of(Vec::new()));
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
+    let closed = item(&r);
+    assert_eq!(closed.state, State::Closed);
+    assert_eq!(closed.detail.as_deref(), Some("not_queued"));
+    assert_eq!(last_event(&r), ("code".to_string(), None, Some(card)));
+}
+
+#[test]
+fn an_unreadable_issue_withdraws_the_card_and_leaves_the_item_waiting() {
+    let r = rig_serving("unreadable", &|_| {});
+    let card = open(&r, spec_of(Vec::new()));
+    let before = r.store.events(ITEM).unwrap().len();
+    r.consent.decide(&card, true, None, "mac", None).unwrap();
+    settled(&r, &card, "withdrawn");
     assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(r.store.events(ITEM).unwrap().len(), before);
 }
 
 #[test]
@@ -326,6 +425,50 @@ fn a_card_for_an_item_that_is_no_longer_waiting_does_nothing() {
         )
         .unwrap();
     r.consent.decide(&card, true, None, "mac", None).unwrap();
-    settled(&r, &card, "failed");
+    settled(&r, &card, "withdrawn");
     assert_eq!(item(&r).state, State::Planning);
+}
+
+#[test]
+fn an_expired_card_is_opened_again_for_the_stored_plan_and_its_approve_builds() {
+    let r = rig("reopen", BODY);
+    let first = open(&r, spec_of(Vec::new()));
+    let ends = r.consent.get_row(&first).unwrap().expires_ms;
+    r.clock.store(ends + 1, Ordering::SeqCst);
+    r.consent.tick();
+    settled(&r, &first, "expired");
+    let second = r.cards.reopen(&item(&r)).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(r.cards.reopen(&item(&r)).unwrap(), second);
+    r.consent.decide(&second, true, None, "mac", None).unwrap();
+    settled(&r, &second, "applied");
+    assert_eq!(item(&r).state, State::Building);
+}
+
+#[test]
+fn an_item_that_is_not_waiting_for_a_plan_gets_no_card() {
+    let r = rig("not-waiting", BODY);
+    open(&r, spec_of(Vec::new()));
+    r.store
+        .apply_by(
+            ITEM,
+            ItemEvent::PlanEdited,
+            1_000_001,
+            None,
+            &Actor::by("test"),
+        )
+        .unwrap();
+    assert!(r.cards.reopen(&item(&r)).is_err());
+}
+
+#[test]
+fn an_unreadable_issue_at_approve_leaves_the_item_waiting_and_the_next_open_makes_a_card() {
+    let r = rig_serving("unreadable-again", &|_| {});
+    let first = open(&r, spec_of(Vec::new()));
+    r.consent.decide(&first, true, None, "mac", None).unwrap();
+    settled(&r, &first, "withdrawn");
+    assert_eq!(item(&r).state, State::WaitingForYou(Ask::Plan));
+    let second = r.cards.reopen(&item(&r)).unwrap();
+    assert_ne!(second, first);
+    assert_eq!(state_of(&r, &second), "waiting");
 }

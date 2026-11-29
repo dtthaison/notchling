@@ -243,6 +243,7 @@ pub struct LogEvent {
     pub n: i64,
     pub by: String,
     pub card: Option<String>,
+    pub device: Option<String>,
     pub item: String,
     pub at: i64,
     pub kind: EventKind,

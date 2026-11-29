@@ -116,7 +116,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.limits.clone(),
         wired.inbox.clone(),
         events,
-        recipes(layout, wired, fences.clone(), plan_cards),
+        recipes(layout, wired, fences.clone(), plan_cards.clone()),
+        plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
     let outputs = Arc::new(OutputStore::new(&layout.data_dir));

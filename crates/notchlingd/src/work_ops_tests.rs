@@ -350,6 +350,7 @@ fn a_work_item_the_store_inserted_directly_is_read_the_same() {
     let got = r.app(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();
     assert_eq!(got["title"], "direct");
     assert_eq!(got["events"][0]["kind"], "created");
+    assert_eq!(got["events"][0]["device"], Value::Null);
     let seen = r.agent(ops::WORK_GET, json!({"id": "w-direct"})).unwrap();
     assert_ne!(seen["title"], "direct");
 }
