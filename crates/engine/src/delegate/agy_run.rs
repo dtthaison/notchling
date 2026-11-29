@@ -282,7 +282,8 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             Stop::Error(e) => o.error = Some(e),
             Stop::ToolUsed => {
                 o.error = Some(TOOLS_OFF_ERROR.into());
-                cancel(&run, &o, deps);
+                notify_cancel(&run, &o);
+                run.conn.close();
             }
             Stop::Timeout | Stop::Signal => {
                 o.timed_out = matches!(stop, Stop::Timeout);
@@ -316,11 +317,15 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     o
 }
 
-fn cancel(run: &Run<'_>, o: &Outcome, deps: &Deps) {
+fn notify_cancel(run: &Run<'_>, o: &Outcome) {
     if let Some(session) = &o.session {
         run.conn
             .notify("session/cancel", json!({"sessionId": session}));
     }
+}
+
+fn cancel(run: &Run<'_>, o: &Outcome, deps: &Deps) {
+    notify_cancel(run, o);
     let until = Instant::now() + deps.cancel_grace;
     while Instant::now() < until && run.listener.lock().exited.is_none() {
         std::thread::sleep(Duration::from_millis(10));
