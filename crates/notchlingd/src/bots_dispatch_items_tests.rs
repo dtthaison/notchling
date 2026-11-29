@@ -182,21 +182,43 @@ fn an_off_or_paused_instance_fires_nothing() {
 #[test]
 fn the_sixth_plan_run_of_a_day_is_capped_and_the_next_day_runs_again() {
     let r = rig(Level::Active, 12);
-    for n in 0..6 {
-        r.store
-            .insert_item(&item(&format!("w-{n}"), State::Queued, "personal"))
-            .unwrap();
+    let mut ids: [String; 6] = std::array::from_fn(|n| format!("w-{n}"));
+    for id in &ids {
+        let mut queued = item(id, State::Queued, "personal");
+        queued.held = true;
+        r.store.insert_item(&queued).unwrap();
     }
-    let first = tick(&r);
-    assert_eq!(first.fired, PLAN_DAILY_CAP);
-    assert_eq!(first.skipped(Why::Capped), 1);
+
+    let try_plan = |id: &str| {
+        let now = r.dispatcher.now_ms();
+        assert!(r.store.set_held(id, false, "test", None, now).unwrap());
+        let report = tick(&r);
+        assert!(r.store.set_held(id, true, "test", None, now).unwrap());
+        report
+    };
+    let check_day = |ids: &[String; 6]| {
+        let (sixth, first_five) = ids.split_last().unwrap();
+        for id in first_five {
+            let report = try_plan(id);
+            assert_eq!(report.fired, 1, "{id} {report:?}");
+        }
+        let capped = try_plan(sixth);
+        assert_eq!(capped.fired, 0);
+        assert_eq!(capped.skipped(Why::Capped), 1);
+    };
+
+    check_day(&ids);
     assert_eq!(r.recipe.runs().len() as u32, PLAN_DAILY_CAP);
-    r.clock.advance(1_000);
-    let again = tick(&r);
+
+    r.clock.advance(DAY - 1_000);
+    let again = try_plan(&ids[5]);
     assert_eq!(again.fired, 0);
-    assert!(again.skipped(Why::Capped) >= 1);
-    r.clock.advance(DAY);
-    assert_eq!(tick(&r).fired, PLAN_DAILY_CAP);
+    assert_eq!(again.skipped(Why::Capped), 1);
+
+    r.clock.advance(2_000);
+    ids.rotate_right(1);
+    check_day(&ids);
+    assert_eq!(r.recipe.runs().len() as u32, 2 * PLAN_DAILY_CAP);
 }
 
 #[test]
