@@ -52,6 +52,7 @@ pub enum SendError {
     TooMany,
     Spawn(String),
     NotStarted(String),
+    TurnNotStarted,
     NotAllowed,
     Busy,
     Cut,
@@ -63,6 +64,7 @@ impl std::fmt::Display for SendError {
             SendError::TooMany => write!(f, "{MAX_RUNNING} Codex turns are running already"),
             SendError::Spawn(why) => f.write_str(why),
             SendError::NotStarted(why) => f.write_str(why),
+            SendError::TurnNotStarted => f.write_str("missing turn.started event"),
             SendError::NotAllowed => f.write_str("Codex turns may not start right now"),
             SendError::Busy => f.write_str("a Codex turn is running"),
             SendError::Cut => f.write_str("the Codex turn was stopped as it started"),
@@ -108,7 +110,7 @@ pub struct CodexRuns {
     inner: Arc<Inner>,
 }
 
-type Announce = Sender<Result<String, String>>;
+type Announce = Sender<Result<String, SendError>>;
 
 struct Begun {
     process: Arc<dyn ToolProcess>,
@@ -211,22 +213,26 @@ impl CodexRuns {
     }
 
     fn start(&self, request: Request, queue_busy: bool) -> Result<Sent, SendError> {
-        if let Some(session) = request.session.clone() {
+        let session = request.session.as_deref();
+        {
             let mut state = self.state();
             if !self.may_start() {
                 return Err(SendError::NotAllowed);
             }
-            if state.running.contains_key(&session) || state.reserved.contains_key(&session) {
+            if let Some(session) = session
+                .filter(|&id| state.running.contains_key(id) || state.reserved.contains_key(id))
+            {
                 if !queue_busy {
                     return Err(SendError::Busy);
                 }
                 let folder = if request.folder.is_empty() {
-                    let live = state.running.get(&session).map(|live| live.folder.clone());
-                    live.or_else(|| state.reserved.get(&session).cloned())
+                    let live = state.running.get(session).map(|live| live.folder.clone());
+                    live.or_else(|| state.reserved.get(session).cloned())
                         .unwrap_or_default()
                 } else {
                     request.folder
                 };
+                let session = session.to_string();
                 let queue = state.outbox.entry(session.clone()).or_default();
                 queue.push_back(Waiting {
                     text: request.text,
@@ -245,49 +251,46 @@ impl CodexRuns {
                 return Err(SendError::TooMany);
             }
             state.active += 1;
-            state
-                .reserved
-                .insert(session.clone(), request.folder.clone());
-            drop(state);
-            return match self.begin(&request, Some(&session), None) {
-                Ok(Begun { cut: true, .. }) if !queue_busy => Err(SendError::Cut),
-                Ok(_) => Ok(Sent::Started { session }),
-                Err(e) => {
-                    let mut state = self.state();
-                    state.reserved.remove(&session);
-                    state.active -= 1;
-                    Err(e)
-                }
-            };
-        }
-        {
-            let mut state = self.state();
-            if !self.may_start() {
-                return Err(SendError::NotAllowed);
+            if let Some(session) = session {
+                state
+                    .reserved
+                    .insert(session.to_string(), request.folder.clone());
             }
-            if state.active >= MAX_RUNNING {
-                return Err(SendError::TooMany);
-            }
-            state.active += 1;
         }
         let (tx, rx) = channel();
-        let process = match self.begin(&request, None, Some(tx)) {
-            Ok(begun) => begun.process,
+        let announce = (session.is_none() || !queue_busy).then_some(tx);
+        let begun = match self.begin(&request, session, announce) {
+            Ok(begun) => begun,
             Err(e) => {
-                self.state().active -= 1;
+                let mut state = self.state();
+                if let Some(session) = session {
+                    state.reserved.remove(session);
+                }
+                state.active -= 1;
                 return Err(e);
             }
         };
+        if let Some(session) = session {
+            if queue_busy {
+                return Ok(Sent::Started {
+                    session: session.to_string(),
+                });
+            }
+            if begun.cut {
+                return Err(SendError::Cut);
+            }
+        }
         match rx.recv_timeout(Duration::from_millis(
             self.inner.announce_ms.load(Ordering::SeqCst),
         )) {
-            Ok(Ok(session)) => Ok(Sent::Started { session }),
-            Ok(Err(why)) => Err(SendError::NotStarted(why)),
+            Ok(result) => result.map(|session| Sent::Started { session }),
             Err(_) => {
-                process.interrupt();
-                Err(SendError::NotStarted(
-                    "Codex didn't name the session in time".to_string(),
-                ))
+                begun.process.interrupt();
+                Err(if session.is_some() {
+                    SendError::TurnNotStarted
+                } else {
+                    SendError::NotStarted("Codex didn't name the session in time".to_string())
+                })
             }
         }
     }
@@ -378,22 +381,28 @@ impl CodexRuns {
                             }
                         }
                         Stream::Out => match parse_line(&line.text) {
-                            Event::ThreadStarted { thread_id } => {
-                                if session.is_none() {
-                                    self.state().running.insert(
-                                        thread_id.clone(),
-                                        Live {
-                                            process: process.clone(),
-                                            folder: folder.clone(),
-                                        },
-                                    );
-                                    self.inner.sink.event(TurnEvent::Started {
-                                        session: thread_id.clone(),
-                                    });
-                                    session = Some(thread_id.clone());
-                                }
+                            Event::ThreadStarted { thread_id } if session.is_none() => {
+                                self.state().running.insert(
+                                    thread_id.clone(),
+                                    Live {
+                                        process: process.clone(),
+                                        folder: folder.clone(),
+                                    },
+                                );
+                                self.inner.sink.event(TurnEvent::Started {
+                                    session: thread_id.clone(),
+                                });
                                 if let Some(tx) = announce.take() {
-                                    let _ = tx.send(Ok(thread_id));
+                                    let _ = tx.send(Ok(thread_id.clone()));
+                                }
+                                session = Some(thread_id);
+                            }
+                            Event::TurnStarted => {
+                                reported = false;
+                                if let Some(session) = &session {
+                                    if let Some(tx) = announce.take() {
+                                        let _ = tx.send(Ok(session.clone()));
+                                    }
                                 }
                             }
                             Event::Failed {
@@ -402,7 +411,7 @@ impl CodexRuns {
                                 last_error = message;
                                 reported = true;
                             }
-                            Event::TurnStarted | Event::TurnCompleted => reported = false,
+                            Event::TurnCompleted => reported = false,
                             Event::Item { kind, .. } if kind != "error" => reported = false,
                             _ => {}
                         },
@@ -413,12 +422,13 @@ impl CodexRuns {
             if session.is_none() && failure.is_none() {
                 failure = Some("Codex didn't start a session.".to_string());
             }
-            if let Some(tx) = announce.take() {
-                let _ = tx.send(Err(failure
-                    .clone()
-                    .unwrap_or_else(|| "Codex didn't start a session.".to_string())));
-            }
             let next = self.finish(session.as_deref());
+            if let Some(tx) = announce.take() {
+                let error = failure
+                    .clone()
+                    .map_or(SendError::TurnNotStarted, SendError::NotStarted);
+                let _ = tx.send(Err(error));
+            }
             self.inner.sink.event(TurnEvent::Ended {
                 session: session.clone(),
                 failure,
