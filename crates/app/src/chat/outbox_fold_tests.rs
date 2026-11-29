@@ -1,7 +1,6 @@
-use super::outbox::{hidden_by_bubbles, OutboxFeed, Status};
-use super::outgoing::Outgoing;
+use super::outbox::{hidden_by_bubbles, unbubbled_entries, OutboxFeed, Status};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
-use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
+use notchling_engine::transcript::model::Conversation;
 use notchling_local_api::Event;
 use serde_json::{json, Value};
 
@@ -53,21 +52,6 @@ fn wire(state: &str, text: &str) -> Value {
 fn queued(entries: &[&str]) -> Conversation {
     Conversation {
         queued: entries.iter().map(|e| (*e).to_owned()).collect(),
-        ..Conversation::default()
-    }
-}
-
-fn with_turn(text: &str, at: f64) -> Conversation {
-    Conversation {
-        items: vec![ChatItem {
-            id: "u0".into(),
-            kind: ItemKind::User {
-                text: text.to_owned(),
-                images: 0,
-                merged: false,
-            },
-            date: Some(at),
-        }],
         ..Conversation::default()
     }
 }
@@ -152,16 +136,13 @@ fn two_equal_messages_hide_one_entry_each() {
 }
 
 #[test]
-fn a_chip_in_front_of_the_words_is_not_a_different_message() {
-    let before = Conversation::default();
-    let out = Outgoing::new("where add assets", &before, 10_000);
-    assert!(out.arrived(&queued(&["[Image #4]where add assets"])));
-    assert!(!out.arrived(&queued(&["[Image #4]where add asset"])));
-}
-
-#[test]
-fn a_sent_bubble_goes_in_the_frame_its_turn_arrives() {
-    let feed = sent_feed("fix the build");
-    let shown = feed.bubbles_for_in(&agent(), &with_turn("fix the build", 13.0));
-    assert!(shown.is_empty(), "{shown:?}");
+fn a_local_message_tied_to_a_row_gives_way_to_that_row_whatever_its_words() {
+    let feed = feed_with("sending", ONE_PICTURE);
+    let bubbles = feed.bubbles_for_in(&agent(), &Conversation::default());
+    let entries = vec![
+        ("where add".to_owned(), Some("o1".to_owned())),
+        ("other".to_owned(), Some("o2".to_owned())),
+    ];
+    let kept = unbubbled_entries(entries, &bubbles);
+    assert_eq!(kept, vec![("other".to_owned(), Some("o2".to_owned()))]);
 }

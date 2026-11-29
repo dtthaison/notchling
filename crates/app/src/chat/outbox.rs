@@ -266,15 +266,43 @@ pub fn hidden_queued(queued: &[String], rows: &[OutboxRow]) -> Option<usize> {
     })
 }
 
-pub fn hidden_by_bubbles(_queued: &[String], _bubbles: &[Bubble]) -> Vec<usize> {
-    Vec::new()
+fn take_entry(queued: &[String], taken: &mut Vec<usize>, text: &str) -> bool {
+    let wanted = Wanted::of(text);
+    let found = queued
+        .iter()
+        .enumerate()
+        .position(|(at, entry)| !taken.contains(&at) && wanted.is(entry, None));
+    if let Some(at) = found {
+        taken.push(at);
+    }
+    found.is_some()
 }
 
-pub fn unbubbled(outgoing: Vec<String>, bubbles: &[Bubble]) -> Vec<String> {
+pub fn hidden_by_bubbles(queued: &[String], bubbles: &[Bubble]) -> Vec<usize> {
+    let mut taken = Vec::new();
+    for bubble in bubbles {
+        if matches!(bubble.status, Status::Sent | Status::QueuedInSession(_)) {
+            take_entry(queued, &mut taken, &bubble.text);
+        }
+    }
+    taken.sort_unstable();
+    taken
+}
+
+pub fn unbubbled_entries(
+    outgoing: Vec<(String, Option<String>)>,
+    bubbles: &[Bubble],
+) -> Vec<(String, Option<String>)> {
     let mut covered: Vec<String> = bubbles.iter().map(|b| squeeze(&b.text)).collect();
     outgoing
         .into_iter()
-        .filter(|text| {
+        .filter(|(text, id)| {
+            if id
+                .as_deref()
+                .is_some_and(|id| bubbles.iter().any(|b| b.id == id))
+            {
+                return false;
+            }
             let key = squeeze(text);
             match covered.iter().position(|c| *c == key) {
                 Some(at) => {
@@ -284,6 +312,13 @@ pub fn unbubbled(outgoing: Vec<String>, bubbles: &[Bubble]) -> Vec<String> {
                 None => true,
             }
         })
+        .collect()
+}
+
+pub fn unbubbled(outgoing: Vec<String>, bubbles: &[Bubble]) -> Vec<String> {
+    unbubbled_entries(outgoing.into_iter().map(|t| (t, None)).collect(), bubbles)
+        .into_iter()
+        .map(|(text, _)| text)
         .collect()
 }
 
@@ -512,8 +547,10 @@ impl OutboxFeed {
     pub fn bubbles_in(&self, session: &str, conversation: &Conversation) -> Vec<Bubble> {
         let mut turns = Turns::new(conversation);
         let mut out: Vec<Bubble> = Vec::new();
+        let mut taken: Vec<usize> = Vec::new();
         for kept in self.sent.get(session).into_iter().flatten() {
             turns.take(&Wanted::of(&kept.row.text), sent_since(kept.row.queued_ms));
+            take_entry(&conversation.queued, &mut taken, &kept.row.text);
             out.push(Bubble {
                 id: kept.row.id.clone(),
                 text: kept.row.text.clone(),
@@ -528,6 +565,12 @@ impl OutboxFeed {
                 continue;
             }
             let mut shown = bubble(row);
+            if matches!(row.state, State::Sending | State::Unsure | State::InQueue)
+                && take_entry(&conversation.queued, &mut taken, &row.text)
+            {
+                shown.status = Status::QueuedInSession(row.tool);
+                shown.buttons.clear();
+            }
             if blocked && shown.status == Status::Queued {
                 shown.status = Status::WaitsForPrevious;
             }
