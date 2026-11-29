@@ -408,3 +408,34 @@ fn a_change_is_told_on_the_work_topic_and_to_the_proposing_session() {
     );
     let _ = agent_caller();
 }
+
+fn card_change(r: &Rig, reply: &Value) -> Value {
+    r.c.consent.get_row(&card_id(reply)).unwrap().change
+}
+
+#[test]
+fn work_cards_carry_the_item_title_and_a_priority_card_the_priority_now() {
+    let r = rig("acts-card-title", true);
+    r.install("maintainer", "p");
+    let id = app_made(&r, "k");
+    for op in [ops::WORK_APPROVE, ops::WORK_REJECT] {
+        let asked = r.agent(op, json!({"id": id, "key": op})).unwrap();
+        assert_eq!(card_change(&r, &asked)["title"], "Mine k", "{op}");
+    }
+    r.app(ops::WORK_PRIORITY_SET, json!({"id": id, "priority": "low"}))
+        .unwrap();
+    let asked = r
+        .agent(
+            ops::WORK_PRIORITY_SET,
+            json!({"id": id, "priority": "high"}),
+        )
+        .unwrap();
+    let change = card_change(&r, &asked);
+    assert_eq!(change["title"], "Mine k");
+    assert_eq!(change["from"], "low");
+    assert_eq!(change["apply"]["args"]["priority"], "high");
+    let row = r.c.consent.get_row(&card_id(&asked)).unwrap();
+    assert!(r.c.consent.project(&row, true)["change"]
+        .get("title")
+        .is_none());
+}

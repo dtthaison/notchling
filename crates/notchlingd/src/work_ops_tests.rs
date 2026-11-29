@@ -477,3 +477,67 @@ fn with_no_dispatcher_bound_every_holder_check_refuses() {
     );
     assert_eq!(reason(call.unwrap_err()), "no_lease");
 }
+
+fn bot_run(r: &Rig, id: &str, item: &str, started: i64) {
+    let trigger = "t-builder".to_string();
+    let _ = r.store.add_trigger(&notchling_engine::bots::Trigger {
+        id: trigger.clone(),
+        bot: "builder".to_string(),
+        project: "p".to_string(),
+        kind: notchling_engine::bots::TriggerKind::Manual,
+        recipe: "build".to_string(),
+        active_hours: None,
+        overlap: notchling_engine::bots::Overlap::Skip,
+        catch_up: notchling_engine::bots::CatchUp::Merge,
+        budget_share: 0,
+        on: true,
+        since: 1,
+    });
+    r.store
+        .start_run(&notchling_engine::bots::Run {
+            id: id.to_string(),
+            item: Some(item.to_string()),
+            trigger: Some(trigger),
+            machine: "mac".to_string(),
+            tool: "claude".to_string(),
+            model: "sonnet".to_string(),
+            idem_key: id.to_string(),
+            started,
+            ended: None,
+            outcome: None,
+        })
+        .unwrap();
+}
+
+#[test]
+fn the_owner_is_the_bot_of_the_lease_holder_else_of_the_last_run_else_null() {
+    let r = rig("owner-bot", true);
+    r.install("maintainer", "p");
+    let id = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    let owner = |r: &Rig| r.app(ops::WORK_GET, json!({"id": id})).unwrap()["owner"].clone();
+    assert_eq!(owner(&r), Value::Null);
+    bot_run(&r, "run-old", &id, 10);
+    assert_eq!(owner(&r), json!("builder"));
+    let listed = r.app(ops::WORK_LIST, json!({"project": "p"})).unwrap();
+    assert_eq!(listed["items"][0]["owner"], json!("builder"));
+    bot_run(&r, "run-new", &id, 20);
+    lease(&r, &id, "run-new");
+    assert_eq!(owner(&r), json!("builder"));
+}
+
+#[test]
+fn a_child_in_work_get_carries_its_title() {
+    let r = rig("child-title", true);
+    r.install("maintainer", "p");
+    let parent = r.propose("p", "k")["id"].as_str().unwrap().to_string();
+    let child = r
+        .app(
+            ops::WORK_PROPOSE,
+            json!({"project": "p", "title": "Write the retry", "kind": "bug",
+                   "key": "c", "parent": parent}),
+        )
+        .unwrap();
+    let got = r.app(ops::WORK_GET, json!({"id": parent})).unwrap();
+    assert_eq!(got["children"][0]["id"], child["id"]);
+    assert_eq!(got["children"][0]["title"], "Write the retry");
+}

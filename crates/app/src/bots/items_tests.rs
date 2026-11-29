@@ -216,9 +216,13 @@ fn priority_reads_the_daemons_words() {
 fn the_daemons_work_list_reply_makes_a_board_row() {
     let reply: Value = serde_json::from_str(include_str!("samples/work_list.json")).expect("json");
     let board = WorkBoard::from_reply(&reply);
-    assert_eq!(board.rows.len(), 1);
-    let one = &board.rows[0];
-    assert_eq!(one.title, "Retry the upload");
+    assert_eq!(board.rows.len(), 2);
+    let one = board
+        .rows
+        .iter()
+        .find(|r| r.title == "Retry the upload")
+        .expect("row");
+    assert_eq!(one.bot.as_deref(), Some("builder"));
     assert_eq!(one.project, "acme/app");
     assert_eq!(one.shown, Shown::WaitingForYou);
     assert_eq!(one.number, Some(412));

@@ -401,6 +401,7 @@ fn trust_pin_and_the_queries() {
             &base,
             &Extra {
                 trigger: Some("t-1"),
+                ..Extra::default()
             },
             br#"{"a":1}"#,
         )

@@ -257,7 +257,10 @@ fn output_row(output: &Value) -> Option<OutputRow> {
     let bot = plain(&text(output, "bot").unwrap_or_default(), 24);
     let trust = text(output, "trust").unwrap_or_default();
     Some(OutputRow {
-        name: plain(&id, 24),
+        name: text(output, "name")
+            .map(|name| plain(&name, 40))
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| plain(&id, 24)),
         line: t::bots::room_output(
             &kind,
             &t::bots::room_output_size(&kilobytes.to_string()),
@@ -286,7 +289,10 @@ fn links_of(item: &Value) -> Vec<String> {
 
 fn child_row(child: &Value) -> Option<ChildRow> {
     Some(ChildRow {
-        title: plain(&text(child, "id")?, 80),
+        title: text(child, "title")
+            .map(|title| plain(&title, 80))
+            .filter(|title| !title.is_empty())
+            .or_else(|| text(child, "id").map(|id| plain(&id, 80)))?,
         shown: shown_of(child),
     })
 }

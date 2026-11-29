@@ -272,6 +272,23 @@ impl BotStore {
             .optional()?)
     }
 
+    pub fn item_bot(&self, item: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT t.bot FROM bot_runs r
+                 JOIN bot_triggers t ON t.id = r.trigger_id
+                 WHERE r.item = ?1
+                    OR r.id = (SELECT holder FROM work_leases WHERE item = ?1)
+                 ORDER BY (r.id = (SELECT holder FROM work_leases WHERE item = ?1)) DESC,
+                          r.started_ms DESC, r.rowid DESC
+                 LIMIT 1",
+                params![item],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn recent_runs(
         &self,
         bot: Option<&str>,

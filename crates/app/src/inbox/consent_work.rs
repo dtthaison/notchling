@@ -21,7 +21,7 @@ pub const LINE_CHARS: usize = 200;
 pub const LIST_LINES: usize = 8;
 pub const PARTS_SHOWN: usize = 6;
 pub const NOTE_CHARS: usize = 2_000;
-const KIND_WORDS: [&str; 4] = ["bug", "feature", "docs", "chore"];
+const KIND_WORDS: [&str; 5] = ["bug", "feature", "refactor", "docs", "chore"];
 const SIZES: [&str; 3] = ["S", "M", "L"];
 
 pub fn is_work(kind: &str) -> bool {
@@ -169,7 +169,10 @@ pub fn lines(view: &Value) -> Vec<String> {
                 .map(|p| plain(p, 12))
                 .filter(|p| !p.is_empty())
             {
-                out.push(t::consent::work_priority_to(&project, &to));
+                match word(change, "from", 12) {
+                    Some(from) => out.push(t::consent::work_priority_from_to(&project, &from, &to)),
+                    None => out.push(t::consent::work_priority_to(&project, &to)),
+                }
             }
         }
         "work_steer" => {
@@ -181,6 +184,9 @@ pub fn lines(view: &Value) -> Vec<String> {
             out.push(t::consent::work_steer(&target, &project));
         }
         "output_change" => {
+            if let Some(name) = word(change, "name", 40) {
+                out.push(t::consent::work_output_name(&name));
+            }
             let kilobytes = change
                 .get("size")
                 .and_then(Value::as_u64)

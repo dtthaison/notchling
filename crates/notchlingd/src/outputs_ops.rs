@@ -61,6 +61,8 @@ pub(crate) fn output_json(row: &OutputRow) -> Value {
     json!({
         "id": row.id(),
         "kind": row.kind,
+        "name": row.name,
+        "step": row.step,
         "mime": row.mime,
         "size": row.size,
         "run": row.run,
