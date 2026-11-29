@@ -1,0 +1,21 @@
+{
+  "data": {
+    "output": {
+      "bot": "planner",
+      "createdMs": 1760000400000,
+      "id": "out-7",
+      "item": "wi-12",
+      "kind": "plan",
+      "mime": "text/markdown",
+      "pinned": false,
+      "project": "notchling",
+      "run": "run-3",
+      "size": 1200,
+      "trust": "own"
+    },
+    "text": "Goal: fix the clock.",
+    "truncated": false
+  },
+  "id": 67,
+  "ok": true
+}

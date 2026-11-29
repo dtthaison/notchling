@@ -50,6 +50,13 @@ The answer's `data` depends on the op, so the schema names it `<Op>Response`. Th
 | `projects.recent` | | `projects` |
 | `inbox.list` | | `items`, `unread` |
 | `inbox.answer` | `itemId`, `action` | `answered`, `state`, `answer?` |
+| `work.list` | `project?`, `states?[]`, `limit?`, `before?` | `items[]`, `next?`, `bots? {enabled, waiting}`, `stale?` |
+| `work.get` | `itemId`, `after?`, `limit?` | `item`, `tasks[]`, `events[]`, `notes[]`, `hasMore` |
+| `work.steer` | `itemId`, `text`, `forBot?`, `key?` | `noted`, `n?` |
+| `work.decide` | `itemId`, `action` (`approve`, `reject`, `park`, `retry`), `key?` | `state`, `formUrl?` |
+| `work.stop` | `itemId?`, `project?`, `all?`, `key?` | `stopped` |
+| `work.outputs` | `itemId?`, `bot?`, `project?`, `before?` | `outputs[]`, `hasMore` |
+| `output.get` | `outputId` | `text`, `truncated`, `output?` |
 | `held.list` | | `entries[]`, `notices?[]` |
 | `held.cancel` | `heldId` or `key` | `cancelled`, `delivered?`, `inFlight?` |
 | `held.confirm` | `heldId` | `confirmed` |
@@ -59,6 +66,8 @@ The answer's `data` depends on the op, so the schema names it `<Op>Response`. Th
 | `unsubscribe` | | `subscribed: false` |
 
 A `?` marks an optional field. "or `held`" is the answer a Standby gives instead when it holds the command, `{"held": {"id", "at"}}` (`HeldResponse`, below). The schema has the types, limits and descriptions.
+
+The maintainer bots' board (`work.*`, `output.get`). An older Mac, or one with no bots, answers `invalid` to each and the phone hides the board. The reads cut every word a model wrote: an item's title, detail and notes come as the Mac's app shows them to an agent, a steering note's text is null, a proposal's own words are replaced by a title built from typed fields, each string is stripped of control and invisible characters and capped, and a missing value is left out of the JSON. `work.steer` and `work.decide` need the bridge and the Mac to be allowed to act, as `inbox.answer` does; `work.stop` needs only the bridge. A repeated `key` on `work.steer` acts once. Each is written to `remote-log.jsonl` by action (`work.decide:approve`), never by text. `output.get` cuts the text at 60,000 bytes and refuses an output of outside data. `InboxItem` gains optional `workItem` and `project` on the cards of the bots (`work_approve`, `work_reject`, `work_retry`, `work_priority`, `plan`) so the phone can open the item's room; a card the Mac answers only on the Mac (`work_steer`, `output_change`) offers `open`, which a phone never presses, and no op opens a `plan` card. The wire says `forBot` where the Mac's op says `for`, a reserved word of Dart. Not in this version: a `work` event, the `subscribe` fields for it, `Session.workItem`, `output.preview` and `output.chunk`.
 
 ### Order of frames
 

@@ -1,0 +1,76 @@
+{
+  "data": {
+    "events": [
+      {
+        "atMs": 1760000300000,
+        "by": "code",
+        "from": "queued",
+        "kind": "state",
+        "n": 4,
+        "run": "run-3",
+        "to": "building"
+      }
+    ],
+    "hasMore": false,
+    "item": {
+      "children": [
+        {
+          "id": "wi-13",
+          "shown": "queued"
+        }
+      ],
+      "createdMs": 1760000000000,
+      "held": false,
+      "id": "wi-12",
+      "kind": "bug",
+      "links": {
+        "issue": "142"
+      },
+      "origin": "issue",
+      "owner": "builder",
+      "priority": "normal",
+      "project": "notchling",
+      "rev": 4,
+      "seen": true,
+      "shown": "building",
+      "since": 1760000300000,
+      "state": "building",
+      "tasks": {
+        "done": 1,
+        "total": 3
+      },
+      "title": "Fix the notch clock",
+      "updatedMs": 1760000600000
+    },
+    "notes": [
+      {
+        "atMs": 1760000100000,
+        "by": "app",
+        "kind": "why",
+        "n": 1,
+        "text": "The clock drifts after sleep."
+      },
+      {
+        "atMs": 1760000200000,
+        "by": "app",
+        "forBot": "builder",
+        "kind": "steer",
+        "n": 2
+      }
+    ],
+    "tasks": [
+      {
+        "n": 1,
+        "status": "done",
+        "title": "Read the clock code"
+      },
+      {
+        "n": 2,
+        "status": "doing",
+        "title": "Write the fix"
+      }
+    ]
+  },
+  "id": 62,
+  "ok": true
+}

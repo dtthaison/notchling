@@ -1,0 +1,7 @@
+{
+  "after": 3,
+  "id": 62,
+  "itemId": "wi-12",
+  "limit": 50,
+  "op": "work.get"
+}
