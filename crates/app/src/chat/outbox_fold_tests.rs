@@ -1,6 +1,6 @@
 use super::outbox::{hidden_by_bubbles, unbubbled_entries, OutboxFeed, Status};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
-use notchling_engine::transcript::model::Conversation;
+use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
 use notchling_local_api::Event;
 use serde_json::{json, Value};
 
@@ -240,4 +240,40 @@ fn a_bubble_taken_by_id_is_not_taken_again_by_words() {
     ];
     let kept = unbubbled_entries(entries, &bubbles);
     assert_eq!(kept, vec![("ok".to_owned(), None)]);
+}
+
+#[test]
+fn an_unboxed_message_before_a_boxed_one_is_not_taken_by_its_bubble() {
+    let feed = feed_with("sending", "ok");
+    let bubbles = feed.bubbles_for_in(&agent(), &Conversation::default());
+    let entries = vec![
+        ("ok".to_owned(), None),
+        ("ok".to_owned(), Some("o1".to_owned())),
+    ];
+    let kept = unbubbled_entries(entries, &bubbles);
+    assert_eq!(kept, vec![("ok".to_owned(), None)]);
+}
+
+#[test]
+fn an_expired_sent_bubble_does_not_eat_the_turn_of_a_newer_equal_row() {
+    let mut feed = sent_feed("ok");
+    let mut row = wire("sending", "ok");
+    row["id"] = json!("o2");
+    row["queuedMs"] = json!(SENT_MS + 1);
+    feed.seed(&[row]);
+    let turn = Conversation {
+        items: vec![ChatItem {
+            id: "u0".into(),
+            kind: ItemKind::User {
+                text: "ok".to_owned(),
+                images: 0,
+                merged: false,
+            },
+            date: Some(13.0),
+        }],
+        ..Conversation::default()
+    };
+    let late = SENT_MS + super::outgoing::GRACE_MS;
+    let bubbles = feed.bubbles_for_in_at(&agent(), &turn, late);
+    assert!(bubbles.is_empty(), "{bubbles:?}");
 }

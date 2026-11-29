@@ -301,20 +301,28 @@ pub fn unbubbled_entries(
     bubbles: &[Bubble],
 ) -> Vec<(String, Option<String>)> {
     let mut covered: Vec<String> = bubbles.iter().map(|b| squeeze(&b.text)).collect();
+    let mut by_id = vec![false; outgoing.len()];
+    for (at, (_, id)) in outgoing.iter().enumerate() {
+        let Some(bubble) = id
+            .as_deref()
+            .and_then(|id| bubbles.iter().find(|b| b.id == id))
+        else {
+            continue;
+        };
+        by_id[at] = true;
+        let own = squeeze(&bubble.text);
+        if let Some(at) = covered.iter().position(|c| *c == own) {
+            covered.remove(at);
+        }
+    }
     outgoing
         .into_iter()
-        .filter(|(text, id)| {
-            let by_id = id
-                .as_deref()
-                .and_then(|id| bubbles.iter().position(|b| b.id == id));
-            let key = squeeze(text);
-            if let Some(at) = by_id {
-                let own = squeeze(&bubbles[at].text);
-                if let Some(at) = covered.iter().position(|c| *c == own) {
-                    covered.remove(at);
-                }
+        .zip(by_id)
+        .filter(|((text, _), taken)| {
+            if *taken {
                 return false;
             }
+            let key = squeeze(text);
             match covered.iter().position(|c| *c == key) {
                 Some(at) => {
                     covered.remove(at);
@@ -323,6 +331,7 @@ pub fn unbubbled_entries(
                 None => true,
             }
         })
+        .map(|(entry, _)| entry)
         .collect()
 }
 
@@ -577,10 +586,10 @@ impl OutboxFeed {
         let mut turns = Turns::new(conversation);
         let mut out: Vec<Bubble> = Vec::new();
         for kept in self.sent.get(session).into_iter().flatten() {
-            turns.take(&Wanted::of(&kept.row.text), sent_since(kept.row.queued_ms));
             if now_ms.is_some_and(|now| now.saturating_sub(kept.at_ms) >= GRACE_MS) {
                 continue;
             }
+            turns.take(&Wanted::of(&kept.row.text), sent_since(kept.row.queued_ms));
             out.push(Bubble {
                 id: kept.row.id.clone(),
                 text: kept.row.text.clone(),
