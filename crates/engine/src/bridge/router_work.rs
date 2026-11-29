@@ -89,7 +89,7 @@ impl Router {
         body: &Body,
         connection: &Arc<Connection>,
     ) -> Result<Value, BridgeFailure> {
-        let decided = self.work_decide(op, body);
+        let decided = self.work_decide(op, body, connection);
         let line = match &decided {
             Ok((line, _)) => line.clone(),
             Err((line, _)) => format!("{line}:refused"),
@@ -102,6 +102,7 @@ impl Router {
         &self,
         op: &str,
         body: &Body,
+        connection: &Connection,
     ) -> Result<(String, Value), (String, BridgeFailure)> {
         let fail = |line: &str, e: BridgeFailure| (line.to_string(), e);
         if op != "work.stop" && !self.backend.acting_on() {
@@ -143,6 +144,9 @@ impl Router {
                 let action = needed(body, "action").map_err(|e| fail(op, e))?;
                 if !ACTIONS.contains(&action.as_str()) {
                     return Err(fail(op, BridgeFailure::invalid("The action is not valid.")));
+                }
+                if action == "reject" {
+                    args.insert("device".into(), connection.device_id().into());
                 }
                 line = format!("{op}:{action}");
                 args.insert("action".into(), action.into());

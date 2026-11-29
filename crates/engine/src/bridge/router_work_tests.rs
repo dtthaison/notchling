@@ -135,6 +135,21 @@ fn decide_checks_the_action_and_audits_by_action_without_text() {
 }
 
 #[test]
+fn rereview_reject_passes_the_authenticated_device_to_the_backend() {
+    let rig = Rig::new();
+    answered(&rig, "work.decide", json!({"state": "closed"}));
+    let (connection, io, _) = rig.login("phone");
+    let reply = ask(
+        &rig,
+        &connection,
+        &io,
+        json!({"id": 2, "op": "work.decide", "itemId": "wi-1", "action": "reject", "device": "untrusted"}),
+    );
+    assert!(is_ok(&reply), "{reply}");
+    assert_eq!(calls(&rig)[0].1["device"], connection.device_id());
+}
+
+#[test]
 fn a_long_note_or_key_is_refused() {
     let rig = Rig::new();
     answered(&rig, "work.steer", json!({"noted": true}));

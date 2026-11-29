@@ -263,7 +263,14 @@ impl WorkBridge {
         };
         let mut ask = json!({"id": id});
         copy(args, &mut ask, &[("key", "key")]);
-        let reply = self.run(bots.as_ref(), op, ask)?;
+        let reply = bots
+            .work(
+                &crate::bridge_backend::bridge_caller(),
+                op,
+                &ask,
+                text(args, "device"),
+            )
+            .map_err(fail)?;
         let mut out =
             json!({"state": reply["shown"].as_str().or(reply["state"].as_str()).unwrap_or("")});
         copy(&reply, &mut out, &[("form", "formUrl")]);

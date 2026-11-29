@@ -157,7 +157,13 @@ fn sha_of(args: &Value) -> String {
 }
 
 impl BotsOps {
-    pub(crate) fn work(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn work(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+        device: Option<&str>,
+    ) -> Result<Value, ApiError> {
         let reply = match op {
             ops::WORK_LIST => self.work_list(caller, args),
             ops::WORK_GET => self.work_get(caller, args),
@@ -169,7 +175,7 @@ impl BotsOps {
             ops::WORK_STEER => self.work_steer(caller, args),
             ops::WORK_PRIORITY_SET => self.work_priority(caller, args),
             ops::WORK_APPROVE => self.work_approve(caller, args),
-            ops::WORK_REJECT => self.work_reject(caller, args),
+            ops::WORK_REJECT => self.work_reject(caller, args, device),
             ops::WORK_STOP => self.work_stop(caller, args),
             ops::WORK_PARK => self.work_park(caller, args),
             ops::WORK_RETRY => self.work_retry(caller, args),

@@ -164,3 +164,20 @@ fn a_repeated_decide_with_the_same_key_answers_the_first_reply() {
         )
         .is_err());
 }
+
+#[test]
+fn rereview_phone_reject_records_the_phone_and_device() {
+    let r = rig("phone-reject-device", true);
+    let id = proposed(&r);
+    let reply = phone(&r)
+        .call(
+            "work.decide",
+            json!({"itemId": id, "action": "reject", "device": "phone-1"}),
+        )
+        .unwrap();
+    assert_eq!(reply["state"], "closed");
+    let events = r.store.events(&id).unwrap();
+    let event = events.last().unwrap();
+    assert_eq!(event.by, "phone");
+    assert_eq!(event.device.as_deref(), Some("phone-1"));
+}
