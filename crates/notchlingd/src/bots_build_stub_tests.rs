@@ -19,7 +19,7 @@ fn assert_unavailable(err: ApiError, op: &str) {
 fn phase_three_bot_ops_are_registered_and_return_not_built() {
     let on = Stubs::new(SwitchFlag::in_memory("bots", "Bots are off.", true));
     let off = Stubs::new(SwitchFlag::off("bots", "Bots are off."));
-    assert_eq!(SPECS.len(), 11);
+    assert_eq!(SPECS.len(), 6);
     for &(op, spec) in SPECS {
         let caller = Caller {
             tier: spec.tier,
@@ -41,26 +41,5 @@ fn phase_three_bot_ops_are_registered_and_return_not_built() {
         } else {
             assert_unavailable(err, op);
         }
-    }
-}
-
-#[test]
-fn phase_three_node_ops_are_node_only_and_keep_the_wire_reason() {
-    use crate::cluster_node::{api_error, wire_error};
-    let stubs = Stubs::new(SwitchFlag::off("bots", "Bots are off."));
-    for op in [ops::CLUSTER_JOB_FILES, ops::WORKSPACE_REMOVE] {
-        assert!(stubs.spec(op).is_none(), "{op}");
-        for tier in [OriginTier::Agent, OriginTier::App] {
-            let err = node_call(op, tier).expect("reserved").unwrap_err();
-            assert_eq!(err.code, ErrorCode::Forbidden, "{op}");
-        }
-        let error = node_call(op, OriginTier::Node)
-            .expect("reserved")
-            .unwrap_err();
-        let wire = wire_error(error);
-        let encoded = serde_json::to_value(&wire).expect("wire");
-        assert_eq!(encoded["code"], "unavailable", "{op}");
-        assert_eq!(encoded["reason"], "not_built", "{op}");
-        assert_unavailable(api_error(wire), op);
     }
 }

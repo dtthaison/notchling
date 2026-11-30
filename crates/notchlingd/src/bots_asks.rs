@@ -14,7 +14,7 @@ pub const PROPOSALS_PER_DAY: u32 = 5;
 pub const PURPOSE_CHARS: usize = 200;
 const USAGE: &str = "bots.propose takes {\"template\": text, \"project\": text, \"only\": [text]?, \"schedule\": text?, \"purpose\": text?, \"consent\": {...}?, \"dryRun\": bool?}";
 const REPO_USAGE: &str = "bots.propose takes {\"project\": text, \"repo\": \"owner/name\", \"root\": absolute path?, \"consent\": {...}?, \"dryRun\": bool?}";
-const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
+pub(crate) const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
 const CAP: &str = "That is enough bot proposals for today.";
 
 impl BotsOps {
@@ -236,7 +236,10 @@ impl BotsOps {
 
 impl Cited for BotsOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        (op == ops::BOTS_INSTALL || op == ops::PROJECTS_SET || op == ops::BOTS_GRANT_REQUEST)
+        (op == ops::BOTS_INSTALL
+            || op == ops::PROJECTS_SET
+            || op == ops::BOTS_GRANT_REQUEST
+            || op == ops::BOTS_MARK_SET)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
