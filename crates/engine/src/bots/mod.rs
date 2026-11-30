@@ -18,6 +18,7 @@ pub mod model;
 pub mod notes;
 pub mod outputs;
 pub mod outputs_keep;
+pub mod outputs_media;
 pub mod outputs_scan;
 pub mod placement;
 pub mod plan_brief;
@@ -48,6 +49,8 @@ pub mod worktrees;
 pub mod write_fence;
 pub mod zone;
 
+#[cfg(test)]
+mod outputs_media_tests;
 #[cfg(test)]
 mod outputs_tests;
 #[cfg(test)]

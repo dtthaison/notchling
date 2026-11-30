@@ -368,15 +368,27 @@ impl NodeChecks {
         let result: ResultV1 = serde_json::from_slice(&bytes).map_err(|_| "bad_result")?;
         result.validate_for(manifest).map_err(|_| "bad_result")?;
         let mut names: Vec<String> = Vec::new();
+        let mut owners: Vec<(String, String)> = Vec::new();
         for step in &result.steps {
             if out_name(&step.log) && !names.contains(&step.log) {
                 names.push(step.log.clone());
+                if manifest.kinds.iter().any(|k| k.as_str() == step.name) {
+                    let id = format!(
+                        "{}:{}:{}:{}",
+                        request.item.item, manifest.sha, step.name, request.attempt
+                    );
+                    owners.push((step.log.clone(), id));
+                }
             }
         }
         let mut ids = Vec::new();
         let run = request.item.run.as_deref().unwrap_or(&request.item.item);
         for (name, bytes) in self.fetch(node, job, &names)? {
             let text = String::from_utf8_lossy(&bytes);
+            let check_id = owners
+                .iter()
+                .find(|(log, _)| *log == name)
+                .map(|(_, id)| id.as_str());
             let saved = self
                 .outputs
                 .save(
@@ -395,6 +407,8 @@ impl NodeChecks {
                         trigger: None,
                         name: Some(&name),
                         step: None,
+                        check_id,
+                        generated: false,
                     },
                     text.as_bytes(),
                 )
