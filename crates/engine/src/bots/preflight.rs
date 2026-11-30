@@ -1,3 +1,4 @@
+use super::publish::APP_LOGIN;
 use crate::github::types::hash_text;
 use crate::github::{timestamp, Error, GitHub, Page, Repo, TimelineEvent, Untrusted};
 
@@ -10,6 +11,7 @@ const MAX_PAGES: u32 = 50;
 pub enum Reason {
     PullRequest,
     NotOpen,
+    NotFiled,
     Stuck,
     NotQueued,
     NoQueueEvent,
@@ -26,6 +28,7 @@ impl Reason {
         match self {
             Reason::PullRequest => "pull_request",
             Reason::NotOpen => "not_open",
+            Reason::NotFiled => "not_filed",
             Reason::Stuck => "stuck",
             Reason::NotQueued => "not_queued",
             Reason::NoQueueEvent => "no_queue_event",
@@ -120,7 +123,17 @@ pub fn check(
     number: u64,
     expect_sha256: Option<&str>,
 ) -> Preflight {
-    match run(github, repo, number, expect_sha256) {
+    check_filed(github, repo, number, expect_sha256, &|_| false)
+}
+
+pub fn check_filed(
+    github: &dyn GitHub,
+    repo: &Repo,
+    number: u64,
+    expect_sha256: Option<&str>,
+    filed: &dyn Fn(u64) -> bool,
+) -> Preflight {
+    match run(github, repo, number, expect_sha256, filed) {
         Ok(Ok(checked)) => Preflight::Ready(checked),
         Ok(Err(reason)) => Preflight::Refused(reason),
         Err(error) => Preflight::Failed(error),
@@ -129,7 +142,18 @@ pub fn check(
 
 type Step = Result<Result<Checked, Reason>, Error>;
 
-fn run(github: &dyn GitHub, repo: &Repo, number: u64, expect_sha256: Option<&str>) -> Step {
+fn is_app(login: &str) -> bool {
+    let app = APP_LOGIN.trim_end_matches("[bot]");
+    login.eq_ignore_ascii_case(APP_LOGIN) || login.eq_ignore_ascii_case(app)
+}
+
+fn run(
+    github: &dyn GitHub,
+    repo: &Repo,
+    number: u64,
+    expect_sha256: Option<&str>,
+    filed: &dyn Fn(u64) -> bool,
+) -> Step {
     let Page::Fresh { value: issue, .. } = github.issue(repo, number, None)? else {
         return Err(Error::Unreadable("the issue"));
     };
@@ -138,6 +162,9 @@ fn run(github: &dyn GitHub, repo: &Repo, number: u64, expect_sha256: Option<&str
     }
     if issue.state != "open" {
         return Ok(Err(Reason::NotOpen));
+    }
+    if is_app(&issue.author) && !filed(number) {
+        return Ok(Err(Reason::NotFiled));
     }
     if issue.has_label(STUCK) {
         return Ok(Err(Reason::Stuck));

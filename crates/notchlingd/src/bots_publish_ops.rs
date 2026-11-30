@@ -1,0 +1,83 @@
+use crate::bots_ops::{bad, store_error, text_of, BotsOps};
+use crate::bots_publish_probe::PublishProbe;
+use crate::op_group::OpGroup;
+use notchling_engine::bots::publish_ledger::Query;
+use notchling_engine::bots::BotStore;
+use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+const LIMIT_DEFAULT: u64 = 50;
+const LIMIT_MAX: u64 = 200;
+const USAGE: &str = "bots.publishes takes {\"item\": text, \"project\": text, \"limit\": 1 to 200, \"before\": text}";
+
+pub struct PublishOps {
+    store: Arc<BotStore>,
+    bots: Arc<BotsOps>,
+    probe: PublishProbe,
+}
+
+impl PublishOps {
+    pub fn new(store: Arc<BotStore>, bots: Arc<BotsOps>, probe: PublishProbe) -> Arc<PublishOps> {
+        Arc::new(PublishOps { store, bots, probe })
+    }
+
+    fn publishes(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let limit = match args.get("limit") {
+            None | Some(Value::Null) => LIMIT_DEFAULT,
+            Some(value) => value
+                .as_u64()
+                .filter(|n| (1..=LIMIT_MAX).contains(n))
+                .ok_or_else(|| bad(USAGE))?,
+        };
+        let before = match args.get("before") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) => {
+                let (at, key) = text.split_once(':').ok_or_else(|| bad(USAGE))?;
+                Some((at.parse::<i64>().map_err(|_| bad(USAGE))?, key.to_string()))
+            }
+            Some(_) => return Err(bad(USAGE)),
+        };
+        let organization = self.bots.organization(caller);
+        let mut rows = self
+            .store
+            .publishes(Query {
+                organization: organization.as_deref(),
+                item: text_of(args, "item"),
+                project: text_of(args, "project"),
+                limit: limit as u32 + 1,
+                before: before.as_ref().map(|(at, key)| (*at, key.as_str())),
+            })
+            .map_err(store_error)?;
+        let more = rows.len() as u64 > limit;
+        rows.truncate(limit as usize);
+        let next = if more {
+            rows.last().map(|r| format!("{}:{}", r.at, r.key))
+        } else {
+            None
+        };
+        Ok(json!({"rows": rows, "next": next}))
+    }
+}
+
+impl OpGroup for PublishOps {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::BOTS_PUBLISHES => Some(OpSpec::AGENT_READ),
+            ops::BOTS_PUBLISH_PROBE => Some(OpSpec::APP),
+            _ => None,
+        }
+    }
+
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::BOTS_PUBLISHES => self.publishes(caller, args),
+            ops::BOTS_PUBLISH_PROBE => self.probe.call(args),
+            _ => Err(ApiError::bad_request("Unknown op.")),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_publish_ops_tests.rs"]
+mod tests;

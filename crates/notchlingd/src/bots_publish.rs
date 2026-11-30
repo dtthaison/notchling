@@ -1,0 +1,389 @@
+use crate::bots_build_ports::{
+    BuildFailure, BuildItem, Publish, PublishAction, PublishRequest, PublishResult,
+};
+use crate::bots_publish_git::{GitPush, Scratch};
+use crate::bots_publish_probe::ProbePort;
+use crate::switches::SwitchFlag;
+use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
+use notchling_engine::bots::machine::{Detail, State};
+use notchling_engine::bots::publish::{Action, Failure, Head, Publisher};
+use notchling_engine::bots::publish_ledger::{Query, Scope};
+use notchling_engine::bots::publish_text::word;
+use notchling_engine::bots::BotStore;
+use notchling_engine::github::write::{AppClient, Token};
+use notchling_engine::github::Repo;
+use notchling_local_api::ApiError;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+pub const KEY_NAME: &str = "github-notchling-agents-app-key";
+const BASE_BRANCH: &str = "main";
+const PUSH_TOKEN_LIFE: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbePush {
+    pub branch: String,
+    pub base: String,
+    pub sha: String,
+}
+
+pub trait Keys: Send + Sync {
+    fn jwt(
+        &self,
+        project: &str,
+        item: &str,
+        repo: &str,
+        action: &str,
+    ) -> Result<Zeroizing<String>, Failure>;
+}
+
+pub type AppIds = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+pub struct VaultKeys {
+    vault: Arc<VaultOps>,
+    app_ids: AppIds,
+}
+
+impl VaultKeys {
+    pub fn new(vault: Arc<VaultOps>, app_ids: AppIds) -> VaultKeys {
+        VaultKeys { vault, app_ids }
+    }
+}
+
+fn key_failure(error: &ApiError) -> Failure {
+    if was_denied(error) {
+        return Failure::Refused("key_denied");
+    }
+    match error
+        .data
+        .as_ref()
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str)
+    {
+        Some("switch_off") => Failure::Refused("vault_off"),
+        Some("expired" | "cancelled" | "no_app") => Failure::Refused("key_not_released"),
+        _ => Failure::Failed("key_unavailable"),
+    }
+}
+
+impl Keys for VaultKeys {
+    fn jwt(
+        &self,
+        project: &str,
+        item: &str,
+        repo: &str,
+        action: &str,
+    ) -> Result<Zeroizing<String>, Failure> {
+        let id = (self.app_ids)(project).ok_or(Failure::Refused("no_app_id"))?;
+        let who = ReleaseFor {
+            node_name: word("bots-publish-identity").to_string(),
+            job: item.to_string(),
+            command: format!("publish {action}"),
+            folder: repo.to_string(),
+        };
+        let key = self
+            .vault
+            .release_key(&who, KEY_NAME, &|| Ok(()))
+            .map_err(|e| key_failure(&e))?;
+        AppClient::jwt(&id, &key).map_err(|_| Failure::Refused("key_invalid"))
+    }
+}
+
+pub struct RealPublish {
+    store: Arc<BotStore>,
+    app: AppClient,
+    keys: Arc<dyn Keys>,
+    switches: [Arc<SwitchFlag>; 2],
+    root: PathBuf,
+    now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    busy: Mutex<()>,
+}
+
+fn slug(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+fn issue_of(branch: &str) -> u64 {
+    branch
+        .strip_prefix("agent/")
+        .and_then(|rest| rest.split('-').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+impl RealPublish {
+    pub fn new(
+        store: Arc<BotStore>,
+        app: AppClient,
+        keys: Arc<dyn Keys>,
+        switches: [Arc<SwitchFlag>; 2],
+        root: PathBuf,
+        now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> RealPublish {
+        RealPublish {
+            store,
+            app,
+            keys,
+            switches,
+            root,
+            now,
+            busy: Mutex::new(()),
+        }
+    }
+
+    fn gate(&self) -> Result<(), Failure> {
+        let [bots, vault] = &self.switches;
+        if !bots.is_on() {
+            return Err(Failure::Refused("switch_off"));
+        }
+        if !vault.is_on() {
+            return Err(Failure::Refused("vault_off"));
+        }
+        Ok(())
+    }
+
+    fn pull_head(&self, request: &PublishRequest, pull: u64) -> Result<String, Failure> {
+        let rows = self
+            .store
+            .publishes(Query {
+                organization: Some(&request.item.organization),
+                item: Some(&request.item.item),
+                project: None,
+                limit: 200,
+                before: None,
+            })
+            .map_err(|_| Failure::Failed("publish_ledger"))?;
+        rows.into_iter()
+            .find(|r| r.action == "draft_pr" && r.state == "done" && r.number == Some(pull))
+            .and_then(|r| r.sha)
+            .ok_or(Failure::Refused("no_draft_pr"))
+    }
+
+    fn token_for(
+        &self,
+        repo: &Repo,
+        item: &BuildItem,
+        repo_text: &str,
+        push: bool,
+    ) -> Result<Arc<Token>, Failure> {
+        let keep = if push {
+            PUSH_TOKEN_LIFE
+        } else {
+            Duration::ZERO
+        };
+        let action = if push { "push" } else { "write" };
+        self.app.token::<Failure>(
+            repo,
+            keep,
+            || self.keys.jwt(&item.project, &item.item, repo_text, action),
+            || self.gate(),
+        )
+    }
+
+    fn probe_push_run(
+        &self,
+        item: &BuildItem,
+        repo_text: &str,
+        issue: u64,
+        ordinal: u32,
+    ) -> Result<ProbePush, Failure> {
+        self.gate()?;
+        let repo = Repo::parse(repo_text).map_err(|_| Failure::Refused("bad_publish_target"))?;
+        let scratch = Scratch::new(&self.root, &repo, "sha1")?;
+        let base = scratch.fetch_base(BASE_BRANCH)?;
+        let branch = format!("agent/{issue}-probe");
+        let done = self
+            .store
+            .publishes(Query {
+                organization: Some(&item.organization),
+                item: Some(&item.item),
+                project: None,
+                limit: 200,
+                before: None,
+            })
+            .map_err(|_| Failure::Failed("publish_ledger"))?
+            .into_iter()
+            .find(|r| r.action == "push" && r.state == "done")
+            .and_then(|r| r.sha);
+        let sha = match done {
+            Some(sha) => sha,
+            None => scratch.probe_commit(&base, issue)?,
+        };
+        let state = slug(&State::Building.as_text());
+        let step = slug(Detail::Writing.as_str());
+        let scope = Scope {
+            organization: &item.organization,
+            project: &item.project,
+            item: &item.item,
+            state: &state,
+            attempt: 1,
+            step: &step,
+            index: Some(ordinal),
+            run: item.run.as_deref(),
+        };
+        let token = |push: bool| self.token_for(&repo, item, repo_text, push);
+        let publisher = Publisher {
+            store: &self.store,
+            app: &self.app,
+            repo: &repo,
+            git: &scratch,
+            token: &token,
+            gate: &|| self.gate(),
+            holds_vault_value: &|_| Ok(false),
+            now: &|| (self.now)(),
+        };
+        publisher.run(
+            scope,
+            Action::Push(Head {
+                issue,
+                branch: &branch,
+                base: &base,
+                sha: &sha,
+            }),
+        )?;
+        Ok(ProbePush { branch, base, sha })
+    }
+
+    fn run(&self, request: PublishRequest) -> Result<PublishResult, Failure> {
+        let repo =
+            Repo::parse(&request.repo).map_err(|_| Failure::Refused("bad_publish_target"))?;
+        let state = slug(&request.state.as_text());
+        let step = slug(request.step.as_str());
+        let scope = Scope {
+            organization: &request.item.organization,
+            project: &request.item.project,
+            item: &request.item.item,
+            state: &state,
+            attempt: i64::from(request.attempt),
+            step: &step,
+            index: request.ordinal,
+            run: request.item.run.as_deref(),
+        };
+        let git = match &request.action {
+            PublishAction::Push { clone, .. } => GitPush {
+                root: self.root.clone(),
+                clone: clone.clone(),
+                repo: repo.clone(),
+            },
+            _ => GitPush {
+                root: self.root.clone(),
+                clone: PathBuf::new(),
+                repo: repo.clone(),
+            },
+        };
+        let token = |push: bool| self.token_for(&repo, &request.item, &request.repo, push);
+        let publisher = Publisher {
+            store: &self.store,
+            app: &self.app,
+            repo: &repo,
+            git: &git,
+            token: &token,
+            gate: &|| self.gate(),
+            holds_vault_value: &|_| Ok(false),
+            now: &|| (self.now)(),
+        };
+        let action = match &request.action {
+            PublishAction::Push { branch, sha, .. } => {
+                let base = git.base_of(sha, BASE_BRANCH)?;
+                let head = Head {
+                    issue: issue_of(branch),
+                    branch,
+                    base: &base,
+                    sha,
+                };
+                return done(publisher.run(scope, Action::Push(head))?);
+            }
+            PublishAction::DraftPr {
+                branch,
+                title,
+                proof,
+            } => Action::Draft {
+                branch,
+                title,
+                proof,
+                summary: None,
+            },
+            PublishAction::Ready { number } => {
+                let sha = self.pull_head(&request, *number)?;
+                return done(publisher.run(
+                    scope,
+                    Action::Ready {
+                        pull: *number,
+                        sha: &sha,
+                    },
+                )?);
+            }
+            PublishAction::Issue { title, body } => Action::Issue { title, body },
+            PublishAction::Child {
+                parent,
+                title,
+                body,
+            } => Action::Child {
+                parent: *parent,
+                title,
+                body,
+            },
+            PublishAction::Label { number, label } => Action::Label {
+                issue: *number,
+                label,
+                add: true,
+            },
+            PublishAction::Unlabel { number, label } => Action::Label {
+                issue: *number,
+                label,
+                add: false,
+            },
+            PublishAction::Comment { number, body } => Action::Comment {
+                issue: *number,
+                body,
+            },
+        };
+        done(publisher.run(scope, action)?)
+    }
+}
+
+fn done(row: notchling_engine::bots::publish_ledger::Row) -> Result<PublishResult, Failure> {
+    Ok(PublishResult {
+        sha: row.sha,
+        number: row.number,
+        url: row.url,
+    })
+}
+
+impl ProbePort for RealPublish {
+    fn probe_push(
+        &self,
+        item: &BuildItem,
+        repo_text: &str,
+        issue: u64,
+        ordinal: u32,
+    ) -> Result<ProbePush, BuildFailure> {
+        let _one = self.busy.try_lock().map_err(|_| BuildFailure {
+            reason: "publisher_busy",
+        })?;
+        self.probe_push_run(item, repo_text, issue, ordinal)
+            .map_err(|failure| BuildFailure {
+                reason: failure.reason(),
+            })
+    }
+}
+
+impl Publish for RealPublish {
+    fn publish(&self, request: PublishRequest) -> Result<PublishResult, BuildFailure> {
+        let _one = self.busy.try_lock().map_err(|_| BuildFailure {
+            reason: "publisher_busy",
+        })?;
+        self.run(request).map_err(|failure| BuildFailure {
+            reason: failure.reason(),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_publish_tests.rs"]
+mod tests;

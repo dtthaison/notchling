@@ -19,7 +19,7 @@ fn assert_unavailable(err: ApiError, op: &str) {
 fn phase_three_bot_ops_are_registered_and_return_not_built() {
     let on = Stubs::new(SwitchFlag::in_memory("bots", "Bots are off.", true));
     let off = Stubs::new(SwitchFlag::off("bots", "Bots are off."));
-    assert_eq!(SPECS.len(), 6);
+    assert_eq!(SPECS.len(), 4);
     for &(op, spec) in SPECS {
         let caller = Caller {
             tier: spec.tier,

@@ -1,4 +1,4 @@
-use super::preflight::{check, text_sha256, Preflight, Reason, QUEUED};
+use super::preflight::{check, check_filed, text_sha256, Preflight, Reason, QUEUED};
 use crate::github::{Error, FakeGitHub, Repo};
 use serde_json::{json, Value};
 
@@ -646,4 +646,43 @@ fn reasons_have_a_code_and_group() {
     assert!(Reason::NotOpen.closes());
     assert!(!Reason::Edited.closes());
     assert!(!Reason::Stuck.closes());
+}
+
+fn app_issue() -> Value {
+    with(issue(), "user", json!({"login": "notchling-agents[bot]"}))
+}
+
+#[test]
+fn an_app_authored_issue_is_refused_without_a_ledger_row() {
+    let case = case().issue(app_issue());
+    case.refused(Reason::NotFiled);
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false);
+    assert_eq!(out, Preflight::Refused(Reason::NotFiled));
+    assert_eq!(Reason::NotFiled.code(), "not_filed");
+    assert!(!Reason::NotFiled.closes());
+    assert!(!Reason::NotFiled.edited());
+}
+
+#[test]
+fn an_app_authored_issue_is_accepted_with_a_ledger_row_for_that_number() {
+    let case = case().issue(app_issue());
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 5);
+    assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 6);
+    assert_eq!(out, Preflight::Refused(Reason::NotFiled));
+}
+
+#[test]
+fn the_app_login_is_compared_case_insensitively_with_or_without_bot() {
+    for login in ["Notchling-Agents[bot]", "notchling-agents"] {
+        let case = case().issue(with(issue(), "user", json!({"login": login})));
+        case.refused(Reason::NotFiled);
+    }
+}
+
+#[test]
+fn another_author_needs_no_ledger_row() {
+    let case = case().issue(with(issue(), "user", json!({"login": "notchling-agent"})));
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false);
+    assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
 }

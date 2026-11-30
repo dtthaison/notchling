@@ -544,6 +544,22 @@ fn an_issue_not_queued_by_the_maintainer_gets_no_session() {
 }
 
 #[test]
+fn an_issue_the_app_authored_without_a_ledger_row_gets_no_session() {
+    let r = rig(
+        "app-authored",
+        Setup {
+            author: "notchling-agents[bot]",
+            ..setup()
+        },
+    );
+    seed(&r, "w-1", State::Queued);
+    go(&r);
+    assert_eq!(state(&r, "w-1"), State::Blocked(Resume::Queued));
+    assert_eq!(detail(&r, "w-1").as_deref(), Some("not_filed"));
+    assert!(r.session.inner.starts().is_empty());
+}
+
+#[test]
 fn two_failed_attempts_block_the_item_with_one_notice_and_no_third_run() {
     let r = rig("two-fails", setup());
     seed(&r, "w-1", State::Queued);

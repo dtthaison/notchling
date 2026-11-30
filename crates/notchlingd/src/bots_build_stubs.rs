@@ -7,8 +7,6 @@ use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 
 const SPECS: &[(&str, OpSpec)] = &[
-    (ops::BOTS_PUBLISHES, OpSpec::AGENT_READ),
-    (ops::BOTS_PUBLISH_PROBE, OpSpec::APP),
     (ops::WORK_COST, OpSpec::AGENT_READ),
     (ops::BOTS_COST, OpSpec::AGENT_READ),
     (ops::BOTS_REPLAY, OpSpec::AGENT_ACTS),

@@ -9,6 +9,10 @@ use crate::bots_plan_card_port::PlanCards;
 use crate::bots_plan_notices::InboxPlanNotices;
 use crate::bots_plan_session::FenceDir;
 use crate::bots_plan_session_real::ClaudePlanSession;
+use crate::bots_publish::{AppIds, RealPublish, VaultKeys};
+use crate::bots_publish_config;
+use crate::bots_publish_ops::PublishOps;
+use crate::bots_publish_probe::{PublishProbe, StoreTargets};
 use crate::bots_real::InboxSetup;
 use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
@@ -25,8 +29,10 @@ use notchling_engine::bots::BotStore;
 use notchling_engine::consent::PLAN;
 use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
+use notchling_engine::github::write::{AppClient, Https};
 use notchling_engine::github::{GhCli, GitHub};
 use notchling_platform::paths::Os;
+use std::path::Path;
 use std::sync::Arc;
 
 pub struct FenceSweep {
@@ -117,6 +123,36 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
     Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
+fn publish_ops(
+    store: &Arc<BotStore>,
+    bots: &Arc<BotsOps>,
+    wired: &Wired,
+    layout: &Layout,
+) -> Option<Arc<PublishOps>> {
+    let root = layout.data_dir.join("bots").join("publish");
+    std::fs::create_dir_all(&root).ok()?;
+    let lookup = store.clone();
+    let app_ids: AppIds = Arc::new(move |project| {
+        let row = lookup.project_repo(project).ok().flatten()?;
+        bots_publish_config::app_id(Path::new(&row.root), &row.repo)
+    });
+    let publish = Arc::new(RealPublish::new(
+        store.clone(),
+        AppClient::new(Arc::new(Https)),
+        Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
+        [wired.switches.bots.clone(), wired.switches.vault.clone()],
+        root,
+        Arc::new(crate::acting_ops::now_ms),
+    ));
+    bots.bind_publisher(publish.clone());
+    let probe = PublishProbe::new(
+        publish,
+        Arc::new(StoreTargets::new(store.clone())),
+        wired.switches.bots.clone(),
+    );
+    Some(PublishOps::new(store.clone(), bots.clone(), probe))
+}
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
@@ -160,7 +196,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         let _ = wired.bots.set(bots);
     }
     let group = BotsOps::new(
-        store,
+        store.clone(),
         wired.consent.clone(),
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
@@ -204,8 +240,13 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         )));
     }
     let keep = OutputsOps::new(group.clone(), outputs);
+    let publish = publish_ops(&store, &group, wired, layout);
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
+    let ops = match publish {
+        Some(publish) => ops.with_group(publish),
+        None => ops,
+    };
     ops.with_group(group.clone())
         .with_group(keep)
         .with_cited(group)
