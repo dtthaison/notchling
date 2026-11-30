@@ -253,3 +253,44 @@ fn an_antigravity_quota_wall_in_the_reply_parks_the_run_for_an_hour_and_saves_no
     let good = said(r#"{"verdict":"merge","findings":[]}"#);
     assert!(interpret(&good, "m".into(), 5_000).is_ok());
 }
+
+#[test]
+fn review_tools_are_off_for_antigravity_and_a_codex_run_stays_read_only() {
+    let root = temp_dir();
+    let stop = Arc::new(AtomicBool::new(false));
+    let agy = confine_for("agy", real::deps(&folders(&root), stop.clone()));
+    assert!(agy.tools_off && !agy.reply_limits && agy.agy_trust.is_none());
+    let codex = confine_for("codex", real::deps(&folders(&root), stop));
+    assert!(!codex.tools_off && !codex.reply_limits);
+    let args = delegate_args(
+        &("codex".into(), "gpt-x".into(), "high".into()),
+        Path::new("/tmp/w/empty"),
+        Path::new("/tmp/w/prompts/p.txt"),
+    );
+    assert_eq!(args[0], "codex");
+    assert!(!args.iter().any(|a| a == "--write"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn review_the_writers_model_is_skipped_whatever_its_case_or_tool() {
+    let codex: Pick = ("codex".into(), "gpt-x".into(), "high".into());
+    let picks = [codex.clone(), agy_pick()];
+    assert_eq!(without_writer(&picks, "GPT-X"), Some(agy_pick()));
+    assert_eq!(without_writer(&picks, "gemini-x"), Some(codex));
+    assert_eq!(without_writer(&[agy_pick()], "gemini-x"), None);
+}
+
+#[test]
+fn review_a_reply_text_is_the_reply_or_a_limit_or_a_failure() {
+    assert_eq!(reply_text(&said("hello"), 0), Ok("hello".into()));
+    assert_eq!(reply_text("garbage", 0), Err(ReviewError::Failed));
+    let limited =
+        serde_json::json!({"reply": "", "error": "Gemini can't run now. resets in 2h"}).to_string();
+    assert_eq!(
+        reply_text(&limited, 1_000),
+        Err(ReviewError::Limit {
+            resets_at: 1_000 + 2 * 3_600_000
+        })
+    );
+}
