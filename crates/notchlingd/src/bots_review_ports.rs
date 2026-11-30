@@ -1,6 +1,6 @@
 use crate::bots_recipe::CancelToken;
 use notchling_engine::bots::review::Findings;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -128,5 +128,48 @@ impl Reviewer for FakeReviewer {
             1 => script.front().cloned().unwrap_or(Err(ReviewError::Failed)),
             _ => script.pop_front().unwrap_or(Err(ReviewError::Failed)),
         }
+    }
+}
+
+pub type Pick = (String, String, String);
+
+pub trait Delegate: Send + Sync {
+    fn picks(&self, role: &str) -> Vec<Pick>;
+
+    fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError>;
+}
+
+#[derive(Default)]
+pub struct FakeDelegate {
+    picks: Mutex<HashMap<String, Vec<Pick>>>,
+    replies: Mutex<VecDeque<Result<String, ReviewError>>>,
+    asked: Mutex<Vec<(Pick, String)>>,
+}
+
+impl FakeDelegate {
+    pub fn with_picks(self, role: &str, picks: &[Pick]) -> FakeDelegate {
+        lock(&self.picks).insert(role.to_string(), picks.to_vec());
+        self
+    }
+
+    pub fn reply(&self, reply: Result<String, ReviewError>) {
+        lock(&self.replies).push_back(reply);
+    }
+
+    pub fn asked(&self) -> Vec<(Pick, String)> {
+        lock(&self.asked).clone()
+    }
+}
+
+impl Delegate for FakeDelegate {
+    fn picks(&self, role: &str) -> Vec<Pick> {
+        lock(&self.picks).get(role).cloned().unwrap_or_default()
+    }
+
+    fn ask(&self, pick: &Pick, prompt: &str, _cancel: &CancelToken) -> Result<String, ReviewError> {
+        lock(&self.asked).push((pick.clone(), prompt.to_string()));
+        lock(&self.replies)
+            .pop_front()
+            .unwrap_or(Err(ReviewError::Failed))
     }
 }

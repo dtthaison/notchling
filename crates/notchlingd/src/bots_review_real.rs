@@ -1,6 +1,7 @@
 use crate::acting_ops::now_ms;
 use crate::bots_recipe::CancelToken;
-use crate::bots_review_ports::{ReviewError, ReviewRequest, Reviewed, Reviewer};
+pub use crate::bots_review_ports::Pick;
+use crate::bots_review_ports::{Delegate, ReviewError, ReviewRequest, Reviewed, Reviewer};
 use notchling_engine::bots::review::{self, Meta};
 use notchling_engine::catalog::roles::Roles;
 use notchling_engine::delegate::command::{self, Context};
@@ -22,8 +23,6 @@ pub const PICK_TTL: Duration = Duration::from_secs(600);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 const EMPTY_FOLDER: &str = "empty";
 const PROMPT_FILE: &str = "prompt.txt";
-
-pub type Pick = (String, String, String);
 
 pub type MakeDeps = Arc<dyn Fn(Arc<AtomicBool>) -> Deps + Send + Sync>;
 
@@ -100,6 +99,19 @@ pub fn confine(mut deps: Deps) -> Deps {
     deps.tools_off = true;
     deps.agy_trust = None;
     deps
+}
+
+pub fn confine_for(tool: &str, mut deps: Deps) -> Deps {
+    deps = confine(deps);
+    deps.tools_off = tool == TOOL;
+    deps
+}
+
+pub fn without_writer(picks: &[Pick], writer_model: &str) -> Option<Pick> {
+    picks
+        .iter()
+        .find(|(_, model, _)| !model.eq_ignore_ascii_case(writer_model))
+        .cloned()
 }
 
 pub fn only_agy(picks: &[Pick]) -> Option<Pick> {
@@ -249,6 +261,62 @@ fn ensure_base(base: &Path) -> Option<()> {
     std::fs::create_dir_all(base).ok()
 }
 
+impl RealReviewer {
+    fn run_model(
+        &self,
+        pick: &Pick,
+        prompt: &str,
+        cancel: &CancelToken,
+    ) -> Result<String, ReviewError> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let Some(dir) = self.run_dir() else {
+            return Err(ReviewError::Failed);
+        };
+        let (empty, prompt_file) = (dir.empty(), dir.prompt());
+        std::fs::write(&prompt_file, prompt).map_err(|_| ReviewError::Failed)?;
+        let args = delegate_args(pick, &empty, &prompt_file);
+        let ctx = Context {
+            cwd: &empty,
+            home: Some(&self.folders.home),
+            depth: None,
+            record: None,
+        };
+        let deps = confine_for(&pick.0, (self.make)(stop.clone()));
+        let done = AtomicBool::new(false);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::SeqCst) {
+                    if cancel.wait(WATCH_EVERY) {
+                        stop.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            });
+            command::run(&args, &ctx, deps, &mut out, &mut err);
+            done.store(true, Ordering::SeqCst);
+        });
+        drop(dir);
+        if cancel.is_cancelled() {
+            return Err(ReviewError::Cancelled);
+        }
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+}
+
+impl Delegate for RealReviewer {
+    fn picks(&self, role: &str) -> Vec<Pick> {
+        let deps = (self.make)(Arc::new(AtomicBool::new(false)));
+        let roles = Roles::load(deps.catalog_file.as_deref());
+        role_models::find(role, &roles, &deps).picks
+    }
+
+    fn ask(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<String, ReviewError> {
+        let text = self.run_model(pick, prompt, cancel)?;
+        reply_text(&text, now_ms())
+    }
+}
+
 impl Reviewer for RealReviewer {
     fn tool(&self) -> Option<String> {
         Some(TOOL.to_string())
@@ -268,10 +336,6 @@ impl Reviewer for RealReviewer {
             return Err(ReviewError::NoPick);
         };
         let model = pick.1.clone();
-        let Some(dir) = self.run_dir() else {
-            return Err(ReviewError::Failed);
-        };
-        let (empty, prompt_file) = (dir.empty(), dir.prompt());
         let meta = Meta {
             repo: &request.repo,
             number: request.number,
@@ -283,38 +347,12 @@ impl Reviewer for RealReviewer {
         let Some(text) = review::prompt(&meta, &request.diff) else {
             return Err(ReviewError::Failed);
         };
-        std::fs::write(&prompt_file, text).map_err(|_| ReviewError::Failed)?;
-        let args = delegate_args(&pick, &empty, &prompt_file);
-        let ctx = Context {
-            cwd: &empty,
-            home: Some(&self.folders.home),
-            depth: None,
-            record: None,
-        };
-        let deps = confine((self.make)(stop.clone()));
-        let done = AtomicBool::new(false);
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !done.load(Ordering::SeqCst) {
-                    if cancel.wait(WATCH_EVERY) {
-                        stop.store(true, Ordering::SeqCst);
-                        break;
-                    }
-                }
-            });
-            command::run(&args, &ctx, deps, &mut out, &mut err);
-            done.store(true, Ordering::SeqCst);
-        });
-        drop(dir);
-        if cancel.is_cancelled() {
-            return Err(ReviewError::Cancelled);
-        }
-        interpret(&String::from_utf8_lossy(&out), model, now_ms())
+        let out = self.run_model(&pick, &text, cancel)?;
+        interpret(&out, model, now_ms())
     }
 }
 
-pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, ReviewError> {
+pub fn reply_text(text: &str, now: i64) -> Result<String, ReviewError> {
     let Some((reply, error)) = reply_of(text) else {
         return Err(ReviewError::Failed);
     };
@@ -324,6 +362,11 @@ pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, Review
             None => ReviewError::Failed,
         });
     }
+    Ok(reply)
+}
+
+pub fn interpret(text: &str, model: String, now: i64) -> Result<Reviewed, ReviewError> {
+    let reply = reply_text(text, now)?;
     match review::parse(&reply) {
         Ok(findings) => Ok(Reviewed { findings, model }),
         Err(review::ParseError::NotJson) if quota::detect(&reply).is_some() => {

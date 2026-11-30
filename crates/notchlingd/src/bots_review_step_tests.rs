@@ -1,0 +1,316 @@
+use super::*;
+use crate::bots_ports::FakeClock;
+use crate::bots_review_ports::FakeDelegate;
+use notchling_engine::bots::proof::{CheckKind, CheckResult};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+const MERGE: &str = r#"{"verdict":"merge","findings":[]}"#;
+const CHANGES: &str = r#"{"verdict":"changes","findings":[{"file":"a.rs","line":2,"claim":"c","evidence":"e","severity":"high"},{"file":"a.rs","line":3,"claim":"c","evidence":"e","severity":"low"}]}"#;
+
+fn pick(tool: &str, model: &str) -> Pick {
+    (tool.into(), model.into(), "high".into())
+}
+
+fn writer(model: &str) -> ModelPick {
+    ModelPick {
+        tool: "agy".into(),
+        model: model.into(),
+        effort: "high".into(),
+    }
+}
+
+struct Rig {
+    delegate: Arc<FakeDelegate>,
+    store: Arc<BotStore>,
+    reviewer: StepReviewer,
+    dir: PathBuf,
+    cancel: CancelToken,
+}
+
+impl Rig {
+    fn new(delegate: FakeDelegate) -> Rig {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("nl-rev-step-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let delegate = Arc::new(delegate);
+        let store = Arc::new(BotStore::in_memory_for_tests());
+        let cancel = CancelToken::new();
+        let reviewer = StepReviewer::new(
+            delegate.clone(),
+            store.clone(),
+            Arc::new(OutputStore::new(&dir)),
+            FakeClock::at(1_000),
+            cancel.clone(),
+        );
+        Rig {
+            delegate,
+            store,
+            reviewer,
+            dir,
+            cancel,
+        }
+    }
+
+    fn standard() -> Rig {
+        Rig::new(
+            FakeDelegate::default()
+                .with_picks("review-final", &[pick("codex", "gpt-x")])
+                .with_picks("review", &[pick("agy", "gemini-r")]),
+        )
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn request(head: &str, diff: &str, writer_model: &str) -> StepReviewRequest {
+    StepReviewRequest {
+        item: crate::bots_build_ports::BuildItem {
+            organization: "Personal".into(),
+            project: "p1".into(),
+            item: "w1".into(),
+            run: Some("run1".into()),
+        },
+        base: "base0".into(),
+        head: head.into(),
+        diff: diff.into(),
+        spec: "Add a flag".into(),
+        checks: vec![ProofCheck {
+            kind: CheckKind::Full,
+            node: "m1".into(),
+            result: CheckResult::Pass,
+            ms: 5,
+            log: "SECRET LOG TEXT".into(),
+        }],
+        writer: writer(writer_model),
+    }
+}
+
+#[test]
+fn review_step_takes_review_final_first_and_codex_is_allowed() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok(MERGE.into()));
+    let done = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .expect("reviewed");
+    assert_eq!(done.pick.tool, "codex");
+    assert_eq!(done.pick.model, "gpt-x");
+    assert_eq!(rig.delegate.asked()[0].0, pick("codex", "gpt-x"));
+}
+
+#[test]
+fn review_step_never_uses_the_writers_model_and_falls_back_to_the_review_role() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok(MERGE.into()));
+    let done = rig
+        .reviewer
+        .review(request("h1", "+x\n", "GPT-X"))
+        .expect("reviewed");
+    assert_eq!(done.pick.model, "gemini-r");
+    assert!(rig.delegate.asked().iter().all(|(p, _)| p.1 != "gpt-x"));
+}
+
+#[test]
+fn review_step_with_only_the_writers_model_has_no_pick_and_asks_nothing() {
+    let rig = Rig::new(
+        FakeDelegate::default()
+            .with_picks("review-final", &[pick("agy", "gemini-w")])
+            .with_picks("review", &[pick("agy", "gemini-w")]),
+    );
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "no_pick");
+    assert!(rig.delegate.asked().is_empty());
+}
+
+#[test]
+fn review_step_counts_findings_and_keeps_the_verdict() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok(CHANGES.into()));
+    let done = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .expect("reviewed");
+    assert_eq!(done.verdict, ReviewVerdict::Changes);
+    assert_eq!(done.findings, FindingCounts { must: 1, should: 1 });
+    assert!(done.output.is_some());
+    rig.delegate.reply(Ok(MERGE.into()));
+    let merged = rig
+        .reviewer
+        .review(request("h2", "+y\n", "gemini-w"))
+        .expect("reviewed");
+    assert_eq!(merged.verdict, ReviewVerdict::Merge);
+    assert_eq!(merged.findings, FindingCounts { must: 0, should: 0 });
+}
+
+#[test]
+fn review_step_prompt_holds_the_spec_the_check_names_and_the_diff_but_no_log_text() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok(MERGE.into()));
+    rig.reviewer
+        .review(request("h1", "+first change\n", "gemini-w"))
+        .expect("reviewed");
+    let prompt = rig.delegate.asked().remove(0).1;
+    assert!(prompt.contains("Add a flag"));
+    assert!(prompt.contains("+first change"));
+    assert!(prompt.contains("full pass on m1"));
+    assert!(prompt.contains("from base0 to h1"));
+    assert!(!prompt.contains("SECRET LOG TEXT"));
+}
+
+#[test]
+fn review_step_re_review_sends_only_the_fix_diff() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok(CHANGES.into()));
+    rig.delegate.reply(Ok(MERGE.into()));
+    rig.reviewer
+        .review(request("h1", "+first change\n", "gemini-w"))
+        .expect("first");
+    let mut again = request("h2", "+the fix\n", "gemini-w");
+    again.base = "h1".into();
+    rig.reviewer.review(again).expect("second");
+    let asked = rig.delegate.asked();
+    assert!(asked[1].1.contains("+the fix"));
+    assert!(!asked[1].1.contains("+first change"));
+    assert!(asked[1].1.contains("from h1 to h2"));
+}
+
+#[test]
+fn review_step_a_reply_that_cannot_be_read_is_asked_again_once_then_fails() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok("sounds good".into()));
+    rig.delegate.reply(Ok(MERGE.into()));
+    assert!(rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .is_ok());
+    assert_eq!(rig.delegate.asked().len(), 2);
+
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok("sounds good".into()));
+    rig.delegate
+        .reply(Ok(r#"{"verdict":"not_right","findings":[]}"#.into()));
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "unparsable");
+    assert_eq!(rig.delegate.asked().len(), 2);
+    assert!(!rig.store.has_head_review("p1", "h1").unwrap());
+}
+
+#[test]
+fn review_step_a_limit_or_a_stop_or_a_failure_ends_the_step_with_its_reason() {
+    let cases = [
+        (ReviewError::Limit { resets_at: 9 }, "limit"),
+        (ReviewError::ReplyLimit { resets_at: 9 }, "limit"),
+        (ReviewError::Cancelled, "cancelled"),
+        (ReviewError::Failed, "failed"),
+    ];
+    for (error, reason) in cases {
+        let rig = Rig::standard();
+        rig.delegate.reply(Err(error));
+        let failure = rig
+            .reviewer
+            .review(request("h1", "+x\n", "gemini-w"))
+            .unwrap_err();
+        assert_eq!(failure.reason, reason);
+        assert_eq!(rig.delegate.asked().len(), 1);
+    }
+}
+
+#[test]
+fn review_step_a_wall_in_the_reply_text_is_a_limit_not_a_parse_failure() {
+    let rig = Rig::standard();
+    rig.delegate
+        .reply(Ok("Individual quota reached. Resets in 134h".into()));
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "limit");
+    assert_eq!(rig.delegate.asked().len(), 1);
+}
+
+#[test]
+fn review_step_a_stopped_run_asks_nothing() {
+    let rig = Rig::standard();
+    rig.cancel.cancel();
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "cancelled");
+    assert!(rig.delegate.asked().is_empty());
+}
+
+#[test]
+fn review_step_shares_the_daily_cap_with_the_pull_request_reviews() {
+    let rig = Rig::standard();
+    for _ in 0..REVIEW_DAILY_CAP - 1 {
+        assert!(rig
+            .store
+            .take_quota("project:p1", QUOTA_KIND, REVIEW_DAILY_CAP, 1_000)
+            .unwrap());
+    }
+    rig.delegate.reply(Ok(MERGE.into()));
+    assert!(rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .is_ok());
+    let failure = rig
+        .reviewer
+        .review(request("h2", "+y\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "capped");
+    assert_eq!(rig.delegate.asked().len(), 1);
+    assert!(rig
+        .store
+        .take_quota("project:p2", QUOTA_KIND, REVIEW_DAILY_CAP, 1_000)
+        .unwrap());
+}
+
+#[test]
+fn review_step_a_retry_after_a_bad_reply_spends_a_second_review_of_the_day() {
+    let rig = Rig::standard();
+    for _ in 0..REVIEW_DAILY_CAP - 1 {
+        rig.store
+            .take_quota("project:p1", QUOTA_KIND, REVIEW_DAILY_CAP, 1_000)
+            .unwrap();
+    }
+    rig.delegate.reply(Ok("no".into()));
+    let failure = rig
+        .reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .unwrap_err();
+    assert_eq!(failure.reason, "capped");
+    assert_eq!(rig.delegate.asked().len(), 1);
+}
+
+#[test]
+fn review_step_records_the_head_so_the_poller_can_skip_it() {
+    let rig = Rig::standard();
+    rig.delegate.reply(Ok(CHANGES.into()));
+    assert!(!rig.store.has_head_review("p1", "h1").unwrap());
+    rig.reviewer
+        .review(request("h1", "+x\n", "gemini-w"))
+        .expect("reviewed");
+    assert!(rig.store.has_head_review("p1", "h1").unwrap());
+    assert!(rig.store.undigested_reviews("p1").unwrap().is_empty());
+}
+
+#[test]
+fn review_step_checks_are_named_by_kind_result_and_node_only() {
+    let text = checks_summary(&request("h", "d", "w").checks);
+    assert_eq!(text, "full pass on m1");
+}

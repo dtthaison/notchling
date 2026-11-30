@@ -398,3 +398,99 @@ fn templates_name_the_reviewer_triggers_and_a_read_only_grant() {
         .iter()
         .all(|t| !matches!(t.as_str(), "Edit" | "Write" | "Bash")));
 }
+
+fn local_meta<'a>(spec: &'a str) -> LocalMeta<'a> {
+    LocalMeta {
+        item: "w1",
+        base: "aaaa",
+        head: "bbbb",
+        spec,
+        checks: "full pass",
+    }
+}
+
+#[test]
+fn review_local_prompt_fences_spec_checks_and_diff_with_one_token() {
+    let text = local_prompt_by(|| Some("tok123".into()), &local_meta("Add a flag"), "+x\n")
+        .expect("a prompt");
+    for name in ["SPEC", "CHECKS", "DIFF"] {
+        assert!(text.contains(&format!("BEGIN {name} tok123\n")));
+        assert!(text.contains(&format!("END {name} tok123\n")));
+    }
+    assert!(text.contains("from aaaa to bbbb"));
+    assert!(text.contains("\"merge\" or \"changes\""));
+}
+
+#[test]
+fn review_local_prompt_retries_a_clashing_token_and_gives_up_after_four() {
+    let mut tokens = vec!["bad", "good"].into_iter();
+    let text = local_prompt_by(
+        || tokens.next().map(str::to_string),
+        &local_meta("has bad inside"),
+        "+x",
+    );
+    assert!(text.is_some_and(|t| t.contains("BEGIN DIFF good")));
+    assert!(local_prompt_by(|| Some("bad".into()), &local_meta("bad"), "+x").is_none());
+    assert!(local_prompt_by(|| None, &local_meta("s"), "+x").is_none());
+}
+
+#[test]
+fn review_local_prompt_caps_a_long_spec() {
+    let spec = "s".repeat(MAX_SPEC + 500);
+    let text = local_prompt_by(|| Some("t".into()), &local_meta(&spec), "+x").unwrap();
+    assert!(text.matches('s').count() < spec.len());
+    assert!(!text.contains(&spec));
+}
+
+#[test]
+fn review_local_parse_takes_merge_and_changes_but_not_not_right() {
+    assert!(parse_local(GOOD).is_ok());
+    assert!(parse_local(r#"{"verdict":"merge","findings":[]}"#).is_ok());
+    assert_eq!(
+        parse_local(r#"{"verdict":"not_right","findings":[]}"#),
+        Err(ParseError::Shape)
+    );
+    assert_eq!(parse_local("fine"), Err(ParseError::NotJson));
+}
+
+#[test]
+fn review_local_counts_high_as_must_and_the_rest_as_should() {
+    let one = |severity: &str| {
+        format!(r#"{{"file":"a.rs","line":1,"claim":"c","evidence":"e","severity":"{severity}"}}"#)
+    };
+    let body = format!(
+        r#"{{"verdict":"changes","findings":[{},{},{},{}]}}"#,
+        one("high"),
+        one("medium"),
+        one("low"),
+        one("low")
+    );
+    assert_eq!(must_should(&parse_local(&body).unwrap()), (1, 3));
+}
+
+#[test]
+fn review_a_pipeline_review_hides_its_head_from_the_poller_not_from_lists() {
+    let store = BotStore::in_memory_for_tests();
+    let row = ReviewRow {
+        project: "p1".into(),
+        repo: String::new(),
+        pull: 0,
+        head_sha: "h1".into(),
+        run: "r1".into(),
+        output: "o1".into(),
+        verdict: "merge".into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: false,
+        created_ms: 5,
+    };
+    assert!(!store.has_head_review("p1", "h1").unwrap());
+    assert!(store.add_pipeline_review(&row).unwrap());
+    assert!(!store.add_pipeline_review(&row).unwrap());
+    assert!(store.has_head_review("p1", "h1").unwrap());
+    assert!(!store.has_head_review("p2", "h1").unwrap());
+    assert!(store.undigested_reviews("p1").unwrap().is_empty());
+    assert!(store.latest_reviews("p1", 10).unwrap().is_empty());
+}

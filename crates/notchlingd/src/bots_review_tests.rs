@@ -713,3 +713,31 @@ fn a_project_without_a_repository_is_one_notice_a_day_and_a_blocked_run() {
     rig.tick(&recipe, "r3");
     assert_eq!(notices.seen().len(), 2);
 }
+
+#[test]
+fn review_a_head_with_a_pipeline_review_is_not_reviewed_again_by_the_poller() {
+    let rig = Rig::new();
+    rig.list(&[spec(7, SHA_A), spec(8, SHA_B)], Some("W/\"e1\""));
+    rig.diff(8, DIFF);
+    let row = ReviewRow {
+        project: "p1".into(),
+        repo: String::new(),
+        pull: 0,
+        head_sha: SHA_A.into(),
+        run: "r0".into(),
+        output: "o0".into(),
+        verdict: "merge".into(),
+        total: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+        too_large: false,
+        created_ms: 1,
+    };
+    assert!(rig.store.add_pipeline_review(&row).unwrap());
+    let reviewer = Arc::new(FakeReviewer::new(vec![reviewed(&[])]));
+    let recipe = rig.recipe(reviewer.clone());
+    assert_eq!(rig.tick(&recipe, "r1"), RecipeOutcome::Pass);
+    assert_eq!(reviewer.calls(), vec![(8, SHA_B.to_string())]);
+    assert_eq!(rig.diff_requests(), 1);
+}
