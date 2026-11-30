@@ -81,6 +81,7 @@ pub enum Status {
     Unreadable,
     LoginNeeded,
     WaitingDialog,
+    StartupQuestion(String),
     NeedsAnswer,
     Busy(Busy),
     WaitsForTurn,
@@ -108,13 +109,14 @@ pub enum Button {
     ClearBoxAndSend,
     ResumeAndSend,
     ShowTerminal,
+    CopyAttach,
     Dismiss,
 }
 
 impl Button {
     pub fn request(self, id: &str, session: &str) -> Option<Request> {
         match self {
-            Button::Edit | Button::ShowTerminal | Button::Dismiss => None,
+            Button::Edit | Button::ShowTerminal | Button::CopyAttach | Button::Dismiss => None,
             Button::Remove => Some(Request::outbox_remove(id, session)),
             Button::MarkAsSent => Some(Request::outbox_mark_sent(id, session)),
             Button::Retry => Some(Request::outbox_resend(id, session, false, false)),
@@ -233,6 +235,28 @@ pub fn offer_terminal(bubbles: &mut [Bubble]) {
             bubble
                 .buttons
                 .splice(0..0, [Button::ShowTerminal, Button::Dismiss]);
+        }
+    }
+}
+
+pub fn explain_blocker(bubbles: &mut [Bubble], agent: &Agent) {
+    let Some(blocker) = agent.blocker.as_ref().filter(|_| agent.node.is_none()) else {
+        return;
+    };
+    for bubble in bubbles {
+        let held = matches!(
+            bubble.status,
+            Status::Queued
+                | Status::QueuedRetry
+                | Status::Checking
+                | Status::WaitingDialog
+                | Status::WaitsForTurn
+        );
+        if held {
+            bubble.status = Status::StartupQuestion(blocker.text.clone());
+            bubble
+                .buttons
+                .splice(0..0, [Button::CopyAttach, Button::ShowTerminal]);
         }
     }
 }
@@ -561,7 +585,9 @@ impl OutboxFeed {
     }
 
     pub fn bubbles_for_in(&self, agent: &Agent, conversation: &Conversation) -> Vec<Bubble> {
-        self.bubbles_in(&agent.outbox_key(), conversation)
+        let mut bubbles = self.bubbles_in(&agent.outbox_key(), conversation);
+        explain_blocker(&mut bubbles, agent);
+        bubbles
     }
 
     pub fn bubbles_for_in_at(
@@ -570,7 +596,9 @@ impl OutboxFeed {
         conversation: &Conversation,
         now_ms: i64,
     ) -> Vec<Bubble> {
-        self.bubbles_with(&agent.outbox_key(), conversation, Some(now_ms))
+        let mut bubbles = self.bubbles_with(&agent.outbox_key(), conversation, Some(now_ms));
+        explain_blocker(&mut bubbles, agent);
+        bubbles
     }
 
     pub fn bubbles_in(&self, session: &str, conversation: &Conversation) -> Vec<Bubble> {

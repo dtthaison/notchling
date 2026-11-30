@@ -12,6 +12,7 @@ use std::collections::HashMap;
 fn agent(job: &str, group: AgentGroup) -> Agent {
     Agent {
         worktree_path: None,
+        blocker: None,
         id: format!("row-{job}"),
         name: job.into(),
         project: "p".into(),

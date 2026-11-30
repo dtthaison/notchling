@@ -26,6 +26,7 @@ fn row(id: &str, command: Option<&str>) -> Session {
             at_prompt: false,
             node: None,
             worktree_path: None,
+            blocker: None,
         },
         tool: Tool::Claude,
         transcript: None,

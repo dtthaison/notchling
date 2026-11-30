@@ -1,4 +1,4 @@
-use gpui::Context;
+use gpui::{ClipboardItem, Context};
 use notchling_engine::outbox::NO_MESSAGE;
 use notchling_engine::sessions::Agent;
 use notchling_locale as t;
@@ -16,6 +16,10 @@ impl ChatView {
         }
         if button == Button::ShowTerminal {
             self.open_session_terminal(cx);
+            return;
+        }
+        if button == Button::CopyAttach {
+            self.copy_attach_command(cx);
             return;
         }
         if button == Button::Dismiss {
@@ -48,6 +52,16 @@ impl ChatView {
             },
             cx,
         );
+    }
+
+    fn copy_attach_command(&mut self, cx: &mut Context<Self>) {
+        let Some(attach) = self
+            .selected_session()
+            .and_then(|s| s.agent.blocker.as_ref().map(|b| b.attach.clone()))
+        else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(attach));
     }
 
     fn begin_edit(&mut self, id: &str, cx: &mut Context<Self>) {

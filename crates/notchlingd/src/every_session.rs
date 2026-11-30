@@ -224,6 +224,7 @@ pub(crate) fn agy_agent(row: &Row) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

@@ -98,6 +98,7 @@ fn agent(id: &str, command: Option<&str>) -> notchling_engine::sessions::Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

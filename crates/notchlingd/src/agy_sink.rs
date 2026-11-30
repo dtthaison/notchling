@@ -126,6 +126,7 @@ impl Shared {
             at_prompt: false,
             node: None,
             worktree_path: None,
+            blocker: None,
         };
         serde_json::to_value(agent).unwrap_or(Value::Null)
     }

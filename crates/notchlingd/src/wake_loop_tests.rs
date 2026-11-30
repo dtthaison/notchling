@@ -33,6 +33,7 @@ fn job(id: &str, group: AgentGroup) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

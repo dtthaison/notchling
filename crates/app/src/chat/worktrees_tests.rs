@@ -33,6 +33,7 @@ fn agent(id: &str, cwd: &str, group: AgentGroup, since: i64) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

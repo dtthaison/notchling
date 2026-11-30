@@ -15,7 +15,7 @@ pub const VIEWS: [ViewSpec; 2] = [
     },
 ];
 
-pub const OUTBOX_STATES: [&str; 27] = [
+pub const OUTBOX_STATES: [&str; 28] = [
     "queued",
     "retry",
     "checking",
@@ -43,6 +43,7 @@ pub const OUTBOX_STATES: [&str; 27] = [
     "aside_sending",
     "joined",
     "two_behind_unsure",
+    "startup_question",
 ];
 
 fn now_ms() -> i64 {
@@ -131,6 +132,25 @@ pub fn outbox_preview(how: &str) -> Option<Vec<Bubble>> {
             shown
         }
         "turn" => one("waiting", Some("turn")),
+        "startup_question" => {
+            let mut shown: Vec<Bubble> = preview_row("waiting", Some("retry"), text)
+                .into_iter()
+                .collect();
+            let held = crate::chat::outbox::Status::StartupQuestion(
+                "new MCP server lingeva-content".into(),
+            );
+            for bubble in &mut shown {
+                bubble.status = held.clone();
+                bubble.buttons.splice(
+                    0..0,
+                    [
+                        crate::chat::outbox::Button::CopyAttach,
+                        crate::chat::outbox::Button::ShowTerminal,
+                    ],
+                );
+            }
+            shown
+        }
         "sending" => one("sending", None),
         "in_queue" => one("in_queue", None),
         "sent" => vec![Bubble {

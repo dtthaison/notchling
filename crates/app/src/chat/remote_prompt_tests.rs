@@ -29,6 +29,7 @@ fn remote_agent(id: &str, mirror: Option<&str>) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

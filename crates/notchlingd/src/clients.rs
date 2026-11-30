@@ -219,6 +219,7 @@ mod tests {
             at_prompt: false,
             node: None,
             worktree_path: None,
+            blocker: None,
         };
         let lines = session_lines(&[a]);
         assert_eq!(lines.len(), 1);

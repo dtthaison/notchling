@@ -27,6 +27,7 @@ fn agent(cwd: &str, worktree: Option<&str>) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: worktree.map(str::to_owned),
+        blocker: None,
     }
 }
 

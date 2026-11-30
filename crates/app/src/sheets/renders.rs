@@ -297,6 +297,7 @@ pub fn reload_card(shown: Shown) -> Option<crate::chat::session_reload::Card> {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     };
     let catalog = Catalog::built_in().models(Tool::Claude, &[]);
     let words = lead(184_000, Some("claude-opus-5-5"), &catalog);
