@@ -163,6 +163,23 @@ pub fn mask(text: &str) -> (String, u32) {
     (out, count)
 }
 
+pub fn has_secret(text: &str) -> bool {
+    let table = table();
+    if table.tokens.iter().any(|re| re.is_match(text))
+        || table.bearer.as_ref().is_some_and(|re| re.is_match(text))
+    {
+        return true;
+    }
+    table.assigned.as_ref().is_some_and(|re| {
+        re.captures_iter(text).any(|caps| {
+            caps.name("value").is_some_and(|value| {
+                let value = value.as_str();
+                value.starts_with(['"', '\'']) && !masked_already(value)
+            })
+        })
+    })
+}
+
 pub fn cut_middle(text: &str, cap: usize) -> (String, bool) {
     if text.len() <= cap {
         return (text.to_string(), false);

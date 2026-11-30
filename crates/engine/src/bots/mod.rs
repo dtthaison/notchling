@@ -3,7 +3,9 @@ pub mod build_caps;
 pub mod build_state;
 pub mod check_job;
 pub mod check_rows;
+pub mod commit_split;
 pub mod dedupe;
+pub mod diff_scan;
 pub mod grants;
 pub mod issue_form;
 pub mod items;
@@ -37,6 +39,8 @@ pub mod tasks;
 pub mod templates;
 pub mod title_code;
 pub mod trigger;
+pub mod worktrees;
+pub mod write_fence;
 pub mod zone;
 
 #[cfg(test)]

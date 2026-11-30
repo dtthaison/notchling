@@ -3,7 +3,7 @@ use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
 use crate::bots_ops::BotsOps;
-use crate::bots_plan::{GitFiles, PlanParts, PlanQueue, PlanRecipe};
+use crate::bots_plan::{PlanParts, PlanQueue, PlanRecipe};
 use crate::bots_plan_card::{PlanApply, RealPlanCards};
 use crate::bots_plan_card_port::PlanCards;
 use crate::bots_plan_notices::InboxPlanNotices;
@@ -14,6 +14,7 @@ use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
+use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
 use crate::late_emit::Events;
@@ -61,6 +62,7 @@ pub fn recipes(
     wired: &Wired,
     fences: Arc<FenceDir>,
     cards: Arc<dyn PlanCards>,
+    worktrees: Arc<BotWorktrees>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -93,7 +95,7 @@ pub fn recipes(
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
         cards,
         notices: Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
-        files: Arc::new(GitFiles),
+        worktrees,
         hook_command: hook_command(),
     });
     Recipes::new()
@@ -127,6 +129,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
+    let worktrees = Arc::new(BotWorktrees::new(&layout.data_dir));
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -134,7 +137,13 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         wired.limits.clone(),
         wired.inbox.clone(),
         events,
-        recipes(layout, wired, fences.clone(), plan_cards.clone()),
+        recipes(
+            layout,
+            wired,
+            fences.clone(),
+            plan_cards.clone(),
+            worktrees.clone(),
+        ),
         plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
@@ -142,6 +151,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     if let Some(bots) = &made {
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
+        bots.add_sweep(Arc::new(WorktreeSweep {
+            trees: worktrees,
+            store: store.clone(),
+        }));
     }
     if let Some(bots) = made {
         let _ = wired.bots.set(bots);

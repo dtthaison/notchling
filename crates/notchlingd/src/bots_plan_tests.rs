@@ -1,4 +1,4 @@
-use super::{FakeFiles, PlanParts, PlanQueue, PlanRecipe, PlanTiming};
+use super::{PlanParts, PlanQueue, PlanRecipe, PlanTiming};
 use crate::bots_dispatch::{Dispatcher, Parts};
 use crate::bots_plan_card_port::{FakePlanCards, NoPlanCards};
 use crate::bots_plan_notices::{Blocked, FakePlanNotices};
@@ -7,17 +7,19 @@ use crate::bots_plan_session::{
 };
 use crate::bots_ports::{FakeClock, FixedJitter, LimitsGate, NoCards, NoNotices, Reading};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, Recipes, RunCtx};
+use crate::bots_worktrees::PlanWorktrees;
 use crate::switches::Switches;
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::preflight::{text_sha256, QUEUED};
 use notchling_engine::bots::reports::Report;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates;
+use notchling_engine::bots::worktrees::{Worktree, WorktreeError};
 use notchling_engine::bots::{
     Ask, BotStore, Follow, Grant, Instance, Level, Resume, Run, State, TemplateRef, Trigger,
     TriggerKind, WorkItem,
 };
-use notchling_engine::github::{Error, FakeGitHub, GitHub};
+use notchling_engine::github::{Error, FakeGitHub, GitHub, Repo};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -49,13 +51,58 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("nl-pl-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("project")).unwrap();
-        Scratch(dir)
+        Scratch(std::fs::canonicalize(dir).unwrap())
     }
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const BASE: &str = "1111111111111111111111111111111111111111";
+
+struct FakeWorktrees(PathBuf);
+
+impl PlanWorktrees for FakeWorktrees {
+    fn prepare(
+        &self,
+        organization: &str,
+        repo: &Repo,
+        item: &str,
+        base: Option<&str>,
+        record: &dyn Fn(&Worktree) -> bool,
+    ) -> Result<Worktree, WorktreeError> {
+        assert_eq!(organization, "personal");
+        assert_eq!(repo.full(), "dtthaison/r");
+        assert!(base.is_none_or(|sha| sha == BASE));
+        let root = self.0.join("bots/worktrees").join(item);
+        let tree = Worktree {
+            clone: self.0.join("bots/clones/personal/dtthaison-r.git"),
+            root: root.clone(),
+            base: BASE.into(),
+        };
+        if !record(&tree) {
+            return Err(WorktreeError::Checkout);
+        }
+        std::fs::create_dir_all(&root).unwrap();
+        let guard = root.join("tools/guard");
+        std::fs::create_dir_all(&guard).unwrap();
+        std::fs::write(
+            guard.join("zones.json"),
+            r#"{"auto":["crates/app/**"],"new_files_only":[]}"#,
+        )
+        .unwrap();
+        Ok(tree)
+    }
+
+    fn tracked(&self, tree: &Worktree) -> Option<Vec<String>> {
+        assert!(tree.root.starts_with(self.0.join("bots/worktrees")));
+        Some(vec![
+            "crates/app/src/inbox/view.rs".to_string(),
+            "crates/app/src/inbox/row.rs".to_string(),
+        ])
     }
 }
 
@@ -277,10 +324,7 @@ fn rig(name: &str, s: Setup) -> Rig {
             outputs: outputs.clone(),
             cards: cards.clone(),
             notices: notices.clone(),
-            files: Arc::new(FakeFiles(vec![
-                "crates/app/src/inbox/view.rs".to_string(),
-                "crates/app/src/inbox/row.rs".to_string(),
-            ])),
+            worktrees: Arc::new(FakeWorktrees(dir.0.join("data"))),
             hook_command: "notchling hook".to_string(),
         })
         .with_timing(s.timing),
@@ -425,7 +469,7 @@ fn ctx(r: &Rig) -> RunCtx {
 }
 
 #[test]
-fn one_queued_issue_opens_one_card_across_ticks_and_a_restart() {
+fn plan_session_uses_the_bot_worktree_and_opens_one_card_across_ticks_and_restart() {
     let r = rig(
         "one-card",
         Setup {
@@ -433,6 +477,12 @@ fn one_queued_issue_opens_one_card_across_ticks_and_a_restart() {
             ..setup()
         },
     );
+    std::fs::create_dir_all(r._dir.0.join("project/.claude")).unwrap();
+    std::fs::write(
+        r._dir.0.join("project/.claude/settings.local.json"),
+        r#"{"enabledPlugins":{"plugin":true}}"#,
+    )
+    .unwrap();
     seed(&r, "w-1", State::Queued);
     assert_eq!(go(&r), 1);
     assert_eq!(go(&r), 0);
@@ -442,11 +492,15 @@ fn one_queued_issue_opens_one_card_across_ticks_and_a_restart() {
     assert_eq!(opened[0].1.issue, 5);
     assert!(!opened[0].1.outside);
     assert_eq!(opened[0].1.spec["goal"], "Show the count in the row");
+    assert_eq!(opened[0].1.spec["base"], BASE);
+    assert_eq!(opened[0].1.spec["protected"], json!([]));
     let again = dispatcher(&r.store, &r.clock, &r.switches, r.recipe.clone());
     assert_eq!(again.tick().fired, 0);
     assert_eq!(r.cards.opened().len(), 1);
     assert_eq!(r.session.inner.starts().len(), 1);
     let start = &r.session.inner.starts()[0];
+    assert_eq!(start.folder, r._dir.0.join("data/bots/worktrees/w-1"));
+    assert_eq!(r.store.plan_base("w-1").unwrap().as_deref(), Some(BASE));
     assert_eq!(start.model, "opus");
     assert_eq!(start.effort, "xhigh");
     assert!(r.fences.exists(&start.run));
@@ -659,7 +713,7 @@ fn the_usage_limit_parks_the_item_without_a_failure() {
         outputs: r.outputs.clone(),
         cards: r.cards.clone(),
         notices: r.notices.clone(),
-        files: Arc::new(FakeFiles(Vec::new())),
+        worktrees: Arc::new(FakeWorktrees(r._dir.0.join("data"))),
         hook_command: "notchling hook".to_string(),
     }));
     let d = dispatcher(&r.store, &r.clock, &r.switches, recipe);

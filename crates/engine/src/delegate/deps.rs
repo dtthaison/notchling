@@ -32,6 +32,7 @@ pub struct Deps {
     pub quota: Option<super::quota::Source>,
     pub reply_limits: bool,
     pub tools_off: bool,
+    pub confine: bool,
 }
 
 impl Deps {

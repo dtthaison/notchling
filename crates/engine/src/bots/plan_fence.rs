@@ -1,3 +1,4 @@
+use super::write_fence;
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 
@@ -32,6 +33,7 @@ pub struct BotFence {
     pub tools: Vec<String>,
     pub commands: Vec<String>,
     pub expires: i64,
+    pub write: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +68,7 @@ impl BotFence {
             "tools": self.tools,
             "commands": self.commands,
             "expires": self.expires,
+            "write": self.write,
         })
     }
 
@@ -96,6 +99,7 @@ impl BotFence {
             tools: list("tools")?,
             commands: list("commands")?,
             expires: v.get("expires")?.as_i64()?,
+            write: v.get("write").and_then(Value::as_bool).unwrap_or(false),
         };
         (session_name_ok(&fence.session) && Path::new(&fence.root).is_absolute()).then_some(fence)
     }
@@ -140,6 +144,12 @@ pub fn decide(fence: &BotFence, event: &Value, now: i64, resolve: Resolve<'_>) -
             .and_then(|p| p.map_or(Ok(()), |p| inside(&root, p, resolve)))
             .and_then(|_| text("pattern"))
             .and_then(|g| g.map_or(Ok(()), pattern_ok)),
+        "Edit" | "Write" | "MultiEdit" if fence.write => text("file_path").and_then(|p| match p {
+            Some(p) => write_fence::check(&root, p)
+                .map(|_| ())
+                .map_err(|r| deny(write_fence::explain(r))),
+            None => Err(deny(BAD_INPUT)),
+        }),
         "Bash" => text("command").and_then(|c| match c {
             Some(c) => bash(fence, &root, c, resolve),
             None => Err(deny(BAD_INPUT)),
