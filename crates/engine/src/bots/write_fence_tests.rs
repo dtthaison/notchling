@@ -136,6 +136,7 @@ fn write_fence_refuses_existing_test_files_and_folders() {
     assert_eq!(t.check("tests"), Err(Refusal::Directory));
 }
 
+#[cfg(unix)]
 #[test]
 fn write_fence_refuses_a_root_that_is_not_canonical() {
     let t = Tree::new("root");

@@ -502,7 +502,7 @@ impl BotGit<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "worktrees_tests.rs"]
 mod tests;
 

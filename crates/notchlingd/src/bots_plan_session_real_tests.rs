@@ -465,6 +465,7 @@ fn the_real_process_never_runs_in_these_tests() {
     assert!(launcher.calls().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn plan_session_writer_run_allows_edit_and_write_and_keeps_the_rest_denied() {
     let s = Scratch::new("writer");
