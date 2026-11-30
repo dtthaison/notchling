@@ -216,7 +216,7 @@ fn a_moved_pull_or_a_foreign_issue_is_not_taken_over() {
         rig.run(None, Action::Draft { branch: BRANCH, title: "Fix", proof: &p, summary: None }),
         Err(Failure::Refused("pull_moved"))
     );
-    let row = rig.store.publishes(Query { organization: "o", item: None, project: None, limit: 10, before: None }).expect("rows");
+    let row = rig.store.publishes(Query { organization: Some("o"), item: None, project: None, limit: 10, before: None }).expect("rows");
     assert_eq!(row[0].state, "refused");
 
     rig.write.add_issue(40, "<!-- notchling:item=w1 -->", "stranger");
@@ -250,7 +250,7 @@ fn nothing_the_publisher_records_holds_the_token_or_the_jwt() {
     rig.run(None, Action::Draft { branch: BRANCH, title: "Fix", proof: &p, summary: None }).expect("draft");
     rig.run(Some(1), Action::Issue { title: "t", body: "b" }).expect("issue");
     rig.run(Some(2), Action::Comment { issue: 5, body: "status" }).expect("comment");
-    let rows = rig.store.publishes(Query { organization: "o", item: None, project: None, limit: 50, before: None }).expect("rows");
+    let rows = rig.store.publishes(Query { organization: Some("o"), item: None, project: None, limit: 50, before: None }).expect("rows");
     let text = format!("{rows:?}");
     for secret in [FAKE_TOKEN, FAKE_JWT] {
         assert!(!text.contains(secret) && !rig.write.seen_anywhere(secret));
@@ -265,8 +265,8 @@ fn the_ledger_pages_and_finds_filed_issues() {
     assert_eq!(rig.store.filed_issue("o", "p", &rig.repo, number, Some("w1")).expect("lookup"), Some("w1".into()));
     assert_eq!(rig.store.filed_issue("o", "p", &rig.repo, number, Some("other")).expect("lookup"), None);
     assert_eq!(rig.store.filed_issue("o", "p", &rig.repo, number + 1, None).expect("lookup"), None);
-    let rows = rig.store.publishes(Query { organization: "o", item: Some("w1"), project: None, limit: 1, before: None }).expect("rows");
+    let rows = rig.store.publishes(Query { organization: Some("o"), item: Some("w1"), project: None, limit: 1, before: None }).expect("rows");
     assert_eq!(rows.len(), 1);
-    let none = rig.store.publishes(Query { organization: "x", item: None, project: None, limit: 10, before: None }).expect("rows");
+    let none = rig.store.publishes(Query { organization: Some("x"), item: None, project: None, limit: 10, before: None }).expect("rows");
     assert!(none.is_empty());
 }

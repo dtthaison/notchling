@@ -181,6 +181,45 @@ impl VaultOps {
         }
     }
 
+    pub fn release_key(
+        &self,
+        who: &ReleaseFor,
+        name: &str,
+        still: &Still<'_>,
+    ) -> Result<(String, zeroize::Zeroizing<String>), ApiError> {
+        if !self.switch.is_on() {
+            self.off_hook().run();
+            return Err(self.switch.refusal());
+        }
+        let mut trail = Trail::new(who.folder.clone(), who.command.clone());
+        let got = self.release_picked(
+            &Who::Grant(who),
+            &[name.to_string()],
+            (&who.folder, &who.command),
+            (&mut trail, still),
+        );
+        match got {
+            Ok(mut pairs) => match pairs.pop() {
+                Some((_, mut value)) => {
+                    if !self.note_used(&trail, SecretResult::Given, true) {
+                        return Err(failed("The use could not be recorded.".to_string()));
+                    }
+                    Ok((
+                    value.username.clone(),
+                    zeroize::Zeroizing::new(std::mem::take(&mut value.secret)),
+                    ))
+                }
+                None => Err(failed("The key has no value saved.".to_string())),
+            },
+            Err((e, result)) => {
+                if !trail.names.is_empty() {
+                    self.note_used(&trail, result, false);
+                }
+                Err(e)
+            }
+        }
+    }
+
     pub fn lookup(&self, names: &[String]) -> Result<Vec<Looked>, ApiError> {
         if !self.switch.is_on() {
             self.off_hook().run();

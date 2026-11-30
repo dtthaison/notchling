@@ -46,7 +46,7 @@ pub struct Intent<'a> {
 }
 
 pub struct Query<'a> {
-    pub organization: &'a str,
+    pub organization: Option<&'a str>,
     pub item: Option<&'a str>,
     pub project: Option<&'a str>,
     pub limit: u32,
@@ -93,7 +93,7 @@ impl BotStore {
     pub fn publishes(&self, q: Query<'_>) -> Result<Vec<Row>, StoreError> {
         let db = self.lock();
         let mut stmt = db.prepare(&format!(
-            "SELECT {FIELDS} FROM bot_publishes WHERE organization=?1
+            "SELECT {FIELDS} FROM bot_publishes WHERE (?1 IS NULL OR organization=?1)
              AND (?2 IS NULL OR item=?2) AND (?3 IS NULL OR project=?3)
              AND (?4 IS NULL OR (created_ms,key)<(?4,?5))
              ORDER BY created_ms DESC, key DESC LIMIT ?6"

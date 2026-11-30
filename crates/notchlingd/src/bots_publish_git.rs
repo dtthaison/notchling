@@ -143,6 +143,14 @@ impl Scratch {
         self.local_sha(&["rev-parse", "--verify", "refs/heads/probe-base^{commit}"])
     }
 
+    fn fork_point(&self, base_branch: &str, sha: &str) -> Result<String, Failure> {
+        if !valid_sha(sha) {
+            return Err(Failure::Refused("bad_publish_target"));
+        }
+        self.fetch_base(base_branch)?;
+        self.local_sha(&["merge-base", "refs/heads/probe-base", sha])
+    }
+
     fn with_objects(&self, clone: &Path) -> Result<(), Failure> {
         let path = objects(clone)?;
         let path = path.to_str().filter(|p| !p.contains(['\r', '\n'])).ok_or_else(objects_bad)?;
@@ -207,6 +215,15 @@ impl Push for Scratch {
             Some(_) => Err(Failure::Refused("branch_moved")),
             None => Err(failed()),
         }
+    }
+}
+
+impl GitPush {
+    pub fn base_of(&self, sha: &str, base_branch: &str) -> Result<String, Failure> {
+        let format = if sha.len() == 64 { "sha256" } else { "sha1" };
+        let scratch = Scratch::new(&self.root, &self.repo, format)?;
+        scratch.with_objects(&self.clone)?;
+        scratch.fork_point(base_branch, sha)
     }
 }
 

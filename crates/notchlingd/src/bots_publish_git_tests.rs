@@ -173,3 +173,13 @@ fn the_token_is_only_in_the_environment_never_in_the_arguments() {
     let bare = scratch.command(&["ls-remote"], None);
     assert!(!bare.get_envs().any(|(k, _)| k.to_string_lossy().starts_with("GIT_CONFIG_KEY_")));
 }
+
+#[test]
+fn the_fork_point_is_found_from_the_remote_base() {
+    let w = world("b.txt");
+    git(&w.dir.path().join("src"), &["push", "-q", "../remote.git", &format!("{}:refs/heads/main", w.base)]);
+    let scratch = Scratch::at(w.dir.path(), w.remote(), "file", "sha1").expect("scratch");
+    scratch.with_objects(&w.clone_path()).expect("objects");
+    assert_eq!(scratch.fork_point("main", &w.head).expect("fork"), w.base);
+    assert!(scratch.fork_point("../x", &w.head).is_err());
+}
