@@ -266,7 +266,7 @@ impl Flow {
             return Some(parts.picks.clone());
         };
         let powers = found.powers;
-        (grants::covers(&powers) && grants::runnable(&powers)).then(|| BuildPicks {
+        (grants::covers(&powers) && grants::runnable(&powers)).then_some(BuildPicks {
             writer: powers.writer,
             step_up: powers.step_up,
         })

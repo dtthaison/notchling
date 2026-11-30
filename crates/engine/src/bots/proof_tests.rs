@@ -33,7 +33,7 @@ fn progress_and_proof_use_the_work_shapes() {
         "commits": [{"sha": "test", "role": "test"}, {"sha": "head", "role": "review_fix"}],
         "checks": [{"kind": "full", "node": "worker", "result": "pass", "ms": 100, "log": "o-1"}],
         "zone": {"result": "pass", "protected": []}, "scope": {"files": 3, "lines": 50},
-        "review": {"model": "reviewer", "verdict": "merge", "rounds": 2,
+        "review": {"head": "head", "model": "reviewer", "verdict": "merge", "rounds": 2,
                    "findings": {"must": 1, "should": 0}},
         "writer": {"tool": "writer", "model": "model", "effort": "high", "runs": 3, "stepUp": true},
         "cost": {"units": 2.5, "tokens": 500}, "outputs": ["o-1"]
