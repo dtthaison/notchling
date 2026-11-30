@@ -27,6 +27,80 @@ fn open_text(item: &Item, key: &str) -> Option<String> {
         .map(String::from)
 }
 
+const GRANT_NAME_CHARS: usize = 60;
+const GRANT_LIST: usize = 24;
+
+fn grant_text(value: &serde_json::Value) -> Option<String> {
+    let text: String = value
+        .as_str()?
+        .chars()
+        .filter(|c| !c.is_control() && !invisible(*c))
+        .take(GRANT_NAME_CHARS)
+        .collect();
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
+        | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+fn grant_list(value: Option<&serde_json::Value>) -> Option<Vec<String>> {
+    let list = value?.as_array()?;
+    Some(
+        list.iter()
+            .filter_map(grant_text)
+            .take(GRANT_LIST)
+            .collect(),
+    )
+}
+
+fn grant_model(value: Option<&serde_json::Value>) -> Option<(String, String, String)> {
+    let value = value.filter(|v| v.is_object())?;
+    Some((
+        grant_text(value.get("tool")?)?,
+        grant_text(value.get("model")?)?,
+        grant_text(value.get("effort")?)?,
+    ))
+}
+
+fn grant_of(item: &Item) -> Option<wire::InboxGrant> {
+    let raw = item.open.as_ref()?.get("grant")?;
+    if !raw.is_object() {
+        return None;
+    }
+    let writer =
+        grant_model(raw.get("writer")).map(|(tool, model, effort)| wire::InboxGrantWriter {
+            tool: Some(tool),
+            model: Some(model),
+            effort: Some(effort),
+        });
+    let step_up =
+        grant_model(raw.get("stepUp")).map(|(tool, model, effort)| wire::InboxGrantStepUp {
+            tool: Some(tool),
+            model: Some(model),
+            effort: Some(effort),
+        });
+    Some(wire::InboxGrant {
+        bot: raw.get("bot").and_then(grant_text),
+        project: raw.get("project").and_then(grant_text),
+        tools: grant_list(raw.get("tools")),
+        paths: grant_list(raw.get("paths")),
+        commands: grant_list(raw.get("commands")),
+        network: raw.get("network").and_then(serde_json::Value::as_bool),
+        publish: grant_list(raw.get("publish")),
+        checks: raw.get("checks").and_then(serde_json::Value::as_bool),
+        writer,
+        step_up,
+        expires_at: raw
+            .get("expiresAt")
+            .and_then(serde_json::Value::as_i64)
+            .filter(|at| *at > 0),
+    })
+}
+
 pub fn wire_item(item: &Item) -> wire::InboxItem {
     let source = &item.source;
     let has_source = source.node.is_some() || source.session.is_some() || source.job.is_some();
@@ -69,6 +143,7 @@ pub fn wire_item(item: &Item) -> wire::InboxItem {
         }),
         work_item: open_text(item, "workItem"),
         project: open_text(item, "project"),
+        grant: grant_of(item),
         place: item.place.as_ref().map(|place| wire::InboxItemPlace {
             machine: place.machine.clone(),
             machine_name: place.machine_name.clone(),

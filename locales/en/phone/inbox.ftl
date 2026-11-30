@@ -87,3 +87,86 @@ inbox-outcome-withdrawn-reason = Withdrawn: { $reason }
 # Shown on an item that was answered with a note for the agent.
 # $note is what the person wrote.
 inbox-sent-back = Sent back: { $note }
+
+## A bot's grant card
+
+# Heading of the lines that say what a bot's grant lets it do.
+inbox-grant-heading = What it asks for
+
+# Line of a grant card. $project is a project's name.
+inbox-grant-project = In the project { $project }
+
+# Line of a grant card. $bot is a bot's name.
+inbox-grant-bot = For the bot { $bot }
+
+# Line of a grant card. $tools is a list of tool names.
+inbox-grant-tools = It may use { $tools }
+
+# Line of a grant card.
+inbox-grant-no-tools = It uses no tools
+
+# Line of a grant card. $paths is a list of folders.
+inbox-grant-paths = It may change files in { $paths }
+
+# Line of a grant card.
+inbox-grant-no-paths = It changes no files
+
+# Line of a grant card. $commands is a list of commands.
+inbox-grant-commands = It may run { $commands }
+
+# Line of a grant card.
+inbox-grant-no-commands = It runs no commands
+
+# Line of a grant card.
+inbox-grant-network = It may use the network
+
+# Line of a grant card.
+inbox-grant-no-network = It has no network
+
+# Line of a grant card. $actions is a list of what Notchling may do on GitHub.
+inbox-grant-publish = Notchling may { $actions } for it on GitHub
+
+# Line of a grant card.
+inbox-grant-no-publish = Notchling publishes nothing for it
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-push = push its branch
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-draft-pr = open a draft pull request
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-ready = mark the pull request ready
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-issue = file issues
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-child = file sub-issues
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-label = set labels
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-unlabel = remove labels
+
+# One thing Notchling may do for the bot on GitHub.
+inbox-grant-publish-comment = write a status comment
+
+# Line of a grant card.
+inbox-grant-checks = Its checks run on a machine marked for checks
+
+# Line of a grant card.
+inbox-grant-no-checks = No checks run for it
+
+# Line of a grant card. $tool, $model and $effort name the writer.
+inbox-grant-writer = It writes with { $model } in { $tool } at { $effort }
+
+# Line of a grant card. $tool, $model and $effort name the stronger model.
+inbox-grant-step-up = When that fails, it steps up to { $model } in { $tool } at { $effort }
+
+# Line of a grant card. $date is a date and a time.
+inbox-grant-ends = This lasts until { $date }
+
+# The end of a long list on a grant card. $list is the shown part and $count is a number.
+inbox-grant-more = { $list } and { $count } more

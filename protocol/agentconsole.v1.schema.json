@@ -1193,6 +1193,10 @@
         "project": {
           "type": "string",
           "description": "The project of that work item."
+        },
+        "grant": {
+          "$ref": "#/$defs/InboxGrant",
+          "description": "The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac."
         }
       },
       "required": [
@@ -3325,6 +3329,9 @@
           "$ref": "#/$defs/WorkGetRequest"
         },
         {
+          "$ref": "#/$defs/WorkProofRequest"
+        },
+        {
           "$ref": "#/$defs/WorkSteerRequest"
         },
         {
@@ -3647,6 +3654,22 @@
         "step": {
           "type": "string",
           "description": "The task being done."
+        },
+        "progress": {
+          "$ref": "#/$defs/WorkProgress",
+          "description": "Only a build item has it, and only work.get sends it."
+        },
+        "pr": {
+          "$ref": "#/$defs/WorkPr",
+          "description": "The item's draft pull request. work.get only."
+        },
+        "checks": {
+          "$ref": "#/$defs/WorkCheckCounts",
+          "description": "The item's checks. work.get only."
+        },
+        "proofReady": {
+          "type": "boolean",
+          "description": "True when work.proof has a proof for the item. work.get only."
         }
       },
       "required": [
@@ -4308,6 +4331,465 @@
         "ok",
         "data"
       ],
+      "additionalProperties": true
+    },
+    "WorkProofRequest": {
+      "type": "object",
+      "description": "The proof of a build item.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "op": {
+          "type": "string",
+          "const": "work.proof"
+        },
+        "itemId": {
+          "type": "string",
+          "description": "The item's id."
+        }
+      },
+      "required": [
+        "op",
+        "itemId"
+      ],
+      "additionalProperties": true
+    },
+    "WorkProofResponse": {
+      "type": "object",
+      "description": "The proof of the item. An older Mac answers invalid; so does one with no proof for the item.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "description": "The answer.",
+          "properties": {
+            "proof": {
+              "$ref": "#/$defs/WorkProof"
+            }
+          },
+          "required": [
+            "proof"
+          ],
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ],
+      "additionalProperties": true
+    },
+    "WorkPr": {
+      "type": "object",
+      "description": "A draft pull request of a build item.",
+      "properties": {
+        "number": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string",
+          "description": "A https://github.com link."
+        },
+        "draft": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    },
+    "WorkCheckCounts": {
+      "type": "object",
+      "description": "How many checks passed, failed and run.",
+      "properties": {
+        "passed": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "running": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    },
+    "WorkProgress": {
+      "type": "object",
+      "description": "How far a build item is: its counters, pull request and checks. Built by the Mac from typed fields.",
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "The board group."
+        },
+        "detail": {
+          "type": "string",
+          "description": "The build step: writing, checking_repro, checking, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, vault_off, needs_network, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step."
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "writerRuns": {
+          "type": "integer"
+        },
+        "stepUps": {
+          "type": "integer"
+        },
+        "fixRounds": {
+          "type": "integer"
+        },
+        "reviewRounds": {
+          "type": "integer"
+        },
+        "ciRounds": {
+          "type": "integer"
+        },
+        "checkMs": {
+          "type": "integer",
+          "description": "Time spent in checks, in ms."
+        },
+        "units": {
+          "type": "number"
+        },
+        "head": {
+          "type": "string",
+          "description": "The branch's head commit."
+        },
+        "pr": {
+          "$ref": "#/$defs/WorkPr"
+        },
+        "checks": {
+          "$ref": "#/$defs/WorkCheckCounts"
+        },
+        "parkedUntil": {
+          "type": "integer",
+          "description": "When a parked item returns, in ms."
+        },
+        "weekShare": {
+          "type": "number",
+          "description": "The share of the week's limit used, from 0 to 1."
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    },
+    "WorkProof": {
+      "type": "object",
+      "description": "The proof of a build item: what the checks, the review and the zone found. Built by the Mac from typed fields.",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "issue": {
+          "type": "integer"
+        },
+        "spec": {
+          "type": "object",
+          "description": "The spec the work answered.",
+          "properties": {
+            "sha256": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "base": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A commit of the branch.",
+            "properties": {
+              "sha": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "description": "test, fix, review_fix or ci_fix."
+              }
+            },
+            "required": [],
+            "additionalProperties": true
+          }
+        },
+        "repro": {
+          "type": "object",
+          "description": "The new test on main and on the branch.",
+          "properties": {
+            "main": {
+              "type": "object",
+              "description": "The test on main.",
+              "properties": {
+                "sha": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string",
+                  "description": "pass, fail, skip or timeout."
+                },
+                "log": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "additionalProperties": true
+            },
+            "branch": {
+              "type": "object",
+              "description": "The test on the branch.",
+              "properties": {
+                "sha": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string",
+                  "description": "pass, fail, skip or timeout."
+                },
+                "log": {
+                  "type": "string"
+                }
+              },
+              "required": [],
+              "additionalProperties": true
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "One check.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "repro_main, repro_branch, full, docs, flutter or self_test."
+              },
+              "node": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string",
+                "description": "pass, fail, skip or timeout."
+              },
+              "ms": {
+                "type": "integer"
+              },
+              "log": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": true
+          }
+        },
+        "zone": {
+          "type": "object",
+          "description": "The protected-files check.",
+          "properties": {
+            "result": {
+              "type": "string",
+              "description": "pass, fail, skip or timeout."
+            },
+            "protected": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "scope": {
+          "type": "object",
+          "description": "The size of the change.",
+          "properties": {
+            "files": {
+              "type": "integer"
+            },
+            "lines": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "review": {
+          "type": "object",
+          "description": "The review.",
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "verdict": {
+              "type": "string",
+              "description": "merge or changes."
+            },
+            "rounds": {
+              "type": "integer"
+            },
+            "findings": {
+              "type": "object",
+              "description": "Findings left.",
+              "properties": {
+                "must": {
+                  "type": "integer"
+                },
+                "should": {
+                  "type": "integer"
+                }
+              },
+              "required": [],
+              "additionalProperties": true
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "writer": {
+          "type": "object",
+          "description": "Who wrote it.",
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            },
+            "runs": {
+              "type": "integer"
+            },
+            "stepUp": {
+              "type": "boolean"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "cost": {
+          "type": "object",
+          "description": "What it cost.",
+          "properties": {
+            "units": {
+              "type": "number"
+            },
+            "tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": true
+    },
+    "InboxGrant": {
+      "type": "object",
+      "description": "What a bot's grant card asks you to allow, as typed fields. The phone builds the lines in its own words.",
+      "properties": {
+        "bot": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "network": {
+          "type": "boolean"
+        },
+        "publish": {
+          "type": "array",
+          "description": "push, draft_pr, ready, issue, child, label, unlabel or comment.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checks": {
+          "type": "boolean",
+          "description": "True when the bot may run checks on your machines."
+        },
+        "writer": {
+          "type": "object",
+          "description": "The model that writes.",
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "stepUp": {
+          "type": "object",
+          "description": "The stronger model it may step up to.",
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "effort": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "expiresAt": {
+          "type": "integer",
+          "description": "When the grant ends, in ms. Zero or missing means it does not end."
+        }
+      },
+      "required": [],
       "additionalProperties": true
     }
   }

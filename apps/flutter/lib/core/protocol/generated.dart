@@ -1339,6 +1339,7 @@ class InboxItem {
     this.place,
     this.workItem,
     this.project,
+    this.grant,
   });
 
   factory InboxItem.fromJson(JsonMap json) => InboxItem(
@@ -1364,6 +1365,7 @@ class InboxItem {
     place: _maybe(json, 'place', (Object? v) => InboxItemPlace.fromJson(_asMap(v))),
     workItem: _maybe(json, 'workItem', _asString),
     project: _maybe(json, 'project', _asString),
+    grant: _maybe(json, 'grant', (Object? v) => InboxGrant.fromJson(_asMap(v))),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -1389,6 +1391,7 @@ class InboxItem {
     if (place != null) 'place': place!.toJson(),
     if (workItem != null) 'workItem': workItem,
     if (project != null) 'project': project,
+    if (grant != null) 'grant': grant!.toJson(),
   };
 
   final String id;
@@ -1445,6 +1448,9 @@ class InboxItem {
 
   /// The project of that work item.
   final String? project;
+
+  /// The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac.
+  final InboxGrant? grant;
 }
 
 /// Where the item came from.
@@ -4355,6 +4361,10 @@ class WorkItem {
     this.since,
     this.tasks,
     this.step,
+    this.progress,
+    this.pr,
+    this.checks,
+    this.proofReady,
   });
 
   factory WorkItem.fromJson(JsonMap json) => WorkItem(
@@ -4380,6 +4390,10 @@ class WorkItem {
     since: _maybe(json, 'since', _asInt),
     tasks: _maybe(json, 'tasks', (Object? v) => WorkItemTasks.fromJson(_asMap(v))),
     step: _maybe(json, 'step', _asString),
+    progress: _maybe(json, 'progress', (Object? v) => WorkProgress.fromJson(_asMap(v))),
+    pr: _maybe(json, 'pr', (Object? v) => WorkPr.fromJson(_asMap(v))),
+    checks: _maybe(json, 'checks', (Object? v) => WorkCheckCounts.fromJson(_asMap(v))),
+    proofReady: _maybe(json, 'proofReady', _asBool),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -4405,6 +4419,10 @@ class WorkItem {
     if (since != null) 'since': since,
     if (tasks != null) 'tasks': tasks!.toJson(),
     if (step != null) 'step': step,
+    if (progress != null) 'progress': progress!.toJson(),
+    if (pr != null) 'pr': pr!.toJson(),
+    if (checks != null) 'checks': checks!.toJson(),
+    if (proofReady != null) 'proofReady': proofReady,
   };
 
   final String id;
@@ -4451,6 +4469,18 @@ class WorkItem {
 
   /// The task being done.
   final String? step;
+
+  /// Only a build item has it, and only work.get sends it.
+  final WorkProgress? progress;
+
+  /// The item's draft pull request. work.get only.
+  final WorkPr? pr;
+
+  /// The item's checks. work.get only.
+  final WorkCheckCounts? checks;
+
+  /// True when work.proof has a proof for the item. work.get only.
+  final bool? proofReady;
 }
 
 /// The issue and the pull request, as references.
@@ -5371,6 +5401,718 @@ class OutputGetResponseData {
   final WorkOutput? output;
 }
 
+/// The proof of a build item.
+class WorkProofRequest {
+  const WorkProofRequest({
+    this.id,
+    this.op = 'work.proof',
+    required this.itemId,
+  });
+
+  factory WorkProofRequest.fromJson(JsonMap json) => WorkProofRequest(
+    id: json['id'],
+    op: _need(json, 'op', _asString),
+    itemId: _need(json, 'itemId', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'op': op,
+    'itemId': itemId,
+  };
+
+  final Object? id;
+  final String op;
+
+  /// The item's id.
+  final String itemId;
+}
+
+/// The proof of the item. An older Mac answers invalid; so does one with no proof for the item.
+class WorkProofResponse {
+  const WorkProofResponse({
+    this.id,
+    this.ok = true,
+    required this.data,
+  });
+
+  factory WorkProofResponse.fromJson(JsonMap json) => WorkProofResponse(
+    id: json['id'],
+    ok: _need(json, 'ok', _asBool),
+    data: _need(json, 'data', (Object? v) => WorkProofResponseData.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (id != null) 'id': id,
+    'ok': ok,
+    'data': data.toJson(),
+  };
+
+  final Object? id;
+  final bool ok;
+
+  /// The answer.
+  final WorkProofResponseData data;
+}
+
+/// The answer.
+class WorkProofResponseData {
+  const WorkProofResponseData({
+    required this.proof,
+  });
+
+  factory WorkProofResponseData.fromJson(JsonMap json) => WorkProofResponseData(
+    proof: _need(json, 'proof', (Object? v) => WorkProof.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    'proof': proof.toJson(),
+  };
+
+  final WorkProof proof;
+}
+
+/// A draft pull request of a build item.
+class WorkPr {
+  const WorkPr({
+    this.number,
+    this.url,
+    this.draft,
+  });
+
+  factory WorkPr.fromJson(JsonMap json) => WorkPr(
+    number: _maybe(json, 'number', _asInt),
+    url: _maybe(json, 'url', _asString),
+    draft: _maybe(json, 'draft', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (number != null) 'number': number,
+    if (url != null) 'url': url,
+    if (draft != null) 'draft': draft,
+  };
+
+  final int? number;
+
+  /// A https://github.com link.
+  final String? url;
+  final bool? draft;
+}
+
+/// How many checks passed, failed and run.
+class WorkCheckCounts {
+  const WorkCheckCounts({
+    this.passed,
+    this.failed,
+    this.running,
+  });
+
+  factory WorkCheckCounts.fromJson(JsonMap json) => WorkCheckCounts(
+    passed: _maybe(json, 'passed', _asInt),
+    failed: _maybe(json, 'failed', _asInt),
+    running: _maybe(json, 'running', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (passed != null) 'passed': passed,
+    if (failed != null) 'failed': failed,
+    if (running != null) 'running': running,
+  };
+
+  final int? passed;
+  final int? failed;
+  final int? running;
+}
+
+/// How far a build item is: its counters, pull request and checks. Built by the Mac from typed fields.
+class WorkProgress {
+  const WorkProgress({
+    this.state,
+    this.detail,
+    this.attempt,
+    this.writerRuns,
+    this.stepUps,
+    this.fixRounds,
+    this.reviewRounds,
+    this.ciRounds,
+    this.checkMs,
+    this.units,
+    this.head,
+    this.pr,
+    this.checks,
+    this.parkedUntil,
+    this.weekShare,
+  });
+
+  factory WorkProgress.fromJson(JsonMap json) => WorkProgress(
+    state: _maybe(json, 'state', _asString),
+    detail: _maybe(json, 'detail', _asString),
+    attempt: _maybe(json, 'attempt', _asInt),
+    writerRuns: _maybe(json, 'writerRuns', _asInt),
+    stepUps: _maybe(json, 'stepUps', _asInt),
+    fixRounds: _maybe(json, 'fixRounds', _asInt),
+    reviewRounds: _maybe(json, 'reviewRounds', _asInt),
+    ciRounds: _maybe(json, 'ciRounds', _asInt),
+    checkMs: _maybe(json, 'checkMs', _asInt),
+    units: _maybe(json, 'units', _asDouble),
+    head: _maybe(json, 'head', _asString),
+    pr: _maybe(json, 'pr', (Object? v) => WorkPr.fromJson(_asMap(v))),
+    checks: _maybe(json, 'checks', (Object? v) => WorkCheckCounts.fromJson(_asMap(v))),
+    parkedUntil: _maybe(json, 'parkedUntil', _asInt),
+    weekShare: _maybe(json, 'weekShare', _asDouble),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (state != null) 'state': state,
+    if (detail != null) 'detail': detail,
+    if (attempt != null) 'attempt': attempt,
+    if (writerRuns != null) 'writerRuns': writerRuns,
+    if (stepUps != null) 'stepUps': stepUps,
+    if (fixRounds != null) 'fixRounds': fixRounds,
+    if (reviewRounds != null) 'reviewRounds': reviewRounds,
+    if (ciRounds != null) 'ciRounds': ciRounds,
+    if (checkMs != null) 'checkMs': checkMs,
+    if (units != null) 'units': units,
+    if (head != null) 'head': head,
+    if (pr != null) 'pr': pr!.toJson(),
+    if (checks != null) 'checks': checks!.toJson(),
+    if (parkedUntil != null) 'parkedUntil': parkedUntil,
+    if (weekShare != null) 'weekShare': weekShare,
+  };
+
+  /// The board group.
+  final String? state;
+
+  /// The build step: writing, checking_repro, checking, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, vault_off, needs_network, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step.
+  final String? detail;
+  final int? attempt;
+  final int? writerRuns;
+  final int? stepUps;
+  final int? fixRounds;
+  final int? reviewRounds;
+  final int? ciRounds;
+
+  /// Time spent in checks, in ms.
+  final int? checkMs;
+  final double? units;
+
+  /// The branch's head commit.
+  final String? head;
+  final WorkPr? pr;
+  final WorkCheckCounts? checks;
+
+  /// When a parked item returns, in ms.
+  final int? parkedUntil;
+
+  /// The share of the week's limit used, from 0 to 1.
+  final double? weekShare;
+}
+
+/// The proof of a build item: what the checks, the review and the zone found. Built by the Mac from typed fields.
+class WorkProof {
+  const WorkProof({
+    this.item,
+    this.issue,
+    this.spec,
+    this.base,
+    this.head,
+    this.commits,
+    this.repro,
+    this.checks,
+    this.zone,
+    this.scope,
+    this.review,
+    this.writer,
+    this.cost,
+    this.outputs,
+  });
+
+  factory WorkProof.fromJson(JsonMap json) => WorkProof(
+    item: _maybe(json, 'item', _asString),
+    issue: _maybe(json, 'issue', _asInt),
+    spec: _maybe(json, 'spec', (Object? v) => WorkProofSpec.fromJson(_asMap(v))),
+    base: _maybe(json, 'base', _asString),
+    head: _maybe(json, 'head', _asString),
+    commits: _maybe(json, 'commits', (Object? v) => _asList<WorkProofCommitsItem>(v, (Object? e) => WorkProofCommitsItem.fromJson(_asMap(e)))),
+    repro: _maybe(json, 'repro', (Object? v) => WorkProofRepro.fromJson(_asMap(v))),
+    checks: _maybe(json, 'checks', (Object? v) => _asList<WorkProofChecksItem>(v, (Object? e) => WorkProofChecksItem.fromJson(_asMap(e)))),
+    zone: _maybe(json, 'zone', (Object? v) => WorkProofZone.fromJson(_asMap(v))),
+    scope: _maybe(json, 'scope', (Object? v) => WorkProofScope.fromJson(_asMap(v))),
+    review: _maybe(json, 'review', (Object? v) => WorkProofReview.fromJson(_asMap(v))),
+    writer: _maybe(json, 'writer', (Object? v) => WorkProofWriter.fromJson(_asMap(v))),
+    cost: _maybe(json, 'cost', (Object? v) => WorkProofCost.fromJson(_asMap(v))),
+    outputs: _maybe(json, 'outputs', (Object? v) => _asList<String>(v, _asString)),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (item != null) 'item': item,
+    if (issue != null) 'issue': issue,
+    if (spec != null) 'spec': spec!.toJson(),
+    if (base != null) 'base': base,
+    if (head != null) 'head': head,
+    if (commits != null) 'commits': <Object?>[for (final WorkProofCommitsItem e in commits!) e.toJson()],
+    if (repro != null) 'repro': repro!.toJson(),
+    if (checks != null) 'checks': <Object?>[for (final WorkProofChecksItem e in checks!) e.toJson()],
+    if (zone != null) 'zone': zone!.toJson(),
+    if (scope != null) 'scope': scope!.toJson(),
+    if (review != null) 'review': review!.toJson(),
+    if (writer != null) 'writer': writer!.toJson(),
+    if (cost != null) 'cost': cost!.toJson(),
+    if (outputs != null) 'outputs': outputs,
+  };
+
+  final String? item;
+  final int? issue;
+
+  /// The spec the work answered.
+  final WorkProofSpec? spec;
+  final String? base;
+  final String? head;
+  final List<WorkProofCommitsItem>? commits;
+
+  /// The new test on main and on the branch.
+  final WorkProofRepro? repro;
+  final List<WorkProofChecksItem>? checks;
+
+  /// The protected-files check.
+  final WorkProofZone? zone;
+
+  /// The size of the change.
+  final WorkProofScope? scope;
+
+  /// The review.
+  final WorkProofReview? review;
+
+  /// Who wrote it.
+  final WorkProofWriter? writer;
+
+  /// What it cost.
+  final WorkProofCost? cost;
+  final List<String>? outputs;
+}
+
+/// The spec the work answered.
+class WorkProofSpec {
+  const WorkProofSpec({
+    this.sha256,
+  });
+
+  factory WorkProofSpec.fromJson(JsonMap json) => WorkProofSpec(
+    sha256: _maybe(json, 'sha256', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (sha256 != null) 'sha256': sha256,
+  };
+
+  final String? sha256;
+}
+
+/// A commit of the branch.
+class WorkProofCommitsItem {
+  const WorkProofCommitsItem({
+    this.sha,
+    this.role,
+  });
+
+  factory WorkProofCommitsItem.fromJson(JsonMap json) => WorkProofCommitsItem(
+    sha: _maybe(json, 'sha', _asString),
+    role: _maybe(json, 'role', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (sha != null) 'sha': sha,
+    if (role != null) 'role': role,
+  };
+
+  final String? sha;
+
+  /// test, fix, review_fix or ci_fix.
+  final String? role;
+}
+
+/// The new test on main and on the branch.
+class WorkProofRepro {
+  const WorkProofRepro({
+    this.main,
+    this.branch,
+  });
+
+  factory WorkProofRepro.fromJson(JsonMap json) => WorkProofRepro(
+    main: _maybe(json, 'main', (Object? v) => WorkProofReproMain.fromJson(_asMap(v))),
+    branch: _maybe(json, 'branch', (Object? v) => WorkProofReproBranch.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (main != null) 'main': main!.toJson(),
+    if (branch != null) 'branch': branch!.toJson(),
+  };
+
+  /// The test on main.
+  final WorkProofReproMain? main;
+
+  /// The test on the branch.
+  final WorkProofReproBranch? branch;
+}
+
+/// The test on main.
+class WorkProofReproMain {
+  const WorkProofReproMain({
+    this.sha,
+    this.result,
+    this.log,
+  });
+
+  factory WorkProofReproMain.fromJson(JsonMap json) => WorkProofReproMain(
+    sha: _maybe(json, 'sha', _asString),
+    result: _maybe(json, 'result', _asString),
+    log: _maybe(json, 'log', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (sha != null) 'sha': sha,
+    if (result != null) 'result': result,
+    if (log != null) 'log': log,
+  };
+
+  final String? sha;
+
+  /// pass, fail, skip or timeout.
+  final String? result;
+  final String? log;
+}
+
+/// The test on the branch.
+class WorkProofReproBranch {
+  const WorkProofReproBranch({
+    this.sha,
+    this.result,
+    this.log,
+  });
+
+  factory WorkProofReproBranch.fromJson(JsonMap json) => WorkProofReproBranch(
+    sha: _maybe(json, 'sha', _asString),
+    result: _maybe(json, 'result', _asString),
+    log: _maybe(json, 'log', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (sha != null) 'sha': sha,
+    if (result != null) 'result': result,
+    if (log != null) 'log': log,
+  };
+
+  final String? sha;
+
+  /// pass, fail, skip or timeout.
+  final String? result;
+  final String? log;
+}
+
+/// One check.
+class WorkProofChecksItem {
+  const WorkProofChecksItem({
+    this.kind,
+    this.node,
+    this.result,
+    this.ms,
+    this.log,
+  });
+
+  factory WorkProofChecksItem.fromJson(JsonMap json) => WorkProofChecksItem(
+    kind: _maybe(json, 'kind', _asString),
+    node: _maybe(json, 'node', _asString),
+    result: _maybe(json, 'result', _asString),
+    ms: _maybe(json, 'ms', _asInt),
+    log: _maybe(json, 'log', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (kind != null) 'kind': kind,
+    if (node != null) 'node': node,
+    if (result != null) 'result': result,
+    if (ms != null) 'ms': ms,
+    if (log != null) 'log': log,
+  };
+
+  /// repro_main, repro_branch, full, docs, flutter or self_test.
+  final String? kind;
+  final String? node;
+
+  /// pass, fail, skip or timeout.
+  final String? result;
+  final int? ms;
+  final String? log;
+}
+
+/// The protected-files check.
+class WorkProofZone {
+  const WorkProofZone({
+    this.result,
+    this.protected,
+  });
+
+  factory WorkProofZone.fromJson(JsonMap json) => WorkProofZone(
+    result: _maybe(json, 'result', _asString),
+    protected: _maybe(json, 'protected', (Object? v) => _asList<String>(v, _asString)),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (result != null) 'result': result,
+    if (protected != null) 'protected': protected,
+  };
+
+  /// pass, fail, skip or timeout.
+  final String? result;
+  final List<String>? protected;
+}
+
+/// The size of the change.
+class WorkProofScope {
+  const WorkProofScope({
+    this.files,
+    this.lines,
+  });
+
+  factory WorkProofScope.fromJson(JsonMap json) => WorkProofScope(
+    files: _maybe(json, 'files', _asInt),
+    lines: _maybe(json, 'lines', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (files != null) 'files': files,
+    if (lines != null) 'lines': lines,
+  };
+
+  final int? files;
+  final int? lines;
+}
+
+/// The review.
+class WorkProofReview {
+  const WorkProofReview({
+    this.model,
+    this.verdict,
+    this.rounds,
+    this.findings,
+  });
+
+  factory WorkProofReview.fromJson(JsonMap json) => WorkProofReview(
+    model: _maybe(json, 'model', _asString),
+    verdict: _maybe(json, 'verdict', _asString),
+    rounds: _maybe(json, 'rounds', _asInt),
+    findings: _maybe(json, 'findings', (Object? v) => WorkProofReviewFindings.fromJson(_asMap(v))),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (model != null) 'model': model,
+    if (verdict != null) 'verdict': verdict,
+    if (rounds != null) 'rounds': rounds,
+    if (findings != null) 'findings': findings!.toJson(),
+  };
+
+  final String? model;
+
+  /// merge or changes.
+  final String? verdict;
+  final int? rounds;
+
+  /// Findings left.
+  final WorkProofReviewFindings? findings;
+}
+
+/// Findings left.
+class WorkProofReviewFindings {
+  const WorkProofReviewFindings({
+    this.must,
+    this.should,
+  });
+
+  factory WorkProofReviewFindings.fromJson(JsonMap json) => WorkProofReviewFindings(
+    must: _maybe(json, 'must', _asInt),
+    should: _maybe(json, 'should', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (must != null) 'must': must,
+    if (should != null) 'should': should,
+  };
+
+  final int? must;
+  final int? should;
+}
+
+/// Who wrote it.
+class WorkProofWriter {
+  const WorkProofWriter({
+    this.tool,
+    this.model,
+    this.effort,
+    this.runs,
+    this.stepUp,
+  });
+
+  factory WorkProofWriter.fromJson(JsonMap json) => WorkProofWriter(
+    tool: _maybe(json, 'tool', _asString),
+    model: _maybe(json, 'model', _asString),
+    effort: _maybe(json, 'effort', _asString),
+    runs: _maybe(json, 'runs', _asInt),
+    stepUp: _maybe(json, 'stepUp', _asBool),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (tool != null) 'tool': tool,
+    if (model != null) 'model': model,
+    if (effort != null) 'effort': effort,
+    if (runs != null) 'runs': runs,
+    if (stepUp != null) 'stepUp': stepUp,
+  };
+
+  final String? tool;
+  final String? model;
+  final String? effort;
+  final int? runs;
+  final bool? stepUp;
+}
+
+/// What it cost.
+class WorkProofCost {
+  const WorkProofCost({
+    this.units,
+    this.tokens,
+  });
+
+  factory WorkProofCost.fromJson(JsonMap json) => WorkProofCost(
+    units: _maybe(json, 'units', _asDouble),
+    tokens: _maybe(json, 'tokens', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (units != null) 'units': units,
+    if (tokens != null) 'tokens': tokens,
+  };
+
+  final double? units;
+  final int? tokens;
+}
+
+/// What a bot's grant card asks you to allow, as typed fields. The phone builds the lines in its own words.
+class InboxGrant {
+  const InboxGrant({
+    this.bot,
+    this.project,
+    this.tools,
+    this.paths,
+    this.commands,
+    this.network,
+    this.publish,
+    this.checks,
+    this.writer,
+    this.stepUp,
+    this.expiresAt,
+  });
+
+  factory InboxGrant.fromJson(JsonMap json) => InboxGrant(
+    bot: _maybe(json, 'bot', _asString),
+    project: _maybe(json, 'project', _asString),
+    tools: _maybe(json, 'tools', (Object? v) => _asList<String>(v, _asString)),
+    paths: _maybe(json, 'paths', (Object? v) => _asList<String>(v, _asString)),
+    commands: _maybe(json, 'commands', (Object? v) => _asList<String>(v, _asString)),
+    network: _maybe(json, 'network', _asBool),
+    publish: _maybe(json, 'publish', (Object? v) => _asList<String>(v, _asString)),
+    checks: _maybe(json, 'checks', _asBool),
+    writer: _maybe(json, 'writer', (Object? v) => InboxGrantWriter.fromJson(_asMap(v))),
+    stepUp: _maybe(json, 'stepUp', (Object? v) => InboxGrantStepUp.fromJson(_asMap(v))),
+    expiresAt: _maybe(json, 'expiresAt', _asInt),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (bot != null) 'bot': bot,
+    if (project != null) 'project': project,
+    if (tools != null) 'tools': tools,
+    if (paths != null) 'paths': paths,
+    if (commands != null) 'commands': commands,
+    if (network != null) 'network': network,
+    if (publish != null) 'publish': publish,
+    if (checks != null) 'checks': checks,
+    if (writer != null) 'writer': writer!.toJson(),
+    if (stepUp != null) 'stepUp': stepUp!.toJson(),
+    if (expiresAt != null) 'expiresAt': expiresAt,
+  };
+
+  final String? bot;
+  final String? project;
+  final List<String>? tools;
+  final List<String>? paths;
+  final List<String>? commands;
+  final bool? network;
+
+  /// push, draft_pr, ready, issue, child, label, unlabel or comment.
+  final List<String>? publish;
+
+  /// True when the bot may run checks on your machines.
+  final bool? checks;
+
+  /// The model that writes.
+  final InboxGrantWriter? writer;
+
+  /// The stronger model it may step up to.
+  final InboxGrantStepUp? stepUp;
+
+  /// When the grant ends, in ms. Zero or missing means it does not end.
+  final int? expiresAt;
+}
+
+/// The model that writes.
+class InboxGrantWriter {
+  const InboxGrantWriter({
+    this.tool,
+    this.model,
+    this.effort,
+  });
+
+  factory InboxGrantWriter.fromJson(JsonMap json) => InboxGrantWriter(
+    tool: _maybe(json, 'tool', _asString),
+    model: _maybe(json, 'model', _asString),
+    effort: _maybe(json, 'effort', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (tool != null) 'tool': tool,
+    if (model != null) 'model': model,
+    if (effort != null) 'effort': effort,
+  };
+
+  final String? tool;
+  final String? model;
+  final String? effort;
+}
+
+/// The stronger model it may step up to.
+class InboxGrantStepUp {
+  const InboxGrantStepUp({
+    this.tool,
+    this.model,
+    this.effort,
+  });
+
+  factory InboxGrantStepUp.fromJson(JsonMap json) => InboxGrantStepUp(
+    tool: _maybe(json, 'tool', _asString),
+    model: _maybe(json, 'model', _asString),
+    effort: _maybe(json, 'effort', _asString),
+  );
+
+  JsonMap toJson() => <String, Object?>{
+    if (tool != null) 'tool': tool,
+    if (model != null) 'model': model,
+    if (effort != null) 'effort': effort,
+  };
+
+  final String? tool;
+  final String? model;
+  final String? effort;
+}
+
 /// Parses a map as the type named by the key and writes it back.
 final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Function(JsonMap)>{
   'Subagent': (JsonMap json) => Subagent.fromJson(json).toJson(),
@@ -5497,4 +6239,11 @@ final Map<String, JsonMap Function(JsonMap)> roundtrips = <String, JsonMap Funct
   'WorkStopResponse': (JsonMap json) => WorkStopResponse.fromJson(json).toJson(),
   'WorkOutputsResponse': (JsonMap json) => WorkOutputsResponse.fromJson(json).toJson(),
   'OutputGetResponse': (JsonMap json) => OutputGetResponse.fromJson(json).toJson(),
+  'WorkProofRequest': (JsonMap json) => WorkProofRequest.fromJson(json).toJson(),
+  'WorkProofResponse': (JsonMap json) => WorkProofResponse.fromJson(json).toJson(),
+  'WorkPr': (JsonMap json) => WorkPr.fromJson(json).toJson(),
+  'WorkCheckCounts': (JsonMap json) => WorkCheckCounts.fromJson(json).toJson(),
+  'WorkProgress': (JsonMap json) => WorkProgress.fromJson(json).toJson(),
+  'WorkProof': (JsonMap json) => WorkProof.fromJson(json).toJson(),
+  'InboxGrant': (JsonMap json) => InboxGrant.fromJson(json).toJson(),
 };

@@ -70,6 +70,100 @@ List<T> parseBotList<T>(Object? raw, T Function(Json json) read) {
   return found;
 }
 
+class BotPr {
+  const BotPr({required this.number, required this.url, this.draft = true});
+
+  static BotPr? read(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final Json json = raw.cast<String, Object?>();
+    final String? url = json.strOrNull('url');
+    if (json['number'] is! num || url == null) return null;
+    if (!url.startsWith(botPrHost)) return null;
+    return BotPr(
+      number: json.integer('number', orElse: 0),
+      url: url,
+      draft: json.boolean('draft', orElse: true),
+    );
+  }
+
+  final int number;
+  final String url;
+  final bool draft;
+}
+
+const String botPrHost = 'https://github.com/';
+
+class BotChecks {
+  const BotChecks({this.passed = 0, this.failed = 0, this.running = 0});
+
+  static BotChecks? read(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final Json json = raw.cast<String, Object?>();
+    return BotChecks(
+      passed: json.integer('passed', orElse: 0),
+      failed: json.integer('failed', orElse: 0),
+      running: json.integer('running', orElse: 0),
+    );
+  }
+
+  final int passed;
+  final int failed;
+  final int running;
+
+  bool get any => passed + failed + running > 0;
+}
+
+class BotProgress {
+  const BotProgress({
+    this.detail,
+    this.writerRuns = 0,
+    this.stepUps = 0,
+    this.fixRounds = 0,
+    this.reviewRounds = 0,
+    this.ciRounds = 0,
+    this.checkMs = 0,
+    this.head,
+    this.pr,
+    this.checks,
+    this.parkedUntil,
+    this.weekShare,
+  });
+
+  static BotProgress? read(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final Json json = raw.cast<String, Object?>();
+    return BotProgress(
+      detail: json.strOrNull('detail'),
+      writerRuns: json.integer('writerRuns', orElse: 0),
+      stepUps: json.integer('stepUps', orElse: 0),
+      fixRounds: json.integer('fixRounds', orElse: 0),
+      reviewRounds: json.integer('reviewRounds', orElse: 0),
+      ciRounds: json.integer('ciRounds', orElse: 0),
+      checkMs: json.integer('checkMs', orElse: 0),
+      head: json.strOrNull('head'),
+      pr: BotPr.read(json['pr']),
+      checks: BotChecks.read(json['checks']),
+      parkedUntil: _intOrNull(json, 'parkedUntil'),
+      weekShare: json['weekShare'] is num
+          ? (json['weekShare'] as num).toDouble()
+          : null,
+    );
+  }
+
+  final String? detail;
+  final int writerRuns;
+  final int stepUps;
+  final int fixRounds;
+  final int reviewRounds;
+  final int ciRounds;
+  final int checkMs;
+  final String? head;
+  final BotPr? pr;
+  final BotChecks? checks;
+  final int? parkedUntil;
+  final double? weekShare;
+}
+
 class BotChild {
   const BotChild({required this.id, this.shown});
 
@@ -100,6 +194,10 @@ class BotItem {
     this.since,
     this.tasksDone,
     this.tasksTotal,
+    this.progress,
+    this.pullRequest,
+    this.checks,
+    this.proofReady = false,
   });
 
   factory BotItem.fromJson(Json json) {
@@ -109,7 +207,12 @@ class BotItem {
     final Json tasks = json['tasks'] is Map<Object?, Object?>
         ? json.object('tasks')
         : const <String, Object?>{};
+    final BotProgress? progress = BotProgress.read(json['progress']);
     return BotItem(
+      progress: progress,
+      pullRequest: BotPr.read(json['pr']) ?? progress?.pr,
+      checks: BotChecks.read(json['checks']) ?? progress?.checks,
+      proofReady: json.boolean('proofReady'),
       id: json.str('id'),
       project: json.strOrNull('project'),
       title: json.strOrNull('title'),
@@ -149,6 +252,10 @@ class BotItem {
   final int? since;
   final int? tasksDone;
   final int? tasksTotal;
+  final BotProgress? progress;
+  final BotPr? pullRequest;
+  final BotChecks? checks;
+  final bool proofReady;
 
   String get group => (shown != null && botGroups.contains(shown))
       ? shown!
@@ -300,4 +407,195 @@ class BotRoom {
   final List<BotLogLine> events;
   final List<BotNote> notes;
   final bool hasMore;
+}
+
+class BotProofCheck {
+  const BotProofCheck({this.kind, this.node, this.result, this.ms = 0});
+
+  factory BotProofCheck.fromJson(Json json) => BotProofCheck(
+    kind: json.strOrNull('kind'),
+    node: json.strOrNull('node'),
+    result: json.strOrNull('result'),
+    ms: json.integer('ms', orElse: 0),
+  );
+
+  final String? kind;
+  final String? node;
+  final String? result;
+  final int ms;
+}
+
+class BotProofCommit {
+  const BotProofCommit({required this.sha, this.role});
+
+  factory BotProofCommit.fromJson(Json json) =>
+      BotProofCommit(sha: json.str('sha'), role: json.strOrNull('role'));
+
+  final String sha;
+  final String? role;
+}
+
+class BotProof {
+  const BotProof({
+    this.spec,
+    this.head,
+    this.commits = const <BotProofCommit>[],
+    this.reproMain,
+    this.reproBranch,
+    this.checks = const <BotProofCheck>[],
+    this.zoneResult,
+    this.protectedFiles = const <String>[],
+    this.files,
+    this.lines,
+    this.reviewModel,
+    this.reviewVerdict,
+    this.reviewRounds,
+    this.must,
+    this.should,
+    this.writerTool,
+    this.writerModel,
+    this.writerEffort,
+    this.units,
+    this.tokens,
+  });
+
+  factory BotProof.fromJson(Json json) {
+    Json part(String key) => json[key] is Map<Object?, Object?>
+        ? json.object(key)
+        : const <String, Object?>{};
+    final Json repro = part('repro');
+    final Json zone = part('zone');
+    final Json scope = part('scope');
+    final Json review = part('review');
+    final Json findings = review['findings'] is Map<Object?, Object?>
+        ? review.object('findings')
+        : const <String, Object?>{};
+    final Json writer = part('writer');
+    final Json cost = part('cost');
+    final Json spec = part('spec');
+    final Json main = repro['main'] is Map<Object?, Object?>
+        ? repro.object('main')
+        : const <String, Object?>{};
+    final Json branch = repro['branch'] is Map<Object?, Object?>
+        ? repro.object('branch')
+        : const <String, Object?>{};
+    return BotProof(
+      spec: spec.strOrNull('sha256'),
+      head: json.strOrNull('head'),
+      commits: parseBotList(json['commits'], BotProofCommit.fromJson),
+      reproMain: main.strOrNull('result'),
+      reproBranch: branch.strOrNull('result'),
+      checks: parseBotList(json['checks'], BotProofCheck.fromJson),
+      zoneResult: zone.strOrNull('result'),
+      protectedFiles: zone['protected'] is List<Object?>
+          ? (zone['protected'] as List<Object?>).whereType<String>().toList()
+          : const <String>[],
+      files: _intOrNull(scope, 'files'),
+      lines: _intOrNull(scope, 'lines'),
+      reviewModel: review.strOrNull('model'),
+      reviewVerdict: review.strOrNull('verdict'),
+      reviewRounds: _intOrNull(review, 'rounds'),
+      must: _intOrNull(findings, 'must'),
+      should: _intOrNull(findings, 'should'),
+      writerTool: writer.strOrNull('tool'),
+      writerModel: writer.strOrNull('model'),
+      writerEffort: writer.strOrNull('effort'),
+      units: cost['units'] is num ? (cost['units'] as num).toDouble() : null,
+      tokens: _intOrNull(cost, 'tokens'),
+    );
+  }
+
+  final String? spec;
+  final String? head;
+  final List<BotProofCommit> commits;
+  final String? reproMain;
+  final String? reproBranch;
+  final List<BotProofCheck> checks;
+  final String? zoneResult;
+  final List<String> protectedFiles;
+  final int? files;
+  final int? lines;
+  final String? reviewModel;
+  final String? reviewVerdict;
+  final int? reviewRounds;
+  final int? must;
+  final int? should;
+  final String? writerTool;
+  final String? writerModel;
+  final String? writerEffort;
+  final double? units;
+  final int? tokens;
+}
+
+class GrantCard {
+  const GrantCard({
+    this.bot,
+    this.project,
+    this.tools = const <String>[],
+    this.paths = const <String>[],
+    this.commands = const <String>[],
+    this.network = false,
+    this.publish = const <String>[],
+    this.checks = false,
+    this.writer,
+    this.stepUp,
+    this.expiresAt,
+  });
+
+  static GrantCard? read(Object? raw) {
+    if (raw is! Map<Object?, Object?>) return null;
+    final Json json = raw.cast<String, Object?>();
+    List<String> names(String key) => json[key] is List<Object?>
+        ? (json[key] as List<Object?>).whereType<String>().toList()
+        : const <String>[];
+    GrantModel? model(String key) {
+      final Object? value = json[key];
+      if (value is! Map<Object?, Object?>) return null;
+      final Json map = value.cast<String, Object?>();
+      final String? tool = map.strOrNull('tool');
+      final String? name = map.strOrNull('model');
+      final String? effort = map.strOrNull('effort');
+      if (tool == null || name == null || effort == null) return null;
+      return GrantModel(tool: tool, model: name, effort: effort);
+    }
+
+    final int? ends = _intOrNull(json, 'expiresAt');
+    return GrantCard(
+      bot: json.strOrNull('bot'),
+      project: json.strOrNull('project'),
+      tools: names('tools'),
+      paths: names('paths'),
+      commands: names('commands'),
+      network: json.boolean('network'),
+      publish: names('publish'),
+      checks: json.boolean('checks'),
+      writer: model('writer'),
+      stepUp: model('stepUp'),
+      expiresAt: (ends != null && ends > 0) ? ends : null,
+    );
+  }
+
+  final String? bot;
+  final String? project;
+  final List<String> tools;
+  final List<String> paths;
+  final List<String> commands;
+  final bool network;
+  final List<String> publish;
+  final bool checks;
+  final GrantModel? writer;
+  final GrantModel? stepUp;
+  final int? expiresAt;
+}
+
+class GrantModel {
+  const GrantModel({
+    required this.tool,
+    required this.model,
+    required this.effort,
+  });
+
+  final String tool;
+  final String model;
+  final String effort;
 }

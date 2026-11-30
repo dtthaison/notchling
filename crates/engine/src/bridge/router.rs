@@ -287,6 +287,7 @@ impl Router {
             "work.list" => self.work_read(op, body),
             "work.get" => self.work_read(op, body),
             "work.outputs" => self.work_read(op, body),
+            "work.proof" => self.work_read(op, body),
             "output.get" => self.work_read(op, body),
             "work.steer" => self.work_act(op, body, connection),
             "work.decide" => self.work_act(op, body, connection),

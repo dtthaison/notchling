@@ -1347,6 +1347,168 @@ abstract class AppL10n {
   /// **'Nothing Needs You'**
   String get inboxEmptyTitle;
 
+  /// Line of a grant card. $bot is a bot's name.
+  ///
+  /// In en, this message translates to:
+  /// **'For the bot {bot}'**
+  String inboxGrantBot(String bot);
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'Its checks run on a machine marked for checks'**
+  String get inboxGrantChecks;
+
+  /// Line of a grant card. $commands is a list of commands.
+  ///
+  /// In en, this message translates to:
+  /// **'It may run {commands}'**
+  String inboxGrantCommands(String commands);
+
+  /// Line of a grant card. $date is a date and a time.
+  ///
+  /// In en, this message translates to:
+  /// **'This lasts until {date}'**
+  String inboxGrantEnds(String date);
+
+  /// Heading of the lines that say what a bot's grant lets it do.
+  ///
+  /// In en, this message translates to:
+  /// **'What it asks for'**
+  String get inboxGrantHeading;
+
+  /// The end of a long list on a grant card. $list is the shown part and $count is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{list} and {count} more'**
+  String inboxGrantMore(String list, String count);
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'It may use the network'**
+  String get inboxGrantNetwork;
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'No checks run for it'**
+  String get inboxGrantNoChecks;
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'It runs no commands'**
+  String get inboxGrantNoCommands;
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'It has no network'**
+  String get inboxGrantNoNetwork;
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'It changes no files'**
+  String get inboxGrantNoPaths;
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'Notchling publishes nothing for it'**
+  String get inboxGrantNoPublish;
+
+  /// Line of a grant card.
+  ///
+  /// In en, this message translates to:
+  /// **'It uses no tools'**
+  String get inboxGrantNoTools;
+
+  /// Line of a grant card. $paths is a list of folders.
+  ///
+  /// In en, this message translates to:
+  /// **'It may change files in {paths}'**
+  String inboxGrantPaths(String paths);
+
+  /// Line of a grant card. $project is a project's name.
+  ///
+  /// In en, this message translates to:
+  /// **'In the project {project}'**
+  String inboxGrantProject(String project);
+
+  /// Line of a grant card. $actions is a list of what Notchling may do on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'Notchling may {actions} for it on GitHub'**
+  String inboxGrantPublish(String actions);
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'file sub-issues'**
+  String get inboxGrantPublishChild;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'write a status comment'**
+  String get inboxGrantPublishComment;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'open a draft pull request'**
+  String get inboxGrantPublishDraftPr;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'file issues'**
+  String get inboxGrantPublishIssue;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'set labels'**
+  String get inboxGrantPublishLabel;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'push its branch'**
+  String get inboxGrantPublishPush;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'mark the pull request ready'**
+  String get inboxGrantPublishReady;
+
+  /// One thing Notchling may do for the bot on GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'remove labels'**
+  String get inboxGrantPublishUnlabel;
+
+  /// Line of a grant card. $tool, $model and $effort name the stronger model.
+  ///
+  /// In en, this message translates to:
+  /// **'When that fails, it steps up to {model} in {tool} at {effort}'**
+  String inboxGrantStepUp(String model, String tool, String effort);
+
+  /// Line of a grant card. $tools is a list of tool names.
+  ///
+  /// In en, this message translates to:
+  /// **'It may use {tools}'**
+  String inboxGrantTools(String tools);
+
+  /// Line of a grant card. $tool, $model and $effort name the writer.
+  ///
+  /// In en, this message translates to:
+  /// **'It writes with {model} in {tool} at {effort}'**
+  String inboxGrantWriter(String model, String tool, String effort);
+
   /// Shown in the Inbox.
   ///
   /// In en, this message translates to:
@@ -1827,6 +1989,78 @@ abstract class AppL10n {
   /// **'Stop'**
   String get phoneBotsActionStop;
 
+  /// The kind of a check.
+  ///
+  /// In en, this message translates to:
+  /// **'Docs checks'**
+  String get phoneBotsCheckDocs;
+
+  /// The kind of a check.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone checks'**
+  String get phoneBotsCheckFlutter;
+
+  /// The kind of a check.
+  ///
+  /// In en, this message translates to:
+  /// **'Full checks'**
+  String get phoneBotsCheckFull;
+
+  /// The kind of a check.
+  ///
+  /// In en, this message translates to:
+  /// **'Test on the branch'**
+  String get phoneBotsCheckReproBranch;
+
+  /// The kind of a check.
+  ///
+  /// In en, this message translates to:
+  /// **'Test on main'**
+  String get phoneBotsCheckReproMain;
+
+  /// The kind of a check.
+  ///
+  /// In en, this message translates to:
+  /// **'Self test'**
+  String get phoneBotsCheckSelfTest;
+
+  /// How long the checks took in all. $time is a short time such as 4m 10s.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks took {time}'**
+  String phoneBotsCheckTime(String time);
+
+  /// Count of checks that failed. $count is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} failed'**
+  String phoneBotsChecksFailed(String count);
+
+  /// Count of checks that passed. $count is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} passed'**
+  String phoneBotsChecksPassed(String count);
+
+  /// Count of checks that run now. $count is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} running'**
+  String phoneBotsChecksRunning(String count);
+
+  /// A short time of minutes and seconds. $minutes and $seconds are numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes}m {seconds}s'**
+  String phoneBotsDurationMinutes(String minutes, String seconds);
+
+  /// A short time of seconds. $seconds is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds}s'**
+  String phoneBotsDurationSeconds(String seconds);
+
   /// Shown on the board when the bots have no work.
   ///
   /// In en, this message translates to:
@@ -1904,6 +2138,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Waiting for You'**
   String get phoneBotsGroupWaitingForYou;
+
+  /// The commit the work is at. $sha is the start of the commit.
+  ///
+  /// In en, this message translates to:
+  /// **'Commit {sha}'**
+  String phoneBotsHead(String sha);
 
   /// Beside a work item whose running step you stopped.
   ///
@@ -2001,11 +2241,178 @@ abstract class AppL10n {
   /// **'With {name}'**
   String phoneBotsOwner(String name);
 
+  /// When a parked item comes back. $time is a date and a time.
+  ///
+  /// In en, this message translates to:
+  /// **'Comes back {time}'**
+  String phoneBotsParkedUntil(String time);
+
   /// Shown on an item that waits for a plan to be read. The plan opens only on the Mac.
   ///
   /// In en, this message translates to:
   /// **'Open on your Mac'**
   String get phoneBotsPlanOpenOnMac;
+
+  /// Shown after the link was copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Link copied.'**
+  String get phoneBotsPrCopied;
+
+  /// Button that copies the pull request's link.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Link'**
+  String get phoneBotsPrCopy;
+
+  /// The pull request of an item, as a draft. $number is its number.
+  ///
+  /// In en, this message translates to:
+  /// **'Pull request #{number}, draft'**
+  String phoneBotsPrDraft(String number);
+
+  /// The pull request of an item that is ready for review. $number is its number.
+  ///
+  /// In en, this message translates to:
+  /// **'Pull request #{number}, ready for review'**
+  String phoneBotsPrReady(String number);
+
+  /// A check's result line. $kind is the kind of check, $node is the machine, $result is its result, $time is a short time.
+  ///
+  /// In en, this message translates to:
+  /// **'{kind} on {node}: {result}, {time}'**
+  String phoneBotsProofCheck(
+    String kind,
+    String node,
+    String result,
+    String time,
+  );
+
+  /// The commits of a change. $commits is a list such as test abc1234, fix def5678.
+  ///
+  /// In en, this message translates to:
+  /// **'Commits: {commits}'**
+  String phoneBotsProofCommits(String commits);
+
+  /// What the work cost. $units and $tokens are numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'{units} units, {tokens} tokens'**
+  String phoneBotsProofCost(String units, String tokens);
+
+  /// Shown in the proof section when it could not be loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the proof.'**
+  String get phoneBotsProofFailed;
+
+  /// The findings of the review. $must and $should are numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'{must} must fix, {should} should fix'**
+  String phoneBotsProofFindings(String must, String should);
+
+  /// Shown in the proof section while it loads.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading the proof'**
+  String get phoneBotsProofLoading;
+
+  /// The protected files a change touches. $files is a list of paths.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected: {files}'**
+  String phoneBotsProofProtected(String files);
+
+  /// What the new test did on main and on the branch. $main and $branch are results.
+  ///
+  /// In en, this message translates to:
+  /// **'The test on main: {main}. On the branch: {branch}.'**
+  String phoneBotsProofRepro(String main, String branch);
+
+  /// The review of a change. $model is the model's name, $verdict is its verdict, $rounds is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{rounds, plural, one{Review by {model}: {verdict} after 1 round} other{Review by {model}: {verdict} after {rounds} rounds}}'**
+  String phoneBotsProofReview(int rounds, String model, String verdict);
+
+  /// The role of a commit: it fixes a CI failure.
+  ///
+  /// In en, this message translates to:
+  /// **'CI fix'**
+  String get phoneBotsProofRoleCiFix;
+
+  /// The role of a commit: it fixes the bug.
+  ///
+  /// In en, this message translates to:
+  /// **'fix'**
+  String get phoneBotsProofRoleFix;
+
+  /// The role of a commit: it answers a review.
+  ///
+  /// In en, this message translates to:
+  /// **'review fix'**
+  String get phoneBotsProofRoleReviewFix;
+
+  /// The role of a commit: it adds the test.
+  ///
+  /// In en, this message translates to:
+  /// **'test'**
+  String get phoneBotsProofRoleTest;
+
+  /// The size of a change. $files and $lines are numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'{files} files, {lines} lines'**
+  String phoneBotsProofScope(String files, String lines);
+
+  /// The start of the sha of the spec the change was built from. $sha is a short hash.
+  ///
+  /// In en, this message translates to:
+  /// **'Spec {sha}'**
+  String phoneBotsProofSpec(String sha);
+
+  /// The writer of a change. $tool, $model and $effort name it.
+  ///
+  /// In en, this message translates to:
+  /// **'Written by {model} in {tool} at {effort}'**
+  String phoneBotsProofWriter(String model, String tool, String effort);
+
+  /// The zone check of a change. $result is its result.
+  ///
+  /// In en, this message translates to:
+  /// **'Zone: {result}'**
+  String phoneBotsProofZone(String result);
+
+  /// A result: it failed.
+  ///
+  /// In en, this message translates to:
+  /// **'failed'**
+  String get phoneBotsResultFail;
+
+  /// A result nothing here knows.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get phoneBotsResultOther;
+
+  /// A result: it passed.
+  ///
+  /// In en, this message translates to:
+  /// **'passed'**
+  String get phoneBotsResultPass;
+
+  /// A result: it was left out.
+  ///
+  /// In en, this message translates to:
+  /// **'skipped'**
+  String get phoneBotsResultSkip;
+
+  /// A result: it ran out of time.
+  ///
+  /// In en, this message translates to:
+  /// **'timed out'**
+  String get phoneBotsResultTimeout;
 
   /// Shown in a room when the item could not be loaded.
   ///
@@ -2043,11 +2450,29 @@ abstract class AppL10n {
   /// **'Outputs'**
   String get phoneBotsRoomOutputs;
 
+  /// Heading of an item's progress in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Progress'**
+  String get phoneBotsRoomProgress;
+
+  /// Heading of an item's proof in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Proof'**
+  String get phoneBotsRoomProof;
+
   /// Heading of an item's tasks in its room.
   ///
   /// In en, this message translates to:
   /// **'Tasks'**
   String get phoneBotsRoomTasks;
+
+  /// How many rounds an item went through. $fix, $review and $ci are numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix rounds {fix} · Review rounds {review} · CI rounds {ci}'**
+  String phoneBotsRounds(String fix, String review, String ci);
 
   /// Shown on the Bots row when nothing waits for you.
   ///
@@ -2060,6 +2485,132 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'{count, plural, one{{count} item waits for you} other{{count} items wait for you}}'**
   String phoneBotsRowWaiting(int count);
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget used'**
+  String get phoneBotsStepBudget;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking'**
+  String get phoneBotsStepChecking;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the test'**
+  String get phoneBotsStepCheckingRepro;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for CI'**
+  String get phoneBotsStepCi;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'CI failed'**
+  String get phoneBotsStepCiRed;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixing'**
+  String get phoneBotsStepFixing;
+
+  /// The step of an item parked because its limit was reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit reached'**
+  String get phoneBotsStepLimit;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the network'**
+  String get phoneBotsStepNeedsNetwork;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'No machine free'**
+  String get phoneBotsStepNoMachine;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected files'**
+  String get phoneBotsStepProtected;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening the pull request'**
+  String get phoneBotsStepPublishing;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewing again'**
+  String get phoneBotsStepReReviewing;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to merge'**
+  String get phoneBotsStepReady;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Test does not show the bug'**
+  String get phoneBotsStepReproUnclear;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewers disagree'**
+  String get phoneBotsStepReviewSplit;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Reviewing'**
+  String get phoneBotsStepReviewing;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixing with a stronger model'**
+  String get phoneBotsStepStepUp;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Change too big'**
+  String get phoneBotsStepTooBig;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Vault is off'**
+  String get phoneBotsStepVaultOff;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a free slot'**
+  String get phoneBotsStepWip;
+
+  /// The step a build item is at, on its row and in its room.
+  ///
+  /// In en, this message translates to:
+  /// **'Writing'**
+  String get phoneBotsStepWriting;
 
   /// A task's status in a room.
   ///
@@ -2096,6 +2647,36 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'Bots'**
   String get phoneBotsTitle;
+
+  /// A review verdict: changes are needed.
+  ///
+  /// In en, this message translates to:
+  /// **'changes needed'**
+  String get phoneBotsVerdictChanges;
+
+  /// A review verdict: nothing to change.
+  ///
+  /// In en, this message translates to:
+  /// **'approved'**
+  String get phoneBotsVerdictMerge;
+
+  /// A review verdict nothing here knows.
+  ///
+  /// In en, this message translates to:
+  /// **'no verdict'**
+  String get phoneBotsVerdictOther;
+
+  /// How much of the week's budget the item used. $percent is a number.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% of the week\'s budget'**
+  String phoneBotsWeekShare(String percent);
+
+  /// How many times the writer ran. $runs and $ups are numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'{runs, plural, one{1 writer run · {ups} with a stronger model} other{{runs} writer runs · {ups} with a stronger model}}'**
+  String phoneBotsWriterRuns(int runs, String ups);
 
   /// Shown in the Sessions tab.
   ///

@@ -1,0 +1,88 @@
+{
+  "data": {
+    "proof": {
+      "base": "1a2b3c4d5e",
+      "checks": [
+        {
+          "kind": "full",
+          "log": "full.log",
+          "ms": 152000,
+          "node": "build-mac",
+          "result": "pass"
+        },
+        {
+          "kind": "flutter",
+          "log": "flutter.log",
+          "ms": 32000,
+          "node": "build-mac",
+          "result": "pass"
+        }
+      ],
+      "commits": [
+        {
+          "role": "test",
+          "sha": "aa11bb22cc"
+        },
+        {
+          "role": "fix",
+          "sha": "dd33ee44ff"
+        },
+        {
+          "role": "review_fix",
+          "sha": "9c1e4f2a7b"
+        }
+      ],
+      "cost": {
+        "tokens": 210000,
+        "units": 3.5
+      },
+      "head": "9c1e4f2a7b",
+      "issue": 142,
+      "item": "wi-12",
+      "outputs": [
+        "out-1"
+      ],
+      "repro": {
+        "branch": {
+          "log": "repro-branch.log",
+          "result": "pass",
+          "sha": "9c1e4f2a7b"
+        },
+        "main": {
+          "log": "repro-main.log",
+          "result": "fail",
+          "sha": "1a2b3c4d5e"
+        }
+      },
+      "review": {
+        "findings": {
+          "must": 0,
+          "should": 1
+        },
+        "model": "gemini-4-carbon",
+        "rounds": 1,
+        "verdict": "merge"
+      },
+      "scope": {
+        "files": 3,
+        "lines": 58
+      },
+      "spec": {
+        "sha256": "3f2a9c5d0b7e41a8"
+      },
+      "writer": {
+        "effort": "high",
+        "model": "gpt-6.2-sol",
+        "runs": 2,
+        "stepUp": false,
+        "tool": "codex"
+      },
+      "zone": {
+        "protected": [],
+        "result": "pass"
+      }
+    }
+  },
+  "id": 63,
+  "ok": true
+}

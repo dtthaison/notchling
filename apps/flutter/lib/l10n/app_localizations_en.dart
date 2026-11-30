@@ -710,6 +710,108 @@ class AppL10nEn extends AppL10n {
   String get inboxEmptyTitle => 'Nothing Needs You';
 
   @override
+  String inboxGrantBot(String bot) {
+    return 'For the bot $bot';
+  }
+
+  @override
+  String get inboxGrantChecks =>
+      'Its checks run on a machine marked for checks';
+
+  @override
+  String inboxGrantCommands(String commands) {
+    return 'It may run $commands';
+  }
+
+  @override
+  String inboxGrantEnds(String date) {
+    return 'This lasts until $date';
+  }
+
+  @override
+  String get inboxGrantHeading => 'What it asks for';
+
+  @override
+  String inboxGrantMore(String list, String count) {
+    return '$list and $count more';
+  }
+
+  @override
+  String get inboxGrantNetwork => 'It may use the network';
+
+  @override
+  String get inboxGrantNoChecks => 'No checks run for it';
+
+  @override
+  String get inboxGrantNoCommands => 'It runs no commands';
+
+  @override
+  String get inboxGrantNoNetwork => 'It has no network';
+
+  @override
+  String get inboxGrantNoPaths => 'It changes no files';
+
+  @override
+  String get inboxGrantNoPublish => 'Notchling publishes nothing for it';
+
+  @override
+  String get inboxGrantNoTools => 'It uses no tools';
+
+  @override
+  String inboxGrantPaths(String paths) {
+    return 'It may change files in $paths';
+  }
+
+  @override
+  String inboxGrantProject(String project) {
+    return 'In the project $project';
+  }
+
+  @override
+  String inboxGrantPublish(String actions) {
+    return 'Notchling may $actions for it on GitHub';
+  }
+
+  @override
+  String get inboxGrantPublishChild => 'file sub-issues';
+
+  @override
+  String get inboxGrantPublishComment => 'write a status comment';
+
+  @override
+  String get inboxGrantPublishDraftPr => 'open a draft pull request';
+
+  @override
+  String get inboxGrantPublishIssue => 'file issues';
+
+  @override
+  String get inboxGrantPublishLabel => 'set labels';
+
+  @override
+  String get inboxGrantPublishPush => 'push its branch';
+
+  @override
+  String get inboxGrantPublishReady => 'mark the pull request ready';
+
+  @override
+  String get inboxGrantPublishUnlabel => 'remove labels';
+
+  @override
+  String inboxGrantStepUp(String model, String tool, String effort) {
+    return 'When that fails, it steps up to $model in $tool at $effort';
+  }
+
+  @override
+  String inboxGrantTools(String tools) {
+    return 'It may use $tools';
+  }
+
+  @override
+  String inboxGrantWriter(String model, String tool, String effort) {
+    return 'It writes with $model in $tool at $effort';
+  }
+
+  @override
   String get inboxNeedsYou => 'Needs You';
 
   @override
@@ -1017,6 +1119,54 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsActionStop => 'Stop';
 
   @override
+  String get phoneBotsCheckDocs => 'Docs checks';
+
+  @override
+  String get phoneBotsCheckFlutter => 'Phone checks';
+
+  @override
+  String get phoneBotsCheckFull => 'Full checks';
+
+  @override
+  String get phoneBotsCheckReproBranch => 'Test on the branch';
+
+  @override
+  String get phoneBotsCheckReproMain => 'Test on main';
+
+  @override
+  String get phoneBotsCheckSelfTest => 'Self test';
+
+  @override
+  String phoneBotsCheckTime(String time) {
+    return 'Checks took $time';
+  }
+
+  @override
+  String phoneBotsChecksFailed(String count) {
+    return '$count failed';
+  }
+
+  @override
+  String phoneBotsChecksPassed(String count) {
+    return '$count passed';
+  }
+
+  @override
+  String phoneBotsChecksRunning(String count) {
+    return '$count running';
+  }
+
+  @override
+  String phoneBotsDurationMinutes(String minutes, String seconds) {
+    return '${minutes}m ${seconds}s';
+  }
+
+  @override
+  String phoneBotsDurationSeconds(String seconds) {
+    return '${seconds}s';
+  }
+
+  @override
   String get phoneBotsEmptyBody =>
       'Work the bots propose or take on shows up here.';
 
@@ -1057,6 +1207,11 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsGroupWaitingForYou => 'Waiting for You';
+
+  @override
+  String phoneBotsHead(String sha) {
+    return 'Commit $sha';
+  }
 
   @override
   String get phoneBotsHeld => 'Held';
@@ -1122,7 +1277,131 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
+  String phoneBotsParkedUntil(String time) {
+    return 'Comes back $time';
+  }
+
+  @override
   String get phoneBotsPlanOpenOnMac => 'Open on your Mac';
+
+  @override
+  String get phoneBotsPrCopied => 'Link copied.';
+
+  @override
+  String get phoneBotsPrCopy => 'Copy Link';
+
+  @override
+  String phoneBotsPrDraft(String number) {
+    return 'Pull request #$number, draft';
+  }
+
+  @override
+  String phoneBotsPrReady(String number) {
+    return 'Pull request #$number, ready for review';
+  }
+
+  @override
+  String phoneBotsProofCheck(
+    String kind,
+    String node,
+    String result,
+    String time,
+  ) {
+    return '$kind on $node: $result, $time';
+  }
+
+  @override
+  String phoneBotsProofCommits(String commits) {
+    return 'Commits: $commits';
+  }
+
+  @override
+  String phoneBotsProofCost(String units, String tokens) {
+    return '$units units, $tokens tokens';
+  }
+
+  @override
+  String get phoneBotsProofFailed => 'Couldn\'t load the proof.';
+
+  @override
+  String phoneBotsProofFindings(String must, String should) {
+    return '$must must fix, $should should fix';
+  }
+
+  @override
+  String get phoneBotsProofLoading => 'Loading the proof';
+
+  @override
+  String phoneBotsProofProtected(String files) {
+    return 'Protected: $files';
+  }
+
+  @override
+  String phoneBotsProofRepro(String main, String branch) {
+    return 'The test on main: $main. On the branch: $branch.';
+  }
+
+  @override
+  String phoneBotsProofReview(int rounds, String model, String verdict) {
+    final intl.NumberFormat roundsNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String roundsString = roundsNumberFormat.format(rounds);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      rounds,
+      locale: localeName,
+      other: 'Review by $model: $verdict after $roundsString rounds',
+      one: 'Review by $model: $verdict after 1 round',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get phoneBotsProofRoleCiFix => 'CI fix';
+
+  @override
+  String get phoneBotsProofRoleFix => 'fix';
+
+  @override
+  String get phoneBotsProofRoleReviewFix => 'review fix';
+
+  @override
+  String get phoneBotsProofRoleTest => 'test';
+
+  @override
+  String phoneBotsProofScope(String files, String lines) {
+    return '$files files, $lines lines';
+  }
+
+  @override
+  String phoneBotsProofSpec(String sha) {
+    return 'Spec $sha';
+  }
+
+  @override
+  String phoneBotsProofWriter(String model, String tool, String effort) {
+    return 'Written by $model in $tool at $effort';
+  }
+
+  @override
+  String phoneBotsProofZone(String result) {
+    return 'Zone: $result';
+  }
+
+  @override
+  String get phoneBotsResultFail => 'failed';
+
+  @override
+  String get phoneBotsResultOther => 'unknown';
+
+  @override
+  String get phoneBotsResultPass => 'passed';
+
+  @override
+  String get phoneBotsResultSkip => 'skipped';
+
+  @override
+  String get phoneBotsResultTimeout => 'timed out';
 
   @override
   String get phoneBotsRoomLoadFailed => 'Couldn\'t load this item.';
@@ -1143,7 +1422,18 @@ class AppL10nEn extends AppL10n {
   String get phoneBotsRoomOutputs => 'Outputs';
 
   @override
+  String get phoneBotsRoomProgress => 'Progress';
+
+  @override
+  String get phoneBotsRoomProof => 'Proof';
+
+  @override
   String get phoneBotsRoomTasks => 'Tasks';
+
+  @override
+  String phoneBotsRounds(String fix, String review, String ci) {
+    return 'Fix rounds $fix · Review rounds $review · CI rounds $ci';
+  }
 
   @override
   String get phoneBotsRowIdle => 'Nothing waits for you';
@@ -1164,6 +1454,69 @@ class AppL10nEn extends AppL10n {
   }
 
   @override
+  String get phoneBotsStepBudget => 'Budget used';
+
+  @override
+  String get phoneBotsStepChecking => 'Checking';
+
+  @override
+  String get phoneBotsStepCheckingRepro => 'Checking the test';
+
+  @override
+  String get phoneBotsStepCi => 'Waiting for CI';
+
+  @override
+  String get phoneBotsStepCiRed => 'CI failed';
+
+  @override
+  String get phoneBotsStepFixing => 'Fixing';
+
+  @override
+  String get phoneBotsStepLimit => 'Limit reached';
+
+  @override
+  String get phoneBotsStepNeedsNetwork => 'Needs the network';
+
+  @override
+  String get phoneBotsStepNoMachine => 'No machine free';
+
+  @override
+  String get phoneBotsStepProtected => 'Protected files';
+
+  @override
+  String get phoneBotsStepPublishing => 'Opening the pull request';
+
+  @override
+  String get phoneBotsStepReReviewing => 'Reviewing again';
+
+  @override
+  String get phoneBotsStepReady => 'Ready to merge';
+
+  @override
+  String get phoneBotsStepReproUnclear => 'Test does not show the bug';
+
+  @override
+  String get phoneBotsStepReviewSplit => 'Reviewers disagree';
+
+  @override
+  String get phoneBotsStepReviewing => 'Reviewing';
+
+  @override
+  String get phoneBotsStepStepUp => 'Fixing with a stronger model';
+
+  @override
+  String get phoneBotsStepTooBig => 'Change too big';
+
+  @override
+  String get phoneBotsStepVaultOff => 'Vault is off';
+
+  @override
+  String get phoneBotsStepWip => 'Waiting for a free slot';
+
+  @override
+  String get phoneBotsStepWriting => 'Writing';
+
+  @override
   String get phoneBotsTaskDoing => 'Doing';
 
   @override
@@ -1182,6 +1535,36 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get phoneBotsTitle => 'Bots';
+
+  @override
+  String get phoneBotsVerdictChanges => 'changes needed';
+
+  @override
+  String get phoneBotsVerdictMerge => 'approved';
+
+  @override
+  String get phoneBotsVerdictOther => 'no verdict';
+
+  @override
+  String phoneBotsWeekShare(String percent) {
+    return '$percent% of the week\'s budget';
+  }
+
+  @override
+  String phoneBotsWriterRuns(int runs, String ups) {
+    final intl.NumberFormat runsNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String runsString = runsNumberFormat.format(runs);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      runs,
+      locale: localeName,
+      other: '$runsString writer runs · $ups with a stronger model',
+      one: '1 writer run · $ups with a stronger model',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get sessionsAllProjects => 'All projects';

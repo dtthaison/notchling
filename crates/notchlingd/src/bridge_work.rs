@@ -16,6 +16,8 @@ const OUTPUT_CAP: usize = 60_000;
 const STOP_MAX: usize = 200;
 const FINISHED: [&str; 2] = ["done", "closed"];
 const NO_BOTS: &str = "This Mac has no bots.";
+const PR_HOST: &str = "https://github.com/";
+const WEEK_ROWS: [&str; 3] = ["building", "review", "parked"];
 
 pub struct WorkBridge {
     bots: OnceLock<Arc<BotsOps>>,
@@ -77,6 +79,14 @@ fn copy(from: &Value, to: &mut Value, pairs: &[(&str, &str)]) {
     }
 }
 
+fn parked_until(rows: &[Value]) -> Option<i64> {
+    rows.iter()
+        .filter(|row| row["shown"] == "parked")
+        .filter_map(|row| row["untilMs"].as_i64())
+        .filter(|until| *until > 0)
+        .min()
+}
+
 impl WorkBridge {
     pub fn new() -> Arc<WorkBridge> {
         Arc::new(WorkBridge {
@@ -101,6 +111,7 @@ impl WorkBridge {
         match op {
             "work.list" => self.list(bots, &args),
             "work.get" => self.get(bots, &args),
+            "work.proof" => self.proof(bots, &args),
             "work.steer" => self.steer(bots, &args),
             "work.decide" => self.decide(bots, &args),
             "work.stop" => self.stop(bots, &args),
@@ -178,10 +189,14 @@ impl WorkBridge {
             })
             .map(|i| self.safe_item(bots, i))
             .collect();
-        let mut out = json!({
-            "items": items,
-            "bots": {"enabled": bots.switch.is_on(), "waiting": waiting},
-        });
+        let mut bots_state = json!({"enabled": bots.switch.is_on(), "waiting": waiting});
+        if let Some(until) = parked_until(&raw) {
+            bots_state["parkedUntil"] = json!(until);
+        }
+        if let Some(share) = self.week_share(bots, &raw) {
+            bots_state["weekShare"] = json!(share);
+        }
+        let mut out = json!({"items": items, "bots": bots_state});
         copy(&reply, &mut out, &[("next", "next")]);
         Ok(tidy(&out, TEXT_CAP))
     }
@@ -220,14 +235,66 @@ impl WorkBridge {
                 note
             })
             .collect();
+        let mut shown = self.safe_item(bots, &item);
+        self.build_facts(bots, id, &mut shown);
         let out = json!({
-            "item": self.safe_item(bots, &item),
+            "item": shown,
             "tasks": reply["taskList"],
             "events": reply["events"],
             "notes": notes,
             "hasMore": reply["hasMore"].as_bool().unwrap_or(false),
         });
         Ok(tidy(&out, TEXT_CAP))
+    }
+
+    fn week_share(&self, bots: &BotsOps, rows: &[Value]) -> Option<f64> {
+        rows.iter()
+            .filter(|row| {
+                row["shown"]
+                    .as_str()
+                    .is_some_and(|shown| WEEK_ROWS.contains(&shown))
+            })
+            .filter_map(|row| row["id"].as_str())
+            .filter_map(|id| bots.store.build_state(id).ok()?.week_share)
+            .filter(|share| share.is_finite())
+            .map(|share| share.clamp(0.0, 1.0))
+            .reduce(f64::max)
+    }
+
+    fn build_facts(&self, bots: &BotsOps, id: &str, item: &mut Value) {
+        let Some(progress) = item.get_mut("progress") else {
+            return;
+        };
+        if !progress.is_object() {
+            if let Some(map) = item.as_object_mut() {
+                map.remove("progress");
+            }
+            return;
+        }
+        let pr_ok = progress["pr"]["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with(PR_HOST));
+        if !pr_ok {
+            if let Some(map) = progress.as_object_mut() {
+                map.remove("pr");
+            }
+        }
+        let pr = progress.get("pr").cloned();
+        let checks = progress.get("checks").cloned();
+        if let Some(pr) = pr {
+            item["pr"] = pr;
+        }
+        if let Some(checks) = checks {
+            item["checks"] = checks;
+        }
+        item["proofReady"] = json!(matches!(bots.saved_proof(id), Ok(Some(_))));
+    }
+
+    fn proof(&self, bots: &Arc<BotsOps>, args: &Value) -> Result<Value, BridgeFailure> {
+        let id =
+            text(args, "itemId").ok_or_else(|| BridgeFailure::invalid("Missing \"itemId\"."))?;
+        let reply = self.run(bots.as_ref(), ops::WORK_PROOF, json!({"id": id}))?;
+        Ok(tidy(&json!({"proof": reply}), SHORT_CAP))
     }
 
     fn steer(&self, bots: &Arc<BotsOps>, args: &Value) -> Result<Value, BridgeFailure> {

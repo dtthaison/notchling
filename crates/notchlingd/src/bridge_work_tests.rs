@@ -181,3 +181,108 @@ fn rereview_phone_reject_records_the_phone_and_device() {
     assert_eq!(event.by, "phone");
     assert_eq!(event.device.as_deref(), Some("phone-1"));
 }
+
+fn keep_proof(r: &Rig, id: &str) -> std::path::PathBuf {
+    use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
+    let dir = std::env::temp_dir().join(format!("nl-phone-proof-{id}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let outputs = Arc::new(OutputStore::new(&dir));
+    r.ops.bind_outputs(outputs.clone());
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../protocol/fixtures/WorkProofResponse.json"
+    ))
+    .unwrap();
+    let mut proof = fixture["data"]["proof"].clone();
+    proof["item"] = json!(id);
+    let new = NewOutput {
+        kind: crate::bots_build::PROOF_KIND,
+        mime: "application/json",
+        run: "run-1",
+        item: Some(id),
+        bot: "builder",
+        project: "p",
+        trust: Trust::Code,
+        created_ms: 5,
+    };
+    outputs
+        .put(&r.store, &new, &serde_json::to_vec(&proof).unwrap())
+        .unwrap();
+    dir
+}
+
+#[test]
+fn a_build_items_pr_checks_and_proof_flag_reach_the_phone() {
+    let r = rig("phone-build", true);
+    let id = proposed(&r);
+    let dir = keep_proof(&r, &id);
+    let bridge = phone(&r);
+    let bots = r.ops.clone();
+    let mut item = json!({"id": id, "progress": {
+        "state": "review", "detail": "ci", "fixRounds": 1,
+        "pr": {"number": 57, "url": "https://github.com/example/notchling/pull/57", "draft": true},
+        "checks": {"passed": 3, "failed": 0, "running": 1}}});
+    bridge.build_facts(&bots, &id, &mut item);
+    assert_eq!(item["pr"]["number"], 57);
+    assert_eq!(item["checks"]["passed"], 3);
+    assert_eq!(item["proofReady"], true);
+    assert_eq!(item["progress"]["detail"], "ci");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_pr_link_outside_github_never_reaches_the_phone() {
+    let r = rig("phone-build-link", true);
+    let id = proposed(&r);
+    let bridge = phone(&r);
+    let bots = r.ops.clone();
+    let mut item = json!({"id": id, "progress": {
+        "pr": {"number": 7, "url": "https://evil.example/pull/7", "draft": false},
+        "checks": {"passed": 0, "failed": 1, "running": 0}}});
+    bridge.build_facts(&bots, &id, &mut item);
+    assert!(item.get("pr").is_none());
+    assert!(item["progress"].get("pr").is_none());
+    assert_eq!(item["checks"]["failed"], 1);
+    assert_eq!(item["proofReady"], false);
+}
+
+#[test]
+fn an_item_with_no_build_gets_no_build_fields() {
+    let r = rig("phone-no-build", true);
+    let id = proposed(&r);
+    let bridge = phone(&r);
+    let reply = bridge.call("work.get", json!({"itemId": id})).unwrap();
+    for key in ["progress", "pr", "checks", "proofReady"] {
+        assert!(reply["item"].get(key).is_none(), "{key}");
+    }
+}
+
+#[test]
+fn the_proof_comes_from_the_kept_output_and_is_refused_when_there_is_none() {
+    let r = rig("phone-proof", true);
+    let id = proposed(&r);
+    let bridge = phone(&r);
+    let none = bridge
+        .call("work.proof", json!({"itemId": id}))
+        .unwrap_err();
+    assert!(none.message.contains("no proof"), "{}", none.message);
+    let dir = keep_proof(&r, &id);
+    let reply = bridge.call("work.proof", json!({"itemId": id})).unwrap();
+    assert_eq!(reply["proof"]["review"]["verdict"], "merge");
+    assert_eq!(reply["proof"]["checks"][0]["kind"], "full");
+    assert_eq!(reply["proof"]["scope"]["files"], 3);
+    let missing = bridge.call("work.proof", json!({})).unwrap_err();
+    assert!(missing.message.contains("itemId"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_bots_state_carries_the_earliest_park_time() {
+    let rows = vec![
+        json!({"id": "a", "shown": "parked", "untilMs": 900}),
+        json!({"id": "b", "shown": "parked", "untilMs": 400}),
+        json!({"id": "c", "shown": "building", "untilMs": 100}),
+        json!({"id": "d", "shown": "parked"}),
+    ];
+    assert_eq!(parked_until(&rows), Some(400));
+    assert_eq!(parked_until(&[json!({"id": "x", "shown": "queued"})]), None);
+}
