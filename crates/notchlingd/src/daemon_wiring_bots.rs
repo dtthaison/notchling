@@ -5,6 +5,7 @@ use crate::bots_build_ports::{Checks, Publish};
 use crate::bots_build_wire::{self, BuildEdges, NoChecks};
 use crate::bots_checks::{ClusterFleet, GitBundler, NodeChecks};
 use crate::bots_commit::RealCommits;
+use crate::bots_cost::BotsCost;
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
@@ -23,6 +24,8 @@ use crate::bots_publish_probe::{PublishProbe, StoreTargets};
 use crate::bots_real::InboxSetup;
 use crate::bots_real::RealLimits;
 use crate::bots_recipe::Recipes;
+use crate::bots_replay::{thread_spawn, BotsReplay};
+use crate::bots_replay_host::FileHost;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
@@ -32,6 +35,7 @@ use crate::delegate_cli;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
+use notchling_engine::bots::cost::LedgerSource;
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
 use notchling_engine::consent::PLAN;
@@ -308,6 +312,20 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     }
     let keep = OutputsOps::new(group.clone(), outputs);
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
+    let cost = BotsCost::new(
+        group.clone(),
+        Arc::new(LedgerSource::new(
+            wired.limits.cost().clone(),
+            Arc::new(|| crate::acting_ops::now_ms() as f64 / 1000.0),
+        )),
+    );
+    let replay = BotsReplay::new(
+        group.clone(),
+        Arc::new(FileHost::new(group.store.clone(), layout.data_dir.clone())),
+        &layout.data_dir,
+        thread_spawn(),
+        Arc::new(crate::bots_ports::SystemClock),
+    );
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
     let ops = match publish {
@@ -315,6 +333,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         None => ops,
     };
     ops.with_group(group.clone())
+        .with_group(cost)
+        .with_group(replay)
         .with_group(keep)
         .with_cited(group)
 }

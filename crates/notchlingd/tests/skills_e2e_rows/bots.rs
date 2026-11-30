@@ -40,10 +40,10 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .parse_only(APPS),
         ex(GENERAL, "bot checks <item> [--json] [--socket <path>]")
             .sub("<item>", "item-1"),
-        ex(GENERAL, "bot cost [--merged] [--since <date>] [--json] [--socket <path>]")
+        ex(GENERAL, "bot cost [--project <project>] [--merged] [--since <date>] [--json] [--socket <path>]")
+            .sub("[--project <project>]", "")
             .sub("[--merged]", "--merged")
-            .sub("[--since <date>]", "--since 2026-01-01")
-            .exit(1),
+            .sub("[--since <date>]", "--since 2026-01-01"),
         ex(GENERAL, "bot grant <bot> --project <p> [--publish <actions>] [--no-checks] [--wait] [--dry-run] [--json] [--socket <path>]")
             .sub("<bot>", "builder")
             .sub("<p>", "p")
@@ -80,10 +80,9 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--wait]", "")
             .sub("[--dry-run]", "--dry-run")
             .setup(Setup::SwitchOn("bots"))
-            .exit(1),
+            .parse_only(STATE),
         ex(GENERAL, "bot replays [<id>] [--json] [--socket <path>]")
-            .sub("[<id>]", "")
-            .exit(1),
+            .sub("[<id>]", ""),
         ex(GENERAL, "bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]")
             .sub("<p>", "p")
             .sub("on|off", "on")
@@ -102,7 +101,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "work show <id> [--after <n>] [--limit <n>] [--json] [--socket <path>]").parse_only(STATE),
         ex(GENERAL, "work cost <id> [--json] [--socket <path>]")
             .sub("<id>", "item-1")
-            .exit(1),
+            .parse_only(STATE),
         ex(GENERAL, "work proof <id> [--json] [--socket <path>]")
             .sub("<id>", "item-1")
             .parse_only(STATE),

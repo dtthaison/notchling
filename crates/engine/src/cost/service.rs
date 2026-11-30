@@ -1,6 +1,6 @@
 use super::check::{analyse, Options, Report};
 use super::compare::{compare, window_start, Comparison};
-use super::ledger::Ledger;
+use super::ledger::{Call, Ledger};
 use super::summary::{day_key, Window};
 use super::tracker::{Ranged, Tracker};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,6 +150,18 @@ impl CostService {
             scanned: ledger.scanned(),
             calls: ledger.call_count(),
         })
+    }
+
+    pub fn calls_of_sessions(
+        &self,
+        now: f64,
+        budget: Duration,
+        sessions: &[String],
+    ) -> Option<(Vec<Call>, bool)> {
+        let mut guard = lock(&self.ledger);
+        let ledger = guard.as_mut()?;
+        let progress = ledger.refresh(now, Some(budget));
+        Some((ledger.calls_of_sessions(sessions), progress.complete()))
     }
 
     pub fn compare(&self, now: f64, applied_ms: f64, window: u32) -> Option<Comparison> {

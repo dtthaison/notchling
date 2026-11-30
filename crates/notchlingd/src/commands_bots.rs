@@ -204,7 +204,7 @@ pub const ROWS: &[Row] = &[
     row(
         "work cost",
         "notchling work cost <id> [--json] [--socket <path>]",
-        "Show the cost of an item's runs. Unavailable until the Builder is implemented.",
+        "Show the cost of an item's runs: tokens and API-price units for each run, and the sum.",
         &[read("work.cost")],
         "none",
         true,
@@ -213,8 +213,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot cost",
-        "notchling bot cost [--merged] [--since <date>] [--json] [--socket <path>]",
-        "Show bot costs across items. Unavailable until the Builder is implemented.",
+        "notchling bot cost [--project <project>] [--merged] [--since <date>] [--json] [--socket <path>]",
+        "Show the cost of each item and the mean cost of a merged pull request.",
         &[read("bots.cost")],
         "none",
         true,
@@ -224,7 +224,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "bot replay",
         "notchling bot replay <set> [--item <id>] [--wait] [--dry-run] [--json] [--socket <path>]",
-        "Ask to start a replay. Unavailable until the Builder is implemented.",
+        "Ask to replay the Builder on past issues of a set, without publishing anything: the user says yes on a card.",
         &[with_switch(acts("bots.replay"), "bots")],
         "request",
         true,
@@ -234,7 +234,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot replays",
         "notchling bot replays [<id>] [--json] [--socket <path>]",
-        "List replay results. Unavailable until the Builder is implemented.",
+        "List replays, or show one with its result for each issue.",
         &[read("bots.replays")],
         "none",
         true,

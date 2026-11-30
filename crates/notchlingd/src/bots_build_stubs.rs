@@ -1,17 +1,12 @@
 use std::sync::Arc;
 
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
+use notchling_local_api::{ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::Value;
 
 use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 
-const SPECS: &[(&str, OpSpec)] = &[
-    (ops::WORK_COST, OpSpec::AGENT_READ),
-    (ops::BOTS_COST, OpSpec::AGENT_READ),
-    (ops::BOTS_REPLAY, OpSpec::AGENT_ACTS),
-    (ops::BOTS_REPLAYS, OpSpec::AGENT_READ),
-];
+const SPECS: &[(&str, OpSpec)] = &[];
 
 pub(crate) struct Stubs {
     switch: Arc<SwitchFlag>,

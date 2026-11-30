@@ -110,7 +110,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]` | `projects.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling work proof <id> [--json] [--socket <path>]` | `work.proof` (agent) | none | 0 1 2 3 4 |
 | `notchling work cost <id> [--json] [--socket <path>]` | `work.cost` (agent) | none | 0 1 2 3 4 |
-| `notchling bot cost [--merged] [--since <date>] [--json] [--socket <path>]` | `bots.cost` (agent) | none | 0 1 2 3 4 |
+| `notchling bot cost [--project <project>] [--merged] [--since <date>] [--json] [--socket <path>]` | `bots.cost` (agent) | none | 0 1 2 3 4 |
 | `notchling bot replay <set> [--item <id>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.replay` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot replays [<id>] [--json] [--socket <path>]` | `bots.replays` (agent) | none | 0 1 2 3 4 |
 | `notchling work list|mine [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `work.list` (agent) | none | 0 1 2 3 4 |

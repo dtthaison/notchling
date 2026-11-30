@@ -182,6 +182,10 @@ impl Ledger {
         db::calls_since(&self.db, from)
     }
 
+    pub fn calls_of_sessions(&self, sessions: &[String]) -> Vec<Call> {
+        db::calls_of_sessions(&self.db, sessions)
+    }
+
     pub fn rollups_since(&self, day: &str) -> Vec<Rollup> {
         db::rollups_since(&self.db, day)
     }

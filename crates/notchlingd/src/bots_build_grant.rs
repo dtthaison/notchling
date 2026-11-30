@@ -82,15 +82,16 @@ fn daemon_caller() -> Caller {
     }
 }
 
-struct Card<'a> {
-    action: BotChangeAction,
-    target: String,
-    key: String,
-    request: Value,
-    change: Value,
-    facts: Value,
-    expires_in_ms: Option<i64>,
-    args: &'a Value,
+pub(crate) struct Card<'a> {
+    pub(crate) op: &'static str,
+    pub(crate) action: BotChangeAction,
+    pub(crate) target: String,
+    pub(crate) key: String,
+    pub(crate) request: Value,
+    pub(crate) change: Value,
+    pub(crate) facts: Value,
+    pub(crate) expires_in_ms: Option<i64>,
+    pub(crate) args: &'a Value,
 }
 
 impl BotsOps {
@@ -168,6 +169,7 @@ impl BotsOps {
         change["apply"] = json!({"op": ops::BOTS_GRANT_REQUEST, "args": apply_args});
         let digest = sha256_hex(apply_args.to_string().as_bytes());
         Card {
+            op: ops::BOTS_GRANT_REQUEST,
             action: BotChangeAction::Grant,
             target: format!("grant:{BUILDER}:{project}"),
             key: card_key(BUILDER, project, current),
@@ -183,7 +185,7 @@ impl BotsOps {
         }
     }
 
-    fn open_card(&self, caller: &Caller, card: Card<'_>) -> Result<Value, ApiError> {
+    pub(crate) fn open_card(&self, caller: &Caller, card: Card<'_>) -> Result<Value, ApiError> {
         let (reason, expires_in_ms, _) = options(card.args);
         let key = Some(card.key.clone());
         if !dry_run(card.args) {
@@ -209,11 +211,9 @@ impl BotsOps {
         };
         if dry_run(card.args) {
             let would = self.consent.would(&opening)?;
-            return Ok(
-                json!({"dryRun": true, "op": ops::BOTS_GRANT_REQUEST, "would": "ask",
+            return Ok(json!({"dryRun": true, "op": card.op, "would": "ask",
                 "action": card.action, "change": opening.change, "request": would,
-                "error": null}),
-            );
+                "error": null}));
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(shown(&self.consent, opened.row()))
@@ -279,6 +279,7 @@ impl BotsOps {
         let apply_args = json!({"project": project, "planShortcut": on});
         let digest = sha256_hex(apply_args.to_string().as_bytes());
         let card = Card {
+            op: ops::PROJECTS_SET,
             action: BotChangeAction::Shortcut,
             target: format!("shortcut:{project}"),
             key: format!("shortcut:{project}:{on}"),
