@@ -549,11 +549,7 @@ impl Flow {
         let Some(number) = self.bs.pr.and_then(|n| u64::try_from(n).ok()) else {
             return Next::Done(RecipeOutcome::Failed);
         };
-        let body = format!(
-            "<!-- notchling:status item={} -->\n{}",
-            self.id,
-            notchling_locale::bots::build_status_ready()
-        );
+        let body = notchling_locale::bots::build_status_ready().to_string();
         let sent = [
             PublishAction::Ready { number },
             PublishAction::Label {

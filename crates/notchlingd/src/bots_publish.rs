@@ -100,6 +100,8 @@ pub struct RealPublish {
     root: PathBuf,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     busy: Mutex<()>,
+    #[cfg(test)]
+    remote: Option<String>,
 }
 
 fn slug(text: &str) -> String {
@@ -133,7 +135,15 @@ impl RealPublish {
             root,
             now,
             busy: Mutex::new(()),
+            #[cfg(test)]
+            remote: None,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_remote(mut self, remote: String) -> RealPublish {
+        self.remote = Some(remote);
+        self
     }
 
     fn gate(&self) -> Result<(), Failure> {
@@ -269,11 +279,15 @@ impl RealPublish {
                 root: self.root.clone(),
                 clone: clone.clone(),
                 repo: repo.clone(),
+                #[cfg(test)]
+                remote: self.remote.clone(),
             },
             _ => GitPush {
                 root: self.root.clone(),
                 clone: PathBuf::new(),
                 repo: repo.clone(),
+                #[cfg(test)]
+                remote: self.remote.clone(),
             },
         };
         let token = |push: bool| self.token_for(&repo, &request.item, &request.repo, push);

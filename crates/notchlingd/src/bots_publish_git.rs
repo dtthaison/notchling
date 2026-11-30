@@ -29,6 +29,8 @@ pub struct GitPush {
     pub root: PathBuf,
     pub clone: PathBuf,
     pub repo: Repo,
+    #[cfg(test)]
+    pub remote: Option<String>,
 }
 
 pub struct Scratch {
@@ -383,9 +385,17 @@ impl Push for Scratch {
 }
 
 impl GitPush {
+    fn scratch(&self, format: &str) -> Result<Scratch, Failure> {
+        #[cfg(test)]
+        if let Some(remote) = &self.remote {
+            return Scratch::at(&self.root, remote.clone(), "file", format);
+        }
+        Scratch::new(&self.root, &self.repo, format)
+    }
+
     pub fn base_of(&self, sha: &str, base_branch: &str) -> Result<String, Failure> {
         let format = if sha.len() == 64 { "sha256" } else { "sha1" };
-        let scratch = Scratch::new(&self.root, &self.repo, format)?;
+        let scratch = self.scratch(format)?;
         scratch.with_objects(&self.clone)?;
         scratch.fork_point(base_branch, sha)
     }
@@ -403,7 +413,7 @@ impl Push for GitPush {
         } else {
             "sha1"
         };
-        let scratch = Scratch::new(&self.root, &self.repo, format)?;
+        let scratch = self.scratch(format)?;
         if self.clone.canonicalize().ok().as_deref() != Some(self.clone.as_path()) {
             return Err(objects_bad());
         }
