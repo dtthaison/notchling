@@ -24,6 +24,7 @@ base64 = "0.22"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "1.15.1", features = ["std"] }
 ring = "0.17.14"
+zeroize = "1"
 p12 = "0.6.3"
 # The OS's root certificates, for the one HTTPS GET the bridge makes (Cloudflare Access's keys).
 rustls-native-certs = "0.8.5"

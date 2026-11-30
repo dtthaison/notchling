@@ -1,0 +1,9 @@
+bots-publish-proof = ## Proof
+bots-publish-summary = ## Writer summary
+bots-publish-issue = Review this proposal
+bots-publish-error = The publisher could not finish this action.
+bots-publish-identity = Notchling publisher
+bots-publish-probe-title = Notchling publisher probe
+bots-publish-probe-file = Publisher probe.
+bots-publish-probe-comment = The publisher probe started.
+bots-publish-probe-updated = The publisher probe updated this comment.
