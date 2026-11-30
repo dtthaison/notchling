@@ -124,6 +124,38 @@ fn the_exact_sha_is_pushed_to_the_agent_branch_only() {
 }
 
 #[test]
+fn a_probe_commit_adds_one_file_under_changes_and_is_the_same_each_time() {
+    let w = world("b.txt");
+    let source = format!("file://{}", w.dir.path().join("clone.git").display());
+    let make = || {
+        let scratch = Scratch::at(w.dir.path(), source.clone(), "file", "sha1").expect("scratch");
+        let base = scratch.fetch_base("main").expect("base");
+        assert_eq!(base, w.head);
+        let sha = scratch.probe_commit(&base, 7).expect("commit");
+        let files = scratch
+            .local(&["ls-tree", "-r", "--name-only", &sha])
+            .expect("tree");
+        let parent = scratch
+            .local_sha(&["rev-parse", &format!("{sha}^")])
+            .expect("parent");
+        (sha, String::from_utf8(files).expect("utf8"), parent, base)
+    };
+    let (sha, files, parent, base) = make();
+    assert_eq!(parent, base);
+    assert_eq!(files, "a.txt\nb.txt\nchanges/probe-7.txt\n");
+    assert_eq!(make().0, sha);
+    let scratch = Scratch::at(w.dir.path(), source.clone(), "file", "sha1").expect("scratch");
+    assert_eq!(
+        scratch.probe_commit("nothex", 7),
+        Err(Failure::Refused("bad_publish_target"))
+    );
+    assert_eq!(
+        scratch.probe_commit(&base, 0),
+        Err(Failure::Refused("bad_publish_target"))
+    );
+}
+
+#[test]
 fn a_moved_remote_branch_is_refused_and_left_alone() {
     let w = world("b.txt");
     let other = git(&w.dir.path().join("src"), &["rev-parse", "HEAD~1"]);

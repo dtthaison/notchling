@@ -1,14 +1,16 @@
 use crate::bots_build_ports::{
-    BuildFailure, Publish, PublishAction, PublishRequest, PublishResult,
+    BuildFailure, BuildItem, Publish, PublishAction, PublishRequest, PublishResult,
 };
-use crate::bots_publish_git::GitPush;
+use crate::bots_publish_git::{GitPush, Scratch};
+use crate::bots_publish_probe::ProbePort;
 use crate::switches::SwitchFlag;
 use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
+use notchling_engine::bots::machine::{Detail, State};
 use notchling_engine::bots::publish::{Action, Failure, Head, Publisher};
 use notchling_engine::bots::publish_ledger::{Query, Scope};
 use notchling_engine::bots::publish_text::word;
 use notchling_engine::bots::BotStore;
-use notchling_engine::github::write::AppClient;
+use notchling_engine::github::write::{AppClient, Token};
 use notchling_engine::github::Repo;
 use notchling_local_api::ApiError;
 use serde_json::Value;
@@ -20,6 +22,13 @@ use zeroize::Zeroizing;
 pub const KEY_NAME: &str = "github-notchling-agents-app-key";
 const BASE_BRANCH: &str = "main";
 const PUSH_TOKEN_LIFE: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbePush {
+    pub branch: String,
+    pub base: String,
+    pub sha: String,
+}
 
 pub trait Keys: Send + Sync {
     fn jwt(
@@ -155,6 +164,91 @@ impl RealPublish {
             .ok_or(Failure::Refused("no_draft_pr"))
     }
 
+    fn token_for(
+        &self,
+        repo: &Repo,
+        item: &BuildItem,
+        repo_text: &str,
+        push: bool,
+    ) -> Result<Arc<Token>, Failure> {
+        let keep = if push {
+            PUSH_TOKEN_LIFE
+        } else {
+            Duration::ZERO
+        };
+        let action = if push { "push" } else { "write" };
+        self.app.token::<Failure>(
+            repo,
+            keep,
+            || self.keys.jwt(&item.project, &item.item, repo_text, action),
+            || self.gate(),
+        )
+    }
+
+    fn probe_push_run(
+        &self,
+        item: &BuildItem,
+        repo_text: &str,
+        issue: u64,
+        ordinal: u32,
+    ) -> Result<ProbePush, Failure> {
+        self.gate()?;
+        let repo = Repo::parse(repo_text).map_err(|_| Failure::Refused("bad_publish_target"))?;
+        let scratch = Scratch::new(&self.root, &repo, "sha1")?;
+        let base = scratch.fetch_base(BASE_BRANCH)?;
+        let branch = format!("agent/{issue}-probe");
+        let done = self
+            .store
+            .publishes(Query {
+                organization: Some(&item.organization),
+                item: Some(&item.item),
+                project: None,
+                limit: 200,
+                before: None,
+            })
+            .map_err(|_| Failure::Failed("publish_ledger"))?
+            .into_iter()
+            .find(|r| r.action == "push" && r.state == "done")
+            .and_then(|r| r.sha);
+        let sha = match done {
+            Some(sha) => sha,
+            None => scratch.probe_commit(&base, issue)?,
+        };
+        let state = slug(&State::Building.as_text());
+        let step = slug(Detail::Writing.as_str());
+        let scope = Scope {
+            organization: &item.organization,
+            project: &item.project,
+            item: &item.item,
+            state: &state,
+            attempt: 1,
+            step: &step,
+            index: Some(ordinal),
+            run: item.run.as_deref(),
+        };
+        let token = |push: bool| self.token_for(&repo, item, repo_text, push);
+        let publisher = Publisher {
+            store: &self.store,
+            app: &self.app,
+            repo: &repo,
+            git: &scratch,
+            token: &token,
+            gate: &|| self.gate(),
+            holds_vault_value: &|_| Ok(false),
+            now: &|| (self.now)(),
+        };
+        publisher.run(
+            scope,
+            Action::Push(Head {
+                issue,
+                branch: &branch,
+                base: &base,
+                sha: &sha,
+            }),
+        )?;
+        Ok(ProbePush { branch, base, sha })
+    }
+
     fn run(&self, request: PublishRequest) -> Result<PublishResult, Failure> {
         let repo =
             Repo::parse(&request.repo).map_err(|_| Failure::Refused("bad_publish_target"))?;
@@ -182,28 +276,7 @@ impl RealPublish {
                 repo: repo.clone(),
             },
         };
-        let name = |action: &str| action.to_string();
-        let token = |push: bool| {
-            let keep = if push {
-                PUSH_TOKEN_LIFE
-            } else {
-                Duration::ZERO
-            };
-            let action = name(if push { "push" } else { "write" });
-            self.app.token::<Failure>(
-                &repo,
-                keep,
-                || {
-                    self.keys.jwt(
-                        &request.item.project,
-                        &request.item.item,
-                        &request.repo,
-                        &action,
-                    )
-                },
-                || self.gate(),
-            )
-        };
+        let token = |push: bool| self.token_for(&repo, &request.item, &request.repo, push);
         let publisher = Publisher {
             store: &self.store,
             app: &self.app,
@@ -280,6 +353,24 @@ fn done(row: notchling_engine::bots::publish_ledger::Row) -> Result<PublishResul
         number: row.number,
         url: row.url,
     })
+}
+
+impl ProbePort for RealPublish {
+    fn probe_push(
+        &self,
+        item: &BuildItem,
+        repo_text: &str,
+        issue: u64,
+        ordinal: u32,
+    ) -> Result<ProbePush, BuildFailure> {
+        let _one = self.busy.try_lock().map_err(|_| BuildFailure {
+            reason: "publisher_busy",
+        })?;
+        self.probe_push_run(item, repo_text, issue, ordinal)
+            .map_err(|failure| BuildFailure {
+                reason: failure.reason(),
+            })
+    }
 }
 
 impl Publish for RealPublish {

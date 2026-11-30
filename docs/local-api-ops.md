@@ -1920,7 +1920,7 @@ The reserved ops below return `unavailable` with reason `not_built`. With the `b
 | Op | Tier | Args | Planned reply |
 | --- | --- | --- | --- |
 | `bots.publishes` | agent, read | `{item?, project?, limit?, before?}` | `{rows: [{key, item, action, target, state, sha?, number?, url?, at, error?}], next}`, at most 200 |
-| `bots.publish.probe` | app | `{issue, live?}` | Lists actions unless `live` is set |
+| `bots.publish.probe` | app | `{issue, live?, project?}` | Without `live`: `{live: false, issue, project, repo, actions, acted: false}`. With `live`: `{live: true, issue, project, repo, results: [{action, ok, number?, url?, reason?}], ok}`; a second run acts on nothing |
 | `bots.checks` | agent, read | `{item, sha?, limit?}` | Rows with `kind, node, state, ms, summary, outputs` |
 | `bots.checks.probe` | app | `{node}` | Runner self-test result |
 | `bots.marks` | agent, read | `{}` | `{marks: [{node, kind, atOnce, tools}]}` |

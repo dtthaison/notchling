@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::bots_bind::LiveRuns;
+use crate::bots_build_ports::Publish;
 use crate::bots_ports::ProjectStop;
 use crate::consent_ops::ConsentOps;
 use crate::inbox_ops::InboxOps;
@@ -30,6 +31,7 @@ pub struct BotsOps {
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
     pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
+    pub(crate) publisher: OnceLock<Arc<dyn Publish>>,
 }
 
 pub(crate) fn bad(text: &str) -> ApiError {
@@ -127,6 +129,7 @@ impl BotsOps {
             outputs: OnceLock::new(),
             live: OnceLock::new(),
             processes: OnceLock::new(),
+            publisher: OnceLock::new(),
         });
         let handler = WorkApply::handler(&ops);
         for kind in [
@@ -143,6 +146,10 @@ impl BotsOps {
 
     pub fn bind_inbox(&self, inbox: Arc<InboxOps>) {
         let _ = self.inbox.set(inbox);
+    }
+
+    pub fn bind_publisher(&self, publisher: Arc<dyn Publish>) {
+        let _ = self.publisher.set(publisher);
     }
 
     pub fn bind_room(&self, room: Arc<dyn Room>) {

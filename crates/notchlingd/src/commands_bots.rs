@@ -103,8 +103,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot publishes",
-        "notchling bot publishes [--item <id>] [--json] [--socket <path>]",
-        "List publishing records for your organization. Unavailable until the Builder is implemented.",
+        "notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]",
+        "List what the publisher did on GitHub for your organization, newest first.",
         &[read("bots.publishes")],
         "none",
         true,
@@ -113,8 +113,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot probe publish",
-        "notchling bot probe publish --issue <n> [--live] [--json] [--socket <path>]",
-        "Probe publishing on a test issue. Unavailable until the Builder is implemented.",
+        "notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]",
+        "Try every publishing action on a test issue. Without --live it lists them and acts on nothing.",
         &[with_switch(app("bots.publish.probe"), "bots")],
         "none",
         true,

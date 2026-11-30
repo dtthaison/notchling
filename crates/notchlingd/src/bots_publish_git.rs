@@ -197,6 +197,56 @@ impl Scratch {
         self.local_sha(&["hash-object", "-w", "--no-filters", "probe-file"])
     }
 
+    fn indexed(&self, index: &Path, args: &[&str]) -> Result<Vec<u8>, Failure> {
+        let mut command = self.command(args, None);
+        command.env("GIT_INDEX_FILE", index);
+        run(command, LOCAL_TIMEOUT)
+    }
+
+    pub fn probe_commit(&self, base: &str, issue: u64) -> Result<String, Failure> {
+        if !valid_sha(base) || issue == 0 {
+            return Err(Failure::Refused("bad_publish_target"));
+        }
+        let blob = self.probe_file(&format!("Notchling publish probe for issue {issue}.\n"))?;
+        let index = self.space.path().join("probe-index");
+        self.indexed(&index, &["read-tree", base])?;
+        let entry = format!("100644,{blob},changes/probe-{issue}.txt");
+        self.indexed(&index, &["update-index", "--add", "--cacheinfo", &entry])?;
+        let written = self.indexed(&index, &["write-tree"])?;
+        let tree = std::str::from_utf8(&written)
+            .map_err(|_| failed())?
+            .trim_end();
+        if !valid_sha(tree) {
+            return Err(failed());
+        }
+        let mut command = self.command(
+            &["commit-tree", tree, "-p", base, "-m", "Publish probe"],
+            None,
+        );
+        for (key, value) in [
+            ("GIT_AUTHOR_NAME", "notchling-agents[bot]"),
+            ("GIT_COMMITTER_NAME", "notchling-agents[bot]"),
+            (
+                "GIT_AUTHOR_EMAIL",
+                "notchling-agents[bot]@users.noreply.github.com",
+            ),
+            (
+                "GIT_COMMITTER_EMAIL",
+                "notchling-agents[bot]@users.noreply.github.com",
+            ),
+            ("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z"),
+            ("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z"),
+        ] {
+            command.env(key, value);
+        }
+        let made = run(command, LOCAL_TIMEOUT)?;
+        let sha = std::str::from_utf8(&made).map_err(|_| failed())?.trim_end();
+        if !valid_sha(sha) {
+            return Err(failed());
+        }
+        Ok(sha.into())
+    }
+
     pub fn fetch_base(&self, base: &str) -> Result<String, Failure> {
         if !valid_base(base) {
             return Err(Failure::Refused("bad_publish_target"));
