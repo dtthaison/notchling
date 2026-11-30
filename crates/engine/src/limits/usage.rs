@@ -79,12 +79,23 @@ fn display_name(scope: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+const RAW_TEXT_MAX: usize = 48;
+
+fn plain(text: &str) -> Option<String> {
+    let ok = !text.is_empty()
+        && text.chars().count() <= RAW_TEXT_MAX
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-' | '.' | '(' | ')'));
+    ok.then(|| text.to_owned())
+}
+
 fn raw_keys(json: &Value) -> Vec<RawKey> {
     let mut keys: Vec<_> = json.as_object().into_iter().flatten().collect();
     keys.sort_unstable_by_key(|(a, _)| *a);
     let mut raw: Vec<_> = keys
         .into_iter()
-        .filter(|(_, w)| w.is_null() || w.get("utilization").is_some())
+        .filter(|(key, w)| (w.is_null() || w.get("utilization").is_some()) && plain(key).is_some())
         .map(|(key, w)| RawKey::Window {
             key: key.clone(),
             percent: w.get("utilization").and_then(Value::as_f64),
@@ -92,11 +103,17 @@ fn raw_keys(json: &Value) -> Vec<RawKey> {
         })
         .collect();
     if let Some(limits) = json.get("limits").and_then(Value::as_array) {
-        raw.extend(limits.iter().enumerate().map(|(i, limit)| RawKey::Limit {
-            key: format!("limits[{i}]"),
-            kind: limit.get("kind").and_then(Value::as_str).map(str::to_owned),
-            model: limit.get("scope").and_then(|s| display_name(s, "model")),
-            percent: limit.get("percent").and_then(Value::as_f64),
+        raw.extend(limits.iter().enumerate().map(|(i, limit)| {
+            RawKey::Limit {
+                key: format!("limits[{i}]"),
+                kind: limit.get("kind").and_then(Value::as_str).and_then(plain),
+                model: limit
+                    .get("scope")
+                    .and_then(|s| display_name(s, "model"))
+                    .as_deref()
+                    .and_then(plain),
+                percent: limit.get("percent").and_then(Value::as_f64),
+            }
         }));
     }
     raw

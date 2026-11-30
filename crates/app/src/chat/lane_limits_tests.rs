@@ -157,7 +157,11 @@ fn the_in_use_ring_falls_back_to_the_watchers_numbers_without_a_report() {
     assert_eq!(l.limits[0].percent, 64.0);
     assert_eq!(l.limits[1].kind, Kind::Week);
     assert_eq!(l.plan.as_deref(), Some("Max"));
-    assert_eq!(l.fetched, None);
+    assert_eq!(
+        l.fetched,
+        Some(1_800_000_001.0),
+        "an old watcher reading can fade"
+    );
 }
 
 #[test]

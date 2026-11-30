@@ -190,3 +190,24 @@ fn weekly_keys_without_a_reading_are_skipped_and_a_scoped_limit_merges_by_name()
     assert_eq!(usage.models[0].name, "Fable");
     assert_eq!(usage.models[0].window.percent, 55.0);
 }
+
+#[test]
+fn raw_keys_drop_text_that_is_not_a_plain_name() {
+    let long = "x".repeat(80);
+    let json = json!({
+        "seven_day_fable": {"utilization": 20.0},
+        "sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789abcdef": {"utilization": 1.0},
+        "limits": [
+            {"kind": "weekly", "percent": 5.0, "scope": {"model": {"display_name": "Fable"}}},
+            {"kind": "Bearer abc/def+ghi=", "percent": 6.0, "scope": {"model": {"display_name": long}}}
+        ]
+    });
+    let raw = parse_usage(&json, 1.0).raw;
+    let text = serde_json::to_string(&raw).unwrap();
+    assert!(text.contains("seven_day_fable"), "{text}");
+    assert!(text.contains("Fable"), "{text}");
+    assert!(!text.contains("sk-ant"), "{text}");
+    assert!(!text.contains("Bearer"), "{text}");
+    assert!(!text.contains(&long), "{text}");
+    assert_eq!(raw.len(), 3, "{text}");
+}

@@ -63,7 +63,7 @@ pub fn active_limits(s: &Snapshot) -> Option<LaneLimits> {
                 .limits
                 .claude_for(Some(id))
                 .filter(|p| !p.windows.is_empty())?;
-            (claude_limits(&watched.windows), None)
+            (claude_limits(&watched.windows), watched.checked)
         };
     let plan = s
         .claude

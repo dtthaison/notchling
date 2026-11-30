@@ -350,6 +350,7 @@ impl ReadsOps {
                 let mut value = ready_value(&ready);
                 if raw {
                     value["raw"] = json!(seen.usage.as_ref().map_or(&[][..], |u| u.raw.as_slice()));
+                    value["rawFetched"] = json!(seen.usage.as_ref().map(|u| u.fetched));
                 }
                 value
             },
