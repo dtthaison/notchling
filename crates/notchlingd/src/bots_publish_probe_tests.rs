@@ -137,7 +137,7 @@ fn a_live_run_does_every_action_once_and_a_second_run_does_nothing_more() {
     assert!(r.write.comments()[0]["body"]
         .as_str()
         .expect("body")
-        .contains("edited"));
+        .starts_with(word("bots-publish-probe-updated")));
     assert_eq!(r.write.issues().len(), 2);
     let acts = r.write.acts().len();
     let second = r
@@ -160,6 +160,36 @@ fn a_live_run_does_every_action_once_and_a_second_run_does_nothing_more() {
         .expect("rows");
     assert_eq!(rows.len(), ACTIONS.len() - 1);
     assert!(rows.iter().all(|row| row.state == "done"));
+}
+
+#[test]
+fn the_probe_publishes_localized_titles_bodies_and_comments() {
+    use notchling_engine::bots::publish_text::word;
+
+    let r = rig(Ok(target()));
+    r.write.fail_next("PATCH", "/issues/comments/", 500);
+    let first = r.probe.call(&json!({"issue": 9, "live": true})).unwrap();
+    assert_eq!(first["ok"], false);
+    assert!(r.write.comments()[0]["body"]
+        .as_str()
+        .unwrap()
+        .starts_with(word("bots-publish-probe-comment")));
+
+    let second = r.probe.call(&json!({"issue": 9, "live": true})).unwrap();
+    assert_eq!(second["ok"], true, "{second}");
+    assert!(r.write.comments()[0]["body"]
+        .as_str()
+        .unwrap()
+        .starts_with(word("bots-publish-probe-updated")));
+    let issues = r.write.issues();
+    let child = issues.iter().find(|row| row["number"] != 9).unwrap();
+    let title = word("bots-publish-probe-title");
+    assert_eq!(child["title"], title);
+    assert!(child["body"]
+        .as_str()
+        .unwrap()
+        .starts_with(word("bots-publish-probe-file")));
+    assert_eq!(r.write.pulls()[0]["title"], title);
 }
 
 #[test]

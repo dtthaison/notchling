@@ -2,10 +2,11 @@ use crate::bridge::net::crypto::{hex, random_bytes};
 use crate::control::{LaunchOutput, Launcher};
 use crate::github::Repo;
 use crate::organizations::PERSONAL_ID;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 const MAIN: &str = "refs/remotes/origin/main";
@@ -13,6 +14,8 @@ const FETCH_MAIN: &str = "+refs/heads/main:refs/remotes/origin/main";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(10);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(45);
 pub(super) const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
+static CLONE_LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+    LazyLock::new(Mutex::default);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorktreeError {
@@ -66,6 +69,12 @@ impl Worktrees {
             launcher: &*self.launcher,
             protocol,
         };
+        let clone_lock = {
+            let mut locks = CLONE_LOCKS.lock().map_err(|_| WorktreeError::Clone)?;
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            locks.entry(clone.clone()).or_default().clone()
+        };
+        let clone_guard = clone_lock.lock().map_err(|_| WorktreeError::Clone)?;
         git.ensure_clone(&org, &clone, &url)?;
         let existing = checkout_git_dir(&root, &clone)?;
         let base = if let Some(admin) = &existing {
@@ -91,6 +100,7 @@ impl Worktrees {
                 }
             }
         };
+        drop(clone_guard);
         let tree = Worktree { clone, root, base };
         if !record(&tree) {
             return Err(WorktreeError::Checkout);

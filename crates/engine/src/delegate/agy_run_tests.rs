@@ -917,6 +917,59 @@ fn confine_folder(name: &str) -> PathBuf {
 }
 
 #[test]
+fn agy_confined_writer_asks_before_editing_in_default_mode() {
+    for initial_mode in ["default", "accept-edits"] {
+        let dir = crate::delegate::test_support::scratch("confined-mode");
+        let path = dir.join("AGENTS.md");
+        let ask = asking_with("edit", json!({"rawInput": {"Path": path}}), json!("q"));
+        let responder = agent(Arc::new(move |h, m| {
+            let settings = set_options(h);
+            let mode = settings
+                .iter()
+                .rev()
+                .find(|(id, _)| id == "mode")
+                .map_or(initial_mode, |(_, value)| value.as_str());
+            if mode == "default" {
+                ask(h, m);
+            } else {
+                std::fs::write(&path, "edited").unwrap();
+                plain_text_turn()(h, m);
+            }
+        }));
+        let mut rig = rig_with(Arc::new(move |m, h| {
+            if m["method"] == "session/load" {
+                let mut config = config();
+                config[2]["currentValue"] = json!(initial_mode);
+                answer(
+                    h,
+                    m,
+                    json!({"sessionId": "sess-1", "configOptions": config}),
+                );
+            } else {
+                responder(m, h);
+            }
+        }));
+        rig.deps.confine = true;
+        let mut options = rig.options(Tool::Agy, "x");
+        options.write = true;
+        options.folder = dir.to_string_lossy().into_owned();
+        if initial_mode != "default" {
+            options.session = Some("sess-1".into());
+        }
+        let (outcome, _) = run_it(&rig, &options);
+        let edited = dir.join("AGENTS.md").exists();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(outcome.error, None, "{outcome:?}");
+        assert!(!edited, "{initial_mode}");
+        let handle = rig.agy.spawned().remove(0);
+        assert_eq!(
+            replies_to(&handle, &json!("q"))[0]["result"]["outcome"]["optionId"],
+            "deny"
+        );
+    }
+}
+
+#[test]
 fn agy_confined_edit_inside_the_folder_is_allowed() {
     let dir = confine_folder("inside");
     let path = dir.join("src/a.rs");

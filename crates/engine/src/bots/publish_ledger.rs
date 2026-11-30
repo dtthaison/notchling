@@ -167,4 +167,28 @@ impl BotStore {
         )?;
         Ok(())
     }
+
+    pub fn reconcile_filed_issues(
+        &self,
+        project: Option<&str>,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        self.lock().execute(
+            "WITH filed AS (
+                SELECT w.id, min(p.number) AS number
+                FROM work_items w
+                JOIN bot_projects repo ON repo.project=w.project
+                JOIN bot_publishes p ON p.item=w.id AND p.project=w.project
+                    AND p.organization=w.organization AND p.target=lower(repo.repo)
+                WHERE w.state='waiting_for_you:issue' AND w.issue IS NULL
+                    AND (?1 IS NULL OR w.project=?1)
+                    AND p.action='issue' AND p.state='done' AND p.number>0
+                GROUP BY w.id HAVING count(DISTINCT p.number)=1
+             )
+             UPDATE work_items AS w SET issue=filed.number, origin='proposal', updated_ms=?2, rev=rev+1
+             FROM filed WHERE w.id=filed.id",
+            params![project, now],
+        )?;
+        Ok(())
+    }
 }
