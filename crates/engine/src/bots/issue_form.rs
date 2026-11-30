@@ -30,21 +30,12 @@ pub fn marker(item: &str) -> String {
     format!("<!-- notchling:item={item} -->")
 }
 
-pub fn new_issue_url(
-    repo: &str,
-    item: &str,
-    kind: &str,
-    title: &str,
-    why: Option<&str>,
-    paths: &[String],
-) -> Option<String> {
-    if !repo_ok(repo) || !item.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return None;
-    }
+pub fn issue_title(title: &str) -> Option<String> {
     let title = scrub(title, TITLE_CHARS, None);
-    if title.is_empty() {
-        return None;
-    }
+    (!title.is_empty()).then_some(title)
+}
+
+pub fn issue_body(kind: &str, why: Option<&str>, paths: &[String]) -> String {
     let mut body = String::new();
     if let Some(why) = why {
         body.push_str(&scrub(why, WHY_CHARS, None));
@@ -62,6 +53,22 @@ pub fn new_issue_url(
     if matches!(kind, "bug" | "feature" | "docs" | "chore") {
         body.push_str(&format!("Kind: {kind}\n\n"));
     }
+    body
+}
+
+pub fn new_issue_url(
+    repo: &str,
+    item: &str,
+    kind: &str,
+    title: &str,
+    why: Option<&str>,
+    paths: &[String],
+) -> Option<String> {
+    if !repo_ok(repo) || !item.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let title = issue_title(title)?;
+    let mut body = issue_body(kind, why, paths);
     body.push_str(&marker(item));
     Some(format!(
         "https://github.com/{repo}/issues/new?title={}&body={}",

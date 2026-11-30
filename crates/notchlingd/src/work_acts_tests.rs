@@ -439,3 +439,101 @@ fn work_cards_carry_the_item_title_and_a_priority_card_the_priority_now() {
         .get("title")
         .is_none());
 }
+
+mod filing {
+    use super::*;
+    use crate::bots_publish::RealPublish;
+    use crate::bots_publish_probe::tests::FakeKeys;
+    use crate::switches::SwitchFlag;
+    use notchling_engine::bots::review_state::ProjectRepo;
+    use notchling_engine::github::write::{AppClient, WriteTransport};
+    use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT, FAKE_TOKEN};
+    use std::sync::Arc;
+
+    fn mapped(r: &Rig) {
+        r.store
+            .set_project_repo(&ProjectRepo {
+                project: "p".into(),
+                repo: "owner/name".into(),
+                root: "/tmp/none".into(),
+                trusted: vec![],
+            })
+            .unwrap();
+    }
+
+    fn bound(r: &Rig) -> Arc<FakeWrite> {
+        let write = Arc::new(FakeWrite::new("owner/name"));
+        let transport: Arc<dyn WriteTransport> = write.clone();
+        r.ops.bind_publisher(Arc::new(RealPublish::new(
+            r.store.clone(),
+            AppClient::new(transport),
+            Arc::new(FakeKeys),
+            [
+                r.switch.clone(),
+                SwitchFlag::in_memory("vault", "The vault is off.", true),
+            ],
+            std::env::temp_dir(),
+            Arc::new(|| 1_800_000_000_000),
+        )));
+        write
+    }
+
+    #[test]
+    fn approve_files_one_issue_with_the_marker_and_attaches_it() {
+        let r = rig("filing-one", true);
+        r.install("maintainer", "p");
+        mapped(&r);
+        let write = bound(&r);
+        let id = proposed(&r, "k");
+        let done = r.app(ops::WORK_APPROVE, json!({"id": id})).unwrap();
+        assert_eq!(done["state"], "waiting_for_you:issue");
+        assert_eq!(done["form"], Value::Null);
+        let number = done["filed"]["number"].as_u64().unwrap();
+        let issues = write.issues();
+        assert_eq!(issues.len(), 1);
+        assert!(issues[0]["body"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("<!-- notchling:item={id} -->")));
+        let item = r.store.get_item(&id).unwrap().unwrap();
+        assert_eq!(item.issue, Some(number as i64));
+        assert_eq!(item.origin, "proposal");
+        let item = r.store.get_item(&id).unwrap().unwrap();
+        let again = r.ops.file_issue(&item).unwrap();
+        assert_eq!(again.0, number);
+        assert_eq!(write.issues().len(), 1);
+        for secret in [FAKE_TOKEN, FAKE_JWT] {
+            assert!(!done.to_string().contains(secret));
+        }
+    }
+
+    #[test]
+    fn without_a_publisher_approve_gives_the_form_url_and_says_why() {
+        let r = rig("filing-none", true);
+        r.install("maintainer", "p");
+        mapped(&r);
+        let id = proposed(&r, "k");
+        let done = r.app(ops::WORK_APPROVE, json!({"id": id})).unwrap();
+        assert_eq!(done["state"], "waiting_for_you:issue");
+        assert_eq!(done["filed"]["error"], "no_publisher");
+        let form = done["form"].as_str().unwrap();
+        assert!(form.starts_with("https://github.com/owner/name/issues/new?"));
+        assert!(form.contains("notchling%3Aitem%3D"));
+    }
+
+    #[test]
+    fn a_publisher_that_refuses_leaves_the_approval_and_the_form_url() {
+        let r = rig("filing-refused", true);
+        r.install("maintainer", "p");
+        mapped(&r);
+        let write = bound(&r);
+        write.reject_token();
+        let id = proposed(&r, "k");
+        let done = r.app(ops::WORK_APPROVE, json!({"id": id})).unwrap();
+        assert_eq!(done["state"], "waiting_for_you:issue");
+        assert!(done["filed"]["error"].is_string());
+        assert!(done["form"].is_string());
+        assert!(write.issues().is_empty());
+        assert_eq!(r.store.get_item(&id).unwrap().unwrap().issue, None);
+    }
+}
