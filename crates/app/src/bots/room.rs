@@ -1,6 +1,7 @@
 use notchling_locale as t;
 use serde_json::{json, Value};
 
+use super::build::{parked_reason, row_step, step_of, step_word, wait_note, Progress, Proof};
 use super::items::{actions_for, plan_waiting_of, shown_of, tasks_of, text, RowAction, Shown};
 use super::model::{parked_line, reset_of, ParkedRow};
 use super::reviews::{invisible, plain};
@@ -108,6 +109,9 @@ pub struct Room {
     pub project: String,
     pub shown: Shown,
     pub parked_reason: Option<&'static str>,
+    pub wait_note: Option<&'static str>,
+    pub progress: Option<Progress>,
+    pub proof: Option<Proof>,
     pub resets_ms: Option<i64>,
     pub since_ms: Option<i64>,
     pub held: bool,
@@ -122,6 +126,7 @@ pub struct Room {
     pub outputs: Vec<OutputRow>,
     pub children: Vec<ChildRow>,
     pub has_more: bool,
+    pub step: Option<notchling_engine::bots::machine::Detail>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,7 +174,21 @@ fn state_word(text: &str) -> String {
 
 pub fn event_line(event: &Value) -> String {
     let kind = text(event, "kind").unwrap_or_default();
-    let line = match (kind.as_str(), text(event, "from"), text(event, "to")) {
+    let step = (kind == "step")
+        .then(|| text(event, "detail").as_deref().and_then(step_of))
+        .flatten();
+    let line = match step {
+        Some(step) => t::bots::room_event_step(step_word(step)),
+        None => other_line(event, &kind),
+    };
+    match text(event, "by") {
+        Some(by) => t::bots::room_by(&line, &who_word(&by)),
+        None => line,
+    }
+}
+
+fn other_line(event: &Value, kind: &str) -> String {
+    match (kind, text(event, "from"), text(event, "to")) {
         (_, Some(from), Some(to)) => t::bots::room_moved(&state_word(&from), &state_word(&to)),
         (_, None, Some(to)) => t::bots::room_moved_to(&state_word(&to)),
         ("noted" | "steered", _, _) => t::bots::room_event_note().to_owned(),
@@ -182,11 +201,7 @@ pub fn event_line(event: &Value) -> String {
             };
             t::bots::room_event_card(&card)
         }
-        _ => t::bots::room_event_other(&plain(&kind, 32)),
-    };
-    match text(event, "by") {
-        Some(by) => t::bots::room_by(&line, &who_word(&by)),
-        None => line,
+        _ => t::bots::room_event_other(&plain(kind, 32)),
     }
 }
 
@@ -307,21 +322,35 @@ impl Room {
         timeline.sort_by_key(|e| (e.at_ms, e.n));
         let mut notes: Vec<NoteRow> = array(reply, "notes").filter_map(note_row).collect();
         notes.sort_by_key(|n| n.n);
+        let progress = reply
+            .get("progress")
+            .and_then(|p| Progress::from_reply(p, Some(&detail)));
+        let step = progress
+            .as_ref()
+            .and_then(|p| p.step)
+            .or_else(|| row_step(Some(&detail)));
         let parked_reason = (shown == Shown::Parked).then(|| match detail.as_str() {
-            "limit" => t::bots::room_parked_limit(),
             "by_you" => t::bots::room_parked_you(),
-            _ => t::bots::room_parked_other(),
+            other => parked_reason(step_of(other)).unwrap_or_else(t::bots::room_parked_other),
         });
+        let resets_ms = if shown == Shown::Parked {
+            progress
+                .as_ref()
+                .and_then(|p| p.parked_until_ms)
+                .or_else(|| reset_of(reply))
+        } else {
+            None
+        };
         Some(Room {
             title: plain(&text(reply, "title").unwrap_or_default(), TITLE_CHARS),
             agent_title: shown == Shown::Proposed || origin == "agent",
             project: plain(&text(reply, "project").unwrap_or_default(), 48),
             parked_reason,
-            resets_ms: if shown == Shown::Parked {
-                reset_of(reply)
-            } else {
-                None
-            },
+            wait_note: (shown == Shown::WaitingForYou)
+                .then(|| wait_note(step))
+                .flatten(),
+            proof: None,
+            resets_ms,
             since_ms: reply.get("since").and_then(Value::as_i64),
             held: reply.get("held").and_then(Value::as_bool) == Some(true),
             plan_waiting: plan_waiting_of(reply),
@@ -345,9 +374,31 @@ impl Room {
                 .unwrap_or_default(),
             children: array(reply, "children").filter_map(child_row).collect(),
             has_more: reply.get("hasMore").and_then(Value::as_bool) == Some(true),
+            step,
+            progress,
             shown,
             id,
         })
+    }
+
+    pub fn with_proof(mut self, proof: Option<&Value>) -> Room {
+        self.proof = proof.and_then(Proof::from_reply);
+        self
+    }
+
+    pub fn pr_url(&self) -> Option<&str> {
+        self.progress.as_ref()?.pr.as_ref()?.url.as_deref()
+    }
+
+    pub fn progress_facts(&self) -> Vec<String> {
+        self.progress
+            .as_ref()
+            .map(Progress::facts)
+            .unwrap_or_default()
+    }
+
+    pub fn shows_progress(&self) -> bool {
+        self.progress.as_ref().is_some_and(Progress::shows) || self.step.is_some()
     }
 
     pub fn actions(&self) -> Vec<RowAction> {
@@ -397,6 +448,13 @@ pub fn room_request(id: &str, limit: usize) -> Request {
     Request {
         op: ops::WORK_GET,
         args: json!({"id": id, "events": true, "limit": limit}),
+    }
+}
+
+pub fn proof_request(id: &str) -> Request {
+    Request {
+        op: ops::WORK_PROOF,
+        args: json!({"id": id}),
     }
 }
 

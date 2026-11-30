@@ -27,6 +27,7 @@ use notchling_local_api::{ops, Client, ClientKind, ConnectOptions, SOCKET_NAME};
 
 use super::admin_feed::{failure_text, DaemonAdminSecrets};
 use super::cluster_feed::{DaemonTokens, NOT_RUNNING};
+use super::marks::{DaemonMarks, FixedMarks, Marks, MarksFeed};
 use super::model::{Parts, VaultList, VaultStamp};
 use super::versions_feed::{fixed_mac, DaemonVersions, FixedVersions, MacVersions};
 use crate::chat::data::DataRoot;
@@ -99,6 +100,16 @@ impl Setup {
             Arc::new(FixedVersions(Ok(fixed_mac())))
         } else {
             Arc::new(DaemonVersions {
+                socket: self.data_dir.join(SOCKET_NAME),
+            })
+        }
+    }
+
+    pub fn marks(&self) -> Arc<dyn MarksFeed> {
+        if self.fixture {
+            Arc::new(FixedMarks(Ok(Marks::default())))
+        } else {
+            Arc::new(DaemonMarks {
                 socket: self.data_dir.join(SOCKET_NAME),
             })
         }
@@ -212,6 +223,7 @@ impl Setup {
             clock: Arc::new(now_secs),
             off: (!self.live).then_some(OFF),
             versions: self.versions(),
+            marks: self.marks(),
             cluster,
         }
     }

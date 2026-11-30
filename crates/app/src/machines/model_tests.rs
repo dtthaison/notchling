@@ -181,6 +181,7 @@ pub(super) fn world_with_secrets(
         versions: Arc::new(super::versions_feed::FixedVersions(Err(
             super::versions_feed::MacVersionsError::NotRunning,
         ))),
+        marks: Arc::new(super::marks::FixedMarks(Ok(super::marks::Marks::default()))),
         cluster: Arc::new(NoCluster),
     };
     World {

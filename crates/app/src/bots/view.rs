@@ -728,7 +728,8 @@ impl Render for BotsView {
 pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
     use super::renders::{board, shown, NOW_MS};
     let Some(which) = shown(name) else {
-        return super::renders_work::build(name, cx);
+        return super::renders_work::build(name, cx)
+            .or_else(|| super::renders_build::build(name, cx));
     };
     Some(
         cx.new(|_| BotsView::fixed(board(which), NOW_MS, which.quiet_open()))

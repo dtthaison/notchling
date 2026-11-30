@@ -3,6 +3,7 @@ pub mod banners;
 pub mod build;
 #[cfg(target_os = "macos")]
 mod change;
+pub mod consent_build;
 pub mod consent_card;
 pub mod consent_family;
 mod consent_lines;

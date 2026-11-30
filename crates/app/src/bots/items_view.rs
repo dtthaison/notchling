@@ -144,6 +144,13 @@ impl BotsView {
         if let Some(bot) = &row.bot {
             facts = facts.child(label(bot, TypeRole::Meta, Ink::TextMuted, a));
         }
+        if let (Some(step), Some(word)) = (row.step, row.step_line()) {
+            let ink = match super::build::step_ink(step) {
+                Ink::Needs => Ink::Needs,
+                _ => Ink::TextMuted,
+            };
+            facts = facts.child(label(word, TypeRole::Meta, ink, a));
+        }
         if let Some(tasks) = row.tasks_line() {
             facts = facts.child(label(&tasks, TypeRole::Meta, Ink::TextMuted, a));
         }

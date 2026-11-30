@@ -434,7 +434,13 @@ pub fn capped(text: &str) -> String {
     out
 }
 
-pub fn bots_lines(view: &Value) -> Vec<String> {
+pub fn bots_lines(view: &Value, now_ms: i64) -> Vec<String> {
+    if let Some(change) = view
+        .get("change")
+        .filter(|c| super::consent_build::is_build(c))
+    {
+        return super::consent_build::lines(change, now_ms);
+    }
     let Some(args) = view
         .get("change")
         .and_then(|c| c.get("apply"))
