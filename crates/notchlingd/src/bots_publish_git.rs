@@ -47,7 +47,12 @@ fn objects(clone: &Path) -> Result<PathBuf, Failure> {
     {
         return Err(objects_bad());
     }
-    for name in ["alternates", "http-alternates", "commit-graph", "commit-graphs"] {
+    for name in [
+        "alternates",
+        "http-alternates",
+        "commit-graph",
+        "commit-graphs",
+    ] {
         match fs::symlink_metadata(info.join(name)) {
             Ok(_) if matches!(name, "alternates" | "http-alternates") => return Err(objects_bad()),
             Ok(m) if m.is_symlink() => return Err(objects_bad()),
@@ -72,14 +77,42 @@ fn objects(clone: &Path) -> Result<PathBuf, Failure> {
 
 impl Scratch {
     pub fn new(root: &Path, repo: &Repo, format: &str) -> Result<Self, Failure> {
-        Self::at(root, format!("https://github.com/{repo}.git"), "https", format)
+        Self::at(
+            root,
+            format!("https://github.com/{repo}.git"),
+            "https",
+            format,
+        )
     }
 
-    fn at(root: &Path, remote: String, protocol: &'static str, format: &str) -> Result<Self, Failure> {
-        let space = tempfile::Builder::new().prefix("publish-").tempdir_in(root).map_err(|_| failed())?;
+    fn at(
+        root: &Path,
+        remote: String,
+        protocol: &'static str,
+        format: &str,
+    ) -> Result<Self, Failure> {
+        let space = tempfile::Builder::new()
+            .prefix("publish-")
+            .tempdir_in(root)
+            .map_err(|_| failed())?;
         let git = space.path().join("bare.git");
-        let scratch = Self { space, git, remote, protocol };
-        scratch.run(&["init", "--bare", "--quiet", "--template=", &format!("--object-format={format}")], None, LOCAL_TIMEOUT)?;
+        let scratch = Self {
+            space,
+            git,
+            remote,
+            protocol,
+        };
+        scratch.run(
+            &[
+                "init",
+                "--bare",
+                "--quiet",
+                "--template=",
+                &format!("--object-format={format}"),
+            ],
+            None,
+            LOCAL_TIMEOUT,
+        )?;
         Ok(scratch)
     }
 
@@ -95,25 +128,51 @@ impl Scratch {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_ALLOW_PROTOCOL", self.protocol)
             .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-            .process_group(0).current_dir(self.space.path())
-            .arg("--git-dir").arg(&self.git)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .current_dir(self.space.path())
+            .arg("--git-dir")
+            .arg(&self.git)
             .args([
-                "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-                "-c", "core.commitGraph=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
-                "-c", "http.followRedirects=false", "-c", "credential.helper=",
-                "-c", "push.default=nothing", "-c", "push.followTags=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.commitGraph=false",
+                "-c",
+                "gc.auto=0",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "http.followRedirects=false",
+                "-c",
+                "credential.helper=",
+                "-c",
+                "push.default=nothing",
+                "-c",
+                "push.followTags=false",
             ]);
         if let Some(token) = token {
             cmd.env("GIT_CONFIG_COUNT", "1")
                 .env("GIT_CONFIG_KEY_0", "http.https://github.com/.extraHeader")
-                .env("GIT_CONFIG_VALUE_0", format!("Authorization: Basic {}", token.basic().as_str()));
+                .env(
+                    "GIT_CONFIG_VALUE_0",
+                    format!("Authorization: Basic {}", token.basic().as_str()),
+                );
         }
         cmd.args(args);
         cmd
     }
 
-    fn run(&self, args: &[&str], token: Option<&Token>, deadline: Duration) -> Result<Vec<u8>, Failure> {
+    fn run(
+        &self,
+        args: &[&str],
+        token: Option<&Token>,
+        deadline: Duration,
+    ) -> Result<Vec<u8>, Failure> {
         run(self.command(args, token), deadline)
     }
 
@@ -123,8 +182,12 @@ impl Scratch {
 
     pub fn local_sha(&self, args: &[&str]) -> Result<String, Failure> {
         let value = self.local(args)?;
-        let sha = std::str::from_utf8(&value).map_err(|_| failed())?.trim_end();
-        if !valid_sha(sha) { return Err(failed()); }
+        let sha = std::str::from_utf8(&value)
+            .map_err(|_| failed())?
+            .trim_end();
+        if !valid_sha(sha) {
+            return Err(failed());
+        }
         Ok(sha.into())
     }
 
@@ -138,8 +201,18 @@ impl Scratch {
         if !valid_base(base) {
             return Err(Failure::Refused("bad_publish_target"));
         }
-        self.run(&["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-            &self.remote, &format!("refs/heads/{base}:refs/heads/probe-base")], None, GIT_TIMEOUT)?;
+        self.run(
+            &[
+                "fetch",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--no-write-fetch-head",
+                &self.remote,
+                &format!("refs/heads/{base}:refs/heads/probe-base"),
+            ],
+            None,
+            GIT_TIMEOUT,
+        )?;
         self.local_sha(&["rev-parse", "--verify", "refs/heads/probe-base^{commit}"])
     }
 
@@ -153,13 +226,23 @@ impl Scratch {
 
     fn with_objects(&self, clone: &Path) -> Result<(), Failure> {
         let path = objects(clone)?;
-        let path = path.to_str().filter(|p| !p.contains(['\r', '\n'])).ok_or_else(objects_bad)?;
-        fs::write(self.git.join("objects/info/alternates"), format!("{path}\n")).map_err(|_| failed())
+        let path = path
+            .to_str()
+            .filter(|p| !p.contains(['\r', '\n']))
+            .ok_or_else(objects_bad)?;
+        fs::write(
+            self.git.join("objects/info/alternates"),
+            format!("{path}\n"),
+        )
+        .map_err(|_| failed())
     }
 
     fn inspect(&self, head: &Head<'_>) -> Result<(), Failure> {
-        if !valid_branch(head.branch, head.issue) || !valid_sha(head.base) || !valid_sha(head.sha)
-            || head.base.len() != head.sha.len() || head.base == head.sha
+        if !valid_branch(head.branch, head.issue)
+            || !valid_sha(head.base)
+            || !valid_sha(head.sha)
+            || head.base.len() != head.sha.len()
+            || head.base == head.sha
         {
             return Err(Failure::Refused("bad_publish_target"));
         }
@@ -171,8 +254,20 @@ impl Scratch {
         self.local(&["merge-base", "--is-ancestor", head.base, head.sha])
             .map_err(|_| Failure::Refused("unchecked_base"))?;
         let range = format!("{}..{}", head.base, head.sha);
-        let paths = self.local(&["log", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv",
-            "--no-renames", "--name-only", "-m", "-z", &range, "--", ":(icase).github"])?;
+        let paths = self.local(&[
+            "log",
+            "--format=",
+            "--no-show-signature",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--name-only",
+            "-m",
+            "-z",
+            &range,
+            "--",
+            ":(icase).github",
+        ])?;
         if !paths.is_empty() {
             return Err(Failure::Refused("protected_path"));
         }
@@ -180,12 +275,19 @@ impl Scratch {
     }
 
     fn remote_sha(&self, reference: &str, token: &Token) -> Result<Option<String>, Failure> {
-        let value = self.run(&["ls-remote", "--refs", &self.remote, reference], Some(token), LOCAL_TIMEOUT)?;
+        let value = self.run(
+            &["ls-remote", "--refs", &self.remote, reference],
+            Some(token),
+            LOCAL_TIMEOUT,
+        )?;
         if value.is_empty() {
             return Ok(None);
         }
         let s = std::str::from_utf8(&value).map_err(|_| failed())?;
-        let (sha, found) = s.strip_suffix('\n').and_then(|s| s.split_once('\t')).ok_or_else(failed)?;
+        let (sha, found) = s
+            .strip_suffix('\n')
+            .and_then(|s| s.split_once('\t'))
+            .ok_or_else(failed)?;
         if !valid_sha(sha) || found != reference {
             return Err(failed());
         }
@@ -194,7 +296,12 @@ impl Scratch {
 }
 
 impl Push for Scratch {
-    fn push(&self, head: &Head<'_>, token: &Token, gate: &dyn Fn() -> Result<(), Failure>) -> Result<(), Failure> {
+    fn push(
+        &self,
+        head: &Head<'_>,
+        token: &Token,
+        gate: &dyn Fn() -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
         self.inspect(head)?;
         let reference = format!("refs/heads/{}", head.branch);
         gate()?;
@@ -206,7 +313,14 @@ impl Push for Scratch {
         gate()?;
         let lease = format!("--force-with-lease={reference}:");
         let spec = format!("{}:{reference}", head.sha);
-        if self.run(&["push", "--no-verify", &lease, &self.remote, &spec], Some(token), GIT_TIMEOUT).is_ok() {
+        if self
+            .run(
+                &["push", "--no-verify", &lease, &self.remote, &spec],
+                Some(token),
+                GIT_TIMEOUT,
+            )
+            .is_ok()
+        {
             return Ok(());
         }
         gate()?;
@@ -228,8 +342,17 @@ impl GitPush {
 }
 
 impl Push for GitPush {
-    fn push(&self, head: &Head<'_>, token: &Token, gate: &dyn Fn() -> Result<(), Failure>) -> Result<(), Failure> {
-        let format = if head.sha.len() == 64 { "sha256" } else { "sha1" };
+    fn push(
+        &self,
+        head: &Head<'_>,
+        token: &Token,
+        gate: &dyn Fn() -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        let format = if head.sha.len() == 64 {
+            "sha256"
+        } else {
+            "sha1"
+        };
         let scratch = Scratch::new(&self.root, &self.repo, format)?;
         if self.clone.canonicalize().ok().as_deref() != Some(self.clone.as_path()) {
             return Err(objects_bad());
@@ -245,16 +368,22 @@ fn run(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Failure> {
     drop(command);
     let mut stdout = child.stdout.take().ok_or_else(failed)?.take(OUTPUT_MAX + 1);
     let (send, recv) = mpsc::sync_channel(1);
-    if std::thread::Builder::new().name("publisher-git-output".into()).spawn(move || {
-        let mut bytes = Vec::new();
-        let result = stdout.read_to_end(&mut bytes).map(|_| bytes);
-        let _ = send.send(result);
-    }).is_err() {
+    if std::thread::Builder::new()
+        .name("publisher-git-output".into())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            let result = stdout.read_to_end(&mut bytes).map(|_| bytes);
+            let _ = send.send(result);
+        })
+        .is_err()
+    {
         kill(&mut child);
         return Err(failed());
     }
     let status = loop {
-        if let Ok(Some(status)) = child.try_wait() { break status; }
+        if let Ok(Some(status)) = child.try_wait() {
+            break status;
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             kill(&mut child);
@@ -262,15 +391,21 @@ fn run(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Failure> {
         }
         std::thread::park_timeout(left.min(Duration::from_millis(20)));
     };
-    let bytes = recv.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .map_err(|_| failed())?.map_err(|_| failed())?;
-    if !status.success() || bytes.len() as u64 > OUTPUT_MAX { return Err(failed()); }
+    let bytes = recv
+        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .map_err(|_| failed())?
+        .map_err(|_| failed())?;
+    if !status.success() || bytes.len() as u64 > OUTPUT_MAX {
+        return Err(failed());
+    }
     Ok(bytes)
 }
 
 fn kill(child: &mut std::process::Child) {
     if let Ok(pid) = i32::try_from(child.id()) {
-        unsafe { libc::kill(-pid, libc::SIGKILL); }
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
     }
     let deadline = Instant::now() + Duration::from_secs(1);
     while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {

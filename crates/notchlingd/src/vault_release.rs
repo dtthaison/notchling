@@ -186,7 +186,7 @@ impl VaultOps {
         who: &ReleaseFor,
         name: &str,
         still: &Still<'_>,
-    ) -> Result<(String, zeroize::Zeroizing<String>), ApiError> {
+    ) -> Result<zeroize::Zeroizing<String>, ApiError> {
         if !self.switch.is_on() {
             self.off_hook().run();
             return Err(self.switch.refusal());
@@ -204,10 +204,7 @@ impl VaultOps {
                     if !self.note_used(&trail, SecretResult::Given, true) {
                         return Err(failed("The use could not be recorded.".to_string()));
                     }
-                    Ok((
-                    value.username.clone(),
-                    zeroize::Zeroizing::new(std::mem::take(&mut value.secret)),
-                    ))
+                    Ok(zeroize::Zeroizing::new(std::mem::take(&mut value.secret)))
                 }
                 None => Err(failed("The key has no value saved.".to_string())),
             },

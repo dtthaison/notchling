@@ -55,9 +55,18 @@ pub struct Query<'a> {
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     Ok(Row {
-        key: r.get(0)?, item: r.get(1)?, action: r.get(2)?, target: r.get(3)?,
-        state: r.get(4)?, sha: r.get(5)?, number: r.get::<_, Option<i64>>(6)?.and_then(|n| u64::try_from(n).ok()), url: r.get(7)?,
-        at: r.get(8)?, error: r.get(9)?,
+        key: r.get(0)?,
+        item: r.get(1)?,
+        action: r.get(2)?,
+        target: r.get(3)?,
+        state: r.get(4)?,
+        sha: r.get(5)?,
+        number: r
+            .get::<_, Option<i64>>(6)?
+            .and_then(|n| u64::try_from(n).ok()),
+        url: r.get(7)?,
+        at: r.get(8)?,
+        error: r.get(9)?,
     })
 }
 
@@ -79,13 +88,27 @@ impl BotStore {
     }
 
     pub(super) fn publish_finish(
-        &self, row: &Row, now: i64, state: &str, result: &ResultRef, error: Option<&str>,
+        &self,
+        row: &Row,
+        now: i64,
+        state: &str,
+        result: &ResultRef,
+        error: Option<&str>,
     ) -> Result<Row, StoreError> {
         let db = self.lock();
         Ok(db.query_row(
-            &format!("UPDATE bot_publishes SET state=?2, number=?3, url=?4, error=?5, done_ms=?6
-                      WHERE key=?1 RETURNING {FIELDS}"),
-            params![row.key, state, result.number.map(|n| n as i64), result.url, error, now],
+            &format!(
+                "UPDATE bot_publishes SET state=?2, number=?3, url=?4, error=?5, done_ms=?6
+                      WHERE key=?1 RETURNING {FIELDS}"
+            ),
+            params![
+                row.key,
+                state,
+                result.number.map(|n| n as i64),
+                result.url,
+                error,
+                now
+            ],
             read,
         )?)
     }
@@ -99,24 +122,40 @@ impl BotStore {
              ORDER BY created_ms DESC, key DESC LIMIT ?6"
         ))?;
         let (at, key) = q.before.unzip();
-        let rows = stmt.query_map(params![q.organization, q.item, q.project, at, key, q.limit.clamp(1, 201)], read)?;
+        let rows = stmt.query_map(
+            params![
+                q.organization,
+                q.item,
+                q.project,
+                at,
+                key,
+                q.limit.clamp(1, 201)
+            ],
+            read,
+        )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn filed_issue(
-        &self, organization: &str, project: &str, repo: &crate::github::Repo,
-        number: u64, item: Option<&str>,
+        &self,
+        organization: &str,
+        project: &str,
+        repo: &crate::github::Repo,
+        number: u64,
+        item: Option<&str>,
     ) -> Result<Option<String>, StoreError> {
         let db = self.lock();
         let repo = repo.full().to_ascii_lowercase();
-        Ok(db.query_row(
-            "SELECT item FROM bot_publishes WHERE organization=?1 AND project=?2 AND number=?3
+        Ok(db
+            .query_row(
+                "SELECT item FROM bot_publishes WHERE organization=?1 AND project=?2 AND number=?3
              AND state='done' AND ((action='issue' AND target=?4)
              OR (action='child' AND instr(target,?4||'#')=1))
              AND (?5 IS NULL OR item=?5) ORDER BY created_ms, key LIMIT 1",
-            params![organization, project, number as i64, repo, item],
-            |r| r.get(0),
-        ).optional()?)
+                params![organization, project, number as i64, repo, item],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     pub fn attach_filed_issue(&self, item: &str, number: u64, now: i64) -> Result<(), StoreError> {

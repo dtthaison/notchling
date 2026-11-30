@@ -12,7 +12,8 @@ impl Dir {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let path = std::env::temp_dir().join(format!("nl-jwt-{tag}-{}-{nanos}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("nl-jwt-{tag}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&path).expect("dir");
         Dir(path)
     }
@@ -25,22 +26,50 @@ impl Drop for Dir {
 }
 
 fn openssl(dir: &Dir, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("openssl").args(args).current_dir(&dir.0).output().ok()?;
+    let out = Command::new("openssl")
+        .args(args)
+        .current_dir(&dir.0)
+        .output()
+        .ok()?;
     out.status.success().then_some(out.stdout)
 }
 
 fn pkcs8(dir: &Dir) -> Option<String> {
-    let pem = openssl(dir, &["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"])?;
-    String::from_utf8(pem).ok().filter(|p| p.starts_with("-----BEGIN PRIVATE KEY-----"))
+    let pem = openssl(
+        dir,
+        &[
+            "genpkey",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            "rsa_keygen_bits:2048",
+        ],
+    )?;
+    String::from_utf8(pem)
+        .ok()
+        .filter(|p| p.starts_with("-----BEGIN PRIVATE KEY-----"))
 }
 
 fn public_der(dir: &Dir, pem: &str) -> Vec<u8> {
     std::fs::write(dir.0.join("key.pem"), pem).expect("write");
-    openssl(dir, &["rsa", "-in", "key.pem", "-RSAPublicKey_out", "-outform", "DER"]).expect("public key")
+    openssl(
+        dir,
+        &[
+            "rsa",
+            "-in",
+            "key.pem",
+            "-RSAPublicKey_out",
+            "-outform",
+            "DER",
+        ],
+    )
+    .expect("public key")
 }
 
 fn part(jwt: &str, index: usize) -> Vec<u8> {
-    URL_SAFE_NO_PAD.decode(jwt.split('.').nth(index).expect("part")).expect("base64url")
+    URL_SAFE_NO_PAD
+        .decode(jwt.split('.').nth(index).expect("part"))
+        .expect("base64url")
 }
 
 #[test]
@@ -66,7 +95,9 @@ fn a_traditional_rsa_key_signs_too() {
     let dir = Dir::new("rsa");
     let Some(pem) = pkcs8(&dir) else { return };
     std::fs::write(dir.0.join("k8.pem"), &pem).expect("write");
-    let Some(old) = openssl(&dir, &["rsa", "-in", "k8.pem", "-traditional"]) else { return };
+    let Some(old) = openssl(&dir, &["rsa", "-in", "k8.pem", "-traditional"]) else {
+        return;
+    };
     let old = String::from_utf8(old).expect("utf8");
     if !old.starts_with("-----BEGIN RSA PRIVATE KEY-----") {
         return;

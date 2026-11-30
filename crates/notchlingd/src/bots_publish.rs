@@ -22,16 +22,25 @@ const BASE_BRANCH: &str = "main";
 const PUSH_TOKEN_LIFE: Duration = Duration::from_secs(10 * 60);
 
 pub trait Keys: Send + Sync {
-    fn jwt(&self, item: &str, repo: &str, action: &str) -> Result<Zeroizing<String>, Failure>;
+    fn jwt(
+        &self,
+        project: &str,
+        item: &str,
+        repo: &str,
+        action: &str,
+    ) -> Result<Zeroizing<String>, Failure>;
 }
+
+pub type AppIds = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct VaultKeys {
     vault: Arc<VaultOps>,
+    app_ids: AppIds,
 }
 
 impl VaultKeys {
-    pub fn new(vault: Arc<VaultOps>) -> VaultKeys {
-        VaultKeys { vault }
+    pub fn new(vault: Arc<VaultOps>, app_ids: AppIds) -> VaultKeys {
+        VaultKeys { vault, app_ids }
     }
 }
 
@@ -52,14 +61,21 @@ fn key_failure(error: &ApiError) -> Failure {
 }
 
 impl Keys for VaultKeys {
-    fn jwt(&self, item: &str, repo: &str, action: &str) -> Result<Zeroizing<String>, Failure> {
+    fn jwt(
+        &self,
+        project: &str,
+        item: &str,
+        repo: &str,
+        action: &str,
+    ) -> Result<Zeroizing<String>, Failure> {
+        let id = (self.app_ids)(project).ok_or(Failure::Refused("no_app_id"))?;
         let who = ReleaseFor {
             node_name: word("bots-publish-identity").to_string(),
             job: item.to_string(),
             command: format!("publish {action}"),
             folder: repo.to_string(),
         };
-        let (id, key) = self
+        let key = self
             .vault
             .release_key(&who, KEY_NAME, &|| Ok(()))
             .map_err(|e| key_failure(&e))?;
@@ -140,7 +156,8 @@ impl RealPublish {
     }
 
     fn run(&self, request: PublishRequest) -> Result<PublishResult, Failure> {
-        let repo = Repo::parse(&request.repo).map_err(|_| Failure::Refused("bad_publish_target"))?;
+        let repo =
+            Repo::parse(&request.repo).map_err(|_| Failure::Refused("bad_publish_target"))?;
         let state = slug(&request.state.as_text());
         let step = slug(request.step.as_str());
         let scope = Scope {
@@ -167,12 +184,23 @@ impl RealPublish {
         };
         let name = |action: &str| action.to_string();
         let token = |push: bool| {
-            let keep = if push { PUSH_TOKEN_LIFE } else { Duration::ZERO };
+            let keep = if push {
+                PUSH_TOKEN_LIFE
+            } else {
+                Duration::ZERO
+            };
             let action = name(if push { "push" } else { "write" });
             self.app.token::<Failure>(
                 &repo,
                 keep,
-                || self.keys.jwt(&request.item.item, &request.repo, &action),
+                || {
+                    self.keys.jwt(
+                        &request.item.project,
+                        &request.item.item,
+                        &request.repo,
+                        &action,
+                    )
+                },
                 || self.gate(),
             )
         };
@@ -209,7 +237,13 @@ impl RealPublish {
             },
             PublishAction::Ready { number } => {
                 let sha = self.pull_head(&request, *number)?;
-                return done(publisher.run(scope, Action::Ready { pull: *number, sha: &sha })?);
+                return done(publisher.run(
+                    scope,
+                    Action::Ready {
+                        pull: *number,
+                        sha: &sha,
+                    },
+                )?);
             }
             PublishAction::Issue { title, body } => Action::Issue { title, body },
             PublishAction::Child {
@@ -240,9 +274,7 @@ impl RealPublish {
     }
 }
 
-fn done(
-    row: notchling_engine::bots::publish_ledger::Row,
-) -> Result<PublishResult, Failure> {
+fn done(row: notchling_engine::bots::publish_ledger::Row) -> Result<PublishResult, Failure> {
     Ok(PublishResult {
         sha: row.sha,
         number: row.number,
@@ -252,12 +284,12 @@ fn done(
 
 impl Publish for RealPublish {
     fn publish(&self, request: PublishRequest) -> Result<PublishResult, BuildFailure> {
-        let _one = self
-            .busy
-            .try_lock()
-            .map_err(|_| BuildFailure { reason: "publisher_busy" })?;
-        self.run(request)
-            .map_err(|failure| BuildFailure { reason: failure.reason() })
+        let _one = self.busy.try_lock().map_err(|_| BuildFailure {
+            reason: "publisher_busy",
+        })?;
+        self.run(request).map_err(|failure| BuildFailure {
+            reason: failure.reason(),
+        })
     }
 }
 

@@ -8,24 +8,34 @@ const ZWJ: &str = "\u{200d}";
 const WORDS: &str = include_str!("../../../../locales/en/mac/bots-publish.ftl");
 
 pub fn word(key: &str) -> &str {
-    WORDS.lines().filter_map(|line| line.split_once(" = "))
-        .find_map(|(name, text)| (name == key).then_some(text)).unwrap_or_default()
+    WORDS
+        .lines()
+        .filter_map(|line| line.split_once(" = "))
+        .find_map(|(name, text)| (name == key).then_some(text))
+        .unwrap_or_default()
 }
 
 static MENTION: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"@([A-Za-z0-9_])").ok());
-static CLOSE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(
+static CLOSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
     r"(?i)\b(closes?|closed|fix(?:es|ed)?|resolves?|resolved)([\s:*_\[(]*(?:(?:[a-z\d_.-]+/[a-z\d_.-]+)?#\d+|https?://github\.com/[a-z\d_.-]+/[a-z\d_.-]+/(?:issues|pull)/\d+))"
-).ok());
-static SECRET: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(
+).ok()
+});
+static SECRET: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
     r"(?i)PRIVATE\s+KEY|(?:gh[pousr]_|github_pat_|sk-ant-|xox[baprs]-)[a-z0-9_-]{8,}|\beyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+"
-).ok());
+).ok()
+});
 
 pub fn plain_id(text: &str) -> bool {
     (1..=128).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 pub fn valid_sha(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    matches!(text.len(), 40 | 64)
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 pub fn valid_branch(branch: &str, issue: u64) -> bool {
@@ -34,23 +44,35 @@ pub fn valid_branch(branch: &str, issue: u64) -> bool {
     }
     let prefix = format!("agent/{issue}-");
     branch.strip_prefix(&prefix).is_some_and(|slug| {
-        (1..=60).contains(&slug.len()) && slug.split('-').all(|part| {
-            !part.is_empty() && part.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        })
+        (1..=60).contains(&slug.len())
+            && slug.split('-').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
     })
 }
 
 pub fn valid_base(base: &str) -> bool {
-    (1..=100).contains(&base.len()) && !base.contains("..") && !base.ends_with('.')
+    (1..=100).contains(&base.len())
+        && !base.contains("..")
+        && !base.ends_with('.')
         && base.split('/').all(|part| {
-            !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock")
-                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            !part.is_empty()
+                && !part.starts_with('.')
+                && !part.ends_with(".lock")
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         })
 }
 
 fn model_ok(model: &str) -> bool {
     (1..=64).contains(&model.len())
-        && model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
 }
 
 pub fn check_text(text: &str) -> Result<(), Failure> {
@@ -73,41 +95,73 @@ pub fn supplied(text: &str) -> Result<String, Failure> {
 
 pub fn title(text: &str) -> Result<String, Failure> {
     let text = text.trim();
-    if text.is_empty() || text.chars().count() > 256 || text.chars().any(|c| matches!(
-        c.general_category(),
-        GeneralCategory::Control | GeneralCategory::Format |
-        GeneralCategory::LineSeparator | GeneralCategory::ParagraphSeparator
-    )) {
+    if text.is_empty()
+        || text.chars().count() > 256
+        || text.chars().any(|c| {
+            matches!(
+                c.general_category(),
+                GeneralCategory::Control
+                    | GeneralCategory::Format
+                    | GeneralCategory::LineSeparator
+                    | GeneralCategory::ParagraphSeparator
+            )
+        })
+    {
         return Err(Failure::Refused("bad_title"));
     }
     supplied(text)
 }
 
 fn neutralize(text: &str) -> String {
-    let Some(mentions) = MENTION.as_ref() else { return String::new() };
-    let Some(closing) = CLOSE.as_ref() else { return String::new() };
+    let Some(mentions) = MENTION.as_ref() else {
+        return String::new();
+    };
+    let Some(closing) = CLOSE.as_ref() else {
+        return String::new();
+    };
     let text = mentions.replace_all(text, concat!("@", "\u{200d}", "${1}"));
-    closing.replace_all(&text, |m: &Captures<'_>| {
-        let keyword = &m[1];
-        format!("{}{ZWJ}{}{}", &keyword[..1], &keyword[1..], &m[2])
-    }).into_owned()
+    closing
+        .replace_all(&text, |m: &Captures<'_>| {
+            let keyword = &m[1];
+            format!("{}{ZWJ}{}{}", &keyword[..1], &keyword[1..], &m[2])
+        })
+        .into_owned()
 }
 
 pub fn draft_body(proof: &ProofV1, summary: Option<&str>) -> Result<String, Failure> {
-    if !plain_id(&proof.item) || proof.issue == 0 || !valid_sha(&proof.base) || !valid_sha(&proof.head)
-        || !model_ok(&proof.writer.model) {
+    if !plain_id(&proof.item)
+        || proof.issue == 0
+        || !valid_sha(&proof.base)
+        || !valid_sha(&proof.head)
+        || !model_ok(&proof.writer.model)
+    {
         return Err(Failure::Refused("bad_proof"));
     }
     let value = serde_json::to_string_pretty(proof).map_err(|_| Failure::Refused("bad_proof"))?;
-    let mut body = format!("{}\n\n\x60\x60\x60json\n{}\n\x60\x60\x60", word("bots-publish-proof"), supplied(&value)?.replace('`', "\\u0060"));
+    let mut body = format!(
+        "{}\n\n\x60\x60\x60json\n{}\n\x60\x60\x60",
+        word("bots-publish-proof"),
+        supplied(&value)?.replace('`', "\\u0060")
+    );
     if let Some(summary) = summary {
         let text = supplied(summary)?;
-        let text: String = text.chars().take(2000)
+        let text: String = text
+            .chars()
+            .take(2000)
             .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
             .collect();
-        body.push_str(&format!("\n\n{}\n\n\x60\x60\x60text\n{}\n\x60\x60\x60", word("bots-publish-summary"), text.replace('`', "ˋ")));
+        body.push_str(&format!(
+            "\n\n{}\n\n\x60\x60\x60text\n{}\n\x60\x60\x60",
+            word("bots-publish-summary"),
+            text.replace('`', "ˋ")
+        ));
     }
-    body.push_str(&format!("\n\n{}\n\nRefs #{}\nAgent-Model: {}\n", marker(&proof.item), proof.issue, proof.writer.model));
+    body.push_str(&format!(
+        "\n\n{}\n\nRefs #{}\nAgent-Model: {}\n",
+        marker(&proof.item),
+        proof.issue,
+        proof.writer.model
+    ));
     check_text(&body)?;
     Ok(body)
 }

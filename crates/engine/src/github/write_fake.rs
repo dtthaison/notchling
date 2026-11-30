@@ -36,7 +36,10 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn reply(status: u16, body: Value) -> Result<WriteResponse, Error> {
-    Ok(WriteResponse { status, body: body.to_string().into_bytes() })
+    Ok(WriteResponse {
+        status,
+        body: body.to_string().into_bytes(),
+    })
 }
 
 fn number(path: &str, prefix: &str) -> Option<u64> {
@@ -45,13 +48,24 @@ fn number(path: &str, prefix: &str) -> Option<u64> {
 
 fn proof_head(body: &str) -> String {
     body.find(HEAD_KEY)
-        .map(|at| body[at + HEAD_KEY.len()..].chars().take_while(|c| *c != '"').collect())
+        .map(|at| {
+            body[at + HEAD_KEY.len()..]
+                .chars()
+                .take_while(|c| *c != '"')
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 impl FakeWrite {
     pub fn new(repo: &str) -> Self {
-        Self { repo: repo.into(), state: Mutex::new(State { next: 100, ..State::default() }) }
+        Self {
+            repo: repo.into(),
+            state: Mutex::new(State {
+                next: 100,
+                ..State::default()
+            }),
+        }
     }
 
     pub fn calls(&self) -> Vec<(String, String)> {
@@ -59,7 +73,8 @@ impl FakeWrite {
     }
 
     pub fn acts(&self) -> Vec<(String, String)> {
-        self.calls().into_iter()
+        self.calls()
+            .into_iter()
             .filter(|(m, p)| m != "GET" && !p.ends_with("/access_tokens"))
             .collect()
     }
@@ -69,7 +84,9 @@ impl FakeWrite {
     }
 
     pub fn fail_next(&self, method: &str, contains: &str, status: u16) {
-        lock(&self.state).fail.push((method.into(), contains.into(), status));
+        lock(&self.state)
+            .fail
+            .push((method.into(), contains.into(), status));
     }
 
     pub fn reject_token(&self) {
@@ -89,11 +106,20 @@ impl FakeWrite {
     }
 
     pub fn labels(&self, issue: u64) -> Vec<String> {
-        lock(&self.state).labels.iter().filter(|(n, _)| *n == issue).map(|(_, l)| l.clone()).collect()
+        lock(&self.state)
+            .labels
+            .iter()
+            .filter(|(n, _)| *n == issue)
+            .map(|(_, l)| l.clone())
+            .collect()
     }
 
     pub fn parent(&self, child: u64) -> Option<u64> {
-        lock(&self.state).parents.iter().find(|(c, _)| *c == child).map(|(_, p)| *p)
+        lock(&self.state)
+            .parents
+            .iter()
+            .find(|(c, _)| *c == child)
+            .map(|(_, p)| *p)
     }
 
     pub fn add_issue(&self, number: u64, body: &str, login: &str) {
@@ -112,18 +138,34 @@ impl FakeWrite {
 
     pub fn seen_anywhere(&self, text: &str) -> bool {
         let state = lock(&self.state);
-        state.calls.iter().any(|(m, p)| m.contains(text) || p.contains(text))
-            || state.pulls.iter().chain(&state.issues).chain(&state.comments)
+        state
+            .calls
+            .iter()
+            .any(|(m, p)| m.contains(text) || p.contains(text))
+            || state
+                .pulls
+                .iter()
+                .chain(&state.issues)
+                .chain(&state.comments)
                 .any(|v| v.to_string().contains(text))
     }
 }
 
 impl WriteTransport for FakeWrite {
-    fn send(&self, method: &'static str, path: &str, body: Option<&Value>, bearer: &str)
-        -> Result<WriteResponse, Error> {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error> {
         let mut state = lock(&self.state);
         state.calls.push((method.into(), path.into()));
-        if let Some(at) = state.fail.iter().position(|(m, p, _)| m == method && path.contains(p.as_str())) {
+        if let Some(at) = state
+            .fail
+            .iter()
+            .position(|(m, p, _)| m == method && path.contains(p.as_str()))
+        {
             let (_, _, status) = state.fail.remove(at);
             return reply(status, json!({"message": "fail"}));
         }
@@ -137,7 +179,11 @@ impl WriteTransport for FakeWrite {
         if !app_call && (state.reject_token || bearer != FAKE_TOKEN) {
             return reply(401, json!({}));
         }
-        let page = query.split('&').find_map(|q| q.strip_prefix("page=")).and_then(|p| p.parse::<usize>().ok()).unwrap_or(1);
+        let page = query
+            .split('&')
+            .find_map(|q| q.strip_prefix("page="))
+            .and_then(|p| p.parse::<usize>().ok())
+            .unwrap_or(1);
         let paged = |rows: Vec<Value>| -> Value {
             Value::Array(rows.into_iter().skip((page - 1) * 100).take(100).collect())
         };
@@ -145,13 +191,24 @@ impl WriteTransport for FakeWrite {
             ("GET", "/installation") => reply(200, json!({"id": 42})),
             ("POST", _) if route == "/app/installations/42/access_tokens" => {
                 state.mints += 1;
-                reply(201, json!({"token": FAKE_TOKEN, "expires_at": iso8601(((system_clock() + 3600) * 1000) as i64)}))
+                reply(
+                    201,
+                    json!({"token": FAKE_TOKEN, "expires_at": iso8601(((system_clock() + 3600) * 1000) as i64)}),
+                )
             }
             ("GET", "") => reply(200, json!({"default_branch": "main"})),
             ("GET", "/pulls") => {
-                let head = query.split('&').find_map(|q| q.strip_prefix("head=")).unwrap_or("");
+                let head = query
+                    .split('&')
+                    .find_map(|q| q.strip_prefix("head="))
+                    .unwrap_or("");
                 let branch = head.rsplit("%3A").next().unwrap_or("").replace("%2F", "/");
-                let rows = state.pulls.iter().filter(|p| p["head"]["ref"] == branch.as_str()).cloned().collect();
+                let rows = state
+                    .pulls
+                    .iter()
+                    .filter(|p| p["head"]["ref"] == branch.as_str())
+                    .cloned()
+                    .collect();
                 reply(200, paged(rows))
             }
             ("POST", "/pulls") => {
@@ -175,13 +232,18 @@ impl WriteTransport for FakeWrite {
                 }
             }
             ("POST", "/graphql") => {
-                let id = body.map(|b| b["variables"]["id"].clone()).unwrap_or_default();
+                let id = body
+                    .map(|b| b["variables"]["id"].clone())
+                    .unwrap_or_default();
                 for pull in &mut state.pulls {
                     if pull["node_id"] == id {
                         pull["draft"] = json!(false);
                     }
                 }
-                reply(200, json!({"data": {"markPullRequestReadyForReview": {"pullRequest": {"id": id, "isDraft": false}}}}))
+                reply(
+                    200,
+                    json!({"data": {"markPullRequestReadyForReview": {"pullRequest": {"id": id, "isDraft": false}}}}),
+                )
             }
             ("GET", "/issues") => {
                 let rows = state.issues.clone();
@@ -198,27 +260,46 @@ impl WriteTransport for FakeWrite {
             ("GET", _) if tail.ends_with("/parent") => {
                 let child = number(tail, "/issues/").unwrap_or(0);
                 match state.parents.iter().find(|(c, _)| *c == child) {
-                    Some((_, p)) => reply(200, json!({"number": p, "repository_url": format!("https://api.github.com/repos/{}", self.repo)})),
+                    Some((_, p)) => reply(
+                        200,
+                        json!({"number": p, "repository_url": format!("https://api.github.com/repos/{}", self.repo)}),
+                    ),
                     None => reply(404, json!({})),
                 }
             }
             ("POST", _) if tail.ends_with("/sub_issues") => {
                 let parent = number(tail, "/issues/").unwrap_or(0);
                 let id = body.and_then(|b| b["sub_issue_id"].as_u64()).unwrap_or(0);
-                let child = state.issues.iter().find(|i| i["id"] == id).and_then(|i| i["number"].as_u64());
+                let child = state
+                    .issues
+                    .iter()
+                    .find(|i| i["id"] == id)
+                    .and_then(|i| i["number"].as_u64());
                 match child {
-                    Some(child) => { state.parents.push((child, parent)); reply(201, json!({})) }
+                    Some(child) => {
+                        state.parents.push((child, parent));
+                        reply(201, json!({}))
+                    }
                     None => reply(404, json!({})),
                 }
             }
             ("GET", _) if tail.ends_with("/labels") => {
                 let n = number(tail, "/issues/").unwrap_or(0);
-                let rows = state.labels.iter().filter(|(i, _)| *i == n).map(|(_, l)| json!({"name": l})).collect();
+                let rows = state
+                    .labels
+                    .iter()
+                    .filter(|(i, _)| *i == n)
+                    .map(|(_, l)| json!({"name": l}))
+                    .collect();
                 reply(200, paged(rows))
             }
             ("POST", _) if tail.ends_with("/labels") => {
                 let n = number(tail, "/issues/").unwrap_or(0);
-                for label in body.and_then(|b| b["labels"].as_array()).cloned().unwrap_or_default() {
+                for label in body
+                    .and_then(|b| b["labels"].as_array())
+                    .cloned()
+                    .unwrap_or_default()
+                {
                     state.labels.push((n, label.as_str().unwrap_or("").into()));
                 }
                 reply(200, json!([]))
@@ -231,7 +312,12 @@ impl WriteTransport for FakeWrite {
             }
             ("GET", _) if tail.ends_with("/comments") => {
                 let n = number(tail, "/issues/").unwrap_or(0);
-                let rows = state.comments.iter().filter(|c| c["issue"] == n).cloned().collect();
+                let rows = state
+                    .comments
+                    .iter()
+                    .filter(|c| c["issue"] == n)
+                    .cloned()
+                    .collect();
                 reply(200, paged(rows))
             }
             ("POST", _) if tail.ends_with("/comments") => {

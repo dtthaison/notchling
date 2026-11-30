@@ -2,11 +2,14 @@ use super::issue_form::marker;
 use super::proof::ProofV1;
 use super::publish_text as text;
 use super::BotStore;
+use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
 use crate::bridge::net::files::iso8601;
-use crate::github::{write::{component, repo_path, AppClient, Token}, Error, Repo};
+use crate::github::{
+    write::{component, repo_path, AppClient, Token},
+    Error, Repo,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
 
 pub const APP_LOGIN: &str = "notchling-agents[bot]";
 const PAGE_SIZE: usize = 100;
@@ -50,12 +53,34 @@ pub struct Head<'a> {
 
 pub enum Action<'a> {
     Push(Head<'a>),
-    Draft { branch: &'a str, title: &'a str, proof: &'a ProofV1, summary: Option<&'a str> },
-    Ready { pull: u64, sha: &'a str },
-    Issue { title: &'a str, body: &'a str },
-    Child { parent: u64, title: &'a str, body: &'a str },
-    Label { issue: u64, label: &'a str, add: bool },
-    Comment { issue: u64, body: &'a str },
+    Draft {
+        branch: &'a str,
+        title: &'a str,
+        proof: &'a ProofV1,
+        summary: Option<&'a str>,
+    },
+    Ready {
+        pull: u64,
+        sha: &'a str,
+    },
+    Issue {
+        title: &'a str,
+        body: &'a str,
+    },
+    Child {
+        parent: u64,
+        title: &'a str,
+        body: &'a str,
+    },
+    Label {
+        issue: u64,
+        label: &'a str,
+        add: bool,
+    },
+    Comment {
+        issue: u64,
+        body: &'a str,
+    },
 }
 
 impl Action<'_> {
@@ -76,19 +101,38 @@ impl Action<'_> {
         let repo = repo.full().to_ascii_lowercase();
         let fits = |n| n > 0 && i64::try_from(n).is_ok();
         Ok(match self {
-            Self::Push(head) if text::valid_branch(head.branch, head.issue)
-                && text::valid_sha(head.base) && text::valid_sha(head.sha) && head.base != head.sha =>
-                (format!("{repo}:{}", head.branch), Some(head.sha)),
-            Self::Draft { branch, proof, .. } if item == proof.item
-                && text::valid_sha(&proof.head) && text::valid_branch(branch, proof.issue) =>
-                (format!("{repo}:{branch}"), Some(proof.head.as_str())),
-            Self::Ready { pull, sha } if fits(*pull) && text::valid_sha(sha) =>
-                (format!("{repo}#{pull}"), Some(*sha)),
+            Self::Push(head)
+                if text::valid_branch(head.branch, head.issue)
+                    && text::valid_sha(head.base)
+                    && text::valid_sha(head.sha)
+                    && head.base != head.sha =>
+            {
+                (format!("{repo}:{}", head.branch), Some(head.sha))
+            }
+            Self::Draft { branch, proof, .. }
+                if item == proof.item
+                    && text::valid_sha(&proof.head)
+                    && text::valid_branch(branch, proof.issue) =>
+            {
+                (format!("{repo}:{branch}"), Some(proof.head.as_str()))
+            }
+            Self::Ready { pull, sha } if fits(*pull) && text::valid_sha(sha) => {
+                (format!("{repo}#{pull}"), Some(*sha))
+            }
             Self::Issue { .. } => (repo, None),
             Self::Child { parent, .. } if fits(*parent) => (format!("{repo}#{parent}"), None),
-            Self::Label { issue, label, .. } if fits(*issue) && matches!(*label,
-                "notchling:needs-you" | "notchling:ready" | "notchling:stuck" | "notchling:review") =>
-                (format!("{repo}#{issue}:{label}"), None),
+            Self::Label { issue, label, .. }
+                if fits(*issue)
+                    && matches!(
+                        *label,
+                        "notchling:needs-you"
+                            | "notchling:ready"
+                            | "notchling:stuck"
+                            | "notchling:review"
+                    ) =>
+            {
+                (format!("{repo}#{issue}:{label}"), None)
+            }
             Self::Comment { issue, .. } if fits(*issue) => (format!("{repo}#{issue}"), None),
             _ => return Err(Failure::Refused("bad_publish_target")),
         })
@@ -96,7 +140,12 @@ impl Action<'_> {
 }
 
 pub trait Push {
-    fn push(&self, head: &Head<'_>, token: &Token, gate: &dyn Fn() -> Result<(), Failure>) -> Result<(), Failure>;
+    fn push(
+        &self,
+        head: &Head<'_>,
+        token: &Token,
+        gate: &dyn Fn() -> Result<(), Failure>,
+    ) -> Result<(), Failure>;
 }
 
 pub struct Publisher<'a> {
@@ -115,11 +164,17 @@ fn ledger_error(_: super::StoreError) -> Failure {
 }
 
 fn fixed_key(scope: Scope<'_>, action: &str) -> Result<String, Failure> {
-    if !text::plain_id(scope.item) || !text::plain_id(scope.state) || !text::plain_id(scope.step)
-        || scope.attempt < 0 {
+    if !text::plain_id(scope.item)
+        || !text::plain_id(scope.state)
+        || !text::plain_id(scope.step)
+        || scope.attempt < 0
+    {
         return Err(Failure::Refused("bad_publish_key"));
     }
-    let mut key = format!("{}:{}:{}:{}:{action}", scope.item, scope.state, scope.attempt, scope.step);
+    let mut key = format!(
+        "{}:{}:{}:{}:{action}",
+        scope.item, scope.state, scope.attempt, scope.step
+    );
     if let Some(index) = scope.index {
         key.push_str(&format!(":{index}"));
     }
@@ -138,9 +193,18 @@ impl Publisher<'_> {
         let name = action.name();
         let key = fixed_key(scope, name)?;
         let (target, sha) = action.target(self.repo, scope.item)?;
-        let row = self.store.publish_intent(Intent {
-            key: &key, scope, action: name, target: &target, sha, now: (self.now)(),
-        }).map_err(ledger_error)?.ok_or(Failure::Refused("publish_key_reused"))?;
+        let row = self
+            .store
+            .publish_intent(Intent {
+                key: &key,
+                scope,
+                action: name,
+                target: &target,
+                sha,
+                now: (self.now)(),
+            })
+            .map_err(ledger_error)?
+            .ok_or(Failure::Refused("publish_key_reused"))?;
         if row.state == "done" {
             return Ok(row);
         }
@@ -149,11 +213,12 @@ impl Publisher<'_> {
         let empty = ResultRef::default();
         let (state, reference, error) = match &result {
             Ok(reference) => ("done", reference, None),
-            Err(error @ Failure::Refused(_)) => ("refused", &empty, Some(error.reason()),
-            ),
+            Err(error @ Failure::Refused(_)) => ("refused", &empty, Some(error.reason())),
             Err(error) => ("failed", &empty, Some(error.reason())),
         };
-        let row = self.store.publish_finish(&row, (self.now)(), state, reference, error)
+        let row = self
+            .store
+            .publish_finish(&row, (self.now)(), state, reference, error)
             .map_err(ledger_error)?;
         result.map(|_| row)
     }
@@ -161,17 +226,31 @@ impl Publisher<'_> {
     fn act(&self, item: &str, since: i64, action: Action<'_>) -> Result<ResultRef, Failure> {
         (self.gate)()?;
         let token = (self.token)(matches!(action, Action::Push(_)))?;
-        let call = Call { publisher: self, token, item, since };
+        let call = Call {
+            publisher: self,
+            token,
+            item,
+            since,
+        };
         match action {
             Action::Push(head) => {
                 (self.gate)()?;
                 self.git.push(&head, &call.token, self.gate)?;
                 Ok(ResultRef::default())
             }
-            Action::Draft { branch, title, proof, summary } => call.draft(branch, title, proof, summary),
+            Action::Draft {
+                branch,
+                title,
+                proof,
+                summary,
+            } => call.draft(branch, title, proof, summary),
             Action::Ready { pull, sha } => call.ready(pull, sha),
             Action::Issue { title, body } => call.issue(None, title, body),
-            Action::Child { parent, title, body } => call.issue(Some(parent), title, body),
+            Action::Child {
+                parent,
+                title,
+                body,
+            } => call.issue(Some(parent), title, body),
             Action::Label { issue, label, add } => call.label(issue, label, add),
             Action::Comment { issue, body } => call.comment(issue, body),
         }
@@ -180,10 +259,20 @@ impl Publisher<'_> {
 
 impl Call<'_> {
     fn rest(
-        &self, method: &'static str, tail: &str, body: Option<&Value>,
+        &self,
+        method: &'static str,
+        tail: &str,
+        body: Option<&Value>,
     ) -> Result<Value, Failure> {
         (self.publisher.gate)()?;
-        self.publisher.app.request(&self.token, method, &repo_path(self.publisher.repo, tail), body)
+        self.publisher
+            .app
+            .request(
+                &self.token,
+                method,
+                &repo_path(self.publisher.repo, tail),
+                body,
+            )
             .map_err(Into::into)
     }
 
@@ -195,11 +284,21 @@ impl Call<'_> {
         Ok(())
     }
 
-    fn pages(&self, tail: &str, mut hit: impl FnMut(&Value) -> Result<(), Failure>) -> Result<(), Failure> {
+    fn pages(
+        &self,
+        tail: &str,
+        mut hit: impl FnMut(&Value) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
         let sep = if tail.contains('?') { '&' } else { '?' };
         for page in 1..=MAX_PAGES {
-            let result = self.rest("GET", &format!("{tail}{sep}per_page={PAGE_SIZE}&page={page}"), None)?;
-            let rows = result.as_array().ok_or(Failure::Failed("github_response"))?;
+            let result = self.rest(
+                "GET",
+                &format!("{tail}{sep}per_page={PAGE_SIZE}&page={page}"),
+                None,
+            )?;
+            let rows = result
+                .as_array()
+                .ok_or(Failure::Failed("github_response"))?;
             for row in rows {
                 hit(row)?;
             }
@@ -211,14 +310,21 @@ impl Call<'_> {
     }
 
     fn authored(&self, row: &Value, marker: &str) -> bool {
-        row["user"]["login"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(APP_LOGIN))
-            && row["body"].as_str().is_some_and(|s| s.lines().any(|line| line == marker))
+        row["user"]["login"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(APP_LOGIN))
+            && row["body"]
+                .as_str()
+                .is_some_and(|s| s.lines().any(|line| line == marker))
     }
 
     fn reference(&self, row: &Value, kind: &str) -> Result<ResultRef, Failure> {
         let number = number(row, "number")?;
         let url = format!("https://github.com/{}/{kind}/{number}", self.publisher.repo);
-        Ok(ResultRef { number: Some(number), url: Some(url) })
+        Ok(ResultRef {
+            number: Some(number),
+            url: Some(url),
+        })
     }
 
     fn matching_pull(&self, pull: &Value, sha: &str) -> Result<ResultRef, Failure> {
@@ -228,7 +334,13 @@ impl Call<'_> {
         self.reference(pull, "pull")
     }
 
-    fn draft(&self, branch: &str, title: &str, proof: &ProofV1, summary: Option<&str>) -> Result<ResultRef, Failure> {
+    fn draft(
+        &self,
+        branch: &str,
+        title: &str,
+        proof: &ProofV1,
+        summary: Option<&str>,
+    ) -> Result<ResultRef, Failure> {
         self.safe(title)?;
         let title = text::title(title)?;
         let raw = serde_json::to_string(proof).map_err(|_| Failure::Refused("bad_proof"))?;
@@ -252,11 +364,17 @@ impl Call<'_> {
             return Ok(found);
         }
         let info = self.rest("GET", "", None)?;
-        let base = info["default_branch"].as_str().filter(|s| text::valid_base(s))
+        let base = info["default_branch"]
+            .as_str()
+            .filter(|s| text::valid_base(s))
             .ok_or(Failure::Failed("github_default_branch"))?;
-        let pull = self.rest("POST", "/pulls", Some(&json!({
-            "title": title, "body": body, "head": branch, "base": base, "draft": true,
-        })))?;
+        let pull = self.rest(
+            "POST",
+            "/pulls",
+            Some(&json!({
+                "title": title, "body": body, "head": branch, "base": base, "draft": true,
+            })),
+        )?;
         self.matching_pull(&pull, &proof.head)
     }
 
@@ -269,7 +387,9 @@ impl Call<'_> {
         match row["draft"].as_bool() {
             Some(false) => {}
             Some(true) if row["state"].as_str() == Some("open") => {
-                let node = row["node_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 128)
+                let node = row["node_id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && s.len() <= 128)
                     .ok_or(Failure::Failed("github_response"))?;
                 (self.publisher.gate)()?;
                 self.publisher.app.ready(&self.token, node)?;
@@ -290,17 +410,25 @@ impl Call<'_> {
         let since = component(&iso8601(self.since.saturating_sub(1000)));
         let creator = component(APP_LOGIN);
         let mut found = None;
-        self.pages(&format!("/issues?creator={creator}&since={since}&state=all"), |row| {
-            if row.get("pull_request").is_none() && self.authored(row, &marker) {
-                if found.replace(row.clone()).is_some() {
+        self.pages(
+            &format!("/issues?creator={creator}&since={since}&state=all"),
+            |row| {
+                if row.get("pull_request").is_none()
+                    && self.authored(row, &marker)
+                    && found.replace(row.clone()).is_some()
+                {
                     return Err(Failure::Refused("issue_duplicate"));
                 }
-            }
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
         let row = match found {
             Some(row) => row,
-            None => self.rest("POST", "/issues", Some(&json!({"title": title, "body": body})))?,
+            None => self.rest(
+                "POST",
+                "/issues",
+                Some(&json!({"title": title, "body": body})),
+            )?,
         };
         if !self.authored(&row, &marker) {
             return Err(Failure::Failed("github_response"));
@@ -317,15 +445,27 @@ impl Call<'_> {
             return Err(Failure::Refused("issue_parent"));
         }
         match self.rest("GET", &format!("/issues/{child}/parent"), None) {
-            Ok(row) if number(&row, "number")? == parent && row["repository_url"].as_str()
-                == Some(format!("https://api.github.com/repos/{}", self.publisher.repo).as_str()) => return Ok(()),
+            Ok(row)
+                if number(&row, "number")? == parent
+                    && row["repository_url"].as_str()
+                        == Some(
+                            format!("https://api.github.com/repos/{}", self.publisher.repo)
+                                .as_str(),
+                        ) =>
+            {
+                return Ok(())
+            }
             Ok(_) => return Err(Failure::Refused("issue_parent")),
             Err(Failure::Failed("github_not_found")) => {}
             Err(error) => return Err(error),
         }
-        self.rest("POST", &format!("/issues/{parent}/sub_issues"), Some(&json!({
-            "sub_issue_id": id, "replace_parent": false,
-        })))?;
+        self.rest(
+            "POST",
+            &format!("/issues/{parent}/sub_issues"),
+            Some(&json!({
+                "sub_issue_id": id, "replace_parent": false,
+            })),
+        )?;
         Ok(())
     }
 
@@ -333,16 +473,25 @@ impl Call<'_> {
         let path = format!("/issues/{issue}/labels");
         let mut present = false;
         self.pages(&path, |row| {
-            let name = row["name"].as_str().ok_or(Failure::Failed("github_response"))?;
+            let name = row["name"]
+                .as_str()
+                .ok_or(Failure::Failed("github_response"))?;
             present |= name.eq_ignore_ascii_case(label);
             Ok(())
         })?;
         match (present, add) {
-            (false, true) => { self.rest("POST", &path, Some(&json!({"labels": [label]})))?; }
-            (true, false) => { self.rest("DELETE", &format!("{path}/{}", component(label)), None)?; }
+            (false, true) => {
+                self.rest("POST", &path, Some(&json!({"labels": [label]})))?;
+            }
+            (true, false) => {
+                self.rest("DELETE", &format!("{path}/{}", component(label)), None)?;
+            }
             _ => {}
         }
-        Ok(ResultRef { number: Some(issue), url: None })
+        Ok(ResultRef {
+            number: Some(issue),
+            url: None,
+        })
     }
 
     fn comment(&self, issue: u64, body: &str) -> Result<ResultRef, Failure> {
@@ -362,7 +511,11 @@ impl Call<'_> {
             Some(row) => {
                 let id = number(&row, "id")?;
                 if row["body"].as_str() != Some(&body) {
-                    self.rest("PATCH", &format!("/issues/comments/{id}"), Some(&json!({"body": body})))?;
+                    self.rest(
+                        "PATCH",
+                        &format!("/issues/comments/{id}"),
+                        Some(&json!({"body": body})),
+                    )?;
                 }
                 id
             }
@@ -373,13 +526,18 @@ impl Call<'_> {
         };
         Ok(ResultRef {
             number: Some(id),
-            url: Some(format!("https://github.com/{}/issues/{issue}#issuecomment-{id}", self.publisher.repo)),
+            url: Some(format!(
+                "https://github.com/{}/issues/{issue}#issuecomment-{id}",
+                self.publisher.repo
+            )),
         })
     }
 }
 
 fn number(value: &Value, key: &str) -> Result<u64, Failure> {
-    value[key].as_u64().filter(|n| *n > 0 && i64::try_from(*n).is_ok())
+    value[key]
+        .as_u64()
+        .filter(|n| *n > 0 && i64::try_from(*n).is_ok())
         .ok_or(Failure::Failed("github_response"))
 }
 
