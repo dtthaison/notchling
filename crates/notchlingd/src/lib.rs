@@ -45,6 +45,7 @@ pub mod bots_bind;
 #[cfg(test)]
 pub mod bots_build_fakes;
 pub mod bots_build_ports;
+pub mod bots_publish_git;
 mod bots_build_stubs;
 pub mod bots_cli;
 pub mod bots_digest;
