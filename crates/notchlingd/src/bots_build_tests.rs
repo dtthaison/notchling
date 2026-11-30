@@ -680,3 +680,41 @@ fn a_recipe_takes_only_the_items_of_its_kind() {
     ));
     assert!(recipe_fits("build_bug", None));
 }
+
+fn review_fails(reason: &'static str) -> (RecipeOutcome, WorkItem) {
+    let r = rig(&format!("rf-{reason}"));
+    r.wrote("h1", false);
+    r.full(None);
+    r.fakes.review.enqueue(Err(BuildFailure { reason }));
+    let outcome = r.run(Flavor::Feature);
+    (outcome, r.item())
+}
+
+#[test]
+fn a_review_that_hit_a_limit_a_cap_or_no_pick_parks_the_item() {
+    for reason in ["limit", "capped", "no_pick"] {
+        let (outcome, item) = review_fails(reason);
+        assert_eq!(outcome, RecipeOutcome::Pass, "{reason}");
+        assert!(matches!(item.state, State::Parked(_)), "{reason}");
+        assert_eq!(item.detail.as_deref(), Some("budget"), "{reason}");
+        assert!(item.until.is_some(), "{reason}");
+    }
+}
+
+#[test]
+fn an_unparsable_review_goes_to_waiting_for_you() {
+    let (outcome, item) = review_fails("unparsable");
+    assert_eq!(outcome, RecipeOutcome::Blocked);
+    assert_eq!(item.state, State::WaitingForYou(Ask::Plan));
+    assert_eq!(item.detail.as_deref(), Some("review_split"));
+}
+
+#[test]
+fn any_other_review_failure_fails_the_run() {
+    for reason in ["failed", "store", "delegate"] {
+        let (outcome, item) = review_fails(reason);
+        assert_eq!(outcome, RecipeOutcome::Failed, "{reason}");
+        assert!(!matches!(item.state, State::Parked(_)), "{reason}");
+        assert!(!matches!(item.state, State::WaitingForYou(_)), "{reason}");
+    }
+}
