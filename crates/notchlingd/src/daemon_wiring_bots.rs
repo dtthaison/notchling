@@ -116,6 +116,9 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
 }
 
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
+    let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
+        wired.switches.bots.clone(),
+    )));
     let Ok(store) = BotStore::open(&layout.data_dir) else {
         return ops;
     };

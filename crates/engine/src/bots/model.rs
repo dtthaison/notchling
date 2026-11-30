@@ -1,4 +1,4 @@
-use super::machine::State;
+use super::machine::{Detail, State};
 
 macro_rules! text_enum {
     ($name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
@@ -60,24 +60,79 @@ text_enum!(TaskStatus {
     Skipped => "skipped",
 });
 
-text_enum!(EventKind {
-    Created => "created",
-    Transitioned => "transitioned",
-    RunStarted => "run_started",
-    RunEnded => "run_ended",
-    LeaseAcquired => "lease_acquired",
-    LeaseExpired => "lease_expired",
-    TaskChanged => "task_changed",
-    Linked => "linked",
-    Noted => "noted",
-    Reported => "reported",
-    Steered => "steered",
-    PriorityChanged => "priority_changed",
-    Seen => "seen",
-    Held => "held",
-    Released => "released",
-    Swept => "swept",
-});
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EventKind {
+    Created,
+    Transitioned,
+    RunStarted,
+    RunEnded,
+    LeaseAcquired,
+    LeaseExpired,
+    TaskChanged,
+    Linked,
+    Noted,
+    Reported,
+    Steered,
+    PriorityChanged,
+    Seen,
+    Held,
+    Released,
+    Swept,
+    Step(Detail),
+}
+
+impl EventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Transitioned => "transitioned",
+            Self::RunStarted => "run_started",
+            Self::RunEnded => "run_ended",
+            Self::LeaseAcquired => "lease_acquired",
+            Self::LeaseExpired => "lease_expired",
+            Self::TaskChanged => "task_changed",
+            Self::Linked => "linked",
+            Self::Noted => "noted",
+            Self::Reported => "reported",
+            Self::Steered => "steered",
+            Self::PriorityChanged => "priority_changed",
+            Self::Seen => "seen",
+            Self::Held => "held",
+            Self::Released => "released",
+            Self::Swept => "swept",
+            Self::Step(_) => "step",
+        }
+    }
+
+    pub(super) fn stored(self) -> std::borrow::Cow<'static, str> {
+        match self {
+            Self::Step(detail) => format!("step:{}", detail.as_str()).into(),
+            other => other.as_str().into(),
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "created" => Some(Self::Created),
+            "transitioned" => Some(Self::Transitioned),
+            "run_started" => Some(Self::RunStarted),
+            "run_ended" => Some(Self::RunEnded),
+            "lease_acquired" => Some(Self::LeaseAcquired),
+            "lease_expired" => Some(Self::LeaseExpired),
+            "task_changed" => Some(Self::TaskChanged),
+            "linked" => Some(Self::Linked),
+            "noted" => Some(Self::Noted),
+            "reported" => Some(Self::Reported),
+            "steered" => Some(Self::Steered),
+            "priority_changed" => Some(Self::PriorityChanged),
+            "seen" => Some(Self::Seen),
+            "held" => Some(Self::Held),
+            "released" => Some(Self::Released),
+            "swept" => Some(Self::Swept),
+            _ => Detail::parse(text.strip_prefix("step:")?).map(Self::Step),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemplateRef {

@@ -328,7 +328,7 @@ fn state_changes_only_through_the_machine() {
         Ok(State::Building)
     );
     assert_eq!(
-        s.apply("w1", Event::FixFailed { attempt: 2 }, 270, None),
+        s.apply("w1", Event::FixFailed { attempt: 3 }, 270, None),
         Ok(State::Stuck)
     );
     assert_eq!(
@@ -434,7 +434,7 @@ fn migrates_a_schema_11_database() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let kept: String = db
         .query_row("SELECT value FROM settings WHERE key = 'keep'", [], |r| {
             r.get(0)
@@ -478,7 +478,7 @@ fn migrating_from_schema_14_adds_the_priority_table_and_keeps_the_rest() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let found: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'bot_priority'",
@@ -513,7 +513,7 @@ fn migrating_from_schema_13_adds_the_review_tables_and_keeps_the_rest() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     for table in [
         "bot_projects",
         "bot_poll",
@@ -539,4 +539,52 @@ fn migrating_from_schema_13_adds_the_review_tables_and_keeps_the_rest() {
     })
     .expect("repo after upgrade");
     assert!(s.project_repo("p").expect("read").is_some());
+}
+
+#[test]
+fn a_step_updates_the_detail_and_records_it_without_leaving_the_state() {
+    use super::machine::Detail;
+    let s = BotStore::in_memory_for_tests();
+    let mut work = item("w1", None);
+    work.state = State::Building;
+    s.insert_item(&work).expect("insert");
+    assert_eq!(
+        s.apply("w1", Event::Step(Detail::Checking), 270, Some("r1")),
+        Ok(State::Building)
+    );
+    let saved = s.get_item("w1").expect("get").expect("item");
+    assert_eq!(saved.detail.as_deref(), Some("checking"));
+    assert_eq!(saved.state, State::Building);
+    assert_eq!(saved.since, work.since);
+    assert_eq!(saved.rev, work.rev + 1);
+    assert!(s
+        .apply("w1", Event::Step(Detail::Reviewing), 280, None)
+        .is_err());
+    let events = s.events("w1").expect("events");
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].kind, EventKind::Step(Detail::Checking));
+    assert_eq!(events[1].from, Some(State::Building));
+    assert_eq!(events[1].to, Some(State::Building));
+    assert_eq!(events[1].run.as_deref(), Some("r1"));
+}
+
+#[test]
+fn a_park_notice_is_claimed_once_across_a_restart() {
+    use crate::sessions::testutil::TempDir;
+    let tmp = TempDir::new("park-notice");
+    let root = tmp.path("data");
+    {
+        let s = BotStore::open(&root).expect("store");
+        let mut work = item("w1", None);
+        work.state = State::Building;
+        s.insert_item(&work).expect("insert");
+        assert!(!s.claim_park_notice("w1", 250).expect("active"));
+        s.apply("w1", Event::Park, 260, None).expect("park");
+        assert!(s.claim_park_notice("w1", 270).expect("first notice"));
+    }
+    let s = BotStore::open(&root).expect("restart");
+    assert!(!s.claim_park_notice("w1", 280).expect("already noticed"));
+    s.apply("w1", Event::LimitReset, 290, None).expect("resume");
+    s.apply("w1", Event::Park, 300, None).expect("park again");
+    assert!(s.claim_park_notice("w1", 310).expect("next notice"));
 }

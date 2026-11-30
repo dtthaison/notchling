@@ -5,7 +5,7 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Opening};
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_engine::bots::templates;
 use notchling_engine::bridge::net::crypto::sha256_hex;
-use notchling_engine::consent::BOT_CHANGE;
+use notchling_engine::consent::{BotChangeAction, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, ApiError, Caller};
 use serde_json::{json, Map, Value};
@@ -85,7 +85,8 @@ impl BotsOps {
         let request_args =
             json!({"template": name, "project": project, "only": only, "schedule": schedule});
         let digest = sha256_hex(request_args.to_string().as_bytes());
-        let request = json!({"op": ops::BOTS_PROPOSE, "action": "install", "digest": digest});
+        let request =
+            json!({"op": ops::BOTS_PROPOSE, "action": BotChangeAction::Install, "digest": digest});
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match self.consent.earlier(caller, BOT_CHANGE, key)? {
@@ -104,10 +105,10 @@ impl BotsOps {
             kind: BOT_CHANGE,
             target: format!("{name}:{project}"),
             request,
-            change: json!({"action": "install",
+            change: json!({"action": BotChangeAction::Install,
                 "apply": {"op": ops::BOTS_INSTALL, "args": Value::Object(apply)}}),
             facts: json!([fact(
-                "consent-bots-install",
+                BotChangeAction::Install.line(),
                 json!({"template": name, "count": count})
             )]),
             reason: purpose.or(reason),
@@ -160,7 +161,7 @@ impl BotsOps {
         let (reason, expires_in_ms, key) = options(args);
         let request_args = json!({"project": project, "repo": mapping.repo, "root": mapping.root});
         let digest = sha256_hex(request_args.to_string().as_bytes());
-        let request = json!({"op": ops::BOTS_PROPOSE, "action": "repository", "digest": digest});
+        let request = json!({"op": ops::BOTS_PROPOSE, "action": BotChangeAction::Repository, "digest": digest});
         if !dry_run(args) {
             if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
                 match self.consent.earlier(caller, BOT_CHANGE, key)? {
@@ -177,10 +178,10 @@ impl BotsOps {
             kind: BOT_CHANGE,
             target: format!("repository:{project}"),
             request,
-            change: json!({"action": "repository",
+            change: json!({"action": BotChangeAction::Repository,
                 "apply": {"op": ops::PROJECTS_SET, "args": request_args}}),
             facts: json!([fact(
-                "consent-bots-repository",
+                BotChangeAction::Repository.line(),
                 json!({"project": project, "repo": mapping.repo})
             )]),
             reason: text_of(args, "purpose").map(str::to_string).or(reason),

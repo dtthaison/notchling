@@ -101,6 +101,7 @@ fn every_op_has_the_tier_the_plan_names() {
         ops::WORK_RETRY,
         ops::WORK_PRIORITY_SET,
         ops::WORK_STEER,
+        ops::PROJECTS_SET,
     ] {
         assert_eq!(r.ops.spec(op), Some(OpSpec::AGENT_ACTS), "{op}");
     }
@@ -111,7 +112,6 @@ fn every_op_has_the_tier_the_plan_names() {
         ops::BOTS_TRIGGER_UPDATE,
         ops::BOTS_TRIGGER_REMOVE,
         ops::BOTS_LEVEL_SET,
-        ops::PROJECTS_SET,
     ] {
         assert_eq!(r.ops.spec(op), Some(OpSpec::APP), "{op}");
     }
@@ -484,10 +484,29 @@ fn a_paused_project_is_resumed_by_the_app_only_while_the_switch_is_on() {
     r.agent(ops::BOTS_STOP, json!({"project": "a"})).unwrap();
     assert_eq!(
         r.agent(ops::PROJECTS_SET, json!({"project": "a", "paused": false}))
-            .map(|_| ())
-            .err(),
-        None
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
     );
+    r.app(ops::PROJECTS_SET, json!({"project": "a", "paused": false}))
+        .unwrap();
+}
+
+#[test]
+fn plan_shortcut_is_reserved_for_app_and_agent_callers() {
+    let args = json!({"project": "p", "planShortcut": true});
+    let r = rig("shortcut-on", true);
+    for err in [
+        r.app(ops::PROJECTS_SET, args.clone()).unwrap_err(),
+        r.agent(ops::PROJECTS_SET, args.clone()).unwrap_err(),
+    ] {
+        assert_eq!(err.code, ErrorCode::Unavailable);
+        assert_eq!(reason(err), "not_built");
+    }
+    let r = rig("shortcut-off", false);
+    let err = r.agent(ops::PROJECTS_SET, args).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    assert_eq!(reason(err), "switch_off");
 }
 
 #[test]

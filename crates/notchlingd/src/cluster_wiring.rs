@@ -165,6 +165,9 @@ impl DaemonCalls {
 
 impl LocalCalls for DaemonCalls {
     fn call(&self, op: &str, args: &Value, origin: &Origin) -> Result<Value, ApiError> {
+        if let Some(reply) = crate::bots_build_stubs::node_call(op, origin.tier) {
+            return reply;
+        }
         let handler = self.handler.get()?;
         checked(
             handler.as_ref(),

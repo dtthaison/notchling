@@ -35,7 +35,15 @@ fn rig(tag: &str) -> (Root, Wired, Ops) {
     (Root(root), wired, ops)
 }
 
-const READS_BY_AGENTS: [&str; 24] = [
+const READS_BY_AGENTS: [&str; 32] = [
+    ops::BOTS_PUBLISHES,
+    ops::BOTS_CHECKS,
+    ops::BOTS_MARKS,
+    ops::BOTS_PLACEMENT,
+    ops::WORK_PROOF,
+    ops::WORK_COST,
+    ops::BOTS_COST,
+    ops::BOTS_REPLAYS,
     ops::JOBS_MINE,
     ops::JOBS_GET,
     ops::INBOX_MINE,
@@ -62,7 +70,15 @@ const READS_BY_AGENTS: [&str; 24] = [
     ops::OUTPUTS_GET,
 ];
 
-const OWN_QUIET: [&str; 31] = [
+const OWN_QUIET: [&str; 39] = [
+    ops::BOTS_PUBLISHES,
+    ops::BOTS_CHECKS,
+    ops::BOTS_MARKS,
+    ops::BOTS_PLACEMENT,
+    ops::WORK_PROOF,
+    ops::WORK_COST,
+    ops::BOTS_COST,
+    ops::BOTS_REPLAYS,
     ops::INBOX_MINE,
     ops::ACCOUNTS_SUMMARY,
     ops::LANES_SUMMARY,
@@ -96,7 +112,14 @@ const OWN_QUIET: [&str; 31] = [
     ops::OUTPUTS_GET,
 ];
 
-const NEVER_QUIET: [&str; 210] = [
+const NEVER_QUIET: [&str; 217] = [
+    ops::BOTS_PUBLISH_PROBE,
+    ops::BOTS_CHECKS_PROBE,
+    ops::BOTS_MARK_SET,
+    ops::BOTS_GRANT_REQUEST,
+    ops::BOTS_REPLAY,
+    ops::CLUSTER_JOB_FILES,
+    ops::WORKSPACE_REMOVE,
     ops::EMBED_REFRESH,
     ops::EMBED_STATUS,
     ops::EMBED_SETTINGS,
@@ -445,7 +468,9 @@ fn a_quiet_read_poll_that_syncs_is_recorded_when_it_asks_for_the_sync() {
     wired.close();
 }
 
-const SERVED_ELSEWHERE: [&str; 6] = [
+const SERVED_ELSEWHERE: [&str; 8] = [
+    ops::CLUSTER_JOB_FILES,
+    ops::WORKSPACE_REMOVE,
     ops::LOG_CHAIN_START,
     ops::HELLO,
     ops::DAEMON_STATUS,

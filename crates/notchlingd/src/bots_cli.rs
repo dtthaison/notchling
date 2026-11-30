@@ -1,9 +1,9 @@
 use crate::contract::{self, Failure};
-use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
+use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>]\n       notchling bot probe publish --issue <n> [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--merged] [--since <date>]\n       notchling bot replay <set> [--item <id>]\n       notchling bot replays [<id>]\n       mark, grant, shortcut and replay take [--wait] [--dry-run]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
 
 pub const OWN: [&str; 10] = [
     "--project",
@@ -18,7 +18,17 @@ pub const OWN: [&str; 10] = [
     "--event",
 ];
 
-const OWN_MORE: [&str; 2] = ["--share", "--bot"];
+const OWN_MORE: &[&str] = &[
+    "--share",
+    "--bot",
+    "--item",
+    "--issue",
+    "--at-once",
+    "--node",
+    "--publish",
+    "--since",
+];
+const FLAGS: &[&str] = &["--live", "--checks", "--merged"];
 
 pub enum Plan {
     Call(&'static str, Value),
@@ -156,8 +166,85 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             Ok(Plan::Call(ops::BOTS_LEVEL_SET, args))
         }
         ["trigger", "remove", id] => Ok(Plan::Call(ops::BOTS_TRIGGER_REMOVE, json!({"id": id}))),
+        ["publishes"] => Ok(Plan::Call(
+            ops::BOTS_PUBLISHES,
+            with(json!({}), scanned, "item", "item"),
+        )),
+        ["probe", "publish"] => {
+            let issue = number(scanned, "issue")?
+                .filter(|n| *n > 0)
+                .ok_or_else(usage)?;
+            Ok(Plan::Call(
+                ops::BOTS_PUBLISH_PROBE,
+                json!({"issue": issue, "live": scanned.one("live").is_some()}),
+            ))
+        }
+        ["checks", item] => Ok(Plan::Call(ops::BOTS_CHECKS, json!({"item": item}))),
+        ["marks"] => Ok(Plan::Call(ops::BOTS_MARKS, json!({}))),
+        ["mark", node, kind @ ("model" | "checks" | "publish"), on @ ("on" | "off")] => {
+            let mut args = json!({"node": node, "kind": kind, "on": *on == "on"});
+            if let Some(n) = number(scanned, "at-once")? {
+                if n <= 0 {
+                    return Err(usage());
+                }
+                args["atOnce"] = json!(n);
+            }
+            Ok(build_card(scanned, ops::BOTS_MARK_SET, args))
+        }
+        ["where"] => Ok(Plan::Call(
+            ops::BOTS_PLACEMENT,
+            with(json!({}), scanned, "item", "item"),
+        )),
+        ["probe", "checks"] => {
+            let node = scanned.one("node").ok_or_else(usage)?;
+            Ok(Plan::Call(ops::BOTS_CHECKS_PROBE, json!({"node": node})))
+        }
+        ["grant", bot] => {
+            let publish: Vec<_> = scanned
+                .one("publish")
+                .into_iter()
+                .flat_map(|text| text.split(','))
+                .collect();
+            Ok(build_card(
+                scanned,
+                ops::BOTS_GRANT_REQUEST,
+                json!({"bot": bot, "project": project(scanned)?, "powers": {
+                    "publish": publish, "checks": scanned.one("checks").is_some(),
+                }}),
+            ))
+        }
+        ["shortcut", on @ ("on" | "off")] => Ok(build_card(
+            scanned,
+            ops::PROJECTS_SET,
+            json!({"project": project(scanned)?, "planShortcut": *on == "on"}),
+        )),
+        ["cost"] => {
+            let mut args = with(json!({}), scanned, "since", "since");
+            if scanned.one("merged").is_some() {
+                args["merged"] = json!(true);
+            }
+            Ok(Plan::Call(ops::BOTS_COST, args))
+        }
+        ["replay", set] => {
+            let mut args = json!({"set": set});
+            let items = scanned.all("item");
+            if !items.is_empty() {
+                args["items"] = json!(items);
+            }
+            Ok(build_card(scanned, ops::BOTS_REPLAY, args))
+        }
+        ["replays", id] => Ok(Plan::Call(ops::BOTS_REPLAYS, json!({"id": id}))),
+        ["replays"] => Ok(Plan::Call(ops::BOTS_REPLAYS, json!({}))),
         _ => Err(usage()),
     }
+}
+
+fn build_card(scanned: &Scanned, op: &'static str, mut body: Value) -> Plan {
+    body["consent"] = consent_of(scanned);
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    Plan::Card(op, body)
 }
 
 pub fn done_line(reply: &Value) -> String {
@@ -175,7 +262,8 @@ pub(crate) fn run_plan(
     plan: impl Fn(&Scanned) -> Result<Plan, String>,
 ) -> i32 {
     let json = contract::wants_json(raw);
-    let scanned = match scan(raw, usage, own) {
+    let flags = if usage == USAGE { FLAGS } else { &[] };
+    let scanned = match scan_with_flags(raw, usage, own, flags) {
         Ok(s) => s,
         Err(m) if m == usage && raw.iter().any(|a| a == "--help" || a == "-h") => {
             return crate::machines_cli::print_help(&m);
@@ -183,6 +271,9 @@ pub(crate) fn run_plan(
         Err(m) => return Failure::usage(m).report(json),
     };
     match plan(&scanned) {
+        Ok(Plan::Call(op @ (ops::BOTS_PUBLISH_PROBE | ops::BOTS_CHECKS_PROBE), _)) => {
+            Failure::from_api(Some(op), crate::bots_build_stubs::not_built(op)).report(json)
+        }
         Ok(Plan::Call(op, args)) => crate::machines_cli::read(&scanned, op, args),
         Ok(Plan::Card(op, body)) => through_card(op, body, &scanned, usage, |reply, _| {
             done_line(reply.get("request").unwrap_or(reply))

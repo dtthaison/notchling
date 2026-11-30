@@ -42,6 +42,15 @@ impl Scanned {
 }
 
 pub fn scan(args: &[String], usage: &str, own: &[&str]) -> Result<Scanned, String> {
+    scan_with_flags(args, usage, own, &[])
+}
+
+pub(crate) fn scan_with_flags(
+    args: &[String],
+    usage: &str,
+    own: &[&str],
+    flags: &[&str],
+) -> Result<Scanned, String> {
     let mut out = Scanned {
         words: Vec::new(),
         values: Vec::new(),
@@ -75,6 +84,12 @@ pub fn scan(args: &[String], usage: &str, own: &[&str]) -> Result<Scanned, Strin
             "--json" => out.json = true,
             "--socket" => out.socket = Some(PathBuf::from(value("--socket")?)),
             "--help" | "-h" => return Err(usage.to_string()),
+            other if flags.contains(&other) => {
+                out.values.push((
+                    other.trim_start_matches("--").to_string(),
+                    "true".to_string(),
+                ));
+            }
             other if own.contains(&other) => {
                 let name = other.trim_start_matches("--").to_string();
                 out.values.push((name, value(other)?));

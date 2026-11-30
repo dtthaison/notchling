@@ -225,6 +225,21 @@ pub mod ops {
     pub const CONSENT_OPENED: &str = "consent.opened";
     pub const SWITCH_REQUEST: &str = "switch.request";
     pub const SWITCH_OFF: &str = "switch.off";
+    pub const BOTS_PUBLISHES: &str = "bots.publishes";
+    pub const BOTS_PUBLISH_PROBE: &str = "bots.publish.probe";
+    pub const BOTS_CHECKS: &str = "bots.checks";
+    pub const BOTS_CHECKS_PROBE: &str = "bots.checks.probe";
+    pub const BOTS_MARKS: &str = "bots.marks";
+    pub const BOTS_MARK_SET: &str = "bots.mark.set";
+    pub const BOTS_PLACEMENT: &str = "bots.placement";
+    pub const BOTS_GRANT_REQUEST: &str = "bots.grant.request";
+    pub const WORK_PROOF: &str = "work.proof";
+    pub const WORK_COST: &str = "work.cost";
+    pub const BOTS_COST: &str = "bots.cost";
+    pub const BOTS_REPLAY: &str = "bots.replay";
+    pub const BOTS_REPLAYS: &str = "bots.replays";
+    pub const CLUSTER_JOB_FILES: &str = "cluster.job.files";
+    pub const WORKSPACE_REMOVE: &str = "workspace.remove";
     pub const BOTS_LIST: &str = "bots.list";
     pub const BOTS_GET: &str = "bots.get";
     pub const BOTS_TRIGGERS: &str = "bots.triggers";
@@ -400,6 +415,7 @@ pub enum ErrorCode {
     NeedsApproval,
     Internal,
     Unimplemented,
+    Unavailable,
     Failed,
 }
 
@@ -412,6 +428,7 @@ impl ErrorCode {
             ErrorCode::NeedsApproval => "needs_approval",
             ErrorCode::Internal => "internal",
             ErrorCode::Unimplemented => "unimplemented",
+            ErrorCode::Unavailable => "unavailable",
             ErrorCode::Failed => "failed",
         }
     }
@@ -719,6 +736,7 @@ mod tests {
     fn the_m3_codes_are_wire_names_too() {
         for (code, name) in [
             (ErrorCode::Unimplemented, "unimplemented"),
+            (ErrorCode::Unavailable, "unavailable"),
             (ErrorCode::Failed, "failed"),
         ] {
             assert_eq!(code.as_str(), name);

@@ -37,7 +37,7 @@ const NEW_COLUMNS: [(&str, &str); 26] = [
     ("bot_outputs", "place"),
 ];
 
-fn shape(db: &Connection) -> (Vec<String>, Vec<String>) {
+pub(super) fn shape(db: &Connection) -> (Vec<String>, Vec<String>) {
     let mut tables = db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         .expect("tables");
@@ -105,7 +105,7 @@ fn database_at_15() -> Connection {
 }
 
 #[test]
-fn a_database_at_15_migrates_to_a_fresh_16() {
+fn a_database_at_15_migrates_to_the_current_schema() {
     let fresh = Connection::open_in_memory().expect("db");
     migrate(&fresh).expect("fresh");
     let old = database_at_15();
@@ -113,7 +113,7 @@ fn a_database_at_15_migrates_to_a_fresh_16() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     assert_eq!(shape(&old), shape(&fresh));
 }
 

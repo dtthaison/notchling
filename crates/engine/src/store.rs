@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 16;
+const SCHEMA: i64 = 17;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -400,6 +400,22 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              choices TEXT,
              at_ms INTEGER NOT NULL);
          CREATE INDEX IF NOT EXISTS work_reports_item ON work_reports(item, at_ms);
+         CREATE TABLE IF NOT EXISTS bot_publishes (
+             key TEXT PRIMARY KEY, organization TEXT NOT NULL, project TEXT NOT NULL,
+             item TEXT NOT NULL, run TEXT, action TEXT NOT NULL, target TEXT NOT NULL,
+             state TEXT NOT NULL, sha TEXT, number INTEGER, url TEXT, error TEXT,
+             created_ms INTEGER NOT NULL, done_ms INTEGER);
+         CREATE INDEX IF NOT EXISTS bot_publishes_item ON bot_publishes(item, created_ms);
+         CREATE TABLE IF NOT EXISTS bot_checks (
+             id TEXT PRIMARY KEY, organization TEXT NOT NULL, project TEXT NOT NULL,
+             item TEXT NOT NULL, run TEXT, sha TEXT NOT NULL, kind TEXT NOT NULL,
+             attempt INTEGER NOT NULL, node TEXT, job TEXT, state TEXT NOT NULL,
+             summary TEXT, outputs TEXT, started_ms INTEGER, ended_ms INTEGER);
+         CREATE INDEX IF NOT EXISTS bot_checks_item ON bot_checks(item, sha);
+         CREATE TABLE IF NOT EXISTS bot_marks (
+             organization TEXT NOT NULL, node TEXT NOT NULL, kind TEXT NOT NULL,
+             at_once INTEGER NOT NULL DEFAULT 1, set_ms INTEGER NOT NULL,
+             PRIMARY KEY (organization, node, kind));
          CREATE TABLE IF NOT EXISTS work_requests (
              caller TEXT NOT NULL,
              op TEXT NOT NULL,
@@ -411,7 +427,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
         )
     })?;
     let finished = add_missing_columns(db)
-        .and_then(|()| backfill(db))
+        .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
         .and_then(|()| {
             db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
                 .map_err(|e| e.to_string())
@@ -467,6 +483,32 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("bot_outputs", "place", "TEXT NOT NULL DEFAULT 'home'"),
     ("bot_outputs", "name", "TEXT"),
     ("bot_outputs", "step", "TEXT"),
+    ("work_items", "branch", "TEXT"),
+    ("work_items", "worktree", "TEXT"),
+    ("work_items", "base_sha", "TEXT"),
+    ("work_items", "head_sha", "TEXT"),
+    ("work_items", "pr", "INTEGER"),
+    ("work_items", "writer_runs", "INTEGER DEFAULT 0"),
+    ("work_items", "step_ups", "INTEGER DEFAULT 0"),
+    ("work_items", "fix_rounds", "INTEGER DEFAULT 0"),
+    ("work_items", "review_rounds", "INTEGER DEFAULT 0"),
+    ("work_items", "ci_rounds", "INTEGER DEFAULT 0"),
+    ("work_items", "check_ms", "INTEGER DEFAULT 0"),
+    ("work_items", "units", "REAL DEFAULT 0"),
+    ("work_items", "week_share", "REAL"),
+    ("work_items", "notice_ms", "INTEGER"),
+    ("bot_grants", "powers", "TEXT"),
+    ("bot_grants", "renewed_ms", "INTEGER"),
+    ("bot_runs", "step", "TEXT"),
+    ("bot_runs", "delegate", "TEXT"),
+    ("bot_runs", "units", "REAL"),
+    ("bot_outputs", "duration_ms", "INTEGER"),
+    ("bot_outputs", "width", "INTEGER"),
+    ("bot_outputs", "height", "INTEGER"),
+    ("bot_outputs", "preview", "TEXT"),
+    ("bot_outputs", "generated", "INTEGER DEFAULT 0"),
+    ("bot_outputs", "check_id", "TEXT"),
+    ("bot_instances", "plan_shortcut", "INTEGER DEFAULT 0"),
 ];
 
 fn backfill(db: &Connection) -> Result<(), String> {
@@ -721,6 +763,10 @@ pub fn import_file(
 #[cfg(test)]
 #[path = "store_v16_tests.rs"]
 mod store_v16_tests;
+
+#[cfg(test)]
+#[path = "store_v17_tests.rs"]
+mod store_v17_tests;
 
 #[cfg(test)]
 mod tests {

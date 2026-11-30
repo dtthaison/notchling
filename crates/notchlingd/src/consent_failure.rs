@@ -57,7 +57,7 @@ fn words(code: &str, class: ErrorCode) -> &'static str {
     match class {
         ErrorCode::BadRequest => BAD_REQUEST,
         ErrorCode::Forbidden | ErrorCode::NeedsApproval => NOT_ALLOWED,
-        ErrorCode::UnknownOp | ErrorCode::Unimplemented => NOT_AVAILABLE,
+        ErrorCode::UnknownOp | ErrorCode::Unimplemented | ErrorCode::Unavailable => NOT_AVAILABLE,
         ErrorCode::Internal | ErrorCode::Failed => NOT_DONE,
     }
 }

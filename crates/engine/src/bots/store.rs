@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 use rusqlite::types::Type;
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 
-use super::machine::{self, Event, Refusal, State};
+use super::machine::{self, Detail, Event, Refusal, State};
 use super::model::{
     ActiveHours, CatchUp, EventKind, Follow, Grant, Instance, Lease, Level, LogEvent, Outcome,
     Overlap, Run, TemplateRef, Trigger, TriggerKind, WorkItem,
@@ -133,7 +133,10 @@ impl Actor {
 
 fn default_detail(event: Event) -> Option<&'static str> {
     match event {
-        Event::LimitHit { .. } => Some("limit"),
+        Event::LimitHit { .. } => Some(Detail::Limit.as_str()),
+        Event::BuildPassed => Some(Detail::Reviewing.as_str()),
+        Event::ReviewChanges => Some(Detail::Fixing.as_str()),
+        Event::ReviewMerge => Some(Detail::Ready.as_str()),
         Event::Park => Some("by_you"),
         Event::PlanApproved => Some("no_builder"),
         Event::Refused => Some("refused"),
@@ -596,7 +599,7 @@ impl BotStore {
             params![
                 e.item,
                 e.at,
-                e.kind.as_str(),
+                e.kind.stored().as_ref(),
                 e.from.map(State::as_text),
                 e.to.map(State::as_text),
                 e.run,
@@ -846,27 +849,36 @@ impl BotStore {
         let from =
             State::parse(&text).ok_or_else(|| StoreError::Db(format!("unknown state {text}")))?;
         let to = machine::transition(from, event).map_err(StoreError::Refused)?;
-        let detail = actor
-            .detail
-            .map(str::to_string)
-            .or_else(|| default_detail(event).map(str::to_string));
-        let until = match event {
-            Event::LimitHit { resets_at } if resets_at != i64::MAX => Some(resets_at),
-            Event::Park => actor.until,
-            _ => None,
+        let kind = if let Event::Step(detail) = event {
+            tx.execute(
+                "UPDATE work_items SET detail = ?2, updated_ms = ?3, rev = rev + 1 WHERE id = ?1",
+                params![id, detail.as_str(), now],
+            )?;
+            EventKind::Step(detail)
+        } else {
+            let detail = actor
+                .detail
+                .map(str::to_string)
+                .or_else(|| default_detail(event).map(str::to_string));
+            let until = match event {
+                Event::LimitHit { resets_at } if resets_at != i64::MAX => Some(resets_at),
+                Event::Park => actor.until,
+                _ => None,
+            };
+            tx.execute(
+                "UPDATE work_items SET state = ?2, updated_ms = ?3, since_ms = ?3, rev = rev + 1,
+                     detail = ?4, until_ms = ?5, closed_ms = ?6, notice_ms = NULL WHERE id = ?1",
+                params![
+                    id,
+                    to.as_text(),
+                    now,
+                    detail,
+                    until,
+                    to.is_terminal().then_some(now)
+                ],
+            )?;
+            EventKind::Transitioned
         };
-        tx.execute(
-            "UPDATE work_items SET state = ?2, updated_ms = ?3, since_ms = ?3, rev = rev + 1,
-                 detail = ?4, until_ms = ?5, closed_ms = ?6 WHERE id = ?1",
-            params![
-                id,
-                to.as_text(),
-                now,
-                detail,
-                until,
-                to.is_terminal().then_some(now)
-            ],
-        )?;
         let count = match event {
             Event::FixFailed { attempt } => Some(i64::from(attempt)),
             Event::LimitHit { resets_at } => Some(resets_at),
@@ -881,7 +893,7 @@ impl BotStore {
                 device: actor.device.clone(),
                 item: id.to_string(),
                 at: now,
-                kind: EventKind::Transitioned,
+                kind,
                 from: Some(from),
                 to: Some(to),
                 run: run.map(str::to_string),

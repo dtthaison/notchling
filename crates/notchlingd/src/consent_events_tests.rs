@@ -160,3 +160,20 @@ fn the_parts_of_a_card_are_counted_never_named() {
         Some(&FieldValue::UInt(1))
     );
 }
+
+#[test]
+fn bots_consent_logs_the_registered_builder_actions() {
+    use notchling_engine::consent::BOT_CHANGE;
+    let base = row_of("bot_change");
+    for (action, logged) in [
+        ("grant", "bot_grant"),
+        ("mark", "bot_mark"),
+        ("shortcut", "bot_shortcut"),
+        ("replay", "bot_replay"),
+    ] {
+        assert_eq!(
+            action_of(&with(&base, BOT_CHANGE, Some(action))),
+            Some(logged)
+        );
+    }
+}

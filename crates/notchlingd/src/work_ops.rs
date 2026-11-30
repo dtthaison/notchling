@@ -113,7 +113,7 @@ pub(crate) fn item_json(i: &WorkItem, v: &View<'_>) -> Value {
 }
 
 fn event_json(e: &LogEvent) -> Value {
-    json!({
+    let mut value = json!({
         "n": e.n,
         "atMs": e.at,
         "kind": e.kind.as_str(),
@@ -124,7 +124,11 @@ fn event_json(e: &LogEvent) -> Value {
         "to": e.to.map(State::as_text),
         "run": e.run,
         "count": e.count,
-    })
+    });
+    if let notchling_engine::bots::model::EventKind::Step(detail) = e.kind {
+        value["detail"] = json!(detail);
+    }
+    value
 }
 
 fn note_json(n: &Note, item: &WorkItem, app: bool) -> Value {

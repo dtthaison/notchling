@@ -99,14 +99,13 @@ const WORK_ACTS: [&str; 12] = [
     ops::WORK_PRIORITY_SET,
     ops::WORK_STEER,
 ];
-const APP_OPS: [&str; 7] = [
+const APP_OPS: [&str; 6] = [
     ops::BOTS_INSTALL,
     ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
     ops::BOTS_TRIGGER_UPDATE,
     ops::BOTS_TRIGGER_REMOVE,
     ops::BOTS_LEVEL_SET,
-    ops::PROJECTS_SET,
 ];
 
 impl BotsOps {
@@ -206,7 +205,9 @@ impl OpGroup for BotsOps {
         if READS.contains(&op) || WORK_READS.contains(&op) || PROJECT_READS.contains(&op) {
             return Some(OpSpec::AGENT_READ);
         }
-        if WORK_ACTS.contains(&op) || op == ops::BOTS_STOP || op == ops::BOTS_PROPOSE {
+        if WORK_ACTS.contains(&op)
+            || matches!(op, ops::BOTS_STOP | ops::BOTS_PROPOSE | ops::PROJECTS_SET)
+        {
             return Some(OpSpec::AGENT_ACTS);
         }
         APP_OPS.contains(&op).then_some(OpSpec::APP)
@@ -230,7 +231,14 @@ impl OpGroup for BotsOps {
             ops::BOTS_LEVEL_SET => self.level_set(caller, args),
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
-            ops::PROJECTS_SET => self.projects_set(caller, args),
+            ops::PROJECTS_SET if args.get("planShortcut").is_some() => {
+                self.gate()?;
+                Err(crate::bots_build_stubs::not_built(op))
+            }
+            ops::PROJECTS_SET => {
+                ConsentOps::app_only(caller)?;
+                self.projects_set(caller, args)
+            }
             other if other.starts_with("work.") => self.work(caller, other, args, None),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }

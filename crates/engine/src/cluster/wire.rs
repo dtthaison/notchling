@@ -57,6 +57,8 @@ pub struct Origin {
 pub struct WireError {
     pub code: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl WireError {
@@ -64,6 +66,7 @@ impl WireError {
         WireError {
             code: code.to_string(),
             message: message.into(),
+            reason: None,
         }
     }
 }

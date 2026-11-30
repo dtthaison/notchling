@@ -225,6 +225,10 @@ log_choice! {
         CostUndo = "cost_undo",
         ToolUpdate = "tool_update",
         ModelDownload = "model_download",
+        BotGrant = "bot_grant",
+        BotMark = "bot_mark",
+        BotShortcut = "bot_shortcut",
+        BotReplay = "bot_replay",
     }
 }
 

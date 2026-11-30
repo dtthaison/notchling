@@ -1909,9 +1909,37 @@ The ops of the maintainer bots, `bots.*`, `work.*` and `projects.*`, over the `B
 
 A change of state goes only through `BotStore::apply`, the state machine: a refused event answers `bad_request` reason `refused` with `data {from, event}` and nothing changes. `work.retry` sends `limit_reset` from parked and `answered` from blocked or stuck, and releases a held item; any other item (a proposed or waiting one that is not held) is refused with `bad_state` and nothing changes. With a `key`, the app-tier `work.approve`, `work.reject` and `work.retry` answer a repeat of the same call with the first reply (the bridge's `work.decide` passes its `key` through); `work.reject` also withdraws the item's open plan cards. A `plan` card answered Allow by the phone is refused (`forbidden`, reason `app_only`) when its change has `outside` set or any protected path, because the phone shows neither; deny always works. An approved split makes all its parts or none: if a part can't be made (caps), the parts already made are closed with detail `split_failed`, the card fails and the plan stays waiting. `work.changed` is published on the app topic `work` (`{id, rev, item}`) and, with no words, to the proposing session on `mine.work` (`{item, state, shown}`) after each change through these ops. Errors carry a `reason`: `no_project`, `no_bot`, `no_item`, `no_task`, `no_trigger`, `no_template`, `bot_off`, `bad_trigger`, `bad_value`, `too_many`, `cap`, `key_reused`.
 
-The schema is 16 (it adds `bot_run_sessions`, `work_links`, `work_reports`, `work_requests`, the columns phase 2 needs on `work_items`, `work_events`, `work_notes` and `bot_outputs`, and the `work_items_open_key` index in place of `work_items_dedupe`, so a done or closed item no longer holds its key). Before it: `work_notes`, `bot_quota` (a count per who, day and kind), `bot_instances.paused` and the reviewer's tables (`bot_projects`, `bot_poll`, `bot_reviews`, `bot_review_feedback`, `bot_outputs`) and `bot_priority`, all made by `migrate`. The Dispatcher must not start a run for an instance with `paused` set.
+Schema 17 adds `bot_publishes`, `bot_checks` and `bot_marks`. The build columns on `work_items`, `bot_grants`, `bot_runs`, `bot_outputs` and `bot_instances` migrate through `ADDED_COLUMNS`. A parked item records its notice in `notice_ms` until it leaves Parked. The Dispatcher skips paused instances.
 
 The commands (`bots_cli.rs`, `work_cli.rs`, `project_cli.rs`): `notchling bot list|show|triggers|runs|reviews|templates|stop|propose|install|trigger add|trigger remove|level`, `notchling work list|show|propose|task add|task update|note|report|approve|reject|park|stop|retry|priority|steer` and `notchling project list|show|set`, each with `--json`. `bot install` is `bot propose`: an agent never installs by itself. The app's ops are listed in the rows so that `GUARD-AGENT-PATH` sees them; an agent that calls one gets `forbidden`.
+
+### Phase 3 Builder operations
+
+The reserved ops below return `unavailable` with reason `not_built`. With the `bots` switch off, an authorized caller of a write or probe receives `forbidden` with reason `switch_off` and the ask. The local read stubs return `not_built` in either switch state. The eventual data is scoped to the caller's organization.
+
+| Op | Tier | Args | Planned reply |
+| --- | --- | --- | --- |
+| `bots.publishes` | agent, read | `{item?, project?, limit?, before?}` | `{rows: [{key, item, action, target, state, sha?, number?, url?, at, error?}], next}`, at most 200 |
+| `bots.publish.probe` | app | `{issue, live?}` | Lists actions unless `live` is set |
+| `bots.checks` | agent, read | `{item, sha?, limit?}` | Rows with `kind, node, state, ms, summary, outputs` |
+| `bots.checks.probe` | app | `{node}` | Runner self-test result |
+| `bots.marks` | agent, read | `{}` | `{marks: [{node, kind, atOnce, tools}]}` |
+| `bots.mark.set` | app or agent by card | `{node, kind, on, atOnce?}` | Changes a mark. Checks on the publish machine are refused with reason `publish_machine` |
+| `bots.placement` | agent, read | `{bot?, item?}` | Placement as `{kind, node?, reason?}` per step kind |
+| `bots.grant.request` | agent, acts | `{bot, project, powers}` | A card requesting a Builder grant |
+| `work.proof` | agent, read | `{id}` | `proof.v1` |
+| `work.cost` | agent, read | `{id}` | Runs with tool, model, tokens and units, plus the sum |
+| `bots.cost` | agent, read | `{project?, since?, merged?}` | Per-item cost and mean cost per merged PR |
+| `bots.replay` | app or agent by card | `{set, items?}` | A replay id. One replay can run at a time |
+| `bots.replays` | agent, read | `{id?}` | Replay results per item |
+| `cluster.job.files` | cluster node | `{job, paths}` | Manifest of `{path, sha, size}` with blobs fetched by hash |
+| `workspace.remove` | cluster node | `{job}` | Removes the job's node worktree |
+
+The `projects.set` form with `planShortcut` is also reserved. The default is off. Agents will request the change through a card. `work.get` will add `progress.v1`, and `outputs.*` will accept `image` and `video` and return the optional `preview` output id. A `work.get` event for a Builder step already carries `kind: "step"` and the new `detail` while its `from` and `to` remain equal.
+
+Card ops will accept `dryRun` and `consent: {reason?, key?, expiresInMs?}`. They use `bot_change` with actions `grant`, `mark`, `shortcut` or `replay`. The grant card's change contains `action, bot, project, tools, paths, commands, network, powers, expiresAt` and uses key `grant:<bot>:<project>:<expiresAt>`.
+
+See [Agent paths](agent-paths.md) for the CLI forms. The card commands accept `--wait`, `--dry-run` and `--json`. On a working card flow they exit 6 while it waits and 5 on Deny.
 
 ### `outputs_ops.rs`
 

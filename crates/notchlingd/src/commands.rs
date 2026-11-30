@@ -717,6 +717,8 @@ pub const INTERNAL_WHYS: &[&str] = &["app_ui", "hook", "node", "protocol"];
 
 pub const INTERNAL: &[Internal] = &[
     internal("hello", "protocol"),
+    internal("cluster.job.files", "node"),
+    internal("workspace.remove", "node"),
     internal("ask.list", "app_ui"),
     internal("consent.list", "app_ui"),
     internal("consent.opened", "app_ui"),

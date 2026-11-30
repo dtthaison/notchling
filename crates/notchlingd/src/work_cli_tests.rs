@@ -158,3 +158,9 @@ fn the_command_parses_to_the_work_command() {
         })
     );
 }
+
+#[test]
+fn phase_three_work_commands_route_to_the_reserved_ops() {
+    assert_eq!(call(&["proof", "w"]), (ops::WORK_PROOF, json!({"id": "w"})));
+    assert_eq!(call(&["cost", "w"]), (ops::WORK_COST, json!({"id": "w"})));
+}

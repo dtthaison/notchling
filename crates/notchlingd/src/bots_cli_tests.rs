@@ -2,7 +2,7 @@ use super::*;
 
 fn plan_of(args: &[&str]) -> Result<Plan, String> {
     let raw: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-    plan(&scan(&raw, USAGE, &own()).unwrap())
+    plan(&scan_with_flags(&raw, USAGE, &own(), FLAGS).unwrap())
 }
 
 fn call(args: &[&str]) -> (&'static str, Value) {
@@ -251,4 +251,81 @@ fn the_command_parses_to_the_bot_command() {
             args: vec!["list".to_string()]
         })
     );
+}
+
+#[test]
+fn phase_three_bot_commands_route_to_the_reserved_ops() {
+    for (words, op) in [
+        (&["publishes", "--item", "w"][..], ops::BOTS_PUBLISHES),
+        (
+            &["probe", "publish", "--issue", "1", "--live"],
+            ops::BOTS_PUBLISH_PROBE,
+        ),
+        (&["checks", "w"], ops::BOTS_CHECKS),
+        (&["marks"], ops::BOTS_MARKS),
+        (&["where", "--item", "w"], ops::BOTS_PLACEMENT),
+        (
+            &["probe", "checks", "--node", "worker"],
+            ops::BOTS_CHECKS_PROBE,
+        ),
+        (
+            &["cost", "--merged", "--since", "2026-11-30"],
+            ops::BOTS_COST,
+        ),
+        (&["replays", "r"], ops::BOTS_REPLAYS),
+    ] {
+        assert_eq!(call(words).0, op);
+    }
+    assert_eq!(
+        call(&["probe", "publish", "--issue", "1", "--live"]).1,
+        json!({"issue": 1, "live": true})
+    );
+
+    for (words, op, field, value) in [
+        (
+            &["mark", "worker", "checks", "on", "--at-once", "2"][..],
+            ops::BOTS_MARK_SET,
+            "atOnce",
+            json!(2),
+        ),
+        (
+            &[
+                "grant",
+                "builder",
+                "--project",
+                "p",
+                "--publish",
+                "push,draft_pr",
+                "--checks",
+            ],
+            ops::BOTS_GRANT_REQUEST,
+            "powers",
+            json!({"checks": true, "publish": ["push", "draft_pr"]}),
+        ),
+        (
+            &["shortcut", "--project", "p", "on"],
+            ops::PROJECTS_SET,
+            "planShortcut",
+            json!(true),
+        ),
+        (
+            &["replay", "set", "--item", "w"],
+            ops::BOTS_REPLAY,
+            "items",
+            json!(["w"]),
+        ),
+    ] {
+        let args: Vec<_> = words
+            .iter()
+            .copied()
+            .chain(["--wait", "--dry-run", "--json"])
+            .collect();
+        let Plan::Card(found, body) = plan_of(&args).expect("plan") else {
+            panic!("expected card for {op}");
+        };
+        assert_eq!(found, op);
+        assert_eq!(body[field], value);
+        assert_eq!(body["dryRun"], true);
+        assert!(body["consent"].is_object());
+    }
 }

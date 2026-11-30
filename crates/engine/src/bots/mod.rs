@@ -14,6 +14,7 @@ pub mod plan_fence;
 pub mod plan_reader;
 pub mod plan_runs;
 pub mod preflight;
+pub mod proof;
 pub mod propose;
 pub mod reports;
 pub mod requests;
@@ -46,7 +47,7 @@ mod spec_tests;
 #[cfg(test)]
 mod zone_tests;
 
-pub use machine::{transition, Ask, Event as ItemEvent, Refusal, Resume, State};
+pub use machine::{transition, Ask, Detail, Event as ItemEvent, Refusal, Resume, State};
 pub use model::*;
 pub use run_sessions::RunSession;
 pub use store::{Actor, BotStore, ItemInsert, LeaseError, RunStart, StoreError};

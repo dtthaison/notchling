@@ -75,6 +75,7 @@ pub const REASONS: &[&str] = &[
     "app_only",
     "no_app",
     "not_yet",
+    "not_built",
     "never",
     "login_user",
     "internal_op",
@@ -130,7 +131,7 @@ pub fn exit_of_reason(reason: &str) -> Option<i32> {
         "denied" | "cancelled" => DENIED,
         "expired" => EXPIRED,
         "withdrawn" | "already_answered" | "some_left" | "stale" | "signed_out" | "credits_out"
-        | "limit_reached" | "pool_full" | "failed" | "internal" => FAILED,
+        | "limit_reached" | "pool_full" | "failed" | "internal" | "not_built" => FAILED,
         _ => return None,
     })
 }
