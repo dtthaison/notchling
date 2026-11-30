@@ -181,6 +181,7 @@ impl ReplayHost for Host {
             root: self.dir.clone(),
             case_limit: self.limit,
             bind: None,
+            trees: None,
         })
     }
 }
@@ -695,5 +696,84 @@ fn a_file_host_replay_publishes_only_to_the_recorder_never_to_the_real_write_tra
     assert!(transport.calls().is_empty(), "{:?}", transport.calls());
     assert_eq!(transport.mints(), 0);
     assert!(*built.lock().unwrap() >= 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct Leaves {
+    trees: PathBuf,
+    inner: Arc<BuildFakes>,
+}
+
+impl Write for Leaves {
+    fn write(&self, request: WriteRequest) -> Result<WriteResult, BuildFailure> {
+        std::fs::create_dir_all(self.trees.join("bots/worktrees/w-1")).unwrap();
+        self.inner.write(request)
+    }
+}
+
+struct Rooted {
+    host: Arc<Host>,
+    trees: PathBuf,
+}
+
+impl ReplayHost for Rooted {
+    fn set_text(&self, name: &str) -> Option<String> {
+        self.host.set_text(name)
+    }
+
+    fn ports(&self) -> Option<ReplayPorts> {
+        self.host.ports().map(|mut ports| {
+            ports.trees = Some(self.trees.clone());
+            ports
+        })
+    }
+}
+
+#[test]
+fn a_replay_keeps_its_worktrees_under_its_own_root_and_clears_them_when_it_ends() {
+    let r = rig("own-root", true);
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "maintainer", "project": "p", "only": ["builder"]}),
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("nl-replay-root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("bots/worktrees/w-9");
+    std::fs::create_dir_all(&real).unwrap();
+    let trees = crate::bots_replay_host::trees_root(&dir);
+    assert_eq!(trees, dir.join("bots/replays/work/trees"));
+    std::fs::create_dir_all(trees.join("stale")).unwrap();
+    let host = Host::new(&dir, Some(set_text(vec![case(1, "bug")])));
+    host.good_case();
+    *host.write.lock().unwrap() = Some(Arc::new(Leaves {
+        trees: trees.clone(),
+        inner: host.fakes.clone(),
+    }));
+    let replay = BotsReplay::new(
+        r.ops.clone(),
+        Arc::new(Rooted {
+            host: host.clone(),
+            trees: trees.clone(),
+        }),
+        &dir,
+        inline(),
+        FakeClock::at(1_000_000),
+    );
+    let started = replay
+        .call(
+            &app_caller(),
+            ops::BOTS_REPLAY,
+            &json!({"set": "notchling"}),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap().to_string();
+    let done = replay
+        .call(&app_caller(), ops::BOTS_REPLAYS, &json!({"id": id}))
+        .unwrap();
+    assert_eq!(done["passed"], 1, "{done}");
+    assert!(!trees.exists());
+    assert!(real.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

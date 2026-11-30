@@ -26,7 +26,7 @@ use crate::bots_real::InboxSetup;
 use crate::bots_real::RealLimits;
 use crate::bots_recipe::Recipes;
 use crate::bots_replay::{thread_spawn, BotsReplay};
-use crate::bots_replay_host::{FileHost, ReplayBuilder};
+use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
@@ -129,7 +129,7 @@ pub fn recipes(
         return recipes;
     };
     let usage_store = edges.store.clone();
-    let worktrees_of_replay = worktrees.clone();
+    let replay_trees = Arc::new(BotWorktrees::new(&trees_root(&layout.data_dir)));
     let build_edges = BuildEdges {
         store: edges.store.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
@@ -156,12 +156,15 @@ pub fn recipes(
         timing: BuildTiming::default(),
     };
     let rebuild = build_edges.clone();
+    let replay_clones = trees_root(&layout.data_dir).join("bots").join("clones");
     let _ = replay.set(Arc::new(move |store, outputs| {
         let mut edges = rebuild.clone();
         edges.store = store.clone();
         edges.outputs = outputs.clone();
+        edges.trees = replay_trees.clone();
+        edges.clones = replay_clones.clone();
         edges.commits = Arc::new(RealCommits {
-            trees: worktrees_of_replay.clone(),
+            trees: replay_trees.clone(),
             store: store.clone(),
         });
         bots_build_wire::parts(edges)

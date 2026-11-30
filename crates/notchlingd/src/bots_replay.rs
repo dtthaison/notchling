@@ -81,6 +81,12 @@ impl Job {
             return self.finish(RunState::Failed, Some("no_builder"));
         };
         let dir = self.work.join(&self.run.id);
+        let clear = |trees: &Option<PathBuf>| {
+            if let Some(trees) = trees {
+                let _ = std::fs::remove_dir_all(trees);
+            }
+        };
+        clear(&ports.trees);
         for (n, case) in self.cases.clone().iter().enumerate() {
             let env = CaseEnv {
                 dir: &dir.join(case.issue.to_string()),
@@ -100,6 +106,7 @@ impl Job {
             self.store.save(&self.run);
         }
         let _ = std::fs::remove_dir_all(&dir);
+        clear(&ports.trees);
         self.finish(RunState::Done, None);
     }
 }

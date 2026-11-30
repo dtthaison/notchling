@@ -46,6 +46,7 @@ pub struct ReplayPorts {
     pub root: PathBuf,
     pub case_limit: Duration,
     pub bind: Option<Bind>,
+    pub trees: Option<PathBuf>,
 }
 
 #[derive(Default)]

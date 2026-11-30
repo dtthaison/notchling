@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use std::time::Duration;
@@ -15,6 +15,10 @@ pub type ReplayBuilder =
     Arc<dyn Fn(&Arc<BotStore>, &Arc<OutputStore>) -> Arc<BuildParts> + Send + Sync>;
 
 const CASE_LIMIT: Duration = Duration::from_secs(90 * 60);
+
+pub fn trees_root(data: &Path) -> PathBuf {
+    data.join("bots").join("replays").join("work").join("trees")
+}
 
 pub const SET_DIR: &str = "tools/bots/replay";
 const SET_MAX_BYTES: u64 = 256 * 1024;
@@ -99,6 +103,7 @@ impl ReplayHost for FileHost {
             root,
             case_limit: CASE_LIMIT,
             bind: Some(bind),
+            trees: Some(trees_root(&self.data_dir)),
         })
     }
 }
