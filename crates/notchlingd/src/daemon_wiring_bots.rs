@@ -1,4 +1,5 @@
 use crate::attach::LiveLauncher;
+use crate::bots_cost::BotsCost;
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
@@ -19,6 +20,7 @@ use crate::delegate_cli;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
+use notchling_engine::bots::cost::LedgerSource;
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
 use notchling_engine::consent::PLAN;
@@ -167,9 +169,17 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         group.bind_stopper(dispatcher);
     }
     let keep = OutputsOps::new(group.clone(), outputs);
+    let cost = BotsCost::new(
+        group.clone(),
+        Arc::new(LedgerSource::new(
+            wired.limits.cost().clone(),
+            Arc::new(|| crate::acting_ops::now_ms() as f64 / 1000.0),
+        )),
+    );
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
     ops.with_group(group.clone())
+        .with_group(cost)
         .with_group(keep)
         .with_cited(group)
 }

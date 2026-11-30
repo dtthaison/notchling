@@ -47,6 +47,7 @@ pub mod bots_build_fakes;
 pub mod bots_build_ports;
 mod bots_build_stubs;
 pub mod bots_cli;
+pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
 pub mod bots_loop;

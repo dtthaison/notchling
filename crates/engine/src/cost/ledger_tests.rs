@@ -452,3 +452,22 @@ fn a_usage_object_written_with_a_space_is_still_read() {
     world.main("s1", &text);
     assert_eq!(rows(&world).len(), 1);
 }
+
+#[test]
+fn the_calls_of_named_sessions_come_back_and_no_others() {
+    let world = World::new("ledger-by-session");
+    for (session, id) in [("s1", "m1"), ("s2", "m2"), ("s3", "m3")] {
+        world.main(
+            session,
+            &line(id, NOW - HOUR, OPUS, use_of(10, 20, 0, 0, 0), ""),
+        );
+    }
+    let mut ledger = world.ledger();
+    ledger.refresh(NOW, None);
+    let found = ledger.calls_of_sessions(&["s1".to_string(), "s3".to_string()]);
+    let mut sessions: Vec<&str> = found.iter().map(|c| c.session.as_str()).collect();
+    sessions.sort_unstable();
+    assert_eq!(sessions, vec!["s1", "s3"]);
+    assert!(ledger.calls_of_sessions(&[]).is_empty());
+    assert!(ledger.calls_of_sessions(&["none".to_string()]).is_empty());
+}

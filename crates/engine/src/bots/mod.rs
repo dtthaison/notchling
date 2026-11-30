@@ -1,3 +1,4 @@
+pub mod cost;
 pub mod dedupe;
 pub mod issue_form;
 pub mod items;

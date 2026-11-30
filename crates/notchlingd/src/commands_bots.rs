@@ -204,7 +204,7 @@ pub const ROWS: &[Row] = &[
     row(
         "work cost",
         "notchling work cost <id> [--json] [--socket <path>]",
-        "Show the cost of an item's runs. Unavailable until the Builder is implemented.",
+        "Show the cost of an item's runs: tokens and API-price units for each run, and the sum.",
         &[read("work.cost")],
         "none",
         true,
@@ -213,8 +213,8 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot cost",
-        "notchling bot cost [--merged] [--since <date>] [--json] [--socket <path>]",
-        "Show bot costs across items. Unavailable until the Builder is implemented.",
+        "notchling bot cost [--project <project>] [--merged] [--since <date>] [--json] [--socket <path>]",
+        "Show the cost of each item and the mean cost of a merged pull request.",
         &[read("bots.cost")],
         "none",
         true,

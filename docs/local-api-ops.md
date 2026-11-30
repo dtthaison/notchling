@@ -1928,8 +1928,8 @@ The reserved ops below return `unavailable` with reason `not_built`. With the `b
 | `bots.placement` | agent, read | `{bot?, item?}` | Placement as `{kind, node?, reason?}` per step kind |
 | `bots.grant.request` | agent, acts | `{bot, project, powers}` | A card requesting a Builder grant |
 | `work.proof` | agent, read | `{id}` | `proof.v1` |
-| `work.cost` | agent, read | `{id}` | Runs with tool, model, tokens and units, plus the sum |
-| `bots.cost` | agent, read | `{project?, since?, merged?}` | Per-item cost and mean cost per merged PR |
+| `work.cost` | agent, read | `{id}` | `{id, project, state, merged, unit, complete, runs: [{run, step, tool, model, startedMs, endedMs, calls, tokens, units, unpriced, used, source}], sum: {runs, calls, tokens, units, unpriced}}`. `unit` is `api_usd`: the ledger's API-price cost of the run's sessions and its delegate id. `source` is `ledger`, `recorded` (the ledger has pruned the calls; the units kept on the run stay) or `none`. `complete` is false while the ledger is still scanning |
+| `bots.cost` | agent, read | `{project?, since?: ms or YYYY-MM-DD, merged?}` | `{unit, complete, truncated, items: [{id, project, state, merged, runs, tokens, units, unpriced}], total: {items, tokens, units}, mergedMean: {merged, units, tokens, totalUnits, totalTokens}}`. `since` keeps items closed or updated after it. `items` is the newest 200. The mean counts only items that reached Done from Review or the merge ask, never open, closed or split items |
 | `bots.replay` | app or agent by card | `{set, items?}` | A replay id. One replay can run at a time |
 | `bots.replays` | agent, read | `{id?}` | Replay results per item |
 | `cluster.job.files` | cluster node | `{job, paths}` | Manifest of `{path, sha, size}` with blobs fetched by hash |
