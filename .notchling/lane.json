@@ -1,0 +1,8 @@
+{
+  "checkChanged": "tools/check.sh --changed",
+  "checkFull": "tools/check.sh --full",
+  "branchPrefix": "agent/",
+  "base": "origin/main",
+  "rules": "AGENTS.md",
+  "brief": "Also read crates/AGENTS.md; no comments in code, no unwrap outside tests, words in locales/*.ftl."
+}
