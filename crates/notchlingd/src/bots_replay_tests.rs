@@ -14,7 +14,6 @@ use crate::bots_replay_host::FileHost;
 use crate::cited::Cited;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::switches::SwitchFlag;
-use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
 use notchling_engine::bots::publish::Failure;
 use notchling_engine::bots::replay::Gate;

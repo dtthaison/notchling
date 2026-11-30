@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -271,15 +272,17 @@ pub fn run_case(env: &CaseEnv<'_>, case: &ReplayCase, n: u32) -> CaseResult {
     let (done, wait) = mpsc::channel::<()>();
     let timer = cancel.clone();
     let limit = env.ports.case_limit;
-    let watch = std::thread::spawn(move || {
-        matches!(wait.recv_timeout(limit), Err(RecvTimeoutError::Timeout)) && {
+    let late = Arc::new(AtomicBool::new(false));
+    let marked = late.clone();
+    std::thread::spawn(move || {
+        if matches!(wait.recv_timeout(limit), Err(RecvTimeoutError::Timeout)) {
+            marked.store(true, Ordering::SeqCst);
             timer.cancel();
-            true
         }
     });
     let out = BuildRecipe::new(flavor, parts).run(ctx, cancel);
     drop(done);
-    let timed_out = watch.join().unwrap_or(false);
+    let timed_out = late.load(Ordering::SeqCst);
     let final_item = store.get_item(&id).ok().flatten();
     let proof = saved_proof(&store, &outputs, &id);
     let gates = proof
