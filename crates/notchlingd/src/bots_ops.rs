@@ -84,7 +84,7 @@ const READS: [&str; 6] = [
     ops::BOTS_REVIEWS,
 ];
 const PROJECT_READS: [&str; 2] = [ops::PROJECTS_LIST, ops::PROJECTS_GET];
-const WORK_READS: [&str; 2] = [ops::WORK_LIST, ops::WORK_GET];
+const WORK_READS: [&str; 3] = [ops::WORK_LIST, ops::WORK_GET, ops::WORK_PROOF];
 const WORK_ACTS: [&str; 12] = [
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,
@@ -206,7 +206,10 @@ impl OpGroup for BotsOps {
             return Some(OpSpec::AGENT_READ);
         }
         if WORK_ACTS.contains(&op)
-            || matches!(op, ops::BOTS_STOP | ops::BOTS_PROPOSE | ops::PROJECTS_SET)
+            || matches!(
+                op,
+                ops::BOTS_STOP | ops::BOTS_PROPOSE | ops::PROJECTS_SET | ops::BOTS_GRANT_REQUEST
+            )
         {
             return Some(OpSpec::AGENT_ACTS);
         }
@@ -232,9 +235,9 @@ impl OpGroup for BotsOps {
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
             ops::PROJECTS_SET if args.get("planShortcut").is_some() => {
-                self.gate()?;
-                Err(crate::bots_build_stubs::not_built(op))
+                self.shortcut_set(caller, args)
             }
+            ops::BOTS_GRANT_REQUEST => self.grant_request(caller, args),
             ops::PROJECTS_SET => {
                 ConsentOps::app_only(caller)?;
                 self.projects_set(caller, args)

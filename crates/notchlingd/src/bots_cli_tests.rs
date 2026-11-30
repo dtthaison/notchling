@@ -296,11 +296,11 @@ fn phase_three_bot_commands_route_to_the_reserved_ops() {
                 "p",
                 "--publish",
                 "push,draft_pr",
-                "--checks",
+                "--no-checks",
             ],
             ops::BOTS_GRANT_REQUEST,
             "powers",
-            json!({"checks": true, "publish": ["push", "draft_pr"]}),
+            json!({"checks": false, "publish": ["push", "draft_pr"]}),
         ),
         (
             &["shortcut", "--project", "p", "on"],

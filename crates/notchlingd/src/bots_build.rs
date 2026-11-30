@@ -1,0 +1,424 @@
+use crate::bots_build_budget::{gate, Gated};
+use crate::bots_build_ci::CiRead;
+use crate::bots_build_gates::{Diffs, Gate0, Preflights, SpecView};
+use crate::bots_build_notices::{BuildNotices, Told};
+use crate::bots_build_ports::{
+    Budget, BuildItem, Checks, ModelPick, ProofV1, Publish, StepReview, Write,
+};
+use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use notchling_engine::bots::build_state::BuildState;
+use notchling_engine::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
+use notchling_engine::bots::proof::CheckTest;
+use notchling_engine::bots::{Actor, Detail, ItemEvent, State, WorkItem};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+pub const BUG_RECIPE: &str = "build_bug";
+pub const FEATURE_RECIPE: &str = "build_feature";
+pub const DOCS_RECIPE: &str = "build_docs";
+pub use crate::bots_build_reads::{recipe_fits, PROOF_KIND};
+pub const RESUME_KIND: &str = "resume";
+const PROOF_MIME: &str = "application/json";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flavor {
+    Bug,
+    Feature,
+    Docs,
+}
+
+impl Flavor {
+    pub fn recipe(self) -> &'static str {
+        match self {
+            Flavor::Bug => BUG_RECIPE,
+            Flavor::Feature => FEATURE_RECIPE,
+            Flavor::Docs => DOCS_RECIPE,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Resume {
+    feedback: Vec<String>,
+    test: Option<CheckTest>,
+}
+
+#[derive(Clone, Debug)]
+pub struct BuildPicks {
+    pub writer: ModelPick,
+    pub step_up: ModelPick,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BuildTiming {
+    pub ci_poll: Duration,
+    pub ci_limit: Duration,
+}
+
+impl Default for BuildTiming {
+    fn default() -> BuildTiming {
+        BuildTiming {
+            ci_poll: Duration::from_secs(30),
+            ci_limit: Duration::from_secs(60 * 60),
+        }
+    }
+}
+
+pub struct BuildParts {
+    pub publish: Arc<dyn Publish>,
+    pub checks: Arc<dyn Checks>,
+    pub write: Arc<dyn Write>,
+    pub review: Arc<dyn StepReview>,
+    pub budget: Arc<dyn Budget>,
+    pub preflight: Arc<dyn Preflights>,
+    pub diffs: Arc<dyn Diffs>,
+    pub ci: Arc<dyn CiRead>,
+    pub notices: Arc<dyn BuildNotices>,
+    pub outputs: Arc<OutputStore>,
+    pub picks: BuildPicks,
+    pub clones: PathBuf,
+    pub timing: BuildTiming,
+}
+
+pub struct BuildRecipe {
+    flavor: Flavor,
+    parts: Arc<BuildParts>,
+}
+
+impl BuildRecipe {
+    pub fn new(flavor: Flavor, parts: Arc<BuildParts>) -> BuildRecipe {
+        BuildRecipe { flavor, parts }
+    }
+}
+
+impl Recipe for BuildRecipe {
+    fn name(&self) -> &str {
+        self.flavor.recipe()
+    }
+
+    fn tool(&self) -> String {
+        self.parts.picks.writer.tool.clone()
+    }
+
+    fn model(&self) -> &str {
+        &self.parts.picks.writer.model
+    }
+
+    fn run(&self, ctx: RunCtx, cancel: CancelToken) -> RecipeOutcome {
+        let Some(id) = ctx.items().first().cloned() else {
+            return RecipeOutcome::Pass;
+        };
+        match Flow::open(self.flavor, self.parts.clone(), ctx, cancel, &id) {
+            Some(mut flow) => flow.drive(),
+            None => RecipeOutcome::Pass,
+        }
+    }
+}
+
+pub(crate) enum Next {
+    Continue,
+    Done(RecipeOutcome),
+}
+
+pub(crate) struct Flow {
+    pub(crate) flavor: Flavor,
+    pub(crate) parts: Arc<BuildParts>,
+    pub(crate) ctx: RunCtx,
+    pub(crate) cancel: CancelToken,
+    pub(crate) id: String,
+    pub(crate) repo: String,
+    pub(crate) issue: u64,
+    pub(crate) spec: SpecView,
+    pub(crate) bs: BuildState,
+    pub(crate) proof: ProofV1,
+    pub(crate) test: Option<CheckTest>,
+    pub(crate) feedback: Vec<String>,
+    pub(crate) lost: u32,
+}
+
+fn empty_proof(id: &str, issue: u64, spec_sha: &str) -> ProofV1 {
+    use notchling_engine::bots::proof::*;
+    ProofV1 {
+        item: id.to_string(),
+        issue,
+        spec: ProofSpec {
+            sha256: spec_sha.to_string(),
+        },
+        base: String::new(),
+        head: String::new(),
+        commits: Vec::new(),
+        repro: None,
+        checks: Vec::new(),
+        zone: ProofZone {
+            result: CheckResult::Pass,
+            protected: Vec::new(),
+        },
+        scope: ProofScope { files: 0, lines: 0 },
+        review: ProofReview {
+            model: String::new(),
+            verdict: ReviewVerdict::Merge,
+            rounds: 0,
+            findings: FindingCounts { must: 0, should: 0 },
+        },
+        writer: ProofWriter {
+            tool: String::new(),
+            model: String::new(),
+            effort: String::new(),
+            runs: 0,
+            step_up: false,
+        },
+        cost: ProofCost {
+            units: 0.0,
+            tokens: 0,
+        },
+        outputs: Vec::new(),
+    }
+}
+
+impl Flow {
+    fn open(
+        flavor: Flavor,
+        parts: Arc<BuildParts>,
+        ctx: RunCtx,
+        cancel: CancelToken,
+        id: &str,
+    ) -> Option<Flow> {
+        let item = ctx.store.get_item(id).ok()??;
+        let repo = ctx.store.project_repo(&item.project).ok()??.repo;
+        let issue = u64::try_from(item.issue?).ok()?;
+        let spec_text = item.spec.clone().unwrap_or_default();
+        let spec = SpecView::parse(&spec_text)?;
+        let spec_sha = sha_of(spec_text.as_bytes());
+        let bs = ctx.store.build_state(id).ok()?;
+        let mut flow = Flow {
+            flavor,
+            parts,
+            ctx,
+            cancel,
+            id: id.to_string(),
+            repo,
+            issue,
+            spec,
+            bs,
+            proof: empty_proof(id, issue, &spec_sha),
+            test: None,
+            feedback: Vec::new(),
+            lost: 0,
+        };
+        if let Some(saved) = flow.load_proof() {
+            flow.proof = saved;
+        }
+        if let Some(saved) = flow.load_resume() {
+            flow.feedback = saved.feedback;
+            flow.test = saved.test;
+        }
+        Some(flow)
+    }
+
+    fn load_proof(&self) -> Option<ProofV1> {
+        let rows = self
+            .ctx
+            .store
+            .outputs(&OutputQuery {
+                item: Some(self.id.clone()),
+                kinds: vec![PROOF_KIND.to_string()],
+                limit: 50,
+                ..OutputQuery::default()
+            })
+            .ok()?;
+        let row = rows.iter().max_by_key(|r| r.n)?;
+        let bytes = self.parts.outputs.read(&row.sha).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn load_resume(&self) -> Option<Resume> {
+        let rows = self
+            .ctx
+            .store
+            .outputs(&OutputQuery {
+                item: Some(self.id.clone()),
+                kinds: vec![RESUME_KIND.to_string()],
+                limit: 50,
+                ..OutputQuery::default()
+            })
+            .ok()?;
+        let row = rows.iter().max_by_key(|r| r.n)?;
+        let bytes = self.parts.outputs.read(&row.sha).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub(crate) fn save_resume(&self) {
+        let resume = Resume {
+            feedback: self.feedback.clone(),
+            test: self.test.clone(),
+        };
+        let Ok(bytes) = serde_json::to_vec(&resume) else {
+            return;
+        };
+        let new = NewOutput {
+            kind: RESUME_KIND,
+            mime: PROOF_MIME,
+            run: &self.ctx.run.id,
+            item: Some(&self.id),
+            bot: &self.ctx.instance.bot,
+            project: &self.ctx.instance.project,
+            trust: Trust::Code,
+            created_ms: self.ctx.clock.now_ms(),
+        };
+        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+    }
+
+    pub(crate) fn save_proof(&self) {
+        let Ok(bytes) = serde_json::to_vec(&self.proof) else {
+            return;
+        };
+        let new = NewOutput {
+            kind: PROOF_KIND,
+            mime: PROOF_MIME,
+            run: &self.ctx.run.id,
+            item: Some(&self.id),
+            bot: &self.ctx.instance.bot,
+            project: &self.ctx.instance.project,
+            trust: Trust::Code,
+            created_ms: self.ctx.clock.now_ms(),
+        };
+        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
+    }
+
+    pub(crate) fn save(&self) {
+        let _ = self.ctx.store.save_build_state(&self.id, &self.bs);
+        self.save_resume();
+    }
+
+    pub(crate) fn build_item(&self) -> BuildItem {
+        BuildItem {
+            organization: self.ctx.instance.organization.clone(),
+            project: self.ctx.instance.project.clone(),
+            item: self.id.clone(),
+            run: Some(self.ctx.run.id.clone()),
+        }
+    }
+
+    pub(crate) fn item(&self) -> Option<WorkItem> {
+        self.ctx.store.get_item(&self.id).ok().flatten()
+    }
+
+    pub(crate) fn apply(&self, event: ItemEvent) -> bool {
+        self.ctx
+            .store
+            .apply_by(
+                &self.id,
+                event,
+                self.ctx.clock.now_ms(),
+                Some(&self.ctx.run.id),
+                &Actor::by(&self.ctx.instance.bot),
+            )
+            .is_ok()
+    }
+
+    pub(crate) fn step(&self, detail: Detail) {
+        self.save_resume();
+        self.apply(ItemEvent::Step(detail));
+    }
+
+    pub(crate) fn attempt(&self) -> u32 {
+        self.bs.writer_runs + self.bs.step_ups
+    }
+
+    fn g0(&self, item: &WorkItem) -> Option<Next> {
+        match self
+            .parts
+            .preflight
+            .check(&self.repo, self.issue, item.pinned_sha.as_deref())
+        {
+            Gate0::Ready => None,
+            Gate0::Failed => Some(Next::Done(RecipeOutcome::Failed)),
+            Gate0::Refused(reason) => {
+                let event = if reason.closes() {
+                    ItemEvent::Closed
+                } else {
+                    ItemEvent::Question
+                };
+                let _ = self.ctx.store.apply_by(
+                    &self.id,
+                    event,
+                    self.ctx.clock.now_ms(),
+                    Some(&self.ctx.run.id),
+                    &Actor::by(&self.ctx.instance.bot).detail(reason.code()),
+                );
+                Some(Next::Done(RecipeOutcome::Blocked))
+            }
+        }
+    }
+
+    pub(crate) fn needs_you(&self, detail: Detail) -> Next {
+        if self.apply(ItemEvent::NeedsYou(detail)) {
+            if let Some(item) = self.item() {
+                self.parts.notices.told(&item, Told::Waiting(detail));
+            }
+        }
+        Next::Done(RecipeOutcome::Blocked)
+    }
+
+    pub(crate) fn drive(&mut self) -> RecipeOutcome {
+        let Some(first) = self.item() else {
+            return RecipeOutcome::Pass;
+        };
+        if matches!(first.state, State::Building | State::Review) {
+            if let Some(Next::Done(out)) = self.g0(&first) {
+                return out;
+            }
+        }
+        loop {
+            if self.cancel.is_cancelled() {
+                return RecipeOutcome::Failed;
+            }
+            let Some(item) = self.item() else {
+                return RecipeOutcome::Failed;
+            };
+            let next = match item.state {
+                State::Building => self.building(&item),
+                State::Review => self.reviewing(&item),
+                _ => Next::Done(RecipeOutcome::Pass),
+            };
+            if let Next::Done(out) = next {
+                return out;
+            }
+        }
+    }
+
+    fn building(&mut self, item: &WorkItem) -> Next {
+        let cursor = item.detail.as_deref().and_then(Detail::parse);
+        match cursor {
+            Some(Detail::CheckingRepro) => self.check_repro(),
+            Some(Detail::Checking) => self.check_full(),
+            Some(mode @ (Detail::Fixing | Detail::StepUp)) => self.write_round(item, mode),
+            _ => self.write_round(item, Detail::Writing),
+        }
+    }
+
+    pub(crate) fn gated(&mut self, item: &WorkItem, pick: &ModelPick) -> Option<Next> {
+        match gate(
+            &self.ctx,
+            item,
+            &*self.parts.budget,
+            pick,
+            &*self.parts.notices,
+        ) {
+            Gated::Go { week_share } => {
+                self.bs.week_share = Some(week_share);
+                None
+            }
+            Gated::Parked => Some(Next::Done(RecipeOutcome::Pass)),
+            Gated::Failed => Some(Next::Done(RecipeOutcome::Failed)),
+        }
+    }
+}
+
+#[path = "bots_build_steps.rs"]
+mod steps;
+
+#[cfg(test)]
+#[path = "bots_build_tests.rs"]
+mod tests;

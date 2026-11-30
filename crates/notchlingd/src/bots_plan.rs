@@ -462,6 +462,23 @@ impl PlanRecipe {
         let Some(fresh) = ctx.store.get_item(&item.id).ok().flatten() else {
             return self.failed(ctx, item);
         };
+        if self.shortcut(ctx, &item.project, &json) {
+            let approved = ctx.store.apply_by(
+                &item.id,
+                ItemEvent::PlanApproved,
+                now,
+                Some(&ctx.run.id),
+                &Actor::code().detail("shortcut"),
+            );
+            if approved.is_ok() {
+                let _ = ctx.store.set_latest_item_outputs_trust(
+                    &item.id,
+                    &[SPEC_KIND, REPORT_KIND],
+                    Trust::Owner,
+                );
+                return RecipeOutcome::Pass;
+            }
+        }
         let input = PlanCardInput {
             project: item.project.clone(),
             issue: plan.issue_number,
@@ -476,6 +493,11 @@ impl PlanRecipe {
             return self.failed(ctx, item);
         }
         RecipeOutcome::Pass
+    }
+
+    fn shortcut(&self, ctx: &RunCtx, project: &str, spec: &serde_json::Value) -> bool {
+        let on = ctx.store.plan_shortcut(project).unwrap_or(false);
+        notchling_engine::bots::grants::plan_shortcut_applies(on, spec)
     }
 
     fn read_plan(

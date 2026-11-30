@@ -234,6 +234,16 @@ impl Detail {
         }
     }
 
+    pub fn waits_for(self) -> Option<Ask> {
+        match self {
+            Self::CiRed => Some(Ask::Merge),
+            Self::TooBig | Self::Protected | Self::ReproUnclear | Self::ReviewSplit => {
+                Some(Ask::Plan)
+            }
+            _ => None,
+        }
+    }
+
     pub fn fits(self, state: State) -> bool {
         match self {
             Self::Writing | Self::CheckingRepro | Self::Checking | Self::Fixing | Self::StepUp => {
@@ -267,6 +277,7 @@ pub enum Event {
     PlanApproved,
     BuildPassed,
     Step(Detail),
+    NeedsYou(Detail),
     ReviewMerge,
     ReviewChanges,
     LimitHit { resets_at: i64 },
@@ -294,6 +305,7 @@ impl Event {
             Event::PlanApproved => "plan_approved",
             Event::BuildPassed => "build_passed",
             Event::Step(_) => "step",
+            Event::NeedsYou(_) => "needs_you",
             Event::ReviewMerge => "review_merge",
             Event::ReviewChanges => "review_changes",
             Event::LimitHit { .. } => "limit_hit",
@@ -342,6 +354,10 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
         (State::WaitingForYou(Ask::Plan), Event::PlanApproved) => State::Building,
         (State::Building, Event::BuildPassed) => State::Review,
         (s @ (State::Building | State::Review), Event::Step(detail)) if detail.fits(s) => s,
+        (State::Building | State::Review, Event::NeedsYou(detail)) => match detail.waits_for() {
+            Some(ask) => State::WaitingForYou(ask),
+            None => return Err(refused),
+        },
         (State::Review, Event::ReviewMerge) => State::WaitingForYou(Ask::Merge),
         (State::Review, Event::ReviewChanges) => State::Building,
         (State::Building, Event::FixFailed { attempt }) => {

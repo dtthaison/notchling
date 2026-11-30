@@ -3,7 +3,7 @@ use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>]\n       notchling bot probe publish --issue <n> [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--project <project>] [--merged] [--since <date>]\n       notchling bot replay <set> [--item <id>]\n       notchling bot replays [<id>]\n       mark, grant, shortcut and replay take [--wait] [--dry-run]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>]\n       notchling bot probe publish --issue <n> [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--project <project>] [--merged] [--since <date>]\n       notchling bot replay <set> [--item <id>]\n       notchling bot replays [<id>]\n       mark, grant, shortcut and replay take [--wait] [--dry-run]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
 
 pub const OWN: [&str; 10] = [
     "--project",
@@ -28,7 +28,7 @@ const OWN_MORE: &[&str] = &[
     "--publish",
     "--since",
 ];
-const FLAGS: &[&str] = &["--live", "--checks", "--merged"];
+pub(crate) const FLAGS: &[&str] = &["--live", "--no-checks", "--merged"];
 
 pub enum Plan {
     Call(&'static str, Value),
@@ -39,7 +39,7 @@ pub fn own() -> Vec<&'static str> {
     OWN.iter().chain(OWN_MORE.iter()).copied().collect()
 }
 
-fn project(scanned: &Scanned) -> Result<&str, String> {
+pub(crate) fn project(scanned: &Scanned) -> Result<&str, String> {
     scanned
         .one("project")
         .ok_or_else(|| format!("Say which project with --project.\n{USAGE}"))
@@ -199,25 +199,8 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             let node = scanned.one("node").ok_or_else(usage)?;
             Ok(Plan::Call(ops::BOTS_CHECKS_PROBE, json!({"node": node})))
         }
-        ["grant", bot] => {
-            let publish: Vec<_> = scanned
-                .one("publish")
-                .into_iter()
-                .flat_map(|text| text.split(','))
-                .collect();
-            Ok(build_card(
-                scanned,
-                ops::BOTS_GRANT_REQUEST,
-                json!({"bot": bot, "project": project(scanned)?, "powers": {
-                    "publish": publish, "checks": scanned.one("checks").is_some(),
-                }}),
-            ))
-        }
-        ["shortcut", on @ ("on" | "off")] => Ok(build_card(
-            scanned,
-            ops::PROJECTS_SET,
-            json!({"project": project(scanned)?, "planShortcut": *on == "on"}),
-        )),
+        ["grant", bot] => crate::bots_cli_build::grant(scanned, bot),
+        ["shortcut", on @ ("on" | "off")] => crate::bots_cli_build::shortcut(scanned, on),
         ["cost"] => {
             let mut args = with(json!({}), scanned, "since", "since");
             args = with(args, scanned, "project", "project");
@@ -240,7 +223,7 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
     }
 }
 
-fn build_card(scanned: &Scanned, op: &'static str, mut body: Value) -> Plan {
+pub(crate) fn build_card(scanned: &Scanned, op: &'static str, mut body: Value) -> Plan {
     body["consent"] = consent_of(scanned);
     if scanned.flags.dry_run {
         body["dryRun"] = json!(true);
@@ -249,6 +232,9 @@ fn build_card(scanned: &Scanned, op: &'static str, mut body: Value) -> Plan {
 }
 
 pub fn done_line(reply: &Value) -> String {
+    if let Some(line) = crate::bots_cli_build::done_line(reply) {
+        return line;
+    }
     let template = reply
         .pointer("/request/change/apply/args/template")
         .and_then(Value::as_str)

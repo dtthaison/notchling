@@ -15,10 +15,6 @@ const SPECS: &[(&str, OpSpec)] = &[
     (ops::BOTS_MARKS, OpSpec::AGENT_READ),
     (ops::BOTS_MARK_SET, OpSpec::AGENT_ACTS),
     (ops::BOTS_PLACEMENT, OpSpec::AGENT_READ),
-    (ops::BOTS_GRANT_REQUEST, OpSpec::AGENT_ACTS),
-    (ops::WORK_PROOF, OpSpec::AGENT_READ),
-    (ops::BOTS_REPLAY, OpSpec::AGENT_ACTS),
-    (ops::BOTS_REPLAYS, OpSpec::AGENT_READ),
 ];
 
 pub(crate) struct Stubs {

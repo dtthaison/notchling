@@ -12,6 +12,8 @@ use crate::bots_plan_session::FenceDir;
 use crate::bots_plan_session_real::ClaudePlanSession;
 use crate::bots_real::InboxSetup;
 use crate::bots_recipe::Recipes;
+use crate::bots_replay::{thread_spawn, BotsReplay};
+use crate::bots_replay_host::FileHost;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
@@ -165,6 +167,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             layout.claude_dir.clone(),
         )));
         dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
+        let renewing = group.clone();
+        dispatcher.bind_renewal(Arc::new(move |bot, project, expires_at| {
+            renewing.renew_grant(bot, project, expires_at)
+        }));
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }
@@ -176,10 +182,18 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             Arc::new(|| crate::acting_ops::now_ms() as f64 / 1000.0),
         )),
     );
+    let replay = BotsReplay::new(
+        group.clone(),
+        Arc::new(FileHost::new(group.store.clone(), layout.data_dir.clone())),
+        &layout.data_dir,
+        thread_spawn(),
+        Arc::new(crate::bots_ports::SystemClock),
+    );
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
     ops.with_group(group.clone())
         .with_group(cost)
+        .with_group(replay)
         .with_group(keep)
         .with_cited(group)
 }

@@ -213,6 +213,7 @@ impl BotsOps {
             "bots": instances.iter().map(|i| json!({"bot": i.bot, "level": i.level.as_str()})).collect::<Vec<_>>(),
             "priority": self.store.project_priority(project).map_err(store_error)?,
             "paused": paused,
+            "planShortcut": self.store.plan_shortcut(project).map_err(store_error)?,
             "repo": mapping.as_ref().map(|m| m.repo.clone()),
             "root": mapping.as_ref().map(|m| m.root.clone()),
             "items": {"open": open, "waiting": waiting, "total": items.len()},

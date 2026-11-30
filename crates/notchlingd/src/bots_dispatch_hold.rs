@@ -198,6 +198,9 @@ impl Dispatcher {
                 inner.granted.insert(key(today))
             };
             if fresh {
+                if let Some(renew) = self.renewal.get() {
+                    renew(&instance.bot, &instance.project, grant.expires_at);
+                }
                 self.parts.notices.grant_ending(
                     &instance.bot,
                     &instance.project,

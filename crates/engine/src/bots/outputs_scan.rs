@@ -8,7 +8,14 @@ pub const LOG_CAP: usize = 5 * 1024 * 1024;
 pub const MAX_INPUT: usize = 64 * 1024 * 1024;
 pub const CUT_MARK: &str = "\n[cut]\n";
 
-pub const JSON_KINDS: [&str; 5] = ["spec", "verdict", "proof", "progress", "proposals"];
+pub const JSON_KINDS: [&str; 6] = [
+    "spec",
+    "verdict",
+    "proof",
+    "progress",
+    "proposals",
+    "resume",
+];
 pub const MARKDOWN_KINDS: [&str; 3] = ["report", "retro", "skill-draft"];
 pub const LOG_KINDS: [&str; 1] = ["log"];
 

@@ -106,7 +106,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot mark <node> <kind> on|off [--at-once <n>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.mark.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot where [--item <id>] [--json] [--socket <path>]` | `bots.placement` (agent) | none | 0 1 2 3 4 |
 | `notchling bot probe checks --node <name> [--json] [--socket <path>]` | `bots.checks.probe` (app, acts) | none | 0 1 2 3 4 |
-| `notchling bot grant <bot> --project <p> [--publish <actions>] [--checks] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.grant.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.grant.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]` | `projects.set` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling work proof <id> [--json] [--socket <path>]` | `work.proof` (agent) | none | 0 1 2 3 4 |
 | `notchling work cost <id> [--json] [--socket <path>]` | `work.cost` (agent) | none | 0 1 2 3 4 |

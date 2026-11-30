@@ -236,7 +236,10 @@ impl BotsOps {
 
 impl Cited for BotsOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        (op == ops::BOTS_INSTALL || op == ops::PROJECTS_SET)
+        (op == ops::BOTS_INSTALL
+            || op == ops::PROJECTS_SET
+            || op == ops::BOTS_GRANT_REQUEST
+            || op == ops::BOTS_REPLAY)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 
