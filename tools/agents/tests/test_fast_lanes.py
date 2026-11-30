@@ -413,6 +413,14 @@ class FastLaneTests(unittest.TestCase):
         self.assertNotIn("crates/AGENTS.md", res.stdout)
         self.assertFalse((scratch / ".claude").exists())
 
+        write_text(
+            scratch / ".notchling" / "lane.json",
+            '{"checkChanged": "true", "prGh": "tools/gh-bot.sh"}',
+        )
+        bot = dry()
+        self.assertEqual(bot.returncode, 0, bot.stderr)
+        self.assertIn("step 5: tools/gh-bot.sh pr create --draft", bot.stdout)
+
         write_text(scratch / ".notchling" / "lane.json", "[1")
         broken = dry()
         self.assertEqual(broken.returncode, 2)
