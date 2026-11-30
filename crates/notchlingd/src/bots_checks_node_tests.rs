@@ -231,6 +231,7 @@ fn files_come_back_by_hash_inside_out_only() {
         .is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_or_an_oversized_file_in_out_is_refused() {
     let r = rig("links", true);

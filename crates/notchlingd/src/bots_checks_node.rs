@@ -55,10 +55,10 @@ pub(crate) fn job_arg(args: &Value) -> Result<&str, ApiError> {
 }
 
 fn dir(path: &Path, mode: u32) -> std::io::Result<()> {
-    let mut builder = DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let mut builder = DirBuilder::new();
         builder.mode(mode);
         builder.create(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(mode))
@@ -66,7 +66,7 @@ fn dir(path: &Path, mode: u32) -> std::io::Result<()> {
     #[cfg(not(unix))]
     {
         let _ = mode;
-        builder.create(path)
+        DirBuilder::new().create(path)
     }
 }
 
