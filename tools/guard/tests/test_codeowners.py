@@ -78,14 +78,14 @@ class CodeownersTests(unittest.TestCase):
 
     def test_owner_resolution_matches_the_zone(self):
         text = render(Z)
-        owned = ["docs/AGENTS.md", "docs/CLAUDE.md", "AGENTS.md", "crates/app/src/CLAUDE.md",
+        owned = ["changes/README.md", "docs/AGENTS.md", "docs/CLAUDE.md", "AGENTS.md", "crates/app/src/CLAUDE.md",
                  "crates/app/src/.claude/skills/x/SKILL.md", "crates/app/src/.gitattributes",
                  "apps/flutter/test/chat/.gitattributes", "docs/CODEOWNERS", "docs/rules.md",
                  "apps/flutter/lib/features/pairing/pair.dart", "apps/flutter/test/flutter_test_config.dart",
                  "apps/flutter/test/chat/dart_test.yaml", "crates/engine/src/reply/plan.rs"]
         for p in owned:
             self.assertEqual(owner_of(text, p), "@dtthaison", p)
-        free = ["crates/app/src/search/panel.rs", "docs/chat-design.md", "crates/kit/src/button.rs",
+        free = ["changes/foo.md", "crates/app/src/search/panel.rs", "docs/chat-design.md", "crates/kit/src/button.rs",
                 "apps/flutter/test/chat/chat_test.dart", "apps/flutter/lib/features/chat/chat_page.dart"]
         for p in free:
             self.assertIsNone(owner_of(text, p), p)
