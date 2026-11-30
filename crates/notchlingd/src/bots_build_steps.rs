@@ -4,7 +4,7 @@ use crate::bots_build_gates::scope_gate;
 use crate::bots_build_notices::Told;
 use crate::bots_build_ports::{
     CheckKind, CheckLock, CheckRequest, CheckResult, CheckV1, ChecksResult, ModelPick,
-    PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteRequest,
+    PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl, WriteRequest,
 };
 use crate::bots_recipe::RecipeOutcome;
 use notchling_engine::bots::build_caps::{
@@ -161,12 +161,20 @@ impl Flow {
             feedback: std::mem::take(&mut self.feedback),
             timeout_s: WRITER_RUN_S,
         };
-        let wrote = match self.parts.write.write(request) {
+        let bind = |session: &str, tool: &str, pid: Option<u32>| self.ctx.bind(session, tool, pid);
+        let ctl = WriteCtl {
+            cancel: &self.cancel,
+            bind: &bind,
+        };
+        let wrote = match self.parts.write.write_run(request, &ctl) {
             Ok(wrote) => wrote,
             Err(_) => return self.fail_round("writer", None),
         };
         self.bs.worktree = Some(wrote.worktree.to_string_lossy().into_owned());
         self.bs.head_sha = Some(wrote.head.clone());
+        if let Some(base) = self.bs.base_sha.clone() {
+            self.proof.base = base;
+        }
         self.proof.head = wrote.head;
         self.proof.commits.extend(wrote.commits);
         self.proof.writer = notchling_engine::bots::proof::ProofWriter {
@@ -211,7 +219,7 @@ impl Flow {
     }
 
     fn clone_path(&self) -> PathBuf {
-        let name = self.repo.replace('/', "-");
+        let name = self.repo.replace('/', "-").to_ascii_lowercase();
         self.parts
             .clones
             .join(&self.ctx.instance.organization)
@@ -409,21 +417,24 @@ impl Flow {
         let Ok(stat) = self.parts.diffs.stat(&worktree, &base, &head) else {
             return Next::Done(RecipeOutcome::Failed);
         };
-        let reviewed = match self.parts.review.review(StepReviewRequest {
-            item: self.build_item(),
-            base,
-            head,
-            diff: stat.diff,
-            spec: item.spec.clone().unwrap_or_default(),
-            checks: self.proof.checks.clone(),
-            writer: ModelPick {
-                tool: self.proof.writer.tool.clone(),
-                model: self.proof.writer.model.clone(),
-                effort: self.proof.writer.effort.clone(),
+        let reviewed = match self.parts.review.review_run(
+            StepReviewRequest {
+                item: self.build_item(),
+                base,
+                head,
+                diff: stat.diff,
+                spec: item.spec.clone().unwrap_or_default(),
+                checks: self.proof.checks.clone(),
+                writer: ModelPick {
+                    tool: self.proof.writer.tool.clone(),
+                    model: self.proof.writer.model.clone(),
+                    effort: self.proof.writer.effort.clone(),
+                },
             },
-        }) {
+            &self.cancel,
+        ) {
             Ok(done) => done,
-            Err(_) => return Next::Done(RecipeOutcome::Failed),
+            Err(failure) => return self.review_failed(item, failure.reason),
         };
         use notchling_engine::bots::proof::ReviewVerdict;
         let changes = reviewed.verdict == ReviewVerdict::Changes;
@@ -447,6 +458,24 @@ impl Flow {
         self.save_resume();
         self.apply(ItemEvent::ReviewChanges);
         Next::Continue
+    }
+
+    fn review_failed(&self, item: &WorkItem, reason: &str) -> Next {
+        match reason {
+            "limit" | "capped" | "no_pick" => {
+                let until = self.ctx.clock.now_ms() + crate::bots_build_budget::BUDGET_PARK_MS;
+                crate::bots_build_budget::park(
+                    &self.ctx,
+                    item,
+                    Detail::Budget,
+                    until,
+                    &*self.parts.notices,
+                );
+                Next::Done(RecipeOutcome::Pass)
+            }
+            "unparsable" => self.needs_you(Detail::ReviewSplit),
+            _ => Next::Done(RecipeOutcome::Failed),
+        }
     }
 
     fn publish_step(&mut self, item: &WorkItem) -> Next {

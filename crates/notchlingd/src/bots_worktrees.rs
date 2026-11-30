@@ -50,6 +50,16 @@ impl BotWorktrees {
         self.trees.commit(tree, request)
     }
 
+    pub fn existing(
+        &self,
+        organization: &str,
+        repo: &Repo,
+        item: &str,
+        base: &str,
+    ) -> Result<Worktree, WorktreeError> {
+        self.trees.existing(organization, repo, item, base)
+    }
+
     fn reserve<'a>(&'a self, item: &'a str) -> Option<Reservation<'a>> {
         let mut busy = self.busy.lock().ok()?;
         busy.insert(item.to_owned()).then(|| Reservation {

@@ -89,10 +89,10 @@ impl StepReviewer {
         }
     }
 
-    fn once(&self, pick: &Pick, prompt: &str) -> Result<Findings, Failed> {
+    fn once(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<Findings, Failed> {
         let reply = self
             .delegate
-            .ask(pick, prompt, &self.cancel)
+            .ask(pick, prompt, cancel)
             .map_err(Failed::Other)?;
         match parse_local(&reply) {
             Ok(found) => Ok(found),
@@ -159,6 +159,14 @@ impl StepReviewer {
 
 impl StepReview for StepReviewer {
     fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure> {
+        self.review_run(request, &self.cancel)
+    }
+
+    fn review_run(
+        &self,
+        request: StepReviewRequest,
+        cancel: &CancelToken,
+    ) -> Result<StepReviewResult, BuildFailure> {
         let Some(pick) = self.pick_for(&request.writer) else {
             return Err(fail("no_pick"));
         };
@@ -175,12 +183,12 @@ impl StepReview for StepReviewer {
         };
         let mut tries = 0;
         let found = loop {
-            if self.cancel.is_cancelled() {
+            if cancel.is_cancelled() {
                 return Err(fail("cancelled"));
             }
             self.take(&request.item.project)?;
             tries += 1;
-            match self.once(&pick, &prompt) {
+            match self.once(&pick, &prompt, cancel) {
                 Ok(found) => break found,
                 Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
                 Err(Failed::Unparsable) => return Err(fail("unparsable")),

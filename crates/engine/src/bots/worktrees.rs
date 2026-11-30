@@ -128,6 +128,26 @@ impl Worktrees {
         Ok(tree)
     }
 
+    pub fn existing(
+        &self,
+        organization: &str,
+        repo: &Repo,
+        item: &str,
+        base: &str,
+    ) -> Result<Worktree, WorktreeError> {
+        if !commit_id(base) {
+            return Err(WorktreeError::Base);
+        }
+        let (org, root, _) = self.paths(organization, item)?;
+        let clone = org.join(format!("{}-{}.git", repo.owner(), repo.name()).to_ascii_lowercase());
+        checkout_git_dir(&root, &clone)?.ok_or(WorktreeError::Checkout)?;
+        Ok(Worktree {
+            clone,
+            root,
+            base: base.to_owned(),
+        })
+    }
+
     pub fn remove(
         &self,
         organization: &str,

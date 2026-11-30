@@ -1,4 +1,10 @@
 use crate::attach::LiveLauncher;
+use crate::bots_build::BuildTiming;
+use crate::bots_build_notices::InboxBuildNotices;
+use crate::bots_build_ports::{Checks, Publish};
+use crate::bots_build_wire::{self, BuildEdges, NoChecks};
+use crate::bots_checks::{ClusterFleet, GitBundler, NodeChecks};
+use crate::bots_commit::RealCommits;
 use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
@@ -9,11 +15,13 @@ use crate::bots_plan_card_port::PlanCards;
 use crate::bots_plan_notices::InboxPlanNotices;
 use crate::bots_plan_session::FenceDir;
 use crate::bots_plan_session_real::ClaudePlanSession;
+use crate::bots_ports::SystemClock;
 use crate::bots_publish::{AppIds, RealPublish, VaultKeys};
 use crate::bots_publish_config;
 use crate::bots_publish_ops::PublishOps;
 use crate::bots_publish_probe::{PublishProbe, StoreTargets};
 use crate::bots_real::InboxSetup;
+use crate::bots_real::RealLimits;
 use crate::bots_recipe::Recipes;
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
@@ -69,6 +77,7 @@ pub fn recipes(
     fences: Arc<FenceDir>,
     cards: Arc<dyn PlanCards>,
     worktrees: Arc<BotWorktrees>,
+    builders: Option<BuilderEdges>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -78,37 +87,72 @@ pub fn recipes(
         std::env::var_os("CODEX_HOME").as_deref(),
     );
     let work_dir = std::env::temp_dir().join("notchling-bots-review");
+    let reviewer = Arc::new(RealReviewer::new(folders, work_dir));
     let heads = ReviewHeads::new(
         Arc::new(GhCli::gh()),
-        Arc::new(RealReviewer::new(folders, work_dir)),
+        reviewer.clone(),
         Arc::new(OutputStore::new(&layout.data_dir)),
     )
     .with_notices(Arc::new(InboxSetup::new(wired.inbox.clone())));
     let digest = ReviewDigest::new(Arc::new(InboxDigest::new(wired.inbox.clone())));
     let github: Arc<dyn GitHub> = Arc::new(GhCli::gh());
-    let session = ClaudePlanSession::new(
+    let session = Arc::new(ClaudePlanSession::new(
         Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
             &real_home,
         )))),
         wired.outbox.clone(),
         layout.claude_dir.clone(),
         layout.data_dir.join("bots").join("plan-runs"),
-    );
+    ));
     let plan = PlanRecipe::new(PlanParts {
         github: github.clone(),
-        session: Arc::new(session),
-        fences,
+        session: session.clone(),
+        fences: fences.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
         cards,
         notices: Arc::new(InboxPlanNotices::new(wired.inbox.clone())),
-        worktrees,
+        worktrees: worktrees.clone(),
         hook_command: hook_command(),
     });
-    Recipes::new()
+    let recipes = Recipes::new()
         .with(Arc::new(heads))
         .with(Arc::new(digest))
-        .with(Arc::new(PlanQueue::new(github)))
-        .with(Arc::new(plan))
+        .with(Arc::new(PlanQueue::new(github.clone())))
+        .with(Arc::new(plan));
+    let Some(edges) = builders else {
+        return recipes;
+    };
+    let parts = bots_build_wire::parts(BuildEdges {
+        store: edges.store.clone(),
+        outputs: Arc::new(OutputStore::new(&layout.data_dir)),
+        github,
+        publish: edges.publish,
+        checks: edges.checks,
+        commits: Arc::new(RealCommits {
+            trees: worktrees.clone(),
+            store: edges.store,
+        }),
+        trees: worktrees,
+        session,
+        fences,
+        delegate: reviewer,
+        limits: Arc::new(RealLimits::new(
+            wired.limits.clone(),
+            layout.data_dir.join("daemon").join("accounts"),
+        )),
+        notices: Arc::new(InboxBuildNotices::new(wired.inbox.clone())),
+        clock: Arc::new(SystemClock),
+        hook_command: hook_command(),
+        clones: layout.data_dir.join("bots").join("clones"),
+        timing: BuildTiming::default(),
+    });
+    bots_build_wire::with_builders(recipes, &parts)
+}
+
+pub struct BuilderEdges {
+    pub store: Arc<BotStore>,
+    pub publish: Arc<dyn Publish>,
+    pub checks: Arc<dyn Checks>,
 }
 
 pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCards> {
@@ -123,12 +167,7 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
     Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
-fn publish_ops(
-    store: &Arc<BotStore>,
-    bots: &Arc<BotsOps>,
-    wired: &Wired,
-    layout: &Layout,
-) -> Option<Arc<PublishOps>> {
+fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option<Arc<RealPublish>> {
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
     let lookup = store.clone();
@@ -136,21 +175,55 @@ fn publish_ops(
         let row = lookup.project_repo(project).ok().flatten()?;
         bots_publish_config::app_id(Path::new(&row.root), &row.repo)
     });
-    let publish = Arc::new(RealPublish::new(
+    Some(Arc::new(RealPublish::new(
         store.clone(),
         AppClient::new(Arc::new(Https)),
         Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
         [wired.switches.bots.clone(), wired.switches.vault.clone()],
         root,
         Arc::new(crate::acting_ops::now_ms),
-    ));
+    )))
+}
+
+fn publish_ops(
+    store: &Arc<BotStore>,
+    bots: &Arc<BotsOps>,
+    wired: &Wired,
+    publish: Arc<RealPublish>,
+) -> Arc<PublishOps> {
     bots.bind_publisher(publish.clone());
     let probe = PublishProbe::new(
         publish,
         Arc::new(StoreTargets::new(store.clone())),
         wired.switches.bots.clone(),
     );
-    Some(PublishOps::new(store.clone(), bots.clone(), probe))
+    PublishOps::new(store.clone(), bots.clone(), probe)
+}
+
+fn node_checks(
+    store: &Arc<BotStore>,
+    outputs: &Arc<OutputStore>,
+    wired: &Wired,
+    layout: &Layout,
+) -> Option<Arc<NodeChecks>> {
+    let node = wired.cluster.node.as_ref().ok()?;
+    let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
+    Some(Arc::new(NodeChecks::new(
+        store.clone(),
+        Arc::new(ClusterFleet::new(
+            node.clone(),
+            wired.cluster.check_peers.clone(),
+        )),
+        outputs.clone(),
+        Arc::new(GitBundler::new(
+            Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
+                &real_home,
+            )))),
+            layout.data_dir.join("bots").join("check-bundle-work"),
+        )),
+        layout.data_dir.join("bots").join("check-bundles"),
+        Arc::new(crate::acting_ops::now_ms),
+    )))
 }
 
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
@@ -161,11 +234,21 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     };
     let store = Arc::new(store);
-    let store_for_checks = store.clone();
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
     let worktrees = Arc::new(BotWorktrees::new(&layout.data_dir));
+    let outputs = Arc::new(OutputStore::new(&layout.data_dir));
+    let publish = real_publish(&store, wired, layout);
+    let checks = node_checks(&store, &outputs, wired, layout);
+    let builders = publish.clone().map(|publish| BuilderEdges {
+        store: store.clone(),
+        publish,
+        checks: match &checks {
+            Some(checks) => checks.clone(),
+            None => Arc::new(NoChecks),
+        },
+    });
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -179,11 +262,11 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             fences.clone(),
             plan_cards.clone(),
             worktrees.clone(),
+            builders,
         ),
         plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
-    let outputs = Arc::new(OutputStore::new(&layout.data_dir));
     if let Some(bots) = &made {
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
@@ -220,27 +303,11 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }
-    if let Ok(node) = &wired.cluster.node {
-        let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
-        group.bind_checks(Arc::new(crate::bots_checks::NodeChecks::new(
-            store_for_checks,
-            Arc::new(crate::bots_checks::ClusterFleet::new(
-                node.clone(),
-                wired.cluster.check_peers.clone(),
-            )),
-            outputs.clone(),
-            Arc::new(crate::bots_checks::GitBundler::new(
-                Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
-                    &real_home,
-                )))),
-                layout.data_dir.join("bots").join("check-bundle-work"),
-            )),
-            layout.data_dir.join("bots").join("check-bundles"),
-            Arc::new(crate::acting_ops::now_ms),
-        )));
+    if let Some(checks) = checks {
+        group.bind_checks(checks);
     }
     let keep = OutputsOps::new(group.clone(), outputs);
-    let publish = publish_ops(&store, &group, wired, layout);
+    let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
     let ops = match publish {

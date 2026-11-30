@@ -1,3 +1,4 @@
+use crate::bots_recipe::CancelToken;
 use std::path::PathBuf;
 
 use notchling_engine::bots::machine::{Detail, State};
@@ -130,8 +131,21 @@ pub struct WriteResult {
     pub summary: Option<String>,
 }
 
+pub struct WriteCtl<'a> {
+    pub cancel: &'a CancelToken,
+    pub bind: &'a dyn Fn(&str, &str, Option<u32>) -> bool,
+}
+
 pub trait Write: Send + Sync {
     fn write(&self, request: WriteRequest) -> Result<WriteResult, BuildFailure>;
+
+    fn write_run(
+        &self,
+        request: WriteRequest,
+        _ctl: &WriteCtl<'_>,
+    ) -> Result<WriteResult, BuildFailure> {
+        self.write(request)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +169,14 @@ pub struct StepReviewResult {
 
 pub trait StepReview: Send + Sync {
     fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure>;
+
+    fn review_run(
+        &self,
+        request: StepReviewRequest,
+        _cancel: &CancelToken,
+    ) -> Result<StepReviewResult, BuildFailure> {
+        self.review(request)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
