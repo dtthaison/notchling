@@ -2,6 +2,7 @@ use crate::attach::LiveLauncher;
 use crate::bots_build::BuildTiming;
 use crate::bots_build_notices::InboxBuildNotices;
 use crate::bots_build_ports::{Checks, Publish};
+use crate::bots_build_week::LedgerUsage;
 use crate::bots_build_wire::{self, BuildEdges, NoChecks};
 use crate::bots_checks::{ClusterFleet, GitBundler, NodeChecks};
 use crate::bots_commit::RealCommits;
@@ -126,6 +127,7 @@ pub fn recipes(
     let Some(edges) = builders else {
         return recipes;
     };
+    let usage_store = edges.store.clone();
     let parts = bots_build_wire::parts(BuildEdges {
         store: edges.store.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
@@ -144,6 +146,7 @@ pub fn recipes(
             wired.limits.clone(),
             layout.data_dir.join("daemon").join("accounts"),
         )),
+        usage: bot_usage(&usage_store, wired),
         notices: Arc::new(InboxBuildNotices::new(wired.inbox.clone())),
         clock: Arc::new(SystemClock),
         hook_command: hook_command(),
@@ -151,6 +154,24 @@ pub fn recipes(
         timing: BuildTiming::default(),
     });
     bots_build_wire::with_builders(recipes, &parts)
+}
+
+fn bot_usage(store: &Arc<BotStore>, wired: &Wired) -> Arc<LedgerUsage> {
+    let cost = wired.limits.cost().clone();
+    let totals = cost.clone();
+    Arc::new(LedgerUsage::new(
+        store.clone(),
+        Arc::new(LedgerSource::new(
+            cost,
+            Arc::new(|| crate::acting_ops::now_ms() as f64 / 1000.0),
+        )),
+        Arc::new(move || {
+            totals
+                .snapshot()
+                .summary(notchling_engine::cost::summary::Window::Days(7))
+                .map_or(0.0, |s| s.week)
+        }),
+    ))
 }
 
 pub struct BuilderEdges {

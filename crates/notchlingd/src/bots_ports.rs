@@ -46,6 +46,8 @@ pub struct Reading {
     pub usable: bool,
     pub five_hour: Option<f64>,
     pub weekly: Option<f64>,
+    pub weekly_resets_at: Option<f64>,
+    pub five_hour_resets_at: Option<f64>,
 }
 
 impl Reading {
@@ -54,6 +56,8 @@ impl Reading {
             usable: true,
             five_hour: None,
             weekly: None,
+            weekly_resets_at: None,
+            five_hour_resets_at: None,
         }
     }
 }

@@ -297,3 +297,20 @@ fn an_incomplete_ledger_scan_is_reported() {
     let (_, complete) = item_costs(&store, &fake, &[found]).expect("costs");
     assert!(!complete);
 }
+
+#[test]
+fn units_since_adds_only_runs_started_after_the_cut() {
+    let store = BotStore::in_memory_for_tests();
+    item(&store, "w1", "p");
+    run(&store, "old", "w1", 1_000);
+    run(&store, "new", "w1", 5_000);
+    bind(&store, "old", "s-old");
+    bind(&store, "new", "s-new");
+    let fake = Fake::new(vec![
+        call("s-old", 2.0, 100, Some(4.0)),
+        call("s-new", 6.0, 100, Some(0.5)),
+    ]);
+    let got = units_since(&store, &fake, 2_000).expect("units");
+    assert!((got - 0.5).abs() < 1e-9);
+    assert_eq!(units_since(&store, &fake, 9_000).expect("none"), 0.0);
+}

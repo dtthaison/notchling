@@ -4,6 +4,7 @@ use crate::bots_build_ci::GithubCi;
 use crate::bots_build_gates::{GitDiffs, GithubPreflight};
 use crate::bots_build_notices::BuildNotices;
 use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult, Publish};
+use crate::bots_build_week::BotUsage;
 use crate::bots_build_write::{BuildTrees, FencedWriter};
 use crate::bots_commit::BotCommits;
 use crate::bots_plan_session::{FenceDir, PlanSession};
@@ -39,6 +40,7 @@ pub struct BuildEdges {
     pub fences: Arc<FenceDir>,
     pub delegate: Arc<dyn Delegate>,
     pub limits: Arc<dyn LimitsGate>,
+    pub usage: Arc<dyn BotUsage>,
     pub notices: Arc<dyn BuildNotices>,
     pub clock: Arc<dyn Clock>,
     pub hook_command: String,
@@ -76,7 +78,7 @@ pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
         checks: edges.checks,
         write: Arc::new(write),
         review: Arc::new(review),
-        budget: Arc::new(RealBudget::new(edges.limits)),
+        budget: Arc::new(RealBudget::with_usage(edges.limits, edges.usage)),
         preflight: Arc::new(GithubPreflight(edges.github.clone())),
         diffs: Arc::new(GitDiffs),
         ci: Arc::new(GithubCi(edges.github)),

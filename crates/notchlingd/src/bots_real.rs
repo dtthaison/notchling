@@ -45,6 +45,14 @@ fn highest(windows: &[Window], wanted: fn(&str) -> bool) -> Option<f64> {
         .reduce(f64::max)
 }
 
+fn reset_of(windows: &[Window], wanted: fn(&str) -> bool) -> Option<f64> {
+    windows
+        .iter()
+        .filter(|w| wanted(&w.label))
+        .max_by(|a, b| a.percent.total_cmp(&b.percent))
+        .and_then(|w| w.resets_at)
+}
+
 pub fn reading_of(ready: &Ready) -> Reading {
     let windows: Vec<Window> = ready
         .pools
@@ -55,6 +63,8 @@ pub fn reading_of(ready: &Ready) -> Reading {
         usable: ready.usable,
         five_hour: highest(&windows, five_hour),
         weekly: highest(&windows, weekly),
+        weekly_resets_at: reset_of(&windows, weekly),
+        five_hour_resets_at: reset_of(&windows, five_hour),
     }
 }
 

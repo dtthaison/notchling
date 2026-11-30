@@ -53,6 +53,7 @@ pub mod bots_build_notices;
 pub mod bots_build_ports;
 mod bots_build_reads;
 mod bots_build_stubs;
+pub mod bots_build_week;
 pub mod bots_build_wire;
 pub mod bots_build_write;
 mod bots_checks;

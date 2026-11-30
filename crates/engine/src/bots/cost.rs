@@ -170,6 +170,38 @@ impl BotStore {
         Ok(rows)
     }
 
+    pub fn run_rows_since(&self, since_ms: i64) -> Result<Vec<RunRow>, StoreError> {
+        let mut rows = Vec::new();
+        {
+            let db = self.lock();
+            let mut query = db.prepare(
+                "SELECT id, item, step, tool, model, delegate, started_ms, ended_ms, units
+                 FROM bot_runs WHERE started_ms >= ?1 ORDER BY started_ms, rowid",
+            )?;
+            let found = query.query_map(params![since_ms], |r| {
+                Ok(RunRow {
+                    run: r.get(0)?,
+                    item: r.get(1)?,
+                    step: r.get(2)?,
+                    tool: r.get(3)?,
+                    model: r.get(4)?,
+                    delegate: r.get(5)?,
+                    started: r.get(6)?,
+                    ended: r.get(7)?,
+                    units: r.get(8)?,
+                    sessions: Vec::new(),
+                })
+            })?;
+            for row in found {
+                rows.push(row?);
+            }
+        }
+        for row in &mut rows {
+            row.sessions = self.run_sessions(&row.run)?;
+        }
+        Ok(rows)
+    }
+
     pub fn cost_items(
         &self,
         project: Option<&str>,
@@ -313,6 +345,16 @@ pub fn run_costs(
         out.push(cost);
     }
     Ok((out, complete))
+}
+
+pub fn units_since(
+    store: &BotStore,
+    source: &dyn CallSource,
+    since_ms: i64,
+) -> Result<f64, StoreError> {
+    let rows = store.run_rows_since(since_ms)?;
+    let (costs, _) = run_costs(store, source, &rows)?;
+    Ok(costs.iter().fold(0.0, |a, c| a + c.units))
 }
 
 pub fn item_costs(

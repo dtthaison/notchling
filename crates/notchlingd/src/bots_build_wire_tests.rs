@@ -24,6 +24,8 @@ impl LimitsGate for CountLimits {
             usable: true,
             five_hour: Some(10.0),
             weekly: Some(20.0),
+            weekly_resets_at: None,
+            five_hour_resets_at: None,
         })
     }
 }
@@ -88,6 +90,7 @@ fn graph() -> Graph {
         fences: Arc::new(FenceDir::new(dir.path())),
         delegate: delegate.clone(),
         limits: limits.clone(),
+        usage: Arc::new(crate::bots_build_week::NoUsage),
         notices: FakeBuildNotices::new(),
         clock: FakeClock::at(1_000),
         hook_command: "hook".to_string(),
