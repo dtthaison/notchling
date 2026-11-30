@@ -44,15 +44,14 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--merged]", "--merged")
             .sub("[--since <date>]", "--since 2026-01-01")
             .exit(1),
-        ex(GENERAL, "bot grant <bot> --project <p> [--publish <actions>] [--checks] [--wait] [--dry-run] [--json] [--socket <path>]")
+        ex(GENERAL, "bot grant <bot> --project <p> [--publish <actions>] [--no-checks] [--wait] [--dry-run] [--json] [--socket <path>]")
             .sub("<bot>", "builder")
             .sub("<p>", "p")
             .sub("[--publish <actions>]", "")
-            .sub("[--checks]", "--checks")
+            .sub("[--no-checks]", "--no-checks")
             .sub("[--wait]", "")
             .sub("[--dry-run]", "--dry-run")
-            .setup(Setup::SwitchOn("bots"))
-            .exit(1),
+            .parse_only(APPS),
         ex(GENERAL, "bot mark <node> <kind> on|off [--at-once <n>] [--wait] [--dry-run] [--json] [--socket <path>]")
             .sub("<node>", "m1")
             .sub("<kind>", "checks")
@@ -65,13 +64,16 @@ pub(crate) fn bots_rows() -> Vec<Example> {
         ex(GENERAL, "bot probe checks --node <name> [--json] [--socket <path>]")
             .sub("<name>", "m1")
             .parse_only(APPS),
-        ex(GENERAL, "bot probe publish --issue <n> [--live] [--json] [--socket <path>]")
+        ex(GENERAL, "bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]")
             .sub("<n>", "1")
+            .sub("[--project <p>]", "")
             .sub("[--live]", "")
             .exit(1),
-        ex(GENERAL, "bot publishes [--item <id>] [--json] [--socket <path>]")
+        ex(GENERAL, "bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]")
             .sub("[--item <id>]", "--item item-1")
-            .exit(1),
+            .sub("[--project <p>]", "")
+            .sub("[--limit <n>]", "")
+            .sub("[--before <cursor>]", ""),
         ex(GENERAL, "bot replay <set> [--item <id>] [--wait] [--dry-run] [--json] [--socket <path>]")
             .sub("<set>", "smoke")
             .sub("[--item <id>]", "--item item-1")
@@ -87,8 +89,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("on|off", "on")
             .sub("[--wait]", "")
             .sub("[--dry-run]", "--dry-run")
-            .setup(Setup::SwitchOn("bots"))
-            .exit(1),
+            .setup(Setup::SwitchOn("bots")),
         ex(GENERAL, "bot where [--item <id>] [--json] [--socket <path>]")
             .sub("[--item <id>]", "--item item-1"),
         ex(GENERAL, "work list|mine [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]")
@@ -104,7 +105,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .exit(1),
         ex(GENERAL, "work proof <id> [--json] [--socket <path>]")
             .sub("<id>", "item-1")
-            .exit(1),
+            .parse_only(STATE),
         ex(GENERAL, "work propose --project <project> --title <text> --kind bug|feature|docs|chore --key <text> [--why <text>] [--where <path,path>] [--link <type:ref>] [--subject <type:ref>] [--parent <id>] [--json] [--socket <path>]")
             .parse_only(STATE),
         ex(GENERAL, "work task add <id> <title> [--json]").parse_only(STATE),

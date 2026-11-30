@@ -205,6 +205,9 @@ impl Diffs for GitDiffs {
     fn stat(&self, worktree: &Path, base: &str, head: &str) -> Result<DiffStat, BuildFailure> {
         let run = |args: &[&str]| -> Result<String, BuildFailure> {
             let out = std::process::Command::new("git")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_TERMINAL_PROMPT", "0")
                 .arg("-C")
                 .arg(worktree)
                 .args(args)
@@ -216,9 +219,21 @@ impl Diffs for GitDiffs {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         };
         let range = format!("{base}...{head}");
-        let numstat = run(&["diff", "--numstat", &range])?;
-        let names = run(&["diff", "--name-status", &range])?;
-        let diff = run(&["diff", &range])?;
+        let numstat = run(&[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--numstat",
+            &range,
+        ])?;
+        let names = run(&[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-status",
+            &range,
+        ])?;
+        let diff = run(&["diff", "--no-ext-diff", "--no-textconv", &range])?;
         let mut stat = DiffStat {
             diff,
             ..DiffStat::default()
@@ -251,3 +266,7 @@ impl Diffs for GitDiffs {
         Ok(stat)
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "bots_build_gates_git_tests.rs"]
+mod git_tests;
