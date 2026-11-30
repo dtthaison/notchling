@@ -163,6 +163,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             layout.claude_dir.clone(),
         )));
         dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
+        let renewing = group.clone();
+        dispatcher.bind_renewal(Arc::new(move |bot, project, expires_at| {
+            renewing.renew_grant(bot, project, expires_at)
+        }));
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
     }

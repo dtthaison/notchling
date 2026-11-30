@@ -54,6 +54,7 @@ pub mod bots_build_ports;
 mod bots_build_reads;
 mod bots_build_stubs;
 pub mod bots_cli;
+pub mod bots_cli_build;
 pub mod bots_digest;
 pub mod bots_dispatch;
 pub mod bots_loop;

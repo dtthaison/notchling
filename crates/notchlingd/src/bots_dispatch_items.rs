@@ -215,3 +215,7 @@ impl Dispatcher {
 #[cfg(test)]
 #[path = "bots_dispatch_items_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bots_dispatch_build_tests.rs"]
+mod build_tests;

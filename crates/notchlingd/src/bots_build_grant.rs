@@ -288,8 +288,12 @@ impl BotsOps {
                 "planShortcut": on,
                 "apply": {"op": ops::PROJECTS_SET, "args": apply_args}}),
             facts: json!([fact(
-                BotChangeAction::Shortcut.line(),
-                json!({"project": project, "on": on})
+                if on {
+                    "consent-bots-shortcut-on"
+                } else {
+                    "consent-bots-shortcut-off"
+                },
+                json!({"project": project})
             )]),
             expires_in_ms: None,
             args,
