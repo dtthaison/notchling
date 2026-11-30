@@ -59,6 +59,12 @@ chat-move-failed = Couldn't move it: { $error }
 chat-limit-five-hour = 5-hour limit
 chat-limit-weekly = Weekly · all models
 chat-limit-weekly-short = weekly limit
+# Short labels inside the usage ring.
+chat-limit-ring-session = 5h
+chat-limit-ring-week = W
+chat-limit-ring-other = …
+# $hours is the number of whole hours since the last reading.
+chat-limit-updated-hours = Updated { NUMBER($hours) } h ago
 # $name is a limit's own name, such as Opus.
 chat-limit-named = { $name } limit
 # $name is the provider, $window the kind of limit.

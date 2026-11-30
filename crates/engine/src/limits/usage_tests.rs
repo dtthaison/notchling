@@ -47,6 +47,15 @@ fn limits_list_fills_a_missing_session() {
     assert_eq!(usage.models[0].window.percent, 70.0);
     let other: Vec<_> = usage.other.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(other, ["Daily Requests"]);
+    assert_eq!(
+        usage.raw.last(),
+        Some(&RawKey::Limit {
+            key: "limits[5]".into(),
+            kind: Some("no_percent".into()),
+            model: None,
+            percent: None,
+        })
+    );
 }
 
 #[test]
@@ -116,6 +125,45 @@ fn a_fixed_weekly_key_for_a_newer_model_is_a_per_model_window() {
     assert!(usage.models[2].window.resets_at.is_some());
     assert_eq!(usage.session.map(|w| w.percent), Some(23.0));
     assert_eq!(usage.week.map(|w| w.percent), Some(41.0));
+}
+
+#[test]
+fn raw_keys_keep_nulls_and_numbers_in_key_order() {
+    let mut input: serde_json::Value = serde_json::from_str(FABLE).unwrap();
+    for percent in [Some(67.0), None] {
+        if percent.is_none() {
+            input["seven_day_fable"] = serde_json::Value::Null;
+        }
+        let raw = parse_usage(&input, 5.0).raw;
+        let keys: Vec<_> = raw
+            .iter()
+            .map(|row| match row {
+                RawKey::Window { key, .. } | RawKey::Limit { key, .. } => key.as_str(),
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "extra_usage",
+                "five_hour",
+                "seven_day",
+                "seven_day_cowork",
+                "seven_day_fable",
+                "seven_day_oauth_apps",
+                "seven_day_opus",
+                "seven_day_sonnet"
+            ]
+        );
+        assert_eq!(
+            raw[4],
+            RawKey::Window {
+                key: "seven_day_fable".into(),
+                percent,
+                resets_at: percent
+                    .and_then(|_| crate::transcript::util::parse_date("2026-11-18T09:00:00+00:00")),
+            }
+        );
+    }
 }
 
 #[test]

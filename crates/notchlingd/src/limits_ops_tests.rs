@@ -108,6 +108,7 @@ impl ProviderSource for Untouchable {
 pub(crate) struct Claude {
     pub(crate) me: Mutex<f64>,
     pub(crate) active: Option<&'static str>,
+    pub(crate) active_usage: Option<AccountUsage>,
     syncs: AtomicU32,
     switched: Mutex<Vec<String>>,
 }
@@ -145,11 +146,13 @@ impl ClaudeSource for Claude {
         Some(self.active.unwrap_or("me").into())
     }
     fn usage(&self, id: &str) -> Option<AccountUsage> {
-        Some(usage(if id == self.active.unwrap_or("me") {
-            *self.me.lock().unwrap()
+        Some(if id == self.active.unwrap_or("me") {
+            self.active_usage
+                .clone()
+                .unwrap_or_else(|| usage(*self.me.lock().unwrap()))
         } else {
-            10.0
-        }))
+            usage(10.0)
+        })
     }
     fn lanes(&self) -> Vec<LaneInfo> {
         Vec::new()

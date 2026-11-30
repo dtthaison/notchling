@@ -144,10 +144,9 @@ impl ChatTool for Antigravity {
             .iter()
             .find(|o| o.id == "model")
             .map(|o| o.current_name().to_owned());
-        let limits = rules::antigravity_limits(report, model.as_deref());
         Some(Shown {
-            arc: limits.first().map(rules::arc_of),
-            limits,
+            pools: rules::antigravity_limits(report, model.as_deref()),
+            fetched: Some(report.fetched),
             plan: agy
                 .accounts
                 .iter()

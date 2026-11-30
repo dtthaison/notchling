@@ -5,7 +5,7 @@ use gpui::{
     Stateful, Window,
 };
 use notchling_kit::labels::Corner;
-use notchling_kit::metric::{CONTROL, METER_BAR, RADIUS_SM};
+use notchling_kit::metric::{CONTROL, METER_BAR, OFFLINE_OPACITY, RADIUS_SM};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{button_with, card as kit_card, hsla, label, KitPart, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
@@ -13,7 +13,7 @@ use notchling_locale as t;
 
 use super::ChatView;
 use crate::accounts::limits::Zone;
-use crate::chat::limit_ring::{self as rules, Arc, Hover, Limit, Wait, GRACE_MS, OPEN_MS};
+use crate::chat::limit_ring::{self as rules, Arc, Hover, Kind, Pool, Wait, GRACE_MS, OPEN_MS};
 
 pub const LIMITS_ENV: &str = "NOTCHLING_RENDER_LIMITS";
 
@@ -49,8 +49,8 @@ fn now_secs() -> f64 {
 }
 
 pub(super) struct Shown {
-    pub limits: Vec<Limit>,
-    pub arc: Option<Arc>,
+    pub pools: Vec<Pool>,
+    pub fetched: Option<f64>,
     pub plan: Option<String>,
     pub provider: &'static str,
 }
@@ -161,11 +161,34 @@ fn paint_ring(
 fn ring_mark(arc: Arc, a: Appearance) -> impl IntoElement {
     let ink = hsla(rules::ink(arc.fill).color(a));
     let track = hsla(Ink::TextFaint.color(a).with_alpha(0.3));
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| paint_ring(bounds, arc, ink, track, window),
-    )
-    .size(px(RING))
+    let text = match arc.kind {
+        Kind::Session => t::chat::limit_ring_session(),
+        Kind::Week | Kind::ModelWeek => t::chat::limit_ring_week(),
+        Kind::Other => t::chat::limit_ring_other(),
+    };
+    div()
+        .relative()
+        .size(px(RING))
+        .when(arc.stale, |d| d.opacity(OFFLINE_OPACITY))
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| paint_ring(bounds, arc, ink, track, window),
+            )
+            .size(px(RING)),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(8.0))
+                .line_height(px(10.0))
+                .text_color(hsla(Ink::TextMuted.color(a)))
+                .child(text),
+        )
 }
 
 fn row(r: &rules::Row, a: Appearance) -> Div {
@@ -237,6 +260,11 @@ fn popover(
                 .child(label(&card.title, TypeRole::Label, Ink::TextMuted, a))
                 .child(see_all),
         )
+        .children(
+            card.updated
+                .iter()
+                .map(|text| label(text, TypeRole::Meta, Ink::TextMuted, a)),
+        )
         .children(card.rows.iter().map(|r| row(r, a)));
     div()
         .id("limit-popover")
@@ -252,14 +280,16 @@ fn popover(
 
 pub(super) fn ring(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
     let shown = shown(view)?;
-    let arc = shown.arc?;
+    let now = now_secs();
+    let arc = rules::arc(&shown.pools, shown.fetched, now)?;
     let open = view.limit_ring.hover.open(view.limit_ring.preview);
     let card = open
         .then(|| {
             rules::card(
-                &shown.limits,
+                &shown.pools,
                 shown.plan.as_deref(),
-                now_secs(),
+                shown.fetched,
+                now,
                 Zone::LOCAL,
             )
         })
