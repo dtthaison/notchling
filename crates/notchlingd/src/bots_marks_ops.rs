@@ -27,13 +27,20 @@ pub(crate) fn can_run_checks(status: &Value, member: &Value) -> bool {
         })
 }
 
+fn is_publisher(status: &Value, marks: &[Mark], node: &str) -> bool {
+    status["me"].as_str() == Some(node)
+        || status["cluster"]["home"].as_str() == Some(node)
+        || marks
+            .iter()
+            .any(|m| m.node == node && m.kind == MarkKind::Publish)
+}
+
 pub(crate) fn machines_of(
     status: &Value,
     marks: &[Mark],
     tools: impl Fn(&str) -> Vec<String>,
     running: impl Fn(&str) -> u32,
 ) -> Vec<Machine> {
-    let me = status["me"].as_str().unwrap_or_default();
     let members = status["members"]
         .as_array()
         .map(Vec::as_slice)
@@ -43,10 +50,7 @@ pub(crate) fn machines_of(
         .filter_map(|member| {
             let id = member["id"].as_str()?;
             let online = member["online"] == json!(true) && member["state"] == "active";
-            let publisher = id == me
-                || marks
-                    .iter()
-                    .any(|m| m.node == id && m.kind == MarkKind::Publish);
+            let publisher = is_publisher(status, marks, id);
             Some(Machine {
                 id: id.to_string(),
                 online,
@@ -190,7 +194,6 @@ impl BotsOps {
             kind,
             at_once,
         };
-        let org = self.mark_org(caller);
         let status = self.checks.get().map(|c| c.status()).unwrap_or(Value::Null);
         let known = status["members"]
             .as_array()
@@ -198,11 +201,19 @@ impl BotsOps {
         if on && !known {
             return Err(bad("There is no such machine.").with_reason("no_machine"));
         }
-        let publisher = status["me"].as_str() == Some(node);
+        let org = if caller.tier == Tier::App {
+            text_of(args, "organization")
+                .unwrap_or(PERSONAL_ID)
+                .to_string()
+        } else {
+            self.mark_org(caller)
+        };
+        let marks = self.store.marks(&org).map_err(store_error)?;
+        let publisher = is_publisher(&status, &marks, node);
         mark.validate(on, publisher)
             .map_err(|r| refuse("That machine cannot take that mark.", r))?;
         if caller.tier != Tier::App {
-            return self.mark_card(caller, args, &mark, on);
+            return self.mark_card(caller, args, &mark, on, &org);
         }
         self.store
             .set_mark(&org, &mark, on, self.now())
@@ -216,12 +227,13 @@ impl BotsOps {
         args: &Value,
         mark: &Mark,
         on: bool,
+        org: &str,
     ) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         let session = session_of(&who)?;
         let (reason, expires_in_ms, key) = options(args);
-        let apply_args =
-            json!({"node": mark.node, "kind": mark.kind, "on": on, "atOnce": mark.at_once});
+        let apply_args = json!({"node": mark.node, "kind": mark.kind, "on": on,
+            "atOnce": mark.at_once, "organization": org});
         let digest = sha256_hex(apply_args.to_string().as_bytes());
         let request =
             json!({"op": ops::BOTS_MARK_SET, "action": BotChangeAction::Mark, "digest": digest});

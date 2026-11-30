@@ -76,6 +76,8 @@ impl Fleet for ClusterFleet {
 }
 
 pub(crate) trait Bundler: Send + Sync {
+    fn locks(&self, clone: &Path, sha: &str) -> Result<CheckLock, &'static str>;
+
     fn bundle(
         &self,
         clone: &Path,
@@ -102,13 +104,29 @@ impl GitBundler {
         argv.extend_from_slice(args);
         let out = self
             .launcher
-            .run(&Command::new(&argv), Duration::from_secs(120))
+            .run(
+                &Command::new(&argv).with_env("GIT_NO_LAZY_FETCH", Some("1")),
+                Duration::from_secs(120),
+            )
             .ok()?;
         (out.code == 0).then_some(out.output)
     }
 }
 
 impl Bundler for GitBundler {
+    fn locks(&self, clone: &Path, sha: &str) -> Result<CheckLock, &'static str> {
+        let git_dir = self
+            .git(clone, &["rev-parse", "--absolute-git-dir"])
+            .ok_or("head_missing")?;
+        let scratch = tempfile::tempdir().map_err(|_| "scratch_failed")?;
+        let digest =
+            |path| self.lockfile_hash(clone, sha, path, git_dir.trim_end(), scratch.path());
+        Ok(CheckLock {
+            cargo: digest("Cargo.lock")?,
+            r#pub: digest("apps/flutter/pubspec.lock")?,
+        })
+    }
+
     fn bundle(
         &self,
         clone: &Path,
@@ -142,6 +160,41 @@ impl Bundler for GitBundler {
 }
 
 impl GitBundler {
+    fn lockfile_hash(
+        &self,
+        clone: &Path,
+        revision: &str,
+        path: &str,
+        git_dir: &str,
+        scratch: &Path,
+    ) -> Result<Option<String>, &'static str> {
+        let entry = self
+            .git(clone, &["ls-tree", revision, "--", path])
+            .ok_or("head_missing")?;
+        if entry.is_empty() {
+            return Ok(None);
+        }
+        let (meta, _) = entry.split_once('\t').ok_or("bad_manifest")?;
+        let object = meta
+            .strip_prefix("100644 blob ")
+            .or_else(|| meta.strip_prefix("100755 blob "))
+            .filter(|object| sha(object))
+            .ok_or("bad_manifest")?;
+        let file = self
+            .git(scratch, &["--git-dir", git_dir, "unpack-file", object])
+            .ok_or("head_missing")?;
+        let name = file.trim_end();
+        if !name
+            .strip_prefix(".merge_file_")
+            .is_some_and(notchling_engine::cluster::blob::safe_name)
+        {
+            return Err("bundle_failed");
+        }
+        crate::cluster_workspace::hash_file(&scratch.join(name))
+            .map(Some)
+            .map_err(|_| "bundle_failed")
+    }
+
     fn make(&self, work: &Path, objects: &str, sha: &str, base: &str, dest: &Path) -> bool {
         let (Some(text), Some(target)) = (work.to_str(), dest.to_str()) else {
             return false;
@@ -248,14 +301,30 @@ impl NodeChecks {
         )
     }
 
-    fn pick(&self, organization: &str, kinds: &[CheckKind]) -> Option<String> {
-        let marks = self.store.marks(organization).ok()?;
-        let machines = self.machines(organization);
+    fn reserve(&self, key: CheckKey<'_>, job: &str) -> Result<Option<String>, BuildFailure> {
+        let marks = self
+            .store
+            .marks(key.organization)
+            .map_err(|_| failure("store_failed"))?;
+        let mut machines = self.machines(key.organization);
         let mut tools = vec!["runner"];
-        if kinds.contains(&CheckKind::Flutter) {
+        if key.kinds.contains(&CheckKind::Flutter) {
             tools.push("flutter");
         }
-        place(MarkKind::Checks, &marks, &machines, &tools, None).node
+        while let Some(node) = place(MarkKind::Checks, &marks, &machines, &tools, None).node {
+            if self
+                .store
+                .begin_checks(key, Some((&node, job)), (self.now)())
+                .map_err(|_| failure("store_failed"))?
+            {
+                return Ok(Some(node));
+            }
+            machines.retain(|machine| machine.id != node);
+        }
+        self.store
+            .begin_checks(key, None, (self.now)())
+            .map_err(|_| failure("store_failed"))?;
+        Ok(None)
     }
 
     fn wait(&self, node: &str, job: &str, timeout_s: u64) -> Waited {
@@ -424,6 +493,11 @@ impl NodeChecks {
         node: &str,
         manifest: &CheckV1,
     ) -> Result<(), BuildFailure> {
+        let mut manifest = manifest.clone();
+        manifest.lock = self
+            .bundler
+            .locks(&request.clone, &manifest.sha)
+            .map_err(failure)?;
         std::fs::create_dir_all(&self.scratch).map_err(|_| failure("scratch_failed"))?;
         let file = self.scratch.join(format!("{}.{BUNDLE_FILE}", manifest.job));
         let made = self.bundler.bundle(
@@ -465,15 +539,9 @@ impl NodeChecks {
             attempt: request.attempt,
             kinds: &manifest.kinds,
         };
-        let Some(node) = self.pick(&item.organization, &manifest.kinds) else {
-            self.store
-                .begin_checks(key, None, (self.now)())
-                .map_err(|_| failure("store_failed"))?;
+        let Some(node) = self.reserve(key, &manifest.job)? else {
             return Ok(ChecksResult::NoMachine);
         };
-        self.store
-            .begin_checks(key, Some((&node, &manifest.job)), (self.now)())
-            .map_err(|_| failure("store_failed"))?;
         let lost = |this: &Self| -> Result<ChecksResult, BuildFailure> {
             this.store
                 .finish_checks(key, &manifest.job, |_| "lost", &[], &[], (this.now)())
@@ -604,16 +672,14 @@ fn reason_of(reason: &'static str) -> &'static str {
 
 impl Checks for NodeChecks {
     fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
-        request.manifest.validate().map_err(failure)?;
-        if !sha(&request.manifest.sha) {
-            return Err(failure("bad_manifest"));
-        }
+        request.manifest.validate_first().map_err(failure)?;
         let first = self.attempt(&request, &request.manifest)?;
         if !matches!(first, ChecksResult::Lost) {
             return Ok(first);
         }
         let mut again = request.manifest.clone();
         again.job = format!("{}-r", again.job);
+        again.validate().map_err(failure)?;
         self.attempt(&request, &again)
     }
 }

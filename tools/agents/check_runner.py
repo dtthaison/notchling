@@ -244,10 +244,20 @@ class Check:
                 raise Refused("needs_network")
         except (OSError, ValueError):
             raise Refused("needs_network") from None
-        if locks["cargo"] and not (ready / "cargo-home/config.toml").is_file():
-            raise Refused("needs_network")
+        cargo_home = self.scratch / "cargo-home"
+        cargo_home.mkdir()
+        if locks["cargo"]:
+            cached_home = ready / "cargo-home"
+            config = cached_home / "config.toml"
+            if not config.is_file():
+                raise Refused("needs_network")
+            (cargo_home / "config.toml").symlink_to(config)
+            cached_db = cached_home / "advisory-dbs"
+            if cached_db.is_dir():
+                shutil.copytree(cached_db, cargo_home / "advisory-dbs",
+                                symlinks=True, ignore=shutil.ignore_patterns("db.lock"))
         self.env.update({
-            "CARGO_HOME": str(ready / "cargo-home"), "CARGO_NET_OFFLINE": "true",
+            "CARGO_HOME": str(cargo_home), "CARGO_NET_OFFLINE": "true",
             "RUSTUP_HOME": str(Path(self.env["HOME"]) / ".rustup"),
             "PUB_CACHE": str(ready / "pub"), "CARGO_TARGET_DIR": str(self.scratch / "target"),
             "NOTCHLING_CHECK_OFFLINE": "1",
@@ -424,13 +434,15 @@ def prefetch(repo, cache, home, process=run_process):
             raise Refused("prefetch_failed")
         locks = lock_hashes(repo, revision, env, deadline, process)
         destination = cache / lock_key(locks)
-        if (destination / "locks.json").is_file():
+        cached = (destination / "locks.json").is_file()
+        flutter = locks["pub"] and shutil.which("flutter", path=env["PATH"])
+        if cached and (not flutter or (destination / "pub").is_dir()):
             return destination
         call(git_args("clone", "--shared", "--no-checkout", "--", str(repo.resolve()), str(tree)), staging)
         call(git_args("checkout", "--detach", revision), tree)
         prepared = staging / "cache"
         prepared.mkdir()
-        if locks["cargo"]:
+        if locks["cargo"] and not cached:
             cargo_home = prepared / "cargo-home"
             cargo_home.mkdir()
             env["CARGO_HOME"] = str(cargo_home)
@@ -440,19 +452,29 @@ def prefetch(repo, cache, home, process=run_process):
             (cargo_home / "config.toml").write_text(config.replace(str(prepared), str(destination)),
                                                      encoding="utf-8")
             call(["cargo", "deny", "--locked", "fetch", "db"], tree)
-        if locks["pub"] and shutil.which("flutter", path=env["PATH"]):
-            env["PUB_CACHE"] = str(prepared / "pub")
+        pub = prepared / "pub"
+        if flutter:
+            pub.mkdir()
+            env["PUB_CACHE"] = str(pub)
             call(["flutter", "pub", "get", "--enforce-lockfile"], tree / "apps/flutter")
         (prepared / "locks.json").write_text(json.dumps(locks), encoding="utf-8")
         for path in [prepared, *prepared.rglob("*")]:
             if not path.is_symlink():
                 mode = stat.S_IMODE(path.stat().st_mode)
                 path.chmod(mode | (0o050 if path.is_dir() or mode & 0o100 else 0o040))
-        try:
-            prepared.rename(destination)
-        except OSError:
-            if not (destination / "locks.json").is_file():
-                raise
+        if not cached:
+            try:
+                prepared.rename(destination)
+                return destination
+            except OSError:
+                if not (destination / "locks.json").is_file():
+                    raise
+        if pub.is_dir() and not (destination / "pub").is_dir():
+            try:
+                pub.rename(destination / "pub")
+            except OSError:
+                if not (destination / "pub").is_dir():
+                    raise
         return destination
 
 

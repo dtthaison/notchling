@@ -275,6 +275,9 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let Ok(store) = BotStore::open(&layout.data_dir) else {
         return ops;
     };
+    if store.lose_open_checks(crate::acting_ops::now_ms()).is_err() {
+        return ops;
+    }
     let store = Arc::new(store);
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());

@@ -23,7 +23,7 @@ GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.
 
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
-                          env=GIT_ENV, stdin=subprocess.DEVNULL).stdout.strip()
+                          env=GIT_ENV, stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
 
 
 def commit(repo, files, message):
@@ -32,8 +32,12 @@ def commit(repo, files, message):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", message)
-    return git(repo, "rev-parse", "HEAD")
+    parent = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
+                            capture_output=True, text=True, env=GIT_ENV, timeout=10)
+    parents = ["-p", parent.stdout.strip()] if parent.returncode == 0 else []
+    revision = git(repo, "commit-tree", git(repo, "write-tree"), *parents, "-m", message)
+    git(repo, "update-ref", "HEAD", revision)
+    return revision
 
 
 class Fakes:
@@ -120,11 +124,36 @@ class RunJobTests(unittest.TestCase):
         script = [c for c in fakes.calls if c[0] == "/bin/bash"][0]
         self.assertEqual(script[2:], ["--changed", rig.base])
         env = fakes.envs[fakes.calls.index(script)]
-        self.assertEqual(env["CARGO_HOME"], str(ready / "cargo-home"))
         self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
         self.assertEqual(env["NOTCHLING_CHECK_OFFLINE"], "1")
         self.assertEqual(env["PUB_CACHE"], str(ready / "pub"))
         self.assertTrue((rig.root / "job-1/out/docs.log").is_file())
+
+    def test_cargo_uses_writable_scratch_with_the_prefetched_config_and_advisories(self):
+        rig = Rig(self)
+        rig.drop()
+        ready = rig.warm_cache(rig.locks())
+        advisories = ready / "cargo-home/advisory-dbs"
+        (advisories / "rustsec").mkdir(parents=True)
+        (advisories / "rustsec/advisory.toml").write_text("advisory")
+        (advisories / "db.lock").write_text("prefetch lock")
+        fakes = Fakes()
+
+        def process(argv, cwd, env, deadline):
+            if argv[0] == "/bin/bash":
+                cargo_home = Path(env["CARGO_HOME"])
+                self.assertEqual(cargo_home.parent, Path(env["TMPDIR"]))
+                self.assertEqual((cargo_home / "config.toml").read_text(), "x")
+                local_db = cargo_home / "advisory-dbs"
+                self.assertEqual((local_db / "rustsec/advisory.toml").read_text(), "advisory")
+                (cargo_home / ".package-cache").touch()
+                (local_db / "db.lock").write_text("job lock")
+            return fakes(argv, cwd, env, deadline)
+
+        result, _ = rig.run(process=process)
+        self.assertEqual(result["steps"][0]["result"], "pass")
+        self.assertEqual((advisories / "db.lock").read_text(), "prefetch lock")
+        self.assertFalse((ready / "cargo-home/.package-cache").exists())
 
     def test_a_failing_check_script_is_a_fail_step(self):
         rig = Rig(self)
@@ -243,6 +272,24 @@ class ProcessTests(unittest.TestCase):
 
 
 class PrefetchTests(unittest.TestCase):
+    def test_prefetch_backfills_pub_when_flutter_becomes_available(self):
+        rig = Rig(self)
+        git(rig.repo, "checkout", "-q", "main")
+        newer = commit(rig.repo, {"apps/flutter/pubspec.lock": "pub-1\n"}, "add pub lock")
+        git(rig.repo, "update-ref", "refs/remotes/origin/main", newer)
+        with mock.patch.object(runner.shutil, "which", return_value=None):
+            ready = runner.prefetch(rig.repo, rig.cache, rig.home, Fakes())
+        self.assertFalse((ready / "pub").exists())
+        config = ready / "cargo-home/config.toml"
+        config.write_text("original config")
+        fakes = Fakes()
+        with mock.patch.object(runner.shutil, "which", return_value="/opt/flutter"):
+            self.assertEqual(runner.prefetch(rig.repo, rig.cache, rig.home, fakes), ready)
+            self.assertEqual(runner.prefetch(rig.repo, rig.cache, rig.home, fakes), ready)
+        self.assertEqual(fakes.calls.count(["flutter", "pub", "get", "--enforce-lockfile"]), 1)
+        self.assertTrue((ready / "pub").is_dir())
+        self.assertEqual(config.read_text(), "original config")
+
     def test_prefetch_keys_the_cache_by_the_lock_hash_and_reuses_it(self):
         rig = Rig(self)
         fakes = Fakes()
