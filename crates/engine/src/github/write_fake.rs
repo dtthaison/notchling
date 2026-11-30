@@ -28,6 +28,7 @@ struct State {
 
 pub struct FakeWrite {
     repo: String,
+    default_branch: String,
     state: Mutex<State>,
 }
 
@@ -61,11 +62,17 @@ impl FakeWrite {
     pub fn new(repo: &str) -> Self {
         Self {
             repo: repo.into(),
+            default_branch: "main".into(),
             state: Mutex::new(State {
                 next: 100,
                 ..State::default()
             }),
         }
+    }
+
+    pub fn with_default_branch(mut self, branch: &str) -> Self {
+        self.default_branch = branch.into();
+        self
     }
 
     pub fn calls(&self) -> Vec<(String, String)> {
@@ -196,7 +203,7 @@ impl WriteTransport for FakeWrite {
                     json!({"token": FAKE_TOKEN, "expires_at": iso8601(((system_clock() + 3600) * 1000) as i64)}),
                 )
             }
-            ("GET", "") => reply(200, json!({"default_branch": "main"})),
+            ("GET", "") => reply(200, json!({"default_branch": self.default_branch})),
             ("GET", "/pulls") => {
                 let head = query
                     .split('&')

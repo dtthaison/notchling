@@ -23,7 +23,7 @@ static CLOSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static SECRET: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-    r"(?i)PRIVATE\s+KEY|(?:gh[pousr]_|github_pat_|sk-ant-|xox[baprs]-)[a-z0-9_-]{8,}|\beyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+"
+    r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----|(?:gh[pousr]_|github_pat_|sk-ant-|xox[baprs]-)[a-z0-9_-]{8,}|\beyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+"
 ).ok()
 });
 

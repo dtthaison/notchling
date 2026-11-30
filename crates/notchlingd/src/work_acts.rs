@@ -542,6 +542,7 @@ pub(crate) struct WorkApply(pub Weak<BotsOps>);
 
 impl WorkApply {
     pub(crate) fn handler(ops: &Arc<BotsOps>) -> Arc<WorkApply> {
+        let _ = ops.store.reconcile_filed_issues(None, ops.now());
         Arc::new(WorkApply(Arc::downgrade(ops)))
     }
 }

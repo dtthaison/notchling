@@ -138,6 +138,27 @@ fn with_the_vault_off_it_refuses_with_vault_off_and_acts_on_nothing() {
 }
 
 #[test]
+fn push_checks_the_switches_before_reading_the_clone_or_github() {
+    let r = rig();
+    let push = || {
+        request(
+            PublishAction::Push {
+                branch: "agent/7-fix".into(),
+                clone: PathBuf::new(),
+                sha: "a".repeat(40),
+            },
+            None,
+        )
+    };
+    r.bots.set(false);
+    assert_eq!(r.publish.publish(push()).unwrap_err().reason, "switch_off");
+    r.bots.set(true);
+    r.vault.set(false);
+    assert_eq!(r.publish.publish(push()).unwrap_err().reason, "vault_off");
+    assert!(r.write.calls().is_empty());
+}
+
+#[test]
 fn ready_needs_the_recorded_draft_and_a_push_needs_a_branch() {
     let r = rig();
     let error = r
