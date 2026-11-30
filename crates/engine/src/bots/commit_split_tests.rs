@@ -73,6 +73,21 @@ fn commit_declarations_are_only_test_module_lines() {
 }
 
 #[test]
+fn commit_added_lines_keeps_plus_prefixed_content_inside_hunks() {
+    let patch = concat!(
+        "diff --git a/a b/a\n--- a/a\n+++ b/a\n",
+        "@@ -1 +1,3 @@\n-old\n+new\n+++ value\n++++value\n",
+        "@@ -4 +6 @@\n-old\n+last\n",
+        "diff --git a/b b/b\n--- a/b\n+++ b/b\n",
+        "@@ -1 +1 @@\n-old\n+other\n",
+    );
+    assert_eq!(
+        added_lines(patch),
+        ["new", "++ value", "+++value", "last", "other"]
+    );
+}
+
+#[test]
 fn commit_split_puts_new_test_files_and_their_declarations_first() {
     let entries = [
         entry("crates/a/src/lib.rs", 'M', 4, 2),

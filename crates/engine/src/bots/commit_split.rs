@@ -183,11 +183,18 @@ fn raw_entries(raw: &str, numstat: &str) -> Option<Vec<Entry>> {
 }
 
 fn added_lines(patch: &str) -> Vec<&str> {
-    patch
-        .lines()
-        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
-        .map(|l| &l[1..])
-        .collect()
+    let mut lines = Vec::new();
+    let mut in_hunk = false;
+    for line in patch.lines() {
+        if line.starts_with("diff --git ") {
+            in_hunk = false;
+        } else if line.starts_with("@@ ") {
+            in_hunk = true;
+        } else if let Some(added) = line.strip_prefix('+').filter(|_| in_hunk) {
+            lines.push(added);
+        }
+    }
+    lines
 }
 
 impl Worktrees {
@@ -227,13 +234,17 @@ impl Worktrees {
                 run(&["switch", "--create", req.branch, "--no-guess"])?;
             }
         }
-        run(&["add", "-A", "--"])?;
+        let original = run(&["rev-parse", "--verify", "HEAD^{commit}"])?;
+        let original = original.output.trim();
         let finish = |result: Result<Committed, CommitError>| {
             if result.is_err() {
-                let _ = git.local(root, &["reset", "-q"]);
+                run(&["reset", "--mixed", "-q", original])?;
             }
             result
         };
+        if let Err(error) = run(&["add", "-A", "--"]) {
+            return finish(Err(error));
+        }
         let diff = |extra: &[&str]| {
             let mut args = vec![
                 "diff",
@@ -264,9 +275,8 @@ impl Worktrees {
             return finish(Err(CommitError::Git));
         };
         if entries.is_empty() {
-            let head = run(&["rev-parse", "--verify", "HEAD^{commit}"])?;
             return Ok(Committed {
-                head: head.output.trim().to_string(),
+                head: original.to_string(),
                 commits: Vec::new(),
             });
         }
@@ -302,7 +312,7 @@ impl Worktrees {
         } else {
             vec![(CommitRole::Test, Some(&parts.tests)), (req.fix_role, None)]
         };
-        let committed = (|| {
+        finish((|| {
             for (role, only) in groups {
                 if let Some(paths) = only {
                     run(&["reset", "-q"])?;
@@ -340,20 +350,16 @@ impl Worktrees {
                     role,
                 });
             }
-            Ok(())
-        })();
-        if let Err(e) = committed {
-            return finish(Err(e));
-        }
-        let head = commits
-            .last()
-            .map(|c| c.sha.clone())
-            .ok_or(CommitError::Git)?;
-        let clean = run(&["status", "--porcelain=v1", "-z"])?;
-        if !clean.output.is_empty() {
-            return Err(CommitError::Git);
-        }
-        Ok(Committed { head, commits })
+            let head = commits
+                .last()
+                .map(|c| c.sha.clone())
+                .ok_or(CommitError::Git)?;
+            let clean = run(&["status", "--porcelain=v1", "-z"])?;
+            if !clean.output.is_empty() {
+                return Err(CommitError::Git);
+            }
+            Ok(Committed { head, commits })
+        })())
     }
 }
 
