@@ -641,3 +641,42 @@ fn a_replayed_publish_step_makes_no_second_push_or_pull_request() {
     assert_eq!(r.fakes.review.calls().len(), 1);
     assert_eq!(r.store.build_state(ITEM).unwrap().pr, Some(42));
 }
+
+#[test]
+fn feedback_and_the_writer_test_survive_a_restart_mid_fix() {
+    let r = rig("resume");
+    r.wrote("h1", true);
+    r.full(Some("clippy"));
+    r.run(Flavor::Feature);
+    let rows = r
+        .store
+        .outputs(&notchling_engine::bots::outputs::OutputQuery {
+            item: Some(ITEM.into()),
+            kinds: vec![super::RESUME_KIND.into()],
+            limit: 50,
+            ..Default::default()
+        })
+        .unwrap();
+    let last = rows.iter().max_by_key(|row| row.n).expect("resume row");
+    let bytes = OutputStore::new(&r.dir.join("data"))
+        .read(&last.sha)
+        .unwrap();
+    let saved: super::Resume = serde_json::from_slice(&bytes).unwrap();
+    assert!(!saved.feedback.is_empty());
+    assert!(saved.test.is_some());
+}
+
+#[test]
+fn a_recipe_takes_only_the_items_of_its_kind() {
+    use super::recipe_fits;
+    assert!(recipe_fits("build_bug", Some(SPEC)));
+    assert!(!recipe_fits("build_feature", Some(SPEC)));
+    assert!(!recipe_fits("build_docs", Some(SPEC)));
+    assert!(recipe_fits("build_docs", Some(DOCS_SPEC)));
+    assert!(!recipe_fits("build_bug", Some(DOCS_SPEC)));
+    assert!(recipe_fits(
+        "build_feature",
+        Some(&SPEC.replace("\"bug\"", "\"refactor\""))
+    ));
+    assert!(recipe_fits("build_bug", None));
+}

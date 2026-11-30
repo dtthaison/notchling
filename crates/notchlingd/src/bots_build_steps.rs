@@ -444,6 +444,7 @@ impl Flow {
         self.bs.review_rounds += 1;
         self.save();
         self.feedback = reviewed.output.iter().map(|o| clipped(o)).collect();
+        self.save_resume();
         self.apply(ItemEvent::ReviewChanges);
         Next::Continue
     }
@@ -505,6 +506,7 @@ impl Flow {
                 self.bs.ci_rounds += 1;
                 self.save();
                 self.feedback = names.iter().map(|n| clipped(n)).collect();
+                self.save_resume();
                 self.apply(ItemEvent::ReviewChanges);
                 Next::Continue
             }

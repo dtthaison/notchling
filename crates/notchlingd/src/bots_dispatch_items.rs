@@ -141,6 +141,9 @@ impl Dispatcher {
             return;
         };
         let building = trigger.recipe.starts_with(BUILD_PREFIX);
+        if building && !crate::bots_build::recipe_fits(&trigger.recipe, item.spec.as_deref()) {
+            return;
+        }
         let counted = if building {
             self.parts.store.build_attempts(&item.id)
         } else {

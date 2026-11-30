@@ -18,6 +18,7 @@ pub const BUG_RECIPE: &str = "build_bug";
 pub const FEATURE_RECIPE: &str = "build_feature";
 pub const DOCS_RECIPE: &str = "build_docs";
 pub const PROOF_KIND: &str = "proof";
+pub const RESUME_KIND: &str = "resume";
 const PROOF_MIME: &str = "application/json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,24 @@ impl Flavor {
             Flavor::Docs => DOCS_RECIPE,
         }
     }
+}
+
+pub fn recipe_fits(recipe: &str, spec: Option<&str>) -> bool {
+    let Some(view) = spec.and_then(SpecView::parse) else {
+        return true;
+    };
+    match recipe {
+        BUG_RECIPE => view.kind == "bug",
+        DOCS_RECIPE => view.kind == "docs",
+        FEATURE_RECIPE => !matches!(view.kind.as_str(), "bug" | "docs"),
+        _ => true,
+    }
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Resume {
+    feedback: Vec<String>,
+    test: Option<CheckTest>,
 }
 
 #[derive(Clone, Debug)]
@@ -202,6 +221,10 @@ impl Flow {
         if let Some(saved) = flow.load_proof() {
             flow.proof = saved;
         }
+        if let Some(saved) = flow.load_resume() {
+            flow.feedback = saved.feedback;
+            flow.test = saved.test;
+        }
         Some(flow)
     }
 
@@ -219,6 +242,43 @@ impl Flow {
         let row = rows.iter().max_by_key(|r| r.n)?;
         let bytes = self.parts.outputs.read(&row.sha).ok()?;
         serde_json::from_slice(&bytes).ok()
+    }
+
+    fn load_resume(&self) -> Option<Resume> {
+        let rows = self
+            .ctx
+            .store
+            .outputs(&OutputQuery {
+                item: Some(self.id.clone()),
+                kinds: vec![RESUME_KIND.to_string()],
+                limit: 50,
+                ..OutputQuery::default()
+            })
+            .ok()?;
+        let row = rows.iter().max_by_key(|r| r.n)?;
+        let bytes = self.parts.outputs.read(&row.sha).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    pub(crate) fn save_resume(&self) {
+        let resume = Resume {
+            feedback: self.feedback.clone(),
+            test: self.test.clone(),
+        };
+        let Ok(bytes) = serde_json::to_vec(&resume) else {
+            return;
+        };
+        let new = NewOutput {
+            kind: RESUME_KIND,
+            mime: PROOF_MIME,
+            run: &self.ctx.run.id,
+            item: Some(&self.id),
+            bot: &self.ctx.instance.bot,
+            project: &self.ctx.instance.project,
+            trust: Trust::Code,
+            created_ms: self.ctx.clock.now_ms(),
+        };
+        let _ = self.parts.outputs.put(&self.ctx.store, &new, &bytes);
     }
 
     pub(crate) fn save_proof(&self) {
@@ -240,6 +300,7 @@ impl Flow {
 
     pub(crate) fn save(&self) {
         let _ = self.ctx.store.save_build_state(&self.id, &self.bs);
+        self.save_resume();
     }
 
     pub(crate) fn build_item(&self) -> BuildItem {
@@ -269,6 +330,7 @@ impl Flow {
     }
 
     pub(crate) fn step(&self, detail: Detail) {
+        self.save_resume();
         self.apply(ItemEvent::Step(detail));
     }
 
