@@ -191,7 +191,7 @@ impl Flow {
             spec: item.spec.clone().unwrap_or_default(),
             pick: pick.clone(),
             step,
-            feedback: std::mem::take(&mut self.feedback),
+            feedback: self.feedback.clone(),
             timeout_s: WRITER_RUN_S,
         };
         let bind = |session: &str, tool: &str, pid: Option<u32>| self.ctx.bind(session, tool, pid);
@@ -203,6 +203,7 @@ impl Flow {
             Ok(wrote) => wrote,
             Err(failure) => return self.write_failed(step_up, failure.reason),
         };
+        self.feedback.clear();
         self.bs.worktree = Some(wrote.worktree.to_string_lossy().into_owned());
         self.bs.head_sha = Some(wrote.head.clone());
         if let Some(base) = self.bs.base_sha.clone() {
