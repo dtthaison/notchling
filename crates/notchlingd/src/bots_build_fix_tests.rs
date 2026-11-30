@@ -232,6 +232,32 @@ fn the_review_findings_text_and_not_the_report_hash_reaches_the_writer() {
 }
 
 #[test]
+fn a_writer_limit_after_review_changes_keeps_the_notes_when_the_item_wakes() {
+    let r = rig("findings-limit");
+    r.wrote("h1", false);
+    r.full(None);
+    r.reviewed(ReviewVerdict::Changes);
+    r.fakes.write.enqueue(Err(BuildFailure { reason: "limit" }));
+    room(&r);
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+    let parked = r.item();
+    assert_eq!(parked.state, State::Parked(Resume::Building));
+    assert_eq!(parked.detail.as_deref(), Some("limit"));
+
+    r.store.sweep(parked.until.unwrap() + 1).unwrap();
+    r.wrote("h2", false);
+    r.full(None);
+    r.reviewed(ReviewVerdict::Merge);
+    r.published(5);
+    r.ci.enqueue(Ok(Ci::Green));
+    assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Pass);
+    let writes = r.fakes.write.calls();
+    assert_eq!(writes.len(), 3);
+    assert_eq!(writes[2].feedback, vec!["rename the helper".to_string()]);
+    assert_eq!(r.item().state, State::WaitingForYou(Ask::Merge));
+}
+
+#[test]
 fn an_item_with_no_issue_number_goes_to_you_with_a_reason() {
     let r = rig_issue("no-issue", SPEC, None);
     assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Blocked);
