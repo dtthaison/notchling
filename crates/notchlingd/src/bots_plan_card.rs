@@ -3,7 +3,7 @@ use crate::consent_ops::{Clock, ConsentOps, Handler, Opening};
 use crate::setup_cards::fact;
 use notchling_engine::bots::notes::STEER_CHARS;
 use notchling_engine::bots::outputs::Trust;
-use notchling_engine::bots::preflight::{check, Preflight, Reason};
+use notchling_engine::bots::preflight::{check_filed, Preflight, Reason};
 use notchling_engine::bots::propose::{Proposal, Proposed};
 use notchling_engine::bots::{Actor, Ask, BotStore, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -296,7 +296,15 @@ impl Handler for PlanApply {
             .map_err(|_| "the project can't be read".to_string())?
             .ok_or_else(|| "no_repository".to_string())?;
         let repo = Repo::parse(&mapped.repo).map_err(|_| "no_repository".to_string())?;
-        match check(self.github.as_ref(), &repo, number, Some(sha)) {
+        let item = self.item_of(row)?;
+        let filed = |n: u64| {
+            self.store
+                .filed_issue(&item.organization, project, &repo, n, None)
+                .ok()
+                .flatten()
+                .is_some()
+        };
+        match check_filed(self.github.as_ref(), &repo, number, Some(sha), &filed) {
             Preflight::Ready(_) => Ok(()),
             Preflight::Refused(reason) => {
                 self.refuse(row, reason);
