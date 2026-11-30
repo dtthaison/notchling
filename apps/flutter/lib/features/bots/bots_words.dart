@@ -201,7 +201,7 @@ List<String> botProofLines(AppL10n l10n, BotProof proof) {
       l10n.phoneBotsProofScope(proof.files.toString(), proof.lines.toString()),
     );
   }
-  if (proof.reviewModel != null) {
+  if (proof.reviewModel != null && proof.reviewModel!.isNotEmpty) {
     lines.add(
       l10n.phoneBotsProofReview(
         proof.reviewRounds ?? 0,
@@ -218,7 +218,7 @@ List<String> botProofLines(AppL10n l10n, BotProof proof) {
       ),
     );
   }
-  if (proof.writerModel != null) {
+  if (proof.writerModel != null && proof.writerModel!.isNotEmpty) {
     lines.add(
       l10n.phoneBotsProofWriter(
         proof.writerModel!,

@@ -169,6 +169,35 @@ void main() {
       return container;
     }
 
+    FakeWs buildMac({
+      Json Function()? get,
+      void Function(FakeWs s, Object id)? onProof,
+    }) => FakeWs(
+      onSend: (FakeWs s, Json m) {
+        switch (m['op']) {
+          case 'hello':
+            s.reply(m['id']!, data: <String, Object?>{'version': 1});
+          case 'work.list':
+            s.reply(m['id']!, data: <String, Object?>{'items': <Object?>[]});
+          case 'work.get':
+            s.reply(
+              m['id']!,
+              data: get?.call() ?? dataOf('WorkGetResponse.build'),
+            );
+          case 'work.outputs':
+            s.reply(m['id']!, data: dataOf('WorkOutputsResponse'));
+          case 'work.proof':
+            if (onProof != null) {
+              onProof(s, m['id']!);
+            } else {
+              s.reply(m['id']!, data: dataOf('WorkProofResponse'));
+            }
+          default:
+            s.reply(m['id']!, data: const <String, Object?>{});
+        }
+      },
+    );
+
     testWidgets('the room shows the step, the pull request and its checks', (
       WidgetTester tester,
     ) async {
@@ -187,6 +216,31 @@ void main() {
       expect(find.text('42% of the week\'s budget'), findsOneWidget);
       expect(find.text('ci'), findsNothing);
       expect(find.text('Commit 9c1e4f2a7b'), findsOneWidget);
+    });
+
+    testWidgets('the room hides an unknown step on a build item', (
+      WidgetTester tester,
+    ) async {
+      await room(
+        tester,
+        buildMac(
+          get: () {
+            final Json data = dataOf('WorkGetResponse.build');
+            final Json item = (data['item']! as Map<Object?, Object?>)
+                .cast<String, Object?>();
+            final Json progress = (item['progress']! as Map<Object?, Object?>)
+                .cast<String, Object?>();
+            item['detail'] = 'future_step';
+            progress['detail'] = 'future_step';
+            item['progress'] = progress;
+            data['item'] = item;
+            return data;
+          },
+        ),
+      );
+      expect(find.text('PROGRESS'), findsOneWidget);
+      expect(find.text('Pull request #57, draft'), findsOneWidget);
+      expect(find.text('future_step'), findsNothing);
     });
 
     testWidgets('the room shows the proof the Mac sends', (
@@ -214,10 +268,83 @@ void main() {
       expect(socket.sent.where((Json m) => m['op'] == 'work.proof').length, 1);
     });
 
+    testWidgets(
+      'the proof hides review and writer lines while their models are empty',
+      (WidgetTester tester) async {
+        await room(
+          tester,
+          buildMac(
+            onProof: (FakeWs s, Object id) {
+              final Json data = dataOf('WorkProofResponse');
+              final Json proof = (data['proof']! as Map<Object?, Object?>)
+                  .cast<String, Object?>();
+              proof['review'] = <String, Object?>{
+                'model': '',
+                'rounds': 0,
+                'verdict': 'merge',
+              };
+              proof['writer'] = <String, Object?>{
+                'model': '',
+                'tool': '',
+                'effort': '',
+              };
+              data['proof'] = proof;
+              s.reply(id, data: data);
+            },
+          ),
+        );
+        expect(find.text('PROOF'), findsOneWidget);
+        expect(find.text('Zone: passed'), findsOneWidget);
+        expect(find.textContaining('Review by'), findsNothing);
+        expect(find.textContaining('Written by'), findsNothing);
+      },
+    );
+
     testWidgets('a Mac that refuses the proof leaves the rest of the room', (
       WidgetTester tester,
     ) async {
       await room(tester, mac(proof: false));
+      expect(find.text('Couldn\'t load the proof.'), findsOneWidget);
+      expect(find.text('Pull request #57, draft'), findsOneWidget);
+    });
+
+    testWidgets('a refresh whose proof fails clears the earlier proof', (
+      WidgetTester tester,
+    ) async {
+      bool failProof = false;
+      final ProviderContainer container = await room(
+        tester,
+        buildMac(
+          onProof: (FakeWs s, Object id) {
+            if (failProof) {
+              s.fail(id, 'invalid', 'No proof.');
+            } else {
+              s.reply(id, data: dataOf('WorkProofResponse'));
+            }
+          },
+        ),
+      );
+      expect(find.text('Zone: passed'), findsOneWidget);
+      failProof = true;
+      await tester.runAsync(
+        () => container.read(botRoomProvider('wi-12').notifier).refresh(),
+      );
+      await tester.pump();
+      expect(container.read(botRoomProvider('wi-12')).proof, isNull);
+      expect(find.text('Zone: passed'), findsNothing);
+      expect(find.text('Couldn\'t load the proof.'), findsOneWidget);
+    });
+
+    testWidgets('a missing proof object leaves the rest of the room', (
+      WidgetTester tester,
+    ) async {
+      await room(
+        tester,
+        buildMac(
+          onProof: (FakeWs s, Object id) =>
+              s.reply(id, data: <String, Object?>{'proof': null}),
+        ),
+      );
       expect(find.text('Couldn\'t load the proof.'), findsOneWidget);
       expect(find.text('Pull request #57, draft'), findsOneWidget);
     });

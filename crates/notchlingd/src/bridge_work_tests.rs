@@ -184,7 +184,11 @@ fn rereview_phone_reject_records_the_phone_and_device() {
 
 fn keep_proof(r: &Rig, id: &str) -> std::path::PathBuf {
     use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
-    let dir = std::env::temp_dir().join(format!("nl-phone-proof-{id}-{}", std::process::id()));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let pid = std::process::id();
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("nl-phone-proof-{id}-{pid}-{n}"));
     let _ = std::fs::remove_dir_all(&dir);
     let outputs = Arc::new(OutputStore::new(&dir));
     r.ops.bind_outputs(outputs.clone());
@@ -273,6 +277,21 @@ fn the_proof_comes_from_the_kept_output_and_is_refused_when_there_is_none() {
     let missing = bridge.call("work.proof", json!({})).unwrap_err();
     assert!(missing.message.contains("itemId"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn two_kept_proofs_with_the_same_item_id_get_separate_folders() {
+    let a = rig("phone-proof-a", true);
+    let b = rig("phone-proof-b", true);
+    let id = proposed(&a);
+    assert_eq!(id, proposed(&b));
+    let dir_a = keep_proof(&a, &id);
+    let dir_b = keep_proof(&b, &id);
+    assert_ne!(dir_a, dir_b);
+    let _ = std::fs::remove_dir_all(&dir_b);
+    let reply = phone(&a).call("work.proof", json!({"itemId": id})).unwrap();
+    assert_eq!(reply["proof"]["review"]["verdict"], "merge");
+    let _ = std::fs::remove_dir_all(dir_a);
 }
 
 #[test]

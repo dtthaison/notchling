@@ -121,9 +121,10 @@ class BotRoomState {
     bool? busy,
     bool? noteSent,
     BotProof? proof,
+    bool clearProof = false,
     bool? proofFailed,
   }) => BotRoomState(
-    proof: proof ?? this.proof,
+    proof: clearProof ? null : (proof ?? this.proof),
     proofFailed: proofFailed ?? this.proofFailed,
     loading: loading ?? this.loading,
     room: room ?? this.room,
@@ -169,6 +170,8 @@ class BotRoomNotifier extends Notifier<BotRoomState> {
           proof = await client.workProof(itemId);
         } on BridgeException catch (_) {
           proofFailed = true;
+        } on FormatException catch (_) {
+          proofFailed = true;
         }
       }
       if (!ref.mounted) return;
@@ -177,6 +180,7 @@ class BotRoomNotifier extends Notifier<BotRoomState> {
         room: room,
         outputs: outputs,
         proof: proof,
+        clearProof: proof == null,
         proofFailed: proofFailed,
         clearLoadError: true,
       );

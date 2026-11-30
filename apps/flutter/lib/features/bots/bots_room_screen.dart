@@ -147,7 +147,8 @@ class _BotsRoomScreenState extends ConsumerState<BotsRoomScreen> {
         ]),
         style: kit.meta,
       ),
-      if (item.detail != null &&
+      if (item.progress == null &&
+          item.detail != null &&
           item.detail!.isNotEmpty &&
           botStepWord(l10n, item.detail) == null) ...<Widget>[
         const SizedBox(height: Space.sm),
