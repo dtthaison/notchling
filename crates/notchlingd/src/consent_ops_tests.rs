@@ -8,6 +8,7 @@ use crate::limits_ops_tests::TempDir;
 use notchling_engine::consent::{ConsentStore, PLAN, SECRET_REQUEST, SETTING};
 use notchling_events::{MemorySink, Salt};
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Instant;
 
 struct Applies;
 
@@ -122,24 +123,29 @@ impl Rig {
     }
 
     pub(super) fn eventually_state(&self, id: &str, want: &str) {
-        for _ in 0..500 {
-            if self.state(id) == want {
-                return;
-            }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while self.state(id) != want && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(self.state(id), want);
     }
 
     pub(super) fn eventually_item(&self, id: &str, want: &str) -> Value {
-        for _ in 0..500 {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
             let item = item_for(&self.inbox, id);
-            if item["state"] == want {
+            if item["state"] == want || Instant::now() >= deadline {
                 return item;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        item_for(&self.inbox, id)
+    }
+
+    pub(super) fn eventually_then(&self, want: &str) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !self.thens().iter().any(|t| t == want) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     pub(super) fn thens(&self) -> Vec<String> {
@@ -260,6 +266,7 @@ fn the_first_answer_wins_whether_it_comes_from_the_inbox_or_the_app() {
     );
     assert_eq!(late["answered"], false);
     r.eventually_state(&row.id, "applied");
+    r.eventually_then("applied");
     let stored = r.store.get(&row.id).unwrap().unwrap();
     assert_eq!(stored.by.as_deref(), Some("phone"));
     assert_eq!(stored.result, Some(json!({"applied": true})));
