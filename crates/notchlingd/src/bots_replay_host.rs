@@ -8,7 +8,7 @@ use notchling_engine::bots::replay::valid_name;
 use notchling_engine::bots::BotStore;
 
 use crate::bots_build::BuildParts;
-use crate::bots_replay::{ReplayHost, ReplayPorts};
+use crate::bots_replay::{NoPorts, ReplayHost, ReplayPorts};
 use crate::bots_replay_case::Bind;
 
 pub type ReplayBuilder =
@@ -82,9 +82,15 @@ impl ReplayHost for FileHost {
         })
     }
 
-    fn ports(&self) -> Option<ReplayPorts> {
-        let builder = self.builder.as_ref()?;
-        let root = self.roots().into_iter().next()?;
+    fn ports(&self, project: &str) -> Result<ReplayPorts, NoPorts> {
+        let builder = self.builder.as_ref().ok_or(NoPorts::Builder)?;
+        let root = self
+            .store
+            .project_repo(project)
+            .ok()
+            .flatten()
+            .map(|repo| PathBuf::from(repo.root))
+            .ok_or(NoPorts::Project)?;
         let outputs = Arc::new(OutputStore::new(&self.data_dir));
         let parts = builder(&self.store, &outputs);
         let rebuild = builder.clone();
@@ -92,7 +98,7 @@ impl ReplayHost for FileHost {
             let parts = rebuild(store, outputs);
             (parts.write.clone(), parts.review.clone())
         });
-        Some(ReplayPorts {
+        Ok(ReplayPorts {
             write: parts.write.clone(),
             checks: parts.checks.clone(),
             review: parts.review.clone(),
