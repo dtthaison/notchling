@@ -23,6 +23,7 @@ impl Dispatcher {
         instances: &[Instance],
         now: i64,
         generation: u64,
+        resumed: &HashSet<String>,
         report: &mut TickReport,
     ) {
         for instance in instances {
@@ -58,7 +59,10 @@ impl Dispatcher {
                     continue;
                 };
                 for item in items {
-                    if item.held || !same_org(&item.organization, &instance.organization) {
+                    if item.held
+                        || resumed.contains(&item.id)
+                        || !same_org(&item.organization, &instance.organization)
+                    {
                         continue;
                     }
                     self.fire_item(instance, trigger, &item, (now, generation), report);

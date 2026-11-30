@@ -284,7 +284,7 @@ impl Dispatcher {
         let generation = self.generation.load(Ordering::SeqCst);
         let now = self.parts.clock.now_ms();
         self.beat(now);
-        self.release_holds(now, generation, &mut report);
+        let resumed = self.release_holds(now, generation, &mut report);
         match self.parts.store.list_instances(None, None) {
             Ok(instances) => {
                 let mut ready = Vec::new();
@@ -311,7 +311,7 @@ impl Dispatcher {
                         self.lock().served.insert(r.instance.project.clone(), now);
                     }
                 }
-                self.scan_items(&instances, now, generation, &mut report);
+                self.scan_items(&instances, now, generation, &resumed, &mut report);
                 self.reopen_plans(&instances);
             }
             Err(_) => report.skip(Why::Store),
