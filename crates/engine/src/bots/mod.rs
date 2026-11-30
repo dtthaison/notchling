@@ -1,3 +1,6 @@
+pub mod budget;
+pub mod build_caps;
+pub mod build_state;
 pub mod dedupe;
 pub mod issue_form;
 pub mod items;
@@ -14,6 +17,7 @@ pub mod plan_fence;
 pub mod plan_reader;
 pub mod plan_runs;
 pub mod preflight;
+pub mod progress;
 pub mod proof;
 pub mod propose;
 pub mod reports;

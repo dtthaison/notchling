@@ -141,6 +141,7 @@ fn default_detail(event: Event) -> Option<&'static str> {
         Event::PlanApproved => Some("no_builder"),
         Event::Refused => Some("refused"),
         Event::Question => Some("question"),
+        Event::NeedsYou(detail) => Some(detail.as_str()),
         _ => None,
     }
 }

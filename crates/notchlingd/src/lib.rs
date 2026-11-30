@@ -43,7 +43,12 @@ pub mod bots_acts;
 pub mod bots_asks;
 pub mod bots_bind;
 #[cfg(test)]
+pub mod bots_build;
+pub mod bots_build_budget;
+pub mod bots_build_ci;
 pub mod bots_build_fakes;
+pub mod bots_build_gates;
+pub mod bots_build_notices;
 pub mod bots_build_ports;
 mod bots_build_stubs;
 pub mod bots_cli;
