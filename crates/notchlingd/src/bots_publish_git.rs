@@ -472,11 +472,14 @@ fn run(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Failure> {
 }
 
 fn kill(child: &mut std::process::Child) {
+    #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()) {
         unsafe {
             libc::kill(-pid, libc::SIGKILL);
         }
     }
+    #[cfg(not(unix))]
+    let _ = child.kill();
     let deadline = Instant::now() + Duration::from_secs(1);
     while Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
         std::thread::park_timeout(Duration::from_millis(10));
