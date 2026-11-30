@@ -8,7 +8,7 @@ use notchling_events::audit_check::CheckResult;
 use notchling_local_api::{ops, ClientKind};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn refuse_one(root: &Path) {
     let mut agent = connect(root, ClientKind::Cli);
@@ -146,13 +146,19 @@ fn legacy_audit_is_moved_and_imported() {
     let dir = scratch("log-audit-legacy");
     let root = fixture_root(&dir.0);
     let home = home(&dir.0);
+    let start = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        - 3_600_000;
     let legacy = [
-        r#"{"time_ms":1000,"op":"session.reply","tier":"app","peer":"/Applications/Notchling.app/Contents/MacOS/notchling-app","result":"ok"}"#,
-        r#"{"time_ms":2000,"op":"vault.pending","tier":"agent","peer":"/usr/bin/curl","result":"forbidden"}"#,
-        r#"{"time_ms":6000,"op":"accounts.switch","tier":"app","peer":"/Applications/Notchling.app/Contents/MacOS/notchling-app","result":"ok"}"#,
+        (0, r#""op":"session.reply","tier":"app","peer":"/Applications/Notchling.app/Contents/MacOS/notchling-app","result":"ok""#),
+        (1000, r#""op":"vault.pending","tier":"agent","peer":"/usr/bin/curl","result":"forbidden""#),
+        (5000, r#""op":"accounts.switch","tier":"app","peer":"/Applications/Notchling.app/Contents/MacOS/notchling-app","result":"ok""#),
     ]
-    .join("\n")
-        + "\n";
+    .iter()
+    .map(|(at, rest)| format!("{{\"time_ms\":{},{rest}}}\n", start + at))
+    .collect::<String>();
     let old = root.join("notchling/audit.jsonl");
     std::fs::write(&old, legacy).unwrap();
 
