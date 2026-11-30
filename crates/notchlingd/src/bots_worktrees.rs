@@ -1,4 +1,5 @@
 use crate::bots_loop::Sweep;
+use notchling_engine::bots::commit_split::{CommitError, CommitRequest, Committed};
 use notchling_engine::bots::worktrees::{Worktree, WorktreeError, Worktrees};
 use notchling_engine::bots::BotStore;
 use notchling_engine::control::RealLauncher;
@@ -37,6 +38,16 @@ impl BotWorktrees {
             ),
             busy: Mutex::new(HashSet::new()),
         }
+    }
+
+    pub fn commit(
+        &self,
+        item: &str,
+        tree: &Worktree,
+        request: &CommitRequest<'_>,
+    ) -> Result<Committed, CommitError> {
+        let _reservation = self.reserve(item).ok_or(CommitError::Git)?;
+        self.trees.commit(tree, request)
     }
 
     fn reserve<'a>(&'a self, item: &'a str) -> Option<Reservation<'a>> {

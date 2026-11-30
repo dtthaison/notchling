@@ -1,4 +1,6 @@
+pub mod commit_split;
 pub mod dedupe;
+pub mod diff_scan;
 pub mod issue_form;
 pub mod items;
 pub mod leases;

@@ -12,7 +12,7 @@ const MAIN: &str = "refs/remotes/origin/main";
 const FETCH_MAIN: &str = "+refs/heads/main:refs/remotes/origin/main";
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(10);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(45);
-const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
+pub(super) const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorktreeError {
@@ -31,8 +31,8 @@ pub struct Worktree {
 }
 
 pub struct Worktrees {
-    data: PathBuf,
-    launcher: Arc<dyn Launcher>,
+    pub(super) data: PathBuf,
+    pub(super) launcher: Arc<dyn Launcher>,
     #[cfg(test)]
     fixture: Option<PathBuf>,
 }
@@ -241,7 +241,7 @@ fn commit_id(id: &str) -> bool {
     id.len() == 40 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn path_text(path: &Path) -> Result<&str, WorktreeError> {
+pub(super) fn path_text(path: &Path) -> Result<&str, WorktreeError> {
     path.to_str()
         .filter(|text| !text.contains(['\r', '\n']))
         .ok_or(WorktreeError::Path)
@@ -307,7 +307,10 @@ fn checkout_pointer(root: &Path) -> Result<PathBuf, WorktreeError> {
     fs::canonicalize(pointer).map_err(|_| WorktreeError::Checkout)
 }
 
-fn checkout_git_dir(root: &Path, clone: &Path) -> Result<Option<PathBuf>, WorktreeError> {
+pub(super) fn checkout_git_dir(
+    root: &Path,
+    clone: &Path,
+) -> Result<Option<PathBuf>, WorktreeError> {
     if !exists_dir(root)? {
         return Ok(None);
     }
@@ -331,14 +334,14 @@ fn checkout_git_dir(root: &Path, clone: &Path) -> Result<Option<PathBuf>, Worktr
     Ok(Some(admin))
 }
 
-struct BotGit<'a> {
-    home: &'a Path,
-    launcher: &'a dyn Launcher,
-    protocol: &'a str,
+pub(super) struct BotGit<'a> {
+    pub(super) home: &'a Path,
+    pub(super) launcher: &'a dyn Launcher,
+    pub(super) protocol: &'a str,
 }
 
 impl BotGit<'_> {
-    fn run(&self, cwd: &Path, args: &[&str], timeout: Duration) -> Option<LaunchOutput> {
+    pub(super) fn run(&self, cwd: &Path, args: &[&str], timeout: Duration) -> Option<LaunchOutput> {
         let mut safe = vec![
             "-c",
             "credential.helper=",
@@ -390,7 +393,7 @@ impl BotGit<'_> {
         (!cut && out.code == 0).then_some(out)
     }
 
-    fn local(&self, cwd: &Path, args: &[&str]) -> Option<LaunchOutput> {
+    pub(super) fn local(&self, cwd: &Path, args: &[&str]) -> Option<LaunchOutput> {
         self.run(cwd, args, LOCAL_TIMEOUT)
     }
 
@@ -541,6 +544,26 @@ impl super::BotStore {
                AND (head_sha IS NULL OR head_sha = ?3)
                AND (worktree IS NULL OR worktree = ?2)",
             rusqlite::params![item, root, tree.base],
+        )?;
+        Ok(changed == 1)
+    }
+
+    pub fn record_commits(
+        &self,
+        item: &str,
+        branch: &str,
+        head: &str,
+        runs: u32,
+    ) -> Result<bool, super::StoreError> {
+        if !commit_id(head) || !super::commit_split::branch_ok(branch) {
+            return Ok(false);
+        }
+        let changed = self.lock().execute(
+            "UPDATE work_items SET branch = ?2, head_sha = ?3,
+                    writer_runs = COALESCE(writer_runs, 0) + ?4
+             WHERE id = ?1 AND worktree IS NOT NULL AND base_sha IS NOT NULL
+               AND (branch IS NULL OR branch = ?2)",
+            rusqlite::params![item, branch, head, runs],
         )?;
         Ok(changed == 1)
     }

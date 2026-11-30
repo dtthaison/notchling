@@ -71,6 +71,24 @@ fn test_file(name: &str) -> bool {
         || matches!(stem, "test" | "tests" | "conftest")
 }
 
+pub fn protected_path(path: &str) -> bool {
+    path.split(['/', '\\']).any(|part| {
+        let part = part.trim_end_matches(['.', ' ']).to_lowercase();
+        protected_name(&part)
+    })
+}
+
+pub fn looks_like_test(path: &str) -> bool {
+    let parts: Vec<String> = path
+        .split(['/', '\\'])
+        .map(|part| part.to_lowercase())
+        .collect();
+    let Some((name, dirs)) = parts.split_last() else {
+        return false;
+    };
+    dirs.iter().any(|dir| test_dir(dir)) || test_file(name)
+}
+
 #[cfg(unix)]
 fn linked_twice(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
