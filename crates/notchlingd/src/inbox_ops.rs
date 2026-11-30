@@ -534,14 +534,16 @@ impl InboxOps {
     }
 
     pub fn flush(&self) {
+        self.flush_within(FLUSH_DEADLINE);
+    }
+
+    pub(crate) fn flush_within(&self, deadline: Duration) -> bool {
         let (ack_tx, ack_rx) = channel::<()>();
         let sent = match &lock(&self.inner).writes {
             Some(writes) => writes.send(Msg::Flush(ack_tx)).is_ok(),
             None => false,
         };
-        if sent {
-            let _ = ack_rx.recv_timeout(FLUSH_DEADLINE);
-        }
+        sent && ack_rx.recv_timeout(deadline).is_ok()
     }
 
     pub fn across_db_swap<T>(&self, db: &Path, swap: impl FnOnce() -> T) -> T {

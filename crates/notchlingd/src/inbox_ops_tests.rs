@@ -104,6 +104,13 @@ pub(crate) fn rig() -> Rig {
     }
 }
 
+fn settle(ops: &InboxOps) {
+    assert!(
+        ops.flush_within(Duration::from_secs(120)),
+        "the writer never caught up"
+    );
+}
+
 pub(crate) fn answer(ops: &InboxOps, id: &str, action: &str) -> Value {
     ops.call(
         &app(),
@@ -230,12 +237,12 @@ fn a_cap_victim_is_published_in_order() {
         i.created_ms = NOW + n as i64;
         r.ops.raise(i, None);
     }
-    r.ops.flush();
+    settle(&r.ops);
     let before = r.room.events.lock().unwrap().len();
     let mut extra = item("extra");
     extra.created_ms = NOW + 10_000;
     r.ops.raise(extra, None);
-    r.ops.flush();
+    settle(&r.ops);
     let events = r.room.events.lock().unwrap().clone();
     let tail = &events[before..];
     assert_eq!(tail.len(), 2);
@@ -470,7 +477,7 @@ fn racing_calls_publish_in_book_order() {
         seeing.join().unwrap();
         answering.join().unwrap();
     }
-    r.ops.flush();
+    settle(&r.ops);
     let listed = r.ops.call(&app(), ops::INBOX_LIST, &json!({})).unwrap();
     let events = changed(&r.room);
     for item in listed["items"].as_array().unwrap() {

@@ -1,6 +1,10 @@
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const GRACE: Duration = Duration::from_secs(2);
+const STEP: Duration = Duration::from_millis(10);
 
 pub const HELD: &str = "another Notchling process is already changing that machine";
 
@@ -39,7 +43,13 @@ impl Claims {
             .write(true)
             .open(self.file_of(machine))
             .map_err(|e| format!("can't open the claim file: {e}"))?;
-        lock(&file)?;
+        let until = Instant::now() + GRACE;
+        while let Err(held) = lock(&file) {
+            if Instant::now() >= until {
+                return Err(held);
+            }
+            std::thread::sleep(STEP);
+        }
         Ok(Claim { _file: Some(file) })
     }
 }

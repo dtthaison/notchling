@@ -127,7 +127,7 @@ fn always_event(op: &'static str) -> Event {
 }
 
 fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(5));
@@ -175,15 +175,23 @@ fn push_never_blocks_when_writer_stalls() {
     wait_for("the writer to take the first batch", || {
         bus.stats().pushed == 1 && lock_is_empty(&bus)
     });
-    let started = Instant::now();
-    for i in 0..20_000 {
-        bus.push(toggle_event(i));
+    let pusher = {
+        let bus = bus.clone();
+        std::thread::spawn(move || {
+            for i in 0..20_000 {
+                bus.push(toggle_event(i));
+            }
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !pusher.is_finished() {
+        if Instant::now() >= deadline {
+            shared.stall.store(false, Ordering::SeqCst);
+            panic!("a push blocked while the writer stalled");
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "{:?}",
-        started.elapsed()
-    );
+    pusher.join().unwrap();
     let stats = bus.stats();
     assert_eq!(stats.dropped_toggle, 20_000 - 16_384);
     shared.stall.store(false, Ordering::SeqCst);

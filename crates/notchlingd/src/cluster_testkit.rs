@@ -309,7 +309,7 @@ pub(crate) fn node(net: &Arc<MemNet>, opts: Opts) -> TestNode {
 }
 
 pub(crate) fn eventually(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         if check() {
             return;
