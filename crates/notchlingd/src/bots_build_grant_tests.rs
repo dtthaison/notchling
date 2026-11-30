@@ -221,3 +221,37 @@ fn the_shortcut_is_off_until_the_app_or_a_card_turns_it_on() {
         .unwrap_err();
     assert_eq!(reason(e), "no_project");
 }
+
+#[test]
+fn the_grant_card_defaults_to_a_writer_the_builder_can_run() {
+    let r = rig("grant-default-writer", true);
+    builder(&r, "p");
+    let opened = request(&r, json!({"bot": "builder", "project": "p"})).unwrap();
+    let id = opened["request"]["id"].as_str().unwrap().to_string();
+    let row = r.c.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["powers"]["writer"]["tool"], "claude");
+    assert_eq!(row.change["powers"]["stepUp"]["tool"], "claude");
+}
+
+#[test]
+fn a_grant_with_a_writer_or_step_up_the_builder_cannot_run_is_refused_with_a_reason() {
+    let r = rig("grant-bad-writer", true);
+    builder(&r, "p");
+    let agy = json!({"tool": "agy", "model": "gemini-4-carbon", "effort": "high"});
+    for powers in [json!({"writer": agy}), json!({"stepUp": agy})] {
+        let args = json!({"bot": "builder", "project": "p", "powers": powers});
+        let e = request(&r, args.clone()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest, "{args}");
+        assert_eq!(
+            e.message,
+            notchling_locale::bots::build_grant_writer_claude_only()
+        );
+        assert_eq!(reason(e), "writer_tool");
+        let e = r.app(ops::BOTS_GRANT_REQUEST, args).unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest);
+    }
+    assert_eq!(
+        r.store.grant_powers("builder", "p", 1_000_000).unwrap(),
+        None
+    );
+}

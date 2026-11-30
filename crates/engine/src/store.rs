@@ -496,6 +496,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("work_items", "check_ms", "INTEGER DEFAULT 0"),
     ("work_items", "units", "REAL DEFAULT 0"),
     ("work_items", "week_share", "REAL"),
+    ("work_items", "park_step", "TEXT"),
     ("work_items", "notice_ms", "INTEGER"),
     ("bot_grants", "powers", "TEXT"),
     ("bot_grants", "renewed_ms", "INTEGER"),

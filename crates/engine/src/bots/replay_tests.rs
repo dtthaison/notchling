@@ -51,6 +51,7 @@ fn proof() -> ProofV1 {
             lines: 100,
         },
         review: ProofReview {
+            head: String::new(),
             model: "m".into(),
             verdict: ReviewVerdict::Merge,
             rounds: 0,

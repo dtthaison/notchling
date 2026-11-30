@@ -3,7 +3,8 @@ use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
 use crate::consent_ops::{options, retry_of, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
 use notchling_engine::bots::grants::{
-    card_key, covers, default_powers, step_up_pick, valid_actions, writer_pick, PUBLISH_ACTIONS,
+    card_key, covers, default_powers, runnable, step_up_pick, valid_actions, writer_pick,
+    PUBLISH_ACTIONS,
 };
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
 use notchling_engine::bots::Grant;
@@ -68,6 +69,12 @@ fn powers_of(args: &Value) -> Result<BotPowers, ApiError> {
     let writer = pick_of(given, "writer", writer_pick()).ok_or_else(|| bad(GRANT_USAGE))?;
     let step_up = pick_of(given, "stepUp", step_up_pick()).ok_or_else(|| bad(GRANT_USAGE))?;
     let mut powers = default_powers(writer, step_up);
+    if !runnable(&powers) {
+        return Err(
+            bad(notchling_locale::bots::build_grant_writer_claude_only())
+                .with_reason("writer_tool"),
+        );
+    }
     powers.publish = publish;
     powers.checks = checks;
     Ok(powers)

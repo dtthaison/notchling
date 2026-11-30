@@ -95,6 +95,7 @@ impl Dispatcher {
         matches!(
             self.parts.store.grant_powers(&instance.bot, &instance.project, now),
             Ok(Some(found)) if notchling_engine::bots::grants::covers(&found.powers)
+                && notchling_engine::bots::grants::runnable(&found.powers)
         )
     }
 
@@ -161,7 +162,11 @@ impl Dispatcher {
             report.skip(Why::Store);
             return;
         };
-        let id = format!("run-{}-{}", opaque(&item.id), attempts.ended);
+        let id = if building {
+            format!("run-build-{}-{}", opaque(&item.id), attempts.ended)
+        } else {
+            format!("run-{}-{}", opaque(&item.id), attempts.ended)
+        };
         if matches!(self.parts.store.get_run(&id), Ok(Some(_))) {
             return;
         }

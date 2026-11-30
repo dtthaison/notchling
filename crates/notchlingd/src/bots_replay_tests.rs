@@ -146,6 +146,7 @@ impl Host {
             verdict: ReviewVerdict::Merge,
             findings: FindingCounts { must: 0, should: 0 },
             output: None,
+            notes: Vec::new(),
         }));
     }
 }

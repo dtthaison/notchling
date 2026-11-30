@@ -131,6 +131,29 @@ impl Actor {
     }
 }
 
+fn park_step(
+    tx: &Connection,
+    id: &str,
+    event: Event,
+) -> Result<(Option<String>, Option<String>), StoreError> {
+    let (detail, saved): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT detail, park_step FROM work_items WHERE id = ?1",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(match event {
+        Event::LimitHit { .. } | Event::Park => {
+            let step = detail
+                .as_deref()
+                .and_then(Detail::parse)
+                .filter(|d| d.fits(State::Building) || d.fits(State::Review));
+            (step.map(|d| d.as_str().to_string()), None)
+        }
+        Event::LimitReset => (None, saved),
+        _ => (None, None),
+    })
+}
+
 fn default_detail(event: Event) -> Option<&'static str> {
     match event {
         Event::LimitHit { .. } => Some(Detail::Limit.as_str()),
@@ -857,10 +880,13 @@ impl BotStore {
             )?;
             EventKind::Step(detail)
         } else {
-            let detail = actor
-                .detail
-                .map(str::to_string)
-                .or_else(|| default_detail(event).map(str::to_string));
+            let (kept, resumed) = park_step(tx, id, event)?;
+            let detail = resumed.or_else(|| {
+                actor
+                    .detail
+                    .map(str::to_string)
+                    .or_else(|| default_detail(event).map(str::to_string))
+            });
             let until = match event {
                 Event::LimitHit { resets_at } if resets_at != i64::MAX => Some(resets_at),
                 Event::Park => actor.until,
@@ -868,14 +894,16 @@ impl BotStore {
             };
             tx.execute(
                 "UPDATE work_items SET state = ?2, updated_ms = ?3, since_ms = ?3, rev = rev + 1,
-                     detail = ?4, until_ms = ?5, closed_ms = ?6, notice_ms = NULL WHERE id = ?1",
+                     detail = ?4, until_ms = ?5, closed_ms = ?6, notice_ms = NULL, park_step = ?7
+                 WHERE id = ?1",
                 params![
                     id,
                     to.as_text(),
                     now,
                     detail,
                     until,
-                    to.is_terminal().then_some(now)
+                    to.is_terminal().then_some(now),
+                    kept
                 ],
             )?;
             EventKind::Transitioned

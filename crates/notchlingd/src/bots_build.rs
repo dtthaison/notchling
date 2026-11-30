@@ -6,7 +6,9 @@ use crate::bots_build_ports::{
     Budget, BuildItem, Checks, ModelPick, ProofV1, Publish, StepReview, Write,
 };
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use notchling_engine::bots::build_caps::BUILD_RUN_FAILURES;
 use notchling_engine::bots::build_state::BuildState;
+use notchling_engine::bots::grants;
 use notchling_engine::bots::outputs::{sha_of, NewOutput, OutputQuery, OutputStore, Trust};
 use notchling_engine::bots::proof::CheckTest;
 use notchling_engine::bots::{Actor, Detail, ItemEvent, State, WorkItem};
@@ -110,8 +112,8 @@ impl Recipe for BuildRecipe {
             return RecipeOutcome::Pass;
         };
         match Flow::open(self.flavor, self.parts.clone(), ctx, cancel, &id) {
-            Some(mut flow) => flow.drive(),
-            None => RecipeOutcome::Pass,
+            Ok(mut flow) => flow.drive(),
+            Err(outcome) => outcome,
         }
     }
 }
@@ -124,6 +126,7 @@ pub(crate) enum Next {
 pub(crate) struct Flow {
     pub(crate) flavor: Flavor,
     pub(crate) parts: Arc<BuildParts>,
+    pub(crate) picks: BuildPicks,
     pub(crate) ctx: RunCtx,
     pub(crate) cancel: CancelToken,
     pub(crate) id: String,
@@ -156,6 +159,7 @@ fn empty_proof(id: &str, issue: u64, spec_sha: &str) -> ProofV1 {
         },
         scope: ProofScope { files: 0, lines: 0 },
         review: ProofReview {
+            head: String::new(),
             model: String::new(),
             verdict: ReviewVerdict::Merge,
             rounds: 0,
@@ -183,17 +187,34 @@ impl Flow {
         ctx: RunCtx,
         cancel: CancelToken,
         id: &str,
-    ) -> Option<Flow> {
-        let item = ctx.store.get_item(id).ok()??;
-        let repo = ctx.store.project_repo(&item.project).ok()??.repo;
-        let issue = u64::try_from(item.issue?).ok()?;
-        let spec_text = item.spec.clone().unwrap_or_default();
-        let spec = SpecView::parse(&spec_text)?;
+    ) -> Result<Flow, RecipeOutcome> {
+        let Some(item) = ctx.store.get_item(id).ok().flatten() else {
+            return Err(RecipeOutcome::Pass);
+        };
+        let Some(picks) = Flow::picks_of(&ctx, &parts) else {
+            return Err(RecipeOutcome::Pass);
+        };
+        let (repo, issue, spec, spec_text) = match Flow::facts(&ctx, &item) {
+            Ok(facts) => facts,
+            Err(reason) => {
+                let _ = ctx.store.apply_by(
+                    id,
+                    ItemEvent::Question,
+                    ctx.clock.now_ms(),
+                    Some(&ctx.run.id),
+                    &Actor::by(&ctx.instance.bot).detail(reason),
+                );
+                return Err(RecipeOutcome::Blocked);
+            }
+        };
         let spec_sha = sha_of(spec_text.as_bytes());
-        let bs = ctx.store.build_state(id).ok()?;
+        let Ok(bs) = ctx.store.build_state(id) else {
+            return Err(RecipeOutcome::Failed);
+        };
         let mut flow = Flow {
             flavor,
             parts,
+            picks,
             ctx,
             cancel,
             id: id.to_string(),
@@ -213,7 +234,42 @@ impl Flow {
             flow.feedback = saved.feedback;
             flow.test = saved.test;
         }
-        Some(flow)
+        Ok(flow)
+    }
+
+    fn facts(
+        ctx: &RunCtx,
+        item: &WorkItem,
+    ) -> Result<(String, u64, SpecView, String), &'static str> {
+        let repo = ctx
+            .store
+            .project_repo(&item.project)
+            .ok()
+            .flatten()
+            .ok_or("no_repo")?
+            .repo;
+        let issue = item
+            .issue
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or("no_issue")?;
+        let text = item.spec.clone().unwrap_or_default();
+        let spec = SpecView::parse(&text).ok_or("bad_spec")?;
+        Ok((repo, issue, spec, text))
+    }
+
+    fn picks_of(ctx: &RunCtx, parts: &BuildParts) -> Option<BuildPicks> {
+        let found = ctx
+            .store
+            .grant_powers(&ctx.instance.bot, &ctx.instance.project, ctx.clock.now_ms())
+            .ok()?;
+        let Some(found) = found else {
+            return Some(parts.picks.clone());
+        };
+        let powers = found.powers;
+        (grants::covers(&powers) && grants::runnable(&powers)).then(|| BuildPicks {
+            writer: powers.writer,
+            step_up: powers.step_up,
+        })
     }
 
     fn load_proof(&self) -> Option<ProofV1> {
@@ -366,6 +422,17 @@ impl Flow {
             return RecipeOutcome::Pass;
         };
         if matches!(first.state, State::Building | State::Review) {
+            let failed = self
+                .ctx
+                .store
+                .build_attempts(&self.id)
+                .map_or(0, |a| a.failed);
+            if failed >= BUILD_RUN_FAILURES {
+                return match self.stuck() {
+                    Next::Done(out) => out,
+                    Next::Continue => RecipeOutcome::Blocked,
+                };
+            }
             if let Some(Next::Done(out)) = self.g0(&first) {
                 return out;
             }

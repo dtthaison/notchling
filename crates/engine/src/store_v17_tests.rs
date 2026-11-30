@@ -16,6 +16,7 @@ const NEW_COLUMNS: &[(&str, &str)] = &[
     ("work_items", "check_ms"),
     ("work_items", "units"),
     ("work_items", "week_share"),
+    ("work_items", "park_step"),
     ("work_items", "notice_ms"),
     ("bot_grants", "powers"),
     ("bot_grants", "renewed_ms"),

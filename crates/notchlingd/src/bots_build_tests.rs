@@ -8,7 +8,7 @@ use crate::bots_build_ports::*;
 use crate::bots_ports::FakeClock;
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 use notchling_engine::bots::build_state::build_run_key;
-use notchling_engine::bots::outputs::OutputStore;
+use notchling_engine::bots::outputs::{sha_of, OutputStore};
 use notchling_engine::bots::preflight::Reason;
 use notchling_engine::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
 use notchling_engine::bots::review_state::ProjectRepo;
@@ -69,6 +69,10 @@ fn rig(name: &str) -> Rig {
 }
 
 fn rig_with(name: &str, spec: &str) -> Rig {
+    rig_issue(name, spec, Some(7))
+}
+
+fn rig_issue(name: &str, spec: &str, issue: Option<i64>) -> Rig {
     let dir = std::env::temp_dir().join(format!("nl-build-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -84,7 +88,7 @@ fn rig_with(name: &str, spec: &str) -> Rig {
     let mut item = WorkItem::new(ITEM, "proj", "bug", "Fix the count", 1);
     item.state = State::Building;
     item.organization = "org".into();
-    item.issue = Some(7);
+    item.issue = issue;
     item.spec = Some(spec.into());
     store.insert_item(&item).unwrap();
     let diffs = FakeDiffs::new();
@@ -251,7 +255,8 @@ impl Rig {
             pick: pick("gpt"),
             verdict,
             findings: FindingCounts { must: 0, should: 1 },
-            output: Some("rename the helper".into()),
+            output: Some(sha_of(b"saved report")),
+            notes: vec!["rename the helper".into()],
         }));
     }
 
@@ -475,6 +480,7 @@ fn ci_red_gives_one_fix_round_and_the_second_red_waits_for_you() {
     r.ci.enqueue(Ok(Ci::Red(vec!["test".into()])));
     r.wrote("h2", false);
     r.full(None);
+    r.reviewed(ReviewVerdict::Merge);
     r.published(1);
     r.ci.enqueue(Ok(Ci::Red(vec!["test".into()])));
     assert_eq!(r.run(Flavor::Feature), RecipeOutcome::Blocked);
@@ -483,7 +489,7 @@ fn ci_red_gives_one_fix_round_and_the_second_red_waits_for_you() {
     assert_eq!(item.detail.as_deref(), Some("ci_red"));
     assert_eq!(r.actions(), ["push", "draft_pr", "push"]);
     assert_eq!(r.fakes.write.calls()[1].feedback, vec!["test".to_string()]);
-    assert_eq!(r.fakes.review.calls().len(), 1);
+    assert_eq!(r.fakes.review.calls().len(), 2);
     assert_eq!(r.ci.asked(), vec!["h1".to_string(), "h2".to_string()]);
     let build = r.store.build_state(ITEM).unwrap();
     assert_eq!((build.ci_rounds, build.pr), (1, Some(42)));
@@ -718,3 +724,6 @@ fn any_other_review_failure_fails_the_run() {
         assert!(!matches!(item.state, State::WaitingForYou(_)), "{reason}");
     }
 }
+
+#[path = "bots_build_fix_tests.rs"]
+mod fix_tests;

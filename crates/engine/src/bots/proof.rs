@@ -186,6 +186,8 @@ pub struct ProofScope {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProofReview {
+    #[serde(default)]
+    pub head: String,
     pub model: String,
     pub verdict: ReviewVerdict,
     pub rounds: u32,

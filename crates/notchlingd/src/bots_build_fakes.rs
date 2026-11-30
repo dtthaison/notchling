@@ -198,6 +198,7 @@ mod tests {
                 verdict: ReviewVerdict::Merge,
                 findings: FindingCounts { must: 0, should: 0 },
                 output: None,
+                notes: Vec::new(),
             },
             |r| f.review(r),
         );

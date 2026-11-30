@@ -1,5 +1,5 @@
 use super::*;
-use crate::bots::{Ask, ItemEvent, LeaseError, Resume};
+use crate::bots::{Ask, Detail, ItemEvent, LeaseError, Resume};
 
 const T0: i64 = 100 * DAY_MS;
 
@@ -56,6 +56,57 @@ fn a_parked_item_returns_once_when_until_passes() {
     assert_eq!(item.state, State::Building);
     assert_eq!(item.until, None);
     assert_eq!(item.detail, None);
+}
+
+#[test]
+fn a_parked_item_wakes_into_the_step_it_was_parked_in() {
+    let store = BotStore::in_memory_for_tests();
+    put(&store, "w-1", State::Building, None, T0);
+    store
+        .apply("w-1", ItemEvent::Step(Detail::StepUp), T0 + 1, None)
+        .unwrap();
+    store
+        .apply_by(
+            "w-1",
+            ItemEvent::Park,
+            T0 + 2,
+            None,
+            &Actor::by("app").detail("budget").until(Some(T0 + 100)),
+        )
+        .unwrap();
+    let parked = store.get_item("w-1").unwrap().unwrap();
+    assert_eq!(parked.detail.as_deref(), Some("budget"));
+    store.sweep(T0 + 100).unwrap();
+    let item = store.get_item("w-1").unwrap().unwrap();
+    assert_eq!(item.state, State::Building);
+    assert_eq!(item.detail.as_deref(), Some("step_up"));
+    store
+        .apply_by(
+            "w-1",
+            ItemEvent::Park,
+            T0 + 200,
+            None,
+            &Actor::by("app").until(Some(T0 + 300)),
+        )
+        .unwrap();
+    store.sweep(T0 + 300).unwrap();
+    let item = store.get_item("w-1").unwrap().unwrap();
+    assert_eq!(item.detail.as_deref(), Some("step_up"));
+    store
+        .apply("w-1", ItemEvent::Step(Detail::Checking), T0 + 301, None)
+        .unwrap();
+    store
+        .apply_by(
+            "w-1",
+            ItemEvent::Park,
+            T0 + 302,
+            None,
+            &Actor::by("app").until(Some(T0 + 400)),
+        )
+        .unwrap();
+    store.sweep(T0 + 400).unwrap();
+    let item = store.get_item("w-1").unwrap().unwrap();
+    assert_eq!(item.detail.as_deref(), Some("checking"));
 }
 
 #[test]
