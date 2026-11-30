@@ -173,8 +173,8 @@ pub const ROWS: &[Row] = &[
     ),
     waits(row(
         "bot grant",
-        "notchling bot grant <bot> --project <p> [--publish <actions>] [--checks] [--wait] [--dry-run] [--json] [--socket <path>]",
-        "Ask to grant a bot build powers. Unavailable until the Builder is implemented.",
+        "notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks] [--wait] [--dry-run] [--json] [--socket <path>]",
+        "Ask to let the Builder work on a project: the user says yes on a card.",
         &[with_switch(acts("bots.grant.request"), "bots")],
         "request",
         true,
@@ -184,7 +184,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "bot shortcut",
         "notchling bot shortcut --project <p> on|off [--wait] [--dry-run] [--json] [--socket <path>]",
-        "Ask to change the plan shortcut for a project. Unavailable until the Builder is implemented.",
+        "Ask to let small plans of the maintainer's own issues skip the plan card: the user says yes on a card.",
         &[with_switch(acts("projects.set"), "bots")],
         "request",
         true,
@@ -194,7 +194,7 @@ pub const ROWS: &[Row] = &[
     row(
         "work proof",
         "notchling work proof <id> [--json] [--socket <path>]",
-        "Show an item's build proof. Unavailable until the Builder is implemented.",
+        "Show an item's build proof, once the Builder has made one.",
         &[read("work.proof")],
         "none",
         true,

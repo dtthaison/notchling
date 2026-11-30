@@ -1926,8 +1926,8 @@ The reserved ops below return `unavailable` with reason `not_built`. With the `b
 | `bots.marks` | agent, read | `{}` | `{marks: [{node, kind, atOnce, tools}]}` |
 | `bots.mark.set` | app or agent by card | `{node, kind, on, atOnce?}` | Changes a mark. Checks on the publish machine are refused with reason `publish_machine` |
 | `bots.placement` | agent, read | `{bot?, item?}` | Placement as `{kind, node?, reason?}` per step kind |
-| `bots.grant.request` | agent, acts | `{bot, project, powers}` | A card requesting a Builder grant |
-| `work.proof` | agent, read | `{id}` | `proof.v1` |
+| `bots.grant.request` | app or agent by card | `{bot, project, powers?}` | A card requesting a Builder grant; the app applies it directly. `powers` is `{publish?, checks?, writer?, stepUp?}` and each part defaults (all publish actions, checks on, the Cost Profile's writer and step-up picks). Only the Builder takes a grant; refused with reason `no_bot` otherwise, and `cap` after 5 requests in a day from one session |
+| `work.proof` | agent, read | `{id}` | `proof.v1`; reason `no_proof` until the Builder has saved one |
 | `work.cost` | agent, read | `{id}` | Runs with tool, model, tokens and units, plus the sum |
 | `bots.cost` | agent, read | `{project?, since?, merged?}` | Per-item cost and mean cost per merged PR |
 | `bots.replay` | app or agent by card | `{set, items?}` | A replay id. One replay can run at a time |
@@ -1935,7 +1935,7 @@ The reserved ops below return `unavailable` with reason `not_built`. With the `b
 | `cluster.job.files` | cluster node | `{job, paths}` | Manifest of `{path, sha, size}` with blobs fetched by hash |
 | `workspace.remove` | cluster node | `{job}` | Removes the job's node worktree |
 
-The `projects.set` form with `planShortcut` is also reserved. The default is off. Agents will request the change through a card. `work.get` will add `progress.v1`, and `outputs.*` will accept `image` and `video` and return the optional `preview` output id. A `work.get` event for a Builder step already carries `kind: "step"` and the new `detail` while its `from` and `to` remain equal.
+The `projects.set` form `{project, planShortcut, consent?, dryRun?}` turns the plan shortcut on or off (default off): an agent asks through a `bot_change` card with action `shortcut` and the app applies it directly. With it on, a plan of size S that stays in the merge zone, comes from the maintainer's own issue and has no split is approved without a plan card (its detail is `shortcut`); every other plan still gets its card. `projects.get` shows `planShortcut`. A grant that is 2 days from its end opens a renewal card once, under the key of its expiry. `work.get` carries `progress`, and `outputs.*` will accept `image` and `video` and return the optional `preview` output id. A `work.get` event for a Builder step already carries `kind: "step"` and the new `detail` while its `from` and `to` remain equal.
 
 Card ops will accept `dryRun` and `consent: {reason?, key?, expiresInMs?}`. They use `bot_change` with actions `grant`, `mark`, `shortcut` or `replay`. The grant card's change contains `action, bot, project, tools, paths, commands, network, powers, expiresAt` and uses key `grant:<bot>:<project>:<expiresAt>`.
 

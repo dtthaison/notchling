@@ -18,7 +18,7 @@ pub const PLAN_BUDGET_SHARE: u32 = 50;
 pub const BUILD_BUG_RECIPE: &str = "build_bug";
 pub const BUILD_FEATURE_RECIPE: &str = "build_feature";
 pub const BUILD_DOCS_RECIPE: &str = "build_docs";
-pub const BUILD_BUDGET_SHARE: u32 = 50;
+pub const BUILD_BUDGET_SHARE: u32 = 33;
 pub const ITEM_STATE_PREFIX: &str = "item.state:";
 
 pub struct Schedule {
