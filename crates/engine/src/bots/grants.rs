@@ -10,11 +10,12 @@ pub const PUBLISH_ACTIONS: [&str; 8] = [
 pub const BUILD_NEEDS: [&str; 5] = ["push", "draft_pr", "ready", "label", "comment"];
 pub const RENEW_BEFORE_MS: i64 = 2 * 86_400_000;
 pub const SHORTCUT_SIZE: &str = "S";
+pub const WRITER_TOOL: &str = "claude";
 
 pub fn writer_pick() -> BotModelPick {
     BotModelPick {
-        tool: "agy".to_string(),
-        model: "gemini-4-carbon".to_string(),
+        tool: WRITER_TOOL.to_string(),
+        model: "sonnet".to_string(),
         effort: "high".to_string(),
     }
 }
@@ -41,6 +42,14 @@ pub fn valid_actions(actions: &[String]) -> bool {
         && actions
             .iter()
             .all(|a| PUBLISH_ACTIONS.contains(&a.as_str()))
+}
+
+pub fn writer_runs(pick: &BotModelPick) -> bool {
+    pick.tool == WRITER_TOOL
+}
+
+pub fn runnable(powers: &BotPowers) -> bool {
+    writer_runs(&powers.writer) && writer_runs(&powers.step_up)
 }
 
 pub fn covers(powers: &BotPowers) -> bool {

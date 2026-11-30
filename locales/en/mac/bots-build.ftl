@@ -27,3 +27,8 @@ bots-build-waiting-ci-red = CI is still red after one fix. Take a look.
 
 # Text of the status comment the Builder leaves on the issue when the pull request is ready for review.
 bots-build-status-ready = The pull request is ready for review. The checks passed, the review found nothing to change and CI is green.
+
+## Grant refusals
+
+# Why the Builder's grant is refused: the writer or the step-up pick names a tool the Builder cannot run. Only Claude writes today.
+bots-build-grant-writer-claude-only = The Builder can write only with Claude. Pick a Claude model for the writer and the step up.

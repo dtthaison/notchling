@@ -157,6 +157,17 @@ impl StepReviewer {
     }
 }
 
+const NOTES_MAX: usize = 10;
+
+fn notes_of(found: &Findings) -> Vec<String> {
+    found
+        .findings
+        .iter()
+        .take(NOTES_MAX)
+        .map(|f| format!("{}:{} {} ({})", f.file, f.line, f.claim, f.evidence))
+        .collect()
+}
+
 impl StepReview for StepReviewer {
     fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure> {
         self.review_run(request, &self.cancel)
@@ -215,6 +226,7 @@ impl StepReview for StepReviewer {
             },
             findings: FindingCounts { must, should },
             output,
+            notes: notes_of(&found),
         })
     }
 }

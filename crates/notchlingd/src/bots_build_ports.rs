@@ -165,6 +165,7 @@ pub struct StepReviewResult {
     pub verdict: ReviewVerdict,
     pub findings: FindingCounts,
     pub output: Option<String>,
+    pub notes: Vec<String>,
 }
 
 pub trait StepReview: Send + Sync {

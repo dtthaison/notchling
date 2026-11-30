@@ -10,6 +10,7 @@ pub const MAX_LINES: u32 = 400;
 pub const MAX_FILES: u32 = 15;
 pub const REVIEW_FIX_ROUNDS: u32 = 1;
 pub const CI_FIX_ROUNDS: u32 = 1;
+pub const BUILD_RUN_FAILURES: i64 = 3;
 pub const DAY_MS: i64 = 86_400_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

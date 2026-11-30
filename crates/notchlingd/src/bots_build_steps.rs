@@ -80,9 +80,9 @@ impl Flow {
 
     fn pick_for(&self, mode: Detail) -> ModelPick {
         if mode == Detail::StepUp {
-            self.parts.picks.step_up.clone()
+            self.picks.step_up.clone()
         } else {
-            self.parts.picks.writer.clone()
+            self.picks.writer.clone()
         }
     }
 
@@ -201,7 +201,7 @@ impl Flow {
         };
         let wrote = match self.parts.write.write_run(request, &ctl) {
             Ok(wrote) => wrote,
-            Err(_) => return self.fail_round("writer", None),
+            Err(failure) => return self.write_failed(step_up, failure.reason),
         };
         self.bs.worktree = Some(wrote.worktree.to_string_lossy().into_owned());
         self.bs.head_sha = Some(wrote.head.clone());
@@ -229,6 +229,29 @@ impl Flow {
         };
         self.step(next);
         Next::Continue
+    }
+
+    fn write_failed(&mut self, step_up: bool, reason: &str) -> Next {
+        match reason {
+            "cancelled" => {
+                self.give_back(step_up);
+                Next::Done(RecipeOutcome::Failed)
+            }
+            "limit" => {
+                self.give_back(step_up);
+                self.park_for(Detail::Limit)
+            }
+            _ => self.fail_round("writer", None),
+        }
+    }
+
+    fn give_back(&mut self, step_up: bool) {
+        if step_up {
+            self.bs.step_ups = self.bs.step_ups.saturating_sub(1);
+        } else {
+            self.bs.writer_runs = self.bs.writer_runs.saturating_sub(1);
+        }
+        self.save();
     }
 
     fn clone_path(&self) -> PathBuf {
@@ -407,9 +430,10 @@ impl Flow {
         if !self.apply(ItemEvent::BuildPassed) {
             return Next::Done(RecipeOutcome::Failed);
         }
-        if self.bs.pr.is_some() {
+        let reviewed = self.proof.review.head == head;
+        if self.bs.pr.is_some() && reviewed {
             self.step(Detail::Publishing);
-        } else if self.bs.review_rounds > 0 {
+        } else if self.bs.pr.is_some() || self.bs.review_rounds > 0 {
             self.step(Detail::ReReviewing);
         }
         Next::Continue
@@ -438,7 +462,7 @@ impl Flow {
             StepReviewRequest {
                 item: self.build_item(),
                 base,
-                head,
+                head: head.clone(),
                 diff: stat.diff,
                 spec: item.spec.clone().unwrap_or_default(),
                 checks: self.proof.checks.clone(),
@@ -456,6 +480,7 @@ impl Flow {
         use notchling_engine::bots::proof::ReviewVerdict;
         let changes = reviewed.verdict == ReviewVerdict::Changes;
         self.proof.review = ProofReview {
+            head,
             model: reviewed.pick.model.clone(),
             verdict: reviewed.verdict,
             rounds: self.bs.review_rounds + u32::from(changes),
@@ -471,7 +496,7 @@ impl Flow {
         }
         self.bs.review_rounds += 1;
         self.save();
-        self.feedback = reviewed.output.iter().map(|o| clipped(o)).collect();
+        self.feedback = reviewed.notes.iter().map(|o| clipped(o)).collect();
         self.save_resume();
         self.apply(ItemEvent::ReviewChanges);
         Next::Continue

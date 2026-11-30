@@ -12,10 +12,9 @@ use crate::bots_ports::{Clock, LimitsGate};
 use crate::bots_recipe::{CancelToken, Recipes};
 use crate::bots_review_ports::Delegate;
 use crate::bots_review_step::StepReviewer;
-use notchling_engine::bots::grants::step_up_pick;
+use notchling_engine::bots::grants::{step_up_pick, writer_pick};
 use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::BotStore;
-use notchling_engine::consent::BotModelPick;
 use notchling_engine::github::GitHub;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,14 +48,6 @@ pub struct BuildEdges {
     pub timing: BuildTiming,
 }
 
-pub fn writer_default() -> BotModelPick {
-    BotModelPick {
-        tool: "claude".to_string(),
-        model: "sonnet".to_string(),
-        effort: "high".to_string(),
-    }
-}
-
 pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
     let write = FencedWriter::new(
         edges.store.clone(),
@@ -86,7 +77,7 @@ pub fn parts(edges: BuildEdges) -> Arc<BuildParts> {
         notices: edges.notices,
         outputs: edges.outputs,
         picks: BuildPicks {
-            writer: writer_default(),
+            writer: writer_pick(),
             step_up: step_up_pick(),
         },
         clones: edges.clones,

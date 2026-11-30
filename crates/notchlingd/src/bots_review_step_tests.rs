@@ -144,6 +144,10 @@ fn review_step_counts_findings_and_keeps_the_verdict() {
     assert_eq!(done.verdict, ReviewVerdict::Changes);
     assert_eq!(done.findings, FindingCounts { must: 1, should: 1 });
     assert!(done.output.is_some());
+    assert_eq!(
+        done.notes,
+        vec!["a.rs:2 c (e)".to_string(), "a.rs:3 c (e)".to_string()]
+    );
     rig.delegate.reply(Ok(MERGE.into()));
     let merged = rig
         .reviewer
