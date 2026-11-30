@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use notchling_engine::cluster::wire::OriginTier;
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::Value;
 
@@ -10,11 +9,6 @@ use crate::switches::SwitchFlag;
 const SPECS: &[(&str, OpSpec)] = &[
     (ops::BOTS_PUBLISHES, OpSpec::AGENT_READ),
     (ops::BOTS_PUBLISH_PROBE, OpSpec::APP),
-    (ops::BOTS_CHECKS, OpSpec::AGENT_READ),
-    (ops::BOTS_CHECKS_PROBE, OpSpec::APP),
-    (ops::BOTS_MARKS, OpSpec::AGENT_READ),
-    (ops::BOTS_MARK_SET, OpSpec::AGENT_ACTS),
-    (ops::BOTS_PLACEMENT, OpSpec::AGENT_READ),
     (ops::BOTS_GRANT_REQUEST, OpSpec::AGENT_ACTS),
     (ops::WORK_PROOF, OpSpec::AGENT_READ),
     (ops::WORK_COST, OpSpec::AGENT_READ),
@@ -39,18 +33,6 @@ pub(crate) fn not_built(op: &str) -> ApiError {
         format!("{op} is not available yet."),
     )
     .with_reason("not_built")
-}
-
-pub(crate) fn node_call(op: &str, tier: OriginTier) -> Option<Result<Value, ApiError>> {
-    if !matches!(op, ops::CLUSTER_JOB_FILES | ops::WORKSPACE_REMOVE) {
-        return None;
-    }
-    Some(Err(if tier == OriginTier::Node {
-        not_built(op)
-    } else {
-        crate::acting_ops::forbidden("Only a cluster node may call this.")
-            .with_reason("internal_op")
-    }))
 }
 
 impl OpGroup for Stubs {

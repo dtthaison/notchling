@@ -1,0 +1,609 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use notchling_engine::bots::check_job::{
+    out_name, runner_command, sha, BUNDLE_FILE, MAX_FILE, RESULT_FILE,
+};
+use notchling_engine::bots::check_rows::CheckKey;
+use notchling_engine::bots::marks::MarkKind;
+use notchling_engine::bots::outputs::{Extra, NewOutput, OutputStore, Trust};
+use notchling_engine::bots::placement::{place, Machine};
+use notchling_engine::bots::proof::{
+    CheckKind, CheckLock, CheckResult, CheckStep, CheckV1, ResultV1,
+};
+use notchling_engine::bots::BotStore;
+use notchling_engine::bridge::net::crypto::{base64_decode, sha256_hex};
+use notchling_engine::control::{Command, Launcher};
+use notchling_local_api::ApiError;
+use serde_json::{json, Value};
+
+use crate::bots_build_ports::{BuildFailure, CheckRequest, Checks, ChecksResult};
+use crate::bots_checks_node::{NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_TOOLS};
+use crate::bots_marks_ops::machines_of;
+
+pub(crate) const BOT: &str = "builder";
+pub(crate) const LOG_KIND: &str = "check_log";
+const STATUS_FAILURES: u32 = 3;
+const FILES_PER_CALL: usize = 8;
+const WAIT_GRACE_S: u64 = 60;
+const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
+
+pub(crate) trait Fleet: Send + Sync {
+    fn status(&self) -> Value;
+    fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError>;
+    fn push(&self, node: &str, transfer: &str, file: &Path) -> Result<(), ApiError>;
+}
+
+pub(crate) struct ClusterFleet {
+    node: Arc<crate::cluster_node::ClusterNode>,
+    peers: Arc<crate::cluster_workspace_send::NodePeers>,
+}
+
+impl ClusterFleet {
+    pub(crate) fn new(
+        node: Arc<crate::cluster_node::ClusterNode>,
+        peers: Arc<crate::cluster_workspace_send::NodePeers>,
+    ) -> Self {
+        Self { node, peers }
+    }
+
+    fn id(node: &str) -> Result<notchling_engine::cluster::id::NodeId, ApiError> {
+        notchling_engine::cluster::id::NodeId::parse(node)
+            .ok_or_else(|| ApiError::bad_request("bad node").with_reason("bad_node"))
+    }
+}
+
+impl Fleet for ClusterFleet {
+    fn status(&self) -> Value {
+        self.node.status()
+    }
+
+    fn call(&self, node: &str, op: &str, args: Value) -> Result<Value, ApiError> {
+        use crate::cluster_workspace_send::Peers;
+        self.peers.call(&Self::id(node)?, op, args)
+    }
+
+    fn push(&self, node: &str, transfer: &str, file: &Path) -> Result<(), ApiError> {
+        crate::cluster_workspace_send::push_blob(
+            self.peers.as_ref(),
+            &Self::id(node)?,
+            transfer,
+            file,
+            Instant::now() + Duration::from_secs(600),
+        )
+    }
+}
+
+pub(crate) trait Bundler: Send + Sync {
+    fn bundle(
+        &self,
+        clone: &Path,
+        sha: &str,
+        base: &str,
+        job: &str,
+        dest: &Path,
+    ) -> Result<(), &'static str>;
+}
+
+pub(crate) struct GitBundler {
+    launcher: Arc<dyn Launcher>,
+    scratch: PathBuf,
+}
+
+impl GitBundler {
+    pub(crate) fn new(launcher: Arc<dyn Launcher>, scratch: PathBuf) -> Self {
+        Self { launcher, scratch }
+    }
+
+    fn git(&self, dir: &Path, args: &[&str]) -> Option<String> {
+        let dir = dir.to_str()?;
+        let mut argv = vec!["git", "-C", dir, "-c", "core.hooksPath=/dev/null"];
+        argv.extend_from_slice(args);
+        let out = self
+            .launcher
+            .run(&Command::new(&argv), Duration::from_secs(120))
+            .ok()?;
+        (out.code == 0).then_some(out.output)
+    }
+}
+
+impl Bundler for GitBundler {
+    fn bundle(
+        &self,
+        clone: &Path,
+        sha: &str,
+        base: &str,
+        job: &str,
+        dest: &Path,
+    ) -> Result<(), &'static str> {
+        for object in [sha, base] {
+            let spec = format!("{object}^{{commit}}");
+            self.git(clone, &["cat-file", "-e", &spec])
+                .ok_or("head_missing")?;
+        }
+        let objects = self
+            .git(
+                clone,
+                &[
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-path",
+                    "objects",
+                ],
+            )
+            .ok_or("bundle_failed")?;
+        let work = self.scratch.join(format!("{job}.bundle-work"));
+        let _ = std::fs::remove_dir_all(&work);
+        let made = self.make(&work, objects.trim(), sha, base, dest);
+        let _ = std::fs::remove_dir_all(&work);
+        made.then_some(()).ok_or("bundle_failed")
+    }
+}
+
+impl GitBundler {
+    fn make(&self, work: &Path, objects: &str, sha: &str, base: &str, dest: &Path) -> bool {
+        let (Some(text), Some(target)) = (work.to_str(), dest.to_str()) else {
+            return false;
+        };
+        let Some(parent) = work.parent() else {
+            return false;
+        };
+        std::fs::create_dir_all(parent).is_ok()
+            && self.git(parent, &["init", "-q", "--bare", text]).is_some()
+            && std::fs::write(work.join("objects/info/alternates"), format!("{objects}\n")).is_ok()
+            && self
+                .git(work, &["update-ref", "refs/heads/notchling-head", sha])
+                .is_some()
+            && self
+                .git(work, &["update-ref", "refs/heads/notchling-base", base])
+                .is_some()
+            && self
+                .git(
+                    work,
+                    &[
+                        "bundle",
+                        "create",
+                        target,
+                        "notchling-head",
+                        "notchling-base",
+                    ],
+                )
+                .is_some()
+    }
+}
+
+pub(crate) struct NodeChecks {
+    store: Arc<BotStore>,
+    fleet: Arc<dyn Fleet>,
+    outputs: Arc<OutputStore>,
+    bundler: Arc<dyn Bundler>,
+    scratch: PathBuf,
+    poll: Duration,
+    now: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+fn failure(reason: &'static str) -> BuildFailure {
+    BuildFailure { reason }
+}
+
+fn state_of(result: CheckResult) -> &'static str {
+    match result {
+        CheckResult::Pass => "passed",
+        CheckResult::Timeout => "timeout",
+        _ => "failed",
+    }
+}
+
+enum Waited {
+    Done,
+    Timeout,
+    Failed,
+    Lost,
+}
+
+impl NodeChecks {
+    pub(crate) fn new(
+        store: Arc<BotStore>,
+        fleet: Arc<dyn Fleet>,
+        outputs: Arc<OutputStore>,
+        bundler: Arc<dyn Bundler>,
+        scratch: PathBuf,
+        now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Self {
+        Self {
+            store,
+            fleet,
+            outputs,
+            bundler,
+            scratch,
+            poll: Duration::from_secs(3),
+            now,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_poll(mut self, poll: Duration) -> Self {
+        self.poll = poll;
+        self
+    }
+
+    pub(crate) fn status(&self) -> Value {
+        self.fleet.status()
+    }
+
+    pub(crate) fn machines(&self, organization: &str) -> Vec<Machine> {
+        let marks = self.store.marks(organization).unwrap_or_default();
+        machines_of(
+            &self.fleet.status(),
+            &marks,
+            |node| {
+                self.fleet
+                    .call(node, NODE_CHECK_TOOLS, json!({}))
+                    .ok()
+                    .and_then(|reply| serde_json::from_value(reply["tools"].clone()).ok())
+                    .unwrap_or_default()
+            },
+            |node| self.store.running_checks(node).unwrap_or(0),
+        )
+    }
+
+    fn pick(&self, organization: &str, kinds: &[CheckKind]) -> Option<String> {
+        let marks = self.store.marks(organization).ok()?;
+        let machines = self.machines(organization);
+        let mut tools = vec!["runner"];
+        if kinds.contains(&CheckKind::Flutter) {
+            tools.push("flutter");
+        }
+        place(MarkKind::Checks, &marks, &machines, &tools, None).node
+    }
+
+    fn wait(&self, node: &str, job: &str, timeout_s: u64) -> Waited {
+        let deadline = Instant::now() + Duration::from_secs(timeout_s + WAIT_GRACE_S);
+        let mut failures = 0;
+        loop {
+            match self
+                .fleet
+                .call(node, NODE_CHECK_STATUS, json!({"job": job}))
+            {
+                Ok(reply) => {
+                    failures = 0;
+                    match reply["state"].as_str() {
+                        Some("done") => return Waited::Done,
+                        Some("timeout") => return Waited::Timeout,
+                        Some("failed") => return Waited::Failed,
+                        Some("lost") => return Waited::Lost,
+                        _ => {}
+                    }
+                }
+                Err(_) => {
+                    failures += 1;
+                    if failures >= STATUS_FAILURES {
+                        return Waited::Lost;
+                    }
+                }
+            }
+            if Instant::now() >= deadline {
+                return Waited::Timeout;
+            }
+            std::thread::sleep(self.poll);
+        }
+    }
+
+    fn pull(&self, node: &str, job: &str, entry: &Value) -> Result<Vec<u8>, &'static str> {
+        let digest = entry["sha"]
+            .as_str()
+            .filter(|s| notchling_engine::bots::check_job::hash(s, 64));
+        let (Some(digest), Some(size)) = (digest, entry["size"].as_u64()) else {
+            return Err("bad_files");
+        };
+        if size > MAX_FILE {
+            return Err("file_too_big");
+        }
+        let mut bytes = Vec::new();
+        while (bytes.len() as u64) < size {
+            let reply = self
+                .fleet
+                .call(
+                    node,
+                    "cluster.job.files",
+                    json!({"job": job, "sha": digest, "from": bytes.len()}),
+                )
+                .map_err(|_| "files_failed")?;
+            let chunk = reply["data"]
+                .as_str()
+                .and_then(base64_decode)
+                .ok_or("bad_files")?;
+            if chunk.is_empty() || bytes.len() + chunk.len() > size as usize {
+                return Err("bad_files");
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if sha256_hex(&bytes) != digest {
+            return Err("hash_mismatch");
+        }
+        Ok(bytes)
+    }
+
+    fn fetch(
+        &self,
+        node: &str,
+        job: &str,
+        names: &[String],
+    ) -> Result<Vec<(String, Vec<u8>)>, &'static str> {
+        let mut out = Vec::new();
+        for names in names.chunks(FILES_PER_CALL) {
+            let paths: Vec<String> = names.iter().map(|name| format!("out/{name}")).collect();
+            let reply = self
+                .fleet
+                .call(
+                    node,
+                    "cluster.job.files",
+                    json!({"job": job, "paths": paths}),
+                )
+                .map_err(|_| "files_failed")?;
+            let files = reply["files"].as_array().ok_or("bad_files")?;
+            if files.len() != names.len() {
+                return Err("bad_files");
+            }
+            for (name, entry) in names.iter().zip(files) {
+                if entry["path"] != json!(format!("out/{name}")) {
+                    return Err("bad_files");
+                }
+                out.push((name.clone(), self.pull(node, job, entry)?));
+            }
+        }
+        Ok(out)
+    }
+
+    fn bring_home(
+        &self,
+        request: &CheckRequest,
+        manifest: &CheckV1,
+        node: &str,
+        job: &str,
+    ) -> Result<(ResultV1, Vec<String>), &'static str> {
+        let mut first = self.fetch(node, job, &[RESULT_FILE.to_string()])?;
+        let (_, bytes) = first.pop().ok_or("bad_files")?;
+        let result: ResultV1 = serde_json::from_slice(&bytes).map_err(|_| "bad_result")?;
+        result.validate_for(manifest).map_err(|_| "bad_result")?;
+        let mut names: Vec<String> = Vec::new();
+        for step in &result.steps {
+            if out_name(&step.log) && !names.contains(&step.log) {
+                names.push(step.log.clone());
+            }
+        }
+        let mut ids = Vec::new();
+        let run = request.item.run.as_deref().unwrap_or(&request.item.item);
+        for (name, bytes) in self.fetch(node, job, &names)? {
+            let text = String::from_utf8_lossy(&bytes);
+            let saved = self
+                .outputs
+                .save(
+                    &self.store,
+                    &NewOutput {
+                        kind: LOG_KIND,
+                        mime: "text/plain",
+                        run,
+                        item: Some(&request.item.item),
+                        bot: BOT,
+                        project: &request.item.project,
+                        trust: Trust::Bot,
+                        created_ms: (self.now)(),
+                    },
+                    &Extra {
+                        trigger: None,
+                        name: Some(&name),
+                        step: None,
+                    },
+                    text.as_bytes(),
+                )
+                .map_err(|_| "save_failed")?;
+            ids.push(saved.id());
+        }
+        Ok((result, ids))
+    }
+
+    fn stage(
+        &self,
+        request: &CheckRequest,
+        node: &str,
+        manifest: &CheckV1,
+    ) -> Result<(), BuildFailure> {
+        std::fs::create_dir_all(&self.scratch).map_err(|_| failure("scratch_failed"))?;
+        let file = self.scratch.join(format!("{}.{BUNDLE_FILE}", manifest.job));
+        let made = self.bundler.bundle(
+            &request.clone,
+            &manifest.sha,
+            &manifest.base,
+            &manifest.job,
+            &file,
+        );
+        let pushed = made.map_err(failure).and_then(|()| {
+            self.fleet
+                .push(node, &manifest.job, &file)
+                .map_err(|_| failure("push_failed"))
+        });
+        let _ = std::fs::remove_file(&file);
+        pushed?;
+        self.fleet
+            .call(
+                node,
+                NODE_CHECK_START,
+                json!({"manifest": manifest, "transfer": manifest.job}),
+            )
+            .map(|_| ())
+            .map_err(|_| failure("start_failed"))
+    }
+
+    fn attempt(
+        &self,
+        request: &CheckRequest,
+        manifest: &CheckV1,
+    ) -> Result<ChecksResult, BuildFailure> {
+        let item = &request.item;
+        let key = CheckKey {
+            organization: &item.organization,
+            project: &item.project,
+            item: &item.item,
+            run: item.run.as_deref(),
+            sha: &manifest.sha,
+            attempt: request.attempt,
+            kinds: &manifest.kinds,
+        };
+        let Some(node) = self.pick(&item.organization, &manifest.kinds) else {
+            self.store
+                .begin_checks(key, None, (self.now)())
+                .map_err(|_| failure("store_failed"))?;
+            return Ok(ChecksResult::NoMachine);
+        };
+        self.store
+            .begin_checks(key, Some((&node, &manifest.job)), (self.now)())
+            .map_err(|_| failure("store_failed"))?;
+        let lost = |this: &Self| -> Result<ChecksResult, BuildFailure> {
+            this.store
+                .finish_checks(key, &manifest.job, |_| "lost", &[], &[], (this.now)())
+                .map_err(|_| failure("store_failed"))?;
+            let _ = this
+                .fleet
+                .call(&node, "workspace.remove", json!({"job": manifest.job}));
+            Ok(ChecksResult::Lost)
+        };
+        if self.stage(request, &node, manifest).is_err() {
+            return lost(self);
+        }
+        let _ = self
+            .store
+            .set_checks_running(&item.organization, &manifest.job);
+        let waited = self.wait(&node, &manifest.job, manifest.timeout_s);
+        if matches!(waited, Waited::Lost) {
+            return lost(self);
+        }
+        let brought = if matches!(waited, Waited::Done) {
+            self.bring_home(request, manifest, &node, &manifest.job)
+        } else {
+            Err("not_done")
+        };
+        let _ = self
+            .fleet
+            .call(&node, "workspace.remove", json!({"job": manifest.job}));
+        match brought {
+            Ok((result, ids)) => {
+                let pass = |kind: CheckKind| {
+                    result
+                        .steps
+                        .iter()
+                        .find(|s| s.name == kind.as_str())
+                        .map_or("failed", |s| state_of(s.result))
+                };
+                self.store
+                    .finish_checks(key, &manifest.job, pass, &result.steps, &ids, (self.now)())
+                    .map_err(|_| failure("store_failed"))?;
+                Ok(ChecksResult::Completed {
+                    node,
+                    result,
+                    outputs: ids,
+                })
+            }
+            Err(reason) => {
+                let state = if matches!(waited, Waited::Timeout) {
+                    "timeout"
+                } else {
+                    "failed"
+                };
+                self.store
+                    .finish_checks(key, &manifest.job, |_| state, &[], &[], (self.now)())
+                    .map_err(|_| failure("store_failed"))?;
+                Err(failure(match waited {
+                    Waited::Timeout => "check_timeout",
+                    Waited::Failed => "runner_failed",
+                    _ => reason_of(reason),
+                }))
+            }
+        }
+    }
+
+    pub(crate) fn probe(&self, organization: &str, node: &str) -> Result<Value, ApiError> {
+        let manifest = CheckV1 {
+            job: format!(
+                "probe-{}",
+                sha256_hex(node.as_bytes()).get(..16).unwrap_or("0")
+            ),
+            sha: ZERO_SHA.into(),
+            base: ZERO_SHA.into(),
+            kinds: vec![CheckKind::SelfTest],
+            test: None,
+            timeout_s: crate::bots_checks_node::SELF_TEST_S,
+            lock: CheckLock {
+                cargo: None,
+                r#pub: None,
+            },
+        };
+        runner_command(&manifest).map_err(|r| ApiError::bad_request(r).with_reason(r))?;
+        let marks = self.store.marks(organization).unwrap_or_default();
+        if !marks
+            .iter()
+            .any(|m| m.node == node && m.kind == MarkKind::Checks)
+        {
+            return Err(
+                ApiError::bad_request("That machine is not marked for checks.")
+                    .with_reason("not_marked"),
+            );
+        }
+        let _ = self
+            .fleet
+            .call(node, "workspace.remove", json!({"job": manifest.job}));
+        self.fleet
+            .call(node, NODE_CHECK_START, json!({"manifest": manifest}))
+            .map_err(|e| e.with_reason("probe_failed"))?;
+        let state = match self.wait(node, &manifest.job, manifest.timeout_s) {
+            Waited::Done => "done",
+            Waited::Timeout => "timeout",
+            Waited::Failed => "failed",
+            Waited::Lost => "lost",
+        };
+        let steps: Vec<CheckStep> = if state == "done" {
+            self.fetch(node, &manifest.job, &[RESULT_FILE.to_string()])
+                .ok()
+                .and_then(|mut f| f.pop())
+                .and_then(|(_, bytes)| serde_json::from_slice::<ResultV1>(&bytes).ok())
+                .map(|r| r.steps)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let _ = self
+            .fleet
+            .call(node, "workspace.remove", json!({"job": manifest.job}));
+        let passed = state == "done" && steps.iter().all(|s| s.result == CheckResult::Pass);
+        Ok(json!({"node": node, "state": state, "passed": passed, "steps": steps}))
+    }
+}
+
+fn reason_of(reason: &'static str) -> &'static str {
+    match reason {
+        "files_failed" | "bad_files" | "hash_mismatch" | "file_too_big" => "files_failed",
+        "bad_result" => "bad_result",
+        _ => "check_failed",
+    }
+}
+
+impl Checks for NodeChecks {
+    fn check(&self, request: CheckRequest) -> Result<ChecksResult, BuildFailure> {
+        request.manifest.validate().map_err(failure)?;
+        if !sha(&request.manifest.sha) {
+            return Err(failure("bad_manifest"));
+        }
+        let first = self.attempt(&request, &request.manifest)?;
+        if !matches!(first, ChecksResult::Lost) {
+            return Ok(first);
+        }
+        let mut again = request.manifest.clone();
+        again.job = format!("{}-r", again.job);
+        self.attempt(&request, &again)
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_checks_tests.rs"]
+pub(crate) mod tests;

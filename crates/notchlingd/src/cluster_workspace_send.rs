@@ -33,11 +33,24 @@ pub trait Peers: Send + Sync {
 
 pub struct NodePeers {
     node: Arc<OnceLock<Arc<ClusterNode>>>,
+    tier: OriginTier,
 }
 
 impl NodePeers {
     pub fn new(node: Arc<OnceLock<Arc<ClusterNode>>>) -> NodePeers {
-        NodePeers { node }
+        NodePeers {
+            node,
+            tier: OriginTier::App,
+        }
+    }
+}
+
+impl NodePeers {
+    pub fn internal(node: Arc<OnceLock<Arc<ClusterNode>>>) -> Self {
+        Self {
+            node,
+            tier: OriginTier::Node,
+        }
     }
 }
 
@@ -49,7 +62,7 @@ impl Peers for NodePeers {
             .ok_or_else(|| failed("this machine can't be a cluster node"))?;
         let origin = Origin {
             node: me.me().clone(),
-            tier: OriginTier::App,
+            tier: self.tier,
         };
         let within = if op.starts_with("workspace.") {
             WORKSPACE_WAIT
@@ -66,6 +79,38 @@ impl Peers for NodePeers {
             within,
         )
     }
+}
+
+pub(crate) fn push_blob(
+    peers: &dyn Peers,
+    node: &NodeId,
+    transfer: &str,
+    file: &Path,
+    deadline: std::time::Instant,
+) -> Result<(), ApiError> {
+    let mut open = std::fs::File::open(file).map_err(|e| failed(e.to_string()))?;
+    let len = open.metadata().map_err(|e| failed(e.to_string()))?.len();
+    if len > MAX_BLOB {
+        return Err(bad("The commits to send are over 256 MB"));
+    }
+    let mut digest = Digest::default();
+    for (offset, size) in chunks(len) {
+        if std::time::Instant::now() >= deadline {
+            return Err(failed("the file transfer timed out"));
+        }
+        let mut data = vec![0; size];
+        open.read_exact(&mut data)
+            .map_err(|e| failed(e.to_string()))?;
+        digest.update(&data);
+        let args = json!({"transfer": transfer, "offset": offset, "data": base64(&data)});
+        let reply = peers.call(node, NODE_PUT, args)?;
+        if reply.get("next").and_then(Value::as_u64) != Some(offset + size as u64) {
+            return Err(failed("the other machine lost count of what it received"));
+        }
+    }
+    let args = json!({"transfer": transfer, "sha256": digest.finish()});
+    peers.call(node, NODE_PUT_END, args)?;
+    Ok(())
 }
 
 pub trait CodeSender: Send + Sync {
@@ -142,29 +187,6 @@ impl Sender {
         parse_facts(out).map_err(bad)
     }
 
-    fn push(&self, node: &NodeId, transfer: &str, file: &Path) -> Result<(), ApiError> {
-        let mut open = std::fs::File::open(file).map_err(|e| failed(e.to_string()))?;
-        let len = open.metadata().map_err(|e| failed(e.to_string()))?.len();
-        if len > MAX_BLOB {
-            return Err(bad("The commits to send are over 256 MB"));
-        }
-        let mut digest = Digest::default();
-        for (offset, size) in chunks(len) {
-            let mut data = vec![0; size];
-            open.read_exact(&mut data)
-                .map_err(|e| failed(e.to_string()))?;
-            digest.update(&data);
-            let args = json!({"transfer": transfer, "offset": offset, "data": base64(&data)});
-            let reply = self.peers.call(node, NODE_PUT, args)?;
-            if reply.get("next").and_then(Value::as_u64) != Some(offset + size as u64) {
-                return Err(failed("the other machine lost count of what it received"));
-            }
-        }
-        let args = json!({"transfer": transfer, "sha256": digest.finish()});
-        self.peers.call(node, NODE_PUT_END, args)?;
-        Ok(())
-    }
-
     fn sidecar(&self, job: &str) -> Result<PathBuf, ApiError> {
         let dir = private_dir(&self.cluster, SIDECAR_DIR)
             .map_err(|e| failed(format!("the workspaces folder: {e}")))?;
@@ -199,7 +221,14 @@ impl Sender {
             let made = run_calls(self.git.as_ref(), std::slice::from_ref(call)).map_err(failed);
             let sent = made.and_then(|_| {
                 let id = format!("{job}-code");
-                self.push(node, &id, &file).map(|()| id)
+                push_blob(
+                    self.peers.as_ref(),
+                    node,
+                    &id,
+                    &file,
+                    std::time::Instant::now() + WORKSPACE_WAIT,
+                )
+                .map(|()| id)
             });
             remove_plain(&file);
             transfer = Some(sent?);

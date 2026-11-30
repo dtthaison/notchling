@@ -276,3 +276,90 @@ impl Blobs {
 #[cfg(test)]
 #[path = "cluster_blobs_tests.rs"]
 mod tests;
+
+pub(crate) fn read_job_file(path: &Path, cap: u64) -> Result<Vec<u8>, ApiError> {
+    use std::io::Read;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    if !is_real_file(path) {
+        return Err(bad("The job output must be a regular file."));
+    }
+    let file = options.open(path).map_err(|e| failed(e.to_string()))?;
+    let metadata = file.metadata().map_err(|e| failed(e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.nlink() != 1 {
+            return Err(bad("The job output has another link."));
+        }
+    }
+    if !metadata.is_file() || metadata.len() > cap {
+        return Err(bad("The job output is too large or is not a regular file."));
+    }
+    let mut bytes = Vec::new();
+    file.take(cap + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| failed(e.to_string()))?;
+    if bytes.len() as u64 > cap {
+        return Err(bad("The job output is too large."));
+    }
+    Ok(bytes)
+}
+
+impl Blobs {
+    fn job_files(&self, job: &str) -> Result<PathBuf, ApiError> {
+        if !safe_name(job) {
+            return Err(bad("job is a short name"));
+        }
+        let root = private_dir(&self.cluster, OUTGOING_DIR).map_err(|e| failed(e.to_string()))?;
+        Ok(root.join(format!("{job}.job-files")))
+    }
+
+    pub(crate) fn publish_job_file(&self, job: &str, bytes: &[u8]) -> Result<String, ApiError> {
+        use notchling_engine::cluster::blob::sha256_of;
+        let dir = self.job_files(job)?;
+        real_dir(&dir).map_err(|e| failed(e.to_string()))?;
+        let sha = sha256_of(bytes);
+        match create_private(&dir.join(&sha)) {
+            Ok(mut file) => file.write_all(bytes).map_err(|e| failed(e.to_string()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(failed(e.to_string())),
+        }
+        Ok(sha)
+    }
+
+    pub(crate) fn job_file_chunk(
+        &self,
+        job: &str,
+        sha: &str,
+        from: u64,
+    ) -> Result<Value, ApiError> {
+        use notchling_engine::bots::check_job::{hash, MAX_FILE};
+        use notchling_engine::bridge::net::crypto::base64;
+        if !hash(sha, 64) || from > MAX_FILE {
+            return Err(bad("Invalid job output hash or offset."));
+        }
+        let path = self.job_files(job)?.join(sha);
+        let bytes = read_job_file(&path, MAX_FILE)?;
+        let start = from as usize;
+        if start > bytes.len() {
+            return Err(bad("The offset is past the end of the job output."));
+        }
+        let end = (start + CHUNK).min(bytes.len());
+        Ok(json!({"data": base64(&bytes[start..end]), "next": end, "size": bytes.len()}))
+    }
+
+    pub(crate) fn remove_job_files(&self, job: &str) -> Result<(), ApiError> {
+        let dir = self.job_files(job)?;
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(failed(e.to_string())),
+        }
+    }
+}

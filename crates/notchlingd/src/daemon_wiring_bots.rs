@@ -123,6 +123,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     };
     let store = Arc::new(store);
+    let store_for_checks = store.clone();
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
@@ -165,6 +166,25 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);
+    }
+    if let Ok(node) = &wired.cluster.node {
+        let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
+        group.bind_checks(Arc::new(crate::bots_checks::NodeChecks::new(
+            store_for_checks,
+            Arc::new(crate::bots_checks::ClusterFleet::new(
+                node.clone(),
+                wired.cluster.check_peers.clone(),
+            )),
+            outputs.clone(),
+            Arc::new(crate::bots_checks::GitBundler::new(
+                Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude_path(
+                    &real_home,
+                )))),
+                layout.data_dir.join("bots").join("check-bundle-work"),
+            )),
+            layout.data_dir.join("bots").join("check-bundles"),
+            Arc::new(crate::acting_ops::now_ms),
+        )));
     }
     let keep = OutputsOps::new(group.clone(), outputs);
     wired.bridge.work().bind_bots(group.clone());

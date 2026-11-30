@@ -30,6 +30,7 @@ pub struct BotsOps {
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
     pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
+    pub(crate) checks: OnceLock<Arc<crate::bots_checks::NodeChecks>>,
 }
 
 pub(crate) fn bad(text: &str) -> ApiError {
@@ -99,7 +100,8 @@ const WORK_ACTS: [&str; 12] = [
     ops::WORK_PRIORITY_SET,
     ops::WORK_STEER,
 ];
-const APP_OPS: [&str; 6] = [
+const APP_OPS: [&str; 7] = [
+    ops::BOTS_CHECKS_PROBE,
     ops::BOTS_INSTALL,
     ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
@@ -127,6 +129,7 @@ impl BotsOps {
             outputs: OnceLock::new(),
             live: OnceLock::new(),
             processes: OnceLock::new(),
+            checks: OnceLock::new(),
         });
         let handler = WorkApply::handler(&ops);
         for kind in [
@@ -202,11 +205,18 @@ impl BotsOps {
 
 impl OpGroup for BotsOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
-        if READS.contains(&op) || WORK_READS.contains(&op) || PROJECT_READS.contains(&op) {
+        if READS.contains(&op)
+            || WORK_READS.contains(&op)
+            || PROJECT_READS.contains(&op)
+            || matches!(op, ops::BOTS_CHECKS | ops::BOTS_MARKS | ops::BOTS_PLACEMENT)
+        {
             return Some(OpSpec::AGENT_READ);
         }
         if WORK_ACTS.contains(&op)
-            || matches!(op, ops::BOTS_STOP | ops::BOTS_PROPOSE | ops::PROJECTS_SET)
+            || matches!(
+                op,
+                ops::BOTS_STOP | ops::BOTS_PROPOSE | ops::PROJECTS_SET | ops::BOTS_MARK_SET
+            )
         {
             return Some(OpSpec::AGENT_ACTS);
         }
@@ -229,6 +239,11 @@ impl OpGroup for BotsOps {
             ops::BOTS_TRIGGER_UPDATE => self.trigger_update(caller, args),
             ops::BOTS_TRIGGER_REMOVE => self.trigger_remove(caller, args),
             ops::BOTS_LEVEL_SET => self.level_set(caller, args),
+            ops::BOTS_CHECKS
+            | ops::BOTS_CHECKS_PROBE
+            | ops::BOTS_MARKS
+            | ops::BOTS_MARK_SET
+            | ops::BOTS_PLACEMENT => self.checks_op(caller, op, args),
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
             ops::PROJECTS_SET if args.get("planShortcut").is_some() => {
