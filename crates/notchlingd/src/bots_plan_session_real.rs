@@ -206,17 +206,23 @@ pub fn hook_binary_ok(command: &str) -> bool {
 }
 
 fn check_project_settings(root: &Path) -> Result<(), PlanError> {
+    let unreadable = |name| PlanError::Failed {
+        reason: Some(t::inbox::bots_plan_settings_unreadable(name)),
+    };
+    match std::fs::symlink_metadata(root.join(".claude")) {
+        Ok(meta) if meta.is_dir() => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        _ => return Err(unreadable(".claude")),
+    }
     for name in [".claude/settings.json", ".claude/settings.local.json"] {
         let path = root.join(name);
-        let unreadable = || PlanError::Failed {
-            reason: Some(t::inbox::bots_plan_settings_unreadable(name)),
-        };
-        match std::fs::metadata(&path) {
+        let unreadable = || unreadable(name);
+        match std::fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_file() => {}
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             _ => return Err(unreadable()),
         }
-        let bytes = std::fs::read(path).map_err(|_| unreadable())?;
+        let bytes = read_small(&path).ok_or_else(unreadable)?;
         let settings = notchling_engine::sessions::jobs::parse_object(&bytes)
             .and_then(|v| v.as_object().cloned())
             .ok_or_else(unreadable)?;
@@ -243,8 +249,11 @@ fn check_project_settings(root: &Path) -> Result<(), PlanError> {
 fn read_small(path: &Path) -> Option<Vec<u8>> {
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
-    file.take(256 * 1024).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+    const MAX_BYTES: usize = 256 * 1024;
+    file.take(MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= MAX_BYTES).then_some(bytes)
 }
 
 #[cfg(unix)]

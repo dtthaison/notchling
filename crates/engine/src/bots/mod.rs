@@ -28,6 +28,7 @@ pub mod tasks;
 pub mod templates;
 pub mod title_code;
 pub mod trigger;
+pub mod worktrees;
 pub mod zone;
 
 #[cfg(test)]

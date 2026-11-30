@@ -2,6 +2,7 @@ use crate::bots_plan_card_port::{PlanCardInput, PlanCards};
 use crate::bots_plan_notices::{Blocked, PlanNotices};
 use crate::bots_plan_session::{begin, FenceDir, Opened, PlanError, PlanSession, PlanStart};
 use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
+use crate::bots_worktrees::PlanWorktrees;
 use notchling_engine::bots::dedupe::item_id;
 use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
 use notchling_engine::bots::plan_brief::{brief, BriefInput};
@@ -10,11 +11,12 @@ use notchling_engine::bots::preflight::{self, Preflight, Reason, QUEUED};
 use notchling_engine::bots::reports::Report;
 use notchling_engine::bots::spec::{Plan as Planned, PlanInput, Spec, Tracked};
 use notchling_engine::bots::templates::{self, PLAN_QUEUE_RECIPE, PLAN_RECIPE};
-use notchling_engine::bots::zone::ZoneSet;
+use notchling_engine::bots::worktrees::Worktree;
+use notchling_engine::bots::zone::{ZoneSet, ZONES_FILE};
 use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
 use notchling_engine::github::{Error, GitHub, Page, Repo};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,41 +31,6 @@ const GRACE_MS: i64 = 10 * 60_000;
 const SPEC_KIND: &str = "spec";
 const REPORT_KIND: &str = "report";
 const REPORT_MIME: &str = "text/markdown";
-
-pub trait TrackedFiles: Send + Sync {
-    fn list(&self, root: &Path) -> Option<Vec<String>>;
-}
-
-pub struct GitFiles;
-
-impl TrackedFiles for GitFiles {
-    fn list(&self, root: &Path) -> Option<Vec<String>> {
-        let out = std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["ls-files", "-z"])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        Some(
-            out.stdout
-                .split(|b| *b == 0)
-                .filter(|part| !part.is_empty())
-                .map(|part| String::from_utf8_lossy(part).into_owned())
-                .collect(),
-        )
-    }
-}
-
-pub struct FakeFiles(pub Vec<String>);
-
-impl TrackedFiles for FakeFiles {
-    fn list(&self, _root: &Path) -> Option<Vec<String>> {
-        Some(self.0.clone())
-    }
-}
 
 fn kind_of(labels: &[String]) -> &'static str {
     let has = |name: &str| labels.iter().any(|l| l.eq_ignore_ascii_case(name));
@@ -237,7 +204,7 @@ pub struct PlanParts {
     pub outputs: Arc<OutputStore>,
     pub cards: Arc<dyn PlanCards>,
     pub notices: Arc<dyn PlanNotices>,
-    pub files: Arc<dyn TrackedFiles>,
+    pub worktrees: Arc<dyn PlanWorktrees>,
     pub hook_command: String,
 }
 
@@ -377,7 +344,7 @@ impl PlanRecipe {
         }
     }
 
-    fn start_of(&self, ctx: &RunCtx, item: &WorkItem, root: &str) -> PlanStart {
+    fn start_of(&self, ctx: &RunCtx, item: &WorkItem, root: &Path) -> PlanStart {
         let planner = templates::planner();
         let grant = Grant {
             tools: planner.tools,
@@ -386,7 +353,7 @@ impl PlanRecipe {
         PlanStart {
             run: ctx.run.id.clone(),
             item: item.id.clone(),
-            folder: PathBuf::from(root),
+            folder: root.to_path_buf(),
             model: MODEL.to_string(),
             effort: EFFORT.to_string(),
             tools: fence_tools(&grant),
@@ -401,7 +368,7 @@ impl PlanRecipe {
         ctx: &RunCtx,
         item: &WorkItem,
         report: &Report,
-        (repo, root, number): (&Repo, &str, u64),
+        (repo, tree, number): (&Repo, &Worktree, u64),
         checked: &preflight::Checked,
     ) -> RecipeOutcome {
         let now = ctx.clock.now_ms();
@@ -419,10 +386,11 @@ impl PlanRecipe {
             }
             return RecipeOutcome::Blocked;
         }
-        let Some(plan) = self.read_plan(report, (repo, root, number), checked) else {
+        let Some(plan) = self.read_plan(report, (repo, tree, number), checked) else {
             return self.failed(ctx, item);
         };
-        let json = plan.to_json();
+        let mut json = plan.to_json();
+        json["base"] = serde_json::json!(tree.base);
         let size = plan.spec.size.as_str();
         if ctx
             .store
@@ -481,7 +449,7 @@ impl PlanRecipe {
     fn read_plan(
         &self,
         report: &Report,
-        (repo, root, number): (&Repo, &str, u64),
+        (repo, tree, number): (&Repo, &Worktree, u64),
         checked: &preflight::Checked,
     ) -> Option<Planned> {
         if report.outcome != "pass" {
@@ -493,10 +461,14 @@ impl PlanRecipe {
             .read(report.result_sha.as_deref()?)
             .ok()?;
         let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        let files = self.parts.files.list(Path::new(root))?;
+        let files = self.parts.worktrees.tracked(tree)?;
         let tracked = Tracked::from_files(files.iter().map(String::as_str));
         let spec = Spec::parse(&value, &tracked).ok()?;
-        let zones = ZoneSet::load(Path::new(root));
+        let zones_file = tree.root.join(ZONES_FILE);
+        let zones = std::fs::canonicalize(&zones_file)
+            .ok()
+            .filter(|path| path == &zones_file && path.is_file())
+            .and_then(|_| ZoneSet::load(&tree.root));
         Some(Planned::build(
             spec,
             &PlanInput {
@@ -581,7 +553,24 @@ impl Recipe for PlanRecipe {
         }) else {
             return self.failed(&ctx, &item);
         };
-        let start = self.start_of(&ctx, &item, &mapped.root);
+        let Ok(base) = ctx.store.plan_base(&item.id) else {
+            return self.failed(&ctx, &item);
+        };
+        let record = |tree: &Worktree| {
+            ctx.store
+                .record_plan_worktree(&item.id, tree)
+                .is_ok_and(|recorded| recorded)
+        };
+        let Ok(tree) = self.parts.worktrees.prepare(
+            &item.organization,
+            &repo,
+            &item.id,
+            base.as_deref(),
+            &record,
+        ) else {
+            return self.failed(&ctx, &item);
+        };
+        let start = self.start_of(&ctx, &item, &tree.root);
         let bind = |session: &str, tool: &str, pid: Option<u32>| ctx.bind(session, tool, pid);
         let opened = match begin(
             &*self.parts.session,
@@ -606,13 +595,9 @@ impl Recipe for PlanRecipe {
         };
         self.parts.session.stop(&opened);
         match waited {
-            Wait::Report(report) => self.finish(
-                &ctx,
-                &item,
-                &report,
-                (&repo, &mapped.root, number),
-                &checked,
-            ),
+            Wait::Report(report) => {
+                self.finish(&ctx, &item, &report, (&repo, &tree, number), &checked)
+            }
             Wait::Cancelled => RecipeOutcome::Blocked,
             Wait::Gone | Wait::Timeout => match limit {
                 Some(resets_at) => RecipeOutcome::LimitHit { resets_at },
