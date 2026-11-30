@@ -1,0 +1,320 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import check_runner as runner
+
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
+                          env=GIT_ENV, stdin=subprocess.DEVNULL).stdout.strip()
+
+
+def commit(repo, files, message):
+    for name, text in files.items():
+        path = Path(repo) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+class Fakes:
+    def __init__(self, outputs=None):
+        self.calls = []
+        self.envs = []
+        self.outputs = outputs or {}
+
+    def __call__(self, argv, cwd, env, deadline):
+        self.calls.append(list(argv))
+        self.envs.append(dict(env))
+        if argv[0] == "/usr/bin/git":
+            return runner.run_process(argv, cwd, {**env, "PATH": os.environ["PATH"]}, deadline)
+        key = Path(argv[0]).name
+        if key == "cargo" and argv[1] == "vendor":
+            vendor = argv[-1]
+            return runner.Process(0, f'[source.vendored-sources]\ndirectory = "{vendor}"\n'.encode())
+        if key == "bash":
+            return runner.Process(self.outputs.get("bash", 0), b"checks ran\n")
+        return runner.Process(self.outputs.get(key, 0), b"")
+
+
+class Rig:
+    def __init__(self, case, cargo_lock="lock-1\n"):
+        self.tmp = Path(tempfile.mkdtemp(prefix="check-runner-test-"))
+        case.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)]))
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        self.base = commit(self.repo, {"Cargo.lock": cargo_lock, "tools/check.sh": "#!/bin/bash\nexit 0\n"}, "base")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.base)
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        self.head = commit(self.repo, {"src.txt": "change\n"}, "head")
+        self.root = self.tmp / "drop"
+        self.cache = self.tmp / "cache"
+        self.home = self.tmp / "home"
+        for path in (self.root, self.cache, self.home):
+            path.mkdir()
+        self.cargo_lock = cargo_lock
+
+    def locks(self, cargo=None):
+        import hashlib
+        digest = hashlib.sha256((cargo or self.cargo_lock).encode()).hexdigest()
+        return {"cargo": digest, "pub": None}
+
+    def warm_cache(self, locks):
+        ready = self.cache / runner.lock_key(locks)
+        (ready / "cargo-home").mkdir(parents=True)
+        (ready / "cargo-home/config.toml").write_text("x")
+        (ready / "locks.json").write_text(json.dumps(locks))
+        return ready
+
+    def drop(self, job="job-1", manifest=None, head=None, base=None, bundle_refs=None):
+        head = head or self.head
+        base = base or self.base
+        folder = self.root / job
+        (folder / "out").mkdir(parents=True)
+        git(self.repo, "branch", "-f", "notchling-head", head)
+        git(self.repo, "branch", "-f", "notchling-base", base)
+        git(self.repo, "bundle", "create", str(folder / "code.bundle"),
+            *(bundle_refs or ["notchling-head", "notchling-base"]))
+        content = {"job": job, "sha": head, "base": base, "timeoutS": 60, "kinds": ["docs"],
+                   "lock": self.locks(), "test": None}
+        content.update(manifest or {})
+        (folder / "check.json").write_text(json.dumps(content))
+        return folder
+
+    def run(self, job="job-1", process=None):
+        process = process or Fakes()
+        runner.run_job(job, self.root, self.cache, self.home, process)
+        result = json.loads((self.root / job / "out/result.json").read_text())
+        return result, process
+
+
+class RunJobTests(unittest.TestCase):
+    def test_bundle_clone_exposes_the_head_and_base_refs_and_the_check_runs_offline(self):
+        rig = Rig(self)
+        rig.drop()
+        ready = rig.warm_cache(rig.locks())
+        result, fakes = rig.run()
+        self.assertEqual([s["result"] for s in result["steps"]], ["pass"])
+        self.assertEqual(result["steps"][0]["name"], "docs")
+        self.assertEqual(result["sha"], rig.head)
+        script = [c for c in fakes.calls if c[0] == "/bin/bash"][0]
+        self.assertEqual(script[2:], ["--changed", rig.base])
+        env = fakes.envs[fakes.calls.index(script)]
+        self.assertEqual(env["CARGO_HOME"], str(ready / "cargo-home"))
+        self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
+        self.assertEqual(env["NOTCHLING_CHECK_OFFLINE"], "1")
+        self.assertEqual(env["PUB_CACHE"], str(ready / "pub"))
+        self.assertTrue((rig.root / "job-1/out/docs.log").is_file())
+
+    def test_a_failing_check_script_is_a_fail_step(self):
+        rig = Rig(self)
+        rig.drop(manifest={"kinds": ["full"]})
+        rig.warm_cache(rig.locks())
+        result, fakes = rig.run(process=Fakes({"bash": 1}))
+        self.assertEqual(result["steps"][0]["result"], "fail")
+        self.assertIn("--full", [c for c in fakes.calls if c[0] == "/bin/bash"][0])
+
+    def test_a_moved_head_ref_is_head_moved(self):
+        rig = Rig(self)
+        rig.drop(manifest={"sha": rig.base})
+        rig.warm_cache(rig.locks())
+        result, _ = rig.run()
+        self.assertEqual(result["steps"][0]["name"], "head_moved")
+        self.assertEqual(result["steps"][0]["result"], "fail")
+
+    def test_a_moved_base_ref_is_head_moved(self):
+        rig = Rig(self)
+        rig.drop(manifest={"base": rig.head})
+        rig.warm_cache(rig.locks())
+        result, _ = rig.run()
+        self.assertEqual(result["steps"][0]["name"], "head_moved")
+
+    def test_a_base_that_is_not_an_ancestor_is_head_moved(self):
+        rig = Rig(self)
+        git(rig.repo, "checkout", "-q", "main")
+        other = commit(rig.repo, {"other.txt": "x\n"}, "other")
+        rig.drop(base=other)
+        rig.warm_cache(rig.locks())
+        result, _ = rig.run()
+        self.assertEqual(result["steps"][0]["name"], "head_moved")
+
+    def test_a_lock_that_differs_from_the_manifest_needs_network(self):
+        rig = Rig(self)
+        rig.drop(manifest={"lock": rig.locks("lock-2\n")})
+        rig.warm_cache(rig.locks("lock-2\n"))
+        result, fakes = rig.run()
+        self.assertEqual(result["steps"][0]["name"], "needs_network")
+        self.assertFalse([c for c in fakes.calls if c[0] == "/bin/bash"])
+
+    def test_a_missing_cache_for_the_lock_key_needs_network(self):
+        rig = Rig(self)
+        rig.drop()
+        result, fakes = rig.run()
+        self.assertEqual(result["steps"][0]["name"], "needs_network")
+        self.assertFalse([c for c in fakes.calls if c[0] == "/bin/bash"])
+
+    def test_a_deadline_during_a_step_is_a_timeout_and_result_json_is_written(self):
+        rig = Rig(self)
+        rig.drop()
+        rig.warm_cache(rig.locks())
+
+        def process(argv, cwd, env, deadline):
+            if argv[0] == "/bin/bash":
+                raise runner.Deadline()
+            return Fakes()(argv, cwd, env, deadline)
+
+        result, _ = rig.run(process=process)
+        self.assertEqual(result["steps"][0]["result"], "timeout")
+        self.assertEqual(result["steps"][0]["name"], "docs")
+
+    def test_bad_manifests_are_refused(self):
+        rig = Rig(self)
+        rig.drop(manifest={"kinds": ["docs", "docs"]})
+        with self.assertRaises(runner.Refused):
+            rig.run()
+        rig2 = Rig(self)
+        rig2.drop(manifest={"timeoutS": 0})
+        with self.assertRaises(runner.Refused):
+            rig2.run()
+        rig3 = Rig(self)
+        rig3.drop(manifest={"kinds": ["repro_main"]})
+        with self.assertRaises(runner.Refused):
+            rig3.run()
+        with self.assertRaises(runner.Refused):
+            rig3.run(job="../x")
+
+    def test_a_symlinked_check_json_is_refused(self):
+        rig = Rig(self)
+        folder = rig.drop()
+        (folder / "check.json").unlink()
+        (folder / "check.json").symlink_to(rig.repo / "Cargo.lock")
+        with self.assertRaises(OSError):
+            rig.run()
+
+
+class ProcessTests(unittest.TestCase):
+    def test_the_deadline_kills_the_whole_process_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pidfile = Path(tmp) / "pid"
+            script = f"/bin/sleep 60 & echo $! > {pidfile}; wait"
+            start = time.monotonic()
+            with self.assertRaises(runner.Deadline):
+                runner.run_process(["/bin/sh", "-c", script], tmp, {"PATH": "/bin:/usr/bin"},
+                                   time.monotonic() + 1.0)
+            self.assertLess(time.monotonic() - start, 10)
+            pid = int(pidfile.read_text())
+            end = time.monotonic() + 5
+            while time.monotonic() < end:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.05)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
+
+    def test_output_is_clipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = runner.run_process(
+                ["/bin/sh", "-c", "head -c 5000 /dev/zero | tr '\\0' a"], tmp,
+                {"PATH": "/bin:/usr/bin"}, time.monotonic() + 10, max_output=100)
+            self.assertTrue(result.output.endswith(b"[output truncated]\n"))
+            self.assertLessEqual(len(result.output), 100 + 30)
+
+
+class PrefetchTests(unittest.TestCase):
+    def test_prefetch_keys_the_cache_by_the_lock_hash_and_reuses_it(self):
+        rig = Rig(self)
+        fakes = Fakes()
+        first = runner.prefetch(rig.repo, rig.cache, rig.home, fakes)
+        self.assertEqual(first, rig.cache / runner.lock_key(rig.locks()))
+        self.assertEqual(json.loads((first / "locks.json").read_text()), rig.locks())
+        config = (first / "cargo-home/config.toml").read_text()
+        self.assertIn(str(first), config)
+        names = [(Path(c[0]).name, c[1]) for c in fakes.calls if c[0] != "/usr/bin/git"]
+        self.assertEqual(names, [("cargo", "vendor"), ("cargo", "deny")])
+        vendor = [c for c in fakes.calls if c[:2] == ["cargo", "vendor"]][0]
+        self.assertIn("--locked", vendor)
+        again = Fakes()
+        self.assertEqual(runner.prefetch(rig.repo, rig.cache, rig.home, again), first)
+        self.assertFalse([c for c in again.calls if c[0] != "/usr/bin/git"])
+
+    def test_a_changed_lockfile_gets_a_different_key(self):
+        rig = Rig(self)
+        first = runner.prefetch(rig.repo, rig.cache, rig.home, Fakes())
+        git(rig.repo, "checkout", "-q", "main")
+        newer = commit(rig.repo, {"Cargo.lock": "lock-9\n"}, "bump")
+        git(rig.repo, "update-ref", "refs/remotes/origin/main", newer)
+        second = runner.prefetch(rig.repo, rig.cache, rig.home, Fakes())
+        self.assertNotEqual(first, second)
+        self.assertEqual(second.name, runner.lock_key(rig.locks("lock-9\n")))
+
+    def test_a_failing_fetch_leaves_no_cache_entry(self):
+        rig = Rig(self)
+        with self.assertRaises(runner.Refused):
+            runner.prefetch(rig.repo, rig.cache, rig.home, Fakes({"cargo": 1}))
+        self.assertEqual([p for p in rig.cache.iterdir() if not p.name.startswith(".")], [])
+
+
+class MainTests(unittest.TestCase):
+    def run_main(self, argv, user, uid):
+        entry = SimpleNamespace(pw_name=user, pw_dir="/tmp")
+        err = io.StringIO()
+        with mock.patch.object(runner.pwd, "getpwuid", return_value=entry), \
+                mock.patch.object(runner.os, "geteuid", return_value=uid), \
+                mock.patch.object(runner, "prefetch", return_value=Path("/x")) as prefetch, \
+                mock.patch.object(runner, "run_job") as job, \
+                redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = runner.main(argv)
+        return code, prefetch, job
+
+    def test_prefetch_refuses_root_and_the_runner_user(self):
+        for user, uid in (("root", 0), ("notchling-agent", 501)):
+            code, prefetch, job = self.run_main(["--prefetch", "/repo"], user, uid)
+            self.assertEqual(code, 1)
+            prefetch.assert_not_called()
+            job.assert_not_called()
+
+    def test_prefetch_runs_as_the_node_user(self):
+        code, prefetch, job = self.run_main(["--prefetch", "/repo"], "operator", 501)
+        self.assertEqual(code, 0)
+        prefetch.assert_called_once()
+        job.assert_not_called()
+
+    def test_a_job_runs_only_as_the_runner_user(self):
+        code, _, job = self.run_main(["job-1"], "operator", 501)
+        self.assertEqual(code, 1)
+        job.assert_not_called()
+        code, _, job = self.run_main(["job-1"], "notchling-agent", 502)
+        self.assertEqual(code, 0)
+        job.assert_called_once()
+
+    def test_a_job_and_prefetch_together_are_refused(self):
+        code, prefetch, job = self.run_main(["job-1", "--prefetch", "/repo"], "operator", 501)
+        self.assertEqual(code, 1)
+        prefetch.assert_not_called()
+        job.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
