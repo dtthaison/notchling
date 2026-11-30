@@ -1,10 +1,20 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use std::time::Duration;
+
+use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::replay::valid_name;
 use notchling_engine::bots::BotStore;
 
+use crate::bots_build::BuildParts;
 use crate::bots_replay::{ReplayHost, ReplayPorts};
+use crate::bots_replay_case::Bind;
+
+pub type ReplayBuilder =
+    Arc<dyn Fn(&Arc<BotStore>, &Arc<OutputStore>) -> Arc<BuildParts> + Send + Sync>;
+
+const CASE_LIMIT: Duration = Duration::from_secs(90 * 60);
 
 pub const SET_DIR: &str = "tools/bots/replay";
 const SET_MAX_BYTES: u64 = 256 * 1024;
@@ -12,11 +22,21 @@ const SET_MAX_BYTES: u64 = 256 * 1024;
 pub struct FileHost {
     store: Arc<BotStore>,
     data_dir: PathBuf,
+    builder: Option<ReplayBuilder>,
 }
 
 impl FileHost {
     pub fn new(store: Arc<BotStore>, data_dir: PathBuf) -> FileHost {
-        FileHost { store, data_dir }
+        FileHost {
+            store,
+            data_dir,
+            builder: None,
+        }
+    }
+
+    pub fn with_builder(mut self, builder: Option<ReplayBuilder>) -> FileHost {
+        self.builder = builder;
+        self
     }
 
     fn roots(&self) -> Vec<PathBuf> {
@@ -59,6 +79,26 @@ impl ReplayHost for FileHost {
     }
 
     fn ports(&self) -> Option<ReplayPorts> {
-        None
+        let builder = self.builder.as_ref()?;
+        let root = self.roots().into_iter().next()?;
+        let outputs = Arc::new(OutputStore::new(&self.data_dir));
+        let parts = builder(&self.store, &outputs);
+        let rebuild = builder.clone();
+        let bind: Bind = Arc::new(move |store, outputs| {
+            let parts = rebuild(store, outputs);
+            (parts.write.clone(), parts.review.clone())
+        });
+        Some(ReplayPorts {
+            write: parts.write.clone(),
+            checks: parts.checks.clone(),
+            review: parts.review.clone(),
+            budget: parts.budget.clone(),
+            diffs: parts.diffs.clone(),
+            picks: parts.picks.clone(),
+            clones: parts.clones.clone(),
+            root,
+            case_limit: CASE_LIMIT,
+            bind: Some(bind),
+        })
     }
 }

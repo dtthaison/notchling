@@ -28,6 +28,7 @@ impl Checks for NoChecks {
     }
 }
 
+#[derive(Clone)]
 pub struct BuildEdges {
     pub store: Arc<BotStore>,
     pub outputs: Arc<OutputStore>,

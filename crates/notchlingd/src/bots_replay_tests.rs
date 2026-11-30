@@ -1,16 +1,29 @@
 use super::*;
+use crate::bots_build::{BuildParts, BuildTiming};
 use crate::bots_build::{BuildPicks, PROOF_KIND};
+use crate::bots_build_ci::{Ci, CiRead};
 use crate::bots_build_fakes::BuildFakes;
 use crate::bots_build_gates::{DiffStat, FakeDiffs};
+use crate::bots_build_gates::{Gate0, Preflights};
+use crate::bots_build_notices::NoBuildNotices;
 use crate::bots_build_ports::*;
 use crate::bots_ops::tests::{rig, Rig};
 use crate::bots_ports::FakeClock;
+use crate::bots_publish::{Keys, RealPublish};
+use crate::bots_replay_host::FileHost;
 use crate::cited::Cited;
 use crate::consent_testkit::{agent_caller, app_caller};
+use crate::switches::SwitchFlag;
+use notchling_engine::bots::outputs::OutputStore;
 use notchling_engine::bots::proof::{CommitRole, FindingCounts, ProofCommit, Repro, ReviewVerdict};
+use notchling_engine::bots::publish::Failure;
 use notchling_engine::bots::replay::Gate;
+use notchling_engine::bots::review_state::ProjectRepo;
+use notchling_engine::github::write::{AppClient, WriteTransport};
+use notchling_engine::github::write_fake::{FakeWrite, FAKE_JWT};
 use std::sync::Mutex;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 const SPEC: &str = r#"{"goal":"Fix it","kind":"bug","where":["crates/engine/"],"adds":["changes/7.md"],"size":"S","protected":[]}"#;
 
@@ -168,6 +181,7 @@ impl ReplayHost for Host {
             clones: self.dir.join("clones"),
             root: self.dir.clone(),
             case_limit: self.limit,
+            bind: None,
         })
     }
 }
@@ -546,5 +560,141 @@ fn the_file_host_reads_a_set_from_the_data_folder_and_never_escapes_it() {
     assert!(host.set_text("none").is_none());
     assert!(host.set_text("../mine").is_none());
     assert!(host.ports().is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct JwtKeys;
+
+impl Keys for JwtKeys {
+    fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, Failure> {
+        Ok(Zeroizing::new(FAKE_JWT.to_string()))
+    }
+}
+
+struct Never;
+
+impl Preflights for Never {
+    fn check(&self, _repo: &str, _number: u64, _pinned: Option<&str>) -> Gate0 {
+        Gate0::Ready
+    }
+}
+
+impl CiRead for Never {
+    fn ci(&self, _repo: &str, _sha: &str) -> Result<Ci, BuildFailure> {
+        Ok(Ci::Green)
+    }
+}
+
+struct ViaFile {
+    host: Arc<Host>,
+    files: FileHost,
+}
+
+impl ReplayHost for ViaFile {
+    fn set_text(&self, name: &str) -> Option<String> {
+        self.host.set_text(name)
+    }
+
+    fn ports(&self) -> Option<ReplayPorts> {
+        self.files.ports()
+    }
+}
+
+#[test]
+fn a_file_host_replay_publishes_only_to_the_recorder_never_to_the_real_write_transport() {
+    let r = rig("via-file", true);
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "maintainer", "project": "p", "only": ["builder"]}),
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("nl-replay-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    r.ops
+        .store
+        .set_project_repo(&ProjectRepo {
+            project: "p".into(),
+            repo: "o/r".into(),
+            root: dir.to_string_lossy().into_owned(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    let host = Host::new(&dir, Some(set_text(vec![case(1, "bug")])));
+    host.good_case();
+    let transport = Arc::new(FakeWrite::new("o/r"));
+    let built = Arc::new(Mutex::new(0u32));
+    let counted = built.clone();
+    let source = host.clone();
+    let real = transport.clone();
+    let real_store = r.ops.store.clone();
+    let builder: crate::bots_replay_host::ReplayBuilder = Arc::new(move |_store, outputs| {
+        *counted.lock().unwrap() += 1;
+        let wire: Arc<dyn WriteTransport> = real.clone();
+        Arc::new(BuildParts {
+            publish: Arc::new(RealPublish::new(
+                real_store.clone(),
+                AppClient::new(wire),
+                Arc::new(JwtKeys),
+                [
+                    SwitchFlag::in_memory("bots", "Bots are off.", true),
+                    SwitchFlag::in_memory("vault", "The vault is off.", true),
+                ],
+                std::env::temp_dir(),
+                Arc::new(|| 1_800_000_000_000),
+            )),
+            checks: source.fakes.clone(),
+            write: source.fakes.clone(),
+            review: source.fakes.clone(),
+            budget: source.fakes.clone(),
+            preflight: Arc::new(Never),
+            diffs: source.diffs.clone(),
+            ci: Arc::new(Never),
+            notices: Arc::new(NoBuildNotices),
+            outputs: outputs.clone(),
+            picks: BuildPicks {
+                writer: pick("carbon"),
+                step_up: pick("fable"),
+            },
+            clones: std::env::temp_dir().join("clones"),
+            timing: BuildTiming::default(),
+        })
+    });
+    let files = FileHost::new(r.ops.store.clone(), dir.clone()).with_builder(Some(builder));
+    let replay = BotsReplay::new(
+        r.ops.clone(),
+        Arc::new(ViaFile {
+            host: host.clone(),
+            files,
+        }),
+        &dir,
+        inline(),
+        FakeClock::at(1_000_000),
+    );
+    let started = replay
+        .call(
+            &app_caller(),
+            ops::BOTS_REPLAY,
+            &json!({"set": "notchling"}),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap().to_string();
+    let done = replay
+        .call(&app_caller(), ops::BOTS_REPLAYS, &json!({"id": id}))
+        .unwrap();
+    assert_eq!(done["passed"], 1, "{done}");
+    assert_eq!(
+        done["cases"][0]["blocked"],
+        json!([
+            "push",
+            "draft_pr",
+            "ready",
+            "label:notchling:ready",
+            "comment"
+        ])
+    );
+    assert!(transport.calls().is_empty(), "{:?}", transport.calls());
+    assert_eq!(transport.mints(), 0);
+    assert!(*built.lock().unwrap() >= 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

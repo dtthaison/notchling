@@ -26,7 +26,7 @@ use crate::bots_real::InboxSetup;
 use crate::bots_real::RealLimits;
 use crate::bots_recipe::Recipes;
 use crate::bots_replay::{thread_spawn, BotsReplay};
-use crate::bots_replay_host::FileHost;
+use crate::bots_replay_host::{FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
@@ -46,7 +46,7 @@ use notchling_engine::github::write::{AppClient, Https};
 use notchling_engine::github::{GhCli, GitHub};
 use notchling_platform::paths::Os;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub struct FenceSweep {
     fences: Arc<FenceDir>,
@@ -83,6 +83,7 @@ pub fn recipes(
     cards: Arc<dyn PlanCards>,
     worktrees: Arc<BotWorktrees>,
     builders: Option<BuilderEdges>,
+    replay: &OnceLock<ReplayBuilder>,
 ) -> Recipes {
     let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
     let folders = delegate_cli::folders(
@@ -128,7 +129,8 @@ pub fn recipes(
         return recipes;
     };
     let usage_store = edges.store.clone();
-    let parts = bots_build_wire::parts(BuildEdges {
+    let worktrees_of_replay = worktrees.clone();
+    let build_edges = BuildEdges {
         store: edges.store.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
         github,
@@ -152,7 +154,19 @@ pub fn recipes(
         hook_command: hook_command(),
         clones: layout.data_dir.join("bots").join("clones"),
         timing: BuildTiming::default(),
-    });
+    };
+    let rebuild = build_edges.clone();
+    let _ = replay.set(Arc::new(move |store, outputs| {
+        let mut edges = rebuild.clone();
+        edges.store = store.clone();
+        edges.outputs = outputs.clone();
+        edges.commits = Arc::new(RealCommits {
+            trees: worktrees_of_replay.clone(),
+            store: store.clone(),
+        });
+        bots_build_wire::parts(edges)
+    }));
+    let parts = bots_build_wire::parts(build_edges);
     bots_build_wire::with_builders(recipes, &parts)
 }
 
@@ -274,6 +288,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             None => Arc::new(NoChecks),
         },
     });
+    let replay_builder = OnceLock::new();
     let made = BotsLoop::for_daemon(
         layout,
         store.clone(),
@@ -288,6 +303,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             plan_cards.clone(),
             worktrees.clone(),
             builders,
+            &replay_builder,
         ),
         plan_cards,
     );
@@ -342,7 +358,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     );
     let replay = BotsReplay::new(
         group.clone(),
-        Arc::new(FileHost::new(group.store.clone(), layout.data_dir.clone())),
+        Arc::new(
+            FileHost::new(group.store.clone(), layout.data_dir.clone())
+                .with_builder(replay_builder.get().cloned()),
+        ),
         &layout.data_dir,
         thread_spawn(),
         Arc::new(crate::bots_ports::SystemClock),

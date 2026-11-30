@@ -28,6 +28,12 @@ use crate::bots_recipe::{CancelToken, Recipe, RecipeOutcome, RunCtx};
 
 const FIRST_NUMBER: u64 = 900_000;
 
+pub type Bind = Arc<
+    dyn Fn(&Arc<BotStore>, &Arc<OutputStore>) -> (Arc<dyn Write>, Arc<dyn StepReview>)
+        + Send
+        + Sync,
+>;
+
 pub struct ReplayPorts {
     pub write: Arc<dyn Write>,
     pub checks: Arc<dyn Checks>,
@@ -38,6 +44,7 @@ pub struct ReplayPorts {
     pub clones: PathBuf,
     pub root: PathBuf,
     pub case_limit: Duration,
+    pub bind: Option<Bind>,
 }
 
 #[derive(Default)]
@@ -229,11 +236,15 @@ pub fn run_case(env: &CaseEnv<'_>, case: &ReplayCase, n: u32) -> CaseResult {
     }
     let recorder = Arc::new(Recorder::default());
     let outputs = Arc::new(OutputStore::new(&env.dir.join("data")));
+    let (write, review) = match &env.ports.bind {
+        Some(bind) => bind(&store, &outputs),
+        None => (env.ports.write.clone(), env.ports.review.clone()),
+    };
     let parts = Arc::new(BuildParts {
         publish: recorder.clone(),
         checks: env.ports.checks.clone(),
-        write: env.ports.write.clone(),
-        review: env.ports.review.clone(),
+        write,
+        review,
         budget: env.ports.budget.clone(),
         preflight: Arc::new(Open),
         diffs: env.ports.diffs.clone(),
