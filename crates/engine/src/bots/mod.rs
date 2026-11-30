@@ -2,6 +2,7 @@ pub mod budget;
 pub mod build_caps;
 pub mod build_state;
 pub mod dedupe;
+pub mod grants;
 pub mod issue_form;
 pub mod items;
 pub mod leases;

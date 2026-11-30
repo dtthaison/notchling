@@ -42,6 +42,9 @@ pub fn recipe_fits(recipe: &str, spec: Option<&str>) -> bool {
     let Some(view) = spec.and_then(SpecView::parse) else {
         return true;
     };
+    if view.size != "S" {
+        return false;
+    }
     match recipe {
         BUG_RECIPE => view.kind == "bug",
         DOCS_RECIPE => view.kind == "docs",

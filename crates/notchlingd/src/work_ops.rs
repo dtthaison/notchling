@@ -171,6 +171,7 @@ impl BotsOps {
         let reply = match op {
             ops::WORK_LIST => self.work_list(caller, args),
             ops::WORK_GET => self.work_get(caller, args),
+            ops::WORK_PROOF => self.work_proof(caller, args),
             ops::WORK_PROPOSE => self.work_propose(caller, args),
             ops::WORK_TASK_ADD => self.task_add(caller, args),
             ops::WORK_TASK_UPDATE => self.task_update(caller, args),
@@ -359,6 +360,9 @@ impl BotsOps {
             .find(|t| t.status == TaskStatus::Doing)
             .map(|t| json!(t.title));
         out["step"] = step.unwrap_or(Value::Null);
+        if let Some(progress) = self.progress_json(&item)? {
+            out["progress"] = progress;
+        }
         out["taskList"] = json!(tasks.iter().map(task_json).collect::<Vec<_>>());
         out["notes"] = json!(notes);
         out["events"] = json!(shown);

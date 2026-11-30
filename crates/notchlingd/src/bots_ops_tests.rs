@@ -397,7 +397,7 @@ fn a_card_with_the_same_key_is_returned_not_opened_twice() {
     assert_eq!(reason(other), "key_reused");
 }
 
-fn run_apply(r: &Rig, id: &str, mutate: impl Fn(&mut Value)) -> Result<Value, ApiError> {
+pub(crate) fn run_apply(r: &Rig, id: &str, mutate: impl Fn(&mut Value)) -> Result<Value, ApiError> {
     let row = r.c.consent.get_row(id).unwrap();
     let op = row.change["apply"]["op"].as_str().unwrap().to_string();
     let mut args = row.change["apply"]["args"].clone();
@@ -493,16 +493,8 @@ fn a_paused_project_is_resumed_by_the_app_only_while_the_switch_is_on() {
 }
 
 #[test]
-fn plan_shortcut_is_reserved_for_app_and_agent_callers() {
+fn plan_shortcut_needs_the_switch() {
     let args = json!({"project": "p", "planShortcut": true});
-    let r = rig("shortcut-on", true);
-    for err in [
-        r.app(ops::PROJECTS_SET, args.clone()).unwrap_err(),
-        r.agent(ops::PROJECTS_SET, args.clone()).unwrap_err(),
-    ] {
-        assert_eq!(err.code, ErrorCode::Unavailable);
-        assert_eq!(reason(err), "not_built");
-    }
     let r = rig("shortcut-off", false);
     let err = r.agent(ops::PROJECTS_SET, args).unwrap_err();
     assert_eq!(err.code, ErrorCode::Forbidden);

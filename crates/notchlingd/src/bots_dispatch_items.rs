@@ -91,6 +91,13 @@ impl Dispatcher {
         }
     }
 
+    fn build_powers(&self, instance: &Instance, now: i64) -> bool {
+        matches!(
+            self.parts.store.grant_powers(&instance.bot, &instance.project, now),
+            Ok(Some(found)) if notchling_engine::bots::grants::covers(&found.powers)
+        )
+    }
+
     fn leased(&self, item: &str, now: i64) -> bool {
         matches!(self.parts.store.lease(item), Ok(Some(lease)) if lease.expires > now)
     }
@@ -159,6 +166,10 @@ impl Dispatcher {
         }
         if self.lock().holds.contains_key(&trigger.id) {
             report.skip(Why::Held);
+            return;
+        }
+        if building && !self.build_powers(instance, now) {
+            report.skip(Why::NoGrant);
             return;
         }
         let capped = if building {
