@@ -146,6 +146,10 @@ pub fn planner() -> &'static BotSpec {
     &PLANNER
 }
 
+pub fn builder() -> &'static BotSpec {
+    &BUILDER
+}
+
 pub fn bot_runs(bot: &str) -> bool {
     let mut seen = false;
     for spec in TEMPLATES.iter().flat_map(|t| t.bots.iter()) {

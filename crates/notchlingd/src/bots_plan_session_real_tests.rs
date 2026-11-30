@@ -47,6 +47,7 @@ impl Scratch {
             .to_vec(),
             hook_command: self.hook_base(),
             expires_at: 9_000,
+            write: false,
         }
     }
 
@@ -462,4 +463,45 @@ fn a_session_is_alive_while_its_process_or_job_state_is() {
 fn the_real_process_never_runs_in_these_tests() {
     let (launcher, _) = parts();
     assert!(launcher.calls().is_empty());
+}
+
+#[test]
+fn plan_session_writer_run_allows_edit_and_write_and_keeps_the_rest_denied() {
+    let s = Scratch::new("writer");
+    let (launcher, messenger) = parts();
+    launcher.push_output(Ok(backgrounded()));
+    s.job_state(json!({"sessionId": SESSION}));
+    let port = session(&s, &launcher, &messenger);
+    let run = crate::bots_writer::WriterRun {
+        run: "run-1",
+        item: "item-1",
+        folder: &s.0.join("project"),
+        model: "sonnet",
+        effort: "high",
+        hook_command: &s.hook_base(),
+        expires_at: 9_000,
+    };
+    let start = crate::bots_writer::fenced_start(&run);
+    assert!(start.write);
+    port.open(&start, &CancelToken::new()).unwrap();
+    let path = s.0.join("runs").join("run-1").join(SETTINGS_FILE);
+    let got: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let denied: Vec<&str> = got["permissions"]["deny"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        denied,
+        ["NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"]
+    );
+    let args = launcher.commands()[0].argv.clone();
+    let after = |flag: &str| {
+        let at = args.iter().position(|a| a == flag).unwrap();
+        args[at + 1].clone()
+    };
+    assert_eq!(after("--tools"), "Read,Grep,Glob,Edit,Write,Bash");
+    assert_eq!(after("--disallowedTools"), denied.join(","));
+    assert_eq!(after("--name"), "build-item-1");
 }

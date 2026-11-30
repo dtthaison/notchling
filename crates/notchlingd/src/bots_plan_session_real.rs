@@ -2,7 +2,7 @@ use crate::bots_plan_session::{create_private, Opened, PlanError, PlanSession, P
 use crate::bots_recipe::CancelToken;
 use crate::outbox_ops::{OutboxOps, SendArgs, NO_SESSION};
 use notchling_engine::bots::plan_fence::session_name_ok;
-use notchling_engine::bots::plan_reader::{settings_json, start_args, Grant, ReaderStart};
+use notchling_engine::bots::plan_reader::{settings_json_for, start_args_for, Grant, ReaderStart};
 use notchling_engine::control::{job_id_in_launch_output, Command, Launcher};
 use notchling_engine::install::{bot_hook_command, hook_program};
 use notchling_engine::outbox::Via;
@@ -106,8 +106,8 @@ impl ClaudePlanSession {
         make_dir(&dir).map_err(|_| PlanError::FAILED)?;
         let path = dir.join(SETTINGS_FILE);
         let command = bot_hook_command(&start.hook_command, &start.run);
-        let text =
-            serde_json::to_vec_pretty(&settings_json(&command)).map_err(|_| PlanError::FAILED)?;
+        let text = serde_json::to_vec_pretty(&settings_json_for(&command, start.write))
+            .map_err(|_| PlanError::FAILED)?;
         let mut file = create_private(&path).map_err(|_| PlanError::FAILED)?;
         file.write_all(&text).map_err(|_| PlanError::FAILED)?;
         file.sync_all().map_err(|_| PlanError::FAILED)?;
@@ -121,9 +121,13 @@ impl ClaudePlanSession {
             tools: &tools,
             commands: &commands,
         };
-        let name = format!("plan-{}", start.item);
+        let name = format!(
+            "{}-{}",
+            if start.write { "build" } else { "plan" },
+            start.item
+        );
         let settings = settings.to_string_lossy();
-        let mut args = start_args(
+        let mut args = start_args_for(
             &ReaderStart {
                 model: &start.model,
                 effort: &start.effort,
@@ -132,6 +136,7 @@ impl ClaudePlanSession {
                 session_id: None,
             },
             &grant,
+            start.write,
         );
         args.push("--bg".to_string());
         Command::from_args("claude", &args)

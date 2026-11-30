@@ -360,6 +360,7 @@ impl PlanRecipe {
             commands: commands_of(&grant),
             hook_command: self.parts.hook_command.clone(),
             expires_at: ctx.clock.now_ms() + self.timing.limit.as_millis() as i64 + GRACE_MS,
+            write: false,
         }
     }
 

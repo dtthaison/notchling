@@ -39,6 +39,7 @@ impl Scratch {
                 .map(String::from)
                 .to_vec(),
             expires,
+            write: false,
         }
     }
 

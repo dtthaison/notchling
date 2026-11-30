@@ -29,6 +29,7 @@ pub mod templates;
 pub mod title_code;
 pub mod trigger;
 pub mod worktrees;
+pub mod write_fence;
 pub mod zone;
 
 #[cfg(test)]

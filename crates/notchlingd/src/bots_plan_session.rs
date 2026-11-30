@@ -19,6 +19,7 @@ pub struct PlanStart {
     pub commands: Vec<String>,
     pub hook_command: String,
     pub expires_at: i64,
+    pub write: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,6 +178,7 @@ pub fn fence_for(start: &PlanStart, opened: &Opened, root: &str) -> BotFence {
         tools: start.tools.clone(),
         commands: start.commands.clone(),
         expires: start.expires_at,
+        write: start.write,
     }
 }
 
