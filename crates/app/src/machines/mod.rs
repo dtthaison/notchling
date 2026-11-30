@@ -16,6 +16,7 @@ pub(crate) mod editors;
 pub mod forms;
 #[cfg(target_os = "macos")]
 pub mod jobs_view;
+pub mod marks;
 pub mod model;
 pub mod model_fixes;
 pub mod model_node;

@@ -9,7 +9,7 @@ use super::items_view::{dot, words_box};
 use super::room::{can_send, Room, STEER_MAX};
 use super::view::BotsView;
 
-fn section(title: &str, a: Appearance) -> Div {
+pub(super) fn section(title: &str, a: Appearance) -> Div {
     div()
         .flex()
         .flex_col()
@@ -58,6 +58,9 @@ impl BotsView {
         if let Some(parked) = room.parked_text(now) {
             head = head.child(label(&parked, TypeRole::Meta, Ink::TextMuted, a));
         }
+        if let Some(note) = room.wait_note {
+            head = head.child(label(note, TypeRole::Meta, Ink::TextMuted, a));
+        }
         for link in &room.links {
             head = head.child(label(link, TypeRole::Meta, Ink::TextMuted, a));
         }
@@ -82,6 +85,18 @@ impl BotsView {
                         other => this.work_act(other, &item, cx),
                     }))
                 }),
+            );
+        }
+        if let Some(url) = room.pr_url().map(str::to_owned) {
+            out = out.child(
+                button(
+                    SharedString::from("bots-room-open-pr"),
+                    t::bots::room_open_pr(),
+                    ButtonKind::Secondary,
+                    PartState::Rest,
+                    a,
+                )
+                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
             );
         }
         if let Some(session) = room.session.clone() {
@@ -356,6 +371,8 @@ impl BotsView {
                 .child(buttons),
         )
         .children(reply)
+        .children(self.room_progress(&room, a))
+        .children(self.room_proof(&room, a))
         .child(self.timeline(&room, a, cx))
         .child(self.room_tasks(&room, a))
         .children(self.room_children(&room, a))

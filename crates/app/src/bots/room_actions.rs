@@ -4,8 +4,8 @@ use notchling_locale as t;
 
 use super::items::RowAction;
 use super::room::{
-    can_send, form_url, outputs_request, room_request, steer_key, steer_request, Room, RoomState,
-    EVENTS_MAX, PAGE,
+    can_send, form_url, outputs_request, proof_request, room_request, steer_key, steer_request,
+    Room, RoomState, EVENTS_MAX, PAGE,
 };
 use super::view::BotsView;
 
@@ -80,7 +80,12 @@ impl BotsView {
                     async move {
                         let got = actions.read(&room_request(&id, limit))?;
                         let outputs = actions.read(&outputs_request(&id)).ok();
-                        Ok::<_, String>((got, outputs))
+                        let proof = got
+                            .get("progress")
+                            .is_some_and(|p| p.is_object())
+                            .then(|| actions.read(&proof_request(&id)).ok())
+                            .flatten();
+                        Ok::<_, String>((got, outputs, proof))
                     }
                 })
                 .await;
@@ -89,8 +94,8 @@ impl BotsView {
                     return;
                 }
                 match reply {
-                    Ok((got, outputs)) => match Room::from_reply(&got, outputs.as_ref()) {
-                        Some(model) => view.set_room(model, cx),
+                    Ok((got, outputs, proof)) => match Room::from_reply(&got, outputs.as_ref()) {
+                        Some(model) => view.set_room(model.with_proof(proof.as_ref()), cx),
                         None => {
                             if let Some(room) = view.room.as_mut() {
                                 room.error = Some(t::bots::board_loading().to_owned());

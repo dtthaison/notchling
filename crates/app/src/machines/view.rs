@@ -140,12 +140,29 @@ impl MachinesView {
         );
     }
 
+    pub(super) fn ask_marks(&mut self, cx: &mut Context<Self>) {
+        if self.fixed {
+            return;
+        }
+        let marks = self.model.parts.marks.clone();
+        Self::background(
+            cx,
+            move || marks.get(),
+            |view, answer, _| {
+                if let Ok(marks) = answer {
+                    view.model.set_marks(marks);
+                }
+            },
+        );
+    }
+
     pub(super) fn refresh_all(&mut self, cx: &mut Context<Self>) {
         self.reload(cx);
         if self.fixed {
             return;
         }
         self.ask_mac(cx);
+        self.ask_marks(cx);
         let engine = self.model.parts.engine.clone();
         Self::background(
             cx,
