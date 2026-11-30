@@ -545,6 +545,7 @@ fn over_a_project_quota_the_oldest_unpinned_go_first() {
         retention_ms: i64::MAX / 4,
         project_quota: 25,
         total_quota: 1000,
+        ..Keep::standard()
     };
     let put = |project: &str, text: &str, run: &str, at: i64| {
         let mut n = new("report", MD, run);
@@ -578,6 +579,7 @@ fn over_the_total_quota_the_oldest_unpinned_of_any_project_go_first() {
         retention_ms: i64::MAX / 4,
         project_quota: 1000,
         total_quota: 25,
+        ..Keep::standard()
     };
     let put = |project: &str, text: &str, run: &str, at: i64| {
         let mut n = new("report", MD, run);
@@ -609,6 +611,7 @@ fn a_shared_blob_counts_once_toward_a_quota() {
         retention_ms: i64::MAX / 4,
         project_quota: 12,
         total_quota: 1000,
+        ..Keep::standard()
     };
     for (run, at) in [("r1", 1), ("r2", 2)] {
         let mut n = new("report", MD, run);

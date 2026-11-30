@@ -5,8 +5,10 @@ use crate::outputs_ops::{
 };
 use crate::outputs_path::read_inside;
 use crate::setup_cards::{dry_run, fact, session_of, shown};
-use notchling_engine::bots::outputs::{parse_id, Extra, NewOutput, OutputStore, Trust, MAX_OUTPUT};
-use notchling_engine::bots::outputs_scan::{class_of_kind, MAX_INPUT};
+use notchling_engine::bots::outputs::{
+    parse_id, Extra, NewOutput, OutputError, OutputStore, Trust, MAX_OUTPUT,
+};
+use notchling_engine::bots::outputs_scan::{class_of_kind, sniff};
 use notchling_engine::bots::{BotStore, TaskStatus};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::Consent;
@@ -69,7 +71,12 @@ impl OutputsOps {
             return Err(refuse("That run has saved enough outputs.", "cap")
                 .with_field("capPerRun", json!(RUN_CAP)));
         }
-        let bytes = read_inside(&bases, path, MAX_INPUT).map_err(path_error)?;
+        let bytes = read_inside(&bases, path, class.input_cap()).map_err(path_error)?;
+        let mime = if class.binary() {
+            sniff(class, &bytes).ok_or_else(|| output_error(OutputError::Shape))?
+        } else {
+            class.mime()
+        };
         let (bot, trigger) = self
             .bots
             .store
@@ -78,7 +85,7 @@ impl OutputsOps {
             .unwrap_or_default();
         let new = NewOutput {
             kind,
-            mime: class.mime(),
+            mime,
             run: &run,
             item: Some(&item.id),
             bot: &bot,
@@ -107,11 +114,20 @@ impl OutputsOps {
             trigger: trigger.as_deref(),
             name: name.as_deref(),
             step: step.as_deref(),
+            ..Extra::default()
         };
         let saved = self
             .outputs
             .save(&self.bots.store, &new, &extra, &bytes)
             .map_err(output_error)?;
+        if class.binary() {
+            let _ = self.outputs.preview(
+                &self.bots.store,
+                saved.n,
+                self.thumbs.as_ref(),
+                self.bots.now(),
+            );
+        }
         let row = self
             .bots
             .store

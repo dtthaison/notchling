@@ -6,6 +6,7 @@ use crate::vault_caller::{Processes, SystemProcesses};
 use notchling_engine::bots::outputs::{
     parse_id, OutputError, OutputQuery, OutputRow, OutputStore, LIST_MAX,
 };
+use notchling_engine::bots::outputs_media::{Sips, Thumbnailer};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -27,6 +28,7 @@ const OUTSIDE: &str =
 pub struct OutputsOps {
     pub(crate) bots: Arc<BotsOps>,
     pub(crate) outputs: Arc<OutputStore>,
+    pub(crate) thumbs: Arc<dyn Thumbnailer>,
 }
 
 pub(crate) fn output_error(e: OutputError) -> ApiError {
@@ -75,6 +77,12 @@ pub(crate) fn output_json(row: &OutputRow) -> Value {
         "createdMs": row.created_ms,
         "removed": row.removed(),
         "removedMs": row.removed_ms,
+        "durationMs": row.duration_ms,
+        "width": row.width,
+        "height": row.height,
+        "preview": row.preview,
+        "generated": row.generated,
+        "checkId": row.check_id,
     })
 }
 
@@ -139,7 +147,19 @@ fn limit_of(args: &Value) -> usize {
 
 impl OutputsOps {
     pub fn new(bots: Arc<BotsOps>, outputs: Arc<OutputStore>) -> Arc<OutputsOps> {
-        let group = Arc::new(OutputsOps { bots, outputs });
+        OutputsOps::with_thumbnailer(bots, outputs, Arc::new(Sips))
+    }
+
+    pub fn with_thumbnailer(
+        bots: Arc<BotsOps>,
+        outputs: Arc<OutputStore>,
+        thumbs: Arc<dyn Thumbnailer>,
+    ) -> Arc<OutputsOps> {
+        let group = Arc::new(OutputsOps {
+            bots,
+            outputs,
+            thumbs,
+        });
         group.register_cards();
         group
     }
@@ -296,10 +316,14 @@ impl OutputsOps {
         if row.trust == "outside" && caller.tier != Tier::App && !self.holds_item_of(caller, &row) {
             return Err(refuse(OUTSIDE, "outside_data"));
         }
+        let binary = row.mime.starts_with("image/") || row.mime.starts_with("video/");
+        if binary && text_of(args, "save").is_none() {
+            return Ok(json!({"output": output_json(&row), "binary": true}));
+        }
         let bytes = self
             .outputs
             .read(&row.sha)
-            .map_err(|_| bad("The text of that output is gone.").with_reason("gone"))?;
+            .map_err(|_| bad("That output is gone.").with_reason("gone"))?;
         if let Some(path) = text_of(args, "save") {
             let saved = write_new(path, &bytes).map_err(path_error)?;
             return Ok(json!({
