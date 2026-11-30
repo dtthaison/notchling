@@ -26,7 +26,7 @@ use crate::bots_real::InboxSetup;
 use crate::bots_real::RealLimits;
 use crate::bots_recipe::Recipes;
 use crate::bots_replay::{thread_spawn, BotsReplay};
-use crate::bots_replay_host::{FileHost, ReplayBuilder};
+use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
@@ -129,7 +129,7 @@ pub fn recipes(
         return recipes;
     };
     let usage_store = edges.store.clone();
-    let worktrees_of_replay = worktrees.clone();
+    let replay_trees = Arc::new(BotWorktrees::new(&trees_root(&layout.data_dir)));
     let build_edges = BuildEdges {
         store: edges.store.clone(),
         outputs: Arc::new(OutputStore::new(&layout.data_dir)),
@@ -156,12 +156,15 @@ pub fn recipes(
         timing: BuildTiming::default(),
     };
     let rebuild = build_edges.clone();
+    let replay_clones = trees_root(&layout.data_dir).join("bots").join("clones");
     let _ = replay.set(Arc::new(move |store, outputs| {
         let mut edges = rebuild.clone();
         edges.store = store.clone();
         edges.outputs = outputs.clone();
+        edges.trees = replay_trees.clone();
+        edges.clones = replay_clones.clone();
         edges.commits = Arc::new(RealCommits {
-            trees: worktrees_of_replay.clone(),
+            trees: replay_trees.clone(),
             store: store.clone(),
         });
         bots_build_wire::parts(edges)
@@ -272,6 +275,9 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let Ok(store) = BotStore::open(&layout.data_dir) else {
         return ops;
     };
+    if store.lose_open_checks(crate::acting_ops::now_ms()).is_err() {
+        return ops;
+    }
     let store = Arc::new(store);
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
@@ -337,9 +343,11 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             layout.claude_dir.clone(),
         )));
         dispatcher.bind_bot_filter(Arc::new(notchling_engine::bots::templates::bot_runs));
-        let renewing = group.clone();
+        let renewing = Arc::downgrade(&group);
         dispatcher.bind_renewal(Arc::new(move |bot, project, expires_at| {
-            renewing.renew_grant(bot, project, expires_at)
+            if let Some(group) = renewing.upgrade() {
+                group.renew_grant(bot, project, expires_at);
+            }
         }));
         group.bind_live(dispatcher.clone());
         group.bind_stopper(dispatcher);

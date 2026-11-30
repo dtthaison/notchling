@@ -210,6 +210,75 @@ fn issue_and_child_act_once_across_crashes() {
 }
 
 #[test]
+fn issues_recover_by_publish_key_without_a_clock_window() {
+    let rig = Rig::new();
+    let issue = || Action::Issue {
+        title: "Proposal",
+        body: "Please look.",
+    };
+    let parent = rig.run(None, issue()).unwrap().number.unwrap();
+    let child = || Action::Child {
+        parent,
+        title: "Child",
+        body: "Part one.",
+    };
+    let first = rig.run(Some(1), child()).unwrap().number.unwrap();
+    let second = rig.run(Some(2), child()).unwrap().number.unwrap();
+    assert_ne!(first, second);
+    assert_eq!(rig.write.parent(first), Some(parent));
+    assert_eq!(rig.write.parent(second), Some(parent));
+
+    rig.forget_done();
+    assert_eq!(rig.run(None, issue()).unwrap().number, Some(parent));
+    assert_eq!(rig.run(Some(1), child()).unwrap().number, Some(first));
+    assert_eq!(rig.run(Some(2), child()).unwrap().number, Some(second));
+    assert_eq!(rig.write.issues().len(), 3);
+    assert!(rig.write.calls().iter().any(|(method, path)| {
+        method == "GET" && path.contains("/issues?creator=notchling-agents%5Bbot%5D")
+    }));
+    assert!(!rig
+        .write
+        .calls()
+        .iter()
+        .any(|(_, path)| path.contains("since=")));
+}
+
+#[test]
+fn an_untracked_legacy_marker_blocks_a_duplicate_issue() {
+    let rig = Rig::new();
+    rig.write.add_issue(37, &marker("w1"), APP_LOGIN);
+    assert_eq!(
+        rig.run(
+            None,
+            Action::Issue {
+                title: "Proposal",
+                body: "Please look.",
+            },
+        ),
+        Err(Failure::Refused("issue_duplicate"))
+    );
+    assert!(rig.write.acts().is_empty());
+    rig.store
+        .lock()
+        .execute(
+            "UPDATE bot_publishes SET state='done', number=37 WHERE action='issue'",
+            [],
+        )
+        .unwrap();
+    let child = rig
+        .run(
+            Some(1),
+            Action::Child {
+                parent: 37,
+                title: "Child",
+                body: "Part one.",
+            },
+        )
+        .unwrap();
+    assert_eq!(rig.write.parent(child.number.unwrap()), Some(37));
+}
+
+#[test]
 fn label_unlabel_and_comment_act_once_across_crashes() {
     crash_both_ways(
         |r| {
@@ -416,6 +485,35 @@ fn a_push_runs_once_and_only_for_an_agent_branch() {
 }
 
 #[test]
+fn private_key_prose_is_publishable_but_pem_headers_are_refused() {
+    let rig = Rig::new();
+    rig.run(
+        None,
+        Action::Issue {
+            title: "Rotate the private key",
+            body: "Document PRIVATE KEY handling.",
+        },
+    )
+    .unwrap();
+    for header in [
+        "-----BEGIN PRIVATE KEY-----",
+        "-----BEGIN RSA PRIVATE KEY-----",
+    ] {
+        assert_eq!(
+            rig.run(
+                Some(1),
+                Action::Comment {
+                    issue: 5,
+                    body: header
+                }
+            ),
+            Err(Failure::Refused("secret_in_body"))
+        );
+    }
+    assert!(rig.write.comments().is_empty());
+}
+
+#[test]
 fn bodies_are_checked_and_neutralized() {
     let rig = Rig::new();
     let big = "x".repeat(60_001);
@@ -552,8 +650,11 @@ fn a_moved_pull_or_a_foreign_issue_is_not_taken_over() {
         .expect("rows");
     assert_eq!(row[0].state, "refused");
 
-    rig.write
-        .add_issue(40, "<!-- notchling:item=w1 -->", "stranger");
+    rig.write.add_issue(
+        40,
+        "<!-- notchling:publish=w1:building:1:publish:issue -->",
+        "stranger",
+    );
     rig.run(
         None,
         Action::Issue {

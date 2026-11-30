@@ -85,6 +85,40 @@ fn an_agent_gets_a_card_and_nothing_changes_until_the_user_says_yes() {
 }
 
 #[test]
+fn an_approved_mark_stays_in_the_agents_organization() {
+    let (r, _) = with_fleet("orgmark", &[("w1", true)]);
+    r.c.who.lock().unwrap().organization = Some("acme".into());
+    let out = r
+        .agent(
+            ops::BOTS_MARK_SET,
+            json!({"node": "w1", "kind": "checks", "on": true, "organization": "other"}),
+        )
+        .unwrap();
+    let args = &out["request"]["change"]["apply"]["args"];
+    assert_eq!(args["organization"], "acme");
+    assert!(r.store.marks("acme").unwrap().is_empty());
+    r.app(ops::BOTS_MARK_SET, args.clone()).unwrap();
+    assert_eq!(r.store.marks("acme").unwrap()[0].node, "w1");
+    assert!(r.store.marks("personal").unwrap().is_empty());
+    assert!(r.store.marks("other").unwrap().is_empty());
+}
+
+#[test]
+fn checks_marks_refuse_both_the_cluster_home_and_a_marked_publisher() {
+    let (r, fleet) = with_fleet("publishers", &[("home", true), ("pub", true)]);
+    fleet.status.lock().unwrap()["cluster"]["home"] = json!("home");
+    set(&r, "pub", "publish", true).unwrap();
+    for node in ["home", "pub"] {
+        assert_eq!(
+            reason(set(&r, node, "checks", true).unwrap_err()),
+            "publish_machine"
+        );
+    }
+    let machines = r.ops.checks.get().unwrap().machines(PERSONAL_ID);
+    assert!(machines.iter().all(|machine| machine.publisher));
+}
+
+#[test]
 fn a_dry_run_opens_no_card() {
     let (r, _) = with_fleet("dry", &[("w1", true)]);
     let out = r

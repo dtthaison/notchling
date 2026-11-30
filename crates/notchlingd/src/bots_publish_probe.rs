@@ -5,6 +5,7 @@ use crate::bots_ops::{bad, text_of};
 use crate::bots_publish::ProbePush;
 use crate::switches::SwitchFlag;
 use notchling_engine::bots::machine::{Detail, State};
+use notchling_engine::bots::publish_text::word;
 use notchling_engine::bots::BotStore;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
@@ -198,15 +199,15 @@ impl PublishProbe {
                     ordinal,
                 )),
                 "status_comment_create" | "status_comment_edit" => {
-                    let word = if *name == "status_comment_create" {
-                        "created"
+                    let key = if *name == "status_comment_create" {
+                        "bots-publish-probe-comment"
                     } else {
-                        "edited"
+                        "bots-publish-probe-updated"
                     };
                     self.port.publish(request(
                         PublishAction::Comment {
                             number: issue,
-                            body: format!("Notchling publish probe: status {word}."),
+                            body: word(key).into(),
                         },
                         ordinal,
                     ))
@@ -214,8 +215,8 @@ impl PublishProbe {
                 "child_issue" => self.port.publish(request(
                     PublishAction::Child {
                         parent: issue,
-                        title: "Notchling publish probe".into(),
-                        body: "A test issue made by the publish probe.".into(),
+                        title: word("bots-publish-probe-title").into(),
+                        body: word("bots-publish-probe-file").into(),
                     },
                     ordinal,
                 )),
@@ -239,7 +240,7 @@ impl PublishProbe {
                         self.port.publish(request(
                             PublishAction::DraftPr {
                                 branch: p.branch.clone(),
-                                title: "Notchling publish probe".into(),
+                                title: word("bots-publish-probe-title").into(),
                                 proof: Box::new(proof),
                             },
                             ordinal,

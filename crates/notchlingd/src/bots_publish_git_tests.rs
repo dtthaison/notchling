@@ -129,7 +129,7 @@ fn a_probe_commit_adds_one_file_under_changes_and_is_the_same_each_time() {
     let source = format!("file://{}", w.dir.path().join("clone.git").display());
     let make = || {
         let scratch = Scratch::at(w.dir.path(), source.clone(), "file", "sha1").expect("scratch");
-        let base = scratch.fetch_base("main").expect("base");
+        let base = scratch.fetch_base("main", &w.token).expect("base");
         assert_eq!(base, w.head);
         let sha = scratch.probe_commit(&base, 7).expect("commit");
         let files = scratch
@@ -153,6 +153,91 @@ fn a_probe_commit_adds_one_file_under_changes_and_is_the_same_each_time() {
         scratch.probe_commit(&base, 0),
         Err(Failure::Refused("bad_publish_target"))
     );
+}
+
+#[test]
+fn a_push_uses_the_app_default_branch_and_replays_after_clone_cleanup() {
+    use crate::bots_build_ports::{BuildItem, Publish, PublishAction, PublishRequest};
+    use crate::bots_publish::RealPublish;
+    use crate::bots_publish_probe::{tests::FakeKeys, ProbePort};
+    use crate::switches::SwitchFlag;
+    use notchling_engine::bots::{BotStore, Detail, State};
+
+    let w = world("b.txt");
+    git(
+        &w.dir.path().join("src"),
+        &[
+            "push",
+            "-q",
+            "../remote.git",
+            &format!("{}:refs/heads/release/trunk", w.base),
+        ],
+    );
+    let write = Arc::new(FakeWrite::new("owner/name").with_default_branch("release/trunk"));
+    let publisher = RealPublish::new(
+        Arc::new(BotStore::in_memory_for_tests()),
+        AppClient::new(write.clone()),
+        Arc::new(FakeKeys),
+        [
+            SwitchFlag::in_memory("bots", "", true),
+            SwitchFlag::in_memory("vault", "", true),
+        ],
+        w.dir.path().to_path_buf(),
+        Arc::new(|| 1_800_000_000_000),
+    )
+    .with_remote(w.remote());
+    let clone = w.clone_path();
+    let request = |sha: &str| PublishRequest {
+        item: BuildItem {
+            organization: "o".into(),
+            project: "p".into(),
+            item: "w1".into(),
+            run: None,
+        },
+        repo: "owner/name".into(),
+        state: State::Building,
+        attempt: 1,
+        step: Detail::Writing,
+        ordinal: None,
+        action: PublishAction::Push {
+            branch: BRANCH.into(),
+            clone: clone.clone(),
+            sha: sha.into(),
+        },
+    };
+    let first = publisher.publish(request(&w.head)).unwrap();
+    assert_eq!(first.sha.as_deref(), Some(w.head.as_str()));
+    assert!(write
+        .calls()
+        .iter()
+        .any(|(method, path)| method == "GET" && path == "/repos/owner/name"));
+    fs::remove_dir_all(&clone).unwrap();
+    let calls = write.calls();
+    let replay = publisher.publish(request(&w.head)).unwrap();
+    assert_eq!(replay.sha, first.sha);
+    assert_eq!(
+        publisher.publish(request(&w.base)).unwrap_err().reason,
+        "publish_key_reused"
+    );
+    assert_eq!(write.calls(), calls);
+
+    let probe = publisher
+        .probe_push(
+            &BuildItem {
+                organization: "o".into(),
+                project: "p".into(),
+                item: "probe-8".into(),
+                run: None,
+            },
+            "owner/name",
+            8,
+            1,
+        )
+        .unwrap();
+    assert_eq!(probe.base, w.base);
+    assert!(w
+        .remote_refs()
+        .contains(&format!("refs/heads/{} {}", probe.branch, probe.sha)));
 }
 
 #[test]
@@ -311,6 +396,44 @@ fn the_token_is_only_in_the_environment_never_in_the_arguments() {
 }
 
 #[test]
+fn fetch_uses_the_installation_header_only_in_git_config_environment() {
+    let w = world("b.txt");
+    let remote = "https://github.com/owner/name.git";
+    let scratch = Scratch::at(w.dir.path(), remote.into(), "https", "sha1").unwrap();
+    let command = scratch.fetch_command("release/trunk", &w.token).unwrap();
+    assert!(command.get_args().any(|arg| arg == "fetch"));
+    assert!(command.get_args().any(|arg| arg == remote));
+    assert!(command
+        .get_args()
+        .all(|arg| !w.token.appears_in(&arg.to_string_lossy())));
+    let header = format!("Authorization: Basic {}", w.token.basic().as_str());
+    for (key, value) in [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "http.https://github.com/.extraHeader"),
+        ("GIT_CONFIG_VALUE_0", header.as_str()),
+    ] {
+        assert!(command
+            .get_envs()
+            .any(|(k, v)| k == key && v.is_some_and(|v| v == value)));
+    }
+}
+
+#[test]
+fn the_probe_commit_uses_localized_file_text() {
+    let w = world("b.txt");
+    let scratch = Scratch::at(w.dir.path(), w.remote(), "file", "sha1").unwrap();
+    scratch.with_objects(&w.clone_path()).unwrap();
+    let sha = scratch.probe_commit(&w.base, 7).unwrap();
+    let file = scratch
+        .local(&["show", &format!("{sha}:changes/probe-7.txt")])
+        .unwrap();
+    assert_eq!(
+        file,
+        format!("{}\n", word("bots-publish-probe-file")).as_bytes()
+    );
+}
+
+#[test]
 fn the_fork_point_is_found_from_the_remote_base() {
     let w = world("b.txt");
     git(
@@ -324,6 +447,9 @@ fn the_fork_point_is_found_from_the_remote_base() {
     );
     let scratch = Scratch::at(w.dir.path(), w.remote(), "file", "sha1").expect("scratch");
     scratch.with_objects(&w.clone_path()).expect("objects");
-    assert_eq!(scratch.fork_point("main", &w.head).expect("fork"), w.base);
-    assert!(scratch.fork_point("../x", &w.head).is_err());
+    assert_eq!(
+        scratch.fork_point("main", &w.head, &w.token).expect("fork"),
+        w.base
+    );
+    assert!(scratch.fork_point("../x", &w.head, &w.token).is_err());
 }

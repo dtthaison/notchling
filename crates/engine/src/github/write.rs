@@ -116,7 +116,7 @@ struct Cached {
     token: Arc<Token>,
 }
 
-type Cache = Arc<Mutex<Option<Cached>>>;
+type Cache = Mutex<Option<Cached>>;
 
 pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
@@ -141,7 +141,7 @@ impl AppClient {
     pub fn new(transport: Arc<dyn WriteTransport>) -> Self {
         Self {
             transport,
-            cache: Arc::default(),
+            cache: Mutex::default(),
         }
     }
 
@@ -217,25 +217,7 @@ impl AppClient {
             return Err(Error::Unreadable("installation token expiry").into());
         }
         gate()?;
-        let weak_cache = Arc::downgrade(&self.cache);
-        let weak_token = Arc::downgrade(&token);
-        let mut cache = locked(&self.cache);
-        std::thread::Builder::new()
-            .name("github-token-expiry".into())
-            .spawn(move || {
-                std::thread::sleep(until.saturating_duration_since(Instant::now()));
-                if let (Some(cache), Some(token)) = (weak_cache.upgrade(), weak_token.upgrade()) {
-                    let mut entry = locked(&cache);
-                    if entry
-                        .as_ref()
-                        .is_some_and(|entry| Arc::ptr_eq(&entry.token, &token))
-                    {
-                        *entry = None;
-                    }
-                }
-            })
-            .map_err(|_| Error::Unavailable("GitHub token expiry"))?;
-        *cache = Some(Cached {
+        *locked(&self.cache) = Some(Cached {
             repo: repo.clone(),
             until,
             token: token.clone(),
@@ -260,6 +242,15 @@ impl AppClient {
         response
     }
 
+    pub(crate) fn default_branch(
+        &self,
+        repo: &Repo,
+        token: &Arc<Token>,
+    ) -> Result<Option<String>, Error> {
+        let info = self.request(token, "GET", &repo_path(repo, ""), None)?;
+        Ok(info["default_branch"].as_str().map(str::to_owned))
+    }
+
     pub(crate) fn ready(&self, token: &Arc<Token>, node: &str) -> Result<(), Error> {
         let response = self.request(
             token,
@@ -281,5 +272,34 @@ impl AppClient {
 
     pub fn jwt(app: &str, key: &str) -> Result<Zeroizing<String>, Error> {
         app_jwt::sign(app, key, system_clock())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::github::write_fake::{FakeWrite, FAKE_JWT};
+
+    #[test]
+    fn expiry_is_checked_on_lookup_without_a_background_token_handle() {
+        let write = Arc::new(FakeWrite::new("owner/name"));
+        let client = AppClient::new(write.clone());
+        let repo = Repo::parse("owner/name").unwrap();
+        let mint = || {
+            client
+                .token::<Error>(
+                    &repo,
+                    Duration::ZERO,
+                    || Ok(Zeroizing::new(FAKE_JWT.to_string())),
+                    || Ok(()),
+                )
+                .unwrap()
+        };
+        let token = mint();
+        assert_eq!(Arc::weak_count(&token), 0);
+        assert!(Arc::ptr_eq(&token, &mint()));
+        locked(&client.cache).as_mut().unwrap().until = Instant::now();
+        assert!(!Arc::ptr_eq(&token, &mint()));
+        assert_eq!(write.mints(), 2);
     }
 }

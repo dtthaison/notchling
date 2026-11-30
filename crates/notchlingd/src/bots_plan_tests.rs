@@ -966,3 +966,6 @@ fn a_session_that_died_on_a_usage_limit_parks_the_item_without_a_failure() {
 
 #[path = "bots_plan_shortcut_tests.rs"]
 mod shortcut;
+
+#[path = "bots_plan_filing_tests.rs"]
+mod filing;

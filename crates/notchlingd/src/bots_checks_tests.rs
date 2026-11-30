@@ -172,6 +172,13 @@ impl Fleet for FakeFleet {
 pub(crate) struct FakeBundler;
 
 impl Bundler for FakeBundler {
+    fn locks(&self, _clone: &Path, _sha: &str) -> Result<CheckLock, &'static str> {
+        Ok(CheckLock {
+            cargo: None,
+            r#pub: None,
+        })
+    }
+
     fn bundle(
         &self,
         _clone: &Path,
@@ -383,6 +390,35 @@ fn a_lost_job_gets_one_free_retry_under_a_new_job_name() {
 }
 
 #[test]
+fn a_first_job_reserves_space_for_the_validated_retry_suffix() {
+    let r = rig("retry-length", &[("w1", true)], &["w1"]);
+    let mut req = request(vec![CheckKind::Full]);
+    for size in [63, 64] {
+        req.manifest.job = "x".repeat(size);
+        assert_eq!(
+            r.checks.check(req.clone()).unwrap_err().reason,
+            "bad_manifest"
+        );
+    }
+    assert!(r.fleet.ops_called(NODE_CHECK_START).is_empty());
+    req.manifest.job = "x".repeat(62);
+    r.fleet
+        .script
+        .lock()
+        .unwrap()
+        .insert(req.manifest.job.clone(), VecDeque::from(["lost"]));
+    assert!(matches!(
+        r.checks.check(req).unwrap(),
+        ChecksResult::Completed { .. }
+    ));
+    let started = r.fleet.ops_called(NODE_CHECK_START);
+    let retried: CheckV1 = serde_json::from_value(started[1].2["manifest"].clone()).unwrap();
+    assert_eq!(retried.job, format!("{}-r", "x".repeat(62)));
+    assert_eq!(retried.validate(), Ok(()));
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
 fn two_lost_jobs_leave_the_row_lost_and_retry_only_once() {
     let r = rig("lost2", &[("w1", true)], &["w1"]);
     let mut script = r.fleet.script.lock().unwrap();
@@ -509,16 +545,11 @@ fn a_real_bundle_clones_with_the_head_and_base_branches_the_runner_expects() {
     for n in 0..2 {
         std::fs::write(repo.join("f.txt"), format!("{n}\n")).unwrap();
         git_in(&home, Some(&repo), &["add", "f.txt"]);
-        git_in(
+        shas.push(fixture_commit(
             &home,
-            Some(&repo),
-            &["commit", "-q", "-m", &format!("c{n}")],
-        );
-        shas.push(
-            git_in(&home, Some(&repo), &["rev-parse", "HEAD"])
-                .trim()
-                .to_string(),
-        );
+            &repo,
+            shas.last().map(String::as_str),
+        ));
     }
     let bundler = GitBundler::new(Arc::new(Isolated::new(home.clone())), dir.join("work"));
     let file = dir.join("code.bundle");
@@ -548,4 +579,56 @@ fn a_real_bundle_clones_with_the_head_and_base_branches_the_runner_expects() {
         "head_missing"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn fixture_commit(home: &Path, repo: &Path, parent: Option<&str>) -> String {
+    use crate::cluster_workspace_testkit::git_in;
+    let tree = git_in(home, Some(repo), &["write-tree"]);
+    let mut args = vec!["commit-tree", &tree, "-m", "fixture"];
+    if let Some(parent) = parent {
+        args.extend(["-p", parent]);
+    }
+    let revision = git_in(home, Some(repo), &args);
+    git_in(home, Some(repo), &["update-ref", "HEAD", &revision]);
+    revision
+}
+
+#[test]
+fn the_sent_manifest_hashes_lockfile_bytes_at_the_checked_commit() {
+    use crate::cluster_workspace_testkit::{git_in, Isolated};
+    let mut r = rig("commit-locks", &[("w1", true)], &["w1"]);
+    let home = r.dir.join("home");
+    let repo = r.dir.join("repo");
+    std::fs::create_dir_all(&home).unwrap();
+    git_in(
+        &home,
+        None,
+        &["init", "-q", "-b", "main", repo.to_str().unwrap()],
+    );
+    let base = fixture_commit(&home, &repo, None);
+    let cargo = b"cargo\r\n\xff\n";
+    let pub_lock = b"pub\n";
+    std::fs::write(repo.join("Cargo.lock"), cargo).unwrap();
+    std::fs::create_dir_all(repo.join("apps/flutter")).unwrap();
+    std::fs::write(repo.join("apps/flutter/pubspec.lock"), pub_lock).unwrap();
+    git_in(&home, Some(&repo), &["add", "-A"]);
+    let head = fixture_commit(&home, &repo, Some(&base));
+    std::fs::write(repo.join("Cargo.lock"), "different").unwrap();
+    git_in(&home, Some(&repo), &["add", "Cargo.lock"]);
+    fixture_commit(&home, &repo, Some(&head));
+    r.checks.bundler = Arc::new(GitBundler::new(
+        Arc::new(Isolated::new(home)),
+        r.dir.join("work"),
+    ));
+    let mut req = request(vec![CheckKind::Full]);
+    req.clone = repo;
+    req.manifest.sha = head;
+    req.manifest.base = base;
+    r.checks.check(req).unwrap();
+    let started = r.fleet.ops_called(NODE_CHECK_START);
+    assert_eq!(
+        started[0].2["manifest"]["lock"],
+        json!({"cargo": sha256_hex(cargo), "pub": sha256_hex(pub_lock)})
+    );
+    let _ = std::fs::remove_dir_all(&r.dir);
 }

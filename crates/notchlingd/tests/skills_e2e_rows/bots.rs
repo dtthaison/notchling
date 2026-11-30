@@ -68,7 +68,7 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("<n>", "1")
             .sub("[--project <p>]", "")
             .sub("[--live]", "")
-            .exit(1),
+            .parse_only(APPS),
         ex(GENERAL, "bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]")
             .sub("[--item <id>]", "--item item-1")
             .sub("[--project <p>]", "")

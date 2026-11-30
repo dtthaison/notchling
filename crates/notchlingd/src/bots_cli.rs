@@ -265,9 +265,6 @@ pub(crate) fn run_plan(
         Err(m) => return Failure::usage(m).report(json),
     };
     match plan(&scanned) {
-        Ok(Plan::Call(op @ ops::BOTS_PUBLISH_PROBE, _)) => {
-            Failure::from_api(Some(op), crate::bots_build_stubs::not_built(op)).report(json)
-        }
         Ok(Plan::Call(op, args)) => crate::machines_cli::read(&scanned, op, args),
         Ok(Plan::Card(op, body)) => through_card(op, body, &scanned, usage, |reply, _| {
             done_line(reply.get("request").unwrap_or(reply))

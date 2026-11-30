@@ -10,6 +10,7 @@ pub const MAX_FILE: u64 = 2 * 1024 * 1024;
 pub const RESULT_FILE: &str = "result.json";
 pub const MANIFEST_FILE: &str = "check.json";
 pub const BUNDLE_FILE: &str = "code.bundle";
+pub const MAX_FIRST_JOB: usize = 62;
 
 pub fn hash(text: &str, length: usize) -> bool {
     text.len() == length
@@ -60,6 +61,13 @@ fn test_part(value: &str) -> bool {
 impl CheckV1 {
     pub fn self_test(&self) -> bool {
         self.kinds == [CheckKind::SelfTest]
+    }
+
+    pub fn validate_first(&self) -> Result<(), &'static str> {
+        if self.job.len() > MAX_FIRST_JOB {
+            return Err("bad_manifest");
+        }
+        self.validate()
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {

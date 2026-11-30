@@ -3,7 +3,6 @@ use super::proof::ProofV1;
 use super::publish_text as text;
 use super::BotStore;
 use crate::bots::publish_ledger::{Intent, ResultRef, Row, Scope};
-use crate::bridge::net::files::iso8601;
 use crate::github::{
     write::{component, repo_path, AppClient, Token},
     Error, Repo,
@@ -12,6 +11,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub const APP_LOGIN: &str = "notchling-agents[bot]";
+const PUBLISH_MARKER: &str = "<!-- notchling:publish=";
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: u32 = 50;
 
@@ -98,17 +98,18 @@ impl Action<'_> {
     }
 
     fn target(&self, repo: &Repo, item: &str) -> Result<(String, Option<&str>), Failure> {
+        if let Self::Push(head) = self {
+            if !text::valid_sha(head.base) || head.base == head.sha {
+                return Err(Failure::Refused("bad_publish_target"));
+            }
+            return Ok((
+                push_target(repo, head.issue, head.branch, head.sha)?,
+                Some(head.sha),
+            ));
+        }
         let repo = repo.full().to_ascii_lowercase();
         let fits = |n| n > 0 && i64::try_from(n).is_ok();
         Ok(match self {
-            Self::Push(head)
-                if text::valid_branch(head.branch, head.issue)
-                    && text::valid_sha(head.base)
-                    && text::valid_sha(head.sha)
-                    && head.base != head.sha =>
-            {
-                (format!("{repo}:{}", head.branch), Some(head.sha))
-            }
             Self::Draft { branch, proof, .. }
                 if item == proof.item
                     && text::valid_sha(&proof.head)
@@ -181,25 +182,81 @@ fn fixed_key(scope: Scope<'_>, action: &str) -> Result<String, Failure> {
     Ok(key)
 }
 
+fn push_target(repo: &Repo, issue: u64, branch: &str, sha: &str) -> Result<String, Failure> {
+    if !text::valid_branch(branch, issue) || !text::valid_sha(sha) {
+        return Err(Failure::Refused("bad_publish_target"));
+    }
+    Ok(format!("{}:{branch}", repo.full().to_ascii_lowercase()))
+}
+
 struct Call<'a> {
     publisher: &'a Publisher<'a>,
     token: Arc<Token>,
-    item: &'a str,
-    since: i64,
+    scope: Scope<'a>,
+    key: &'a str,
 }
 
 impl Publisher<'_> {
     pub fn run(&self, scope: Scope<'_>, action: Action<'_>) -> Result<Row, Failure> {
         let name = action.name();
-        let key = fixed_key(scope, name)?;
         let (target, sha) = action.target(self.repo, scope.item)?;
+        self.record(scope, name, &target, sha, |key| {
+            self.act(scope, key, &action)
+        })
+    }
+
+    pub fn default_branch(&self, token: &Arc<Token>) -> Result<String, Failure> {
+        (self.gate)()?;
+        self.app
+            .default_branch(self.repo, token)?
+            .filter(|branch| text::valid_base(branch))
+            .ok_or(Failure::Failed("github_default_branch"))
+    }
+
+    pub fn run_push(
+        &self,
+        scope: Scope<'_>,
+        issue: u64,
+        branch: &str,
+        sha: &str,
+        base_of: impl FnOnce(&str, &Token) -> Result<String, Failure>,
+    ) -> Result<Row, Failure> {
+        (self.gate)()?;
+        let target = push_target(self.repo, issue, branch, sha)?;
+        self.record(scope, "push", &target, Some(sha), |_| {
+            (self.gate)()?;
+            let token = (self.token)(true)?;
+            let branch_name = self.default_branch(&token)?;
+            (self.gate)()?;
+            let base = base_of(&branch_name, &token)?;
+            self.push(
+                &Head {
+                    issue,
+                    branch,
+                    base: &base,
+                    sha,
+                },
+                &token,
+            )
+        })
+    }
+
+    fn record(
+        &self,
+        scope: Scope<'_>,
+        name: &str,
+        target: &str,
+        sha: Option<&str>,
+        act: impl FnOnce(&str) -> Result<ResultRef, Failure>,
+    ) -> Result<Row, Failure> {
+        let key = fixed_key(scope, name)?;
         let row = self
             .store
             .publish_intent(Intent {
                 key: &key,
                 scope,
                 action: name,
-                target: &target,
+                target,
                 sha,
                 now: (self.now)(),
             })
@@ -209,7 +266,7 @@ impl Publisher<'_> {
             return Ok(row);
         }
 
-        let result = self.act(scope.item, row.at, action);
+        let result = act(&key);
         let empty = ResultRef::default();
         let (state, reference, error) = match &result {
             Ok(reference) => ("done", reference, None),
@@ -223,36 +280,38 @@ impl Publisher<'_> {
         result.map(|_| row)
     }
 
-    fn act(&self, item: &str, since: i64, action: Action<'_>) -> Result<ResultRef, Failure> {
+    fn push(&self, head: &Head<'_>, token: &Token) -> Result<ResultRef, Failure> {
+        (self.gate)()?;
+        self.git.push(head, token, self.gate)?;
+        Ok(ResultRef::default())
+    }
+
+    fn act(&self, scope: Scope<'_>, key: &str, action: &Action<'_>) -> Result<ResultRef, Failure> {
         (self.gate)()?;
         let token = (self.token)(matches!(action, Action::Push(_)))?;
         let call = Call {
             publisher: self,
             token,
-            item,
-            since,
+            scope,
+            key,
         };
         match action {
-            Action::Push(head) => {
-                (self.gate)()?;
-                self.git.push(&head, &call.token, self.gate)?;
-                Ok(ResultRef::default())
-            }
+            Action::Push(head) => self.push(head, &call.token),
             Action::Draft {
                 branch,
                 title,
                 proof,
                 summary,
-            } => call.draft(branch, title, proof, summary),
-            Action::Ready { pull, sha } => call.ready(pull, sha),
+            } => call.draft(branch, title, proof, *summary),
+            Action::Ready { pull, sha } => call.ready(*pull, sha),
             Action::Issue { title, body } => call.issue(None, title, body),
             Action::Child {
                 parent,
                 title,
                 body,
-            } => call.issue(Some(parent), title, body),
-            Action::Label { issue, label, add } => call.label(issue, label, add),
-            Action::Comment { issue, body } => call.comment(issue, body),
+            } => call.issue(Some(*parent), title, body),
+            Action::Label { issue, label, add } => call.label(*issue, label, *add),
+            Action::Comment { issue, body } => call.comment(*issue, body),
         }
     }
 }
@@ -328,7 +387,9 @@ impl Call<'_> {
     }
 
     fn matching_pull(&self, pull: &Value, sha: &str) -> Result<ResultRef, Failure> {
-        if !self.authored(pull, &marker(self.item)) || pull["head"]["sha"].as_str() != Some(sha) {
+        if !self.authored(pull, &marker(self.scope.item))
+            || pull["head"]["sha"].as_str() != Some(sha)
+        {
             return Err(Failure::Refused("pull_moved"));
         }
         self.reference(pull, "pull")
@@ -363,11 +424,7 @@ impl Call<'_> {
         if let Some(found) = found {
             return Ok(found);
         }
-        let info = self.rest("GET", "", None)?;
-        let base = info["default_branch"]
-            .as_str()
-            .filter(|s| text::valid_base(s))
-            .ok_or(Failure::Failed("github_default_branch"))?;
+        let base = self.publisher.default_branch(&self.token)?;
         let pull = self.rest(
             "POST",
             "/pulls",
@@ -403,27 +460,51 @@ impl Call<'_> {
         self.safe(title)?;
         self.safe(body)?;
         let title = text::title(title)?;
-        let marker = marker(self.item);
-        let body = format!("{}\n\n{marker}", text::supplied(body)?.trim_end());
+        let item_marker = marker(self.scope.item);
+        let marker = format!("{PUBLISH_MARKER}{} -->", self.key);
+        let body = format!(
+            "{}\n\n{item_marker}\n{marker}",
+            text::supplied(body)?.trim_end()
+        );
         self.safe(&body)?;
 
-        let since = component(&iso8601(self.since.saturating_sub(1000)));
         let creator = component(APP_LOGIN);
         let mut found = None;
-        self.pages(
-            &format!("/issues?creator={creator}&since={since}&state=all"),
-            |row| {
-                if row.get("pull_request").is_none()
-                    && self.authored(row, &marker)
-                    && found.replace(row.clone()).is_some()
-                {
+        let mut untracked_legacy = false;
+        self.pages(&format!("/issues?creator={creator}&state=all"), |row| {
+            if row.get("pull_request").is_some() {
+                return Ok(());
+            }
+            if self.authored(row, &marker) {
+                if found.replace(row.clone()).is_some() {
                     return Err(Failure::Refused("issue_duplicate"));
                 }
-                Ok(())
-            },
-        )?;
+            } else if !untracked_legacy
+                && self.authored(row, &item_marker)
+                && !row["body"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .lines()
+                    .any(|line| line.starts_with(PUBLISH_MARKER))
+            {
+                untracked_legacy = self
+                    .publisher
+                    .store
+                    .filed_issue(
+                        self.scope.organization,
+                        self.scope.project,
+                        self.publisher.repo,
+                        number(row, "number")?,
+                        Some(self.scope.item),
+                    )
+                    .map_err(ledger_error)?
+                    .is_none();
+            }
+            Ok(())
+        })?;
         let row = match found {
             Some(row) => row,
+            None if untracked_legacy => return Err(Failure::Refused("issue_duplicate")),
             None => self.rest(
                 "POST",
                 "/issues",
@@ -496,7 +577,7 @@ impl Call<'_> {
 
     fn comment(&self, issue: u64, body: &str) -> Result<ResultRef, Failure> {
         self.safe(body)?;
-        let marker = format!("<!-- notchling:status item={} -->", self.item);
+        let marker = format!("<!-- notchling:status item={} -->", self.scope.item);
         let body = format!("{}\n\n{marker}", text::supplied(body)?.trim_end());
         self.safe(&body)?;
         let path = format!("/issues/{issue}/comments");

@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use notchling_engine::bots::publish::{Failure, Head, Push};
-use notchling_engine::bots::publish_text::{valid_base, valid_branch, valid_sha};
+use notchling_engine::bots::publish_text::{valid_base, valid_branch, valid_sha, word};
 use notchling_engine::github::{write::Token, Repo};
 use std::fs;
 use std::io::Read;
@@ -29,6 +29,8 @@ pub struct GitPush {
     pub root: PathBuf,
     pub clone: PathBuf,
     pub repo: Repo,
+    #[cfg(test)]
+    pub remote: Option<String>,
 }
 
 pub struct Scratch {
@@ -207,7 +209,7 @@ impl Scratch {
         if !valid_sha(base) || issue == 0 {
             return Err(Failure::Refused("bad_publish_target"));
         }
-        let blob = self.probe_file(&format!("Notchling publish probe for issue {issue}.\n"))?;
+        let blob = self.probe_file(&format!("{}\n", word("bots-publish-probe-file")))?;
         let index = self.space.path().join("probe-index");
         self.indexed(&index, &["read-tree", base])?;
         let entry = format!("100644,{blob},changes/probe-{issue}.txt");
@@ -220,7 +222,14 @@ impl Scratch {
             return Err(failed());
         }
         let mut command = self.command(
-            &["commit-tree", tree, "-p", base, "-m", "Publish probe"],
+            &[
+                "commit-tree",
+                tree,
+                "-p",
+                base,
+                "-m",
+                word("bots-publish-probe-title"),
+            ],
             None,
         );
         for (key, value) in [
@@ -247,11 +256,11 @@ impl Scratch {
         Ok(sha.into())
     }
 
-    pub fn fetch_base(&self, base: &str) -> Result<String, Failure> {
+    fn fetch_command(&self, base: &str, token: &Token) -> Result<Command, Failure> {
         if !valid_base(base) {
             return Err(Failure::Refused("bad_publish_target"));
         }
-        self.run(
+        Ok(self.command(
             &[
                 "fetch",
                 "--no-tags",
@@ -260,17 +269,20 @@ impl Scratch {
                 &self.remote,
                 &format!("refs/heads/{base}:refs/heads/probe-base"),
             ],
-            None,
-            GIT_TIMEOUT,
-        )?;
+            Some(token),
+        ))
+    }
+
+    pub fn fetch_base(&self, base: &str, token: &Token) -> Result<String, Failure> {
+        run(self.fetch_command(base, token)?, GIT_TIMEOUT)?;
         self.local_sha(&["rev-parse", "--verify", "refs/heads/probe-base^{commit}"])
     }
 
-    fn fork_point(&self, base_branch: &str, sha: &str) -> Result<String, Failure> {
+    fn fork_point(&self, base_branch: &str, sha: &str, token: &Token) -> Result<String, Failure> {
         if !valid_sha(sha) {
             return Err(Failure::Refused("bad_publish_target"));
         }
-        self.fetch_base(base_branch)?;
+        self.fetch_base(base_branch, token)?;
         self.local_sha(&["merge-base", "refs/heads/probe-base", sha])
     }
 
@@ -383,11 +395,19 @@ impl Push for Scratch {
 }
 
 impl GitPush {
-    pub fn base_of(&self, sha: &str, base_branch: &str) -> Result<String, Failure> {
+    pub(crate) fn scratch(&self, format: &str) -> Result<Scratch, Failure> {
+        #[cfg(test)]
+        if let Some(remote) = &self.remote {
+            return Scratch::at(&self.root, remote.clone(), "file", format);
+        }
+        Scratch::new(&self.root, &self.repo, format)
+    }
+
+    pub fn base_of(&self, sha: &str, base_branch: &str, token: &Token) -> Result<String, Failure> {
         let format = if sha.len() == 64 { "sha256" } else { "sha1" };
-        let scratch = Scratch::new(&self.root, &self.repo, format)?;
+        let scratch = self.scratch(format)?;
         scratch.with_objects(&self.clone)?;
-        scratch.fork_point(base_branch, sha)
+        scratch.fork_point(base_branch, sha, token)
     }
 }
 
@@ -403,7 +423,7 @@ impl Push for GitPush {
         } else {
             "sha1"
         };
-        let scratch = Scratch::new(&self.root, &self.repo, format)?;
+        let scratch = self.scratch(format)?;
         if self.clone.canonicalize().ok().as_deref() != Some(self.clone.as_path()) {
             return Err(objects_bad());
         }

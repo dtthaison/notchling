@@ -440,7 +440,9 @@ fn configure(
     if let Some(e) = &level {
         steps.push(("thought_level", "--effort", e.clone()));
     }
-    if options.write && !run.listener.tools_off {
+    if run.listener.confine.is_some() {
+        steps.push(("mode", "--write", "default".into()));
+    } else if options.write && !run.listener.tools_off {
         steps.push(("mode", "--write", "accept-edits".into()));
     }
     let refused = |config: &[ConfigOption], id: &str, flag: &str, value: &str| {

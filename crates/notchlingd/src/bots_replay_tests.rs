@@ -157,9 +157,9 @@ impl ReplayHost for Host {
             .flatten()
     }
 
-    fn ports(&self) -> Option<ReplayPorts> {
+    fn ports(&self, _project: &str) -> Result<ReplayPorts, NoPorts> {
         if !*self.ready.lock().unwrap() {
-            return None;
+            return Err(NoPorts::Builder);
         }
         let write: Arc<dyn Write> = self
             .write
@@ -167,7 +167,7 @@ impl ReplayHost for Host {
             .unwrap()
             .clone()
             .unwrap_or_else(|| self.fakes.clone());
-        Some(ReplayPorts {
+        Ok(ReplayPorts {
             write,
             checks: self.fakes.clone(),
             review: self.fakes.clone(),
@@ -181,6 +181,7 @@ impl ReplayHost for Host {
             root: self.dir.clone(),
             case_limit: self.limit,
             bind: None,
+            trees: None,
         })
     }
 }
@@ -558,7 +559,7 @@ fn the_file_host_reads_a_set_from_the_data_folder_and_never_escapes_it() {
     assert_eq!(host.set_text("mine").as_deref(), Some("{}"));
     assert!(host.set_text("none").is_none());
     assert!(host.set_text("../mine").is_none());
-    assert!(host.ports().is_none());
+    assert_eq!(host.ports("p").err(), Some(NoPorts::Builder));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -594,8 +595,8 @@ impl ReplayHost for ViaFile {
         self.host.set_text(name)
     }
 
-    fn ports(&self) -> Option<ReplayPorts> {
-        self.files.ports()
+    fn ports(&self, project: &str) -> Result<ReplayPorts, NoPorts> {
+        self.files.ports(project)
     }
 }
 
@@ -695,5 +696,172 @@ fn a_file_host_replay_publishes_only_to_the_recorder_never_to_the_real_write_tra
     assert!(transport.calls().is_empty(), "{:?}", transport.calls());
     assert_eq!(transport.mints(), 0);
     assert!(*built.lock().unwrap() >= 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct Leaves {
+    trees: PathBuf,
+    inner: Arc<BuildFakes>,
+}
+
+impl Write for Leaves {
+    fn write(&self, request: WriteRequest) -> Result<WriteResult, BuildFailure> {
+        std::fs::create_dir_all(self.trees.join("bots/worktrees/w-1")).unwrap();
+        self.inner.write(request)
+    }
+}
+
+struct Rooted {
+    host: Arc<Host>,
+    trees: PathBuf,
+}
+
+impl ReplayHost for Rooted {
+    fn set_text(&self, name: &str) -> Option<String> {
+        self.host.set_text(name)
+    }
+
+    fn ports(&self, project: &str) -> Result<ReplayPorts, NoPorts> {
+        self.host.ports(project).map(|mut ports| {
+            ports.trees = Some(self.trees.clone());
+            ports
+        })
+    }
+}
+
+#[test]
+fn a_replay_keeps_its_worktrees_under_its_own_root_and_clears_them_when_it_ends() {
+    let r = rig("own-root", true);
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "maintainer", "project": "p", "only": ["builder"]}),
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("nl-replay-root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("bots/worktrees/w-9");
+    std::fs::create_dir_all(&real).unwrap();
+    let trees = crate::bots_replay_host::trees_root(&dir);
+    assert_eq!(trees, dir.join("bots/replays/work/trees"));
+    std::fs::create_dir_all(trees.join("stale")).unwrap();
+    let host = Host::new(&dir, Some(set_text(vec![case(1, "bug")])));
+    host.good_case();
+    *host.write.lock().unwrap() = Some(Arc::new(Leaves {
+        trees: trees.clone(),
+        inner: host.fakes.clone(),
+    }));
+    let replay = BotsReplay::new(
+        r.ops.clone(),
+        Arc::new(Rooted {
+            host: host.clone(),
+            trees: trees.clone(),
+        }),
+        &dir,
+        inline(),
+        FakeClock::at(1_000_000),
+    );
+    let started = replay
+        .call(
+            &app_caller(),
+            ops::BOTS_REPLAY,
+            &json!({"set": "notchling"}),
+        )
+        .unwrap();
+    let id = started["id"].as_str().unwrap().to_string();
+    let done = replay
+        .call(&app_caller(), ops::BOTS_REPLAYS, &json!({"id": id}))
+        .unwrap();
+    assert_eq!(done["passed"], 1, "{done}");
+    assert!(!trees.exists());
+    assert!(real.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn fake_builder(source: Arc<Host>) -> crate::bots_replay_host::ReplayBuilder {
+    Arc::new(move |_store, outputs| {
+        Arc::new(BuildParts {
+            publish: source.fakes.clone(),
+            checks: source.fakes.clone(),
+            write: source.fakes.clone(),
+            review: source.fakes.clone(),
+            budget: source.fakes.clone(),
+            preflight: Arc::new(Never),
+            diffs: source.diffs.clone(),
+            ci: Arc::new(Never),
+            notices: Arc::new(NoBuildNotices),
+            outputs: outputs.clone(),
+            picks: BuildPicks {
+                writer: pick("carbon"),
+                step_up: pick("fable"),
+            },
+            clones: std::env::temp_dir().join("clones"),
+            timing: BuildTiming::default(),
+        })
+    })
+}
+
+#[test]
+fn the_file_host_takes_the_root_of_the_sets_own_project() {
+    let dir = std::env::temp_dir().join(format!("nl-replay-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Arc::new(notchling_engine::bots::BotStore::in_memory_for_tests());
+    for (project, root) in [("a", "root-a"), ("b", "root-b")] {
+        store
+            .set_project_repo(&ProjectRepo {
+                project: project.into(),
+                repo: format!("o/{project}"),
+                root: dir.join(root).to_string_lossy().into_owned(),
+                trusted: Vec::new(),
+            })
+            .unwrap();
+    }
+    let source = Host::new(&dir, None);
+    let host = FileHost::new(store, dir.clone()).with_builder(Some(fake_builder(source)));
+    assert_eq!(host.ports("b").ok().unwrap().root, dir.join("root-b"));
+    assert_eq!(host.ports("a").ok().unwrap().root, dir.join("root-a"));
+    assert_eq!(host.ports("c").err(), Some(NoPorts::Project));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_replay_for_a_project_without_a_checkout_is_refused_with_its_own_reason() {
+    let r = rig("no-project", true);
+    r.app(
+        ops::BOTS_INSTALL,
+        json!({"template": "maintainer", "project": "p", "only": ["builder"]}),
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("nl-replay-noproj-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    r.ops
+        .store
+        .set_project_repo(&ProjectRepo {
+            project: "other".into(),
+            repo: "o/other".into(),
+            root: dir.to_string_lossy().into_owned(),
+            trusted: Vec::new(),
+        })
+        .unwrap();
+    let host = Host::new(&dir, Some(set_text(vec![case(1, "bug")])));
+    let files = FileHost::new(r.ops.store.clone(), dir.clone())
+        .with_builder(Some(fake_builder(host.clone())));
+    let replay = BotsReplay::new(
+        r.ops.clone(),
+        Arc::new(ViaFile { host, files }),
+        &dir,
+        inline(),
+        FakeClock::at(1_000_000),
+    );
+    let refused = replay
+        .call(
+            &app_caller(),
+            ops::BOTS_REPLAY,
+            &json!({"set": "notchling"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(refused), "no_project");
     let _ = std::fs::remove_dir_all(&dir);
 }

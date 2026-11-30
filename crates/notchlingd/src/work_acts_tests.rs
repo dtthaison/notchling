@@ -508,6 +508,65 @@ mod filing {
     }
 
     #[test]
+    fn startup_attaches_a_completed_issue_without_republishing() {
+        let r = rig("filing-reconcile", true);
+        r.install("maintainer", "p");
+        mapped(&r);
+        let write = bound(&r);
+        let id = proposed(&r, "k");
+        r.store
+            .apply_by(
+                &id,
+                notchling_engine::bots::ItemEvent::Approved,
+                1,
+                None,
+                &notchling_engine::bots::Actor::code(),
+            )
+            .unwrap();
+        let item = r.store.get_item(&id).unwrap().unwrap();
+        let done = r
+            .ops
+            .publisher
+            .get()
+            .unwrap()
+            .publish(crate::bots_build_ports::PublishRequest {
+                item: crate::bots_build_ports::BuildItem {
+                    organization: item.organization.clone(),
+                    project: item.project.clone(),
+                    item: id.clone(),
+                    run: None,
+                },
+                repo: "owner/name".into(),
+                state: State::Proposed,
+                attempt: 0,
+                step: notchling_engine::bots::Detail::Publishing,
+                ordinal: None,
+                action: crate::bots_build_ports::PublishAction::Issue {
+                    title: "Proposal".into(),
+                    body: "For review.".into(),
+                },
+            })
+            .unwrap();
+        assert_eq!(r.store.get_item(&id).unwrap().unwrap().issue, None);
+        let calls = write.calls();
+        let start = || {
+            crate::bots_ops::BotsOps::new(
+                r.store.clone(),
+                r.ops.consent.clone(),
+                r.switch.clone(),
+                r.ops.now.clone(),
+            )
+        };
+        let _started = start();
+        let attached = r.store.get_item(&id).unwrap().unwrap();
+        assert_eq!(attached.issue, done.number.map(|number| number as i64));
+        assert_eq!(attached.origin, "proposal");
+        let _restarted = start();
+        assert_eq!(r.store.get_item(&id).unwrap().unwrap().rev, attached.rev);
+        assert_eq!(write.calls(), calls);
+    }
+
+    #[test]
     fn without_a_publisher_approve_gives_the_form_url_and_says_why() {
         let r = rig("filing-none", true);
         r.install("maintainer", "p");

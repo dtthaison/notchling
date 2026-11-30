@@ -105,3 +105,7 @@ pub fn with_builders(recipes: Recipes, parts: &Arc<BuildParts>) -> Recipes {
 #[cfg(test)]
 #[path = "bots_build_wire_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "bots_build_flow_tests.rs"]
+mod flow_tests;

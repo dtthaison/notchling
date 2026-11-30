@@ -3,18 +3,22 @@ use crate::bots_build_ci::{wait_ci, CiWait};
 use crate::bots_build_gates::scope_gate;
 use crate::bots_build_notices::Told;
 use crate::bots_build_ports::{
-    CheckKind, CheckLock, CheckRequest, CheckResult, CheckV1, ChecksResult, ModelPick,
-    PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl, WriteRequest,
+    BuildItem, CheckKind, CheckLock, CheckRequest, CheckResult, CheckTest, CheckV1, ChecksResult,
+    ModelPick, PublishAction, PublishRequest, PublishResult, StepReviewRequest, WriteCtl,
+    WriteRequest,
 };
 use crate::bots_recipe::RecipeOutcome;
 use notchling_engine::bots::build_caps::{
     checks_spent, docs_only, may_write, next_fix, FixStep, CI_FIX_ROUNDS, REVIEW_FIX_ROUNDS,
     WRITER_RUN_S,
 };
+use notchling_engine::bots::build_state::BuildState;
+use notchling_engine::bots::check_job::MAX_FIRST_JOB;
 use notchling_engine::bots::machine::{FIX_ATTEMPTS, STEP_UPS};
 use notchling_engine::bots::preflight::STUCK;
 use notchling_engine::bots::proof::{ProofCheck, ProofRepro, ProofReview, Repro};
 use notchling_engine::bots::{Detail, ItemEvent, State, WorkItem};
+use notchling_engine::bridge::net::crypto::sha256_hex;
 use std::path::PathBuf;
 
 pub const READY_LABEL: &str = "notchling:ready";
@@ -35,6 +39,35 @@ fn slug(title: &str) -> String {
 
 fn clipped(text: &str) -> String {
     text.chars().take(FEEDBACK_MAX).collect()
+}
+
+fn check_manifest(
+    item: &BuildItem,
+    state: &BuildState,
+    attempt: u32,
+    kinds: Vec<CheckKind>,
+    test: Option<&CheckTest>,
+) -> CheckV1 {
+    let head = state.head_sha.clone().unwrap_or_default();
+    let base = state
+        .base_sha
+        .clone()
+        .unwrap_or_else(|| "origin/main".to_string());
+    let identity = serde_json::json!([item.organization, item.item, head, base, attempt, kinds]);
+    let digest = sha256_hex(identity.to_string().as_bytes());
+    let repro = kinds.contains(&CheckKind::ReproMain) || kinds.contains(&CheckKind::ReproBranch);
+    CheckV1 {
+        job: digest[..MAX_FIRST_JOB].to_string(),
+        sha: head,
+        base,
+        kinds,
+        test: test.filter(|_| repro).cloned(),
+        timeout_s: CHECK_TIMEOUT_S,
+        lock: CheckLock {
+            cargo: None,
+            r#pub: None,
+        },
+    }
 }
 
 impl Flow {
@@ -198,26 +231,6 @@ impl Flow {
         Next::Continue
     }
 
-    fn manifest(&self, kinds: Vec<CheckKind>) -> CheckV1 {
-        let head = self.bs.head_sha.clone().unwrap_or_default();
-        CheckV1 {
-            job: format!("{}:{}:{}", self.id, head, self.attempt()),
-            sha: head,
-            base: self
-                .bs
-                .base_sha
-                .clone()
-                .unwrap_or_else(|| "origin/main".to_string()),
-            kinds,
-            test: self.test.clone(),
-            timeout_s: CHECK_TIMEOUT_S,
-            lock: CheckLock {
-                cargo: None,
-                r#pub: None,
-            },
-        }
-    }
-
     fn clone_path(&self) -> PathBuf {
         let name = self.repo.replace('/', "-").to_ascii_lowercase();
         self.parts
@@ -234,12 +247,16 @@ impl Flow {
             if checks_spent(self.bs.check_ms) {
                 return Err(self.stuck());
             }
+            let item = self.build_item();
+            let attempt = self.attempt();
+            let manifest =
+                check_manifest(&item, &self.bs, attempt, kinds.clone(), self.test.as_ref());
             let request = CheckRequest {
-                item: self.build_item(),
+                item,
                 repo: self.repo.clone(),
                 clone: self.clone_path(),
-                attempt: self.attempt(),
-                manifest: self.manifest(kinds.clone()),
+                attempt,
+                manifest,
             };
             match self.parts.checks.check(request) {
                 Ok(ChecksResult::Completed { node, result, .. }) => {
@@ -549,11 +566,7 @@ impl Flow {
         let Some(number) = self.bs.pr.and_then(|n| u64::try_from(n).ok()) else {
             return Next::Done(RecipeOutcome::Failed);
         };
-        let body = format!(
-            "<!-- notchling:status item={} -->\n{}",
-            self.id,
-            notchling_locale::bots::build_status_ready()
-        );
+        let body = notchling_locale::bots::build_status_ready().to_string();
         let sent = [
             PublishAction::Ready { number },
             PublishAction::Label {
@@ -572,5 +585,44 @@ impl Flow {
         }
         self.apply(ItemEvent::ReviewMerge);
         Next::Done(RecipeOutcome::Pass)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bots_build_ports::TestKind;
+
+    #[test]
+    fn repro_and_full_checks_have_distinct_safe_jobs_and_valid_manifests() {
+        let item = BuildItem {
+            organization: "org".into(),
+            project: "p".into(),
+            item: "item:測".repeat(20),
+            run: None,
+        };
+        let state = BuildState {
+            head_sha: Some("a".repeat(64)),
+            base_sha: Some("b".repeat(64)),
+            ..BuildState::default()
+        };
+        let test = CheckTest {
+            kind: TestKind::Cargo,
+            package: "engine".into(),
+            filter: "tests::regression".into(),
+        };
+        let repro = check_manifest(
+            &item,
+            &state,
+            1,
+            vec![CheckKind::ReproMain, CheckKind::ReproBranch],
+            Some(&test),
+        );
+        let full = check_manifest(&item, &state, 1, vec![CheckKind::Full], Some(&test));
+        assert_eq!(repro.validate_first(), Ok(()));
+        assert_eq!(full.validate_first(), Ok(()));
+        assert_eq!(repro.test, Some(test));
+        assert_eq!(full.test, None);
+        assert_ne!(repro.job, full.job);
     }
 }

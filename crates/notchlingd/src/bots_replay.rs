@@ -26,9 +26,31 @@ const REPLAYS_USAGE: &str = "bots.replays takes {\"id\": text?}";
 
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPorts {
+    Builder,
+    Project,
+}
+
+impl NoPorts {
+    pub fn reason(self) -> &'static str {
+        match self {
+            NoPorts::Builder => "no_builder",
+            NoPorts::Project => "no_project",
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            NoPorts::Builder => "The Builder has no writer to replay with yet.",
+            NoPorts::Project => "No project on this Mac has a checkout for that replay set.",
+        }
+    }
+}
+
 pub trait ReplayHost: Send + Sync {
     fn set_text(&self, name: &str) -> Option<String>;
-    fn ports(&self) -> Option<ReplayPorts>;
+    fn ports(&self, project: &str) -> Result<ReplayPorts, NoPorts>;
 }
 
 pub fn thread_spawn() -> Spawn {
@@ -77,10 +99,17 @@ impl Job {
     }
 
     fn execute(mut self) {
-        let Some(ports) = self.host.ports() else {
-            return self.finish(RunState::Failed, Some("no_builder"));
+        let ports = match self.host.ports(&self.set.project) {
+            Ok(ports) => ports,
+            Err(missing) => return self.finish(RunState::Failed, Some(missing.reason())),
         };
         let dir = self.work.join(&self.run.id);
+        let clear = |trees: &Option<PathBuf>| {
+            if let Some(trees) = trees {
+                let _ = std::fs::remove_dir_all(trees);
+            }
+        };
+        clear(&ports.trees);
         for (n, case) in self.cases.clone().iter().enumerate() {
             let env = CaseEnv {
                 dir: &dir.join(case.issue.to_string()),
@@ -100,6 +129,7 @@ impl Job {
             self.store.save(&self.run);
         }
         let _ = std::fs::remove_dir_all(&dir);
+        clear(&ports.trees);
         self.finish(RunState::Done, None);
     }
 }
@@ -201,11 +231,8 @@ impl BotsReplay {
         self.bots.gate()?;
         let (set, cases) = self.load(args)?;
         self.bots.visible(caller, &set.project)?;
-        if self.host.ports().is_none() {
-            return Err(refuse(
-                "The Builder has no writer to replay with yet.",
-                "no_builder",
-            ));
+        if let Err(missing) = self.host.ports(&set.project) {
+            return Err(refuse(missing.text(), missing.reason()));
         }
         if caller.tier == Tier::App {
             return self.start(set, cases);

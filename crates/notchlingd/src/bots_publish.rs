@@ -1,7 +1,7 @@
 use crate::bots_build_ports::{
     BuildFailure, BuildItem, Publish, PublishAction, PublishRequest, PublishResult,
 };
-use crate::bots_publish_git::{GitPush, Scratch};
+use crate::bots_publish_git::GitPush;
 use crate::bots_publish_probe::ProbePort;
 use crate::switches::SwitchFlag;
 use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
@@ -20,7 +20,6 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 pub const KEY_NAME: &str = "github-notchling-agents-app-key";
-const BASE_BRANCH: &str = "main";
 const PUSH_TOKEN_LIFE: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +99,8 @@ pub struct RealPublish {
     root: PathBuf,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
     busy: Mutex<()>,
+    #[cfg(test)]
+    remote: Option<String>,
 }
 
 fn slug(text: &str) -> String {
@@ -133,7 +134,15 @@ impl RealPublish {
             root,
             now,
             busy: Mutex::new(()),
+            #[cfg(test)]
+            remote: None,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_remote(mut self, remote: String) -> RealPublish {
+        self.remote = Some(remote);
+        self
     }
 
     fn gate(&self) -> Result<(), Failure> {
@@ -185,6 +194,16 @@ impl RealPublish {
         )
     }
 
+    fn git(&self, repo: &Repo, clone: PathBuf) -> GitPush {
+        GitPush {
+            root: self.root.clone(),
+            clone,
+            repo: repo.clone(),
+            #[cfg(test)]
+            remote: self.remote.clone(),
+        }
+    }
+
     fn probe_push_run(
         &self,
         item: &BuildItem,
@@ -194,8 +213,8 @@ impl RealPublish {
     ) -> Result<ProbePush, Failure> {
         self.gate()?;
         let repo = Repo::parse(repo_text).map_err(|_| Failure::Refused("bad_publish_target"))?;
-        let scratch = Scratch::new(&self.root, &repo, "sha1")?;
-        let base = scratch.fetch_base(BASE_BRANCH)?;
+        let git = self.git(&repo, PathBuf::new());
+        let scratch = git.scratch("sha1")?;
         let branch = format!("agent/{issue}-probe");
         let done = self
             .store
@@ -210,10 +229,6 @@ impl RealPublish {
             .into_iter()
             .find(|r| r.action == "push" && r.state == "done")
             .and_then(|r| r.sha);
-        let sha = match done {
-            Some(sha) => sha,
-            None => scratch.probe_commit(&base, issue)?,
-        };
         let state = slug(&State::Building.as_text());
         let step = slug(Detail::Writing.as_str());
         let scope = Scope {
@@ -236,6 +251,14 @@ impl RealPublish {
             gate: &|| self.gate(),
             holds_vault_value: &|_| Ok(false),
             now: &|| (self.now)(),
+        };
+        let installation = token(true)?;
+        let default = publisher.default_branch(&installation)?;
+        self.gate()?;
+        let base = scratch.fetch_base(&default, &installation)?;
+        let sha = match done {
+            Some(sha) => sha,
+            None => scratch.probe_commit(&base, issue)?,
         };
         publisher.run(
             scope,
@@ -264,18 +287,13 @@ impl RealPublish {
             index: request.ordinal,
             run: request.item.run.as_deref(),
         };
-        let git = match &request.action {
-            PublishAction::Push { clone, .. } => GitPush {
-                root: self.root.clone(),
-                clone: clone.clone(),
-                repo: repo.clone(),
+        let git = self.git(
+            &repo,
+            match &request.action {
+                PublishAction::Push { clone, .. } => clone.clone(),
+                _ => PathBuf::new(),
             },
-            _ => GitPush {
-                root: self.root.clone(),
-                clone: PathBuf::new(),
-                repo: repo.clone(),
-            },
-        };
+        );
         let token = |push: bool| self.token_for(&repo, &request.item, &request.repo, push);
         let publisher = Publisher {
             store: &self.store,
@@ -289,14 +307,13 @@ impl RealPublish {
         };
         let action = match &request.action {
             PublishAction::Push { branch, sha, .. } => {
-                let base = git.base_of(sha, BASE_BRANCH)?;
-                let head = Head {
-                    issue: issue_of(branch),
+                return done(publisher.run_push(
+                    scope,
+                    issue_of(branch),
                     branch,
-                    base: &base,
                     sha,
-                };
-                return done(publisher.run(scope, Action::Push(head))?);
+                    |base, token| git.base_of(sha, base, token),
+                )?);
             }
             PublishAction::DraftPr {
                 branch,

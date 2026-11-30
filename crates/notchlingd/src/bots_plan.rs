@@ -101,6 +101,13 @@ impl Recipe for PlanQueue {
         let Ok(repo) = Repo::parse(&mapped.repo) else {
             return RecipeOutcome::Blocked;
         };
+        if ctx
+            .store
+            .reconcile_filed_issues(Some(&project), ctx.clock.now_ms())
+            .is_err()
+        {
+            return RecipeOutcome::Failed;
+        }
         let Ok(Page::Fresh { value: issues, .. }) =
             self.github.issues_with_label(&repo, QUEUED, None)
         else {

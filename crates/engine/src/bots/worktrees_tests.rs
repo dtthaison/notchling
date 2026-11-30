@@ -1,6 +1,27 @@
 use super::*;
 use crate::bots::{BotStore, ItemEvent, Run, State, WorkItem};
-use crate::control::RealLauncher;
+use crate::control::{Command, LaunchError, PtyScript, RealLauncher};
+
+struct InterceptGit<F> {
+    real: Arc<dyn Launcher>,
+    intercept: F,
+}
+
+impl<F> Launcher for InterceptGit<F>
+where
+    F: Fn(&Command) -> Option<LaunchOutput> + Send + Sync,
+{
+    fn run(&self, command: &Command, timeout: Duration) -> Result<LaunchOutput, LaunchError> {
+        match (self.intercept)(command) {
+            Some(output) => Ok(output),
+            None => self.real.run(command, timeout),
+        }
+    }
+
+    fn run_pty(&self, script: &PtyScript) -> Result<bool, LaunchError> {
+        self.real.run_pty(script)
+    }
+}
 
 struct Fixture {
     root: PathBuf,
@@ -94,6 +115,65 @@ fn worktrees_fetch_main_and_keep_the_original_base_on_retry() {
     let old = f.prepare("w-3", Some(&first)).unwrap();
     assert_eq!(fs::read_to_string(old.root.join("file")).unwrap(), "one\n");
     assert_eq!(fs::read_to_string(f.source.join("file")).unwrap(), "two\n");
+}
+
+#[test]
+fn worktrees_serialize_fetches_only_for_the_same_clone_path() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Mutex};
+
+    let mut f = Fixture::new();
+    let head = f.commit("one\n");
+    let (entered, fetches) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    let blocked = Mutex::new(blocked);
+    let first = AtomicBool::new(true);
+    let deadline = Duration::from_secs(10);
+    f.trees.launcher = Arc::new(InterceptGit {
+        real: f.trees.launcher.clone(),
+        intercept: move |command: &Command| {
+            if command
+                .argv
+                .iter()
+                .any(|arg| arg == "--no-write-fetch-head")
+            {
+                let clone = &command
+                    .argv
+                    .windows(2)
+                    .find(|args| args[0] == "-C")
+                    .unwrap()[1];
+                let pause =
+                    clone.ends_with("owner-repo.git") && first.swap(false, Ordering::SeqCst);
+                entered.send(clone.clone()).unwrap();
+                if pause {
+                    blocked.lock().unwrap().recv_timeout(deadline).unwrap();
+                }
+            }
+            None
+        },
+    });
+    std::thread::scope(|threads| {
+        let first = threads.spawn(|| f.prepare("w-1", None));
+        let shared = fetches.recv_timeout(deadline).unwrap();
+        assert!(shared.ends_with("owner-repo.git"));
+        let second = threads.spawn(|| {
+            let repo = Repo::parse("OWNER/REPO").unwrap();
+            f.trees.prepare("personal", &repo, "w-2", None, |_| true)
+        });
+        let other = threads.spawn(|| {
+            let repo = Repo::parse("owner/other").unwrap();
+            f.trees.prepare("personal", &repo, "w-3", None, |_| true)
+        });
+        let next = fetches.recv_timeout(deadline);
+        let overlapping = fetches.recv_timeout(Duration::from_millis(500));
+        release.send(()).unwrap();
+        assert!(next.unwrap().ends_with("owner-other.git"));
+        assert_eq!(overlapping, Err(mpsc::RecvTimeoutError::Timeout));
+        assert_eq!(fetches.recv_timeout(deadline).unwrap(), shared);
+        for result in [first.join(), second.join(), other.join()] {
+            assert_eq!(result.unwrap().unwrap().base, head);
+        }
+    });
 }
 
 #[test]
@@ -354,6 +434,55 @@ mod commits {
         assert!(again.commits.is_empty());
         assert_eq!(again.head, done.head);
         assert_eq!(log(&tree, "%H").len(), 2);
+    }
+
+    #[test]
+    fn commit_split_rolls_back_head_and_index_on_commit_or_clean_check_failure() {
+        for fail_at in ["second commit", "status error", "dirty status"] {
+            let mut f = Fixture::new();
+            let tree = start(&f);
+            let fix = tree.root.join("src/lib.rs");
+            let test = tree.root.join("src/lib_tests.rs");
+            let late = tree.root.join("src/late.rs");
+            fs::write(&fix, "pub fn a() { 1; }\n").unwrap();
+            fs::write(&test, "#[test]\nfn t() {}\n").unwrap();
+            let real = f.trees.launcher.clone();
+            let late_path = late.clone();
+            f.trees.launcher = Arc::new(InterceptGit {
+                real: real.clone(),
+                intercept: move |command: &Command| {
+                    let status = command.argv.iter().any(|arg| arg == "--porcelain=v1");
+                    let second = command
+                        .argv
+                        .windows(2)
+                        .any(|args| args[0] == "-m" && args[1].starts_with("Fix #7:"));
+                    match fail_at {
+                        "second commit" if second => Some(LaunchOutput::failed(1, "")),
+                        "status error" if status => Some(LaunchOutput::failed(1, "")),
+                        "dirty status" if status => {
+                            fs::write(&late_path, "late edit\n").unwrap();
+                            None
+                        }
+                        _ => None,
+                    }
+                },
+            });
+
+            assert_eq!(
+                commit(&f, &tree, &zones()),
+                Err(CommitError::Git),
+                "{fail_at}"
+            );
+            untouched(&tree);
+            assert_eq!(fs::read_to_string(&fix).unwrap(), "pub fn a() { 1; }\n");
+            assert_eq!(fs::read_to_string(&test).unwrap(), "#[test]\nfn t() {}\n");
+            if fail_at == "dirty status" {
+                assert_eq!(fs::read_to_string(&late).unwrap(), "late edit\n");
+                fs::remove_file(late).unwrap();
+            }
+            f.trees.launcher = real;
+            assert_eq!(commit(&f, &tree, &zones()).unwrap().commits.len(), 2);
+        }
     }
 
     #[cfg(unix)]
