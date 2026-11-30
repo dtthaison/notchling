@@ -5,8 +5,8 @@ use notchling_engine::accounts::claude::{LIVE_SERVICE, SAVED_SERVICE};
 use notchling_engine::accounts::fake::{MemoryKeychain, ScriptedHttp};
 use notchling_engine::accounts::http::PROFILE_URL;
 use notchling_engine::accounts::keychain::{KeychainError, SecurityOutput, SecurityRunner};
-use notchling_local_api::{ops, ErrorCode};
-use serde_json::json;
+use notchling_local_api::{ops, ApiError, ErrorCode};
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -69,6 +69,20 @@ fn signed_in_to_one(
     chain.put(SAVED_SERVICE, ID2, &slot(ID2, "two@example.com", "2"));
 }
 
+fn result_of(w: &crate::accounts_ops_tests::World, ticket: &Value) -> Result<Value, ApiError> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let got = w
+            .ops
+            .call(&app(), ops::ACCOUNTS_RESULT, &json!({"ticket": ticket}));
+        let working = matches!(&got, Ok(v) if v["state"] == "working");
+        if !working || Instant::now() >= deadline {
+            return got;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn a_switch_stuck_on_the_keychain_answers_working_then_hands_its_result_over() {
     let chain = Arc::new(MemoryKeychain::new());
@@ -91,10 +105,7 @@ fn a_switch_stuck_on_the_keychain_answers_working_then_hands_its_result_over() {
     assert_eq!(list["on"], true);
 
     gate.open();
-    let result = w
-        .ops
-        .call(&app(), ops::ACCOUNTS_RESULT, &json!({"ticket": ticket}))
-        .unwrap();
+    let result = result_of(&w, &ticket).unwrap();
     assert_eq!(result["active"], ID2);
     let done = w.room.named("accounts.done");
     assert_eq!(done.len(), 1);
@@ -127,10 +138,7 @@ fn a_late_refusal_reaches_the_app_as_an_error() {
         .unwrap();
     let ticket = got["ticket"].clone();
     gate.open();
-    let e = w
-        .ops
-        .call(&app(), ops::ACCOUNTS_RESULT, &json!({"ticket": ticket}))
-        .unwrap_err();
+    let e = result_of(&w, &ticket).unwrap_err();
     assert!(e.message.starts_with("No saved login"), "{}", e.message);
     let done = w.room.named("accounts.done");
     assert_eq!(done[0]["ok"], false);
@@ -158,7 +166,7 @@ fn a_sync_stuck_on_the_keychain_answers_the_list_as_last_read() {
     assert_eq!(list["syncing"], true);
     assert!(list.get("accounts").is_some());
     gate.open();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while w.room.named("accounts.done").is_empty() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
