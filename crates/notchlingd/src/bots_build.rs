@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const BUG_RECIPE: &str = "build_bug";
 pub const FEATURE_RECIPE: &str = "build_feature";
 pub const DOCS_RECIPE: &str = "build_docs";
-pub const PROOF_KIND: &str = "proof";
+pub use crate::bots_build_reads::{recipe_fits, PROOF_KIND};
 pub const RESUME_KIND: &str = "resume";
 const PROOF_MIME: &str = "application/json";
 
@@ -35,21 +35,6 @@ impl Flavor {
             Flavor::Feature => FEATURE_RECIPE,
             Flavor::Docs => DOCS_RECIPE,
         }
-    }
-}
-
-pub fn recipe_fits(recipe: &str, spec: Option<&str>) -> bool {
-    let Some(view) = spec.and_then(SpecView::parse) else {
-        return true;
-    };
-    if view.size != "S" {
-        return false;
-    }
-    match recipe {
-        BUG_RECIPE => view.kind == "bug",
-        DOCS_RECIPE => view.kind == "docs",
-        FEATURE_RECIPE => !matches!(view.kind.as_str(), "bug" | "docs"),
-        _ => true,
     }
 }
 

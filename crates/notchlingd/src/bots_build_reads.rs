@@ -1,9 +1,12 @@
-use crate::bots_build::PROOF_KIND;
+pub const PROOF_KIND: &str = "proof";
+
+use crate::bots_build_gates::SpecView;
 use crate::bots_ops::{bad, store_error, BotsOps};
 use notchling_engine::bots::machine::{Ask, State};
 use notchling_engine::bots::outputs::OutputQuery;
 use notchling_engine::bots::progress::progress_of;
 use notchling_engine::bots::proof::{ProofV1, PullRequest};
+use notchling_engine::bots::templates;
 use notchling_engine::bots::WorkItem;
 use notchling_local_api::{ApiError, Caller};
 use serde_json::Value;
@@ -61,5 +64,20 @@ impl BotsOps {
         let checks = proof.map(|p| p.checks).unwrap_or_default();
         let progress = progress_of(item, &build, pr, &checks);
         Ok(serde_json::to_value(progress).ok())
+    }
+}
+
+pub fn recipe_fits(recipe: &str, spec: Option<&str>) -> bool {
+    let Some(view) = spec.and_then(SpecView::parse) else {
+        return true;
+    };
+    if view.size != "S" {
+        return false;
+    }
+    match recipe {
+        templates::BUILD_BUG_RECIPE => view.kind == "bug",
+        templates::BUILD_DOCS_RECIPE => view.kind == "docs",
+        templates::BUILD_FEATURE_RECIPE => !matches!(view.kind.as_str(), "bug" | "docs"),
+        _ => true,
     }
 }
