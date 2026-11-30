@@ -1,10 +1,9 @@
-#![cfg(unix)]
-
 use notchling_engine::bots::publish::{Failure, Head, Push};
 use notchling_engine::bots::publish_text::{valid_base, valid_branch, valid_sha, word};
 use notchling_engine::github::{write::Token, Repo};
 use std::fs;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -133,7 +132,6 @@ impl Scratch {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .process_group(0)
             .current_dir(self.space.path())
             .arg("--git-dir")
             .arg(&self.git)
@@ -165,6 +163,8 @@ impl Scratch {
                     format!("Authorization: Basic {}", token.basic().as_str()),
                 );
         }
+        #[cfg(unix)]
+        cmd.process_group(0);
         cmd.args(args);
         cmd
     }
@@ -483,6 +483,6 @@ fn kill(child: &mut std::process::Child) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "bots_publish_git_tests.rs"]
 mod tests;
