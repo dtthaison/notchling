@@ -54,6 +54,30 @@ fn usage_is_checked_before_any_connection() {
 }
 
 #[test]
+fn raw_limits_is_a_claude_flag_and_prints_one_line_per_key() {
+    assert!(checked("limits", &["--raw"]).is_err());
+    assert!(checked("limits", &["--raw", "--tool", "codex"]).is_err());
+    assert_eq!(
+        checked("limits", &["--raw", "--tool", "claude"]).unwrap(),
+        json!({"tool": "claude", "raw": true})
+    );
+
+    let mut out = Vec::new();
+    write_raw_rows(
+        &[
+            json!({"key": "seven_day_fable", "percent": 67.0, "resetsAt": null}),
+            json!({"key": "limits[0]", "kind": "model_week", "model": "Fable", "percent": 67.0}),
+        ],
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\"seven_day_fable\"\t67.0\tnull\n\"limits[0]\"\t\"model_week\"\t\"Fable\"\t67.0\n"
+    );
+}
+
+#[test]
 fn awake_on_forwards_the_socket_and_json_and_a_socket_named_on_is_not_the_word() {
     let args = words(&["--socket", "on", "off", "--json"]);
     let parsed = parse("awake", &args).unwrap();

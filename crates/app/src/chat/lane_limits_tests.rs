@@ -1,6 +1,6 @@
 use super::*;
 use crate::accounts::wire::{ClaudeAccount, ClaudeList, ClaudeUsage, Lane, LimitProvider, Window};
-use crate::chat::limit_ring::arc;
+use crate::chat::limit_ring::{arc, Pool};
 use notchling_engine::limits::report::{Bar, Group};
 
 fn bar(label: &str, kind: BarKind, percent: f64) -> Bar {
@@ -76,7 +76,7 @@ fn a_lane_with_a_report_rings_its_own_five_hour_limit() {
     assert_eq!(l.limits[0].kind, Kind::Session);
     assert_eq!(l.limits[0].percent, 42.0);
     assert_eq!(l.limits[1].kind, Kind::Week);
-    let arc = arc(&l.limits).unwrap();
+    let arc = arc(&[Pool::unnamed(l.limits)], l.fetched, 1_800_000_000.0).unwrap();
     assert!((arc.fraction - 0.42).abs() < 1e-6);
 }
 
@@ -149,13 +149,19 @@ fn the_in_use_ring_never_takes_numbers_the_watcher_read_for_another_account() {
 }
 
 #[test]
-fn the_in_use_ring_takes_the_watchers_numbers_for_the_account_in_use() {
+fn the_in_use_ring_falls_back_to_the_watchers_numbers_without_a_report() {
     let mut s = snapshot();
     s.limits.providers = vec![watched(Some("main"), 64.0)];
+    s.claude_usage.reports.remove("main");
     let l = active_limits(&s).unwrap();
     assert_eq!(l.limits[0].percent, 64.0);
     assert_eq!(l.limits[1].kind, Kind::Week);
     assert_eq!(l.plan.as_deref(), Some("Max"));
+    assert_eq!(
+        l.fetched,
+        Some(1_800_000_001.0),
+        "an old watcher reading can fade"
+    );
 }
 
 #[test]
@@ -173,6 +179,7 @@ fn the_in_use_ring_is_empty_with_no_account_in_use_or_nothing_read() {
 #[test]
 fn a_models_weekly_bar_in_a_report_is_its_own_row_not_a_second_all_models_one() {
     let mut s = snapshot();
+    s.limits.providers = vec![watched(Some("main"), 7.0)];
     s.claude_usage.reports.insert(
         "main".into(),
         UsageReport {
@@ -189,6 +196,10 @@ fn a_models_weekly_bar_in_a_report_is_its_own_row_not_a_second_all_models_one() 
     );
     let l = active_limits(&s).unwrap();
     let kinds: Vec<_> = l.limits.iter().map(|l| l.kind).collect();
-    assert_eq!(kinds, [Kind::Session, Kind::Week, Kind::Other]);
+    assert_eq!(kinds, [Kind::Session, Kind::Week, Kind::ModelWeek]);
     assert_eq!(l.limits[2].name, "Fable");
+    assert_eq!(l.fetched, Some(1_800_000_000.0));
+    let a = arc(&[Pool::unnamed(l.limits)], l.fetched, 1_800_000_000.0).unwrap();
+    assert_eq!(a.kind, Kind::ModelWeek);
+    assert!((a.fraction - 0.67).abs() < 1e-6);
 }

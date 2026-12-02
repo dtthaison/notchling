@@ -29,6 +29,7 @@ pub struct Observed {
     pub windows: Vec<(String, f64, Option<f64>)>,
     pub last_switch: Option<f64>,
     pub checked: Option<f64>,
+    pub usage: Option<AccountUsage>,
 }
 
 enum Outcome {
@@ -155,6 +156,7 @@ impl ClaudeWatcher {
                 .collect(),
             last_switch: self.last_switch,
             checked: Some(now),
+            usage: usage.clone(),
         };
         let skip90 = mode == LimitMode::NotifyAndSwitch && switch_at <= 90;
         let fired = announcement(&mut self.marks, &active.id, &windows, skip90)

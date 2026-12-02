@@ -9,6 +9,7 @@ use notchling_engine::accounts::http::PROFILE_URL;
 use notchling_engine::accounts::keychain::Keys;
 use notchling_engine::lanes::LaneStore;
 use notchling_engine::limits::mode::{LimitMode, CLAUDE};
+use notchling_engine::limits::usage::{parse_usage, AccountUsage};
 use notchling_engine::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, ProviderAccount,
     ProviderRegistry, ProviderState,
@@ -136,12 +137,25 @@ fn rig_with(tag: &str, registry: ProviderRegistry) -> Rig {
 }
 
 fn rig_seen(tag: &str, registry: ProviderRegistry, claude_at: Option<f64>) -> Rig {
+    rig_usage(
+        tag,
+        registry,
+        claude_at.map(|percent| {
+            parse_usage(
+                &json!({"five_hour": {"utilization": percent}, "seven_day": {"utilization": 5.0}}),
+                NOW,
+            )
+        }),
+    )
+}
+
+fn rig_usage(tag: &str, registry: ProviderRegistry, usage: Option<AccountUsage>) -> Rig {
     let (limits_tmp, flag, room, limits) = limits_rig();
-    if let Some(percent) = claude_at {
+    if let Some(usage) = usage {
         let mut claude = Claude::default();
         claude.active = Some("a1a1:0101");
+        claude.active_usage = Some(usage);
         let claude = Arc::new(claude);
-        *claude.me.lock().unwrap() = percent;
         limits
             .config()
             .set_mode(&CLAUDE, LimitMode::Notify)
@@ -607,6 +621,67 @@ fn claude_uses_the_reading_of_the_active_account_only() {
         "the old account's windows: {tool}"
     );
     assert_eq!(tool["pools"], json!([]), "{tool}");
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_reports_the_worst_window_and_only_shows_raw_keys_when_asked() {
+    let usage = parse_usage(
+        &json!({
+            "five_hour": {"utilization": 80.0},
+            "seven_day": {"utilization": 91.0},
+            "seven_day_fable": {"utilization": 97.0, "resets_at": "2027-02-01T00:00:00Z", "token": "ignored"},
+            "seven_day_opus": null,
+            "limits": [{"kind": "model_week", "percent": 67.0, "scope": {"model": {"display_name": "Sonnet"}}, "token": "ignored"}],
+            "token": "ignored"
+        }),
+        NOW,
+    );
+    let resets_at = usage
+        .models
+        .iter()
+        .find(|m| m.name == "Fable")
+        .unwrap()
+        .window
+        .resets_at
+        .unwrap();
+    let rig = rig_usage("claude-raw", ProviderRegistry::new(), Some(usage));
+    plant_claude(&rig);
+    let tool = claude_limits(&rig);
+    assert_eq!(tool["usable"], true);
+    assert_eq!(
+        tool["pools"][0]["worst"],
+        json!({"label": "Fable", "percent": 97.0, "resetsAt": resets_at})
+    );
+    assert!(tool.get("raw").is_none());
+
+    let args = json!({"tool": "claude", "raw": true});
+    let _bound = bind_identity(Some(who(true, "s1", Some(&rig.work))));
+    let reply = read(&rig, ops::LIMITS_SUMMARY, args.clone());
+    assert_eq!(
+        reply["tool"]["raw"],
+        json!([
+            {"key": "five_hour", "percent": 80.0, "resetsAt": null},
+            {"key": "seven_day", "percent": 91.0, "resetsAt": null},
+            {"key": "seven_day_fable", "percent": 97.0, "resetsAt": resets_at},
+            {"key": "seven_day_opus", "percent": null, "resetsAt": null},
+            {"key": "limits[0]", "kind": "model_week", "model": "Sonnet", "percent": 67.0}
+        ])
+    );
+    assert_eq!(reply["tool"]["raw"], reply["tools"]["claude"]["raw"]);
+    assert!(!reply.to_string().contains("\"token\""));
+    let _other = bind_identity(Some(who(true, "s2", Some(PERSONAL_ID))));
+    let reply = read(&rig, ops::LIMITS_SUMMARY, args);
+    assert_eq!(reply["tool"]["reason"], "other_organization");
+    assert!(reply["tool"].get("raw").is_none());
+}
+
+#[test]
+fn a_pool_without_windows_has_no_worst_field() {
+    let ready = quota::readiness_of_windows(Some(NOW), true, vec![], NOW);
+    let reply = ready_value(&ready);
+    assert_eq!(reply["pools"][0]["windows"], json!([]));
+    assert!(reply["pools"][0].get("worst").is_none());
 }
 
 #[cfg(unix)]

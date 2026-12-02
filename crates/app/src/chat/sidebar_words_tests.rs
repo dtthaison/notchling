@@ -3,7 +3,7 @@ use notchling_engine::sessions::AgentGroup;
 use notchling_locale as t;
 
 use super::data::Tool;
-use super::limit_ring::{antigravity_limits, card, reset_clock, reset_label, Kind, Limit};
+use super::limit_ring::{antigravity_limits, card, reset_clock, reset_label, Kind, Limit, Pool};
 use super::sidebar::sections;
 use super::sidebar::tests::session;
 use crate::accounts::limits::Zone;
@@ -36,13 +36,13 @@ fn section_titles_are_messages() {
 
 #[test]
 fn the_limit_card_is_made_of_messages() {
-    let limits = [
+    let pools = [Pool::unnamed(vec![
         limit("5-hour", Kind::Session, Some(NOW + 3_600.0)),
         limit("weekly", Kind::Week, None),
         limit("Sonnet", Kind::Other, None),
         limit("Opus weekly", Kind::Other, None),
-    ];
-    let c = card(&limits, Some("Team"), NOW, Zone::UTC).unwrap();
+    ])];
+    let c = card(&pools, Some("Team"), None, NOW, Zone::UTC).unwrap();
     assert_eq!(c.title, t::chat::limits_title_plan("Team"));
     assert_eq!(c.title, "Your usage limits · Team");
     let labels: Vec<&str> = c.rows.iter().map(|r| r.label.as_str()).collect();
@@ -64,7 +64,7 @@ fn the_limit_card_is_made_of_messages() {
             "Opus weekly"
         ]
     );
-    let plain = card(&limits, None, NOW, Zone::UTC).unwrap();
+    let plain = card(&pools, None, None, NOW, Zone::UTC).unwrap();
     assert_eq!(plain.title, t::chat::limits_title());
     assert_eq!(plain.title, "Your usage limits");
 }
@@ -137,9 +137,12 @@ fn another_providers_windows_are_named_by_message() {
         }],
         fetched: NOW,
     };
-    let names: Vec<String> = antigravity_limits(&report, Some("gemini-3-pro"))
+    let pools = antigravity_limits(&report, Some("gemini-3-pro"));
+    let names: Vec<String> = card(&pools, None, Some(report.fetched), NOW, Zone::UTC)
+        .unwrap()
+        .rows
         .into_iter()
-        .map(|l| l.name)
+        .map(|r| r.label)
         .collect();
     assert_eq!(
         names,

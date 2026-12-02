@@ -65,6 +65,7 @@ fn parse(name: &str, args: &[String]) -> Result<Parsed, String> {
                 _ => return Err(format!("{flag} needs a value")),
             },
             "--latest" | "--workers" if name == "versions" => out.flags.push((arg.clone(), None)),
+            "--raw" if name == "limits" => out.flags.push((arg.clone(), None)),
             other if other.starts_with("--") => {
                 return Err(format!("unknown argument for {name}: {other}"))
             }
@@ -167,6 +168,12 @@ fn check(name: &str, p: &Parsed) -> Result<Value, Failure> {
                     return Err(Failure::usage("--pool needs --tool"));
                 }
                 query["pool"] = json!(pool);
+            }
+            if has(p, "--raw") {
+                if query["tool"] != "claude" {
+                    return Err(Failure::usage("notchling limits --tool claude --raw"));
+                }
+                query["raw"] = json!(true);
             }
             Ok(query)
         }
@@ -348,18 +355,47 @@ fn limits(query: Value, json: bool, ask: &mut Ask<'_>) -> i32 {
         .with_op(ops::LIMITS_SUMMARY)
         .report_with(json, &reply);
     }
-    let verdict = if query.get("pool").is_some() {
-        reply["pool"].clone()
+    let mut verdict = if query.get("pool").is_some() {
+        let mut pool = reply["pool"].clone();
+        if let Some(raw) = reply["tool"].get("raw") {
+            pool["raw"] = raw.clone();
+        }
+        pool
     } else {
         reply["tool"].clone()
     };
-    if verdict["usable"] == json!(true) {
+    let raw = if json {
+        None
+    } else {
+        verdict.as_object_mut().and_then(|v| v.remove("raw"))
+    };
+    let exit = if verdict["usable"] == json!(true) {
         show(&verdict);
-        return contract::OK;
+        contract::OK
+    } else {
+        not_usable(&query, &verdict)
+            .with_op(ops::LIMITS_SUMMARY)
+            .report_with(json, &verdict)
+    };
+    if let Some(rows) = raw.as_ref().and_then(Value::as_array) {
+        let _ = write_raw_rows(rows, &mut std::io::stdout().lock());
     }
-    not_usable(&query, &verdict)
-        .with_op(ops::LIMITS_SUMMARY)
-        .report_with(json, &verdict)
+    exit
+}
+
+fn write_raw_rows(rows: &[Value], out: &mut impl Write) -> std::io::Result<()> {
+    for row in rows {
+        if let Some(resets) = row.get("resetsAt") {
+            writeln!(out, "{}\t{}\t{resets}", row["key"], row["percent"])?;
+        } else {
+            writeln!(
+                out,
+                "{}\t{}\t{}\t{}",
+                row["key"], row["kind"], row["model"], row["percent"]
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn names_of(verdict: &Value, key: &str) -> String {

@@ -7,6 +7,27 @@ pub const FULL_AT: f64 = 95.0;
 pub const MAX_AGE_SECS: f64 = 3.0 * 3600.0;
 const FILE_PREFIX: &str = "delegate-quota-";
 
+pub fn worst_window<T>(
+    windows: impl IntoIterator<Item = T>,
+    percent: impl Fn(&T) -> f64,
+) -> Option<T> {
+    let rank = |window: &T| {
+        let value = percent(window);
+        if value.is_nan() {
+            f64::NEG_INFINITY
+        } else {
+            value
+        }
+    };
+    windows.into_iter().reduce(|worst, next| {
+        if rank(&next) > rank(&worst) {
+            next
+        } else {
+            worst
+        }
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct Source {
     pub dir: PathBuf,

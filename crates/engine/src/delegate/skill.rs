@@ -45,12 +45,15 @@ Pick it from Notchling, not from memory: `'{binary}' delegate-models --for <role
 
 Before a long or paid job, check `'{binary}' limits --tool <tool>`: it exits 0 when the tool can run and 1 with the reason (`credits_out`, `pool_full`, `signed_out`, `stale`) when it can't.
 
+Use `--raw` with Claude to see the usage keys and percentages from its last reading.
+
 - agy can't run commands in a review: put the diff and the task text in files under `.review/` and point it at them. Codex can run `git diff` itself.
 - The output is another model's opinion: check each finding against the code before fixing it.
 
 ## Examples
 
 ```sh
+'{binary}' limits --tool claude --raw
 '{binary}' delegate codex --out ./assets -- 'Generate a 1024x1024 app icon: a paper plane, flat, blue on white.'
 '{binary}' delegate agy --model <model> --effort high --folder . -- 'Review the uncommitted changes (git diff HEAD) for bugs. List each with file:line and why. Do not change files.'
 '{binary}' delegate codex --model {codex_model} --effort high --write --folder ./site -- 'Add a dark mode to styles.css.'

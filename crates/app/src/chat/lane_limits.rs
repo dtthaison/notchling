@@ -9,6 +9,7 @@ const ALL_MODELS: &str = "Week";
 pub struct LaneLimits {
     pub limits: Vec<Limit>,
     pub plan: Option<String>,
+    pub fetched: Option<f64>,
 }
 
 fn lane_account<'a>(s: &'a Snapshot, config_dir: &str) -> Option<(&'a str, Option<&'a str>)> {
@@ -31,49 +32,50 @@ fn lane_account<'a>(s: &'a Snapshot, config_dir: &str) -> Option<(&'a str, Optio
 fn report_limits(report: &UsageReport) -> Vec<Limit> {
     report
         .bars()
-        .map(|b| Limit {
-            name: b.label.clone(),
-            kind: match b.kind {
-                BarKind::Session => Kind::Session,
-                BarKind::Week if b.label == ALL_MODELS => Kind::Week,
-                BarKind::Week | BarKind::Other => Kind::Other,
-            },
-            percent: b.percent,
-            resets_at: b.resets_at,
+        .map(|b| {
+            let mut limit = Limit::from(b);
+            if b.kind == BarKind::Week && b.label != ALL_MODELS {
+                limit.kind = Kind::ModelWeek;
+            }
+            limit
         })
         .collect()
 }
 
 pub fn limits_for(s: &Snapshot, config_dir: &str) -> Option<LaneLimits> {
     let (id, plan) = lane_account(s, config_dir)?;
-    let limits = report_limits(s.claude_usage.reports.get(id)?);
+    let report = s.claude_usage.reports.get(id)?;
+    let limits = report_limits(report);
     (!limits.is_empty()).then(|| LaneLimits {
         limits,
         plan: plan.map(str::to_owned),
+        fetched: Some(report.fetched),
     })
 }
 
 pub fn active_limits(s: &Snapshot) -> Option<LaneLimits> {
     let id = s.claude.active.as_deref()?;
-    let watched = s
-        .limits
-        .claude_for(Some(id))
-        .map(|p| claude_limits(&p.windows))
-        .filter(|l| !l.is_empty());
-    let limits = watched.or_else(|| {
-        s.claude_usage
-            .reports
-            .get(id)
-            .map(report_limits)
-            .filter(|l| !l.is_empty())
-    })?;
+    let (limits, fetched) =
+        if let Some(report) = s.claude_usage.reports.get(id).filter(|r| !r.is_empty()) {
+            (report_limits(report), Some(report.fetched))
+        } else {
+            let watched = s
+                .limits
+                .claude_for(Some(id))
+                .filter(|p| !p.windows.is_empty())?;
+            (claude_limits(&watched.windows), watched.checked)
+        };
     let plan = s
         .claude
         .accounts
         .iter()
         .find(|a| a.id == id)
         .and_then(|a| a.plan.clone());
-    Some(LaneLimits { limits, plan })
+    Some(LaneLimits {
+        limits,
+        plan,
+        fetched,
+    })
 }
 
 #[cfg(test)]

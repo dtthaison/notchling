@@ -1,4 +1,5 @@
-use notchling_engine::limits::report::{BarKind, UsageReport};
+use notchling_engine::delegate::quota::{worst_window, MAX_AGE_SECS};
+use notchling_engine::limits::report::{Bar, BarKind, UsageReport};
 use notchling_engine::pages::clock::civil_at;
 use notchling_kit::Ink;
 use notchling_locale as t;
@@ -7,10 +8,11 @@ use super::markers;
 use crate::accounts::limits::{Fill, Zone};
 use crate::accounts::wire::Window;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Session,
     Week,
+    ModelWeek,
     Other,
 }
 
@@ -20,6 +22,32 @@ pub struct Limit {
     pub kind: Kind,
     pub percent: f64,
     pub resets_at: Option<f64>,
+}
+
+impl From<&Bar> for Limit {
+    fn from(bar: &Bar) -> Self {
+        Self {
+            name: bar.label.clone(),
+            kind: match bar.kind {
+                BarKind::Session => Kind::Session,
+                BarKind::Week => Kind::Week,
+                BarKind::Other => Kind::Other,
+            },
+            percent: bar.percent,
+            resets_at: bar.resets_at,
+        }
+    }
+}
+
+pub struct Pool {
+    pub name: Option<String>,
+    pub limits: Vec<Limit>,
+}
+
+impl Pool {
+    pub fn unnamed(limits: Vec<Limit>) -> Self {
+        Self { name: None, limits }
+    }
 }
 
 pub fn claude_limits(windows: &[Window]) -> Vec<Limit> {
@@ -50,25 +78,11 @@ pub fn codex_limits(report: &UsageReport) -> Vec<Limit> {
         .iter()
         .find(|g| g.name.as_deref() == Some(markers::CODEX_GROUP))
         .or_else(|| report.groups.first())
-        .map(|g| {
-            g.bars
-                .iter()
-                .map(|b| Limit {
-                    name: b.label.clone(),
-                    kind: match b.kind {
-                        BarKind::Session => Kind::Session,
-                        BarKind::Week => Kind::Week,
-                        BarKind::Other => Kind::Other,
-                    },
-                    percent: b.percent,
-                    resets_at: b.resets_at,
-                })
-                .collect()
-        })
+        .map(|g| g.bars.iter().map(Limit::from).collect())
         .unwrap_or_default()
 }
 
-pub fn antigravity_limits(report: &UsageReport, model: Option<&str>) -> Vec<Limit> {
+pub fn antigravity_limits(report: &UsageReport, model: Option<&str>) -> Vec<Pool> {
     let model = model.unwrap_or("").to_ascii_lowercase();
     let starts = report
         .groups
@@ -97,50 +111,36 @@ pub fn antigravity_limits(report: &UsageReport, model: Option<&str>) -> Vec<Limi
     }
     order
         .into_iter()
-        .flat_map(|i| {
+        .map(|i| {
             let group = &report.groups[i];
-            let name = group.name.clone().unwrap_or_default();
-            let mut bars: Vec<_> = group.bars.iter().collect();
-            bars.sort_by_key(|b| b.kind != BarKind::Session);
-            bars.into_iter()
-                .map(|b| {
-                    let window = match b.kind {
-                        BarKind::Session => t::chat::limit_five_hour().to_owned(),
-                        BarKind::Week => t::chat::limit_weekly_short().to_owned(),
-                        BarKind::Other => b.label.clone(),
-                    };
-                    Limit {
-                        name: t::chat::limit_window(&name, &window),
-                        kind: Kind::Other,
-                        percent: b.percent,
-                        resets_at: b.resets_at,
-                    }
-                })
-                .collect::<Vec<_>>()
+            Pool {
+                name: group.name.clone(),
+                limits: group.bars.iter().map(Limit::from).collect(),
+            }
         })
         .collect()
-}
-
-pub fn arc_of(limit: &Limit) -> Arc {
-    let percent = clamp(limit.percent);
-    Arc {
-        fraction: (percent / 100.0) as f32,
-        fill: Fill::of(percent),
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arc {
     pub fraction: f32,
     pub fill: Fill,
+    pub kind: Kind,
+    pub stale: bool,
 }
 
-pub fn arc(limits: &[Limit]) -> Option<Arc> {
-    let session = limits.iter().find(|l| l.kind == Kind::Session)?;
-    let percent = clamp(session.percent);
+fn stale_age(fetched: Option<f64>, now: f64) -> Option<f64> {
+    fetched.map(|at| now - at).filter(|age| *age > MAX_AGE_SECS)
+}
+
+pub fn arc(pools: &[Pool], fetched: Option<f64>, now: f64) -> Option<Arc> {
+    let worst = worst_window(&pools.first()?.limits, |l| l.percent)?;
+    let percent = clamp(worst.percent);
     Some(Arc {
         fraction: (percent / 100.0) as f32,
         fill: Fill::of(percent),
+        kind: worst.kind,
+        stale: stale_age(fetched, now).is_some(),
     })
 }
 
@@ -172,14 +172,23 @@ pub struct Row {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub title: String,
+    pub updated: Option<String>,
     pub rows: Vec<Row>,
 }
 
-fn row_label(limit: &Limit) -> String {
+fn row_label(limit: &Limit, pool: Option<&str>) -> String {
+    if let Some(pool) = pool {
+        let window = match limit.kind {
+            Kind::Session => t::chat::limit_five_hour(),
+            Kind::Week | Kind::ModelWeek => t::chat::limit_weekly_short(),
+            Kind::Other => &limit.name,
+        };
+        return t::chat::limit_window(pool, window);
+    }
     match limit.kind {
         Kind::Session => t::chat::limit_five_hour().to_owned(),
         Kind::Week => t::chat::limit_weekly().to_owned(),
-        Kind::Other => {
+        Kind::ModelWeek | Kind::Other => {
             let lower = limit.name.to_ascii_lowercase();
             if lower.contains("limit") || lower.contains("week") {
                 limit.name.clone()
@@ -190,32 +199,44 @@ fn row_label(limit: &Limit) -> String {
     }
 }
 
-pub fn card(limits: &[Limit], plan: Option<&str>, now: f64, zone: Zone) -> Option<Card> {
-    if limits.is_empty() {
-        return None;
-    }
-    let mut ordered: Vec<&Limit> = Vec::with_capacity(limits.len());
-    for kind in [Kind::Session, Kind::Week, Kind::Other] {
-        ordered.extend(limits.iter().filter(|l| l.kind == kind));
-    }
-    let rows = ordered
-        .into_iter()
-        .map(|l| {
-            let percent = clamp(l.percent);
-            Row {
-                label: row_label(l),
-                resets: l.resets_at.map(|at| reset_label(at, now, zone)),
-                percent_text: format!("{}%", percent.round() as i64),
-                fraction: (percent / 100.0) as f32,
-                fill: Fill::of(percent),
-            }
+pub fn card(
+    pools: &[Pool],
+    plan: Option<&str>,
+    fetched: Option<f64>,
+    now: f64,
+    zone: Zone,
+) -> Option<Card> {
+    let rows: Vec<_> = pools
+        .iter()
+        .flat_map(|pool| {
+            let mut ordered: Vec<_> = pool.limits.iter().collect();
+            ordered.sort_by_key(|l| l.kind);
+            ordered.into_iter().map(move |l| {
+                let percent = clamp(l.percent);
+                Row {
+                    label: row_label(l, pool.name.as_deref()),
+                    resets: l.resets_at.map(|at| reset_label(at, now, zone)),
+                    percent_text: format!("{}%", percent.round() as i64),
+                    fraction: (percent / 100.0) as f32,
+                    fill: Fill::of(percent),
+                }
+            })
         })
         .collect();
+    if rows.is_empty() {
+        return None;
+    }
     let title = match plan.map(str::trim).filter(|p| !p.is_empty()) {
         Some(plan) => t::chat::limits_title_plan(plan),
         None => t::chat::limits_title().to_owned(),
     };
-    Some(Card { title, rows })
+    let updated =
+        stale_age(fetched, now).map(|age| t::chat::limit_updated_hours((age / 3600.0) as i64));
+    Some(Card {
+        title,
+        updated,
+        rows,
+    })
 }
 
 const WEEKDAYS: [t::Text; 7] = [
@@ -344,18 +365,41 @@ mod tests {
     }
 
     #[test]
-    fn the_arc_is_the_five_hour_limit_and_hides_without_one() {
-        let limits = vec![
-            limit("weekly", Kind::Week, 78.0, None),
-            limit("5-hour", Kind::Session, 41.0, None),
-        ];
-        let a = arc(&limits).unwrap();
-        assert!((a.fraction - 0.41).abs() < 1e-6);
-        assert_eq!(a.fill, Fill::Fine);
-        assert_eq!(arc(&[limit("weekly", Kind::Week, 78.0, None)]), None);
-        assert_eq!(arc(&[]), None);
-        let over = arc(&[limit("5-hour", Kind::Session, 140.0, None)]).unwrap();
+    fn the_arc_shows_the_worst_window_and_hides_without_windows() {
+        let pools = [Pool::unnamed(vec![
+            limit("5-hour", Kind::Session, 80.0, None),
+            limit("weekly", Kind::Week, 97.0, None),
+        ])];
+        let a = arc(&pools, None, NOW).unwrap();
+        assert!((a.fraction - 0.97).abs() < 1e-6);
+        assert_eq!(a.fill, Fill::Hot);
+        assert_eq!(a.kind, Kind::Week);
+        assert_eq!(arc(&[], None, NOW), None);
+        assert_eq!(arc(&[Pool::unnamed(vec![])], None, NOW), None);
+        let pools = [Pool::unnamed(vec![limit(
+            "5-hour",
+            Kind::Session,
+            140.0,
+            None,
+        )])];
+        let over = arc(&pools, None, NOW).unwrap();
         assert_eq!(over.fraction, 1.0);
+    }
+
+    #[test]
+    fn stale_readings_fade_the_arc_and_show_the_age_in_the_card() {
+        let pools = [Pool::unnamed(vec![limit("weekly", Kind::Week, 97.0, None)])];
+        for fetched in [None, Some(NOW - MAX_AGE_SECS), Some(NOW)] {
+            assert!(!arc(&pools, fetched, NOW).unwrap().stale);
+            assert_eq!(
+                card(&pools, None, fetched, NOW, Zone::UTC).unwrap().updated,
+                None
+            );
+        }
+        let fetched = Some(NOW - 4.0 * 3600.0);
+        assert!(arc(&pools, fetched, NOW).unwrap().stale);
+        let card = card(&pools, None, fetched, NOW, Zone::UTC).unwrap();
+        assert_eq!(card.updated.as_deref(), Some("Updated 4 h ago"));
     }
 
     #[test]
@@ -398,13 +442,13 @@ mod tests {
                     Bar {
                         label: "5h".into(),
                         kind: BarKind::Session,
-                        percent: 10.0,
+                        percent: 0.0,
                         resets_at: Some(NOW),
                     },
                     Bar {
                         label: "Week".into(),
                         kind: BarKind::Week,
-                        percent: 20.0,
+                        percent: 48.0,
                         resets_at: None,
                     },
                 ],
@@ -414,17 +458,20 @@ mod tests {
         let l = codex_limits(&report);
         assert_eq!((l[0].kind, l[1].kind), (Kind::Session, Kind::Week));
         assert_eq!(l[0].resets_at, Some(NOW));
+        let arc = arc(&[Pool::unnamed(l)], Some(report.fetched), NOW).unwrap();
+        assert_eq!(arc.kind, Kind::Week);
+        assert!((arc.fraction - 0.48).abs() < 1e-6);
     }
 
     #[test]
     fn the_card_orders_five_hour_weekly_then_the_rest_and_words_the_plan() {
-        let limits = vec![
-            limit("Sonnet", Kind::Other, 3.4, None),
+        let pools = [Pool::unnamed(vec![
+            limit("Sonnet", Kind::ModelWeek, 3.4, None),
             limit("weekly", Kind::Week, 56.0, Some(NOW + 86_400.0)),
             limit("5-hour", Kind::Session, 71.2, Some(NOW + 3_600.0)),
             limit("Design", Kind::Other, 95.0, None),
-        ];
-        let c = card(&limits, Some("Team"), NOW, Zone::UTC).unwrap();
+        ])];
+        let c = card(&pools, Some("Team"), None, NOW, Zone::UTC).unwrap();
         assert_eq!(c.title, "Your usage limits · Team");
         let labels: Vec<_> = c.rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
@@ -442,16 +489,16 @@ mod tests {
         assert_eq!(c.rows[2].resets, None);
         assert_eq!(c.rows[3].fill, Fill::Hot);
         assert_eq!(
-            card(&limits, None, NOW, Zone::UTC).unwrap().title,
+            card(&pools, None, None, NOW, Zone::UTC).unwrap().title,
             "Your usage limits"
         );
-        assert_eq!(card(&[], Some("Team"), NOW, Zone::UTC), None);
+        assert_eq!(card(&[], Some("Team"), None, NOW, Zone::UTC), None);
     }
 
     #[test]
     fn a_limit_named_for_itself_keeps_its_name() {
         let named = limit("Opus weekly", Kind::Other, 1.0, None);
-        assert_eq!(row_label(&named), "Opus weekly");
+        assert_eq!(row_label(&named, None), "Opus weekly");
     }
 
     #[test]
@@ -575,7 +622,7 @@ mod tests {
                 },
                 Group {
                     name: Some("Gemini".into()),
-                    bars: vec![bar(BarKind::Session, 0.0), bar(BarKind::Week, 0.0)],
+                    bars: vec![bar(BarKind::Session, 17.0), bar(BarKind::Week, 48.0)],
                 },
                 Group {
                     name: Some("Gemini 4 Argon".into()),
@@ -589,24 +636,43 @@ mod tests {
     #[test]
     fn antigravity_rings_the_group_of_the_model_in_use() {
         let names = |model: Option<&str>| -> Vec<String> {
-            antigravity_limits(&agy_report(), model)
+            let pools = antigravity_limits(&agy_report(), model);
+            card(&pools, None, None, NOW, Zone::UTC)
+                .unwrap()
+                .rows
                 .into_iter()
-                .map(|l| l.name)
+                .map(|row| row.label)
                 .collect()
         };
         let argon = names(Some("Gemini 4 Argon (Medium)"));
         assert_eq!(argon[0], "Gemini 4 Argon · weekly limit");
         assert_eq!(argon.len(), 5, "every group is in the card");
-        assert_eq!(names(Some("Gemini 3 Flash"))[0], "Gemini · 5-hour limit");
+        assert_eq!(
+            names(Some("Gemini 3 Flash")),
+            [
+                "Gemini · 5-hour limit",
+                "Gemini · weekly limit",
+                "Claude/GPT · 5-hour limit",
+                "Claude/GPT · weekly limit",
+                "Gemini 4 Argon · weekly limit",
+            ]
+        );
         assert_eq!(
             names(Some("Claude Sonnet 4.6 (Thinking)"))[0],
             "Claude/GPT · 5-hour limit"
         );
         assert_eq!(names(None)[0], "Claude/GPT · 5-hour limit");
-        let limits = antigravity_limits(&agy_report(), Some("Gemini 4 Argon"));
-        let arc = arc_of(&limits[0]);
-        assert_eq!(arc.fraction, 1.0);
-        assert_eq!(arc.fill, Fill::Hot);
+        let pools = antigravity_limits(&agy_report(), Some("Gemini 3 Flash"));
+        let selected = arc(&pools, None, NOW).unwrap();
+        assert_eq!(selected.kind, Kind::Week);
+        assert!((selected.fraction - 0.48).abs() < 1e-6);
+        assert_eq!(selected.fill, Fill::Fine);
+        let pools = antigravity_limits(&agy_report(), Some("Gemini 4 Argon"));
+        assert_eq!(arc(&pools, None, NOW).unwrap().fill, Fill::Hot);
+        let mut report = agy_report();
+        report.groups[1].bars.clear();
+        let pools = antigravity_limits(&report, Some("Gemini 3 Flash"));
+        assert_eq!(arc(&pools, None, NOW), None);
         assert!(antigravity_limits(
             &UsageReport {
                 groups: vec![],
