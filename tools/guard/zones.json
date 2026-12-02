@@ -32,6 +32,8 @@
     "!**/CODEOWNERS"
   ],
   "new_files_only": [
+    "changes/*.md",
+    "!changes/README.md",
     "apps/flutter/test/**",
     "!apps/flutter/**/flutter_test_config.dart",
     "!apps/flutter/**/dart_test.yaml",

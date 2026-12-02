@@ -7,6 +7,7 @@ use notchling_engine::accounts::claude::ClaudeAccounts;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::quota::{self, Ready, Window};
 use notchling_engine::inbox::Item;
+use notchling_engine::limits::logic::IN_USE_FRESH_FOR;
 use notchling_engine::organizations::{Kind, Organizations, PERSONAL_ID};
 use notchling_engine::providers::ProviderId;
 use notchling_local_api::{bound_identity, ops, AgentIdentity, ApiError, Caller, OpSpec, Tier};
@@ -81,20 +82,28 @@ fn kind_of(provider: &str) -> Option<(Kind, &'static str)> {
     }
 }
 
+fn window_value(w: &Window) -> Value {
+    json!({"label": w.label, "percent": w.percent, "resetsAt": w.resets_at})
+}
+
 fn ready_value(r: &Ready) -> Value {
     json!({
         "usable": r.usable,
         "reason": r.reason,
         "fetched": r.fetched,
         "ageSecs": r.age_secs,
-        "pools": r.pools.iter().map(|p| json!({
-            "name": p.name,
-            "usable": p.usable,
-            "reason": p.reason,
-            "windows": p.windows.iter().map(|w| json!({
-                "label": w.label, "percent": w.percent, "resetsAt": w.resets_at,
-            })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
+        "pools": r.pools.iter().map(|p| {
+            let mut pool = json!({
+                "name": p.name,
+                "usable": p.usable,
+                "reason": p.reason,
+                "windows": p.windows.iter().map(window_value).collect::<Vec<_>>(),
+            });
+            if let Some(worst) = quota::worst_window(&p.windows, |w| w.percent) {
+                pool["worst"] = window_value(worst);
+            }
+            pool
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -286,7 +295,7 @@ impl ReadsOps {
         id.is_some_and(|id| self.orgs.resolve(kind, id).id == org)
     }
 
-    fn limits(&self, caller: &Caller) -> Value {
+    fn limits(&self, caller: &Caller, raw: bool) -> Value {
         let Some((org, _)) = self.mine(caller) else {
             return no_session(json!({"tools": {}}));
         };
@@ -308,24 +317,45 @@ impl ReadsOps {
                     && self.owner_of(Kind::Claude, &a.id).as_deref() == Some(org.as_str())
             })
             .map(|a| (a.id, a.needs_login));
-        let ready = claude_account.map(|(id, needs_login)| {
-            let seen = self
-                .limits
-                .claude_observed()
-                .filter(|o| o.active_id.as_deref() == Some(id.as_str()))
-                .unwrap_or_default();
-            let windows = seen
-                .windows
-                .iter()
-                .map(|(label, percent, resets_at)| Window {
-                    label: label.clone(),
-                    percent: *percent,
-                    resets_at: *resets_at,
-                })
-                .collect();
-            quota::readiness_of_windows(seen.checked, !needs_login, windows, now)
-        });
-        tools.insert("claude".into(), self.tool_value(ready));
+        let claude = claude_account.map_or_else(
+            || self.tool_value(None),
+            |(id, needs_login)| {
+                let seen = self
+                    .limits
+                    .claude_observed()
+                    .filter(|o| o.active_id.as_deref() == Some(id.as_str()))
+                    .unwrap_or_default();
+                let windows = seen
+                    .windows
+                    .iter()
+                    .map(|(label, percent, resets_at)| Window {
+                        label: label.clone(),
+                        percent: *percent,
+                        resets_at: *resets_at,
+                    })
+                    .collect();
+                let mut ready =
+                    quota::readiness_of_windows(seen.checked, !needs_login, windows, now);
+                let fresh_usage = seen.usage.as_ref().filter(|u| {
+                    seen.checked
+                        .is_some_and(|at| at - u.fetched <= IN_USE_FRESH_FOR)
+                });
+                if let Some((pool, usage)) = ready.pools.first_mut().zip(fresh_usage) {
+                    pool.windows.extend(usage.models.iter().map(|m| Window {
+                        label: m.name.clone(),
+                        percent: m.window.percent,
+                        resets_at: m.window.resets_at,
+                    }));
+                }
+                let mut value = ready_value(&ready);
+                if raw {
+                    value["raw"] = json!(seen.usage.as_ref().map_or(&[][..], |u| u.raw.as_slice()));
+                    value["rawFetched"] = json!(seen.usage.as_ref().map(|u| u.fetched));
+                }
+                value
+            },
+        );
+        tools.insert("claude".into(), claude);
         for (tool, kind, provider) in [
             (Tool::Codex, Kind::Codex, ProviderId::CODEX),
             (Tool::Agy, Kind::Antigravity, ProviderId::ANTIGRAVITY),
@@ -497,7 +527,10 @@ impl OpGroup for ReadsOps {
             ops::INBOX_MINE => Ok(self.inbox(caller)),
             ops::ACCOUNTS_SUMMARY => Ok(self.accounts(caller)),
             ops::LIMITS_SUMMARY => {
-                let mut reply = self.limits(caller);
+                let mut reply = self.limits(
+                    caller,
+                    args.get("raw").and_then(Value::as_bool) == Some(true),
+                );
                 if let Some(tool) = args.get("tool").and_then(Value::as_str) {
                     let found = reply["tools"][tool].clone();
                     reply["tool"] = if reply["reason"] == json!("no_session") {

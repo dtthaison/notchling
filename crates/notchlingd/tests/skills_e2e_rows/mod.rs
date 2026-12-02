@@ -559,6 +559,7 @@ pub(crate) fn table() -> Vec<Example> {
         ex(DELEGATE, "delegate agy --model <model> --effort high --folder . -- 'Review the uncommitted changes (git diff HEAD) for bugs. List each with file:line and why. Do not change files.'").parse_only("it starts another AI tool"),
         ex(DELEGATE, "delegate codex --model <model> --effort high --write --folder ./site -- 'Add a dark mode to styles.css.'").parse_only("it starts another AI tool"),
         ex(DELEGATE, "delegate codex --out ./assets -- 'Generate a 1024x1024 app icon: a paper plane, flat, blue on white.'").parse_only("it starts another AI tool"),
+        ex(DELEGATE, "limits --tool claude --raw").exit(4),
         ex(MODELS, "models            # check: read the lists, change nothing of Notchling's, report").parse_only("it reads real tool lists"),
         ex(MODELS, "models --json     # the same report as JSON (also: models update --json)").parse_only("it reads real tool lists"),
         ex(MODELS, "models update     # read the lists, update Notchling's copy, report (the app rewrites the skills)").parse_only("it reads real tool lists"),

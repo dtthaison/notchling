@@ -94,6 +94,7 @@ CFG_PREFIX="agent/"
 CFG_BASE="origin/main"
 CFG_RULES=""
 CFG_BRIEF=""
+CFG_PR_GH=""
 
 lane_json_get() {
   python3 -I -c '
@@ -107,9 +108,9 @@ print(value if isinstance(value, str) else "")
 }
 
 if [[ -f "$LANE_JSON" ]]; then
-  for key in checkChanged checkFull branchPrefix base rules brief; do
+  for key in checkChanged checkFull branchPrefix base rules brief prGh; do
     if ! val="$(lane_json_get "$key")"; then
-      echo "cannot read $LANE_JSON: it must be a JSON object of strings (checkChanged, checkFull, branchPrefix, base, rules, brief)" >&2
+      echo "cannot read $LANE_JSON: it must be a JSON object of strings (checkChanged, checkFull, branchPrefix, base, rules, brief, prGh)" >&2
       exit 2
     fi
     case "$key" in
@@ -119,6 +120,7 @@ if [[ -f "$LANE_JSON" ]]; then
       (base) [[ -n "$val" ]] && CFG_BASE="$val" ;;
       (rules) CFG_RULES="$val" ;;
       (brief) CFG_BRIEF="$val" ;;
+      (prGh) CFG_PR_GH="$val" ;;
     esac
   done
 fi
@@ -282,7 +284,7 @@ if [[ $DRY_RUN -eq 1 ]]; then
   printf 'step 2: %s delegate %s --model %s --effort high --write --folder %s --timeout %s -- "%s"\n' "$NOTCHLING_BIN" "$TOOL" "$MODEL" "$WORKTREE" "$DELEGATE_TIMEOUT" "$BASE_BRIEF"
   printf 'step 3: (cd %s && %s) [up to %s rounds; quota switch agy -> codex]\n' "$WORKTREE" "$CHECK_CMD" "$ROUNDS"
   printf 'step 4: git -C %s add -A (never .task.md or .lane/) && git -C %s commit -m "%s" && git -C %s push -u %s %s\n' "$WORKTREE" "$WORKTREE" "$SUBJECT" "$WORKTREE" "$BASE_REMOTE" "$BRANCH"
-  printf 'step 5: gh pr create --draft --base %s --head %s --title "%s"\n' "$BASE_BRANCH" "$BRANCH" "$SUBJECT"
+  printf 'step 5: %s pr create --draft --base %s --head %s --title "%s"\n' "${CFG_PR_GH:-gh}" "$BASE_BRANCH" "$BRANCH" "$SUBJECT"
   exit 0
 fi
 
@@ -476,6 +478,6 @@ PR_BODY_FILE="$WORKTREE/.lane/pr-body.md"
 } >"$PR_BODY_FILE"
 
 log_step "creating draft PR against $BASE_BRANCH"
-PR_URL="$(cd "$WORKTREE" && gh pr create --draft --base "$BASE_BRANCH" --head "$BRANCH" --title "$SUBJECT" --body-file "$PR_BODY_FILE")"
+PR_URL="$(cd "$WORKTREE" && ${CFG_PR_GH:-gh} pr create --draft --base "$BASE_BRANCH" --head "$BRANCH" --title "$SUBJECT" --body-file "$PR_BODY_FILE")"
 log_step "draft PR created: $PR_URL"
 printf '%s\n' "$PR_URL"

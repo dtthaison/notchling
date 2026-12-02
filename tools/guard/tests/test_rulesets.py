@@ -16,7 +16,9 @@ REAL_WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPT = ROOT / "tools" / "github" / "apply-settings.sh"
 
 ADMIN_ON_PR = {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}
+ADMIN_ALWAYS = dict(ADMIN_ON_PR, bypass_mode="always")
 ACTIONS_APP = {"actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always"}
+NOTCHLING_APP = {"actor_id": 5986354, "actor_type": "Integration", "bypass_mode": "always"}
 
 STUB = """name: Stub
 jobs:
@@ -128,9 +130,11 @@ class RulesetsTests(unittest.TestCase):
                 self.expect(lambda d: d.update(bypass_actors=actors), name="release-tags.json",
                             needle="bypass_actors")
 
-    def test_agent_branches_have_no_bypass(self):
-        self.assertEqual(json.loads((REAL_RULESETS / "agent-branches.json").read_text())["bypass_actors"], [])
-        for actors in ([ADMIN_ON_PR], [ACTIONS_APP], [dict(ADMIN_ON_PR, bypass_mode="always")]):
+    def test_agent_branches_let_only_the_notchling_app_and_admins_bypass(self):
+        self.assertEqual(json.loads((REAL_RULESETS / "agent-branches.json").read_text())["bypass_actors"],
+                         [NOTCHLING_APP, ADMIN_ALWAYS])
+        for actors in ([], [NOTCHLING_APP], [ADMIN_ALWAYS], [NOTCHLING_APP, ADMIN_ON_PR],
+                       [ACTIONS_APP, ADMIN_ALWAYS], [NOTCHLING_APP, ADMIN_ALWAYS, ACTIONS_APP]):
             with self.subTest(actors=actors):
                 self.expect(lambda d: d.update(bypass_actors=actors), name="agent-branches.json",
                             needle="bypass_actors")
@@ -139,6 +143,28 @@ class RulesetsTests(unittest.TestCase):
         self.expect(lambda d: d["conditions"]["ref_name"].update(include=["refs/heads/other/**"]),
                     name="agent-branches.json", needle="refs/heads/agent/**")
         self.expect(without("update"), name="agent-branches.json", needle="update")
+
+    def test_non_agent_branches_let_only_admins_bypass(self):
+        name = "non-agent-branches.json"
+        self.assertEqual(json.loads((REAL_RULESETS / name).read_text())["bypass_actors"], [ADMIN_ALWAYS])
+        for actors in ([], [ADMIN_ON_PR], [NOTCHLING_APP], [NOTCHLING_APP, ADMIN_ALWAYS]):
+            with self.subTest(actors=actors):
+                self.expect(lambda d: d.update(bypass_actors=actors), name=name, needle="bypass_actors")
+
+    def test_non_agent_branches(self):
+        name = "non-agent-branches.json"
+        self.expect(lambda d: d.update(target="tag"), name=name, needle="target a branch")
+        self.expect(lambda d: d["conditions"]["ref_name"].update(include=["~DEFAULT_BRANCH"]),
+                    name=name, needle="~ALL")
+        self.expect(lambda d: d["conditions"]["ref_name"]["exclude"].append("refs/heads/other/**"),
+                    name=name, needle="must exclude")
+        for ref in ("refs/heads/main", "refs/heads/agent/**", "refs/heads/dependabot/**"):
+            with self.subTest(ref=ref):
+                self.expect(lambda d: d["conditions"]["ref_name"]["exclude"].remove(ref),
+                            name=name, needle=ref)
+        for kind in ("creation", "update", "deletion"):
+            with self.subTest(kind=kind):
+                self.expect(without(kind), name=name, needle=kind)
 
     def test_release_tags(self):
         self.expect(lambda d: d.update(target="branch"), name="release-tags.json", needle="tag")
