@@ -87,7 +87,7 @@ fn tags_are_read_from_brackets_only() {
 
 #[test]
 fn an_untagged_premium_spawn_would_be_blocked() {
-    for model in ["opus", "fable", "claude-opus-4-1", "Opus"] {
+    for model in ["opus", "claude-opus-4-1", "Opus"] {
         let hits = spawn_rules(&spawn("add a column", Some(model), None));
         assert_eq!(
             hits,
@@ -99,6 +99,47 @@ fn an_untagged_premium_spawn_would_be_blocked() {
             "{model}"
         );
     }
+}
+
+#[test]
+fn fable_would_be_blocked_unless_it_is_hardest_or_has_an_upgrade() {
+    for description in [
+        "[judge] x",
+        "[judge up:] x",
+        "[judge backup: x] x",
+        "[code] x",
+        "[review-secrets] x",
+        "x",
+    ] {
+        assert_eq!(
+            spawn_rules(&spawn(description, Some("claude-Fable-5"), None)),
+            vec![Would {
+                rule: Rule::Model,
+                action: Action::Block,
+                reason: "fable-not-hardest",
+            }],
+            "{description}"
+        );
+    }
+    for description in [
+        "[hardest] x",
+        "[judge up: needs depth] x",
+        "[up: needs depth] x",
+    ] {
+        assert!(spawn_rules(&spawn(description, Some("fable"), None)).is_empty());
+    }
+    assert_eq!(
+        spawn_rules(&spawn(
+            "[judge] x",
+            Some("fable"),
+            Some("notchling-builder")
+        )),
+        vec![Would {
+            rule: Rule::Model,
+            action: Action::Correct,
+            reason: "fable-not-hardest",
+        }]
+    );
 }
 
 #[test]

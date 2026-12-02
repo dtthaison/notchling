@@ -15,16 +15,25 @@ pub fn file_size(path: &Path) -> Option<u64> {
     meta.is_file().then_some(meta.len())
 }
 
-fn stateful(event: &Event, env: &Env) -> Vec<Would> {
+fn stateful(event: &Event, env: &Env, blocked: bool) -> Option<Vec<Would>> {
     let spawn = event.spawns().then(|| event.tool_use_id.clone()).flatten();
     if spawn.is_none() && event.agent.is_none() {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let limits = env.limits;
     with_session(env.dir, &event.session, |held| {
         let mut found = Vec::new();
         if let Some(id) = &spawn {
-            if held.reserve(id, env.now, limits.cap) {
+            let over = if limits.block {
+                let over = held.at_cap(id, env.now, limits.cap);
+                if !blocked && !over {
+                    held.reserve(id, env.now, limits.cap);
+                }
+                over
+            } else {
+                held.reserve(id, env.now, limits.cap)
+            };
+            if over {
                 found.push(Would {
                     rule: Rule::Cap,
                     action: Action::Block,
@@ -43,14 +52,18 @@ fn stateful(event: &Event, env: &Env) -> Vec<Would> {
         }
         found
     })
-    .unwrap_or_default()
 }
 
 pub fn decide(event: &Event, env: &Env) -> Vec<Would> {
     match event.kind {
         Kind::Pre => {
             let mut out = stateless(event, &env.limits, env.size_of);
-            out.extend(stateful(event, env));
+            let blocked = out.iter().any(|w| w.action == Action::Block);
+            match stateful(event, env, blocked) {
+                Some(found) => out.extend(found),
+                None if env.limits.block => out.clear(),
+                None => {}
+            }
             out
         }
         Kind::SubagentStart => {
@@ -72,12 +85,12 @@ pub fn decide(event: &Event, env: &Env) -> Vec<Would> {
 }
 
 pub fn record(input: &[u8], dir: &Path, now: f64) -> Vec<Would> {
-    let Some(limits) = super::policy::read(dir) else {
-        return Vec::new();
-    };
-    let Some(event) = super::event::parse(input) else {
-        return Vec::new();
-    };
+    record_with_policy(input, dir, now).map_or_else(Vec::new, |(_, woulds)| woulds)
+}
+
+pub fn record_with_policy(input: &[u8], dir: &Path, now: f64) -> Option<(Limits, Vec<Would>)> {
+    let limits = super::policy::read(dir)?;
+    let event = super::event::parse(input)?;
     let env = Env {
         now,
         dir,
@@ -85,6 +98,6 @@ pub fn record(input: &[u8], dir: &Path, now: f64) -> Vec<Would> {
         size_of: &file_size,
     };
     let woulds = decide(&event, &env);
-    super::spool::append(dir, now, &event, &woulds);
-    woulds
+    let recorded = super::spool::append(dir, now, &event, &woulds);
+    (recorded || !limits.block).then_some((limits, woulds))
 }

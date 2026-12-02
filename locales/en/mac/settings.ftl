@@ -455,8 +455,8 @@ settings-hook-artifact-read-failed = When a page read fails (a 404 or another ac
 # What the hook before every tool call does. A cluster is a group of Macs and servers.
 settings-hook-fence = Keeps a cluster session from running tool calls here once it moved to another machine.
 
-# What the cost guard hook before Bash, Read and helper calls does. It only records.
-settings-hook-guard-tools = Records what the cost guard would have done on Bash, Read and helper calls; it changes nothing.
+# What the cost guard hook before Bash, Read and helper calls does at either active level.
+settings-hook-guard-tools = Checks Bash, Read and helper calls. Log records findings. Block records findings and can deny a call.
 
 # What the cost guard hook when a helper starts does.
 settings-hook-guard-start = Tells the cost guard a helper started, so it can count helpers working at once.

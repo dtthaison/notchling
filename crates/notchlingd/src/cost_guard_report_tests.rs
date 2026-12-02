@@ -47,7 +47,7 @@ fn ops_for(tmp: &Tmp) -> CostReportOps {
 
 fn hook(tmp: &Tmp, at: f64, session: &str, tool: &str, input: Value) {
     let dir = tmp.path().join("data").join(guard::DIR);
-    policy::write(&dir, 5).expect("policy");
+    policy::write(&dir, 5, policy::LEVEL_LOG).expect("policy");
     let event = json!({
         "hook_event_name": "PreToolUse",
         "session_id": session,
@@ -116,14 +116,14 @@ fn the_text_has_a_section_for_it() {
     let text = render(&reply);
     let section: Vec<&str> = text
         .lines()
-        .skip_while(|l| !l.starts_with("What the guard would have done"))
+        .skip_while(|l| !l.starts_with("Cost guard findings"))
         .collect();
     assert_eq!(
         section,
         vec![
-            "What the guard would have done (last 14 days)",
-            "  5 calls would have been noted or changed, in 3 sessions. The guard only records: no call was changed, denied or delayed.",
-            "  Premium model on routine work: 1 calls in 1 sessions",
+            "Cost guard findings (last 14 days)",
+            "  5 findings in 3 sessions across log and block levels.",
+            "  Premium model choice: 1 calls in 1 sessions",
             "  Directory listing without a limit: 1 calls in 1 sessions",
             "  Waiting by sleeping or looping: 3 calls in 2 sessions",
         ],
@@ -146,5 +146,5 @@ fn with_no_guard_events_the_text_has_no_section() {
     let tmp = Tmp::new("none");
     let reply = ops_for(&tmp).report(&json!({})).expect("report");
     assert_eq!(reply["report"]["guard"]["total"], 0);
-    assert!(!render(&reply).contains("What the guard would have done"));
+    assert!(!render(&reply).contains("Cost guard findings"));
 }

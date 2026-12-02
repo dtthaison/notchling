@@ -67,6 +67,10 @@ fn payload(command: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+fn quiet(dir: &Path, read: impl FnOnce(Duration) -> Option<Vec<u8>>) -> i32 {
+    run_in(dir, read, |_, _| panic!("unexpected deny output"))
+}
+
 #[test]
 fn work_that_finishes_in_time_is_returned() {
     assert_eq!(bounded(|| 7, Duration::from_secs(2)), Some(7));
@@ -95,24 +99,24 @@ fn work_that_panics_is_given_up_on() {
 #[test]
 fn a_guard_on_a_log_only_policy_queues_what_it_would_have_done() {
     let dir = TempDir::new("hook-guard");
-    policy::write(dir.root(), 5).expect("policy");
+    policy::write(dir.root(), 5, policy::LEVEL_LOG).expect("policy");
     let out = process(
         payload("sleep 60"),
         dir.root().to_path_buf(),
         NOW,
         Duration::from_secs(2),
     );
-    assert_eq!(out.map(|w| w.len()), Some(1));
+    assert_eq!(out.map(|(_, woulds)| woulds.len()), Some(1));
     assert_eq!(queued(&dir).len(), 1);
 }
 
 #[test]
 fn the_hook_passes_when_there_is_no_input_or_nothing_to_say() {
     let dir = TempDir::new("hook-guard");
-    assert_eq!(run_in(dir.root(), |_| None), 0);
-    assert_eq!(run_in(dir.root(), |_| Some(Vec::new())), 0);
-    assert_eq!(run_in(dir.root(), |_| Some(b"garbage".to_vec())), 0);
-    assert_eq!(run_in(dir.root(), |_| Some(payload("sleep 60"))), 0);
+    assert_eq!(quiet(dir.root(), |_| None), 0);
+    assert_eq!(quiet(dir.root(), |_| Some(Vec::new())), 0);
+    assert_eq!(quiet(dir.root(), |_| Some(b"garbage".to_vec())), 0);
+    assert_eq!(quiet(dir.root(), |_| Some(payload("sleep 60"))), 0);
     assert!(queued(&dir).is_empty());
 }
 
@@ -120,15 +124,15 @@ fn the_hook_passes_when_there_is_no_input_or_nothing_to_say() {
 fn the_hook_passes_when_the_data_folder_is_unusable() {
     let dir = TempDir::new("hook-guard");
     let file = dir.write("not-a-folder", "x");
-    policy::write(dir.root(), 5).expect("policy");
-    assert_eq!(run_in(&file, |_| Some(payload("sleep 60"))), 0);
+    policy::write(dir.root(), 5, policy::LEVEL_LOG).expect("policy");
+    assert_eq!(quiet(&file, |_| Some(payload("sleep 60"))), 0);
 }
 
 #[test]
 fn the_hook_queues_and_still_passes() {
     let dir = TempDir::new("hook-guard");
-    policy::write(dir.root(), 5).expect("policy");
-    assert_eq!(run_in(dir.root(), |_| Some(payload("sleep 60"))), 0);
+    policy::write(dir.root(), 5, policy::LEVEL_LOG).expect("policy");
+    assert_eq!(quiet(dir.root(), |_| Some(payload("sleep 60"))), 0);
     let rows = queued(&dir).concat();
     assert_eq!(rows.lines().count(), 1);
     assert!(!rows.contains("sleep"));
@@ -137,9 +141,9 @@ fn the_hook_queues_and_still_passes() {
 #[test]
 fn a_late_input_is_dropped_without_waiting_or_recording() {
     let dir = TempDir::new("hook-guard");
-    policy::write(dir.root(), 5).expect("policy");
+    policy::write(dir.root(), 5, policy::LEVEL_BLOCK).expect("policy");
     let started = Instant::now();
-    let code = run_in(dir.root(), |_| {
+    let code = quiet(dir.root(), |_| {
         std::thread::sleep(Duration::from_millis(400));
         Some(payload("sleep 60"))
     });
@@ -152,7 +156,7 @@ fn a_late_input_is_dropped_without_waiting_or_recording() {
 fn the_read_is_given_the_same_deadline_as_the_work() {
     let dir = TempDir::new("hook-guard");
     let asked = std::sync::Mutex::new(None);
-    run_in(dir.root(), |limit| {
+    quiet(dir.root(), |limit| {
         *asked.lock().unwrap() = Some(limit);
         None
     });
