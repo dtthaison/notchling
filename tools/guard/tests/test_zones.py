@@ -74,6 +74,14 @@ class ZoneTests(unittest.TestCase):
         self.assertEqual(protected_paths([chg("apps/flutter/test/chat/chat_test.dart", "D")], Z),
                          ["apps/flutter/test/chat/chat_test.dart"])
 
+    def test_only_new_changelog_fragments_are_in_zone(self):
+        self.assertEqual(protected_paths([chg("changes/foo.md", "A")], Z), [])
+        for path, status in [("changes/foo.md", "M"), ("changes/foo.md", "D"),
+                             ("changes/README.md", "A"), ("changes/README.md", "M"),
+                             ("changes/nested/foo.md", "A"), ("changes/foo.txt", "A")]:
+            with self.subTest(path=path, status=status):
+                self.assertEqual(protected_paths([chg(path, status)], Z), [path])
+
     def test_rename_out_of_protected_is_protected(self):
         self.assertEqual(protected_paths([chg("crates/engine/src/search/x.rs", "R",
                                               old="crates/engine/src/reply/x.rs")], Z),

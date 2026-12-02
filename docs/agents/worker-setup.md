@@ -2,6 +2,8 @@
 
 Status: **untried.** Nothing here has run on a real worker yet. It waits for the GitHub App, the agent OS user and the maintainer. Each command below is the intended one. Check it on one machine before the rest, and fix this page where it's wrong.
 
+These steps apply to sd and other repositories using the push wrapper. The Notchling bot publishes from the maintainer's Mac with the App key in the Secret Vault. The `notchling-push` user and the App key file are unused on m1 (D1). For m1, follow [Runner setup](runner-setup.md).
+
 The design is in `docs/superpowers/specs/2026-11-07-agent-run-open-source-design.md` ("The flow" items 2 and 3, "GitHub setup"). The code is `tools/agents/preflight.py` and `tools/agents/push_wrapper.py`.
 
 ## What runs as whom

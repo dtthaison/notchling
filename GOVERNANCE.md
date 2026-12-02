@@ -122,6 +122,7 @@ Every commit in a pull request is signed off: `git commit -s` adds a `Signed-off
 wrote the change or have the right to submit it under the project's MIT license, as the
 [Developer Certificate of Origin](https://developercertificate.org/) sets out. When an agent wrote the
 commit, the person who runs the agent signs off. No check enforces it yet.
+Bot commits omit DCO sign-off. The maintainer adds his sign-off to the squash commit.
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rest of the flow.
 
 ## Conduct
