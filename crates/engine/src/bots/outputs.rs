@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -5,6 +6,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
+use super::outputs_media::{probe, Meta};
 use super::outputs_scan::{self as scan, Class};
 use super::store::{BotStore, StoreError};
 
@@ -59,6 +61,8 @@ pub struct Extra<'a> {
     pub trigger: Option<&'a str>,
     pub name: Option<&'a str>,
     pub step: Option<&'a str>,
+    pub check_id: Option<&'a str>,
+    pub generated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +114,12 @@ pub struct OutputRow {
     pub place: String,
     pub name: Option<String>,
     pub step: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub preview: Option<String>,
+    pub generated: bool,
+    pub check_id: Option<String>,
 }
 
 impl OutputRow {
@@ -176,15 +186,45 @@ pub struct OutputStore {
     dir: PathBuf,
 }
 
-struct Prepared {
-    bytes: Vec<u8>,
+struct Prepared<'a> {
+    bytes: Cow<'a, [u8]>,
     masked: u32,
     cut: bool,
     class: Class,
+    mime: &'static str,
+    meta: Meta,
 }
 
-fn prepare(kind: &str, mime: &str, bytes: &[u8]) -> Result<Prepared, OutputError> {
+fn prepare<'a>(kind: &str, mime: &str, bytes: &'a [u8]) -> Result<Prepared<'a>, OutputError> {
     let class = Class::from_mime(mime).ok_or(OutputError::Kind)?;
+    if class.binary() != matches!(kind, scan::IMAGE_KIND | scan::VIDEO_KIND) {
+        return Err(OutputError::Kind);
+    }
+    if class.binary() {
+        let expected = if class == Class::Image {
+            scan::IMAGE_KIND
+        } else {
+            scan::VIDEO_KIND
+        };
+        if kind != expected {
+            return Err(OutputError::Kind);
+        }
+        if bytes.len() > class.cap() {
+            return Err(OutputError::TooBig);
+        }
+        let real = scan::sniff(class, bytes).ok_or(OutputError::Shape)?;
+        if real != mime {
+            return Err(OutputError::Shape);
+        }
+        return Ok(Prepared {
+            bytes: Cow::Borrowed(bytes),
+            masked: 0,
+            cut: false,
+            class,
+            mime: real,
+            meta: probe(real, bytes),
+        });
+    }
     if bytes.len() > scan::MAX_INPUT || (class != Class::Log && bytes.len() > class.cap()) {
         return Err(OutputError::TooBig);
     }
@@ -202,14 +242,16 @@ fn prepare(kind: &str, mime: &str, bytes: &[u8]) -> Result<Prepared, OutputError
         return Err(OutputError::Shape);
     }
     Ok(Prepared {
-        bytes: final_text.into_bytes(),
+        bytes: Cow::Owned(final_text.into_bytes()),
         masked,
         cut,
         class,
+        mime: class.mime(),
+        meta: Meta::default(),
     })
 }
 
-const COLUMNS: &str = "n, sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned, trigger_id, keep, masked, removed_ms, place, name, step";
+const COLUMNS: &str = "n, sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned, trigger_id, keep, masked, removed_ms, place, name, step, duration_ms, width, height, preview, COALESCE(generated, 0), check_id";
 
 fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<OutputRow> {
     Ok(OutputRow {
@@ -232,6 +274,12 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<OutputRow> {
         place: r.get(16)?,
         name: r.get(17)?,
         step: r.get(18)?,
+        duration_ms: r.get(19)?,
+        width: r.get::<_, Option<i64>>(20)?.map(|v| v.max(0) as u32),
+        height: r.get::<_, Option<i64>>(21)?.map(|v| v.max(0) as u32),
+        preview: r.get(22)?,
+        generated: r.get::<_, i64>(23)? != 0,
+        check_id: r.get(24)?,
     })
 }
 
@@ -303,12 +351,14 @@ impl OutputStore {
         db.execute(
             "INSERT INTO bot_outputs
                  (sha, kind, mime, size, run, item, bot, project, trust, created_ms, pinned,
-                  trigger_id, keep, masked, name, step)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15)",
+                  trigger_id, keep, masked, name, step, duration_ms, width, height, generated,
+                  check_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15,
+                     ?16, ?17, ?18, ?19, ?20)",
             params![
                 sha,
                 new.kind,
-                ready.class.mime(),
+                ready.mime,
                 size as i64,
                 new.run,
                 new.item,
@@ -320,7 +370,12 @@ impl OutputStore {
                 ready.class.name(),
                 ready.masked as i64,
                 extra.name,
-                extra.step
+                extra.step,
+                ready.meta.duration_ms,
+                ready.meta.width.map(i64::from),
+                ready.meta.height.map(i64::from),
+                i64::from(extra.generated),
+                extra.check_id
             ],
         )?;
         Ok(saved(db.last_insert_rowid(), true))
@@ -361,14 +416,14 @@ impl OutputStore {
         n: i64,
         now: i64,
     ) -> Result<bool, OutputError> {
-        let found: Option<(String, Option<i64>)> = db
+        let found: Option<(String, Option<i64>, Option<String>)> = db
             .query_row(
-                "SELECT sha, removed_ms FROM bot_outputs WHERE n = ?1",
+                "SELECT sha, removed_ms, preview FROM bot_outputs WHERE n = ?1",
                 params![n],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let Some((sha, removed)) = found else {
+        let Some((sha, removed, preview)) = found else {
             return Err(OutputError::Missing);
         };
         if removed.is_some() {
@@ -386,6 +441,18 @@ impl OutputStore {
         if others == 0 {
             if let Some(path) = self.path_of(&sha) {
                 let _ = fs::remove_file(path);
+            }
+        }
+        if let Some(child) = preview.as_deref().and_then(parse_id) {
+            let pinned: Option<bool> = db
+                .query_row(
+                    "SELECT pinned FROM bot_outputs WHERE n = ?1 AND generated = 1",
+                    params![child],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if pinned == Some(false) {
+                self.remove_row(db, child, now)?;
             }
         }
         Ok(true)
@@ -472,7 +539,7 @@ impl BotStore {
     pub fn count_outputs_of_run(&self, run: &str) -> Result<u32, StoreError> {
         let db = self.lock();
         let n: i64 = db.query_row(
-            "SELECT COUNT(*) FROM bot_outputs WHERE run = ?1",
+            "SELECT COUNT(*) FROM bot_outputs WHERE run = ?1 AND COALESCE(generated, 0) = 0",
             params![run],
             |r| r.get(0),
         )?;

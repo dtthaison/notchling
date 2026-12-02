@@ -286,6 +286,7 @@ pub fn rejoin_on_start(
 
 pub struct ClusterParts {
     pub node: Result<Arc<ClusterNode>, String>,
+    pub(crate) check_peers: Arc<NodePeers>,
     pub ops: Arc<ClusterOps>,
     pub follow: Arc<FollowOps>,
     pub dispatch: Arc<DispatchOps>,
@@ -500,6 +501,26 @@ impl ClusterParts {
         let move_launcher = launcher.clone();
         let blobs = Blobs::new(layout.cluster_dir());
         let workspace = Workspace::new(layout.cluster_dir(), launcher.clone(), blobs.clone());
+        let checks = crate::bots_checks_node::CheckNode::new(
+            notchling_engine::bots::check_job::DROP_ROOT.into(),
+            launcher.clone(),
+            blobs.clone(),
+        );
+        let check_peers = Arc::new(NodePeers::internal(holder.clone()));
+        let check_role = holder.clone();
+        let check_worker = Arc::new(move || {
+            check_role.get().is_some_and(|node| {
+                let status = node.status();
+                status["members"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|member| {
+                        member["id"].as_str() == Some(node.me().as_str())
+                            && crate::bots_marks_ops::can_run_checks(&status, member)
+                    })
+            })
+        });
         let sender_slot: SenderSlot = Arc::new(OnceLock::new());
         let last_set = Arc::new(LastSet::new(
             holder.clone(),
@@ -528,7 +549,11 @@ impl ClusterParts {
             Arc::new(NodePeers::new(holder.clone())),
         );
         let workspace_calls: Arc<dyn LocalCalls> = Arc::new(SnapCalls::new(
-            Arc::new(WorkspaceCalls::new(sessions_calls, workspace)),
+            Arc::new(WorkspaceCalls::new(sessions_calls, workspace).with_checks(
+                checks,
+                check_worker,
+                shells.clone(),
+            )),
             snap.node.clone(),
         ));
         let uses = Arc::new(
@@ -779,6 +804,7 @@ impl ClusterParts {
         let returns = ReturnOps::new(sender);
         ClusterParts {
             node,
+            check_peers,
             ops,
             follow: Arc::new(FollowOps::new(mirror.clone())),
             dispatch,

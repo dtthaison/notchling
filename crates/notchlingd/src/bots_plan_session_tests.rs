@@ -29,6 +29,7 @@ impl Scratch {
                 .to_vec(),
             hook_command: "notchling hook".into(),
             expires_at: 9_000,
+            write: false,
         }
     }
 }

@@ -1,16 +1,19 @@
+use crate::bots_checks_node::{
+    job_arg, CheckNode, NODE_CHECK_START, NODE_CHECK_STATUS, NODE_CHECK_TOOLS,
+};
 use crate::cluster_blobs::{
     is_real_file, private_dir, remove_plain, sweep_old, Blobs, NODE_PUT, NODE_PUT_END, OUTGOING_DIR,
 };
 use crate::cluster_node::LocalCalls;
 use notchling_engine::bridge::net::crypto::{base64, hex, random_bytes};
 use notchling_engine::cluster::blob::{safe_name, Digest, CHUNK};
-use notchling_engine::cluster::wire::Origin;
+use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::workspace::{
     plan_cleanup, plan_prepare, plan_return, repo_dir, scrubbed, worktree_dir, GitCall, RepoFacts,
     ENV,
 };
 use notchling_engine::control::{Command, LaunchOutput, Launcher};
-use notchling_local_api::{ApiError, ErrorCode};
+use notchling_local_api::{ops, ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek, SeekFrom};
@@ -185,6 +188,20 @@ impl Workspace {
         let calls = plan_prepare(&facts, job, root, bundle_text.as_deref()).map_err(bad)?;
         let dir = repo_dir(&facts, root).map_err(bad)?;
         let _turn = self.turns.claim(&dir);
+        let note = self.job_note(job)?;
+        if is_real_file(&note) {
+            let known = self.read_job_note(&note)?;
+            if repo_dir(&known, root).map_err(bad)? != dir {
+                return Err(bad("That job already belongs to another repository."));
+            }
+        } else {
+            let file =
+                crate::cluster_blobs::create_private(&note).map_err(|e| failed(e.to_string()))?;
+            if let Err(e) = serde_json::to_writer(file, &facts) {
+                remove_plain(&note);
+                return Err(failed(e.to_string()));
+            }
+        }
         let existed = std::fs::symlink_metadata(&tree).is_ok();
         let result = run_calls(self.git.as_ref(), &calls);
         if let Some(t) = transfer {
@@ -195,10 +212,52 @@ impl Workspace {
                 if let Ok(undo) = plan_cleanup(&facts, job, root) {
                     let _ = run_calls(self.git.as_ref(), &undo);
                 }
+                remove_plain(&note);
             }
             return Err(failed(why));
         }
         Ok(json!({"cwd": tree, "head": facts.head}))
+    }
+
+    fn job_note(&self, job: &str) -> Result<PathBuf, ApiError> {
+        let root = self.work_root()?;
+        let notes = private_dir(&root, "job-notes").map_err(|e| failed(e.to_string()))?;
+        Ok(notes.join(format!("{job}.json")))
+    }
+
+    fn read_job_note(&self, path: &Path) -> Result<RepoFacts, ApiError> {
+        let bytes = crate::cluster_blobs::read_job_file(path, 16 * 1024)?;
+        serde_json::from_slice(&bytes)
+            .map_err(|_| failed("The job's repository record is damaged."))
+    }
+
+    pub(crate) fn remove(&self, job: &str) -> Result<bool, ApiError> {
+        if !safe_name(job) {
+            return Err(bad("job is a short name"));
+        }
+        let note = self.job_note(job)?;
+        let root = self.work_root()?;
+        let root = text_of(&root)?;
+        let tree = worktree_dir(job, root).map_err(bad)?;
+        if !is_real_file(&note) {
+            if std::fs::symlink_metadata(&tree).is_ok() {
+                return Err(failed("The job has no repository record."));
+            }
+            return Ok(false);
+        }
+        let facts = self.read_job_note(&note)?;
+        let dir = repo_dir(&facts, root).map_err(bad)?;
+        let _turn = self.turns.claim(&dir);
+        if !is_real_file(&note) {
+            return Ok(false);
+        }
+        let calls = plan_cleanup(&facts, job, root).map_err(bad)?;
+        run_calls(self.git.as_ref(), &calls).map_err(failed)?;
+        if std::fs::symlink_metadata(&tree).is_ok() {
+            return Err(failed("The job's worktree could not be removed."));
+        }
+        std::fs::remove_file(note).map_err(|e| failed(e.to_string()))?;
+        Ok(true)
     }
 
     pub fn give_back(&self, args: &Value) -> Result<Value, ApiError> {
@@ -288,17 +347,91 @@ pub fn hash_file(path: &Path) -> std::io::Result<String> {
 pub struct WorkspaceCalls {
     inner: Arc<dyn LocalCalls>,
     workspace: Arc<Workspace>,
+    checks: Option<CheckNode>,
+    worker: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    shells: Option<Arc<crate::shell_jobs::ShellJobs>>,
 }
 
 impl WorkspaceCalls {
     pub fn new(inner: Arc<dyn LocalCalls>, workspace: Arc<Workspace>) -> WorkspaceCalls {
-        WorkspaceCalls { inner, workspace }
+        WorkspaceCalls {
+            inner,
+            workspace,
+            checks: None,
+            worker: None,
+            shells: None,
+        }
+    }
+
+    pub(crate) fn with_checks(
+        mut self,
+        checks: CheckNode,
+        worker: Arc<dyn Fn() -> bool + Send + Sync>,
+        shells: Arc<crate::shell_jobs::ShellJobs>,
+    ) -> Self {
+        self.checks = Some(checks);
+        self.worker = Some(worker);
+        self.shells = Some(shells);
+        self
+    }
+
+    fn internal(&self, op: &str, args: &Value, origin: &Origin) -> Option<Result<Value, ApiError>> {
+        if !matches!(
+            op,
+            NODE_CHECK_START
+                | NODE_CHECK_STATUS
+                | NODE_CHECK_TOOLS
+                | ops::CLUSTER_JOB_FILES
+                | ops::WORKSPACE_REMOVE
+        ) {
+            return None;
+        }
+        Some((|| {
+            if origin.tier != OriginTier::Node {
+                return Err(ApiError::new(
+                    ErrorCode::Forbidden,
+                    "Only a cluster node may call this.",
+                )
+                .with_reason("internal_op"));
+            }
+            let worker = self.worker.as_ref().is_some_and(|check| check());
+            if op == ops::WORKSPACE_REMOVE {
+                let job = job_arg(args)?;
+                if self
+                    .shells
+                    .as_ref()
+                    .is_some_and(|shells| shells.running(job))
+                {
+                    return Err(failed("The job is still running.").with_reason("job_running"));
+                }
+                let drop = if let Some(checks) = self.checks.as_ref().filter(|_| worker) {
+                    checks.remove(job)?
+                } else {
+                    false
+                };
+                return Ok(json!({"removed": self.workspace.remove(job)? || drop}));
+            }
+            let checks = self.checks.as_ref().filter(|_| worker).ok_or_else(|| {
+                ApiError::new(ErrorCode::Forbidden, "This machine cannot run checks.")
+                    .with_reason("no_machine")
+            })?;
+            match op {
+                NODE_CHECK_START => checks.start(args),
+                NODE_CHECK_STATUS => checks.status(args),
+                NODE_CHECK_TOOLS => Ok(checks.tools()),
+                ops::CLUSTER_JOB_FILES => checks.files(args),
+                _ => Err(ApiError::internal("Unknown workspace operation.")),
+            }
+        })())
     }
 }
 
 impl LocalCalls for WorkspaceCalls {
     fn call(&self, op: &str, args: &Value, origin: &Origin) -> Result<Value, ApiError> {
-        match self.workspace.call(op, args) {
+        match self
+            .internal(op, args, origin)
+            .or_else(|| self.workspace.call(op, args))
+        {
             Some(result) => result,
             None => self.inner.call(op, args, origin),
         }

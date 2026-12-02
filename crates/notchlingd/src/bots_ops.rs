@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::bots_bind::LiveRuns;
+use crate::bots_build_ports::Publish;
 use crate::bots_ports::ProjectStop;
 use crate::consent_ops::ConsentOps;
 use crate::inbox_ops::InboxOps;
@@ -30,6 +31,8 @@ pub struct BotsOps {
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
     pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
+    pub(crate) checks: OnceLock<Arc<crate::bots_checks::NodeChecks>>,
+    pub(crate) publisher: OnceLock<Arc<dyn Publish>>,
 }
 
 pub(crate) fn bad(text: &str) -> ApiError {
@@ -84,7 +87,7 @@ const READS: [&str; 6] = [
     ops::BOTS_REVIEWS,
 ];
 const PROJECT_READS: [&str; 2] = [ops::PROJECTS_LIST, ops::PROJECTS_GET];
-const WORK_READS: [&str; 2] = [ops::WORK_LIST, ops::WORK_GET];
+const WORK_READS: [&str; 3] = [ops::WORK_LIST, ops::WORK_GET, ops::WORK_PROOF];
 const WORK_ACTS: [&str; 12] = [
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,
@@ -100,13 +103,13 @@ const WORK_ACTS: [&str; 12] = [
     ops::WORK_STEER,
 ];
 const APP_OPS: [&str; 7] = [
+    ops::BOTS_CHECKS_PROBE,
     ops::BOTS_INSTALL,
     ops::BOTS_FEEDBACK,
     ops::BOTS_TRIGGER_ADD,
     ops::BOTS_TRIGGER_UPDATE,
     ops::BOTS_TRIGGER_REMOVE,
     ops::BOTS_LEVEL_SET,
-    ops::PROJECTS_SET,
 ];
 
 impl BotsOps {
@@ -128,6 +131,8 @@ impl BotsOps {
             outputs: OnceLock::new(),
             live: OnceLock::new(),
             processes: OnceLock::new(),
+            checks: OnceLock::new(),
+            publisher: OnceLock::new(),
         });
         let handler = WorkApply::handler(&ops);
         for kind in [
@@ -144,6 +149,10 @@ impl BotsOps {
 
     pub fn bind_inbox(&self, inbox: Arc<InboxOps>) {
         let _ = self.inbox.set(inbox);
+    }
+
+    pub fn bind_publisher(&self, publisher: Arc<dyn Publish>) {
+        let _ = self.publisher.set(publisher);
     }
 
     pub fn bind_room(&self, room: Arc<dyn Room>) {
@@ -203,10 +212,23 @@ impl BotsOps {
 
 impl OpGroup for BotsOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
-        if READS.contains(&op) || WORK_READS.contains(&op) || PROJECT_READS.contains(&op) {
+        if READS.contains(&op)
+            || WORK_READS.contains(&op)
+            || PROJECT_READS.contains(&op)
+            || matches!(op, ops::BOTS_CHECKS | ops::BOTS_MARKS | ops::BOTS_PLACEMENT)
+        {
             return Some(OpSpec::AGENT_READ);
         }
-        if WORK_ACTS.contains(&op) || op == ops::BOTS_STOP || op == ops::BOTS_PROPOSE {
+        if WORK_ACTS.contains(&op)
+            || matches!(
+                op,
+                ops::BOTS_STOP
+                    | ops::BOTS_PROPOSE
+                    | ops::PROJECTS_SET
+                    | ops::BOTS_GRANT_REQUEST
+                    | ops::BOTS_MARK_SET
+            )
+        {
             return Some(OpSpec::AGENT_ACTS);
         }
         APP_OPS.contains(&op).then_some(OpSpec::APP)
@@ -228,9 +250,21 @@ impl OpGroup for BotsOps {
             ops::BOTS_TRIGGER_UPDATE => self.trigger_update(caller, args),
             ops::BOTS_TRIGGER_REMOVE => self.trigger_remove(caller, args),
             ops::BOTS_LEVEL_SET => self.level_set(caller, args),
+            ops::BOTS_CHECKS
+            | ops::BOTS_CHECKS_PROBE
+            | ops::BOTS_MARKS
+            | ops::BOTS_MARK_SET
+            | ops::BOTS_PLACEMENT => self.checks_op(caller, op, args),
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
-            ops::PROJECTS_SET => self.projects_set(caller, args),
+            ops::PROJECTS_SET if args.get("planShortcut").is_some() => {
+                self.shortcut_set(caller, args)
+            }
+            ops::BOTS_GRANT_REQUEST => self.grant_request(caller, args),
+            ops::PROJECTS_SET => {
+                ConsentOps::app_only(caller)?;
+                self.projects_set(caller, args)
+            }
             other if other.starts_with("work.") => self.work(caller, other, args, None),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }

@@ -6,17 +6,30 @@ pub const JSON_CAP: usize = 256 * 1024;
 pub const MARKDOWN_CAP: usize = 1024 * 1024;
 pub const LOG_CAP: usize = 5 * 1024 * 1024;
 pub const MAX_INPUT: usize = 64 * 1024 * 1024;
+pub const IMAGE_CAP: usize = 10 * 1024 * 1024;
+pub const VIDEO_CAP: usize = 200 * 1024 * 1024;
 pub const CUT_MARK: &str = "\n[cut]\n";
 
-pub const JSON_KINDS: [&str; 5] = ["spec", "verdict", "proof", "progress", "proposals"];
+pub const JSON_KINDS: [&str; 6] = [
+    "spec",
+    "verdict",
+    "proof",
+    "progress",
+    "proposals",
+    "resume",
+];
 pub const MARKDOWN_KINDS: [&str; 3] = ["report", "retro", "skill-draft"];
 pub const LOG_KINDS: [&str; 1] = ["log"];
+pub const IMAGE_KIND: &str = "image";
+pub const VIDEO_KIND: &str = "video";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Json,
     Markdown,
     Log,
+    Image,
+    Video,
 }
 
 impl Class {
@@ -25,6 +38,20 @@ impl Class {
             Class::Json => JSON_CAP,
             Class::Markdown => MARKDOWN_CAP,
             Class::Log => LOG_CAP,
+            Class::Image => IMAGE_CAP,
+            Class::Video => VIDEO_CAP,
+        }
+    }
+
+    pub fn binary(self) -> bool {
+        matches!(self, Class::Image | Class::Video)
+    }
+
+    pub fn input_cap(self) -> usize {
+        if self.binary() {
+            self.cap()
+        } else {
+            MAX_INPUT
         }
     }
 
@@ -33,6 +60,8 @@ impl Class {
             Class::Json => "json",
             Class::Markdown => "markdown",
             Class::Log => "log",
+            Class::Image => "image",
+            Class::Video => "video",
         }
     }
 
@@ -41,6 +70,8 @@ impl Class {
             Class::Json => "application/json",
             Class::Markdown => "text/markdown",
             Class::Log => "text/plain",
+            Class::Image => "image/png",
+            Class::Video => "video/mp4",
         }
     }
 
@@ -49,6 +80,8 @@ impl Class {
             "application/json" => Some(Class::Json),
             "text/markdown" => Some(Class::Markdown),
             "text/plain" => Some(Class::Log),
+            "image/png" | "image/jpeg" | "image/gif" | "image/webp" => Some(Class::Image),
+            "video/mp4" | "video/quicktime" | "video/webm" => Some(Class::Video),
             _ => None,
         }
     }
@@ -61,8 +94,44 @@ pub fn class_of_kind(kind: &str) -> Option<Class> {
         Some(Class::Markdown)
     } else if LOG_KINDS.contains(&kind) {
         Some(Class::Log)
+    } else if kind == IMAGE_KIND {
+        Some(Class::Image)
+    } else if kind == VIDEO_KIND {
+        Some(Class::Video)
     } else {
         None
+    }
+}
+
+pub fn sniff(class: Class, bytes: &[u8]) -> Option<&'static str> {
+    match class {
+        Class::Image => {
+            if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+                Some("image/png")
+            } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+                Some("image/jpeg")
+            } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+                Some("image/gif")
+            } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+                Some("image/webp")
+            } else {
+                None
+            }
+        }
+        Class::Video => {
+            if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+                if &bytes[8..12] == b"qt  " {
+                    Some("video/quicktime")
+                } else {
+                    Some("video/mp4")
+                }
+            } else if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+                Some("video/webm")
+            } else {
+                None
+            }
+        }
+        _ => None,
     }
 }
 
@@ -154,6 +223,23 @@ pub fn mask(text: &str) -> (String, u32) {
         count += more;
     }
     (out, count)
+}
+
+pub fn has_secret(text: &str) -> bool {
+    let table = table();
+    if table.tokens.iter().any(|re| re.is_match(text))
+        || table.bearer.as_ref().is_some_and(|re| re.is_match(text))
+    {
+        return true;
+    }
+    table.assigned.as_ref().is_some_and(|re| {
+        re.captures_iter(text).any(|caps| {
+            caps.name("value").is_some_and(|value| {
+                let value = value.as_str();
+                value.starts_with(['"', '\'']) && !masked_already(value)
+            })
+        })
+    })
 }
 
 pub fn cut_middle(text: &str, cap: usize) -> (String, bool) {

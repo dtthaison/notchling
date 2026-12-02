@@ -172,6 +172,7 @@ class BotItemRow extends StatelessWidget {
     final Kit kit = Kit.of(context);
     final List<String> facts = <String>[
       botGroupWord(l10n, item.group),
+      if (botRowStepWord(l10n, item.detail) case final String step) step,
       if (item.held) l10n.phoneBotsHeld,
       if (item.tasksTotal != null && item.tasksTotal! > 0)
         l10n.phoneBotsTasks(

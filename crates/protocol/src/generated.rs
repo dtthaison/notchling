@@ -593,6 +593,9 @@ pub struct InboxItem {
     /// The project of that work item.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// The lines of a bot's grant card (a bot_change consent for a grant). It is for reading: a grant is answered on the Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant: Option<InboxGrant>,
 }
 
 /// Where the item came from.
@@ -1790,6 +1793,18 @@ pub struct WorkItem {
     /// The task being done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    /// Only a build item has it, and only work.get sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<WorkProgress>,
+    /// The item's draft pull request. work.get only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<WorkPr>,
+    /// The item's checks. work.get only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<WorkCheckCounts>,
+    /// True when work.proof has a proof for the item. work.get only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof_ready: Option<bool>,
 }
 
 /// The issue and the pull request, as references.
@@ -2176,6 +2191,330 @@ pub struct OutputGetResponseData {
     pub output: Option<WorkOutput>,
 }
 
+/// The proof of a build item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkProofRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub op: String,
+    /// The item's id.
+    pub item_id: String,
+}
+
+/// The proof of the item. An older Mac answers invalid; so does one with no proof for the item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Value>,
+    pub ok: bool,
+    /// The answer.
+    pub data: WorkProofResponseData,
+}
+
+/// The answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofResponseData {
+    pub proof: WorkProof,
+}
+
+/// A draft pull request of a build item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkPr {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<i64>,
+    /// A https://github.com link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<bool>,
+}
+
+/// How many checks passed, failed and run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkCheckCounts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passed: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<i64>,
+}
+
+/// How far a build item is: its counters, pull request and checks. Built by the Mac from typed fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkProgress {
+    /// The board group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// The build step: writing, checking_repro, checking, fixing, step_up, reviewing, re_reviewing, publishing, ci, ready, limit, budget, wip, no_machine, vault_off, needs_network, ci_red, too_big, protected, repro_unclear or review_split. A word the phone doesn't know is shown as no step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_runs: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_ups: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix_rounds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_rounds: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_rounds: Option<i64>,
+    /// Time spent in checks, in ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<f64>,
+    /// The branch's head commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<WorkPr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<WorkCheckCounts>,
+    /// When a parked item returns, in ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_until: Option<i64>,
+    /// The share of the week's limit used, from 0 to 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week_share: Option<f64>,
+}
+
+/// The proof of a build item: what the checks, the review and the zone found. Built by the Mac from typed fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProof {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<i64>,
+    /// The spec the work answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<WorkProofSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commits: Option<Vec<WorkProofCommitsItem>>,
+    /// The new test on main and on the branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repro: Option<WorkProofRepro>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<Vec<WorkProofChecksItem>>,
+    /// The protected-files check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<WorkProofZone>,
+    /// The size of the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<WorkProofScope>,
+    /// The review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<WorkProofReview>,
+    /// Who wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer: Option<WorkProofWriter>,
+    /// What it cost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<WorkProofCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outputs: Option<Vec<String>>,
+}
+
+/// The spec the work answered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// A commit of the branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofCommitsItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha: Option<String>,
+    /// test, fix, review_fix or ci_fix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+}
+
+/// The new test on main and on the branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofRepro {
+    /// The test on main.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<WorkProofReproMain>,
+    /// The test on the branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<WorkProofReproBranch>,
+}
+
+/// The test on main.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofReproMain {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha: Option<String>,
+    /// pass, fail, skip or timeout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+/// The test on the branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofReproBranch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha: Option<String>,
+    /// pass, fail, skip or timeout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+/// One check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofChecksItem {
+    /// repro_main, repro_branch, full, docs, flutter or self_test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// pass, fail, skip or timeout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+/// The protected-files check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofZone {
+    /// pass, fail, skip or timeout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected: Option<Vec<String>>,
+}
+
+/// The size of the change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofScope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<i64>,
+}
+
+/// The review.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofReview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// merge or changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<i64>,
+    /// Findings left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub findings: Option<WorkProofReviewFindings>,
+}
+
+/// Findings left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofReviewFindings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub must: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub should: Option<i64>,
+}
+
+/// Who wrote it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkProofWriter {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_up: Option<bool>,
+}
+
+/// What it cost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkProofCost {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<i64>,
+}
+
+/// What a bot's grant card asks you to allow, as typed fields. The phone builds the lines in its own words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxGrant {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<bool>,
+    /// push, draft_pr, ready, issue, child, label, unlabel or comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish: Option<Vec<String>>,
+    /// True when the bot may run checks on your machines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<bool>,
+    /// The model that writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer: Option<InboxGrantWriter>,
+    /// The stronger model it may step up to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_up: Option<InboxGrantStepUp>,
+    /// When the grant ends, in ms. Zero or missing means it does not end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+}
+
+/// The model that writes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InboxGrantWriter {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+/// The stronger model it may step up to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InboxGrantStepUp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
 fn round<T: DeserializeOwned + Serialize>(value: &Value) -> Result<Value, serde_json::Error> {
     let typed: T = serde_json::from_value(value.clone())?;
     serde_json::to_value(typed)
@@ -2308,6 +2647,13 @@ pub fn roundtrip(name: &str, value: &Value) -> Option<Result<Value, serde_json::
         "WorkStopResponse" => round::<WorkStopResponse>(value),
         "WorkOutputsResponse" => round::<WorkOutputsResponse>(value),
         "OutputGetResponse" => round::<OutputGetResponse>(value),
+        "WorkProofRequest" => round::<WorkProofRequest>(value),
+        "WorkProofResponse" => round::<WorkProofResponse>(value),
+        "WorkPr" => round::<WorkPr>(value),
+        "WorkCheckCounts" => round::<WorkCheckCounts>(value),
+        "WorkProgress" => round::<WorkProgress>(value),
+        "WorkProof" => round::<WorkProof>(value),
+        "InboxGrant" => round::<InboxGrant>(value),
         _ => return None,
     })
 }

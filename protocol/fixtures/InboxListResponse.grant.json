@@ -1,0 +1,66 @@
+{
+  "data": {
+    "items": [
+      {
+        "actions": [
+          {
+            "id": "deny",
+            "label": "Deny",
+            "primary": false
+          },
+          {
+            "id": "open",
+            "label": "Open on Mac",
+            "primary": true
+          }
+        ],
+        "createdMs": 1793541465000,
+        "detail": "Open the card on your Mac to read what it would do.",
+        "expiresMs": 1793541765000,
+        "grant": {
+          "bot": "builder",
+          "checks": true,
+          "commands": [
+            "cargo test"
+          ],
+          "expiresAt": 1794141465000,
+          "network": false,
+          "paths": [
+            "crates/app/",
+            "docs/"
+          ],
+          "project": "notchling",
+          "publish": [
+            "push",
+            "draft_pr"
+          ],
+          "stepUp": {
+            "effort": "xhigh",
+            "model": "opus",
+            "tool": "claude"
+          },
+          "tools": [
+            "cargo",
+            "git"
+          ],
+          "writer": {
+            "effort": "high",
+            "model": "gpt-6.2-sol",
+            "tool": "codex"
+          }
+        },
+        "id": "consent:grant-1:1793541465000",
+        "kind": "consent",
+        "seen": false,
+        "source": {
+          "session": "5b6d9a30-6f0e-4d0a-9b57-0c1f3a2e8d11"
+        },
+        "state": "open",
+        "title": "Claude Code asks to set up a bot"
+      }
+    ],
+    "unread": 1
+  },
+  "id": 31,
+  "ok": true
+}

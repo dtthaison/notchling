@@ -1,6 +1,8 @@
+pub mod build;
 pub mod items;
 pub mod model;
 pub mod renders;
+pub mod renders_build;
 pub mod renders_work;
 pub mod repo_form;
 pub mod reviews;
@@ -14,6 +16,9 @@ mod items_view;
 mod room_actions;
 
 #[cfg(target_os = "macos")]
+mod room_build_view;
+
+#[cfg(target_os = "macos")]
 mod room_view;
 
 #[cfg(target_os = "macos")]
@@ -21,6 +26,9 @@ pub mod view;
 
 #[cfg(test)]
 mod model_tests;
+
+#[cfg(test)]
+mod renders_build_tests;
 
 #[cfg(test)]
 mod repo_form_tests;

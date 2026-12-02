@@ -1,0 +1,50 @@
+use std::sync::Arc;
+
+use notchling_local_api::{ApiError, Caller, ErrorCode, OpSpec, Tier};
+use serde_json::Value;
+
+use crate::op_group::OpGroup;
+use crate::switches::SwitchFlag;
+
+const SPECS: &[(&str, OpSpec)] = &[];
+
+pub(crate) struct Stubs {
+    switch: Arc<SwitchFlag>,
+}
+
+impl Stubs {
+    pub(crate) fn new(switch: Arc<SwitchFlag>) -> Self {
+        Self { switch }
+    }
+}
+
+pub(crate) fn not_built(op: &str) -> ApiError {
+    ApiError::new(
+        ErrorCode::Unavailable,
+        format!("{op} is not available yet."),
+    )
+    .with_reason("not_built")
+}
+
+impl OpGroup for Stubs {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        SPECS
+            .iter()
+            .find(|(name, _)| *name == op)
+            .map(|(_, spec)| *spec)
+    }
+
+    fn call(&self, _caller: &Caller, op: &str, _args: &Value) -> Result<Value, ApiError> {
+        if self
+            .spec(op)
+            .is_some_and(|spec| spec.acts || spec.tier == Tier::App)
+        {
+            self.switch.check()?;
+        }
+        Err(not_built(op))
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_build_stub_tests.rs"]
+mod tests;

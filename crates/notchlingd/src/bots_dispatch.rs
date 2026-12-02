@@ -160,9 +160,11 @@ pub struct Dispatcher {
     pub(crate) generation: AtomicU64,
     session_stop: OnceLock<Arc<dyn SessionStop>>,
     bot_filter: OnceLock<BotFilter>,
+    renewal: OnceLock<Renewal>,
 }
 
 pub type BotFilter = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+pub type Renewal = Arc<dyn Fn(&str, &str, i64) + Send + Sync>;
 
 fn fire_key(trigger: &str, fire_at: i64) -> String {
     format!("trigger:{trigger}:{fire_at}")
@@ -182,6 +184,7 @@ impl Dispatcher {
             generation: AtomicU64::new(0),
             session_stop: OnceLock::new(),
             bot_filter: OnceLock::new(),
+            renewal: OnceLock::new(),
         })
     }
 
@@ -191,6 +194,10 @@ impl Dispatcher {
 
     pub fn bind_bot_filter(&self, filter: BotFilter) {
         let _ = self.bot_filter.set(filter);
+    }
+
+    pub fn bind_renewal(&self, renewal: Renewal) {
+        let _ = self.renewal.set(renewal);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {

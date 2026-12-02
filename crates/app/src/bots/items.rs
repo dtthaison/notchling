@@ -2,8 +2,10 @@ use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::{json, Value};
 
+use super::build::row_step;
 use super::reviews::plain;
 use crate::acting::Request;
+use notchling_engine::bots::machine::Detail;
 use notchling_local_api::ops;
 
 pub const TITLE_CHARS: usize = 120;
@@ -126,6 +128,7 @@ pub struct WorkRow {
     pub title: String,
     pub number: Option<u64>,
     pub shown: Shown,
+    pub step: Option<Detail>,
     pub plan_waiting: bool,
     pub since_ms: Option<i64>,
     pub bot: Option<String>,
@@ -219,6 +222,10 @@ impl WorkRow {
         }
     }
 
+    pub fn step_line(&self) -> Option<&'static str> {
+        self.step.map(super::build::step_word)
+    }
+
     pub fn tasks_line(&self) -> Option<String> {
         self.tasks
             .map(|(done, total)| t::bots::work_tasks(&done.to_string(), &total.to_string()))
@@ -288,6 +295,7 @@ fn row_of(item: &Value) -> Option<WorkRow> {
     let shown = shown_of(item)?;
     let origin = text(item, "origin").unwrap_or_default();
     Some(WorkRow {
+        step: row_step(text(item, "detail").as_deref()),
         project: plain(&text(item, "project").unwrap_or_default(), 48),
         title: plain(&text(item, "title").unwrap_or_default(), TITLE_CHARS),
         number: item.get("links").and_then(issue_number),

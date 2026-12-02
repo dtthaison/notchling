@@ -1,0 +1,34 @@
+### Inbox notices of the Builder bot of the maintainer bots.
+
+## Builder notices
+
+# Title of an Inbox notice: the Builder paused an item until a limit resets. $project is the project's name.
+bots-build-parked-title = The Builder paused an item in { $project }
+# The line under that title: why it paused and when it goes on.
+bots-build-parked-detail = A usage limit is reached. It goes on by itself when the limit resets.
+# Title of an Inbox notice: the Builder gave up on an item after its fix rounds. $project is the project's name.
+bots-build-stuck-title = The Builder is stuck on an item in { $project }
+# The line under that title: what to do.
+bots-build-stuck-detail = Two fixes and one step up did not make the checks pass. Open the item in Bots, read what failed and retry it.
+# Title of an Inbox notice: a Builder item needs a decision. $project is the project's name.
+bots-build-waiting-title = The Builder needs you on an item in { $project }
+# The line under that title when the pull request is too big for one change.
+bots-build-waiting-too-big = The change is over 400 lines or 15 files. Split the plan.
+# The line under that title when the change touches a path the plan did not name as protected.
+bots-build-waiting-protected = The change touches a path that needs your review. Check the plan.
+# The line under that title when a test did not fail before the fix.
+bots-build-waiting-repro-unclear = The new test did not fail before the fix. Check the plan.
+# The line under that title when the review asked for a second round.
+bots-build-waiting-review-split = The review still wants changes after one fix. Take a look.
+# The line under that title when CI stayed red after one fix.
+bots-build-waiting-ci-red = CI is still red after one fix. Take a look.
+
+## The status comment
+
+# Text of the status comment the Builder leaves on the issue when the pull request is ready for review.
+bots-build-status-ready = The pull request is ready for review. The checks passed, the review found nothing to change and CI is green.
+
+## Grant refusals
+
+# Why the Builder's grant is refused: the writer or the step-up pick names a tool the Builder cannot run. Only Claude writes today.
+bots-build-grant-writer-claude-only = The Builder can write only with Claude. Pick a Claude model for the writer and the step up.

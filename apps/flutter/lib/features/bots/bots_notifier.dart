@@ -96,8 +96,12 @@ class BotRoomState {
     this.actionError,
     this.busy = false,
     this.noteSent = false,
+    this.proof,
+    this.proofFailed = false,
   });
 
+  final BotProof? proof;
+  final bool proofFailed;
   final bool loading;
   final BotRoom? room;
   final List<BotOutput> outputs;
@@ -116,7 +120,12 @@ class BotRoomState {
     bool clearActionError = false,
     bool? busy,
     bool? noteSent,
+    BotProof? proof,
+    bool clearProof = false,
+    bool? proofFailed,
   }) => BotRoomState(
+    proof: clearProof ? null : (proof ?? this.proof),
+    proofFailed: proofFailed ?? this.proofFailed,
     loading: loading ?? this.loading,
     room: room ?? this.room,
     outputs: outputs ?? this.outputs,
@@ -154,11 +163,25 @@ class BotRoomNotifier extends Notifier<BotRoomState> {
       } on BridgeException catch (_) {
         outputs = state.outputs;
       }
+      BotProof? proof;
+      bool proofFailed = false;
+      if (room.item.proofReady) {
+        try {
+          proof = await client.workProof(itemId);
+        } on BridgeException catch (_) {
+          proofFailed = true;
+        } on FormatException catch (_) {
+          proofFailed = true;
+        }
+      }
       if (!ref.mounted) return;
       state = state.copyWith(
         loading: false,
         room: room,
         outputs: outputs,
+        proof: proof,
+        clearProof: proof == null,
+        proofFailed: proofFailed,
         clearLoadError: true,
       );
     } on BridgeException catch (error) {

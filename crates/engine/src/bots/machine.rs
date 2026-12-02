@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub const FIX_ATTEMPTS: u32 = 2;
+pub const STEP_UPS: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ask {
@@ -152,6 +154,120 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    Writing,
+    CheckingRepro,
+    Checking,
+    Fixing,
+    StepUp,
+    Reviewing,
+    ReReviewing,
+    Publishing,
+    Ci,
+    Ready,
+    Limit,
+    Budget,
+    Wip,
+    NoMachine,
+    VaultOff,
+    NeedsNetwork,
+    CiRed,
+    TooBig,
+    Protected,
+    ReproUnclear,
+    ReviewSplit,
+}
+
+impl Detail {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Writing => "writing",
+            Self::CheckingRepro => "checking_repro",
+            Self::Checking => "checking",
+            Self::Fixing => "fixing",
+            Self::StepUp => "step_up",
+            Self::Reviewing => "reviewing",
+            Self::ReReviewing => "re_reviewing",
+            Self::Publishing => "publishing",
+            Self::Ci => "ci",
+            Self::Ready => "ready",
+            Self::Limit => "limit",
+            Self::Budget => "budget",
+            Self::Wip => "wip",
+            Self::NoMachine => "no_machine",
+            Self::VaultOff => "vault_off",
+            Self::NeedsNetwork => "needs_network",
+            Self::CiRed => "ci_red",
+            Self::TooBig => "too_big",
+            Self::Protected => "protected",
+            Self::ReproUnclear => "repro_unclear",
+            Self::ReviewSplit => "review_split",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "writing" => Some(Self::Writing),
+            "checking_repro" => Some(Self::CheckingRepro),
+            "checking" => Some(Self::Checking),
+            "fixing" => Some(Self::Fixing),
+            "step_up" => Some(Self::StepUp),
+            "reviewing" => Some(Self::Reviewing),
+            "re_reviewing" => Some(Self::ReReviewing),
+            "publishing" => Some(Self::Publishing),
+            "ci" => Some(Self::Ci),
+            "ready" => Some(Self::Ready),
+            "limit" => Some(Self::Limit),
+            "budget" => Some(Self::Budget),
+            "wip" => Some(Self::Wip),
+            "no_machine" => Some(Self::NoMachine),
+            "vault_off" => Some(Self::VaultOff),
+            "needs_network" => Some(Self::NeedsNetwork),
+            "ci_red" => Some(Self::CiRed),
+            "too_big" => Some(Self::TooBig),
+            "protected" => Some(Self::Protected),
+            "repro_unclear" => Some(Self::ReproUnclear),
+            "review_split" => Some(Self::ReviewSplit),
+            _ => None,
+        }
+    }
+
+    pub fn waits_for(self) -> Option<Ask> {
+        match self {
+            Self::CiRed => Some(Ask::Merge),
+            Self::TooBig | Self::Protected | Self::ReproUnclear | Self::ReviewSplit => {
+                Some(Ask::Plan)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn fits(self, state: State) -> bool {
+        match self {
+            Self::Writing | Self::CheckingRepro | Self::Checking | Self::Fixing | Self::StepUp => {
+                matches!(state, State::Building)
+            }
+            Self::Reviewing | Self::ReReviewing | Self::Publishing | Self::Ci => {
+                matches!(state, State::Review)
+            }
+            Self::Ready => matches!(state, State::WaitingForYou(Ask::Merge)),
+            Self::Limit
+            | Self::Budget
+            | Self::Wip
+            | Self::NoMachine
+            | Self::VaultOff
+            | Self::NeedsNetwork => matches!(state, State::Parked(_)),
+            Self::CiRed
+            | Self::TooBig
+            | Self::Protected
+            | Self::ReproUnclear
+            | Self::ReviewSplit => matches!(state, State::WaitingForYou(_)),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Approved,
@@ -160,6 +276,8 @@ pub enum Event {
     PlanReady,
     PlanApproved,
     BuildPassed,
+    Step(Detail),
+    NeedsYou(Detail),
     ReviewMerge,
     ReviewChanges,
     LimitHit { resets_at: i64 },
@@ -186,6 +304,8 @@ impl Event {
             Event::PlanReady => "plan_ready",
             Event::PlanApproved => "plan_approved",
             Event::BuildPassed => "build_passed",
+            Event::Step(_) => "step",
+            Event::NeedsYou(_) => "needs_you",
             Event::ReviewMerge => "review_merge",
             Event::ReviewChanges => "review_changes",
             Event::LimitHit { .. } => "limit_hit",
@@ -233,10 +353,15 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
         (State::Planning, Event::PlanReady) => State::WaitingForYou(Ask::Plan),
         (State::WaitingForYou(Ask::Plan), Event::PlanApproved) => State::Building,
         (State::Building, Event::BuildPassed) => State::Review,
+        (s @ (State::Building | State::Review), Event::Step(detail)) if detail.fits(s) => s,
+        (State::Building | State::Review, Event::NeedsYou(detail)) => match detail.waits_for() {
+            Some(ask) => State::WaitingForYou(ask),
+            None => return Err(refused),
+        },
         (State::Review, Event::ReviewMerge) => State::WaitingForYou(Ask::Merge),
         (State::Review, Event::ReviewChanges) => State::Building,
         (State::Building, Event::FixFailed { attempt }) => {
-            if attempt >= FIX_ATTEMPTS {
+            if attempt >= FIX_ATTEMPTS + STEP_UPS {
                 State::Stuck
             } else {
                 State::Building
@@ -270,318 +395,5 @@ pub fn transition(state: State, event: Event) -> Result<State, Refusal> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn all_states() -> Vec<State> {
-        let resumes = [
-            Resume::Queued,
-            Resume::Planning,
-            Resume::Building,
-            Resume::Review,
-        ];
-        let mut out = vec![
-            State::Proposed,
-            State::Queued,
-            State::Planning,
-            State::Building,
-            State::Review,
-            State::WaitingForYou(Ask::Issue),
-            State::WaitingForYou(Ask::Plan),
-            State::WaitingForYou(Ask::Merge),
-            State::Done,
-            State::Closed,
-            State::Stuck,
-            State::Split,
-        ];
-        for r in resumes {
-            out.push(State::Parked(r));
-            out.push(State::Blocked(r));
-        }
-        out
-    }
-
-    fn all_events() -> Vec<Event> {
-        vec![
-            Event::Approved,
-            Event::QueuedLabel,
-            Event::Started,
-            Event::PlanReady,
-            Event::PlanApproved,
-            Event::BuildPassed,
-            Event::ReviewMerge,
-            Event::ReviewChanges,
-            Event::LimitHit { resets_at: 5 },
-            Event::LimitReset,
-            Event::Question,
-            Event::Answered,
-            Event::FixFailed { attempt: 1 },
-            Event::FixFailed { attempt: 2 },
-            Event::Merged,
-            Event::Closed,
-            Event::Stop,
-            Event::PlanEdited,
-            Event::SplitApproved,
-            Event::ChildrenDone,
-            Event::Refused,
-            Event::Park,
-        ]
-    }
-
-    #[test]
-    fn legal_transitions() {
-        let legal: Vec<(State, Event, State)> = vec![
-            (
-                State::Proposed,
-                Event::Approved,
-                State::WaitingForYou(Ask::Issue),
-            ),
-            (State::Proposed, Event::QueuedLabel, State::Queued),
-            (
-                State::WaitingForYou(Ask::Issue),
-                Event::QueuedLabel,
-                State::Queued,
-            ),
-            (State::Stuck, Event::QueuedLabel, State::Queued),
-            (State::Queued, Event::Started, State::Planning),
-            (
-                State::Planning,
-                Event::PlanReady,
-                State::WaitingForYou(Ask::Plan),
-            ),
-            (
-                State::WaitingForYou(Ask::Plan),
-                Event::PlanApproved,
-                State::Building,
-            ),
-            (State::Building, Event::BuildPassed, State::Review),
-            (
-                State::Review,
-                Event::ReviewMerge,
-                State::WaitingForYou(Ask::Merge),
-            ),
-            (State::Review, Event::ReviewChanges, State::Building),
-            (
-                State::Building,
-                Event::FixFailed { attempt: 1 },
-                State::Building,
-            ),
-            (
-                State::Building,
-                Event::FixFailed { attempt: 2 },
-                State::Stuck,
-            ),
-            (State::Review, Event::Merged, State::Done),
-            (State::WaitingForYou(Ask::Merge), Event::Merged, State::Done),
-            (
-                State::Building,
-                Event::LimitHit { resets_at: 9 },
-                State::Parked(Resume::Building),
-            ),
-            (
-                State::Queued,
-                Event::LimitHit { resets_at: 9 },
-                State::Parked(Resume::Queued),
-            ),
-            (
-                State::Parked(Resume::Review),
-                Event::LimitReset,
-                State::Review,
-            ),
-            (
-                State::Planning,
-                Event::Question,
-                State::Blocked(Resume::Planning),
-            ),
-            (
-                State::Blocked(Resume::Building),
-                Event::Answered,
-                State::Building,
-            ),
-            (State::Proposed, Event::Closed, State::Closed),
-            (
-                State::Parked(Resume::Building),
-                Event::Closed,
-                State::Closed,
-            ),
-            (State::Building, Event::Stop, State::Stuck),
-            (State::Blocked(Resume::Review), Event::Stop, State::Stuck),
-            (
-                State::WaitingForYou(Ask::Plan),
-                Event::PlanEdited,
-                State::Planning,
-            ),
-            (
-                State::WaitingForYou(Ask::Plan),
-                Event::SplitApproved,
-                State::Split,
-            ),
-            (State::Split, Event::ChildrenDone, State::Done),
-            (State::Split, Event::Closed, State::Closed),
-            (
-                State::Queued,
-                Event::Refused,
-                State::Blocked(Resume::Queued),
-            ),
-            (
-                State::Planning,
-                Event::Refused,
-                State::Blocked(Resume::Planning),
-            ),
-            (
-                State::WaitingForYou(Ask::Plan),
-                Event::Refused,
-                State::Blocked(Resume::Planning),
-            ),
-            (State::Review, Event::Park, State::Parked(Resume::Review)),
-            (
-                State::Building,
-                Event::Park,
-                State::Parked(Resume::Building),
-            ),
-        ];
-        for (from, event, to) in &legal {
-            assert_eq!(transition(*from, *event), Ok(*to), "{from:?} {event:?}");
-        }
-        for (from, event, _) in &legal {
-            assert!(transition(*from, *event).is_ok());
-        }
-        let ok = all_states()
-            .into_iter()
-            .flat_map(|s| all_events().into_iter().map(move |e| (s, e)))
-            .filter(|(s, e)| transition(*s, *e).is_ok())
-            .count();
-        assert_eq!(ok, OK_PAIRS);
-    }
-
-    const OK_PAIRS: usize = 73;
-
-    #[test]
-    fn split_and_park_refusals() {
-        assert!(transition(State::Split, Event::Park).is_err());
-        assert!(transition(State::Split, Event::LimitHit { resets_at: 1 }).is_err());
-        assert!(transition(State::Proposed, Event::Park).is_err());
-        assert!(transition(State::Building, Event::Refused).is_err());
-        assert!(transition(State::WaitingForYou(Ask::Merge), Event::PlanEdited).is_err());
-        assert_eq!(State::Split.shown(), "building");
-        assert_eq!(State::Stuck.shown(), "blocked");
-        assert_eq!(State::WaitingForYou(Ask::Issue).shown(), "waiting_for_you");
-        assert_eq!(State::Parked(Resume::Queued).shown(), "parked");
-        assert_eq!(State::parse("split"), Some(State::Split));
-    }
-
-    #[test]
-    fn terminal_states_refuse_everything() {
-        for state in [State::Done, State::Closed] {
-            for event in all_events() {
-                assert!(transition(state, event).is_err(), "{state:?} {event:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn refused_transitions() {
-        let refused = [
-            (State::Proposed, Event::Started),
-            (State::Proposed, Event::PlanApproved),
-            (State::Proposed, Event::LimitHit { resets_at: 1 }),
-            (State::Queued, Event::PlanReady),
-            (State::Queued, Event::Question),
-            (State::Planning, Event::BuildPassed),
-            (State::Planning, Event::Merged),
-            (State::Building, Event::PlanApproved),
-            (State::Building, Event::ReviewMerge),
-            (State::Building, Event::Merged),
-            (State::Review, Event::BuildPassed),
-            (State::Review, Event::FixFailed { attempt: 1 }),
-            (State::WaitingForYou(Ask::Plan), Event::Merged),
-            (State::WaitingForYou(Ask::Merge), Event::PlanApproved),
-            (State::WaitingForYou(Ask::Issue), Event::PlanApproved),
-            (
-                State::WaitingForYou(Ask::Plan),
-                Event::LimitHit { resets_at: 1 },
-            ),
-            (State::Parked(Resume::Building), Event::Answered),
-            (
-                State::Parked(Resume::Building),
-                Event::LimitHit { resets_at: 1 },
-            ),
-            (State::Parked(Resume::Building), Event::Question),
-            (State::Blocked(Resume::Building), Event::LimitReset),
-            (
-                State::Blocked(Resume::Building),
-                Event::LimitHit { resets_at: 1 },
-            ),
-            (State::Stuck, Event::PlanApproved),
-            (State::Stuck, Event::Stop),
-            (State::Proposed, Event::Stop),
-            (State::Done, Event::QueuedLabel),
-            (State::Closed, Event::QueuedLabel),
-        ];
-        for (state, event) in refused {
-            let err = transition(state, event).expect_err("refused");
-            assert_eq!(err.from, state);
-            assert_eq!(err.event, event.name());
-        }
-    }
-
-    #[test]
-    fn parked_returns_to_where_it_was() {
-        for from in [
-            State::Queued,
-            State::Planning,
-            State::Building,
-            State::Review,
-        ] {
-            let parked = transition(from, Event::LimitHit { resets_at: 100 }).expect("park");
-            assert!(matches!(parked, State::Parked(_)));
-            assert_eq!(transition(parked, Event::LimitReset), Ok(from));
-        }
-    }
-
-    #[test]
-    fn question_returns_to_where_it_was() {
-        for from in [State::Planning, State::Building, State::Review] {
-            let blocked = transition(from, Event::Question).expect("block");
-            assert_eq!(transition(blocked, Event::Answered), Ok(from));
-        }
-    }
-
-    #[test]
-    fn two_failed_fixes_make_the_item_stuck() {
-        let first = transition(State::Building, Event::FixFailed { attempt: 1 });
-        assert_eq!(first, Ok(State::Building));
-        let second = transition(State::Building, Event::FixFailed { attempt: 2 });
-        assert_eq!(second, Ok(State::Stuck));
-        let third = transition(State::Building, Event::FixFailed { attempt: 3 });
-        assert_eq!(third, Ok(State::Stuck));
-    }
-
-    #[test]
-    fn happy_path_reaches_done() {
-        let steps = [
-            Event::QueuedLabel,
-            Event::Started,
-            Event::PlanReady,
-            Event::PlanApproved,
-            Event::BuildPassed,
-            Event::ReviewMerge,
-            Event::Merged,
-        ];
-        let mut state = State::Proposed;
-        for event in steps {
-            state = transition(state, event).expect("legal");
-        }
-        assert_eq!(state, State::Done);
-    }
-
-    #[test]
-    fn text_round_trips() {
-        for state in all_states() {
-            assert_eq!(State::parse(&state.as_text()), Some(state));
-        }
-        assert_eq!(State::parse("parked"), None);
-        assert_eq!(State::parse("parked:done"), None);
-        assert_eq!(State::parse("nope"), None);
-    }
-}
+#[path = "machine_tests.rs"]
+mod tests;

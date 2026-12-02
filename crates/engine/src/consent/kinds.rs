@@ -1,5 +1,6 @@
 use super::model::{AnswerOn, AppliedBy, DEFAULT_EXPIRY_MS, MAX_EXPIRY_MS};
 use crate::inbox::Kind as ItemKind;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -50,6 +51,60 @@ pub const WORK_PRIORITY: &str = "work_priority";
 pub const WORK_STEER: &str = "work_steer";
 pub const PLAN: &str = "plan";
 pub const OUTPUT_CHANGE: &str = "output_change";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotChangeAction {
+    Install,
+    Repository,
+    Grant,
+    Mark,
+    Shortcut,
+    Replay,
+}
+
+impl BotChangeAction {
+    pub fn line(self) -> &'static str {
+        match self {
+            Self::Install => "consent-bots-install",
+            Self::Repository => "consent-bots-repository",
+            Self::Grant => "consent-bots-build-grant",
+            Self::Mark => "consent-bots-mark",
+            Self::Shortcut => "consent-bots-shortcut",
+            Self::Replay => "consent-bots-replay",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotGrantChange {
+    pub action: BotChangeAction,
+    pub bot: String,
+    pub project: String,
+    pub tools: Vec<String>,
+    pub paths: Vec<String>,
+    pub commands: Vec<String>,
+    pub network: bool,
+    pub powers: BotPowers,
+    pub expires_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPowers {
+    pub publish: Vec<String>,
+    pub checks: bool,
+    pub writer: BotModelPick,
+    pub step_up: BotModelPick,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotModelPick {
+    pub tool: String,
+    pub model: String,
+    pub effort: String,
+}
 
 pub const KINDS: &[KindSpec] = &[
     KindSpec {

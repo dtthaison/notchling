@@ -21,6 +21,13 @@ extension BotsApi on BridgeClient {
     }),
   );
 
+  Future<BotProof> workProof(String itemId) async {
+    final Json data = await request('work.proof', <String, Object?>{
+      'itemId': itemId,
+    });
+    return BotProof.fromJson(data.object('proof'));
+  }
+
   Future<List<BotOutput>> workOutputs(String itemId) async {
     final Json data = await request('work.outputs', <String, Object?>{
       'itemId': itemId,

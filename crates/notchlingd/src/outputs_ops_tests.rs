@@ -16,10 +16,22 @@ struct Out {
 }
 
 fn out(tag: &str, on: bool) -> Out {
+    out_with(
+        tag,
+        on,
+        Arc::new(notchling_engine::bots::outputs_media::Sips),
+    )
+}
+
+fn out_with(tag: &str, on: bool, thumbs: Arc<dyn Thumbnailer>) -> Out {
     let r = rig(tag, on);
     let data = TempDir::new(&format!("{tag}-data"));
     let work = TempDir::new(&format!("{tag}-work"));
-    let ops = OutputsOps::new(r.ops.clone(), Arc::new(OutputStore::new(data.root())));
+    let ops = OutputsOps::with_thumbnailer(
+        r.ops.clone(),
+        Arc::new(OutputStore::new(data.root())),
+        thumbs,
+    );
     r.c.who.lock().unwrap().folder = Some(work.root().to_string_lossy().into_owned());
     Out { r, ops, data, work }
 }
@@ -634,4 +646,150 @@ fn an_added_output_keeps_the_file_name_and_the_step_and_the_removal_card_shows_t
             .change;
     assert_eq!(change["name"], "findings.md");
     assert_eq!(change["step"], "Check the retry");
+}
+
+struct FakeSips {
+    calls: std::sync::Mutex<Vec<u32>>,
+}
+
+impl Thumbnailer for FakeSips {
+    fn thumbnail(&self, from: &std::path::Path, to: &std::path::Path, edge: u32) -> bool {
+        self.calls.lock().unwrap().push(edge);
+        from.is_file() && std::fs::write(to, [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0]).is_ok()
+    }
+}
+
+fn png_bytes(w: u32, h: u32) -> Vec<u8> {
+    let mut b = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    b.extend_from_slice(b"IHDR");
+    b.extend_from_slice(&w.to_be_bytes());
+    b.extend_from_slice(&h.to_be_bytes());
+    b.extend_from_slice(&[8, 6, 0, 0, 0, 0]);
+    b
+}
+
+#[test]
+fn outputs_media_adding_a_screenshot_stores_it_with_a_preview_and_get_will_not_inline_it() {
+    let fake = Arc::new(FakeSips {
+        calls: std::sync::Mutex::new(Vec::new()),
+    });
+    let o = out_with("o-shot", true, fake.clone());
+    let item = o.item("p", "k");
+    o.hold(&item, "run-1");
+    let path = o.work.path("home.png");
+    std::fs::write(&path, png_bytes(1170, 2532)).unwrap();
+    let args = json!({"id": item, "path": path.to_string_lossy(), "kind": "image"});
+    let added = o.agent(ops::WORK_OUTPUT_ADD, args.clone()).unwrap();
+    let shown = &added["output"];
+    assert_eq!(shown["kind"], "image");
+    assert_eq!(shown["mime"], "image/png");
+    assert_eq!(shown["width"], 1170);
+    assert_eq!(shown["height"], 2532);
+    assert_eq!(shown["generated"], false);
+    let preview = shown["preview"].as_str().unwrap().to_string();
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+    let id = shown["id"].as_str().unwrap().to_string();
+    let read = o.agent(ops::OUTPUTS_GET, json!({"id": id})).unwrap();
+    assert_eq!(read["binary"], true);
+    assert!(read.get("text").is_none());
+    let thumb = o.agent(ops::OUTPUTS_GET, json!({"id": preview})).unwrap();
+    assert_eq!(thumb["output"]["generated"], true);
+    assert_eq!(thumb["output"]["mime"], "image/jpeg");
+    let target = o.work.path("copy.png");
+    let saved = o
+        .agent(
+            ops::OUTPUTS_GET,
+            json!({"id": id, "save": target.to_string_lossy()}),
+        )
+        .unwrap();
+    assert_eq!(saved["saved"]["bytes"], png_bytes(1170, 2532).len());
+    assert_eq!(std::fs::read(&target).unwrap(), png_bytes(1170, 2532));
+    let again = o.agent(ops::WORK_OUTPUT_ADD, args).unwrap();
+    assert_eq!(again["fresh"], false);
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+    for n in 0..39 {
+        let more = o.work.path(&format!("s{n}.png"));
+        std::fs::write(&more, png_bytes(100 + n, 100)).unwrap();
+        o.agent(
+            ops::WORK_OUTPUT_ADD,
+            json!({"id": item, "path": more.to_string_lossy(), "kind": "image"}),
+        )
+        .unwrap();
+    }
+    let extra = o.work.path("one-more.png");
+    std::fs::write(&extra, png_bytes(7, 7)).unwrap();
+    assert_eq!(
+        reason(
+            o.agent(
+                ops::WORK_OUTPUT_ADD,
+                json!({"id": item, "path": extra.to_string_lossy(), "kind": "image"}),
+            )
+            .unwrap_err()
+        ),
+        "cap"
+    );
+}
+
+#[test]
+fn outputs_media_adding_refuses_a_file_that_is_not_what_its_kind_says() {
+    let o = out("o-media-shape", true);
+    let item = o.item("p", "k");
+    o.hold(&item, "run-1");
+    let words = o.file("fake.png", "these are words");
+    assert_eq!(
+        reason(
+            o.agent(
+                ops::WORK_OUTPUT_ADD,
+                json!({"id": item, "path": words, "kind": "image"}),
+            )
+            .unwrap_err()
+        ),
+        "bad_shape"
+    );
+    let shot = o.work.path("real.png");
+    std::fs::write(&shot, png_bytes(10, 10)).unwrap();
+    assert_eq!(
+        reason(
+            o.agent(
+                ops::WORK_OUTPUT_ADD,
+                json!({"id": item, "path": shot.to_string_lossy(), "kind": "report"}),
+            )
+            .unwrap_err()
+        ),
+        "not_text"
+    );
+    let added = o
+        .agent(
+            ops::WORK_OUTPUT_ADD,
+            json!({"id": item, "path": shot.to_string_lossy(), "kind": "image"}),
+        )
+        .unwrap();
+    assert!(added["output"]["preview"].is_null());
+}
+
+#[test]
+fn outputs_media_the_sweep_uses_the_shorter_life_of_pictures_and_clips() {
+    let o = out("o-media-sweep", true);
+    o.r.install("maintainer", "p");
+    let shot = o.ops.outputs.save(
+        &o.r.store,
+        &NewOutput {
+            kind: "image",
+            mime: "image/png",
+            run: "r1",
+            item: None,
+            bot: "builder",
+            project: "p",
+            trust: Trust::Bot,
+            created_ms: 5,
+        },
+        &Extra::default(),
+        &png_bytes(10, 10),
+    );
+    let shot = shot.unwrap().n;
+    let report = o.direct("p", None, "report", "text", "r2");
+    let sweep = OutputSweep::new(o.r.store.clone(), o.ops.outputs.clone());
+    sweep.sweep(5 + notchling_engine::bots::outputs_keep::IMAGE_RETENTION_MS + 1);
+    assert!(o.r.store.output(shot).unwrap().unwrap().removed());
+    assert!(!o.r.store.output(report).unwrap().unwrap().removed());
 }

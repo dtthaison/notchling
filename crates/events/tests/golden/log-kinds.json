@@ -202,7 +202,7 @@
     {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","shell","unknown","other"]},
     {"name":"verified","type":"flag","optional":false,"list":false,"choices":[]},
     {"name":"result","type":"choice","optional":false,"list":false,"choices":["ok","refused","failed","pending","dry_run","other"]},
-    {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","failed"]},
+    {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","unavailable","failed"]},
     {"name":"ms","type":"millis","optional":false,"list":false,"choices":[]},
     {"name":"consent","type":"ref:consent","optional":true,"list":false,"choices":[]},
     {"name":"organization","type":"ref:organization","optional":true,"list":false,"choices":[]},
@@ -223,7 +223,7 @@
     {"name":"account","type":"ref:account","optional":true,"list":false,"choices":[]},
     {"name":"lane","type":"ref:lane","optional":true,"list":false,"choices":[]},
     {"name":"job","type":"ref:job","optional":true,"list":false,"choices":[]},
-    {"name":"action","type":"choice","optional":true,"list":false,"choices":["cluster_create","cluster_invite","cluster_remove","cluster_main","cluster_failover","cluster_move_home","cluster_allow","account_switch","account_add","account_remove","account_move_all","lane_create","lane_remove","lane_switch","session_move","machine_add","machine_fix","machine_update","machine_remove","tailscale_network","install_set_up","cost_set","cost_apply","cost_undo","tool_update","model_download","other"]},
+    {"name":"action","type":"choice","optional":true,"list":false,"choices":["cluster_create","cluster_invite","cluster_remove","cluster_main","cluster_failover","cluster_move_home","cluster_allow","account_switch","account_add","account_remove","account_move_all","lane_create","lane_remove","lane_switch","session_move","machine_add","machine_fix","machine_update","machine_remove","tailscale_network","install_set_up","cost_set","cost_apply","cost_undo","tool_update","model_download","bot_grant","bot_mark","bot_shortcut","bot_replay","other"]},
     {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","shell","unknown","other"]},
     {"name":"reason_chars","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"parts","type":"count","optional":false,"list":false,"choices":[]},
@@ -240,6 +240,23 @@
     {"name":"why","type":"choice","optional":true,"list":false,"choices":["no_grant","five_hour","weekly","unusable","no_reading","sessions","sessions_in_project","cards","lease","held","overlap","capped","no_recipe","store","other"]},
     {"name":"count","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"run","type":"ref:job","optional":true,"list":false,"choices":[]}
+  ]},
+  {"name":"bot.build","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"item","type":"ref:item","optional":false,"list":false,"choices":[]},
+    {"name":"detail","type":"choice","optional":false,"list":false,"choices":["writing","checking_repro","checking","fixing","step_up","reviewing","re_reviewing","publishing","ci","ready","limit","budget","wip","no_machine","vault_off","needs_network","ci_red","too_big","protected","repro_unclear","review_split","other"]},
+    {"name":"attempt","type":"count","optional":false,"list":false,"choices":[]}
+  ]},
+  {"name":"bot.publish","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"item","type":"ref:item","optional":false,"list":false,"choices":[]},
+    {"name":"action","type":"choice","optional":false,"list":false,"choices":["push","draft_pr","ready","issue","child","label","unlabel","comment","other"]},
+    {"name":"state","type":"choice","optional":false,"list":false,"choices":["intent","done","failed","refused","other"]}
+  ]},
+  {"name":"bot.check","kv":1,"group":"agents","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
+    {"name":"item","type":"ref:item","optional":false,"list":false,"choices":[]},
+    {"name":"node","type":"ref:machine","optional":true,"list":false,"choices":[]},
+    {"name":"kind","type":"choice","optional":false,"list":false,"choices":["repro_main","repro_branch","full","docs","flutter","self_test","other"]},
+    {"name":"state","type":"choice","optional":false,"list":false,"choices":["queued","running","passed","failed","timeout","lost","no_machine","other"]},
+    {"name":"attempt","type":"count","optional":false,"list":false,"choices":[]}
   ]},
   {"name":"inbox.raised","kv":1,"group":"inbox","lock":"toggle","sinks":["activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"item_kind","type":"choice","optional":false,"list":false,"choices":["secret_approval","secret_request","limit_notice","action_failed","notice","setting_change","log_warning","other"]},
@@ -383,12 +400,12 @@
     {"name":"op","type":"op","optional":false,"list":false,"choices":[]},
     {"name":"tier","type":"choice","optional":false,"list":false,"choices":["app","agent","other"]},
     {"name":"result","type":"choice","optional":false,"list":false,"choices":["ok","error","other"]},
-    {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","failed"]},
+    {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","unavailable","failed"]},
     {"name":"ms","type":"millis","optional":false,"list":false,"choices":[]}
   ]},
   {"name":"op.failed","kv":1,"group":"diagnostics","lock":"toggle","sinks":["activity","diagnostics"],"default":"on","durability":"push","emitters":["daemon","app"],"retired":false,"fields":[
     {"name":"op","type":"op","optional":false,"list":false,"choices":[]},
-    {"name":"code","type":"error_code","optional":false,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","failed"]},
+    {"name":"code","type":"error_code","optional":false,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","unavailable","failed"]},
     {"name":"why","type":"choice","optional":false,"list":false,"choices":["pty","timeout","dialog_open","question_gone","question_mismatch","not_permission","permission_mismatch","no_always","permission_still_open","no_input","not_cleared","not_taken","not_sent","acting_off","no_terminal","not_idle","attach_failed","io_not_found","io_permission_denied","io_other","sqlite_busy","sqlite_corrupt","keychain","network","other"]},
     {"name":"duration_ms","type":"millis","optional":false,"list":false,"choices":[]}
   ]},
@@ -408,7 +425,7 @@
   ]},
   {"name":"perf.op","kv":1,"group":"performance","lock":"toggle","sinks":["metrics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"op","type":"op","optional":false,"list":false,"choices":[]},
-    {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","failed"]},
+    {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","unavailable","failed"]},
     {"name":"ms","type":"millis","optional":false,"list":false,"choices":[]}
   ]},
   {"name":"perf.poll","kv":1,"group":"performance","lock":"toggle","sinks":["metrics"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[

@@ -41,7 +41,15 @@ fn rig() -> (Root, Ops) {
     (Root(root), ops)
 }
 
-const READS: [&str; 64] = [
+const READS: [&str; 72] = [
+    ops::BOTS_PUBLISHES,
+    ops::BOTS_CHECKS,
+    ops::BOTS_MARKS,
+    ops::BOTS_PLACEMENT,
+    ops::WORK_PROOF,
+    ops::WORK_COST,
+    ops::BOTS_COST,
+    ops::BOTS_REPLAYS,
     ops::MACHINES_LIST,
     ops::MACHINES_CHECK,
     ops::MACHINES_PLAN,
@@ -108,7 +116,11 @@ const READS: [&str; 64] = [
     ops::OUTPUTS_GET,
 ];
 
-const ACTS: [&str; 54] = [
+const ACTS: [&str; 58] = [
+    ops::PROJECTS_SET,
+    ops::BOTS_MARK_SET,
+    ops::BOTS_GRANT_REQUEST,
+    ops::BOTS_REPLAY,
     ops::MACHINES_REQUEST,
     ops::INSTALL_REQUEST,
     ops::COST_REQUEST,

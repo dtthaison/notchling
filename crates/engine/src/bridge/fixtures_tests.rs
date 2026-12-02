@@ -176,6 +176,7 @@ fn work(run: &mut Run) {
         ("WorkStopRequest", "WorkStopResponse", "work.stop"),
         ("WorkOutputsRequest", "WorkOutputsResponse", "work.outputs"),
         ("OutputGetRequest", "OutputGetResponse", "output.get"),
+        ("WorkProofRequest", "WorkProofResponse", "work.proof"),
     ];
     for (request, response, op) in pairs {
         let canned = run.load(response)["data"].clone();
@@ -185,6 +186,17 @@ fn work(run: &mut Run) {
             .with(|s| s.work_replies.insert(op.to_string(), canned));
         run.round_trip(&phone, request, json!({}), Some(response));
     }
+    let build = run.load("WorkGetResponse.build")["data"].clone();
+    phone
+        .rig
+        .backend
+        .with(|s| s.work_replies.insert("work.get".to_string(), build));
+    run.round_trip(
+        &phone,
+        "WorkGetRequest",
+        json!({}),
+        Some("WorkGetResponse.build"),
+    );
     let empty = run.load("WorkListResponse.empty")["data"].clone();
     phone
         .rig
@@ -661,6 +673,46 @@ fn inbox(run: &mut Run) {
         "InboxListRequest",
         json!({}),
         Some("InboxListResponse.full"),
+    );
+
+    let mut grant = inbox_item("consent:grant-1:1793541465000", Kind::Consent);
+    grant.title = "Claude Code asks to set up a bot".into();
+    grant.detail = "Open the card on your Mac to read what it would do.".into();
+    grant.actions = vec![
+        crate::inbox::Action {
+            id: ActionId::Deny,
+            label: "Deny".into(),
+            primary: false,
+        },
+        crate::inbox::Action {
+            id: ActionId::Open,
+            label: "Open on Mac".into(),
+            primary: true,
+        },
+    ];
+    grant.open = Some(json!({
+        "consent": "grant-1",
+        "kind": "bot_change",
+        "grant": {
+            "bot": "builder",
+            "project": "notchling",
+            "tools": ["cargo", "git"],
+            "paths": ["crates/app/", "docs/"],
+            "commands": ["cargo test"],
+            "network": false,
+            "publish": ["push", "draft_pr"],
+            "checks": true,
+            "writer": {"tool": "codex", "model": "gpt-6.2-sol", "effort": "high"},
+            "stepUp": {"tool": "claude", "model": "opus", "effort": "xhigh"},
+            "expiresAt": 1794141465000_i64,
+        },
+    }));
+    phone.rig.backend.with(|s| s.inbox = vec![grant]);
+    run.round_trip(
+        &phone,
+        "InboxListRequest",
+        json!({}),
+        Some("InboxListResponse.grant"),
     );
 }
 

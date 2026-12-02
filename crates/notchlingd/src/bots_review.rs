@@ -22,7 +22,7 @@ pub const MAX_PER_RUN: usize = 5;
 pub const MAX_ATTEMPTS: u32 = 2;
 pub const MAX_WALLS: u32 = 3;
 pub const REVIEW_DAILY_CAP: u32 = 40;
-const QUOTA_KIND: &str = "review.model";
+pub const QUOTA_KIND: &str = "review.model";
 pub const TOOL: &str = "agy";
 const MAX_TRACKED: usize = 2000;
 const DAY_MS: i64 = 86_400_000;
@@ -172,9 +172,16 @@ impl Pass<'_> {
     }
 
     fn reviewed(&self, repo: &str, pull: &Pull) -> Result<bool, ()> {
-        self.ctx
-            .store
-            .has_review(&self.instance().project, repo, pull.number, &pull.head_sha)
+        let project = &self.instance().project;
+        let store = &self.ctx.store;
+        if store
+            .has_review(project, repo, pull.number, &pull.head_sha)
+            .map_err(|_| ())?
+        {
+            return Ok(true);
+        }
+        store
+            .has_head_review(project, &pull.head_sha)
             .map_err(|_| ())
     }
 

@@ -101,7 +101,16 @@ impl Dispatcher {
         resets_at: i64,
     ) {
         let (origin, cycle) = lineage.unwrap_or_else(|| (run_id.to_string(), 0));
-        let day = self.parts.clock.now_ms().div_euclid(DAY_MS);
+        let now = self.parts.clock.now_ms();
+        let day = now.div_euclid(DAY_MS);
+        let mut unnotified = items.is_empty();
+        for item in &items {
+            unnotified |= self
+                .parts
+                .store
+                .claim_park_notice(item, now)
+                .unwrap_or(false);
+        }
         let jitter = self
             .parts
             .jitter
@@ -119,7 +128,7 @@ impl Dispatcher {
                 cycle,
             },
         );
-        let fresh = inner.noticed.insert((live.tool.clone(), day));
+        let fresh = unnotified && inner.noticed.insert((live.tool.clone(), day));
         let parked = inner.holds.len();
         drop(inner);
         if fresh {
@@ -193,6 +202,9 @@ impl Dispatcher {
                 inner.granted.insert(key(today))
             };
             if fresh {
+                if let Some(renew) = self.renewal.get() {
+                    renew(&instance.bot, &instance.project, grant.expires_at);
+                }
                 self.parts.notices.grant_ending(
                     &instance.bot,
                     &instance.project,

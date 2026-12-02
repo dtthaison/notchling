@@ -69,6 +69,13 @@ if [[ -z "$BRANCH_SAFE" ]]; then
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/nl-target-$BRANCH_SAFE}"
 export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
+CARGO_DENY_FLAGS=()
+FLUTTER_PUB_FLAGS=()
+if [[ "${NOTCHLING_CHECK_OFFLINE:-0}" == "1" ]]; then
+  export CARGO_NET_OFFLINE=true
+  CARGO_DENY_FLAGS=(--locked --offline)
+  FLUTTER_PUB_FLAGS=(--offline --enforce-lockfile)
+fi
 
 FAST_TIMEOUT="${CHECK_FAST_TIMEOUT:-300}"
 GUARD_TIMEOUT="${CHECK_GUARD_TIMEOUT:-900}"
@@ -301,11 +308,11 @@ run_flutter_analyze() {
     cd apps/flutter
     mkdir -p assets/viz/vendor assets/viz/fonts assets/models
     touch assets/models/ggml-small-q5_1.bin
-    flutter pub get
+    flutter pub get "$@"
     flutter gen-l10n
     git diff --exit-code -- lib/l10n
-    flutter analyze
-  '
+    flutter analyze --no-pub
+  ' bash ${FLUTTER_PUB_FLAGS[@]+"${FLUTTER_PUB_FLAGS[@]}"}
 }
 
 run_flutter_test() {
@@ -313,9 +320,9 @@ run_flutter_test() {
     cd apps/flutter
     mkdir -p assets/viz/vendor assets/viz/fonts assets/models
     touch assets/models/ggml-small-q5_1.bin
-    flutter pub get
-    flutter test
-  '
+    flutter pub get "$@"
+    flutter test --no-pub
+  ' bash ${FLUTTER_PUB_FLAGS[@]+"${FLUTTER_PUB_FLAGS[@]}"}
 }
 
 if [[ "$MODE" == "changed" ]]; then
@@ -448,7 +455,7 @@ if [[ "$MODE" == "changed" ]]; then
   if [[ $PYTHON_CHANGED -eq 1 ]]; then
     run_step "test-python" "$PYTHON_TIMEOUT" sh tools/test-python.sh
   fi
-  if [[ $FLUTTER_CHANGED -eq 1 ]]; then
+  if [[ $FLUTTER_CHANGED -eq 1 && "${NOTCHLING_CHECK_FLUTTER:-1}" == "1" ]]; then
     run_flutter_analyze
     run_flutter_test
   fi
@@ -456,7 +463,7 @@ else
   run_step "cargo-fmt" "$FAST_TIMEOUT" cargo fmt --all --check
   run_step "rust-clippy" "$CLIPPY_TIMEOUT" \
     cargo clippy --workspace --all-targets --locked -- -D warnings
-  run_step "rust-deny" "$FAST_TIMEOUT" cargo deny check
+  run_step "rust-deny" "$FAST_TIMEOUT" cargo deny ${CARGO_DENY_FLAGS[@]+"${CARGO_DENY_FLAGS[@]}"} check
   run_cargo_test_step "rust-test" "$WORKSPACE_TEST_TIMEOUT" \
     --workspace --locked --no-fail-fast
   run_step "strip-comments" "$FAST_TIMEOUT" python3 tools/strip_comments.py --check
@@ -470,8 +477,10 @@ else
   run_step "guard-featuremap" "$GUARD_TIMEOUT" env PYTHONPATH=tools/guard python3 -m guard featuremap
   run_step "protocol-gen" "$FAST_TIMEOUT" python3 tools/protocol/gen.py --check
   run_step "locale-gen" "$FAST_TIMEOUT" python3 tools/locale/gen.py --check
-  run_flutter_analyze
-  run_flutter_test
+  if [[ "${NOTCHLING_CHECK_FLUTTER:-1}" == "1" ]]; then
+    run_flutter_analyze
+    run_flutter_test
+  fi
 fi
 
 SUITE_END="$(date +%s)"

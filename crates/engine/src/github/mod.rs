@@ -1,4 +1,5 @@
 pub mod api;
+pub mod app_jwt;
 pub mod cli;
 pub mod fake;
 pub mod http;
@@ -8,6 +9,8 @@ pub mod rate;
 pub mod scrub;
 pub mod types;
 mod wire;
+pub mod write;
+pub mod write_fake;
 
 pub use api::{Api, GitHub};
 pub use cli::{GhCli, GhTransport, GH_NOT_FOUND, GH_SIGNED_OUT};

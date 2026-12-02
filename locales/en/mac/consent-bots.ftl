@@ -45,3 +45,18 @@ consent-bots-work-steer = Adds a note that steers the bots on a work item in { $
 
 # What a request does: shows the plan the Planner made for a GitHub issue. $project is the project's name; $issue is the issue number.
 consent-bots-plan = A plan for issue #{ $issue } in { $project }
+
+## What a Builder request does
+
+# What a request does: grant or renew permission for a Builder to work. $project is the project's name; $days is how many days the permission lasts.
+consent-bots-build-grant = Allow the Builder to work in { $project } for { $days } days
+# What a request does: change the work a node is marked to take.
+consent-bots-mark = Change what work this machine can take
+# What a request does: change whether small plans can skip approval. $project is the project's name.
+consent-bots-shortcut = Change whether small plans in { $project } need approval
+# What a request does: let small plans of the maintainer's own issues in the merge zone skip approval. $project is the project's name.
+consent-bots-shortcut-on = Let small plans in { $project } skip approval when they stay in the merge zone
+# What a request does: ask for approval of every plan again. $project is the project's name.
+consent-bots-shortcut-off = Ask for approval of every plan in { $project }
+# What a request does: run the Builder on past issues in shadow mode.
+consent-bots-replay = Replay the Builder on past issues without publishing

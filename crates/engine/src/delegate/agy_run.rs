@@ -1,4 +1,5 @@
 use super::agy_ask;
+use super::agy_confine;
 use super::agy_pick;
 use super::deps::Deps;
 use super::media;
@@ -43,6 +44,7 @@ impl State {
 struct Listener {
     write: bool,
     tools_off: bool,
+    confine: Option<PathBuf>,
     notchling: PathBuf,
     state: Mutex<State>,
     conn: OnceLock<Connection>,
@@ -83,6 +85,7 @@ impl Listener {
                 })
         };
         if !self.tools_off
+            && self.confine.is_none()
             && kind == "execute"
             && agy_ask::allows(&json!({"params": params}), &self.notchling)
         {
@@ -95,7 +98,11 @@ impl Listener {
                 return;
             }
         }
-        if self.write && ["edit", "delete", "move"].contains(&kind) {
+        let in_bounds = self
+            .confine
+            .as_ref()
+            .is_none_or(|root| agy_confine::allows(root, kind, call));
+        if self.write && in_bounds && ["edit", "delete", "move"].contains(&kind) {
             if let Some(allow) = option("allow") {
                 conn.respond(id, selected(&allow));
                 return;
@@ -251,6 +258,7 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
     let listener = Arc::new(Listener {
         write: options.write && !deps.tools_off,
         tools_off: deps.tools_off,
+        confine: deps.confine.then(|| agy_confine::root_of(&options.folder)),
         notchling: deps.notchling_binary.clone(),
         state: Mutex::new(State::default()),
         conn: OnceLock::new(),
@@ -432,7 +440,9 @@ fn configure(
     if let Some(e) = &level {
         steps.push(("thought_level", "--effort", e.clone()));
     }
-    if options.write && !run.listener.tools_off {
+    if run.listener.confine.is_some() {
+        steps.push(("mode", "--write", "default".into()));
+    } else if options.write && !run.listener.tools_off {
         steps.push(("mode", "--write", "accept-edits".into()));
     }
     let refused = |config: &[ConfigOption], id: &str, flag: &str, value: &str| {

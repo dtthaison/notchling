@@ -1,5 +1,5 @@
 use crate::field::Count;
-use crate::field_ref::{Job, Ref};
+use crate::field_ref::{Item, Job, Machine, Ref};
 use crate::spec::{AgentsRead, Durability, Group, Level, Lock, Proc};
 
 log_choice! {
@@ -35,6 +35,77 @@ log_choice! {
     }
 }
 
+log_choice! {
+    pub enum BuildDetail {
+        Writing = "writing",
+        CheckingRepro = "checking_repro",
+        Checking = "checking",
+        Fixing = "fixing",
+        StepUp = "step_up",
+        Reviewing = "reviewing",
+        ReReviewing = "re_reviewing",
+        Publishing = "publishing",
+        Ci = "ci",
+        Ready = "ready",
+        Limit = "limit",
+        Budget = "budget",
+        Wip = "wip",
+        NoMachine = "no_machine",
+        VaultOff = "vault_off",
+        NeedsNetwork = "needs_network",
+        CiRed = "ci_red",
+        TooBig = "too_big",
+        Protected = "protected",
+        ReproUnclear = "repro_unclear",
+        ReviewSplit = "review_split",
+    }
+}
+
+log_choice! {
+    pub enum PublishAction {
+        Push = "push",
+        DraftPr = "draft_pr",
+        Ready = "ready",
+        Issue = "issue",
+        Child = "child",
+        Label = "label",
+        Unlabel = "unlabel",
+        Comment = "comment",
+    }
+}
+
+log_choice! {
+    pub enum PublishState {
+        Intent = "intent",
+        Done = "done",
+        Failed = "failed",
+        Refused = "refused",
+    }
+}
+
+log_choice! {
+    pub enum CheckKind {
+        ReproMain = "repro_main",
+        ReproBranch = "repro_branch",
+        Full = "full",
+        Docs = "docs",
+        Flutter = "flutter",
+        SelfTest = "self_test",
+    }
+}
+
+log_choice! {
+    pub enum CheckState {
+        Queued = "queued",
+        Running = "running",
+        Passed = "passed",
+        Failed = "failed",
+        Timeout = "timeout",
+        Lost = "lost",
+        NoMachine = "no_machine",
+    }
+}
+
 kinds! {
     group: Group::Agents,
     BotsStep = "bots.step", kv 1 {
@@ -54,6 +125,62 @@ kinds! {
             why: Option<BotWhy>,
             count: Count,
             run: Option<Ref<Job>>,
+        }
+    }
+    BotBuild = "bot.build", kv 1 {
+        title: "Builder Steps",
+        records: "Records the detail reached by a Builder item and the attempt number.",
+        why: "Shows which step the Builder reached for each item.",
+        default: On,
+        lock: Lock::Toggle,
+        sinks: ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Info,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 30,
+        fields {
+            item: Ref<Item>,
+            detail: BuildDetail,
+            attempt: Count,
+        }
+    }
+    BotPublish = "bot.publish", kv 1 {
+        title: "Bot Publishing",
+        records: "Records the publishing action and its state for a work item.",
+        why: "Shows which publishing actions reached GitHub or were refused.",
+        default: On,
+        lock: Lock::Toggle,
+        sinks: ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Info,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 30,
+        fields {
+            item: Ref<Item>,
+            action: PublishAction,
+            state: PublishState,
+        }
+    }
+    BotCheck = "bot.check", kv 1 {
+        title: "Bot Checks",
+        records: "Records a check kind, worker, state and attempt for a work item.",
+        why: "Shows where a check ran and how it ended.",
+        default: On,
+        lock: Lock::Toggle,
+        sinks: ACTIVITY | DIAG,
+        durability: Durability::Push,
+        level: Level::Info,
+        emitters: &[Proc::Daemon],
+        agents_read: AgentsRead::No,
+        keep_days: 30,
+        fields {
+            item: Ref<Item>,
+            node: Option<Ref<Machine>>,
+            kind: CheckKind,
+            state: CheckState,
+            attempt: Count,
         }
     }
 }

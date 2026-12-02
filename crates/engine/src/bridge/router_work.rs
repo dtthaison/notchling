@@ -63,6 +63,9 @@ impl Router {
                     args.insert("limit".into(), limit);
                 }
             }
+            "work.proof" => {
+                args.insert("itemId".into(), needed(body, "itemId")?.into());
+            }
             "work.get" => {
                 args.insert("itemId".into(), needed(body, "itemId")?.into());
                 for key in ["after", "limit"] {

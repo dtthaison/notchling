@@ -1,0 +1,302 @@
+{
+  "set": "notchling",
+  "project": "notchling",
+  "repo": "dtthaison/notchling",
+  "note": "Issue numbers 9001 and up are placeholders: each case is a merged fix commit (fix) and its parent (base). The maintainer maps them to the closed issues.",
+  "cases": [
+    {
+      "issue": 9001,
+      "title": "Count resumed Planner runs toward the daily cap",
+      "kind": "bug",
+      "base": "1f0fbe88965c5d84035df3b9954076b49d005c12",
+      "fix": "426946df682205fe7e74705afe620dc6c354f24c",
+      "fixFiles": 3,
+      "fixLines": 107,
+      "spec": {
+        "goal": "Count resumed Planner runs toward the daily cap",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9002,
+      "title": "Close split children when parent approval fails",
+      "kind": "bug",
+      "base": "cdb228df8d9beeb729ea3b180c23f91a60ad8c1e",
+      "fix": "1f0fbe88965c5d84035df3b9954076b49d005c12",
+      "fixFiles": 2,
+      "fixLines": 109,
+      "spec": {
+        "goal": "Close split children when parent approval fails",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9003,
+      "title": "Stop orphan bot sessions off the reconcile path",
+      "kind": "bug",
+      "base": "5775ccec71eb9c65bcd6fce8db2cdd98ef91c3a7",
+      "fix": "cdb228df8d9beeb729ea3b180c23f91a60ad8c1e",
+      "fixFiles": 2,
+      "fixLines": 65,
+      "spec": {
+        "goal": "Stop orphan bot sessions off the reconcile path",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9004,
+      "title": "Anchor Planner reset times to the limit hit",
+      "kind": "bug",
+      "base": "57a536d79e890d1020100ed55136ca491e55a6fd",
+      "fix": "5775ccec71eb9c65bcd6fce8db2cdd98ef91c3a7",
+      "fixFiles": 3,
+      "fixLines": 62,
+      "spec": {
+        "goal": "Anchor Planner reset times to the limit hit",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/engine/src/transcript/",
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9005,
+      "title": "Bots: a planning session that hung or died on a usage limit parks the item, uncounted",
+      "kind": "bug",
+      "base": "166b19bd8345fe7765dec2a426851b3726fc89fc",
+      "fix": "859a7d0942ab47c5039be27e8138c52311d505a2",
+      "fixFiles": 2,
+      "fixLines": 50,
+      "spec": {
+        "goal": "Bots: a planning session that hung or died on a usage limit parks the item, uncounted",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9006,
+      "title": "Planner: an issue whose item was closed after its queue label is not queued again until it is labell",
+      "kind": "bug",
+      "base": "a0045ad2d5519bc197ed31fd241c0556ee1c6223",
+      "fix": "93dc66a4f8dd8905356d51f65d2cc81819b297d8",
+      "fixFiles": 4,
+      "fixLines": 58,
+      "spec": {
+        "goal": "Planner: an issue whose item was closed after its queue label is not queued again until it is labelled again",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/engine/src/bots/",
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9007,
+      "title": "Work: retry only a parked, blocked, stuck or held item; block a queued item that has no issue",
+      "kind": "bug",
+      "base": "7ed40a142ef48fa92c19ff23476ce4b9d7bc8979",
+      "fix": "a0045ad2d5519bc197ed31fd241c0556ee1c6223",
+      "fixFiles": 5,
+      "fixLines": 101,
+      "spec": {
+        "goal": "Work: retry only a parked, blocked, stuck or held item; block a queued item that has no issue",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [
+          "crates/notchlingd/src/work_acts_retry_tests.rs"
+        ],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9008,
+      "title": "Bots: a refusal at Approve closes the item or blocks it for planning",
+      "kind": "bug",
+      "base": "131ce2532fd74d903b4b8c1722f1780571caa64b",
+      "fix": "46f4eb3f0fb5bf23cfe7a4ee6505f10ab1460a60",
+      "fixFiles": 3,
+      "fixLines": 81,
+      "spec": {
+        "goal": "Bots: a refusal at Approve closes the item or blocks it for planning",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/engine/src/bots/",
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9009,
+      "title": "Bots: the plan card's Approve binds to the spec and issue text it showed",
+      "kind": "bug",
+      "base": "75ab5bc45a3baa4726e972430729fde0c0d62fdc",
+      "fix": "131ce2532fd74d903b4b8c1722f1780571caa64b",
+      "fixFiles": 3,
+      "fixLines": 101,
+      "spec": {
+        "goal": "Bots: the plan card's Approve binds to the spec and issue text it showed",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9010,
+      "title": "Bots: plan card keys match by daemon pid; expiry fits the sessionless limit",
+      "kind": "bug",
+      "base": "9b48cd410211ff645754a1379c1a21d9cc37b04d",
+      "fix": "6a2d4f3044ef55d4dabff24edb4dde505010ef67",
+      "fixFiles": 3,
+      "fixLines": 30,
+      "spec": {
+        "goal": "Bots: plan card keys match by daemon pid; expiry fits the sessionless limit",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9011,
+      "title": "Bots: work.list and work.get fill owner from the lease holder or the last run, and children carry a ",
+      "kind": "bug",
+      "base": "5a5e454d54c7703bd7e4dd608f4d4f37d6e7f76e",
+      "fix": "9d90accb83ff467cf747752f9429f7a365935273",
+      "fixFiles": 2,
+      "fixLines": 35,
+      "spec": {
+        "goal": "Bots: work.list and work.get fill owner from the lease holder or the last run, and children carry a title",
+        "kind": "bug",
+        "size": "S",
+        "where": [
+          "crates/engine/src/bots/",
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9012,
+      "title": "Bots: work cards carry the item title, and a priority card says the priority now",
+      "kind": "feature",
+      "base": "9d90accb83ff467cf747752f9429f7a365935273",
+      "fix": "b0527da0c2849fd1c46ac018b3274ad55bff5116",
+      "fixFiles": 1,
+      "fixLines": 17,
+      "spec": {
+        "goal": "Bots: work cards carry the item title, and a priority card says the priority now",
+        "kind": "feature",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9013,
+      "title": "Record the authenticated device on phone work rejection",
+      "kind": "feature",
+      "base": "426946df682205fe7e74705afe620dc6c354f24c",
+      "fix": "488070d43a4074dbd1dd2a011f03ad9bfababdd3",
+      "fixFiles": 7,
+      "fixLines": 81,
+      "spec": {
+        "goal": "Record the authenticated device on phone work rejection",
+        "kind": "feature",
+        "size": "S",
+        "where": [
+          "crates/engine/src/bridge/",
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9014,
+      "title": "Bots: outputs keep the file name and the step they were saved in, and the removal card shows them",
+      "kind": "feature",
+      "base": "b0527da0c2849fd1c46ac018b3274ad55bff5116",
+      "fix": "336105a520981c09d98ca1c45ac2e8c4abad01bf",
+      "fixFiles": 4,
+      "fixLines": 40,
+      "spec": {
+        "goal": "Bots: outputs keep the file name and the step they were saved in, and the removal card shows them",
+        "kind": "feature",
+        "size": "S",
+        "where": [
+          "crates/engine/src/",
+          "crates/engine/src/bots/",
+          "crates/notchlingd/src/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    },
+    {
+      "issue": 9015,
+      "title": "Skill rows: match the work and output commands of phase 2",
+      "kind": "docs",
+      "base": "741d990eb45efb807854dae19a93e66d4c05d5a8",
+      "fix": "94ce6d00ad1562ac2bcb0a1dbd2b819353916432",
+      "fixFiles": 1,
+      "fixLines": 39,
+      "spec": {
+        "goal": "Skill rows: match the work and output commands of phase 2",
+        "kind": "docs",
+        "size": "S",
+        "where": [
+          "crates/notchlingd/tests/skills_e2e_rows/"
+        ],
+        "adds": [],
+        "protected": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,236 @@
+use crate::bots_build_ports::{
+    BuildFailure, ModelPick, StepReview, StepReviewRequest, StepReviewResult,
+};
+use crate::bots_ports::Clock;
+use crate::bots_recipe::CancelToken;
+use crate::bots_review::{QUOTA_KIND, REVIEW_DAILY_CAP};
+use crate::bots_review_ports::{Delegate, Pick, ReviewError};
+use crate::bots_review_real::without_writer;
+use notchling_engine::bots::outputs::{NewOutput, OutputStore, Trust};
+use notchling_engine::bots::proof::{FindingCounts, ProofCheck, ReviewVerdict};
+use notchling_engine::bots::review::{
+    local_prompt, must_should, parse_local, report, Findings, LocalMeta, ParseError, ReportInput,
+    Verdict, REPORT_KIND, REPORT_MIME,
+};
+use notchling_engine::bots::review_state::ReviewRow;
+use notchling_engine::bots::BotStore;
+use notchling_engine::delegate::quota;
+use std::sync::Arc;
+
+pub const BOT: &str = "builder";
+pub const ROLES: [&str; 2] = ["review-final", "review"];
+pub const PARSE_TRIES: u32 = 2;
+const DEFAULT_WAIT_MS: i64 = 60 * 60_000;
+
+pub struct StepReviewer {
+    delegate: Arc<dyn Delegate>,
+    store: Arc<BotStore>,
+    outputs: Arc<OutputStore>,
+    clock: Arc<dyn Clock>,
+    cancel: CancelToken,
+}
+
+fn fail(reason: &'static str) -> BuildFailure {
+    BuildFailure { reason }
+}
+
+fn word<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+pub fn checks_summary(checks: &[ProofCheck]) -> String {
+    checks
+        .iter()
+        .map(|c| format!("{} {} on {}", word(&c.kind), word(&c.result), c.node))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+enum Failed {
+    Unparsable,
+    Other(ReviewError),
+}
+
+impl StepReviewer {
+    pub fn new(
+        delegate: Arc<dyn Delegate>,
+        store: Arc<BotStore>,
+        outputs: Arc<OutputStore>,
+        clock: Arc<dyn Clock>,
+        cancel: CancelToken,
+    ) -> StepReviewer {
+        StepReviewer {
+            delegate,
+            store,
+            outputs,
+            clock,
+            cancel,
+        }
+    }
+
+    pub fn pick_for(&self, writer: &ModelPick) -> Option<Pick> {
+        ROLES
+            .iter()
+            .find_map(|role| without_writer(&self.delegate.picks(role), &writer.model))
+    }
+
+    fn take(&self, project: &str) -> Result<(), BuildFailure> {
+        let who = format!("project:{project}");
+        match self
+            .store
+            .take_quota(&who, QUOTA_KIND, REVIEW_DAILY_CAP, self.clock.now_ms())
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(fail("capped")),
+            Err(_) => Err(fail("store")),
+        }
+    }
+
+    fn once(&self, pick: &Pick, prompt: &str, cancel: &CancelToken) -> Result<Findings, Failed> {
+        let reply = self
+            .delegate
+            .ask(pick, prompt, cancel)
+            .map_err(Failed::Other)?;
+        match parse_local(&reply) {
+            Ok(found) => Ok(found),
+            Err(ParseError::NotJson) if quota::detect(&reply).is_some() => {
+                Err(Failed::Other(ReviewError::ReplyLimit {
+                    resets_at: self.clock.now_ms() + DEFAULT_WAIT_MS,
+                }))
+            }
+            Err(_) => Err(Failed::Unparsable),
+        }
+    }
+
+    fn save(&self, request: &StepReviewRequest, pick: &Pick, found: &Findings) -> Option<String> {
+        let now = self.clock.now_ms();
+        let input = ReportInput {
+            repo: "",
+            number: 0,
+            head_sha: &request.head,
+            model: &pick.1,
+            truncated: false,
+        };
+        let bytes = report(&input, found);
+        let run = request.item.run.clone().unwrap_or_default();
+        let new = NewOutput {
+            kind: REPORT_KIND,
+            mime: REPORT_MIME,
+            run: &run,
+            item: Some(&request.item.item),
+            bot: BOT,
+            project: &request.item.project,
+            trust: Trust::Bot,
+            created_ms: now,
+        };
+        self.outputs.put(&self.store, &new, &bytes).ok()
+    }
+
+    fn record(
+        &self,
+        request: &StepReviewRequest,
+        found: &Findings,
+        output: &Option<String>,
+    ) -> Result<(), BuildFailure> {
+        let row = ReviewRow {
+            project: request.item.project.clone(),
+            repo: String::new(),
+            pull: 0,
+            head_sha: request.head.clone(),
+            run: request.item.run.clone().unwrap_or_default(),
+            output: output.clone().unwrap_or_default(),
+            verdict: found.verdict.as_str().to_string(),
+            total: found.findings.len() as u32,
+            high: found.count(notchling_engine::bots::review::Severity::High),
+            medium: found.count(notchling_engine::bots::review::Severity::Medium),
+            low: found.count(notchling_engine::bots::review::Severity::Low),
+            too_large: false,
+            created_ms: self.clock.now_ms(),
+        };
+        self.store
+            .add_pipeline_review(&row)
+            .map(|_| ())
+            .map_err(|_| fail("store"))
+    }
+}
+
+const NOTES_MAX: usize = 10;
+
+fn notes_of(found: &Findings) -> Vec<String> {
+    found
+        .findings
+        .iter()
+        .take(NOTES_MAX)
+        .map(|f| format!("{}:{} {} ({})", f.file, f.line, f.claim, f.evidence))
+        .collect()
+}
+
+impl StepReview for StepReviewer {
+    fn review(&self, request: StepReviewRequest) -> Result<StepReviewResult, BuildFailure> {
+        self.review_run(request, &self.cancel)
+    }
+
+    fn review_run(
+        &self,
+        request: StepReviewRequest,
+        cancel: &CancelToken,
+    ) -> Result<StepReviewResult, BuildFailure> {
+        let Some(pick) = self.pick_for(&request.writer) else {
+            return Err(fail("no_pick"));
+        };
+        let checks = checks_summary(&request.checks);
+        let meta = LocalMeta {
+            item: &request.item.item,
+            base: &request.base,
+            head: &request.head,
+            spec: &request.spec,
+            checks: &checks,
+        };
+        let Some(prompt) = local_prompt(&meta, &request.diff) else {
+            return Err(fail("failed"));
+        };
+        let mut tries = 0;
+        let found = loop {
+            if cancel.is_cancelled() {
+                return Err(fail("cancelled"));
+            }
+            self.take(&request.item.project)?;
+            tries += 1;
+            match self.once(&pick, &prompt, cancel) {
+                Ok(found) => break found,
+                Err(Failed::Unparsable) if tries < PARSE_TRIES => {}
+                Err(Failed::Unparsable) => return Err(fail("unparsable")),
+                Err(Failed::Other(ReviewError::Limit { .. } | ReviewError::ReplyLimit { .. })) => {
+                    return Err(fail("limit"))
+                }
+                Err(Failed::Other(ReviewError::Cancelled)) => return Err(fail("cancelled")),
+                Err(Failed::Other(ReviewError::NoPick)) => return Err(fail("no_pick")),
+                Err(Failed::Other(_)) => return Err(fail("failed")),
+            }
+        };
+        let output = self.save(&request, &pick, &found);
+        self.record(&request, &found, &output)?;
+        let (must, should) = must_should(&found);
+        Ok(StepReviewResult {
+            pick: ModelPick {
+                tool: pick.0,
+                model: pick.1,
+                effort: pick.2,
+            },
+            verdict: match found.verdict {
+                Verdict::Merge => ReviewVerdict::Merge,
+                _ => ReviewVerdict::Changes,
+            },
+            findings: FindingCounts { must, should },
+            output,
+            notes: notes_of(&found),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_review_step_tests.rs"]
+mod tests;

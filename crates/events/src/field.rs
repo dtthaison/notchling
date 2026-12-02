@@ -8,13 +8,14 @@ pub(crate) mod sealed {
 
 pub const UNKNOWN: &str = "unknown";
 pub const LIST_MAX: usize = 16;
-pub const ERROR_CODES: [&str; 7] = [
+pub const ERROR_CODES: [&str; 8] = [
     "bad_request",
     "unknown_op",
     "forbidden",
     "needs_approval",
     "internal",
     "unimplemented",
+    "unavailable",
     "failed",
 ];
 

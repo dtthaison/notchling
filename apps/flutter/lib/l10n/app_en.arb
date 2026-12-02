@@ -945,6 +945,179 @@
   "@inboxEmptyTitle": {
     "description": "Shown in the Inbox."
   },
+  "inboxGrantBot": "For the bot {bot}",
+  "@inboxGrantBot": {
+    "description": "Line of a grant card. $bot is a bot's name.",
+    "placeholders": {
+      "bot": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantChecks": "Its checks run on a machine marked for checks",
+  "@inboxGrantChecks": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantCommands": "It may run {commands}",
+  "@inboxGrantCommands": {
+    "description": "Line of a grant card. $commands is a list of commands.",
+    "placeholders": {
+      "commands": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantEnds": "This lasts until {date}",
+  "@inboxGrantEnds": {
+    "description": "Line of a grant card. $date is a date and a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantHeading": "What it asks for",
+  "@inboxGrantHeading": {
+    "description": "Heading of the lines that say what a bot's grant lets it do."
+  },
+  "inboxGrantMore": "{list} and {count} more",
+  "@inboxGrantMore": {
+    "description": "The end of a long list on a grant card. $list is the shown part and $count is a number.",
+    "placeholders": {
+      "list": {
+        "type": "String"
+      },
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantNetwork": "It may use the network",
+  "@inboxGrantNetwork": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantNoChecks": "No checks run for it",
+  "@inboxGrantNoChecks": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantNoCommands": "It runs no commands",
+  "@inboxGrantNoCommands": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantNoNetwork": "It has no network",
+  "@inboxGrantNoNetwork": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantNoPaths": "It changes no files",
+  "@inboxGrantNoPaths": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantNoPublish": "Notchling publishes nothing for it",
+  "@inboxGrantNoPublish": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantNoTools": "It uses no tools",
+  "@inboxGrantNoTools": {
+    "description": "Line of a grant card."
+  },
+  "inboxGrantPaths": "It may change files in {paths}",
+  "@inboxGrantPaths": {
+    "description": "Line of a grant card. $paths is a list of folders.",
+    "placeholders": {
+      "paths": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantProject": "In the project {project}",
+  "@inboxGrantProject": {
+    "description": "Line of a grant card. $project is a project's name.",
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantPublish": "Notchling may {actions} for it on GitHub",
+  "@inboxGrantPublish": {
+    "description": "Line of a grant card. $actions is a list of what Notchling may do on GitHub.",
+    "placeholders": {
+      "actions": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantPublishChild": "file sub-issues",
+  "@inboxGrantPublishChild": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishComment": "write a status comment",
+  "@inboxGrantPublishComment": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishDraftPr": "open a draft pull request",
+  "@inboxGrantPublishDraftPr": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishIssue": "file issues",
+  "@inboxGrantPublishIssue": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishLabel": "set labels",
+  "@inboxGrantPublishLabel": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishPush": "push its branch",
+  "@inboxGrantPublishPush": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishReady": "mark the pull request ready",
+  "@inboxGrantPublishReady": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantPublishUnlabel": "remove labels",
+  "@inboxGrantPublishUnlabel": {
+    "description": "One thing Notchling may do for the bot on GitHub."
+  },
+  "inboxGrantStepUp": "When that fails, it steps up to {model} in {tool} at {effort}",
+  "@inboxGrantStepUp": {
+    "description": "Line of a grant card. $tool, $model and $effort name the stronger model.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "tool": {
+        "type": "String"
+      },
+      "effort": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantTools": "It may use {tools}",
+  "@inboxGrantTools": {
+    "description": "Line of a grant card. $tools is a list of tool names.",
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxGrantWriter": "It writes with {model} in {tool} at {effort}",
+  "@inboxGrantWriter": {
+    "description": "Line of a grant card. $tool, $model and $effort name the writer.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "tool": {
+        "type": "String"
+      },
+      "effort": {
+        "type": "String"
+      }
+    }
+  },
   "inboxNeedsYou": "Needs You",
   "@inboxNeedsYou": {
     "description": "Shown in the Inbox."
@@ -1355,6 +1528,87 @@
   "@phoneBotsActionStop": {
     "description": "Button on an item."
   },
+  "phoneBotsCheckDocs": "Docs checks",
+  "@phoneBotsCheckDocs": {
+    "description": "The kind of a check."
+  },
+  "phoneBotsCheckFlutter": "Phone checks",
+  "@phoneBotsCheckFlutter": {
+    "description": "The kind of a check."
+  },
+  "phoneBotsCheckFull": "Full checks",
+  "@phoneBotsCheckFull": {
+    "description": "The kind of a check."
+  },
+  "phoneBotsCheckReproBranch": "Test on the branch",
+  "@phoneBotsCheckReproBranch": {
+    "description": "The kind of a check."
+  },
+  "phoneBotsCheckReproMain": "Test on main",
+  "@phoneBotsCheckReproMain": {
+    "description": "The kind of a check."
+  },
+  "phoneBotsCheckSelfTest": "Self test",
+  "@phoneBotsCheckSelfTest": {
+    "description": "The kind of a check."
+  },
+  "phoneBotsCheckTime": "Checks took {time}",
+  "@phoneBotsCheckTime": {
+    "description": "How long the checks took in all. $time is a short time such as 4m 10s.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsChecksFailed": "{count} failed",
+  "@phoneBotsChecksFailed": {
+    "description": "Count of checks that failed. $count is a number.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsChecksPassed": "{count} passed",
+  "@phoneBotsChecksPassed": {
+    "description": "Count of checks that passed. $count is a number.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsChecksRunning": "{count} running",
+  "@phoneBotsChecksRunning": {
+    "description": "Count of checks that run now. $count is a number.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsDurationMinutes": "{minutes}m {seconds}s",
+  "@phoneBotsDurationMinutes": {
+    "description": "A short time of minutes and seconds. $minutes and $seconds are numbers.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsDurationSeconds": "{seconds}s",
+  "@phoneBotsDurationSeconds": {
+    "description": "A short time of seconds. $seconds is a number.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
   "phoneBotsEmptyBody": "Work the bots propose or take on shows up here.",
   "@phoneBotsEmptyBody": {
     "description": "Shown on the board when the bots have no work."
@@ -1414,6 +1668,15 @@
   "phoneBotsGroupWaitingForYou": "Waiting for You",
   "@phoneBotsGroupWaitingForYou": {
     "description": "Heading of a group on the board."
+  },
+  "phoneBotsHead": "Commit {sha}",
+  "@phoneBotsHead": {
+    "description": "The commit the work is at. $sha is the start of the commit.",
+    "placeholders": {
+      "sha": {
+        "type": "String"
+      }
+    }
   },
   "phoneBotsHeld": "Held",
   "@phoneBotsHeld": {
@@ -1523,9 +1786,221 @@
       }
     }
   },
+  "phoneBotsParkedUntil": "Comes back {time}",
+  "@phoneBotsParkedUntil": {
+    "description": "When a parked item comes back. $time is a date and a time.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "phoneBotsPlanOpenOnMac": "Open on your Mac",
   "@phoneBotsPlanOpenOnMac": {
     "description": "Shown on an item that waits for a plan to be read. The plan opens only on the Mac."
+  },
+  "phoneBotsPrCopied": "Link copied.",
+  "@phoneBotsPrCopied": {
+    "description": "Shown after the link was copied."
+  },
+  "phoneBotsPrCopy": "Copy Link",
+  "@phoneBotsPrCopy": {
+    "description": "Button that copies the pull request's link."
+  },
+  "phoneBotsPrDraft": "Pull request #{number}, draft",
+  "@phoneBotsPrDraft": {
+    "description": "The pull request of an item, as a draft. $number is its number.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsPrReady": "Pull request #{number}, ready for review",
+  "@phoneBotsPrReady": {
+    "description": "The pull request of an item that is ready for review. $number is its number.",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofCheck": "{kind} on {node}: {result}, {time}",
+  "@phoneBotsProofCheck": {
+    "description": "A check's result line. $kind is the kind of check, $node is the machine, $result is its result, $time is a short time.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "node": {
+        "type": "String"
+      },
+      "result": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofCommits": "Commits: {commits}",
+  "@phoneBotsProofCommits": {
+    "description": "The commits of a change. $commits is a list such as test abc1234, fix def5678.",
+    "placeholders": {
+      "commits": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofCost": "{units} units, {tokens} tokens",
+  "@phoneBotsProofCost": {
+    "description": "What the work cost. $units and $tokens are numbers.",
+    "placeholders": {
+      "units": {
+        "type": "String"
+      },
+      "tokens": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofFailed": "Couldn't load the proof.",
+  "@phoneBotsProofFailed": {
+    "description": "Shown in the proof section when it could not be loaded."
+  },
+  "phoneBotsProofFindings": "{must} must fix, {should} should fix",
+  "@phoneBotsProofFindings": {
+    "description": "The findings of the review. $must and $should are numbers.",
+    "placeholders": {
+      "must": {
+        "type": "String"
+      },
+      "should": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofLoading": "Loading the proof",
+  "@phoneBotsProofLoading": {
+    "description": "Shown in the proof section while it loads."
+  },
+  "phoneBotsProofProtected": "Protected: {files}",
+  "@phoneBotsProofProtected": {
+    "description": "The protected files a change touches. $files is a list of paths.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofRepro": "The test on main: {main}. On the branch: {branch}.",
+  "@phoneBotsProofRepro": {
+    "description": "What the new test did on main and on the branch. $main and $branch are results.",
+    "placeholders": {
+      "main": {
+        "type": "String"
+      },
+      "branch": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofReview": "{rounds, plural, one{Review by {model}: {verdict} after 1 round} other{Review by {model}: {verdict} after {rounds} rounds}}",
+  "@phoneBotsProofReview": {
+    "description": "The review of a change. $model is the model's name, $verdict is its verdict, $rounds is a number.",
+    "placeholders": {
+      "rounds": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "model": {
+        "type": "String"
+      },
+      "verdict": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofRoleCiFix": "CI fix",
+  "@phoneBotsProofRoleCiFix": {
+    "description": "The role of a commit: it fixes a CI failure."
+  },
+  "phoneBotsProofRoleFix": "fix",
+  "@phoneBotsProofRoleFix": {
+    "description": "The role of a commit: it fixes the bug."
+  },
+  "phoneBotsProofRoleReviewFix": "review fix",
+  "@phoneBotsProofRoleReviewFix": {
+    "description": "The role of a commit: it answers a review."
+  },
+  "phoneBotsProofRoleTest": "test",
+  "@phoneBotsProofRoleTest": {
+    "description": "The role of a commit: it adds the test."
+  },
+  "phoneBotsProofScope": "{files} files, {lines} lines",
+  "@phoneBotsProofScope": {
+    "description": "The size of a change. $files and $lines are numbers.",
+    "placeholders": {
+      "files": {
+        "type": "String"
+      },
+      "lines": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofSpec": "Spec {sha}",
+  "@phoneBotsProofSpec": {
+    "description": "The start of the sha of the spec the change was built from. $sha is a short hash.",
+    "placeholders": {
+      "sha": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofWriter": "Written by {model} in {tool} at {effort}",
+  "@phoneBotsProofWriter": {
+    "description": "The writer of a change. $tool, $model and $effort name it.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "tool": {
+        "type": "String"
+      },
+      "effort": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsProofZone": "Zone: {result}",
+  "@phoneBotsProofZone": {
+    "description": "The zone check of a change. $result is its result.",
+    "placeholders": {
+      "result": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsResultFail": "failed",
+  "@phoneBotsResultFail": {
+    "description": "A result: it failed."
+  },
+  "phoneBotsResultOther": "unknown",
+  "@phoneBotsResultOther": {
+    "description": "A result nothing here knows."
+  },
+  "phoneBotsResultPass": "passed",
+  "@phoneBotsResultPass": {
+    "description": "A result: it passed."
+  },
+  "phoneBotsResultSkip": "skipped",
+  "@phoneBotsResultSkip": {
+    "description": "A result: it was left out."
+  },
+  "phoneBotsResultTimeout": "timed out",
+  "@phoneBotsResultTimeout": {
+    "description": "A result: it ran out of time."
   },
   "phoneBotsRoomLoadFailed": "Couldn't load this item.",
   "@phoneBotsRoomLoadFailed": {
@@ -1551,9 +2026,32 @@
   "@phoneBotsRoomOutputs": {
     "description": "Heading of an item's outputs in its room."
   },
+  "phoneBotsRoomProgress": "Progress",
+  "@phoneBotsRoomProgress": {
+    "description": "Heading of an item's progress in its room."
+  },
+  "phoneBotsRoomProof": "Proof",
+  "@phoneBotsRoomProof": {
+    "description": "Heading of an item's proof in its room."
+  },
   "phoneBotsRoomTasks": "Tasks",
   "@phoneBotsRoomTasks": {
     "description": "Heading of an item's tasks in its room."
+  },
+  "phoneBotsRounds": "Fix rounds {fix} · Review rounds {review} · CI rounds {ci}",
+  "@phoneBotsRounds": {
+    "description": "How many rounds an item went through. $fix, $review and $ci are numbers.",
+    "placeholders": {
+      "fix": {
+        "type": "String"
+      },
+      "review": {
+        "type": "String"
+      },
+      "ci": {
+        "type": "String"
+      }
+    }
   },
   "phoneBotsRowIdle": "Nothing waits for you",
   "@phoneBotsRowIdle": {
@@ -1568,6 +2066,90 @@
         "format": "decimalPattern"
       }
     }
+  },
+  "phoneBotsStepBudget": "Budget used",
+  "@phoneBotsStepBudget": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepChecking": "Checking",
+  "@phoneBotsStepChecking": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepCheckingRepro": "Checking the test",
+  "@phoneBotsStepCheckingRepro": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepCi": "Waiting for CI",
+  "@phoneBotsStepCi": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepCiRed": "CI failed",
+  "@phoneBotsStepCiRed": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepFixing": "Fixing",
+  "@phoneBotsStepFixing": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepLimit": "Limit reached",
+  "@phoneBotsStepLimit": {
+    "description": "The step of an item parked because its limit was reached."
+  },
+  "phoneBotsStepNeedsNetwork": "Needs the network",
+  "@phoneBotsStepNeedsNetwork": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepNoMachine": "No machine free",
+  "@phoneBotsStepNoMachine": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepProtected": "Protected files",
+  "@phoneBotsStepProtected": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepPublishing": "Opening the pull request",
+  "@phoneBotsStepPublishing": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepReReviewing": "Reviewing again",
+  "@phoneBotsStepReReviewing": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepReady": "Ready to merge",
+  "@phoneBotsStepReady": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepReproUnclear": "Test does not show the bug",
+  "@phoneBotsStepReproUnclear": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepReviewSplit": "Reviewers disagree",
+  "@phoneBotsStepReviewSplit": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepReviewing": "Reviewing",
+  "@phoneBotsStepReviewing": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepStepUp": "Fixing with a stronger model",
+  "@phoneBotsStepStepUp": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepTooBig": "Change too big",
+  "@phoneBotsStepTooBig": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepVaultOff": "Vault is off",
+  "@phoneBotsStepVaultOff": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepWip": "Waiting for a free slot",
+  "@phoneBotsStepWip": {
+    "description": "The step a build item is at, on its row and in its room."
+  },
+  "phoneBotsStepWriting": "Writing",
+  "@phoneBotsStepWriting": {
+    "description": "The step a build item is at, on its row and in its room."
   },
   "phoneBotsTaskDoing": "Doing",
   "@phoneBotsTaskDoing": {
@@ -1600,6 +2182,40 @@
   "phoneBotsTitle": "Bots",
   "@phoneBotsTitle": {
     "description": "Title of the Bots row in the Sessions tab and of the board's screen."
+  },
+  "phoneBotsVerdictChanges": "changes needed",
+  "@phoneBotsVerdictChanges": {
+    "description": "A review verdict: changes are needed."
+  },
+  "phoneBotsVerdictMerge": "approved",
+  "@phoneBotsVerdictMerge": {
+    "description": "A review verdict: nothing to change."
+  },
+  "phoneBotsVerdictOther": "no verdict",
+  "@phoneBotsVerdictOther": {
+    "description": "A review verdict nothing here knows."
+  },
+  "phoneBotsWeekShare": "{percent}% of the week's budget",
+  "@phoneBotsWeekShare": {
+    "description": "How much of the week's budget the item used. $percent is a number.",
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneBotsWriterRuns": "{runs, plural, one{1 writer run · {ups} with a stronger model} other{{runs} writer runs · {ups} with a stronger model}}",
+  "@phoneBotsWriterRuns": {
+    "description": "How many times the writer ran. $runs and $ups are numbers.",
+    "placeholders": {
+      "runs": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "ups": {
+        "type": "String"
+      }
+    }
   },
   "sessionsAllProjects": "All projects",
   "@sessionsAllProjects": {

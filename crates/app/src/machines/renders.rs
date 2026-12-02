@@ -3,6 +3,7 @@ use notchling_engine::versions::{parse_probe, Method, Tool, Version};
 
 use super::data::Setup;
 use super::forms::{AddForm, JobForm};
+use super::marks::Marks;
 use super::model::{MachinesModel, Sheet, Tab};
 use super::versions_feed::{MacSide, MacTool, MacVersionsError};
 use crate::views::ViewSpec;
@@ -17,11 +18,12 @@ pub const MACHINES_VERSIONS: &str = "machines-versions";
 pub const MACHINES_VERSIONS_NO_DAEMON: &str = "machines-versions-no-daemon";
 pub const MACHINES_SELFUPDATE: &str = "machines-selfupdate";
 pub const MACHINES_DRIFT: &str = "machines-drift";
+pub const MACHINES_MARKS: &str = "machines-marks";
 
 pub const WINDOW_SIZE: (f32, f32) = (900.0, 780.0);
 pub const WINDOW_MIN: (f32, f32) = (680.0, 460.0);
 
-pub const VIEWS: [ViewSpec; 9] = [
+pub const VIEWS: [ViewSpec; 10] = [
     ViewSpec {
         name: MACHINES,
         size: WINDOW_SIZE,
@@ -67,6 +69,11 @@ pub const VIEWS: [ViewSpec; 9] = [
         size: WINDOW_SIZE,
         about: "Tool Versions with drift: one worker ahead of the Mac and one behind, each row naming both versions",
     },
+    ViewSpec {
+        name: MACHINES_MARKS,
+        size: WINDOW_SIZE,
+        about: "each machine's card with the bot work it is marked for: checks, models, publishing (made-up marks)",
+    },
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +87,7 @@ pub enum Shown {
     VersionsNoDaemon,
     SelfUpdate,
     Drift,
+    Marks,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
@@ -93,6 +101,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         MACHINES_VERSIONS_NO_DAEMON => Shown::VersionsNoDaemon,
         MACHINES_SELFUPDATE => Shown::SelfUpdate,
         MACHINES_DRIFT => Shown::Drift,
+        MACHINES_MARKS => Shown::Marks,
         _ => return None,
     })
 }
@@ -117,6 +126,10 @@ pub fn model(which: Shown) -> MachinesModel {
             seed_versions(&model);
             seed_selfupdate(&model);
         }
+        Shown::Marks => {
+            let marks = marks_fixture(&model);
+            model.set_marks(marks);
+        }
         Shown::Drift => {
             seed_versions(&model);
             model.set_mac_versions(Ok(drift_mac()));
@@ -129,6 +142,17 @@ pub fn model(which: Shown) -> MachinesModel {
         }
     }
     model
+}
+
+fn marks_fixture(model: &MachinesModel) -> Marks {
+    let names: Vec<String> = model.machines.iter().map(|m| m.name.clone()).collect();
+    let first = names.first().cloned().unwrap_or_default();
+    let second = names.get(1).cloned().unwrap_or_default();
+    Marks::from_reply(&serde_json::json!({"marks": [
+        {"node": first, "kind": "checks", "atOnce": 2, "tools": ["cargo", "git"]},
+        {"node": first, "kind": "model", "atOnce": 1, "tools": []},
+        {"node": second, "kind": "publish", "atOnce": null, "tools": []}
+    ]}))
 }
 
 fn seed_versions(model: &MachinesModel) {

@@ -1,3 +1,4 @@
+import 'bots_models.dart';
 import 'json.dart';
 
 enum SessionState {
@@ -110,7 +111,11 @@ class PendingPrompt {
 }
 
 class InboxAction {
-  const InboxAction({required this.id, required this.label, required this.primary});
+  const InboxAction({
+    required this.id,
+    required this.label,
+    required this.primary,
+  });
 
   factory InboxAction.fromJson(Json json) => InboxAction(
     id: json.str('id'),
@@ -177,6 +182,7 @@ class InboxItem {
     this.outcome,
     this.place,
     this.workItem,
+    this.grant,
   });
 
   factory InboxItem.fromJson(Json json) => InboxItem(
@@ -187,18 +193,29 @@ class InboxItem {
     createdMs: json.integer('createdMs', orElse: 0),
     actions: json.objects('actions').map(InboxAction.fromJson).toList(),
     state: json.strOrNull('state') ?? 'open',
-    session: json['source'] is Map<Object?, Object?> ? json.object('source').strOrNull('session') : null,
+    session: json['source'] is Map<Object?, Object?>
+        ? json.object('source').strOrNull('session')
+        : null,
     answer: json.strOrNull('answer'),
     answeredBy: json.strOrNull('answeredBy'),
     seen: json.boolean('seen'),
-    expiresMs: json['expiresMs'] is num ? json.integer('expiresMs', orElse: 0) : null,
+    expiresMs: json['expiresMs'] is num
+        ? json.integer('expiresMs', orElse: 0)
+        : null,
     blocking: json['blocking'] is bool ? json['blocking'] as bool : null,
-    waitingSince: json['waitingSince'] is num ? json.integer('waitingSince', orElse: 0) : null,
+    waitingSince: json['waitingSince'] is num
+        ? json.integer('waitingSince', orElse: 0)
+        : null,
     waiter: json.strOrNull('waiter'),
     note: json.strOrNull('note'),
-    outcome: json['outcome'] is Map<Object?, Object?> ? InboxOutcome.fromJson(json.object('outcome')) : null,
-    place: json['place'] is Map<Object?, Object?> ? InboxPlace.fromJson(json.object('place')) : null,
+    outcome: json['outcome'] is Map<Object?, Object?>
+        ? InboxOutcome.fromJson(json.object('outcome'))
+        : null,
+    place: json['place'] is Map<Object?, Object?>
+        ? InboxPlace.fromJson(json.object('place'))
+        : null,
     workItem: json.strOrNull('workItem'),
+    grant: GrantCard.read(json['grant']),
   );
 
   final String id;
@@ -220,11 +237,16 @@ class InboxItem {
   final InboxOutcome? outcome;
   final InboxPlace? place;
   final String? workItem;
+  final GrantCard? grant;
 
   bool get isOpen => state == 'open';
   bool get isBlocking => isOpen && blocking == true;
 
-  InboxItem closed({required String state, String? answer, String? answeredBy}) => InboxItem(
+  InboxItem closed({
+    required String state,
+    String? answer,
+    String? answeredBy,
+  }) => InboxItem(
     id: id,
     kind: kind,
     title: title,
@@ -244,6 +266,7 @@ class InboxItem {
     outcome: outcome,
     place: place,
     workItem: workItem,
+    grant: grant,
   );
 
   String? answerLabel() {
@@ -279,7 +302,8 @@ class TakeoverInfo {
 
 class LastMessage {
   const LastMessage({required this.id, required this.text});
-  factory LastMessage.fromJson(Json json) => LastMessage(id: json.str('id'), text: json.strOrNull('text') ?? '');
+  factory LastMessage.fromJson(Json json) =>
+      LastMessage(id: json.str('id'), text: json.strOrNull('text') ?? '');
   final String id;
   final String text;
 }
@@ -416,7 +440,9 @@ class Session {
           ? TakeoverInfo.fromJson(json.object('takeover'))
           : null,
       activity: json.strOrNull('activity'),
-      lastMessage: json['lastMessage'] is Map<Object?, Object?> ? LastMessage.fromJson(json.object('lastMessage')) : null,
+      lastMessage: json['lastMessage'] is Map<Object?, Object?>
+          ? LastMessage.fromJson(json.object('lastMessage'))
+          : null,
       facts: json['facts'] is Map<Object?, Object?>
           ? SessionFacts.fromJson(json.object('facts'))
           : null,

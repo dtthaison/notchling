@@ -22,6 +22,7 @@ use notchling_engine::vault::entry::VaultEntry;
 use notchling_engine::vault::expiry::today_local;
 
 use super::forms::{AddForm, JobForm};
+use super::marks::{Marks, MarksFeed};
 pub use super::model_sheet::AdminPassword;
 use super::pieces::{DraftCheck, FixLine, FixPrompt, MachineChip, RunningSwitch, SecretRow};
 pub use super::runs::{AdminAsks, PendingAdmin, Run, RunDone};
@@ -82,6 +83,7 @@ pub struct Parts {
     pub clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     pub off: Option<&'static str>,
     pub versions: Arc<dyn MacVersions>,
+    pub marks: Arc<dyn MarksFeed>,
     pub cluster: Arc<dyn ClusterTokens>,
 }
 
@@ -165,6 +167,7 @@ pub struct MachinesModel {
     generation: u64,
     pub diff: Option<DiffSheet>,
     mac: Option<Result<MacSide, MacVersionsError>>,
+    marks: Marks,
     pub(super) masters: BTreeMap<String, Option<bool>>,
     pub(super) update_banner: Option<String>,
 }
@@ -201,6 +204,7 @@ impl MachinesModel {
             generation: 0,
             diff: None,
             mac: None,
+            marks: Marks::default(),
             masters: BTreeMap::new(),
             update_banner: None,
         };
@@ -216,6 +220,20 @@ impl MachinesModel {
 
     pub fn set_mac_versions(&mut self, answer: Result<MacSide, MacVersionsError>) {
         self.mac = Some(answer);
+    }
+
+    pub fn marks(&self) -> &Marks {
+        &self.marks
+    }
+
+    pub fn set_marks(&mut self, marks: Marks) {
+        self.marks = marks;
+    }
+
+    pub fn ask_marks(&mut self) {
+        if let Ok(marks) = self.parts.marks.get() {
+            self.set_marks(marks);
+        }
     }
 
     pub fn ask_mac_versions(&mut self) {

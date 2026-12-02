@@ -4474,6 +4474,7 @@ dependencies = [
  "sha2 0.10.9",
  "tungstenite",
  "unicode-properties",
+ "zeroize",
 ]
 
 [[package]]
@@ -4538,6 +4539,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

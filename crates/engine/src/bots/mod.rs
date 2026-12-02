@@ -1,20 +1,38 @@
+pub mod budget;
+pub mod build_caps;
+pub mod build_state;
+pub mod check_job;
+pub mod check_rows;
+pub mod commit_split;
+pub mod cost;
 pub mod dedupe;
+pub mod diff_scan;
+pub mod grants;
 pub mod issue_form;
 pub mod items;
 pub mod leases;
 pub mod links;
 pub mod machine;
+pub mod marks;
 pub mod model;
 pub mod notes;
 pub mod outputs;
 pub mod outputs_keep;
+pub mod outputs_media;
 pub mod outputs_scan;
+pub mod placement;
 pub mod plan_brief;
 pub mod plan_fence;
 pub mod plan_reader;
 pub mod plan_runs;
 pub mod preflight;
+pub mod progress;
+pub mod proof;
 pub mod propose;
+pub mod publish;
+pub mod publish_ledger;
+pub mod publish_text;
+pub mod replay;
 pub mod reports;
 pub mod requests;
 pub mod result;
@@ -27,8 +45,12 @@ pub mod tasks;
 pub mod templates;
 pub mod title_code;
 pub mod trigger;
+pub mod worktrees;
+pub mod write_fence;
 pub mod zone;
 
+#[cfg(test)]
+mod outputs_media_tests;
 #[cfg(test)]
 mod outputs_tests;
 #[cfg(test)]
@@ -46,7 +68,7 @@ mod spec_tests;
 #[cfg(test)]
 mod zone_tests;
 
-pub use machine::{transition, Ask, Event as ItemEvent, Refusal, Resume, State};
+pub use machine::{transition, Ask, Detail, Event as ItemEvent, Refusal, Resume, State};
 pub use model::*;
 pub use run_sessions::RunSession;
 pub use store::{Actor, BotStore, ItemInsert, LeaseError, RunStart, StoreError};

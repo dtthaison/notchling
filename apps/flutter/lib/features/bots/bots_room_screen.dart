@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/tokens.dart';
@@ -25,6 +26,7 @@ class BotsRoomScreen extends ConsumerStatefulWidget {
 
 class _BotsRoomScreenState extends ConsumerState<BotsRoomScreen> {
   final TextEditingController _note = TextEditingController();
+  bool _copied = false;
 
   @override
   void dispose() {
@@ -77,6 +79,14 @@ class _BotsRoomScreenState extends ConsumerState<BotsRoomScreen> {
                   ),
                   children: <Widget>[
                     ..._head(l10n, kit, room.item, state),
+                    if (room.item.progress != null) ...<Widget>[
+                      const SizedBox(height: Space.lg),
+                      ..._progress(l10n, kit, room.item),
+                    ],
+                    if (room.item.proofReady) ...<Widget>[
+                      const SizedBox(height: Space.lg),
+                      ..._proof(l10n, kit, state),
+                    ],
                     const SizedBox(height: Space.lg),
                     PanelTitle(l10n.phoneBotsRoomTasks),
                     const SizedBox(height: Space.sm),
@@ -132,11 +142,15 @@ class _BotsRoomScreenState extends ConsumerState<BotsRoomScreen> {
       Text(
         joinFacts(l10n, <String>[
           botGroupWord(l10n, item.group),
+          if (botStepWord(l10n, item.detail) case final String step) step,
           if (item.held) l10n.phoneBotsHeld,
         ]),
         style: kit.meta,
       ),
-      if (item.detail != null && item.detail!.isNotEmpty) ...<Widget>[
+      if (item.progress == null &&
+          item.detail != null &&
+          item.detail!.isNotEmpty &&
+          botStepWord(l10n, item.detail) == null) ...<Widget>[
         const SizedBox(height: Space.sm),
         Text(item.detail!, style: kit.body),
       ],
@@ -177,6 +191,95 @@ class _BotsRoomScreenState extends ConsumerState<BotsRoomScreen> {
           style: kit.bodySm.copyWith(color: kit.danger),
         ),
       ],
+    ];
+  }
+
+  List<Widget> _progress(AppL10n l10n, Kit kit, BotItem item) {
+    final BotProgress progress = item.progress!;
+    final BotPr? pr = item.pullRequest;
+    final String? step = botStepWord(l10n, progress.detail ?? item.detail);
+    final int? until = progress.parkedUntil;
+    final List<String> facts = botProgressFacts(l10n, item);
+    String when(int ms) {
+      final DateTime at = DateTime.fromMillisecondsSinceEpoch(ms);
+      final MaterialLocalizations loc = MaterialLocalizations.of(context);
+      return <String>[
+        loc.formatShortDate(at),
+        loc.formatTimeOfDay(TimeOfDay.fromDateTime(at)),
+      ].join(' ');
+    }
+
+    return <Widget>[
+      PanelTitle(l10n.phoneBotsRoomProgress),
+      const SizedBox(height: Space.sm),
+      if (step != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.xs),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.timelapse, size: 16, color: kit.textMuted),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Text(step, style: kit.body)),
+            ],
+          ),
+        ),
+      if (until != null)
+        Text(l10n.phoneBotsParkedUntil(when(until)), style: kit.bodySm),
+      for (final String fact in facts)
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.xs),
+          child: Text(fact, style: kit.bodySm),
+        ),
+      if (pr != null) ...<Widget>[
+        const SizedBox(height: Space.xs),
+        Text(
+          pr.draft
+              ? l10n.phoneBotsPrDraft(pr.number.toString())
+              : l10n.phoneBotsPrReady(pr.number.toString()),
+          style: kit.body,
+        ),
+        SelectableText(pr.url, style: kit.meta),
+        const SizedBox(height: Space.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SecondaryButton(
+            label: l10n.phoneBotsPrCopy,
+            icon: Icons.link,
+            onPressed: () => unawaited(_copy(pr.url)),
+          ),
+        ),
+        if (_copied)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.xs),
+            child: Text(l10n.phoneBotsPrCopied, style: kit.bodySm),
+          ),
+      ],
+    ];
+  }
+
+  Future<void> _copy(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (mounted) setState(() => _copied = true);
+  }
+
+  List<Widget> _proof(AppL10n l10n, Kit kit, BotRoomState state) {
+    final BotProof? proof = state.proof;
+    return <Widget>[
+      PanelTitle(l10n.phoneBotsRoomProof),
+      const SizedBox(height: Space.sm),
+      if (proof == null)
+        Text(
+          state.proofFailed
+              ? l10n.phoneBotsProofFailed
+              : l10n.phoneBotsProofLoading,
+          style: kit.bodySm,
+        )
+      else
+        for (final String line in botProofLines(l10n, proof))
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.xs),
+            child: Text(line, style: kit.bodySm),
+          ),
     ];
   }
 

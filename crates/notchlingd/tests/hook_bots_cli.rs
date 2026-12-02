@@ -37,6 +37,7 @@ fn put_fence(dir: &Path, run: &str, expires: i64) {
         tools: ["Read", "Grep", "Glob", "Bash"].map(String::from).to_vec(),
         commands: ["git log", "rg"].map(String::from).to_vec(),
         expires,
+        write: false,
     };
     std::fs::write(
         dir.join(format!("root/notchling/bot-fences/{run}.json")),

@@ -4,7 +4,7 @@ use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::io::Read;
 
-pub const USAGE: &str = "Usage: notchling work list [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>]\n       notchling work mine [--project <project>]\n       notchling work show <id> [--after <n>] [--limit <n>]\n       notchling work propose --project <project> --title <text> --kind bug|feature|docs|chore --key <text> [--why <text>] [--where <path,path>] [--link <type:ref>] [--subject <type:ref>] [--parent <id>]\n       notchling work task add <id> <title>\n       notchling work task update|set <id> <task> [--status todo|doing|done|skipped] [--title <text>]\n       notchling work note <id> <text>\n       notchling work report <id> pass|issues|blocked [--summary <text>] [--result <path>|-] [--question <text>] [--choices <a,b>]\n       notchling work stop|park <id> [--until <ms>]\n       notchling work approve|reject|retry <id>\n       notchling work priority <id> high|normal|low\n       notchling work steer <id> <text> --key <text> [--for next|<bot>]\n       notchling work answer <id> <text> --key <text>\n       approve, reject, retry, priority and steer ask the user on a card unless the item is yours to change; answer is the app's; notchling work outputs <id> and notchling work output add <id> <path> --kind <kind> are the outputs commands; every command takes [--json]; the ones that ask also take [--reason <text>] [--no-wait] [--timeout <seconds>] [--dry-run]";
+pub const USAGE: &str = "Usage: notchling work list [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>]\n       notchling work proof <id>\n       notchling work cost <id>\n       notchling work mine [--project <project>]\n       notchling work show <id> [--after <n>] [--limit <n>]\n       notchling work propose --project <project> --title <text> --kind bug|feature|docs|chore --key <text> [--why <text>] [--where <path,path>] [--link <type:ref>] [--subject <type:ref>] [--parent <id>]\n       notchling work task add <id> <title>\n       notchling work task update|set <id> <task> [--status todo|doing|done|skipped] [--title <text>]\n       notchling work note <id> <text>\n       notchling work report <id> pass|issues|blocked [--summary <text>] [--result <path>|-] [--question <text>] [--choices <a,b>]\n       notchling work stop|park <id> [--until <ms>]\n       notchling work approve|reject|retry <id>\n       notchling work priority <id> high|normal|low\n       notchling work steer <id> <text> --key <text> [--for next|<bot>]\n       notchling work answer <id> <text> --key <text>\n       approve, reject, retry, priority and steer ask the user on a card unless the item is yours to change; answer is the app's; notchling work outputs <id> and notchling work output add <id> <path> --kind <kind> are the outputs commands; every command takes [--json]; the ones that ask also take [--reason <text>] [--no-wait] [--timeout <seconds>] [--dry-run]";
 
 pub const OWN: [&str; 19] = [
     "--project",
@@ -152,6 +152,8 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             }
             call(ops::WORK_GET, args)
         }
+        ["proof", id] => call(ops::WORK_PROOF, json!({"id": id})),
+        ["cost", id] => call(ops::WORK_COST, json!({"id": id})),
         ["propose"] => propose(scanned),
         ["task", "add", id, title] => call(ops::WORK_TASK_ADD, json!({"id": id, "title": title})),
         ["task", "update" | "set", id, task] => {

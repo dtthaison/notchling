@@ -113,7 +113,7 @@ pub(crate) fn item_json(i: &WorkItem, v: &View<'_>) -> Value {
 }
 
 fn event_json(e: &LogEvent) -> Value {
-    json!({
+    let mut value = json!({
         "n": e.n,
         "atMs": e.at,
         "kind": e.kind.as_str(),
@@ -124,7 +124,11 @@ fn event_json(e: &LogEvent) -> Value {
         "to": e.to.map(State::as_text),
         "run": e.run,
         "count": e.count,
-    })
+    });
+    if let notchling_engine::bots::model::EventKind::Step(detail) = e.kind {
+        value["detail"] = json!(detail);
+    }
+    value
 }
 
 fn note_json(n: &Note, item: &WorkItem, app: bool) -> Value {
@@ -167,6 +171,7 @@ impl BotsOps {
         let reply = match op {
             ops::WORK_LIST => self.work_list(caller, args),
             ops::WORK_GET => self.work_get(caller, args),
+            ops::WORK_PROOF => self.work_proof(caller, args),
             ops::WORK_PROPOSE => self.work_propose(caller, args),
             ops::WORK_TASK_ADD => self.task_add(caller, args),
             ops::WORK_TASK_UPDATE => self.task_update(caller, args),
@@ -355,6 +360,9 @@ impl BotsOps {
             .find(|t| t.status == TaskStatus::Doing)
             .map(|t| json!(t.title));
         out["step"] = step.unwrap_or(Value::Null);
+        if let Some(progress) = self.progress_json(&item)? {
+            out["progress"] = progress;
+        }
         out["taskList"] = json!(tasks.iter().map(task_json).collect::<Vec<_>>());
         out["notes"] = json!(notes);
         out["events"] = json!(shown);

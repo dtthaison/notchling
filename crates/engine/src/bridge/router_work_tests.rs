@@ -44,8 +44,9 @@ fn a_read_names_what_it_needs() {
     let rig = Rig::new();
     answered(&rig, "work.get", json!({}));
     answered(&rig, "output.get", json!({}));
+    answered(&rig, "work.proof", json!({}));
     let (connection, io, _) = rig.login("phone");
-    for (id, op) in [(2, "work.get"), (3, "output.get")] {
+    for (id, op) in [(2, "work.get"), (3, "output.get"), (4, "work.proof")] {
         let reply = ask(&rig, &connection, &io, json!({"id": id, "op": op}));
         assert_eq!(error_code(&reply), Some("invalid"), "{reply}");
     }
@@ -56,7 +57,7 @@ fn a_read_names_what_it_needs() {
 fn an_older_mac_answers_invalid() {
     let rig = Rig::new();
     let (connection, io, _) = rig.login("phone");
-    for (id, op) in [(2, "work.list"), (3, "work.outputs")] {
+    for (id, op) in [(2, "work.list"), (3, "work.outputs"), (4, "work.proof")] {
         let reply = ask(&rig, &connection, &io, json!({"id": id, "op": op}));
         assert_eq!(error_code(&reply), Some("invalid"), "{reply}");
     }

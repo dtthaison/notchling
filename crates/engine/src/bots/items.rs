@@ -173,6 +173,15 @@ impl BotStore {
         Ok(())
     }
 
+    pub fn claim_park_notice(&self, id: &str, now: i64) -> Result<bool, StoreError> {
+        let changed = self.lock().execute(
+            "UPDATE work_items SET notice_ms = ?2
+             WHERE id = ?1 AND state LIKE 'parked:%' AND notice_ms IS NULL",
+            params![id, now],
+        )?;
+        Ok(changed == 1)
+    }
+
     pub fn sweep(&self, now: i64) -> Result<Swept, StoreError> {
         let mut out = Swept::default();
         let stale = now - STALE_DAYS * DAY_MS;

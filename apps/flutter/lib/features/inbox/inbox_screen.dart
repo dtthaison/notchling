@@ -14,6 +14,7 @@ import '../connection/connection.dart';
 import '../machines/machines_notifier.dart';
 import '../machines/machines_sheet.dart';
 import '../bots/bots_room_screen.dart';
+import 'grant_lines.dart';
 import 'inbox_alerts.dart';
 import 'inbox_notifier.dart';
 import 'promote_confirm.dart';
@@ -30,11 +31,7 @@ class InboxScreen extends ConsumerWidget {
       return StateMessage(icon: Icons.inbox_outlined, title: l10n.inboxUnsupported);
     }
     if (state.items.isEmpty) {
-      return StateMessage(
-        icon: Icons.inbox_outlined,
-        title: l10n.inboxEmptyTitle,
-        body: l10n.inboxEmptyBody,
-      );
+      return StateMessage(icon: Icons.inbox_outlined, title: l10n.inboxEmptyTitle, body: l10n.inboxEmptyBody);
     }
     final List<InboxItem> blocking = state.blockingNow;
     final List<InboxItem> needsYou = state.needsYouRest;
@@ -83,7 +80,14 @@ class InboxScreen extends ConsumerWidget {
 }
 
 class InboxCard extends ConsumerStatefulWidget {
-  const InboxCard({super.key, required this.item, required this.busy, this.error, this.declined = false, this.lead = false});
+  const InboxCard({
+    super.key,
+    required this.item,
+    required this.busy,
+    this.error,
+    this.declined = false,
+    this.lead = false,
+  });
 
   final InboxItem item;
   final bool busy;
@@ -155,6 +159,24 @@ class _InboxCardState extends ConsumerState<InboxCard> {
               const SizedBox(height: Space.xs),
               Text(item.detail, style: kit.bodySm),
             ],
+            if (item.grant != null) ...<Widget>[
+              const SizedBox(height: Space.sm),
+              Text(l10n.inboxGrantHeading, style: kit.meta),
+              const SizedBox(height: Space.xs),
+              for (final String line in grantLines(
+                l10n,
+                item.grant!,
+                date: (int ms) {
+                  final DateTime at = DateTime.fromMillisecondsSinceEpoch(ms);
+                  final MaterialLocalizations loc = MaterialLocalizations.of(context);
+                  return <String>[loc.formatShortDate(at), loc.formatTimeOfDay(TimeOfDay.fromDateTime(at))].join(' ');
+                },
+              ))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.xs),
+                  child: Text(line, style: kit.bodySm),
+                ),
+            ],
             if (item.isBlocking && item.waitingSince != null) ...<Widget>[
               const SizedBox(height: Space.xs),
               StoppedFor(item: item),
@@ -174,7 +196,13 @@ class _InboxCardState extends ConsumerState<InboxCard> {
                 child: SecondaryButton(
                   label: l10n.phoneBotsOpenRoom,
                   icon: Icons.smart_toy_outlined,
-                  onPressed: () => unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (BuildContext context) => BotsRoomScreen(itemId: item.workItem!)))),
+                  onPressed: () => unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext context) => BotsRoomScreen(itemId: item.workItem!),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -205,10 +233,7 @@ class _InboxCardState extends ConsumerState<InboxCard> {
                 Text(l10n.inboxSentBack(item.note!), style: kit.bodySm),
               ],
             ],
-            if (declined) ...<Widget>[
-              const SizedBox(height: Space.sm),
-              Text(l10n.inboxDeclined, style: kit.bodySm),
-            ],
+            if (declined) ...<Widget>[const SizedBox(height: Space.sm), Text(l10n.inboxDeclined, style: kit.bodySm)],
             if (error != null) ...<Widget>[
               const SizedBox(height: Space.sm),
               Text(bridgeErrorLine(l10n, error!), style: kit.bodySm.copyWith(color: kit.danger)),
@@ -255,7 +280,12 @@ class PlaceChip extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 220),
       padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
       decoration: BoxDecoration(color: kit.raised, borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: kit.meta.copyWith(color: kit.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+      child: Text(
+        label,
+        style: kit.meta.copyWith(color: kit.textMuted),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 }

@@ -176,6 +176,41 @@ impl BotStore {
         Ok(added > 0)
     }
 
+    pub fn has_head_review(&self, project: &str, head_sha: &str) -> Result<bool, StoreError> {
+        let db = self.lock();
+        let found: Option<i64> = db
+            .query_row(
+                "SELECT n FROM bot_reviews WHERE project = ?1 AND head_sha = ?2 LIMIT 1",
+                params![project, head_sha],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    pub fn add_pipeline_review(&self, r: &ReviewRow) -> Result<bool, StoreError> {
+        let db = self.lock();
+        let added = db.execute(
+            "INSERT OR IGNORE INTO bot_reviews
+                 (project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
+                  too_large, created_ms, digested_ms)
+             VALUES (?1, '', 0, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?10)",
+            params![
+                r.project,
+                r.head_sha,
+                r.run,
+                r.output,
+                r.verdict,
+                r.total,
+                r.high,
+                r.medium,
+                r.low,
+                r.created_ms
+            ],
+        )?;
+        Ok(added > 0)
+    }
+
     pub fn undigested_reviews(&self, project: &str) -> Result<Vec<ReviewRow>, StoreError> {
         let db = self.lock();
         let mut query = db.prepare(
@@ -193,8 +228,9 @@ impl BotStore {
             "SELECT project, repo, pull, head_sha, run, output, verdict, total, high, medium, low,
                     too_large, created_ms
              FROM bot_reviews
-             WHERE project = ?1 AND n IN (
-                 SELECT MAX(n) FROM bot_reviews WHERE project = ?1 GROUP BY repo, pull)
+             WHERE project = ?1 AND pull > 0 AND n IN (
+                 SELECT MAX(n) FROM bot_reviews WHERE project = ?1 AND pull > 0
+                 GROUP BY repo, pull)
              ORDER BY n DESC LIMIT ?2",
         )?;
         let rows = query.query_map(params![project, limit], review_of)?;

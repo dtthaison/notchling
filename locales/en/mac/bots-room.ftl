@@ -70,6 +70,8 @@ bots-room-event-note = A note was added
 bots-room-event-started = A step started
 # A timeline line: a card was answered. $card is the card's number.
 bots-room-event-card = A card was answered: { $card }
+# A timeline line: the Builder went on to a new step. $step is the step's name.
+bots-room-event-step = Step: { $step }
 # A timeline line for an event this version does not know. $kind is the event's name.
 bots-room-event-other = Event: { $kind }
 # Who did a timeline line: you, in the app.
@@ -124,3 +126,114 @@ bots-room-answer-send = Send Answer
 bots-room-question = A bot asks
 # Shown under the box when the note is too long. $max is the most characters.
 bots-room-too-long = A note holds at most { $max } characters.
+
+## Parked and waiting
+
+# Why an item is parked: the budget for the week is used.
+bots-room-parked-budget = the budget for the week is used
+# Why an item is parked: too many items run at once.
+bots-room-parked-wip = too many items run at once
+# Why an item is parked: no machine can run its checks.
+bots-room-parked-no-machine = no machine can run its checks
+# Why an item is parked: the vault is off.
+bots-room-parked-vault-off = the vault is off
+# Why an item is parked: the checks need a network that is not there.
+bots-room-parked-needs-network = the checks need the network
+# Line for an item that waits for you because CI failed.
+bots-room-wait-ci-red = CI failed after the bot's fixes. Look at the checks, then retry or close the item.
+# Line for an item that waits for you because the change is too big.
+bots-room-wait-too-big = The change is bigger than a bot may send. Split it or close the item.
+# Line for an item that waits for you because it touches protected files.
+bots-room-wait-protected = The change touches files a bot may not change. Do it yourself or close the item.
+# Line for an item that waits for you because the test does not show the bug.
+bots-room-wait-repro-unclear = The new test passes without the fix, so it does not show the bug. Steer the bot or close the item.
+# Line for an item that waits for you because the reviewers disagree.
+bots-room-wait-review-split = The reviewers disagree. Read their findings and decide.
+# Line for an item that is ready for you to merge.
+bots-room-wait-ready = CI is green and the pull request is ready. Merge it on GitHub when you agree.
+
+## Progress
+
+# Heading of the section that shows where the Builder is.
+bots-room-progress = Progress
+# How many rounds an item went through. $fix, $review and $ci are numbers.
+bots-room-rounds = Fix rounds { $fix } · Review rounds { $review } · CI rounds { $ci }
+# How many times the writer ran. $runs and $ups are numbers.
+bots-room-writer-runs = { $runs ->
+    [one] 1 writer run · { $ups } with a stronger model
+   *[other] { $runs } writer runs · { $ups } with a stronger model
+}
+# The attempt the Builder is on. $attempt is a number.
+bots-room-attempt = Attempt { $attempt }
+# The pull request of an item. $number is its number.
+bots-room-pr-draft = Pull request #{ $number }, draft
+# The pull request of an item that is open for review. $number is its number.
+bots-room-pr-ready = Pull request #{ $number }, ready for review
+# The commit the work is at. $sha is the start of the commit.
+bots-room-head = Commit { $sha }
+# How long the checks took in all. $time is a short time such as 4m 10s.
+bots-room-check-time = Checks took { $time }
+# How much of the week's budget the item used. $percent is a number.
+bots-room-week-share = { $percent }% of the week's budget
+# Count of checks that passed. $count is a number.
+bots-room-checks-passed = { $count } passed
+# Count of checks that failed. $count is a number.
+bots-room-checks-failed = { $count } failed
+# Count of checks that run now. $count is a number.
+bots-room-checks-running = { $count } running
+# Button of the room: open the pull request on GitHub.
+bots-room-open-pr = Open Pull Request
+
+## Proof
+
+# Heading of the section that shows what a change proves.
+bots-room-proof = Proof
+# The commits of a change. $commits is a list such as test abc1234, fix def5678.
+bots-room-proof-commits = Commits: { $commits }
+# The role of a commit: it adds the test.
+bots-room-proof-role-test = test
+# The role of a commit: it fixes the bug.
+bots-room-proof-role-fix = fix
+# The role of a commit: it answers a review.
+bots-room-proof-role-review-fix = review fix
+# The role of a commit: it fixes a CI failure.
+bots-room-proof-role-ci-fix = CI fix
+# What the new test did on main and on the branch. $main and $branch are results.
+bots-room-proof-repro = The test on main: { $main }. On the branch: { $branch }.
+# A check's result line. $kind is the kind of check, $node is the machine, $time is a short time.
+bots-room-proof-check = { $kind } on { $node }, { $time }
+# The zone check of a change. $result is its result.
+bots-room-proof-zone = Zone: { $result }
+# The protected files a change touches. $files is a list of paths.
+bots-room-proof-protected = Protected: { $files }
+# The size of a change. $files and $lines are numbers.
+bots-room-proof-scope = { $files } files, { $lines } lines
+# The review of a change. $model is the model's name, $verdict is its verdict, $rounds is a number.
+bots-room-proof-review = { $rounds ->
+    [one] Review by { $model }: { $verdict } after 1 round
+   *[other] Review by { $model }: { $verdict } after { $rounds } rounds
+}
+# The findings of the review. $must and $should are numbers.
+bots-room-proof-findings = { $must } must fix, { $should } should fix
+# The writer of a change. $tool, $model and $effort name it.
+bots-room-proof-writer = Written by { $model } in { $tool } at { $effort }
+# What the work cost. $units and $tokens are numbers.
+bots-room-proof-cost = { $units } units, { $tokens } tokens
+# The start of the sha of the spec the change was built from. $sha is a short hash.
+bots-room-proof-spec = Spec { $sha }
+# A result: it passed.
+bots-room-result-pass = passed
+# A result: it failed.
+bots-room-result-fail = failed
+# A result: it was left out.
+bots-room-result-skip = skipped
+# A result: it ran out of time.
+bots-room-result-timeout = timed out
+# A result nothing here knows.
+bots-room-result-other = unknown
+# A review verdict: nothing to change.
+bots-room-verdict-approve = approved
+# A review verdict: changes are needed.
+bots-room-verdict-changes = changes needed
+# A review verdict nothing here knows.
+bots-room-verdict-other = unknown

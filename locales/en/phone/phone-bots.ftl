@@ -153,3 +153,218 @@ phone-bots-join = { $first } · { $second }
 
 # Heading of a group on the board with how many items it holds. $name is the group's name and $count a number.
 phone-bots-group-count = { $name } ({ $count })
+
+## Build steps, progress and proof
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-writing = Writing
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-checking-repro = Checking the test
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-checking = Checking
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-fixing = Fixing
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-step-up = Fixing with a stronger model
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-reviewing = Reviewing
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-re-reviewing = Reviewing again
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-publishing = Opening the pull request
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-ci = Waiting for CI
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-ready = Ready to merge
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-budget = Budget used
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-wip = Waiting for a free slot
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-no-machine = No machine free
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-vault-off = Vault is off
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-needs-network = Needs the network
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-ci-red = CI failed
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-too-big = Change too big
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-protected = Protected files
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-repro-unclear = Test does not show the bug
+
+# The step a build item is at, on its row and in its room.
+phone-bots-step-review-split = Reviewers disagree
+
+# The step of an item parked because its limit was reached.
+phone-bots-step-limit = Limit reached
+
+# Heading of an item's progress in its room.
+phone-bots-room-progress = Progress
+
+# Heading of an item's proof in its room.
+phone-bots-room-proof = Proof
+
+# Shown in the proof section while it loads.
+phone-bots-proof-loading = Loading the proof
+
+# Shown in the proof section when it could not be loaded.
+phone-bots-proof-failed = Couldn't load the proof.
+
+# How many rounds an item went through. $fix, $review and $ci are numbers.
+phone-bots-rounds = Fix rounds { $fix } · Review rounds { $review } · CI rounds { $ci }
+
+# How many times the writer ran. $runs and $ups are numbers.
+phone-bots-writer-runs = { $runs ->
+    [one] 1 writer run · { $ups } with a stronger model
+   *[other] { $runs } writer runs · { $ups } with a stronger model
+}
+
+# The pull request of an item, as a draft. $number is its number.
+phone-bots-pr-draft = Pull request #{ $number }, draft
+
+# The pull request of an item that is ready for review. $number is its number.
+phone-bots-pr-ready = Pull request #{ $number }, ready for review
+
+# Button that copies the pull request's link.
+phone-bots-pr-copy = Copy Link
+
+# Shown after the link was copied.
+phone-bots-pr-copied = Link copied.
+
+# The commit the work is at. $sha is the start of the commit.
+phone-bots-head = Commit { $sha }
+
+# How long the checks took in all. $time is a short time such as 4m 10s.
+phone-bots-check-time = Checks took { $time }
+
+# How much of the week's budget the item used. $percent is a number.
+phone-bots-week-share = { $percent }% of the week's budget
+
+# When a parked item comes back. $time is a date and a time.
+phone-bots-parked-until = Comes back { $time }
+
+# Count of checks that passed. $count is a number.
+phone-bots-checks-passed = { $count } passed
+
+# Count of checks that failed. $count is a number.
+phone-bots-checks-failed = { $count } failed
+
+# Count of checks that run now. $count is a number.
+phone-bots-checks-running = { $count } running
+
+# A short time of minutes and seconds. $minutes and $seconds are numbers.
+phone-bots-duration-minutes = { $minutes }m { $seconds }s
+
+# A short time of seconds. $seconds is a number.
+phone-bots-duration-seconds = { $seconds }s
+
+# The commits of a change. $commits is a list such as test abc1234, fix def5678.
+phone-bots-proof-commits = Commits: { $commits }
+
+# The role of a commit: it adds the test.
+phone-bots-proof-role-test = test
+
+# The role of a commit: it fixes the bug.
+phone-bots-proof-role-fix = fix
+
+# The role of a commit: it answers a review.
+phone-bots-proof-role-review-fix = review fix
+
+# The role of a commit: it fixes a CI failure.
+phone-bots-proof-role-ci-fix = CI fix
+
+# What the new test did on main and on the branch. $main and $branch are results.
+phone-bots-proof-repro = The test on main: { $main }. On the branch: { $branch }.
+
+# A check's result line. $kind is the kind of check, $node is the machine, $result is its result, $time is a short time.
+phone-bots-proof-check = { $kind } on { $node }: { $result }, { $time }
+
+# The kind of a check.
+phone-bots-check-repro-main = Test on main
+
+# The kind of a check.
+phone-bots-check-repro-branch = Test on the branch
+
+# The kind of a check.
+phone-bots-check-full = Full checks
+
+# The kind of a check.
+phone-bots-check-docs = Docs checks
+
+# The kind of a check.
+phone-bots-check-flutter = Phone checks
+
+# The kind of a check.
+phone-bots-check-self-test = Self test
+
+# The zone check of a change. $result is its result.
+phone-bots-proof-zone = Zone: { $result }
+
+# The protected files a change touches. $files is a list of paths.
+phone-bots-proof-protected = Protected: { $files }
+
+# The size of a change. $files and $lines are numbers.
+phone-bots-proof-scope = { $files } files, { $lines } lines
+
+# The review of a change. $model is the model's name, $verdict is its verdict, $rounds is a number.
+phone-bots-proof-review = { $rounds ->
+    [one] Review by { $model }: { $verdict } after 1 round
+   *[other] Review by { $model }: { $verdict } after { $rounds } rounds
+}
+
+# The findings of the review. $must and $should are numbers.
+phone-bots-proof-findings = { $must } must fix, { $should } should fix
+
+# The writer of a change. $tool, $model and $effort name it.
+phone-bots-proof-writer = Written by { $model } in { $tool } at { $effort }
+
+# What the work cost. $units and $tokens are numbers.
+phone-bots-proof-cost = { $units } units, { $tokens } tokens
+
+# The start of the sha of the spec the change was built from. $sha is a short hash.
+phone-bots-proof-spec = Spec { $sha }
+
+# A result: it passed.
+phone-bots-result-pass = passed
+
+# A result: it failed.
+phone-bots-result-fail = failed
+
+# A result: it was left out.
+phone-bots-result-skip = skipped
+
+# A result: it ran out of time.
+phone-bots-result-timeout = timed out
+
+# A result nothing here knows.
+phone-bots-result-other = unknown
+
+# A review verdict: nothing to change.
+phone-bots-verdict-merge = approved
+
+# A review verdict: changes are needed.
+phone-bots-verdict-changes = changes needed
+
+# A review verdict nothing here knows.
+phone-bots-verdict-other = no verdict

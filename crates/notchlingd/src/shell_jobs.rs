@@ -440,6 +440,12 @@ impl ShellJobs {
         }
     }
 
+    pub(crate) fn running(&self, job: &str) -> bool {
+        lock(&self.inner.jobs)
+            .get(job)
+            .is_some_and(|entry| entry.ended.is_none())
+    }
+
     pub fn rows(&self) -> Vec<Value> {
         let jobs = lock(&self.inner.jobs);
         jobs.iter().filter_map(|(job, e)| row(job, e)).collect()

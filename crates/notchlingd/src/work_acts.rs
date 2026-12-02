@@ -1,11 +1,12 @@
 use crate::bots_acts::PRIORITIES;
+use crate::bots_build_ports::{BuildItem, PublishAction, PublishRequest};
 use crate::bots_ops::{bad, need, refuse, store_error, text_of, BotsOps, UNVERIFIED};
 use crate::consent_ops::{options, retry_of, Handler, Opening};
 use crate::setup_cards::{dry_run, fact, session_of, shown};
 use crate::work_ops::{clean, title_for, KEY_REUSED};
-use notchling_engine::bots::issue_form::new_issue_url;
+use notchling_engine::bots::issue_form::{issue_body, issue_title, new_issue_url};
 use notchling_engine::bots::notes::STEER_CHARS;
-use notchling_engine::bots::{Actor, ItemEvent, State, WorkItem};
+use notchling_engine::bots::{Actor, Detail, ItemEvent, State, WorkItem};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{
     Consent, PLAN, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
@@ -53,26 +54,72 @@ impl BotsOps {
                 &self.stamp(by, card),
             )
             .map_err(store_error)?;
+        let (filed, form) = match self.file_issue(item) {
+            Ok((number, url)) => (json!({"number": number, "url": url}), Value::Null),
+            Err(reason) => (json!({"error": reason}), self.form_of(item)),
+        };
         Ok(
             json!({"id": item.id, "state": state.as_text(), "shown": state.shown(),
-            "form": self.form_of(item)}),
+            "form": form, "filed": filed}),
         )
     }
 
-    fn form_of(&self, item: &WorkItem) -> Value {
-        let Some(repo) = self.mapping_of(&item.project, None, None).ok().flatten() else {
-            return Value::Null;
-        };
+    fn file_issue(&self, item: &WorkItem) -> Result<(u64, Option<String>), &'static str> {
+        let publisher = self.publisher.get().ok_or("no_publisher")?;
+        let repo = self
+            .store
+            .project_repo(&item.project)
+            .ok()
+            .flatten()
+            .ok_or("no_repo")?;
+        let (why, paths) = self.form_notes(item);
+        let title = issue_title(&item.title).ok_or("bad_title")?;
+        let mut body = issue_body(&item.kind, why.as_deref(), &paths);
+        if body.trim().is_empty() {
+            body = title.clone();
+        }
+        let done = publisher
+            .publish(PublishRequest {
+                item: BuildItem {
+                    organization: item.organization.clone(),
+                    project: item.project.clone(),
+                    item: item.id.clone(),
+                    run: None,
+                },
+                repo: repo.repo,
+                state: State::Proposed,
+                attempt: u32::try_from(item.attempt).unwrap_or(0),
+                step: Detail::Publishing,
+                ordinal: None,
+                action: PublishAction::Issue { title, body },
+            })
+            .map_err(|failure| failure.reason)?;
+        let number = done.number.ok_or("github_response")?;
+        self.store
+            .attach_filed_issue(&item.id, number, self.now())
+            .map_err(|_| "publish_ledger")?;
+        Ok((number, done.url))
+    }
+
+    fn form_notes(&self, item: &WorkItem) -> (Option<String>, Vec<String>) {
         let notes = self.store.notes(&item.id, None).unwrap_or_default();
         let why = notes
             .iter()
             .find(|n| n.kind == "why")
             .map(|n| n.text.clone());
-        let paths: Vec<String> = notes
+        let paths = notes
             .iter()
             .find(|n| n.kind == "where")
             .map(|n| n.text.lines().map(str::to_string).collect())
             .unwrap_or_default();
+        (why, paths)
+    }
+
+    fn form_of(&self, item: &WorkItem) -> Value {
+        let Some(repo) = self.store.project_repo(&item.project).ok().flatten() else {
+            return Value::Null;
+        };
+        let (why, paths) = self.form_notes(item);
         new_issue_url(
             &repo.repo,
             &item.id,
@@ -495,6 +542,7 @@ pub(crate) struct WorkApply(pub Weak<BotsOps>);
 
 impl WorkApply {
     pub(crate) fn handler(ops: &Arc<BotsOps>) -> Arc<WorkApply> {
+        let _ = ops.store.reconcile_filed_issues(None, ops.now());
         Arc::new(WorkApply(Arc::downgrade(ops)))
     }
 }

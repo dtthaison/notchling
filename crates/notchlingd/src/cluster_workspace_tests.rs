@@ -542,3 +542,89 @@ fn a_retried_prepare_keeps_the_start_ref() {
     let range = format!("{first}..{branch}");
     assert_eq!(fx.git(&fx.repo, &["rev-list", "--count", &range]), "1");
 }
+
+#[cfg(unix)]
+#[test]
+fn workspace_remove_deletes_the_worktree_and_is_safe_to_repeat() {
+    let fx = Fixture::new("ws-remove");
+    fx.commit("a.txt", "two\n", "two");
+    let cwd = fx
+        .sender
+        .send_code(&node_id('a'), "worker", "k-remove", fx.repo_str())
+        .unwrap();
+    let job = job_id("k-remove");
+    assert!(tree_of(&cwd).is_dir());
+    assert!(fx.worker.remove(&job).unwrap());
+    assert!(!tree_of(&cwd).exists());
+    assert!(!fx.worker.remove(&job).unwrap());
+    assert!(fx.worker.remove("../x").is_err());
+    assert!(!fx.worker.remove("never-existed").unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn workspace_remove_leaves_another_jobs_worktree_alone() {
+    let fx = Fixture::new("ws-remove-other");
+    let one = fx
+        .sender
+        .send_code(&node_id('a'), "worker", "k-one", fx.repo_str())
+        .unwrap();
+    let two = fx
+        .sender
+        .send_code(&node_id('a'), "worker", "k-two", fx.repo_str())
+        .unwrap();
+    assert!(fx.worker.remove(&job_id("k-one")).unwrap());
+    assert!(!tree_of(&one).exists());
+    assert!(tree_of(&two).is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_cluster_node_may_call_the_check_and_remove_ops() {
+    use crate::cluster_node::LocalCalls;
+    use crate::cluster_workspace::WorkspaceCalls;
+    use notchling_engine::cluster::wire::{Origin, OriginTier};
+    use notchling_local_api::{ops, ApiError};
+    use serde_json::Value;
+    use std::sync::Arc;
+    struct Never;
+    impl LocalCalls for Never {
+        fn call(&self, op: &str, _: &Value, _: &Origin) -> Result<Value, ApiError> {
+            Err(ApiError::internal(format!("{op} fell through")))
+        }
+    }
+    let fx = Fixture::new("ws-gate");
+    let calls = WorkspaceCalls::new(Arc::new(Never), fx.worker.clone());
+    for op in [
+        ops::CLUSTER_JOB_FILES,
+        ops::WORKSPACE_REMOVE,
+        "check.start",
+        "check.status",
+        "check.tools",
+    ] {
+        for tier in [OriginTier::App, OriginTier::Agent] {
+            let origin = Origin {
+                node: node_id('a'),
+                tier,
+            };
+            let err = calls.call(op, &json!({"job": "j"}), &origin).unwrap_err();
+            assert_eq!(err.code, notchling_local_api::ErrorCode::Forbidden, "{op}");
+        }
+        let origin = Origin {
+            node: node_id('a'),
+            tier: OriginTier::Node,
+        };
+        if op != ops::WORKSPACE_REMOVE {
+            let err = calls.call(op, &json!({"job": "j"}), &origin).unwrap_err();
+            assert_eq!(err.code, notchling_local_api::ErrorCode::Forbidden, "{op}");
+        }
+    }
+    let node = Origin {
+        node: node_id('a'),
+        tier: OriginTier::Node,
+    };
+    let out = calls
+        .call(ops::WORKSPACE_REMOVE, &json!({"job": "j"}), &node)
+        .unwrap();
+    assert_eq!(out["removed"], false);
+}

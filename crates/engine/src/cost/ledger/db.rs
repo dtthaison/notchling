@@ -155,37 +155,59 @@ pub fn insert(db: &Connection, key: u64, call: &Call, day: &str) -> rusqlite::Re
     Ok(true)
 }
 
+const CALL_COLUMNS: &str =
+    "ts, tool, session, agent, sub, agent_type, model, effort, input, output,
+           cache_read, write_5m, write_1h, split, cost";
+
+fn call_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Call> {
+    Ok(Call {
+        ts: r.get(0)?,
+        tool: r.get(1)?,
+        session: r.get(2)?,
+        agent: r.get(3)?,
+        sub: r.get(4)?,
+        agent_type: r.get(5)?,
+        model: r.get(6)?,
+        effort: r.get(7)?,
+        input: r.get::<_, i64>(8)? as u64,
+        output: r.get::<_, i64>(9)? as u64,
+        cache_read: r.get::<_, i64>(10)? as u64,
+        write_5m: r.get::<_, i64>(11)? as u64,
+        write_1h: r.get::<_, i64>(12)? as u64,
+        split: r.get(13)?,
+        cost: r.get(14)?,
+    })
+}
+
 pub fn calls_since(db: &Connection, from: f64) -> Vec<Call> {
-    let Ok(mut stmt) = db.prepare(
-        "SELECT ts, tool, session, agent, sub, agent_type, model, effort, input, output,
-           cache_read, write_5m, write_1h, split, cost
-         FROM calls WHERE ts >= ?1 ORDER BY tool, session, agent, ts",
-    ) else {
+    let Ok(mut stmt) = db.prepare(&format!(
+        "SELECT {CALL_COLUMNS} FROM calls WHERE ts >= ?1 ORDER BY tool, session, agent, ts"
+    )) else {
         return Vec::new();
     };
-    let rows = stmt.query_map([from], |r| {
-        Ok(Call {
-            ts: r.get(0)?,
-            tool: r.get(1)?,
-            session: r.get(2)?,
-            agent: r.get(3)?,
-            sub: r.get(4)?,
-            agent_type: r.get(5)?,
-            model: r.get(6)?,
-            effort: r.get(7)?,
-            input: r.get::<_, i64>(8)? as u64,
-            output: r.get::<_, i64>(9)? as u64,
-            cache_read: r.get::<_, i64>(10)? as u64,
-            write_5m: r.get::<_, i64>(11)? as u64,
-            write_1h: r.get::<_, i64>(12)? as u64,
-            split: r.get(13)?,
-            cost: r.get(14)?,
-        })
-    });
+    let rows = stmt.query_map([from], call_of);
     match rows {
         Ok(rows) => rows.flatten().collect(),
         Err(_) => Vec::new(),
     }
+}
+
+pub fn calls_of_sessions(db: &Connection, sessions: &[String]) -> Vec<Call> {
+    let mut found = Vec::new();
+    for chunk in sessions.chunks(200) {
+        let marks = vec!["?"; chunk.len()].join(",");
+        let Ok(mut stmt) = db.prepare(&format!(
+            "SELECT {CALL_COLUMNS} FROM calls WHERE session IN ({marks})
+             ORDER BY tool, session, agent, ts"
+        )) else {
+            continue;
+        };
+        let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), call_of);
+        if let Ok(rows) = rows {
+            found.extend(rows.flatten());
+        }
+    }
+    found
 }
 
 pub fn rollups_since(db: &Connection, day: &str) -> Vec<Rollup> {

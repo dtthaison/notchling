@@ -872,3 +872,39 @@ fn plain_text_turn() -> OnPrompt {
         answer(h, m, json!({"stopReason": "end_turn"}));
     })
 }
+
+fn asking_with(kind: &'static str, call: Value, id: Value) -> OnPrompt {
+    Arc::new(move |h, m| {
+        let mut tool_call = call.clone();
+        tool_call["toolCallId"] = json!("c");
+        tool_call["kind"] = json!(kind);
+        tool_call["title"] = json!(format!("{kind} request"));
+        h.push(
+            &json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+            "params": {"sessionId": "sess-1", "toolCall": tool_call,
+                "options": [
+                    {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                    {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}}),
+        );
+        chunk(h, "Done.");
+        answer(h, m, json!({"stopReason": "end_turn"}));
+    })
+}
+
+fn confined(call: Value, kind: &'static str, folder: &Path) -> (String, Vec<String>) {
+    let mut rig = rig_with(agent(asking_with(kind, call, json!("q"))));
+    rig.deps.confine = true;
+    let mut options = rig.options(Tool::Agy, "x");
+    options.write = true;
+    options.folder = folder.to_string_lossy().into_owned();
+    let (outcome, _) = run_it(&rig, &options);
+    let h = rig.agy.spawned().remove(0);
+    let option = replies_to(&h, &json!("q"))[0]["result"]["outcome"]["optionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (option, outcome.declined)
+}
+
+#[path = "agy_run_confine_tests.rs"]
+mod confine;

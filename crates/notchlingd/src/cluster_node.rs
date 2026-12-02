@@ -185,12 +185,16 @@ pub fn api_error(e: WireError) -> ApiError {
     let code = match e.code.as_str() {
         "forbidden" | "stale_term" | PEER_STALE_TERM => ErrorCode::Forbidden,
         "bad_args" => ErrorCode::BadRequest,
+        "unavailable" => ErrorCode::Unavailable,
         _ => ErrorCode::Failed,
     };
     let kept = KEPT_CODES.contains(&e.code.as_str());
-    let error = ApiError::new(code, e.message);
+    let mut error = ApiError::new(code, e.message);
+    if let Some(reason) = e.reason {
+        error = error.with_reason(&reason);
+    }
     if kept {
-        error.with_data(json!({"wire": e.code}))
+        error.with_field("wire", json!(e.code))
     } else {
         error
     }
@@ -208,7 +212,15 @@ pub fn wire_error(e: ApiError) -> WireError {
         .and_then(Value::as_str)
         .filter(|code| KEPT_CODES.contains(code))
         .map(str::to_string);
-    WireError::new(kept.as_deref().unwrap_or(e.code.as_str()), e.message)
+    let mut error = WireError::new(kept.as_deref().unwrap_or(e.code.as_str()), e.message);
+    if e.code == ErrorCode::Unavailable {
+        error.reason = e
+            .data
+            .as_ref()
+            .and_then(|data| data["reason"].as_str())
+            .map(str::to_string);
+    }
+    error
 }
 
 #[derive(Clone)]

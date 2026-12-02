@@ -14,6 +14,7 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::checked::checked_line;
 use super::data::now_secs;
+use super::marks::Marks;
 use super::pieces::{LogTail, Tone};
 use super::versions_model::{
     place_rows, remove_note, replace_label, replace_tip, PlaceFlag, VersionRow,
@@ -85,6 +86,7 @@ impl MachinesView {
         if let Some(line) = checked_line(shown.abilities.as_ref(), now_secs()) {
             body = body.child(label(&line, TypeRole::Meta, Ink::TextFaint, a));
         }
+        body = body.children(self.marks_line(machine, a));
         body = body.child(self.node_row(machine, busy, a, cx));
         if machine.admin() == AdminAccess::RootSsh {
             body = body.child(marked(
@@ -227,6 +229,28 @@ impl MachinesView {
             .child(check)
             .child(all)
             .child(remove)
+    }
+
+    fn marks_line(&self, machine: &Machine, a: Appearance) -> Option<Div> {
+        let lines = self.model.marks().lines(&machine.name);
+        if lines.is_empty() {
+            return None;
+        }
+        let mut row = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(px(8.0))
+            .child(label(Marks::heading(), TypeRole::Label, Ink::TextMuted, a));
+        for line in lines {
+            row = row.child(label(
+                &format!("· {line}"),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        Some(row)
     }
 
     fn chip_line(&self, machine: &Machine, a: Appearance) -> Div {

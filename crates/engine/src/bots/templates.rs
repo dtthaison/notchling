@@ -15,6 +15,10 @@ pub const PLAN_RECIPE: &str = "plan";
 pub const PLAN_QUEUE_RECIPE: &str = "plan_queue";
 pub const PLAN_QUEUE_CRON: &str = "*/5 * * * *";
 pub const PLAN_BUDGET_SHARE: u32 = 50;
+pub const BUILD_BUG_RECIPE: &str = "build_bug";
+pub const BUILD_FEATURE_RECIPE: &str = "build_feature";
+pub const BUILD_DOCS_RECIPE: &str = "build_docs";
+pub const BUILD_BUDGET_SHARE: u32 = 33;
 pub const ITEM_STATE_PREFIX: &str = "item.state:";
 
 pub struct Schedule {
@@ -114,7 +118,23 @@ const BUILDER: BotSpec = BotSpec {
     ],
     project_paths: true,
     schedules: &[],
-    items: &[],
+    items: &[
+        ItemSchedule {
+            recipe: BUILD_BUG_RECIPE,
+            state: "building",
+            share: BUILD_BUDGET_SHARE,
+        },
+        ItemSchedule {
+            recipe: BUILD_FEATURE_RECIPE,
+            state: "building",
+            share: BUILD_BUDGET_SHARE,
+        },
+        ItemSchedule {
+            recipe: BUILD_DOCS_RECIPE,
+            state: "building",
+            share: BUILD_BUDGET_SHARE,
+        },
+    ],
 };
 const SCOUT: BotSpec = BotSpec {
     bot: "scout",
@@ -144,6 +164,10 @@ pub const TEMPLATES: &[Template] = &[
 
 pub fn planner() -> &'static BotSpec {
     &PLANNER
+}
+
+pub fn builder() -> &'static BotSpec {
+    &BUILDER
 }
 
 pub fn bot_runs(bot: &str) -> bool {

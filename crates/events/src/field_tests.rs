@@ -75,8 +75,9 @@ fn op_and_error_code_parse_against_lists() {
     assert_eq!(Op::parse("vault.use", &["vault.use"]).as_str(), "vault.use");
     assert_eq!(Op::parse("x.y", &[]).as_str(), "unknown");
     assert_eq!(ErrorCode::parse("forbidden").as_str(), "forbidden");
+    assert_eq!(ErrorCode::parse("unavailable").as_str(), "unavailable");
     assert_eq!(ErrorCode::parse("boom").as_str(), "unknown");
-    assert_eq!(ERROR_CODES.len(), 7);
+    assert_eq!(ERROR_CODES.len(), 8);
 }
 
 #[test]

@@ -240,6 +240,46 @@ fn is_work_kind(kind: &str) -> bool {
     )
 }
 
+fn grant_field<'a>(change: &'a Value, key: &str) -> Option<&'a Value> {
+    change
+        .get(key)
+        .or_else(|| change.pointer("/apply/args")?.get(key))
+}
+
+pub fn grant_of(row: &Consent) -> Option<Value> {
+    if row.kind != BOT_CHANGE || row.change.get("action").and_then(Value::as_str) != Some("grant") {
+        return None;
+    }
+    let change = &row.change;
+    let mut grant = json!({});
+    for key in [
+        "bot",
+        "project",
+        "tools",
+        "paths",
+        "commands",
+        "network",
+        "expiresAt",
+    ] {
+        if let Some(value) = grant_field(change, key) {
+            grant[key] = value.clone();
+        }
+    }
+    if let Some(powers) = grant_field(change, "powers").filter(|p| p.is_object()) {
+        for (from, to) in [
+            ("publish", "publish"),
+            ("checks", "checks"),
+            ("writer", "writer"),
+            ("stepUp", "stepUp"),
+        ] {
+            if let Some(value) = powers.get(from) {
+                grant[to] = value.clone();
+            }
+        }
+    }
+    Some(grant)
+}
+
 pub fn item(row: &Consent, raised_ms: i64) -> Item {
     let kind = spec(&row.kind).map_or(Kind::Consent, |k| k.item);
     let actions = match row.answer_on {
@@ -262,6 +302,9 @@ pub fn item(row: &Consent, raised_ms: i64) -> Item {
                 open[to] = json!(text);
             }
         }
+    }
+    if let Some(grant) = grant_of(row) {
+        open["grant"] = grant;
     }
     Item {
         id: item_id(row, raised_ms),

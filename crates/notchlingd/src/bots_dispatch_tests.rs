@@ -347,6 +347,8 @@ fn limits_over_the_line_skip_and_a_later_tick_fires() {
                 usable: true,
                 five_hour: Some(60.0),
                 weekly: Some(10.0),
+                weekly_resets_at: None,
+                five_hour_resets_at: None,
             },
             Why::FiveHour,
         ),
@@ -355,6 +357,8 @@ fn limits_over_the_line_skip_and_a_later_tick_fires() {
                 usable: true,
                 five_hour: Some(10.0),
                 weekly: Some(70.0),
+                weekly_resets_at: None,
+                five_hour_resets_at: None,
             },
             Why::Weekly,
         ),
@@ -363,6 +367,8 @@ fn limits_over_the_line_skip_and_a_later_tick_fires() {
                 usable: false,
                 five_hour: None,
                 weekly: None,
+                weekly_resets_at: None,
+                five_hour_resets_at: None,
             },
             Why::Unusable,
         ),
@@ -380,6 +386,8 @@ fn limits_over_the_line_skip_and_a_later_tick_fires() {
             usable: true,
             five_hour: Some(59.0),
             weekly: Some(69.0),
+            weekly_resets_at: None,
+            five_hour_resets_at: None,
         },
     );
     assert_eq!(r.dispatcher.tick().fired, 1);
@@ -406,6 +414,8 @@ fn a_missing_reading_fails_closed_with_one_notice_a_day() {
             usable: false,
             five_hour: None,
             weekly: None,
+            weekly_resets_at: None,
+            five_hour_resets_at: None,
         },
     );
     r.dispatcher.tick();

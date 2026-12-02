@@ -1,0 +1,305 @@
+use super::{
+    api::system_clock,
+    app_jwt,
+    http::JSON,
+    timestamp,
+    types::{Error, Repo},
+};
+use crate::providers::{
+    http::{HttpClient, HttpRequest, Trust},
+    http_real::TlsHttp,
+};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+const API: &str = "https://api.github.com";
+const TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_AGE: Duration = Duration::from_secs(50 * 60);
+const READY: &str = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id isDraft}}}";
+
+pub struct Token(Zeroizing<String>);
+
+impl Token {
+    fn new(text: &str) -> Result<Self, Error> {
+        if !(1..=4096).contains(&text.len())
+            || !text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err(Error::Unreadable("installation token"));
+        }
+        Ok(Self(Zeroizing::new(text.to_string())))
+    }
+
+    pub fn basic(&self) -> Zeroizing<String> {
+        let value = Zeroizing::new(format!("x-access-token:{}", *self.0));
+        Zeroizing::new(STANDARD.encode(value.as_bytes()))
+    }
+
+    pub fn appears_in(&self, text: &str) -> bool {
+        text.contains(self.0.as_str()) || text.contains(self.basic().as_str())
+    }
+}
+
+pub struct WriteResponse {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+pub trait WriteTransport: Send + Sync {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error>;
+}
+
+pub struct Https;
+
+impl WriteTransport for Https {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error> {
+        if !path.starts_with('/') || path.bytes().any(|b| !b.is_ascii_graphic() || b == b'#') {
+            return Err(Error::Invalid("GitHub API path"));
+        }
+        let request = HttpRequest {
+            method,
+            url: format!("{API}{path}"),
+            headers: vec![
+                ("Authorization".into(), format!("Bearer {bearer}")),
+                ("Accept".into(), JSON.into()),
+                ("Content-Type".into(), "application/json".into()),
+                ("User-Agent".into(), "Notchling".into()),
+                ("X-GitHub-Api-Version".into(), "2022-11-28".into()),
+            ],
+            body: body.map(|v| v.to_string().into_bytes()),
+            timeout: TIMEOUT,
+            trust: Trust::System,
+        };
+        let response = TlsHttp
+            .send(&request)
+            .map_err(|_| Error::Unavailable("GitHub HTTPS"))?;
+        Ok(WriteResponse {
+            status: response.status,
+            body: response.body,
+        })
+    }
+}
+
+pub fn component(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+pub fn repo_path(repo: &Repo, tail: &str) -> String {
+    format!("/repos/{repo}{tail}")
+}
+
+struct Cached {
+    repo: Repo,
+    until: Instant,
+    token: Arc<Token>,
+}
+
+type Cache = Mutex<Option<Cached>>;
+
+pub struct AppClient {
+    transport: Arc<dyn WriteTransport>,
+    cache: Cache,
+}
+
+fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
+    cache.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn answer(response: WriteResponse) -> Result<Value, Error> {
+    match response.status {
+        204 => Ok(Value::Null),
+        200..=299 => serde_json::from_slice(&response.body)
+            .map_err(|_| Error::Unreadable("GitHub write response")),
+        404 => Err(Error::NotFound),
+        status => Err(Error::Status(status)),
+    }
+}
+
+impl AppClient {
+    pub fn new(transport: Arc<dyn WriteTransport>) -> Self {
+        Self {
+            transport,
+            cache: Mutex::default(),
+        }
+    }
+
+    pub fn forget(&self) {
+        *locked(&self.cache) = None;
+    }
+
+    fn forget_token(&self, token: &Arc<Token>) {
+        let mut cache = locked(&self.cache);
+        if cache
+            .as_ref()
+            .is_some_and(|entry| Arc::ptr_eq(&entry.token, token))
+        {
+            *cache = None;
+        }
+    }
+
+    pub fn token<E>(
+        &self,
+        repo: &Repo,
+        keep_for: Duration,
+        jwt: impl FnOnce() -> Result<Zeroizing<String>, E>,
+        gate: impl Fn() -> Result<(), E>,
+    ) -> Result<Arc<Token>, E>
+    where
+        E: From<Error>,
+    {
+        gate()?;
+        if let Some(entry) = locked(&self.cache).as_ref().filter(|entry| {
+            entry.repo == *repo && entry.until.saturating_duration_since(Instant::now()) > keep_for
+        }) {
+            return Ok(entry.token.clone());
+        }
+        self.forget();
+        let jwt = jwt()?;
+        gate()?;
+        let install =
+            answer(
+                self.transport
+                    .send("GET", &repo_path(repo, "/installation"), None, &jwt)?,
+            )?;
+        let id = install["id"]
+            .as_u64()
+            .filter(|id| *id != 0)
+            .ok_or(Error::Unreadable("GitHub App installation"))?;
+        let request = json!({
+            "repositories": [repo.name()],
+            "permissions": {"contents": "write", "pull_requests": "write", "issues": "write"},
+        });
+        gate()?;
+        let started = Instant::now();
+        let mut response = answer(self.transport.send(
+            "POST",
+            &format!("/app/installations/{id}/access_tokens"),
+            Some(&request),
+            &jwt,
+        )?)?;
+        let token_text = match response["token"].take() {
+            Value::String(text) => Zeroizing::new(text),
+            _ => return Err(Error::Unreadable("installation token").into()),
+        };
+        let token = Arc::new(Token::new(&token_text)?);
+        let expires = timestamp(response["expires_at"].as_str().unwrap_or_default())?;
+        let until = (started + MAX_AGE).min(
+            Instant::now()
+                + Duration::from_secs(
+                    expires
+                        .saturating_sub(system_clock())
+                        .min(MAX_AGE.as_secs()),
+                ),
+        );
+        if until.saturating_duration_since(Instant::now()) <= keep_for {
+            return Err(Error::Unreadable("installation token expiry").into());
+        }
+        gate()?;
+        *locked(&self.cache) = Some(Cached {
+            repo: repo.clone(),
+            until,
+            token: token.clone(),
+        });
+        Ok(token)
+    }
+
+    pub(crate) fn request(
+        &self,
+        token: &Arc<Token>,
+        method: &'static str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Error> {
+        let response = self
+            .transport
+            .send(method, path, body, &token.0)
+            .and_then(answer);
+        if matches!(response, Err(Error::Status(401))) {
+            self.forget_token(token);
+        }
+        response
+    }
+
+    pub(crate) fn default_branch(
+        &self,
+        repo: &Repo,
+        token: &Arc<Token>,
+    ) -> Result<Option<String>, Error> {
+        let info = self.request(token, "GET", &repo_path(repo, ""), None)?;
+        Ok(info["default_branch"].as_str().map(str::to_owned))
+    }
+
+    pub(crate) fn ready(&self, token: &Arc<Token>, node: &str) -> Result<(), Error> {
+        let response = self.request(
+            token,
+            "POST",
+            "/graphql",
+            Some(&json!({
+                "query": READY, "variables": {"id": node},
+            })),
+        )?;
+        let pull = &response["data"]["markPullRequestReadyForReview"]["pullRequest"];
+        if response.get("errors").is_some()
+            || pull["id"].as_str() != Some(node)
+            || pull["isDraft"].as_bool() != Some(false)
+        {
+            return Err(Error::Unreadable("GitHub ready response"));
+        }
+        Ok(())
+    }
+
+    pub fn jwt(app: &str, key: &str) -> Result<Zeroizing<String>, Error> {
+        app_jwt::sign(app, key, system_clock())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::github::write_fake::{FakeWrite, FAKE_JWT};
+
+    #[test]
+    fn expiry_is_checked_on_lookup_without_a_background_token_handle() {
+        let write = Arc::new(FakeWrite::new("owner/name"));
+        let client = AppClient::new(write.clone());
+        let repo = Repo::parse("owner/name").unwrap();
+        let mint = || {
+            client
+                .token::<Error>(
+                    &repo,
+                    Duration::ZERO,
+                    || Ok(Zeroizing::new(FAKE_JWT.to_string())),
+                    || Ok(()),
+                )
+                .unwrap()
+        };
+        let token = mint();
+        assert_eq!(Arc::weak_count(&token), 0);
+        assert!(Arc::ptr_eq(&token, &mint()));
+        locked(&client.cache).as_mut().unwrap().until = Instant::now();
+        assert!(!Arc::ptr_eq(&token, &mint()));
+        assert_eq!(write.mints(), 2);
+    }
+}

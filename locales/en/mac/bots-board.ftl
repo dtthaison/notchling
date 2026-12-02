@@ -161,3 +161,65 @@ bots-board-review-not-useful = Not Useful
 bots-board-review-rated-useful = Rated useful
 # Shown in place of the buttons once a review is rated as not useful.
 bots-board-review-rated-not-useful = Rated not useful
+
+## Build steps
+
+# The step a Builder is on: it writes the change.
+bots-board-step-writing = Writing
+# The step a Builder is on: it checks that the new test fails without the fix.
+bots-board-step-checking-repro = Checking the test
+# The step a Builder is on: the checks run on a machine.
+bots-board-step-checking = Checking
+# The step a Builder is on: it fixes what the checks, the review or CI found.
+bots-board-step-fixing = Fixing
+# The step a Builder is on: a stronger model fixes what the first one could not.
+bots-board-step-step-up = Fixing with a stronger model
+# The step a Reviewer is on: it reviews the change.
+bots-board-step-reviewing = Reviewing
+# The step a Reviewer is on: it reviews the change again after a fix.
+bots-board-step-re-reviewing = Reviewing again
+# The step Notchling is on: it pushes the branch and opens the draft pull request.
+bots-board-step-publishing = Opening the pull request
+# The step Notchling is on: it waits for the checks on GitHub.
+bots-board-step-ci = Waiting for CI
+# The step of a change that is ready for you to merge.
+bots-board-step-ready = Ready to merge
+# Why an item is parked: its limit was reached.
+bots-board-step-limit = Limit reached
+# Why an item is parked: the budget for the week is used.
+bots-board-step-budget = Budget used
+# Why an item is parked: too many items run at once.
+bots-board-step-wip = Waiting for a free slot
+# Why an item is parked: no machine can run its checks.
+bots-board-step-no-machine = No machine free
+# Why an item is parked: the vault is off, so the bots cannot use their key.
+bots-board-step-vault-off = Vault is off
+# Why an item is parked: the checks need a network that is not there.
+bots-board-step-needs-network = Needs the network
+# Why an item waits for you: CI failed.
+bots-board-step-ci-red = CI failed
+# Why an item waits for you: the change grew past the size a bot may send.
+bots-board-step-too-big = Change too big
+# Why an item waits for you: the change touches files a bot may not change.
+bots-board-step-protected = Protected files
+# Why an item waits for you: the new test does not show the bug.
+bots-board-step-repro-unclear = Test does not show the bug
+# Why an item waits for you: the reviewers disagree.
+bots-board-step-review-split = Reviewers disagree
+
+## Machine marks
+
+# Heading of the line in a machine's card that lists the work it is marked for.
+bots-board-marks = Bot work
+# A machine's mark: it runs the Builder's checks.
+bots-board-mark-checks = Runs checks
+# A machine's mark: it runs the models of the bots.
+bots-board-mark-model = Runs models
+# A machine's mark: it is the machine that publishes to GitHub.
+bots-board-mark-publish = Publishes
+# How many jobs a marked machine takes at once. $count is a number.
+bots-board-mark-at-once = { $count } at once
+# The tools a marked machine has. $tools is a list of names.
+bots-board-mark-tools = with { $tools }
+# Shown in a machine's card when no mark is set.
+bots-board-mark-none = No bot work

@@ -48,6 +48,7 @@ impl Tree {
             .map(String::from)
             .to_vec(),
             expires: NOW + 1_000,
+            write: false,
         }
     }
 

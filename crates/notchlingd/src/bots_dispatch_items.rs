@@ -1,5 +1,7 @@
 use super::{opaque, Dispatcher, TickReport, Why, DAY_MS};
 use crate::work_ops::same_org;
+use notchling_engine::bots::build_caps::admit_new;
+use notchling_engine::bots::build_state::build_run_key;
 use notchling_engine::bots::plan_runs::run_key;
 use notchling_engine::bots::templates::ITEM_STATE_PREFIX;
 use notchling_engine::bots::{
@@ -9,6 +11,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 pub const PLAN_DAILY_CAP: u32 = 5;
+pub const BUILD_PREFIX: &str = "build_";
 
 fn state_of(trigger: &Trigger) -> Option<State> {
     let TriggerKind::Event { name } = &trigger.kind else {
@@ -92,6 +95,14 @@ impl Dispatcher {
         }
     }
 
+    fn build_powers(&self, instance: &Instance, now: i64) -> bool {
+        matches!(
+            self.parts.store.grant_powers(&instance.bot, &instance.project, now),
+            Ok(Some(found)) if notchling_engine::bots::grants::covers(&found.powers)
+                && notchling_engine::bots::grants::runnable(&found.powers)
+        )
+    }
+
     fn leased(&self, item: &str, now: i64) -> bool {
         matches!(self.parts.store.lease(item), Ok(Some(lease)) if lease.expires > now)
     }
@@ -102,6 +113,29 @@ impl Dispatcher {
             Ok(_) => Ok(()),
             Err(_) => Err(Why::Store),
         }
+    }
+
+    pub(super) fn check_build_caps(
+        &self,
+        project: &str,
+        item: &WorkItem,
+        now: i64,
+    ) -> Result<(), Why> {
+        let started = self
+            .parts
+            .store
+            .build_state(&item.id)
+            .map(|b| b.writer_runs > 0)
+            .map_err(|_| Why::Store)?;
+        if started {
+            return Ok(());
+        }
+        let load = self
+            .parts
+            .store
+            .build_load(project, now, DAY_MS)
+            .map_err(|_| Why::Store)?;
+        admit_new(&load).map_err(|_| Why::Capped)
     }
 
     fn fire_item(
@@ -118,11 +152,25 @@ impl Dispatcher {
         let Some(recipe) = self.parts.recipes.get(&trigger.recipe) else {
             return;
         };
-        let Ok(attempts) = self.parts.store.plan_attempts(&item.id) else {
+        let building = trigger.recipe.starts_with(BUILD_PREFIX);
+        if building && !crate::bots_build_reads::recipe_fits(&trigger.recipe, item.spec.as_deref())
+        {
+            return;
+        }
+        let counted = if building {
+            self.parts.store.build_attempts(&item.id)
+        } else {
+            self.parts.store.plan_attempts(&item.id)
+        };
+        let Ok(attempts) = counted else {
             report.skip(Why::Store);
             return;
         };
-        let id = format!("run-{}-{}", opaque(&item.id), attempts.ended);
+        let id = if building {
+            format!("run-build-{}-{}", opaque(&item.id), attempts.ended)
+        } else {
+            format!("run-{}-{}", opaque(&item.id), attempts.ended)
+        };
         if matches!(self.parts.store.get_run(&id), Ok(Some(_))) {
             return;
         }
@@ -130,7 +178,16 @@ impl Dispatcher {
             report.skip(Why::Held);
             return;
         }
-        if let Err(why) = self.check_plan_cap(&instance.project, now) {
+        if building && !self.build_powers(instance, now) {
+            report.skip(Why::NoGrant);
+            return;
+        }
+        let capped = if building {
+            self.check_build_caps(&instance.project, item, now)
+        } else {
+            self.check_plan_cap(&instance.project, now)
+        };
+        if let Err(why) = capped {
             report.skip(why);
             return;
         }
@@ -143,12 +200,12 @@ impl Dispatcher {
             report.skip(Why::Held);
             return;
         }
-        let run = self.new_run(
-            id,
-            run_key(&item.id, attempts.ended),
-            trigger,
-            Some(item.id.clone()),
-        );
+        let key = if building {
+            build_run_key(&item.id, attempts.ended)
+        } else {
+            run_key(&item.id, attempts.ended)
+        };
+        let run = self.new_run(id, key, trigger, Some(item.id.clone()));
         match self.parts.store.start_run(&run) {
             Ok(RunStart::Existing(_)) => {}
             Ok(RunStart::Started(run)) => {
@@ -167,3 +224,7 @@ impl Dispatcher {
 #[cfg(test)]
 #[path = "bots_dispatch_items_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bots_dispatch_build_tests.rs"]
+mod build_tests;

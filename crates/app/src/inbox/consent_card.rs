@@ -323,7 +323,7 @@ fn is_text(view: &Value) -> bool {
         == Some(true)
 }
 
-fn facts(view: &Value) -> Vec<String> {
+fn facts(view: &Value, now_ms: i64) -> Vec<String> {
     let mut out: Vec<String> = view
         .get("facts")
         .and_then(Value::as_array)
@@ -340,7 +340,7 @@ fn facts(view: &Value) -> Vec<String> {
         out.push(t::consent::card_fact_after(&shown(change.get("after"))));
     }
     if Family::of(view) == Some(Family::Bots) {
-        out.extend(consent_family::bots_lines(view));
+        out.extend(consent_family::bots_lines(view, now_ms));
     }
     if Family::of(view) == Some(Family::Work) {
         out.extend(consent_work::lines(view));
@@ -479,7 +479,7 @@ impl ConsentCard {
         };
         Some(ConsentCard {
             id,
-            facts: facts(view),
+            facts: facts(view, env.now_ms),
             details: details(view, env),
             says: says(view),
             value: new_value(view),
