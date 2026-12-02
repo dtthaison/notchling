@@ -4,6 +4,21 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-02
+
+### Added
+
+- Maintainer bots for your repositories: the Reviewer reviews pull requests through a delegated tool and posts the result to the Inbox, the Planner turns queued issues into plans you approve on a Plan card, and the Builder builds an approved plan on its own branch and opens a pull request. Bots stay off until you turn them on; follow them on the Mac board and on the phone.
+- The limit ring follows one rule for Claude Code, Codex and Antigravity: it shows the fullest window of the pool in use, with a small label saying which, and fades when the reading is over three hours old. `notchling limits --raw` prints the readings as each tool reports them.
+- Chat says when a session is waiting on a startup prompt and shows the command to attach to it.
+
+### Fixed
+
+- Codex turns can be interrupted again when Notchling's daemon was started in the background.
+- A reply typed in Chat to a Codex session counts as sent only once Codex starts the turn; if Codex exits first, the reply waits with Codex's error so you can retry it. A session already open in another Codex app is refused.
+- Claude Code limit switching moves to the account whose weekly limit resets soonest, and `notchling limits` no longer reports Claude Code accounts as belonging to another organization.
+- A reply sent while Claude Code is busy shows once in Chat, not twice.
+
 ## [2.0.2] - 2026-11-28
 
 ### Added
@@ -175,7 +190,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/dtthaison/notchling/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/dtthaison/notchling/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/dtthaison/notchling/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/dtthaison/notchling/compare/v1.2.0...v2.0.0
