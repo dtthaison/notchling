@@ -62,21 +62,24 @@ fn tags_are_read_from_brackets_only() {
         tags("[code] add the thing"),
         Tags {
             role: Some("code"),
-            up: false
+            up: false,
+            hardest: false
         }
     );
     assert_eq!(
         tags("[code up: the parser is subtle] add"),
         Tags {
             role: Some("code"),
-            up: true
+            up: true,
+            hardest: false
         }
     );
     assert_eq!(
         tags("[up: needs depth] x"),
         Tags {
             role: None,
-            up: true
+            up: true,
+            hardest: false
         }
     );
     assert_eq!(tags("review the code").role, None);
@@ -123,6 +126,7 @@ fn fable_would_be_blocked_unless_it_is_hardest_or_has_an_upgrade() {
     }
     for description in [
         "[hardest] x",
+        "[judge] [hardest cross-cutting design] x",
         "[judge up: needs depth] x",
         "[up: needs depth] x",
     ] {

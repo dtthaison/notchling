@@ -49,10 +49,10 @@ pub fn guard_dir(layout: &Layout) -> PathBuf {
 
 fn deny_reason(would: &Would) -> &'static str {
     match would.reason {
-        "fable-not-hardest" => "Fable is for [hardest] work only: use opus for [judge], or add 'up: <reason>' to the description.",
+        "fable-not-hardest" => "Fable is for [hardest] work only: use opus for [judge], or put the reason in the tag, like [judge up: two fixes failed].",
         "builders-at-cap" => "The builder limit is reached, so let a running builder finish before starting another.",
-        "premium-routine" => "Use sonnet for routine work, or add 'up: <reason>' in brackets to the description.",
-        "premium-untagged" => "Use sonnet, or add the role tag or 'up: <reason>' in brackets to the description.",
+        "premium-routine" => "Use sonnet for routine work, or put the reason in the tag, like [code up: two fixes failed].",
+        "premium-untagged" => "Use sonnet, or start the description with a role tag, like [judge] or [code up: two fixes failed].",
         "sleep-loop" => "Wait for the background task's completion notification instead of polling with sleep.",
         "long-sleep" => "Wait for the background task's completion notification instead of running a long sleep.",
         _ => "The cost guard denied this call.",

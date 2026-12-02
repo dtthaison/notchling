@@ -118,7 +118,7 @@ fn block_level_denies_a_fable_judge_with_one_reason() {
         json!({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": "Fable is for [hardest] work only: use opus for [judge], or add 'up: <reason>' to the description."
+            "permissionDecisionReason": "Fable is for [hardest] work only: use opus for [judge], or put the reason in the tag, like [judge up: two fixes failed]."
         }})
     );
     let row: Value = serde_json::from_str(queue(&dir.0).trim()).unwrap();

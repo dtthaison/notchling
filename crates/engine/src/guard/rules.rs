@@ -120,6 +120,7 @@ const ROLES: [&str; 8] = [
 pub struct Tags {
     pub role: Option<&'static str>,
     pub up: bool,
+    pub hardest: bool,
 }
 
 pub fn tags(description: &str) -> Tags {
@@ -142,6 +143,9 @@ pub fn tags(description: &str) -> Tags {
             found.up = true;
         }
         let first = inside.split_whitespace().next().unwrap_or("");
+        if first == "hardest" {
+            found.hardest = true;
+        }
         if found.role.is_none() {
             found.role = ROLES.iter().copied().find(|r| *r == first);
         }
@@ -181,7 +185,7 @@ pub fn spawn_rules(event: &Event) -> Vec<Would> {
     let exempt = tag.up || matches!(tag.role, Some("judge" | "hardest" | "review-secrets"));
     let inherits_premium = kind == "fork" && model.is_empty() && routine;
     let reason = if fable(model) {
-        (!tag.up && tag.role != Some("hardest")).then_some("fable-not-hardest")
+        (!tag.up && !tag.hardest).then_some("fable-not-hardest")
     } else if (premium(model) || inherits_premium) && !exempt && !reviewing {
         match tag.role {
             None => Some("premium-untagged"),
