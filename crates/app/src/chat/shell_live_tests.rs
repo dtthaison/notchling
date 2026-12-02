@@ -228,6 +228,7 @@ fn agent(target: AgentTarget, command: Option<&str>, id: &str) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

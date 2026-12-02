@@ -202,6 +202,7 @@ pub fn session_of(item: &Item) -> Session {
             at_prompt: false,
             node: None,
             worktree_path: None,
+            blocker: None,
         },
         tool: Tool::Claude,
         transcript: item.path.as_ref().map(PathBuf::from),

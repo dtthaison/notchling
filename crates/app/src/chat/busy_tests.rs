@@ -24,6 +24,7 @@ fn agent(group: AgentGroup, at_prompt: bool) -> Agent {
         at_prompt,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

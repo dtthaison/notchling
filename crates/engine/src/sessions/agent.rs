@@ -1,3 +1,4 @@
+use super::blocker::Blocker;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -41,6 +42,8 @@ pub struct Agent {
     pub node: Option<NodeRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocker: Option<Blocker>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +124,7 @@ pub(crate) fn sample(target: AgentTarget, transcript: Option<&str>) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

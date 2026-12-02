@@ -32,6 +32,7 @@ fn agent(target: AgentTarget) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

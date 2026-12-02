@@ -523,6 +523,7 @@ fn job_agent(id: &str, job: &str) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

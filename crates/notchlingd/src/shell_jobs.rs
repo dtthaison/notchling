@@ -494,6 +494,7 @@ fn row(job: &str, e: &Entry) -> Option<Value> {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     };
     let mut value = serde_json::to_value(agent).ok()?;
     value["tool"] = json!("shell");

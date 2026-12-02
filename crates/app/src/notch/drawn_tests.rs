@@ -24,6 +24,7 @@ fn agent(id: &str, since_ms: i64) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

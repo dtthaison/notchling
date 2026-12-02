@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod blocker;
 pub mod command_job;
 pub mod exited_store;
 pub mod fresh;
@@ -9,6 +10,9 @@ pub mod jobs;
 pub mod lanes;
 pub mod monitor;
 pub mod task_output;
+
+#[cfg(test)]
+mod blocker_tests;
 
 #[cfg(test)]
 mod jobs_prompt_tests;
@@ -22,6 +26,7 @@ mod monitor_tests;
 pub(crate) mod testutil;
 
 pub use agent::{Agent, AgentGroup, AgentTarget, NodeRef};
+pub use blocker::{Blocker, BlockerKind};
 pub use exited_store::ExitedStore;
 pub use jobs::{config_dir_for_job, job_dirs, launch_flags, resume_arguments};
 pub use lanes::{config_dirs, lane_at_path, read_lanes, ConfigDir, Lane, Roots};

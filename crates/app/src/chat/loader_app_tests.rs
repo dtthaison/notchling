@@ -59,6 +59,7 @@ fn row(id: &str, name: &str, group: AgentGroup) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

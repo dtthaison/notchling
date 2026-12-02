@@ -102,6 +102,7 @@ fn wait_for(source: &SessionSource, what: &str, ok: impl Fn(&View) -> bool) -> V
 fn job() -> Agent {
     Agent {
         worktree_path: None,
+        blocker: None,
         id: "x".into(),
         name: "job".into(),
         project: "p".into(),

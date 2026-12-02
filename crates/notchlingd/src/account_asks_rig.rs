@@ -93,6 +93,7 @@ pub(super) fn agent(id: &str, job: bool, dir: &str, cwd: &str) -> Agent {
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     }
 }
 

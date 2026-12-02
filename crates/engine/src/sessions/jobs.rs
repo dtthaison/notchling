@@ -1,4 +1,5 @@
 use super::agent::{Agent, AgentGroup, AgentTarget};
+use super::blocker::Blocker;
 use super::iso::parse_iso_ms;
 use super::lanes::{config_dirs, Roots};
 use crate::transcript::locate::{job_transcript_live, JobPaths};
@@ -87,6 +88,10 @@ pub fn agent_from_job(
         str_field(job, "detail")
     }
     .map(String::from);
+    let blocker = detail
+        .as_deref()
+        .filter(|_| group == AgentGroup::NeedsInput)
+        .and_then(|text| Blocker::of_job(text, short_id));
     let cwd = str_field(job, "cwd").unwrap_or("").to_string();
     let mut since_ms = str_field(job, "updatedAt")
         .and_then(parse_iso_ms)
@@ -132,6 +137,7 @@ pub fn agent_from_job(
         worktree_path: str_field(job, "worktreePath")
             .filter(|p| !p.is_empty())
             .map(String::from),
+        blocker,
     }
 }
 
@@ -211,6 +217,7 @@ pub fn agent_from_session(s: &Value, host_app: &dyn Fn(u32) -> Option<String>) -
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     })
 }
 
