@@ -99,8 +99,8 @@ pub fn run(
                 Ok(value) => data["result"] = value.clone(),
                 Err(e) => data["error"] = json!(e.message),
             }
-            late.finish(ticket, result);
             room.publish(topics::ACCOUNTS, topics::ACCOUNTS_DONE, &data);
+            late.finish(ticket, result);
         },
         Err(ApiError::internal(
             "couldn't start a thread for the accounts op",

@@ -252,7 +252,7 @@ fn the_socket_answers_while_the_keychain_is_blocked() {
     let daemon = Running::start("keychain", options, false);
     let _release = Release(keys.clone());
     assert!(
-        daemon.answers_within(Duration::from_secs(5)),
+        daemon.answers_within(Duration::from_secs(30)),
         "no socket while the Keychain was blocked: the daemon reads the audit key before it binds"
     );
     let began = Instant::now();

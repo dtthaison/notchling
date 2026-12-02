@@ -135,7 +135,7 @@ impl Dispatcher {
         now: i64,
         generation: u64,
         report: &mut TickReport,
-    ) {
+    ) -> HashSet<String> {
         let due_now: Vec<(String, Hold)> = {
             let mut inner = self.lock();
             inner.noticed.retain(|(_, day)| (day + 1) * DAY_MS > now);
@@ -150,14 +150,18 @@ impl Dispatcher {
                 .filter_map(|id| inner.holds.remove(&id).map(|h| (id, h)))
                 .collect()
         };
+        let mut resumed = HashSet::new();
         for (id, hold) in due_now {
             if !self.still_wanted(&hold) {
                 continue;
             }
             if self.is_paused(&hold.instance) || !self.resume(&hold, now, generation, report) {
                 self.lock().holds.insert(id, hold);
+            } else {
+                resumed.extend(hold.items);
             }
         }
+        resumed
     }
 
     pub(super) fn notice_grants(&self, instance: &Instance, now: i64) {
