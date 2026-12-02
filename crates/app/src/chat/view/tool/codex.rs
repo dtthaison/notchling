@@ -91,10 +91,9 @@ impl ChatTool for Codex {
         let codex = s.providers.providers.iter().find(|p| p.id == CODEX)?;
         let active = codex.active_id.as_ref()?;
         let report = s.usage.get(CODEX)?.get(active)?;
-        let limits = rules::codex_limits(report);
         Some(Shown {
-            arc: rules::arc(&limits),
-            limits,
+            pools: vec![rules::Pool::unnamed(rules::codex_limits(report))],
+            fetched: Some(report.fetched),
             plan: codex
                 .accounts
                 .iter()

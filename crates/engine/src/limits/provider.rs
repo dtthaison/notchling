@@ -139,6 +139,7 @@ impl ProviderLimitWatcher {
                 .collect(),
             last_switch: self.last_switch,
             checked: Some(now),
+            usage: None,
         };
         let will_switch = mode == LimitMode::NotifyAndSwitch;
         let switch_at = (self.switch_at)();

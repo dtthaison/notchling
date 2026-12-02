@@ -125,19 +125,13 @@ impl ChatTool for Claude {
 
     fn limits(&self, view: &ChatView, session: &Session) -> Option<Shown> {
         let s = view.accounts.snapshot();
-        if let Some(dir) = session.agent.config_dir.as_deref() {
-            let lane = lane_limits::limits_for(&s, dir)?;
-            return Some(Shown {
-                arc: rules::arc(&lane.limits),
-                limits: lane.limits,
-                plan: lane.plan,
-                provider: CLAUDE_CODE,
-            });
-        }
-        let active = lane_limits::active_limits(&s)?;
+        let active = match session.agent.config_dir.as_deref() {
+            Some(dir) => lane_limits::limits_for(&s, dir),
+            None => lane_limits::active_limits(&s),
+        }?;
         Some(Shown {
-            arc: rules::arc(&active.limits),
-            limits: active.limits,
+            pools: vec![rules::Pool::unnamed(active.limits)],
+            fetched: active.fetched,
             plan: active.plan,
             provider: CLAUDE_CODE,
         })

@@ -28,12 +28,17 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # macOS runs on the maintainer's own Mac (label m1-macos) for pushes to main and pull requests from
+    # this repository, where GitHub's macOS queue often has no machine. A pull request from a fork never
+    # runs there: its code stays on GitHub's runners. The cargo target stays between runs on that Mac.
+    runs-on: ${{ (matrix.os == 'macos-latest' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","m1-macos"]') || matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - if: runner.environment == 'self-hosted'
+        run: echo "CARGO_TARGET_DIR=$HOME/.cache/nl-ci-target" >> "$GITHUB_ENV"
       - if: matrix.os == 'ubuntu-latest'
         run: cargo test --workspace --locked
       # GitHub's macOS and Windows runners are slow enough that a timing test can miss once. Each failed

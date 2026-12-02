@@ -7,8 +7,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Set
 
 GITHUB_ACTIONS_APP = 15368
+NOTCHLING_AGENTS_APP = 5986354
 ADMIN_BYPASS = [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]
+ADMIN_ALWAYS = {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
 ACTIONS_BYPASS = [{"actor_id": GITHUB_ACTIONS_APP, "actor_type": "Integration", "bypass_mode": "always"}]
+AGENT_BYPASS = [{"actor_id": NOTCHLING_AGENTS_APP, "actor_type": "Integration", "bypass_mode": "always"},
+                ADMIN_ALWAYS]
+REF_MUTATIONS = ["creation", "update", "deletion"]
 CONTEXTS = ["guard", "maintainer-gate", "phone-analyze", "phone-test", "rust-test", "rust-clippy", "rust-deny"]
 POSTED_STATUSES = {"maintainer-gate"}
 PULL_REQUEST = {
@@ -51,12 +56,15 @@ def _rules(data: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 
 
 def _common(name: str, data: Dict[str, Any], target: str, include: str, types: List[str],
-            problems: List[str], bypass: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+            problems: List[str], bypass: List[Dict[str, Any]], *,
+            exclude: tuple[str, ...] = ()) -> Dict[str, Dict[str, Any]]:
     if data.get("target") != target:
         problems.append(f"GUARD-RULESETS: {name} must target a {target}")
     ref = (data.get("conditions") or {}).get("ref_name") or {}
     if ref.get("include") != [include]:
         problems.append(f"GUARD-RULESETS: {name} must include exactly {include}")
+    if ref.get("exclude", []) != list(exclude):
+        problems.append(f"GUARD-RULESETS: {name} must exclude exactly {list(exclude)}")
     if data.get("bypass_actors") != bypass:
         want = json.dumps(bypass, separators=(",", ":")) if bypass else "empty"
         problems.append(f"GUARD-RULESETS: {name} bypass_actors must be exactly {want}")
@@ -96,9 +104,12 @@ def validate(rulesets_dir: Path, workflows_dir: Path) -> List[str]:
     problems: List[str] = []
     contexts = _check_main(_load(rulesets_dir, "main.json", problems), problems)
     _common("agent-branches.json", _load(rulesets_dir, "agent-branches.json", problems), "branch",
-            "refs/heads/agent/**", ["creation", "update", "deletion"], problems, [])
+            "refs/heads/agent/**", REF_MUTATIONS, problems, AGENT_BYPASS)
+    _common("non-agent-branches.json", _load(rulesets_dir, "non-agent-branches.json", problems), "branch",
+            "~ALL", REF_MUTATIONS, problems, [ADMIN_ALWAYS],
+            exclude=("refs/heads/main", "refs/heads/agent/**", "refs/heads/dependabot/**"))
     _common("release-tags.json", _load(rulesets_dir, "release-tags.json", problems), "tag",
-            "refs/tags/v*", ["creation", "update", "deletion"], problems, ACTIONS_BYPASS)
+            "refs/tags/v*", REF_MUTATIONS, problems, ACTIONS_BYPASS)
 
     jobs: Set[str] = set()
     texts: List[str] = []

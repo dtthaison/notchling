@@ -4,5 +4,6 @@
   "branchPrefix": "agent/",
   "base": "origin/main",
   "rules": "AGENTS.md",
-  "brief": "Also read crates/AGENTS.md; no comments in code, no unwrap outside tests, words in locales/*.ftl."
+  "brief": "Also read crates/AGENTS.md; no comments in code, no unwrap outside tests, words in locales/*.ftl.",
+  "prGh": "tools/gh-bot.sh"
 }

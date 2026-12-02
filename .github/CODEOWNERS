@@ -17,6 +17,7 @@
 /crates/locale/src/generated.rs
 
 # New files only
+/changes/*.md
 /apps/flutter/test/
 
 # Taken back out of the zone
@@ -40,5 +41,6 @@
 **/.claude/ @dtthaison
 **/.gitattributes @dtthaison
 **/CODEOWNERS @dtthaison
+/changes/README.md @dtthaison
 /apps/flutter/**/flutter_test_config.dart @dtthaison
 /apps/flutter/**/dart_test.yaml @dtthaison

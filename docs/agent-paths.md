@@ -38,7 +38,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling inbox [--json] [--socket <path>]` | `inbox.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling shells [--stuck] [--json] [--socket <path>]` | `shells.mine` (agent), `shells.stuck` (agent) | none | 0 1 2 3 4 |
 | `notchling accounts [--json] [--socket <path>]` | `accounts.summary` (agent) | none | 0 1 2 3 4 |
-| `notchling limits [--tool <claude|codex|agy> [--pool <name>]] [--json] [--socket <path>]` | `limits.summary` (agent) | none | 0 1 2 3 4 |
+| `notchling limits [--tool <claude|codex|agy> [--pool <name>] [--raw]] [--json] [--socket <path>]` | `limits.summary` (agent) | none | 0 1 2 3 4 |
 | `notchling orgs [--json] [--socket <path>]` | `organizations.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling search <words> [--kind pages|sessions] [--since <30m|24h|7d|date|seconds>] [--tool claude|codex|agy] [--project <folder>] [--account <value>] [--owner <value>] [--section <name>] [--state <name>] [--when today|<n>d|YYYY-MM] [--mode text|hybrid|semantic] [--limit <n>] [--json] [--socket <path>]` | `search.query` (agent) | none | 0 1 2 3 4 |
 | `notchling switches [--json] [--socket <path>]` | `settings.switches` (agent) | none | 0 1 2 3 4 |
