@@ -316,6 +316,8 @@ chat-outbox-checking = Checking the session…
 # The session's status could not be read for a long while. The message stays queued and goes on when it can be read; the terminal shows the session itself.
 chat-outbox-unreadable = Can't read the session's status
 chat-outbox-dialog = Waiting for a dialog
+# The background session stopped on a question Claude Code asks when it starts, such as approving a new MCP server. It cannot take messages until you answer it in its terminal. The message stays here and goes in once it is answered. $what is the question in a few words, such as "new MCP server lingeva-content".
+chat-outbox-startup = Waiting for you to answer a startup question: { $what }
 # The session's Claude login expired, so a message to it cannot go in until you sign in with /login in its terminal. The message stays here.
 chat-outbox-login-needed = Sign in needed
 # The banner above the message box when the session's Claude login expired.
@@ -375,6 +377,8 @@ chat-outbox-clear-send = Clear Box and Send
 chat-outbox-resume-send = Resume and Send
 # Opens the session's own terminal, where its dialog is drawn.
 chat-outbox-show-terminal = Show Terminal
+# Copies the command that opens the session in a terminal, so you can answer its startup question there.
+chat-outbox-copy-attach = Copy Attach Command
 # The line above the reply box while a queued message is being edited.
 chat-outbox-editing = Editing a queued message
 # The note when a queued message was taken before its edit went in.

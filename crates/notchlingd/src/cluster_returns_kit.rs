@@ -345,6 +345,7 @@ pub(crate) fn agent_row(
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     })
     .unwrap()
 }

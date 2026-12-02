@@ -19,6 +19,7 @@ fn wire(id: &str, state: &str, text: &str) -> Value {
 fn job() -> Agent {
     Agent {
         worktree_path: None,
+        blocker: None,
         id: "a2a33818-3136-4475-a7b4-d4ce6afec721".into(),
         name: "main".into(),
         project: "p".into(),

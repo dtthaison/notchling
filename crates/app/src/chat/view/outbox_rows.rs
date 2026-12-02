@@ -30,9 +30,10 @@ pub fn status_icon(status: &Status, a: Appearance) -> Div {
         | Status::AnswerUnseen
         | Status::BoxHasText(_)
         | Status::BoxHoldsThis => (Icon::Warning, Ink::Needs),
-        Status::Unreadable | Status::LoginNeeded | Status::CantWake(_) => {
-            (Icon::Warning, Ink::Needs)
-        }
+        Status::Unreadable
+        | Status::LoginNeeded
+        | Status::CantWake(_)
+        | Status::StartupQuestion(_) => (Icon::Warning, Ink::Needs),
         Status::Stopped => (Icon::Stop, Ink::TextFaint),
         Status::NotFound => (Icon::Fail, Ink::Needs),
         Status::NeedsAnswer => (Icon::Question, Ink::Needs),
@@ -76,6 +77,7 @@ pub fn status_line_at(status: &Status, now_ms: Option<i64>) -> String {
         Status::Unreadable => t::chat::outbox_unreadable().to_owned(),
         Status::LoginNeeded => t::chat::outbox_login_needed().to_owned(),
         Status::WaitingDialog => t::chat::outbox_dialog().to_owned(),
+        Status::StartupQuestion(what) => t::chat::outbox_startup(&shortened(what)),
         Status::NeedsAnswer => t::chat::outbox_answer().to_owned(),
         Status::Busy(Busy::Tasks {
             count,
@@ -129,6 +131,7 @@ pub fn button_label(button: Button) -> &'static str {
         Button::ClearBoxAndSend => t::chat::outbox_clear_send(),
         Button::ResumeAndSend => t::chat::outbox_resume_send(),
         Button::ShowTerminal => t::chat::outbox_show_terminal(),
+        Button::CopyAttach => t::chat::outbox_copy_attach(),
         Button::Dismiss => t::chat::dialog_dismiss(),
     }
 }
@@ -142,6 +145,7 @@ pub fn button_id(button: Button) -> &'static str {
         Button::ClearBoxAndSend => "outbox-clear-send",
         Button::ResumeAndSend => "outbox-resume-send",
         Button::ShowTerminal => "outbox-show-terminal",
+        Button::CopyAttach => "outbox-copy-attach",
         Button::Dismiss => "outbox-dismiss",
     }
 }
@@ -313,3 +317,7 @@ mod box_same_tests;
 #[cfg(test)]
 #[path = "outbox_queue_tests.rs"]
 mod queue_tests;
+
+#[cfg(test)]
+#[path = "outbox_blocker_tests.rs"]
+mod blocker_tests;

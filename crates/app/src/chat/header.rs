@@ -90,6 +90,7 @@ mod tests {
                 at_prompt: false,
                 node: None,
                 worktree_path: None,
+                blocker: None,
             },
             tool: crate::chat::data::Tool::Claude,
             transcript: None,

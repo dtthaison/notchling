@@ -335,6 +335,7 @@ mod tests {
             at_prompt: false,
             node: None,
             worktree_path: None,
+            blocker: None,
         };
         live.apply(&notchling_local_api::Event {
             event: "session.changed".into(),

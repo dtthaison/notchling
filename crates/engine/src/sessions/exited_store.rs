@@ -61,6 +61,7 @@ impl Row {
             at_prompt: false,
             node: None,
             worktree_path: self.worktree_path,
+            blocker: None,
         }
     }
 

@@ -44,6 +44,7 @@ fn removed(id: &str, session: &str) -> (&'static str, Value) {
 fn job_agent(id: &str, job: &str) -> Agent {
     Agent {
         worktree_path: None,
+        blocker: None,
         id: id.into(),
         name: "job".into(),
         project: "p".into(),

@@ -229,6 +229,7 @@ pub fn draft_session(provider: &str, folder: &str, now_ms: i64) -> Option<Sessio
         at_prompt: false,
         node: None,
         worktree_path: None,
+        blocker: None,
     };
     Some(Session {
         agent,
@@ -537,6 +538,7 @@ mod tests {
             at_prompt: false,
             node: None,
             worktree_path: None,
+            blocker: None,
         }
     }
 
