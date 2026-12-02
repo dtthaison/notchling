@@ -198,7 +198,7 @@ fn without_a_policy_nothing_is_recorded() {
 #[test]
 fn with_a_policy_a_would_is_queued_without_the_command() {
     let dir = TempDir::new("guard-record");
-    policy::write(dir.root(), 5).expect("policy");
+    policy::write(dir.root(), 5, policy::LEVEL_LOG).expect("policy");
     let woulds = record(&payload("ls -R SECRET-COMMAND"), dir.root(), NOW);
     assert_eq!(woulds.len(), 1);
     assert_eq!(woulds[0].rule, Rule::Tree);
@@ -217,7 +217,7 @@ fn with_a_policy_a_would_is_queued_without_the_command() {
 #[test]
 fn a_call_that_would_do_nothing_leaves_no_file() {
     let dir = TempDir::new("guard-record");
-    policy::write(dir.root(), 5).expect("policy");
+    policy::write(dir.root(), 5, policy::LEVEL_LOG).expect("policy");
     assert!(record(&payload("cargo test"), dir.root(), NOW).is_empty());
     assert!(queued(&dir).is_empty());
 }
@@ -225,7 +225,7 @@ fn a_call_that_would_do_nothing_leaves_no_file() {
 #[test]
 fn trouble_in_the_payload_records_nothing() {
     let dir = TempDir::new("guard-record");
-    policy::write(dir.root(), 5).expect("policy");
+    policy::write(dir.root(), 5, policy::LEVEL_LOG).expect("policy");
     for bytes in [
         b"".to_vec(),
         b"not json".to_vec(),
@@ -255,6 +255,54 @@ fn a_policy_that_is_off_or_damaged_stops_the_guard() {
     assert_eq!(policy::read(dir.root()).map(|l| l.cap), Some(3));
     policy::clear(dir.root());
     assert!(policy::read(dir.root()).is_none());
+}
+
+#[test]
+fn block_policy_round_trips_and_unknown_levels_are_rejected() {
+    let dir = TempDir::new("guard-block");
+    policy::write(dir.root(), 3, policy::LEVEL_BLOCK).expect("policy");
+    let limits = policy::read(dir.root()).expect("block policy");
+    assert!(limits.block);
+    assert_eq!(limits.cap, 3);
+    assert!(policy::write(dir.root(), 3, "other").is_err());
+    dir.write(policy::FILE, r#"{"level":"other","cap":3}"#);
+    assert!(policy::read(dir.root()).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn denied_spawns_do_not_reserve_builder_slots() {
+    let dir = TempDir::new("guard-block-cap");
+    let env = Env {
+        now: NOW,
+        dir: dir.root(),
+        limits: Limits {
+            cap: 1,
+            block: true,
+            ..Limits::default()
+        },
+        size_of: &big,
+    };
+    let mut fable = spawn("fable");
+    fable.input["model"] = json!("fable");
+    assert_eq!(decide(&fable, &env)[0].rule, Rule::Model);
+    assert!(decide(&spawn("first"), &env).is_empty());
+    assert_eq!(decide(&spawn("second"), &env)[0].rule, Rule::Cap);
+    decide(
+        &event(
+            Kind::SubagentStart,
+            "",
+            Some("a1"),
+            Some("first"),
+            Value::Null,
+        ),
+        &env,
+    );
+    decide(
+        &event(Kind::SubagentStop, "", Some("a1"), None, Value::Null),
+        &env,
+    );
+    assert!(decide(&spawn("third"), &env).is_empty());
 }
 
 #[test]

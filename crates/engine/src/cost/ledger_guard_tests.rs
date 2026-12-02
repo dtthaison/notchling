@@ -34,7 +34,7 @@ fn payload(session: &str, tool: &str, input: serde_json::Value) -> Vec<u8> {
 
 fn queue(dir: &TempDir, at: f64, session: &str, command: &str) {
     let guard = dir.path("data/guard");
-    policy::write(&guard, 5).expect("policy");
+    policy::write(&guard, 5, policy::LEVEL_LOG).expect("policy");
     crate::guard::record(
         &payload(session, "Bash", json!({"command": command})),
         &guard,

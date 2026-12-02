@@ -129,16 +129,16 @@ cost-report-unknown-agent-type = { $count } helper calls had no agent type
 # $count is how many calls.
 cost-report-unknown-effort = { $count } main-chat calls had no recorded effort
 
-## What the guard would have done
+## Cost guard findings
 
 # $days is a count of days.
-cost-report-guard-heading = What the guard would have done (last { $days } days)
+cost-report-guard-heading = Cost guard findings (last { $days } days)
 # $total is a count of tool calls and $sessions a count of sessions.
-cost-report-guard-total = { $total } calls would have been noted or changed, in { $sessions } sessions. The guard only records: no call was changed, denied or delayed.
+cost-report-guard-total = { $total } findings in { $sessions } sessions across log and block levels.
 # $rule is the name of a guard, $count a count of calls and $sessions a count of sessions.
 cost-report-guard-rule = { $rule }: { $count } calls in { $sessions } sessions
 # The name of the guard that checks which model a helper uses.
-cost-report-guard-name-model = Premium model on routine work
+cost-report-guard-name-model = Premium model choice
 # The name of the guard that checks how reviews are started.
 cost-report-guard-name-review = Review started as a helper
 # The name of the guard that limits how many builders work at once.

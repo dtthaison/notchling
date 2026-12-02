@@ -90,6 +90,7 @@ pub struct Limits {
     pub sleep_secs: f64,
     pub size_calls: u64,
     pub cap: u64,
+    pub block: bool,
 }
 
 impl Default for Limits {
@@ -99,6 +100,7 @@ impl Default for Limits {
             sleep_secs: SLEEP_SECS,
             size_calls: SIZE_CALLS,
             cap: BUILDER_CAP,
+            block: false,
         }
     }
 }
@@ -118,6 +120,7 @@ const ROLES: [&str; 8] = [
 pub struct Tags {
     pub role: Option<&'static str>,
     pub up: bool,
+    pub hardest: bool,
 }
 
 pub fn tags(description: &str) -> Tags {
@@ -130,10 +133,19 @@ pub fn tags(description: &str) -> Tags {
         };
         let inside = after[..close].trim().to_lowercase();
         rest = &after[close + 1..];
-        if inside.contains("up:") {
+        if inside.match_indices("up:").any(|(start, tag)| {
+            inside[..start]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace)
+                && !inside[start + tag.len()..].trim().is_empty()
+        }) {
             found.up = true;
         }
         let first = inside.split_whitespace().next().unwrap_or("");
+        if first == "hardest" {
+            found.hardest = true;
+        }
         if found.role.is_none() {
             found.role = ROLES.iter().copied().find(|r| *r == first);
         }
@@ -142,8 +154,11 @@ pub fn tags(description: &str) -> Tags {
 }
 
 fn premium(model: &str) -> bool {
-    let model = model.to_lowercase();
-    model.contains("opus") || model.contains("fable")
+    model.to_ascii_lowercase().contains("opus")
+}
+
+fn fable(model: &str) -> bool {
+    model.to_ascii_lowercase().contains("fable")
 }
 
 fn named_type(event: &Event) -> String {
@@ -161,31 +176,32 @@ pub fn spawn_rules(event: &Event) -> Vec<Would> {
     }
     let tag = tags(event.text("description").unwrap_or(""));
     let kind = named_type(event);
-    if tag.role == Some("review") || kind.contains("review") {
+    let reviewing = tag.role == Some("review") || kind.contains("review");
+    if reviewing {
         out.push(would(Rule::Review, Action::Correct, "review-spawn"));
     }
     let model = event.text("model").unwrap_or("");
-    let fork = kind == "fork";
     let routine = matches!(tag.role, Some("code" | "read" | "fix"));
     let exempt = tag.up || matches!(tag.role, Some("judge" | "hardest" | "review-secrets"));
-    let reviewing = tag.role == Some("review") || kind.contains("review");
-    let names_premium = premium(model);
-    let inherits_premium = fork && model.is_empty() && routine;
-    if (names_premium || inherits_premium) && !exempt && !reviewing {
-        let untagged = tag.role.is_none();
-        if routine || untagged {
-            let action = if kind.starts_with("notchling-") {
-                Action::Correct
-            } else {
-                Action::Block
-            };
-            let reason = if untagged {
-                "premium-untagged"
-            } else {
-                "premium-routine"
-            };
-            out.push(would(Rule::Model, action, reason));
+    let inherits_premium = kind == "fork" && model.is_empty() && routine;
+    let reason = if fable(model) {
+        (!tag.up && !tag.hardest).then_some("fable-not-hardest")
+    } else if (premium(model) || inherits_premium) && !exempt && !reviewing {
+        match tag.role {
+            None => Some("premium-untagged"),
+            _ if routine => Some("premium-routine"),
+            _ => None,
         }
+    } else {
+        None
+    };
+    if let Some(reason) = reason {
+        let action = if kind.starts_with("notchling-") {
+            Action::Correct
+        } else {
+            Action::Block
+        };
+        out.push(would(Rule::Model, action, reason));
     }
     out
 }

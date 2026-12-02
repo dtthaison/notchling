@@ -221,20 +221,25 @@ impl CostProfileOps {
         plain.remove("expect");
         plain.remove(KEEP_GUARD);
         let profile = self.edited(&Value::Object(plain))?;
+        let level = object
+            .get("guard")
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|level| guard::valid_level(level))
+                    .ok_or_else(|| bad("guard is \"log\", \"off\" or \"block\""))
+            })
+            .transpose()?;
         self.service.save_profile(&profile).map_err(failed)?;
-        self.set_guard(object.get("guard"))?;
+        self.set_guard(level)?;
         self.guard_changed(keep_guard(args));
         Ok(self.get_for_app())
     }
 
-    fn set_guard(&self, value: Option<&Value>) -> Result<(), ApiError> {
-        let Some(value) = value else {
+    fn set_guard(&self, level: Option<&str>) -> Result<(), ApiError> {
+        let Some(level) = level else {
             return Ok(());
         };
-        let level = value
-            .as_str()
-            .filter(|l| *l == guard::LOG || *l == guard::OFF)
-            .ok_or_else(|| bad("guard is \"log\" or \"off\""))?;
         let mut store =
             Settings::open(&self.service.settings_file()).map_err(|e| failed(e.to_string()))?;
         store

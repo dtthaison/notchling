@@ -467,11 +467,46 @@ fn the_guard_level_is_set_by_the_app_and_off_stops_the_policy() {
 #[test]
 fn a_bad_guard_level_is_refused_and_an_agent_cannot_set_one() {
     let r = rig("guard-bad", true);
-    for bad in [json!("loud"), json!(5), json!(null), json!("block")] {
-        let e = call(&r, Tier::App, ops::COST_PROFILE_SET, json!({"guard": bad})).unwrap_err();
+    for bad in [json!("loud"), json!(5), json!(null)] {
+        let e = call(
+            &r,
+            Tier::App,
+            ops::COST_PROFILE_SET,
+            json!({"guard": bad, "preset": "saver"}),
+        )
+        .unwrap_err();
         assert_eq!(e.code, ErrorCode::BadRequest);
+        assert_eq!(e.message, "guard is \"log\", \"off\" or \"block\"");
     }
+    let profile = call(&r, Tier::App, ops::COST_PROFILE_GET, json!({})).unwrap();
+    assert_eq!(profile["profile"]["preset"], "balanced");
     assert_eq!(r.ops.spec(ops::COST_PROFILE_SET), Some(OpSpec::APP));
+}
+
+#[test]
+fn an_app_can_save_block_and_recreate_the_policy_at_that_level() {
+    let r = rig("guard-block", true);
+    call(&r, Tier::App, ops::COST_SETUP_APPLY, json!({})).unwrap();
+    let block = call(
+        &r,
+        Tier::App,
+        ops::COST_PROFILE_SET,
+        json!({"guard": "block", "habits": {"parallelCap": 3}}),
+    )
+    .unwrap();
+    assert_eq!(
+        block["profile"]["guard"],
+        json!({"level": "block", "set_up": true, "on": true})
+    );
+    let policy = policy_file(&r);
+    let read = || serde_json::from_slice::<Value>(&fs::read(&policy).unwrap()).unwrap();
+    assert_eq!(read(), json!({"v": 1, "level": "block", "cap": 3}));
+
+    fs::write(&policy, r#"{"v":1,"level":"log","cap":3}"#).unwrap();
+    assert!(notchling_engine::cost_profile::guard::ensure_policy(
+        &r.dir.join("data")
+    ));
+    assert_eq!(read(), json!({"v": 1, "level": "block", "cap": 3}));
 }
 
 #[test]

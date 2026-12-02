@@ -43,10 +43,13 @@ impl Session {
         self.reserved.len()
     }
 
-    pub fn reserve(&mut self, id: &str, now: f64, cap: u64) -> bool {
+    pub fn at_cap(&mut self, id: &str, now: f64, cap: u64) -> bool {
         self.expire(now);
-        let others = self.reserved.iter().filter(|r| r.id != id).count() as u64;
-        let over = others >= cap;
+        self.reserved.iter().filter(|r| r.id != id).count() as u64 >= cap
+    }
+
+    pub fn reserve(&mut self, id: &str, now: f64, cap: u64) -> bool {
+        let over = self.at_cap(id, now, cap);
         match self.reserved.iter_mut().find(|r| r.id == id) {
             Some(known) => known.ts = now,
             None => self.reserved.push(Reservation {

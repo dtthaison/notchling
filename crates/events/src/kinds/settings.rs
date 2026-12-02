@@ -109,6 +109,7 @@ log_choice! {
         Calm = "calm",
         Normal = "normal",
         Urgent = "urgent",
+        Block = "block",
     }
 }
 
