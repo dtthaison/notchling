@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from guard import capability, lint, weakening
+from guard import capability, lint, schema, weakening
 from guard.changes import Change
 from guard.zones import Zones, case_shadowed, fold, protected_paths
 
@@ -30,6 +30,7 @@ class Decision:
 def needs_maintainer(changes: List[Change], zones: Zones) -> List[str]:
     reasons = [f"ZONE: {p}" for p in protected_paths(changes, zones)]
     reasons += [f"CASE-COLLISION: {p} vs a protected path" for p in case_shadowed(changes, zones)]
+    reasons += schema.scan(changes)
     for t in capability.scan(changes) + weakening.scan(changes):
         where = f"{t.path}:{t.line}" if t.line else t.path
         reasons.append(f"{t.rule}: {where} {t.text}".rstrip())

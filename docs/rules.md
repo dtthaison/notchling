@@ -59,6 +59,7 @@ A new use of a powerful API sends the pull request to the maintainer, wherever t
 | --- | --- | --- | --- |
 | ZONE | A change outside the auto-merge zone needs the maintainer | Only named safe areas merge without him (`tools/guard/zones.json`) | `python3 -m guard gate` |
 | CASE-COLLISION | A new path whose name equals another's once case is ignored is refused | A Mac checkout keeps only one of the two, so one file silently replaces the other | `python3 -m guard gate` |
+| GUARD-SCHEMA-BUMP | A change that adds or removes a `CREATE TABLE` or `CREATE INDEX` line in `crates/engine/src/store.rs` must also raise `const SCHEMA` there | `migrate` skips its batch when the database is already at `SCHEMA`, so a new table without a new number never reaches existing users (#112, 2.2.0) | `python3 -m guard gate` (a PR that changes the tables without the number needs the maintainer) |
 
 ## The guard itself
 

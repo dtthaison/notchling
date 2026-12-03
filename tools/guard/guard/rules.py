@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
-from guard import agentpaths, capability, claudemd, featuremap, gate, lint, pins, rulesets, weakening
+from guard import agentpaths, capability, claudemd, featuremap, gate, lint, pins, rulesets, schema, weakening
 from guard.changes import Change, diff
 from guard.zones import Zones
 
@@ -110,6 +110,13 @@ def _gate_case_collision() -> bool:
         changes = diff(root, base, head)
         reasons = gate.collision_reasons(root, base, head, changes)
     return any(r.startswith("CASE-COLLISION:") for r in reasons)
+
+
+def _guard_schema_bump() -> bool:
+    bad = Change(schema.STORE, "M", None, ((1, "CREATE TABLE IF NOT EXISTS bot_x (id TEXT);"),))
+    good = Change(schema.STORE, "M", None, ((1, "CREATE TABLE IF NOT EXISTS bot_x (id TEXT);"),
+                                            (2, "const SCHEMA: i64 = 18;")), ("const SCHEMA: i64 = 17;",))
+    return bool(schema.scan([bad])) and not schema.scan([good])
 
 
 def _guard_codeowners() -> bool:
@@ -287,6 +294,7 @@ REGISTRY.update({
                                                  None, ((1, "let a = 1 \u202e // reads differently\n"),))),
     "ZONE": _gate_zone,
     "CASE-COLLISION": _gate_case_collision,
+    "GUARD-SCHEMA-BUMP": _guard_schema_bump,
     "GUARD-CODEOWNERS": _guard_codeowners,
     "GUARD-PINS": _guard_pins,
     "GUARD-RULESETS": _guard_rulesets,
