@@ -3,6 +3,8 @@ pub mod agy_card;
 pub mod answer;
 #[cfg(target_os = "macos")]
 pub mod answer_editor;
+#[cfg(all(test, target_os = "macos"))]
+mod answer_layout_tests;
 #[cfg(target_os = "macos")]
 pub mod answering;
 pub mod ask;

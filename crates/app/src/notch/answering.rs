@@ -3,7 +3,8 @@ use notchling_engine::transcript::snapshot::PendingQuestion;
 use notchling_kit::metric::{CONTROL, OPTION_BADGE, RADIUS_MD, RADIUS_SM};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button, editor_field, hsla, icon as kit_icon, option_row, KitStyled, TextEditorEvent,
+    button, editor_field, hsla, icon as kit_icon, option_row, scrollable, KitStyled,
+    TextEditorEvent,
 };
 use notchling_kit::{sentence, Icon, Ink, TypeRole};
 use notchling_locale as t;
@@ -246,6 +247,8 @@ impl NotchView {
                     gate::state(gate),
                     A,
                 )
+                .debug_selector(|| format!("notch-question-option-{i}"))
+                .flex_shrink_0()
                 .line_height(px(line(TypeRole::Heading)));
                 let (session, question) = (id.to_owned(), q.clone());
                 gate::tip(row, gate, A).when(gate.enabled, |row| {
@@ -268,18 +271,37 @@ impl NotchView {
             .multi_select
             .then(|| text(t::notch::pick_any(), TypeRole::Meta, Ink::TextMuted));
         let submit = QuestionDraft::needs_submit(q).then(|| self.submit_row(id, q, cx));
+        let contents = scrollable(
+            div()
+                .id(SharedString::from(format!(
+                    "question-options-{}-{tab}",
+                    q.tool_use_id
+                )))
+                .debug_selector(|| "notch-question-options".to_owned())
+                .min_h(px(0.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(GAP))
+                .child(
+                    text(item.question.clone(), TypeRole::Heading, Ink::Text)
+                        .flex_shrink_0()
+                        .debug_selector(|| "notch-question-text".to_owned()),
+                )
+                .children(hint.map(|hint| hint.flex_shrink_0()))
+                .children(options),
+        );
         div()
+            .min_h(px(0.0))
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .child(header(Icon::Question, title, Ink::Working, step, agent))
-            .children(tabs)
-            .child(text(item.question.clone(), TypeRole::Heading, Ink::Text).line_clamp(3))
-            .children(hint)
-            .children(options)
-            .child(self.answer_box())
-            .children(submit)
-            .children(self.card_status(gate))
+            .child(header(Icon::Question, title, Ink::Working, step, agent).flex_shrink_0())
+            .children(tabs.map(|tabs| tabs.flex_shrink_0()))
+            .child(contents)
+            .child(self.answer_box().flex_shrink_0())
+            .children(submit.map(|submit| submit.flex_shrink_0()))
+            .children(self.card_status(gate).map(|status| status.flex_shrink_0()))
     }
 
     fn question_tabs(&self, q: &PendingQuestion, cx: &mut Context<Self>) -> Div {
@@ -322,6 +344,7 @@ impl NotchView {
         let tab = self.draft.tab;
         let element = div()
             .id(SharedString::from(format!("answer-box-{tab}")))
+            .debug_selector(|| "notch-question-answer".to_owned())
             .child(editor_field(self.answer.editor(), self.focused, A).w_full())
             .when(!gate.enabled, |b| b.opacity(0.4));
         gate::tip(element, gate, A)
@@ -390,6 +413,7 @@ impl NotchView {
         });
         div()
             .h(px(CONTROL))
+            .debug_selector(|| "notch-question-submit".to_owned())
             .flex()
             .items_center()
             .justify_end()

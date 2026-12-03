@@ -37,6 +37,10 @@ use crate::phone::bridge::now_ms;
 
 const SCREEN_RETRY_MS: i64 = 3_000;
 
+#[cfg(test)]
+#[path = "prompt_layout_tests.rs"]
+mod layout_tests;
+
 pub struct State {
     pub shown: Option<Prompt>,
     pub files: HashMap<String, HookRequest>,
@@ -386,6 +390,7 @@ fn frame(prompt: &Prompt, content: Div, a: Appearance, cx: &mut Context<ChatView
         .fill(Ink::Card, a)
         .border(px(1.0))
         .border_color(hsla(Ink::Accent.color(a).with_alpha(0.45)))
+        .debug_selector(|| "chat-prompt-frame".to_owned())
         .child(content)
         .part_at(prompt.part(), Corner::TopTrailing, a, cx)
 }
@@ -448,21 +453,23 @@ fn question(
                 a,
             );
             let (session, question) = (row.to_owned(), q.clone());
-            gate::tip(row_el.w_auto(), gate, a).when(gate.enabled, |el| {
-                el.on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(answers) = this.prompt.draft.choose(&question, i + 1) {
-                        let request = Request::answer_for(&session, &question, &answers);
-                        this.answer_prompt(
-                            question_key(&question),
-                            request,
-                            Sending::Answer,
-                            None,
-                            cx,
-                        );
-                    }
-                    cx.notify();
-                }))
-            })
+            gate::tip(row_el.w_auto(), gate, a)
+                .debug_selector(|| format!("chat-question-option-{i}"))
+                .when(gate.enabled, |el| {
+                    el.on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(answers) = this.prompt.draft.choose(&question, i + 1) {
+                            let request = Request::answer_for(&session, &question, &answers);
+                            this.answer_prompt(
+                                question_key(&question),
+                                request,
+                                Sending::Answer,
+                                None,
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                    }))
+                })
         })
         .collect::<Vec<_>>();
     let hint = item
@@ -470,8 +477,8 @@ fn question(
         .then(|| label(t::chat::pick_any(), TypeRole::Meta, Ink::TextMuted, a));
     let submit = QuestionDraft::needs_submit(q).then(|| submit_row(view, row, q, gate, a, cx));
     div()
-        .flex()
-        .flex_col()
+        .grid()
+        .grid_cols(1)
         .gap(px(8.0))
         .child(header(
             Icon::Question,
@@ -542,6 +549,7 @@ fn answer_box(
     let focused = editor.read(cx).is_focused(window);
     let element = div()
         .id(SharedString::from(format!("prompt-answer-{tab}")))
+        .debug_selector(|| "chat-question-answer".to_owned())
         .child(editor_field(editor, focused, a).w_full())
         .when(!gate.enabled, |b| b.opacity(0.4));
     gate::tip(element, gate, a)

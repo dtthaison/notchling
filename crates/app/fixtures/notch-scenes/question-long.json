@@ -1,0 +1,35 @@
+{
+  "id": "ask-long",
+  "session_id": "",
+  "pid": 4343,
+  "created": 0.0,
+  "hook_event_name": "PreToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+    "questions": [
+      {
+        "header": "Lịch đặt chỗ",
+        "question": "Khi khách đang dùng phòng và thời gian đặt chỗ sắp kết thúc, bạn muốn thanh điều khiển ở cuối màn hình hiển thị những thao tác nào để khách có thể mở cửa, đặt thêm giờ hoặc liên hệ hỗ trợ mà vẫn nhìn thấy giờ kết thúc và các thông tin quan trọng khác?",
+        "multiSelect": false,
+        "options": [
+          {
+            "label": "Mở cửa",
+            "description": "Mở cửa trực tiếp từ thanh điều khiển.\nGiữ giờ kết thúc ở vị trí dễ nhìn."
+          },
+          {
+            "label": "Đặt thêm giờ",
+            "description": "Hiển thị những khung giờ còn trống.\nXác nhận giá trước khi gia hạn."
+          },
+          {
+            "label": "Liên hệ hỗ trợ",
+            "description": "Gửi yêu cầu hỗ trợ cho lễ tân.\nHiển thị số phòng và mã đặt chỗ."
+          },
+          {
+            "label": "Xem chi tiết",
+            "description": "Xem lại các thông tin về phòng.\nKiểm tra giờ và lịch sử thanh toán."
+          }
+        ]
+      }
+    ]
+  }
+}

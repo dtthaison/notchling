@@ -89,6 +89,8 @@ pub const PREVIEW_BEFORE: &str =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preview {
     Question,
+    QuestionLong,
+    QuestionLongMulti,
     Permission,
     PermissionExpanded,
     PermissionFile,
@@ -102,6 +104,8 @@ impl Preview {
     pub fn parse(value: &str) -> Option<Preview> {
         match value {
             "question" => Some(Preview::Question),
+            "question-long" => Some(Preview::QuestionLong),
+            "question-long-multi" => Some(Preview::QuestionLongMulti),
             "permission" => Some(Preview::Permission),
             "permission-expanded" => Some(Preview::PermissionExpanded),
             "permission-file" => Some(Preview::PermissionFile),
@@ -207,6 +211,15 @@ pub fn preview_prompt(preview: Preview) -> Prompt {
     use notchling_engine::transcript::snapshot::QuestionItem;
     match preview {
         Preview::Dialog => Prompt::Dialog(Box::new(dialog_card::preview())),
+        Preview::QuestionLong | Preview::QuestionLongMulti => {
+            let multi = preview == Preview::QuestionLongMulti;
+            crate::notch::renders::long_question_request("preview", multi)
+                .and_then(|request| match request.kind {
+                    RequestKind::Question(question) => Some(Prompt::Question(question)),
+                    RequestKind::Permission => None,
+                })
+                .unwrap_or_else(|| preview_prompt(Preview::Question))
+        }
         Preview::Question => Prompt::Question(PendingQuestion {
             tool_use_id: "hook:preview".into(),
             items: vec![
