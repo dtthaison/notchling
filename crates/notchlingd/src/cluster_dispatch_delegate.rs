@@ -27,6 +27,7 @@ pub trait DelegateRunner: Send + Sync {
 pub struct RealDelegate {
     folders: Folders,
     stop: Arc<AtomicBool>,
+    quota: Arc<crate::delegate_quota_cli::SocketQuota>,
 }
 
 impl RealDelegate {
@@ -40,6 +41,7 @@ impl RealDelegate {
             std::env::var_os("CODEX_HOME").as_deref(),
         );
         RealDelegate {
+            quota: delegate_cli::quota_switch(layout, &folders),
             folders,
             stop: Arc::new(AtomicBool::new(false)),
         }
@@ -67,7 +69,8 @@ pub fn cut(text: String) -> String {
 
 impl DelegateRunner for RealDelegate {
     fn run(&self, args: &[String]) -> (i32, String, String) {
-        let deps = real::deps(&self.folders, self.stop.clone());
+        let mut deps = real::deps(&self.folders, self.stop.clone());
+        deps.quota_switch = Some(self.quota.clone());
         let ctx = Context {
             cwd: Path::new("/"),
             home: Some(&self.folders.home),

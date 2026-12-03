@@ -3,6 +3,7 @@ use super::deps::Deps;
 use super::family::{self, Newest};
 use super::options::Tool;
 use super::quota::{self, Verdict};
+use super::quota_switch::AccountQuota;
 use crate::catalog::roles::{covers, Pick, Roles, ToolRoles};
 use crate::catalog::Tool as CatalogTool;
 use crate::cost_profile::{Profile, Role as ProfileRole};
@@ -10,6 +11,7 @@ use crate::tools::codex::models;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
@@ -232,6 +234,7 @@ struct Cand {
     effort: String,
     note: Option<String>,
     verdict: Verdict,
+    blocked_for_account: bool,
     stand_in: bool,
 }
 
@@ -243,6 +246,7 @@ fn family_of(model: &str) -> &str {
 struct Lives {
     codex: Option<Live>,
     agy: Option<Live>,
+    quotas: Vec<(Tool, Option<AccountQuota>)>,
 }
 
 impl Lives {
@@ -252,6 +256,19 @@ impl Lives {
             Tool::Agy => &mut self.agy,
         };
         slot.get_or_insert_with(|| live_of(tool, deps))
+    }
+
+    fn quota(&mut self, tool: Tool, deps: &Deps) -> Option<&AccountQuota> {
+        let at = self.quotas.iter().position(|(cached, _)| *cached == tool);
+        let at = at.unwrap_or_else(|| {
+            let snapshot = deps
+                .quota_switch
+                .as_ref()
+                .and_then(|switch| switch.current(tool, Instant::now() + Duration::from_secs(1)));
+            self.quotas.push((tool, snapshot));
+            self.quotas.len() - 1
+        });
+        self.quotas[at].1.as_ref()
     }
 }
 
@@ -329,7 +346,7 @@ fn choose(
     taken: &Taken,
 ) -> Result<(Cand, Vec<String>), Option<Vec<String>>> {
     let source = deps.quota.as_ref();
-    let now = source.map(|s| s.now()).unwrap_or_default();
+    let now = source.map_or_else(crate::transcript::util::now_secs, |s| s.now());
     let mut tried: Vec<Cand> = Vec::new();
     let mut own_held = false;
     for (at, (tool, marked, effort)) in steps.into_iter().enumerate() {
@@ -358,13 +375,21 @@ fn choose(
             continue;
         }
         let quota = source.and_then(|s| s.load(tool));
-        let verdict = quota::verdict(quota.as_ref(), tool, &model, now);
+        let account_hit = lives
+            .quota(tool, deps)
+            .and_then(|a| a.blocked(tool, &model, now));
+        let blocked_for_account = account_hit.is_some();
+        let verdict = account_hit.map_or_else(
+            || quota::verdict(quota.as_ref(), tool, &model, now),
+            Verdict::Out,
+        );
         let cand = Cand {
             tool,
             model,
             effort,
             note,
             verdict,
+            blocked_for_account,
             stand_in,
         };
         if cand.verdict == Verdict::Room && taken.family_free(&cand) {
@@ -383,7 +408,12 @@ fn choose(
         }
         None if taken.picks.is_empty() && !tried.is_empty() => {
             let notes = skipped(&tried, now);
-            let first = tried.swap_remove(0);
+            let Some(first) = tried
+                .into_iter()
+                .find(|candidate| !candidate.blocked_for_account)
+            else {
+                return Err(Some(notes));
+            };
             Ok((first, notes))
         }
         None if tried.is_empty() && !own_held => Err(None),

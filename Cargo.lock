@@ -4458,6 +4458,7 @@ dependencies = [
  "libc",
  "memmap2",
  "notchling-events",
+ "notchling-locale",
  "notchling-platform",
  "notchling-protocol",
  "p12",

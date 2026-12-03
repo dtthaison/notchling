@@ -204,12 +204,15 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         ..Seen::default()
     };
     let mut stderr_line: Option<String> = None;
+    let mut quota_error: Option<String> = None;
     let exit: ExitInfo = loop {
         match process.next() {
             Next::Line(line) => match line.stream {
                 Stream::Out => read_event(&line.text, &mut seen, deps, options),
                 Stream::Err => {
-                    if line.text.contains("rror") {
+                    if deps.reply_limits && super::quota::detect(&line.text).is_some() {
+                        quota_error = Some(line.text);
+                    } else if line.text.contains("rror") {
                         stderr_line = Some(line.text);
                     }
                 }
@@ -226,6 +229,13 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     o.timed_out = timed_out.load(Ordering::SeqCst);
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));
+    } else if let Some(error) = quota_error.or_else(|| {
+        seen.last_error
+            .as_ref()
+            .filter(|text| deps.reply_limits && super::quota::detect(text).is_some())
+            .cloned()
+    }) {
+        o.error = Some(error);
     } else if exit.code != Some(0) {
         o.error = Some(
             seen.last_error

@@ -1,14 +1,19 @@
 use super::claude::{Announce, Observed};
+use super::delegate_quota::DelegateQuota;
 use super::logic::{
     announcement, blocked_until, decide_switch, watched_windows, Candidate, Mark, SwitchDecision,
     IN_USE_FRESH_FOR, SWITCH_GAP,
 };
 use super::mode::{LimitConfig, LimitMode, WatchedProvider, ANTIGRAVITY, CODEX};
-use super::sources::ProviderSource;
+use super::sources::{ProviderAccountInfo, ProviderSource};
 use super::text::{climb, Zone};
 use super::usage::UsageWindow;
+use crate::delegate::options::Tool;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+#[path = "provider_delegate.rs"]
+mod delegate;
 
 const BUSY_RECHECK: f64 = 60.0;
 
@@ -52,6 +57,7 @@ pub struct ProviderLimitWatcher {
     last_note: Option<f64>,
     busy_since: Option<f64>,
     observed: Observed,
+    delegate: Option<delegate::WatchQuota>,
 }
 
 impl ProviderLimitWatcher {
@@ -77,11 +83,26 @@ impl ProviderLimitWatcher {
             last_note: None,
             busy_since: None,
             observed: Observed::default(),
+            delegate: None,
         }
     }
 
     pub fn with_zone(mut self, zone: Zone) -> ProviderLimitWatcher {
         self.zone = zone;
+        self
+    }
+
+    pub fn with_delegate_quota(
+        mut self,
+        tool: Tool,
+        quota: Arc<DelegateQuota>,
+        gate_dir: Option<std::path::PathBuf>,
+    ) -> Self {
+        self.delegate = Some(delegate::WatchQuota {
+            tool,
+            quota,
+            gate_dir,
+        });
         self
     }
 
@@ -110,6 +131,9 @@ impl ProviderLimitWatcher {
 
     pub fn check(&mut self, now: f64) {
         let mode = self.mode();
+        if self.check_delegate(now, mode) {
+            return;
+        }
         if mode == LimitMode::Off {
             return;
         }
@@ -128,7 +152,8 @@ impl ProviderLimitWatcher {
         else {
             return;
         };
-        let group = self.setup.primary_group.as_deref();
+        let primary_group = self.setup.primary_group.clone();
+        let group = primary_group.as_deref();
         let windows = watched_windows(&report, group);
         self.observed = Observed {
             active_id: Some(active.id.clone()),
@@ -157,6 +182,17 @@ impl ProviderLimitWatcher {
 
         let candidates: Vec<Candidate> = accounts
             .iter()
+            .filter(|account| {
+                self.delegate.as_ref().is_none_or(|delegate| {
+                    let full_pools = super::logic::watched_bars(&report, group);
+                    !full_pools.iter().any(|(pool, bar)| {
+                        bar.percent >= switch_at as f64
+                            && pool.is_some_and(|name| {
+                                delegate.quota.pool_blocked(&account.id, name, now)
+                            })
+                    })
+                })
+            })
             .map(|a| {
                 Candidate::from_report(
                     &a.id,
@@ -168,11 +204,15 @@ impl ProviderLimitWatcher {
             .collect();
         let mut busy_since = self.busy_since;
         let can_switch_now = &self.can_switch_now;
+        let mut gate = None;
         let mut idle = || {
             if busy_since.is_some_and(|since| now - since < BUSY_RECHECK) {
                 return false;
             }
-            let ok = can_switch_now();
+            let ok = self.take_gate().is_ok_and(|lease| {
+                gate = lease;
+                can_switch_now()
+            });
             busy_since = if ok { None } else { Some(now) };
             ok
         };
@@ -213,32 +253,43 @@ impl ProviderLimitWatcher {
                 };
                 let others: Vec<UsageWindow> = windows.iter().map(|(_, w)| *w).collect();
                 let until = blocked_until(None, None, &others, switch_at as f64, now);
-                match self.source.switch_to(&id) {
-                    Err(e) => self.say(&format!("{}couldn't switch accounts: {e}", self.prefix())),
-                    Ok(()) => {
-                        self.last_switch = Some(now);
-                        self.blocked.insert(active.id.clone(), until);
-                        let room = self
-                            .source
-                            .usage_report(&id)
-                            .map(|r| {
-                                watched_windows(&r, group)
-                                    .iter()
-                                    .map(|(_, w)| w.percent)
-                                    .fold(0.0, f64::max)
-                            })
-                            .unwrap_or(0.0);
-                        self.say(&format!(
-                            "{}switched from {} to {} ({}% used) because of the usage limit.",
-                            self.prefix(),
-                            active.email,
-                            to.email,
-                            room.round() as i64
-                        ));
-                    }
+                if self.switch(&active, to, group, now) {
+                    self.blocked.insert(active.id.clone(), until);
                 }
             }
         }
+    }
+
+    fn switch(
+        &mut self,
+        from: &ProviderAccountInfo,
+        to: &ProviderAccountInfo,
+        group: Option<&str>,
+        now: f64,
+    ) -> bool {
+        if let Err(e) = self.source.switch_to(&to.id) {
+            self.say(&format!("{}couldn't switch accounts: {e}", self.prefix()));
+            return false;
+        }
+        self.last_switch = Some(now);
+        let room = self
+            .source
+            .usage_report(&to.id)
+            .map(|report| {
+                watched_windows(&report, group)
+                    .iter()
+                    .map(|(_, w)| w.percent)
+                    .fold(0.0, f64::max)
+            })
+            .unwrap_or(0.0);
+        self.say(&format!(
+            "{}switched from {} to {} ({}% used) because of the usage limit.",
+            self.prefix(),
+            from.email,
+            to.email,
+            room.round() as i64
+        ));
+        true
     }
 
     fn note(&mut self, text: Option<String>, reason: &str, now: f64) {

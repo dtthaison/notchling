@@ -12,8 +12,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling providers [--json]` | none | none | 0 1 2 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
 | `notchling page <link|id|words> [--json] [--socket <path>]` | `pages.find` (agent) | none | 0 1 2 3 4 |
-| `notchling delegate <codex|agy> [--model --effort --folder --out --write --session --timeout --json] -- <prompt>` | `delegate.begin` (agent, acts), `delegate.end` (agent, acts) | none | 0 1 2 3 4 124 |
-| `notchling delegate-models [codex|agy] [--for <role>] [--json]` | none | none | 0 1 2 |
+| `notchling delegate <codex|agy> [--model --effort --folder --out --write --session --timeout --json] -- <prompt>` | `delegate.begin` (agent, acts), `delegate.end` (agent, acts), `delegate.quota` (agent, acts) | none | 0 1 2 3 4 124 |
+| `notchling delegate-models [codex|agy] [--for <role>] [--json]` | `delegate.quota_status` (agent) | none | 0 1 2 3 4 |
 | `notchling models [check|update] [--json] [--no-skills] [--force]` | `models.check` (agent), `models.update` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling cost report [--days N] [--plan api|subscription|auto] [--json]` | `cost.report` (agent) | none | 0 1 2 3 4 |
 | `notchling cost setup [--apply] [--consent a,b] [--json]` | `cost.setup.plan` (agent), `cost.setup.apply` (app, acts) | none | 0 1 2 3 4 |

@@ -14,6 +14,7 @@ pub mod options;
 pub mod outcome;
 pub mod progress;
 pub mod quota;
+pub mod quota_switch;
 pub mod real;
 pub mod record;
 pub mod role_models;

@@ -1,0 +1,142 @@
+use crate::delegate::options::Tool;
+use crate::delegate::quota_switch::{AccountQuota, ModelQuota, Progress, Report};
+use crate::store;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+pub const CODEX_DOC: &str = "daemon/delegate-quota-codex";
+pub const AGY_DOC: &str = "daemon/delegate-quota-agy";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: u64,
+    pub account: String,
+    pub requested_model: Option<String>,
+    pub quota: ModelQuota,
+    pub progress: Progress,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct State {
+    last_id: u64,
+    entries: Vec<Entry>,
+}
+
+#[derive(Default)]
+pub struct DelegateQuota {
+    state: Mutex<State>,
+    file: Option<(PathBuf, &'static str)>,
+}
+
+impl DelegateQuota {
+    pub fn open(dir: &Path, tool: Tool) -> Self {
+        let doc = match tool {
+            Tool::Codex => CODEX_DOC,
+            Tool::Agy => AGY_DOC,
+        };
+        let state = store::doc(dir, doc)
+            .ok()
+            .flatten()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        Self {
+            state: Mutex::new(state),
+            file: Some((dir.to_owned(), doc)),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn save(&self, state: &State) {
+        if let Some((dir, doc)) = &self.file {
+            if let Ok(text) = serde_json::to_string(state) {
+                let _ = store::put_doc(dir, doc, &text);
+            }
+        }
+    }
+
+    pub fn record(&self, tool: Tool, report: Report, now: f64) -> Entry {
+        let quota = ModelQuota::new(tool, report.model.as_deref(), &report.hit, now);
+        let mut state = self.lock();
+        state.entries.retain(|entry| entry.quota.expires_at > now);
+        if let Some(entry) = state.entries.iter().find(|entry| {
+            entry.account == report.account
+                && entry.quota.model == quota.model
+                && entry.quota.out.pool == quota.out.pool
+        }) {
+            return entry.clone();
+        }
+        state.last_id += 1;
+        let entry = Entry {
+            id: state.last_id,
+            account: report.account,
+            requested_model: report.model,
+            quota,
+            progress: Progress::Pending,
+        };
+        state.entries.push(entry.clone());
+        self.save(&state);
+        entry
+    }
+
+    pub fn finish(&self, id: u64, progress: Progress) {
+        let mut state = self.lock();
+        if let Some(entry) = state.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.progress = progress;
+            self.save(&state);
+        }
+    }
+
+    pub fn status(&self, id: u64, now: f64) -> Progress {
+        self.lock()
+            .entries
+            .iter()
+            .find(|entry| entry.id == id && entry.quota.expires_at > now)
+            .map_or(Progress::Ignored, |entry| entry.progress.clone())
+    }
+
+    pub fn pending(&self, now: f64) -> Vec<Entry> {
+        self.lock()
+            .entries
+            .iter()
+            .filter(|entry| entry.quota.expires_at > now && entry.progress == Progress::Pending)
+            .cloned()
+            .collect()
+    }
+
+    pub fn snapshot(&self, account: String, now: f64) -> AccountQuota {
+        let hits = self
+            .lock()
+            .entries
+            .iter()
+            .filter(|entry| entry.account == account && entry.quota.expires_at > now)
+            .map(|entry| entry.quota.clone())
+            .collect();
+        AccountQuota { account, hits }
+    }
+
+    pub fn blocked(&self, tool: Tool, model: &str, now: f64) -> Vec<String> {
+        let mut tried: Vec<_> = self
+            .lock()
+            .entries
+            .iter()
+            .filter(|entry| entry.quota.applies(tool, model, now))
+            .map(|entry| entry.account.clone())
+            .collect();
+        tried.sort_unstable();
+        tried.dedup();
+        tried
+    }
+
+    pub fn pool_blocked(&self, account: &str, pool: &str, now: f64) -> bool {
+        self.lock().entries.iter().any(|entry| {
+            entry.account == account
+                && entry.quota.expires_at > now
+                && entry.quota.model.is_none()
+                && entry.quota.out.pool == pool
+        })
+    }
+}

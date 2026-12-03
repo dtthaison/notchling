@@ -376,6 +376,12 @@ impl ProviderSource for ProviderLimits {
         self.provider.usage_report(id).as_ref().map(report_of)
     }
 
+    fn quota_reached(&self, id: &str) -> bool {
+        self.provider
+            .standing(id)
+            .is_some_and(|s| s.reached.is_some())
+    }
+
     fn switch_to(&self, id: &str) -> Result<(), String> {
         self.accounts.check().map_err(|e| e.message)?;
         if let Some(switch) = &self.switch {

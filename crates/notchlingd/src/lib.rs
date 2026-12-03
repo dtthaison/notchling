@@ -223,6 +223,10 @@ mod daemon_wiring_search;
 mod daemon_wiring_setup;
 pub mod daemon_wiring_updates;
 pub mod delegate_cli;
+mod delegate_quota_cli;
+mod delegate_quota_ops;
+#[cfg(test)]
+mod delegate_quota_ops_tests;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
