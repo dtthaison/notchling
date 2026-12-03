@@ -29,7 +29,7 @@ pub use trust::plan_trust_folder;
 pub use wake::{Nudge, WakeResumer};
 
 #[cfg(test)]
-mod kept_issue_100_tests;
+mod kept_tests;
 #[cfg(test)]
 mod launcher_secret_tests;
 #[cfg(test)]

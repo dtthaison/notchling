@@ -533,7 +533,7 @@ mod control_first_message_tests;
 #[cfg(test)]
 mod control_ops_tests;
 #[cfg(test)]
-mod control_remove_kept_issue_100_tests;
+mod control_remove_kept_tests;
 #[cfg(test)]
 mod cost_guard_report_tests;
 #[cfg(test)]

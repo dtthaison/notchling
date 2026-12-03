@@ -883,7 +883,7 @@ fn resume_refuses_running_headless_remote_and_other_tools_before_any_card() {
 }
 
 #[test]
-fn an_allowed_remove_that_claude_keeps_stores_why_on_the_card_issue_100() {
+fn an_allowed_remove_that_claude_keeps_stores_why_on_the_card() {
     let r = rig("kept-card");
     let kept = notchling_engine::control::Kept {
         job: "other".into(),
