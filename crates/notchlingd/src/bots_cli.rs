@@ -3,7 +3,8 @@ use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>]\n       notchling bot pr ready <number> [--project <p>]\n       notchling bot probe publish --issue <n> [--project <p>] [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--project <project>] [--merged] [--since <date>]\n       notchling bot replay <set> [--item <id>]\n       notchling bot replays [<id>]\n       mark, grant, shortcut and replay take [--wait] [--dry-run]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
+pub const USAGE: &str = "Usage: notchling bot list [--project <project>]\n       notchling bot show <bot> --project <project>\n       notchling bot triggers <bot> --project <project>\n       notchling bot runs [<bot>] [--project <project>] [--limit <n>]\n       notchling bot reviews <project> [--limit <n>]\n       notchling bot templates\n       notchling bot stop --project <project> | all\n       notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron> [--tz <zone>]] [--purpose <text>]\n       notchling bot install <template> ...   (the same as propose: the user says yes on a card)\n       notchling bot trigger add <bot> --project <project> --recipe <name> (--cron <expr> [--tz <zone>] | --at <ms> | --event <name> | manual) [--share <n>]\n       notchling bot trigger remove <id>\n       notchling bot level active|review_only|watch|off --project <project> [--bot <bot>]\n       notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>]\n       notchling bot pr ready <number> [--project <p>]\n       notchling bot probe publish --issue <n> [--project <p>] [--live]\n       notchling bot checks <item>\n       notchling bot marks\n       notchling bot mark <node> <kind> on|off [--at-once <n>]\n       notchling bot where [--item <id>]\n       notchling bot probe checks --node <name>\n       notchling bot grant <bot> --project <p> [--publish <actions>] [--no-checks]\n       notchling bot shortcut --project <p> on|off\n       notchling bot cost [--project <project>] [--merged] [--since <date>]\n       notchling bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>]
+       notchling bot replay <set> [--item <id>]\n       notchling bot replays [<id>]\n       mark, grant, shortcut and replay take [--wait] [--dry-run]\n       propose takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run]; every command takes [--json]";
 
 pub const OWN: [&str; 10] = [
     "--project",
@@ -28,8 +29,11 @@ const OWN_MORE: &[&str] = &[
     "--publish",
     "--since",
     "--before",
+    "--title",
+    "--body-file",
+    "--repro",
 ];
-pub(crate) const FLAGS: &[&str] = &["--live", "--no-checks", "--merged"];
+pub(crate) const FLAGS: &[&str] = &["--live", "--no-checks", "--merged", "--small"];
 
 pub enum Plan {
     Call(&'static str, Value),
@@ -176,13 +180,6 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             }
             Ok(Plan::Call(ops::BOTS_PUBLISHES, args))
         }
-        ["pr", "ready", n] => {
-            let number = n.parse::<u64>().ok().filter(|n| *n > 0).ok_or_else(usage)?;
-            Ok(Plan::Call(
-                ops::BOTS_PR_READY,
-                with(json!({"number": number}), scanned, "project", "project"),
-            ))
-        }
         ["probe", "publish"] => {
             let issue = number(scanned, "issue")?
                 .filter(|n| *n > 0)
@@ -231,6 +228,7 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             }
             Ok(build_card(scanned, ops::BOTS_REPLAY, args))
         }
+        ["issue", "open"] => crate::bots_cli_issue::open(scanned),
         ["replays", id] => Ok(Plan::Call(ops::BOTS_REPLAYS, json!({"id": id}))),
         ["replays"] => Ok(Plan::Call(ops::BOTS_REPLAYS, json!({}))),
         _ => Err(usage()),

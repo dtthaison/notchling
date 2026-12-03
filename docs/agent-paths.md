@@ -113,6 +113,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling work cost <id> [--json] [--socket <path>]` | `work.cost` (agent) | none | 0 1 2 3 4 |
 | `notchling bot cost [--project <project>] [--merged] [--since <date>] [--json] [--socket <path>]` | `bots.cost` (agent) | none | 0 1 2 3 4 |
 | `notchling bot replay <set> [--item <id>] [--wait] [--dry-run] [--json] [--socket <path>]` | `bots.replay` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>] [--json] [--socket <path>]` | `bots.issue.open` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot replays [<id>] [--json] [--socket <path>]` | `bots.replays` (agent) | none | 0 1 2 3 4 |
 | `notchling work list|mine [--project <project>] [--state <state>] [--parent <id>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `work.list` (agent) | none | 0 1 2 3 4 |
 | `notchling work show <id> [--after <n>] [--limit <n>] [--json] [--socket <path>]` | `work.get` (agent) | none | 0 1 2 3 4 |

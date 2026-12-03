@@ -242,6 +242,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     )),
     row(
+        "bot issue open",
+        "notchling bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>] [--json] [--socket <path>]",
+        "Open an issue through the project's GitHub App. With the project's issue policy on Small Ones on Their Own, a small issue with a reproduction is queued for the Builder at once; any other issue waits for the user on an Inbox card. Off refuses. Five a day for each project, and a title already used is refused.",
+        &[with_switch(acts("bots.issue.open"), "bots")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
         "bot replays",
         "notchling bot replays [<id>] [--json] [--socket <path>]",
         "List replays, or show one with its result for each issue.",

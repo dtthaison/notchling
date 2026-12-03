@@ -1,4 +1,4 @@
-use super::outbox::{hidden_by_bubbles, unbubbled_entries, OutboxFeed, Status};
+use super::outbox::{hidden_by_bubbles, hidden_queued, unbubbled_entries, OutboxFeed, Status};
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::transcript::model::{ChatItem, Conversation, ItemKind};
 use notchling_local_api::Event;
@@ -277,4 +277,32 @@ fn an_expired_sent_bubble_does_not_eat_the_turn_of_a_newer_equal_row() {
     let late = SENT_MS + super::outgoing::GRACE_MS;
     let bubbles = feed.bubbles_for_in_at(&agent(), &turn, late);
     assert!(bubbles.is_empty(), "{bubbles:?}");
+}
+
+#[test]
+fn a_queued_shell_command_shows_once_though_claude_code_drops_the_bang() {
+    let feed = feed_with("in_queue", "! /opt/x --y");
+    let conversation = queued(&["/opt/x --y"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &conversation);
+    assert_eq!(bubbles.len(), 1);
+    assert!(matches!(bubbles[0].status, Status::QueuedInSession(_)));
+    assert_eq!(hidden_by_bubbles(&conversation.queued, &bubbles), vec![0]);
+    let rows = feed.rows(SESSION);
+    assert_eq!(hidden_queued(&conversation.queued, rows), Some(0));
+}
+
+#[test]
+fn a_sent_shell_command_swallows_its_entry_without_the_bang() {
+    let feed = sent_feed("!/opt/x  --y");
+    let conversation = queued(&["/opt/x --y"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &conversation);
+    assert_eq!(hidden_by_bubbles(&conversation.queued, &bubbles), vec![0]);
+}
+
+#[test]
+fn a_plain_row_does_not_take_an_entry_that_adds_a_bang_or_drops_words() {
+    let feed = feed_with("in_queue", "/opt/x --y");
+    let conversation = queued(&["! /opt/x --y", "/opt/x"]);
+    let bubbles = feed.bubbles_for_in(&agent(), &conversation);
+    assert!(hidden_by_bubbles(&conversation.queued, &bubbles).is_empty());
 }

@@ -121,6 +121,7 @@ const ACTS: [&str; 59] = [
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,
+    ops::BOTS_ISSUE_OPEN,
     ops::MACHINES_REQUEST,
     ops::INSTALL_REQUEST,
     ops::COST_REQUEST,

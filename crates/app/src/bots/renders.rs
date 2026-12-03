@@ -51,7 +51,8 @@ pub fn shown(name: &str) -> Option<Shown> {
 
 fn bot(project: &str, bot: &str, level: &str, paused: bool) -> Value {
     json!({"bot": bot, "project": project, "organization": "personal",
-           "level": level, "follow": "pin", "paused": paused, "hasRepository": project != "notchling"})
+           "level": level, "follow": "pin", "paused": paused, "hasRepository": project != "notchling",
+           "issuePolicy": if project == "notchling" { "small" } else { "ask" }})
 }
 
 fn run(ago_ms: i64, outcome: Option<&str>, machine: &str, tool: &str) -> Value {
