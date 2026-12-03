@@ -215,8 +215,10 @@ fn a_worker_request_reaches_the_home_and_lands_through_desired_body() {
     assert!(!w.is_on("acting"));
     assert_eq!(w.state(&id), "applying");
     w.on.lock().unwrap().insert("acting".into(), true);
-    wait_until("applied", || w.state(&id) == "applied");
-    assert_eq!(w.thens().last().map(String::as_str), Some("applied"));
+    wait_until("applied recorded", || {
+        w.thens().last().map(String::as_str) == Some("applied")
+    });
+    assert_eq!(w.state(&id), "applied");
     assert!(w.turns.lock().unwrap().is_empty());
 }
 
@@ -349,8 +351,10 @@ fn a_switch_that_lands_right_after_the_home_allow_is_applied_body() {
         .unwrap();
     assert!(done.answered);
     w.on.lock().unwrap().insert("bridge".into(), true);
-    wait_until("applied", || w.state(&id) == "applied");
-    assert_eq!(w.thens().last().map(String::as_str), Some("applied"));
+    wait_until("applied recorded", || {
+        w.thens().last().map(String::as_str) == Some("applied")
+    });
+    assert_eq!(w.state(&id), "applied");
     assert!(w.turns.lock().unwrap().is_empty());
 }
 
@@ -622,8 +626,10 @@ fn a_mac_allow_on_a_workers_card_turns_the_switch_on_and_applies_the_row_body() 
         .unwrap();
 
     eventually("the switch on on the Worker", || w.is_on("acting"));
-    eventually("the row applied", || w.state(&id) == "applied");
-    assert_eq!(w.thens().last().map(String::as_str), Some("applied"));
+    wait_until("applied recorded", || {
+        w.thens().last().map(String::as_str) == Some("applied")
+    });
+    assert_eq!(w.state(&id), "applied");
     assert!(
         w.turns.lock().unwrap().is_empty(),
         "the switch came through desired, not the Worker's own turn"
