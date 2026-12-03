@@ -180,6 +180,13 @@ pub fn plan(scanned: &Scanned) -> Result<Plan, String> {
             }
             Ok(Plan::Call(ops::BOTS_PUBLISHES, args))
         }
+        ["pr", "ready", n] => {
+            let number = n.parse::<u64>().ok().filter(|n| *n > 0).ok_or_else(usage)?;
+            Ok(Plan::Call(
+                ops::BOTS_PR_READY,
+                with(json!({"number": number}), scanned, "project", "project"),
+            ))
+        }
         ["probe", "publish"] => {
             let issue = number(scanned, "issue")?
                 .filter(|n| *n > 0)
