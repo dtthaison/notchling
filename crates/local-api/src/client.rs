@@ -265,14 +265,17 @@ impl Client {
 
     fn read_until(&mut self, deadline: Instant) -> Result<Incoming, ClientError> {
         loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(ClientError::Timeout);
+            }
+            self.stream
+                .set_read_timeout(Some(remaining.min(Duration::from_millis(100))))
+                .map_err(ClientError::Io)?;
             match self.reader.next_line() {
                 Ok(Some(line)) => return Incoming::parse(&line).map_err(ClientError::Protocol),
                 Ok(None) => return Err(ClientError::Closed),
-                Err(e) if e.is_timeout() => {
-                    if Instant::now() >= deadline {
-                        return Err(ClientError::Timeout);
-                    }
-                }
+                Err(e) if e.is_timeout() => continue,
                 Err(e) => return Err(e.into()),
             }
         }

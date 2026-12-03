@@ -6,6 +6,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
+#[path = "command_quota_tests.rs"]
+mod quota_switch;
+
 const STARTED: &str = r#"{"type":"thread.started","thread_id":"019e-s1"}"#;
 const MESSAGE: &str =
     r#"{"type":"item.completed","item":{"type":"agent_message","text":"Looks fine."}}"#;

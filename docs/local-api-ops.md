@@ -1187,9 +1187,22 @@ that reads or writes a login sits behind the traits in
   the daemon's own memory and its own `daemon/limits` document in `<data>/notchling.db` (the modes and the switch
   point, under the Swift keys), never a login.
 - `limits.set_mode` takes a `provider` and a `mode` (`off`, `notify`, `notifyAndSwitch`) or a
-  `switch_at` (80 to 99, refused outside it) or both. Antigravity refuses `notifyAndSwitch`.
+  `switch_at` (80 to 99, refused outside it) or both. Codex and Antigravity support all three modes.
 - Every message the watchers say goes out as `limits.notice {"at", "text"}` on the `limits`
   topic (app tier), for the app to show.
+
+## Delegate quota
+
+| Op | Tier | Args | Reply |
+| --- | --- | --- | --- |
+| `delegate.quota` | agent, acts | `{tool, scope?, account, model?, hit: {label, resetsIn?}}` | `{id?, progress}` |
+| `delegate.quota_status` | agent, read | `{tool, scope?, id?}` | With `id`, the progress object. Without it, `{account, hits: [{model, expiresAt, out: {pool, what, resets_at}}]}` for the current login, or `null`. |
+
+`tool` is `codex` or `agy`. Codex clients send the SHA-256 of the resolved Codex home as `scope` so a job using a different login folder cannot affect this daemon's accounts. The `account` is the opaque reference read before the job starts. The report contains the parsed label and optional reset delay in seconds. Progress is `{state: "pending" | "ignored"}`, `{state: "switched", account}` or `{state: "noRoom", tried: [account, ...]}`. Accounts are identified by opaque references in every agent reply.
+
+The accounts switch and the provider's limit mode govern reports. Off ignores reports. Notify records the hit and raises a limit notice. Notify and Switch keeps the report pending while the tool is busy and uses the next watcher tick to try again. The watcher selects an eligible account using fresh usage data for the affected pool. Individual Antigravity hits block that model on the account. Shared quota and Codex credits block the corresponding pool. Hits are kept through the reported reset, or for five hours when the tool gives no reset.
+
+Delegate retries once after a switch within the original job timeout. JSON results may include `retriedOn` or `triedAccounts`. The role picker uses the active account's recorded hits alongside the provider's usage snapshot.
 
 ## `organizations_ops.rs`
 
