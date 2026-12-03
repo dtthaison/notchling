@@ -50,6 +50,8 @@ fn asks_is_a_node_table() {
 fn every_doc_constant_has_a_class() {
     for name in [
         LIMITS_DOC,
+        crate::limits::delegate_quota::CODEX_DOC,
+        crate::limits::delegate_quota::AGY_DOC,
         CACHE_DOC,
         CODEX_DOC,
         ANTIGRAVITY_DOC,

@@ -65,6 +65,9 @@ pub trait ProviderSource: Send + Sync {
     fn accounts(&self) -> Vec<ProviderAccountInfo>;
     fn active_id(&self) -> Option<String>;
     fn usage_report(&self, id: &str) -> Option<UsageReport>;
+    fn quota_reached(&self, _id: &str) -> bool {
+        false
+    }
     fn switch_to(&self, id: &str) -> Result<(), String>;
 }
 

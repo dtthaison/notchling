@@ -35,7 +35,8 @@ fn rig(tag: &str) -> (Root, Wired, Ops) {
     (Root(root), wired, ops)
 }
 
-const READS_BY_AGENTS: [&str; 32] = [
+const READS_BY_AGENTS: [&str; 33] = [
+    ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -70,7 +71,8 @@ const READS_BY_AGENTS: [&str; 32] = [
     ops::OUTPUTS_GET,
 ];
 
-const OWN_QUIET: [&str; 39] = [
+const OWN_QUIET: [&str; 40] = [
+    ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -112,7 +114,7 @@ const OWN_QUIET: [&str; 39] = [
     ops::OUTPUTS_GET,
 ];
 
-const NEVER_QUIET: [&str; 218] = [
+const NEVER_QUIET: [&str; 219] = [
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,
@@ -145,6 +147,7 @@ const NEVER_QUIET: [&str; 218] = [
     ops::JOBS_STOP,
     ops::DELEGATE_BEGIN,
     ops::DELEGATE_END,
+    ops::DELEGATE_QUOTA,
     ops::ORGANIZATIONS_CREATE,
     ops::ORGANIZATIONS_RENAME,
     ops::ORGANIZATIONS_COLOR_SET,

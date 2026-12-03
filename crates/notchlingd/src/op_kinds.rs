@@ -284,6 +284,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::JOBS_STOP, Home::Kind("agent.consent")),
     (ops::DELEGATE_BEGIN, Home::Called),
     (ops::DELEGATE_END, Home::Called),
+    (ops::DELEGATE_QUOTA, Home::Called),
+    (ops::DELEGATE_QUOTA_STATUS, Home::Quiet),
     (ops::ORGANIZATIONS_LIST, Home::Quiet),
     (ops::ORGANIZATIONS_CREATE, Home::Called),
     (ops::ORGANIZATIONS_RENAME, Home::Called),

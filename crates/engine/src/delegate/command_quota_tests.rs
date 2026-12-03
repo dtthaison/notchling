@@ -1,0 +1,468 @@
+use super::{delegate, rig, AcpFake, FakeRun, Ran, Rig, MESSAGE};
+use crate::delegate::options::Tool;
+use crate::delegate::quota::{self, Detected, Source};
+use crate::delegate::quota_switch::{AccountQuota, Progress, QuotaSwitch, Report};
+use crate::limits::delegate_quota::DelegateQuota;
+use crate::limits::mode::{LimitConfig, LimitMode};
+use crate::limits::report::{Bar, BarKind, Group, UsageReport};
+use crate::limits::sources::{ProviderAccountInfo, ProviderSource};
+use crate::limits::{ProviderLimitWatcher, Setup};
+use crate::tools::acp::fake::{FakeHandle, Responder};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+const NOW: u64 = 1_800_000_000;
+const LINE: &str = "⚠ Individual quota reached. Please upgrade your subscription… Resets in 4h41m";
+const MODEL: &str = "gemini-4-carbon";
+const RESET_DELAY: u64 = 4 * 3600 + 41 * 60;
+const WAIT: Duration = Duration::from_secs(5);
+
+struct Accounts {
+    tool: Tool,
+    now: Arc<AtomicU64>,
+    active: Mutex<String>,
+    switches: Mutex<Vec<String>>,
+    rows: Vec<(&'static str, f64)>,
+}
+
+impl ProviderSource for Accounts {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<ProviderAccountInfo> {
+        self.rows
+            .iter()
+            .map(|(id, _)| ProviderAccountInfo {
+                id: (*id).into(),
+                email: format!("{id}@example.invalid"),
+                needs_login: false,
+                switchable: true,
+            })
+            .collect()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        Some(self.active.lock().unwrap().clone())
+    }
+
+    fn usage_report(&self, id: &str) -> Option<UsageReport> {
+        let percent = self.rows.iter().find(|(name, _)| *name == id)?.1;
+        Some(UsageReport {
+            fetched: self.now.load(Ordering::SeqCst) as f64,
+            groups: vec![Group {
+                name: quota::pool_name(self.tool, MODEL).map(str::to_owned),
+                bars: vec![Bar {
+                    label: "5h".into(),
+                    kind: BarKind::Session,
+                    percent,
+                    resets_at: None,
+                }],
+            }],
+        })
+    }
+
+    fn switch_to(&self, id: &str) -> Result<(), String> {
+        *self.active.lock().unwrap() = id.into();
+        self.switches.lock().unwrap().push(id.into());
+        Ok(())
+    }
+}
+
+struct Flow {
+    tool: Tool,
+    accounts: Arc<Accounts>,
+    quota: Arc<DelegateQuota>,
+    watcher: Mutex<ProviderLimitWatcher>,
+    said: Arc<Mutex<Vec<String>>>,
+    tick: (Mutex<()>, Condvar),
+    reported: Mutex<Option<mpsc::Sender<Progress>>>,
+}
+
+impl Flow {
+    fn new(
+        tool: Tool,
+        mode: LimitMode,
+        rows: Vec<(&'static str, f64)>,
+        rig: &mut Rig,
+    ) -> Arc<Self> {
+        let dir = rig.root.join("quota");
+        rig.deps.quota = Some(Source {
+            dir: dir.clone(),
+            clock: || NOW as f64,
+        });
+        let quota = Arc::new(DelegateQuota::default());
+        let accounts = Arc::new(Accounts {
+            tool,
+            now: Arc::new(AtomicU64::new(NOW)),
+            active: Mutex::new("first".into()),
+            switches: Mutex::new(Vec::new()),
+            rows,
+        });
+        let setup = if tool == Tool::Codex {
+            Setup::codex()
+        } else {
+            Setup::antigravity()
+        };
+        let config = Arc::new(LimitConfig::in_memory());
+        config.set_mode(&setup.provider, mode).unwrap();
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let notices = said.clone();
+        let watcher = ProviderLimitWatcher::new(
+            accounts.clone(),
+            setup,
+            config,
+            Box::new(|| 95),
+            Box::new(|| true),
+            Arc::new(move |text| notices.lock().unwrap().push(text.into())),
+        )
+        .with_delegate_quota(tool, quota.clone(), Some(dir));
+        let flow = Arc::new(Self {
+            tool,
+            accounts,
+            quota,
+            watcher: Mutex::new(watcher),
+            said,
+            tick: (Mutex::new(()), Condvar::new()),
+            reported: Mutex::new(None),
+        });
+        rig.deps.quota_switch = Some(flow.clone());
+        flow
+    }
+
+    fn now(&self) -> f64 {
+        self.accounts.now.load(Ordering::SeqCst) as f64
+    }
+
+    fn check(&self) {
+        let _tick = self.tick.0.lock().unwrap();
+        self.watcher.lock().unwrap().check(self.now());
+        self.tick.1.notify_all();
+    }
+
+    fn record(&self, account: &str, hit: Detected) -> u64 {
+        self.quota
+            .record(
+                self.tool,
+                Report {
+                    account: account.to_owned(),
+                    model: Some(MODEL.into()),
+                    hit,
+                },
+                self.now(),
+            )
+            .id
+    }
+}
+
+impl QuotaSwitch for Flow {
+    fn current(&self, tool: Tool, _: Instant) -> Option<AccountQuota> {
+        (tool == self.tool).then(|| {
+            self.quota
+                .snapshot(self.accounts.active_id().unwrap(), self.now())
+        })
+    }
+
+    fn report(
+        &self,
+        tool: Tool,
+        report: Report,
+        deadline: Instant,
+        stop: &AtomicBool,
+        wait: bool,
+    ) -> Progress {
+        let id = self.quota.record(tool, report, self.now()).id;
+        self.check();
+        let progress = || self.quota.status(id, self.now());
+        if let Some(sender) = self.reported.lock().unwrap().take() {
+            sender.send(progress()).unwrap();
+        }
+        if wait {
+            let guard = self.tick.0.lock().unwrap();
+            let _ = self
+                .tick
+                .1
+                .wait_timeout_while(
+                    guard,
+                    deadline.saturating_duration_since(Instant::now()).min(WAIT),
+                    |_| progress() == Progress::Pending && !stop.load(Ordering::SeqCst),
+                )
+                .unwrap();
+        }
+        progress()
+    }
+}
+
+fn agy_responder(reply_text: impl Fn() -> String + Send + Sync + 'static) -> Responder {
+    Arc::new(move |message: &Value, handle: &FakeHandle| {
+        let id = &message["id"];
+        let reply =
+            |result: Value| handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        match message["method"].as_str() {
+            Some("initialize" | "session/set_config_option") => reply(json!({})),
+            Some("session/new") => reply(json!({"sessionId": "fake", "configOptions": [
+                {"id": "model", "name": "Model", "type": "select", "currentValue": MODEL,
+                 "options": [{"value": MODEL, "name": "Carbon"}]}
+            ]})),
+            Some("session/prompt") => {
+                handle.push(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {
+                    "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": reply_text()}}
+                }}));
+                reply(json!({"stopReason": "end_turn"}));
+            }
+            _ => {}
+        }
+    })
+}
+
+fn agy(rig: &Rig) -> Ran {
+    delegate(
+        rig,
+        &[
+            "agy",
+            "--model",
+            MODEL,
+            "--timeout",
+            "8",
+            "--json",
+            "--",
+            "review",
+        ],
+        None,
+    )
+}
+
+fn agy_rig() -> Rig {
+    let calls = AtomicU64::new(0);
+    let responder = agy_responder(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            LINE.into()
+        } else {
+            "Looks fine.".into()
+        }
+    });
+    rig(AcpFake::with_responder(responder))
+}
+
+#[test]
+fn agy_switches_and_retries_once() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut rig,
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["retriedOn"], "second");
+    assert_eq!(out["reply"], "Looks fine.");
+    assert_eq!(rig.agy.spawned().len(), 2);
+    flow.check();
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+}
+
+#[test]
+fn notify_reports_the_hit_without_switching_or_retrying() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut rig,
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 1);
+    assert!(
+        ran.out
+            .contains("individual quota used up, resets in 4h 41m"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(rig.agy.spawned().len(), 1);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
+    flow.check();
+    assert_eq!(flow.said.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn busy_waits_for_the_other_job_and_switches_on_the_next_tick() {
+    let mut hitting = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut hitting,
+    );
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release = Mutex::new(release_rx);
+    let other_runner = agy_responder(move || {
+        started_tx.send(()).unwrap();
+        release.lock().unwrap().recv_timeout(WAIT).unwrap();
+        "Looks fine.".into()
+    });
+    let mut other = rig(AcpFake::with_responder(other_runner));
+    other.deps.quota = hitting.deps.quota.clone();
+    other.deps.quota_switch = Some(flow.clone());
+    let (reported_tx, reported_rx) = mpsc::channel();
+    *flow.reported.lock().unwrap() = Some(reported_tx);
+    std::thread::scope(|thread| {
+        let busy = thread.spawn(|| agy(&other));
+        started_rx.recv_timeout(WAIT).unwrap();
+        let job = thread.spawn(|| agy(&hitting));
+        assert_eq!(reported_rx.recv_timeout(WAIT).unwrap(), Progress::Pending);
+        assert!(flow.accounts.switches.lock().unwrap().is_empty());
+        release_tx.send(()).unwrap();
+        assert_eq!(busy.join().unwrap().code, 0);
+        flow.accounts.now.fetch_add(10, Ordering::SeqCst);
+        flow.check();
+        assert_eq!(job.join().unwrap().code, 0);
+    });
+    flow.check();
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert_eq!(hitting.agy.spawned().len(), 2);
+}
+
+#[test]
+fn an_individual_hit_excludes_the_account_for_only_that_model_until_reset() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 3.0), ("second", 12.0), ("third", 8.0)],
+        &mut rig,
+    );
+    let hit = quota::detect(LINE).unwrap();
+    let first = flow.record("first", hit.clone());
+    flow.check();
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["third"]);
+    let prior = flow.quota.snapshot("first".into(), flow.now());
+    assert!(prior.blocked(Tool::Agy, MODEL, flow.now()).is_some());
+    assert!(prior
+        .blocked(Tool::Agy, "gemini-4-hydrogen", flow.now())
+        .is_none());
+    assert_eq!(flow.record("first", hit.clone()), first);
+    flow.record("third", hit.clone());
+    flow.check();
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["third", "second"]);
+    flow.accounts.now.fetch_add(RESET_DELAY, Ordering::SeqCst);
+    flow.record("second", hit);
+    flow.check();
+    assert_eq!(
+        *flow.accounts.switches.lock().unwrap(),
+        ["third", "second", "first"]
+    );
+}
+
+#[test]
+fn codex_credits_failure_switches_and_retries() {
+    let mut rig = rig(AcpFake::new());
+    let flow = Flow::new(
+        Tool::Codex,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 8.0)],
+        &mut rig,
+    );
+    rig.codex
+        .push(FakeRun::ok(&[]).stderr("Out of credits").exiting(1));
+    rig.codex.push(FakeRun::ok(&[MESSAGE]));
+    let ran = delegate(&rig, &["codex", "--", "review"], None);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    assert!(ran.out.contains("Retried once on account second"));
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+    assert_eq!(rig.codex.specs().len(), 2);
+}
+
+#[test]
+fn no_room_reports_the_accounts_already_tried() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 10.0)],
+        &mut rig,
+    );
+    flow.record("second", quota::detect(LINE).unwrap());
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    let mut tried = vec!["first", "second"];
+    tried.sort();
+    assert_eq!(out["triedAccounts"], json!(tried));
+    assert!(out["error"]
+        .as_str()
+        .unwrap()
+        .contains("individual quota used up"));
+    assert_eq!(rig.agy.spawned().len(), 1);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_pending_switch_uses_only_the_time_remaining_in_the_job() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut rig,
+    );
+    let gate = crate::delegate::quota_switch::try_gate(
+        &rig.deps.quota.as_ref().unwrap().dir,
+        Tool::Agy,
+        false,
+    )
+    .unwrap();
+    let ran = delegate(
+        &rig,
+        &["agy", "--timeout", "0.5", "--json", "--", "review"],
+        None,
+    );
+    assert_eq!(ran.code, 124, "{}", ran.out);
+    assert_eq!(rig.agy.spawned().len(), 1);
+    assert!(flow.accounts.switches.lock().unwrap().is_empty());
+    drop(gate);
+    flow.check();
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+}
+
+#[test]
+fn delegate_models_uses_the_active_accounts_model_hits() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut rig,
+    );
+    rig.deps.capture = Arc::new(|_, _| {
+        Some("gemini-4-hydrogen-high\tHydrogen\ngemini-4-argon-high\tArgon\n".into())
+    });
+    flow.quota.record(
+        Tool::Agy,
+        Report {
+            account: "first".into(),
+            model: Some("gemini-4-hydrogen".into()),
+            hit: quota::detect(LINE).unwrap(),
+        },
+        flow.now(),
+    );
+    std::fs::write(
+        rig.deps.catalog_file.clone().unwrap(),
+        r#"{"antigravity":{"picks":[
+          {"model":"gemini-4-hydrogen","effort":"high","roles":["review"]},
+          {"model":"gemini-4-argon","effort":"high","roles":["review"]}]}}"#,
+    )
+    .unwrap();
+    let args = vec!["--for".into(), "review".into()];
+    let mut out = Vec::new();
+    let code = super::models_listing(&args, &rig.deps, &mut out);
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(code, 0, "{text}");
+    assert!(text.starts_with("agy --model gemini-4-argon"), "{text}");
+    assert!(
+        text.contains("gemini-4-hydrogen: individual quota used up"),
+        "{text}"
+    );
+}

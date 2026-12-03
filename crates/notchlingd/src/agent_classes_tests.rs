@@ -41,7 +41,8 @@ fn rig() -> (Root, Ops) {
     (Root(root), ops)
 }
 
-const READS: [&str; 72] = [
+const READS: [&str; 73] = [
+    ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -116,7 +117,7 @@ const READS: [&str; 72] = [
     ops::OUTPUTS_GET,
 ];
 
-const ACTS: [&str; 59] = [
+const ACTS: [&str; 60] = [
     ops::PROJECTS_SET,
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
@@ -134,6 +135,7 @@ const ACTS: [&str; 59] = [
     ops::JOBS_STOP,
     ops::DELEGATE_BEGIN,
     ops::DELEGATE_END,
+    ops::DELEGATE_QUOTA,
     ops::SETTINGS_SET,
     ops::MODELS_UPDATE,
     ops::CLUSTER_JOIN,
@@ -236,6 +238,7 @@ fn no_op_that_writes_runs_or_touches_the_vault_is_an_agent_read() {
         ops::JOBS_STOP,
         ops::DELEGATE_BEGIN,
         ops::DELEGATE_END,
+        ops::DELEGATE_QUOTA,
         ops::SESSION_RELOAD,
         ops::SESSION_QUESTION,
         ops::ASK_OPEN,

@@ -219,6 +219,12 @@ fn an_ordinary_reply_is_never_a_quota_message() {
 }
 
 #[test]
+fn codex_credits_exhaustion_is_a_quota_hit() {
+    let hit = detect("Error: You are out of credits.").expect("Codex credits hit");
+    assert_eq!(out_of(Tool::Codex, None, &hit, NOW).what, "out of credits");
+}
+
+#[test]
 fn a_said_out_pool_is_marked_so_the_next_check_refuses_it() {
     let dir = crate::delegate::test_support::scratch("quota-mark");
     let source = Source {
