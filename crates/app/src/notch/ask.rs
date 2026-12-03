@@ -92,7 +92,7 @@ pub fn request_for(session: &str, q: &PendingQuestion, answers: &[Answer]) -> Re
                 }
             }
             Some(Answer::Text(text)) => return Request::ask_answer(id, AskAnswer::Text(text)),
-            None => {}
+            Some(Answer::OptionsWithText { .. }) | None => {}
         }
     }
     Request::answer_for(session, q, answers)

@@ -154,6 +154,7 @@ pub fn is_untrusted(message: &str) -> bool {
 pub enum Answer {
     Options(Vec<usize>),
     Text(String),
+    OptionsWithText { options: Vec<usize>, text: String },
 }
 
 impl Answer {
@@ -161,6 +162,9 @@ impl Answer {
         match self {
             Answer::Options(picked) => json!(picked),
             Answer::Text(text) => json!(text),
+            Answer::OptionsWithText { options, text } => {
+                json!({ "options": options, "text": text })
+            }
         }
     }
 }
