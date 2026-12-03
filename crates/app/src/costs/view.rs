@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::cache::Cache;
 use super::check::{CheckModel, Resolve};
 use super::picks::Options;
-use super::profile::{Profile, CUSTOM, TOOLS};
+use super::profile::{GuardLevel, Profile, CUSTOM, TOOLS};
 use super::spend::{Span, SpendModel};
 use super::wire;
 use crate::accounts::view_rows::{segmented_full, Handler};
@@ -166,7 +166,7 @@ impl CostsView {
         cx.notify();
     }
 
-    fn call(&mut self, request: Request, cx: &mut Context<Self>) {
+    fn call(&mut self, request: Request, reread: bool, cx: &mut Context<Self>) {
         let Some(actions) = self.actions.clone() else {
             return;
         };
@@ -178,7 +178,14 @@ impl CostsView {
         cx.spawn(async move |this, cx| {
             let reply = cx
                 .background_executor()
-                .spawn(async move { actions.read_full(&request).map_err(|f| f.message) })
+                .spawn(async move {
+                    let reply = actions.read_full(&request).map_err(|f| f.message)?;
+                    if reread {
+                        actions.read_full(&wire::profile()).map_err(|f| f.message)
+                    } else {
+                        Ok(reply)
+                    }
+                })
                 .await;
             this.update(cx, |view, cx| {
                 view.busy = false;
@@ -200,19 +207,19 @@ impl CostsView {
             return;
         }
         self.picker = None;
-        self.call(wire::preset(key), cx);
+        self.call(wire::preset(key), false, cx);
     }
 
     pub(super) fn set_pick(&mut self, role: &str, tool: usize, text: &str, cx: &mut Context<Self>) {
-        self.call(wire::pick(role, TOOLS[tool], text), cx);
+        self.call(wire::pick(role, TOOLS[tool], text), false, cx);
     }
 
     pub(super) fn clear_pick(&mut self, role: &str, tool: usize, cx: &mut Context<Self>) {
-        self.call(wire::clear_pick(role, TOOLS[tool]), cx);
+        self.call(wire::clear_pick(role, TOOLS[tool]), false, cx);
     }
 
     pub(super) fn set_habit(&mut self, key: &str, value: u64, cx: &mut Context<Self>) {
-        self.call(wire::habit(key, value), cx);
+        self.call(wire::habit(key, value), false, cx);
     }
 
     pub(super) fn open_picker(&mut self, role: &str, tool: usize, cx: &mut Context<Self>) {
@@ -361,6 +368,33 @@ impl CostsView {
             )
     }
 
+    fn guard_section(&self, profile: &Profile, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let options: Vec<_> = GuardLevel::ALL
+            .into_iter()
+            .map(|level| (level.key().to_owned(), level.title().to_owned()))
+            .collect();
+        let picked = profile.guard.map_or("", GuardLevel::key);
+        let pick: Handler<CostsView, String> = Rc::new(|this, key, cx| {
+            this.call(wire::guard(&key), true, cx);
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(label(
+                t::cost::report_guard_title(),
+                TypeRole::Section,
+                Ink::TextFaint,
+                a,
+            ))
+            .child(segmented_full("costs-guard", &options, picked, a, cx, pick))
+            .children(
+                profile
+                    .guard
+                    .map(|level| label(level.detail(), TypeRole::Meta, Ink::TextFaint, a)),
+            )
+    }
+
     fn tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         let options: Vec<(String, String)> = Tab::ALL
             .iter()
@@ -457,6 +491,7 @@ impl Render for CostsView {
         page = match self.tab {
             Tab::Roles => page
                 .child(self.preset_section(&profile, a, cx))
+                .child(self.guard_section(&profile, a, cx))
                 .child(self.table_section(&profile, a, cx))
                 .children(self.picker_section(&profile, a, cx))
                 .child(self.habits_section(&profile, a, cx))

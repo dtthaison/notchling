@@ -231,20 +231,41 @@ impl CostProfileOps {
             })
             .transpose()?;
         self.service.save_profile(&profile).map_err(failed)?;
-        self.set_guard(level)?;
-        self.guard_changed(keep_guard(args));
+        self.set_guard(level, keep_guard(args), None)?;
         Ok(self.get_for_app())
     }
 
-    fn set_guard(&self, level: Option<&str>) -> Result<(), ApiError> {
-        let Some(level) = level else {
-            return Ok(());
+    pub(crate) fn approve_guard_block(&self, before: &Value) -> Result<bool, ApiError> {
+        let _one = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        self.set_guard(Some(guard::BLOCK), false, Some(before))
+    }
+
+    fn set_guard(
+        &self,
+        level: Option<&str>,
+        keep: bool,
+        expect: Option<&Value>,
+    ) -> Result<bool, ApiError> {
+        let changed = if let Some(level) = level {
+            let mut store =
+                Settings::open(&self.service.settings_file()).map_err(|e| failed(e.to_string()))?;
+            let before = store.get(guard::KEY).unwrap_or(Value::Null);
+            if expect.is_some_and(|expect| *expect != before) {
+                return Err(ApiError::new(
+                    ErrorCode::Forbidden,
+                    "The Cost Guard changed meanwhile.",
+                )
+                .with_reason("stale"));
+            }
+            store
+                .set(guard::KEY, Value::from(level))
+                .map_err(|e| failed(e.to_string()))?;
+            before.as_str() != Some(level)
+        } else {
+            false
         };
-        let mut store =
-            Settings::open(&self.service.settings_file()).map_err(|e| failed(e.to_string()))?;
-        store
-            .set(guard::KEY, Value::from(level))
-            .map_err(|e| failed(e.to_string()))
+        self.guard_changed(keep);
+        Ok(changed)
     }
 
     fn get_for_app(&self) -> Value {

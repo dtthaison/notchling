@@ -1,4 +1,4 @@
-use notchling_engine::cost_profile::model::habit_range;
+use notchling_engine::cost_profile::{guard, model::habit_range};
 use notchling_locale as t;
 use serde_json::Value;
 
@@ -77,6 +77,41 @@ pub struct Segment {
     pub selected: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardLevel {
+    Off,
+    Log,
+    Block,
+}
+
+impl GuardLevel {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Log, Self::Block];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Off => guard::OFF,
+            Self::Log => guard::LOG,
+            Self::Block => guard::BLOCK,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Off => t::cost::report_guard_off(),
+            Self::Log => t::cost::report_guard_log(),
+            Self::Block => t::cost::report_guard_block(),
+        }
+    }
+
+    pub fn detail(self) -> &'static str {
+        match self {
+            Self::Off => t::cost::report_guard_off_detail(),
+            Self::Log => t::cost::report_guard_log_detail(),
+            Self::Block => t::cost::report_guard_block_detail(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     pub preset: String,
@@ -84,6 +119,7 @@ pub struct Profile {
     pub tools: [bool; 3],
     pub rows: Vec<Row>,
     pub habits: Vec<(String, u64)>,
+    pub guard: Option<GuardLevel>,
     pub imports: Vec<Imported>,
 }
 
@@ -236,12 +272,19 @@ impl Profile {
             .iter()
             .filter_map(|k| Some(((*k).to_owned(), numbers?.get(*k)?.as_u64()?)))
             .collect();
+        let level = p
+            .get("guard")
+            .and_then(|g| g.get("level"))
+            .and_then(Value::as_str);
         Some(Profile {
             preset: p.get("preset")?.as_str()?.to_owned(),
             custom: p.get("custom").and_then(Value::as_bool).unwrap_or(false),
             tools,
             rows,
             habits,
+            guard: GuardLevel::ALL
+                .into_iter()
+                .find(|choice| Some(choice.key()) == level),
             imports: imports_of(p),
         })
     }
