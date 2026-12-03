@@ -9,6 +9,7 @@ pub mod dedupe;
 pub mod diff_scan;
 pub mod grants;
 pub mod issue_form;
+pub mod issue_policy;
 pub mod items;
 pub mod leases;
 pub mod links;

@@ -1,4 +1,5 @@
 use crate::bots_ops::{bad, need, store_error, text_of, BotsOps};
+use notchling_engine::bots::issue_policy::Policy;
 use notchling_engine::bots::review_state::ProjectRepo;
 use notchling_engine::bots::templates::{self, GRANT_TTL_MS};
 use notchling_engine::bots::{
@@ -14,7 +15,7 @@ const STOP_USAGE: &str = "bots.stop takes {\"project\": text} or {\"all\": true}
 const INSTALL_USAGE: &str = "bots.install takes {\"template\": text, \"project\": text, \"only\": [text]?, \"schedule\": {\"expr\": text, \"tz\": text?}?}";
 const TRIGGER_USAGE: &str = "bots.trigger.add takes {\"bot\": text, \"project\": text, \"recipe\": text, \"kind\": \"cron\"|\"at\"|\"event\"|\"manual\", \"expr\": text?, \"tz\": text?, \"at\": ms?, \"event\": text?, \"share\": number?, \"hours\": {\"start\": 0-24, \"end\": 0-24}?}";
 const LEVEL_USAGE: &str = "bots.level.set takes {\"project\": text, \"level\": \"active\"|\"review_only\"|\"watch\"|\"off\", \"bot\": text?}";
-const SET_USAGE: &str = "projects.set takes {\"project\": text, \"priority\": \"high\"|\"normal\"|\"low\"?, \"level\": text?, \"paused\": bool?, \"repo\": \"owner/name\"?, \"root\": absolute path?}";
+const SET_USAGE: &str = "projects.set takes {\"project\": text, \"priority\": \"high\"|\"normal\"|\"low\"?, \"level\": text?, \"paused\": bool?, \"repo\": \"owner/name\"?, \"root\": absolute path?, \"issuePolicy\": \"ask\"|\"small\"|\"off\"? (the app only)}";
 pub const PRIORITIES: [&str; 3] = ["high", "normal", "low"];
 const PROJECT_MAX: usize = 400;
 
@@ -331,11 +332,17 @@ impl BotsOps {
         let paused = args.get("paused").and_then(Value::as_bool);
         let repo = text_of(args, "repo");
         let root = text_of(args, "root");
+        let issue_policy = match args.get("issuePolicy") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) => Some(Policy::parse(text).ok_or_else(|| bad(SET_USAGE))?),
+            Some(_) => return Err(bad(SET_USAGE)),
+        };
         if priority.is_none()
             && level.is_none()
             && paused.is_none()
             && repo.is_none()
             && root.is_none()
+            && issue_policy.is_none()
         {
             return Err(bad(SET_USAGE));
         }
@@ -375,8 +382,14 @@ impl BotsOps {
                 .set_paused(Some(&project), paused)
                 .map_err(store_error)?;
         }
+        if let Some(policy) = issue_policy {
+            self.store
+                .set_issue_policy(&project, policy)
+                .map_err(store_error)?;
+        }
         Ok(
             json!({"project": project, "priority": priority, "level": level.map(|l| l.as_str()), "paused": paused,
+            "issuePolicy": issue_policy.map(Policy::as_str),
             "repo": mapping.as_ref().map(|m| m.repo.clone()), "root": mapping.as_ref().map(|m| m.root.clone())}),
         )
     }

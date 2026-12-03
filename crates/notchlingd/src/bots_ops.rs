@@ -268,6 +268,10 @@ impl OpGroup for BotsOps {
             | ops::BOTS_PLACEMENT => self.checks_op(caller, op, args),
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
+            ops::PROJECTS_SET if args.get("issuePolicy").is_some() => {
+                ConsentOps::app_only(caller)?;
+                self.projects_set(caller, args)
+            }
             ops::PROJECTS_SET if args.get("planShortcut").is_some() => {
                 self.shortcut_set(caller, args)
             }

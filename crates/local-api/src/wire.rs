@@ -236,6 +236,7 @@ pub mod ops {
     pub const WORK_PROOF: &str = "work.proof";
     pub const WORK_COST: &str = "work.cost";
     pub const BOTS_COST: &str = "bots.cost";
+    pub const BOTS_ISSUE_OPEN: &str = "bots.issue.open";
     pub const BOTS_REPLAY: &str = "bots.replay";
     pub const BOTS_REPLAYS: &str = "bots.replays";
     pub const CLUSTER_JOB_FILES: &str = "cluster.job.files";

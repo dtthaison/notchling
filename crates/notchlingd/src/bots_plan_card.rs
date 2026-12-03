@@ -304,7 +304,19 @@ impl Handler for PlanApply {
                 .flatten()
                 .is_some()
         };
-        match check_filed(self.github.as_ref(), &repo, number, Some(sha), &filed) {
+        let by_policy = |n: u64| {
+            self.store
+                .issue_queued_by_policy(&repo.full(), n)
+                .unwrap_or(false)
+        };
+        match check_filed(
+            self.github.as_ref(),
+            &repo,
+            number,
+            Some(sha),
+            &filed,
+            &by_policy,
+        ) {
             Preflight::Ready(_) => Ok(()),
             Preflight::Refused(reason) => {
                 self.refuse(row, reason);
