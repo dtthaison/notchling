@@ -1478,7 +1478,23 @@
   },
   "pairingInvalid": "The pairing code isn't valid.",
   "@pairingInvalid": {
-    "description": "Shown in pairing with a Mac."
+    "description": "Shown when the pairing code is malformed."
+  },
+  "pairingInvalidFingerprint": "The certificate fingerprint must contain 64 hexadecimal characters.",
+  "@pairingInvalidFingerprint": {
+    "description": "Shown when a certificate fingerprint entered for pairing has the wrong length or contains non-hexadecimal characters."
+  },
+  "pairingInvalidHost": "The Mac address isn't valid.",
+  "@pairingInvalidHost": {
+    "description": "Shown when the Mac address entered for pairing is missing or malformed."
+  },
+  "pairingInvalidPort": "The port must be between 1 and 65535.",
+  "@pairingInvalidPort": {
+    "description": "Shown when the port entered for pairing is missing, is not a number, or is outside the allowed range."
+  },
+  "pairingInvalidQr": "The pairing QR content isn't valid.",
+  "@pairingInvalidQr": {
+    "description": "Shown when scanned or pasted QR content cannot be read as pairing information."
   },
   "pairingManual": "Enter manually",
   "@pairingManual": {

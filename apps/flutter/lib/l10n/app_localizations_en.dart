@@ -1082,6 +1082,19 @@ class AppL10nEn extends AppL10n {
   String get pairingInvalid => 'The pairing code isn\'t valid.';
 
   @override
+  String get pairingInvalidFingerprint =>
+      'The certificate fingerprint must contain 64 hexadecimal characters.';
+
+  @override
+  String get pairingInvalidHost => 'The Mac address isn\'t valid.';
+
+  @override
+  String get pairingInvalidPort => 'The port must be between 1 and 65535.';
+
+  @override
+  String get pairingInvalidQr => 'The pairing QR content isn\'t valid.';
+
+  @override
   String get pairingManual => 'Enter manually';
 
   @override

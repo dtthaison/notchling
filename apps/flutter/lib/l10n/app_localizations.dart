@@ -1911,11 +1911,35 @@ abstract class AppL10n {
   /// **'On the Mac, open Agent Console, choose Phone, then Pair a phone.'**
   String get pairingIntro;
 
-  /// Shown in pairing with a Mac.
+  /// Shown when the pairing code is malformed.
   ///
   /// In en, this message translates to:
   /// **'The pairing code isn\'t valid.'**
   String get pairingInvalid;
+
+  /// Shown when a certificate fingerprint entered for pairing has the wrong length or contains non-hexadecimal characters.
+  ///
+  /// In en, this message translates to:
+  /// **'The certificate fingerprint must contain 64 hexadecimal characters.'**
+  String get pairingInvalidFingerprint;
+
+  /// Shown when the Mac address entered for pairing is missing or malformed.
+  ///
+  /// In en, this message translates to:
+  /// **'The Mac address isn\'t valid.'**
+  String get pairingInvalidHost;
+
+  /// Shown when the port entered for pairing is missing, is not a number, or is outside the allowed range.
+  ///
+  /// In en, this message translates to:
+  /// **'The port must be between 1 and 65535.'**
+  String get pairingInvalidPort;
+
+  /// Shown when scanned or pasted QR content cannot be read as pairing information.
+  ///
+  /// In en, this message translates to:
+  /// **'The pairing QR content isn\'t valid.'**
+  String get pairingInvalidQr;
 
   /// Shown in pairing with a Mac.
   ///

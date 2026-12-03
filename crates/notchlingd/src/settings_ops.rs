@@ -3,9 +3,11 @@ use crate::cluster_failover_setting::{parse, FailoverSink, KEY as FAILOVER_KEY};
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::consent_wire::ask_message;
 use crate::contract::Failure;
+use crate::cost_profile_ops::CostProfileOps;
 use crate::late_emit::Events;
 use crate::op_group::OpGroup;
 use notchling_engine::consent::{Consent, SETTING};
+use notchling_engine::cost_profile::guard;
 use notchling_engine::limits::mode::PROVIDERS;
 use notchling_engine::limits::{LimitConfig, LimitMode};
 use notchling_engine::settings::{
@@ -19,7 +21,7 @@ use notchling_events::{scope, Device, Event, Ref};
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 pub const SETTINGS_OPS: [&str; 4] = [
@@ -29,6 +31,7 @@ pub const SETTINGS_OPS: [&str; 4] = [
     ops::SETTINGS_ASKED,
 ];
 pub const MAX_CALL_WAIT: u64 = 60;
+pub(crate) const GUARD_BLOCK_FACT: &str = "consent-guard-block";
 const LIMIT_SWITCH_AT: &str = "limitSwitchAt";
 const CUT_KEY: usize = 64;
 const SEARCH_KEYS: [&str; 5] = [
@@ -46,6 +49,7 @@ pub struct Writer {
     room: Arc<dyn Room>,
     events: Option<Events>,
     limits: Option<Arc<LimitConfig>>,
+    cost_profile: Weak<CostProfileOps>,
     failover: OnceLock<Arc<dyn FailoverSink>>,
     search: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     sessions: OnceLock<Arc<dyn Fn() + Send + Sync>>,
@@ -152,13 +156,17 @@ impl Writer {
                 poke();
             }
         }
-        let mut event = json!({"key": spec.name, "value": value, "by": by});
+        self.publish_change(spec.name, value, by, ask);
+        Ok(before.as_ref() != Some(value))
+    }
+
+    fn publish_change(&self, key: &str, value: &Value, by: &str, ask: Option<&str>) {
+        let mut event = json!({"key": key, "value": value, "by": by});
         if let Some(ask) = ask {
             event["ask"] = json!(ask);
         }
         self.room
             .publish(topics::SETTINGS, topics::SETTINGS_CHANGED, &event);
-        Ok(before.as_ref() != Some(value))
     }
 
     pub fn record(&self, said: &Said, commit: bool) -> bool {
@@ -223,7 +231,22 @@ impl Handler for Writer {
         if !self.record(&said, true) {
             return Err("the audit log can't be written".to_string());
         }
-        let changed = self.write(spec, &after, "agent", Some(&row.id))?;
+        let changed = if spec.name == guard::KEY {
+            if after.as_str() != Some(guard::BLOCK) {
+                return Err("An agent can only ask to turn on Block.".to_string());
+            }
+            let before = row.change.get("before").unwrap_or(&Value::Null);
+            let changed = self
+                .cost_profile
+                .upgrade()
+                .ok_or("The Cost Profile is unavailable.")?
+                .approve_guard_block(before)
+                .map_err(|e| e.message)?;
+            self.publish_change(spec.name, &after, "agent", Some(&row.id));
+            changed
+        } else {
+            self.write(spec, &after, "agent", Some(&row.id))?
+        };
         Ok(json!({"key": spec.name, "value": after, "changed": changed}))
     }
 
@@ -266,6 +289,7 @@ impl SettingsOps {
                 room,
                 events: None,
                 limits: None,
+                cost_profile: Weak::new(),
                 failover: OnceLock::new(),
                 search: OnceLock::new(),
                 sessions: OnceLock::new(),
@@ -285,6 +309,13 @@ impl SettingsOps {
     pub fn with_limits(mut self, limits: Arc<LimitConfig>) -> SettingsOps {
         if let Some(writer) = Arc::get_mut(&mut self.writer) {
             writer.limits = Some(limits);
+        }
+        self
+    }
+
+    pub(crate) fn with_cost_profile(mut self, cost_profile: &Arc<CostProfileOps>) -> SettingsOps {
+        if let Some(writer) = Arc::get_mut(&mut self.writer) {
+            writer.cost_profile = Arc::downgrade(cost_profile);
         }
         self
     }
@@ -406,7 +437,7 @@ impl SettingsOps {
             .get("key")
             .and_then(Value::as_str)
             .ok_or_else(|| bad(usage))?;
-        let raw = args.get("value").cloned().ok_or_else(|| bad(usage))?;
+        let raw = args.get("value").ok_or_else(|| bad(usage))?;
         let wait = args
             .get("wait")
             .and_then(Value::as_u64)
@@ -438,7 +469,7 @@ impl SettingsOps {
             }
         };
         if let Some(s) = switch(key) {
-            note(Some(SettingClass::Never), AgentSetResult::Refused, &raw);
+            note(Some(SettingClass::Never), AgentSetResult::Refused, raw);
             return refuse(
                 forbidden(format!(
                     "{} ({}) is a switch: only the user turns it on or off, in Notchling's Settings, under Daemon.",
@@ -450,14 +481,16 @@ impl SettingsOps {
             );
         }
         let Some(spec) = spec(key) else {
-            note(None, AgentSetResult::UnknownKey, &raw);
+            note(None, AgentSetResult::UnknownKey, raw);
             return refuse(
                 bad(unknown(key)).with_reason("unknown_key"),
                 json!({"key": key}),
             );
         };
-        if !spec.access.shown() {
-            note(class_of(spec), AgentSetResult::Refused, &raw);
+        let value = spec.read_value(raw.clone());
+        let guard_block = agent && spec.name == guard::KEY && value.as_str() == Some(guard::BLOCK);
+        if !spec.access.shown() && !guard_block {
+            note(class_of(spec), AgentSetResult::Refused, raw);
             return refuse(
                 forbidden(format!(
                     "{} ({}) can't be changed by an agent: {}. The user changes it in Notchling.",
@@ -470,7 +503,6 @@ impl SettingsOps {
                 json!({"key": key}),
             );
         }
-        let value = spec.read_value(raw);
         if let Err(why) = spec.check(&value) {
             note(class_of(spec), AgentSetResult::BadValue, &value);
             return refuse(
@@ -528,6 +560,11 @@ impl SettingsOps {
         let (reason, expires_in_ms, key) = options(args);
         let text = spec.allowed.is_empty()
             && matches!(spec.kind_name(), "string" | "list" | "object" | "json");
+        let mut facts = vec![json!({"line": "consent-setting-change",
+                                   "args": {"key": spec.name, "title": spec.shown_title()}})];
+        if spec.name == guard::KEY {
+            facts.push(json!({"line": GUARD_BLOCK_FACT}));
+        }
         Opening {
             parts: None,
             kind: SETTING,
@@ -535,8 +572,7 @@ impl SettingsOps {
             change: json!({"key": spec.name, "title": spec.shown_title(), "before": before,
                            "after": value, "text": text}),
             request: json!({"op": ops::SETTINGS_SET, "key": spec.name, "value": value}),
-            facts: json!([{"line": "consent-setting-change",
-                           "args": {"key": spec.name, "title": spec.shown_title()}}]),
+            facts: json!(facts),
             reason,
             expires_in_ms,
             key,

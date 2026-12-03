@@ -1,4 +1,5 @@
-use super::wire;
+use super::{profile::GuardLevel, wire};
+use notchling_local_api::ops;
 use serde_json::json;
 
 #[test]
@@ -21,6 +22,16 @@ fn a_habit_edit_sends_only_that_number() {
     let r = wire::habit("parallelCap", 7);
     assert_eq!(r.op, "cost.profile.set");
     assert_eq!(r.args, json!({"habits": {"parallelCap": 7}}));
+}
+
+#[test]
+fn each_guard_choice_sends_only_its_level() {
+    for level in GuardLevel::ALL {
+        let key = level.key();
+        let r = wire::guard(key);
+        assert_eq!(r.op, ops::COST_PROFILE_SET);
+        assert_eq!(r.args, json!({"guard": key}));
+    }
 }
 
 #[test]
