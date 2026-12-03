@@ -117,7 +117,7 @@ const READS: [&str; 73] = [
     ops::OUTPUTS_GET,
 ];
 
-const ACTS: [&str; 60] = [
+const ACTS: [&str; 61] = [
     ops::PROJECTS_SET,
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
@@ -162,6 +162,7 @@ const ACTS: [&str; 60] = [
     ops::SESSION_BROWSE,
     ops::SESSION_TUNE,
     ops::BOTS_STOP,
+    ops::BOTS_PR_READY,
     ops::BOTS_PROPOSE,
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,

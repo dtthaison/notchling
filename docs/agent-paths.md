@@ -100,6 +100,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json] | notchling bot trigger remove <id> [--json] [--socket <path>]` | `bots.trigger.add` (app, acts), `bots.trigger.update` (app, acts), `bots.trigger.remove` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]` | `bots.level.set` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot publishes [--item <id>] [--project <p>] [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `bots.publishes` (agent) | none | 0 1 2 3 4 |
+| `notchling bot pr ready <number> [--project <p>] [--json] [--socket <path>]` | `bots.pr.ready` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]` | `bots.publish.probe` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot checks <item> [--json] [--socket <path>]` | `bots.checks` (agent) | none | 0 1 2 3 4 |
 | `notchling bot marks [--json] [--socket <path>]` | `bots.marks` (agent) | none | 0 1 2 3 4 |

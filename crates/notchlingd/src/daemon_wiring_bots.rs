@@ -11,6 +11,8 @@ use crate::bots_digest::{InboxDigest, ReviewDigest};
 use crate::bots_issue::BotsIssue;
 use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
+use crate::bots_merge::{thread_spawn as merge_spawn, GhForge, MergeCards};
+use crate::bots_merge_ops::MergeOps;
 use crate::bots_ops::BotsOps;
 use crate::bots_plan::{PlanParts, PlanQueue, PlanRecipe};
 use crate::bots_plan_card::{PlanApply, RealPlanCards};
@@ -45,6 +47,7 @@ use notchling_engine::control::launcher::claude_path;
 use notchling_engine::control::RealLauncher;
 use notchling_engine::github::write::{AppClient, Https};
 use notchling_engine::github::{GhCli, GitHub};
+use notchling_engine::machines::process::ProcessRunner;
 use notchling_platform::paths::Os;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -315,7 +318,16 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         plan_cards,
     );
     let dispatcher = made.as_ref().map(|b| b.dispatcher().clone());
+    let merge_cards = MergeCards::new(
+        store.clone(),
+        wired.inbox.clone(),
+        Arc::new(GhForge::new(Arc::new(GhCli::gh()))),
+        Arc::new(ProcessRunner),
+        merge_spawn(),
+        Arc::new(crate::acting_ops::now_ms),
+    );
     if let Some(bots) = &made {
+        bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {
@@ -358,6 +370,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         group.bind_checks(checks);
     }
     let keep = OutputsOps::new(group.clone(), outputs);
+    let merge_ops = MergeOps::new(merge_cards, group.clone());
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     let cost = BotsCost::new(
         group.clone(),
@@ -386,7 +399,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         Some(publish) => ops.with_group(publish),
         None => ops,
     };
-    ops.with_group(group.clone())
+    ops.with_group(merge_ops)
+        .with_group(group.clone())
         .with_group(cost)
         .with_group(issues)
         .with_group(replay)

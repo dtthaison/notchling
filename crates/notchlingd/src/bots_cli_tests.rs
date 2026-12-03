@@ -257,6 +257,7 @@ fn the_command_parses_to_the_bot_command() {
 fn phase_three_bot_commands_route_to_the_reserved_ops() {
     for (words, op) in [
         (&["publishes", "--item", "w"][..], ops::BOTS_PUBLISHES),
+        (&["pr", "ready", "12", "--project", "p"], ops::BOTS_PR_READY),
         (
             &["probe", "publish", "--issue", "1", "--live"],
             ops::BOTS_PUBLISH_PROBE,

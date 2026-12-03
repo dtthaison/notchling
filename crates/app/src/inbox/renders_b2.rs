@@ -8,7 +8,7 @@ use super::view::InboxPanelView;
 use super::WIDTH;
 use crate::views::ViewSpec;
 
-pub const VIEWS: [ViewSpec; 9] = [
+pub const VIEWS: [ViewSpec; 10] = [
     ViewSpec {
         name: "inbox-triage",
         size: (WIDTH + 32.0, 900.0),
@@ -54,6 +54,11 @@ pub const VIEWS: [ViewSpec; 9] = [
         size: (WIDTH + 32.0, 576.0),
         about: "the Inbox with a row error under the card that failed (made-up data)",
     },
+    ViewSpec {
+        name: "inbox-merge-cards",
+        size: (WIDTH + 32.0, 640.0),
+        about: "the Inbox with Ready to merge cards: passing, running and failing checks, and Approve all (made-up data)",
+    },
 ];
 
 pub fn has(name: &str) -> bool {
@@ -63,6 +68,7 @@ pub fn has(name: &str) -> bool {
 pub fn shown(name: &str) -> Option<Section> {
     match name {
         "inbox-triage"
+        | "inbox-merge-cards"
         | "inbox-triage-change"
         | "inbox-triage-asked-again"
         | "inbox-triage-error"
@@ -233,7 +239,52 @@ fn others() -> Vec<Value> {
     ]
 }
 
+fn merge_card(number: u64, title: &str, detail: &str, minutes: i64, ready: bool) -> Value {
+    let mut actions = vec![];
+    if ready {
+        actions.push(json!({"id": "done", "label": "Approve and Merge", "primary": true}));
+    }
+    actions.push(json!({"id": "open", "label": "Open", "primary": false}));
+    json!({
+        "id": format!("pr-merge:acme/app#{number}:1"), "kind": "notice",
+        "title": format!("Ready to merge: #{number} {title}"), "detail": detail,
+        "source": {}, "created_ms": ago(minutes), "closed_ms": null, "expires_ms": null,
+        "actions": actions, "state": "open", "answer": null, "answered_by": null, "seen": true,
+        "open": {"url": format!("https://github.com/acme/app/pull/{number}"),
+                 "pr": {"repo": "acme/app", "number": number, "head": "abc", "checks": "passing"}}
+    })
+}
+
 pub fn model(name: &str) -> InboxModel {
+    if name == "inbox-merge-cards" {
+        let items = vec![
+            merge_card(
+                101,
+                "Show the build in the title bar",
+                "acme/app · Checks passing · 3 files changed",
+                4,
+                true,
+            ),
+            merge_card(
+                102,
+                "Stop retrying a refused push",
+                "acme/app · Checks running · 1 file changed",
+                11,
+                true,
+            ),
+            merge_card(
+                103,
+                "Cache the model list",
+                "acme/app · Failing: unit tests · 8 files changed",
+                25,
+                false,
+            ),
+        ];
+        let mut model = InboxModel::default();
+        model.load(&json!({"items": items}));
+        model.set_now(NOW_MS);
+        return model;
+    }
     let mut items = others();
     match name {
         "inbox-triage-calm" => items.retain(|item| item["state"] != "open"),
