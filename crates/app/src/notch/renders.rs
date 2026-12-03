@@ -21,6 +21,8 @@ pub enum Shown {
     List,
     Detail,
     Question,
+    QuestionLong,
+    QuestionLongMulti,
     Permission,
     QuestionTabs,
     PermissionActions,
@@ -39,7 +41,7 @@ pub enum Shown {
 
 pub const INBOX_UNREAD: usize = 3;
 
-pub const VIEWS: [ViewSpec; 19] = [
+pub const VIEWS: [ViewSpec; 21] = [
     ViewSpec {
         name: "notch-collapsed",
         size: (560.0, 96.0),
@@ -64,6 +66,16 @@ pub const VIEWS: [ViewSpec; 19] = [
         name: "notch-question",
         size: (560.0, 600.0),
         about: "a session's question while acting is off: options disabled (fixture data)",
+    },
+    ViewSpec {
+        name: "notch-question-long",
+        size: (560.0, 600.0),
+        about: "a long Vietnamese question and four described options (fixture data)",
+    },
+    ViewSpec {
+        name: "notch-question-long-multi",
+        size: (560.0, 600.0),
+        about: "a long Vietnamese question with multiple choices (fixture data)",
     },
     ViewSpec {
         name: "notch-permission",
@@ -144,6 +156,8 @@ pub fn shown(name: &str) -> Option<Shown> {
         "notch-list" => Shown::List,
         "notch-detail" => Shown::Detail,
         "notch-question" => Shown::Question,
+        "notch-question-long" => Shown::QuestionLong,
+        "notch-question-long-multi" => Shown::QuestionLongMulti,
         "notch-permission" => Shown::Permission,
         "notch-question-tabs" => Shown::QuestionTabs,
         "notch-permission-actions" => Shown::PermissionActions,
@@ -188,6 +202,16 @@ fn tabs_request(session: &str) -> Option<HookRequest> {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/notch-scenes/question-tabs.json");
     let mut value: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     value["session_id"] = Value::String(session.to_owned());
+    HookRequest::parse(&value)
+}
+
+pub(crate) fn long_question_request(session: &str, multi: bool) -> Option<HookRequest> {
+    let mut value: Value = serde_json::from_str(include_str!(
+        "../../fixtures/notch-scenes/question-long.json"
+    ))
+    .ok()?;
+    value["session_id"] = Value::String(session.to_owned());
+    value["tool_input"]["questions"][0]["multiSelect"] = Value::Bool(multi);
     HookRequest::parse(&value)
 }
 
@@ -311,7 +335,11 @@ pub fn model(shown: Shown) -> NotchModel {
 }
 
 pub fn scene(shown: Shown) -> Scene {
-    let mut source = Source::keeping_everything(DataRoot::for_render());
+    scene_from(shown, DataRoot::for_render())
+}
+
+pub(super) fn scene_from(shown: Shown, root: DataRoot) -> Scene {
+    let mut source = Source::keeping_everything(root);
     let first = source.load(0);
     let now = fixture_clock(&first.agents);
     let loaded = source.load(now);
@@ -376,7 +404,7 @@ pub fn scene(shown: Shown) -> Scene {
             })
             .map(NotchState::Peek)
         }
-        Shown::QuestionTabs => {
+        Shown::QuestionTabs | Shown::QuestionLong | Shown::QuestionLongMulti => {
             scene.acting = Acting::On;
             let id = pick(&model, &|m, id| {
                 m.agent(id)
@@ -384,12 +412,20 @@ pub fn scene(shown: Shown) -> Scene {
                     && m.permission(id).is_none()
             })
             .or_else(|| model.agents.first().map(|a| a.id.clone()));
-            if let Some(request) = id.as_deref().and_then(tabs_request) {
+            let request = id.as_deref().and_then(|session| match shown {
+                Shown::QuestionTabs => tabs_request(session),
+                _ => long_question_request(session, shown == Shown::QuestionLongMulti),
+            });
+            if let Some(request) = request {
                 scene.question = request.question().cloned();
                 model.requests.insert(request.session_id.clone(), request);
             }
-            scene.picks = vec![(0, 1), (1, 1), (1, 3)];
-            scene.tab = 1;
+            if shown == Shown::QuestionTabs {
+                scene.picks = vec![(0, 1), (1, 1), (1, 3)];
+                scene.tab = 1;
+            } else if shown == Shown::QuestionLongMulti {
+                scene.picks = vec![(0, 1), (0, 2)];
+            }
             id.map(NotchState::Peek)
         }
         Shown::Blocking
@@ -465,6 +501,8 @@ mod tests {
                 Shown::Peek
                 | Shown::Permission
                 | Shown::PermissionActions
+                | Shown::QuestionLong
+                | Shown::QuestionLongMulti
                 | Shown::QuestionTabs => matches!(m.state, NotchState::Peek(_)),
                 Shown::Detail | Shown::Question => matches!(m.state, NotchState::Detail(_)),
             };
@@ -508,6 +546,34 @@ mod tests {
         assert!(q.items[1].multi_select);
         assert_eq!(Some(q), s.question);
         assert_eq!((s.tab, s.acting), (1, Acting::On));
+    }
+
+    #[test]
+    fn the_long_question_scenes_keep_all_descriptions_and_selection_modes() {
+        for (shown, multi) in [
+            (Shown::QuestionLong, false),
+            (Shown::QuestionLongMulti, true),
+        ] {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/notch");
+            let scene = scene_from(shown, DataRoot::fixture(&root));
+            let NotchState::Peek(session) = scene.model.state.clone() else {
+                panic!("expected an open question in {shown:?}");
+            };
+            let Some(Card::Question(question)) = scene.model.card(&session) else {
+                panic!("missing question in {shown:?}");
+            };
+            let [item] = question.items.as_slice() else {
+                panic!("expected one question in {shown:?}");
+            };
+            assert!((240..=260).contains(&item.question.chars().count()));
+            assert_eq!(item.multi_select, multi);
+            assert_eq!(item.options.len(), 4);
+            assert_eq!(item.details.len(), 4);
+            assert!(item
+                .details
+                .iter()
+                .all(|detail| detail.lines().count() == 2));
+        }
     }
 
     #[test]

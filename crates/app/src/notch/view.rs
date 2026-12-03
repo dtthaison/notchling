@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, prelude::*, px, relative, Context, Div, Render, ScrollHandle, SharedString, Stateful,
-    Window,
+    div, prelude::*, px, relative, size, AvailableSpace, Context, Div, Render, ScrollHandle,
+    SharedString, Stateful, Window,
 };
 use notchling_engine::sessions::{Agent, AgentGroup};
 use notchling_kit::labels::Corner;
@@ -19,7 +19,7 @@ use super::answer::QuestionDraft;
 use super::answer_editor::AnswerEditor;
 use super::answering::{permission_height, question_height};
 use super::cards::{bubble, needs_box, tag, text, A};
-use super::layout::{Geometry, NotchState, FLARE, TAB_BAR};
+use super::layout::{Geometry, NotchState, FLARE, MAX_CARD, TAB_BAR};
 use super::model::{
     ago, empty_text, last_paragraph, one_line, short_host, status, tab_id, tab_title, Card,
     NotchModel, TABS,
@@ -32,6 +32,8 @@ use crate::acting::{Acting, Control};
 use crate::actions::Actions;
 use crate::chat::prompt_flow::Sending;
 use crate::session_source::{Link, SessionSource};
+
+const CARD_SIDE_PADDING: f32 = 12.0;
 
 pub struct NotchView {
     pub model: NotchModel,
@@ -120,18 +122,39 @@ impl NotchView {
         changed
     }
 
-    fn card(&self, id: &str) -> Option<(Card, f32)> {
+    fn peek_card_height(
+        &self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<f64> {
         let card = self.model.card(id)?;
         let gate = self.gate();
         let status = self.status_text(gate);
         let height = match &card {
-            Card::Question(q) => question_height(q, self.draft.tab, status),
+            Card::Question(q) => {
+                let agent = self.model.agent(id);
+                let width =
+                    px((self.model.width.panel() - 2.0 * FLARE) as f32 - 2.0 * CARD_SIDE_PADDING);
+                let mut measure = div()
+                    .id("measure-notch-question")
+                    .w(width)
+                    .line_height(relative(super::cards::LINE))
+                    .child(self.question_card(id, q, agent.map(|a| a.name.as_str()), cx))
+                    .into_any_element();
+                let natural = measure.layout_as_root(
+                    size(AvailableSpace::Definite(width), AvailableSpace::MaxContent),
+                    window,
+                    cx,
+                );
+                f32::from(natural.height).max(question_height(q, self.draft.tab, status))
+            }
             Card::Permission(r) => match &r.agy {
                 Some(agy) => agy_permission_height(agy, status),
                 None => permission_height(r, status),
             },
         };
-        Some((card, height))
+        Some(f64::from(height))
     }
 
     pub(super) fn sync_draft(&mut self, cx: &mut Context<Self>) {
@@ -183,11 +206,11 @@ fn flare(left: bool) -> Div {
 }
 
 impl NotchView {
-    fn shape(&mut self, cx: &mut Context<Self>) -> Div {
+    fn shape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.sync_draft(cx);
         let state = self.model.state.clone();
         self.model.card_height = match &state {
-            NotchState::Peek(id) => self.card(id).map(|(_, h)| f64::from(h)),
+            NotchState::Peek(id) => self.peek_card_height(id, window, cx),
             _ => None,
         };
         let size = self.model.size(&state);
@@ -207,6 +230,7 @@ impl NotchView {
             NotchState::Glance => Some(self.blocking_glance()),
         };
         let body = div()
+            .debug_selector(|| "notch-shape".to_owned())
             .w(px(w - 2.0 * f))
             .h(px(h))
             .bg(black())
@@ -425,14 +449,16 @@ impl NotchView {
 
     fn peek(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
         let agent = self.model.agent(id)?;
-        if let Some((card, _)) = self.card(id) {
+        if let Some(card) = self.model.card(id) {
             let element = match &card {
-                Card::Question(q) => self.question_card(id, q, Some(&agent.name), cx),
+                Card::Question(q) => self
+                    .question_card(id, q, Some(&agent.name), cx)
+                    .max_h(px(MAX_CARD as f32)),
                 Card::Permission(r) => self.permission_card(r, Some(&agent.name), cx),
             };
             return Some(
                 div()
-                    .px(px(12.0))
+                    .px(px(CARD_SIDE_PADDING))
                     .pt(px(6.0))
                     .flex()
                     .flex_col()
@@ -486,9 +512,9 @@ impl NotchView {
         let m = &self.model;
         let agent = m.agent(id)?;
         let lines = m.snapshot(id).map(|s| s.lines.as_slice()).unwrap_or(&[]);
-        let card = self.card(id).map(|(card, _)| match card {
+        let card = self.model.card(id).map(|card| match card {
             Card::Question(q) => self.question_card(id, &q, None, cx),
-            Card::Permission(r) => self.permission_card(&r, None, cx),
+            Card::Permission(r) => self.permission_card(&r, None, cx).flex_shrink_0(),
         });
         let needs = agent
             .detail
@@ -522,7 +548,7 @@ impl NotchView {
             } else {
                 t::notch::read_only()
             };
-            text(note, TypeRole::Meta, Ink::TextMuted)
+            text(note, TypeRole::Meta, Ink::TextMuted).flex_shrink_0()
         });
         Some(
             div()
@@ -535,7 +561,7 @@ impl NotchView {
                 .child(self.header(agent, cx))
                 .children(self.reload_menu_panel(agent, cx))
                 .child(conversation)
-                .child(footer.flex_shrink_0())
+                .child(footer)
                 .part_inside("Notch Detail", Corner::BottomTrailing, A, cx),
         )
     }
@@ -545,7 +571,7 @@ impl Render for NotchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.focused = self.answer.editor().read(cx).is_focused(window);
         self.sync_note(window, cx);
-        let shape = self.shape(cx);
+        let shape = self.shape(window, cx);
         div()
             .relative()
             .size_full()
