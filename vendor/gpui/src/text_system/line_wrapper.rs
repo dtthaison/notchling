@@ -178,6 +178,8 @@ impl LineWrapper {
         // Latin Extended-B
         // https://en.wikipedia.org/wiki/Latin_Extended-B
         matches!(c, '\u{0180}'..='\u{024F}') ||
+        matches!(c, '\u{0300}'..='\u{036F}') ||
+        matches!(c, '\u{1E00}'..='\u{1EFF}') ||
         // Cyrillic for Russian, Ukrainian, etc.
         // https://en.wikipedia.org/wiki/Cyrillic_script_in_Unicode
         matches!(c, '\u{0400}'..='\u{04FF}') ||
@@ -648,6 +650,11 @@ mod tests {
         assert_word("a=1");
         assert_word("Self::is_word_char");
         assert_word("more⋯");
+        assert_word("những");
+        assert_word("hoặc");
+        assert_word("Đặt");
+        assert_word("nhu\u{0303}ng");
+        assert_not_word("hiển thị");
 
         // Space
         assert_not_word("foo bar");
