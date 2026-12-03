@@ -3,9 +3,17 @@ import 'dart:convert';
 import '../net/tunnel.dart';
 import '../protocol/json.dart';
 
+enum PairingField { host, port, fingerprint, code }
+
 class PairingFormatException implements Exception {
-  const PairingFormatException(this.message);
+  const PairingFormatException(this.message) : field = null;
+
+  PairingFormatException.invalidField(PairingField invalidField)
+      : message = invalidField.name,
+        field = invalidField;
+
   final String message;
+  final PairingField? field;
 
   @override
   String toString() => 'PairingFormatException: $message';
@@ -58,11 +66,18 @@ class PairingPayload {
   final TunnelInfo? tunnel;
 
   void validate() {
-    if (port < 1 || port > 65535) throw const PairingFormatException('port out of range');
-    if (!_fingerprintPattern.hasMatch(fingerprint)) throw const PairingFormatException('fingerprint must be 64 hex characters');
-    if (hosts.isEmpty) throw const PairingFormatException('no hosts');
-    if (hosts.any((String h) => !_hostPattern.hasMatch(h))) throw const PairingFormatException('bad host');
-    if (!_codePattern.hasMatch(code)) throw const PairingFormatException('code must be 8 letters or digits');
+    if (port < 1 || port > 65535) {
+      throw PairingFormatException.invalidField(PairingField.port);
+    }
+    if (!_fingerprintPattern.hasMatch(fingerprint)) {
+      throw PairingFormatException.invalidField(PairingField.fingerprint);
+    }
+    if (hosts.isEmpty || hosts.any((String h) => !_hostPattern.hasMatch(h))) {
+      throw PairingFormatException.invalidField(PairingField.host);
+    }
+    if (!_codePattern.hasMatch(code)) {
+      throw PairingFormatException.invalidField(PairingField.code);
+    }
     try {
       tunnel?.validate();
     } on FormatException catch (error) {
