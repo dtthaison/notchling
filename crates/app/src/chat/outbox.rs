@@ -282,8 +282,10 @@ fn shown_by_transcript(row: &OutboxRow, turns: &mut Turns) -> bool {
 pub fn hidden_queued(queued: &[String], rows: &[OutboxRow]) -> Option<usize> {
     let held = rows.iter().find(|r| r.state == State::InQueue)?;
     let pictured = input_box::Pictured::of(&held.text);
+    let wanted = Wanted::of(&held.text);
     queued.iter().position(|entry| {
         same_words(entry, &held.text)
+            || wanted.names_command(entry)
             || pictured
                 .as_ref()
                 .is_some_and(|pictured| pictured.is_shown_as(entry, None))
@@ -295,7 +297,7 @@ fn take_entry(queued: &[String], taken: &mut Vec<usize>, text: &str) -> bool {
     let found = queued
         .iter()
         .enumerate()
-        .position(|(at, entry)| !taken.contains(&at) && wanted.is(entry, None));
+        .position(|(at, entry)| !taken.contains(&at) && wanted.is_queued(entry));
     if let Some(at) = found {
         taken.push(at);
     }
