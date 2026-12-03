@@ -8,6 +8,7 @@ use super::wire::BridgeFailure;
 use crate::control::{Launcher, RealLauncher};
 use crate::transcript::chat::images::{self, ImageError, ImageOrigin, ImageRef};
 use crate::transcript::chat::{self};
+use crate::transcript::conversation;
 use crate::transcript::util::now_secs;
 use crate::viz::suggest::suggest;
 use crate::viz::{git, VizEngine};
@@ -73,15 +74,26 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
         let path = session
             .transcript_path
             .ok_or_else(|| BridgeFailure::not_found("Transcript not found yet."))?;
-        let shown = chat::read_in(&path, true, PICTURE_LOOKUP_MESSAGES, &self.extras.home);
-        let picture = shown
-            .messages
-            .iter()
-            .flat_map(|m| &m.images)
-            .find(|i| i.id == image_id)
+        let home = &self.extras.home;
+        let picture_in = |path: &str| {
+            let shown = chat::read_in(path, true, PICTURE_LOOKUP_MESSAGES, home);
+            shown
+                .messages
+                .iter()
+                .flat_map(|m| &m.images)
+                .find(|i| i.id == image_id)
+                .map(|picture| images::data(picture, Path::new(path), home))
+        };
+        let bytes = picture_in(&path)
+            .or_else(|| {
+                conversation::earlier_message_paths(&path)
+                    .iter()
+                    .rev()
+                    .find_map(|earlier| picture_in(earlier))
+            })
+            .transpose()
+            .map_err(not_in_transcript)?
             .ok_or_else(|| not_in_transcript(ImageError::NotFound))?;
-        let bytes = images::data(picture, Path::new(&path), &self.extras.home)
-            .map_err(not_in_transcript)?;
         self.extras
             .imaging
             .jpeg(&bytes, max_width)
