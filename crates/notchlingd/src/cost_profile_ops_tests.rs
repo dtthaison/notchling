@@ -9,7 +9,7 @@ use notchling_engine::settings::Settings;
 use notchling_local_api::{ops, Caller, ClientKind, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -48,6 +48,16 @@ fn build(tag: &str, on: bool, after: Option<Arc<dyn Fn(bool) + Send + Sync>>) ->
         N.fetch_add(1, Ordering::SeqCst)
     ));
     let _ = fs::remove_dir_all(&dir);
+    let service = test_service(&dir);
+    let switch = SwitchFlag::in_memory(INSTALL, INSTALL_OFF, on);
+    let mut ops = CostProfileOps::new(service, switch.clone());
+    if let Some(after) = after {
+        ops = ops.with_after(after);
+    }
+    Rig { dir, ops, switch }
+}
+
+pub(crate) fn test_service(dir: &Path) -> Service {
     let roots = ToolRoots {
         claude: dir.join(".claude"),
         codex: dir.join(".codex"),
@@ -58,20 +68,14 @@ fn build(tag: &str, on: bool, after: Option<Arc<dyn Fn(bool) + Send + Sync>>) ->
     fs::write(roots.claude.join("settings.json"), SETTINGS).unwrap();
     let data = dir.join("data");
     fs::create_dir_all(&data).unwrap();
-    let service = Service {
+    Service {
         roots,
         data_dir: data,
         catalog: Arc::new(Catalog::built_in()),
         live: Arc::new(Vec::new),
         probe: Arc::new(Yes),
         codex_snapshot: None,
-    };
-    let switch = SwitchFlag::in_memory(INSTALL, INSTALL_OFF, on);
-    let mut ops = CostProfileOps::new(service, switch.clone());
-    if let Some(after) = after {
-        ops = ops.with_after(after);
     }
-    Rig { dir, ops, switch }
 }
 
 fn caller(tier: Tier) -> Caller {

@@ -47,28 +47,36 @@ fn has_messages(conversation: &Conversation) -> bool {
         .any(|i| matches!(i.kind, ItemKind::User { .. } | ItemKind::Assistant { .. }))
 }
 
-pub(super) fn read(path: &str) -> Arc<Conversation> {
+pub(crate) fn earlier_message_paths(path: &str) -> Vec<String> {
     let own = session_cursors().read(path).unwrap_or_else(empty);
-    if has_messages(&own) {
-        return own;
+    earlier_sources(path, &own).0
+}
+
+fn earlier_sources(path: &str, own: &Conversation) -> (Vec<String>, Vec<Arc<Conversation>>) {
+    if has_messages(own) {
+        return (Vec::new(), Vec::new());
     }
     let mut before = continued::earlier(path);
     let mut earlier: Vec<Arc<Conversation>> = Vec::new();
-    let mut kept = 0;
     for earlier_path in before.iter().rev() {
         let read = session_cursors().read(earlier_path).unwrap_or_else(empty);
         let messages = has_messages(&read);
         earlier.push(read);
-        kept += 1;
         if messages {
             break;
         }
     }
+    earlier.reverse();
+    before.drain(..before.len() - earlier.len());
+    (before, earlier)
+}
+
+pub(super) fn read(path: &str) -> Arc<Conversation> {
+    let own = session_cursors().read(path).unwrap_or_else(empty);
+    let (before, earlier) = earlier_sources(path, &own);
     if earlier.is_empty() {
         return own;
     }
-    earlier.reverse();
-    before.drain(..before.len() - kept);
     if let Some(result) = known(
         &cache().lock().unwrap_or_else(|e| e.into_inner()),
         path,

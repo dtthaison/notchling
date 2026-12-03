@@ -36,8 +36,20 @@ pairing-waiting = Waiting for the Mac to allow…
 # Not shown yet.
 pairing-failed = Couldn't pair. Please try again.
 
-# Shown in pairing with a Mac.
+# Shown when the pairing code is malformed.
 pairing-invalid = The pairing code isn't valid.
+
+# Shown when a certificate fingerprint entered for pairing has the wrong length or contains non-hexadecimal characters.
+pairing-invalid-fingerprint = The certificate fingerprint must contain 64 hexadecimal characters.
+
+# Shown when the Mac address entered for pairing is missing or malformed.
+pairing-invalid-host = The Mac address isn't valid.
+
+# Shown when the port entered for pairing is missing, is not a number, or is outside the allowed range.
+pairing-invalid-port = The port must be between 1 and 65535.
+
+# Shown when scanned or pasted QR content cannot be read as pairing information.
+pairing-invalid-qr = The pairing QR content isn't valid.
 
 # Shown in pairing with a Mac.
 pairing-fingerprint-mismatch = The Mac's certificate doesn't match the pinned fingerprint. Connection refused.

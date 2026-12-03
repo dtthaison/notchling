@@ -49,6 +49,23 @@ fn a_setting_shows_the_daemons_facts_and_the_two_values() {
 }
 
 #[test]
+fn a_guard_request_explains_what_block_does() {
+    let mut view = setting();
+    view["target"] = json!("costGuard");
+    view["change"] = json!({"key": "costGuard", "title": "Cost Profile guard", "before": "log", "after": "block", "text": false});
+    view["facts"] = json!([{"line": "consent-guard-block"}]);
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(
+        card.facts,
+        vec![
+            "Records Cost Guard findings and denies Claude Code calls that hit a block rule.",
+            "Now: log",
+            "Would become: block",
+        ]
+    );
+}
+
+#[test]
 fn a_text_setting_puts_the_new_value_in_the_agents_box() {
     let mut view = setting();
     view["change"] = json!({"key": "k", "title": "Prompt", "before": "a", "after": "run this\nthen that", "text": true});
@@ -572,4 +589,27 @@ fn a_session_resume_card_shows_the_session_name_and_folder() {
     let card = ConsentCard::build(&view, &env()).expect("card");
     assert_eq!(card.facts, vec!["Resume shop (/work/shop)"]);
     assert!(card.value.is_none());
+}
+
+#[test]
+fn every_daemon_switch_has_card_words() {
+    for name in [
+        "acting", "bridge", "accounts", "vault", "install", "cluster", "machines", "bots",
+    ] {
+        assert!(
+            crate::inbox::consent_card::switch_words(name).is_some(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_bots_switch_request_can_be_allowed() {
+    let card = ConsentCard::build(&switch_request("bots"), &env()).expect("card");
+    assert_eq!(card.switch.as_deref(), Some("bots"));
+    assert_eq!(
+        card.facts.first().map(String::as_str),
+        Some(t::consent::card_switch_bots())
+    );
+    assert!(card.allow.enabled());
 }

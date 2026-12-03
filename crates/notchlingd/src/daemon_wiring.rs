@@ -398,6 +398,7 @@ pub struct Wired {
     pub consent: Arc<ConsentOps>,
     pub switch_asks: Arc<crate::switch_asks::SwitchAsks>,
     pub install: Arc<InstallOps>,
+    cost_profile: Arc<crate::cost_profile_ops::CostProfileOps>,
     pub models: Arc<ModelsOps>,
     pub sidecar: Arc<AgySidecarOps>,
     pub settings: Arc<SettingsOps>,
@@ -655,6 +656,8 @@ impl Wired {
         if let Some(binary) = binary {
             install = install.with_skill(crate::vault_skill_wiring::spec(&binary, vault.clone()));
         }
+        let install = Arc::new(install);
+        let cost_profile = crate::cost_profile_ops::wired(layout, &catalog, &switches, &install);
         let states: SwitchStates = {
             let (acting, bridge, switches) = (acting.clone(), bridge.clone(), switches.clone());
             Arc::new(move |name: &str| match name {
@@ -687,6 +690,7 @@ impl Wired {
             SettingsOps::new(layout.data_dir.clone(), room.clone(), states)
                 .with_events(events.clone())
                 .with_limits(limits.config().clone())
+                .with_cost_profile(&cost_profile)
                 .with_consent(consent.clone()),
         );
         consent.register(notchling_engine::consent::SETTING, settings.writer());
@@ -765,7 +769,6 @@ impl Wired {
         }
         outbox.set_remote(cluster.remote_outbox());
         acting.attach_login(cluster.login.clone());
-        let install = Arc::new(install);
         let models = Arc::new(ModelsOps::for_daemon(
             layout,
             catalog.clone(),
@@ -793,6 +796,7 @@ impl Wired {
             consent,
             switch_asks,
             install,
+            cost_profile,
             models,
             sidecar,
             settings,
@@ -887,12 +891,7 @@ impl Wired {
             .with_group(self.accounts.clone())
             .with_group(self.install.clone())
             .with_group(self.models.clone())
-            .with_group(crate::cost_profile_ops::wired(
-                layout,
-                &self.catalog,
-                &self.switches,
-                &self.install,
-            ))
+            .with_group(self.cost_profile.clone())
             .with_group(self.sidecar.clone())
             .with_group(self.providers.clone())
             .with_group(self.limits.clone())
