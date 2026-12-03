@@ -67,6 +67,8 @@ pub struct Failure {
     pub code: String,
     pub message: String,
     pub step: Option<String>,
+    pub worktree: Option<String>,
+    pub why: Option<String>,
 }
 
 impl Failure {
@@ -76,6 +78,8 @@ impl Failure {
             code: code.to_string(),
             message: message.chars().take(FAILURE_MAX).collect(),
             step: None,
+            worktree: None,
+            why: None,
         }
     }
 
@@ -87,6 +91,19 @@ impl Failure {
                 .and_then(Value::as_str)
                 .filter(|code| plain(code))
         };
+        let text = |key: &str| {
+            e.data
+                .as_ref()
+                .and_then(|d| d.get(key))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        };
+        if named("reason") == Some("kept") {
+            let mut failure = Failure::new("kept", e.message.clone());
+            failure.worktree = text("worktree");
+            failure.why = text("why");
+            return failure;
+        }
         let code = named("reason")
             .or_else(|| named("wire"))
             .unwrap_or(e.code.as_str());
@@ -94,6 +111,8 @@ impl Failure {
             code: code.to_string(),
             message: words(code, e.code).to_string(),
             step: named("step").map(str::to_string),
+            worktree: None,
+            why: None,
         }
     }
 
@@ -102,6 +121,8 @@ impl Failure {
             code: String::new(),
             message: String::new(),
             step: None,
+            worktree: None,
+            why: None,
         }
     }
 
@@ -112,6 +133,12 @@ impl Failure {
         let mut error = json!({"code": self.code, "message": self.message});
         if let Some(step) = &self.step {
             error["step"] = json!(step);
+        }
+        if let Some(worktree) = &self.worktree {
+            error["worktree"] = json!(worktree);
+        }
+        if let Some(why) = &self.why {
+            error["why"] = json!(why);
         }
         Some(json!({"error": error}))
     }

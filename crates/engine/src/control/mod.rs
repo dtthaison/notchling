@@ -1,4 +1,5 @@
 pub mod git;
+pub mod kept;
 pub mod launcher;
 pub mod move_all;
 pub mod plan;
@@ -10,6 +11,7 @@ pub mod trust;
 pub mod wake;
 
 pub use git::{plan_git_status, GitInfo};
+pub use kept::Kept;
 pub use launcher::{Call, FakeLauncher, LaunchError, LaunchOutput, Launcher, RealLauncher};
 pub use move_all::{plan_move_all_jobs, JobMove, MoveAllPlan, MoveJob};
 pub use plan::{
@@ -26,6 +28,8 @@ pub use takeover::{offers_takeover, prompt_for, TakeoverState};
 pub use trust::plan_trust_folder;
 pub use wake::{Nudge, WakeResumer};
 
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod launcher_secret_tests;
 #[cfg(test)]

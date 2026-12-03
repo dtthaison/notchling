@@ -55,6 +55,7 @@ struct Rig {
     acting: Arc<AtomicBool>,
     clock: Arc<AtomicI64>,
     fail_new_once: Arc<AtomicBool>,
+    remove_says: Arc<Mutex<Option<ApiError>>>,
     dialog: Arc<Mutex<Value>>,
     question: Arc<Mutex<Value>>,
 }
@@ -128,7 +129,8 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         .insert("/work/b".to_string(), "Work".to_string());
     let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
     let fail_new_once = Arc::new(AtomicBool::new(false));
-    let (log, fail) = (calls.clone(), fail_new_once.clone());
+    let remove_says: Arc<Mutex<Option<ApiError>>> = Arc::new(Mutex::new(None));
+    let (log, fail, refuse) = (calls.clone(), fail_new_once.clone(), remove_says.clone());
     let dialog = Arc::new(Mutex::new(Value::Null));
     let question = Arc::new(Mutex::new(json!({"items": []})));
     let (seen_dialog, seen_question) = (dialog.clone(), question.clone());
@@ -136,6 +138,11 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         log.lock().unwrap().push((op.to_string(), args.clone()));
         if op == ops::SESSION_NEW && fail.swap(false, Ordering::SeqCst) {
             return Err(ApiError::new(ErrorCode::Failed, "not trusted"));
+        }
+        if op == ops::SESSION_REMOVE {
+            if let Some(error) = refuse.lock().unwrap().clone() {
+                return Err(error);
+            }
         }
         Ok(match op {
             ops::SESSION_NEW => json!({"jobId": "job-new"}),
@@ -168,6 +175,7 @@ fn rig_with(tag: &str, children: Arc<Children>) -> Rig {
         acting,
         clock,
         fail_new_once,
+        remove_says,
         dialog,
         question,
     }
@@ -872,4 +880,29 @@ fn resume_refuses_running_headless_remote_and_other_tools_before_any_card() {
     let row = r.consent.wait_for(&id, Duration::from_secs(5)).unwrap();
     assert_eq!(row.state.as_str(), "withdrawn");
     assert!(r.ops_run().is_empty());
+}
+
+#[test]
+fn an_allowed_remove_that_claude_keeps_stores_why_on_the_card() {
+    let r = rig("kept-card");
+    let kept = notchling_engine::control::Kept {
+        job: "other".into(),
+        worktree: Some("/work/a/.claude/worktrees/feat-x".into()),
+        why: "The worktree has uncommitted changes. Deleting it would lose them.".into(),
+    };
+    *r.remove_says.lock().unwrap() = Some(crate::control_ops::kept_refusal(&kept));
+    let reply = r
+        .call(ops::SESSION_DISCARD, json!({"id": "other"}))
+        .unwrap();
+    let id = r.card_of(&reply);
+    let row = r.allow(&id, "mac");
+    assert_eq!(row.state.as_str(), "failed");
+    let error = row.result.as_ref().unwrap()["error"].clone();
+    assert_eq!(error["code"], "kept");
+    assert_eq!(error["worktree"], "/work/a/.claude/worktrees/feat-x");
+    assert_eq!(error["why"], kept.why);
+    assert!(error["message"]
+        .as_str()
+        .unwrap()
+        .contains("uncommitted changes"));
 }
