@@ -132,8 +132,11 @@ pub fn command(language: &str, text: &str) -> Option<String> {
     if logical.len() > limit {
         return None;
     }
+    let compound_ok = !strict || any_prompt;
     for (i, line) in logical.iter().enumerate() {
-        if needs_more_than_a_line(line) || opens_a_quote(line) {
+        let incomplete =
+            needs_more_than_a_line(line) && !(compound_ok && is_complete_compound(line));
+        if incomplete || opens_a_quote(line) {
             return None;
         }
         if strict && !any_prompt && !(i > 0 && joins_before(line)) && !looks_like_command(line) {
@@ -165,6 +168,82 @@ fn needs_more_than_a_line(line: &str) -> bool {
         || line.contains("<<")
         || line.ends_with("; do")
         || line.ends_with("; then")
+}
+
+fn blank_quoted(line: &str) -> String {
+    let mut quote: Option<char> = None;
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, '\\') | (Some('"'), '\\') => {
+                chars.next();
+                out.push(' ');
+            }
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                out.push(' ');
+            }
+            (Some(q), c) if c == q => {
+                quote = None;
+                out.push(' ');
+            }
+            (Some(_), _) => out.push(' '),
+            (None, c) => out.push(c),
+        }
+    }
+    out
+}
+
+fn is_complete_compound(line: &str) -> bool {
+    if line.contains("<<") {
+        return false;
+    }
+    let plain = blank_quoted(line);
+    let tokens: Vec<&str> = plain
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .filter(|t| !t.is_empty())
+        .collect();
+    let (Some(&first), Some(&last)) = (tokens.first(), tokens.last()) else {
+        return false;
+    };
+    let closer = match first {
+        "for" | "while" | "until" | "select" => "done",
+        "if" => "fi",
+        "case" => "esac",
+        "{" => "}",
+        _ => return false,
+    };
+    if last != closer {
+        return false;
+    }
+    let count = |words: &[&str]| tokens.iter().filter(|t| words.contains(t)).count();
+    let loops = count(&["for", "while", "until", "select"]);
+    let ifs = count(&["if"]);
+    let cases = count(&["case"]);
+    let groups = count(&["{"]);
+    loops == count(&["done"])
+        && loops == count(&["do"])
+        && ifs == count(&["fi"])
+        && ifs + count(&["elif"]) == count(&["then"])
+        && cases == count(&["esac"])
+        && groups == count(&["}"])
+        && balanced(&tokens)
+}
+
+fn balanced(tokens: &[&str]) -> bool {
+    let mut stack: Vec<&str> = Vec::new();
+    for token in tokens {
+        match *token {
+            "for" | "while" | "until" | "select" => stack.push("done"),
+            "if" => stack.push("fi"),
+            "case" => stack.push("esac"),
+            "{" => stack.push("}"),
+            "done" | "fi" | "esac" | "}" if stack.pop() != Some(*token) => return false,
+            _ => {}
+        }
+    }
+    stack.is_empty()
 }
 
 fn opens_a_quote(line: &str) -> bool {

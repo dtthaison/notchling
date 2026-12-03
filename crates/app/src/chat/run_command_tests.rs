@@ -306,3 +306,76 @@ fn more_untagged_command_words() {
         assert_eq!(command("", text), None, "{text}");
     }
 }
+
+#[test]
+fn a_one_line_loop_with_a_prompt_runs() {
+    let text = "! for n in 85 87 90; do /opt/homebrew/bin/gh pr review $n -R o/r --approve; done";
+    assert_eq!(
+        run("", text).as_deref(),
+        Some("for n in 85 87 90; do /opt/homebrew/bin/gh pr review $n -R o/r --approve; done")
+    );
+    assert_eq!(
+        run("", "$ while read l; do echo $l; done").as_deref(),
+        Some("while read l; do echo $l; done")
+    );
+    assert_eq!(
+        run("bash", "for x in a b; do echo $x; done").as_deref(),
+        Some("for x in a b; do echo $x; done")
+    );
+}
+
+#[test]
+fn a_one_line_if_case_or_group_runs() {
+    for text in [
+        "if [ -f x ]; then echo y; fi",
+        "if [ -f x ]; then echo y; else echo n; fi",
+        "if a; then b; elif c; then d; else e; fi",
+        "case $x in a) echo a;; *) echo b;; esac",
+        "{ echo a; echo b; }",
+        "for a in 1 2; do for b in 3 4; do echo $a$b; done; done",
+        "for a in 1 2; do echo \"done\"; done",
+    ] {
+        assert_eq!(
+            run("", &format!("! {text}")).as_deref(),
+            Some(text),
+            "{text}"
+        );
+        assert_eq!(run("bash", text).as_deref(), Some(text), "{text}");
+    }
+}
+
+#[test]
+fn an_unfinished_compound_command_never_runs() {
+    for text in [
+        "for x in y; do",
+        "while true; do",
+        "for x in y; do echo $x",
+        "if [ -f x ]; then echo y",
+        "for a in 1; do for b in 2; do echo; done",
+        "case $x in a) echo a;;",
+        "{ echo a;",
+        "done",
+        "fi",
+        "}",
+        "for x in y; do cat <<EOF; done",
+        "for x in y; do echo $(",
+        "(",
+        "for x in y; do echo 'a; done",
+    ] {
+        assert_eq!(run("", &format!("! {text}")), None, "{text}");
+        assert_eq!(run("bash", text), None, "{text}");
+    }
+}
+
+#[test]
+fn an_untagged_block_without_a_prompt_keeps_the_strict_rules() {
+    for text in [
+        "for n in 1 2; do echo $n; done",
+        "if [ -f x ]; then echo y; fi",
+        "{ echo a; echo b; }",
+    ] {
+        assert_eq!(run("", text), None, "{text}");
+        assert_eq!(run("text", text), None, "{text}");
+        assert_eq!(run("console", text), None, "{text}");
+    }
+}

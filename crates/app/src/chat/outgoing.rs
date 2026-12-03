@@ -51,13 +51,20 @@ pub fn sent_since(queued_ms: i64) -> f64 {
 
 pub struct Wanted {
     exact: String,
+    command: Option<String>,
     pictured: Option<Pictured>,
 }
 
 impl Wanted {
     pub fn of(text: &str) -> Wanted {
+        let exact: String = comparable(text).collect();
+        let command = exact
+            .strip_prefix('!')
+            .filter(|command| !command.is_empty())
+            .map(str::to_owned);
         Wanted {
-            exact: comparable(text).collect(),
+            exact,
+            command,
             pictured: Pictured::of(text),
         }
     }
@@ -68,6 +75,16 @@ impl Wanted {
                 .pictured
                 .as_ref()
                 .is_some_and(|pictured| pictured.is_shown_as(turn, images))
+    }
+
+    pub fn is_queued(&self, entry: &str) -> bool {
+        self.is(entry, None) || self.names_command(entry)
+    }
+
+    pub fn names_command(&self, entry: &str) -> bool {
+        self.command
+            .as_ref()
+            .is_some_and(|command| comparable(entry).eq(command.chars()))
     }
 }
 
@@ -118,7 +135,7 @@ fn copies(text: &str, conversation: &Conversation) -> usize {
     let queued = conversation
         .queued
         .iter()
-        .filter(|t| wanted.is(t, None))
+        .filter(|t| wanted.is_queued(t))
         .count();
     sent + queued
 }
