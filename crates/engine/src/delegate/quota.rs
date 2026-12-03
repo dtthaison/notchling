@@ -57,7 +57,7 @@ pub struct Quota {
     pub pools: Vec<Pool>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Out {
     pub pool: String,
     pub what: String,
@@ -115,6 +115,7 @@ fn what_of(label: &str) -> String {
     match label {
         "Week" => "week quota used up".into(),
         "5h" => "5-hour quota used up".into(),
+        "credits" => "out of credits".into(),
         other => format!("{} quota used up", other.to_lowercase()),
     }
 }
@@ -310,7 +311,8 @@ pub fn readiness_of_windows(
     readiness(Some(&quota), Tool::Codex, now)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Detected {
     pub label: String,
     pub resets_in: Option<f64>,
@@ -358,6 +360,15 @@ pub fn detect(text: &str) -> Option<Detected> {
     }
     text.lines().find_map(|line| {
         let lower = line.to_lowercase();
+        let resets_in = lower
+            .find("resets in ")
+            .and_then(|i| parse_wait(&lower[i + "resets in ".len()..]));
+        if lower.contains("out of credits") {
+            return Some(Detected {
+                label: "credits".into(),
+                resets_in,
+            });
+        }
         let said = SAID_OUT.iter().any(|w| lower.contains(w))
             || (lower.contains("quota") && lower.contains("upgrade your subscription"));
         if !said {
@@ -369,17 +380,13 @@ pub fn detect(text: &str) -> Option<Detected> {
             .rfind(|w| !w.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| "usage".into());
-        let resets_in = lower
-            .find("resets in ")
-            .and_then(|i| parse_wait(&lower[i + "resets in ".len()..]));
         Some(Detected { label, resets_in })
     })
 }
 
 pub fn out_of(tool: Tool, model: Option<&str>, found: &Detected, now: f64) -> Out {
     Out {
-        pool: model
-            .and_then(|m| pool_name(tool, m))
+        pool: pool_name(tool, model.unwrap_or_default())
             .unwrap_or(tool.title())
             .to_string(),
         what: what_of(&found.label),
@@ -388,7 +395,7 @@ pub fn out_of(tool: Tool, model: Option<&str>, found: &Detected, now: f64) -> Ou
 }
 
 pub fn mark_out(source: &Source, tool: Tool, model: Option<&str>, found: &Detected) {
-    let Some(pool) = model.and_then(|m| pool_name(tool, m)) else {
+    let Some(pool) = pool_name(tool, model.unwrap_or_default()) else {
         return;
     };
     let now = source.now();

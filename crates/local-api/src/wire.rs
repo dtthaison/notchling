@@ -296,6 +296,8 @@ pub mod ops {
     pub const JOBS_STOP: &str = "jobs.stop";
     pub const DELEGATE_BEGIN: &str = "delegate.begin";
     pub const DELEGATE_END: &str = "delegate.end";
+    pub const DELEGATE_QUOTA: &str = "delegate.quota";
+    pub const DELEGATE_QUOTA_STATUS: &str = "delegate.quota_status";
 
     pub const ORGANIZATIONS_LIST: &str = "organizations.list";
     pub const ORGANIZATIONS_CREATE: &str = "organizations.create";

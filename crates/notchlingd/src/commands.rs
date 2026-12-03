@@ -158,8 +158,8 @@ pub const BASE: &[Row] = &[
     row(
         "delegate",
         "notchling delegate <codex|agy> [--model --effort --folder --out --write --session --timeout --json] -- <prompt>",
-        "hand a job to another tool and wait (read-only unless --write); inside a session the daemon lists it with your jobs",
-        &[acts("delegate.begin"), acts("delegate.end")],
+        "hand a job to another tool and retry once after a quota switch (read-only unless --write)",
+        &[acts("delegate.begin"), acts("delegate.end"), acts("delegate.quota")],
         "none",
         true,
         &[0, 1, 2, 3, 4, 124],
@@ -169,10 +169,10 @@ pub const BASE: &[Row] = &[
         "delegate-models",
         "notchling delegate-models [codex|agy] [--for <role>] [--json]",
         "the models and efforts each tool offers, and the pick for a role",
-        &[],
+        &[read("delegate.quota_status")],
         "none",
         true,
-        &[0, 1, 2],
+        &[0, 1, 2, 3, 4],
         "notchling-delegate",
     ),
     row(

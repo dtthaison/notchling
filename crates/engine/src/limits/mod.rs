@@ -1,4 +1,5 @@
 pub mod claude;
+pub mod delegate_quota;
 pub mod logic;
 pub mod mode;
 pub mod provider;

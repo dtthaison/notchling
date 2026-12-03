@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
 use notchling_engine::delegate::command::{self, Context, RecordTo};
 use notchling_engine::delegate::options::DEPTH_VARIABLE;
@@ -97,7 +98,8 @@ pub fn run(args: &[String]) -> i32 {
     }
     let stop = Arc::new(AtomicBool::new(false));
     stop_on_signals(stop.clone());
-    let deps = real::deps(&folders, stop);
+    let mut deps = real::deps(&folders, stop);
+    deps.quota_switch = Some(quota_switch(&layout, &folders));
     let home: PathBuf = folders.home.clone();
     let parent = std::env::var(record::PARENT_VARIABLE)
         .ok()
@@ -249,11 +251,19 @@ fn listing(args: &[String], json: bool, deps: &notchling_engine::delegate::deps:
 
 pub fn models(args: &[String]) -> i32 {
     let json = contract::wants_json(args);
-    let Some((_, folders)) = setup(json) else {
+    let Some((layout, folders)) = setup(json) else {
         return contract::FAILED;
     };
-    let deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
+    let mut deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
+    deps.quota_switch = Some(quota_switch(&layout, &folders));
     listing(args, json, &deps)
+}
+
+pub(crate) fn quota_switch(layout: &Layout, folders: &Folders) -> Arc<SocketQuota> {
+    Arc::new(SocketQuota {
+        socket: layout.socket.clone(),
+        codex_scope: crate::delegate_quota_ops::codex_scope(&folders.codex_home),
+    })
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::cost_ops;
+use crate::delegate_quota_ops::QuotaOps;
 use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
 use crate::limits_usage::{ClaudeUsage, LIMITS_USAGE};
@@ -7,12 +8,14 @@ use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 use notchling_engine::catalog::Catalog;
 use notchling_engine::cost::CostService;
+use notchling_engine::delegate::options::Tool;
 use notchling_engine::inbox::{Action, ActionId, Item, Kind, Source, State};
 use notchling_engine::limits::claude::Announce;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, CLAUDE, PROVIDERS};
 use notchling_engine::limits::provider::Setup;
 use notchling_engine::limits::sources::{ClaudeSource, ProviderSource, StoppedJobs};
 use notchling_engine::limits::{ClaudeWatcher, Observed, ProviderLimitWatcher};
+use notchling_local_api::wire::ops::{DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS};
 use notchling_local_api::{ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -100,6 +103,7 @@ pub struct LimitsOps {
     cost: Arc<CostService>,
     unpriced: cost_ops::UnpricedLog,
     claude_usage: ClaudeUsage,
+    delegate_quota: QuotaOps,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
     inbox: Option<Arc<InboxOps>>,
     raised: Arc<AtomicU64>,
@@ -170,6 +174,7 @@ impl LimitsOps {
             cost,
             unpriced: cost_ops::UnpricedLog::new(),
             claude_usage: ClaudeUsage::default(),
+            delegate_quota: QuotaOps::default(),
             now: Arc::new(system_now),
             inbox: None,
             raised: Arc::new(AtomicU64::new(0)),
@@ -192,13 +197,17 @@ impl LimitsOps {
         } else {
             LimitConfig::open(&layout.data_dir)
         };
-        LimitsOps::new(
+        let mut ops = LimitsOps::new(
             accounts,
             Arc::new(config),
             cost_ops::CostSetup::from_layout(layout, catalog).service_with(history),
             room,
         )
-        .with_inbox(inbox)
+        .with_inbox(inbox);
+        if !layout.socket_given {
+            ops.delegate_quota = QuotaOps::open(layout.data_dir.clone(), &layout.codex_dir());
+        }
+        ops
     }
 
     pub fn with_inbox(mut self, inbox: Arc<InboxOps>) -> LimitsOps {
@@ -271,6 +280,7 @@ impl LimitsOps {
         idle: Box<dyn Fn() -> bool + Send + Sync>,
     ) {
         let config = self.config.clone();
+        let (quota, gate) = self.delegate_quota.register(Tool::Codex, source.clone());
         let watcher = ProviderLimitWatcher::new(
             source.clone(),
             Setup::codex(),
@@ -278,7 +288,8 @@ impl LimitsOps {
             Box::new(move || config.switch_at()),
             idle,
             self.announcer(),
-        );
+        )
+        .with_delegate_quota(Tool::Codex, quota, gate);
         self.put(Slot::Provider {
             source,
             watcher: Box::new(watcher),
@@ -291,6 +302,7 @@ impl LimitsOps {
         idle: Box<dyn Fn() -> bool + Send + Sync>,
     ) {
         let config = self.config.clone();
+        let (quota, gate) = self.delegate_quota.register(Tool::Agy, source.clone());
         let watcher = ProviderLimitWatcher::new(
             source.clone(),
             Setup::antigravity(),
@@ -298,7 +310,8 @@ impl LimitsOps {
             Box::new(move || config.switch_at()),
             idle,
             self.announcer(),
-        );
+        )
+        .with_delegate_quota(Tool::Agy, quota, gate);
         self.put(Slot::Provider {
             source,
             watcher: Box::new(watcher),
@@ -379,6 +392,8 @@ impl LimitsOps {
         match op {
             LIMITS_STATUS | LIMITS_SET_MODE | LIMITS_USAGE => Some(OpSpec::APP),
             COST_SUMMARY => Some(OpSpec::AGENT_READ),
+            DELEGATE_QUOTA => Some(OpSpec::AGENT_ACTS),
+            DELEGATE_QUOTA_STATUS => Some(OpSpec::AGENT_READ),
             _ => None,
         }
     }
@@ -389,6 +404,10 @@ impl LimitsOps {
             LIMITS_SET_MODE => self.set_mode(args),
             LIMITS_USAGE => self.claude_usage.call(self.accounts.is_on(), args),
             COST_SUMMARY => cost_ops::call(&self.cost, &self.unpriced, args, (self.now)()),
+            DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
+                self.delegate_quota
+                    .call(op, args, &self.accounts, &self.config, (self.now)())
+            }
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }

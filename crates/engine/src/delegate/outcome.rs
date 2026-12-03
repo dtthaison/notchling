@@ -16,6 +16,8 @@ pub struct Outcome {
     pub timed_out: bool,
     pub seconds: f64,
     pub tokens: Option<u64>,
+    pub retried_on: Option<String>,
+    pub tried_accounts: Vec<String>,
 }
 
 impl Outcome {
@@ -33,6 +35,8 @@ impl Outcome {
             timed_out: false,
             seconds: 0.0,
             tokens: None,
+            retried_on: None,
+            tried_accounts: Vec::new(),
         }
     }
 
@@ -69,11 +73,19 @@ pub fn render(o: &Outcome) -> String {
         head.push_str(&format!(", {t} tokens"));
     }
     lines.push(head);
+    if let Some(account) = &o.retried_on {
+        lines.push(notchling_locale::delegate::quota_retried(account));
+    }
     if let Some(s) = &o.session {
         lines.push(format!("Session: {s}"));
     }
     if let Some(e) = &o.error {
         lines.push(format!("Error: {e}"));
+    }
+    if !o.tried_accounts.is_empty() {
+        lines.push(notchling_locale::delegate::quota_tried(
+            &o.tried_accounts.join(", "),
+        ));
     }
     for (title, list) in [
         ("Generated:", &o.media),
@@ -95,7 +107,7 @@ pub fn render(o: &Outcome) -> String {
 pub fn to_json(o: &Outcome) -> String {
     let mut d: BTreeMap<&str, serde_json::Value> = BTreeMap::new();
     d.insert("tool", json!(o.tool.raw()));
-    d.insert("ok", json!(o.error.is_none()));
+    d.insert("ok", json!(o.exit_code() == 0));
     d.insert("seconds", json!(o.seconds.round() as i64));
     d.insert("reply", json!(o.reply));
     d.insert("media", json!(o.media));
@@ -113,6 +125,12 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if let Some(t) = o.tokens {
         d.insert("tokens", json!(t));
+    }
+    if let Some(account) = &o.retried_on {
+        d.insert("retriedOn", json!(account));
+    }
+    if !o.tried_accounts.is_empty() {
+        d.insert("triedAccounts", json!(o.tried_accounts));
     }
     if o.timed_out {
         d.insert("timedOut", json!(true));
