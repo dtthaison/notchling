@@ -60,13 +60,13 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
         payload = PairingPayload(
           name: 'Mac',
           port: int.tryParse(_port.text.trim()) ?? 0,
-          fingerprint: _fingerprint.text.trim().toLowerCase(),
+          fingerprint: _fingerprint.text.trim().replaceAll(RegExp(r'[: ]'), '').toLowerCase(),
           hosts: _host.text.split(',').map((String h) => h.trim()).where((String h) => h.isNotEmpty).toList(),
           code: _code.text.trim().toUpperCase(),
         )..validate();
       }
-    } on PairingFormatException {
-      controller.fail(PairingFailure.invalid);
+    } on PairingFormatException catch (error) {
+      controller.failFormat(error);
       return;
     }
     await _pair(payload);
@@ -85,8 +85,8 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       try {
         unawaited(_pair(PairingPayload.parse(raw)));
         return;
-      } on PairingFormatException {
-        ref.read(pairingControllerProvider.notifier).fail(PairingFailure.invalid);
+      } on PairingFormatException catch (error) {
+        ref.read(pairingControllerProvider.notifier).failFormat(error);
       }
     }
   }
@@ -145,7 +145,11 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 liveRegion: true,
                 child: Text(
                   switch (ui.failure!) {
-                    PairingFailure.invalid => l10n.pairingInvalid,
+                    PairingFailure.invalid => l10n.pairingInvalidQr,
+                    PairingFailure.invalidHost => l10n.pairingInvalidHost,
+                    PairingFailure.invalidPort => l10n.pairingInvalidPort,
+                    PairingFailure.invalidFingerprint => l10n.pairingInvalidFingerprint,
+                    PairingFailure.invalidCode => l10n.pairingInvalid,
                     PairingFailure.fingerprintMismatch => l10n.pairingFingerprintMismatch,
                     PairingFailure.denied => l10n.pairingDenied,
                     PairingFailure.unreachable => l10n.pairingUnreachable,
