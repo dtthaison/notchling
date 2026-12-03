@@ -40,6 +40,10 @@ chat-remove-session = Remove Session…
 # The title of the confirmation; $title is the session's name.
 chat-remove-title = Remove “{ $title }”?
 chat-remove-note = { -brand-claude-code } stops it and removes it from its list. This can't be undone.
+# The error line when { -brand-claude-code } keeps a Background session instead of removing it. $worktree is the path of the session's worktree and $why is { -brand-claude-code }'s own reason, in its words.
+chat-remove-kept = { -brand-claude-code } kept this session. Its worktree is still at { $worktree }. { $why }
+# The same line when { -brand-claude-code } names no worktree; $why is its reason, in its words.
+chat-remove-kept-no-worktree = { -brand-claude-code } kept this session. { $why }
 chat-remove = Remove
 chat-cancel = Cancel
 # Shown in the Chat window's error line; $error is the reason.

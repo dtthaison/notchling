@@ -1,3 +1,4 @@
+use super::kept::{kept_in, Kept};
 use super::launcher::{LaunchError, Launcher};
 use super::plan::{Expect, Plan, RunStep, Step};
 use std::time::Duration;
@@ -7,6 +8,7 @@ pub enum ControlError {
     Untrusted(String),
     TrustFailed,
     Failed(String),
+    Kept(Kept),
 }
 
 impl std::fmt::Display for ControlError {
@@ -15,6 +17,7 @@ impl std::fmt::Display for ControlError {
             ControlError::Untrusted(message) | ControlError::Failed(message) => {
                 f.write_str(message)
             }
+            ControlError::Kept(kept) => write!(f, "Claude Code kept {}. {}", kept.job, kept.why),
             ControlError::TrustFailed => f.write_str(
                 "Couldn't trust the folder. Run claude there once and accept its prompt.",
             ),
@@ -96,6 +99,11 @@ fn run_step(run: &RunStep, launcher: &dyn Launcher) -> Result<Option<String>, Co
         })?;
     let combined = out.combined();
     let text = combined.trim();
+    if program == "rm" {
+        if let Some(kept) = kept_in(text) {
+            return Err(ControlError::Kept(kept));
+        }
+    }
     match run.expect {
         Expect::ExitZero if out.code == 0 => Ok(None),
         Expect::ExitZero if text.is_empty() => Err(ControlError::Failed(format!(

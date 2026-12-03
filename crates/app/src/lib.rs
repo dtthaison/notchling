@@ -2,6 +2,8 @@
 
 pub mod accounts;
 pub mod acting;
+#[cfg(test)]
+mod acting_kept_tests;
 pub mod actions;
 pub mod activity;
 pub mod appearance;
