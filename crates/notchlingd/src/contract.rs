@@ -84,6 +84,7 @@ pub const REASONS: &[&str] = &[
     "unknown_owner",
     "no_session",
     "needs_consent",
+    "kept",
     "busy",
     "denied",
     "cancelled",
@@ -126,7 +127,7 @@ pub fn exit_of_reason(reason: &str) -> Option<i32> {
         "not_running" | "untrusted_daemon" | "old_daemon" | "timeout" => NOT_RUNNING,
         "switch_off" | "app_only" | "no_app" | "not_yet" | "never" | "login_user"
         | "internal_op" | "other_session" | "other_organization" | "unknown_owner"
-        | "no_session" | "needs_consent" | "semantic_off" | "other" => REFUSED,
+        | "no_session" | "needs_consent" | "semantic_off" | "kept" | "other" => REFUSED,
         "busy" => BUSY,
         "denied" | "cancelled" => DENIED,
         "expired" => EXPIRED,
@@ -206,6 +207,8 @@ pub struct Failure {
     pub request: Option<Value>,
     pub never: bool,
     pub phase: Option<u64>,
+    pub worktree: Option<String>,
+    pub why: Option<String>,
 }
 
 fn code_for(exit: i32, wire: &str) -> String {
@@ -243,6 +246,8 @@ impl Failure {
             request: None,
             never: false,
             phase: None,
+            worktree: None,
+            why: None,
         }
     }
 
@@ -298,6 +303,10 @@ impl Failure {
         failure.request = field("request").filter(|v| !v.is_null()).cloned();
         failure.never = field("never").and_then(Value::as_bool).unwrap_or(false);
         failure.phase = field("phase").and_then(Value::as_u64);
+        failure.worktree = field("worktree")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        failure.why = field("why").and_then(Value::as_str).map(str::to_string);
         failure
     }
 
@@ -341,6 +350,12 @@ impl Failure {
         body.insert("request".into(), json!(self.request));
         body.insert("never".into(), json!(self.never));
         body.insert("phase".into(), json!(self.phase));
+        if let Some(worktree) = &self.worktree {
+            body.insert("worktree".into(), json!(worktree));
+        }
+        if let Some(why) = &self.why {
+            body.insert("why".into(), json!(why));
+        }
         json!({ "error": Value::Object(body) })
     }
 

@@ -286,6 +286,7 @@
     "unknown_owner",
     "no_session",
     "needs_consent",
+    "kept",
     "busy",
     "denied",
     "cancelled",
