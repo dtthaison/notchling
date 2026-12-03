@@ -1,3 +1,4 @@
+use notchling_engine::bots::issue_policy::Policy;
 use notchling_kit::Ink;
 use serde_json::{json, Value};
 
@@ -210,6 +211,24 @@ fn the_repository_notice_requires_a_known_missing_repository() {
     );
     assert_eq!(card(&board, "configured").repository_notice(), None);
     assert_eq!(card(&board, "older-daemon").repository_notice(), None);
+}
+
+#[test]
+fn the_issue_policy_reads_from_the_daemon_and_defaults_to_ask() {
+    let raw = Raw {
+        bots: json!({"bots": [
+            {"bot": "reviewer", "project": "small", "issuePolicy": "small"},
+            {"bot": "reviewer", "project": "off", "issuePolicy": "off"},
+            {"bot": "reviewer", "project": "older-daemon"},
+            {"bot": "reviewer", "project": "odd", "issuePolicy": "always"},
+        ]}),
+        ..Raw::default()
+    };
+    let board = Board::from_raw(&raw, NOW_MS);
+    assert_eq!(card(&board, "small").issue_policy, Policy::Small);
+    assert_eq!(card(&board, "off").issue_policy, Policy::Off);
+    assert_eq!(card(&board, "older-daemon").issue_policy, Policy::Ask);
+    assert_eq!(card(&board, "odd").issue_policy, Policy::Ask);
 }
 
 #[test]

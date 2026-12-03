@@ -8,6 +8,7 @@ use crate::bots_checks::{ClusterFleet, GitBundler, NodeChecks};
 use crate::bots_commit::RealCommits;
 use crate::bots_cost::BotsCost;
 use crate::bots_digest::{InboxDigest, ReviewDigest};
+use crate::bots_issue::BotsIssue;
 use crate::bots_loop::BotsLoop;
 use crate::bots_loop::Sweep;
 use crate::bots_ops::BotsOps;
@@ -375,6 +376,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         thread_spawn(),
         Arc::new(crate::bots_ports::SystemClock),
     );
+    let issues = BotsIssue::new(group.clone(), thread_spawn());
+    if let Some(bots) = wired.bots.get() {
+        bots.add_sweep(issues.clone());
+    }
     wired.bridge.work().bind_bots(group.clone());
     wired.bridge.work().bind_outputs(keep.clone());
     let ops = match publish {
@@ -383,6 +388,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     };
     ops.with_group(group.clone())
         .with_group(cost)
+        .with_group(issues)
         .with_group(replay)
         .with_group(keep)
         .with_cited(group)
