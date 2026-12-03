@@ -350,6 +350,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             }
         }));
         group.bind_live(dispatcher.clone());
+        group.bind_dispatcher(&dispatcher);
         group.bind_stopper(dispatcher);
     }
     if let Some(checks) = checks {

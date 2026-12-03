@@ -87,6 +87,9 @@ impl BotsOps {
                 if let Some(ends) = ends {
                     out["grantEnds"] = json!(ends);
                 }
+                if let Ok(mapping) = self.store.project_repo(&i.project) {
+                    out["hasRepository"] = json!(mapping.is_some());
+                }
                 out
             })
             .collect();
@@ -128,6 +131,7 @@ impl BotsOps {
             "bots.triggers takes {\"bot\": text, \"project\": text}",
         )?;
         let now = self.now();
+        let dispatcher = self.dispatcher();
         let mut out = Vec::new();
         for t in self
             .store
@@ -135,7 +139,21 @@ impl BotsOps {
             .map_err(store_error)?
         {
             let last = self.store.last_fired(&t.id).map_err(store_error)?;
-            out.push(trigger_json(&t, last, now));
+            let mut row = trigger_json(&t, last, now);
+            if let Some(run) = self
+                .store
+                .runs_of_trigger(&t.id, 1)
+                .map_err(store_error)?
+                .first()
+            {
+                row["lastRun"] =
+                    json!({"startedMs": run.started, "outcome": run.outcome.map(|o| o.as_str())});
+            }
+            if let Some((at, why)) = dispatcher.as_ref().and_then(|d| d.last_skip(&t)) {
+                row["lastSkipMs"] = json!(at);
+                row["lastSkipWhy"] = json!(why.name());
+            }
+            out.push(row);
         }
         Ok(json!({"triggers": out}))
     }
