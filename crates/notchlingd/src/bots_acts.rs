@@ -289,6 +289,9 @@ impl BotsOps {
     pub(crate) fn trigger_remove(&self, _caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let id = need(args, "id", "bots.trigger.remove takes {\"id\": text}")?;
         if self.store.remove_trigger(id).map_err(store_error)? {
+            if let Some(dispatcher) = self.dispatcher() {
+                dispatcher.forget_skip(id);
+            }
             Ok(json!({"removed": true}))
         } else {
             Err(bad("There is no such trigger.").with_reason("no_trigger"))

@@ -24,7 +24,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot triggers",
         "notchling bot triggers <bot> --project <project> [--json] [--socket <path>]",
-        "when a bot runs: its triggers with the next and last firing",
+        "when a bot runs: its triggers with the next firing, latest run and latest skip",
         &[read("bots.triggers")],
         "none",
         true,

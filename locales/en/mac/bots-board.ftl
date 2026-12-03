@@ -61,6 +61,85 @@ bots-board-level-off = Off
 # What a bot row says about the end of its permission. $date is the day it ends, such as Dec 12.
 bots-board-grant-ends = Ends { $date }
 
+## Schedule
+
+# Heading above the triggers of a bot.
+bots-board-schedule = Schedule
+# Shown when the trigger list could not be read.
+bots-board-schedule-unavailable = Schedule unavailable
+# Shown when the bot has no triggers.
+bots-board-schedule-empty = No triggers
+# What the review heads recipe does.
+bots-board-schedule-recipe-heads = Reviews new commits on open pull requests
+# What the review digest recipe does.
+bots-board-schedule-recipe-digest = Sends the findings to the Inbox
+# What the planning recipe does for one item.
+bots-board-schedule-recipe-plan = Plans work on an item
+# What the planning recipe does for the queue.
+bots-board-schedule-recipe-plan-queue = Looks for queued work to plan
+# What the bug build recipe does.
+bots-board-schedule-recipe-build-bug = Fixes bugs
+# What the feature build recipe does.
+bots-board-schedule-recipe-build-feature = Builds features
+# What the documentation build recipe does.
+bots-board-schedule-recipe-build-docs = Updates documentation
+# An hourly schedule. $minute is a two-digit minute within the local hour, such as 00.
+bots-board-schedule-hourly = Every hour at :{ $minute }
+# A schedule that runs on weekdays. $time is the local 24-hour time, such as 16:00.
+bots-board-schedule-weekdays = Weekdays at { $time }
+# A schedule shown as cron syntax. $cron is the expression; $zone is its time zone.
+bots-board-schedule-cron = { $cron } ({ $zone })
+# A one-time schedule. $when is an absolute date and time, such as on Dec 12 at 09:00.
+bots-board-schedule-once = Once { $when }
+# A schedule that runs in response to an event. $event is the event name.
+bots-board-schedule-event = On event { $event }
+# A schedule that runs by hand.
+bots-board-schedule-manual = Manual
+# A trigger that is switched off.
+bots-board-schedule-off = Off
+# A scheduled time that has just arrived.
+bots-board-schedule-due = Due now
+# A run less than an hour away. $minutes is the number of whole minutes until the run, rounded up.
+bots-board-schedule-in-minutes = In { $minutes } min
+# A run later today. $time is the local 24-hour time.
+bots-board-schedule-today = Today at { $time }
+# A run tomorrow. $time is the local 24-hour time.
+bots-board-schedule-tomorrow = Tomorrow at { $time }
+# A future run farther away. $date and $time are the local date and 24-hour time.
+bots-board-schedule-on-date = On { $date } at { $time }
+# A date and time inside a sentence. $date and $time are local.
+bots-board-schedule-on-time = on { $date } at { $time }
+# A time today inside a sentence. $time is the local 24-hour time.
+bots-board-schedule-at-time = at { $time }
+# The last run of a trigger. $outcome is a word such as Passed; $when is a local time phrase.
+bots-board-schedule-last-run = { $outcome } { $when }
+# The last skip of a trigger. $when is a local time phrase; $reason is why the run was skipped.
+bots-board-schedule-last-skip = Skipped { $when }: { $reason }
+# Why a run was skipped at the five-hour limit.
+bots-board-schedule-why-five-hour = the 5-hour limit is at or over 60%
+# Why a run was skipped at the weekly limit.
+bots-board-schedule-why-weekly = the weekly limit is at or over 70%
+# Why a run was skipped while the trigger was held.
+bots-board-schedule-why-held = the trigger is on hold
+# Why a run was skipped when an earlier run was still going.
+bots-board-schedule-why-overlap = a previous run is still running
+# Why a run was skipped without a limit reading.
+bots-board-schedule-why-no-reading = no limit reading is available
+# Why a run was skipped with an unusable limit reading.
+bots-board-schedule-why-unusable = the limit reading is unusable
+# Why a run was skipped without a current grant.
+bots-board-schedule-why-no-grant = the bot has no current grant
+# Why a run was skipped at the overall session cap.
+bots-board-schedule-why-sessions = too many bot sessions are open
+# Why a run was skipped at the project's session cap.
+bots-board-schedule-why-sessions-in-project = too many bot sessions are open in this project
+# Why a run was skipped at the open-card cap.
+bots-board-schedule-why-cards = too many cards are waiting for an answer
+# Why a run was skipped while another run held its item.
+bots-board-schedule-why-lease = another run holds the item
+# Why a run was skipped when the bot store could not be read or written.
+bots-board-schedule-why-store = the bot store could not be accessed
+
 ## Runs
 
 # Heading of a project's last runs.
@@ -103,6 +182,8 @@ bots-board-parked-unknown = Waits for a limit to reset
 bots-board-set-repo = Set Repository
 # Tip of Set Repository.
 bots-board-set-repo-tip = Tell the bots which GitHub repository and which folder on this Mac belong to this project
+# Shown beside Set Repository when the project has no repository.
+bots-board-no-repo = No repository set: runs stop until you set one
 # Heading of the form that sets the repository of a project.
 bots-board-repo-title = Set Repository
 # Line under the heading of that form. $project is the project.
