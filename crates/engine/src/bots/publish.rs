@@ -127,6 +127,7 @@ impl Action<'_> {
                     && matches!(
                         *label,
                         "notchling:needs-you"
+                            | "notchling:queued"
                             | "notchling:ready"
                             | "notchling:stuck"
                             | "notchling:review"
