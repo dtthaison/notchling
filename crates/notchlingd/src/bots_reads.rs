@@ -90,6 +90,9 @@ impl BotsOps {
                 if let Ok(mapping) = self.store.project_repo(&i.project) {
                     out["hasRepository"] = json!(mapping.is_some());
                 }
+                if let Ok(policy) = self.store.issue_policy(&i.project) {
+                    out["issuePolicy"] = json!(policy.as_str());
+                }
                 out
             })
             .collect();
@@ -232,6 +235,7 @@ impl BotsOps {
             "priority": self.store.project_priority(project).map_err(store_error)?,
             "paused": paused,
             "planShortcut": self.store.plan_shortcut(project).map_err(store_error)?,
+            "issuePolicy": self.store.issue_policy(project).map_err(store_error)?.as_str(),
             "repo": mapping.as_ref().map(|m| m.repo.clone()),
             "root": mapping.as_ref().map(|m| m.root.clone()),
             "items": {"open": open, "waiting": waiting, "total": items.len()},

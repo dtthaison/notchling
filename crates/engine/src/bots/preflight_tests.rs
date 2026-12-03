@@ -656,7 +656,7 @@ fn app_issue() -> Value {
 fn an_app_authored_issue_is_refused_without_a_ledger_row() {
     let case = case().issue(app_issue());
     case.refused(Reason::NotFiled);
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false);
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false, &|_| false);
     assert_eq!(out, Preflight::Refused(Reason::NotFiled));
     assert_eq!(Reason::NotFiled.code(), "not_filed");
     assert!(!Reason::NotFiled.closes());
@@ -666,9 +666,9 @@ fn an_app_authored_issue_is_refused_without_a_ledger_row() {
 #[test]
 fn an_app_authored_issue_is_accepted_with_a_ledger_row_for_that_number() {
     let case = case().issue(app_issue());
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 5);
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 5, &|_| false);
     assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 6);
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|n| n == 6, &|_| false);
     assert_eq!(out, Preflight::Refused(Reason::NotFiled));
 }
 
@@ -683,6 +683,69 @@ fn the_app_login_is_compared_case_insensitively_with_or_without_bot() {
 #[test]
 fn another_author_needs_no_ledger_row() {
     let case = case().issue(with(issue(), "user", json!({"login": "notchling-agent"})));
-    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false);
+    let out = check_filed(&case.serve(), &repo(), 5, None, &|_| false, &|_| false);
+    assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
+}
+
+const APP: &str = "notchling-agents[bot]";
+
+fn policy_case(actor: &str, author: &str) -> Case {
+    case()
+        .issue(with(issue(), "user", json!({"login": author})))
+        .timeline(vec![queue(actor, T1)])
+}
+
+fn policy_check(case: &Case, filed: bool, by_policy: bool) -> Preflight {
+    check_filed(
+        &case.serve(),
+        &repo(),
+        5,
+        None,
+        &move |_| filed,
+        &move |_| by_policy,
+    )
+}
+
+#[test]
+fn a_label_the_app_applied_with_a_recorded_policy_decision_is_accepted() {
+    let case = policy_case(APP, APP);
+    let out = policy_check(&case, true, true);
+    assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
+}
+
+#[test]
+fn a_label_the_app_applied_without_a_recorded_decision_is_refused() {
+    let case = policy_case(APP, APP);
+    assert_eq!(
+        policy_check(&case, true, false),
+        Preflight::Refused(Reason::NotMaintainer)
+    );
+}
+
+#[test]
+fn a_label_anyone_else_applied_is_refused_whatever_the_ledger_says() {
+    for actor in ["TrietKun", "notchling-agent", "reporter"] {
+        let case = policy_case(actor, APP);
+        assert_eq!(
+            policy_check(&case, true, true),
+            Preflight::Refused(Reason::NotMaintainer),
+            "{actor}"
+        );
+    }
+}
+
+#[test]
+fn the_app_labeling_an_issue_someone_else_wrote_is_refused() {
+    let case = policy_case(APP, "reporter");
+    assert_eq!(
+        policy_check(&case, true, true),
+        Preflight::Refused(Reason::NotMaintainer)
+    );
+}
+
+#[test]
+fn the_maintainer_still_queues_an_issue_without_any_policy_row() {
+    let case = case();
+    let out = policy_check(&case, false, false);
     assert!(matches!(out, Preflight::Ready(_)), "{out:?}");
 }

@@ -123,7 +123,7 @@ pub fn check(
     number: u64,
     expect_sha256: Option<&str>,
 ) -> Preflight {
-    check_filed(github, repo, number, expect_sha256, &|_| false)
+    check_filed(github, repo, number, expect_sha256, &|_| false, &|_| false)
 }
 
 pub fn check_filed(
@@ -132,8 +132,9 @@ pub fn check_filed(
     number: u64,
     expect_sha256: Option<&str>,
     filed: &dyn Fn(u64) -> bool,
+    by_policy: &dyn Fn(u64) -> bool,
 ) -> Preflight {
-    match run(github, repo, number, expect_sha256, filed) {
+    match run(github, repo, number, expect_sha256, filed, by_policy) {
         Ok(Ok(checked)) => Preflight::Ready(checked),
         Ok(Err(reason)) => Preflight::Refused(reason),
         Err(error) => Preflight::Failed(error),
@@ -153,6 +154,7 @@ fn run(
     number: u64,
     expect_sha256: Option<&str>,
     filed: &dyn Fn(u64) -> bool,
+    by_policy: &dyn Fn(u64) -> bool,
 ) -> Step {
     let Page::Fresh { value: issue, .. } = github.issue(repo, number, None)? else {
         return Err(Error::Unreadable("the issue"));
@@ -177,7 +179,9 @@ fn run(
     let Some(last) = events.iter().rposition(|e| is_queue_event(e, "labeled")) else {
         return Ok(Err(Reason::NoQueueEvent));
     };
-    if !is_maintainer(events[last].actor.as_deref(), repo) {
+    let actor = events[last].actor.as_deref();
+    let by_app = actor.is_some_and(is_app) && is_app(&issue.author) && by_policy(number);
+    if !is_maintainer(actor, repo) && !by_app {
         return Ok(Err(Reason::NotMaintainer));
     }
     if events[last + 1..]

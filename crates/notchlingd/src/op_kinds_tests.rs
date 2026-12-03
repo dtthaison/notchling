@@ -120,6 +120,7 @@ const NEVER_QUIET: [&str; 218] = [
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,
+    ops::BOTS_ISSUE_OPEN,
     ops::CLUSTER_JOB_FILES,
     ops::WORKSPACE_REMOVE,
     ops::EMBED_REFRESH,

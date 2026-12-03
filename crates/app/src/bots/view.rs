@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::issue_pick;
 use super::items::{Filter, WorkBoard};
 use super::model::{
     grant_line, level_word, outcome_ink, outcome_word, parked_line, project_dot, run_line, Board,
@@ -23,6 +25,7 @@ use super::repo_form::{check, request as repo_request, FormError};
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
 use super::room::RoomState;
 use super::wire;
+use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::acting::Request;
 use crate::actions::Actions;
 use crate::mac::gate;
@@ -354,6 +357,41 @@ impl BotsView {
             .child(gate::tip_text(b, SharedString::from(tip), a))
     }
 
+    fn issue_policy(&self, project: &ProjectCard, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let name = project.name.clone();
+        let pick: Handler<BotsView, String> = Rc::new(move |this, key, cx| {
+            if this.actions.is_some() {
+                if let Some(request) = issue_pick::request(&name, &key) {
+                    this.act(request, cx);
+                }
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(label(
+                t::bots::issue_policy_title(),
+                TypeRole::Section,
+                Ink::TextFaint,
+                a,
+            ))
+            .child(segmented_full(
+                &format!("bots-issue-{}", project.name),
+                &issue_pick::options(),
+                project.issue_policy.as_str(),
+                a,
+                cx,
+                pick,
+            ))
+            .child(label(
+                issue_pick::tip(project.issue_policy),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ))
+    }
+
     fn schedule(bot: &BotRow, a: Appearance) -> Div {
         let schedule = div().flex().flex_col().gap(px(SPACE[0])).child(label(
             t::bots::board_schedule(),
@@ -636,6 +674,7 @@ impl BotsView {
             .gap(px(10.0))
             .child(head)
             .child(bots)
+            .child(self.issue_policy(project, a, cx))
             .child(runs)
             .children(parked)
             .child(self.reviews_section(&project.name, &project.reviews, a, cx))

@@ -226,6 +226,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::WORK_COST, Home::Quiet),
     (ops::BOTS_COST, Home::Quiet),
     (ops::BOTS_REPLAY, Home::Called),
+    (ops::BOTS_ISSUE_OPEN, Home::Called),
     (ops::BOTS_REPLAYS, Home::Quiet),
     (ops::CLUSTER_JOB_FILES, Home::Called),
     (ops::WORKSPACE_REMOVE, Home::Called),

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use notchling_engine::bots::issue_policy::Policy;
 use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::Value;
@@ -53,6 +54,7 @@ pub struct ProjectCard {
     pub name: String,
     pub organization: Option<String>,
     pub has_repository: Option<bool>,
+    pub issue_policy: Policy,
     pub paused: bool,
     pub bots: Vec<BotRow>,
     pub runs: Vec<RunRow>,
@@ -152,6 +154,11 @@ fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
     let has_repository = list(&raw.bots, "bots")
         .filter(mine)
         .find_map(|b| b.get("hasRepository").and_then(Value::as_bool));
+    let issue_policy = list(&raw.bots, "bots")
+        .filter(mine)
+        .find_map(|b| b.get("issuePolicy").and_then(Value::as_str))
+        .and_then(Policy::parse)
+        .unwrap_or_default();
     let paused = !bots.is_empty() && bots.iter().all(|b| b.paused);
     let runs = named(&raw.runs, &name).map(runs_of).unwrap_or_default();
     let items: Vec<&Value> = named(&raw.items, &name)
@@ -182,6 +189,7 @@ fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
         name,
         organization,
         has_repository,
+        issue_policy,
         paused,
         bots,
         runs,

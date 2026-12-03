@@ -1,4 +1,5 @@
 pub mod build;
+pub mod issue_pick;
 pub mod items;
 pub mod model;
 pub mod renders;
@@ -24,6 +25,9 @@ mod room_view;
 
 #[cfg(target_os = "macos")]
 pub mod view;
+
+#[cfg(test)]
+mod issue_pick_tests;
 
 #[cfg(test)]
 mod model_tests;
