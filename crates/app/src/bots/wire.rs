@@ -1,7 +1,7 @@
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-use super::model::{parked_ids, Raw, RUNS_SHOWN};
+use super::model::{list, parked_ids, Raw, RUNS_SHOWN};
 use super::reviews::{ReviewRow, REVIEWS_SHOWN};
 use crate::acting::Request;
 
@@ -16,6 +16,13 @@ pub fn runs_request(project: &str) -> Request {
     Request {
         op: ops::BOTS_RUNS,
         args: json!({"project": project, "limit": RUNS_SHOWN}),
+    }
+}
+
+pub fn triggers_request(project: &str, bot: &str) -> Request {
+    Request {
+        op: ops::BOTS_TRIGGERS,
+        args: json!({"project": project, "bot": bot}),
     }
 }
 
@@ -71,12 +78,7 @@ pub fn resume_request(project: &str) -> Request {
 
 pub fn projects_of(bots: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for bot in bots
-        .get("bots")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for bot in list(bots, "bots") {
         if let Some(project) = bot.get("project").and_then(Value::as_str) {
             if !out.iter().any(|p| p == project) {
                 out.push(project.to_owned());
@@ -92,6 +94,15 @@ pub fn fetch(read: &dyn Fn(&Request) -> Result<Value, String>) -> Result<Raw, St
         on: bots.get("on").and_then(Value::as_bool) == Some(true),
         ..Raw::default()
     };
+    for row in list(&bots, "bots") {
+        let (Some(project), Some(bot)) = (row["project"].as_str(), row["bot"].as_str()) else {
+            continue;
+        };
+        if let Ok(triggers) = read(&triggers_request(project, bot)) {
+            raw.triggers
+                .insert((project.to_owned(), bot.to_owned()), triggers);
+        }
+    }
     for project in projects_of(&bots) {
         if let Ok(runs) = read(&runs_request(&project)) {
             raw.runs.push((project.clone(), runs));

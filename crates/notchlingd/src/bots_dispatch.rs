@@ -121,6 +121,7 @@ struct Inner {
     workers: Vec<JoinHandle<()>>,
     served: HashMap<String, i64>,
     last_skips: Vec<(Why, u32)>,
+    trigger_skips: HashMap<String, (i64, Why)>,
     busy: usize,
 }
 
@@ -353,6 +354,27 @@ impl Dispatcher {
         skips
     }
 
+    pub(crate) fn last_skip(&self, trigger: &Trigger) -> Option<(i64, BotWhy)> {
+        let (at, why) = *self.lock().trigger_skips.get(&trigger.id)?;
+        (at >= trigger.since).then(|| (at, why.event()))
+    }
+
+    pub(crate) fn forget_skip(&self, trigger: &str) {
+        self.lock().trigger_skips.remove(trigger);
+    }
+
+    fn skip_fire(&self, trigger: &Trigger, now: i64, why: Why, report: &mut TickReport) {
+        let mut inner = self.lock();
+        let last = inner
+            .trigger_skips
+            .entry(trigger.id.clone())
+            .or_insert((now, why));
+        if now >= last.0 {
+            *last = (now, why);
+        }
+        report.skip(why);
+    }
+
     fn visit(
         self: &Arc<Self>,
         instance: &Instance,
@@ -395,7 +417,7 @@ impl Dispatcher {
                 Decision::Idle => {}
                 Decision::Skipped { fire_at } => {
                     let _ = self.parts.store.mark_fired(&trigger.id, fire_at);
-                    report.skip(Why::Overlap);
+                    self.skip_fire(&trigger, now, Why::Overlap, report);
                 }
                 Decision::Fire(fire) => ready.push(Ready {
                     instance: instance.clone(),
@@ -522,17 +544,17 @@ impl Dispatcher {
             return;
         };
         if self.lock().holds.contains_key(&trigger.id) {
-            report.skip(Why::Held);
+            self.skip_fire(trigger, now, Why::Held, report);
             return;
         }
         let item = recipe.item(trigger);
         let items: Vec<String> = item.iter().cloned().collect();
         if let Err(why) = self.admit(instance, &recipe.tool(), &items, now) {
-            report.skip(why);
+            self.skip_fire(trigger, now, why, report);
             return;
         }
         if !self.permitted(instance, generation) {
-            report.skip(Why::Held);
+            self.skip_fire(trigger, now, Why::Held, report);
             return;
         }
         let run = self.new_run(id, key, trigger, item);
@@ -546,10 +568,10 @@ impl Dispatcher {
                 if self.launch(instance, trigger, recipe, run, items, (now, generation)) {
                     report.fired += 1;
                 } else {
-                    report.skip(Why::Lease);
+                    self.skip_fire(trigger, now, Why::Lease, report);
                 }
             }
-            Err(_) => report.skip(Why::Store),
+            Err(_) => self.skip_fire(trigger, now, Why::Store, report),
         }
     }
 

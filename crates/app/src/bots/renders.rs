@@ -51,7 +51,7 @@ pub fn shown(name: &str) -> Option<Shown> {
 
 fn bot(project: &str, bot: &str, level: &str, paused: bool) -> Value {
     json!({"bot": bot, "project": project, "organization": "personal",
-           "level": level, "follow": "pin", "paused": paused})
+           "level": level, "follow": "pin", "paused": paused, "hasRepository": project != "notchling"})
 }
 
 fn run(ago_ms: i64, outcome: Option<&str>, machine: &str, tool: &str) -> Value {
@@ -81,6 +81,36 @@ pub fn raw(which: Shown) -> Raw {
             bot("website", "reviewer", "review_only", true),
             bot("sandbox", "scout", "watch", false),
         ]}),
+        triggers: [
+            (
+                ("notchling".into(), "reviewer".into()),
+                json!({"triggers": [
+                    {"id": "heads", "recipe": "review_heads", "on": true,
+                     "when": {"kind": "cron", "expr": "0 * * * *", "tz": "UTC"},
+                     "nextMs": NOW_MS + 42 * MINUTE, "lastSkipMs": NOW_MS - 18 * MINUTE,
+                     "lastSkipWhy": "five_hour"},
+                    {"id": "digest", "recipe": "review_digest", "on": false,
+                     "when": {"kind": "cron", "expr": "0 9 * * 1-5", "tz": "UTC"},
+                     "lastRun": {"startedMs": NOW_MS - 2 * HOUR, "outcome": "pass"}},
+                ]}),
+            ),
+            (
+                ("notchling".into(), "planner".into()),
+                json!({"triggers": []}),
+            ),
+            (
+                ("notchling".into(), "builder".into()),
+                json!({"triggers": []}),
+            ),
+            (("docs".into(), "reviewer".into()), json!({"triggers": []})),
+            (
+                ("website".into(), "reviewer".into()),
+                json!({"triggers": []}),
+            ),
+            (("sandbox".into(), "scout".into()), json!({"triggers": []})),
+        ]
+        .into_iter()
+        .collect(),
         runs: vec![
             (
                 "notchling".into(),

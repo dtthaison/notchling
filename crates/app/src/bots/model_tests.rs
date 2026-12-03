@@ -194,6 +194,25 @@ fn the_board_follows_the_switch() {
 }
 
 #[test]
+fn the_repository_notice_requires_a_known_missing_repository() {
+    let raw = Raw {
+        bots: json!({"bots": [
+            {"bot": "reviewer", "project": "missing", "hasRepository": false},
+            {"bot": "reviewer", "project": "configured", "hasRepository": true},
+            {"bot": "reviewer", "project": "older-daemon"},
+        ]}),
+        ..Raw::default()
+    };
+    let board = Board::from_raw(&raw, NOW_MS);
+    assert_eq!(
+        card(&board, "missing").repository_notice(),
+        Some("No repository set: runs stop until you set one")
+    );
+    assert_eq!(card(&board, "configured").repository_notice(), None);
+    assert_eq!(card(&board, "older-daemon").repository_notice(), None);
+}
+
+#[test]
 fn run_lines_say_when_where_and_with_what() {
     let run = RunRow {
         outcome: Some("pass".into()),
@@ -223,6 +242,8 @@ fn the_fetch_asks_per_project_and_survives_a_failed_side_read() {
                 {"bot": "planner", "project": "a", "level": "active", "paused": false},
                 {"bot": "reviewer", "project": "b", "level": "watch", "paused": false}
             ]})),
+            "bots.triggers" if request.args["bot"] == "planner" => Err("down".into()),
+            "bots.triggers" => Ok(json!({"triggers": []})),
             "bots.runs" if request.args["project"] == "b" => Err("down".into()),
             "bots.runs" => Ok(json!({"runs": []})),
             "work.list" => Ok(json!({"items": [
@@ -238,6 +259,28 @@ fn the_fetch_asks_per_project_and_survives_a_failed_side_read() {
     assert_eq!(raw.runs.len(), 1);
     assert_eq!(raw.items.len(), 2);
     assert_eq!(raw.details.len(), 2);
+    assert_eq!(raw.triggers.len(), 2);
+    assert_eq!(
+        &calls.borrow()[..4],
+        &[
+            ("bots.list".into(), json!({})),
+            (
+                "bots.triggers".into(),
+                json!({"project": "a", "bot": "reviewer"})
+            ),
+            (
+                "bots.triggers".into(),
+                json!({"project": "a", "bot": "planner"})
+            ),
+            (
+                "bots.triggers".into(),
+                json!({"project": "b", "bot": "reviewer"})
+            ),
+        ],
+    );
+    let board = Board::from_raw(&raw, NOW_MS);
+    assert_eq!(card(&board, "a").bots[0].schedule, Some(vec![]));
+    assert_eq!(card(&board, "a").bots[1].schedule, None);
     let ops: Vec<String> = calls.borrow().iter().map(|c| c.0.clone()).collect();
     assert_eq!(ops.iter().filter(|o| *o == "bots.list").count(), 1);
     assert_eq!(ops.iter().filter(|o| *o == "work.get").count(), 2);

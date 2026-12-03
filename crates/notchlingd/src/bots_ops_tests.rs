@@ -838,6 +838,8 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
     let r = rig("project-repo", true);
     let root = repo_root("/work/p");
     r.install("review-only", "p");
+    let list = || r.agent(ops::BOTS_LIST, json!({"project": "p"})).unwrap();
+    assert_eq!(list()["bots"][0]["hasRepository"], false);
     let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
     assert_eq!(got["repo"], Value::Null);
     assert_eq!(got["root"], Value::Null);
@@ -874,6 +876,7 @@ fn projects_set_maps_the_repo_and_the_folder_for_the_reviewer() {
     let got = r.agent(ops::PROJECTS_GET, json!({"project": "p"})).unwrap();
     assert_eq!(got["repo"], "octo/hello");
     assert_eq!(got["root"], root);
+    assert_eq!(list()["bots"][0]["hasRepository"], true);
     r.app(
         ops::PROJECTS_SET,
         json!({"project": "p", "repo": "octo/other"}),
