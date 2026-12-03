@@ -165,6 +165,7 @@ const ACTS: &[&str] = &[
     ops::SESSION_BROWSE,
     ops::SESSION_TUNE,
     ops::BOTS_STOP,
+    ops::BOTS_PR_READY,
     ops::BOTS_PROPOSE,
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,

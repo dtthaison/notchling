@@ -21,7 +21,7 @@ use super::change::{ChangeOpen, NoteEditor};
 use super::consent_card::{vault_moved, ConsentCard, Env};
 use super::consent_view::{buttons, card_body};
 use super::feed::InboxFeed;
-use super::model::{change_route, is_local, target, ChangeRoute, Row, Target};
+use super::model::{change_route, is_local, mergeable, target, ChangeRoute, Row, Target};
 use super::rows::head;
 use super::run::{open_sign_in, run_of, Done, Run};
 use super::sections::tab_empty;
@@ -319,7 +319,14 @@ impl InboxPanelView {
             Some(Target::Ask { id, session }) => {
                 cx.defer(move |cx| crate::mac::shell::open_chat_ask(cx, &session, &id));
             }
+            Some(Target::Page(url)) => cx.open_url(&url),
             Some(Target::Settings { .. }) | None => {}
+        }
+    }
+
+    fn approve_all(&mut self, rows: Vec<(String, Option<Value>)>, cx: &mut Context<Self>) {
+        for (id, open) in rows {
+            self.act(id, ActionId::Done, open, cx);
         }
     }
 
@@ -806,17 +813,34 @@ impl Render for InboxPanelView {
             a,
         )
         .on_click(cx.listener(|this, _, _, cx| this.close(cx)));
+        let ready: Vec<(String, Option<Value>)> = mergeable(shown_rows.iter().copied())
+            .into_iter()
+            .filter(|row| !self.busy.contains(&row.id))
+            .map(|row| (row.id.clone(), row.open.clone()))
+            .collect();
+        let approve_all = (ready.len() > 1).then(|| {
+            button(
+                "inbox-approve-all",
+                &t::bots::merge_approve_all(&ready.len().to_string()),
+                ButtonKind::Primary,
+                PartState::Rest,
+                a,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.approve_all(ready.clone(), cx)))
+        });
         let header = div()
             .px(px(SPACE[2]))
             .pt(px(SPACE[2]))
             .pb(px(SPACE[0]))
             .flex()
             .items_center()
+            .gap(px(SPACE[1]))
             .child(
                 div()
                     .flex_1()
                     .child(label(t::inbox::title(), TypeRole::Title, Ink::Text, a)),
             )
+            .children(approve_all)
             .child(close);
         let warning = super::warning::shown().then(|| {
             div().px(px(SPACE[2])).child(label(

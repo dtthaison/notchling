@@ -20,6 +20,10 @@ pub const SWEEP_EVERY_MS: i64 = 3_600_000;
 
 pub trait Sweep: Send + Sync {
     fn sweep(&self, now_ms: i64);
+
+    fn every_ms(&self) -> i64 {
+        SWEEP_EVERY_MS
+    }
 }
 
 #[derive(Default)]
@@ -40,7 +44,7 @@ impl Sweeps {
         }
         let due: Vec<Arc<dyn Sweep>> = lock(&self.list)
             .iter_mut()
-            .filter(|(_, last)| last.is_none_or(|at| now_ms - at >= SWEEP_EVERY_MS))
+            .filter(|(sweep, last)| last.is_none_or(|at| now_ms - at >= sweep.every_ms()))
             .map(|(sweep, last)| {
                 *last = Some(now_ms);
                 sweep.clone()

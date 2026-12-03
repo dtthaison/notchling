@@ -121,6 +121,18 @@ pub fn failure_of(request: &Value, op: &str) -> Failure {
         .with_op(op)
         .with_human(format!("{} ({message})", line(request)));
     failure.request = Some(request.clone());
+    let stored = |key: &str| {
+        request
+            .pointer(&format!("/error/{key}"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    if state == "failed" && stored("code").as_deref() == Some("kept") {
+        failure.reason = "kept".to_string();
+        failure.exit = contract::exit_of_reason("kept").unwrap_or(failure.exit);
+        failure.worktree = stored("worktree");
+        failure.why = stored("why");
+    }
     failure
 }
 

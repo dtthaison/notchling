@@ -68,6 +68,8 @@ pub mod bots_dispatch;
 pub mod bots_issue;
 pub mod bots_loop;
 mod bots_marks_ops;
+pub mod bots_merge;
+pub mod bots_merge_ops;
 pub mod bots_ops;
 pub mod bots_plan;
 pub mod bots_plan_card;
@@ -538,6 +540,8 @@ mod codex_children_tests;
 mod control_first_message_tests;
 #[cfg(test)]
 mod control_ops_tests;
+#[cfg(test)]
+mod control_remove_kept_tests;
 #[cfg(test)]
 mod cost_guard_report_tests;
 #[cfg(test)]

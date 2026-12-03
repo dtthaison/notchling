@@ -311,6 +311,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::SHELLS_STOP,
     ops::CHAT_OPEN_FILE,
     ops::BOTS_STOP,
+    ops::BOTS_PR_READY,
     ops::BOTS_PROPOSE,
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,

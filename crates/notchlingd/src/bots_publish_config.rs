@@ -26,6 +26,22 @@ pub fn app_id(root: &Path, repo: &str) -> Option<String> {
     ok.then_some(id)
 }
 
+pub fn app_login(root: &Path) -> Option<String> {
+    let path = root.join(FILE);
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_BYTES {
+        return None;
+    }
+    let text = std::fs::read_to_string(&path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let login = value.get("login")?.as_str()?.trim();
+    let ok = (1..=60).contains(&login.len())
+        && login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'[' | b']'));
+    ok.then(|| login.to_string())
+}
+
 #[cfg(test)]
 #[path = "bots_publish_config_tests.rs"]
 mod tests;
