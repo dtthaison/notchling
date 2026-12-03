@@ -1,4 +1,4 @@
-use super::keys::{ENTER, SUBMIT, TAB};
+use super::keys::{DOWN, ENTER, SUBMIT, TAB};
 pub use crate::transcript::snapshot::{PendingQuestion, QuestionItem};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -8,6 +8,7 @@ pub enum Choice {
     Option(usize),
     Text(String),
     Options(Vec<usize>),
+    OptionsWithText { options: Vec<usize>, text: String },
 }
 
 pub fn typed_text(text: &str) -> String {
@@ -21,6 +22,7 @@ pub fn typed_text(text: &str) -> String {
 pub fn keys_for(choice: &Choice, item: &QuestionItem) -> Vec<String> {
     match choice {
         Choice::Option(n) => vec![n.to_string()],
+        Choice::Text(t) if item.multi_select => multi_text_keys(&[], t, item.options.len()),
         Choice::Text(t) => vec![
             (item.options.len() + 1).to_string(),
             typed_text(t),
@@ -32,7 +34,17 @@ pub fn keys_for(choice: &Choice, item: &QuestionItem) -> Vec<String> {
             keys.push(ENTER.to_string());
             keys
         }
+        Choice::OptionsWithText { options, text } => {
+            multi_text_keys(options, text, item.options.len())
+        }
     }
+}
+
+fn multi_text_keys(options: &[usize], text: &str, option_count: usize) -> Vec<String> {
+    let mut keys: Vec<String> = options.iter().map(usize::to_string).collect();
+    keys.extend(std::iter::repeat_n(DOWN.to_string(), option_count));
+    keys.extend([typed_text(text), TAB.to_string(), ENTER.to_string()]);
+    keys
 }
 
 pub fn page_keys(choice: &Choice, item: &QuestionItem) -> Vec<String> {
@@ -74,12 +86,29 @@ pub fn hook_answers(choices: &[Choice], question: &PendingQuestion) -> BTreeMap<
                 let labels: Vec<String> = numbers.iter().filter_map(|n| label(*n)).collect();
                 (!labels.is_empty()).then(|| labels.join(", "))
             }
+            Choice::OptionsWithText { options, text } => {
+                let mut labels: Vec<String> = options.iter().filter_map(|n| label(*n)).collect();
+                labels.push(text.clone());
+                Some(labels.join(", "))
+            }
         };
         if let Some(answer) = answer {
             answers.insert(item.question.clone(), answer);
         }
     }
     answers
+}
+
+fn option_numbers(numbers: &[Value], item: &QuestionItem) -> Result<Vec<usize>, String> {
+    numbers
+        .iter()
+        .map(|n| {
+            n.as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n >= 1 && *n <= item.options.len())
+                .ok_or_else(|| format!("{n} is not an option of \"{}\"", item.question))
+        })
+        .collect()
 }
 
 pub fn choices_from_json(answers: &Value, items: &[QuestionItem]) -> Result<Vec<Choice>, String> {
@@ -98,13 +127,7 @@ pub fn choices_from_json(answers: &Value, items: &[QuestionItem]) -> Result<Vec<
         .map(|(answer, item)| match answer {
             Value::String(text) => Ok(Choice::Text(text.clone())),
             Value::Array(numbers) => {
-                let numbers = numbers
-                    .iter()
-                    .map(|n| match n.as_u64() {
-                        Some(n) if n >= 1 && n as usize <= item.options.len() => Ok(n as usize),
-                        _ => Err(format!("{n} is not an option of \"{}\"", item.question)),
-                    })
-                    .collect::<Result<Vec<usize>, String>>()?;
+                let numbers = option_numbers(numbers, item)?;
                 match (item.multi_select, numbers.as_slice()) {
                     (true, [_, ..]) => Ok(Choice::Options(numbers)),
                     (false, [one]) => Ok(Choice::Option(*one)),
@@ -118,6 +141,23 @@ pub fn choices_from_json(answers: &Value, items: &[QuestionItem]) -> Result<Vec<
                         }
                     )),
                 }
+            }
+            Value::Object(fields) if item.multi_select => {
+                let options = fields.get("options").and_then(Value::as_array);
+                let text = fields
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .filter(|text| !typed_text(text).trim().is_empty());
+                let (Some(options), Some(text)) = (options, text) else {
+                    return Err("each answer is a list of option numbers or a text".into());
+                };
+                let mut options = option_numbers(options, item)?;
+                options.sort_unstable();
+                options.dedup();
+                Ok(Choice::OptionsWithText {
+                    options,
+                    text: text.to_owned(),
+                })
             }
             _ => Err("each answer is a list of option numbers or a text".into()),
         })
@@ -232,7 +272,7 @@ mod tests {
         assert_eq!(page_keys(&Choice::Option(2), &pets), s(&["2"]));
         assert_eq!(
             page_keys(&Choice::Text("x".into()), &pets),
-            s(&["4", "x", "\r"])
+            s(&[DOWN, DOWN, DOWN, "x", TAB, ENTER])
         );
     }
 

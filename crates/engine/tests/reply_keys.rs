@@ -52,7 +52,14 @@ fn multi_select_ticks_then_tabs_on() {
     assert_eq!(page_keys(&Choice::Option(2), &pets), s(&["2"]));
     assert_eq!(
         page_keys(&Choice::Text("x".into()), &pets),
-        s(&["4", "x", "\r"])
+        s(&[
+            keys::DOWN,
+            keys::DOWN,
+            keys::DOWN,
+            "x",
+            keys::TAB,
+            keys::ENTER
+        ])
     );
 }
 

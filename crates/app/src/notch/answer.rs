@@ -24,11 +24,11 @@ pub fn permission_choices(can_always_allow: bool) -> Vec<(Decision, &'static str
     choices
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Pick {
-    #[default]
     None,
     Options(Vec<usize>),
+    Multi(Vec<usize>),
     Text(String),
 }
 
@@ -52,7 +52,17 @@ impl QuestionDraft {
         QuestionDraft {
             tool_use_id: q.tool_use_id.clone(),
             tab: 0,
-            picks: vec![Pick::None; q.items.len()],
+            picks: q
+                .items
+                .iter()
+                .map(|item| {
+                    if item.multi_select {
+                        Pick::Multi(Vec::new())
+                    } else {
+                        Pick::None
+                    }
+                })
+                .collect(),
             typed: vec![String::new(); q.items.len()],
         }
     }
@@ -92,13 +102,14 @@ impl QuestionDraft {
     pub fn answered(&self, tab: usize) -> bool {
         match self.picks.get(tab) {
             Some(Pick::Options(picked)) => !picked.is_empty(),
+            Some(Pick::Multi(picked)) => !picked.is_empty() || !self.typed(tab).trim().is_empty(),
             Some(Pick::Text(_)) => true,
             Some(Pick::None) | None => false,
         }
     }
 
     pub fn is_picked(&self, tab: usize, option: usize) -> bool {
-        matches!(self.picks.get(tab), Some(Pick::Options(p)) if p.contains(&option))
+        matches!(self.picks.get(tab), Some(Pick::Options(p) | Pick::Multi(p)) if p.contains(&option))
     }
 
     pub fn text_answer(&self, tab: usize) -> Option<&str> {
@@ -113,21 +124,17 @@ impl QuestionDraft {
         if option == 0 || option > item.options.len() {
             return None;
         }
-        if item.multi_select {
-            let mut picked = match std::mem::take(&mut self.picks[self.tab]) {
-                Pick::Options(p) => p,
-                Pick::None | Pick::Text(_) => Vec::new(),
-            };
+        let pick = self.picks.get_mut(self.tab)?;
+        if let Pick::Multi(picked) = pick {
             if let Some(at) = picked.iter().position(|p| *p == option) {
                 picked.remove(at);
             } else {
                 picked.push(option);
                 picked.sort_unstable();
             }
-            self.picks[self.tab] = Pick::Options(picked);
             return None;
         }
-        self.picks[self.tab] = Pick::Options(vec![option]);
+        *pick = Pick::Options(vec![option]);
         if q.items.len() == 1 {
             return self.answers(q);
         }
@@ -161,12 +168,15 @@ impl QuestionDraft {
     }
 
     pub fn submit_text(&mut self, q: &PendingQuestion) -> Option<Vec<Answer>> {
-        let text = self.typed.get(self.tab)?.trim().to_owned();
-        if text.is_empty() || self.tab >= q.items.len() {
+        let item = q.items.get(self.tab)?;
+        let text = self.typed.get(self.tab)?.trim();
+        if text.is_empty() {
             return None;
         }
-        self.picks[self.tab] = Pick::Text(text);
-        self.typed[self.tab].clear();
+        if !item.multi_select {
+            self.picks[self.tab] = Pick::Text(text.to_owned());
+            self.typed[self.tab].clear();
+        }
         if q.items.len() == 1 {
             return self.answers(q);
         }
@@ -198,8 +208,22 @@ impl QuestionDraft {
         }
         self.picks
             .iter()
-            .map(|p| match p {
+            .enumerate()
+            .map(|(tab, p)| match p {
                 Pick::Options(picked) => Some(Answer::Options(picked.clone())),
+                Pick::Multi(picked) => {
+                    let text = self.typed(tab).trim();
+                    if text.is_empty() {
+                        Some(Answer::Options(picked.clone()))
+                    } else if picked.is_empty() {
+                        Some(Answer::Text(text.to_owned()))
+                    } else {
+                        Some(Answer::OptionsWithText {
+                            options: picked.clone(),
+                            text: text.to_owned(),
+                        })
+                    }
+                }
                 Pick::Text(text) => Some(Answer::Text(text.clone())),
                 Pick::None => None,
             })
