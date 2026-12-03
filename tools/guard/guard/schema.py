@@ -8,7 +8,10 @@ from guard.changes import Change
 
 RULE = "GUARD-SCHEMA-BUMP"
 STORE = "crates/engine/src/store.rs"
-CREATE = re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\b", re.IGNORECASE)
+CREATE = re.compile(
+    r"\bCREATE\s+(?:(?:TEMP|TEMPORARY)\s+)?(?:UNIQUE\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\b",
+    re.IGNORECASE,
+)
 SCHEMA = re.compile(r"^\s*const SCHEMA: i64 = (\d+);")
 
 

@@ -31,6 +31,19 @@ class SchemaBumpTests(unittest.TestCase):
         out = reasons(BASE.replace("}\n", "    CREATE INDEX IF NOT EXISTS b_id ON b(id);\n}\n"))
         self.assertEqual(len(out), 1)
 
+    def test_new_trigger_without_a_new_number_is_a_reason(self):
+        out = reasons(BASE.replace("}\n", "    create trigger b_ai after insert on a begin select 1; end;\n}\n"))
+        self.assertEqual(len(out), 1)
+
+    def test_new_view_without_a_new_number_is_a_reason(self):
+        out = reasons(BASE.replace("}\n", "    CREATE VIEW IF NOT EXISTS v AS SELECT id FROM a;\n}\n"))
+        self.assertEqual(len(out), 1)
+
+    def test_other_create_forms_are_a_reason(self):
+        for line in ("CREATE UNIQUE INDEX b_id ON b(id);", "CREATE TEMP TABLE t (id TEXT);",
+                     "CREATE TEMPORARY VIEW t AS SELECT 1;", "CREATE VIRTUAL TABLE f USING fts5(x);"):
+            self.assertEqual(len(reasons(BASE.replace("}\n", f"    {line}\n}}\n"))), 1, line)
+
     def test_removed_table_without_a_new_number_is_a_reason(self):
         out = reasons(BASE.replace("    CREATE TABLE IF NOT EXISTS a (id TEXT);\n", ""))
         self.assertEqual(len(out), 1)

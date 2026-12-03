@@ -96,6 +96,10 @@ fn a_database_at_17_gets_the_issue_tables_at_18() {
         .expect("version");
     assert_eq!(version, 18);
     assert_eq!(shape(&old), shape(&fresh));
+    assert_eq!(
+        names(&old, "index", "sqlite_autoindex_%"),
+        names(&fresh, "index", "sqlite_autoindex_%")
+    );
     old.execute(
         "INSERT INTO bot_issue_policy (project, policy) VALUES ('p', 'x')",
         [],
