@@ -232,7 +232,7 @@ def _locale_probe(rule: str, edit: Callable[[Path], None], expect_code: int) -> 
     with _tmp() as root:
         tree = root / "locales"
         shutil.copytree(fixture, tree)
-        args = ["--locales", str(tree), "--rust", str(root / "generated.rs"), "--arb-dir", str(root / "l10n")]
+        args = ["--locales", str(tree), "--rust", str(root / "generated"), "--arb-dir", str(root / "l10n")]
 
         def run(*extra: str) -> "subprocess.CompletedProcess[str]":
             return subprocess.run([sys.executable, str(gen), *args, *extra], capture_output=True, text=True, timeout=120)

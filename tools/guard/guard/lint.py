@@ -63,9 +63,8 @@ def _gpui_macos_only(path: str, lines: List[str], repo: Path) -> Found:
 GENERATED_FILES = frozenset({
     "crates/protocol/src/generated.rs",
     "apps/flutter/lib/core/protocol/generated.dart",
-    "crates/locale/src/generated.rs",
 })
-GENERATED_DIRS = ("apps/flutter/lib/l10n/",)
+GENERATED_DIRS = ("apps/flutter/lib/l10n/", "crates/locale/src/generated/")
 
 
 def _file_size(limit: int) -> Check:
