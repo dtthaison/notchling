@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"earlier","uuid":"u1","timestamp":"2026-11-27T08:00:01.000Z","message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGM4IScHRAAIdwIJkXAbPAAAAABJRU5ErkJggg=="}},{"type":"text","text":"Look at this picture."}]}}
+{"type":"continued-in","sessionId":"earlier","continuedInSessionId":"transcript","timestamp":"2026-11-27T08:00:05.000Z"}
