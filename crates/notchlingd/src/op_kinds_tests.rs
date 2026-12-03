@@ -112,7 +112,7 @@ const OWN_QUIET: [&str; 39] = [
     ops::OUTPUTS_GET,
 ];
 
-const NEVER_QUIET: [&str; 217] = [
+const NEVER_QUIET: [&str; 218] = [
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,
@@ -307,6 +307,7 @@ const NEVER_QUIET: [&str; 217] = [
     ops::SHELLS_STOP,
     ops::CHAT_OPEN_FILE,
     ops::BOTS_STOP,
+    ops::BOTS_PR_READY,
     ops::BOTS_PROPOSE,
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,

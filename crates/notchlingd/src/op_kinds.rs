@@ -241,6 +241,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::WORK_GET, Home::Quiet),
     (ops::BOTS_PROPOSE, Home::Kind("agent.consent")),
     (ops::BOTS_STOP, Home::Called),
+    (ops::BOTS_PR_READY, Home::Called),
     (ops::BOTS_INSTALL, Home::Called),
     (ops::BOTS_FEEDBACK, Home::Called),
     (ops::BOTS_TRIGGER_ADD, Home::Called),

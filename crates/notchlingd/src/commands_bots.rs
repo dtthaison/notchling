@@ -112,6 +112,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot pr ready",
+        "notchling bot pr ready <number> [--project <p>] [--json] [--socket <path>]",
+        "put a Ready to merge card in the Inbox for a pull request the project's GitHub App opened; nothing is approved or merged until the user clicks it. Refuses a pull request the App did not open, a draft, or one with failing checks",
+        &[with_switch(acts("bots.pr.ready"), "bots")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
         "bot probe publish",
         "notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]",
         "Try every publishing action on a test issue. Without --live it lists them and acts on nothing.",
