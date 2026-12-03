@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -5,7 +6,7 @@ use gpui::{
     div, prelude::*, px, AnyElement, Context, Div, Entity, EventEmitter, Render, SharedString,
     Subscription, Window,
 };
-use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING};
+use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING, SPACE};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
     button, card, editor_field, icon, label, scrollable, window_appearance, KitPart, KitStyled,
@@ -14,15 +15,17 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::issue_pick;
 use super::items::{Filter, WorkBoard};
 use super::model::{
     grant_line, level_word, outcome_ink, outcome_word, parked_line, project_dot, run_line, Board,
-    ProjectCard, POLL_MS,
+    BotRow, ProjectCard, POLL_MS,
 };
 use super::repo_form::{check, request as repo_request, FormError};
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
 use super::room::RoomState;
 use super::wire;
+use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::acting::Request;
 use crate::actions::Actions;
 use crate::mac::gate;
@@ -337,15 +340,84 @@ impl BotsView {
                 cx.listener(move |this, _, window, cx| this.open_repo_form(&project, window, cx)),
             )
         });
+        let notice = project
+            .repository_notice()
+            .map(|text| label(text, TypeRole::Meta, Ink::Needs, a).min_w_0());
         div()
             .flex()
+            .items_center()
+            .min_w_0()
             .gap(px(4.0))
+            .children(notice)
             .child(gate::tip_text(
                 set_repo,
                 SharedString::from(t::bots::board_set_repo_tip()),
                 a,
             ))
             .child(gate::tip_text(b, SharedString::from(tip), a))
+    }
+
+    fn issue_policy(&self, project: &ProjectCard, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let name = project.name.clone();
+        let pick: Handler<BotsView, String> = Rc::new(move |this, key, cx| {
+            if this.actions.is_some() {
+                if let Some(request) = issue_pick::request(&name, &key) {
+                    this.act(request, cx);
+                }
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(label(
+                t::bots::issue_policy_title(),
+                TypeRole::Section,
+                Ink::TextFaint,
+                a,
+            ))
+            .child(segmented_full(
+                &format!("bots-issue-{}", project.name),
+                &issue_pick::options(),
+                project.issue_policy.as_str(),
+                a,
+                cx,
+                pick,
+            ))
+            .child(label(
+                issue_pick::tip(project.issue_policy),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ))
+    }
+
+    fn schedule(bot: &BotRow, a: Appearance) -> Div {
+        let schedule = div().flex().flex_col().gap(px(SPACE[0])).child(label(
+            t::bots::board_schedule(),
+            TypeRole::Label,
+            Ink::TextFaint,
+            a,
+        ));
+        let note = match &bot.schedule {
+            None => Some(t::bots::board_schedule_unavailable()),
+            Some(rows) if rows.is_empty() => Some(t::bots::board_schedule_empty()),
+            Some(_) => None,
+        };
+        schedule
+            .children(note.map(|text| label(text, TypeRole::Meta, Ink::TextMuted, a)))
+            .children(bot.schedule.iter().flatten().map(|row| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(label(&row.recipe, TypeRole::Body, Ink::Text, a))
+                    .children(
+                        std::iter::once(row.when.as_str())
+                            .chain(row.next.as_deref())
+                            .chain(row.last.as_deref())
+                            .map(|text| label(text, TypeRole::Meta, Ink::TextMuted, a)),
+                    )
+            }))
     }
 
     fn review_buttons(
@@ -524,7 +596,12 @@ impl BotsView {
                         a,
                     ));
                 }
-                row
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(SPACE[0]))
+                    .child(row)
+                    .child(Self::schedule(bot, a))
             }));
         let runs = div()
             .flex()
@@ -597,6 +674,7 @@ impl BotsView {
             .gap(px(10.0))
             .child(head)
             .child(bots)
+            .child(self.issue_policy(project, a, cx))
             .child(runs)
             .children(parked)
             .child(self.reviews_section(&project.name, &project.reviews, a, cx))

@@ -196,7 +196,9 @@ pub fn scope_gate(stat: &DiffStat, spec: &SpecView) -> Result<(), Detail> {
 const UNCOUNTED: [&str; 4] = ["Cargo.lock", "pubspec.lock", "generated.rs", "/golden/"];
 
 fn counted(path: &str) -> bool {
-    !UNCOUNTED.iter().any(|u| path.contains(u)) && !path.contains("/fixtures/")
+    !UNCOUNTED.iter().any(|u| path.contains(u))
+        && !path.contains("/fixtures/")
+        && !path.starts_with("crates/locale/src/generated/")
 }
 
 pub struct GitDiffs;

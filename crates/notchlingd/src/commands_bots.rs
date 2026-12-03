@@ -24,7 +24,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot triggers",
         "notchling bot triggers <bot> --project <project> [--json] [--socket <path>]",
-        "when a bot runs: its triggers with the next and last firing",
+        "when a bot runs: its triggers with the next firing, latest run and latest skip",
         &[read("bots.triggers")],
         "none",
         true,
@@ -112,6 +112,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot pr ready",
+        "notchling bot pr ready <number> [--project <p>] [--json] [--socket <path>]",
+        "put a Ready to merge card in the Inbox for a pull request the project's GitHub App opened; nothing is approved or merged until the user clicks it. Refuses a pull request the App did not open, a draft, or one with failing checks",
+        &[with_switch(acts("bots.pr.ready"), "bots")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
+    row(
         "bot probe publish",
         "notchling bot probe publish --issue <n> [--project <p>] [--live] [--json] [--socket <path>]",
         "Try every publishing action on a test issue. Without --live it lists them and acts on nothing.",
@@ -124,7 +134,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot checks",
         "notchling bot checks <item> [--json] [--socket <path>]",
-        "List checks for an item. Unavailable until the Builder is implemented.",
+        "List checks for an item.",
         &[read("bots.checks")],
         "none",
         true,
@@ -134,7 +144,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot marks",
         "notchling bot marks [--json] [--socket <path>]",
-        "List machine marks for your organization. Unavailable until the Builder is implemented.",
+        "List machine marks for your organization.",
         &[read("bots.marks")],
         "none",
         true,
@@ -144,7 +154,7 @@ pub const ROWS: &[Row] = &[
     waits(row(
         "bot mark",
         "notchling bot mark <node> <kind> on|off [--at-once <n>] [--wait] [--dry-run] [--json] [--socket <path>]",
-        "Ask to change a machine mark. Unavailable until the Builder is implemented.",
+        "Ask to change a machine mark.",
         &[with_switch(acts("bots.mark.set"), "bots")],
         "request",
         true,
@@ -154,7 +164,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot where",
         "notchling bot where [--item <id>] [--json] [--socket <path>]",
-        "Show the placement of build steps. Unavailable until the Builder is implemented.",
+        "Show the placement of build steps.",
         &[read("bots.placement")],
         "none",
         true,
@@ -164,7 +174,7 @@ pub const ROWS: &[Row] = &[
     row(
         "bot probe checks",
         "notchling bot probe checks --node <name> [--json] [--socket <path>]",
-        "Run the check runner self-test. Unavailable until the Builder is implemented.",
+        "Run the check runner self-test.",
         &[with_switch(app("bots.checks.probe"), "bots")],
         "none",
         true,
@@ -231,6 +241,16 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     )),
+    row(
+        "bot issue open",
+        "notchling bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>] [--json] [--socket <path>]",
+        "Open an issue through the project's GitHub App. With the project's issue policy on Small Ones on Their Own, a small issue with a reproduction is queued for the Builder at once; any other issue waits for the user on an Inbox card. Off refuses. Five a day for each project, and a title already used is refused.",
+        &[with_switch(acts("bots.issue.open"), "bots")],
+        "none",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
     row(
         "bot replays",
         "notchling bot replays [<id>] [--json] [--socket <path>]",

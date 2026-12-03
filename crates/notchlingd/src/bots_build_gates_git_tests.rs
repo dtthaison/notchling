@@ -56,3 +56,9 @@ fn an_unknown_ref_fails_as_git() {
     let err = GitDiffs.stat(dir.path(), "nope", "nada").unwrap_err();
     assert_eq!(err.reason, "git");
 }
+
+#[test]
+fn generated_locale_modules_are_excluded_from_diff_size() {
+    assert!(!counted("crates/locale/src/generated/mac_chat.rs"));
+    assert!(counted("crates/locale/src/format.rs"));
+}

@@ -8,7 +8,8 @@ use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
     claude_json_for, execute, plan_move, plan_new_session, plan_remove, plan_resume, plan_stop,
-    plan_trust_folder, ControlError, NewSession, Outcome, Plan, PlanError, Step, LOGIN_TOKEN_VAR,
+    plan_trust_folder, ControlError, Kept, NewSession, Outcome, Plan, PlanError, Step,
+    LOGIN_TOKEN_VAR,
 };
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::limits::renew::renew_command;
@@ -50,8 +51,25 @@ fn first_message<'a>(caller: &Caller, args: &'a Value) -> Option<&'a str> {
         .filter(|t| !t.trim().is_empty())
 }
 
+pub(crate) fn kept_refusal(kept: &Kept) -> ApiError {
+    let message = match &kept.worktree {
+        Some(worktree) => notchling_locale::chat::remove_kept(worktree, &kept.why),
+        None => notchling_locale::chat::remove_kept_no_worktree(&kept.why),
+    };
+    let refusal = ApiError::new(ErrorCode::Failed, message)
+        .with_reason("kept")
+        .with_field("why", json!(kept.why));
+    match &kept.worktree {
+        Some(worktree) => refusal.with_field("worktree", json!(worktree)),
+        None => refusal,
+    }
+}
+
 fn failed(e: ControlError) -> ApiError {
-    ApiError::new(ErrorCode::Failed, e.to_string())
+    match e {
+        ControlError::Kept(kept) => kept_refusal(&kept),
+        other => ApiError::new(ErrorCode::Failed, other.to_string()),
+    }
 }
 
 fn refused(e: PlanError) -> ApiError {

@@ -454,3 +454,45 @@ fn account_kind_is_app_applied() {
         json!({"id": "acct-2222222222222222", "consentId": "c10"})
     );
 }
+
+fn merge_item(id: &str, done: bool) -> Item {
+    let mut actions = vec![json!({"id": "open", "label": "Open", "primary": false})];
+    if done {
+        actions.insert(
+            0,
+            json!({"id": "done", "label": "Approve and Merge", "primary": true}),
+        );
+    }
+    serde_json::from_value(json!({
+        "id": id, "kind": "notice", "title": "Ready to merge: #1 x", "detail": "",
+        "source": {}, "created_ms": 1, "expires_ms": null, "actions": actions,
+        "state": "open", "answer": null, "answered_by": null, "seen": true,
+        "open": {"url": "https://github.com/acme/app/pull/1"}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_github_link_opens_as_a_page_and_another_host_does_not() {
+    let github = json!({"url": "https://github.com/acme/app/pull/1"});
+    assert_eq!(
+        target(&github),
+        Some(Target::Page(
+            "https://github.com/acme/app/pull/1".to_string()
+        ))
+    );
+    assert_eq!(target(&json!({"url": "https://evil.example/x"})), None);
+    assert_eq!(target(&json!({"url": "file:///etc/passwd"})), None);
+}
+
+#[test]
+fn only_ready_to_merge_rows_with_an_approve_button_are_approved_together() {
+    let rows = [
+        row_of(&merge_item("pr-merge:a#1:1", true), 10, Section::Waiting),
+        row_of(&merge_item("pr-merge:a#2:1", false), 10, Section::Waiting),
+        row_of(&merge_item("other", true), 10, Section::Waiting),
+    ];
+    let ready = mergeable(rows.iter());
+    assert_eq!(ready.len(), 1);
+    assert_eq!(ready[0].id, "pr-merge:a#1:1");
+}

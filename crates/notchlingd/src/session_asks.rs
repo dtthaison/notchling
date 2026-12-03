@@ -1,4 +1,5 @@
 use crate::acting_ops::now_ms;
+use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::session_children::{Child, Children};
@@ -700,29 +701,33 @@ impl SessionAsks {
     }
 
     fn apply_row(&self, row: &Consent) -> Result<Value, String> {
+        self.apply_row_api(row).map_err(|e| e.message)
+    }
+
+    fn apply_row_api(&self, row: &Consent) -> Result<Value, ApiError> {
+        let said = |text: &str| ApiError::new(ErrorCode::Failed, text);
         let action = row.change["action"]
             .as_str()
             .and_then(Action::parse)
-            .ok_or_else(|| "not a session action".to_string())?;
+            .ok_or_else(|| said("not a session action"))?;
         if !(self.acting)() {
-            return Err("Act on Sessions is off".to_string());
+            return Err(said("Act on Sessions is off"));
         }
         if action == Action::Start {
-            return self.run_start(row);
+            return self.run_start(row).map_err(|e| said(&e));
         }
         let id = row.change["session"].as_str().unwrap_or_default();
         let target = self
             .dir
             .find(id)
-            .ok_or_else(|| "the session is gone".to_string())?;
+            .ok_or_else(|| said("the session is gone"))?;
         if action == Action::Resume {
-            Self::check_resumable(&target, false).map_err(|e| e.message)?;
+            Self::check_resumable(&target, false)?;
         }
         if action.drives() {
-            return self.act(action, row, id).map_err(|e| e.message);
+            return self.act(action, row, id);
         }
         self.execute(&target, action, row.change["message"].as_str())
-            .map_err(|e| e.message)
     }
 
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
@@ -781,6 +786,23 @@ impl Handler for Apply {
             Some(asks) => asks.apply_row(row),
             None => Err("stopping".to_string()),
         }
+    }
+
+    fn apply_failing(
+        &self,
+        row: &Consent,
+        _by: Option<Answerer>,
+        _device: Option<&str>,
+    ) -> Result<Value, Failure> {
+        let asks = self.0.upgrade().ok_or_else(Failure::unspoken)?;
+        asks.apply_row_api(row).map_err(|e| {
+            let kept = e.data.as_ref().and_then(|d| d.get("reason")) == Some(&json!("kept"));
+            if kept {
+                Failure::of_api(&e)
+            } else {
+                Failure::unspoken()
+            }
+        })
     }
 
     fn shape(&self, row: &Consent, view: &mut Value, agent: bool) {

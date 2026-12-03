@@ -36,6 +36,10 @@ pub fn habit(key: &str, value: u64) -> Request {
     call(ops::COST_PROFILE_SET, json!({ "habits": { key: value } }))
 }
 
+pub fn guard(level: &str) -> Request {
+    call(ops::COST_PROFILE_SET, json!({"guard": level}))
+}
+
 pub fn plan(consent: &[String]) -> Request {
     call(ops::COST_SETUP_PLAN, json!({ "consent": consent }))
 }

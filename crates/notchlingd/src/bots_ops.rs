@@ -1,6 +1,7 @@
 use crate::acting_ops::Room;
 use crate::bots_bind::LiveRuns;
 use crate::bots_build_ports::Publish;
+use crate::bots_dispatch::Dispatcher;
 use crate::bots_ports::ProjectStop;
 use crate::consent_ops::ConsentOps;
 use crate::inbox_ops::InboxOps;
@@ -30,6 +31,7 @@ pub struct BotsOps {
     pub(crate) room: OnceLock<Arc<dyn Room>>,
     pub(crate) outputs: OnceLock<Arc<OutputStore>>,
     pub(crate) live: OnceLock<Arc<dyn LiveRuns>>,
+    dispatcher: OnceLock<Weak<Dispatcher>>,
     pub(crate) processes: OnceLock<Arc<dyn Processes>>,
     pub(crate) checks: OnceLock<Arc<crate::bots_checks::NodeChecks>>,
     pub(crate) publisher: OnceLock<Arc<dyn Publish>>,
@@ -130,6 +132,7 @@ impl BotsOps {
             room: OnceLock::new(),
             outputs: OnceLock::new(),
             live: OnceLock::new(),
+            dispatcher: OnceLock::new(),
             processes: OnceLock::new(),
             checks: OnceLock::new(),
             publisher: OnceLock::new(),
@@ -161,6 +164,14 @@ impl BotsOps {
 
     pub fn bind_stopper(&self, stopper: Arc<dyn ProjectStop>) {
         let _ = self.stopper.set(stopper);
+    }
+
+    pub fn bind_dispatcher(&self, dispatcher: &Arc<Dispatcher>) {
+        let _ = self.dispatcher.set(Arc::downgrade(dispatcher));
+    }
+
+    pub(crate) fn dispatcher(&self) -> Option<Arc<Dispatcher>> {
+        self.dispatcher.get().and_then(Weak::upgrade)
     }
 
     pub fn bind_outputs(&self, outputs: Arc<OutputStore>) {
@@ -257,6 +268,10 @@ impl OpGroup for BotsOps {
             | ops::BOTS_PLACEMENT => self.checks_op(caller, op, args),
             ops::PROJECTS_LIST => self.projects_list(caller),
             ops::PROJECTS_GET => self.projects_get(caller, args),
+            ops::PROJECTS_SET if args.get("issuePolicy").is_some() => {
+                ConsentOps::app_only(caller)?;
+                self.projects_set(caller, args)
+            }
             ops::PROJECTS_SET if args.get("planShortcut").is_some() => {
                 self.shortcut_set(caller, args)
             }

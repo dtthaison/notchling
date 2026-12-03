@@ -151,7 +151,19 @@ impl Recipe for PlanQueue {
                     .flatten()
                     .is_some()
             };
-            match preflight::check_filed(&*self.github, &repo, issue.number, None, &filed) {
+            let by_policy = |n: u64| {
+                ctx.store
+                    .issue_queued_by_policy(&repo.full(), n)
+                    .unwrap_or(false)
+            };
+            match preflight::check_filed(
+                &*self.github,
+                &repo,
+                issue.number,
+                None,
+                &filed,
+                &by_policy,
+            ) {
                 Preflight::Ready(checked) => {
                     let labeled_ms = i64::try_from(checked.labeled_at)
                         .unwrap_or(i64::MAX)
@@ -555,12 +567,18 @@ impl Recipe for PlanRecipe {
                 .flatten()
                 .is_some()
         };
+        let by_policy = |n: u64| {
+            ctx.store
+                .issue_queued_by_policy(&repo.full(), n)
+                .unwrap_or(false)
+        };
         let checked = match preflight::check_filed(
             &*self.parts.github,
             &repo,
             number,
             item.pinned_sha.as_deref(),
             &filed,
+            &by_policy,
         ) {
             Preflight::Ready(checked) => checked,
             Preflight::Refused(reason) => return self.refuse(&ctx, &item, reason),

@@ -14,7 +14,7 @@
 /crates/engine/src/transcript/
 /crates/engine/src/search/
 /locales/
-/crates/locale/src/generated.rs
+/crates/locale/src/generated/
 
 # New files only
 /changes/*.md

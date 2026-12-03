@@ -2,9 +2,8 @@ use super::agy_trust::{self, Trusted};
 use super::deps::Deps;
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
-use super::quota::{self, Verdict};
 use super::record::{Delegation, Recorder};
-use super::{agy_pick, agy_run, codex_run, media, role_models};
+use super::{agy_pick, media, role_models};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::transcript::util::now_secs;
@@ -12,6 +11,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Instant;
+
+#[path = "command_quota.rs"]
+mod quota_run;
 
 pub struct Context<'a> {
     pub cwd: &'a Path,
@@ -46,7 +49,15 @@ pub fn run(
     if !Path::new(&options.folder).exists() {
         return usage_error(err, &format!("No folder at {}.", options.folder));
     }
-    if let Some(message) = quota_refusal(&options, &deps) {
+    let started = Instant::now();
+    let deadline = started + options.timeout;
+    let Some(prepared) = quota_run::prepare(&options, &deps, deadline) else {
+        let mut outcome = Outcome::new(options.tool);
+        outcome.timed_out = true;
+        outcome.seconds = started.elapsed().as_secs_f64();
+        return finish(&outcome, parsed.json, out);
+    };
+    if let Some(message) = quota_run::refusal(&options, &deps, &prepared) {
         let mut outcome = Outcome::new(options.tool);
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
@@ -65,18 +76,7 @@ pub fn run(
     });
     deps.recorder = recorder.clone();
     let stop = deps.stop.clone();
-    let mut outcome = match options.tool {
-        Tool::Codex => codex_run::run(&options, &deps),
-        Tool::Agy => {
-            trust_folder(&options.folder, &deps, err);
-            agy_run::run(&options, &deps, err)
-        }
-    };
-    if deps.reply_limits && outcome.error.is_none() && !outcome.timed_out {
-        if let Some(message) = said_out(&options, &outcome, &deps) {
-            outcome.error = Some(message);
-        }
-    }
+    let mut outcome = quota_run::run(options.clone(), &deps, prepared, started, deadline, err);
     if let (Some(dir), false) = (&options.out, outcome.media.is_empty()) {
         let files: Vec<PathBuf> = outcome.media.iter().map(PathBuf::from).collect();
         match media::copy_to(&files, Path::new(dir)) {
@@ -97,33 +97,6 @@ pub fn run(
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
     }
     finish(&outcome, parsed.json, out)
-}
-
-fn quota_refusal(options: &options::Options, deps: &Deps) -> Option<String> {
-    let source = deps.quota.as_ref()?;
-    let quota = source.load(options.tool)?;
-    let model = options.model.as_deref().unwrap_or_default();
-    let now = source.now();
-    match quota::verdict(Some(&quota), options.tool, model, now) {
-        Verdict::Out(out) => Some(quota::refusal(
-            options.tool,
-            options.model.as_deref(),
-            &out,
-            now,
-        )),
-        Verdict::Room | Verdict::SignedOut => None,
-    }
-}
-
-fn said_out(options: &options::Options, outcome: &Outcome, deps: &Deps) -> Option<String> {
-    let found = quota::detect(&outcome.reply)?;
-    let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
-    let model = options.model.as_deref().or(outcome.model.as_deref());
-    let out = quota::out_of(options.tool, model, &found, now);
-    if let Some(source) = &deps.quota {
-        quota::mark_out(source, options.tool, model, &found);
-    }
-    Some(quota::refusal(options.tool, model, &out, now))
 }
 
 fn trust_folder(folder: &str, deps: &Deps, err: &mut dyn Write) {

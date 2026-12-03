@@ -35,7 +35,8 @@ fn rig(tag: &str) -> (Root, Wired, Ops) {
     (Root(root), wired, ops)
 }
 
-const READS_BY_AGENTS: [&str; 32] = [
+const READS_BY_AGENTS: &[&str] = &[
+    ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -70,7 +71,8 @@ const READS_BY_AGENTS: [&str; 32] = [
     ops::OUTPUTS_GET,
 ];
 
-const OWN_QUIET: [&str; 39] = [
+const OWN_QUIET: &[&str] = &[
+    ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
     ops::BOTS_MARKS,
@@ -112,12 +114,13 @@ const OWN_QUIET: [&str; 39] = [
     ops::OUTPUTS_GET,
 ];
 
-const NEVER_QUIET: [&str; 217] = [
+const NEVER_QUIET: &[&str] = &[
     ops::BOTS_PUBLISH_PROBE,
     ops::BOTS_CHECKS_PROBE,
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,
+    ops::BOTS_ISSUE_OPEN,
     ops::CLUSTER_JOB_FILES,
     ops::WORKSPACE_REMOVE,
     ops::EMBED_REFRESH,
@@ -144,6 +147,7 @@ const NEVER_QUIET: [&str; 217] = [
     ops::JOBS_STOP,
     ops::DELEGATE_BEGIN,
     ops::DELEGATE_END,
+    ops::DELEGATE_QUOTA,
     ops::ORGANIZATIONS_CREATE,
     ops::ORGANIZATIONS_RENAME,
     ops::ORGANIZATIONS_COLOR_SET,
@@ -307,6 +311,7 @@ const NEVER_QUIET: [&str; 217] = [
     ops::SHELLS_STOP,
     ops::CHAT_OPEN_FILE,
     ops::BOTS_STOP,
+    ops::BOTS_PR_READY,
     ops::BOTS_PROPOSE,
     ops::WORK_PROPOSE,
     ops::WORK_TASK_ADD,
@@ -332,7 +337,7 @@ const NEVER_QUIET: [&str; 217] = [
     ops::OUTPUTS_REMOVE,
 ];
 
-const NEVER_QUIET_LIMITS: [&str; 3] = ["limits.set_mode", "cost.summary", "cost.report"];
+const NEVER_QUIET_LIMITS: &[&str] = &["limits.set_mode", "cost.summary", "cost.report"];
 
 fn every_op_name() -> Vec<String> {
     let wire = include_str!("../../local-api/src/wire.rs");
@@ -390,7 +395,7 @@ fn named_kinds_exist() {
 #[test]
 fn own_quiet_ops_are_quiet() {
     let (_root, wired, ops) = rig("own");
-    for op in OWN_QUIET {
+    for &op in OWN_QUIET {
         assert_eq!(home(op), OpHome::Quiet, "{op}");
         let want = if READS_BY_AGENTS.contains(&op) {
             OpSpec::AGENT_READ
@@ -468,7 +473,7 @@ fn a_quiet_read_poll_that_syncs_is_recorded_when_it_asks_for_the_sync() {
     wired.close();
 }
 
-const SERVED_ELSEWHERE: [&str; 8] = [
+const SERVED_ELSEWHERE: &[&str] = &[
     ops::CLUSTER_JOB_FILES,
     ops::WORKSPACE_REMOVE,
     ops::LOG_CHAIN_START,

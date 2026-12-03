@@ -310,7 +310,7 @@ pub const KEYS: &[KeySpec] = &[
     key("costAgy", K::Bool, D::Bool(true), false, "The Cost Profile covers Antigravity")
         .ask("Cost Profile for Antigravity", "Let the Cost Profile set up Antigravity", "it decides which files Set Up writes in Antigravity's folder"),
     choice("costGuard", "log", &["log", "off", "block"], false, "Claude Code cost guard level. Log records findings, off disables the guard, and block also denies calls with a block finding")
-        .never("Cost Profile guard", "Claude Code cost guard level (log, off or block)", "the app controls the hook and which calls it can deny"),
+        .never("Cost Profile guard", "Claude Code cost guard level (log, off or block)", "only the user can loosen the guard in Settings > Models & Costs in the app. An agent can ask to turn on Block"),
     key("costProfileApp", K::Json, D::None, false, "The Cost Profile's guard levels, habit edits and rules imported from the user's own files (JSON)")
         .never("Cost Profile (app only)", "Guard levels, habit edits and the lines imported from your own rule files", "free text from the user's files and guard levels: only the app changes them"),
     key("vaultReminderSent", K::Dict, D::Empty, false, "Vault expiry reminders already sent: secret to days")

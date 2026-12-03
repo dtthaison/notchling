@@ -103,7 +103,7 @@ class ConsentTests(unittest.TestCase):
 
 class GeneratedSizeTests(unittest.TestCase):
     def test_generated_locale_files_have_no_size_limit(self):
-        for path in ("crates/locale/src/generated.rs", "apps/flutter/lib/l10n/app_localizations.dart"):
+        for path in ("crates/locale/src/generated/mac_chat.rs", "apps/flutter/lib/l10n/app_localizations.dart"):
             with self.subTest(path=path):
                 repo = make_repo({path: "x\n" * 5000})
                 self.assertEqual(lint.run(repo, [path]), [])

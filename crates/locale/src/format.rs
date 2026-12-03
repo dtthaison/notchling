@@ -1,8 +1,8 @@
-use crate::generated::{EN, KEYS, TABLES};
+use crate::generated::CATALOG;
 use crate::{pseudo, state};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Text(pub(crate) u16);
+pub struct Text(pub(crate) u16, pub(crate) u16);
 
 impl Text {
     pub fn get(self) -> &'static str {
@@ -10,18 +10,21 @@ impl Text {
     }
 
     pub const fn english(self) -> &'static str {
-        let index = self.0 as usize;
-        if index >= EN.len() {
+        let Some(module) = CATALOG.module(self.0) else {
             return "";
-        }
-        match EN[index] {
-            Body::Plain(text) => text,
+        };
+        match module.english(self.1 as usize) {
+            Some(Body::Plain(text)) => text,
             _ => "",
         }
     }
 
     pub fn key(self) -> &'static str {
-        KEYS.get(self.0 as usize).map(|(key, _)| *key).unwrap_or("")
+        CATALOG
+            .module(self.0)
+            .and_then(|module| module.keys.get(self.1 as usize))
+            .copied()
+            .unwrap_or("")
     }
 }
 
@@ -97,6 +100,66 @@ pub(crate) enum Table {
     Part(&'static [Option<Body>]),
 }
 
+impl Table {
+    pub(crate) const fn get(self, index: usize) -> Option<Body> {
+        match self {
+            Self::Full(bodies) if index < bodies.len() => Some(bodies[index]),
+            Self::Part(bodies) if index < bodies.len() => bodies[index],
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Module {
+    pub(crate) id: u16,
+    pub(crate) keys: &'static [&'static str],
+    pub(crate) tables: &'static [Table],
+}
+
+impl Module {
+    const fn english(self, index: usize) -> Option<Body> {
+        match self.tables {
+            [table, ..] => table.get(index),
+            [] => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Catalog {
+    pub(crate) languages: &'static [&'static str],
+    pub(crate) modules: &'static [Module],
+}
+
+impl Catalog {
+    pub(crate) const fn module(self, id: u16) -> Option<&'static Module> {
+        let mut index = 0;
+        while index < self.modules.len() {
+            let module = &self.modules[index];
+            if module.id == id {
+                return Some(module);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    pub(crate) fn language_index(self, tag: &str) -> Option<usize> {
+        self.languages.iter().position(|lang| *lang == tag)
+    }
+
+    pub(crate) fn find(self, key: &str) -> Option<Text> {
+        self.modules.iter().find_map(|module| {
+            if key < *module.keys.first()? || key > *module.keys.last()? {
+                return None;
+            }
+            let index = module.keys.binary_search(&key).ok()?;
+            Some(Text(module.id, u16::try_from(index).ok()?))
+        })
+    }
+}
+
 pub(crate) trait Numbers {
     fn int(&self, n: i64) -> String;
     fn category(&self, n: i64) -> Cat;
@@ -161,13 +224,14 @@ pub fn format(text: Text, args: &[Arg<'_>]) -> String {
 }
 
 pub fn lookup(key: &str) -> Option<Text> {
-    let at = KEYS.binary_search_by(|(k, _)| (*k).cmp(key)).ok()?;
-    match EN.get(at) {
-        Some(Body::Plain(_)) => Some(KEYS[at].1),
-        _ => None,
-    }
+    let text = CATALOG.find(key)?;
+    matches!(
+        CATALOG.module(text.0)?.english(text.1 as usize),
+        Some(Body::Plain(_))
+    )
+    .then_some(text)
 }
 
 pub fn shipped() -> Vec<&'static str> {
-    TABLES.iter().map(|(tag, _)| *tag).collect()
+    CATALOG.languages.to_vec()
 }

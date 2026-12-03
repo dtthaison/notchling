@@ -1,5 +1,5 @@
 use crate::choose::Choice;
-use crate::format::{Body, Part, Table};
+use crate::format::{Body, Catalog, Module, Part, Table};
 use crate::pseudo::transform;
 use crate::state::Active;
 use crate::{Arg, Text};
@@ -22,23 +22,30 @@ static EN_BODIES: [Body; 2] = [
     Body::Plain("Send"),
     Body::Parts(&[Part::Lit("Moved to "), Part::Str(0)]),
 ];
-static TABLES: [(&str, Table); 1] = [("en", Table::Full(&EN_BODIES))];
+const CATALOG: Catalog = Catalog {
+    languages: &["en"],
+    modules: &[Module {
+        id: 0,
+        keys: &["test-a-send", "test-b-moved"],
+        tables: &[Table::Full(&EN_BODIES)],
+    }],
+};
 
 fn pseudo() -> Active {
-    Active::with_tables(
+    Active::with_catalog(
         &Choice {
             tag: "en",
             pseudo: true,
             region: None,
             mark_fallback: false,
         },
-        &TABLES,
+        CATALOG,
     )
 }
 
 #[test]
 fn a_formatted_message_keeps_its_variables() {
-    let out = pseudo().format(Text(1), &[Arg::Str("docs")]);
+    let out = pseudo().format(Text(0, 1), &[Arg::Str("docs")]);
     assert!(out.starts_with('\u{27e6}'));
     assert!(out.ends_with('\u{27e7}'));
     assert!(out.contains("M\u{f4}v\u{e9}d \u{163}\u{f4} docs"));
@@ -48,8 +55,8 @@ fn a_formatted_message_keeps_its_variables() {
 #[test]
 fn a_plain_message_is_cached_once() {
     let active = pseudo();
-    let a = active.get(Text(0));
-    let b = active.get(Text(0));
+    let a = active.get(Text(0, 0));
+    let b = active.get(Text(0, 0));
     assert!(std::ptr::eq(a, b));
     assert_eq!(a, transform("Send"));
 }

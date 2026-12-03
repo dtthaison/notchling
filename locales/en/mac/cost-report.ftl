@@ -1,6 +1,23 @@
 ### The Cost Check report that `notchling cost report` prints: what the person's agents spent and what to change.
 ### Dollar amounts are written by the program with a currency sign; a share is a whole percent with its sign.
 
+## Cost Guard picker
+
+# The title of the Cost Guard picker in Settings > Models & Costs.
+cost-report-guard-title = Cost Guard
+# The choice that turns off the Cost Guard.
+cost-report-guard-off = Off
+# The choice that records findings from the Cost Guard.
+cost-report-guard-log = Log
+# The choice that records findings and enforces block rules.
+cost-report-guard-block = Block
+# The line under the picker when Off is selected.
+cost-report-guard-off-detail = Turns off the Cost Guard.
+# The line under the picker when Log is selected.
+cost-report-guard-log-detail = Records Cost Guard findings.
+# The line under the picker when Block is selected.
+cost-report-guard-block-detail = Records findings and denies Claude Code calls that hit a block rule.
+
 ## Heading
 
 # The first line of the report. $days is how many days it covers.

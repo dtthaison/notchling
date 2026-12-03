@@ -23,7 +23,7 @@ RULE_GEN = "GUARD-LOCALE-GEN"
 RULE_SUBSET = check.RULE_SUBSET
 RULE_MATCH = check.RULE_MATCH
 LOCALES = ROOT / "locales"
-RUST_OUT = ROOT / "crates/locale/src/generated.rs"
+RUST_DIR = ROOT / "crates/locale/src/generated"
 ARB_DIR = ROOT / "apps/flutter/lib/l10n"
 
 
@@ -42,11 +42,11 @@ def validate(root: Path) -> Tuple[check.Tree, List[check.Problem]]:
     return tree, problems
 
 
-def expected(tree: check.Tree, rust: Path, arb_dir: Path) -> Dict[Path, str]:
+def expected(tree: check.Tree, rust_dir: Path, arb_dir: Path) -> Dict[Path, str]:
     out: Dict[Path, str] = {}
     outputs = tree.config.outputs
     if "rust" in outputs:
-        out[rust] = emit_rust.render(tree)
+        out.update((rust_dir / name, text) for name, text in emit_rust.render(tree).items())
     if "arb" in outputs:
         for tag in tree.config.ship:
             if tag in tree.langs:
@@ -141,38 +141,41 @@ def command_report(tree: check.Tree, args: argparse.Namespace) -> int:
     return 0
 
 
-def command_check(tree: check.Tree, files: Dict[Path, str], arb_dir: Path) -> int:
+def extra_outputs(tree: check.Tree, files: Dict[Path, str], rust_dir: Path, arb_dir: Path) -> List[Path]:
+    candidates = []
+    if "rust" in tree.config.outputs:
+        candidates.extend(rust_dir.rglob("*.rs"))
+        if rust_dir.resolve() == RUST_DIR.resolve():
+            candidates.append(rust_dir.with_suffix(".rs"))
+    if "arb" in tree.config.outputs:
+        candidates.extend(arb_dir.glob("app_*.arb"))
+    return sorted(path for path in candidates if path not in files and path.is_file())
+
+
+def command_check(files: Dict[Path, str], extras: List[Path]) -> int:
     status = 0
     for path, text in sorted(files.items()):
-        have = path.read_text(encoding="utf-8") if path.is_file() else None
-        if have != text:
+        have = path.read_bytes() if path.is_file() else None
+        if have != text.encode("utf-8"):
             print(f"{RULE_GEN}: {shown(path)}:1: out of date; run python3 tools/locale/gen.py", file=sys.stderr)
             status = 1
-    if "arb" in tree.config.outputs and arb_dir.is_dir():
-        keep = {p.resolve() for p in files}
-        for path in sorted(arb_dir.glob("app_*.arb")):
-            if path.resolve() not in keep:
-                print(
-                    f"{RULE_GEN}: {shown(path)}:1: no shipped language writes this file; run python3 tools/locale/gen.py",
-                    file=sys.stderr,
-                )
-                status = 1
+    for path in extras:
+        print(f"{RULE_GEN}: {shown(path)}:1: unexpected output; run python3 tools/locale/gen.py", file=sys.stderr)
+        status = 1
     return status
 
 
-def command_write(files: Dict[Path, str], arb_on: bool, arb_dir: Path) -> None:
+def command_write(files: Dict[Path, str], extras: List[Path]) -> None:
     for path, text in sorted(files.items()):
-        if path.is_file() and path.read_text(encoding="utf-8") == text:
+        content = text.encode("utf-8")
+        if path.is_file() and path.read_bytes() == content:
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_bytes(content)
         print(f"wrote {shown(path)}")
-    if arb_on and arb_dir.is_dir():
-        keep = {p.resolve() for p in files}
-        for path in sorted(arb_dir.glob("app_*.arb")):
-            if path.resolve() not in keep:
-                path.unlink()
-                print(f"removed {shown(path)}")
+    for path in extras:
+        path.unlink()
+        print(f"removed {shown(path)}")
 
 
 def command_native(tree: check.Tree, ios: Optional[str], android: Optional[str]) -> None:
@@ -202,12 +205,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--ios", metavar="DIR", help="write Localizable.xcstrings into DIR")
     parser.add_argument("--android", metavar="DIR", help="write values*/strings.xml into DIR")
     parser.add_argument("--locales", default=str(LOCALES), help="the locales folder")
-    parser.add_argument("--rust", default=str(RUST_OUT), help="where the Rust tables go")
+    parser.add_argument("--rust", default=str(RUST_DIR), metavar="DIR", help="where the Rust modules go")
     parser.add_argument("--arb-dir", default=str(ARB_DIR), help="where the ARB files go")
     args = parser.parse_args(argv)
 
     root = Path(args.locales)
-    rust = Path(args.rust)
+    rust_dir = Path(args.rust)
     arb_dir = Path(args.arb_dir)
 
     if args.new:
@@ -227,10 +230,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         command_native(tree, args.ios, args.android)
         return 0
 
-    files = expected(tree, rust, arb_dir)
+    try:
+        files = expected(tree, rust_dir, arb_dir)
+    except ValueError as error:
+        print(f"{RULE_GEN}: {error}", file=sys.stderr)
+        return 1
+    extras = extra_outputs(tree, files, rust_dir, arb_dir)
     if args.check:
-        return command_check(tree, files, arb_dir)
-    command_write(files, "arb" in tree.config.outputs, arb_dir)
+        return command_check(files, extras)
+    command_write(files, extras)
     sys.stdout.write(report.text(report.rows(tree)))
     return 0
 

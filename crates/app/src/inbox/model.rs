@@ -408,6 +408,7 @@ pub enum Target {
     Settings { page: String, tool: Option<String> },
     Machines(String),
     Ask { id: String, session: String },
+    Page(String),
 }
 
 pub fn target(open: &Value) -> Option<Target> {
@@ -427,11 +428,33 @@ pub fn target(open: &Value) -> Option<Target> {
             session: session.to_owned(),
         });
     }
+    if let Some(url) = open
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|url| url.starts_with("https://github.com/"))
+    {
+        return Some(Target::Page(url.to_owned()));
+    }
     let page = open.get("settings").and_then(Value::as_str)?;
     Some(Target::Settings {
         page: page.to_owned(),
         tool: open.get("tool").and_then(Value::as_str).map(str::to_owned),
     })
+}
+
+pub const MERGE_PREFIX: &str = "pr-merge:";
+
+pub fn mergeable<'a>(rows: impl IntoIterator<Item = &'a Row>) -> Vec<&'a Row> {
+    rows.into_iter()
+        .filter(|row| {
+            row.id.starts_with(MERGE_PREFIX)
+                && row.enabled
+                && row
+                    .actions
+                    .iter()
+                    .any(|(action, _, _)| *action == ActionId::Done)
+        })
+        .collect()
 }
 
 pub fn consent_of(open: &Value) -> Option<&str> {

@@ -25,6 +25,8 @@ consent-card-who-outside = A program outside any agent session
 
 # What the request does: change one setting. $title is the setting's name.
 consent-card-fact-setting = Change { $title }
+# What turning on Block for the Cost Guard does, on the consent card.
+consent-card-fact-guard-block = Records Cost Guard findings and denies Claude Code calls that hit a block rule.
 # What the request does: add a secret to the Vault. $name is the secret's name.
 consent-card-fact-secret-add = Add the secret { $name }
 # What the request does: change a secret that is already in the Vault. $name is the secret's name.

@@ -406,6 +406,15 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              state TEXT NOT NULL, sha TEXT, number INTEGER, url TEXT, error TEXT,
              created_ms INTEGER NOT NULL, done_ms INTEGER);
          CREATE INDEX IF NOT EXISTS bot_publishes_item ON bot_publishes(item, created_ms);
+         CREATE TABLE IF NOT EXISTS bot_issue_policy (
+             project TEXT PRIMARY KEY, policy TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS bot_issues (
+             repo TEXT NOT NULL, number INTEGER NOT NULL, organization TEXT NOT NULL,
+             project TEXT NOT NULL, title_key TEXT NOT NULL, title TEXT NOT NULL,
+             filer TEXT NOT NULL, decision TEXT NOT NULL, why TEXT NOT NULL,
+             created_ms INTEGER NOT NULL, decided_ms INTEGER NOT NULL,
+             PRIMARY KEY (repo, number));
+         CREATE INDEX IF NOT EXISTS bot_issues_project ON bot_issues(project, created_ms);
          CREATE TABLE IF NOT EXISTS bot_checks (
              id TEXT PRIMARY KEY, organization TEXT NOT NULL, project TEXT NOT NULL,
              item TEXT NOT NULL, run TEXT, sha TEXT NOT NULL, kind TEXT NOT NULL,

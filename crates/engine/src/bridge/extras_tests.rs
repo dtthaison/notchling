@@ -16,6 +16,9 @@ use serde_json::{json, Value};
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
+#[path = "extras_continued_tests.rs"]
+mod extras_continued_tests;
+
 struct OneSession(Session);
 
 impl Sources for OneSession {

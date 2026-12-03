@@ -22,7 +22,7 @@
     "locales/**",
     "!locales/languages.json",
     "!locales/*/consent.ftl",
-    "crates/locale/src/generated.rs",
+    "crates/locale/src/generated/**",
     "!crates/**/Cargo.toml",
     "!crates/**/build.rs",
     "!**/AGENTS.md",

@@ -682,6 +682,7 @@ fn a_closed_wiring_is_freed_with_nothing_holding_its_parts() {
         consent,
         switch_asks,
         install,
+        cost_profile,
         models,
         sidecar,
         settings,

@@ -13,6 +13,7 @@ mod user;
 pub use glance::{
     context_tokens as subagent_context_tokens, peek as peek_subagent, recent as recent_subagent,
 };
+pub(crate) use join::earlier_message_paths;
 pub use parser::Parser;
 pub(crate) use parser::MAX_LINE;
 pub use tools::{diff_lines, make_call, pretty, result_text};

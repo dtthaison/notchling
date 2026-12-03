@@ -1,4 +1,5 @@
 pub mod build;
+pub mod issue_pick;
 pub mod items;
 pub mod model;
 pub mod renders;
@@ -7,6 +8,7 @@ pub mod renders_work;
 pub mod repo_form;
 pub mod reviews;
 pub mod room;
+mod schedule;
 pub mod wire;
 
 #[cfg(target_os = "macos")]
@@ -25,6 +27,9 @@ mod room_view;
 pub mod view;
 
 #[cfg(test)]
+mod issue_pick_tests;
+
+#[cfg(test)]
 mod model_tests;
 
 #[cfg(test)]
@@ -35,6 +40,9 @@ mod repo_form_tests;
 
 #[cfg(test)]
 mod reviews_tests;
+
+#[cfg(test)]
+mod schedule_tests;
 
 #[cfg(test)]
 mod words_tests;

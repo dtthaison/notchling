@@ -1,8 +1,12 @@
+use std::collections::HashMap;
+
+use notchling_engine::bots::issue_policy::Policy;
 use notchling_kit::Ink;
 use notchling_locale as t;
 use serde_json::Value;
 
 use super::reviews::{reviews_of, Reviews};
+use super::schedule::{rows_of, ScheduleRow};
 
 pub const QUIET_MS: i64 = 24 * 60 * 60 * 1000;
 pub const POLL_MS: u64 = 4_000;
@@ -13,6 +17,7 @@ const FAR_MS: i64 = 365 * 24 * 60 * 60 * 1000;
 pub struct Raw {
     pub on: bool,
     pub bots: Value,
+    pub triggers: HashMap<(String, String), Value>,
     pub runs: Vec<(String, Value)>,
     pub items: Vec<(String, Value)>,
     pub details: Vec<(String, Value)>,
@@ -26,6 +31,7 @@ pub struct BotRow {
     pub level: String,
     pub paused: bool,
     pub ends_ms: Option<i64>,
+    pub(super) schedule: Option<Vec<ScheduleRow>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +53,8 @@ pub struct ParkedRow {
 pub struct ProjectCard {
     pub name: String,
     pub organization: Option<String>,
+    pub has_repository: Option<bool>,
+    pub issue_policy: Policy,
     pub paused: bool,
     pub bots: Vec<BotRow>,
     pub runs: Vec<RunRow>,
@@ -62,13 +70,19 @@ pub struct Board {
     pub quiet: Vec<ProjectCard>,
 }
 
+impl ProjectCard {
+    pub fn repository_notice(&self) -> Option<&'static str> {
+        (self.has_repository == Some(false)).then(t::bots::board_no_repo)
+    }
+}
+
 impl Board {
     pub fn is_empty(&self) -> bool {
         self.active.is_empty() && self.quiet.is_empty()
     }
 
     pub fn from_raw(raw: &Raw, now_ms: i64) -> Board {
-        let mut cards = cards_of(raw);
+        let mut cards = cards_of(raw, now_ms);
         cards.sort_by(|a, b| a.name.cmp(&b.name));
         let (quiet, active): (Vec<_>, Vec<_>) =
             cards.into_iter().partition(|c| is_quiet(c, now_ms));
@@ -88,7 +102,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+pub(super) fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     value
         .get(key)
         .and_then(Value::as_array)
@@ -100,7 +114,7 @@ fn named<'a>(pairs: &'a [(String, Value)], name: &str) -> Option<&'a Value> {
     pairs.iter().find(|(p, _)| p == name).map(|(_, v)| v)
 }
 
-fn cards_of(raw: &Raw) -> Vec<ProjectCard> {
+fn cards_of(raw: &Raw, now_ms: i64) -> Vec<ProjectCard> {
     let mut names: Vec<String> = Vec::new();
     for bot in list(&raw.bots, "bots") {
         if let Some(project) = text(bot, "project") {
@@ -109,25 +123,42 @@ fn cards_of(raw: &Raw) -> Vec<ProjectCard> {
             }
         }
     }
-    names.into_iter().map(|name| card_of(raw, name)).collect()
+    names
+        .into_iter()
+        .map(|name| card_of(raw, name, now_ms))
+        .collect()
 }
 
-fn card_of(raw: &Raw, name: String) -> ProjectCard {
+fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
     let mine = |b: &&Value| text(b, "project").as_deref() == Some(name.as_str());
     let bots: Vec<BotRow> = list(&raw.bots, "bots")
         .filter(mine)
         .filter_map(|b| {
+            let bot = text(b, "bot")?;
+            let schedule = raw
+                .triggers
+                .get(&(name.clone(), bot.clone()))
+                .map(|reply| rows_of(reply, now_ms));
             Some(BotRow {
-                bot: text(b, "bot")?,
+                bot,
                 level: text(b, "level").unwrap_or_default(),
                 paused: b.get("paused").and_then(Value::as_bool) == Some(true),
                 ends_ms: b.get("grantEnds").and_then(Value::as_i64),
+                schedule,
             })
         })
         .collect();
     let organization = list(&raw.bots, "bots")
         .find(mine)
         .and_then(|b| text(b, "organization"));
+    let has_repository = list(&raw.bots, "bots")
+        .filter(mine)
+        .find_map(|b| b.get("hasRepository").and_then(Value::as_bool));
+    let issue_policy = list(&raw.bots, "bots")
+        .filter(mine)
+        .find_map(|b| b.get("issuePolicy").and_then(Value::as_str))
+        .and_then(Policy::parse)
+        .unwrap_or_default();
     let paused = !bots.is_empty() && bots.iter().all(|b| b.paused);
     let runs = named(&raw.runs, &name).map(runs_of).unwrap_or_default();
     let items: Vec<&Value> = named(&raw.items, &name)
@@ -157,6 +188,8 @@ fn card_of(raw: &Raw, name: String) -> ProjectCard {
     ProjectCard {
         name,
         organization,
+        has_repository,
+        issue_policy,
         paused,
         bots,
         runs,

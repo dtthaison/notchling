@@ -396,6 +396,101 @@ fn limits_over_the_line_skip_and_a_later_tick_fires() {
 }
 
 #[test]
+fn a_due_skip_is_returned_only_for_its_trigger() {
+    use crate::bots_ops::BotsOps;
+    use crate::consent_testkit::app_caller;
+    use crate::op_group::OpGroup;
+    use notchling_local_api::ops;
+    use serde_json::json;
+
+    let r = rig(Recipes::new().with(FakeRecipe::new("r", vec![])));
+    set_up(
+        &r,
+        &[
+            one_off("t1", "p", "r", HOUR),
+            one_off("t2", "p", "r", 20 * HOUR),
+        ],
+    );
+    let c = crate::setup_testkit::cards("trigger-last-skip");
+    let clock = r.clock.clone();
+    let group = BotsOps::new(
+        r.store.clone(),
+        c.consent.clone(),
+        r.switches.bots.clone(),
+        Arc::new(move || clock.now_ms()),
+    );
+    group.bind_dispatcher(&r.dispatcher);
+    let triggers = || {
+        group
+            .call(
+                &app_caller(),
+                ops::BOTS_TRIGGERS,
+                &json!({"bot": "reviewer", "project": "p"}),
+            )
+            .expect("triggers")
+    };
+    let before = triggers();
+    assert!(before["triggers"][0].get("lastSkipMs").is_none());
+    r.limits.set(
+        "claude",
+        Reading {
+            five_hour: Some(61.0),
+            ..Reading::room()
+        },
+    );
+    assert_eq!(r.dispatcher.tick().skipped(Why::FiveHour), 1);
+    let reply = triggers();
+    let rows = reply["triggers"].as_array().expect("trigger rows");
+    let skipped = rows
+        .iter()
+        .find(|row| row["id"] == "t1")
+        .expect("due trigger");
+    assert_eq!(skipped["lastSkipMs"], 10 * HOUR);
+    assert_eq!(skipped["lastSkipWhy"], "five_hour");
+    assert!(skipped.get("lastRun").is_none());
+    let future = rows
+        .iter()
+        .find(|row| row["id"] == "t2")
+        .expect("future trigger");
+    assert!(future.get("lastSkipMs").is_none());
+    assert!(future.get("lastSkipWhy").is_none());
+
+    r.limits.set("claude", Reading::room());
+    r.clock.set(11 * HOUR);
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    assert!(r.dispatcher.wait_idle(WAIT));
+    let reply = triggers();
+    let skipped = reply["triggers"]
+        .as_array()
+        .expect("trigger rows")
+        .iter()
+        .find(|row| row["id"] == "t1")
+        .expect("due trigger");
+    assert_eq!(skipped["lastRun"]["startedMs"], 11 * HOUR);
+    assert_eq!(skipped["lastSkipMs"], 10 * HOUR);
+}
+
+#[test]
+fn an_overlap_records_the_skip_at_the_tick_time() {
+    let recipe = FakeRecipe::new("r", vec![Script::UntilCancelled]);
+    let r = rig(Recipes::new().with(recipe));
+    let trigger = hourly("t1", "r", 9 * HOUR);
+    set_up(&r, std::slice::from_ref(&trigger));
+    assert_eq!(r.dispatcher.tick().fired, 1);
+    let next_tick = 11 * HOUR + 1000;
+    r.clock.set(next_tick);
+    assert_eq!(r.dispatcher.tick().skipped(Why::Overlap), 1);
+    assert_eq!(
+        r.dispatcher
+            .last_skip(&trigger)
+            .map(|(at, why)| (at, why.name())),
+        Some((next_tick, "overlap")),
+    );
+    r.switches.bots.set(false);
+    assert!(r.dispatcher.wait_idle(WAIT));
+}
+
+#[test]
 fn a_missing_reading_fails_closed_with_one_notice_a_day() {
     let recipe = FakeRecipe::new("r", vec![]);
     let r = rig(Recipes::new().with(recipe.clone()));

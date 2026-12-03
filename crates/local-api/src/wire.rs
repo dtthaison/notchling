@@ -236,6 +236,7 @@ pub mod ops {
     pub const WORK_PROOF: &str = "work.proof";
     pub const WORK_COST: &str = "work.cost";
     pub const BOTS_COST: &str = "bots.cost";
+    pub const BOTS_ISSUE_OPEN: &str = "bots.issue.open";
     pub const BOTS_REPLAY: &str = "bots.replay";
     pub const BOTS_REPLAYS: &str = "bots.replays";
     pub const CLUSTER_JOB_FILES: &str = "cluster.job.files";
@@ -248,6 +249,7 @@ pub mod ops {
     pub const BOTS_REVIEWS: &str = "bots.reviews";
     pub const BOTS_FEEDBACK: &str = "bots.feedback";
     pub const BOTS_STOP: &str = "bots.stop";
+    pub const BOTS_PR_READY: &str = "bots.pr.ready";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";
@@ -294,6 +296,8 @@ pub mod ops {
     pub const JOBS_STOP: &str = "jobs.stop";
     pub const DELEGATE_BEGIN: &str = "delegate.begin";
     pub const DELEGATE_END: &str = "delegate.end";
+    pub const DELEGATE_QUOTA: &str = "delegate.quota";
+    pub const DELEGATE_QUOTA_STATUS: &str = "delegate.quota_status";
 
     pub const ORGANIZATIONS_LIST: &str = "organizations.list";
     pub const ORGANIZATIONS_CREATE: &str = "organizations.create";

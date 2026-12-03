@@ -187,12 +187,12 @@ Checked against `deny.toml` on crates.io and the RustSec advisory database on 20
 
 ### No comments in code
 
-Translator notes live in the `.ftl` files as `#` lines. They are data addressed to translators, as ARB's `description` is today, and the generator copies them into each platform's note field. `tools/strip_comments.py` never reads them: its scope is `.rs` under `crates/`, `.dart` under `apps/flutter/lib` and `test`, `.py` and `.sh` under `tools/`. The generated Rust carries no notes, only an `@generated` header line, and `strip_comments.py` skips it twice over: by its name `generated.rs` and by that header. `app_localizations*.dart` is already skipped by name. The root `AGENTS.md` style line gets one sentence: translator notes go in `.ftl` files.
+Translator notes live in the `.ftl` files as `#` lines. They are data addressed to translators, as ARB's `description` is today, and the generator copies them into each platform's note field. `tools/strip_comments.py` never reads them: its scope is `.rs` under `crates/`, `.dart` under `apps/flutter/lib` and `test`, `.py` and `.sh` under `tools/`. The generated Rust carries no notes, only an `@generated` header line, and `strip_comments.py` skips the file based on that header. `app_localizations*.dart` is already skipped by name. The root `AGENTS.md` style line gets one sentence: translator notes go in `.ftl` files.
 
 ### The guard
 
 - `WEAK-UNICODE` reads every added line, `.ftl` included, and flags format characters such as U+200C (Persian, Hindi), U+200D and the soft hyphen U+00AD. In a `.ftl` such a character is written as an escape in a string literal, `{"\u200C"}`, so it is visible in review; the generator writes it as `\u{200c}` in Rust and `\u200c` in JSON, so no generated file trips it either. A translation that writes one raw goes to the maintainer, which is right.
-- `LINT-FILE-SIZE` reads `crates/**` and `apps/flutter/lib/**`. `crates/locale/src/generated.rs` and `apps/flutter/lib/l10n/**` join its generated exemptions by exact path and folder; `app_localizations.dart` leaves the baseline.
+- `LINT-FILE-SIZE` reads `crates/**` and `apps/flutter/lib/**`. `crates/locale/src/generated/**` and `apps/flutter/lib/l10n/**` are exempt as generated folders; `app_localizations.dart` leaves the baseline.
 - `CASE-COLLISION`: language tags are written in one form (`pt-BR`, `zh-Hans`, `de`), which `gen.py` enforces.
 - Python: standard library only, 3.9 or later, like the guard.
 
@@ -297,7 +297,7 @@ languages.json ───────┤
      ┌────────────────┼──────────────────────┬────────────────────────────┐
      ▼                ▼                      ▼                            ▼
 crates/locale/   apps/flutter/lib/l10n/   Localizable.xcstrings      values[-<lang>]/strings.xml
-src/generated.rs app_<lang>.arb           (iOS, off)                 (Android, off)
+src/generated/   app_<lang>.arb           (iOS, off)                 (Android, off)
      │                ▼
      │          flutter gen-l10n → app_localizations*.dart
      ▼
@@ -319,7 +319,7 @@ Errors name a rule id, a file and a line, as `GUARD-PROTOCOL-GEN` does. Code: `t
 
 Each output takes its messages by file location (call 4): Rust gets `shared.ftl`, `consent.ftl` and `mac/**`; ARB, xcstrings and Android get `shared.ftl`, `consent.ftl` and `phone/**`.
 
-- **Rust**, `crates/locale/src/generated.rs`, one file: an id per message, a module per key namespace with a function per message, and one static table per shipped language. English's table is complete; another's holds `None` where a message is missing.
+- **Rust**, `crates/locale/src/generated/`, one module per source file. Each `Text` uses a 16-bit module ID and a message index within that module. The generator hashes each Rust module name with FNV-1a, folds the result to 16 bits, and rejects duplicate IDs. `mod.rs` lists the modules in sorted order and preserves the public key namespaces. Each module has an English table and a table per shipped translation. A missing translation has a `None` entry.
 - **ARB**, `apps/flutter/lib/l10n/app_<lang>.arb` for each shipped language, the phone's messages only. Each is complete: a missing message is filled from its parent (`pt` for `pt-BR`) and then English at generation, so Flutter's behavior doesn't depend on its own fallback. Notes become `description`, number variables `int` with `"format": "decimalPattern"`. `flutter gen-l10n` then writes `app_localizations*.dart` as today.
 - **iOS**, `Localizable.xcstrings` (off): one catalog, `sourceLanguage` `en`, each language under `localizations`, notes as `comment`, `extractionState` `manual`. A message with one variable that selects uses `variations.plural`; with more variables, the `%#@count@` substitution form.
 - **Android**, `values/strings.xml` for English and `values-<qualifier>/strings.xml` per language (`values-de`, `values-pt-rBR`, `values-b+zh+Hans`) (off): `<string>` and `<plurals>`, notes as XML comments before the element. Missing messages fall back to `values/` on their own.
@@ -360,18 +360,15 @@ session-subagents-running = { $count ->
 }
 ```
 
-Rust, `crates/locale/src/generated.rs` (shape, not exact text):
+Rust accessor in `crates/locale/src/generated/shared.rs`, with example indices:
 
 ```rust
 pub mod session {
     use crate::{Arg, Num, Text};
     pub fn subagents_running(count: impl Into<Num>) -> String {
-        crate::format(Text(214), &[Arg::Num(count.into())])
+        crate::format(Text(5, 14), &[Arg::Num(count.into())])
     }
 }
-pub(crate) static EN: [Body; 2140] = [
-    Body::Plural(0, &[(One, &[Int(0), Lit(" subagent running")]), (Other, &[Int(0), Lit(" subagents running")])]),
-];
 ```
 
 Called as `t::session::subagents_running(running.len())`.
@@ -415,7 +412,7 @@ Android, `values/strings.xml`:
 
 ### Where it lives
 
-A new library crate, `crates/locale` (package `notchling-locale`): the runtime (`lib.rs`, `choose.rs`, `format.rs`, `fmt.rs`, `pseudo.rs`) and the generated `generated.rs`. No GPUI and no platform code, so it builds and tests everywhere: `choose` is pure and takes the system's languages as an argument. `app` and `kit` depend on it; the engine, the daemon, the hook and the command line never do. The kit owns almost no words (the ? button's tooltip); they go in `mac/kit.ftl`.
+A new library crate, `crates/locale` (package `notchling-locale`): the runtime (`lib.rs`, `choose.rs`, `format.rs`, `fmt.rs`, `pseudo.rs`) and the generated modules in `src/generated/`. No GPUI and no platform code, so it builds and tests everywhere: `choose` is pure and takes the system's languages as an argument. `app` and `kit` depend on it; the engine, the daemon, the hook and the command line never do. The kit owns almost no words (the ? button's tooltip); they go in `mac/kit.ftl`.
 
 ### How views call it
 
@@ -572,7 +569,7 @@ New rows in `docs/rules.md`, each with a probe in `tools/guard/guard/rules.py` t
 
 | ID | Rule | Why | Check |
 | --- | --- | --- | --- |
-| GUARD-LOCALE-GEN | The files in `crates/locale/src/generated.rs` and `apps/flutter/lib/l10n/*.arb` are exactly what `tools/locale/gen.py` writes from `locales/` | A hand-edited or stale file lets the apps show words no source holds | `python3 tools/locale/gen.py --check` |
+| GUARD-LOCALE-GEN | The files in `crates/locale/src/generated/**` and `apps/flutter/lib/l10n/*.arb` are exactly what `tools/locale/gen.py` writes from `locales/` | A hand-edited or stale file lets the apps show words no source holds | `python3 tools/locale/gen.py --check` |
 | GUARD-LOCALE-SUBSET | Every `.ftl` stays in the subset, and keys, variables, file names and language tags follow their rules; every language folder is listed in `languages.json` | A construct one target can't express breaks that app, maybe only later | `python3 tools/locale/gen.py --check` |
 | GUARD-LOCALE-MATCH | A translation has no key English lacks, the same variables with the same types, and nothing English doesn't have: no link, address or markup, no value over three times English's length plus 20 characters | A translation must not be able to break the app, carry a link, or say more than English | `python3 tools/locale/gen.py --check` |
 | LINT-LOCALE-LITERAL | In an area that has moved, no Rust or Dart literal looks like user-facing text: a word of two letters or more with a space, or a capital first letter. The phone is one area, all of `apps/flutter/lib/`, moved in L2a. Exempt: tests, part names (`.part`, `.part_at`, `.part_inside`, `.window_region`), element ids, log lines; what remains (text matched against other programs, the phone's dictation prompt and cleanup text) sits in the baseline | Moved areas stay moved | `python3 -m guard lint` |
@@ -595,7 +592,7 @@ de        100%    100%     74%    90%    79%    41
 
 ## Zones: what the maintainer still reviews
 
-`tools/guard/zones.json` gains, in its auto list: `locales/**`, then `!locales/languages.json` and `!locales/*/consent.ftl`; `crates/locale/src/generated.rs` (step L1); `apps/flutter/lib/l10n/**` (step L2a, once those files are generated, not before). `CODEOWNERS` is regenerated.
+`tools/guard/zones.json` gains, in its auto list: `locales/**`, then `!locales/languages.json` and `!locales/*/consent.ftl`; `crates/locale/src/generated/**` (step L1); `apps/flutter/lib/l10n/**` (step L2a, once those files are generated, not before). `CODEOWNERS` is regenerated.
 
 | Change | Zone | Why |
 | --- | --- | --- |

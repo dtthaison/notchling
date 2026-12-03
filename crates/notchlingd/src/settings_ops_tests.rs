@@ -2,9 +2,12 @@ use super::*;
 use crate::acting_ops_tests::{app, FakeRoom};
 use crate::consent_ops::ConsentOps;
 use crate::consent_testkit::{consent_at, item_for, item_id_for};
+use crate::cost_profile_ops_tests::test_service;
 use crate::event_assert::{of, results, text};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
+use crate::switches::{SwitchFlag, INSTALL, INSTALL_OFF};
+use notchling_engine::guard::policy;
 use notchling_engine::inbox::ActionId;
 use notchling_engine::limits::mode::CLAUDE;
 use notchling_events::{MemorySink, Salt};
@@ -32,7 +35,10 @@ pub(super) fn agent() -> Caller {
 }
 
 pub(super) fn rig(tag: &str) -> Rig {
-    let tmp = TempDir::new(&format!("settings-{tag}"));
+    rig_at(TempDir::new(&format!("settings-{tag}")), None)
+}
+
+fn rig_at(tmp: TempDir, cost_profile: Option<&Arc<CostProfileOps>>) -> Rig {
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
     let limits = Arc::new(LimitConfig::in_memory());
@@ -50,10 +56,13 @@ pub(super) fn rig(tag: &str) -> Rig {
         sink.clone(),
         Arc::new(move || ticking.load(Ordering::SeqCst)),
     );
-    let ops = SettingsOps::new(tmp.path("data"), room.clone(), states)
+    let mut ops = SettingsOps::new(tmp.path("data"), room.clone(), states)
         .with_events(Events::fixed(sink.clone(), Salt([1; 32])))
         .with_limits(limits.clone())
         .with_consent(consent.clone());
+    if let Some(cost_profile) = cost_profile {
+        ops = ops.with_cost_profile(cost_profile);
+    }
     consent.register(notchling_engine::consent::SETTING, ops.writer());
     Rig {
         tmp,
@@ -342,6 +351,95 @@ pub(super) fn ask(r: &Rig, key: &str, value: Value) -> String {
 pub(super) fn asked(r: &Rig, id: &str) -> Value {
     r.call(&agent(), ops::SETTINGS_ASKED, json!({"id": id, "wait": 5}))
         .unwrap()
+}
+
+fn guard_rig(tag: &str) -> (Rig, Arc<CostProfileOps>) {
+    let tmp = TempDir::new(tag);
+    let cost_profile = Arc::new(CostProfileOps::new(
+        test_service(tmp.root()),
+        SwitchFlag::in_memory(INSTALL, INSTALL_OFF, true),
+    ));
+    cost_profile
+        .call(&app(), ops::COST_SETUP_APPLY, &json!({}))
+        .unwrap();
+    let r = rig_at(tmp, Some(&cost_profile));
+    r.app_follows_the_inbox();
+    (r, cost_profile)
+}
+
+#[test]
+fn cost_guard_block_waits_for_approval() {
+    let (r, cost_profile) = guard_rig("guard-allow");
+    let policy = || policy::read(&r.tmp.path("data/guard")).unwrap();
+    let id = ask(&r, "costGuard", json!("block"));
+    assert!(r.item(&id)["detail"]
+        .as_str()
+        .unwrap()
+        .contains("denies Claude Code calls"));
+    assert_eq!(r.stored("costGuard"), None);
+    assert_eq!(guard::level(&r.tmp.path("data")), "log");
+    assert!(!policy().block);
+    r.inbox
+        .decide(&r.item_id(&id), ActionId::Allow, "mac")
+        .unwrap();
+    assert_eq!(asked(&r, &id)["state"], "applied");
+    assert_eq!(r.stored("costGuard"), Some(json!("block")));
+    let view = cost_profile
+        .call(&app(), ops::COST_PROFILE_GET, &json!({}))
+        .unwrap();
+    assert_eq!(view["profile"]["guard"]["level"], "block");
+    assert!(policy().block);
+}
+
+#[test]
+fn cost_guard_keeps_loosening_in_the_app() {
+    let r = rig("guard-never");
+    let list = r.call(&agent(), ops::SETTINGS_LIST, json!({})).unwrap();
+    let guard = entry(&list, "costGuard");
+    assert_eq!(guard["class"], "never");
+    assert!(guard["why"].as_str().unwrap().contains("loosen"));
+    for level in ["log", "off"] {
+        let err = r
+            .call(
+                &agent(),
+                ops::SETTINGS_SET,
+                json!({"key": "costGuard", "value": level}),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Forbidden);
+        assert!(err.message.contains("loosen") && err.message.contains("app"));
+    }
+    assert!(r.inbox.items().is_empty());
+    assert_eq!(r.stored("costGuard"), None);
+}
+
+#[test]
+fn cost_guard_decline_leaves_the_level_alone() {
+    let (r, _cost_profile) = guard_rig("guard-deny");
+    let policy = || std::fs::read(r.tmp.path("data/guard/policy.json")).unwrap();
+    let before = policy();
+    let id = ask(&r, "costGuard", json!("block"));
+    r.inbox
+        .decide(&r.item_id(&id), ActionId::Deny, "mac")
+        .unwrap();
+    assert_eq!(asked(&r, &id)["state"], "denied");
+    assert_eq!(r.stored("costGuard"), None);
+    assert_eq!(policy(), before);
+}
+
+#[test]
+fn cost_guard_approval_does_not_override_a_more_recent_app_choice() {
+    let (r, cost_profile) = guard_rig("guard-stale");
+    let id = ask(&r, "costGuard", json!("block"));
+    cost_profile
+        .call(&app(), ops::COST_PROFILE_SET, &json!({"guard": "off"}))
+        .unwrap();
+    r.inbox
+        .decide(&r.item_id(&id), ActionId::Allow, "mac")
+        .unwrap();
+    assert_eq!(asked(&r, &id)["state"], "withdrawn");
+    assert_eq!(r.stored("costGuard"), Some(json!("off")));
+    assert!(policy::read(&r.tmp.path("data/guard")).is_none());
 }
 
 #[test]

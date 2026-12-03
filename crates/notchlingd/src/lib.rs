@@ -60,12 +60,16 @@ mod bots_checks;
 mod bots_checks_node;
 pub mod bots_cli;
 pub mod bots_cli_build;
+pub mod bots_cli_issue;
 pub mod bots_commit;
 pub mod bots_cost;
 pub mod bots_digest;
 pub mod bots_dispatch;
+pub mod bots_issue;
 pub mod bots_loop;
 mod bots_marks_ops;
+pub mod bots_merge;
+pub mod bots_merge_ops;
 pub mod bots_ops;
 pub mod bots_plan;
 pub mod bots_plan_card;
@@ -223,6 +227,10 @@ mod daemon_wiring_search;
 mod daemon_wiring_setup;
 pub mod daemon_wiring_updates;
 pub mod delegate_cli;
+mod delegate_quota_cli;
+mod delegate_quota_ops;
+#[cfg(test)]
+mod delegate_quota_ops_tests;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
@@ -532,6 +540,8 @@ mod codex_children_tests;
 mod control_first_message_tests;
 #[cfg(test)]
 mod control_ops_tests;
+#[cfg(test)]
+mod control_remove_kept_tests;
 #[cfg(test)]
 mod cost_guard_report_tests;
 #[cfg(test)]

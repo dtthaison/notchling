@@ -33,6 +33,8 @@ pub fn table_class(name: &str) -> Option<Class> {
         | "bot_publishes"
         | "bot_checks"
         | "bot_marks"
+        | "bot_issue_policy"
+        | "bot_issues"
         | "work_links"
         | "work_reports"
         | "work_requests" => Some(Class::Node),
@@ -44,6 +46,8 @@ pub fn table_class(name: &str) -> Option<Class> {
 pub fn doc_class(name: &str) -> Option<Class> {
     match name {
         "daemon/limits"
+        | crate::limits::delegate_quota::CODEX_DOC
+        | crate::limits::delegate_quota::AGY_DOC
         | "daemon/cost-cache"
         | "accounts/codex"
         | "accounts/antigravity"

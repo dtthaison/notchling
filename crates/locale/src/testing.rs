@@ -1,8 +1,8 @@
-use crate::format::{format_with, Arg, Body, Cat, Numbers, Part, Table};
-use crate::generated::{KEYS, TABLES};
+use crate::format::{format_with, Arg, Body, Cat, Catalog, Numbers, Part, Text};
+use crate::generated::CATALOG;
 use crate::numbers::Icu;
 
-pub(crate) struct PlainNumbers(pub(crate) Icu);
+struct PlainNumbers(Icu);
 
 impl Numbers for PlainNumbers {
     fn int(&self, n: i64) -> String {
@@ -14,12 +14,24 @@ impl Numbers for PlainNumbers {
     }
 }
 
-fn bodies(tag: &str) -> Vec<Option<Body>> {
-    match TABLES.iter().find(|(t, _)| *t == tag) {
-        Some((_, Table::Full(all))) => all.iter().copied().map(Some).collect(),
-        Some((_, Table::Part(all))) => all.to_vec(),
-        None => Vec::new(),
-    }
+pub(crate) fn bodies(catalog: Catalog, tag: &str) -> Vec<(&'static str, Body)> {
+    let Some(lang) = catalog.language_index(tag) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = catalog
+        .modules
+        .iter()
+        .flat_map(|module| {
+            let table = module.tables[lang];
+            module
+                .keys
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, key)| table.get(index).map(|body| (*key, body)))
+        })
+        .collect();
+    entries.sort_unstable_by_key(|(key, _)| *key);
+    entries
 }
 
 fn mark(parts: &[Part], numeric: &mut Vec<bool>) {
@@ -36,7 +48,7 @@ fn mark(parts: &[Part], numeric: &mut Vec<bool>) {
     }
 }
 
-pub(crate) fn numeric_of(body: &Body) -> Vec<bool> {
+fn numeric_of(body: &Body) -> Vec<bool> {
     let mut numeric = Vec::new();
     match body {
         Body::Plain(_) => {}
@@ -67,22 +79,23 @@ fn name_of(cat: Cat) -> &'static str {
 }
 
 pub fn messages(tag: &str) -> Vec<(&'static str, Vec<bool>)> {
-    bodies(tag)
-        .iter()
-        .enumerate()
-        .filter_map(|(i, body)| body.as_ref().map(|b| (KEYS[i].0, numeric_of(b))))
+    messages_in(CATALOG, tag)
+}
+
+pub(crate) fn messages_in(catalog: Catalog, tag: &str) -> Vec<(&'static str, Vec<bool>)> {
+    bodies(catalog, tag)
+        .into_iter()
+        .map(|(key, body)| (key, numeric_of(&body)))
         .collect()
 }
 
 pub fn plural_categories(tag: &str) -> Vec<(&'static str, Vec<&'static str>)> {
-    bodies(tag)
-        .iter()
-        .enumerate()
-        .filter_map(|(i, body)| match body {
-            Some(Body::Plural(_, variants)) => Some((
-                KEYS[i].0,
-                variants.iter().map(|(c, _)| name_of(*c)).collect(),
-            )),
+    bodies(CATALOG, tag)
+        .into_iter()
+        .filter_map(|(key, body)| match body {
+            Body::Plural(_, variants) => {
+                Some((key, variants.iter().map(|(c, _)| name_of(*c)).collect()))
+            }
             _ => None,
         })
         .collect()
@@ -101,8 +114,18 @@ pub fn reachable_categories(tag: &str) -> Vec<&'static str> {
 }
 
 pub fn format_plain_numbers(tag: &str, key: &str, args: &[Arg<'_>]) -> Option<String> {
-    let at = KEYS.binary_search_by(|(k, _)| (*k).cmp(key)).ok()?;
-    let body = bodies(tag).get(at).copied().flatten()?;
+    format_in(CATALOG, tag, key, args)
+}
+
+pub(crate) fn format_in(
+    catalog: Catalog,
+    tag: &str,
+    key: &str,
+    args: &[Arg<'_>],
+) -> Option<String> {
+    let lang = catalog.language_index(tag)?;
+    let Text(module, index) = catalog.find(key)?;
+    let body = catalog.module(module)?.tables[lang].get(index as usize)?;
     Some(format_with(
         &body,
         args,

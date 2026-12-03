@@ -1,0 +1,198 @@
+use crate::{account_ids::AccountIds, switches::SwitchFlag};
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::quota_switch::{Progress, Report};
+use notchling_engine::limits::delegate_quota::DelegateQuota;
+use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
+use notchling_engine::limits::sources::ProviderSource;
+use notchling_local_api::{ApiError, ErrorCode};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+pub(crate) struct QuotaOps {
+    data_dir: Option<PathBuf>,
+    ids: Option<AccountIds>,
+    codex_scope: Option<String>,
+    sources: Mutex<Vec<(Tool, Arc<ProviderQuota>)>>,
+}
+
+struct ProviderQuota {
+    source: Arc<dyn ProviderSource>,
+    quota: Arc<DelegateQuota>,
+}
+
+impl QuotaOps {
+    pub fn open(data_dir: PathBuf, codex_home: &Path) -> Self {
+        Self {
+            ids: Some(AccountIds::in_dir(&data_dir.join("daemon"))),
+            codex_scope: Some(codex_scope(codex_home)),
+            data_dir: Some(data_dir),
+            ..Self::default()
+        }
+    }
+
+    pub fn register(
+        &self,
+        tool: Tool,
+        source: Arc<dyn ProviderSource>,
+    ) -> (Arc<DelegateQuota>, Option<PathBuf>) {
+        let quota = Arc::new(
+            self.data_dir
+                .as_ref()
+                .map_or_else(DelegateQuota::default, |dir| DelegateQuota::open(dir, tool)),
+        );
+        let mut sources = self.sources.lock().unwrap_or_else(|e| e.into_inner());
+        sources.retain(|(registered, _)| *registered != tool);
+        sources.push((
+            tool,
+            Arc::new(ProviderQuota {
+                source,
+                quota: quota.clone(),
+            }),
+        ));
+        let gate = self
+            .data_dir
+            .as_ref()
+            .map(|dir| dir.join("daemon").join("accounts"));
+        (quota, gate)
+    }
+
+    fn source(&self, tool: Tool) -> Option<Arc<ProviderQuota>> {
+        self.sources
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(registered, _)| *registered == tool)
+            .map(|(_, provider)| provider.clone())
+    }
+
+    fn account_ref(&self, tool: Tool, account: &str) -> Option<String> {
+        match &self.ids {
+            Some(ids) => ids.id(
+                match tool {
+                    Tool::Codex => CODEX.id,
+                    Tool::Agy => ANTIGRAVITY.id,
+                },
+                account,
+            ),
+            None => Some(account.to_owned()),
+        }
+    }
+
+    fn public_progress(&self, tool: Tool, progress: Progress) -> Progress {
+        match progress {
+            Progress::Switched { account } => self
+                .account_ref(tool, &account)
+                .map_or(Progress::Ignored, |account| Progress::Switched { account }),
+            Progress::NoRoom { tried } => Progress::NoRoom {
+                tried: tried
+                    .iter()
+                    .filter_map(|account| self.account_ref(tool, account))
+                    .collect(),
+            },
+            progress => progress,
+        }
+    }
+
+    pub fn call(
+        &self,
+        op: &str,
+        args: &Value,
+        accounts: &SwitchFlag,
+        config: &LimitConfig,
+        now: f64,
+    ) -> Result<Value, ApiError> {
+        use notchling_local_api::wire::ops::{DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS};
+        let tool = args
+            .get("tool")
+            .and_then(Value::as_str)
+            .and_then(Tool::from_name)
+            .ok_or_else(bad_report)?;
+        let mode = config.mode(&match tool {
+            Tool::Codex => CODEX,
+            Tool::Agy => ANTIGRAVITY,
+        });
+        let scope_matches = tool != Tool::Codex
+            || self.codex_scope.as_ref().is_none_or(|scope| {
+                args.get("scope").and_then(Value::as_str) == Some(scope.as_str())
+            });
+        let provider = scope_matches.then(|| self.source(tool)).flatten();
+        match op {
+            DELEGATE_QUOTA => {
+                let mut report: Report =
+                    serde_json::from_value(args.clone()).map_err(|_| bad_report())?;
+                validate(&report)?;
+                let Some(provider) =
+                    provider.filter(|_| accounts.is_on() && mode != LimitMode::Off)
+                else {
+                    return Ok(json!({"progress": Progress::Ignored}));
+                };
+                let Some(account) =
+                    provider.source.accounts().into_iter().find(|a| {
+                        self.account_ref(tool, &a.id).as_deref() == Some(&report.account)
+                    })
+                else {
+                    return Ok(json!({"progress": Progress::Ignored}));
+                };
+                report.account = account.id;
+                let entry = provider.quota.record(tool, report, now);
+                let progress = if mode == LimitMode::Notify {
+                    Progress::Ignored
+                } else {
+                    entry.progress
+                };
+                Ok(json!({"id": entry.id, "progress": self.public_progress(tool, progress)}))
+            }
+            DELEGATE_QUOTA_STATUS => {
+                if let Some(id) = args.get("id") {
+                    let id = id.as_u64().ok_or_else(bad_report)?;
+                    let progress = provider
+                        .filter(|_| accounts.is_on() && mode == LimitMode::NotifyAndSwitch)
+                        .map_or(Progress::Ignored, |provider| provider.quota.status(id, now));
+                    return Ok(json!(self.public_progress(tool, progress)));
+                }
+                let snapshot = provider.filter(|_| accounts.is_on()).and_then(|provider| {
+                    let id = provider.source.active_id()?;
+                    let mut quota = provider.quota.snapshot(id.clone(), now);
+                    quota.account = self.account_ref(tool, &id)?;
+                    Some(quota)
+                });
+                Ok(json!(snapshot))
+            }
+            _ => Err(ApiError::new(ErrorCode::UnknownOp, op)),
+        }
+    }
+}
+
+pub(crate) fn codex_scope(home: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let path = home.canonicalize().unwrap_or_else(|_| home.to_owned());
+    format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))
+}
+
+fn validate(report: &Report) -> Result<(), ApiError> {
+    let valid_model = report.model.as_ref().is_none_or(|model| {
+        !model.is_empty()
+            && model.len() <= 128
+            && model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+    });
+    let label = &report.hit.label;
+    let valid_label =
+        !label.is_empty() && label.len() <= 32 && label.bytes().all(|b| b.is_ascii_lowercase());
+    let valid_reset = report
+        .hit
+        .resets_in
+        .is_none_or(|seconds| (0.0..=31_622_400.0).contains(&seconds));
+    if valid_model && valid_label && valid_reset {
+        Ok(())
+    } else {
+        Err(bad_report())
+    }
+}
+
+fn bad_report() -> ApiError {
+    ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
+}

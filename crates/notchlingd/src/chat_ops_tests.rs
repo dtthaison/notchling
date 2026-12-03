@@ -1,6 +1,7 @@
 use crate::acting_ops_tests::FakeRoom;
 use crate::chat_ops::ChatOps;
 use crate::consent_testkit::agent_caller;
+use crate::limits_ops_tests::TempDir;
 use crate::op_group::OpGroup;
 use notchling_local_api::ErrorCode;
 use notchling_local_api::{ops, topics, OpSpec, Tier};
@@ -12,18 +13,17 @@ fn ops_with_room() -> (ChatOps, Arc<FakeRoom>) {
     (ChatOps::new(room.clone()), room)
 }
 
-fn file() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-chat-ops-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("order.rb");
-    std::fs::write(&path, "puts 1\n").unwrap();
-    path
+fn file() -> TempDir {
+    let dir = TempDir::new("chat-ops");
+    dir.write("order.rb", "puts 1\n");
+    dir
 }
 
 #[test]
 fn an_existing_file_is_published_to_the_app() {
     let (ops, room) = ops_with_room();
-    let path = file();
+    let dir = file();
+    let path = dir.path("order.rb");
     let reply = ops
         .call(
             &agent_caller(),
@@ -41,10 +41,10 @@ fn an_existing_file_is_published_to_the_app() {
 #[test]
 fn a_missing_file_a_folder_and_a_relative_path_are_refused() {
     let (ops, room) = ops_with_room();
-    let dir = file().parent().unwrap().to_path_buf();
+    let dir = file();
     for path in [
         json!("/nonexistent/nl/none.rb"),
-        json!(dir),
+        json!(dir.root()),
         json!("order.rb"),
         json!(7),
     ] {
@@ -69,8 +69,13 @@ fn a_call_forwarded_from_another_node_is_refused() {
     let (ops, room) = ops_with_room();
     let mut caller = agent_caller();
     caller.client = notchling_local_api::ClientKind::Node;
+    let dir = file();
     let error = ops
-        .call(&caller, ops::CHAT_OPEN_FILE, &json!({"path": file()}))
+        .call(
+            &caller,
+            ops::CHAT_OPEN_FILE,
+            &json!({"path": dir.path("order.rb")}),
+        )
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);
     assert!(room.events.lock().unwrap().is_empty());
@@ -80,9 +85,9 @@ fn a_call_forwarded_from_another_node_is_refused() {
 #[test]
 fn a_link_is_followed_to_its_file_and_a_pipe_or_device_is_refused() {
     let (ops, room) = ops_with_room();
-    let real = file();
-    let link = real.parent().unwrap().join("link.rb");
-    let _ = std::fs::remove_file(&link);
+    let dir = file();
+    let real = dir.path("order.rb");
+    let link = dir.path("link.rb");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let reply = ops
         .call(&agent_caller(), ops::CHAT_OPEN_FILE, &json!({"path": link}))
@@ -90,8 +95,7 @@ fn a_link_is_followed_to_its_file_and_a_pipe_or_device_is_refused() {
     let shown = std::fs::canonicalize(&real).unwrap();
     assert_eq!(reply["path"], json!(shown));
     assert_eq!(room.events.lock().unwrap()[0].1["path"], json!(shown));
-    let pipe = real.parent().unwrap().join("pipe.rb");
-    let _ = std::fs::remove_file(&pipe);
+    let pipe = dir.path("pipe.rb");
     let made = std::process::Command::new("mkfifo").arg(&pipe).status();
     assert!(made.is_ok_and(|m| m.success()));
     for path in [pipe, "/dev/null".into()] {

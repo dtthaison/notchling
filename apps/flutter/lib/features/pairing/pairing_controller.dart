@@ -9,7 +9,16 @@ import '../macs/macs_notifier.dart';
 
 enum PairingPhase { idle, waiting, failed }
 
-enum PairingFailure { invalid, fingerprintMismatch, denied, unreachable }
+enum PairingFailure {
+  invalid,
+  invalidHost,
+  invalidPort,
+  invalidFingerprint,
+  invalidCode,
+  fingerprintMismatch,
+  denied,
+  unreachable,
+}
 
 class PairingUiState {
   const PairingUiState({this.phase = PairingPhase.idle, this.failure});
@@ -27,6 +36,14 @@ class PairingController extends Notifier<PairingUiState> {
   void reset() => state = const PairingUiState();
 
   void fail(PairingFailure failure) => state = PairingUiState(phase: PairingPhase.failed, failure: failure);
+
+  void failFormat(PairingFormatException error) => fail(switch (error.field) {
+    PairingField.host => PairingFailure.invalidHost,
+    PairingField.port => PairingFailure.invalidPort,
+    PairingField.fingerprint => PairingFailure.invalidFingerprint,
+    PairingField.code => PairingFailure.invalidCode,
+    null => PairingFailure.invalid,
+  });
 
   Future<bool> pair(PairingPayload payload) async {
     state = const PairingUiState(phase: PairingPhase.waiting);
