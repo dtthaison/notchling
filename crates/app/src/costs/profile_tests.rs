@@ -1,4 +1,4 @@
-use super::profile::{Profile, CUSTOM};
+use super::profile::{GuardLevel, Profile, CUSTOM};
 use super::renders::profile_reply;
 
 fn balanced() -> Profile {
@@ -89,4 +89,22 @@ fn the_builder_limit_steps_by_one_inside_its_bounds() {
 #[test]
 fn a_reply_without_a_table_is_no_profile() {
     assert!(Profile::from_reply(&serde_json::json!({"profile": {"preset": "saver"}})).is_none());
+}
+
+#[test]
+fn the_guard_choice_follows_the_level_in_the_profile_view() {
+    let mut reply = profile_reply(false);
+    for (key, choice) in [
+        ("off", GuardLevel::Off),
+        ("log", GuardLevel::Log),
+        ("block", GuardLevel::Block),
+    ] {
+        reply["profile"]["guard"] = serde_json::json!({"level": key, "set_up": false, "on": false});
+        assert_eq!(Profile::from_reply(&reply).unwrap().guard, Some(choice));
+        assert_eq!(choice.key(), key);
+    }
+    reply["profile"]["guard"]["level"] = serde_json::json!("unknown");
+    assert_eq!(Profile::from_reply(&reply).unwrap().guard, None);
+    reply["profile"].as_object_mut().unwrap().remove("guard");
+    assert_eq!(Profile::from_reply(&reply).unwrap().guard, None);
 }

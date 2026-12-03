@@ -207,6 +207,7 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
             let title = text(args, "title").or_else(|| text(args, "key"))?;
             Some(t::consent::card_fact_setting(title))
         }
+        "consent-guard-block" => Some(t::consent::card_fact_guard_block().to_owned()),
         "consent-secret-request" => {
             let name = text(args, "name")?;
             let update = args.get("update").and_then(Value::as_bool) == Some(true);

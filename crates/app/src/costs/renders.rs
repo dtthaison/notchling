@@ -190,6 +190,7 @@ pub fn profile_reply(edited: bool) -> Value {
         "presets": {},
         "floors": {"fix": "sonnet high", "judge": "opus high", "hardest": "opus xhigh"},
         "guards": {},
+        "guard": {"level": "log", "set_up": false, "on": false},
         "imported": imports()[0].clone(),
         "imports": imports(),
     }})

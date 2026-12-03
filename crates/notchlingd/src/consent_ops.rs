@@ -369,6 +369,14 @@ impl ConsentOps {
             return;
         };
         let mut raised = item(row, self.now());
+        if row.facts.as_array().into_iter().flatten().any(|fact| {
+            fact.get("line").and_then(Value::as_str) == Some(crate::settings_ops::GUARD_BLOCK_FACT)
+        }) {
+            raised.detail.push(' ');
+            raised
+                .detail
+                .push_str(notchling_locale::consent::card_fact_guard_block());
+        }
         if self.handler(&row.kind).is_some_and(|h| h.forwarded(row))
             && !raised.actions.iter().any(|a| a.id == ActionId::Allow)
         {
