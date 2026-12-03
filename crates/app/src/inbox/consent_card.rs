@@ -181,6 +181,10 @@ pub(crate) fn switch_words(name: &str) -> Option<(&'static str, &'static str)> {
             t::consent::card_switch_machines(),
             t::consent::card_switch_machines_unlocks(),
         ),
+        "bots" => (
+            t::consent::card_switch_bots(),
+            t::consent::card_switch_bots_unlocks(),
+        ),
         _ => return None,
     })
 }

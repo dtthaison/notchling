@@ -573,3 +573,26 @@ fn a_session_resume_card_shows_the_session_name_and_folder() {
     assert_eq!(card.facts, vec!["Resume shop (/work/shop)"]);
     assert!(card.value.is_none());
 }
+
+#[test]
+fn every_daemon_switch_has_card_words() {
+    for name in [
+        "acting", "bridge", "accounts", "vault", "install", "cluster", "machines", "bots",
+    ] {
+        assert!(
+            crate::inbox::consent_card::switch_words(name).is_some(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_bots_switch_request_can_be_allowed() {
+    let card = ConsentCard::build(&switch_request("bots"), &env()).expect("card");
+    assert_eq!(card.switch.as_deref(), Some("bots"));
+    assert_eq!(
+        card.facts.first().map(String::as_str),
+        Some(t::consent::card_switch_bots())
+    );
+    assert!(card.allow.enabled());
+}
