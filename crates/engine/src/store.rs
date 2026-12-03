@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 17;
+const SCHEMA: i64 = 18;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -963,3 +963,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(victim).unwrap(), "mine");
     }
 }
+
+#[cfg(test)]
+#[path = "store_v18_tests.rs"]
+mod store_v18_tests;
