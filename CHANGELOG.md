@@ -4,6 +4,28 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
+### Added
+
+- The Bots board shows each bot's schedule and latest run or skip, and flags projects that still need a repository.
+- The cost guard can block as well as log: set `costGuard` to `block` and Claude Code is told no when it starts a Fable helper for anything but `[hardest]` work (or without an `up:` reason), a premium model for routine work, or a sleep loop, with a short note on what to use instead. The default stays `log`.
+- Agents can open small, reproduced issues for a project and have the Builder take them at once, by an Issue policy the user sets on the Bots board: Ask (default), Small ones on their own, or Off.
+- The Inbox shows a Ready to merge card for each open pull request the project's GitHub App opened, with its checks and files changed; Approve and Merge approves and squash-merges it with your own gh, and Approve all does every one at once.
+
+### Fixed
+
+- A long multiple-choice question fits: in the notch it wraps whole words, Vietnamese included, and its options scroll with the answer field still in reach; in Chat every option shows.
+- Allow on an agent's request to turn on Bots now turns Bots on; the card used to show no words for that switch and its Allow did nothing.
+- You can now set the Cost Guard to Off, Log or Block in Settings > Models & Costs, and an agent can ask you to turn on Block.
+- Codex and Antigravity delegates can switch accounts after a quota hit and retry once when the tool becomes idle. Notchling remembers which accounts have hit the limit until it resets.
+- Chat can submit typed answers to multi-select questions, with or without checked options.
+- Manual phone pairing accepts certificate fingerprints with colons or spaces and names the field that needs correcting.
+- Pictures from before a session was continued now open on the phone.
+- A shell command sent with `!` while Claude Code is busy now shows as one queued message in Chat, not two.
+- Removing a Background session that Claude Code keeps now says why, with its worktree and reason, in Chat and in `notchling session remove`, instead of "The request didn't go through".
+- Chat's Run button now appears on a code block that is a complete one-line loop, if or case, such as a `! for n in 1 2 3; do …; done` line.
+
 ## [2.1.0] - 2026-12-02
 
 ### Added
@@ -190,7 +212,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/dtthaison/notchling/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/dtthaison/notchling/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/dtthaison/notchling/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/dtthaison/notchling/compare/v2.0.0...v2.0.1
