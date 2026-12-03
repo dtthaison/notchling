@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const EDITS: [&str; 5] = [
+const EDITS: &[&str] = &[
     ops::ORGANIZATIONS_CREATE,
     ops::ORGANIZATIONS_RENAME,
     ops::ORGANIZATIONS_COLOR_SET,
@@ -17,7 +17,7 @@ const EDITS: [&str; 5] = [
     ops::ORGANIZATIONS_DELETE,
 ];
 
-const READS: [&str; 2] = [ops::ORGANIZATIONS_LIST, ops::ORGANIZATIONS_FOLDERS_PREVIEW];
+const READS: &[&str] = &[ops::ORGANIZATIONS_LIST, ops::ORGANIZATIONS_FOLDERS_PREVIEW];
 
 const CLAUDE: &str = r#"[{"id":"c1","email":"a@example.com","plan":"Max 5x","needsLogin":false}]"#;
 const VAULT: &str = r#"[{"kind":"token","name":"github-read","note":"","secretVar":"GH","updated":"2026-11-01","url":"https://github.com","userVar":""}]"#;
@@ -76,13 +76,13 @@ impl Rig {
 #[test]
 fn every_edit_is_app_tier_and_no_agent_can_make_change_or_remove_an_organization() {
     let rig = rig("orgs-tiers");
-    for op in EDITS {
+    for &op in EDITS {
         let spec = rig.ops.spec(op).unwrap();
         assert_eq!(spec, OpSpec::APP, "{op}");
         assert_eq!(spec.tier, Tier::App, "{op}");
         assert!(!spec.quiet_ok && !spec.approval, "{op}");
     }
-    for op in READS {
+    for &op in READS {
         let spec = rig.ops.spec(op).unwrap();
         assert_eq!(spec, OpSpec::APP_QUIET, "{op}");
         assert_eq!(spec.tier, Tier::App, "{op}");

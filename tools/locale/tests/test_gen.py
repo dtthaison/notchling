@@ -4,7 +4,7 @@ import io
 import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path
+from unittest.mock import patch
 
 import gen
 from tests.helpers import Workdir
@@ -13,7 +13,7 @@ from tests.helpers import Workdir
 class Run:
     def __init__(self, work: Workdir):
         self.work = work
-        self.rust = work.path / "out/generated.rs"
+        self.rust = work.path / "out/generated"
         self.arb = work.path / "out/l10n"
 
     def args(self, *extra: str):
@@ -39,7 +39,7 @@ class GenTests(unittest.TestCase):
         code, out, err = self.run_.run()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("wrote", out)
-        self.assertTrue(self.run_.rust.is_file())
+        self.assertTrue((self.run_.rust / "mod.rs").is_file())
         self.assertEqual(sorted(p.name for p in self.run_.arb.iterdir()), ["app_en.arb", "app_pt.arb", "app_pt_BR.arb"])
         code, out, err = self.run_.run("--check")
         self.assertEqual((code, out, err), (0, "", ""))
@@ -49,6 +49,57 @@ class GenTests(unittest.TestCase):
         code, out, err = self.run_.run()
         self.assertNotIn("wrote", out)
 
+    def test_adding_a_word_changes_only_its_source_file_module(self):
+        self.work.write("en/mac/chat-extra.ftl", "chat-extra-note = Note\n")
+        code, _, err = self.run_.run()
+        self.assertEqual((code, err), (0, ""))
+        before = {p.name: p.read_bytes() for p in self.run_.rust.glob("*.rs")}
+        path = self.work.locales / "en/mac/chat.ftl"
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("\nchat-added = Added\n")
+        code, _, err = self.run_.run()
+        self.assertEqual((code, err), (0, ""))
+        after = {p.name: p.read_bytes() for p in self.run_.rust.glob("*.rs")}
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual({name for name in after if after[name] != before[name]}, {"mac_chat.rs"})
+
+    def test_adding_a_source_file_preserves_existing_module_bytes(self):
+        code, _, err = self.run_.run()
+        self.assertEqual((code, err), (0, ""))
+        before = {p.name: p.read_bytes() for p in self.run_.rust.glob("*.rs")}
+        self.work.write("en/mac/alerts.ftl", "alerts-title = Alerts\n")
+        code, _, err = self.run_.run()
+        self.assertEqual((code, err), (0, ""))
+        after = {p.name: p.read_bytes() for p in self.run_.rust.glob("*.rs")}
+        self.assertEqual(after.keys() - before.keys(), {"mac_alerts.rs"})
+        self.assertEqual(
+            {name: data for name, data in after.items() if name not in {"mac_alerts.rs", "mod.rs"}},
+            {name: data for name, data in before.items() if name != "mod.rs"},
+        )
+        mod = after["mod.rs"]
+        for line in (
+            b"mod mac_alerts;\n",
+            b"    pub use super::mac_alerts::words::alerts;\n",
+            b"        mac_alerts::MODULE,\n",
+        ):
+            self.assertIn(line, mod)
+            mod = mod.replace(line, b"", 1)
+        self.assertEqual(mod, before["mod.rs"])
+
+    def test_module_id_collision_reports_both_modules(self):
+        self.work.write("en/mac/collision46.ftl", "collision46-title = First\n")
+        self.work.write("en/mac/collision72.ftl", "collision72-title = Second\n")
+        for extra in ((), ("--check",)):
+            with self.subTest(extra=extra):
+                code, _, err = self.run_.run(*extra)
+                self.assertEqual(code, 1)
+                self.assertIn("GUARD-LOCALE-GEN", err)
+                self.assertIn("module ID collision", err)
+                self.assertIn("57668", err)
+                self.assertIn("mac/collision46.ftl", err)
+                self.assertIn("mac/collision72.ftl", err)
+                self.assertFalse(self.run_.rust.exists())
+
     def test_check_fails_on_stale_rust(self):
         self.run_.run()
         path = self.work.locales / "en/mac/chat.ftl"
@@ -56,21 +107,55 @@ class GenTests(unittest.TestCase):
         code, out, err = self.run_.run("--check")
         self.assertEqual(code, 1)
         self.assertIn("GUARD-LOCALE-GEN", err)
-        self.assertIn("generated.rs", err)
+        self.assertIn("mac_chat.rs", err)
         self.assertIn("run python3 tools/locale/gen.py", err)
 
     def test_check_fails_on_hand_edit(self):
         self.run_.run()
-        with open(self.run_.rust, "a", encoding="utf-8") as handle:
+        with (self.run_.rust / "mod.rs").open("a", encoding="utf-8") as handle:
             handle.write(" ")
         code, out, err = self.run_.run("--check")
         self.assertEqual(code, 1)
         self.assertIn("GUARD-LOCALE-GEN", err)
 
+    def test_check_reports_a_generated_file_with_invalid_utf8(self):
+        self.run_.run()
+        path = self.run_.rust / "mac_units.rs"
+        path.write_bytes(b"\xff")
+        code, _, err = self.run_.run("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("GUARD-LOCALE-GEN", err)
+        self.assertIn("mac_units.rs", err)
+        self.assertEqual(self.run_.run()[0], 0)
+        self.assertEqual(self.run_.run("--check")[0], 0)
+
     def test_check_fails_on_missing_output(self):
         code, out, err = self.run_.run("--check")
         self.assertEqual(code, 1)
-        self.assertIn("generated.rs", err)
+        self.assertIn("mod.rs", err)
+
+    def test_extra_rust_file_is_reported_and_removed(self):
+        self.run_.run()
+        stale = self.run_.rust / "removed.rs"
+        stale.write_text("", encoding="utf-8")
+        code, _, err = self.run_.run("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("GUARD-LOCALE-GEN", err)
+        self.assertIn("removed.rs", err)
+        self.assertTrue(stale.is_file())
+        self.run_.run()
+        self.assertFalse(stale.exists())
+
+    def test_default_output_replaces_the_old_rust_file(self):
+        self.run_.run()
+        old = self.run_.rust.with_suffix(".rs")
+        old.write_text("", encoding="utf-8")
+        with patch.object(gen, "RUST_DIR", self.run_.rust):
+            code, _, err = self.run_.run("--check")
+            self.assertEqual(code, 1)
+            self.assertIn("generated.rs", err)
+            self.run_.run()
+        self.assertFalse(old.exists())
 
     def test_arb_written_only_when_output_on(self):
         self.work.config(ship=("en", "pt", "pt-BR"), draft=("de",), outputs=("rust",))

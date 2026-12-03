@@ -1,5 +1,5 @@
 use crate::choose::{choose_among, match_tag, Choice, Inputs};
-use crate::format::{Body, Table};
+use crate::format::{Body, Catalog, Module, Table};
 use crate::state::Active;
 use crate::Text;
 
@@ -97,16 +97,43 @@ static EN_BODIES: [Body; 2] = [Body::Plain("one"), Body::Plain("two")];
 static PT_BODIES: [Option<Body>; 2] = [Some(Body::Plain("um-pt")), None];
 static PT_BR_BODIES: [Option<Body>; 2] = [None, None];
 static PT_BR_OWN: [Option<Body>; 2] = [Some(Body::Plain("um-br")), None];
-static TABLES: [(&str, Table); 3] = [
-    ("en", Table::Full(&EN_BODIES)),
-    ("pt", Table::Part(&PT_BODIES)),
-    ("pt-BR", Table::Part(&PT_BR_BODIES)),
-];
-static TABLES_OWN: [(&str, Table); 3] = [
-    ("en", Table::Full(&EN_BODIES)),
-    ("pt", Table::Part(&PT_BODIES)),
-    ("pt-BR", Table::Part(&PT_BR_OWN)),
-];
+const LANGUAGES: &[&str] = &["en", "pt", "pt-BR"];
+const OTHER: Module = Module {
+    id: 1,
+    keys: &["other-one"],
+    tables: &[
+        Table::Full(&[Body::Plain("other")]),
+        Table::Part(&[None]),
+        Table::Part(&[None]),
+    ],
+};
+const CATALOG: Catalog = Catalog {
+    languages: LANGUAGES,
+    modules: &[
+        OTHER,
+        Module {
+            id: 0,
+            keys: &["test-one", "test-two"],
+            tables: &[
+                Table::Full(&EN_BODIES),
+                Table::Part(&PT_BODIES),
+                Table::Part(&PT_BR_BODIES),
+            ],
+        },
+    ],
+};
+const OWN: Catalog = Catalog {
+    languages: LANGUAGES,
+    modules: &[Module {
+        id: 0,
+        keys: &["test-one", "test-two"],
+        tables: &[
+            Table::Full(&EN_BODIES),
+            Table::Part(&PT_BODIES),
+            Table::Part(&PT_BR_OWN),
+        ],
+    }],
+};
 
 fn choice(tag: &'static str, mark_fallback: bool) -> Choice {
     Choice {
@@ -119,31 +146,32 @@ fn choice(tag: &'static str, mark_fallback: bool) -> Choice {
 
 #[test]
 fn fallback_chain_parent_then_english() {
-    let active = Active::with_tables(&choice("pt-BR", false), &TABLES);
-    assert_eq!(active.get(Text(0)), "um-pt");
-    assert_eq!(active.get(Text(1)), "two");
+    let active = Active::with_catalog(&choice("pt-BR", false), CATALOG);
+    assert_eq!(active.get(Text(0, 0)), "um-pt");
+    assert_eq!(active.get(Text(0, 1)), "two");
 }
 
 #[test]
 fn a_message_that_fell_back_can_be_marked() {
-    let active = Active::with_tables(&choice("pt-BR", true), &TABLES);
-    assert_eq!(active.get(Text(0)), "\u{2039}um-pt\u{203a}");
-    assert_eq!(active.get(Text(1)), "\u{2039}two\u{203a}");
-    let a = active.get(Text(1));
-    let b = active.get(Text(1));
+    let active = Active::with_catalog(&choice("pt-BR", true), CATALOG);
+    assert_eq!(active.get(Text(0, 0)), "\u{2039}um-pt\u{203a}");
+    assert_eq!(active.get(Text(0, 1)), "\u{2039}two\u{203a}");
+    assert_eq!(active.get(Text(1, 0)), "\u{2039}other\u{203a}");
+    let a = active.get(Text(0, 1));
+    let b = active.get(Text(0, 1));
     assert!(std::ptr::eq(a, b));
-    let own = Active::with_tables(&choice("pt-BR", true), &TABLES_OWN);
-    assert_eq!(own.get(Text(0)), "um-br");
+    let own = Active::with_catalog(&choice("pt-BR", true), OWN);
+    assert_eq!(own.get(Text(0, 0)), "um-br");
 }
 
 #[test]
 fn english_never_marks() {
-    let active = Active::with_tables(&choice("en", true), &TABLES);
-    assert_eq!(active.get(Text(0)), "one");
+    let active = Active::with_catalog(&choice("en", true), CATALOG);
+    assert_eq!(active.get(Text(0, 0)), "one");
 }
 
 #[test]
 fn a_message_out_of_range_is_empty() {
-    let active = Active::with_tables(&choice("en", false), &TABLES);
-    assert_eq!(active.get(Text(40)), "");
+    let active = Active::with_catalog(&choice("en", false), CATALOG);
+    assert_eq!(active.get(Text(0, 40)), "");
 }

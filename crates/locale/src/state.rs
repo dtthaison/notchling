@@ -1,52 +1,57 @@
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::choose::Choice;
-use crate::format::{format_with, Arg, Body, Table, Text};
-use crate::generated::TABLES;
+use crate::format::{format_with, Arg, Body, Catalog, Text};
+use crate::generated::CATALOG;
 use crate::numbers::Icu;
 use crate::pseudo;
 
-type Tables = &'static [(&'static str, Table)];
+type Cache = Box<[OnceLock<&'static str>]>;
 
 pub(crate) struct Active {
     tag: &'static str,
-    tables: Tables,
+    catalog: Catalog,
     chain: Vec<usize>,
     pseudo: bool,
     mark_fallback: bool,
     numbers: Icu,
-    cache: Box<[OnceLock<&'static str>]>,
+    cache: HashMap<u16, Cache>,
 }
 
 impl Active {
     pub(crate) fn new(choice: &Choice) -> Active {
-        Active::with_tables(choice, &TABLES)
+        Active::with_catalog(choice, CATALOG)
     }
 
-    pub(crate) fn with_tables(choice: &Choice, tables: Tables) -> Active {
-        let index_of = |tag: &str| tables.iter().position(|(t, _)| *t == tag);
+    pub(crate) fn with_catalog(choice: &Choice, catalog: Catalog) -> Active {
         let mut chain = Vec::new();
-        if let Some(chosen) = index_of(choice.tag) {
+        if let Some(chosen) = catalog.language_index(choice.tag) {
             chain.push(chosen);
         }
         if let Some((parent, _)) = choice.tag.rsplit_once('-') {
-            if let Some(at) = index_of(parent) {
+            if let Some(at) = catalog.language_index(parent) {
                 chain.push(at);
             }
         }
         if !chain.contains(&0) {
             chain.push(0);
         }
-        let transforms = choice.pseudo || choice.mark_fallback;
-        let size = match tables.first() {
-            Some((_, Table::Full(bodies))) if transforms => bodies.len(),
-            Some((_, Table::Part(bodies))) if transforms => bodies.len(),
-            _ => 0,
+        let cache = if choice.pseudo || choice.mark_fallback {
+            catalog
+                .modules
+                .iter()
+                .map(|module| {
+                    let entries = (0..module.keys.len()).map(|_| OnceLock::new()).collect();
+                    (module.id, entries)
+                })
+                .collect()
+        } else {
+            HashMap::new()
         };
-        let cache = (0..size).map(|_| OnceLock::new()).collect();
         Active {
             tag: choice.tag,
-            tables,
+            catalog,
             chain,
             pseudo: choice.pseudo,
             mark_fallback: choice.mark_fallback,
@@ -64,18 +69,11 @@ impl Active {
     }
 
     fn find(&self, text: Text) -> Option<(Body, bool)> {
-        let id = text.0 as usize;
-        for (pos, index) in self.chain.iter().enumerate() {
-            let found = match self.tables.get(*index) {
-                Some((_, Table::Full(bodies))) => bodies.get(id).copied(),
-                Some((_, Table::Part(bodies))) => bodies.get(id).copied().flatten(),
-                None => None,
-            };
-            if let Some(body) = found {
-                return Some((body, pos > 0));
-            }
-        }
-        None
+        let module = self.catalog.module(text.0)?;
+        self.chain.iter().enumerate().find_map(|(pos, index)| {
+            let body = module.tables.get(*index)?.get(text.1 as usize)?;
+            Some((body, pos > 0))
+        })
     }
 
     pub(crate) fn get(&self, text: Text) -> &'static str {
@@ -100,7 +98,11 @@ impl Active {
             }
             Box::leak(out.into_boxed_str())
         };
-        match self.cache.get(text.0 as usize) {
+        match self
+            .cache
+            .get(&text.0)
+            .and_then(|module| module.get(text.1 as usize))
+        {
             Some(slot) => slot.get_or_init(build),
             None => build(),
         }

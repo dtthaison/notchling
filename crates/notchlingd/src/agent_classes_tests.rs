@@ -11,6 +11,7 @@ use crate::op_kinds::known_ops;
 use notchling_local_api::{ops, Handler, OpSpec, Tier};
 use serde_json::json;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,7 +24,9 @@ impl Drop for Root {
 }
 
 fn rig() -> (Root, Ops) {
-    let root = std::env::temp_dir().join(format!("nl-classes-{}", std::process::id()));
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("nl-classes-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let layout = Layout::resolve(None, Some(root.as_os_str()), || None).unwrap();
     let sessions = Arc::new(Mutex::new(json!([])));
@@ -41,7 +44,7 @@ fn rig() -> (Root, Ops) {
     (Root(root), ops)
 }
 
-const READS: [&str; 73] = [
+const READS: &[&str] = &[
     ops::DELEGATE_QUOTA_STATUS,
     ops::BOTS_PUBLISHES,
     ops::BOTS_CHECKS,
@@ -117,7 +120,7 @@ const READS: [&str; 73] = [
     ops::OUTPUTS_GET,
 ];
 
-const ACTS: [&str; 60] = [
+const ACTS: &[&str] = &[
     ops::PROJECTS_SET,
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
@@ -180,12 +183,21 @@ const ACTS: [&str; 60] = [
     ops::OUTPUTS_REMOVE,
 ];
 
-const HOOKS: [&str; 4] = [
+const HOOKS: &[&str] = &[
     ops::HOOK_REQUEST,
     ops::AGY_HOOK,
     ops::AGY_SIDECAR_TAKE,
     ops::AGY_SIDECAR_REPORT,
 ];
+
+#[test]
+fn agent_classes_rigs_have_independent_roots() {
+    let (first, _first_ops) = rig();
+    let (second, _second_ops) = rig();
+    assert_ne!(first.0, second.0);
+    drop(first);
+    assert!(second.0.is_dir());
+}
 
 #[test]
 fn every_agent_tier_op_is_a_read_an_acting_op_or_a_hook_op() {
@@ -208,13 +220,13 @@ fn every_agent_tier_op_is_a_read_an_acting_op_or_a_hook_op() {
         assert_eq!(classes.iter().filter(|c| **c).count(), 1, "{op}");
     }
     assert!(agent_ops.len() >= 30, "{agent_ops:?}");
-    for op in READS {
+    for &op in READS {
         assert_eq!(handler.spec(op), Some(OpSpec::AGENT_READ), "{op}");
     }
-    for op in ACTS {
+    for &op in ACTS {
         assert_eq!(handler.spec(op), Some(OpSpec::AGENT_ACTS), "{op}");
     }
-    for op in HOOKS {
+    for &op in HOOKS {
         assert_eq!(handler.spec(op), Some(OpSpec::AGENT_HOOK), "{op}");
     }
     for op in &agent_ops {

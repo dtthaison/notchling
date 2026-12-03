@@ -7,7 +7,7 @@ The Cargo workspace in `crates/` is Notchling now: a GPUI app (`notchling-app`) 
 | Crate (package) | What it is | Builds | Used by |
 | --- | --- | --- | --- |
 | `protocol` (`notchling-protocol`) | The phone bridge's wire types, `src/generated.rs`, written by `python3 tools/protocol/gen.py` from `protocol/agentconsole.v1.schema.json`. Never edit it by hand (`GUARD-PROTOCOL-GEN`; skill `add-protocol-field`) | library | engine |
-| `locale` (`notchling-locale`) | The words the Mac app shows: tables from `locales/` (`src/generated.rs`, written by `python3 tools/locale/gen.py`, never by hand), the language choice, plurals and numbers from ICU4X, the pseudo-language `en-XA` ([its notes](locale/AGENTS.md)) | library | app |
+| `locale` (`notchling-locale`) | The words the Mac app shows: tables from `locales/` (`src/generated/`, written by `python3 tools/locale/gen.py`, never by hand), the language choice, plurals and numbers from ICU4X, the pseudo-language `en-XA` ([its notes](locale/AGENTS.md)) | library | app |
 | `platform` (`notchling-platform`) | OS adapters behind `cfg`: data folders (`paths`), file watching (`watch`), keep awake, notifications, private writes (`files`), running apps (`apps`); a missing one returns `Error::Unsupported` | library | engine, local-api, notchlingd, app |
 | `engine` (`notchling-engine`) | Everything with no UI, half the code ([docs/notes/overview.md](../docs/notes/overview.md)) | library | notchlingd, ptyhost, app |
 | `cluster-net` (`notchling-cluster-net`) | Node links for the cluster: the node certificate, TLS 1.3 pinned by fingerprint on both ends, Tailscale addresses only, the join window, an in-memory transport for tests | library | notchlingd |

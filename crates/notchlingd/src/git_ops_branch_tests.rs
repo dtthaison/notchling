@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
-const BRANCH_OPS: [&str; 3] = [
+const BRANCH_OPS: &[&str] = &[
     ops::GIT_BRANCH_DIFF_STAT,
     ops::GIT_BRANCH_DIFF_FILE,
     ops::GIT_BRANCHES,
@@ -41,7 +41,7 @@ fn call(ops: &GitOps, op: &str, args: Value) -> Result<Value, notchling_local_ap
 #[test]
 fn the_branch_ops_are_app_tier_quiet_reads_and_part_of_the_group() {
     let (git, _) = rig(vec![]);
-    for op in BRANCH_OPS {
+    for &op in BRANCH_OPS {
         assert_eq!(git.spec(op), Some(OpSpec::APP_QUIET), "{op}");
         assert!(GIT_OPS.contains(&op), "{op}");
     }
@@ -122,7 +122,7 @@ fn every_branch_op_refuses_a_folder_that_is_not_a_session_folder_without_running
         "/".to_owned(),
     ];
     for cwd in bad {
-        for op in BRANCH_OPS {
+        for &op in BRANCH_OPS {
             let args = json!({"cwd": cwd, "base": "main", "path": "a.rs"});
             let err = call(&git, op, args).unwrap_err();
             assert_eq!(err.code, ErrorCode::Forbidden, "{cwd} {op}");
