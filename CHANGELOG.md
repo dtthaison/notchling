@@ -4,6 +4,12 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-03
+
+### Fixed
+
+- The Bots board no longer says "no such table" after updating.
+
 ## [2.2.0] - 2026-12-03
 
 ### Added
@@ -212,7 +218,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/dtthaison/notchling/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/dtthaison/notchling/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/dtthaison/notchling/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/dtthaison/notchling/compare/v2.0.1...v2.0.2
