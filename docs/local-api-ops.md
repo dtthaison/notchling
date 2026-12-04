@@ -1211,6 +1211,16 @@ The accounts switch and the provider's limit mode govern reports. Off ignores re
 
 Delegate retries once after a switch within the original job timeout. JSON results may include `retriedOn` or `triedAccounts`. The role picker uses the active account's recorded hits alongside the provider's usage snapshot.
 
+## Delegate Claude account
+
+| Op | Tier | Args | Reply |
+| --- | --- | --- | --- |
+| `delegate.claude_account` | agent, acts | `{account?, config_dir?}` | `{id, email, configDir}` or `{refused: {code, message, ask}}` |
+| `delegate.claude_done` | agent, acts | `{account, email?, model?, session?, tokens?, cost_usd?, ok?}` | `{notice}` |
+`account` is an account id, an email or `auto` (the default). The daemon picks among the accounts the user turned on for delegated work (`delegateClaudeAccounts` in Settings, Delegation): `auto` takes the one with the most room left and skips the account of the asking session (`config_dir` is that session's `CLAUDE_CONFIG_DIR`) unless it is the only one on. `configDir` is the account's lane folder, opened if it has none, or `null` for the main login. An account that is off, unknown or signed out comes back as `refused` with `code` `switch_off`, `unknown_account` or `signed_out`; the CLI exits 4 with the `ask` text. A lane that cannot be opened is an internal error.
+
+`delegate.claude_done` is sent when a job ends. The daemon appends it to `delegate-claude-log.jsonl` in the data folder (one line per job, with the account, model, tokens and cost, which the cost ledger has no column for), saves the lane's login back to the account's saved login so a refreshed token is not lost, and raises one Inbox notice per account per day (`notice` is true when it did). Each call also shows in Activity as the op was called.
+
 ## `organizations_ops.rs`
 
 What Settings > Organizations shows and changes, over `notchling_engine::organizations` (the `organizations`

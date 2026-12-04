@@ -1,4 +1,5 @@
 use crate::contract::{self, Failure};
+use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
 use notchling_engine::delegate::command::{self, Context, RecordTo};
@@ -126,6 +127,26 @@ pub fn run(args: &[String]) -> i32 {
     stop_on_signals(stop.clone());
     let mut deps = real::deps(&folders, stop);
     deps.quota_switch = Some(quota_switch(&layout, &folders));
+    if claude_delegate::wants_claude(args) {
+        let parsed = notchling_engine::delegate::options::parse(args, &cwd, Some(&folders.home));
+        if let Ok(parsed) = parsed {
+            let config_dir = std::env::var(claude_delegate::CONFIG_DIR).ok();
+            match claude_delegate::choose(
+                &layout.socket,
+                parsed.account.as_deref(),
+                config_dir.as_deref(),
+            ) {
+                Ok(target) => {
+                    deps.claude_target = Some(target);
+                    let socket = layout.socket.clone();
+                    deps.claude_done = Some(Arc::new(move |target, outcome| {
+                        claude_delegate::report_done(&socket, target, outcome)
+                    }));
+                }
+                Err(failure) => return failure.report(json),
+            }
+        }
+    }
     let home: PathBuf = folders.home.clone();
     let parent = std::env::var(record::PARENT_VARIABLE)
         .ok()

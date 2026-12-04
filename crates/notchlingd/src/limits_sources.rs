@@ -294,6 +294,19 @@ impl ClaudeSource for ClaudeLimits {
             .map(|_| ())
             .map_err(|e| e.0)
     }
+
+    fn sync_lane_login(&self, id: &str) -> Result<bool, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store.sync_lane_login(id).map_err(|e| e.0)
+    }
+
+    fn open_lane(&self, id: &str) -> Result<String, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store
+            .open_lane(id)
+            .map(|lane| lane.path)
+            .map_err(|e| e.0)
+    }
 }
 
 pub struct ProviderLimits {

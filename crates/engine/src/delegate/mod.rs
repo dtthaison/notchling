@@ -4,6 +4,7 @@ pub mod agy_pick;
 pub mod agy_run;
 pub mod agy_trust;
 pub mod claude_account;
+pub mod claude_log;
 pub mod claude_run;
 pub mod codex_run;
 pub mod command;

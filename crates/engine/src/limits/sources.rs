@@ -50,6 +50,12 @@ pub trait ClaudeSource: Send + Sync {
         self.switch_to(id)
     }
     fn switch_lane(&self, lane: &str, to: &str) -> Result<(), String>;
+    fn sync_lane_login(&self, _id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn open_lane(&self, _id: &str) -> Result<String, String> {
+        Err("This source can't open a lane.".to_string())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

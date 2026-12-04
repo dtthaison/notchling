@@ -66,6 +66,17 @@ impl ClaudeAccounts {
         Ok(lane)
     }
 
+    pub fn sync_lane_login(&self, id: &str) -> Result<bool, AccountError> {
+        if !valid_id(id) {
+            return Err(err("That isn't an account id."));
+        }
+        let _state = self.lock();
+        match self.env.lanes.lane_for_account(id) {
+            Some(lane) => self.return_login(&lane),
+            None => Ok(false),
+        }
+    }
+
     pub fn switch_lane(&self, name: &str, id: &str) -> Result<Lane, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));

@@ -20,6 +20,7 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 
 - `codex`: OpenAI Codex (GPT models). Its image tool makes images.
 - `agy`: Antigravity CLI (Gemini, also Claude and GPT-OSS models). Its image subagent makes images.
+- `claude`: Claude Code on another Claude account, for a job that should not use the account you run on: `delegate claude --account <id|email|auto> [--model <m>] [--effort <e>] [--write] -- '<prompt>'`. `auto` (the default) takes the account turned on for delegated work with the most room left and skips your own unless it is the only one on. Only the user turns an account on (Settings → Delegation, Use for delegated work); a named account that is off exits 4 (`refused`) and `error.ask` says what to ask the user. Each job is written to Activity and the cost log under its account, and the Inbox shows one notice per account per day.
 - `--model`, `--effort`: pick both. `'{binary}' delegate-models` lists each tool's models and efforts. For agy, each model offers its own efforts (`'{binary}' delegate-models agy` lists them; `xhigh` is accepted only where a model lists it, `max` is read as high), and `gemini-4-argon-high` is read as model plus effort. After a tool updates its models, `'{binary}' models update` refreshes Notchling's lists.
 - `--folder`: the workspace the other agent works in (default: the current folder). Name it for a review.
 - `--write`: let it change files in that folder. Without it, it only reads (Codex read-only sandbox; agy's permission requests are declined and listed). Use `--write` only when the job is to change files.
@@ -27,6 +28,10 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 - `--session <id>`: continue that session (the id is in the output), for a follow-up on the same job.
 - Exit code 0 when it finished, 1 when it failed, 124 on timeout (default 1800 s). Nested delegation stops at two levels.
 - With `--json`, a failure prints `{"error": {...}, "result": {...}}`: the job's own `reply`, `session` and `error` are in `result`.
+
+## A Claude account for a job
+
+`delegate-models --for <role>` names `claude --model <m> --effort <e> --account <id>` only when a Claude pick is marked for the role and at least one account is on for delegated work. Run that line as printed. With no account on, `delegate claude` exits 4 and starts nothing; ask the user, never turn an account on yourself.
 
 ## A tool the user turned off
 
@@ -111,6 +116,8 @@ mod tests {
         assert!(claude.contains("'/Apps/N' models update"));
         assert!(!claude.contains("become high"));
         assert!(claude.contains("each model offers its own efforts"));
+        assert!(claude.contains("delegate claude --account <id|email|auto>"));
+        assert!(claude.contains("## A Claude account for a job"));
         assert!(claude.contains("--model <model> --effort high --write"));
         assert!(!claude.contains("escalated permissions"));
         assert!(claude.ends_with("not your context.\n"));
