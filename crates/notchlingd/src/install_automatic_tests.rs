@@ -242,7 +242,7 @@ fn both_switches_gate_startup_writes_and_an_unchanged_start_has_no_notice() {
     let inbox = inbox(&dir);
     let (disabled, _) = setup(&dir, "/new/notchling", "new", true);
     disabled.auto_update(&settings, Some(BUILD), &inbox);
-    assert_eq!(report(&disabled), json!([]));
+    assert!(report(&disabled).is_null());
     assert_eq!(fs::read_to_string(&path).unwrap(), initial);
     assert!(settings_text(&dir).contains("/old/notchling"));
     assert!(inbox.items().is_empty());

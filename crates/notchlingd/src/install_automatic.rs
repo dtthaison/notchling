@@ -72,11 +72,8 @@ impl InstallOps {
 
     fn save_history(&self, history: &History) {
         if let Some(path) = &self.history {
-            let saved = serde_json::to_vec(history).ok().is_some_and(|bytes| {
-                notchling_platform::files::write_private_no_follow(path, &bytes).is_ok()
-            });
-            if !saved {
-                eprintln!("{}", t::settings::skills_auto_update_history_failed());
+            if let Ok(bytes) = serde_json::to_vec(history) {
+                let _ = notchling_platform::files::write_private_no_follow(path, &bytes);
             }
         }
     }
@@ -109,21 +106,18 @@ impl InstallOps {
     }
 
     fn auto_update(&self, settings: &Path, build: Option<&str>, inbox: &InboxOps) {
-        if !self.switch.is_on() {
+        let allowed = || {
+            self.switch.is_on()
+                && Settings::open(settings)
+                    .ok()
+                    .and_then(|s| s.get_bool(SKILLS_AUTO_UPDATE))
+                    == Some(true)
+        };
+        if !allowed() {
             return;
         }
         self.auto_updated.get_or_init(|| {
             let _one_at_a_time = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-            let allowed = || {
-                self.switch.is_on()
-                    && Settings::open(settings)
-                        .ok()
-                        .and_then(|s| s.get_bool(SKILLS_AUTO_UPDATE))
-                        == Some(true)
-            };
-            if !allowed() {
-                return Vec::new();
-            }
             let mut history = self.history();
             if build.is_some() && history.build.as_deref() == build {
                 return Vec::new();

@@ -1763,93 +1763,87 @@ pub mod words {
             SKILLS_AUTO_UPDATE.get()
         }
 
-        pub const SKILLS_AUTO_UPDATE_HISTORY_FAILED: Text = Text(63484, 303);
-
-        pub fn skills_auto_update_history_failed() -> &'static str {
-            SKILLS_AUTO_UPDATE_HISTORY_FAILED.get()
-        }
-
-        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 304);
+        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 303);
 
         pub fn skills_auto_update_notice() -> &'static str {
             SKILLS_AUTO_UPDATE_NOTICE.get()
         }
 
         pub fn skills_auto_update_notice_hook(slot: &str) -> String {
-            crate::format(Text(63484, 305), &[Arg::Str(slot)])
+            crate::format(Text(63484, 304), &[Arg::Str(slot)])
         }
 
         pub fn skills_auto_update_notice_part(tool: &str, name: &str) -> String {
-            crate::format(Text(63484, 306), &[Arg::Str(tool), Arg::Str(name)])
+            crate::format(Text(63484, 305), &[Arg::Str(tool), Arg::Str(name)])
         }
 
-        pub const SKILLS_CHECKING: Text = Text(63484, 307);
+        pub const SKILLS_CHECKING: Text = Text(63484, 306);
 
         pub fn skills_checking() -> &'static str {
             SKILLS_CHECKING.get()
         }
 
-        pub const SKILLS_DETACHED: Text = Text(63484, 308);
+        pub const SKILLS_DETACHED: Text = Text(63484, 307);
 
         pub fn skills_detached() -> &'static str {
             SKILLS_DETACHED.get()
         }
 
-        pub const SKILLS_FOOTER: Text = Text(63484, 309);
+        pub const SKILLS_FOOTER: Text = Text(63484, 308);
 
         pub fn skills_footer() -> &'static str {
             SKILLS_FOOTER.get()
         }
 
-        pub const SKILLS_REINSTALL: Text = Text(63484, 310);
+        pub const SKILLS_REINSTALL: Text = Text(63484, 309);
 
         pub fn skills_reinstall() -> &'static str {
             SKILLS_REINSTALL.get()
         }
 
-        pub const SKILLS_REINSTALLED: Text = Text(63484, 311);
+        pub const SKILLS_REINSTALLED: Text = Text(63484, 310);
 
         pub fn skills_reinstalled() -> &'static str {
             SKILLS_REINSTALLED.get()
         }
 
-        pub const SKILLS_REINSTALLING: Text = Text(63484, 312);
+        pub const SKILLS_REINSTALLING: Text = Text(63484, 311);
 
         pub fn skills_reinstalling() -> &'static str {
             SKILLS_REINSTALLING.get()
         }
 
-        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 313);
+        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 312);
 
         pub fn skills_switch_off() -> &'static str {
             SKILLS_SWITCH_OFF.get()
         }
 
-        pub const SKILLS_TITLE: Text = Text(63484, 314);
+        pub const SKILLS_TITLE: Text = Text(63484, 313);
 
         pub fn skills_title() -> &'static str {
             SKILLS_TITLE.get()
         }
 
-        pub const TITLE: Text = Text(63484, 315);
+        pub const TITLE: Text = Text(63484, 314);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 316);
+        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 315);
 
         pub fn tool_antigravity() -> &'static str {
             TOOL_ANTIGRAVITY.get()
         }
 
-        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 317);
+        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 316);
 
         pub fn tool_claude_code() -> &'static str {
             TOOL_CLAUDE_CODE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(63484, 318);
+        pub const TOOL_CODEX: Text = Text(63484, 317);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
@@ -2163,7 +2157,6 @@ pub(super) const MODULE: Module = Module {
         "settings-skill-update",
         "settings-skill-updated",
         "settings-skills-auto-update",
-        "settings-skills-auto-update-history-failed",
         "settings-skills-auto-update-notice",
         "settings-skills-auto-update-notice-hook",
         "settings-skills-auto-update-notice-part",
@@ -2485,7 +2478,6 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Update"),
             Body::Plain("Skill updated."),
             Body::Plain("Keep Notchling's skills up to date"),
-            Body::Plain("Couldn’t save the skills and hooks update history."),
             Body::Plain("Notchling Skills and Hooks Updated"),
             Body::Parts(&[Part::Lit("Claude Code · "), Part::Str(0)]),
             Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1)]),

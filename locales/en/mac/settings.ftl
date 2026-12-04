@@ -965,10 +965,9 @@ settings-attention-open-settings = Open System Settings
 settings-skills-auto-update = Keep { -brand-notchling }'s skills up to date
 
 # One Inbox notice after a startup update rewrites installed skills or hooks.
-settings-skills-auto-update-notice = Notchling Skills and Hooks Updated
+settings-skills-auto-update-notice = { -brand-notchling } Skills and Hooks Updated
 settings-skills-auto-update-notice-part = { $tool } · { $name }
 settings-skills-auto-update-notice-hook = { -brand-claude-code } · { $slot }
-settings-skills-auto-update-history-failed = Couldn’t save the skills and hooks update history.
 
 # Actions on an out-of-date skill.
 settings-skill-show-changes = Show Changes
