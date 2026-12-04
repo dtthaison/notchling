@@ -1,0 +1,708 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://notchling.app/protocol/notchling-agent.v1.schema.json",
+  "title": "notchling-agent.v1",
+  "description": "One line of a Notchling Agent session transcript (JSONL). Every line has v (1), t (the kind) and ts (milliseconds). A reader skips kinds it does not know. Changes are additive only.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/meta"
+    },
+    {
+      "$ref": "#/$defs/queued"
+    },
+    {
+      "$ref": "#/$defs/user"
+    },
+    {
+      "$ref": "#/$defs/dropped"
+    },
+    {
+      "$ref": "#/$defs/turn_start"
+    },
+    {
+      "$ref": "#/$defs/assistant"
+    },
+    {
+      "$ref": "#/$defs/permission"
+    },
+    {
+      "$ref": "#/$defs/tool_result"
+    },
+    {
+      "$ref": "#/$defs/usage"
+    },
+    {
+      "$ref": "#/$defs/turn_end"
+    },
+    {
+      "$ref": "#/$defs/compaction"
+    },
+    {
+      "$ref": "#/$defs/title"
+    },
+    {
+      "$ref": "#/$defs/note"
+    },
+    {
+      "$ref": "#/$defs/config"
+    }
+  ],
+  "$defs": {
+    "block": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "thinking"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "name",
+            "input"
+          ],
+          "properties": {
+            "type": {
+              "const": "tool_use"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "input": {}
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "path",
+            "hash"
+          ],
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "path": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "id",
+        "cwd",
+        "endpoint",
+        "api",
+        "model",
+        "mode",
+        "network",
+        "sandbox",
+        "toolCalls",
+        "profile",
+        "agent"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "meta"
+        },
+        "id": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "api": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "ask",
+            "edits",
+            "plan",
+            "full"
+          ]
+        },
+        "network": {
+          "type": "boolean"
+        },
+        "sandbox": {
+          "type": "string"
+        },
+        "toolCalls": {
+          "enum": [
+            "auto",
+            "native",
+            "text",
+            "off"
+          ]
+        },
+        "profile": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        }
+      }
+    },
+    "queued": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "id",
+        "text",
+        "delivery",
+        "source"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "queued"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "steer",
+            "queue"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "outbox": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array"
+        }
+      }
+    },
+    "user": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "id",
+        "text",
+        "source"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "user"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "terminal",
+            "notchling",
+            "phone",
+            "acp",
+            "oneshot"
+          ]
+        },
+        "outbox": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array"
+        }
+      }
+    },
+    "dropped": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "id",
+        "reason"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "dropped"
+        },
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "taken_back",
+            "stopped"
+          ]
+        }
+      }
+    },
+    "turn_start": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "turn",
+        "model"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "turn_start"
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "model": {
+          "type": "string"
+        }
+      }
+    },
+    "assistant": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "id",
+        "turn",
+        "blocks"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "assistant"
+        },
+        "id": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "interrupted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "permission": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "call",
+        "tool",
+        "state",
+        "by"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "permission"
+        },
+        "call": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "waiting",
+            "allow",
+            "deny",
+            "session",
+            "always"
+          ]
+        },
+        "by": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "tool_result": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "call",
+        "content",
+        "error",
+        "ms"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "tool_result"
+        },
+        "call": {
+          "type": "string"
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "error": {
+          "type": "boolean"
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "spill": {
+          "type": "string"
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "turn",
+        "model",
+        "input",
+        "cached",
+        "output",
+        "reasoning",
+        "window"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "usage"
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "model": {
+          "type": "string"
+        },
+        "input": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cached": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reasoning": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "window": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "turn_end": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "turn",
+        "reason"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "turn_end"
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "enum": [
+            "done",
+            "interrupted",
+            "error",
+            "max_steps",
+            "loop",
+            "budget",
+            "ask"
+          ]
+        },
+        "error": {
+          "type": "string"
+        }
+      }
+    },
+    "compaction": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "summary",
+        "upto",
+        "before",
+        "after"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "compaction"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "upto": {
+          "type": "string"
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "title": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "text"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "title"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "note": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t",
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "note"
+        },
+        "kind": {
+          "enum": [
+            "tools_off",
+            "no_sandbox",
+            "retry",
+            "cut",
+            "repair"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "required": [
+        "v",
+        "ts",
+        "t"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "t": {
+          "const": "config"
+        },
+        "model": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "network": {
+          "type": "boolean"
+        },
+        "effort": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

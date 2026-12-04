@@ -50,6 +50,9 @@ pub enum Command {
     Providers {
         json: bool,
     },
+    Agent {
+        args: Vec<String>,
+    },
     Delegate {
         args: Vec<String>,
     },
@@ -255,6 +258,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         _ => {}
     }
     match first.as_str() {
+        "agent" => {
+            return Ok(Command::Agent {
+                args: args.collect(),
+            })
+        }
         "delegate" => {
             return Ok(Command::Delegate {
                 args: args.collect(),
@@ -719,6 +727,17 @@ mod tests {
         );
         assert!(p(&["status", "word"]).is_err());
         assert!(usage().contains("notchling page <link|id|words>"));
+    }
+
+    #[test]
+    fn agent_takes_everything_after_it_as_it_is() {
+        assert_eq!(
+            p(&["agent", "-p", "hi", "--json", "--help"]),
+            Ok(Command::Agent {
+                args: vec!["-p".into(), "hi".into(), "--json".into(), "--help".into()]
+            })
+        );
+        assert_eq!(p(&["agent"]), Ok(Command::Agent { args: vec![] }));
     }
 
     #[test]

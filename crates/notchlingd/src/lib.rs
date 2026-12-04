@@ -13,6 +13,7 @@ mod acting_events;
 pub mod acting_ops;
 mod acting_permission;
 pub mod activity_ops;
+pub mod agent_cli;
 pub mod agent_named;
 pub mod agy_app;
 pub mod agy_elsewhere;
@@ -770,6 +771,7 @@ pub fn run(command: Command) -> i32 {
             Err(code) => code,
         },
         Command::Providers { json } => providers_cli::run(json, &mut std::io::stdout()),
+        Command::Agent { args } => agent_cli::run(&args),
         Command::Delegate { args } => delegate_cli::run(&args),
         Command::DelegateModels { args } => delegate_cli::models(&args),
         Command::Models { args } => models_cli::run(&args),

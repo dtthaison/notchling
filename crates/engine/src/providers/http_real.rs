@@ -54,7 +54,7 @@ impl HttpClient for TlsHttp {
     }
 }
 
-fn left(deadline: Instant) -> Duration {
+pub(super) fn left(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now())
 }
 
@@ -138,7 +138,7 @@ fn build_request(request: &HttpRequest, target: &Target) -> Vec<u8> {
     out
 }
 
-fn client_config(trust: Trust) -> Result<rustls::ClientConfig, String> {
+pub(super) fn client_config(trust: Trust) -> Result<rustls::ClientConfig, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
@@ -206,7 +206,11 @@ impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
     }
 }
 
-fn resolve_within(host: String, port: u16, within: Duration) -> Result<Vec<SocketAddr>, String> {
+pub(super) fn resolve_within(
+    host: String,
+    port: u16,
+    within: Duration,
+) -> Result<Vec<SocketAddr>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("provider-dns".into())
@@ -222,7 +226,7 @@ fn resolve_within(host: String, port: u16, within: Duration) -> Result<Vec<Socke
         .map_err(|_| "the name lookup took too long".to_string())?
 }
 
-fn connect_within(addrs: &[SocketAddr], within: Duration) -> Result<TcpStream, String> {
+pub(super) fn connect_within(addrs: &[SocketAddr], within: Duration) -> Result<TcpStream, String> {
     let deadline = Instant::now() + within;
     for addr in addrs {
         let remaining = left(deadline);

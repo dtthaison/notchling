@@ -1,0 +1,28 @@
+use crate::layout::Layout;
+use notchling_agent::cli::{self, Deps};
+use notchling_agent::secrets::ProcessEnv;
+use notchling_engine::providers::http_stream::TlsStream;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+pub fn run(args: &[String]) -> i32 {
+    let default_home = match Layout::from_env(None) {
+        Some(layout) => layout.data_dir.join("agent"),
+        None => std::env::temp_dir().join("notchling-agent"),
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    crate::delegate_cli::stop_on_signals(cancel.clone());
+    let mut deps = Deps {
+        env: Box::new(ProcessEnv),
+        http: Arc::new(TlsStream),
+        cancel,
+        default_home,
+        retry: None,
+    };
+    cli::run(
+        args,
+        &mut deps,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
+}

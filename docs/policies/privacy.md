@@ -284,6 +284,15 @@ ask you a question with `notchling ask`. The question is saved on the Mac that r
 - The agent's tool (Claude Code, Codex, Antigravity) sends the answer to its provider, as it sends
   everything in its session.
 
+## Notchling Agent
+
+`notchling agent` is Notchling's own agent. It sends a prompt, and the files and command output the agent reads, only to the endpoints you add: a Vault entry whose URL is a model API, or a `--base-url` you type. Nothing is sent by default, and with no endpoint it does not run.
+
+- The key of an endpoint is read from the environment that `Notchling --secret <entry> -- notchling agent ...` sets. The agent removes it from its own environment at start, never passes it to anything it runs, hides it in its output and transcripts, and sends it only to the host of that entry's URL.
+- A plain `http` address needs `--allow-http` and is refused for a public host. With a key it is allowed only for this Mac, a private network or Tailscale.
+- Transcripts stay on this Mac, in the `agent` folder of Notchling's data folder (`NOTCHLING_AGENT_HOME` moves it), readable by you only.
+- There is no telemetry, and the agent adds no other network call.
+
 ## Tools Notchling starts
 
 - **Claude Code.** Replies, answers, New Session and moves run `claude` (`claude attach`,

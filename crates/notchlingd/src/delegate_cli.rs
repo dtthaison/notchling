@@ -21,7 +21,7 @@ extern "C" fn on_signal(_: libc::c_int) {
 }
 
 #[cfg(unix)]
-fn stop_on_signals(stop: Arc<AtomicBool>) {
+pub(crate) fn stop_on_signals(stop: Arc<AtomicBool>) {
     let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
     // SAFETY: the handler only stores to an atomic, which is async-signal-safe.
     unsafe {
@@ -38,7 +38,7 @@ fn stop_on_signals(stop: Arc<AtomicBool>) {
 }
 
 #[cfg(not(unix))]
-fn stop_on_signals(_stop: Arc<AtomicBool>) {
+pub(crate) fn stop_on_signals(_stop: Arc<AtomicBool>) {
     let _ = &SIGNALLED;
 }
 

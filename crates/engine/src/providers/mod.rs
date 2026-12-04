@@ -1,5 +1,7 @@
 pub mod http;
 pub mod http_real;
+pub mod http_stream;
+pub mod sse;
 pub mod usage;
 
 #[cfg(test)]

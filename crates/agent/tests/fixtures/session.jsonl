@@ -1,0 +1,16 @@
+{"v":1,"t":"meta","ts":1796380800000,"id":"6f1c0a52-0000-4000-8000-000000000001","cwd":"/Users/me/app","endpoint":"local-qwen","api":"openai","model":"qwen3.5-9b","mode":"ask","network":false,"sandbox":"seatbelt","toolCalls":"auto","profile":"small","agent":"2.4.0"}
+{"v":1,"t":"user","ts":1796380801000,"id":"u1","text":"Fix the failing test","source":"notchling","outbox":"ob_91"}
+{"v":1,"t":"turn_start","ts":1796380801010,"turn":1,"model":"qwen3.5-9b"}
+{"v":1,"t":"assistant","ts":1796380806000,"id":"a1","turn":1,"blocks":[{"type":"thinking","text":"Run the tests first."},{"type":"text","text":"Running the tests."},{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"cargo test"}}]}
+{"v":1,"t":"usage","ts":1796380806000,"turn":1,"model":"qwen3.5-9b","input":5120,"cached":4096,"output":64,"reasoning":0,"cost":0.0012,"window":262144}
+{"v":1,"t":"permission","ts":1796380806001,"call":"c1","tool":"Bash","state":"allow","by":"app"}
+{"v":1,"t":"queued","ts":1796380812000,"id":"u2","text":"Only the parser tests","delivery":"steer","source":"phone","outbox":"ob_92"}
+{"v":1,"t":"tool_result","ts":1796380830000,"call":"c1","content":[{"type":"text","text":"test result: FAILED. 1 failed"}],"error":true,"ms":23999,"cut":true,"spill":"spill/6f1c/c1.txt"}
+{"v":1,"t":"user","ts":1796380830001,"id":"u2","text":"Only the parser tests","source":"phone","outbox":"ob_92"}
+{"v":1,"t":"dropped","ts":1796380830002,"id":"u3","reason":"taken_back"}
+{"v":1,"t":"compaction","ts":1796380840000,"summary":"The parser test fails.","upto":"a1","before":5120,"after":900}
+{"v":1,"t":"title","ts":1796380841000,"text":"Fix the parser test"}
+{"v":1,"t":"note","ts":1796380842000,"kind":"retry","text":"The endpoint was busy; asked again."}
+{"v":1,"t":"config","ts":1796380843000,"model":"qwen3.5-35b","mode":"plan","network":true,"effort":"high"}
+{"v":1,"t":"future_kind","ts":1796380844000,"anything":true}
+{"v":1,"t":"turn_end","ts":1796380900000,"turn":1,"reason":"done"}

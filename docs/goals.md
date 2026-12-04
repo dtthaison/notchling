@@ -35,6 +35,7 @@ says what agents may do.
   another tool, and Machines, which sets up the computers that run the overnight worker.
 - Organizations: every machine, account and secret belongs to one organization you name (Personal, or
   a company), and Notchling keeps each organization's apart.
+- Notchling Agent: its own agent over model endpoints you add.
 - Setting up the agent tools themselves: the hooks, skills and rules Notchling adds to each, and
   which model each kind of work gets ([decision 0019](decisions/0019-agent-instructions-per-tool.md)).
 
