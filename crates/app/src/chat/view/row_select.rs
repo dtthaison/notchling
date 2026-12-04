@@ -182,29 +182,41 @@ impl SelFrame {
     }
 
     pub fn spot_at(&self, position: Point<Pixels>) -> Option<Spot> {
+        let mut next = None;
+        let mut closest = None;
         for note in &self.notes {
             let bounds = note.layout.bounds();
             if position.y > bounds.bottom() {
                 continue;
             }
-            let index = if position.y < bounds.top() {
-                0
-            } else {
-                note.layout
-                    .index_for_position(position)
-                    .unwrap_or_else(|nearest| nearest)
-            };
-            return Some(Spot {
-                row: note.row.clone(),
-                block: note.block,
-                byte: floor(&note.text, index),
-            });
+            next.get_or_insert(note);
+            if position.y < bounds.top() {
+                continue;
+            }
+            let distance = (bounds.left() - position.x).max(position.x - bounds.right());
+            if closest.is_none_or(|(_, best)| distance < best) {
+                closest = Some((note, distance));
+            }
+            if distance <= Pixels::ZERO {
+                break;
+            }
         }
-        let last = self.notes.last()?;
+        let (note, index) = if let Some((note, _)) = closest {
+            let index = note
+                .layout
+                .index_for_position(position)
+                .unwrap_or_else(|nearest| nearest);
+            (note, index)
+        } else if let Some(note) = next {
+            (note, 0)
+        } else {
+            let last = self.notes.last()?;
+            (last, last.text.len())
+        };
         Some(Spot {
-            row: last.row.clone(),
-            block: last.block,
-            byte: last.text.len(),
+            row: note.row.clone(),
+            block: note.block,
+            byte: floor(&note.text, index),
         })
     }
 
@@ -521,3 +533,7 @@ impl Element for Selectable {
 #[cfg(test)]
 #[path = "row_select_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "row_select_issue_115_tests.rs"]
+mod issue_115_tests;
