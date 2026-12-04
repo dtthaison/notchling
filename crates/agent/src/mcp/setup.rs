@@ -3,6 +3,7 @@ use super::approve;
 use super::config;
 use super::host::{Host, Options};
 use super::launch::base_env;
+use super::vault::Vault;
 use crate::permission::Prompter;
 use crate::rules::Rules;
 use crate::secrets::Env;
@@ -22,6 +23,7 @@ pub(crate) struct Setup<'a> {
     pub rules: &'a Rules,
     pub prompter: Option<&'a dyn Prompter>,
     pub secret_program: Option<PathBuf>,
+    pub vault: Option<Arc<dyn Vault>>,
 }
 
 pub(crate) fn open(setup: Setup) -> (Option<Arc<Host>>, Vec<String>) {
@@ -61,6 +63,7 @@ pub(crate) fn open(setup: Setup) -> (Option<Arc<Host>>, Vec<String>) {
             secret_program: program,
             base_env: base_env(&|k| setup.env.get(k)),
             cancel: setup.cancel,
+            vault: setup.vault,
         },
     );
     notes.extend(host.take_notes());

@@ -61,6 +61,7 @@ fn cli_applies_edits_mode_boundaries_even_with_a_general_edit_allow_rule() {
         default_home: agent_home.clone(),
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
+        vault: None,
         terminal: None,
     };
     let args = [

@@ -276,6 +276,8 @@ impl Wire for StdioWire {
         }
         self.closed = true;
         self.out = None;
+        #[cfg(windows)]
+        kill_tree(self.child.id());
         let until = Instant::now() + Duration::from_millis(250);
         let mut exited = false;
         while Instant::now() < until {
@@ -288,8 +290,6 @@ impl Wire for StdioWire {
         #[cfg(unix)]
         kill_group(self.child.id());
         if !exited {
-            #[cfg(windows)]
-            kill_tree(self.child.id());
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
@@ -303,7 +303,7 @@ impl Drop for StdioWire {
 }
 
 #[cfg(unix)]
-pub(super) fn kill_group(pid: u32) {
+fn kill_group(pid: u32) {
     let _ = Command::new("/bin/kill")
         .arg("-KILL")
         .arg("--")

@@ -29,6 +29,7 @@ fn agent(
         retry: None,
         terminal: None,
         interactive: false,
+        vault: None,
     };
     let all: Vec<String> = args.iter().map(|a| a.to_string()).collect();
     let mut out = Vec::new();

@@ -27,6 +27,9 @@ pub fn run(args: &[String]) -> i32 {
             Box::new(std::io::BufReader::new(std::io::stdin())),
             Box::new(std::io::stdout()),
         )),
+        vault: Some(Arc::new(crate::agent_vault::DaemonVault {
+            socket: layout.as_ref().map(|l| l.socket.clone()),
+        })),
     };
     cli::run_with_paths(
         args,

@@ -27,6 +27,7 @@ fn run_scripted(f: &Arc<ScriptedStream>, args: &str) -> (i32, String, String) {
         default_home: temp("ollama-home"),
         retry: Some(vec![]),
         interactive: false,
+        vault: None,
         terminal: None,
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -273,6 +274,7 @@ fn a_loopback_ollama_gateway_reports_its_real_window() {
         default_home: temp("ollama-loop-home"),
         retry: Some(vec![]),
         interactive: false,
+        vault: None,
         terminal: None,
     };
     let args = vec![

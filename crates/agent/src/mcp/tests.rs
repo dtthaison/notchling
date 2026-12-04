@@ -2,7 +2,6 @@
 use super::approvals::Approvals;
 use super::approve;
 use super::config::{self, Origin, Server, Wire};
-use super::launch;
 use super::names::{glob, tool_name, valid_server};
 use super::schema;
 use super::vault_refs::{self, Field, Part};
@@ -10,7 +9,6 @@ use crate::permission::{Answer, Prompter};
 use crate::rules::{Decision, Lists, Rules};
 use crate::secrets::Masker;
 use serde_json::json;
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -286,86 +284,23 @@ fn vault_references_map_to_the_entry_variables() {
     assert!(vault_refs::parse("${vault:bad name}").is_err());
     assert!(vault_refs::parse("${vault:a:weird}").is_err());
     assert!(!vault_refs::has_refs("plain $HOME ${other}"));
-    let shell = vault_refs::shell_value(&vault_refs::parse("x-${vault:gh}").unwrap());
+    let mut vars = std::collections::BTreeMap::new();
+    let mut gh =
+        notchling_engine::vault::VaultEntry::new("gh", notchling_engine::vault::Kind::Token);
+    gh.secret_var = "MY_GH".into();
+    vars.insert("gh".to_string(), gh);
+    let shell =
+        vault_refs::shell_value(&vault_refs::parse("x-${vault:gh}").unwrap(), &vars).unwrap();
     assert_eq!(
         shell,
-        format!(
-            "\"x-\"\"${{{}}}\"",
-            vault_refs::variable("gh", Field::Token)
-        )
+        "\"x-\"\"${MY_GH:?is empty or unset: check gh in the Vault}\""
     );
-    let quoted = vault_refs::shell_value(&vault_refs::parse("a\"b$c").unwrap());
+    assert!(
+        vault_refs::shell_value(&vault_refs::parse("${vault:gh:username}").unwrap(), &vars)
+            .is_err()
+    );
+    let quoted = vault_refs::shell_value(&vault_refs::parse("a\"b$c").unwrap(), &vars).unwrap();
     assert_eq!(quoted, "\"a\\\"b\\$c\"");
-}
-
-#[test]
-fn secrets_run_through_the_notchling_secret_command_and_plain_servers_do_not() {
-    let base: BTreeMap<String, String> = [("PATH".to_string(), "/bin".to_string())].into();
-    let mut s = Server::stdio("gh", "npx", &["-y".into(), "srv".into()]);
-    if let Wire::Stdio { env, .. } = &mut s.wire {
-        env.insert("GH_TOKEN".into(), "${vault:gh-token}".into());
-        env.insert("MODE".into(), "fast".into());
-    }
-    let launch = launch::stdio_launch(&s, &base, Path::new("/opt/notchling")).unwrap();
-    assert_eq!(launch.program, "/opt/notchling");
-    assert_eq!(launch.args[..3], ["secret", "gh-token", "--"]);
-    assert_eq!(launch.args[3..5], ["/bin/sh", "-c"]);
-    let script = &launch.args[5];
-    assert!(script.contains("GH_TOKEN=\"${"), "{script}");
-    assert!(script.ends_with("exec \"$@\""));
-    assert!(script.contains("/usr/bin/env"), "{script}");
-    assert!(script.contains(" MODE "), "{script}");
-    assert!(script.contains(" GH_TOKEN "), "{script}");
-    assert_eq!(launch.args[6..], ["mcp", "npx", "-y", "srv"]);
-    assert_eq!(launch.env.get("MODE").map(String::as_str), Some("fast"));
-    assert_eq!(launch.env.get("PATH").map(String::as_str), Some("/bin"));
-    assert!(!launch.env.contains_key("GH_TOKEN"));
-
-    let plain = launch::stdio_launch(&echo("p"), &base, Path::new("/opt/notchling")).unwrap();
-    assert_eq!(plain.program, "/bin/echo");
-    assert_eq!(plain.args, ["a"]);
-}
-
-#[cfg(unix)]
-fn fake_secret(dir: &Path, entry: &str, value: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join("fake-secret");
-    let variable = vault_refs::variable(entry, Field::Token);
-    std::fs::write(
-        &path,
-        format!(
-            "#!/bin/sh\nshift\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexport {variable}={value}\nexec \"$@\"\n"
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
-}
-
-#[test]
-fn http_headers_with_vault_references_are_read_through_notchling_secret() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = Server::http("w", "https://m.test/x");
-    if let Wire::Http { headers, .. } = &mut s.wire {
-        headers.insert("Authorization".into(), "Bearer ${vault:w}".into());
-        headers.insert("X-Plain".into(), "1".into());
-    }
-    let base: BTreeMap<String, String> = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
-    let program = fake_secret(dir.path(), "w", "tok123");
-    let headers = launch::http_headers(&s, &program, &base).unwrap();
-    assert!(headers
-        .list
-        .contains(&("Authorization".into(), "Bearer tok123".into())));
-    assert!(headers.list.contains(&("X-Plain".into(), "1".into())));
-    assert_eq!(headers.secrets, ["tok123"]);
-    let error = launch::http_headers(&s, Path::new("/nonexistent/notchling"), &base)
-        .err()
-        .unwrap();
-    assert!(error.contains("Authorization"), "{error}");
-    assert!(!error.contains("tok123"));
-    assert!(launch::loopback("http://127.0.0.1:8/x"));
-    assert!(launch::loopback("http://localhost/x"));
-    assert!(!launch::loopback("http://example.com/x"));
 }
 
 #[test]
@@ -493,7 +428,7 @@ fn headers_flags_and_bare_names_with_credentials_are_masked() {
         "GH_TOKEN=ghx",
         "MODE=fast",
         "-t",
-        "tk",
+        "5",
         "-k=kk",
         "--session-id",
         "s1",
@@ -511,8 +446,8 @@ fn headers_flags_and_bare_names_with_credentials_are_masked() {
             "GH_TOKEN=***",
             "MODE=fast",
             "-t",
-            "***",
-            "-k=***",
+            "5",
+            "-k=kk",
             "--session-id",
             "***",
         ])
@@ -534,7 +469,7 @@ fn token_prefixes_and_opaque_url_segments_are_masked_anywhere() {
         assert!(shown.iter().all(|s| !s.contains(secret)), "{shown:?}");
     }
     let hook =
-        mask::url("https://hooks.test/services/T0123456789/B0123456789/abcDEF123456789xyz0123");
+        mask::url("https://hooks.test/services/T0123456789/B0123456789/abcDEF123456789xyz0123QRSt");
     assert_eq!(
         hook,
         "https://hooks.test/services/T0123456789/B0123456789/***"
@@ -571,46 +506,6 @@ fn authorization_and_cookie_headers_in_plain_text_are_flagged_and_masked() {
         headers.insert("Authorization".into(), "Bearer ${vault:w}".into());
     }
     assert!(v.credential_warning().is_none());
-}
-
-#[cfg(unix)]
-#[test]
-fn a_vault_read_that_times_out_stops_the_whole_process_group() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let program = dir.path().join("slow-secret");
-    let pids = dir.path().join("child.pid");
-    std::fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\nsleep 30 &\necho $! > {}\nwait\n",
-            pids.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut s = Server::http("w", "https://m.test/x");
-    s.start_secs = 1;
-    if let Wire::Http { headers, .. } = &mut s.wire {
-        headers.insert("X".into(), "${vault:w}".into());
-    }
-    let base: BTreeMap<String, String> = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
-    let error = launch::http_headers(&s, &program, &base).err().unwrap();
-    assert!(error.contains("took too long"), "{error}");
-    let pid = std::fs::read_to_string(&pids).unwrap().trim().to_string();
-    let alive = || {
-        std::process::Command::new("/bin/kill")
-            .args(["-0", &pid])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    };
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while alive() && std::time::Instant::now() < end {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(!alive(), "the helper outlived the timeout");
 }
 
 #[test]

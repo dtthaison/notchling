@@ -4,8 +4,10 @@ use notchling_agent::mcp::cache;
 use notchling_agent::mcp::client::ToolDef;
 use notchling_agent::mcp::config::Server;
 use notchling_agent::mcp::host::{Host, Options};
+use notchling_agent::mcp::vault::Vault;
 use notchling_agent::tools::{Class, Registry, ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::ScriptedStream;
+use notchling_engine::vault::{Kind, VaultEntry, VaultValue};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -28,6 +30,7 @@ fn options(home: &Path, cwd: &Path) -> Options {
         secret_program: "/nonexistent/notchling".into(),
         base_env: BTreeMap::new(),
         cancel: Arc::new(AtomicBool::new(false)),
+        vault: None,
     }
 }
 
@@ -337,37 +340,72 @@ fn registry_serves_mcp_tools_with_their_permission_class() {
     assert!(registry.specs().iter().any(|s| s.name == "mcp__fake__echo"));
 }
 
-fn script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
+struct FakeVault {
+    list: Vec<VaultEntry>,
+    env: BTreeMap<String, String>,
 }
 
-const RUN_AFTER_DASHES: &str = "shift\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\n";
+impl Vault for FakeVault {
+    fn entries(&self, _names: &[String]) -> Result<Vec<VaultEntry>, String> {
+        Ok(self.list.clone())
+    }
+
+    fn values(
+        &self,
+        _names: &[String],
+        _command: &str,
+        _folder: &Path,
+        _limit: std::time::Duration,
+    ) -> Result<BTreeMap<String, String>, String> {
+        Ok(self.env.clone())
+    }
+}
+
+const FAKE_SECRET: &str = env!("CARGO_BIN_EXE_notchling-fake-secret");
 
 #[test]
 fn a_vault_launch_unsets_every_variable_the_vault_exported_and_keeps_the_configs_own() {
     let home = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
-    let program = script(
-        tools.path(),
-        "fake-secret",
-        &format!(
-            "{RUN_AFTER_DASHES}export GHX_TOKEN=tok GHX_USERNAME=user GHX_PASSWORD=pw GHX_URL=https://x.test CUSTOM_VAULT_NAME=custom\nexec \"$@\""
-        ),
-    );
+    let mut entry = VaultEntry::new("ghx", Kind::Token);
+    entry.secret_var = "CUSTOM_VAULT_NAME".into();
+    entry.url = Some("https://x.test".into());
+    let value = VaultValue {
+        username: String::new(),
+        secret: "tok-custom-123".into(),
+    };
+    let (mut env, hide) = notchling_engine::vault::list::environment(&[(entry.clone(), value)]);
+    for (k, v) in [
+        ("GHX_TOKEN", "a"),
+        ("GHX_USERNAME", "b"),
+        ("GHX_PASSWORD", "c"),
+    ] {
+        env.insert(k.into(), v.into());
+    }
+    std::fs::write(
+        home.path().join("fake-vault.json"),
+        json!({"env": env, "hide": hide}).to_string(),
+    )
+    .unwrap();
     let mut s = server("fake", &[]);
     if let notchling_agent::mcp::config::Wire::Stdio { env, .. } = &mut s.wire {
         env.insert("USE_TOKEN".into(), "${vault:ghx}".into());
         env.insert("PLAIN_SETTING".into(), "kept".into());
     }
     let mut opts = options(home.path(), cwd.path());
-    opts.secret_program = program;
+    opts.secret_program = FAKE_SECRET.into();
+    opts.base_env = [
+        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ("HOME".to_string(), home.path().display().to_string()),
+    ]
+    .into();
+    opts.vault = Some(Arc::new(FakeVault {
+        list: vec![entry],
+        env: BTreeMap::new(),
+    }));
     let host = Host::open(vec![s], opts);
-    assert!(host.take_notes().is_empty());
+    let notes = host.take_notes();
+    assert!(notes.is_empty(), "{notes:?}");
     let read = |name: &str| {
         call(
             &host,
@@ -378,7 +416,8 @@ fn a_vault_launch_unsets_every_variable_the_vault_exported_and_keeps_the_configs
         )
         .content
     };
-    assert!(read("USE_TOKEN").ends_with("tok"));
+    let token = read("USE_TOKEN");
+    assert!(token.ends_with("[secret:ghx]"), "{token}");
     assert!(read("PLAIN_SETTING").ends_with("kept"));
     for name in [
         "GHX_TOKEN",
@@ -446,15 +485,6 @@ fn the_stderr_tail_in_the_notes_hides_credentials_by_pattern() {
 fn a_header_value_from_the_vault_is_masked_in_an_http_error_body() {
     let home = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
-    let program = script(
-        tools.path(),
-        "fake-secret",
-        &format!(
-            "{RUN_AFTER_DASHES}export {}=tok-from-vault-123\nexec \"$@\"",
-            "WEB_TOKEN"
-        ),
-    );
     let mut s = Server::http("web", "https://m.test/x");
     if let notchling_agent::mcp::config::Wire::Http { headers, .. } = &mut s.wire {
         headers.insert("X-Custom".into(), "pre ${vault:web} post".into());
@@ -467,9 +497,11 @@ fn a_header_value_from_the_vault_is_masked_in_an_http_error_body() {
         ),
     ));
     let mut opts = options(home.path(), cwd.path());
-    opts.secret_program = program;
     opts.http = stream;
-    opts.base_env = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+    opts.vault = Some(Arc::new(FakeVault {
+        list: vec![VaultEntry::new("web", Kind::Token)],
+        env: [("WEB_TOKEN".to_string(), "tok-from-vault-123".to_string())].into(),
+    }));
     let host = Host::open(vec![s], opts);
     let notes = host.take_notes().join("\n");
     assert!(notes.contains("401"), "{notes}");

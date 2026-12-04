@@ -45,6 +45,7 @@ impl Rig {
             default_home: self.home.path().into(),
             retry: Some(self.retry.clone()),
             interactive: false,
+            vault: None,
             terminal: terminal.map(|input| (input, Box::new(Vec::new()) as _)),
         };
         let mut all = vec![self.folder.path().display().to_string()];

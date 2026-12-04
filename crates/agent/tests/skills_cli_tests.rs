@@ -60,6 +60,7 @@ impl Rig {
             retry: None,
             terminal: None,
             interactive: false,
+            vault: None,
         };
         let mut all: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         all.push(self.folder.display().to_string());

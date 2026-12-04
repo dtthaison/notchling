@@ -29,6 +29,7 @@ fn deps(fake: &Arc<ScriptedStream>, env: MapEnv, home: &std::path::Path) -> Deps
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
+        vault: None,
         terminal: None,
     }
 }
@@ -514,6 +515,7 @@ fn the_real_client_streams_from_a_loopback_server_with_a_deadline() {
         default_home: home,
         retry: Some(vec![]),
         interactive: false,
+        vault: None,
         terminal: None,
     };
     let args = vec![

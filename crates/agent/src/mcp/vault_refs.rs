@@ -1,4 +1,6 @@
-use notchling_engine::vault::{default_vars, valid_name, Kind};
+use super::vault::variable;
+use notchling_engine::vault::{valid_name, VaultEntry};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -67,14 +69,6 @@ pub fn has_refs(text: &str) -> bool {
     !entries(text).is_empty()
 }
 
-pub fn variable(entry: &str, field: Field) -> String {
-    match field {
-        Field::Token => default_vars(entry, Kind::Token).1,
-        Field::Password => default_vars(entry, Kind::Login).1,
-        Field::Username => default_vars(entry, Kind::Login).0,
-    }
-}
-
 fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -87,20 +81,21 @@ fn quoted(text: &str) -> String {
     out
 }
 
-pub fn shell_value(parts: &[Part]) -> String {
+pub fn shell_value(parts: &[Part], vars: &BTreeMap<String, VaultEntry>) -> Result<String, String> {
     let mut out = String::new();
     for part in parts {
         match part {
             Part::Text(text) => out.push_str(&quoted(text)),
             Part::Secret { entry, field } => {
-                out.push_str("\"${");
-                out.push_str(&variable(entry, *field));
-                out.push_str("}\"");
+                let var = variable(vars, entry, *field)?;
+                out.push_str(&format!(
+                    "\"${{{var}:?is empty or unset: check {entry} in the Vault}}\""
+                ));
             }
         }
     }
     if out.is_empty() {
         out.push_str("\"\"");
     }
-    out
+    Ok(out)
 }

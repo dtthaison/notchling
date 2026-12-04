@@ -45,6 +45,7 @@ pub struct Deps {
     pub retry: Option<Vec<Duration>>,
     pub terminal: Option<(Input, Output)>,
     pub interactive: bool,
+    pub vault: Option<Arc<dyn crate::mcp::vault::Vault>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -728,6 +729,7 @@ fn run_prompt(
             rules: &rules,
             prompter: prompter.as_deref().map(|p| p as &dyn Prompter),
             secret_program: None,
+            vault: deps.vault.clone(),
         });
         for note in notes {
             printer.error(&masker.mask(&note));

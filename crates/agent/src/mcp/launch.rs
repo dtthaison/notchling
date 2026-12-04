@@ -1,11 +1,12 @@
 use super::config::{Server, Wire};
 use super::stdio::Launch;
-use super::vault_refs::{self, Part};
+use super::vault::{self, Vault};
+use super::vault_refs::{self, Field, Part};
+use notchling_engine::vault::VaultEntry;
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use zeroize::Zeroize;
 
 const BASE_NAMES: [&str; 8] = [
     "PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM",
@@ -39,6 +40,7 @@ pub fn stdio_launch(
     server: &Server,
     base: &BTreeMap<String, String>,
     secret_program: &Path,
+    vault: Option<&dyn Vault>,
 ) -> Result<Launch, String> {
     let Wire::Stdio { command, args, env } = &server.wire else {
         return Err("not a command server".into());
@@ -63,22 +65,17 @@ pub fn stdio_launch(
     if !cfg!(unix) {
         return Err(NO_VAULT.into());
     }
-    let mut entries: Vec<String> = Vec::new();
+    let entries = referenced(secret.iter().map(|(_, parts)| parts.as_slice()));
+    let found = vault::lookup(vault, &entries)
+        .map_err(|e| format!("MCP server {} couldn't start: {e}", server.name))?;
+    collisions(server, &plain, &secret, &found)?;
     let mut script = String::new();
     let mut allowed: Vec<String> = plain.keys().cloned().collect();
     allowed.extend(SHELL_NAMES.iter().map(|n| n.to_string()));
     for (key, parts) in &secret {
-        for part in parts {
-            if let Part::Secret { entry, .. } = part {
-                if !entries.contains(entry) {
-                    entries.push(entry.clone());
-                }
-            }
-        }
-        script.push_str(&format!(
-            "{key}={}; export {key}; ",
-            vault_refs::shell_value(parts)
-        ));
+        let value = vault_refs::shell_value(parts, &found)
+            .map_err(|e| format!("MCP server {} couldn't start: {e}", server.name))?;
+        script.push_str(&format!("{key}={value}; export {key}; "));
         allowed.push(key.clone());
     }
     script.push_str(&sweep(&allowed));
@@ -101,96 +98,55 @@ pub fn stdio_launch(
     })
 }
 
-fn sweep(allowed: &[String]) -> String {
-    format!(
-        "eval \"$(/usr/bin/env | while IFS= read -r l; do case \"$l\" in ([A-Za-z_]*=*) v=${{l%%=*}}; case \"$v\" in (*[!A-Za-z0-9_]*) ;; (*) case \" {} \" in (*\" $v \"*) ;; (*) printf 'unset %s; ' \"$v\";; esac;; esac;; (*) ;; esac; done)\"; ",
-        allowed.join(" ")
-    )
+fn referenced<'a>(lists: impl Iterator<Item = &'a [Part]>) -> Vec<String> {
+    let mut entries: Vec<String> = Vec::new();
+    for parts in lists {
+        for part in parts {
+            if let Part::Secret { entry, .. } = part {
+                if !entries.contains(entry) {
+                    entries.push(entry.clone());
+                }
+            }
+        }
+    }
+    entries
 }
 
-fn resolve(
-    parts: &[Part],
-    program: &Path,
-    base: &BTreeMap<String, String>,
-    limit: Duration,
-) -> Result<(String, Vec<String>), String> {
-    if !cfg!(unix) {
-        return Err(NO_VAULT.into());
-    }
-    let mut entries: Vec<String> = Vec::new();
-    let mut variables: Vec<String> = Vec::new();
-    for part in parts {
-        if let Part::Secret { entry, field } = part {
-            if !entries.contains(entry) {
-                entries.push(entry.clone());
+fn collisions(
+    server: &Server,
+    plain: &BTreeMap<String, String>,
+    secret: &[(String, Vec<Part>)],
+    found: &BTreeMap<String, VaultEntry>,
+) -> Result<(), String> {
+    for (name, entry) in found {
+        for var in entry.all_variables().into_iter().filter(|v| !v.is_empty()) {
+            if plain.contains_key(&var) {
+                return Err(format!(
+                    "MCP server {} sets {var}, and the Vault entry {name} sets it too. Rename one of them.",
+                    server.name
+                ));
             }
-            variables.push(format!("\"${{{}}}\"", vault_refs::variable(entry, *field)));
-        }
-    }
-    let mut args = vec!["secret".to_string()];
-    args.extend(entries);
-    args.extend([
-        "--".into(),
-        "/bin/sh".into(),
-        "-c".into(),
-        format!("printf '%s\\0' {}", variables.join(" ")),
-    ]);
-    let mut command = Command::new(program);
-    command
-        .args(&args)
-        .env_clear()
-        .envs(base)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("couldn't run {}: {e}", program.display()))?;
-    let mut stdout = child.stdout.take().ok_or("couldn't read the answer")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = (&mut stdout).take(64 * 1024).read_to_end(&mut bytes);
-        bytes
-    });
-    let end = Instant::now() + limit;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
-            Ok(None) => {
-                #[cfg(unix)]
-                super::stdio::kill_group(child.id());
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("it took too long".into());
+            let clash = secret.iter().any(|(key, parts)| {
+                *key == var
+                    && !matches!(parts.as_slice(), [Part::Secret { entry, field }]
+                        if vault::variable(found, entry, *field).as_deref() == Ok(var.as_str()))
+            });
+            if clash {
+                return Err(format!(
+                    "MCP server {} sets {var}, and the Vault entry {name} sets it too. Rename one of them.",
+                    server.name
+                ));
             }
-            Err(e) => return Err(e.to_string()),
-        }
-    };
-    let bytes = reader.join().unwrap_or_default();
-    if !status.success() {
-        return Err(format!("notchling secret stopped with {status}"));
-    }
-    let text = String::from_utf8(bytes).map_err(|_| "the value isn't text".to_string())?;
-    let mut values: Vec<String> = text.split('\0').map(str::to_string).collect();
-    values.pop();
-    if values.len() != variables.len() || values.iter().any(|v| v.contains(['\r', '\n'])) {
-        return Err("the value has a line break".into());
-    }
-    let mut next = values.iter();
-    let mut joined = String::new();
-    for part in parts {
-        match part {
-            Part::Text(text) => joined.push_str(text),
-            Part::Secret { .. } => joined.push_str(next.next().map(String::as_str).unwrap_or("")),
         }
     }
-    Ok((joined, values))
+    Ok(())
+}
+
+fn sweep(allowed: &[String]) -> String {
+    format!(
+        "eval \"$(LC_ALL=C; export LC_ALL; /usr/bin/env | while IFS= read -r l; do case \"$l\" in ([A-Za-z_]*=*) v=${{l%%=*}}; case \"$v\" in (*[!A-Za-z0-9_]*) ;; (*) case \" {} \" in (*\" $v \"*) ;; (*) printf 'command unset %s 2>/dev/null || :; ' \"$v\";; esac;; esac;; (*) ;; esac; done)\"; ",
+        allowed.join(" ")
+    )
 }
 
 pub struct Headers {
@@ -198,10 +154,12 @@ pub struct Headers {
     pub secrets: Vec<String>,
 }
 
+pub const MIN_MASKED: usize = 8;
+
 pub fn http_headers(
     server: &Server,
-    program: &Path,
-    base: &BTreeMap<String, String>,
+    vault: Option<&dyn Vault>,
+    folder: &Path,
 ) -> Result<Headers, String> {
     let Wire::Http { headers, .. } = &server.wire else {
         return Ok(Headers {
@@ -209,25 +167,99 @@ pub fn http_headers(
             secrets: Vec::new(),
         });
     };
-    let limit = Duration::from_secs(server.start_secs);
-    let mut out = Vec::new();
-    let mut secrets = Vec::new();
+    let mut parsed: Vec<(String, Vec<Part>)> = Vec::new();
     for (name, value) in headers {
-        if !vault_refs::has_refs(value) {
-            out.push((name.clone(), value.clone()));
-            continue;
-        }
-        let parts = vault_refs::parse(value)?;
-        let (text, values) = resolve(&parts, program, base, limit).map_err(|e| {
-            format!(
-                "The header {name} of MCP server {} couldn't be read from the Vault: {e}.",
-                server.name
-            )
-        })?;
-        secrets.extend(values.into_iter().filter(|v| !v.is_empty()));
-        out.push((name.clone(), text));
+        parsed.push((name.clone(), vault_refs::parse(value)?));
     }
-    Ok(Headers { list: out, secrets })
+    let entries = referenced(parsed.iter().map(|(_, parts)| parts.as_slice()));
+    if entries.is_empty() {
+        return Ok(Headers {
+            list: headers
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            secrets: Vec::new(),
+        });
+    }
+    let failed = |e: String| {
+        format!(
+            "The headers of MCP server {} couldn't be read from the Vault: {e}",
+            server.name
+        )
+    };
+    let found = vault::lookup(vault, &entries).map_err(failed)?;
+    let names: Vec<&String> = parsed
+        .iter()
+        .filter(|(_, parts)| parts.iter().any(|p| matches!(p, Part::Secret { .. })))
+        .map(|(name, _)| name)
+        .collect();
+    let reason = format!(
+        "notchling agent: headers {} of MCP server {}",
+        names
+            .iter()
+            .map(|n| n.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        server.name
+    );
+    let mut env = vault
+        .ok_or(vault::UNREACHABLE.to_string())
+        .and_then(|v| {
+            v.values(
+                &entries,
+                &reason,
+                folder,
+                Duration::from_secs(server.start_secs),
+            )
+        })
+        .map_err(failed)?;
+    let built = build_headers(server, &parsed, &found, &env);
+    for value in env.values_mut() {
+        value.zeroize();
+    }
+    built
+}
+
+fn build_headers(
+    server: &Server,
+    parsed: &[(String, Vec<Part>)],
+    found: &BTreeMap<String, VaultEntry>,
+    env: &BTreeMap<String, String>,
+) -> Result<Headers, String> {
+    let mut list = Vec::new();
+    let mut secrets: Vec<String> = Vec::new();
+    for (name, parts) in parsed {
+        let mut text = String::new();
+        for part in parts {
+            match part {
+                Part::Text(t) => text.push_str(t),
+                Part::Secret { entry, field } => {
+                    let var = vault::variable(found, entry, *field)?;
+                    let value = env.get(&var).filter(|v| !v.is_empty()).ok_or_else(|| {
+                        format!(
+                            "The header {name} of MCP server {} needs {entry} from the Vault, and it's empty.",
+                            server.name
+                        )
+                    })?;
+                    if value.contains(['\r', '\n']) {
+                        return Err(format!(
+                            "The header {name} of MCP server {} can't hold {entry}: the value has a line break.",
+                            server.name
+                        ));
+                    }
+                    if *field != Field::Username
+                        && value.len() >= MIN_MASKED
+                        && !secrets.contains(value)
+                    {
+                        secrets.push(value.clone());
+                    }
+                    text.push_str(value);
+                }
+            }
+        }
+        list.push((name.clone(), text));
+    }
+    Ok(Headers { list, secrets })
 }
 
 pub fn loopback(url: &str) -> bool {

@@ -16,6 +16,7 @@ pub mod activity_ops;
 pub mod agent_cli;
 pub mod agent_named;
 pub mod agent_skills;
+pub mod agent_vault;
 pub mod agy_app;
 pub mod agy_elsewhere;
 pub mod agy_hook_run;

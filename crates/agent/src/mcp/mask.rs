@@ -1,6 +1,9 @@
 const HIDDEN: &str = "***";
-const WORDS: [&str; 11] = [
+const WORDS: [&str; 14] = [
     "key",
+    "apikey",
+    "pass",
+    "pat",
     "token",
     "secret",
     "password",
@@ -25,12 +28,71 @@ const PREFIXES: [&str; 11] = [
     "AKIA",
     "AIza",
 ];
+const QUERY_KEYS: [&str; 6] = [
+    "sig",
+    "signature",
+    "code",
+    "x-amz-signature",
+    "x-amz-credential",
+    "x-goog-signature",
+];
 const MIN_TOKEN: usize = 16;
-const MIN_SEGMENT: usize = 20;
+const MIN_SEGMENT: usize = 24;
+
+fn words(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut after_lower = false;
+    for c in name.chars() {
+        if !c.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                out.push(std::mem::take(&mut current).to_ascii_lowercase());
+            }
+            after_lower = false;
+            continue;
+        }
+        if c.is_ascii_uppercase() && after_lower {
+            out.push(std::mem::take(&mut current).to_ascii_lowercase());
+        }
+        after_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+        current.push(c);
+    }
+    if !current.is_empty() {
+        out.push(current.to_ascii_lowercase());
+    }
+    out
+}
 
 fn credential_name(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    WORDS.iter().any(|w| name.contains(w))
+    words(name).iter().any(|w| WORDS.contains(&w.as_str()))
+}
+
+fn credential_query_key(key: &str) -> bool {
+    credential_name(key) || QUERY_KEYS.contains(&key.to_ascii_lowercase().as_str())
+}
+
+fn json_pairs(text: &str) -> String {
+    static PAIR: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+    let Some(pair) = PAIR.get_or_init(|| {
+        regex::Regex::new(r#""([A-Za-z0-9_.\-]+)"(\s*:\s*)"(?:[^"\\]|\\.)*""#).ok()
+    }) else {
+        return text.to_string();
+    };
+    pair.replace_all(text, |c: &regex::Captures| {
+        if credential_name(&c[1]) {
+            format!("\"{}\"{}\"{HIDDEN}\"", &c[1], &c[2])
+        } else {
+            c[0].to_string()
+        }
+    })
+    .into_owned()
+}
+
+fn user_pass(value: &str) -> String {
+    match value.split_once(':') {
+        Some((user, _)) => format!("{user}:{HIDDEN}"),
+        None => value.to_string(),
+    }
 }
 
 fn token_char(c: char) -> bool {
@@ -73,12 +135,15 @@ fn tokens(text: &str) -> String {
 }
 
 fn opaque_segment(segment: &str) -> bool {
+    let kinds = [
+        segment.chars().any(|c| c.is_ascii_uppercase()),
+        segment.chars().any(|c| c.is_ascii_lowercase()),
+        segment.chars().any(|c| c.is_ascii_digit()),
+    ];
     segment.len() >= MIN_SEGMENT
-        && segment
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-        && segment.chars().any(|c| c.is_ascii_alphabetic())
-        && segment.chars().any(|c| c.is_ascii_digit())
+        && segment.chars().all(|c| c.is_ascii_alphanumeric())
+        && !segment.chars().all(|c| c.is_ascii_hexdigit())
+        && kinds.iter().filter(|k| **k).count() >= 2
 }
 
 fn path(text: &str) -> String {
@@ -122,7 +187,7 @@ pub fn url(text: &str) -> String {
         let pairs: Vec<String> = query
             .split('&')
             .map(|pair| match pair.split_once('=') {
-                Some((key, _)) if credential_name(key) => format!("{key}={HIDDEN}"),
+                Some((key, _)) if credential_query_key(key) => format!("{key}={HIDDEN}"),
                 _ => pair.to_string(),
             })
             .collect();
@@ -155,6 +220,7 @@ fn identifier(name: &str) -> bool {
 struct Scrub {
     hide_next: bool,
     header_next: bool,
+    user_next: bool,
     hide_line: bool,
 }
 
@@ -168,8 +234,18 @@ impl Scrub {
             self.header_next = false;
             return header(word);
         }
+        if self.user_next {
+            self.user_next = false;
+            return user_pass(word);
+        }
         if self.hide_line {
             return HIDDEN.to_string();
+        }
+        if word.contains("\":") || word.contains("\" :") {
+            let masked = json_pairs(word);
+            if masked != word {
+                return tokens(&masked);
+            }
         }
         let bare = word.trim_matches(['"', '\'', ',', '{', '}']);
         if bare.eq_ignore_ascii_case("bearer") {
@@ -186,8 +262,8 @@ impl Scrub {
             self.header_next = true;
             return word.to_string();
         }
-        if matches!(bare, "-t" | "-k") {
-            self.hide_next = true;
+        if matches!(bare, "-u" | "--user") {
+            self.user_next = true;
             return word.to_string();
         }
         if let Some(flag) = bare.strip_prefix("--") {
@@ -195,6 +271,7 @@ impl Scrub {
                 Some((name, value)) if matches!(name, "header" | "headers") => {
                     return format!("--{name}={}", header(value));
                 }
+                Some(("user", value)) => return format!("--user={}", user_pass(value)),
                 Some((name, _)) if credential_name(name) => {
                     return format!("--{name}={HIDDEN}");
                 }
@@ -205,14 +282,11 @@ impl Scrub {
                 _ => {}
             }
         }
-        if let Some((flag, _)) = bare
-            .strip_prefix('-')
-            .filter(|f| !f.starts_with('-'))
-            .and_then(|f| f.split_once('='))
+        if let Some(value) = bare
+            .strip_prefix("-u")
+            .filter(|v| !v.is_empty() && v.contains(':'))
         {
-            if matches!(flag, "t" | "k") {
-                return format!("-{flag}={HIDDEN}");
-            }
+            return format!("-u{}", user_pass(value));
         }
         if let Some((name, _)) = bare.split_once('=') {
             if identifier(name) && credential_name(name) {
@@ -241,6 +315,7 @@ impl Scrub {
         }
         self.hide_next = false;
         self.header_next = false;
+        self.user_next = false;
         out
     }
 }

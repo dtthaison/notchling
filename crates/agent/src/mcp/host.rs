@@ -7,6 +7,7 @@ use super::launch;
 use super::names::tool_name;
 use super::stdio::{Notes, StdioWire};
 use super::tool::McpTool;
+use super::vault::Vault;
 use crate::provider::ToolSpec;
 use crate::secrets::Masker;
 use crate::tools::{Tool, ToolContext, ToolOutput, ToolSource};
@@ -26,6 +27,7 @@ pub struct Options {
     pub secret_program: PathBuf,
     pub base_env: BTreeMap<String, String>,
     pub cancel: Arc<AtomicBool>,
+    pub vault: Option<Arc<dyn Vault>>,
 }
 
 #[derive(Default)]
@@ -86,6 +88,7 @@ impl Slot {
                     &self.server,
                     &self.opts.base_env,
                     &self.opts.secret_program,
+                    self.opts.vault.as_deref(),
                 )?;
                 Box::new(
                     StdioWire::spawn(&launch, &self.opts.cwd)?
@@ -99,12 +102,15 @@ impl Slot {
                         self.server.name
                     ));
                 }
-                let resolved = launch::http_headers(
-                    &self.server,
-                    &self.opts.secret_program,
-                    &self.opts.base_env,
-                )?;
-                lock(&self.hidden).extend(resolved.secrets);
+                let resolved =
+                    launch::http_headers(&self.server, self.opts.vault.as_deref(), &self.opts.cwd)?;
+                let mut hidden = lock(&self.hidden);
+                for secret in resolved.secrets {
+                    if !hidden.contains(&secret) {
+                        hidden.push(secret);
+                    }
+                }
+                drop(hidden);
                 Box::new(HttpWire::new(
                     Arc::clone(&self.opts.http),
                     url,

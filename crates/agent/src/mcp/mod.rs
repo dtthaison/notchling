@@ -15,7 +15,12 @@ pub mod schema;
 pub mod setup;
 pub mod stdio;
 pub mod tool;
+pub mod vault;
 pub mod vault_refs;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mask;
+#[cfg(test)]
+mod tests_vault;
