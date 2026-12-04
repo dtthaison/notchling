@@ -1,0 +1,332 @@
+use super::approvals::Approvals;
+use super::cache;
+use super::config::{self, Loaded, Origin, Server, Wire};
+use super::import::{self, Source};
+use super::names::valid_server;
+use super::vault_refs;
+use crate::cli::{BAD_REQUEST, FAILED, OK};
+use crate::display::plain;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub struct Context<'a> {
+    pub home: &'a Path,
+    pub user_home: Option<PathBuf>,
+    pub folder: PathBuf,
+}
+
+pub const USAGE: &str = "usage:\n  notchling agent mcp list [<folder>] [--json] [--home <folder>]\n  notchling agent mcp add <name> [--replace] [--allow-http] [--env <KEY>=${vault:<entry>}]... -- <command> [args]\n  notchling agent mcp add <name> --url <url> [--replace] [--allow-http] [--header <Name>=${vault:<entry>}]...\n  notchling agent mcp remove <name> [--home <folder>]\n  notchling agent mcp import --from claude|codex|antigravity [<folder>] [--json] [--replace] [--home <folder>]";
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+struct Opts {
+    json: bool,
+    replace: bool,
+    allow_http: bool,
+    url: Option<String>,
+    from: Option<String>,
+    env: Vec<(String, String)>,
+    headers: Vec<(String, String)>,
+    words: Vec<String>,
+    command: Vec<String>,
+}
+
+fn parse(rest: &[String]) -> Result<Opts, String> {
+    let mut o = Opts {
+        json: false,
+        replace: false,
+        allow_http: false,
+        url: None,
+        from: None,
+        env: Vec::new(),
+        headers: Vec::new(),
+        words: Vec::new(),
+        command: Vec::new(),
+    };
+    let mut it = rest.iter();
+    while let Some(arg) = it.next() {
+        let mut value = |what: &str| {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{arg} needs {what}."))
+        };
+        let pair = |text: String| {
+            text.split_once('=')
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .ok_or_else(|| format!("{arg} needs NAME=VALUE."))
+        };
+        match arg.as_str() {
+            "--" => {
+                o.command = it.cloned().collect();
+                break;
+            }
+            "--json" => o.json = true,
+            "--replace" => o.replace = true,
+            "--allow-http" => o.allow_http = true,
+            "--url" => o.url = Some(value("a URL")?),
+            "--from" => o.from = Some(value("claude, codex or antigravity")?),
+            "--env" => o.env.push(pair(value("KEY=${vault:<entry>}")?)?),
+            "--header" => o.headers.push(pair(value("Name=${vault:<entry>}")?)?),
+            flag if flag.starts_with("--") => return Err(format!("Unknown option {flag}.")),
+            word => o.words.push(word.to_string()),
+        }
+    }
+    Ok(o)
+}
+
+fn secret_only(label: &str, pairs: &[(String, String)]) -> Result<(), String> {
+    for (key, value) in pairs {
+        if !vault_refs::has_refs(value) {
+            return Err(format!(
+                "{label} {key} must use a Vault reference like ${{vault:<entry>}}; secrets never go in the config. Edit config.json by hand for a plain value."
+            ));
+        }
+        vault_refs::parse(value)?;
+    }
+    Ok(())
+}
+
+pub fn run(rest: &[String], cx: &Context, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let Some((verb, rest)) = rest.split_first() else {
+        let _ = writeln!(err, "{USAGE}");
+        return BAD_REQUEST;
+    };
+    let opts = match parse(rest) {
+        Ok(o) => o,
+        Err(m) => {
+            let _ = writeln!(err, "{m}\n{USAGE}");
+            return BAD_REQUEST;
+        }
+    };
+    let result = match verb.as_str() {
+        "list" => list(&opts, cx, out),
+        "add" => add(&opts, cx, out),
+        "remove" => remove(&opts, cx, out),
+        "import" => import_from(&opts, cx, out),
+        _ => Err((BAD_REQUEST, format!("Unknown mcp command {verb}.\n{USAGE}"))),
+    };
+    match result {
+        Ok(()) => OK,
+        Err((code, message)) => {
+            let _ = writeln!(err, "{}", plain(&message));
+            code
+        }
+    }
+}
+
+type Failure = (i32, String);
+
+fn bad(message: impl Into<String>) -> Failure {
+    (BAD_REQUEST, message.into())
+}
+
+fn failed(message: impl Into<String>) -> Failure {
+    (FAILED, message.into())
+}
+
+fn show(out: &mut dyn Write, value: &Value) {
+    let _ = writeln!(
+        out,
+        "{}",
+        serde_json::to_string_pretty(value).unwrap_or_default()
+    );
+}
+
+fn folder_arg(opts: &Opts, cx: &Context) -> PathBuf {
+    opts.words
+        .first()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| cx.folder.clone())
+}
+
+fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
+    let folder = folder_arg(opts, cx);
+    let Loaded { servers, warnings } = config::load(cx.home, Some(&folder), None);
+    let approvals = Approvals::at(cx.home);
+    if opts.json {
+        let rows: Vec<Value> = servers
+            .iter()
+            .map(|s| {
+                json!({
+                    "name": s.name,
+                    "kind": s.kind(),
+                    "origin": s.origin.name(),
+                    "summary": s.summary(),
+                    "approved": approvals.contains(&s.hash()),
+                    "secrets": s.vault_entries(),
+                    "tools": cache::read(cx.home, &s.hash()).map(|t| t.len()),
+                })
+            })
+            .collect();
+        show(out, &json!({"servers": rows, "warnings": warnings}));
+        return Ok(());
+    }
+    if servers.is_empty() {
+        let _ = writeln!(
+            out,
+            "No MCP servers. Add one with: notchling agent mcp add <name> -- <command>"
+        );
+    }
+    for s in &servers {
+        let state = if approvals.contains(&s.hash()) {
+            "approved"
+        } else {
+            "needs approval"
+        };
+        let _ = writeln!(
+            out,
+            "{}\t{}\t{}\t{}\t{}",
+            plain(&s.name),
+            s.kind(),
+            s.origin.name(),
+            state,
+            plain(&s.summary())
+        );
+    }
+    for w in &warnings {
+        let _ = writeln!(out, "Note: {}", plain(w));
+    }
+    Ok(())
+}
+
+fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
+    let name = opts
+        .words
+        .first()
+        .ok_or_else(|| bad("mcp add needs a name."))?;
+    if !valid_server(name) {
+        return Err(bad(format!(
+            "{name} isn't a usable server name: use letters, digits, - and _ (no double underscore), up to 32."
+        )));
+    }
+    secret_only("--env", &opts.env).map_err(bad)?;
+    secret_only("--header", &opts.headers).map_err(bad)?;
+    let mut server = match (&opts.url, opts.command.split_first()) {
+        (Some(_), Some(_)) => return Err(bad("Give a command or --url, not both.")),
+        (Some(url), None) => {
+            if !opts.env.is_empty() {
+                return Err(bad("--env is for command servers; use --header."));
+            }
+            let mut s = Server::http(name, url);
+            if let Wire::Http { headers, .. } = &mut s.wire {
+                headers.extend(opts.headers.iter().cloned());
+            }
+            s
+        }
+        (None, Some((command, args))) => {
+            if !opts.headers.is_empty() {
+                return Err(bad("--header is for --url servers; use --env."));
+            }
+            let mut s = Server::stdio(name, command, args);
+            if let Wire::Stdio { env, .. } = &mut s.wire {
+                for (key, _) in &opts.env {
+                    if !config::valid_env_name(key) {
+                        return Err(bad(format!("{key} isn't a usable variable name.")));
+                    }
+                }
+                env.extend(opts.env.iter().cloned());
+            }
+            s
+        }
+        (None, None) => return Err(bad("mcp add needs -- <command> [args] or --url <url>.")),
+    };
+    server.allow_http = opts.allow_http;
+    let value = server.to_json();
+    config::parse_server(name, &value, Origin::Home).map_err(bad)?;
+    config::save(cx.home, &server, opts.replace).map_err(bad)?;
+    Approvals::at(cx.home)
+        .add(&server.hash(), name, now())
+        .map_err(failed)?;
+    if opts.json {
+        show(out, &json!({"added": name, "server": value}));
+    } else {
+        let _ = writeln!(out, "Added MCP server {}.", plain(name));
+    }
+    Ok(())
+}
+
+fn remove(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
+    let name = opts
+        .words
+        .first()
+        .ok_or_else(|| bad("mcp remove needs a name."))?;
+    let loaded = config::load(cx.home, None, None);
+    let server = loaded.servers.into_iter().find(|s| &s.name == name);
+    let removed = config::remove(cx.home, name).map_err(failed)?;
+    if !removed {
+        return Err(bad(format!("No MCP server {name} in the agent home.")));
+    }
+    if let Some(server) = server {
+        let hash = server.hash();
+        let _ = Approvals::at(cx.home).remove(&hash);
+        cache::remove(cx.home, &hash);
+    }
+    if opts.json {
+        show(out, &json!({"removed": name}));
+    } else {
+        let _ = writeln!(out, "Removed MCP server {}.", plain(name));
+    }
+    Ok(())
+}
+
+fn import_from(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
+    let source = opts
+        .from
+        .as_deref()
+        .and_then(Source::parse)
+        .ok_or_else(|| bad("mcp import needs --from claude, codex or antigravity."))?;
+    let user_home = cx
+        .user_home
+        .clone()
+        .ok_or_else(|| bad("The home folder isn't known; set HOME."))?;
+    let folder = folder_arg(opts, cx);
+    let found = import::read(source, &user_home, Some(&folder));
+    let mut rows: Vec<Value> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    for item in &found.found {
+        let status = match config::save(cx.home, &item.server, opts.replace) {
+            Ok(()) => "added",
+            Err(m) if m.contains("already exists") => "exists",
+            Err(m) => return Err(failed(m)),
+        };
+        let mut row = item.to_json();
+        row["status"] = json!(status);
+        rows.push(row);
+        lines.push(format!(
+            "{}\t{}\t{}",
+            plain(&item.server.name),
+            status,
+            plain(&item.server.summary())
+        ));
+        for need in &item.needs {
+            lines.push(format!(
+                "  needs a Vault secret for {}: {}",
+                plain(&need.key),
+                plain(&need.request)
+            ));
+        }
+    }
+    if opts.json {
+        show(
+            out,
+            &json!({"source": source.name(), "servers": rows, "warnings": found.warnings}),
+        );
+        return Ok(());
+    }
+    if lines.is_empty() {
+        let _ = writeln!(out, "No MCP servers found in {}.", source.name());
+    }
+    for line in lines {
+        let _ = writeln!(out, "{line}");
+    }
+    for w in &found.warnings {
+        let _ = writeln!(out, "Note: {}", plain(w));
+    }
+    Ok(())
+}

@@ -1,9 +1,10 @@
 use crate::catalog::{probe, window_of, ToolsMode, DEFAULT_CONTEXT};
 use crate::endpoint::Endpoint;
 use crate::instructions;
+use crate::mcp;
 use crate::model_options::Effort;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
-use crate::permission::{Mode, Permissions, TerminalPrompter};
+use crate::permission::{Mode, Permissions, Prompter, TerminalPrompter};
 use crate::prompt_deadline::Deadline;
 use crate::provider::openai::OpenAi;
 use crate::repl::{self, Input, Lines, Out, Output};
@@ -34,7 +35,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -77,6 +78,9 @@ pub struct Args {
     pub no_instructions: bool,
     pub no_shared_skills: bool,
     pub rules: rules::Lists,
+    pub mcp: Option<bool>,
+    pub mcp_config: Option<PathBuf>,
+    pub rest: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +91,7 @@ pub enum Command {
     Sessions,
     Rules,
     Skills,
+    Mcp,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -120,6 +125,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         no_instructions: false,
         no_shared_skills: false,
         rules: rules::Lists::default(),
+        mcp: None,
+        mcp_config: None,
+        rest: Vec::new(),
     };
     let mut it = args.iter().peekable();
     match it.peek().map(|s| s.as_str()) {
@@ -142,6 +150,23 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         Some("skills") => {
             a.command = Command::Skills;
             it.next();
+        }
+        Some("mcp") => {
+            a.command = Command::Mcp;
+            it.next();
+            let mut before = true;
+            while let Some(arg) = it.next() {
+                if before && arg == "--home" {
+                    let v = it.next().ok_or("--home needs a value")?;
+                    a.home = Some(PathBuf::from(v));
+                    continue;
+                }
+                if arg == "--" {
+                    before = false;
+                }
+                a.rest.push(arg.clone());
+            }
+            return Ok(a);
         }
         _ => {}
     }
@@ -211,6 +236,15 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                         .ok_or("--context needs a whole number of tokens above 0")?,
                 )
             }
+            "--mcp" => {
+                a.mcp = Some(match value("--mcp")?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("--mcp takes on or off".into()),
+                })
+            }
+            "--no-mcp" => a.mcp = Some(false),
+            "--mcp-config" => a.mcp_config = Some(PathBuf::from(value("--mcp-config")?)),
             "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
             "--network" => a.network = true,
             "--add-dir" => a.add_dirs.push(PathBuf::from(value("--add-dir")?)),
@@ -290,6 +324,15 @@ pub fn run_with_paths(
         Command::Sessions => run_sessions(&parsed, &home, out),
         Command::Rules => rules::run_list(&parsed, &home, deps.env.as_ref(), out, err),
         Command::Skills => run_skills(&parsed, &home, deps, out, location),
+        Command::Mcp => {
+            let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let cx = mcp::commands::Context {
+                home: &home,
+                user_home: rules::user_home(deps.env.as_ref()),
+                folder,
+            };
+            mcp::commands::run(&parsed.rest, &cx, out, err)
+        }
         Command::Prompt => run_prompt(&parsed, &home, deps, out, err, location),
     }
 }
@@ -655,7 +698,45 @@ fn run_prompt(
             None
         }
     };
-    let registry = Registry::standard_with(skill_set.active.clone());
+    let mut terminal = None;
+    let mut prompter: Option<Arc<TerminalPrompter>> = None;
+    if a.prompt.is_none() {
+        if let Some((input, output)) = deps.terminal.take() {
+            let lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
+            let screen = Out::new(output);
+            prompter = Some(Arc::new(
+                TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
+                    .with_drain(lines.drainer()),
+            ));
+            terminal = Some((lines, screen));
+        }
+    }
+    let mut registry = Registry::standard_with(skill_set.active.clone());
+    let mut mcp_host = None;
+    if tools != ToolsMode::Off
+        && a.mcp != Some(false)
+        && (profile == ToolProfile::Full || a.mcp == Some(true))
+    {
+        let (host, notes) = mcp::setup::open(mcp::setup::Setup {
+            home,
+            cwd: &cwd,
+            add_dirs: &a.add_dirs,
+            http: deps.http.clone(),
+            cancel: deps.cancel.clone(),
+            env: deps.env.as_ref(),
+            flag: a.mcp_config.as_deref(),
+            rules: &rules,
+            prompter: prompter.as_deref().map(|p| p as &dyn Prompter),
+            secret_program: None,
+        });
+        for note in notes {
+            printer.error(&masker.mask(&note));
+        }
+        if let Some(host) = host {
+            registry = registry.with_source(host.clone(), a.mcp == Some(true));
+            mcp_host = Some(host);
+        }
+    }
     let interactive = a.prompt.is_none();
     let config = Config {
         model: model.clone(),
@@ -690,18 +771,17 @@ fn run_prompt(
         session.resume(records);
     }
     let Some(prompt) = a.prompt.clone() else {
-        let Some((input, output)) = deps.terminal.take() else {
+        let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
         };
-        let mut lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
-        let screen = Out::new(output);
-        let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
-            .with_drain(lines.drainer());
-        let mut session = session
-            .with_permissions(Permissions::new(a.mode, Some(Arc::new(prompter))).with_rules(rules));
+        let mut session =
+            session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
         let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
         if session.transcript_failed() {
             printer.error("The transcript couldn't be written to the end.");
+        }
+        if let Some(host) = &mcp_host {
+            host.shutdown();
         }
         printer.error(&format!(
             "Session {id}. Resume it with: notchling agent --resume {id}"
@@ -711,6 +791,9 @@ fn run_prompt(
     let mut session = session.with_permissions(Permissions::headless(a.mode).with_rules(rules));
     printer.init(&id, &model);
     let outcome = session.run(&prompt, &deps.cancel, &mut |e| printer.event(&e));
+    if let Some(host) = &mcp_host {
+        host.shutdown();
+    }
     if session.transcript_failed() {
         printer.error("The transcript couldn't be written to the end.");
     }

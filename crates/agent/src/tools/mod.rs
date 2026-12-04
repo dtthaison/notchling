@@ -81,6 +81,8 @@ pub enum Class {
     Shell,
     Question,
     WebFetch,
+    Mcp,
+    McpRead,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -216,9 +218,32 @@ pub trait Tool: Send + Sync {
     }
 }
 
+pub trait ToolSource: Send + Sync {
+    fn specs(&self) -> Vec<ToolSpec>;
+
+    fn get(&self, name: &str) -> Option<Arc<dyn Tool>>;
+}
+
+pub enum ToolRef<'a> {
+    Own(&'a dyn Tool),
+    Shared(Arc<dyn Tool>),
+}
+
+impl<'a> std::ops::Deref for ToolRef<'a> {
+    type Target = dyn Tool + 'a;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            ToolRef::Own(tool) => *tool,
+            ToolRef::Shared(tool) => tool.as_ref(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Registry {
     tools: Vec<Box<dyn Tool>>,
+    source: Option<(Arc<dyn ToolSource>, bool)>,
 }
 
 impl Registry {
@@ -249,19 +274,44 @@ impl Registry {
         self
     }
 
+    pub fn with_source(mut self, source: Arc<dyn ToolSource>, in_small: bool) -> Registry {
+        self.source = Some((source, in_small));
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.tools.is_empty()
+        self.tools.is_empty() && self.source.is_none()
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {
-        self.tools.iter().map(|t| t.spec()).collect()
+        let mut specs: Vec<ToolSpec> = self.tools.iter().map(|t| t.spec()).collect();
+        specs.extend(self.source_specs());
+        specs
     }
 
-    pub fn get(&self, name: &str) -> Option<&dyn Tool> {
-        self.tools
+    pub(crate) fn source_specs(&self) -> Vec<ToolSpec> {
+        self.source
+            .as_ref()
+            .map(|(source, _)| source.specs())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn source_in_small(&self) -> bool {
+        self.source.as_ref().is_some_and(|(_, small)| *small)
+    }
+
+    pub fn get(&self, name: &str) -> Option<ToolRef<'_>> {
+        if let Some(tool) = self
+            .tools
             .iter()
             .find(|t| t.spec().name.eq_ignore_ascii_case(name))
-            .map(|t| t.as_ref())
+        {
+            return Some(ToolRef::Own(tool.as_ref()));
+        }
+        self.source
+            .as_ref()
+            .and_then(|(source, _)| source.get(name))
+            .map(ToolRef::Shared)
     }
 }
 

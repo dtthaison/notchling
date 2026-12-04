@@ -330,6 +330,14 @@ impl Rules {
         store::folder_file(&self.agent_home, &self.folder).map(|_| rule)
     }
 
+    pub(crate) fn allows_server(&self, server: &str) -> bool {
+        let whole = format!("mcp__{}", server.to_ascii_lowercase());
+        let wild = format!("{whole}__*");
+        self.group.allow.iter().any(|rule| {
+            matches!(rule.pattern, Pattern::Any) && (rule.tool == whole || rule.tool == wild)
+        })
+    }
+
     pub(crate) fn remember(&mut self, text: &str) -> Result<(), String> {
         let path = store::folder_file(&self.agent_home, &self.folder)
             .ok_or("The folder rules must be stored in the agent home outside the repository.")?;
@@ -391,7 +399,12 @@ impl Rule {
             .strip_suffix('*')
             .filter(|stem| stem.starts_with("mcp__") && stem.ends_with("__"));
         let name = stem.unwrap_or(&tool);
-        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        let dashes = name.starts_with("mcp__");
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || (dashes && c == b'-'))
+        {
             return Err(invalid());
         }
         let pattern = match (tool.as_str(), spec) {
@@ -422,8 +435,27 @@ impl Rule {
             Some(prefix) => tool
                 .get(..prefix.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(prefix)),
-            None => self.tool.eq_ignore_ascii_case(tool) || self.tool == "edit" && tool == "Write",
+            None => {
+                self.tool.eq_ignore_ascii_case(tool)
+                    || self.tool == "edit" && tool == "Write"
+                    || self.covers_server(tool)
+            }
         }
+    }
+
+    fn server_rule(&self) -> bool {
+        self.tool
+            .strip_prefix("mcp__")
+            .is_some_and(|server| !server.is_empty() && !server.contains("__"))
+    }
+
+    fn covers_server(&self, tool: &str) -> bool {
+        if !self.server_rule() {
+            return false;
+        }
+        let prefix = format!("{}__", self.tool);
+        tool.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(&prefix))
     }
 
     fn bash(&self, part: &str) -> bool {

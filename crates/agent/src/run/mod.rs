@@ -604,7 +604,11 @@ impl<'a> Session<'a> {
         let Some(tool) = self
             .registry
             .get(&call.name)
-            .filter(|_| self.input.profile.allows(&call.name, self.input.skills))
+            .filter(|_| {
+                self.input
+                    .profile
+                    .allows(self.registry, &call.name, self.input.skills)
+            })
         else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
@@ -618,7 +622,7 @@ impl<'a> Session<'a> {
             return Ran::bad(retry_text(&m, &spec.parameters));
         }
         if tool.class() == crate::tools::Class::WebFetch {
-            return self.run_webfetch(tool, call, input, cancel);
+            return self.run_webfetch(&*tool, call, input, cancel);
         }
         let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
         ctx.files = self.files.clone();
@@ -633,12 +637,14 @@ impl<'a> Session<'a> {
             Err(error) => return Ran::failed(error),
         };
         let name = spec.name;
-        let detail = self.masker.mask(&ctx.detail(&access, tool, &name, &input));
+        let detail = self
+            .masker
+            .mask(&ctx.detail(&access, &*tool, &name, &input));
         let request = Request {
             class: tool.class(),
             tool: &name,
             detail: &detail,
-            grant: ctx.grant(tool, &name, &input),
+            grant: ctx.grant(&*tool, &name, &input),
         };
         let call_id = call.id.clone();
         let masker = self.masker.clone();
