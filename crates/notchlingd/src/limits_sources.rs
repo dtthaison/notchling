@@ -306,7 +306,7 @@ impl ClaudeSource for ClaudeLimits {
     fn switch_lane(&self, lane: &str, to: &str) -> Result<(), String> {
         self.accounts.check().map_err(|e| e.message)?;
         self.store
-            .switch_lane(lane, to)
+            .switch_lane_for_limit(lane, to)
             .map(|_| ())
             .map_err(|e| e.0)
     }
@@ -337,6 +337,13 @@ impl ClaudeSource for ClaudeLimits {
     fn close_temporary_lane(&self, name: &str) -> Result<bool, String> {
         self.accounts.check().map_err(|e| e.message)?;
         self.store.close_temporary_lane(name).map_err(|e| e.0)
+    }
+
+    fn mark_temporary_lane(&self, name: &str, account: &str) -> Result<bool, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store
+            .mark_lane_temporary(name, account)
+            .map_err(|e| e.0)
     }
 
     fn main_login_busy(&self) -> bool {

@@ -1,9 +1,13 @@
+use crate::sessions::jobs::read_sessions;
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const FILE_NAME: &str = "delegate-claude-jobs.json";
 pub const MARGIN_SECS: f64 = 300.0;
+pub const JOB_VARIABLE: &str = "NOTCHLING_DELEGATE_JOB";
+pub const FORMAT: u32 = 2;
 
 static WRITE: Mutex<()> = Mutex::new(());
 
@@ -11,6 +15,87 @@ pub trait Pids: Send + Sync {
     fn start_of(&self, pid: u32) -> Option<u64>;
     fn group_alive(&self, pgid: u32) -> bool;
     fn parent_of(&self, pid: u32) -> Option<u32>;
+    fn scan(&self) -> Vec<Seen>;
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    pub pid: u32,
+    pub config_dir: Option<String>,
+    pub job: Option<String>,
+}
+
+impl Seen {
+    pub fn from_env<S: AsRef<str>>(pid: u32, entries: impl IntoIterator<Item = S>) -> Seen {
+        let mut seen = Seen {
+            pid,
+            ..Seen::default()
+        };
+        for entry in entries {
+            let Some((key, value)) = entry.as_ref().split_once('=') else {
+                continue;
+            };
+            if key == crate::lanes::VARIABLE {
+                seen.config_dir = Some(value.to_string());
+            } else if key == JOB_VARIABLE {
+                seen.job = Some(value.to_string());
+            }
+        }
+        seen
+    }
+
+    pub fn matters(&self) -> bool {
+        self.config_dir.is_some() || self.job.is_some()
+    }
+}
+
+fn plain_dir(dir: &str) -> &str {
+    dir.trim().trim_end_matches('/')
+}
+
+pub struct Scan<'a> {
+    pids: &'a dyn Pids,
+    seen: OnceCell<Vec<Seen>>,
+}
+
+impl<'a> Scan<'a> {
+    pub fn new(pids: &'a dyn Pids) -> Scan<'a> {
+        Scan {
+            pids,
+            seen: OnceCell::new(),
+        }
+    }
+
+    pub fn pids(&self) -> &dyn Pids {
+        self.pids
+    }
+
+    fn seen(&self) -> &[Seen] {
+        self.seen.get_or_init(|| self.pids.scan())
+    }
+
+    pub fn marks(&self, job: &str) -> bool {
+        !job.is_empty() && self.seen().iter().any(|s| s.job.as_deref() == Some(job))
+    }
+
+    pub fn uses(&self, dir: &str) -> bool {
+        let wanted = plain_dir(dir);
+        !wanted.is_empty()
+            && self
+                .seen()
+                .iter()
+                .filter_map(|s| s.config_dir.as_deref())
+                .any(|d| plain_dir(d) == wanted)
+    }
+}
+
+pub fn lane_in_use(scan: &Scan, path: &str) -> bool {
+    let dir = plain_dir(path);
+    if dir.is_empty() {
+        return false;
+    }
+    let alive = |pid: u32| scan.pids().start_of(pid).is_some();
+    !read_sessions(Path::new(dir), &alive).is_empty() || scan.uses(dir)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,19 +146,44 @@ pub struct Job {
     pub child: Option<Proc>,
     #[serde(default)]
     pub finished: bool,
+    #[serde(default)]
+    pub opened: bool,
+    #[serde(default)]
+    pub format: u32,
 }
 
 impl Job {
     pub fn live(&self, pids: &dyn Pids) -> bool {
+        self.live_in(&Scan::new(pids))
+    }
+
+    pub fn live_in(&self, scan: &Scan) -> bool {
+        let pids = scan.pids();
         let cli = !self.finished && self.cli.is_some_and(|p| p.alive(pids));
-        cli || self.child.is_some_and(|p| p.group_alive(pids))
+        if cli {
+            return true;
+        }
+        match self.child {
+            Some(child) => child.group_alive(pids),
+            None => scan.marks(&self.id),
+        }
     }
 
     pub fn ended(&self, now: f64, pids: &dyn Pids) -> bool {
-        if self.live(pids) {
+        self.ended_in(now, &Scan::new(pids))
+    }
+
+    pub fn ended_in(&self, now: f64, scan: &Scan) -> bool {
+        if self.live_in(scan) {
             return false;
         }
         self.child.is_some() || self.finished || now > self.deadline + MARGIN_SECS
+    }
+
+    pub fn legacy_owner(&self) -> Option<&str> {
+        (self.format < FORMAT && self.opened)
+            .then_some(self.lane.as_deref())
+            .flatten()
     }
 
     pub fn from_caller(&self, pid: Option<u32>) -> bool {
@@ -157,20 +267,24 @@ pub fn remove(file: &Path, ids: &[String]) -> std::io::Result<()> {
 }
 
 pub fn plan(jobs: &[Job], temporary: &[String], now: f64, pids: &dyn Pids) -> Plan {
+    plan_in(jobs, temporary, now, &Scan::new(pids))
+}
+
+pub fn plan_in(jobs: &[Job], temporary: &[String], now: f64, scan: &Scan) -> Plan {
     let mut plan = Plan::default();
     for lane in temporary {
         let on: Vec<&Job> = jobs
             .iter()
             .filter(|j| j.lane.as_ref() == Some(lane))
             .collect();
-        if on.iter().all(|j| j.ended(now, pids)) {
+        if on.iter().all(|j| j.ended_in(now, scan)) {
             let ids = on.iter().map(|j| j.id.clone()).collect();
             plan.close.push((lane.clone(), ids));
         }
     }
     for job in jobs {
         let temp = job.lane.as_ref().is_some_and(|l| temporary.contains(l));
-        if !temp && job.ended(now, pids) {
+        if !temp && job.ended_in(now, scan) {
             plan.drop.push(job.id.clone());
         }
     }
@@ -178,9 +292,10 @@ pub fn plan(jobs: &[Job], temporary: &[String], now: f64, pids: &dyn Pids) -> Pl
 }
 
 pub fn main_login_busy(file: &Path, now: f64, pids: &dyn Pids) -> bool {
+    let scan = Scan::new(pids);
     load(file)
         .iter()
-        .any(|j| j.lane.is_none() && !j.ended(now, pids))
+        .any(|j| j.lane.is_none() && !j.ended_in(now, &scan))
 }
 
 #[cfg(test)]

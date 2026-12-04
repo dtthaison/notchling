@@ -87,6 +87,28 @@ impl ClaudeAccounts {
     }
 
     pub fn switch_lane(&self, name: &str, id: &str) -> Result<Lane, AccountError> {
+        self.switch_lane_as(name, id, false)
+    }
+
+    pub fn switch_lane_for_limit(&self, name: &str, id: &str) -> Result<Lane, AccountError> {
+        self.switch_lane_as(name, id, true)
+    }
+
+    pub fn mark_lane_temporary(&self, name: &str, account: &str) -> Result<bool, AccountError> {
+        let _state = self.lock();
+        let mut lanes = self.env.lanes.all();
+        let Some(lane) = lanes
+            .iter_mut()
+            .find(|l| l.name == name && l.account_id == account && !l.temporary)
+        else {
+            return Ok(false);
+        };
+        lane.temporary = true;
+        self.env.lanes.save(&lanes)?;
+        Ok(true)
+    }
+
+    fn switch_lane_as(&self, name: &str, id: &str, automatic: bool) -> Result<Lane, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
@@ -122,7 +144,7 @@ impl ClaudeAccounts {
         let _ = self.env.lanes.set_profile(&lanes[i], &profile);
         lanes[i].account_id = id.to_string();
         lanes[i].email = account.email;
-        lanes[i].temporary = false;
+        lanes[i].temporary = automatic && lanes[i].temporary;
         self.env.lanes.save(&lanes)?;
         self.save_list(&list)?;
         self.push_lane(&lanes[i].name, LaneAction::Switched, Some(id));

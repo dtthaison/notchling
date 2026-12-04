@@ -1,3 +1,4 @@
+use super::claude_jobs::JOB_VARIABLE;
 use super::codex_run::watch;
 use super::deps::Deps;
 use super::options::{deadline_ms, Options, Tool, DEPTH_VARIABLE};
@@ -5,7 +6,7 @@ use super::outcome::Outcome;
 use crate::ask::DEADLINE_VARIABLE;
 use crate::lanes::VARIABLE as CONFIG_DIR;
 use crate::tools::codex::plan::{ExitInfo, TurnSpec};
-use crate::tools::codex::process::{Next, Stream};
+use crate::tools::codex::process::{Next, Stream, ToolProcess};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,6 +72,22 @@ pub fn arguments(options: &Options) -> Vec<String> {
 }
 
 const WATCHER_WAIT: Duration = Duration::from_secs(10);
+const STOP_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(10)
+};
+
+fn stop_within(process: &Arc<dyn ToolProcess>, wait: Duration) {
+    process.kill();
+    let (stopped_tx, stopped_rx) = channel::<()>();
+    let draining = process.clone();
+    std::thread::spawn(move || {
+        while !matches!(draining.next(), Next::Exited(_)) {}
+        let _ = stopped_tx.send(());
+    });
+    let _ = stopped_rx.recv_timeout(wait);
+}
 
 const SCRUBBED: [&str; 12] = [
     "ANTHROPIC_API_KEY",
@@ -116,6 +133,11 @@ pub fn spec_with(
         .claude_target
         .as_ref()
         .and_then(|target| target.config_dir.clone());
+    let job = deps
+        .claude_target
+        .as_ref()
+        .map(|target| target.job.clone())
+        .filter(|job| !job.is_empty());
     let mut env: Vec<(String, Option<String>)> = vec![
         ("NO_COLOR".into(), None),
         ("PATH".into(), Some(deps.path.clone())),
@@ -125,6 +147,7 @@ pub fn spec_with(
             Some(deadline_ms(options.timeout).to_string()),
         ),
         (CONFIG_DIR.into(), config),
+        (JOB_VARIABLE.into(), job),
     ];
     env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
     TurnSpec {
@@ -243,8 +266,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
         let tracked = process.pid().is_some_and(|pid| report(target, pid));
         if !tracked {
-            process.kill();
-            while !matches!(process.next(), Next::Exited(_)) {}
+            stop_within(&process, STOP_WAIT);
             o.error = Some(NOT_TRACKED.into());
             o.seconds = started.elapsed().as_secs_f64();
             if let Some(done) = &deps.claude_done {

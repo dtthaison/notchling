@@ -184,3 +184,28 @@ fn a_group_is_still_stopped_after_its_leader_was_reaped() {
         "the grandchild was stopped"
     );
 }
+
+#[test]
+fn a_reaped_leader_whose_pid_now_names_another_process_is_not_signalled() {
+    assert!(group_still_ours(true, Some(5), Some(9)));
+    assert!(group_still_ours(false, Some(5), None));
+    assert!(group_still_ours(false, None, None));
+    assert!(group_still_ours(false, Some(5), Some(5)));
+    assert!(!group_still_ours(false, Some(5), Some(9)));
+    assert!(!group_still_ours(false, None, Some(9)));
+}
+
+#[test]
+fn the_leader_start_is_known_while_it_runs() {
+    let mut spec = sh("sleep 30");
+    spec.own_group = true;
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let pid = process.pid().expect("a pid");
+    let start = start_of(pid);
+    assert!(start.is_some());
+    assert_eq!(start, start_of(pid));
+    process.kill();
+    let (_, exit) = drain(&process);
+    assert!(exit.signaled);
+    assert_ne!(start_of(pid), start);
+}

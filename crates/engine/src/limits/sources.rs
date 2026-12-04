@@ -63,6 +63,9 @@ pub trait ClaudeSource: Send + Sync {
     fn close_temporary_lane(&self, _name: &str) -> Result<bool, String> {
         Ok(false)
     }
+    fn mark_temporary_lane(&self, _name: &str, _account: &str) -> Result<bool, String> {
+        Ok(false)
+    }
     fn main_login_busy(&self) -> bool {
         false
     }

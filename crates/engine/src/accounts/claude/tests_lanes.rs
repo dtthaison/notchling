@@ -275,3 +275,37 @@ fn switching_a_temporary_lane_makes_it_an_ordinary_lane() {
     assert!(!switched.temporary);
     assert!(!w.store.close_temporary_lane(&temp.name).unwrap());
 }
+
+#[test]
+fn a_limit_switch_keeps_a_temporary_lane_temporary() {
+    let w = world("temporary-limit-switch");
+    let temp = w.store.open_temporary_lane(&id(2)).unwrap();
+    let switched = w.store.switch_lane_for_limit(&temp.name, &id(3)).unwrap();
+    assert!(switched.temporary);
+    assert_eq!(switched.account_id, id(3));
+    assert!(w
+        .store
+        .lanes()
+        .iter()
+        .any(|l| l.name == temp.name && l.temporary));
+    assert!(w.store.close_temporary_lane(&temp.name).unwrap());
+    let other = world("ordinary-limit-switch");
+    let mine = other.store.open_lane(&id(2)).unwrap();
+    let switched = other
+        .store
+        .switch_lane_for_limit(&mine.name, &id(3))
+        .unwrap();
+    assert!(!switched.temporary);
+}
+
+#[test]
+fn an_old_jobs_lane_is_marked_temporary_only_while_its_account_holds_it() {
+    let w = world("temporary-mark");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    assert!(!w.store.mark_lane_temporary(&lane.name, &id(3)).unwrap());
+    assert!(!w.store.mark_lane_temporary("no-such-lane", &id(2)).unwrap());
+    assert!(!w.store.lanes()[0].temporary);
+    assert!(w.store.mark_lane_temporary(&lane.name, &id(2)).unwrap());
+    assert!(w.store.lanes()[0].temporary);
+    assert!(!w.store.mark_lane_temporary(&lane.name, &id(2)).unwrap());
+}

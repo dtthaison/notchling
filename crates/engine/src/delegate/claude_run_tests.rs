@@ -237,3 +237,54 @@ fn a_child_the_daemon_could_not_record_is_stopped_and_reported_done() {
     assert_eq!(outcome.reply, "");
     assert_eq!(done.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn the_child_carries_its_job_id() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    let spec = rig.claude.specs().remove(0);
+    assert!(spec
+        .env
+        .contains(&(JOB_VARIABLE.to_string(), Some("job-1".to_string()))));
+}
+
+struct Stuck;
+
+impl ToolProcess for Stuck {
+    fn next(&self) -> Next {
+        std::thread::sleep(Duration::from_secs(3600));
+        Next::Exited(ExitInfo {
+            code: None,
+            signaled: true,
+        })
+    }
+    fn interrupt(&self) {}
+    fn pid(&self) -> Option<u32> {
+        Some(4242)
+    }
+}
+
+struct SpawnsStuck;
+
+impl crate::tools::codex::process::ToolSpawner for SpawnsStuck {
+    fn spawn(
+        &self,
+        _spec: &TurnSpec,
+    ) -> Result<Arc<dyn ToolProcess>, crate::tools::codex::process::SpawnError> {
+        Ok(Arc::new(Stuck))
+    }
+}
+
+#[test]
+fn an_unrecorded_child_that_will_not_exit_does_not_hold_the_job() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    rig.deps.claude = Arc::new(SpawnsStuck);
+    rig.deps.claude_started = Some(Arc::new(|_t: &ClaudeTarget, _pid| false));
+    let begun = Instant::now();
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    assert_eq!(outcome.error.as_deref(), Some(NOT_TRACKED));
+}

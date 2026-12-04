@@ -15,6 +15,8 @@ fn clean(file: &Path) {
 pub struct FakePids {
     pub starts: Mutex<HashMap<u32, u64>>,
     pub groups: Mutex<HashSet<u32>>,
+    pub seen: Mutex<Vec<Seen>>,
+    pub scans: std::sync::atomic::AtomicUsize,
 }
 
 impl FakePids {
@@ -36,6 +38,10 @@ impl Pids for FakePids {
     fn parent_of(&self, _pid: u32) -> Option<u32> {
         None
     }
+    fn scan(&self) -> Vec<Seen> {
+        self.scans.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.seen.lock().unwrap().clone()
+    }
 }
 
 fn job(id: &str, lane: Option<&str>, started: f64, secs: f64) -> Job {
@@ -52,6 +58,8 @@ fn job(id: &str, lane: Option<&str>, started: f64, secs: f64) -> Job {
         }),
         child: None,
         finished: false,
+        opened: false,
+        format: FORMAT,
     }
 }
 
@@ -189,4 +197,118 @@ fn job_ids_are_128_bit_random() {
     let b = new_id().unwrap();
     assert_ne!(a, b);
     assert_eq!(a.len(), "dj-".len() + 32);
+}
+
+fn carrying(pid: u32, dir: Option<&str>, job: Option<&str>) -> Seen {
+    Seen {
+        pid,
+        config_dir: dir.map(String::from),
+        job: job.map(String::from),
+    }
+}
+
+#[test]
+fn a_job_without_a_child_lives_while_a_process_carries_its_id() {
+    let pids = FakePids::default();
+    let j = job("dj-1", Some("lane-b"), 100.0, 60.0);
+    pids.seen
+        .lock()
+        .unwrap()
+        .push(carrying(77, None, Some("dj-1")));
+    assert!(!j.ended(1e9, &pids));
+    assert!(
+        plan(std::slice::from_ref(&j), &lanes(&["lane-b"]), 1e9, &pids)
+            .close
+            .is_empty()
+    );
+    pids.seen.lock().unwrap().clear();
+    assert!(j.ended(1e9, &pids));
+    let mut other = j.clone();
+    other.id = "dj-2".into();
+    pids.seen
+        .lock()
+        .unwrap()
+        .push(carrying(77, None, Some("dj-1")));
+    assert!(other.ended(1e9, &pids));
+}
+
+#[test]
+fn the_process_scan_runs_only_when_nothing_else_tells() {
+    let pids = FakePids::default();
+    pids.run(10, 1);
+    let j = job("dj-1", None, 100.0, 60.0);
+    assert!(j.live(&pids));
+    let scan = Scan::new(&pids);
+    let mut done = j.clone();
+    done.finished = true;
+    let mut gone = j.clone();
+    gone.id = "dj-2".into();
+    gone.cli = None;
+    assert!(done.ended_in(1e9, &scan));
+    assert!(gone.ended_in(1e9, &scan));
+    assert!(!scan.uses("/lanes/b"));
+    assert_eq!(pids.scans.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_lane_is_in_use_while_a_process_runs_on_its_folder_or_a_session_lives_there() {
+    let pids = FakePids::default();
+    let root = std::env::temp_dir().join(format!("nl-lane-in-use-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let lane = root.join("lane-b");
+    std::fs::create_dir_all(lane.join("sessions")).unwrap();
+    let path = lane.to_string_lossy().to_string();
+    assert!(!lane_in_use(&Scan::new(&pids), &path));
+    pids.seen
+        .lock()
+        .unwrap()
+        .push(carrying(5, Some(&format!("{path}/")), None));
+    assert!(lane_in_use(&Scan::new(&pids), &path));
+    assert!(!lane_in_use(&Scan::new(&pids), &format!("{path}-other")));
+    assert!(!lane_in_use(&Scan::new(&pids), ""));
+    pids.seen.lock().unwrap().clear();
+    std::fs::write(lane.join("sessions").join("42.json"), r#"{"pid":42}"#).unwrap();
+    assert!(!lane_in_use(&Scan::new(&pids), &path), "pid 42 is gone");
+    pids.run(42, 9);
+    assert!(lane_in_use(&Scan::new(&pids), &path));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_environment_names_the_lane_folder_and_the_job() {
+    let seen = Seen::from_env(
+        3,
+        [
+            "HOME=/x",
+            "CLAUDE_CONFIG_DIR=/lanes/b",
+            "NOTCHLING_DELEGATE_JOB=dj-9",
+            "BROKEN",
+        ],
+    );
+    assert_eq!(seen, carrying(3, Some("/lanes/b"), Some("dj-9")));
+    assert!(seen.matters());
+    assert!(!Seen::from_env(3, ["HOME=/x"]).matters());
+}
+
+#[test]
+fn an_old_record_that_opened_its_lane_is_read_and_new_records_still_say_opened() {
+    let file = file("old-format");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"[{"id":"dj-1","account":"b","email":"b@x.com","lane":"lane-b","opened":true,"started":1.0,"deadline":2.0},
+           {"id":"dj-2","account":"b","email":"b@x.com","lane":"lane-c","opened":false,"started":1.0,"deadline":2.0}]"#,
+    )
+    .unwrap();
+    let jobs = load(&file);
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0].legacy_owner(), Some("lane-b"));
+    assert_eq!(jobs[1].legacy_owner(), None);
+    let mut new = job("dj-3", Some("lane-b"), 1.0, 1.0);
+    new.opened = true;
+    assert_eq!(new.legacy_owner(), None);
+    let text = serde_json::to_value(&new).unwrap();
+    assert_eq!(text["opened"], true);
+    assert_eq!(text["format"], FORMAT);
+    clean(&file);
 }

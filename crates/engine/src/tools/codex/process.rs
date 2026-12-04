@@ -124,6 +124,7 @@ impl ToolSpawner for RealSpawner {
         }
         let mut child = command.spawn().map_err(|e| SpawnError(e.to_string()))?;
         let pid = child.id();
+        let leader_start = if spec.own_group { start_of(pid) } else { None };
         let (tx, rx) = channel();
         let readers = Arc::new(AtomicUsize::new(2));
         if let Some(out) = child.stdout.take() {
@@ -145,6 +146,7 @@ impl ToolSpawner for RealSpawner {
             pid,
             child,
             group: spec.own_group,
+            leader_start,
         }))
     }
 }
@@ -209,6 +211,47 @@ struct RealProcess {
     pid: u32,
     child: Arc<Mutex<std::process::Child>>,
     group: bool,
+    leader_start: Option<u64>,
+}
+
+#[cfg(unix)]
+pub(crate) fn group_still_ours(running: bool, recorded: Option<u64>, now: Option<u64>) -> bool {
+    running || now.is_none_or(|now| recorded == Some(now))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn start_of(pid: u32) -> Option<u64> {
+    let pid = libc::c_int::try_from(pid).ok().filter(|p| *p > 0)?;
+    // SAFETY: proc_bsdinfo is plain data; all zeroes is a valid value.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the buffer is a proc_bsdinfo of the size passed.
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    (n == size).then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn start_of(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn start_of(_pid: u32) -> Option<u64> {
+    None
 }
 
 impl ToolProcess for RealProcess {
@@ -264,6 +307,9 @@ impl RealProcess {
         {
             if let Ok(pid) = i32::try_from(self.pid) {
                 if self.group {
+                    if !group_still_ours(running, self.leader_start, start_of(self.pid)) {
+                        return;
+                    }
                     // SAFETY: `killpg` takes a group id and a signal number and touches no memory;
                     // the group id is the leader's pid, which stays reserved while the group has members.
                     unsafe {
@@ -280,7 +326,7 @@ impl RealProcess {
         }
         #[cfg(not(unix))]
         {
-            let _ = (self.pid, signal, self.group);
+            let _ = (self.pid, signal, self.group, self.leader_start);
             if running {
                 let _ = child.kill();
             }

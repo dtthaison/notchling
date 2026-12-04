@@ -1,7 +1,9 @@
-use notchling_engine::delegate::claude_jobs::Pids;
+use notchling_engine::delegate::claude_jobs::{Pids, Seen};
 use notchling_engine::sessions::fresh::Process;
 
 pub(crate) struct RealPids;
+
+pub(crate) const MAX_SCAN: usize = 4096;
 
 impl Pids for RealPids {
     fn start_of(&self, pid: u32) -> Option<u64> {
@@ -17,6 +19,16 @@ impl Pids for RealPids {
 
     fn parent_of(&self, pid: u32) -> Option<u32> {
         crate::process_facts::parent(pid)
+    }
+
+    fn scan(&self) -> Vec<Seen> {
+        let me = std::process::id();
+        crate::process_facts::own_pids(MAX_SCAN)
+            .into_iter()
+            .filter(|pid| *pid != me)
+            .filter_map(|pid| Some(Seen::from_env(pid, crate::process_facts::env_of(pid)?)))
+            .filter(Seen::matters)
+            .collect()
     }
 }
 

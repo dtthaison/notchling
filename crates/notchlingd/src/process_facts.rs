@@ -118,7 +118,7 @@ pub fn process(_pid: u32) -> Process {
 }
 
 #[cfg(target_os = "macos")]
-pub fn argv(pid: u32) -> Option<Vec<String>> {
+fn procargs2(pid: u32) -> Option<Vec<u8>> {
     let pid = libc::c_int::try_from(pid).ok()?;
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
@@ -152,7 +152,34 @@ pub fn argv(pid: u32) -> Option<Vec<String>> {
         return None;
     }
     buf.truncate(size);
-    parse_procargs2(&buf)
+    Some(buf)
+}
+
+#[cfg(target_os = "macos")]
+pub fn argv(pid: u32) -> Option<Vec<String>> {
+    parse_procargs2(&procargs2(pid)?)
+}
+
+#[cfg(target_os = "macos")]
+pub fn env_of(pid: u32) -> Option<Vec<String>> {
+    parse_procargs2_env(&procargs2(pid)?)
+}
+
+#[cfg(target_os = "macos")]
+pub fn own_pids(cap: usize) -> Vec<u32> {
+    let mut buf: Vec<libc::c_int> = vec![0; cap];
+    let bytes = libc::c_int::try_from(cap * std::mem::size_of::<libc::c_int>()).unwrap_or(0);
+    // SAFETY: the buffer holds `cap` writable pids and its size in bytes is passed.
+    let n = unsafe { libc::proc_listallpids(buf.as_mut_ptr().cast(), bytes) };
+    let n = usize::try_from(n).unwrap_or(0).min(cap);
+    // SAFETY: getuid only reads the process's own user id.
+    let me = unsafe { libc::getuid() };
+    buf[..n]
+        .iter()
+        .filter_map(|pid| u32::try_from(*pid).ok())
+        .filter(|pid| *pid > 0)
+        .filter(|pid| bsdinfo(*pid).is_some_and(|info| info.pbi_uid == me))
+        .collect()
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -170,6 +197,26 @@ pub(crate) fn parse_procargs2(buf: &[u8]) -> Option<Vec<String>> {
     (out.len() == argc && argc > 0).then_some(out)
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn parse_procargs2_env(buf: &[u8]) -> Option<Vec<String>> {
+    let argc = u32::from_ne_bytes(buf.get(..4)?.try_into().ok()?) as usize;
+    let mut rest = buf.get(4..)?;
+    let exec_end = rest.iter().position(|b| *b == 0)?;
+    rest = &rest[exec_end..];
+    let start = rest.iter().position(|b| *b != 0)?;
+    rest = &rest[start..];
+    let mut parts = rest.split(|b| *b == 0);
+    for _ in 0..argc {
+        parts.next()?;
+    }
+    Some(
+        parts
+            .take_while(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect(),
+    )
+}
+
 #[cfg(target_os = "linux")]
 pub fn argv(pid: u32) -> Option<Vec<String>> {
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
@@ -182,6 +229,40 @@ pub fn argv(pid: u32) -> Option<Vec<String>> {
             .map(|p| String::from_utf8_lossy(p).into_owned())
             .collect(),
     )
+}
+
+#[cfg(target_os = "linux")]
+pub fn env_of(pid: u32) -> Option<Vec<String>> {
+    let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+    Some(
+        raw.split(|b| *b == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub fn own_pids(cap: usize) -> Vec<u32> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid only reads the process's own user id.
+    let me = unsafe { libc::getuid() };
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            e.file_name()
+                .to_str()?
+                .parse::<u32>()
+                .ok()
+                .map(|pid| (pid, e))
+        })
+        .filter(|(_, e)| e.metadata().is_ok_and(|m| m.uid() == me))
+        .map(|(pid, _)| pid)
+        .take(cap)
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -253,6 +334,16 @@ pub fn argv(_pid: u32) -> Option<Vec<String>> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn stdout_path(_pid: u32) -> Option<PathBuf> {
     None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn env_of(_pid: u32) -> Option<Vec<String>> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn own_pids(_cap: usize) -> Vec<u32> {
+    Vec::new()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

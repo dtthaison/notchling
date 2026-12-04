@@ -1,6 +1,6 @@
 use crate::delegate_claude_pids::RealPids;
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
-use notchling_engine::delegate::claude_jobs::{self, Job, Pids, Proc};
+use notchling_engine::delegate::claude_jobs::{self, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
 use notchling_engine::delegate::switches;
@@ -88,6 +88,7 @@ pub(crate) struct Picked {
     pub dir: Option<String>,
     pub lane: Option<String>,
     pub opened: bool,
+    pub temporary: bool,
 }
 
 pub(crate) enum Choice {
@@ -117,12 +118,14 @@ pub(crate) fn choose(
             dir: Some(lane.path),
             lane: Some(lane.name),
             opened: false,
+            temporary: lane.temporary,
         },
         None if source.active_id().as_deref() == Some(account.id.as_str()) => Picked {
             account,
             dir: None,
             lane: None,
             opened: false,
+            temporary: false,
         },
         None => {
             let lane = source.open_temporary_lane(&account.id)?;
@@ -131,6 +134,7 @@ pub(crate) fn choose(
                 dir: Some(lane.path),
                 lane: Some(lane.name),
                 opened: true,
+                temporary: lane.temporary,
             }
         }
     };
@@ -199,31 +203,58 @@ impl ClaudeDelegate {
         let (Some(source), Some(file)) = (self.source(), self.jobs_file()) else {
             return;
         };
-        let _flow = self.flow();
+        let _flow = match self.flow.try_lock() {
+            Ok(flow) => flow,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return,
+        };
         self.sweep_locked(source.as_ref(), &file, now);
+    }
+
+    fn adopt_old_lanes(&self, source: &dyn ClaudeSource, file: &Path, jobs: &mut [Job]) {
+        for job in jobs.iter_mut().filter(|j| j.format < claude_jobs::FORMAT) {
+            if let Some(lane) = job.legacy_owner() {
+                if source.mark_temporary_lane(lane, &job.account).is_err() {
+                    continue;
+                }
+            }
+            job.format = claude_jobs::FORMAT;
+            let _ = claude_jobs::change(file, &job.id, |j| j.format = claude_jobs::FORMAT);
+        }
     }
 
     fn sweep_locked(&self, source: &dyn ClaudeSource, file: &Path, now: f64) {
         if !source.acting() {
             return;
         }
-        let temporary: Vec<String> = source
-            .lanes()
-            .into_iter()
+        let mut jobs = claude_jobs::load(file);
+        self.adopt_old_lanes(source, file, &mut jobs);
+        let lanes = source.lanes();
+        self.backoff()
+            .retain(|name, _| lanes.iter().any(|l| &l.name == name));
+        let temporary: Vec<String> = lanes
+            .iter()
             .filter(|l| l.temporary)
-            .map(|l| l.name)
+            .map(|l| l.name.clone())
             .collect();
-        let jobs = claude_jobs::load(file);
         if jobs.is_empty() && temporary.is_empty() {
             return;
         }
-        let plan = claude_jobs::plan(&jobs, &temporary, now, self.pids.as_ref());
+        let scan = Scan::new(self.pids.as_ref());
+        let plan = claude_jobs::plan_in(&jobs, &temporary, now, &scan);
         for (lane, ids) in &plan.close {
             if self
                 .backoff()
                 .get(lane)
                 .is_some_and(|(next, _)| now < *next)
             {
+                continue;
+            }
+            let in_use = lanes
+                .iter()
+                .find(|l| &l.name == lane)
+                .is_some_and(|l| claude_jobs::lane_in_use(&scan, &l.path));
+            if in_use {
                 continue;
             }
             match source.close_temporary_lane(lane) {
@@ -306,6 +337,7 @@ impl ClaudeDelegate {
             dir,
             lane,
             opened,
+            temporary,
         } = picked;
         let job = Job {
             id,
@@ -317,6 +349,8 @@ impl ClaudeDelegate {
             cli: caller.map(|pid| Proc::of(self.pids.as_ref(), pid)),
             child: None,
             finished: false,
+            opened: opened || temporary,
+            format: claude_jobs::FORMAT,
         };
         if let Err(e) = claude_jobs::begin(&file, job.clone()) {
             if opened {
@@ -386,14 +420,14 @@ impl ClaudeDelegate {
         let file = self.jobs_file().ok_or_else(unknown_job)?;
         let _flow = self.flow();
         let job = self.running_job(&file, &id, caller)?;
-        if let (Some(cli), Some(parent)) = (job.cli, self.pids.parent_of(pid)) {
-            if parent != cli.pid {
+        let child = Proc::of(self.pids.as_ref(), pid);
+        if let Some(cli) = job.cli {
+            if self.pids.parent_of(pid) != Some(cli.pid) || child.start.is_none() {
                 return Err(ApiError::bad_request(
                     "That process wasn't started by the delegated job.",
                 ));
             }
         }
-        let child = Proc::of(self.pids.as_ref(), pid);
         claude_jobs::change(&file, &id, |j| j.child = Some(child))
             .map_err(read_failed)?
             .ok_or_else(unknown_job)?;
