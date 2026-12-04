@@ -25,6 +25,8 @@ pub mod transcript;
 #[cfg(test)]
 mod display_tests;
 #[cfg(test)]
+mod permission_join_tests;
+#[cfg(test)]
 mod permission_tests;
 mod sandbox;
 mod sandbox_paths;

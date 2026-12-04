@@ -64,6 +64,7 @@ fn mode_table() {
         ),
         (Class::Free, Access::Standard, [Allow; 4]),
         (Class::Question, Access::Standard, [Ask; 4]),
+        (Class::WebFetch, Access::Standard, [Ask, Ask, Ask, Allow]),
         (Class::Read, Access::Blocked, [DenyPath; 4]),
         (Class::Edit, Access::Blocked, [DenyPath; 4]),
     ] {

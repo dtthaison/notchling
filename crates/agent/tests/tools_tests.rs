@@ -499,6 +499,55 @@ fn webfetch_is_soft_denied_in_headless_plan_and_ask() {
 }
 
 #[test]
+fn webfetch_follows_the_allow_and_deny_rules_in_headless_runs() {
+    let f = fake();
+    call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+    f.push(Ok(text_answer("Done.")));
+    let (code, out, _, _) = cli_run(&f, &["--allow", "WebFetch(domain:127.0.0.1)", "--json"]);
+    assert_eq!(code, 0);
+    let result: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(result["denied"], 0);
+
+    let f = fake();
+    call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+    f.push(Ok(text_answer("Done.")));
+    let (code, out, _, _) = cli_run(&f, &["--deny", "WebFetch(domain:127.0.0.1)", "--json"]);
+    assert_eq!(code, 0);
+    let result: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(result["denied"], 1);
+    assert!(result["denials"][0]
+        .as_str()
+        .unwrap()
+        .contains("A rule denies this: WebFetch(domain:127.0.0.1)"));
+}
+
+#[test]
+fn the_small_profile_leaves_webfetch_out_and_refuses_a_call_to_it() {
+    let f = fake();
+    call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+    f.push(Ok(text_answer("Done.")));
+    let (code, out, _, _) = cli_run(&f, &["--tools", "small", "--json"]);
+    assert_eq!(code, 0);
+    let result: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(result["denied"], 0);
+    let requests = f.requests();
+    let first: Value = serde_json::from_slice(requests[0].body.as_ref().unwrap()).unwrap();
+    let names: Vec<&str> = first["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Read", "Edit", "Bash", "Glob"]);
+    let second: Value = serde_json::from_slice(requests[1].body.as_ref().unwrap()).unwrap();
+    let results = serde_json::to_string(&second["messages"]).unwrap();
+    assert!(
+        results.contains("There is no tool named WebFetch."),
+        "{results}"
+    );
+}
+
+#[test]
 fn the_mode_flag_checks_full_safety_and_plan_stops_writes() {
     let f = fake();
     let (code, _, err, _) = cli_run(&f, &["--mode", "full", "--no-sandbox"]);
