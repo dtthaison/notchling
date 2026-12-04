@@ -103,6 +103,7 @@ fn pool_is(kind: Kind, name: &str) -> bool {
 pub fn pool_name(tool: Tool, model: &str) -> Option<&'static str> {
     match tool {
         Tool::Codex => Some("Codex"),
+        Tool::Claude => None,
         Tool::Agy => kind_of(model).map(|k| match k {
             Kind::Argon => "Gemini 4 Argon",
             Kind::Gemini => "Gemini Models",
@@ -163,6 +164,7 @@ pub fn verdict(quota: Option<&Quota>, tool: Tool, model: &str, now: f64) -> Verd
             }
             Verdict::Room
         }
+        Tool::Claude => Verdict::Room,
         Tool::Agy => {
             let Some(kind) = kind_of(model) else {
                 return Verdict::Room;
@@ -275,6 +277,7 @@ pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
     let reason = whole.or_else(|| match tool {
         Tool::Codex => pools.iter().find_map(|p| p.reason),
         Tool::Agy => (!pools.is_empty() && pools.iter().all(|p| !p.usable)).then_some("pool_full"),
+        Tool::Claude => None,
     });
     Ready {
         usable: reason.is_none(),
@@ -433,6 +436,7 @@ fn provider_of(tool: Tool) -> &'static str {
     match tool {
         Tool::Codex => "codex",
         Tool::Agy => "antigravity",
+        Tool::Claude => "claude",
     }
 }
 

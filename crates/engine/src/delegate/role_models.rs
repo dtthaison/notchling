@@ -18,6 +18,7 @@ pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
         Tool::Codex => "codex",
         Tool::Agy => "antigravity",
+        Tool::Claude => "claude",
     }
 }
 
@@ -91,6 +92,7 @@ pub fn efforts_json(roles: &ToolRoles) -> Value {
         .collect()
 }
 
+#[derive(Default)]
 pub struct Live {
     pub models: Vec<String>,
     pub hints: Vec<(String, String)>,
@@ -166,6 +168,7 @@ fn live_of(tool: Tool, deps: &Deps) -> Live {
                 efforts: listed,
             }
         }
+        Tool::Claude => Live::default(),
     }
 }
 
@@ -247,6 +250,7 @@ fn family_of(model: &str) -> &str {
 struct Lives {
     codex: Option<Live>,
     agy: Option<Live>,
+    claude: Option<Live>,
     quotas: Vec<(Tool, Option<AccountQuota>)>,
     off: Vec<Tool>,
 }
@@ -256,6 +260,7 @@ impl Lives {
         let slot = match tool {
             Tool::Codex => &mut self.codex,
             Tool::Agy => &mut self.agy,
+            Tool::Claude => &mut self.claude,
         };
         slot.get_or_insert_with(|| live_of(tool, deps))
     }

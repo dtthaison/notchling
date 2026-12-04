@@ -61,7 +61,7 @@ fn defaults_are_read_only_in_the_current_folder_for_half_an_hour() {
 
 #[test]
 fn errors() {
-    assert!(parse_in(&["claude", "--", "x"]).is_err());
+    assert!(parse_in(&["gemini", "--", "x"]).is_err());
     assert!(parse_in(&[]).is_err());
     assert!(parse_in(&["codex"]).is_err(), "no prompt");
     assert!(parse_in(&["codex", "--", "  "]).is_err(), "blank prompt");
@@ -87,7 +87,7 @@ fn errors() {
         Tool::Agy
     );
     let none = parse_in(&["nope"]).unwrap_err().message;
-    assert!(none.starts_with("Name the tool first: codex or agy.\nUsage:"));
+    assert!(none.starts_with("Name the tool first: codex, agy or claude.\nUsage:"));
 }
 
 #[test]
@@ -220,4 +220,37 @@ fn to_args_round_trips_through_parse() {
 fn a_remote_timeout_has_a_ceiling_above_the_default() {
     assert_eq!(MAX_REMOTE_TIMEOUT_SECS, 2_100);
     assert!(std::hint::black_box(MAX_REMOTE_TIMEOUT_SECS) > DEFAULT_TIMEOUT_SECS);
+}
+
+#[test]
+fn claude_takes_an_account_and_only_claude_does() {
+    let p = parse_in(&[
+        "claude",
+        "--account",
+        "me@example.com",
+        "--model",
+        "opus",
+        "x",
+    ])
+    .unwrap();
+    assert_eq!(p.options.tool, Tool::Claude);
+    assert_eq!(p.account.as_deref(), Some("me@example.com"));
+    let none = parse_in(&["claude", "x"]).unwrap();
+    assert_eq!(none.account, None);
+    let err = parse_in(&["codex", "--account", "a", "x"]).unwrap_err();
+    assert_eq!(err.message, "--account only goes with delegate claude.");
+    assert!(parse_in(&["claude", "--account"]).is_err());
+}
+
+#[test]
+fn the_account_survives_to_args() {
+    let p = parse_in(&["claude", "--account", "auto", "--write", "--", "go"]).unwrap();
+    let list = to_args(&p);
+    assert_eq!(list[0], "claude");
+    let at = list.iter().position(|a| a == "--account").unwrap();
+    assert_eq!(list[at + 1], "auto");
+    assert_eq!(
+        parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>()).unwrap(),
+        p
+    );
 }

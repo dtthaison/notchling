@@ -24,3 +24,24 @@ delegate-tool-off-note = { $tool } is off for delegated work in Settings → Del
 
 # Said with the refusal, to an agent whose delegated job was refused. { $tool } is the tool's name; { $command } is a command, keep it as it is.
 delegate-tool-off-ask = To turn { $tool } back on, ask the user, or request it with `{ $command }`; the user answers on a card in Notchling.
+
+# Refusal of a delegated Claude job when its account is not on for delegated work. { $account } is the account's email.
+delegate-claude-account-off = { $account } is not on for delegated work in Settings → Delegation.
+
+# Refusal when no Claude account is on for delegated work.
+delegate-claude-none-on = No Claude account is on for delegated work in Settings → Delegation.
+
+# Refusal when --account names no saved Claude account. { $account } is what was typed.
+delegate-claude-account-unknown = No saved Claude account matches { $account }.
+
+# Refusal when the chosen Claude account needs a new login. { $account } is the account's email.
+delegate-claude-account-signed-out = { $account } is signed out. Sign in to it again in Notchling.
+
+# Said with the refusal, to an agent whose delegated Claude job was refused. { $account } is the account's email.
+delegate-claude-account-ask = To use { $account } for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.
+
+# Said with the refusal when no account is on for delegated work.
+delegate-claude-none-on-ask = Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can.
+
+# Inbox notice, once per account per day, when agents hand jobs to a Claude account. { $account } is the account's email.
+delegate-claude-notice = Agents are handing jobs to { $account } today. It is on for delegated work in Settings → Delegation.

@@ -116,7 +116,10 @@ fn exit_codes_are_0_1_and_124() {
 fn a_command_line_that_cannot_run_exits_2_and_starts_nothing() {
     let rig = rig(AcpFake::new());
     for (args, message) in [
-        (vec!["claude", "x"], "Name the tool first: codex or agy."),
+        (
+            vec!["gemini", "x"],
+            "Name the tool first: codex, agy or claude.",
+        ),
         (vec!["codex"], "No prompt given."),
         (
             vec!["codex", "--timeout", "0", "x"],

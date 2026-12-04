@@ -40,6 +40,8 @@ pub struct Delegation {
     pub ended: Option<f64>,
     pub outcome: Option<End>,
     pub pid: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl Delegation {
@@ -65,6 +67,7 @@ impl Delegation {
             ended: None,
             outcome: None,
             pid,
+            account: None,
         }
     }
 
@@ -89,6 +92,7 @@ impl Delegation {
         match self.tool.as_str() {
             "codex" => Some(format!("codex:{session}")),
             "agy" => Some(format!("agy:{session}")),
+            "claude" => Some(session.to_string()),
             _ => None,
         }
     }

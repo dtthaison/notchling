@@ -1,0 +1,266 @@
+use super::codex_run::watch;
+use super::deps::Deps;
+use super::options::{deadline_ms, Options, Tool, DEPTH_VARIABLE};
+use super::outcome::Outcome;
+use crate::ask::DEADLINE_VARIABLE;
+use crate::lanes::VARIABLE as CONFIG_DIR;
+use crate::tools::codex::plan::{ExitInfo, TurnSpec};
+use crate::tools::codex::process::{Next, Stream};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::Arc;
+use std::time::Instant;
+
+pub const NO_BINARY: &str = "Couldn't find the claude command. Install Claude Code first.";
+pub const NO_ACCOUNT: &str =
+    "Claude Code jobs run on an account that notchling delegate claude picks; start this one with that command.";
+pub const HAS_SHELL: &str = "Claude Code always has a shell, so it can't run without tools.";
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+const PLAN: &str = "plan";
+const ACCEPT_EDITS: &str = "acceptEdits";
+
+pub fn find_binary(home: &Path, path: &str, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let usual = [
+        home.join(".local").join("bin").join("claude"),
+        home.join(".claude").join("local").join("claude"),
+        PathBuf::from("/opt/homebrew/bin/claude"),
+        PathBuf::from("/usr/local/bin/claude"),
+        home.join(".npm-global").join("bin").join("claude"),
+    ];
+    usual
+        .into_iter()
+        .chain(
+            path.split(':')
+                .filter(|dir| Path::new(dir).is_absolute())
+                .map(|dir| Path::new(dir).join("claude")),
+        )
+        .find(|candidate| is_file(candidate))
+}
+
+pub fn arguments(options: &Options) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-p".into(),
+        "--output-format".into(),
+        "stream-json".into(),
+        "--verbose".into(),
+    ];
+    let mut flag = |name: &str, value: &str| {
+        args.push(name.to_string());
+        args.push(value.to_string());
+    };
+    if let Some(model) = &options.model {
+        flag("--model", model);
+    }
+    if let Some(effort) = &options.effort {
+        flag("--effort", effort);
+    }
+    flag(
+        "--permission-mode",
+        if options.write { ACCEPT_EDITS } else { PLAN },
+    );
+    if let Some(session) = &options.session {
+        flag("--resume", session);
+    }
+    args.push("--".into());
+    args.push(options.prompt.clone());
+    args
+}
+
+pub fn spec(options: &Options, deps: &Deps, program: PathBuf) -> TurnSpec {
+    let config = deps
+        .claude_target
+        .as_ref()
+        .and_then(|target| target.config_dir.clone());
+    TurnSpec {
+        program,
+        args: arguments(options),
+        cwd: options.folder.clone(),
+        env: vec![
+            ("NO_COLOR".into(), None),
+            ("PATH".into(), Some(deps.path.clone())),
+            (DEPTH_VARIABLE.into(), Some(deps.depth.to_string())),
+            (
+                DEADLINE_VARIABLE.into(),
+                Some(deadline_ms(options.timeout).to_string()),
+            ),
+            (CONFIG_DIR.into(), config),
+            (super::record::PARENT_VARIABLE.into(), None),
+        ],
+    }
+}
+
+#[derive(Default)]
+pub struct Seen {
+    pub session: Option<String>,
+    pub model: Option<String>,
+    pub reply: String,
+    pub tokens: Option<u64>,
+    pub cost_usd: Option<f64>,
+    pub failed: Option<String>,
+}
+
+pub fn read_event(line: &str, seen: &mut Seen) {
+    let Ok(root) = serde_json::from_str::<Value>(line.trim()) else {
+        return;
+    };
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(String::from);
+    let id = text(&root, "session_id").filter(|id| !id.is_empty());
+    match text(&root, "type").as_deref() {
+        Some("system") => {
+            if text(&root, "subtype").as_deref() == Some("init") {
+                seen.model = text(&root, "model").or_else(|| seen.model.take());
+                if id.is_some() {
+                    seen.session.clone_from(&id);
+                }
+            }
+        }
+        Some("assistant") => {
+            let parts = root
+                .get("message")
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_array);
+            let said: String = parts
+                .into_iter()
+                .flatten()
+                .filter(|p| text(p, "type").as_deref() == Some("text"))
+                .filter_map(|p| text(p, "text"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !said.is_empty() {
+                seen.reply = said;
+            }
+        }
+        Some("result") => {
+            let failed = root.get("is_error").and_then(Value::as_bool) == Some(true)
+                || text(&root, "subtype").is_some_and(|s| s.starts_with("error"));
+            let result = text(&root, "result").filter(|r| !r.is_empty());
+            if failed {
+                seen.failed = Some(
+                    result
+                        .clone()
+                        .or_else(|| text(&root, "subtype"))
+                        .unwrap_or_else(|| "Claude Code reported an error.".into()),
+                );
+            }
+            if let Some(result) = result {
+                seen.reply = result;
+            }
+            if let Some(usage) = root.get("usage").filter(|u| u.is_object()) {
+                let count = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
+                seen.tokens = Some(count("input_tokens") + count("output_tokens"));
+            }
+            if let Some(cost) = root.get("total_cost_usd").and_then(Value::as_f64) {
+                seen.cost_usd = Some(cost);
+            }
+        }
+        _ => {}
+    }
+    if seen.session.is_none() {
+        seen.session = id;
+    }
+}
+
+pub fn run(options: &Options, deps: &Deps) -> Outcome {
+    let started = Instant::now();
+    let mut o = Outcome::new(Tool::Claude);
+    o.session = options.session.clone();
+    o.model = options.model.clone();
+    o.effort = options.effort.clone();
+    o.account = deps.claude_target.as_ref().map(|t| t.email.clone());
+    if deps.tools_off {
+        o.error = Some(HAS_SHELL.into());
+        return o;
+    }
+    if deps.claude_target.is_none() {
+        o.error = Some(NO_ACCOUNT.into());
+        return o;
+    }
+    let Some(claude) = &deps.claude_binary else {
+        o.error = Some(NO_BINARY.into());
+        return o;
+    };
+    if let Some(effort) = options.effort.as_deref().filter(|e| !EFFORTS.contains(e)) {
+        o.error = Some(format!(
+            "--effort {effort} isn't a level Claude Code takes."
+        ));
+        return o;
+    }
+    let turn = spec(options, deps, claude.clone());
+    let process = match deps.claude.spawn(&turn) {
+        Ok(p) => p,
+        Err(e) => {
+            o.error = Some(e.0);
+            return o;
+        }
+    };
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let (finished_tx, finished_rx) = channel::<()>();
+    let watcher = {
+        let (process, timed_out, deps) = (process.clone(), timed_out.clone(), deps.clone());
+        let timeout = options.timeout;
+        std::thread::spawn(move || watch(process, &deps, timeout, timed_out, finished_rx))
+    };
+    let mut seen = Seen {
+        session: options.session.clone(),
+        ..Seen::default()
+    };
+    let mut stderr_line: Option<String> = None;
+    let mut quota_error: Option<String> = None;
+    let mut known: Option<String> = options.session.clone();
+    let exit: ExitInfo = loop {
+        match process.next() {
+            Next::Line(line) => match line.stream {
+                Stream::Out => {
+                    read_event(&line.text, &mut seen);
+                    if known != seen.session {
+                        known.clone_from(&seen.session);
+                        if let (Some(recorder), Some(session)) = (&deps.recorder, &known) {
+                            recorder.session_known(
+                                session,
+                                options.model.as_deref(),
+                                options.effort.as_deref(),
+                            );
+                        }
+                    }
+                }
+                Stream::Err => {
+                    if deps.reply_limits && super::quota::detect(&line.text).is_some() {
+                        quota_error = Some(line.text);
+                    } else if line.text.contains("rror") {
+                        stderr_line = Some(line.text);
+                    }
+                }
+            },
+            Next::Exited(info) => break info,
+        }
+    };
+    drop(finished_tx);
+    let _ = watcher.join();
+
+    o.session = seen.session;
+    o.model = o.model.or(seen.model);
+    o.reply = seen.reply;
+    o.tokens = seen.tokens;
+    o.cost_usd = seen.cost_usd;
+    o.timed_out = timed_out.load(Ordering::SeqCst);
+    if o.timed_out {
+        o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));
+    } else if let Some(error) = quota_error {
+        o.error = Some(error);
+    } else if let Some(error) = seen.failed {
+        o.error = Some(error);
+    } else if exit.code != Some(0) {
+        o.error = Some(stderr_line.unwrap_or_else(|| match exit.code {
+            Some(code) => format!("Claude Code exited with code {code}."),
+            None => "Claude Code was stopped.".into(),
+        }));
+    }
+    o.seconds = started.elapsed().as_secs_f64();
+    o
+}
+
+#[cfg(test)]
+#[path = "claude_run_tests.rs"]
+mod tests;

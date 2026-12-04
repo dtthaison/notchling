@@ -26,6 +26,7 @@ pub struct Rig {
     pub deps: Deps,
     pub codex: Arc<CodexFake>,
     pub agy: Arc<AcpFake>,
+    pub claude: Arc<CodexFake>,
     pub folder: PathBuf,
     pub root: PathBuf,
 }
@@ -66,7 +67,11 @@ pub fn rig(agy: AcpFake) -> Rig {
     std::fs::create_dir_all(&folder).expect("work folder");
     let codex = Arc::new(CodexFake::new());
     let agy = Arc::new(agy);
+    let claude = Arc::new(CodexFake::new());
     let deps = Deps {
+        claude_binary: Some(PathBuf::from("/fake/claude")),
+        claude: claude.clone(),
+        claude_target: None,
         codex_binary: Some(PathBuf::from("/fake/codex")),
         codex: codex.clone(),
         codex_home: root.join("codex-home"),
@@ -95,6 +100,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         deps,
         codex,
         agy,
+        claude,
         folder,
         root,
     }

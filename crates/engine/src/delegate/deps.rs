@@ -5,6 +5,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeTarget {
+    pub account: String,
+    pub email: String,
+    pub config_dir: Option<String>,
+}
+
 pub type Capture = Arc<dyn Fn(&Path, &[&str]) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
@@ -21,6 +28,10 @@ pub struct Deps {
     pub agy_binary: Option<String>,
     pub agy: Arc<dyn AcpSpawner>,
     pub agy_media_root: PathBuf,
+
+    pub claude_binary: Option<PathBuf>,
+    pub claude: Arc<dyn ToolSpawner>,
+    pub claude_target: Option<ClaudeTarget>,
 
     pub capture: Capture,
     pub depth: u32,

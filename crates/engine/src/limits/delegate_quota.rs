@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 
 pub const CODEX_DOC: &str = "daemon/delegate-quota-codex";
 pub const AGY_DOC: &str = "daemon/delegate-quota-agy";
+pub const CLAUDE_DOC: &str = "daemon/delegate-quota-claude";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {
@@ -34,6 +35,7 @@ impl DelegateQuota {
         let doc = match tool {
             Tool::Codex => CODEX_DOC,
             Tool::Agy => AGY_DOC,
+            Tool::Claude => CLAUDE_DOC,
         };
         let state = store::doc(dir, doc)
             .ok()

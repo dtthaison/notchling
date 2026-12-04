@@ -18,6 +18,8 @@ pub struct Outcome {
     pub tokens: Option<u64>,
     pub retried_on: Option<String>,
     pub tried_accounts: Vec<String>,
+    pub account: Option<String>,
+    pub cost_usd: Option<f64>,
 }
 
 impl Outcome {
@@ -37,6 +39,8 @@ impl Outcome {
             tokens: None,
             retried_on: None,
             tried_accounts: Vec::new(),
+            account: None,
+            cost_usd: None,
         }
     }
 
@@ -75,6 +79,9 @@ pub fn render(o: &Outcome) -> String {
     lines.push(head);
     if let Some(account) = &o.retried_on {
         lines.push(notchling_locale::delegate::quota_retried(account));
+    }
+    if let Some(account) = &o.account {
+        lines.push(format!("Account: {account}"));
     }
     if let Some(s) = &o.session {
         lines.push(format!("Session: {s}"));
@@ -128,6 +135,12 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if let Some(account) = &o.retried_on {
         d.insert("retriedOn", json!(account));
+    }
+    if let Some(account) = &o.account {
+        d.insert("account", json!(account));
+    }
+    if let Some(cost) = o.cost_usd {
+        d.insert("costUsd", json!(cost));
     }
     if !o.tried_accounts.is_empty() {
         d.insert("triedAccounts", json!(o.tried_accounts));

@@ -30,7 +30,11 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         Some(binary) => path_with_binary_folder(&path, binary),
         None => path,
     };
+    let claude_binary = super::claude_run::find_binary(&folders.home, &path, Path::is_file);
     Deps {
+        claude_binary,
+        claude: Arc::new(CodexSpawner),
+        claude_target: None,
         codex_binary,
         codex: Arc::new(CodexSpawner),
         codex_home: folders.codex_home.clone(),

@@ -82,7 +82,7 @@ enum Stage {
     Terminated(Instant),
 }
 
-fn watch(
+pub(super) fn watch(
     process: Arc<dyn ToolProcess>,
     deps: &Deps,
     timeout: Duration,
