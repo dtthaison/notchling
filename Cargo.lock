@@ -4414,6 +4414,7 @@ version = "2.3.0"
 dependencies = [
  "globset",
  "ignore",
+ "notchling-agent",
  "notchling-engine",
  "regex",
  "serde",

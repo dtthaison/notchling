@@ -12,6 +12,8 @@ pub mod skill;
 pub mod store;
 pub mod url;
 
+pub const USE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300 + 15);
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

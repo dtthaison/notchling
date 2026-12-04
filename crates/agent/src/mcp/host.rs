@@ -15,7 +15,7 @@ use notchling_engine::providers::http_stream::HttpStream;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -45,6 +45,7 @@ pub struct Slot {
     opts: Arc<Options>,
     notes: Notes,
     hidden: Mutex<Vec<String>>,
+    headers: Mutex<Option<Result<launch::Headers, String>>>,
     state: Mutex<State>,
 }
 
@@ -67,6 +68,7 @@ impl Slot {
             opts,
             notes,
             hidden: Mutex::new(Vec::new()),
+            headers: Mutex::new(None),
             state: Mutex::new(state),
         })
     }
@@ -78,6 +80,22 @@ impl Slot {
         }
         let refs: Vec<&str> = hidden.iter().map(String::as_str).collect();
         Masker::of(&refs).mask(&text)
+    }
+
+    fn resolve_headers(&self) -> Result<launch::Headers, String> {
+        if let Some(done) = lock(&self.headers).clone() {
+            return done;
+        }
+        let done = launch::http_headers(
+            &self.server,
+            self.opts.vault.as_deref(),
+            &self.opts.cwd,
+            &self.opts.cancel,
+        );
+        if !self.opts.cancel.load(Ordering::SeqCst) {
+            *lock(&self.headers) = Some(done.clone());
+        }
+        done
     }
 
     fn connect(&self) -> Result<Client, String> {
@@ -102,8 +120,7 @@ impl Slot {
                         self.server.name
                     ));
                 }
-                let resolved =
-                    launch::http_headers(&self.server, self.opts.vault.as_deref(), &self.opts.cwd)?;
+                let resolved = self.resolve_headers()?;
                 let mut hidden = lock(&self.hidden);
                 for secret in resolved.secrets {
                     if !hidden.contains(&secret) {

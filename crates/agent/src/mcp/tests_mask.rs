@@ -115,3 +115,55 @@ fn compact_json_and_curl_users_are_masked() {
         "{text}"
     );
 }
+
+#[test]
+fn camel_case_acronyms_and_compound_credential_words_count() {
+    for key in [
+        "APIToken",
+        "accesstoken",
+        "clientsecret",
+        "GITHUBTOKEN",
+        "AWSSecretKey",
+        "dbpassword",
+        "ACCESSKEY",
+        "myApiKey",
+    ] {
+        assert!(warns(&command(&[], &[(key, "v")])), "{key}");
+    }
+    for key in ["MONKEY", "HOCKEY", "TOKENIZER", "SECRETARY", "PASSWORDLESS"] {
+        assert!(!warns(&command(&[], &[(key, "v")])), "{key}");
+    }
+    assert!(mask::name_is_credential("APIToken"));
+    assert!(!mask::name_is_credential("APIVersion"));
+}
+
+#[test]
+fn long_hex_and_base64url_path_segments_are_masked_but_ids_stay() {
+    let hex = "0123456789abcdef".repeat(3);
+    assert_eq!(
+        mask::url(&format!("https://m.test/h/{hex}/x")),
+        "https://m.test/h/***/x"
+    );
+    let b64 = "Ab3dEf6hIj9kLm2nOp5qRs8tUv-wXyz_0123";
+    assert_eq!(
+        mask::url(&format!("https://m.test/h/{b64}")),
+        "https://m.test/h/***"
+    );
+    for path in [
+        "123E4567-E89B-12D3-A456-426614174000",
+        "my-very-long-project-slug-2024-release-notes",
+        "ALL-UPPER-CASE-SEGMENT-WITHOUT-DIGITS-X",
+    ] {
+        let url = format!("https://m.test/r/{path}/x");
+        assert_eq!(mask::url(&url), url, "{path}");
+    }
+}
+
+#[test]
+fn compact_json_with_a_url_value_still_masks_the_url() {
+    let text = mask::text(r#"{"url":"https://u:pw@m.test/x?sig=abc123","api_key":"k-9"}"#);
+    for leaked in ["pw@", "abc123", "k-9"] {
+        assert!(!text.contains(leaked), "{text}");
+    }
+    assert!(text.contains("m.test/x"), "{text}");
+}

@@ -1,8 +1,16 @@
 use super::vault_refs::Field;
-use notchling_engine::vault::{Kind, VaultEntry};
+use notchling_engine::vault::{valid_var, Kind, VaultEntry};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Default)]
+pub struct Used {
+    pub env: BTreeMap<String, String>,
+    pub hide: Vec<String>,
+}
 
 pub trait Vault: Send + Sync {
     fn entries(&self, names: &[String]) -> Result<Vec<VaultEntry>, String>;
@@ -12,7 +20,36 @@ pub trait Vault: Send + Sync {
         command: &str,
         folder: &Path,
         limit: Duration,
-    ) -> Result<BTreeMap<String, String>, String>;
+        cancel: &AtomicBool,
+    ) -> Result<Used, String>;
+}
+
+pub fn wait_cancellable<T: Send + 'static>(
+    cancel: &AtomicBool,
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(work());
+    });
+    let end = Instant::now() + limit;
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("The Vault request was cancelled.".into());
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("The Vault request ran out of time.".into());
+        }
+        match receive.recv_timeout(left.min(Duration::from_millis(50))) {
+            Ok(done) => return Ok(done),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("The Vault request stopped without an answer.".into())
+            }
+        }
+    }
 }
 
 pub const UNREACHABLE: &str = "Notchling isn't running, so the Vault can't be read.";
@@ -53,6 +90,11 @@ pub fn variable(
     };
     if var.is_empty() {
         return Err(format!("{name} has no variable name in the Vault."));
+    }
+    if !valid_var(&var) {
+        return Err(format!(
+            "{name} has a variable name in the Vault that a shell can't use."
+        ));
     }
     Ok(var)
 }

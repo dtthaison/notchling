@@ -36,8 +36,23 @@ const QUERY_KEYS: [&str; 6] = [
     "x-amz-credential",
     "x-goog-signature",
 ];
+const SUFFIXES: [&str; 4] = ["token", "secret", "password", "apikey"];
+const KEY_STEMS: [&str; 10] = [
+    "access",
+    "secret",
+    "private",
+    "api",
+    "auth",
+    "signing",
+    "master",
+    "client",
+    "license",
+    "encryption",
+];
 const MIN_TOKEN: usize = 16;
 const MIN_SEGMENT: usize = 24;
+const MIN_HEX_SEGMENT: usize = 48;
+const MIN_URL_SEGMENT: usize = 32;
 
 fn words(name: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -54,6 +69,16 @@ fn words(name: &str) -> Vec<String> {
         if c.is_ascii_uppercase() && after_lower {
             out.push(std::mem::take(&mut current).to_ascii_lowercase());
         }
+        if c.is_ascii_lowercase() && current.len() >= 2 {
+            let mut tail = current.chars().rev();
+            if let (Some(last), Some(before)) = (tail.next(), tail.next()) {
+                if last.is_ascii_uppercase() && before.is_ascii_uppercase() {
+                    current.pop();
+                    out.push(std::mem::take(&mut current).to_ascii_lowercase());
+                    current.push(last);
+                }
+            }
+        }
         after_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
         current.push(c);
     }
@@ -64,7 +89,12 @@ fn words(name: &str) -> Vec<String> {
 }
 
 fn credential_name(name: &str) -> bool {
-    words(name).iter().any(|w| WORDS.contains(&w.as_str()))
+    words(name).iter().any(|w| {
+        WORDS.contains(&w.as_str())
+            || SUFFIXES.iter().any(|s| w.ends_with(s))
+            || w.strip_suffix("key")
+                .is_some_and(|stem| KEY_STEMS.contains(&stem))
+    })
 }
 
 fn credential_query_key(key: &str) -> bool {
@@ -134,16 +164,35 @@ fn tokens(text: &str) -> String {
     out
 }
 
+fn uuid(segment: &str) -> bool {
+    let parts: Vec<&str> = segment.split('-').collect();
+    parts.len() == 5
+        && parts
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
 fn opaque_segment(segment: &str) -> bool {
     let kinds = [
         segment.chars().any(|c| c.is_ascii_uppercase()),
         segment.chars().any(|c| c.is_ascii_lowercase()),
         segment.chars().any(|c| c.is_ascii_digit()),
     ];
-    segment.len() >= MIN_SEGMENT
-        && segment.chars().all(|c| c.is_ascii_alphanumeric())
-        && !segment.chars().all(|c| c.is_ascii_hexdigit())
-        && kinds.iter().filter(|k| **k).count() >= 2
+    let mixed = kinds.iter().filter(|k| **k).count() >= 2;
+    if segment.chars().all(|c| c.is_ascii_hexdigit()) {
+        return segment.len() >= MIN_HEX_SEGMENT;
+    }
+    if segment.chars().all(|c| c.is_ascii_alphanumeric()) && segment.len() >= MIN_SEGMENT {
+        return mixed;
+    }
+    segment.len() >= MIN_URL_SEGMENT
+        && !uuid(segment)
+        && segment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        && kinds[0]
+        && mixed
 }
 
 fn path(text: &str) -> String {
@@ -244,6 +293,9 @@ impl Scrub {
         if word.contains("\":") || word.contains("\" :") {
             let masked = json_pairs(word);
             if masked != word {
+                if masked.contains("://") {
+                    return url(&masked);
+                }
                 return tokens(&masked);
             }
         }

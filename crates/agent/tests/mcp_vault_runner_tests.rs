@@ -2,7 +2,7 @@
 
 use notchling_agent::mcp::config::{Server, Wire};
 use notchling_agent::mcp::host::{Host, Options};
-use notchling_agent::mcp::vault::Vault;
+use notchling_agent::mcp::vault::{Used, Vault};
 use notchling_agent::tools::{ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::ScriptedStream;
 use notchling_engine::vault::{list, Kind, VaultEntry, VaultValue};
@@ -30,7 +30,8 @@ impl Vault for Entries {
         _command: &str,
         _folder: &Path,
         _limit: Duration,
-    ) -> Result<BTreeMap<String, String>, String> {
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Used, String> {
         Err("not used".into())
     }
 }

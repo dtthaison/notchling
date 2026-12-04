@@ -1,10 +1,11 @@
 use crate::contract::{self, Failure};
-use notchling_agent::mcp::vault::Vault;
+use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
 use notchling_engine::vault::VaultEntry;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 pub struct DaemonVault {
@@ -43,11 +44,15 @@ impl Vault for DaemonVault {
         command: &str,
         folder: &Path,
         limit: Duration,
-    ) -> Result<BTreeMap<String, String>, String> {
+        cancel: &AtomicBool,
+    ) -> Result<Used, String> {
         let args =
             json!({"names": names, "command": command, "folder": folder.display().to_string()});
-        let reply = self.call(ops::VAULT_USE, args, limit)?;
-        Ok(env_of(&reply))
+        let socket = self.socket.clone();
+        let reply = wait_cancellable(cancel, limit, move || {
+            DaemonVault { socket }.call(ops::VAULT_USE, args, limit)
+        })??;
+        Ok(used_of(&reply))
     }
 }
 
@@ -61,16 +66,22 @@ pub fn named(reply: &Value, name: &str) -> Option<VaultEntry> {
         .find(|e| e.id() == id)
 }
 
-pub fn env_of(reply: &Value) -> BTreeMap<String, String> {
-    reply
+pub fn used_of(reply: &Value) -> Used {
+    let env = reply
         .get("env")
         .and_then(Value::as_object)
         .map(|map| {
             map.iter()
                 .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
-                .collect()
+                .collect::<BTreeMap<String, String>>()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let hide = reply
+        .get("hide")
+        .and_then(Value::as_object)
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default();
+    Used { env, hide }
 }
 
 #[cfg(test)]

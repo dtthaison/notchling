@@ -4,7 +4,7 @@ use notchling_agent::mcp::cache;
 use notchling_agent::mcp::client::ToolDef;
 use notchling_agent::mcp::config::Server;
 use notchling_agent::mcp::host::{Host, Options};
-use notchling_agent::mcp::vault::Vault;
+use notchling_agent::mcp::vault::{Used, Vault};
 use notchling_agent::tools::{Class, Registry, ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::ScriptedStream;
 use notchling_engine::vault::{Kind, VaultEntry, VaultValue};
@@ -356,8 +356,12 @@ impl Vault for FakeVault {
         _command: &str,
         _folder: &Path,
         _limit: std::time::Duration,
-    ) -> Result<BTreeMap<String, String>, String> {
-        Ok(self.env.clone())
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Used, String> {
+        Ok(Used {
+            env: self.env.clone(),
+            hide: Vec::new(),
+        })
     }
 }
 
