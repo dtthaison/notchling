@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const NO_BINARY: &str = "Couldn't find the claude command. Install Claude Code first.";
 pub const NO_ACCOUNT: &str =
@@ -67,6 +67,8 @@ pub fn arguments(options: &Options) -> Vec<String> {
     args.push(options.prompt.clone());
     args
 }
+
+const WATCHER_WAIT: Duration = Duration::from_secs(10);
 
 pub fn spec(options: &Options, deps: &Deps, program: PathBuf) -> TurnSpec {
     let config = deps
@@ -197,11 +199,15 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     };
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
-    let watcher = {
+    let (watched_tx, watched_rx) = channel::<()>();
+    {
         let (process, timed_out, deps) = (process.clone(), timed_out.clone(), deps.clone());
         let timeout = options.timeout;
-        std::thread::spawn(move || watch(process, &deps, timeout, timed_out, finished_rx))
-    };
+        std::thread::spawn(move || {
+            watch(process, &deps, timeout, timed_out, finished_rx);
+            let _ = watched_tx.send(());
+        });
+    }
     let mut seen = Seen {
         session: options.session.clone(),
         ..Seen::default()
@@ -237,7 +243,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         }
     };
     drop(finished_tx);
-    let _ = watcher.join();
+    let _ = watched_rx.recv_timeout(WATCHER_WAIT);
 
     o.session = seen.session;
     o.model = o.model.or(seen.model);
