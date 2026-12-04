@@ -93,13 +93,9 @@ pub(crate) fn choose(
     account: Option<&str>,
     config_dir: Option<&str>,
 ) -> Result<ClaudeTarget, Failure> {
-    let mut client = Client::connect_with_timeout(
-        socket,
-        ClientKind::Cli,
-        env!("CARGO_PKG_VERSION"),
-        CALL,
-    )
-    .map_err(|e| Failure::from_client(Some(DELEGATE_CLAUDE_ACCOUNT), e))?;
+    let mut client =
+        Client::connect_with_timeout(socket, ClientKind::Cli, env!("CARGO_PKG_VERSION"), CALL)
+            .map_err(|e| Failure::from_client(Some(DELEGATE_CLAUDE_ACCOUNT), e))?;
     let mut args = json!({});
     if let Some(account) = account {
         args["account"] = json!(account);

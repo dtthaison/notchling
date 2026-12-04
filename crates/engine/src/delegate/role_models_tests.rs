@@ -541,7 +541,10 @@ fn a_claude_pick_is_named_with_an_account_only_when_one_is_on_for_delegated_work
         .unwrap();
     assert_eq!(
         pick(&rig, "code"),
-        (0, "claude --model opus --effort high --account acc-1\n".into())
+        (
+            0,
+            "claude --model opus --effort high --account acc-1\n".into()
+        )
     );
     let mut out = Vec::new();
     assert_eq!(

@@ -40,7 +40,10 @@ pub(crate) fn accounts_of(source: &dyn ClaudeSource) -> Vec<Account> {
         .collect()
 }
 
-pub(crate) fn caller_account(source: &dyn ClaudeSource, config_dir: Option<&str>) -> Option<String> {
+pub(crate) fn caller_account(
+    source: &dyn ClaudeSource,
+    config_dir: Option<&str>,
+) -> Option<String> {
     let dir = config_dir.map(str::trim).filter(|d| !d.is_empty());
     let lane = dir.and_then(|dir| {
         let wanted = dir.trim_end_matches('/');
@@ -97,7 +100,10 @@ impl ClaudeDelegate {
     }
 
     fn source(&self) -> Option<Arc<dyn ClaudeSource>> {
-        self.source.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.source
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     pub fn account(&self, args: &Value) -> Result<Value, ApiError> {

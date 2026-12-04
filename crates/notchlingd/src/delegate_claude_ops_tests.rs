@@ -101,9 +101,18 @@ fn room_is_the_larger_of_session_and_week() {
 #[test]
 fn the_caller_is_the_lane_whose_folder_it_runs_in_or_the_active_account() {
     let fake = Fake::new(vec![lane("b")]);
-    assert_eq!(caller_account(&fake, Some("/lanes/b")).as_deref(), Some("b"));
-    assert_eq!(caller_account(&fake, Some("/lanes/b/")).as_deref(), Some("b"));
-    assert_eq!(caller_account(&fake, Some("/elsewhere")).as_deref(), Some("a"));
+    assert_eq!(
+        caller_account(&fake, Some("/lanes/b")).as_deref(),
+        Some("b")
+    );
+    assert_eq!(
+        caller_account(&fake, Some("/lanes/b/")).as_deref(),
+        Some("b")
+    );
+    assert_eq!(
+        caller_account(&fake, Some("/elsewhere")).as_deref(),
+        Some("a")
+    );
     assert_eq!(caller_account(&fake, None).as_deref(), Some("a"));
 }
 
@@ -138,7 +147,8 @@ fn an_account_without_a_lane_gets_one_opened() {
 #[test]
 fn an_account_that_is_off_is_refused_and_opens_nothing() {
     let fake = Fake::new(vec![]);
-    let Ok(Choice::Refused(refusal)) = choose(&fake, &on(&["a"]), &Request::Named("b".into()), None)
+    let Ok(Choice::Refused(refusal)) =
+        choose(&fake, &on(&["a"]), &Request::Named("b".into()), None)
     else {
         panic!("not refused");
     };
@@ -156,7 +166,10 @@ fn the_op_replies_with_the_account_or_the_refusal() {
     ops.set_source(Arc::new(Fake::new(vec![lane("b")])));
     let none = ops.account(&json!({})).unwrap();
     assert_eq!(none["refused"]["code"], "switch_off");
-    assert!(none["refused"]["ask"].as_str().unwrap().contains("Settings"));
+    assert!(none["refused"]["ask"]
+        .as_str()
+        .unwrap()
+        .contains("Settings"));
     let mut store = notchling_engine::settings::Settings::open(&dir.join(SETTINGS_FILE)).unwrap();
     store
         .set("delegateClaudeAccounts", json!(["a", "b"]))

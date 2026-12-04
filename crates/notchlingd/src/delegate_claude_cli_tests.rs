@@ -30,7 +30,8 @@ fn a_refusal_is_exit_4_with_the_ask_naming_the_setting() {
 
 #[test]
 fn the_reply_becomes_the_target_account() {
-    let target = target_of(&json!({"id": "a", "email": "a@x.com", "configDir": "/lanes/a"})).unwrap();
+    let target =
+        target_of(&json!({"id": "a", "email": "a@x.com", "configDir": "/lanes/a"})).unwrap();
     assert_eq!(target.account, "a");
     assert_eq!(target.config_dir.as_deref(), Some("/lanes/a"));
     let main = target_of(&json!({"id": "a", "email": "a@x.com", "configDir": null})).unwrap();

@@ -227,9 +227,9 @@ mod daemon_wiring_release;
 mod daemon_wiring_search;
 mod daemon_wiring_setup;
 pub mod daemon_wiring_updates;
-pub mod delegate_cli;
 mod delegate_claude_cli;
 mod delegate_claude_ops;
+pub mod delegate_cli;
 mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
