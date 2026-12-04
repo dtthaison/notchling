@@ -75,9 +75,16 @@ fn terminal(
     };
     let mut args: Vec<String> = vec![folder.display().to_string()];
     args.extend(
-        ["--base-url", "http://127.0.0.1:1/v1", "--model", "q"]
-            .iter()
-            .map(|s| s.to_string()),
+        [
+            "--base-url",
+            "http://127.0.0.1:1/v1",
+            "--model",
+            "q",
+            "--tools",
+            "full",
+        ]
+        .iter()
+        .map(|s| s.to_string()),
     );
     args.extend(extra.iter().map(|s| s.to_string()));
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -277,6 +284,8 @@ fn resume_works_with_a_prompt_and_unknown_ids_say_so() {
             "--model".into(),
             "q".into(),
             "--json".into(),
+            "--tools".into(),
+            "full".into(),
         ];
         a.extend(extra.iter().map(|s| s.to_string()));
         a
@@ -436,6 +445,8 @@ fn the_system_prompt_carries_the_instructions_and_the_meta_names_the_files() {
             "http://127.0.0.1:1/v1".into(),
             "--model".into(),
             "q".into(),
+            "--tools".into(),
+            "full".into(),
         ];
         args.extend(extra.iter().map(|s| s.to_string()));
         let code = cli::run(&args, &mut deps, &mut Vec::new(), &mut Vec::new());

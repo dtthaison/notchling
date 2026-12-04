@@ -435,6 +435,8 @@ fn cli_run(f: &Arc<ScriptedStream>, extra: &[&str]) -> (i32, String, String, Pat
         "qwen".into(),
         "--tools".into(),
         "native".into(),
+        "--tools".into(),
+        "full".into(),
     ];
     args.extend(extra.iter().map(|s| s.to_string()));
     let (mut out, mut err) = (Vec::new(), Vec::new());

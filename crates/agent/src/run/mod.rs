@@ -1,4 +1,5 @@
 pub mod guard;
+mod input;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -108,6 +109,7 @@ pub struct Session<'a> {
     provider: &'a dyn Provider,
     registry: &'a Registry,
     config: Config,
+    input: input::Input,
     cwd: PathBuf,
     writer: Option<Writer>,
     masker: Masker,
@@ -126,6 +128,7 @@ pub struct Session<'a> {
 
 struct Ran {
     content: String,
+    picture: Option<crate::pictures::Picture>,
     error: bool,
     ms: u64,
     denial: Option<String>,
@@ -136,6 +139,7 @@ impl Ran {
     fn failed(content: String) -> Ran {
         Ran {
             content,
+            picture: None,
             error: true,
             ms: 0,
             denial: None,
@@ -176,6 +180,7 @@ impl<'a> Session<'a> {
         Session {
             provider,
             registry,
+            input: input::Input::new(&config.model),
             config,
             cwd,
             writer,
@@ -199,9 +204,13 @@ impl<'a> Session<'a> {
         for record in records {
             match &record.line {
                 Line::TurnStart { turn, .. } => self.turn = self.turn.max(*turn),
-                Line::User { text, .. } => {
+                Line::User {
+                    text, attachments, ..
+                } => {
                     self.close_calls(&mut pending);
-                    self.history.push(Message::new(Role::User, text));
+                    let mut message = Self::user_message(text, attachments);
+                    message.images = self.restore_pictures(attachments);
+                    self.history.push(message);
                 }
                 Line::Assistant { blocks, .. } => {
                     self.close_calls(&mut pending);
@@ -224,8 +233,9 @@ impl<'a> Session<'a> {
                 }
                 Line::ToolResult { call, content, .. } => {
                     pending.retain(|p| p != call);
-                    self.history
-                        .push(Message::tool_result(call, &joined(content)));
+                    let mut message = Message::tool_result(call, &joined(content));
+                    message.images = self.restore_pictures(content);
+                    self.history.push(message);
                 }
                 _ => {}
             }
@@ -299,7 +309,7 @@ impl<'a> Session<'a> {
         let tools = if self.tools_off || self.registry.is_empty() {
             Vec::new()
         } else {
-            self.registry.specs()
+            self.input.profile.specs(self.registry)
         };
         let mut messages = self.history.clone();
         if tools.is_empty() {
@@ -315,6 +325,7 @@ impl<'a> Session<'a> {
             tools,
             max_tokens: None,
             temperature: None,
+            effort: self.input.effort,
         }
     }
 
@@ -327,9 +338,13 @@ impl<'a> Session<'a> {
         self.turn += 1;
         let turn = self.turn;
         let id = format!("u{turn}");
+        let files = self.prompt_files(prompt);
+        let mut message = Self::user_message(prompt, &files.blocks);
+        message.images = files.images;
         self.log(Line::User {
             id,
             text: self.masker.mask(prompt),
+            attachments: files.blocks,
             source: self.config.source.clone(),
             outbox: None,
         });
@@ -337,12 +352,10 @@ impl<'a> Session<'a> {
             turn,
             model: self.config.model.clone(),
         });
-        let first = if turn == 1 && !self.config.context.is_empty() {
-            format!("{}\n\n{prompt}", self.config.context)
-        } else {
-            prompt.to_string()
-        };
-        self.history.push(Message::new(Role::User, &first));
+        if turn == 1 && !self.config.context.is_empty() {
+            message.content = format!("{}\n\n{}", self.config.context, message.content);
+        }
+        self.history.push(message);
         let mut out = Outcome {
             stop: Stop::Done,
             text: String::new(),
@@ -555,15 +568,19 @@ impl<'a> Session<'a> {
                 content: &content,
                 error: ran.error,
             });
+            let mut blocks = text_blocks(&content);
+            blocks.extend(ran.picture.as_ref().and_then(|p| self.saved_picture(p)));
             self.log(Line::ToolResult {
                 call: call.id.clone(),
-                content: text_blocks(&content),
+                content: blocks,
                 error: ran.error,
                 ms: ran.ms,
                 cut,
                 spill,
             });
-            self.history.push(Message::tool_result(&call.id, &content));
+            let mut message = Message::tool_result(&call.id, &content);
+            message.images.extend(ran.picture);
+            self.history.push(message);
         }
         if let Some(stop) = stopping {
             out.stop = stop;
@@ -594,7 +611,11 @@ impl<'a> Session<'a> {
         if cut && !call.is_complete() {
             return Ran::bad(CUT_CALL.to_string());
         }
-        let Some(tool) = self.registry.get(&call.name) else {
+        let Some(tool) = self
+            .registry
+            .get(&call.name)
+            .filter(|_| self.input.profile.allows(&call.name))
+        else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
         let spec = tool.spec();
@@ -634,6 +655,7 @@ impl<'a> Session<'a> {
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
+                picture: None,
                 error: true,
                 ms: 0,
                 denial: Some(reason),
@@ -645,11 +667,13 @@ impl<'a> Session<'a> {
         ctx.todos = self.todos.clone();
         ctx.prompter = self.permissions.prompter();
         ctx.session = self.id.clone();
+        ctx.images = self.input.images;
         ctx.roots.push(self.spill_dir());
         let started = Instant::now();
         let result = tool.run(&input, &ctx);
         Ran {
             content: result.content,
+            picture: result.picture,
             error: result.is_error,
             ms: started.elapsed().as_millis() as u64,
             denial: None,

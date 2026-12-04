@@ -91,6 +91,7 @@ pub struct ToolContext {
     pub prompter: Option<Arc<dyn Prompter>>,
     pub roots: Vec<PathBuf>,
     pub session: String,
+    pub images: bool,
 }
 
 impl ToolContext {
@@ -103,6 +104,7 @@ impl ToolContext {
             todos: Arc::new(Mutex::new(Vec::new())),
             prompter: None,
             session: String::new(),
+            images: false,
         }
     }
 
@@ -115,6 +117,7 @@ impl ToolContext {
 pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
+    pub picture: Option<crate::pictures::Picture>,
 }
 
 impl ToolOutput {
@@ -122,6 +125,7 @@ impl ToolOutput {
         ToolOutput {
             content: content.to_string(),
             is_error: false,
+            picture: None,
         }
     }
 
@@ -129,6 +133,7 @@ impl ToolOutput {
         ToolOutput {
             content: content.to_string(),
             is_error: true,
+            picture: None,
         }
     }
 }

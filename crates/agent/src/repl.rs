@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TICK: Duration = Duration::from_millis(40);
-const HELP: &str = "/help   this list\n/todos  the plan the model is following\n/exit   leave (Ctrl-C twice does too)\nCtrl-C  stops the turn that is running";
+const HELP: &str = "/help   this list\n/todos  the plan the model is following\n/exit   leave (Ctrl-C twice does too)\n@path  attaches a file to your message\nCtrl-C  stops the turn that is running";
 
 pub type Input = Box<dyn BufRead + Send>;
 pub type Output = Box<dyn Write + Send>;

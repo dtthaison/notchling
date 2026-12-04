@@ -36,7 +36,11 @@ fn deps(fake: &Arc<ScriptedStream>, env: MapEnv, home: &std::path::Path) -> Deps
 fn run_with(fake: &Arc<ScriptedStream>, env: MapEnv, args: &[&str]) -> Run {
     let home = temp("cli");
     let folder = temp("cli-folder");
-    let mut all: Vec<String> = vec![folder.display().to_string()];
+    let mut all: Vec<String> = vec![
+        folder.display().to_string(),
+        "--tools".into(),
+        "full".into(),
+    ];
     all.extend(args.iter().map(|s| s.to_string()));
     let mut out = Vec::new();
     let mut err = Vec::new();
@@ -372,6 +376,8 @@ fn the_key_is_taken_from_the_environment_and_never_shows_anywhere() {
         "--model".into(),
         "q".into(),
         "--json".into(),
+        "--tools".into(),
+        "full".into(),
     ];
     let (mut out, mut err) = (Vec::new(), Vec::new());
     assert_eq!(cli::run(&args, &mut d, &mut out, &mut err), 0);

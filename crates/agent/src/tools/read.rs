@@ -1,4 +1,5 @@
 use super::{number_of, text_of, Class, Tool, ToolContext, ToolOutput};
+use crate::pictures::{Format, Picture, NO_IMAGES};
 use crate::provider::ToolSpec;
 use serde_json::{json, Value};
 
@@ -7,7 +8,6 @@ pub const PAGE_BYTES: usize = 50 * 1024;
 pub const LINE_CHARS: usize = 2000;
 pub const FILE_MAX: u64 = 256 * 1024 * 1024;
 const LISTING_MAX: usize = 500;
-const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tiff"];
 
 pub struct Read;
 
@@ -49,6 +49,7 @@ impl Tool for Read {
         let Some(path) = text_of(input, "file_path") else {
             return ToolOutput::error("Read needs a file_path.");
         };
+        let format = Format::of(std::path::Path::new(path));
         let path = match ctx.resolve(path) {
             Ok(p) => p,
             Err(e) => return ToolOutput::error(&e),
@@ -56,13 +57,17 @@ impl Tool for Read {
         if path.is_dir() {
             return listing(&path);
         }
-        let extension = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_lowercase)
-            .unwrap_or_default();
-        if IMAGES.contains(&extension.as_str()) {
-            return ToolOutput::error("Reading pictures isn't supported yet.");
+        if let Some(format) = format.or_else(|| Format::of(&path)) {
+            if !ctx.images {
+                return ToolOutput::error(NO_IMAGES);
+            }
+            return match Picture::read(&path, format) {
+                Ok(picture) => ToolOutput {
+                    picture: Some(picture),
+                    ..ToolOutput::ok(&format!("Image: {}", path.display()))
+                },
+                Err(e) => ToolOutput::error(&e),
+            };
         }
         match std::fs::metadata(&path) {
             Ok(m) if !m.is_file() => {
