@@ -30,6 +30,8 @@ pub(crate) struct Waiters {
     closed: AtomicBool,
     #[cfg(test)]
     window: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    before_mine_wait: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 pub(crate) struct Present {
@@ -41,6 +43,19 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Waiters {
+    #[cfg(test)]
+    pub(crate) fn set_before_mine_wait(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *lock(&self.before_mine_wait) = Some(hook);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn before_mine_wait(&self) {
+        let hook = lock(&self.before_mine_wait).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn set_window(&self, hook: Arc<dyn Fn() + Send + Sync>) {
         *lock(&self.window) = Some(hook);

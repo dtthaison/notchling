@@ -9,6 +9,8 @@ use notchling_engine::ask::{AskState, Asker, By, Found};
 use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 const SESSION: &str = crate::acting_ops_tests::SESSION;
 const PERSON_ONLY: &str = "Only the person answers this question.";
@@ -268,6 +270,47 @@ fn mine_waits_for_one() {
     assert_eq!(listed[0]["id"], json!(id));
     assert_eq!(listed[0]["asker"], json!("subagent"));
     assert_eq!(items(&l.r).len(), 1);
+}
+
+#[test]
+fn mine_rechecks_at_the_deadline_before_the_finder_publishes() {
+    let r = rig();
+    r.tree.child_of(MAINCMD, SHELL);
+    let (empty_tx, empty_rx) = mpsc::channel();
+    let (resume_tx, resume_rx) = mpsc::channel();
+    let resume_rx = Mutex::new(resume_rx);
+    let test_deadline = Duration::from_secs(5);
+    r.ops.waiters.set_before_mine_wait(Arc::new(move || {
+        empty_tx.send(()).unwrap();
+        resume_rx
+            .lock()
+            .unwrap()
+            .recv_timeout(test_deadline)
+            .unwrap();
+    }));
+    let ops_ = r.ops.clone();
+    let waiting = std::thread::spawn(move || {
+        ops_.call(&asker_at(MAINCMD), ops::ASK_MINE, &json!({"waitMs": 500}))
+            .unwrap()
+    });
+    empty_rx.recv_timeout(test_deadline).unwrap();
+    let id = open_with(
+        &r,
+        json!({"question": "Which one?", "key": "k1", "mainMayAnswer": true}),
+    )
+    .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    resume_tx.send(()).unwrap();
+    empty_rx.recv_timeout(test_deadline).unwrap();
+
+    r.store.set_found(&id, &found(Asker::Subagent), 1).unwrap();
+    resume_tx.send(()).unwrap();
+
+    let listed = waiting.join().unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], json!(id));
 }
 
 #[test]
