@@ -3,7 +3,7 @@ use super::deps::Deps;
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
-use super::{agy_pick, media, role_models};
+use super::{agy_pick, media, role_models, switches};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::transcript::util::now_secs;
@@ -48,6 +48,11 @@ pub fn run(
     let options = parsed.options;
     if !Path::new(&options.folder).exists() {
         return usage_error(err, &format!("No folder at {}.", options.folder));
+    }
+    if switches::is_off(deps.settings_file().as_deref(), options.tool) {
+        let mut outcome = Outcome::new(options.tool);
+        outcome.error = Some(switches::refusal(options.tool));
+        return finish(&outcome, parsed.json, out);
     }
     let started = Instant::now();
     let deadline = started + options.timeout;
@@ -132,8 +137,9 @@ pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 
     }
     let only = args.first().and_then(|a| Tool::from_name(a));
     let roles = Roles::load(deps.catalog_file.as_deref());
+    let off = switches::off_tools(deps);
     let mut lines: Vec<String> = Vec::new();
-    if only != Some(Tool::Agy) {
+    if only != Some(Tool::Agy) && !off.contains(&Tool::Codex) {
         lines.push("codex (--model <slug> --effort <level>):".into());
         let known = models::load_with(&deps.codex_home, deps.codex_snapshot().as_deref());
         if known.is_empty() {
@@ -153,7 +159,7 @@ pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 
         }
         lines.extend(role_models::effort_lines(roles.tool("codex")));
     }
-    if only != Some(Tool::Codex) {
+    if only != Some(Tool::Codex) && !off.contains(&Tool::Agy) {
         lines.push("agy (--model <model> --effort <level>):".into());
         let listing = deps
             .agy_binary
@@ -175,6 +181,9 @@ pub fn models_listing(args: &[String], deps: &Deps, out: &mut dyn Write) -> i32 
             None => lines.push("  (couldn't run agy models)".into()),
         }
     }
+    for tool in off.iter().filter(|t| only.is_none() || only == Some(**t)) {
+        lines.push(format!("note: {}", switches::note(*tool)));
+    }
     let _ = writeln!(out, "{}", lines.join("\n"));
     0
 }
@@ -185,8 +194,9 @@ pub fn models_listing_json(args: &[String], deps: &Deps, out: &mut dyn Write) ->
     }
     let only = args.first().and_then(|a| Tool::from_name(a));
     let roles = Roles::load(deps.catalog_file.as_deref());
+    let off = switches::off_tools(deps);
     let mut root = serde_json::Map::new();
-    if only != Some(Tool::Agy) {
+    if only != Some(Tool::Agy) && !off.contains(&Tool::Codex) {
         let models: Vec<serde_json::Value> =
             models::load_with(&deps.codex_home, deps.codex_snapshot().as_deref())
                 .into_iter()
@@ -212,7 +222,7 @@ pub fn models_listing_json(args: &[String], deps: &Deps, out: &mut dyn Write) ->
             serde_json::json!({ "models": models, "notForEfforts": role_models::efforts_json(roles.tool("codex")) }),
         );
     }
-    if only != Some(Tool::Codex) {
+    if only != Some(Tool::Codex) && !off.contains(&Tool::Agy) {
         let listing = deps
             .agy_binary
             .as_deref()
@@ -233,6 +243,12 @@ pub fn models_listing_json(args: &[String], deps: &Deps, out: &mut dyn Write) ->
         root.insert(
             "agy".into(),
             serde_json::json!({ "available": available, "models": models, "notForEfforts": role_models::efforts_json(roles.tool("antigravity")) }),
+        );
+    }
+    for tool in off.iter().filter(|t| only.is_none() || only == Some(**t)) {
+        root.insert(
+            tool.raw().into(),
+            serde_json::json!({"off": true, "models": [], "note": switches::note(*tool)}),
         );
     }
     let value = serde_json::Value::Object(root);

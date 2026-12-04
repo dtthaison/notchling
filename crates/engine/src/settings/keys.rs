@@ -191,6 +191,14 @@ use Fallback as D;
 use Kind as K;
 
 pub const SKILLS_AUTO_UPDATE: &str = "skillsAutoUpdate";
+pub const DELEGATE_CODEX: &str = "delegateCodex";
+pub const DELEGATE_AGY: &str = "delegateAgy";
+pub const DELEGATE_CLAUDE: &str = "delegateClaude";
+pub const DELEGATE_KEYS: [&str; 3] = [DELEGATE_CODEX, DELEGATE_AGY, DELEGATE_CLAUDE];
+
+pub fn frees_when_off(name: &str, value: &Value) -> bool {
+    DELEGATE_KEYS.contains(&name) && value.as_bool() == Some(false)
+}
 
 pub const KEYS: &[KeySpec] = &[
     choice("mode", "off", &["off", "on", "whileWorking"], true, "Keep Mac Awake: off, always on, or while an agent works")
@@ -283,6 +291,12 @@ pub const KEYS: &[KeySpec] = &[
         .ask("Check for updates", "Look for a newer Notchling release when the app starts and once a day, and say so in the menu bar and in About", "it makes the app contact github.com on its own"),
     key("skillsAutoUpdate", K::Bool, D::Bool(true), false, "Keep Notchling’s installed skills and hook entries up to date when a new build starts")
         .ask("Keep Notchling's skills up to date", "Updates unchanged skills and hook entries when a new build starts and Install is on", "it lets Notchling write to agent configuration on its own"),
+    key("delegateCodex", K::Bool, D::Bool(true), false, "Let agents hand jobs to Codex with notchling delegate; off refuses new jobs and never stops one already running")
+        .ask("Delegate to Codex", "Let agents hand jobs to Codex; off keeps Codex free for your own work", "it lets agents start Codex jobs on your plan"),
+    key("delegateAgy", K::Bool, D::Bool(true), false, "Let agents hand jobs to Antigravity CLI with notchling delegate; off refuses new jobs and never stops one already running")
+        .ask("Delegate to Antigravity", "Let agents hand jobs to Antigravity CLI; off keeps it free for your own work", "it lets agents start Antigravity jobs on your plan"),
+    key("delegateClaude", K::Bool, D::Bool(true), false, "Let agents hand jobs to Claude Code; off refuses new jobs and never stops one already running")
+        .ask("Delegate to Claude", "Let agents hand jobs to Claude Code; off keeps it free for your own work", "it lets agents start Claude Code jobs on your plan"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

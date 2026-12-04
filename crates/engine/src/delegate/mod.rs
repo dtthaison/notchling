@@ -23,5 +23,6 @@ pub mod second_opinion;
 pub mod second_opinion_host;
 pub mod second_opinion_store;
 pub mod skill;
+pub mod switches;
 #[cfg(test)]
 pub(crate) mod test_support;

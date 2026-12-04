@@ -4,6 +4,7 @@ use super::family::{self, Newest};
 use super::options::Tool;
 use super::quota::{self, Verdict};
 use super::quota_switch::AccountQuota;
+use super::switches;
 use crate::catalog::roles::{covers, Pick, Roles, ToolRoles};
 use crate::catalog::Tool as CatalogTool;
 use crate::cost_profile::{Profile, Role as ProfileRole};
@@ -247,6 +248,7 @@ struct Lives {
     codex: Option<Live>,
     agy: Option<Live>,
     quotas: Vec<(Tool, Option<AccountQuota>)>,
+    off: Vec<Tool>,
 }
 
 impl Lives {
@@ -350,6 +352,9 @@ fn choose(
     let mut tried: Vec<Cand> = Vec::new();
     let mut own_held = false;
     for (at, (tool, marked, effort)) in steps.into_iter().enumerate() {
+        if lives.off.contains(&tool) {
+            continue;
+        }
         let live = lives.of(tool, deps);
         let tool_roles = roles.tool(catalog_name(tool));
         let (model, note) = resolve(&marked, &effort, role, tool_roles, live);
@@ -475,7 +480,10 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
     let mut marked = false;
     let mut seats = 0;
     let mut short = false;
-    let mut lives = Lives::default();
+    let mut lives = Lives {
+        off: switches::off_tools(deps),
+        ..Lives::default()
+    };
     let mut taken = Taken { picks: Vec::new() };
     let custom = profile_steps(&role, deps);
     if !custom.is_empty() {
@@ -533,6 +541,9 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
         found.error = Some(format!("no model for {role}; run delegate-models"));
     }
     found
+        .notes
+        .extend(lives.off.iter().map(|tool| switches::note(*tool)));
+    found
 }
 
 fn pick_line(tool: &str, model: &str, effort: &str) -> String {
@@ -569,7 +580,9 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
         return code;
     }
     if let Some(e) = found.error {
-        let _ = writeln!(out, "{e}");
+        let mut lines = vec![e];
+        lines.extend(found.notes.iter().map(|n| format!("note: {n}")));
+        let _ = writeln!(out, "{}", lines.join("\n"));
         return code;
     }
     let mut lines: Vec<String> = found

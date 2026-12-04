@@ -28,6 +28,15 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 - Exit code 0 when it finished, 1 when it failed, 124 on timeout (default 1800 s). Nested delegation stops at two levels.
 - With `--json`, a failure prints `{"error": {...}, "result": {...}}`: the job's own `reply`, `session` and `error` are in `result`.
 
+## A tool the user turned off
+
+The user can turn a tool off for delegated work (Settings → Delegation: `delegateCodex`, `delegateAgy`, `delegateClaude`) to keep it free for their own work. Every session obeys it:
+
+- `delegate <tool>` for an off tool exits 4 (`refused`) and starts nothing; `error.ask` names the setting and the command that asks the user to turn it back on.
+- `delegate-models` and `delegate-models --for <role>` never list or pick an off tool and print a `note:` line (with `--json`, `"off": true` for the tool). Use the picks that remain, or do the job yourself.
+- Read a switch with `'{binary}' settings get delegateCodex`. Turning one off needs no card; turning one on asks the user on a card in Notchling, so do it only when the user told you to, never to get around a refusal.
+- An off switch never stops a job that is already running; it only refuses new ones.
+
 It blocks until the other tool's turn ends; nothing polls. Run it in the background and carry on: {wait_note}
 
 Output: a header line (tool, model, effort, time, tokens), `Session:`, `Generated:` and `Copied to:` file paths, any `Declined` permissions, then the other agent's reply. Read files it names before relying on them, and tell the user which tool and model did the work.
@@ -152,6 +161,18 @@ mod tests {
         }
         assert!(text.contains(".review/"));
         assert!(text.contains("check each finding against the code"));
+    }
+
+    #[test]
+    fn the_skill_says_what_an_off_tool_means() {
+        let text = content("/Apps/N", SkillTool::Claude, None);
+        assert!(text.contains("## A tool the user turned off"));
+        assert!(text.contains("exits 4 (`refused`)"));
+        assert!(text.contains("`'/Apps/N' settings get delegateCodex`"));
+        assert!(text.contains("never stops a job that is already running"));
+        for key in crate::settings::keys::DELEGATE_KEYS {
+            assert!(text.contains(key), "{key}");
+        }
     }
 
     #[test]

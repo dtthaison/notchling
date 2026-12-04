@@ -18,6 +18,36 @@ pub mod words {
         pub fn quota_tried(accounts: &str) -> String {
             crate::format(Text(60543, 2), &[Arg::Str(accounts)])
         }
+
+        pub const TOOL_AGY: Text = Text(60543, 3);
+
+        pub fn tool_agy() -> &'static str {
+            TOOL_AGY.get()
+        }
+
+        pub const TOOL_CLAUDE: Text = Text(60543, 4);
+
+        pub fn tool_claude() -> &'static str {
+            TOOL_CLAUDE.get()
+        }
+
+        pub const TOOL_CODEX: Text = Text(60543, 5);
+
+        pub fn tool_codex() -> &'static str {
+            TOOL_CODEX.get()
+        }
+
+        pub fn tool_off(tool: &str) -> String {
+            crate::format(Text(60543, 6), &[Arg::Str(tool)])
+        }
+
+        pub fn tool_off_ask(tool: &str, command: &str) -> String {
+            crate::format(Text(60543, 7), &[Arg::Str(tool), Arg::Str(command)])
+        }
+
+        pub fn tool_off_note(tool: &str) -> String {
+            crate::format(Text(60543, 8), &[Arg::Str(tool)])
+        }
     }
 }
 
@@ -27,12 +57,24 @@ pub(super) const MODULE: Module = Module {
         "delegate-quota-invalid",
         "delegate-quota-retried",
         "delegate-quota-tried",
+        "delegate-tool-agy",
+        "delegate-tool-claude",
+        "delegate-tool-codex",
+        "delegate-tool-off",
+        "delegate-tool-off-ask",
+        "delegate-tool-off-note",
     ],
     tables: &[
         Table::Full(&[
             Body::Plain("The delegate quota report is invalid."),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Antigravity"),
+            Body::Plain("Claude"),
+            Body::Plain("Codex"),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is off for delegated work in Settings → Delegation.")]),
+            Body::Parts(&[Part::Lit("To turn "), Part::Str(0), Part::Lit(" back on, ask the user, or request it with `"), Part::Str(1), Part::Lit("`; the user answers on a card in Notchling.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is off for delegated work in Settings → Delegation, so it is not picked.")]),
         ]),
     ],
 };
