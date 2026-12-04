@@ -1,3 +1,4 @@
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 pub const MAX_BYTES: usize = 50 * 1024;
@@ -98,9 +99,8 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new()
-        .create(true)
+        .create_new(true)
         .write(true)
-        .truncate(true)
         .mode(0o600)
         .open(path)?;
     file.write_all(text.as_bytes())
@@ -108,7 +108,12 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 
 #[cfg(not(unix))]
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::write(path, text)
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 #[cfg(unix)]
@@ -125,9 +130,26 @@ fn make_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
-fn save(text: &str, call: &str, dir: &Path) -> Option<PathBuf> {
+pub(crate) fn save(text: &str, call: &str, dir: &Path) -> Option<PathBuf> {
     make_private_dir(dir).ok()?;
     let path = dir.join(format!("{}.txt", safe_name(call)));
-    write_private(&path, text).ok()?;
+    match write_private(&path, text) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            if !path.symlink_metadata().ok()?.is_file() {
+                return None;
+            }
+            let mut existing = Vec::new();
+            std::fs::File::open(&path)
+                .ok()?
+                .take(text.len() as u64 + 1)
+                .read_to_end(&mut existing)
+                .ok()?;
+            if existing != text.as_bytes() {
+                return None;
+            }
+        }
+        Err(_) => return None,
+    }
     Some(path)
 }

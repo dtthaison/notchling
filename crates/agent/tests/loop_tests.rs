@@ -386,6 +386,9 @@ fn two_calls_with_the_same_id_get_different_ids_and_different_spill_files() {
     let f = fake();
     let big = |c: char| format!("{}\n", c.to_string().repeat(100)).repeat(700);
     for c in ['a', 'b'] {
+        if c == 'b' {
+            f.push(Ok(ScriptedAnswer::new(404, "")));
+        }
         let args = json!({"text": big(c)}).to_string();
         f.push(Ok(answer(&[
             call_chunk(0, Some("c1"), Some("Echo"), &args),
@@ -395,7 +398,11 @@ fn two_calls_with_the_same_id_get_different_ids_and_different_spill_files() {
     f.push(Ok(text_answer("done")));
     let registry = echo();
     let id = format!("dup-spill-{}", std::process::id());
-    let (s, _) = session(&f, &registry, config(ToolsMode::Native), None);
+    let cfg = Config {
+        window: 262_144,
+        ..config(ToolsMode::Native)
+    };
+    let (s, _) = session(&f, &registry, cfg, None);
     let mut s = s.with_id(&id);
     let (mut ids, mut contents) = (Vec::new(), Vec::new());
     let out = s.run("go", &cancel(), &mut |e| {

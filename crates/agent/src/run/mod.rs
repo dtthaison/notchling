@@ -1,4 +1,10 @@
+mod compact;
+mod compact_resume;
 pub mod guard;
+mod tool_approval;
+
+pub use compact::ContextUsage;
+mod input;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -10,7 +16,8 @@ use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
 use crate::tools::spill::cap;
 use crate::tools::{Registry, Todo, ToolContext};
-use crate::transcript::{text_blocks, Block, Line, Record, Writer};
+use crate::transcript::{text_blocks, Block, Line, ReadReceipt, Writer};
+use compact::Context;
 use guard::DoomLoop;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -102,20 +109,23 @@ pub struct Outcome {
     pub denials: Vec<String>,
     pub tools_off: bool,
     pub error: Option<String>,
+    pub context: ContextUsage,
 }
 
 pub struct Session<'a> {
     provider: &'a dyn Provider,
     registry: &'a Registry,
     config: Config,
+    input: input::Input,
     cwd: PathBuf,
     writer: Option<Writer>,
     masker: Masker,
-    history: Vec<Message>,
+    history: Context,
     turn: u32,
     tools_off: bool,
     transcript_failed: bool,
     permissions: Permissions,
+    sandbox: crate::sandbox_paths::Sandbox,
     files: Arc<Ledger>,
     todos: Arc<Mutex<Vec<Todo>>>,
     id: String,
@@ -126,20 +136,24 @@ pub struct Session<'a> {
 
 struct Ran {
     content: String,
+    picture: Option<crate::pictures::Picture>,
     error: bool,
     ms: u64,
     denial: Option<String>,
     bad: bool,
+    read: Option<ReadReceipt>,
 }
 
 impl Ran {
     fn failed(content: String) -> Ran {
         Ran {
             content,
+            picture: None,
             error: true,
             ms: 0,
             denial: None,
             bad: false,
+            read: None,
         }
     }
 
@@ -172,10 +186,12 @@ impl<'a> Session<'a> {
         masker: Masker,
     ) -> Session<'a> {
         let tools_off = config.tools == ToolsMode::Off;
-        let history = vec![Message::new(Role::System, &config.system)];
+        let mut history = Context::default();
+        history.push(Message::new(Role::System, &config.system), None, 0);
         Session {
             provider,
             registry,
+            input: input::Input::new(&config.model),
             config,
             cwd,
             writer,
@@ -185,6 +201,7 @@ impl<'a> Session<'a> {
             tools_off,
             transcript_failed: false,
             permissions: Permissions::headless(Mode::Ask),
+            sandbox: crate::sandbox_paths::Sandbox::default(),
             files: Arc::new(Ledger::default()),
             todos: Arc::new(Mutex::new(Vec::new())),
             id: String::new(),
@@ -194,65 +211,17 @@ impl<'a> Session<'a> {
         }
     }
 
-    pub fn resume(&mut self, records: &[Record]) {
-        let mut pending: Vec<String> = Vec::new();
-        for record in records {
-            match &record.line {
-                Line::TurnStart { turn, .. } => self.turn = self.turn.max(*turn),
-                Line::User { text, .. } => {
-                    self.close_calls(&mut pending);
-                    self.history.push(Message::new(Role::User, text));
-                }
-                Line::Assistant { blocks, .. } => {
-                    self.close_calls(&mut pending);
-                    let mut message = Message::new(Role::Assistant, &joined(blocks));
-                    for block in blocks {
-                        if let Block::ToolUse { id, name, input } = block {
-                            self.used_ids.insert(id.clone());
-                            pending.push(id.clone());
-                            message.tool_calls.push(ToolCall {
-                                id: id.clone(),
-                                name: name.clone(),
-                                raw_arguments: match input {
-                                    Value::String(raw) => raw.clone(),
-                                    other => other.to_string(),
-                                },
-                            });
-                        }
-                    }
-                    self.history.push(message);
-                }
-                Line::ToolResult { call, content, .. } => {
-                    pending.retain(|p| p != call);
-                    self.history
-                        .push(Message::tool_result(call, &joined(content)));
-                }
-                _ => {}
-            }
-        }
-        self.close_calls(&mut pending);
-    }
-
-    fn close_calls(&mut self, pending: &mut Vec<String>) {
-        for call in std::mem::take(pending) {
-            self.history.push(Message::tool_result(&call, INTERRUPTED));
-            self.log(Line::ToolResult {
-                call,
-                content: text_blocks(INTERRUPTED),
-                error: true,
-                ms: 0,
-                cut: None,
-                spill: None,
-            });
-        }
-    }
-
     pub fn turns(&self) -> u32 {
         self.turn
     }
 
     pub fn with_permissions(mut self, permissions: Permissions) -> Session<'a> {
         self.permissions = permissions;
+        self
+    }
+
+    pub(crate) fn with_sandbox(mut self, sandbox: crate::sandbox_paths::Sandbox) -> Self {
+        self.sandbox = sandbox;
         self
     }
 
@@ -287,21 +256,23 @@ impl<'a> Session<'a> {
         self.tools_off
     }
 
-    fn log(&mut self, line: Line) {
+    fn log(&mut self, line: Line) -> bool {
         if let Some(writer) = self.writer.as_mut() {
             if writer.append(now_ms(), line).is_err() {
                 self.transcript_failed = true;
+                return false;
             }
         }
+        true
     }
 
     fn request(&self) -> ChatRequest {
         let tools = if self.tools_off || self.registry.is_empty() {
             Vec::new()
         } else {
-            self.registry.specs()
+            self.input.profile.specs(self.registry)
         };
-        let mut messages = self.history.clone();
+        let mut messages = self.history.messages();
         if tools.is_empty() {
             if let Some(first) = messages.first_mut() {
                 first
@@ -315,6 +286,7 @@ impl<'a> Session<'a> {
             tools,
             max_tokens: None,
             temperature: None,
+            effort: self.input.effort,
         }
     }
 
@@ -327,9 +299,13 @@ impl<'a> Session<'a> {
         self.turn += 1;
         let turn = self.turn;
         let id = format!("u{turn}");
+        let files = self.prompt_files(prompt);
+        let mut message = Self::user_message(prompt, &files.blocks);
+        message.images = files.images;
         self.log(Line::User {
-            id,
+            id: id.clone(),
             text: self.masker.mask(prompt),
+            attachments: files.blocks,
             source: self.config.source.clone(),
             outbox: None,
         });
@@ -337,12 +313,10 @@ impl<'a> Session<'a> {
             turn,
             model: self.config.model.clone(),
         });
-        let first = if turn == 1 && !self.config.context.is_empty() {
-            format!("{}\n\n{prompt}", self.config.context)
-        } else {
-            prompt.to_string()
-        };
-        self.history.push(Message::new(Role::User, &first));
+        if turn == 1 && !self.config.context.is_empty() {
+            message.content = format!("{}\n\n{}", self.config.context, message.content);
+        }
+        self.history.push(message, Some(id), turn);
         let mut out = Outcome {
             stop: Stop::Done,
             text: String::new(),
@@ -352,6 +326,7 @@ impl<'a> Session<'a> {
             denials: Vec::new(),
             tools_off: self.tools_off,
             error: None,
+            context: ContextUsage::default(),
         };
         let mut doom = DoomLoop::default();
         self.bad_streak = 0;
@@ -364,14 +339,20 @@ impl<'a> Session<'a> {
                 out.stop = Stop::MaxSteps;
                 break;
             }
-            if let Some(budget) = self.config.max_budget_tokens {
-                if out.usage.input + out.usage.output >= budget {
-                    out.stop = Stop::Budget;
-                    break;
-                }
+            if self.budget_reached(&out.usage) {
+                out.stop = Stop::Budget;
+                break;
+            }
+            let request = self.prepare_request(&mut out, cancel, on);
+            if cancel.load(Ordering::SeqCst) {
+                out.stop = Stop::Interrupted;
+                break;
+            }
+            if self.budget_reached(&out.usage) {
+                out.stop = Stop::Budget;
+                break;
             }
             out.steps += 1;
-            let request = self.request();
             let sent_tools = !request.tools.is_empty();
             let mut shown = String::new();
             let masker = self.masker.clone();
@@ -392,7 +373,14 @@ impl<'a> Session<'a> {
                 on(Event::Text(&tail));
             }
             let completion = match result {
-                Ok(c) => c,
+                Ok(c) => {
+                    if let Some(usage) = &c.usage {
+                        self.history
+                            .observe(compact::estimate(&request), usage.input);
+                        self.warn_ollama(usage.input, cancel, on);
+                    }
+                    c
+                }
                 Err(ProviderError::Tools(_))
                     if sent_tools && self.config.tools == ToolsMode::Auto =>
                 {
@@ -413,12 +401,15 @@ impl<'a> Session<'a> {
                 Err(ProviderError::Cancelled) => {
                     if !shown.is_empty() {
                         let blocks = text_blocks(&shown);
+                        let id = format!("a{turn}-{}", out.steps);
                         self.log(Line::Assistant {
-                            id: format!("a{}", out.steps),
+                            id: id.clone(),
                             turn,
                             blocks,
                             interrupted: Some(true),
                         });
+                        self.history
+                            .push(Message::new(Role::Assistant, &shown), Some(id), turn);
                     }
                     out.stop = Stop::Interrupted;
                     break;
@@ -438,7 +429,14 @@ impl<'a> Session<'a> {
             reason: out.stop.name().into(),
             error: out.error.clone(),
         });
+        out.context = self.context_usage(&self.request());
         out
+    }
+
+    fn budget_reached(&self, usage: &Usage) -> bool {
+        self.config
+            .max_budget_tokens
+            .is_some_and(|budget| usage.input.saturating_add(usage.output) >= budget)
     }
 
     fn unique_ids(&mut self, calls: &mut [ToolCall]) {
@@ -485,8 +483,9 @@ impl<'a> Session<'a> {
                 input,
             });
         }
+        let id = format!("a{turn}-{}", out.steps);
         self.log(Line::Assistant {
-            id: format!("a{}", out.steps),
+            id: id.clone(),
             turn,
             blocks,
             interrupted: None,
@@ -507,7 +506,7 @@ impl<'a> Session<'a> {
         }
         let mut message = Message::new(Role::Assistant, &text);
         message.tool_calls = completion.tool_calls.clone();
-        self.history.push(message);
+        self.history.push(message, Some(id), turn);
         out.text = text;
         if completion.tool_calls.is_empty() {
             out.stop = Stop::Done;
@@ -555,15 +554,23 @@ impl<'a> Session<'a> {
                 content: &content,
                 error: ran.error,
             });
+            let id = format!("r{}", self.spills);
+            let mut blocks = text_blocks(&content);
+            blocks.extend(ran.picture.as_ref().and_then(|p| self.saved_picture(p)));
             self.log(Line::ToolResult {
                 call: call.id.clone(),
-                content: text_blocks(&content),
+                id: Some(id.clone()),
+                content: blocks,
                 error: ran.error,
                 ms: ran.ms,
                 cut,
-                spill,
+                spill: spill.clone(),
+                read: ran.read,
             });
-            self.history.push(Message::tool_result(&call.id, &content));
+            let mut message = Message::tool_result(&call.id, &content);
+            message.images.extend(ran.picture);
+            self.history
+                .push_tool(message, Some(id), turn, spill, cut.unwrap_or(false));
         }
         if let Some(stop) = stopping {
             out.stop = stop;
@@ -594,7 +601,11 @@ impl<'a> Session<'a> {
         if cut && !call.is_complete() {
             return Ran::bad(CUT_CALL.to_string());
         }
-        let Some(tool) = self.registry.get(&call.name) else {
+        let Some(tool) = self
+            .registry
+            .get(&call.name)
+            .filter(|_| self.input.profile.allows(&call.name))
+        else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
         let spec = tool.spec();
@@ -606,18 +617,32 @@ impl<'a> Session<'a> {
         if let Some(m) = schema_error(&input, &spec.parameters) {
             return Ran::bad(retry_text(&m, &spec.parameters));
         }
+        if tool.class() == crate::tools::Class::WebFetch {
+            return self.run_webfetch(tool, call, input, cancel);
+        }
+        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
+        ctx.files = self.files.clone();
+        ctx.todos = self.todos.clone();
+        ctx.prompter = self.permissions.prompter();
+        ctx.session = self.id.clone();
+        ctx.images = self.input.images;
+        ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
+        let access = match ctx.prepare(tool.class(), &spec.name, &input) {
+            Ok(access) => access,
+            Err(error) => return Ran::failed(error),
+        };
         let name = spec.name;
-        let detail = self.masker.mask(&tool.detail(&input));
+        let detail = self.masker.mask(&ctx.detail(&access, tool, &name, &input));
         let request = Request {
             class: tool.class(),
             tool: &name,
             detail: &detail,
-            grant: tool.grant(&input),
+            grant: ctx.grant(tool, &name, &input),
         };
         let call_id = call.id.clone();
         let masker = self.masker.clone();
         let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
-        let verdict = self.permissions.decide(&request, &mut |state, by, reason| {
+        let mut note = |state: &str, by: &str, reason: Option<&str>| {
             if let Some(w) = writer.as_mut() {
                 let line = Line::Permission {
                     call: call_id.clone(),
@@ -630,30 +655,31 @@ impl<'a> Session<'a> {
                     *failed = true;
                 }
             }
-        });
+        };
+        let verdict = self
+            .permissions
+            .decide_access(&request, &access, &input, &masker, &mut note);
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
+                picture: None,
                 error: true,
                 ms: 0,
                 denial: Some(reason),
                 bad: false,
+                read: None,
             };
         }
-        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
-        ctx.files = self.files.clone();
-        ctx.todos = self.todos.clone();
-        ctx.prompter = self.permissions.prompter();
-        ctx.session = self.id.clone();
-        ctx.roots.push(self.spill_dir());
         let started = Instant::now();
         let result = tool.run(&input, &ctx);
         Ran {
             content: result.content,
+            picture: result.picture,
             error: result.is_error,
             ms: started.elapsed().as_millis() as u64,
             denial: None,
             bad: false,
+            read: result.read,
         }
     }
 }

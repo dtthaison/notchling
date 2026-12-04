@@ -2,10 +2,14 @@ use super::http::Trust;
 use super::http_real::{client_config, connect_within, left, resolve_within};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+#[path = "http_deadline.rs"]
+mod deadline;
+use deadline::{remaining, DeadlineSocket};
 
 const TICK: Duration = Duration::from_millis(250);
 const MAX_HEAD: usize = 64 * 1024;
@@ -127,8 +131,8 @@ impl Url {
 pub struct TlsStream;
 
 enum Conn {
-    Plain(TcpStream),
-    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+    Plain(DeadlineSocket),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, DeadlineSocket>>),
 }
 
 impl Read for Conn {
@@ -162,21 +166,63 @@ impl HttpStream for TlsStream {
         request: &StreamRequest,
         cancel: Arc<AtomicBool>,
     ) -> Result<StreamResponse, String> {
+        self.open_inner(request, cancel, None, |_| Ok(()))
+    }
+}
+
+impl TlsStream {
+    pub fn open_checked(
+        &self,
+        request: &StreamRequest,
+        cancel: Arc<AtomicBool>,
+        deadline: Instant,
+        check: impl FnOnce(&[SocketAddr]) -> Result<(), String>,
+    ) -> Result<StreamResponse, String> {
+        if request.trust != Trust::System {
+            return Err("a checked request needs system TLS trust".into());
+        }
+        self.open_inner(request, cancel, Some(deadline), check)
+    }
+
+    fn open_inner(
+        &self,
+        request: &StreamRequest,
+        cancel: Arc<AtomicBool>,
+        deadline: Option<Instant>,
+        check: impl FnOnce(&[SocketAddr]) -> Result<(), String>,
+    ) -> Result<StreamResponse, String> {
         let url = Url::parse(&request.url)?;
         if !url.https && !request.allow_plain {
             return Err("plain http isn't allowed for this address".into());
         }
-        let deadline = Instant::now() + request.connect_timeout;
+        let connect_by = Instant::now() + request.connect_timeout;
+        let connect_by = deadline.map_or(connect_by, |end| end.min(connect_by));
         let addrs = if request.trust == Trust::LoopbackSelfSigned {
             vec![SocketAddr::from((Ipv4Addr::LOCALHOST, url.port))]
+        } else if let Ok(ip) = url.host.parse::<IpAddr>() {
+            vec![SocketAddr::new(ip, url.port)]
         } else {
-            resolve_within(url.host.clone(), url.port, left(deadline))?
+            let host = if deadline.is_some() && !url.host.ends_with('.') {
+                format!("{}.", url.host)
+            } else {
+                url.host.clone()
+            };
+            resolve_within(host, url.port, left(connect_by))?
         };
-        let sock = connect_within(&addrs, left(deadline))?;
+        check(&addrs)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        let sock = connect_within(&addrs, left(connect_by))?;
         let _ = sock.set_nodelay(true);
         sock.set_read_timeout(Some(TICK))
             .and_then(|_| sock.set_write_timeout(Some(request.connect_timeout)))
             .map_err(|_| "socket failed".to_string())?;
+        let sock = DeadlineSocket {
+            socket: sock,
+            deadline,
+            tick: TICK,
+        };
         let mut conn = if url.https {
             let config = client_config(request.trust)?;
             let name = rustls::pki_types::ServerName::try_from(url.host.clone())
@@ -196,6 +242,7 @@ impl HttpStream for TlsStream {
             conn,
             idle,
             last: Instant::now(),
+            deadline,
         };
         let mut head = Vec::new();
         let end = loop {
@@ -230,6 +277,7 @@ impl HttpStream for TlsStream {
         } else {
             Mode::Close
         };
+        let done = matches!(mode, Mode::Length(0));
         Ok(StreamResponse {
             status,
             headers,
@@ -238,7 +286,7 @@ impl HttpStream for TlsStream {
                 mode,
                 pending: leftover,
                 decoded: VecDeque::new(),
-                done: false,
+                done,
                 cancel,
             }),
         })
@@ -278,6 +326,7 @@ struct Raw {
     conn: Conn,
     idle: Duration,
     last: Instant,
+    deadline: Option<Instant>,
 }
 
 impl Raw {
@@ -285,6 +334,9 @@ impl Raw {
         loop {
             if cancel.load(Ordering::SeqCst) {
                 return Err(cancelled_error());
+            }
+            if let Some(deadline) = self.deadline {
+                remaining(deadline)?;
             }
             match self.conn.read(buf) {
                 Ok(n) => {

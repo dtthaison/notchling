@@ -285,7 +285,7 @@ fn a_terminal_session_asks_and_the_edit_goes_through_once_read() {
 }
 
 #[test]
-fn paths_outside_the_folder_are_refused_by_every_file_tool() {
+fn outside_read_and_glob_calls_require_approval() {
     let f = fake();
     call(
         &f,
@@ -300,8 +300,8 @@ fn paths_outside_the_folder_are_refused_by_every_file_tool() {
         std::os::unix::fs::symlink("/etc/hosts", d.join("link")).unwrap();
         let _ = d;
     });
-    assert!(r.seen[1].contains("outside the folder"));
-    assert!(r.seen[3].contains("outside the folder"));
+    assert!(r.seen[1].contains("needs the user's approval"));
+    assert!(r.seen[3].contains("needs the user's approval"));
     let f = fake();
     call(
         &f,
@@ -315,7 +315,11 @@ fn paths_outside_the_folder_are_refused_by_every_file_tool() {
         std::os::unix::fs::symlink("/etc/hosts", d.join("link")).unwrap();
         let _ = d;
     });
-    assert!(r2.seen[1].contains("outside the folder"), "{:?}", r2.seen);
+    assert!(
+        r2.seen[1].contains("needs the user's approval"),
+        "{:?}",
+        r2.seen
+    );
 }
 
 #[test]
@@ -435,6 +439,8 @@ fn cli_run(f: &Arc<ScriptedStream>, extra: &[&str]) -> (i32, String, String, Pat
         "qwen".into(),
         "--tools".into(),
         "native".into(),
+        "--tools".into(),
+        "full".into(),
     ];
     args.extend(extra.iter().map(|s| s.to_string()));
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -478,16 +484,78 @@ fn the_command_line_soft_denies_reports_it_and_fail_on_deny_exits_5() {
 }
 
 #[test]
-fn the_mode_flag_takes_ask_and_plan_and_says_not_yet_to_the_rest() {
-    let f = fake();
-    for bad in ["edits", "full"] {
-        let (code, _, err, _) = cli_run(&f, &["--mode", bad]);
-        assert_eq!(code, cli::BAD_REQUEST);
-        assert!(err.contains("isn't built yet"), "{err}");
+fn webfetch_is_soft_denied_in_headless_plan_and_ask() {
+    for mode in ["plan", "ask"] {
+        let f = fake();
+        call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+        f.push(Ok(text_answer("Continuing without the page.")));
+        let (code, out, _, _) = cli_run(&f, &["--mode", mode, "--json"]);
+        assert_eq!(code, 0);
+        let result: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(result["denied"], 1);
+        let denial = result["denials"][0].as_str().unwrap();
+        assert!(denial.starts_with("WebFetch: ") && denial.contains("no one to ask (-p)"));
     }
+}
+
+#[test]
+fn webfetch_follows_the_allow_and_deny_rules_in_headless_runs() {
+    let f = fake();
+    call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+    f.push(Ok(text_answer("Done.")));
+    let (code, out, _, _) = cli_run(&f, &["--allow", "WebFetch(domain:127.0.0.1)", "--json"]);
+    assert_eq!(code, 0);
+    let result: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(result["denied"], 0);
+
+    let f = fake();
+    call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+    f.push(Ok(text_answer("Done.")));
+    let (code, out, _, _) = cli_run(&f, &["--deny", "WebFetch(domain:127.0.0.1)", "--json"]);
+    assert_eq!(code, 0);
+    let result: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(result["denied"], 1);
+    assert!(result["denials"][0]
+        .as_str()
+        .unwrap()
+        .contains("A rule denies this: WebFetch(domain:127.0.0.1)"));
+}
+
+#[test]
+fn the_small_profile_leaves_webfetch_out_and_refuses_a_call_to_it() {
+    let f = fake();
+    call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+    f.push(Ok(text_answer("Done.")));
+    let (code, out, _, _) = cli_run(&f, &["--tools", "small", "--json"]);
+    assert_eq!(code, 0);
+    let result: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(result["denied"], 0);
+    let requests = f.requests();
+    let first: Value = serde_json::from_slice(requests[0].body.as_ref().unwrap()).unwrap();
+    let names: Vec<&str> = first["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Read", "Edit", "Bash", "Glob"]);
+    let second: Value = serde_json::from_slice(requests[1].body.as_ref().unwrap()).unwrap();
+    let results = serde_json::to_string(&second["messages"]).unwrap();
+    assert!(
+        results.contains("There is no tool named WebFetch."),
+        "{results}"
+    );
+}
+
+#[test]
+fn the_mode_flag_checks_full_safety_and_plan_stops_writes() {
+    let f = fake();
+    let (code, _, err, _) = cli_run(&f, &["--mode", "full", "--no-sandbox"]);
+    assert_eq!(code, cli::BAD_REQUEST);
+    assert!(err.contains("Full mode needs a working sandbox"), "{err}");
     let (code, _, err, _) = cli_run(&f, &["--mode", "wild"]);
     assert_eq!(code, cli::BAD_REQUEST);
-    assert!(err.contains("ask or plan"));
+    assert!(err.contains("plan, ask, edits or full"));
     let f = fake();
     call(
         &f,
@@ -515,6 +583,7 @@ fn the_registry_has_the_claude_code_names_with_strict_schemas() {
             "Glob",
             "Grep",
             "Bash",
+            "WebFetch",
             "TodoWrite",
             "Ask"
         ]

@@ -1,15 +1,20 @@
 use crate::display::plain;
+use crate::rules::{self, Decision, Rules};
+use crate::sandbox_paths::DENIED_PATH;
+use crate::sandbox_permissions::{prompt_grant, Access, Gate};
+use crate::secrets::Masker;
 use crate::tools::{Class, ONCE};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
-
-pub const NOT_YET: &str = "That mode isn't built yet: use ask or plan.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Plan,
     Ask,
+    Edits,
+    Full,
 }
 
 impl Mode {
@@ -17,8 +22,9 @@ impl Mode {
         match text.trim().to_lowercase().as_str() {
             "ask" => Ok(Mode::Ask),
             "plan" => Ok(Mode::Plan),
-            "edits" | "full" => Err(NOT_YET.to_string()),
-            _ => Err("--mode takes ask or plan".to_string()),
+            "edits" => Ok(Mode::Edits),
+            "full" => Ok(Mode::Full),
+            _ => Err("--mode takes plan, ask, edits or full".to_string()),
         }
     }
 
@@ -26,6 +32,8 @@ impl Mode {
         match self {
             Mode::Plan => "plan",
             Mode::Ask => "ask",
+            Mode::Edits => "edits",
+            Mode::Full => "full",
         }
     }
 }
@@ -34,11 +42,16 @@ impl Mode {
 pub enum Answer {
     Yes,
     Session,
+    Always,
     No,
 }
 
 pub trait Prompter: Send + Sync {
     fn confirm(&self, tool: &str, detail: &str) -> Answer;
+
+    fn confirm_with_always(&self, tool: &str, detail: &str, _always: bool) -> Answer {
+        self.confirm(tool, detail)
+    }
 
     fn ask(&self, question: &str, options: &[String]) -> Option<String>;
 }
@@ -90,6 +103,10 @@ impl Terminal {
 
 impl Prompter for TerminalPrompter {
     fn confirm(&self, tool: &str, detail: &str) -> Answer {
+        self.confirm_with_always(tool, detail, false)
+    }
+
+    fn confirm_with_always(&self, tool: &str, detail: &str, always: bool) -> Answer {
         let Ok(mut t) = self.inner.lock() else {
             return Answer::No;
         };
@@ -97,9 +114,10 @@ impl Prompter for TerminalPrompter {
         for _ in 0..3 {
             let _ = write!(
                 t.output,
-                "Allow {}: {}? [y]es [s]ession [n]o ",
+                "Allow {}: {}? [y]es [s]ession {}[n]o ",
                 plain(tool),
-                plain(detail)
+                plain(detail),
+                if always { "[a]lways " } else { "" },
             );
             let _ = t.output.flush();
             let Some(line) = t.line() else {
@@ -107,10 +125,12 @@ impl Prompter for TerminalPrompter {
             };
             match line.to_lowercase().as_str() {
                 "y" | "yes" => return Answer::Yes,
-                "s" | "session" | "a" | "always" => return Answer::Session,
+                "s" | "session" => return Answer::Session,
+                "a" | "always" if always => return Answer::Always,
                 "n" | "no" | "" => return Answer::No,
                 _ => {
-                    let _ = writeln!(t.output, "Answer y, s or n.");
+                    let choices = if always { "y, s, a or n" } else { "y, s or n" };
+                    let _ = writeln!(t.output, "Answer {choices}.");
                 }
             }
         }
@@ -140,6 +160,23 @@ pub enum Verdict {
     Refused(String),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    Standard,
+    Rule,
+}
+
+impl Approval {
+    pub(crate) fn from_decision(state: &str, by: &str, reason: Option<&str>) -> Self {
+        match (state, by, reason) {
+            ("allow", "rule", None) | ("allow", "terminal", Some("saved a folder rule")) => {
+                Self::Rule
+            }
+            _ => Self::Standard,
+        }
+    }
+}
+
 pub struct Request<'a> {
     pub class: Class,
     pub tool: &'a str,
@@ -151,6 +188,7 @@ pub struct Permissions {
     mode: Mode,
     prompter: Option<Arc<dyn Prompter>>,
     granted: HashSet<String>,
+    rules: Option<Rules>,
 }
 
 impl Permissions {
@@ -159,11 +197,17 @@ impl Permissions {
             mode,
             prompter,
             granted: HashSet::new(),
+            rules: None,
         }
     }
 
     pub fn headless(mode: Mode) -> Permissions {
         Permissions::new(mode, None)
+    }
+
+    pub(crate) fn with_rules(mut self, rules: Rules) -> Permissions {
+        self.rules = Some(rules);
+        self
     }
 
     pub fn mode(&self) -> Mode {
@@ -183,22 +227,74 @@ impl Permissions {
         req: &Request,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Verdict {
-        match req.class {
-            Class::Read | Class::Free => Verdict::Run,
-            Class::Edit | Class::Shell | Class::Question => self.gated(req, note),
+        self.decide_access(req, &Access::Standard, &Value::Null, &Masker::none(), note)
+    }
+
+    pub(crate) fn decide_access(
+        &mut self,
+        req: &Request,
+        access: &Access,
+        input: &Value,
+        masker: &Masker,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+    ) -> Verdict {
+        let gate = access.gate(self.mode, req.class);
+        if gate == Gate::DenyPath {
+            note("deny", "mode", Some(DENIED_PATH));
+            return Verdict::Refused(DENIED_PATH.into());
+        }
+        let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        let mut always = None;
+        let mut forced = false;
+        if let Some(rules) = &self.rules {
+            let check = rules.check(req.tool, input, sandboxed, masker);
+            match check.decision {
+                Decision::Deny(_) => {
+                    if let Some(verdict) = check.verdict(note) {
+                        return verdict;
+                    }
+                }
+                Decision::Allow if matches!(gate, Gate::Allow | Gate::Ask) => {
+                    if let Some(verdict) = check.verdict(note) {
+                        return verdict;
+                    }
+                }
+                Decision::Ask if gate != Gate::DenyPlan => forced = true,
+                Decision::Default if gate == Gate::Ask => always = check.always,
+                _ => {}
+            }
+        }
+        match gate {
+            Gate::Allow if !forced => {
+                if matches!(req.class, Class::Edit | Class::Shell | Class::WebFetch) {
+                    note("allow", "mode", None);
+                }
+                Verdict::Run
+            }
+            Gate::DenyPlan => {
+                let reason = format!(
+                    "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
+                    req.tool
+                );
+                note("deny", "mode", Some(&reason));
+                Verdict::Refused(reason)
+            }
+            _ => {
+                let grant = prompt_grant(&req.grant, &gate);
+                self.gated(req, &grant, note, forced, always)
+            }
         }
     }
 
-    fn gated(&mut self, req: &Request, note: &mut dyn FnMut(&str, &str, Option<&str>)) -> Verdict {
-        if self.mode == Mode::Plan && req.class != Class::Question {
-            let reason = format!(
-                "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
-                req.tool
-            );
-            note("deny", "mode", Some(&reason));
-            return Verdict::Refused(reason);
-        }
-        if self.granted.contains(&req.grant) {
+    fn gated(
+        &mut self,
+        req: &Request,
+        grant: &str,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+        force: bool,
+        always: Option<String>,
+    ) -> Verdict {
+        if !force && self.granted.contains(grant) {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
         }
@@ -210,30 +306,33 @@ impl Permissions {
             note("deny", "mode", Some(&reason));
             return Verdict::Refused(reason);
         };
-        if req.class == Class::Question {
+        if req.class == Class::Question && !force {
             return Verdict::Run;
         }
         note("waiting", "terminal", None);
-        let shown = match req.grant.strip_prefix(ONCE) {
-            Some(_) => format!("{} [s allows this once only]", req.detail),
-            None if req.class == Class::Edit => match req.grant.split_once(':') {
-                Some((_, dir)) => format!("{} [s allows any {} in {dir}]", req.detail, req.tool),
-                None => req.detail.to_string(),
-            },
-            None => req.detail.to_string(),
+        let mut shown = if force || grant.starts_with(ONCE) {
+            format!("{} [s allows this once only]", req.detail)
+        } else if let (Class::Edit, Some((_, dir))) = (req.class, grant.split_once(':')) {
+            format!("{} [s allows any {} in {dir}]", req.detail, req.tool)
+        } else {
+            req.detail.to_string()
         };
-        match prompter.confirm(req.tool, &shown) {
+        if let Some(rule) = always.as_ref().filter(|_| req.class == Class::Edit) {
+            shown.push_str(&format!(" [a saves {rule} for this folder]"));
+        }
+        match prompter.confirm_with_always(req.tool, &shown, always.is_some()) {
             Answer::Yes => {
                 note("allow", "terminal", None);
                 Verdict::Run
             }
             Answer::Session => {
-                if !req.grant.starts_with(ONCE) {
-                    self.granted.insert(req.grant.clone());
+                if !force && !grant.starts_with(ONCE) {
+                    self.granted.insert(grant.to_string());
                 }
                 note("session", "terminal", None);
                 Verdict::Run
             }
+            Answer::Always => rules::remember_answer(self.rules.as_mut(), always, note),
             Answer::No => {
                 let reason = "The user denied this.".to_string();
                 note("deny", "terminal", Some(&reason));

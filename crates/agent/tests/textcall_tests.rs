@@ -264,6 +264,7 @@ fn resume_rebuilds_the_history_and_closes_calls_that_never_got_a_result() {
         Line::User {
             id: "u1".into(),
             text: "first".into(),
+            attachments: Vec::new(),
             source: "terminal".into(),
             outbox: None,
         },

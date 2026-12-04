@@ -16,7 +16,7 @@ pub fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-fn real(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn real(path: &Path) -> Result<PathBuf, String> {
     let mut missing = Vec::new();
     let mut at = path.to_path_buf();
     loop {
@@ -42,6 +42,14 @@ fn real(path: &Path) -> Result<PathBuf, String> {
             }
         }
     }
+}
+
+pub(crate) fn resolve(cwd: &Path, path: &Path) -> Result<PathBuf, String> {
+    if path.as_os_str().is_empty() {
+        return Err("The path is empty.".into());
+    }
+    let joined = cwd.join(path);
+    real(&joined)
 }
 
 pub fn confine(cwd: &Path, roots: &[PathBuf], path: &str) -> Result<PathBuf, String> {

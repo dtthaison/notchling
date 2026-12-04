@@ -2,18 +2,32 @@ pub mod catalog;
 pub mod cli;
 pub mod display;
 pub mod endpoint;
+mod instruction_imports;
 pub mod instructions;
+pub mod model_options;
+mod net_guard;
 pub mod output;
 pub mod permission;
+pub mod pictures;
+mod prompt_deadline;
+mod prompt_files;
 pub mod provider;
 pub mod repl;
+mod rules;
 pub mod run;
 pub mod secrets;
+mod shell_split;
 pub mod store;
+pub mod tool_profile;
 pub mod tools;
 pub mod transcript;
 
 #[cfg(test)]
 mod display_tests;
 #[cfg(test)]
+mod permission_join_tests;
+#[cfg(test)]
 mod permission_tests;
+mod sandbox;
+mod sandbox_paths;
+mod sandbox_permissions;

@@ -1,0 +1,552 @@
+#[path = "rules_store.rs"]
+mod store;
+
+use crate::permission::Verdict;
+use crate::secrets::{Env, Masker};
+use crate::shell_split::{self, Split};
+use crate::tools::{edit_grant, paths, text_of, ONCE};
+use globset::{GlobBuilder, GlobMatcher};
+use notchling_engine::providers::http_stream::Url;
+use regex::Regex;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use store::Settings;
+
+pub use store::Lists;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Decision<'a> {
+    Default,
+    Allow,
+    Ask,
+    Deny(&'a str),
+}
+
+enum Pattern {
+    Any,
+    BashExact(String),
+    BashGlob(Regex),
+    Path(GlobMatcher),
+    Domain(String),
+}
+
+struct Rule {
+    text: String,
+    tool: String,
+    pattern: Pattern,
+    folder_edit: bool,
+}
+
+#[derive(Serialize)]
+struct Source {
+    file: Option<PathBuf>,
+    #[serde(flatten)]
+    permissions: Lists,
+}
+
+#[derive(Default)]
+struct Group {
+    allow: Vec<Rule>,
+    ask: Vec<Rule>,
+    deny: Vec<Rule>,
+}
+
+pub(crate) struct Rules {
+    folder: PathBuf,
+    home: Option<PathBuf>,
+    agent_home: PathBuf,
+    sources: Vec<Source>,
+    group: Group,
+}
+
+enum Target<'a> {
+    Bare,
+    Bash {
+        command: &'a str,
+        split: Split<'a>,
+    },
+    Path {
+        lexical: PathBuf,
+        resolved: Option<PathBuf>,
+    },
+    Domain(String),
+}
+
+pub(crate) struct Check<'a> {
+    pub decision: Decision<'a>,
+    pub always: Option<String>,
+}
+
+impl Check<'_> {
+    pub fn verdict(&self, note: &mut dyn FnMut(&str, &str, Option<&str>)) -> Option<Verdict> {
+        match self.decision {
+            Decision::Deny(rule) => {
+                let reason = format!("A rule denies this: {rule}");
+                note("deny", "rule", Some(&reason));
+                Some(Verdict::Refused(reason))
+            }
+            Decision::Allow => {
+                note("allow", "rule", None);
+                Some(Verdict::Run)
+            }
+            Decision::Ask | Decision::Default => None,
+        }
+    }
+}
+
+pub(crate) fn validate(text: &str) -> Result<(), String> {
+    Rule::parse(text, Path::new("/"), Some(Path::new("/")), false).map(|_| ())
+}
+
+pub(crate) fn user_home(env: &dyn Env) -> Option<PathBuf> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env.get(var).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+pub(crate) fn run_list(
+    args: &crate::cli::Args,
+    agent_home: &Path,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+    err: &mut dyn std::io::Write,
+) -> i32 {
+    use crate::cli::{BAD_REQUEST, OK};
+    let folder = args
+        .folder
+        .clone()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let listed = Rules::load(agent_home, &folder, user_home(env).as_deref(), &args.rules).and_then(
+        |rules| {
+            rules
+                .list(args.format == crate::output::Format::Json, out)
+                .map_err(|e| e.to_string())
+        },
+    );
+    match listed {
+        Ok(()) => OK,
+        Err(message) => {
+            let _ = writeln!(err, "{}", crate::display::plain(&message));
+            BAD_REQUEST
+        }
+    }
+}
+
+impl Rules {
+    pub(crate) fn load(
+        agent_home: &Path,
+        folder: &Path,
+        home: Option<&Path>,
+        flags: &Lists,
+    ) -> Result<Self, String> {
+        let folder = folder
+            .canonicalize()
+            .map_err(|e| format!("Couldn't open folder {}: {e}", folder.display()))?;
+        let home = home.map(|home| home.canonicalize().unwrap_or_else(|_| paths::lexical(home)));
+        let agent_home = std::path::absolute(agent_home)
+            .map_err(|e| format!("Couldn't open agent home {}: {e}", agent_home.display()))?;
+        let mut rules = Self {
+            folder,
+            home,
+            agent_home,
+            sources: Vec::new(),
+            group: Group::default(),
+        };
+        rules.read(Some(rules.agent_home.join("settings.json")), false, flags)?;
+        rules.read(
+            store::folder_file(&rules.agent_home, &rules.folder),
+            true,
+            flags,
+        )?;
+        rules.read(None, false, flags)?;
+        Ok(rules)
+    }
+
+    fn read(&mut self, file: Option<PathBuf>, folder: bool, flags: &Lists) -> Result<(), String> {
+        let permissions = match &file {
+            Some(path) => Settings::read(path)?.permissions,
+            None if folder => return Ok(()),
+            None => flags.clone(),
+        };
+        for (list, target, folder_edit) in [
+            (&permissions.allow, &mut self.group.allow, folder),
+            (&permissions.ask, &mut self.group.ask, false),
+            (&permissions.deny, &mut self.group.deny, false),
+        ] {
+            for text in list {
+                let rule = Rule::parse(text, &self.folder, self.home.as_deref(), folder_edit)
+                    .map_err(|e| match &file {
+                        Some(path) => format!("{}: {e}", path.display()),
+                        None => e,
+                    })?;
+                target.push(rule);
+            }
+        }
+        self.sources.push(Source {
+            file,
+            permissions: permissions.only_rules(),
+        });
+        Ok(())
+    }
+
+    pub(crate) fn list(&self, json: bool, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+        if json {
+            return writeln!(out, "{}", serde_json::to_string(&self.sources)?);
+        }
+        for source in &self.sources {
+            let label = source.file.as_ref().map_or_else(
+                || "This run".to_string(),
+                |path| crate::display::plain(&path.display().to_string()),
+            );
+            writeln!(out, "{label}")?;
+            for (label, list) in [
+                ("deny", &source.permissions.deny),
+                ("ask", &source.permissions.ask),
+                ("allow", &source.permissions.allow),
+            ] {
+                for rule in list {
+                    writeln!(out, "  {label}  {}", crate::display::plain(rule))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check(
+        &self,
+        tool: &str,
+        input: &Value,
+        sandboxed: bool,
+        masker: &Masker,
+    ) -> Check<'_> {
+        let target = self.target(tool, input);
+        let sandboxed =
+            sandboxed && input.get("unsandboxed").and_then(Value::as_bool) != Some(true);
+        let decision = self.evaluate(tool, &target, sandboxed);
+        let always = if decision == Decision::Default {
+            self.always(tool, &target, masker)
+                .filter(|rule| masker.mask(rule) == *rule)
+        } else {
+            None
+        };
+        Check { decision, always }
+    }
+
+    fn evaluate(&self, tool: &str, target: &Target, sandboxed: bool) -> Decision<'_> {
+        for rule in &self.group.deny {
+            if rule.matches(tool, target, &self.folder, false) {
+                return Decision::Deny(&rule.text);
+            }
+        }
+        if matches!(target, Target::Bash { split, .. } if !split.analysable || !sandboxed)
+            || self
+                .group
+                .ask
+                .iter()
+                .any(|r| r.matches(tool, target, &self.folder, false))
+        {
+            return Decision::Ask;
+        }
+        if let Target::Bash { command, split } = target {
+            let rules = self.group.allow.iter().filter(|rule| rule.applies_to(tool));
+            let exact_sequence = rules
+                .clone()
+                .any(|rule| matches!(&rule.pattern, Pattern::BashExact(exact) if exact == command));
+            if split
+                .parts
+                .iter()
+                .all(|part| exact_sequence || rules.clone().any(|rule| rule.bash(part)))
+            {
+                return Decision::Allow;
+            }
+        } else if self
+            .group
+            .allow
+            .iter()
+            .any(|r| r.matches(tool, target, &self.folder, true))
+        {
+            return Decision::Allow;
+        }
+        Decision::Default
+    }
+
+    fn target<'a>(&self, tool: &str, input: &'a Value) -> Target<'a> {
+        match tool {
+            "Bash" => {
+                let command = text_of(input, "command").unwrap_or_default();
+                Target::Bash {
+                    command,
+                    split: shell_split::split(command),
+                }
+            }
+            "Read" | "Edit" | "Write" => {
+                text_of(input, "file_path").map_or(Target::Bare, |path| self.path(path))
+            }
+            "Glob" | "Grep" => self.path(text_of(input, "path").unwrap_or(".")),
+            "WebFetch" => text_of(input, "url")
+                .and_then(url_domain)
+                .map_or(Target::Bare, Target::Domain),
+            _ => Target::Bare,
+        }
+    }
+
+    fn path<'a>(&self, path: &str) -> Target<'a> {
+        let lexical = paths::lexical(&self.folder.join(path));
+        let resolved = paths::real(&lexical).ok();
+        Target::Path { lexical, resolved }
+    }
+
+    fn always(&self, tool: &str, target: &Target, masker: &Masker) -> Option<String> {
+        let rule = match (tool, target) {
+            ("Bash", Target::Bash { command, .. })
+                if command.len() <= crate::display::COMMAND_BYTES
+                    && command.lines().count() <= crate::display::COMMAND_LINES
+                    && masker.mask(command) == *command =>
+            {
+                let escaped = command.replace('\\', "\\\\").replace('*', "\\*");
+                format!("Bash({escaped})")
+            }
+            (
+                "Write" | "Edit",
+                Target::Path {
+                    lexical,
+                    resolved: Some(resolved),
+                },
+            ) => {
+                let given = edit_scope(&self.folder, lexical)?;
+                let dir = edit_scope(&self.folder, resolved)?;
+                if given != dir {
+                    return None;
+                }
+                let dir = if dir == "." {
+                    String::new()
+                } else {
+                    format!("{}/", escape_path(&dir))
+                };
+                format!("Edit({dir}**)")
+            }
+            _ => return None,
+        };
+        store::folder_file(&self.agent_home, &self.folder).map(|_| rule)
+    }
+
+    pub(crate) fn remember(&mut self, text: &str) -> Result<(), String> {
+        let path = store::folder_file(&self.agent_home, &self.folder)
+            .ok_or("The folder rules must be stored in the agent home outside the repository.")?;
+        let rule = Rule::parse(text, &self.folder, self.home.as_deref(), true)?;
+        Settings::allow(&path, text)?;
+        self.group.allow.push(rule);
+        Ok(())
+    }
+}
+
+pub(crate) fn remember_answer(
+    rules: Option<&mut Rules>,
+    rule: Option<String>,
+    note: &mut dyn FnMut(&str, &str, Option<&str>),
+) -> Verdict {
+    let Some((rules, rule)) = rules.zip(rule) else {
+        let reason = "The user denied this.";
+        note("deny", "terminal", Some(reason));
+        return Verdict::Refused(reason.into());
+    };
+    match rules.remember(&rule) {
+        Ok(()) => {
+            note("allow", "terminal", Some("saved a folder rule"));
+            Verdict::Run
+        }
+        Err(reason) => {
+            note("deny", "terminal", Some(&reason));
+            Verdict::Refused(reason)
+        }
+    }
+}
+
+fn edit_scope(folder: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(folder).ok()?.to_str()?;
+    if relative.is_empty() {
+        return None;
+    }
+    let grant = edit_grant("Edit", relative);
+    if grant.starts_with(ONCE) {
+        return None;
+    }
+    grant.strip_prefix("Edit:").map(str::to_string)
+}
+
+impl Rule {
+    fn parse(
+        text: &str,
+        folder: &Path,
+        home: Option<&Path>,
+        folder_edit: bool,
+    ) -> Result<Self, String> {
+        let invalid = || format!("Invalid permission rule: {text}");
+        let (tool, spec) = match text.trim().split_once('(') {
+            Some((tool, spec)) => (tool, Some(spec.strip_suffix(')').ok_or_else(invalid)?)),
+            None => (text.trim(), None),
+        };
+        let tool = tool.to_ascii_lowercase();
+        let stem = tool
+            .strip_suffix('*')
+            .filter(|stem| stem.starts_with("mcp__") && stem.ends_with("__"));
+        let name = stem.unwrap_or(&tool);
+        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+            return Err(invalid());
+        }
+        let pattern = match (tool.as_str(), spec) {
+            (_, None) => Pattern::Any,
+            ("bash", Some(s)) if !s.trim().is_empty() => bash_pattern(s).ok_or_else(invalid)?,
+            ("edit" | "write" | "read" | "glob" | "grep", Some(s)) if !s.is_empty() => {
+                Pattern::Path(path_pattern(s, folder, home).ok_or_else(invalid)?)
+            }
+            ("webfetch", Some(s)) => {
+                let host = s
+                    .strip_prefix("domain:")
+                    .and_then(domain)
+                    .ok_or_else(invalid)?;
+                Pattern::Domain(host)
+            }
+            _ => return Err(invalid()),
+        };
+        Ok(Self {
+            text: text.to_string(),
+            folder_edit: folder_edit && tool == "edit",
+            tool,
+            pattern,
+        })
+    }
+
+    fn applies_to(&self, tool: &str) -> bool {
+        match self.tool.strip_suffix('*') {
+            Some(prefix) => tool
+                .get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(prefix)),
+            None => self.tool.eq_ignore_ascii_case(tool) || self.tool == "edit" && tool == "Write",
+        }
+    }
+
+    fn bash(&self, part: &str) -> bool {
+        match &self.pattern {
+            Pattern::Any => true,
+            Pattern::BashExact(command) => command == part,
+            Pattern::BashGlob(pattern) => pattern.is_match(part),
+            _ => false,
+        }
+    }
+
+    fn matches(&self, tool: &str, target: &Target, folder: &Path, allow: bool) -> bool {
+        if !self.applies_to(tool) {
+            return false;
+        }
+        if self.folder_edit
+            && matches!(target, Target::Path { lexical, resolved } if edit_scope(folder, lexical).is_none()
+                || resolved.as_ref().is_none_or(|path| edit_scope(folder, path).is_none()))
+        {
+            return false;
+        }
+        match (&self.pattern, target) {
+            (Pattern::Any, _) => true,
+            (Pattern::BashExact(_) | Pattern::BashGlob(_), Target::Bash { command, split }) => {
+                self.bash(command)
+                    || split.parts.iter().any(|part| self.bash(part))
+                    || split.veto.iter().any(|part| self.bash(part))
+            }
+            (Pattern::Path(pattern), Target::Path { lexical, resolved }) => {
+                let real = resolved.as_ref().is_some_and(|path| pattern.is_match(path));
+                if allow {
+                    real && pattern.is_match(lexical)
+                } else {
+                    real || pattern.is_match(lexical)
+                }
+            }
+            (Pattern::Domain(domain), Target::Domain(host)) => domain == host,
+            _ => false,
+        }
+    }
+}
+
+fn escape_path(path: &str) -> String {
+    let mut escaped = String::new();
+    for c in path.chars() {
+        if matches!(c, '\\' | '*' | '?' | '[' | ']' | '{' | '}') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
+}
+
+fn path_pattern(spec: &str, folder: &Path, home: Option<&Path>) -> Option<GlobMatcher> {
+    let (base, tail) = if spec == "~" {
+        (home?, "")
+    } else if let Some(tail) = spec.strip_prefix("~/") {
+        (home?, tail)
+    } else {
+        (folder, spec)
+    };
+    let escaped = escape_path(base.to_str()?);
+    let absolute = paths::lexical(&Path::new(&escaped).join(tail));
+    GlobBuilder::new(absolute.to_str()?)
+        .literal_separator(true)
+        .backslash_escape(true)
+        .build()
+        .ok()
+        .map(|glob| glob.compile_matcher())
+}
+
+fn bash_pattern(spec: &str) -> Option<Pattern> {
+    let mut chars = spec.chars().peekable();
+    let mut literal = String::new();
+    let mut re = String::from(r"\A");
+    let mut wildcard = false;
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.peek().is_some_and(|c| matches!(c, '\\' | '*')) {
+            literal.push(chars.next()?);
+        } else if c == '*' {
+            wildcard = true;
+            if chars.peek().is_none() && literal.ends_with(' ') {
+                literal.pop();
+                re.push_str(&regex::escape(&literal));
+                re.push_str("(?: (?s:.*))?");
+            } else {
+                re.push_str(&regex::escape(&literal));
+                re.push_str("(?s:.*)");
+            }
+            literal.clear();
+        } else {
+            literal.push(c);
+        }
+    }
+    if !wildcard {
+        return Some(Pattern::BashExact(literal));
+    }
+    re.push_str(&regex::escape(&literal));
+    re.push_str(r"\z");
+    Regex::new(&re).ok().map(Pattern::BashGlob)
+}
+
+fn domain(host: &str) -> Option<String> {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    host.split('.')
+        .all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+        .then(|| host.to_ascii_lowercase())
+}
+
+fn url_domain(url: &str) -> Option<String> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let url = Url::parse(&format!("{}://{authority}", scheme.to_ascii_lowercase())).ok()?;
+    domain(&url.host)
+}
+
+#[cfg(test)]
+#[path = "rules_tests.rs"]
+mod tests;

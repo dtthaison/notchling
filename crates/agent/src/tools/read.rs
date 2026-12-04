@@ -1,5 +1,8 @@
 use super::{number_of, text_of, Class, Tool, ToolContext, ToolOutput};
+use crate::pictures::{Format, Picture, NO_IMAGES};
 use crate::provider::ToolSpec;
+use crate::transcript::ReadReceipt;
+use notchling_engine::bridge::net::crypto::hex;
 use serde_json::{json, Value};
 
 pub const PAGE_LINES: usize = 2000;
@@ -7,7 +10,6 @@ pub const PAGE_BYTES: usize = 50 * 1024;
 pub const LINE_CHARS: usize = 2000;
 pub const FILE_MAX: u64 = 256 * 1024 * 1024;
 const LISTING_MAX: usize = 500;
-const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tiff"];
 
 pub struct Read;
 
@@ -49,20 +51,25 @@ impl Tool for Read {
         let Some(path) = text_of(input, "file_path") else {
             return ToolOutput::error("Read needs a file_path.");
         };
+        let format = Format::of(std::path::Path::new(path));
         let path = match ctx.resolve(path) {
             Ok(p) => p,
             Err(e) => return ToolOutput::error(&e),
         };
         if path.is_dir() {
-            return listing(&path);
+            return listing(&path, ctx);
         }
-        let extension = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_lowercase)
-            .unwrap_or_default();
-        if IMAGES.contains(&extension.as_str()) {
-            return ToolOutput::error("Reading pictures isn't supported yet.");
+        if let Some(format) = format.or_else(|| Format::of(&path)) {
+            if !ctx.images {
+                return ToolOutput::error(NO_IMAGES);
+            }
+            return match Picture::read(&path, format) {
+                Ok(picture) => ToolOutput {
+                    picture: Some(picture),
+                    ..ToolOutput::ok(&format!("Image: {}", path.display()))
+                },
+                Err(e) => ToolOutput::error(&e),
+            };
         }
         match std::fs::metadata(&path) {
             Ok(m) if !m.is_file() => {
@@ -90,12 +97,19 @@ impl Tool for Read {
         if bytes.iter().take(8000).any(|b| *b == 0) {
             return ToolOutput::error(&format!("{} is a binary file.", path.display()));
         }
-        ctx.files.record(&path, &bytes);
+        let hash = ctx.files.record(&path, &bytes);
+        let read = |content| ToolOutput {
+            read: path.to_str().map(|path| ReadReceipt {
+                path: path.into(),
+                hash: hex(&hash),
+            }),
+            ..ToolOutput::ok(content)
+        };
         let text = String::from_utf8_lossy(&bytes);
         let lines: Vec<&str> = text.lines().collect();
         let total = lines.len();
         if total == 0 {
-            return ToolOutput::ok("[the file is empty]");
+            return read("[the file is empty]");
         }
         let first = number_of(input, "offset").unwrap_or(1).max(1) as usize;
         if first > total {
@@ -122,16 +136,17 @@ impl Tool for Read {
                 last + 1
             ));
         }
-        ToolOutput::ok(out.trim_end_matches('\n'))
+        read(out.trim_end_matches('\n'))
     }
 }
 
-fn listing(path: &std::path::Path) -> ToolOutput {
+fn listing(path: &std::path::Path, ctx: &ToolContext) -> ToolOutput {
     let Ok(entries) = std::fs::read_dir(path) else {
         return ToolOutput::error(&format!("Couldn't list {}.", path.display()));
     };
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
+        .filter(|e| ctx.searchable(&e.path()))
         .map(|e| {
             let mut name = e.file_name().to_string_lossy().to_string();
             if e.path().is_dir() {

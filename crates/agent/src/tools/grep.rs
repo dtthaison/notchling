@@ -71,7 +71,7 @@ impl Tool for Grep {
         let candidates = if single {
             vec![root.clone()]
         } else {
-            files(&root)
+            files(&root, ctx)
         };
         let base = if single {
             root.parent().map(|p| p.to_path_buf()).unwrap_or_default()
@@ -81,6 +81,9 @@ impl Tool for Grep {
         for path in candidates {
             if ctx.cancel.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
+            }
+            if path.is_symlink() || !ctx.searchable(&path) {
+                continue;
             }
             let rel = relative(&base, &path);
             if let Some(m) = &filter {

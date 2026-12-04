@@ -56,7 +56,7 @@ impl Tool for Glob {
             Ok(m) => m,
             Err(e) => return ToolOutput::error(&e),
         };
-        let mut found: Vec<String> = files(&root)
+        let mut found: Vec<String> = files(&root, ctx)
             .iter()
             .map(|p| relative(&root, p))
             .filter(|r| m.is_match(r))

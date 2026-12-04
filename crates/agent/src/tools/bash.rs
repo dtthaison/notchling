@@ -1,5 +1,6 @@
-use super::{number_of, text_of, Class, Tool, ToolContext, ToolOutput};
+use super::{flag_of, number_of, text_of, Class, Tool, ToolContext, ToolOutput};
 use crate::provider::ToolSpec;
+use crate::sandbox;
 use serde_json::{json, Value};
 use std::io::Read;
 #[cfg(unix)]
@@ -62,6 +63,7 @@ impl Bash {
 fn drain<R: Read + Send + 'static>(
     mut source: R,
     sink: Arc<Mutex<Vec<u8>>>,
+    stderr: Option<Arc<Mutex<Vec<u8>>>>,
 ) -> std::sync::mpsc::Receiver<()> {
     let (done, wait) = channel();
     std::thread::spawn(move || {
@@ -70,6 +72,12 @@ fn drain<R: Read + Send + 'static>(
             match source.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    if let Some(stderr) = &stderr {
+                        if let Ok(mut bytes) = stderr.lock() {
+                            let room = OUTPUT_MAX.saturating_sub(bytes.len());
+                            bytes.extend_from_slice(&chunk[..n.min(room)]);
+                        }
+                    }
                     if let Ok(mut buf) = sink.lock() {
                         let room = OUTPUT_MAX.saturating_sub(buf.len());
                         buf.extend_from_slice(&chunk[..n.min(room)]);
@@ -83,7 +91,7 @@ fn drain<R: Read + Send + 'static>(
 }
 
 fn kill_group(pid: u32) {
-    let _ = Command::new("kill")
+    let _ = Command::new("/bin/kill")
         .arg("-KILL")
         .arg("--")
         .arg(format!("-{pid}"))
@@ -96,15 +104,16 @@ impl Tool for Bash {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "Bash".into(),
-            description: "Runs a shell command in the working folder. timeout is in milliseconds (default 120000, at most 600000). Always asks the user first.".into(),
+            description: "Runs a shell command in the working folder. timeout is in milliseconds (default 120000, at most 600000). Unsandboxed commands always ask and are unavailable in Plan mode.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "command": {"type": "string"},
                     "timeout": {"type": ["integer", "null"], "description": "Milliseconds."},
-                    "description": {"type": ["string", "null"], "description": "What the command does, in a few words."}
+                    "description": {"type": ["string", "null"], "description": "What the command does, in a few words."},
+                    "unsandboxed": {"type": ["boolean", "null"], "description": "Ask for permission to run outside the sandbox."}
                 },
-                "required": ["command", "timeout", "description"],
+                "required": ["command", "timeout", "description", "unsandboxed"],
                 "additionalProperties": false
             }),
         }
@@ -115,7 +124,12 @@ impl Tool for Bash {
     }
 
     fn detail(&self, input: &Value) -> String {
-        crate::display::command(text_of(input, "command").unwrap_or_default())
+        let command = crate::display::command(text_of(input, "command").unwrap_or_default());
+        if flag_of(input, "unsandboxed") {
+            format!("{command} [without sandbox]")
+        } else {
+            command
+        }
     }
 
     fn grant(&self, input: &Value) -> String {
@@ -131,10 +145,12 @@ impl Tool for Bash {
                 .unwrap_or(DEFAULT_MS)
                 .clamp(1, MAX_MS),
         );
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c")
-            .arg(command)
-            .current_dir(&ctx.cwd)
+        let profile = ctx
+            .shell_profile
+            .as_deref()
+            .filter(|_| !flag_of(input, "unsandboxed"));
+        let mut cmd = sandbox::shell(profile, command);
+        cmd.current_dir(&ctx.cwd)
             .env_clear()
             .envs(self.environment())
             .stdin(Stdio::null())
@@ -151,11 +167,12 @@ impl Tool for Bash {
         };
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let mut waits = Vec::new();
+        let stderr = profile.map(|_| Arc::new(Mutex::new(Vec::new())));
         if let Some(out) = child.stdout.take() {
-            waits.push(drain(out, buffer.clone()));
+            waits.push(drain(out, buffer.clone(), None));
         }
         if let Some(err) = child.stderr.take() {
-            waits.push(drain(err, buffer.clone()));
+            waits.push(drain(err, buffer.clone(), stderr.clone()));
         }
         let started = Instant::now();
         let mut ended: Option<&str> = None;
@@ -205,6 +222,16 @@ impl Tool for Bash {
             (None, Some(s)) => {
                 let code = s.code().map_or("a signal".to_string(), |c| c.to_string());
                 text.push_str(&format!("\n[exit {code}]"));
+                if stderr.is_some_and(|b| {
+                    b.lock()
+                        .is_ok_and(|bytes| sandbox::denial(&String::from_utf8_lossy(&bytes)))
+                }) {
+                    if ctx.mode == crate::permission::Mode::Plan {
+                        text.push_str("\n[Sandbox denied this command. Leave Plan mode before asking to run unsandboxed.]");
+                    } else {
+                        text.push_str("\n[Sandbox denied this command. Set unsandboxed: true to ask the user to run it outside the sandbox.]");
+                    }
+                }
                 ToolOutput::error(text.trim_start_matches('\n'))
             }
             (None, None) => ToolOutput::error("The command's state couldn't be read."),

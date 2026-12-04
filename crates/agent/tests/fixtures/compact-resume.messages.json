@@ -1,0 +1,9 @@
+[
+  {"role":"system","content":"System. You have no tools here: answer in text."},
+  {"role":"user","content":"Summary of the earlier conversation:\nThe latest summary."},
+  {"role":"assistant","content":"A retained answer."},
+  {"role":"user","content":"A retained question."},
+  {"role":"assistant","content":null,"tool_calls":[{"id":"open","type":"function","function":{"name":"Echo","arguments":"{\"text\":\"waiting\"}"}}]},
+  {"role":"tool","tool_call_id":"open","content":"Interrupted by the user."},
+  {"role":"user","content":"Next."}
+]

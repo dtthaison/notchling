@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TICK: Duration = Duration::from_millis(40);
-const HELP: &str = "/help   this list\n/todos  the plan the model is following\n/exit   leave (Ctrl-C twice does too)\nCtrl-C  stops the turn that is running";
+const HELP: &str = "/help   this list\n/todos  the plan the model is following\n/compact [focus]  summarize earlier messages\n/exit   leave (Ctrl-C twice does too)\n@path  attaches a file to your message\nCtrl-C  stops the turn that is running";
 
 pub type Input = Box<dyn BufRead + Send>;
 pub type Output = Box<dyn Write + Send>;
@@ -231,12 +231,33 @@ pub fn run(
                             screen.line(&format!("[{}] {}", todo.status, todo.content));
                         }
                     }
+                    command if command.split_whitespace().next() == Some("/compact") => {
+                        let focus = command["/compact".len()..].trim();
+                        let result = session.compact_requested(focus, cancel, &mut |event| {
+                            if let Event::Note { text, .. } = event {
+                                screen.line(text);
+                            }
+                        });
+                        cancel.store(false, Ordering::SeqCst);
+                        match result {
+                            Ok(true) => screen.line("Conversation compacted."),
+                            Ok(false) => screen.line("There's no earlier conversation to compact."),
+                            Err(error) => screen.line(&error),
+                        }
+                    }
                     other if other.starts_with('/') => {
                         screen.line("That isn't a command here. /help lists them.");
                     }
                     prompt => {
                         lines.drain_typeahead();
-                        turn(session, registry, prompt, cancel, &mut screen)
+                        turn(
+                            session,
+                            registry,
+                            prompt,
+                            cancel,
+                            &mut screen,
+                            lines.interactive,
+                        )
                     }
                 }
             }
@@ -251,6 +272,7 @@ fn turn(
     prompt: &str,
     cancel: &Arc<AtomicBool>,
     screen: &mut Screen,
+    interactive: bool,
 ) {
     let outcome = session.run(prompt, cancel, &mut |event| match event {
         Event::Text(t) => screen.say(t),
@@ -289,4 +311,7 @@ fn turn(
         "({} in, {} out tokens)",
         outcome.usage.input, outcome.usage.output
     ));
+    if interactive {
+        screen.line(&format!("\x1b[2m{}\x1b[0m", outcome.context.label()));
+    }
 }

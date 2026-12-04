@@ -11,6 +11,7 @@ pub mod read;
 pub mod spill;
 pub mod todo;
 pub mod walk;
+mod webfetch;
 pub mod write;
 
 #[cfg(test)]
@@ -26,8 +27,11 @@ mod search_tests;
 #[cfg(test)]
 mod spill_tests;
 
-use crate::permission::Prompter;
+use crate::permission::{Mode, Prompter};
 use crate::provider::ToolSpec;
+use crate::sandbox_paths::FilePolicy;
+use crate::sandbox_permissions::FileAccess;
+use crate::transcript::ReadReceipt;
 use ledger::Ledger;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -75,6 +79,7 @@ pub enum Class {
     Edit,
     Shell,
     Question,
+    WebFetch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,10 +96,17 @@ pub struct ToolContext {
     pub prompter: Option<Arc<dyn Prompter>>,
     pub roots: Vec<PathBuf>,
     pub session: String,
+    pub(crate) file_policy: Arc<FilePolicy>,
+    pub(crate) spill_root: Option<PathBuf>,
+    pub(crate) file_access: Option<FileAccess>,
+    pub(crate) mode: Mode,
+    pub(crate) shell_profile: Option<Arc<str>>,
+    pub images: bool,
 }
 
 impl ToolContext {
     pub fn new(cwd: PathBuf, cancel: Arc<AtomicBool>) -> ToolContext {
+        let cwd = cwd.canonicalize().unwrap_or(cwd);
         ToolContext {
             roots: vec![cwd.clone()],
             cwd,
@@ -103,10 +115,24 @@ impl ToolContext {
             todos: Arc::new(Mutex::new(Vec::new())),
             prompter: None,
             session: String::new(),
+            file_policy: Arc::default(),
+            spill_root: None,
+            file_access: None,
+            mode: Mode::Ask,
+            shell_profile: None,
+            images: false,
         }
     }
 
     pub fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        let resolved = self.file_policy.matches(&self.cwd, path)?;
+        if let Some(access) = &self.file_access {
+            return if access.path == resolved {
+                Ok(resolved)
+            } else {
+                Err("The path changed after the permission check. Try again.".into())
+            };
+        }
         paths::confine(&self.cwd, &self.roots, path)
     }
 }
@@ -115,6 +141,8 @@ impl ToolContext {
 pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
+    pub(crate) read: Option<ReadReceipt>,
+    pub picture: Option<crate::pictures::Picture>,
 }
 
 impl ToolOutput {
@@ -122,6 +150,8 @@ impl ToolOutput {
         ToolOutput {
             content: content.to_string(),
             is_error: false,
+            read: None,
+            picture: None,
         }
     }
 
@@ -129,6 +159,8 @@ impl ToolOutput {
         ToolOutput {
             content: content.to_string(),
             is_error: true,
+            read: None,
+            picture: None,
         }
     }
 }
@@ -157,6 +189,16 @@ pub trait Tool: Send + Sync {
     }
 
     fn run(&self, input: &Value, ctx: &ToolContext) -> ToolOutput;
+
+    fn run_with_approval(
+        &self,
+        input: &Value,
+        ctx: &ToolContext,
+        _approval: crate::permission::Approval,
+        _approve: &mut dyn FnMut(&Value) -> Result<crate::permission::Approval, String>,
+    ) -> ToolOutput {
+        self.run(input, ctx)
+    }
 }
 
 #[derive(Default)]
@@ -177,6 +219,7 @@ impl Registry {
             .with(Box::new(glob::Glob))
             .with(Box::new(grep::Grep))
             .with(Box::new(bash::Bash::new()))
+            .with(Box::new(webfetch::WebFetch::default()))
             .with(Box::new(todo::TodoWrite))
             .with(Box::new(ask::Ask))
     }

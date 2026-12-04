@@ -121,6 +121,7 @@ pub fn probe_request(model: &str) -> ChatRequest {
         }],
         max_tokens: Some(256),
         temperature: Some(0.0),
+        effort: None,
     }
 }
 

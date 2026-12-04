@@ -1,25 +1,23 @@
-use std::collections::hash_map::DefaultHasher;
+use notchling_engine::bridge::net::crypto::sha256;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 #[derive(Default)]
 pub struct Ledger {
-    seen: Mutex<HashMap<PathBuf, u64>>,
-}
-
-pub fn fingerprint(bytes: &[u8]) -> u64 {
-    let mut h = DefaultHasher::new();
-    bytes.len().hash(&mut h);
-    bytes.hash(&mut h);
-    h.finish()
+    seen: Mutex<HashMap<PathBuf, [u8; 32]>>,
 }
 
 impl Ledger {
-    pub fn record(&self, path: &Path, bytes: &[u8]) {
+    pub fn record(&self, path: &Path, bytes: &[u8]) -> [u8; 32] {
+        let hash = sha256(bytes);
+        self.record_hash(path, hash);
+        hash
+    }
+
+    pub(crate) fn record_hash(&self, path: &Path, hash: [u8; 32]) {
         if let Ok(mut seen) = self.seen.lock() {
-            seen.insert(path.to_path_buf(), fingerprint(bytes));
+            seen.insert(path.to_path_buf(), hash);
         }
     }
 
@@ -30,7 +28,7 @@ impl Ledger {
                 "{} exists and hasn't been read in this session. Read it first.",
                 path.display()
             )),
-            Some(f) if f != fingerprint(bytes) => Err(format!(
+            Some(f) if f != sha256(bytes) => Err(format!(
                 "{} changed since it was read. Read it again first.",
                 path.display()
             )),

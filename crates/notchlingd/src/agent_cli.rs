@@ -6,10 +6,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub fn run(args: &[String]) -> i32 {
-    let default_home = match Layout::from_env(None) {
-        Some(layout) => layout.data_dir.join("agent"),
-        None => std::env::temp_dir().join("notchling-agent"),
-    };
+    let layout = Layout::from_env(None);
+    let default_home = layout.as_ref().map_or_else(
+        || std::env::temp_dir().join("notchling-agent"),
+        |layout| layout.data_dir.join("agent"),
+    );
     let cancel = Arc::new(AtomicBool::new(false));
     crate::delegate_cli::stop_on_signals(cancel.clone());
     let mut deps = Deps {
@@ -24,10 +25,13 @@ pub fn run(args: &[String]) -> i32 {
             Box::new(std::io::stdout()),
         )),
     };
-    cli::run(
+    cli::run_with_paths(
         args,
         &mut deps,
         &mut std::io::stdout(),
         &mut std::io::stderr(),
+        layout
+            .as_ref()
+            .map(|l| (l.data_dir.as_path(), l.socket.as_path())),
     )
 }

@@ -1,0 +1,196 @@
+use crate::permission::Mode;
+use crate::sandbox_paths::{sensitive, target, Sandbox, DENIED_PATH};
+use crate::tools::{edit_grant, flag_of, text_of, Class, Tool, ToolContext, ONCE};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+pub(crate) enum Access {
+    Standard,
+    Read { outside: bool, sensitive: bool },
+    Edit { outside: bool },
+    Shell { sandboxed: bool },
+    Blocked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gate {
+    Allow,
+    Ask,
+    AskOnce,
+    DenyPlan,
+    DenyPath,
+}
+
+impl Access {
+    pub fn gate(&self, mode: Mode, class: Class) -> Gate {
+        use Gate::*;
+        match self {
+            Access::Blocked => DenyPath,
+            Access::Shell { sandboxed: false } | Access::Edit { outside: true } => {
+                if mode == Mode::Plan {
+                    DenyPlan
+                } else {
+                    AskOnce
+                }
+            }
+            Access::Shell { sandboxed: true } if mode == Mode::Full => Allow,
+            Access::Shell { sandboxed: true } => Ask,
+            Access::Read { outside, sensitive }
+                if (*outside || *sensitive) && mode != Mode::Full =>
+            {
+                AskOnce
+            }
+            Access::Read { .. } => Allow,
+            _ => match (mode, class) {
+                (_, Class::Read | Class::Free) => Allow,
+                (Mode::Full, Class::WebFetch) => Allow,
+                (_, Class::WebFetch) => Ask,
+                (Mode::Plan, Class::Edit | Class::Shell) => DenyPlan,
+                (Mode::Edits | Mode::Full, Class::Edit) => Allow,
+                _ => Ask,
+            },
+        }
+    }
+}
+
+pub(crate) struct FileAccess {
+    pub path: PathBuf,
+    pub sensitive: bool,
+}
+
+impl ToolContext {
+    pub(crate) fn set_sandbox(&mut self, sandbox: &Sandbox, mode: Mode, spill: PathBuf) {
+        self.spill_root = Some(spill.clone());
+        self.roots.push(spill);
+        self.roots.extend(sandbox.files.added.iter().cloned());
+        self.file_policy = sandbox.files.clone();
+        self.mode = mode;
+        self.shell_profile = sandbox.profile.clone();
+    }
+
+    pub(crate) fn prepare(
+        &mut self,
+        class: Class,
+        name: &str,
+        input: &Value,
+    ) -> Result<Access, String> {
+        if class == Class::Shell && name == "Bash" {
+            return Ok(Access::Shell {
+                sandboxed: self.shell_profile.is_some() && !flag_of(input, "unsandboxed"),
+            });
+        }
+        let Some((key, default)) = target(class, name) else {
+            return Ok(Access::Standard);
+        };
+        let given = text_of(input, key).unwrap_or(default);
+        if class == Class::Read {
+            if let Some(path) = self.spill_file(given) {
+                self.file_access = Some(FileAccess {
+                    path,
+                    sensitive: false,
+                });
+                return Ok(Access::Read {
+                    outside: false,
+                    sensitive: false,
+                });
+            }
+        }
+        let path = match self.file_policy.matches(&self.cwd, given) {
+            Ok(path) => path,
+            Err(e) if e == DENIED_PATH => return Ok(Access::Blocked),
+            Err(e) => return Err(e),
+        };
+        let in_spill = class == Class::Read
+            && self
+                .spill_root
+                .as_ref()
+                .and_then(|root| root.canonicalize().ok())
+                .is_some_and(|root| path.starts_with(root));
+        let outside = !path.starts_with(&self.cwd) && !in_spill;
+        let sensitive = sensitive(&path) || sensitive(Path::new(given));
+        self.file_access = Some(FileAccess { path, sensitive });
+        Ok(match class {
+            Class::Read => Access::Read { outside, sensitive },
+            _ => Access::Edit { outside },
+        })
+    }
+
+    fn spill_file(&self, given: &str) -> Option<PathBuf> {
+        let root = self.spill_root.as_ref()?.canonicalize().ok()?;
+        let path = self.cwd.join(given).canonicalize().ok()?;
+        (path.starts_with(&root) && path.is_file()).then_some(path)
+    }
+
+    pub(crate) fn detail(
+        &self,
+        access: &Access,
+        tool: &dyn Tool,
+        name: &str,
+        input: &Value,
+    ) -> String {
+        let mut detail = tool.detail(input);
+        if let Some((key, default)) = target(tool.class(), name) {
+            if detail.is_empty() {
+                detail = text_of(input, key).unwrap_or(default).to_string();
+            }
+        }
+        if matches!(
+            access,
+            Access::Read { outside: true, .. } | Access::Edit { outside: true }
+        ) {
+            if let Some(file) = &self.file_access {
+                detail.push_str(&format!(
+                    " [outside the session folder: {}]",
+                    file.path.display()
+                ));
+            }
+        }
+        if matches!(access, Access::Shell { sandboxed: false }) && !flag_of(input, "unsandboxed") {
+            detail.push_str(" [without sandbox]");
+        }
+        detail
+    }
+
+    pub(crate) fn grant(&self, tool: &dyn Tool, name: &str, input: &Value) -> String {
+        let grant = tool.grant(input);
+        if tool.class() == Class::Edit && !grant.starts_with(ONCE) {
+            if let Some(file) = &self.file_access {
+                let path = file.path.strip_prefix(&self.cwd).unwrap_or(&file.path);
+                return edit_grant(name, &path.to_string_lossy());
+            }
+        }
+        grant
+    }
+
+    pub(crate) fn searchable(&self, path: &Path) -> bool {
+        if self.file_policy.denied(path) {
+            return false;
+        }
+        let allow_sensitive = self.mode == Mode::Full
+            || self
+                .file_access
+                .as_ref()
+                .is_some_and(|access| access.sensitive);
+        if !allow_sensitive && sensitive(path) {
+            return false;
+        }
+        if !path.is_symlink() {
+            return true;
+        }
+        path.canonicalize().is_ok_and(|real| {
+            !self.file_policy.denied(&real) && (allow_sensitive || !sensitive(&real))
+        })
+    }
+}
+
+pub(crate) fn prompt_grant(grant: &str, gate: &Gate) -> String {
+    if *gate == Gate::AskOnce && !grant.starts_with(ONCE) {
+        format!("{ONCE}{grant}")
+    } else {
+        grant.to_string()
+    }
+}
+
+#[cfg(test)]
+#[path = "sandbox_permissions_tests.rs"]
+mod tests;

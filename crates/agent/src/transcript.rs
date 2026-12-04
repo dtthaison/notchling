@@ -49,6 +49,12 @@ pub struct Meta {
     pub instructions: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadReceipt {
+    pub path: String,
+    pub hash: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Line {
@@ -64,6 +70,8 @@ pub enum Line {
     User {
         id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Block>,
         source: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outbox: Option<String>,
@@ -93,6 +101,8 @@ pub enum Line {
     },
     ToolResult {
         call: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
         content: Vec<Block>,
         error: bool,
         ms: u64,
@@ -100,6 +110,8 @@ pub enum Line {
         cut: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spill: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read: Option<ReadReceipt>,
     },
     Usage {
         turn: u32,
@@ -120,9 +132,14 @@ pub enum Line {
     },
     Compaction {
         summary: String,
-        upto: String,
-        before: u64,
-        after: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        upto: Option<String>,
+        #[serde(rename = "upTo", default, skip_serializing_if = "Option::is_none")]
+        up_to: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
     },
     Title {
         text: String,
@@ -240,7 +257,7 @@ impl Writer {
 }
 
 #[cfg(unix)]
-fn make_dirs(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn make_dirs(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -249,12 +266,12 @@ fn make_dirs(dir: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn make_dirs(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn make_dirs(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
 #[cfg(unix)]
-fn open_private(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_private(path: &Path) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .create_new(true)
@@ -264,7 +281,7 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 }
 
 #[cfg(not(unix))]
-fn open_private(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_private(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().create_new(true).append(true).open(path)
 }
 

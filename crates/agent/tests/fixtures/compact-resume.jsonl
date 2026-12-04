@@ -1,0 +1,11 @@
+{"v":1,"t":"user","ts":1,"id":"u1","text":"Original question.","source":"terminal"}
+{"v":1,"t":"turn_start","ts":2,"turn":1,"model":"q"}
+{"v":1,"t":"assistant","ts":3,"id":"a1","turn":1,"blocks":[{"type":"tool_use","id":"used","name":"Echo","input":{"text":"old"}}]}
+{"v":1,"t":"tool_result","ts":4,"call":"used","content":[{"type":"text","text":"Old tool output."}],"error":false,"ms":0}
+{"v":1,"t":"compaction","ts":5,"summary":"An older summary.","upto":"u1","before":700,"after":100}
+{"v":1,"t":"assistant","ts":6,"id":"a2","turn":1,"blocks":[{"type":"text","text":"A retained answer."}]}
+{"v":1,"t":"turn_end","ts":7,"turn":1,"reason":"done"}
+{"v":1,"t":"user","ts":8,"id":"u2","text":"A retained question.","source":"terminal"}
+{"v":1,"t":"turn_start","ts":9,"turn":2,"model":"q"}
+{"v":1,"t":"assistant","ts":10,"id":"a1","turn":2,"blocks":[{"type":"tool_use","id":"open","name":"Echo","input":{"text":"waiting"}}]}
+{"v":1,"t":"compaction","ts":11,"summary":"The latest summary.","upTo":"r1"}

@@ -62,13 +62,14 @@ fn refused(v: &Verdict) -> bool {
 }
 
 #[test]
-fn modes_parse_and_edits_and_full_are_not_yet() {
+fn modes_parse_and_round_trip() {
     assert_eq!(Mode::parse("ask"), Ok(Mode::Ask));
     assert_eq!(Mode::parse(" Plan "), Ok(Mode::Plan));
-    assert!(Mode::parse("edits")
-        .unwrap_err()
-        .contains("isn't built yet"));
-    assert!(Mode::parse("full").unwrap_err().contains("isn't built yet"));
+    assert_eq!(Mode::parse("edits"), Ok(Mode::Edits));
+    assert_eq!(Mode::parse("full"), Ok(Mode::Full));
+    for mode in [Mode::Plan, Mode::Ask, Mode::Edits, Mode::Full] {
+        assert_eq!(Mode::parse(mode.name()), Ok(mode));
+    }
     assert!(Mode::parse("wild").is_err());
 }
 
@@ -174,11 +175,12 @@ fn the_terminal_reader_understands_y_s_n_and_eof() {
     assert_eq!(t.confirm("Bash", "ls"), Answer::Yes);
     assert_eq!(t.confirm("Bash", "ls"), Answer::Yes);
     assert_eq!(t.confirm("Bash", "ls"), Answer::Session);
-    assert_eq!(t.confirm("Bash", "ls"), Answer::Session);
+    assert_eq!(t.confirm_with_always("Bash", "ls", true), Answer::Always);
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(terminal("").confirm("Bash", "ls"), Answer::No);
+    assert_eq!(terminal("a\nn\n").confirm("Bash", "ls"), Answer::No);
 }
 
 #[test]

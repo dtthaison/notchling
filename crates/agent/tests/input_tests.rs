@@ -1,0 +1,542 @@
+#![cfg(unix)]
+mod common;
+
+use common::*;
+use notchling_agent::cli::{self, Deps};
+use notchling_agent::model_options::Effort;
+use notchling_agent::provider::{openai::build_body, ChatRequest};
+use notchling_agent::repl::Input;
+use notchling_agent::secrets::MapEnv;
+use notchling_agent::transcript;
+use notchling_engine::bridge::net::crypto::base64_decode;
+use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+const PNG64: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aY1sAAAAASUVORK5CYII=";
+
+struct Rig {
+    folder: tempfile::TempDir,
+    home: tempfile::TempDir,
+    http: Arc<ScriptedStream>,
+    retry: Vec<Duration>,
+}
+
+impl Rig {
+    fn new() -> Self {
+        Self {
+            folder: tempfile::tempdir().unwrap(),
+            home: tempfile::tempdir().unwrap(),
+            http: fake(),
+            retry: Vec::new(),
+        }
+    }
+
+    fn run(&self, model: &str, args: &[&str], terminal: Option<Input>) -> (i32, String, String) {
+        let mut deps = Deps {
+            env: Box::new(MapEnv::default()),
+            http: self.http.clone(),
+            cancel: cancel(),
+            default_home: self.home.path().into(),
+            retry: Some(self.retry.clone()),
+            interactive: false,
+            terminal: terminal.map(|input| (input, Box::new(Vec::new()) as _)),
+        };
+        let mut all = vec![self.folder.path().display().to_string()];
+        all.extend(
+            [
+                "--base-url",
+                "http://127.0.0.1:8000/v1",
+                "--model",
+                model,
+                "--timeout",
+                "5",
+            ]
+            .into_iter()
+            .chain(args.iter().copied())
+            .map(str::to_string),
+        );
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = cli::run(&all, &mut deps, &mut out, &mut err);
+        (
+            code,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    }
+
+    fn prompt(&self, model: &str, args: &[&str]) -> Value {
+        let (code, out, err) = self.run(model, args, None);
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str(&out).unwrap()
+    }
+
+    fn posts(&self) -> Vec<Value> {
+        self.http
+            .requests()
+            .into_iter()
+            .filter_map(|r| r.body)
+            .map(|body| serde_json::from_slice(&body).unwrap())
+            .collect()
+    }
+
+    fn write(&self, path: &str, data: impl AsRef<[u8]>) {
+        fs::write(self.folder.path().join(path), data).unwrap();
+    }
+
+    fn transcript(&self, id: &str) -> Vec<Value> {
+        let info = notchling_agent::store::find(self.home.path(), id).unwrap();
+        let text = fs::read_to_string(info.path).unwrap();
+        assert!(!text.contains("base64"));
+        let schema = schema::load();
+        text.lines()
+            .map(|line| {
+                let row = serde_json::from_str(line).unwrap();
+                schema::check(&schema, &schema, &row, "$").unwrap();
+                row
+            })
+            .collect()
+    }
+}
+
+fn models(model: &str, window: u64) -> ScriptedAnswer {
+    ScriptedAnswer::new(
+        200,
+        &json!({"data": [{"id": model, "max_model_len": window}]}).to_string(),
+    )
+}
+
+fn names(body: &Value) -> Vec<&str> {
+    body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn effort_maps_by_family_and_qwen_coding_sampling_depends_on_thinking() {
+    for (input, expected) in [
+        (Effort::Low, "low"),
+        (Effort::Medium, "medium"),
+        (Effort::High, "high"),
+        (Effort::Off, "none"),
+    ] {
+        let body = build_body(&ChatRequest {
+            model: "openai/GPT-5.1-2025-11-13".into(),
+            effort: Some(input),
+            ..Default::default()
+        });
+        assert_eq!(body["reasoning_effort"], expected);
+        assert!(body.get("chat_template_kwargs").is_none());
+        for model in ["Qwen/Qwen3-8B", "qwq:32b", "Qwen/Qwen3.5-9B"] {
+            let body = build_body(&ChatRequest {
+                model: model.into(),
+                effort: Some(input),
+                ..Default::default()
+            });
+            assert_eq!(
+                body["chat_template_kwargs"]["enable_thinking"],
+                input != Effort::Off
+            );
+            assert!(body.get("reasoning_effort").is_none());
+            if model.ends_with("9B") {
+                let (temperature, top_p) = if input == Effort::Off {
+                    (0.7, 0.8)
+                } else {
+                    (0.6, 0.95)
+                };
+                assert_eq!(body["temperature"], temperature);
+                assert_eq!(body["top_p"], top_p);
+                assert_eq!(body["top_k"], 20);
+            } else {
+                assert!(body.get("top_k").is_none());
+            }
+        }
+    }
+    for (model, effort, expected) in [
+        ("gpt-5", Some(Effort::Off), json!("minimal")),
+        ("o3-mini", Some(Effort::Off), json!("low")),
+        ("deepseek/deepseek-r1", Some(Effort::Low), Value::Null),
+        ("gpt-4o", Some(Effort::High), Value::Null),
+        ("gpt-5.1", None, Value::Null),
+    ] {
+        let body = build_body(&ChatRequest {
+            model: model.into(),
+            effort,
+            ..Default::default()
+        });
+        assert_eq!(body["reasoning_effort"], expected);
+        assert!(body.get("chat_template_kwargs").is_none());
+        if expected.is_null() {
+            assert!(body.get("reasoning_effort").is_none());
+        }
+    }
+    for flag in ["--effort", "--images", "--tools"] {
+        assert!(cli::parse(&[flag.into(), "unknown".into()]).is_err());
+    }
+}
+
+#[test]
+fn one_shot_uses_the_served_window_and_explicit_profiles_override_it() {
+    for (window, options, small) in [
+        (Some(32_768), &[][..], true),
+        (Some(32_769), &[][..], false),
+        (None, &[][..], false),
+        (None, &["--tools", "full"][..], false),
+        (None, &["--tools", "native", "--tools", "small"][..], true),
+    ] {
+        let rig = Rig::new();
+        if options.is_empty() {
+            rig.http.push(Ok(match window {
+                Some(n) => models("gpt-5.1", n),
+                None => ScriptedAnswer::new(404, "No models API"),
+            }));
+        }
+        rig.http.push(Ok(text_answer("ok")));
+        let mut args = vec!["-p", "hello", "--effort", "high", "--json"];
+        args.extend_from_slice(options);
+        let result = rig.prompt("gpt-5.1", &args);
+        let body = rig.posts().pop().unwrap();
+        let expected = if small {
+            vec!["Read", "Edit", "Bash", "Glob"]
+        } else {
+            vec![
+                "Read",
+                "Write",
+                "Edit",
+                "Glob",
+                "Grep",
+                "Bash",
+                "WebFetch",
+                "TodoWrite",
+                "Ask",
+            ]
+        };
+        assert_eq!(names(&body), expected);
+        assert_eq!(body["reasoning_effort"], "high");
+        assert!(body["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("hello"));
+        assert_eq!(
+            rig.transcript(result["session"].as_str().unwrap())[0]["profile"],
+            if small { "small" } else { "full" }
+        );
+        if small {
+            let spec = &body["tools"][0]["function"];
+            assert_eq!(
+                spec["parameters"]["required"],
+                json!(["file_path", "offset", "limit"])
+            );
+            assert!(spec["parameters"]["properties"]["file_path"]
+                .get("description")
+                .is_none());
+            assert!(spec["description"].as_str().unwrap().len() < 80);
+        }
+    }
+}
+
+#[test]
+fn one_shot_deadline_includes_model_discovery() {
+    let mut rig = Rig::new();
+    rig.retry = vec![Duration::from_secs(3)];
+    rig.http.push(Ok(ScriptedAnswer::new(503, "busy")));
+    rig.http.push(Ok(models("local", 8192)));
+    rig.http.push(Ok(text_answer("too late")));
+
+    let (code, _, _) = rig.run("local", &["-p", "hello", "--timeout", "1"], None);
+    assert_eq!(code, cli::TIMED_OUT);
+    let requests = rig.http.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "GET");
+    assert!(requests[0].url.ends_with("/models"));
+}
+
+#[test]
+fn repl_attaches_a_file_and_uses_the_small_profile_for_a_short_window() {
+    let rig = Rig::new();
+    rig.write("notes.md", "meeting notes");
+    rig.http.push(Ok(models("local", 8000)));
+    rig.http.push(Ok(text_answer("ok")));
+    let input = Box::new(Cursor::new(b"inspect @notes.md\n/exit\n"));
+    let (code, _, err) = rig.run("local", &[], Some(input));
+    assert_eq!(code, 0, "{err}");
+    let body = rig.posts().pop().unwrap();
+    assert_eq!(names(&body), ["Read", "Edit", "Bash", "Glob"]);
+    assert!(body["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .contains("meeting notes"));
+}
+
+#[test]
+fn prompt_text_has_one_budget_across_files_and_repeated_mentions_are_deduplicated() {
+    let rig = Rig::new();
+    rig.write("a.txt", format!("text from A\n{}", "a".repeat(32 * 1024)));
+    rig.write("b.txt", format!("text from B\n{}", "b".repeat(32 * 1024)));
+    rig.http.push(Ok(ScriptedAnswer::new(404, "Not Ollama")));
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt(
+        "local",
+        &["-p", "@a.txt @a.txt @b.txt", "--tools", "off", "--json"],
+    );
+    let posts = rig.posts();
+    let content = posts[0]["messages"][1]["content"].as_str().unwrap();
+    assert_eq!(content.matches("text from A").count(), 1);
+    assert!(!content.contains("text from B"));
+    assert!(content.contains("Couldn't attach \"b.txt\"."));
+}
+
+#[test]
+fn the_small_profile_refuses_calls_to_unadvertised_tools() {
+    let rig = Rig::new();
+    rig.http.push(Ok(tool_answer(
+        "c1",
+        "Write",
+        r#"{"file_path":"new.txt","content":"oops"}"#,
+    )));
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt("local", &["-p", "hello", "--tools", "small", "--json"]);
+    let posts = rig.posts();
+    assert_eq!(
+        posts[1]["messages"][3]["content"],
+        "There is no tool named Write."
+    );
+    assert!(!rig.folder.path().join("new.txt").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn prompt_files_are_bounded_and_refuse_secrets_aliases_and_outside_paths() {
+    let rig = Rig::new();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("outside.md"), "OUTSIDE DATA").unwrap();
+    fs::write(rig.home.path().join("private.md"), "PRIVATE DATA").unwrap();
+    rig.write("ok with spaces.txt", "OK DATA");
+    rig.write(".env.local", "ENV DATA");
+    rig.write("id_rsa", "ID DATA");
+    rig.write("some.PEM", "PEM DATA");
+    rig.write("large.txt", vec![b'x'; 50 * 1024 + 1]);
+    rig.write("binary.txt", b"bad\0data");
+    fs::create_dir(rig.folder.path().join(".ssh")).unwrap();
+    rig.write(".ssh/config", "SSH DATA");
+    for (target, link) in [
+        (outside.path().join("outside.md"), "outside.md"),
+        (rig.home.path().join("private.md"), "private.md"),
+        (rig.folder.path().join(".env.local"), "safe.md"),
+    ] {
+        std::os::unix::fs::symlink(target, rig.folder.path().join(link)).unwrap();
+    }
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt("local", &[
+        "-p", r#"Email me@example.com and read @"ok with spaces.txt", @outside.md, @private.md, @safe.md, @.env.local, @id_rsa, @some.PEM, @large.txt."#,
+        "--tools", "off", "--json",
+    ]);
+    let posts = rig.posts();
+    let text = posts[0]["messages"][1]["content"].as_str().unwrap();
+    assert!(text.contains("OK DATA"));
+    assert!(text.contains("outside the folder"));
+    assert!(text.contains("Access to private.md is denied."));
+    assert!(text.contains("Access to safe.md is denied."));
+    assert!(text.contains("larger than 50 KiB"));
+    assert!(!text.contains("Couldn't attach \"example.com\""));
+    for value in ["OUTSIDE", "PRIVATE", "ENV", "ID", "PEM"] {
+        assert!(!text.contains(&format!("{value} DATA")));
+    }
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt(
+        "local",
+        &[
+            "-p",
+            "check @.ssh/config @binary.txt",
+            "--tools",
+            "off",
+            "--json",
+        ],
+    );
+    let posts = rig.posts();
+    let text = posts[1]["messages"][1]["content"].as_str().unwrap();
+    assert!(text.contains("Access to .ssh/config is denied."));
+    assert!(text.contains("binary.txt is not a text file."));
+    assert!(!text.contains("SSH DATA"));
+}
+
+#[test]
+fn prompt_images_use_the_override_and_resume_from_a_verified_snapshot() {
+    let rig = Rig::new();
+    rig.write("pic.png", base64_decode(PNG64).unwrap());
+    rig.write("pic.txt", "ORIGINAL TEXT");
+    rig.http.push(Ok(text_answer("ok")));
+    let result = rig.prompt(
+        "alias",
+        &[
+            "-p",
+            "review @pic.png and @pic.txt",
+            "--images",
+            "on",
+            "--tools",
+            "off",
+            "--json",
+        ],
+    );
+    let id = result["session"].as_str().unwrap();
+    let posts = rig.posts();
+    let parts = &posts[0]["messages"][1]["content"];
+    assert!(parts[0]["text"].as_str().unwrap().contains("ORIGINAL TEXT"));
+    assert_eq!(
+        parts[1],
+        json!({"type":"image_url", "image_url":{"url": format!("data:image/png;base64,{PNG64}")}})
+    );
+    let log = rig.transcript(id);
+    let copy = Path::new(log[1]["attachments"][0]["path"].as_str().unwrap());
+    assert!(copy.starts_with(
+        rig.home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("attachments")
+            .join(id)
+    ));
+    assert_eq!(fs::read(copy).unwrap(), base64_decode(PNG64).unwrap());
+    fs::remove_file(rig.folder.path().join("pic.png")).unwrap();
+    rig.write("pic.txt", "CHANGED AFTER FIRST PROMPT");
+    rig.http.push(Ok(text_answer("again")));
+    rig.prompt(
+        "alias",
+        &[
+            "--resume", id, "-p", "again", "--images", "on", "--tools", "off", "--json",
+        ],
+    );
+    let posts = rig.posts();
+    assert_eq!(posts[1]["messages"][1]["content"][1], parts[1]);
+    assert!(posts[1]["messages"][1]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("ORIGINAL TEXT"));
+    fs::write(copy, b"\x89PNG\r\n\x1a\nchanged").unwrap();
+    rig.http.push(Ok(text_answer("again")));
+    rig.prompt(
+        "alias",
+        &[
+            "--resume",
+            id,
+            "-p",
+            "once more",
+            "--images",
+            "on",
+            "--tools",
+            "off",
+            "--json",
+        ],
+    );
+    assert!(rig.posts()[2]["messages"][1]["content"].is_string());
+}
+
+#[test]
+fn read_images_follow_all_tool_results_and_nonvision_models_get_text() {
+    for (model, vision) in [("openai/gpt-4o", true), ("deepseek-r1", false)] {
+        let rig = Rig::new();
+        rig.write("pic.png", base64_decode(PNG64).unwrap());
+        rig.write("other.txt", "TEXT FILE");
+        rig.http.push(Ok(answer(&[
+            call_chunk(
+                0,
+                Some("pic"),
+                Some("Read"),
+                r#"{"file_path":"pic.png","offset":null,"limit":null}"#,
+            ),
+            call_chunk(
+                1,
+                Some("txt"),
+                Some("Read"),
+                r#"{"file_path":"other.txt","offset":null,"limit":null}"#,
+            ),
+            finish_chunk("tool_calls"),
+        ])));
+        rig.http.push(Ok(text_answer("ok")));
+        let result = rig.prompt(model, &["-p", "show @pic.png", "--tools", "full", "--json"]);
+        let posts = rig.posts();
+        let messages = posts[1]["messages"].as_array().unwrap();
+        assert_eq!(messages[3]["tool_call_id"], "pic");
+        assert!(messages[3]["content"].is_string());
+        assert_eq!(messages[4]["tool_call_id"], "txt");
+        assert_eq!(
+            messages[4]["content"].as_str().unwrap(),
+            "     1\tTEXT FILE"
+        );
+        if vision {
+            assert_eq!(messages[5]["role"], "user");
+            assert_eq!(
+                messages[5]["content"][1]["image_url"]["url"],
+                format!("data:image/png;base64,{PNG64}")
+            );
+            let log = rig.transcript(result["session"].as_str().unwrap());
+            let image = log
+                .iter()
+                .find(|row| row["t"] == "tool_result" && row["call"] == "pic")
+                .unwrap();
+            assert_eq!(image["content"][1]["type"], "image");
+            let session = result["session"].as_str().unwrap();
+            let path =
+                transcript::session_path(rig.home.path(), session, log[0]["ts"].as_u64().unwrap());
+            assert!(path.is_file());
+            rig.http.push(Ok(text_answer("ok")));
+            rig.prompt(
+                model,
+                &[
+                    "--resume", session, "-p", "again", "--tools", "off", "--json",
+                ],
+            );
+            assert_eq!(
+                rig.posts()[2]["messages"][5]["content"][1],
+                messages[5]["content"][1]
+            );
+        } else {
+            assert_eq!(messages.len(), 5);
+            assert_eq!(messages[3]["content"], "This model can't see images.");
+            assert!(messages[1]["content"]
+                .as_str()
+                .unwrap()
+                .contains("This model can't see images."));
+        }
+    }
+}
+
+#[test]
+fn picture_size_and_format_are_checked_before_building_a_request() {
+    let rig = Rig::new();
+    let png = base64_decode(PNG64).unwrap();
+    rig.write("large.png", &png);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(rig.folder.path().join("large.png"))
+        .unwrap()
+        .set_len(5 * 1024 * 1024 + 1)
+        .unwrap();
+    rig.write("fake.png", "text pretending to be an image");
+    rig.http.push(Ok(tool_answer(
+        "c1",
+        "Read",
+        r#"{"file_path":"large.png","offset":null,"limit":null}"#,
+    )));
+    rig.http.push(Ok(text_answer("ok")));
+    rig.prompt(
+        "gpt-4o",
+        &["-p", "@large.png @fake.png", "--tools", "full", "--json"],
+    );
+    let posts = rig.posts();
+    let text = posts[0]["messages"][1]["content"].as_str().unwrap();
+    assert!(text.contains("larger than 5 MiB"));
+    assert!(text.contains("does not match its image format"));
+    assert!(posts[1]["messages"][3]["content"]
+        .as_str()
+        .unwrap()
+        .contains("larger than 5 MiB"));
+}
