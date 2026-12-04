@@ -217,6 +217,7 @@ fn one_shot_uses_the_served_window_and_explicit_profiles_override_it() {
                 "WebFetch",
                 "TodoWrite",
                 "Ask",
+                "Skill",
             ]
         };
         assert_eq!(names(&body), expected);
@@ -539,4 +540,33 @@ fn picture_size_and_format_are_checked_before_building_a_request() {
         .as_str()
         .unwrap()
         .contains("larger than 5 MiB"));
+}
+
+#[test]
+fn the_skill_index_budget_follows_the_served_window() {
+    for (window, all_listed) in [(32_769, false), (120_000, true)] {
+        let rig = Rig::new();
+        for n in 0..50 {
+            let dir = rig.home.path().join("skills").join(format!("skill-{n:02}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!(
+                    "---\nname: skill-{n:02}\ndescription: {}\n---\nbody\n",
+                    "d".repeat(250)
+                ),
+            )
+            .unwrap();
+        }
+        rig.http.push(Ok(models("gpt-5.1", window)));
+        if all_listed {
+            rig.http.push(Ok(ScriptedAnswer::new(404, "")));
+        }
+        rig.http.push(Ok(text_answer("ok")));
+        rig.prompt("gpt-5.1", &["-p", "hello", "--json"]);
+        let body = rig.posts().pop().unwrap();
+        let system = body["messages"][0]["content"].as_str().unwrap();
+        assert_eq!(system.contains("- skill-49:"), all_listed, "{window}");
+        assert_eq!(system.contains("more skills are not listed"), !all_listed);
+    }
 }

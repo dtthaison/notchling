@@ -56,6 +56,7 @@ impl Access {
 pub(crate) struct FileAccess {
     pub path: PathBuf,
     pub sensitive: bool,
+    pub exempt: bool,
 }
 
 impl ToolContext {
@@ -88,11 +89,25 @@ impl ToolContext {
                 self.file_access = Some(FileAccess {
                     path,
                     sensitive: false,
+                    exempt: true,
                 });
                 return Ok(Access::Read {
                     outside: false,
                     sensitive: false,
                 });
+            }
+            if name == "Read" {
+                if let Some(path) = self.skill_file(given) {
+                    self.file_access = Some(FileAccess {
+                        path,
+                        sensitive: false,
+                        exempt: true,
+                    });
+                    return Ok(Access::Read {
+                        outside: false,
+                        sensitive: false,
+                    });
+                }
             }
         }
         let path = match self.file_policy.matches(&self.cwd, given) {
@@ -108,7 +123,11 @@ impl ToolContext {
                 .is_some_and(|root| path.starts_with(root));
         let outside = !path.starts_with(&self.cwd) && !in_spill;
         let sensitive = sensitive(&path) || sensitive(Path::new(given));
-        self.file_access = Some(FileAccess { path, sensitive });
+        self.file_access = Some(FileAccess {
+            path,
+            sensitive,
+            exempt: false,
+        });
         Ok(match class {
             Class::Read => Access::Read { outside, sensitive },
             _ => Access::Edit { outside },
@@ -119,6 +138,18 @@ impl ToolContext {
         let root = self.spill_root.as_ref()?.canonicalize().ok()?;
         let path = self.cwd.join(given).canonicalize().ok()?;
         (path.starts_with(&root) && path.is_file()).then_some(path)
+    }
+
+    fn skill_file(&self, given: &str) -> Option<PathBuf> {
+        if self.skill_roots.is_empty() {
+            return None;
+        }
+        let path = self.cwd.join(given).canonicalize().ok()?;
+        (self.in_skill(&path) && !sensitive(&path)).then_some(path)
+    }
+
+    fn in_skill(&self, path: &Path) -> bool {
+        self.skill_roots.iter().any(|root| path.starts_with(root))
     }
 
     pub(crate) fn detail(
@@ -163,7 +194,7 @@ impl ToolContext {
     }
 
     pub(crate) fn searchable(&self, path: &Path) -> bool {
-        if self.file_policy.denied(path) {
+        if self.file_policy.denied(path) && !self.in_skill(path) {
             return false;
         }
         let allow_sensitive = self.mode == Mode::Full
@@ -178,7 +209,8 @@ impl ToolContext {
             return true;
         }
         path.canonicalize().is_ok_and(|real| {
-            !self.file_policy.denied(&real) && (allow_sensitive || !sensitive(&real))
+            (!self.file_policy.denied(&real) || self.in_skill(&real))
+                && (allow_sensitive || !sensitive(&real))
         })
     }
 }

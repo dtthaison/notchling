@@ -12,6 +12,7 @@ use crate::run::{now_ms, Config, Session, Stop, MAX_STEPS};
 use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
 use crate::secrets::{Env, Masker};
+use crate::skills;
 use crate::store;
 use crate::tool_profile::ToolProfile;
 use crate::tools::Registry;
@@ -33,7 +34,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -74,6 +75,7 @@ pub struct Args {
     pub resume: Option<String>,
     pub continue_last: bool,
     pub no_instructions: bool,
+    pub no_shared_skills: bool,
     pub rules: rules::Lists,
 }
 
@@ -84,6 +86,7 @@ pub enum Command {
     Home,
     Sessions,
     Rules,
+    Skills,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -115,6 +118,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         resume: None,
         continue_last: false,
         no_instructions: false,
+        no_shared_skills: false,
         rules: rules::Lists::default(),
     };
     let mut it = args.iter().peekable();
@@ -133,6 +137,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         }
         Some("rules") => {
             a.command = Command::Rules;
+            it.next();
+        }
+        Some("skills") => {
+            a.command = Command::Skills;
             it.next();
         }
         _ => {}
@@ -221,6 +229,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--resume" => a.resume = Some(value("--resume")?),
             "--continue" | "-c" => a.continue_last = true,
             "--no-instructions" => a.no_instructions = true,
+            "--no-shared-skills" => a.no_shared_skills = true,
             "--home" => a.home = Some(PathBuf::from(value("--home")?)),
             "--price-input" => a.price.0 = Some(price("--price-input", value("--price-input")?)?),
             "--price-output" => {
@@ -231,7 +240,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 if a.folder.is_some()
                     || !matches!(
                         a.command,
-                        Command::Prompt | Command::Sessions | Command::Rules
+                        Command::Prompt | Command::Sessions | Command::Rules | Command::Skills
                     )
                 {
                     return Err(format!("unexpected argument: {folder}"));
@@ -271,13 +280,7 @@ pub fn run_with_paths(
             return BAD_REQUEST;
         }
     };
-    let home = deps
-        .env
-        .get("NOTCHLING_AGENT_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| parsed.home.clone())
-        .unwrap_or_else(|| deps.default_home.clone());
+    let home = resolve_home(&parsed, deps.env.as_ref(), &deps.default_home);
     match parsed.command {
         Command::Home => {
             let _ = writeln!(out, "{}", home.display());
@@ -286,8 +289,23 @@ pub fn run_with_paths(
         Command::Probe => run_probe(&parsed, deps, out, err),
         Command::Sessions => run_sessions(&parsed, &home, out),
         Command::Rules => rules::run_list(&parsed, &home, deps.env.as_ref(), out, err),
+        Command::Skills => run_skills(&parsed, &home, deps, out, location),
         Command::Prompt => run_prompt(&parsed, &home, deps, out, err, location),
     }
+}
+
+fn resolve_home(a: &Args, env: &dyn Env, default_home: &Path) -> PathBuf {
+    env.get("NOTCHLING_AGENT_HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| a.home.clone())
+        .unwrap_or_else(|| default_home.to_path_buf())
+}
+
+pub fn skills_home(args: &[String], env: &dyn Env, default_home: &Path) -> Option<PathBuf> {
+    let parsed = parse(args).ok()?;
+    matches!(parsed.command, Command::Prompt | Command::Skills)
+        .then(|| resolve_home(&parsed, env, default_home))
 }
 
 fn open(a: &Args, deps: &mut Deps) -> Result<OpenAi, String> {
@@ -372,6 +390,48 @@ fn run_sessions(a: &Args, home: &std::path::Path, out: &mut dyn Write) -> i32 {
             i.meta.model,
             store::shorten(&i.first_prompt, 60)
         );
+    }
+    OK
+}
+
+fn run_skills(
+    a: &Args,
+    home: &Path,
+    deps: &Deps,
+    out: &mut dyn Write,
+    location: Option<(&Path, &Path)>,
+) -> i32 {
+    let folder = match &a.folder {
+        Some(f) => f.clone(),
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    let profile = a.profile.unwrap_or(ToolProfile::Full);
+    let names = profile.names(&Registry::standard());
+    let found = skills::load(
+        &skills::Request {
+            refuse_shared: a.no_shared_skills,
+            home,
+            folder: &folder,
+            data: location.map(|(data, _)| data),
+        },
+        deps.env.as_ref(),
+        &names,
+    );
+    let small = profile == ToolProfile::Small;
+    if a.format == Format::Json {
+        let _ = writeln!(
+            out,
+            "{}",
+            serde_json::Value::Array(skills::rows(&found, small, None))
+        );
+        return OK;
+    }
+    let lines = skills::lines(&found, small, None);
+    if lines.is_empty() {
+        let _ = writeln!(out, "No skills for {}.", folder.display());
+    }
+    for line in lines {
+        let _ = writeln!(out, "{line}");
     }
     OK
 }
@@ -538,6 +598,16 @@ fn run_prompt(
     } else {
         instructions::load(&cwd, home)
     };
+    let skill_set = skills::load(
+        &skills::Request {
+            refuse_shared: a.no_shared_skills,
+            home,
+            folder: &cwd,
+            data: location.map(|(data, _)| data),
+        },
+        deps.env.as_ref(),
+        &profile.names(&Registry::standard()),
+    );
     let started = now_ms();
     let (id, writer) = match &resumed {
         Some((info, _)) => (
@@ -585,11 +655,18 @@ fn run_prompt(
             None
         }
     };
-    let registry = Registry::standard();
+    let registry = Registry::standard_with(skill_set.active.clone());
     let interactive = a.prompt.is_none();
     let config = Config {
         model: model.clone(),
-        system: instructions::system_prompt(SYSTEM_PROMPT, &found),
+        system: {
+            let system = instructions::system_prompt(SYSTEM_PROMPT, &found);
+            if tools == ToolsMode::Off {
+                system
+            } else {
+                skills::with_index(&system, &skill_set, profile == ToolProfile::Small, context)
+            }
+        },
         max_steps: a.max_turns,
         max_budget_tokens: a.budget,
         tools,
@@ -607,7 +684,8 @@ fn run_prompt(
     )
     .with_sandbox(sandbox)
     .with_id(&id)
-    .with_input(a.effort, profile, a.images, home, &deps.default_home);
+    .with_input(a.effort, profile, a.images, home, &deps.default_home)
+    .with_skills(&skill_set.active);
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }

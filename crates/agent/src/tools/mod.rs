@@ -8,6 +8,7 @@ pub mod grep;
 pub mod ledger;
 pub mod paths;
 pub mod read;
+pub mod skill;
 pub mod spill;
 pub mod todo;
 pub mod walk;
@@ -98,6 +99,7 @@ pub struct ToolContext {
     pub session: String,
     pub(crate) file_policy: Arc<FilePolicy>,
     pub(crate) spill_root: Option<PathBuf>,
+    pub(crate) skill_roots: Vec<PathBuf>,
     pub(crate) file_access: Option<FileAccess>,
     pub(crate) mode: Mode,
     pub(crate) shell_profile: Option<Arc<str>>,
@@ -117,6 +119,7 @@ impl ToolContext {
             session: String::new(),
             file_policy: Arc::default(),
             spill_root: None,
+            skill_roots: Vec::new(),
             file_access: None,
             mode: Mode::Ask,
             shell_profile: None,
@@ -125,6 +128,18 @@ impl ToolContext {
     }
 
     pub fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        if let Some(access) = self.file_access.as_ref().filter(|a| a.exempt) {
+            let now = self
+                .cwd
+                .join(path)
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            return if access.path == now {
+                Ok(now)
+            } else {
+                Err("The path changed after the permission check. Try again.".into())
+            };
+        }
         let resolved = self.file_policy.matches(&self.cwd, path)?;
         if let Some(access) = &self.file_access {
             return if access.path == resolved {
@@ -212,6 +227,10 @@ impl Registry {
     }
 
     pub fn standard() -> Registry {
+        Registry::standard_with(Vec::new())
+    }
+
+    pub fn standard_with(skills: Vec<crate::skills::Skill>) -> Registry {
         Registry::new()
             .with(Box::new(read::Read))
             .with(Box::new(write::Write))
@@ -222,6 +241,7 @@ impl Registry {
             .with(Box::new(webfetch::WebFetch::default()))
             .with(Box::new(todo::TodoWrite))
             .with(Box::new(ask::Ask))
+            .with(Box::new(skill::SkillTool::new(skills)))
     }
 
     pub fn with(mut self, tool: Box<dyn Tool>) -> Registry {

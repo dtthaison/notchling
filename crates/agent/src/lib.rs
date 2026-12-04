@@ -17,6 +17,7 @@ mod rules;
 pub mod run;
 pub mod secrets;
 mod shell_split;
+pub mod skills;
 pub mod store;
 pub mod tool_profile;
 pub mod tools;

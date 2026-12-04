@@ -270,7 +270,7 @@ impl<'a> Session<'a> {
         let tools = if self.tools_off || self.registry.is_empty() {
             Vec::new()
         } else {
-            self.input.profile.specs(self.registry)
+            self.input.profile.specs(self.registry, self.input.skills)
         };
         let mut messages = self.history.messages();
         if tools.is_empty() {
@@ -604,7 +604,7 @@ impl<'a> Session<'a> {
         let Some(tool) = self
             .registry
             .get(&call.name)
-            .filter(|_| self.input.profile.allows(&call.name))
+            .filter(|_| self.input.profile.allows(&call.name, self.input.skills))
         else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
@@ -626,6 +626,7 @@ impl<'a> Session<'a> {
         ctx.prompter = self.permissions.prompter();
         ctx.session = self.id.clone();
         ctx.images = self.input.images;
+        ctx.skill_roots = self.input.skill_roots.clone();
         ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
         let access = match ctx.prepare(tool.class(), &spec.name, &input) {
             Ok(access) => access,
