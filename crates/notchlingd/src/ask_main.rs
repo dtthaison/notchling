@@ -42,14 +42,19 @@ impl AskOps {
         let Some(hit) = pid.and_then(|pid| self.session_of(pid)) else {
             return Err(forbidden(NO_SESSION).with_reason("no_session"));
         };
-        let until = Instant::now() + waited(args);
+        let wait = waited(args);
+        let until = Instant::now() + wait;
         let here = self.waiters.enter(ANY);
+        let mut can_wait = !wait.is_zero();
         let rows = loop {
             let seen = here.mark();
             let rows = self.mine_rows(&self.session_key(&hit))?;
-            if !rows.is_empty() || self.waiters.is_closed() || !here.block(seen, until) {
+            if !rows.is_empty() || self.waiters.is_closed() || !can_wait {
                 break rows;
             }
+            #[cfg(test)]
+            self.waiters.before_mine_wait();
+            can_wait = here.block(seen, until) && Instant::now() < until;
         };
         drop(here);
         self.waiters.release(ANY);
