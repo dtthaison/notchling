@@ -1,4 +1,5 @@
 use super::client::{Handler, McpError, Wire};
+use super::mask;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -56,7 +57,9 @@ fn reader(from: impl Read + Send + 'static, tx: SyncSender<Incoming>) {
             if !message.is_object() {
                 continue;
             }
-            if message.get("method").is_some() {
+            let notification =
+                message.get("method").is_some() && message.get("id").is_none_or(Value::is_null);
+            if notification {
                 if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) =
                     tx.try_send(Incoming::Message(message))
                 {
@@ -152,7 +155,7 @@ impl StdioWire {
             return;
         }
         self.reported = true;
-        let tail = self.stderr_tail();
+        let tail = mask::text(&self.stderr_tail());
         let Some((notes, name)) = &self.log else {
             return;
         };
@@ -285,6 +288,8 @@ impl Wire for StdioWire {
         #[cfg(unix)]
         kill_group(self.child.id());
         if !exited {
+            #[cfg(windows)]
+            kill_tree(self.child.id());
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
@@ -298,11 +303,20 @@ impl Drop for StdioWire {
 }
 
 #[cfg(unix)]
-fn kill_group(pid: u32) {
+pub(super) fn kill_group(pid: u32) {
     let _ = Command::new("/bin/kill")
         .arg("-KILL")
         .arg("--")
         .arg(format!("-{pid}"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(windows)]
+fn kill_tree(pid: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
@@ -319,6 +333,9 @@ fn resolve_program(program: &str, env: &BTreeMap<String, String>) -> String {
     };
     let extensions = lookup("PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD");
     for dir in std::env::split_paths(lookup("PATH").unwrap_or("")) {
+        if program.contains('.') && dir.join(program).is_file() {
+            return dir.join(program).display().to_string();
+        }
         for ext in extensions.split(';').filter(|e| !e.is_empty()) {
             let candidate = dir.join(format!("{program}{ext}"));
             if candidate.is_file() {

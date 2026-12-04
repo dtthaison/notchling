@@ -151,9 +151,13 @@ impl Server {
             Wire::Stdio { args, env, .. } => mask::args(args) != *args || plain_secret(env),
             Wire::Http { url, headers } => mask::url(url) != *url || plain_secret(headers),
         };
+        let place = match self.wire {
+            Wire::Stdio { .. } => "an env value",
+            Wire::Http { .. } => "a header value",
+        };
         exposed.then(|| {
             format!(
-                "MCP server {} has what looks like a credential in its settings. Keep it in the Vault: use ${{vault:<entry>}} in an env value.",
+                "MCP server {} has what looks like a credential in its settings. Keep it in the Vault: use ${{vault:<entry>}} in {place}.",
                 self.name
             )
         })

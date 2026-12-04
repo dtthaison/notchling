@@ -338,7 +338,8 @@ impl Rules {
             .filter(|source| source.file.is_none())
             .flat_map(|source| source.permissions.allow.iter())
             .any(|rule| {
-                let rule = rule.to_ascii_lowercase();
+                let rule = rule.trim().to_ascii_lowercase();
+                let rule = rule.strip_suffix("(*)").unwrap_or(&rule).trim_end();
                 rule == whole || rule == wild
             })
     }

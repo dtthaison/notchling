@@ -8,6 +8,7 @@ use super::names::tool_name;
 use super::stdio::{Notes, StdioWire};
 use super::tool::McpTool;
 use crate::provider::ToolSpec;
+use crate::secrets::Masker;
 use crate::tools::{Tool, ToolContext, ToolOutput, ToolSource};
 use notchling_engine::providers::http_stream::HttpStream;
 use serde_json::Value;
@@ -41,6 +42,7 @@ pub struct Slot {
     pub hash: String,
     opts: Arc<Options>,
     notes: Notes,
+    hidden: Mutex<Vec<String>>,
     state: Mutex<State>,
 }
 
@@ -62,8 +64,18 @@ impl Slot {
             hash,
             opts,
             notes,
+            hidden: Mutex::new(Vec::new()),
             state: Mutex::new(state),
         })
+    }
+
+    fn hide(&self, text: String) -> String {
+        let hidden = lock(&self.hidden).clone();
+        if hidden.is_empty() {
+            return text;
+        }
+        let refs: Vec<&str> = hidden.iter().map(String::as_str).collect();
+        Masker::of(&refs).mask(&text)
     }
 
     fn connect(&self) -> Result<Client, String> {
@@ -87,21 +99,22 @@ impl Slot {
                         self.server.name
                     ));
                 }
-                let headers = launch::http_headers(
+                let resolved = launch::http_headers(
                     &self.server,
                     &self.opts.secret_program,
                     &self.opts.base_env,
                 )?;
+                lock(&self.hidden).extend(resolved.secrets);
                 Box::new(HttpWire::new(
                     Arc::clone(&self.opts.http),
                     url,
-                    headers,
+                    resolved.list,
                     launch::plain_url(url),
                 ))
             }
         };
         Client::connect(wire, self.opts.roots.clone(), limit, &self.opts.cancel)
-            .map_err(|e| format!("MCP server {} didn't start: {e}", self.server.name))
+            .map_err(|e| self.hide(format!("MCP server {} didn't start: {e}", self.server.name)))
     }
 
     fn ensure(&self, state: &mut State) -> Result<(), String> {
@@ -136,10 +149,10 @@ impl Slot {
             }
             Err(e) => {
                 state.client = None;
-                Err(format!(
+                Err(self.hide(format!(
                     "MCP server {} couldn't list its tools: {e}",
                     self.server.name
-                ))
+                )))
             }
         }
     }
@@ -209,10 +222,9 @@ impl Slot {
             state.client = None;
         }
         let fail = |message: String| {
-            ToolOutput::error(&format!(
-                "[from MCP server {}]\n{message}",
-                self.server.name
-            ))
+            ToolOutput::error(
+                &self.hide(format!("[from MCP server {}]\n{message}", self.server.name)),
+            )
         };
         if let Err(message) = self.ensure(&mut state) {
             return fail(message);
@@ -225,7 +237,11 @@ impl Slot {
             }
         }
         match result {
-            Ok(done) => convert::render(&self.server.name, &done, ctx.images),
+            Ok(done) => {
+                let mut out = convert::render(&self.server.name, &done, ctx.images);
+                out.content = self.hide(std::mem::take(&mut out.content));
+                out
+            }
             Err(error @ (McpError::Timeout | McpError::Closed(_) | McpError::Expired)) => {
                 state.client = None;
                 fail(format!("The call to {name} failed: {error}."))

@@ -196,5 +196,30 @@ fn main() {
             }
         };
         send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
+        if method == "tools/call" && flag("--flood") {
+            flood(&server);
+        }
+    }
+}
+
+fn flood(server: &Server) {
+    for _ in 0..3000 {
+        send(&json!({"jsonrpc": "2.0", "method": "notifications/message",
+            "params": {"level": "info", "data": "noise"}}));
+    }
+    send(&json!({"jsonrpc": "2.0", "id": 7777, "method": "ping"}));
+    while let Some(m) = read() {
+        if m.get("id").and_then(Value::as_u64) == Some(7777) {
+            if let Some(path) = &server.log {
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                {
+                    let _ = writeln!(file, "pong");
+                }
+            }
+            break;
+        }
     }
 }

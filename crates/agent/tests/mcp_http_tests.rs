@@ -393,3 +393,51 @@ fn a_list_changed_notice_that_arrives_during_a_listing_stays_pending() {
     client.list_tools(Duration::from_secs(5), &cancel).unwrap();
     assert!(client.take_stale());
 }
+
+#[test]
+fn a_server_that_trickles_its_headers_cannot_outlast_the_deadline() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut seen = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = socket.read(&mut chunk).unwrap_or(0);
+            if n == 0 {
+                return;
+            }
+            seen.extend_from_slice(&chunk[..n]);
+        }
+        let end = Instant::now() + Duration::from_secs(6);
+        for byte in
+            b"HTTP/1.1 200 OK\r\nX-Slow: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".iter()
+        {
+            if Instant::now() >= end || socket.write_all(&[*byte]).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    });
+    let wire = HttpWire::new(
+        Arc::new(TlsStream),
+        &format!("http://127.0.0.1:{port}/mcp"),
+        Vec::new(),
+        true,
+    );
+    let started = Instant::now();
+    let result = Client::connect(
+        Box::new(wire),
+        Vec::new(),
+        Duration::from_secs(1),
+        &Arc::new(AtomicBool::new(false)),
+    );
+    let waited = started.elapsed();
+    assert!(
+        matches!(result, Err(McpError::Timeout)),
+        "{:?}",
+        result.err()
+    );
+    assert!(waited < Duration::from_secs(3), "{waited:?}");
+    drop(server);
+}

@@ -282,6 +282,7 @@ fn project_servers(doc: &Value, folder: &Path) -> Option<Value> {
 
 pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
     let mut import = Import::default();
+    let mut global: Option<(Value, String)> = None;
     for path in paths(source, user_home, folder) {
         let label = path.display().to_string();
         match source {
@@ -301,7 +302,7 @@ pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
                         }
                         let only = json!({"mcpServers": doc.get("mcpServers").cloned()
                             .unwrap_or_else(|| json!({}))});
-                        from_json(&only, &label, &mut import);
+                        global = Some((only, label.clone()));
                     }
                     Err(_) => import
                         .warnings
@@ -309,6 +310,20 @@ pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
                 }
             }
             _ => json_file(&path, &label, &mut import),
+        }
+    }
+    if let Some((doc, label)) = global {
+        let mut later = Import::default();
+        from_json(&doc, &label, &mut later);
+        import.warnings.extend(later.warnings);
+        for item in later.found {
+            if !import
+                .found
+                .iter()
+                .any(|f| f.server.name == item.server.name)
+            {
+                import.found.push(item);
+            }
         }
     }
     let mut seen: Vec<String> = Vec::new();

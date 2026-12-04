@@ -196,12 +196,12 @@ fn import_from_claude_copies_commands_but_never_values() {
         .iter()
         .map(|s| s["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["gh", "web", "local"]);
+    assert_eq!(names, ["local", "gh", "web"]);
     assert!(report["warnings"][0]
         .as_str()
         .unwrap()
         .contains("legacy SSE"));
-    let gh = &report["servers"][0];
+    let gh = &report["servers"][1];
     assert_eq!(gh["status"], "added");
     assert_eq!(gh["secrets"][0]["entry"], "mcp-gh-gh-token");
     assert!(gh["secrets"][0]["request"]

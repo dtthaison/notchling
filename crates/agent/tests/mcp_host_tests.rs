@@ -336,3 +336,142 @@ fn registry_serves_mcp_tools_with_their_permission_class() {
     assert!(registry.get("mcp__fake__missing").is_none());
     assert!(registry.specs().iter().any(|s| s.name == "mcp__fake__echo"));
 }
+
+fn script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+const RUN_AFTER_DASHES: &str = "shift\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\n";
+
+#[test]
+fn a_vault_launch_unsets_every_variable_the_vault_exported_and_keeps_the_configs_own() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let program = script(
+        tools.path(),
+        "fake-secret",
+        &format!(
+            "{RUN_AFTER_DASHES}export GHX_TOKEN=tok GHX_USERNAME=user GHX_PASSWORD=pw GHX_URL=https://x.test CUSTOM_VAULT_NAME=custom\nexec \"$@\""
+        ),
+    );
+    let mut s = server("fake", &[]);
+    if let notchling_agent::mcp::config::Wire::Stdio { env, .. } = &mut s.wire {
+        env.insert("USE_TOKEN".into(), "${vault:ghx}".into());
+        env.insert("PLAIN_SETTING".into(), "kept".into());
+    }
+    let mut opts = options(home.path(), cwd.path());
+    opts.secret_program = program;
+    let host = Host::open(vec![s], opts);
+    assert!(host.take_notes().is_empty());
+    let read = |name: &str| {
+        call(
+            &host,
+            "mcp__fake__env",
+            json!({"text": name}),
+            cwd.path(),
+            false,
+        )
+        .content
+    };
+    assert!(read("USE_TOKEN").ends_with("tok"));
+    assert!(read("PLAIN_SETTING").ends_with("kept"));
+    for name in [
+        "GHX_TOKEN",
+        "GHX_USERNAME",
+        "GHX_PASSWORD",
+        "GHX_URL",
+        "CUSTOM_VAULT_NAME",
+    ] {
+        assert!(read(name).ends_with("unset"), "{name} was passed on");
+    }
+    host.shutdown();
+}
+
+#[test]
+fn a_server_request_after_a_flood_of_notifications_is_still_answered() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let log = cwd.path().join("log.txt");
+    let host = Host::open(
+        vec![server("fake", &["--flood", "--log", log.to_str().unwrap()])],
+        options(home.path(), cwd.path()),
+    );
+    let out = call(
+        &host,
+        "mcp__fake__echo",
+        json!({"text": "x"}),
+        cwd.path(),
+        false,
+    );
+    assert!(!out.is_error, "{}", out.content);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut answered = false;
+    while std::time::Instant::now() < end {
+        host.specs();
+        if std::fs::read_to_string(&log).is_ok_and(|text| text.contains("pong")) {
+            answered = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(answered, "the ping was dropped");
+    host.shutdown();
+}
+
+#[test]
+fn the_stderr_tail_in_the_notes_hides_credentials_by_pattern() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let args = vec![
+        "-c".to_string(),
+        "echo 'login with --api-key hunter2 token=abc123 https://user:pw@h.test/x?access_token=zzz Authorization: Bearer ghp_0123456789abcdefghijklmnop' >&2; exit 1".to_string(),
+    ];
+    let host = Host::open(
+        vec![Server::stdio("crash", "/bin/sh", &args)],
+        options(home.path(), cwd.path()),
+    );
+    let notes = host.take_notes().join("\n");
+    assert!(notes.contains("stopped"), "{notes}");
+    for leaked in ["hunter2", "abc123", "user:pw", "zzz", "ghp_0123"] {
+        assert!(!notes.contains(leaked), "{leaked} leaked: {notes}");
+    }
+}
+
+#[test]
+fn a_header_value_from_the_vault_is_masked_in_an_http_error_body() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let program = script(
+        tools.path(),
+        "fake-secret",
+        &format!(
+            "{RUN_AFTER_DASHES}export {}=tok-from-vault-123\nexec \"$@\"",
+            "WEB_TOKEN"
+        ),
+    );
+    let mut s = Server::http("web", "https://m.test/x");
+    if let notchling_agent::mcp::config::Wire::Http { headers, .. } = &mut s.wire {
+        headers.insert("X-Custom".into(), "pre ${vault:web} post".into());
+    }
+    let stream = Arc::new(ScriptedStream::new());
+    stream.push(Ok(
+        notchling_engine::providers::http_stream::ScriptedAnswer::new(
+            401,
+            "no access for pre tok-from-vault-123 post or tok-from-vault-123",
+        ),
+    ));
+    let mut opts = options(home.path(), cwd.path());
+    opts.secret_program = program;
+    opts.http = stream;
+    opts.base_env = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+    let host = Host::open(vec![s], opts);
+    let notes = host.take_notes().join("\n");
+    assert!(notes.contains("401"), "{notes}");
+    assert!(!notes.contains("tok-from-vault-123"), "{notes}");
+}

@@ -108,7 +108,7 @@ impl HttpWire {
         };
         let response = self
             .stream
-            .open(&request, Arc::clone(cancel))
+            .open_by(&request, Arc::clone(cancel), limit)
             .map_err(|e| {
                 if cancel.load(Ordering::SeqCst) {
                     McpError::Cancelled

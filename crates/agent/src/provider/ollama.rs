@@ -17,6 +17,7 @@ fn fetch(
     endpoint: &Endpoint,
     http: &dyn HttpStream,
     cancel: &Arc<AtomicBool>,
+    end: Instant,
     path: &str,
     body: Option<Vec<u8>>,
 ) -> Option<Value> {
@@ -27,18 +28,21 @@ fn fetch(
     if body.is_some() {
         headers.push(("Content-Type".into(), "application/json".into()));
     }
-    let end = Instant::now() + DEADLINE;
+    let left = end.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return None;
+    }
     let request = StreamRequest {
         method: if body.is_some() { "POST" } else { "GET" },
         url,
         headers,
         body,
-        connect_timeout: Duration::from_secs(2),
-        idle_timeout: Duration::from_secs(2),
+        connect_timeout: left.min(Duration::from_secs(2)),
+        idle_timeout: left.min(Duration::from_secs(2)),
         allow_plain: !endpoint.is_https(),
         trust: Trust::System,
     };
-    let response = http.open(&request, cancel.clone()).ok()?;
+    let response = http.open_by(&request, cancel.clone(), end).ok()?;
     if !(200..300).contains(&response.status) {
         return None;
     }
@@ -53,7 +57,16 @@ pub(super) fn context(
     http: &dyn HttpStream,
     cancel: &Arc<AtomicBool>,
 ) -> Option<OllamaContext> {
-    let version = fetch(endpoint, http, cancel, "/api/version", None)?;
+    context_by(endpoint, http, cancel, Instant::now() + DEADLINE)
+}
+
+fn context_by(
+    endpoint: &Endpoint,
+    http: &dyn HttpStream,
+    cancel: &Arc<AtomicBool>,
+    end: Instant,
+) -> Option<OllamaContext> {
+    let version = fetch(endpoint, http, cancel, end, "/api/version", None)?;
     if version.get("version")?.as_str()?.trim().is_empty() {
         return None;
     }
@@ -114,16 +127,17 @@ pub(super) fn served(
     model: &str,
     cancel: &Arc<AtomicBool>,
 ) -> Option<Served> {
+    let end = Instant::now() + DEADLINE;
     let early = if endpoint.is_local() {
         None
     } else {
-        Some(context(endpoint, http, cancel)?)
+        Some(context_by(endpoint, http, cancel, end)?)
     };
-    let loaded = fetch(endpoint, http, cancel, "/api/ps", None)
+    let loaded = fetch(endpoint, http, cancel, end, "/api/ps", None)
         .and_then(|ps| loaded_context(&ps, model))
         .map(|n| (n, "/api/ps"));
     let body = serde_json::json!({"model": model}).to_string().into_bytes();
-    let show = fetch(endpoint, http, cancel, "/api/show", Some(body));
+    let show = fetch(endpoint, http, cancel, end, "/api/show", Some(body));
     let configured = show
         .as_ref()
         .and_then(parameter_num_ctx)
@@ -135,7 +149,7 @@ pub(super) fn served(
     let runtime = match loaded.or(configured) {
         Some(runtime) => runtime,
         None if show.is_some() => {
-            let reported = early.or_else(|| context(endpoint, http, cancel));
+            let reported = early.or_else(|| context_by(endpoint, http, cancel, end));
             let tokens = match reported {
                 Some(OllamaContext::Reported(n)) => n,
                 _ => DEFAULT_CONTEXT,
@@ -149,4 +163,52 @@ pub(super) fn served(
         _ => runtime,
     };
     Some(Served { tokens, source })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notchling_engine::providers::http_stream::StreamResponse;
+    use std::sync::Mutex;
+
+    struct Spy(Mutex<Vec<Instant>>);
+
+    impl HttpStream for Spy {
+        fn open(
+            &self,
+            _request: &StreamRequest,
+            _cancel: Arc<AtomicBool>,
+        ) -> Result<StreamResponse, String> {
+            Err("no deadline was passed".into())
+        }
+
+        fn open_by(
+            &self,
+            _request: &StreamRequest,
+            _cancel: Arc<AtomicBool>,
+            deadline: Instant,
+        ) -> Result<StreamResponse, String> {
+            self.0.lock().unwrap().push(deadline);
+            Err("down".into())
+        }
+    }
+
+    #[test]
+    fn every_lookup_shares_one_overall_deadline() {
+        let endpoint = Endpoint {
+            name: "o".into(),
+            base: "http://127.0.0.1:11434/v1".into(),
+            key: None,
+            key_host: None,
+            allow_http: true,
+        };
+        let spy = Spy(Mutex::new(Vec::new()));
+        let before = Instant::now();
+        let cancel = Arc::new(AtomicBool::new(false));
+        assert!(served(&endpoint, &spy, "m", &cancel).is_none());
+        let seen = spy.0.lock().unwrap().clone();
+        assert!(seen.len() >= 2, "{seen:?}");
+        assert!(seen.iter().all(|d| *d == seen[0]));
+        assert!(seen[0] <= before + DEADLINE + Duration::from_secs(1));
+    }
 }

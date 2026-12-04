@@ -313,12 +313,9 @@ fn secrets_run_through_the_notchling_secret_command_and_plain_servers_do_not() {
     let script = &launch.args[5];
     assert!(script.contains("GH_TOKEN=\"${"), "{script}");
     assert!(script.ends_with("exec \"$@\""));
-    let variable = vault_refs::variable("gh-token", Field::Token);
-    assert!(
-        script.contains(&format!("unset {variable}; exec")),
-        "{script}"
-    );
-    assert!(!script.contains("MODE"));
+    assert!(script.contains("/usr/bin/env"), "{script}");
+    assert!(script.contains(" MODE "), "{script}");
+    assert!(script.contains(" GH_TOKEN "), "{script}");
     assert_eq!(launch.args[6..], ["mcp", "npx", "-y", "srv"]);
     assert_eq!(launch.env.get("MODE").map(String::as_str), Some("fast"));
     assert_eq!(launch.env.get("PATH").map(String::as_str), Some("/bin"));
@@ -356,9 +353,14 @@ fn http_headers_with_vault_references_are_read_through_notchling_secret() {
     let base: BTreeMap<String, String> = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
     let program = fake_secret(dir.path(), "w", "tok123");
     let headers = launch::http_headers(&s, &program, &base).unwrap();
-    assert!(headers.contains(&("Authorization".into(), "Bearer tok123".into())));
-    assert!(headers.contains(&("X-Plain".into(), "1".into())));
-    let error = launch::http_headers(&s, Path::new("/nonexistent/notchling"), &base).unwrap_err();
+    assert!(headers
+        .list
+        .contains(&("Authorization".into(), "Bearer tok123".into())));
+    assert!(headers.list.contains(&("X-Plain".into(), "1".into())));
+    assert_eq!(headers.secrets, ["tok123"]);
+    let error = launch::http_headers(&s, Path::new("/nonexistent/notchling"), &base)
+        .err()
+        .unwrap();
     assert!(error.contains("Authorization"), "{error}");
     assert!(!error.contains("tok123"));
     assert!(launch::loopback("http://127.0.0.1:8/x"));
@@ -471,4 +473,180 @@ fn schemas_keep_known_keys_and_always_describe_an_object() {
         schema::parameters(&json!({"type": "string"})),
         json!({"type": "object", "properties": {}})
     );
+}
+
+fn strings(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn headers_flags_and_bare_names_with_credentials_are_masked() {
+    use super::mask;
+    let shown = mask::args(&strings(&[
+        "--header",
+        "Authorization: Bearer abc123",
+        "-H",
+        "X-Api-Key: k1",
+        "-H",
+        "Accept: text/plain",
+        "--header=Cookie: sid=zz",
+        "GH_TOKEN=ghx",
+        "MODE=fast",
+        "-t",
+        "tk",
+        "-k=kk",
+        "--session-id",
+        "s1",
+    ]));
+    assert_eq!(
+        shown,
+        strings(&[
+            "--header",
+            "Authorization: ***",
+            "-H",
+            "X-Api-Key: ***",
+            "-H",
+            "Accept: text/plain",
+            "--header=Cookie: ***",
+            "GH_TOKEN=***",
+            "MODE=fast",
+            "-t",
+            "***",
+            "-k=***",
+            "--session-id",
+            "***",
+        ])
+    );
+}
+
+#[test]
+fn token_prefixes_and_opaque_url_segments_are_masked_anywhere() {
+    use super::mask;
+    for secret in [
+        "ghp_0123456789abcdefghijkl",
+        "github_pat_11ABCDEFG0123456789_xyz",
+        "gho_0123456789abcdefghijkl",
+        "sk-proj-0123456789abcdefgh",
+        "xoxb-1234567890-abcdefghij",
+        "AKIAIOSFODNN7EXAMPLE",
+    ] {
+        let shown = mask::args(&[format!("--url=h?x={secret}"), format!("a:{secret}")]);
+        assert!(shown.iter().all(|s| !s.contains(secret)), "{shown:?}");
+    }
+    let hook =
+        mask::url("https://hooks.test/services/T0123456789/B0123456789/abcDEF123456789xyz0123");
+    assert_eq!(
+        hook,
+        "https://hooks.test/services/T0123456789/B0123456789/***"
+    );
+    assert_eq!(
+        mask::url("https://h.test/api/v1/tools"),
+        "https://h.test/api/v1/tools"
+    );
+    let note = mask::text(
+        "boom\nrun --password hunter2 now\nAuthorization: Bearer abc.def\nAPI_KEY=zzz ok",
+    );
+    for leaked in ["hunter2", "abc.def", "zzz"] {
+        assert!(!note.contains(leaked), "{note}");
+    }
+    assert!(note.contains("boom") && note.contains("now"), "{note}");
+}
+
+#[test]
+fn authorization_and_cookie_headers_in_plain_text_are_flagged_and_masked() {
+    let mut s = Server::http("w", "https://m.test/x");
+    if let Wire::Http { headers, .. } = &mut s.wire {
+        headers.insert("Authorization".into(), "Bearer plain".into());
+    }
+    let warning = s.credential_warning().unwrap();
+    assert!(warning.contains("header value"), "{warning}");
+    assert!(!s.masked_json().to_string().contains("plain"));
+    let mut c = Server::http("c", "https://m.test/x");
+    if let Wire::Http { headers, .. } = &mut c.wire {
+        headers.insert("Cookie".into(), "sid=1".into());
+    }
+    assert!(c.credential_warning().is_some());
+    let mut v = Server::http("v", "https://m.test/x");
+    if let Wire::Http { headers, .. } = &mut v.wire {
+        headers.insert("Authorization".into(), "Bearer ${vault:w}".into());
+    }
+    assert!(v.credential_warning().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_vault_read_that_times_out_stops_the_whole_process_group() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("slow-secret");
+    let pids = dir.path().join("child.pid");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nsleep 30 &\necho $! > {}\nwait\n",
+            pids.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut s = Server::http("w", "https://m.test/x");
+    s.start_secs = 1;
+    if let Wire::Http { headers, .. } = &mut s.wire {
+        headers.insert("X".into(), "${vault:w}".into());
+    }
+    let base: BTreeMap<String, String> = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+    let error = launch::http_headers(&s, &program, &base).err().unwrap();
+    assert!(error.contains("took too long"), "{error}");
+    let pid = std::fs::read_to_string(&pids).unwrap().trim().to_string();
+    let alive = || {
+        std::process::Command::new("/bin/kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while alive() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!alive(), "the helper outlived the timeout");
+}
+
+#[test]
+fn a_flag_rule_for_a_server_is_trimmed_and_accepts_the_star_form() {
+    let home = tempfile::tempdir().unwrap();
+    let padded = rules(home.path(), &[" mcp__a ", "mcp__b__*"], &[]);
+    assert!(padded.flag_allows_server("a"));
+    assert!(padded.flag_allows_server("B"));
+    assert!(!padded.flag_allows_server("c"));
+}
+
+#[test]
+fn an_import_keeps_the_project_server_over_a_global_one_of_the_same_name() {
+    use super::import::{read, Source};
+    let user = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        user.path().join(".claude.json"),
+        json!({"mcpServers": {"dup": {"command": "global-cmd"}, "only": {"command": "g"}}})
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.path().join(".mcp.json"),
+        json!({"mcpServers": {"dup": {"command": "project-cmd"}}}).to_string(),
+    )
+    .unwrap();
+    let found = read(Source::Claude, user.path(), Some(folder.path()));
+    let get = |name: &str| {
+        found
+            .found
+            .iter()
+            .filter(|f| f.server.name == name)
+            .map(|f| f.server.summary())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(get("dup"), ["project-cmd"]);
+    assert_eq!(get("only"), ["g"]);
 }
