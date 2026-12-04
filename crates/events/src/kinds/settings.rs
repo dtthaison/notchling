@@ -49,6 +49,7 @@ log_choice! {
         KeepFinishedSessions = "keepFinishedSessions",
         Appearance = "appearance",
         CheckForUpdates = "checkForUpdates",
+        SkillsAutoUpdate = "skillsAutoUpdate",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",

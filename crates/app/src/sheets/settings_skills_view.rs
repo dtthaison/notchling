@@ -1,13 +1,18 @@
-use gpui::{div, prelude::*, px, App, Div};
+use gpui::{div, prelude::*, px, App, Div, SharedString};
 use notchling_kit::part::ButtonKind;
-use notchling_kit::ui::{card, hsla, label, status_pill, KitPart, KitStyled};
+use notchling_kit::ui::{card, hsla, label, scrollable, status_pill, KitPart, KitStyled};
 use notchling_kit::{Appearance, Ink, Status, TypeRole};
 use notchling_locale as t;
+use std::rc::Rc;
 
 use super::client_view::{action, row_shell, Click};
 use super::models_rows::{ChoiceLine, ModelsShown, RoleLine, Source};
 use super::settings_hooks_view::tag;
-use super::skills_rows::{beside_button, SkillLine, SkillState, SkillsShown, ToolSkills};
+use super::skills_rows::{
+    beside_button, SkillLine, SkillState, SkillTool, SkillsShown, ToolSkills,
+};
+
+pub type SkillAction = Rc<dyn Fn(SkillTool, SkillLine, &mut App)>;
 
 #[derive(Clone)]
 pub struct SkillsHandlers {
@@ -15,6 +20,8 @@ pub struct SkillsHandlers {
     pub refresh_models: Click,
     pub open_override: Click,
     pub reload: Click,
+    pub preview: SkillAction,
+    pub update: SkillAction,
 }
 
 pub struct SkillsPageState<'a> {
@@ -24,6 +31,7 @@ pub struct SkillsPageState<'a> {
     pub result: Option<&'a (String, bool)>,
     pub refreshing: bool,
     pub refresh_result: Option<&'a (String, bool)>,
+    pub preview: Option<&'a (String, String)>,
 }
 
 fn section(title: &str, a: Appearance) -> Div {
@@ -74,13 +82,66 @@ fn state_tag(state: SkillState, a: Appearance) -> Div {
     }
 }
 
-fn skill_row(line: &SkillLine, a: Appearance) -> Div {
-    row_shell(a, false)
+fn skill_row(
+    line: &SkillLine,
+    tool: SkillTool,
+    page: &SkillsPageState,
+    h: &SkillsHandlers,
+    a: Appearance,
+) -> Div {
+    let row = row_shell(a, false)
         .child(label(&line.name, TypeRole::Mono, Ink::Text, a).flex_1())
-        .child(state_tag(line.state, a))
+        .child(state_tag(line.state, a));
+    if line.state != SkillState::OutOfDate {
+        return row;
+    }
+    let id = line.id(tool);
+    let preview = page.preview.filter(|(open, _)| *open == id);
+    let make = |handler: &SkillAction| -> Click {
+        let (handler, line) = (handler.clone(), line.clone());
+        Rc::new(move |_, _, cx| handler(tool, line.clone(), cx))
+    };
+    let row = row
+        .child(action(
+            SharedString::from(format!("{id}-preview")),
+            if preview.is_some() {
+                t::settings::skill_hide_changes()
+            } else {
+                t::settings::skill_show_changes()
+            },
+            ButtonKind::Ghost,
+            true,
+            &make(&h.preview),
+            a,
+        ))
+        .child(action(
+            SharedString::from(format!("{id}-update")),
+            t::settings::skill_update(),
+            ButtonKind::Secondary,
+            page.skills.can_reinstall() && !page.busy && line.after.is_some(),
+            &make(&h.update),
+            a,
+        ));
+    div().child(row).children(preview.map(|(_, text)| {
+        scrollable(
+            div()
+                .id(SharedString::from(format!("{id}-diff")))
+                .max_h(px(220.0))
+                .overflow_y_scroll()
+                .px(px(14.0))
+                .py(px(8.0))
+                .child(label(text, TypeRole::Mono, Ink::Text, a)),
+        )
+    }))
 }
 
-fn tool_rows(group: &ToolSkills, first: bool, a: Appearance) -> Div {
+fn tool_rows(
+    group: &ToolSkills,
+    first: bool,
+    page: &SkillsPageState,
+    h: &SkillsHandlers,
+    a: Appearance,
+) -> Div {
     let header = div()
         .px(px(14.0))
         .py(px(8.0))
@@ -93,15 +154,22 @@ fn tool_rows(group: &ToolSkills, first: bool, a: Appearance) -> Div {
             .border_t(px(1.0))
             .border_color(hsla(Ink::Hairline.color(a)))
     };
-    div()
-        .flex()
-        .flex_col()
-        .child(header)
-        .children(group.lines.iter().map(|l| skill_row(l, a)))
+    div().flex().flex_col().child(header).children(
+        group
+            .lines
+            .iter()
+            .map(|l| skill_row(l, group.tool, page, h, a)),
+    )
 }
 
-fn skills_section(page: &SkillsPageState, h: &SkillsHandlers, a: Appearance, cx: &App) -> Div {
-    let mut out = section(t::settings::skills_title(), a);
+fn skills_section(
+    page: &SkillsPageState,
+    h: &SkillsHandlers,
+    preference: Div,
+    a: Appearance,
+    cx: &App,
+) -> Div {
+    let mut out = section(t::settings::skills_title(), a).child(preference);
     if let Some(status) = page.skills.status() {
         out = out.child(status_line(&status, a));
     }
@@ -111,7 +179,7 @@ fn skills_section(page: &SkillsPageState, h: &SkillsHandlers, a: Appearance, cx:
                 tools
                     .iter()
                     .enumerate()
-                    .map(|(i, g)| tool_rows(g, i == 0, a)),
+                    .map(|(i, g)| tool_rows(g, i == 0, page, h, a)),
             ),
         );
     }
@@ -291,6 +359,7 @@ fn override_section(page: &SkillsPageState, h: &SkillsHandlers, a: Appearance, c
 pub fn skills_page(
     page: &SkillsPageState,
     handlers: &SkillsHandlers,
+    preference: Div,
     a: Appearance,
     cx: &App,
 ) -> Div {
@@ -299,7 +368,7 @@ pub fn skills_page(
         .flex_col()
         .gap(px(14.0))
         .child(how_section(a, cx))
-        .child(skills_section(page, handlers, a, cx))
+        .child(skills_section(page, handlers, preference, a, cx))
         .child(models_section(page, handlers, a, cx))
         .child(override_section(page, handlers, a, cx))
         .part("Skills and Models Page", a, cx)

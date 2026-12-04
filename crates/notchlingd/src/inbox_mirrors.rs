@@ -1,7 +1,7 @@
 use notchling_engine::cluster::{qualify, NodeId, Qualified};
 use notchling_engine::inbox::{
     clean_label, clean_note, clean_place, peer_alert_actions, ActionId, Change, Item, Kind, Place,
-    State, DETAIL_MAX, DONE_KEEP_MS, NOTE_MAX, TITLE_MAX,
+    State, DONE_KEEP_MS, NOTE_MAX, TITLE_MAX,
 };
 use notchling_local_api::ApiError;
 use serde_json::Value;
@@ -154,7 +154,8 @@ fn sanitize(owner: &NodeId, mut item: Item, machine_name: Option<String>) -> Ite
         item.kind == Kind::Consent && notchling_engine::cluster::policy::cluster_may_set(name)
     });
     item.title = cut(item.title, TITLE_MAX);
-    item.detail = cut(item.detail, DETAIL_MAX);
+    let detail_limit = item.detail_limit();
+    item.detail = cut(item.detail, detail_limit);
     item.actions.truncate(ACTIONS_MAX);
     for action in &mut item.actions {
         action.label = cut(std::mem::take(&mut action.label), LABEL_MAX);

@@ -3,6 +3,7 @@ use super::edit::{self, key, Seg};
 use super::jsonc::{self, Kind, Node};
 use super::render::Json;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 pub const PROMPT_TIMEOUT: u64 = 300;
 pub const PAGE_PRE_TIMEOUT: u64 = 60;
@@ -139,6 +140,7 @@ pub struct HookPlan {
     pub text: String,
     pub changed: bool,
     pub changes: Vec<String>,
+    pub updated: Vec<String>,
     pub notes: Vec<String>,
     pub found: Vec<Found>,
 }
@@ -163,6 +165,15 @@ struct Entry {
     index: usize,
     kind: Option<String>,
     timeout: Option<u64>,
+    canonical_shape: bool,
+}
+
+impl Entry {
+    fn matches(&self, slot: &Slot) -> bool {
+        self.found.managed
+            && self.found.event == slot.event
+            && self.found.matcher.as_deref() == Some(slot.matcher)
+    }
 }
 
 fn survey(root: &Node, text: &str) -> Vec<Entry> {
@@ -201,6 +212,8 @@ fn survey(root: &Node, text: &str) -> Vec<Entry> {
                     raw: command.to_string(),
                     group,
                     index,
+                    canonical_shape: node.members().is_some_and(|m| m.len() == 2)
+                        && entry.members().is_some_and(|m| m.len() == 3),
                     kind: entry.get("type").and_then(Node::as_str).map(str::to_string),
                     timeout: entry
                         .get("timeout")
@@ -265,29 +278,90 @@ fn group_json(slot: &Slot, command: &str) -> Json {
     ])
 }
 
+pub type HookMarks = BTreeMap<String, String>;
+
+fn marks_for(entry: &Entry, slot: &Slot) -> Option<String> {
+    if !entry.canonical_shape || entry.kind.as_deref() != Some("command") || !entry.matches(slot) {
+        return None;
+    }
+    Some(super::file::text_hash(
+        &json!([entry.raw, entry.timeout?]).to_string(),
+    ))
+}
+
+pub fn record_hook_marks(text: &str, wanted: &Wanted, marks: &mut HookMarks, seed: bool) {
+    let Ok((text, root)) = open(text) else {
+        return;
+    };
+    let entries = survey(&root, &text);
+    for slot in &SLOTS {
+        let key = describe(slot);
+        if seed && marks.contains_key(&key) {
+            continue;
+        }
+        match wanted.want(slot.category) {
+            Want::Install => {
+                let command = wanted.command_for(slot);
+                let mut matching = entries.iter().filter(|entry| entry.matches(slot));
+                let hash = matching
+                    .next()
+                    .filter(|entry| {
+                        matching.next().is_none()
+                            && entry.raw == command
+                            && entry.timeout == Some(slot.timeout)
+                    })
+                    .and_then(|entry| marks_for(entry, slot));
+                if let Some(hash) = hash {
+                    marks.insert(key, hash);
+                } else if !seed {
+                    marks.remove(&key);
+                }
+            }
+            Want::Remove if !seed => {
+                marks.remove(&key);
+            }
+            _ => {}
+        }
+    }
+}
+
 pub fn plan_hooks(text: &str, wanted: &Wanted) -> Result<HookPlan, Refused> {
+    plan_hooks_using(text, wanted, None)
+}
+
+pub(crate) fn plan_hooks_using(
+    text: &str,
+    wanted: &Wanted,
+    automatic: Option<&HookMarks>,
+) -> Result<HookPlan, Refused> {
     let (work, root) = open(text)?;
     let entries = survey(&root, &work);
     let found: Vec<Found> = entries.iter().map(|e| e.found.clone()).collect();
     let mut changes = Vec::new();
+    let mut updated = Vec::new();
     let mut notes = Vec::new();
     let mut removals: Vec<&Entry> = Vec::new();
     let mut appends: Vec<&Slot> = Vec::new();
+    let blocked = automatic.is_some() && entries.iter().any(|e| e.found.origin == Origin::Swift);
 
     for slot in &SLOTS {
         let want = wanted.want(slot.category);
         let command = wanted.command_for(slot);
-        if want == Want::Leave {
+        if blocked || want == Want::Leave {
             continue;
         }
-        let ours: Vec<&Entry> = entries
-            .iter()
-            .filter(|e| {
-                e.found.managed
-                    && e.found.event == slot.event
-                    && e.found.matcher.as_deref() == Some(slot.matcher)
-            })
-            .collect();
+        let ours: Vec<&Entry> = entries.iter().filter(|e| e.matches(slot)).collect();
+        let place = describe(slot);
+        if let Some(marks) = automatic {
+            if want != Want::Install
+                || ours.len() != 1
+                || marks
+                    .get(&place)
+                    .is_none_or(|hash| marks_for(ours[0], slot).as_ref() != Some(hash))
+            {
+                continue;
+            }
+        }
         let keep = (want == Want::Install)
             .then(|| {
                 ours.iter().position(|e| {
@@ -297,7 +371,6 @@ pub fn plan_hooks(text: &str, wanted: &Wanted) -> Result<HookPlan, Refused> {
                 })
             })
             .flatten();
-        let place = describe(slot);
         for (i, entry) in ours.iter().enumerate() {
             if Some(i) == keep {
                 continue;
@@ -318,6 +391,9 @@ pub fn plan_hooks(text: &str, wanted: &Wanted) -> Result<HookPlan, Refused> {
                 Some(_) => notes.push(format!("{place}: already installed")),
                 None => {
                     appends.push(slot);
+                    if automatic.is_some() {
+                        updated.push(place.clone());
+                    }
                     if ours.is_empty() {
                         changes.push(format!(
                             "add {place}: {} (timeout {} s)",
@@ -349,6 +425,7 @@ pub fn plan_hooks(text: &str, wanted: &Wanted) -> Result<HookPlan, Refused> {
             text: text.to_string(),
             changed: false,
             changes,
+            updated,
             notes,
             found,
         });
@@ -384,6 +461,7 @@ pub fn plan_hooks(text: &str, wanted: &Wanted) -> Result<HookPlan, Refused> {
         text: out,
         changed: true,
         changes,
+        updated,
         notes,
         found,
     })

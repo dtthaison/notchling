@@ -67,7 +67,7 @@ pub(super) fn note_stack(text: &str, ink: Ink, note: Option<&str>, a: Appearance
 }
 
 pub(crate) fn action(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     title: &str,
     kind: ButtonKind,
     enabled: bool,

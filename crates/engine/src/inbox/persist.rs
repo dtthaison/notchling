@@ -1,5 +1,5 @@
 use super::book::cut;
-use super::{Book, Change, Item, State, DETAIL_MAX, TITLE_MAX};
+use super::{Book, Change, Item, State, TITLE_MAX};
 use crate::cluster::persist::{self as cluster_persist, CLUSTER_DB};
 use crate::store;
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -61,7 +61,8 @@ pub fn read_from(from: &Store) -> Result<Vec<Item>, String> {
             outcome.state = super::OutcomeState::Withdrawn;
         }
         item.title = cut(item.title, TITLE_MAX);
-        item.detail = cut(item.detail, DETAIL_MAX);
+        let detail_limit = item.detail_limit();
+        item.detail = cut(item.detail, detail_limit);
         items.push(item);
     }
     Ok(items)

@@ -679,7 +679,7 @@ settings-tool-antigravity = { -brand-antigravity }
 settings-how-title = How It Works
 
 # First line under How It Works: skills follow the app's version.
-settings-how-skills = Skills are text that ships with { -brand-notchling }, so they update when the app does.
+settings-how-skills = New builds can update the skills { -brand-notchling } installed when Install is on and you haven’t edited them.
 
 # Second line under How It Works: the commands a skill calls do not change between versions.
 settings-how-commands = The commands a skill runs, such as notchling delegate, stay the same from one version to the next.
@@ -959,3 +959,21 @@ settings-attention-denied = Notifications are off for Notchling
 
 # Button on the denied row that opens the macOS Notifications settings.
 settings-attention-open-settings = Open System Settings
+
+
+# Switch on the Skills & Models page for updating already-installed skills and hook entries.
+settings-skills-auto-update = Keep { -brand-notchling }'s skills up to date
+
+# One Inbox notice after a startup update rewrites installed skills or hooks.
+settings-skills-auto-update-notice = { -brand-notchling } Skills and Hooks Updated
+settings-skills-auto-update-notice-part = { $tool } · { $name }
+settings-skills-auto-update-notice-hook = { -brand-claude-code } · { $slot }
+
+# Actions on an out-of-date skill.
+settings-skill-show-changes = Show Changes
+settings-skill-hide-changes = Hide Changes
+settings-skill-update = Update
+settings-skill-updated = Skill updated.
+settings-skill-loading-changes = Checking for changes…
+settings-skill-changed-since-plan = This skill changed since it was checked. Review it again before updating.
+settings-skill-preview-unavailable = Couldn’t show the changes to this skill.

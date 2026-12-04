@@ -1681,107 +1681,169 @@ pub mod words {
             SIDECAR_TURN_ON.get()
         }
 
-        pub fn skill_error(skill: &str, why: &str) -> String {
-            crate::format(Text(63484, 289), &[Arg::Str(skill), Arg::Str(why)])
+        pub const SKILL_CHANGED_SINCE_PLAN: Text = Text(63484, 289);
+
+        pub fn skill_changed_since_plan() -> &'static str {
+            SKILL_CHANGED_SINCE_PLAN.get()
         }
 
-        pub const SKILL_INSTALLED: Text = Text(63484, 290);
+        pub fn skill_error(skill: &str, why: &str) -> String {
+            crate::format(Text(63484, 290), &[Arg::Str(skill), Arg::Str(why)])
+        }
+
+        pub const SKILL_HIDE_CHANGES: Text = Text(63484, 291);
+
+        pub fn skill_hide_changes() -> &'static str {
+            SKILL_HIDE_CHANGES.get()
+        }
+
+        pub const SKILL_INSTALLED: Text = Text(63484, 292);
 
         pub fn skill_installed() -> &'static str {
             SKILL_INSTALLED.get()
         }
 
-        pub const SKILL_LEFT_ALONE: Text = Text(63484, 291);
+        pub const SKILL_LEFT_ALONE: Text = Text(63484, 293);
 
         pub fn skill_left_alone() -> &'static str {
             SKILL_LEFT_ALONE.get()
         }
 
-        pub const SKILL_NOT_INSTALLED: Text = Text(63484, 292);
+        pub const SKILL_LOADING_CHANGES: Text = Text(63484, 294);
+
+        pub fn skill_loading_changes() -> &'static str {
+            SKILL_LOADING_CHANGES.get()
+        }
+
+        pub const SKILL_NOT_INSTALLED: Text = Text(63484, 295);
 
         pub fn skill_not_installed() -> &'static str {
             SKILL_NOT_INSTALLED.get()
         }
 
-        pub const SKILL_OUT_OF_DATE: Text = Text(63484, 293);
+        pub const SKILL_OUT_OF_DATE: Text = Text(63484, 296);
 
         pub fn skill_out_of_date() -> &'static str {
             SKILL_OUT_OF_DATE.get()
         }
 
-        pub const SKILL_TOOL_MISSING: Text = Text(63484, 294);
+        pub const SKILL_PREVIEW_UNAVAILABLE: Text = Text(63484, 297);
+
+        pub fn skill_preview_unavailable() -> &'static str {
+            SKILL_PREVIEW_UNAVAILABLE.get()
+        }
+
+        pub const SKILL_SHOW_CHANGES: Text = Text(63484, 298);
+
+        pub fn skill_show_changes() -> &'static str {
+            SKILL_SHOW_CHANGES.get()
+        }
+
+        pub const SKILL_TOOL_MISSING: Text = Text(63484, 299);
 
         pub fn skill_tool_missing() -> &'static str {
             SKILL_TOOL_MISSING.get()
         }
 
-        pub const SKILLS_CHECKING: Text = Text(63484, 295);
+        pub const SKILL_UPDATE: Text = Text(63484, 300);
+
+        pub fn skill_update() -> &'static str {
+            SKILL_UPDATE.get()
+        }
+
+        pub const SKILL_UPDATED: Text = Text(63484, 301);
+
+        pub fn skill_updated() -> &'static str {
+            SKILL_UPDATED.get()
+        }
+
+        pub const SKILLS_AUTO_UPDATE: Text = Text(63484, 302);
+
+        pub fn skills_auto_update() -> &'static str {
+            SKILLS_AUTO_UPDATE.get()
+        }
+
+        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 303);
+
+        pub fn skills_auto_update_notice() -> &'static str {
+            SKILLS_AUTO_UPDATE_NOTICE.get()
+        }
+
+        pub fn skills_auto_update_notice_hook(slot: &str) -> String {
+            crate::format(Text(63484, 304), &[Arg::Str(slot)])
+        }
+
+        pub fn skills_auto_update_notice_part(tool: &str, name: &str) -> String {
+            crate::format(Text(63484, 305), &[Arg::Str(tool), Arg::Str(name)])
+        }
+
+        pub const SKILLS_CHECKING: Text = Text(63484, 306);
 
         pub fn skills_checking() -> &'static str {
             SKILLS_CHECKING.get()
         }
 
-        pub const SKILLS_DETACHED: Text = Text(63484, 296);
+        pub const SKILLS_DETACHED: Text = Text(63484, 307);
 
         pub fn skills_detached() -> &'static str {
             SKILLS_DETACHED.get()
         }
 
-        pub const SKILLS_FOOTER: Text = Text(63484, 297);
+        pub const SKILLS_FOOTER: Text = Text(63484, 308);
 
         pub fn skills_footer() -> &'static str {
             SKILLS_FOOTER.get()
         }
 
-        pub const SKILLS_REINSTALL: Text = Text(63484, 298);
+        pub const SKILLS_REINSTALL: Text = Text(63484, 309);
 
         pub fn skills_reinstall() -> &'static str {
             SKILLS_REINSTALL.get()
         }
 
-        pub const SKILLS_REINSTALLED: Text = Text(63484, 299);
+        pub const SKILLS_REINSTALLED: Text = Text(63484, 310);
 
         pub fn skills_reinstalled() -> &'static str {
             SKILLS_REINSTALLED.get()
         }
 
-        pub const SKILLS_REINSTALLING: Text = Text(63484, 300);
+        pub const SKILLS_REINSTALLING: Text = Text(63484, 311);
 
         pub fn skills_reinstalling() -> &'static str {
             SKILLS_REINSTALLING.get()
         }
 
-        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 301);
+        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 312);
 
         pub fn skills_switch_off() -> &'static str {
             SKILLS_SWITCH_OFF.get()
         }
 
-        pub const SKILLS_TITLE: Text = Text(63484, 302);
+        pub const SKILLS_TITLE: Text = Text(63484, 313);
 
         pub fn skills_title() -> &'static str {
             SKILLS_TITLE.get()
         }
 
-        pub const TITLE: Text = Text(63484, 303);
+        pub const TITLE: Text = Text(63484, 314);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 304);
+        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 315);
 
         pub fn tool_antigravity() -> &'static str {
             TOOL_ANTIGRAVITY.get()
         }
 
-        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 305);
+        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 316);
 
         pub fn tool_claude_code() -> &'static str {
             TOOL_CLAUDE_CODE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(63484, 306);
+        pub const TOOL_CODEX: Text = Text(63484, 317);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
@@ -2081,12 +2143,23 @@ pub(super) const MODULE: Module = Module {
         "settings-sidecar-state-waiting",
         "settings-sidecar-turn-off",
         "settings-sidecar-turn-on",
+        "settings-skill-changed-since-plan",
         "settings-skill-error",
+        "settings-skill-hide-changes",
         "settings-skill-installed",
         "settings-skill-left-alone",
+        "settings-skill-loading-changes",
         "settings-skill-not-installed",
         "settings-skill-out-of-date",
+        "settings-skill-preview-unavailable",
+        "settings-skill-show-changes",
         "settings-skill-tool-missing",
+        "settings-skill-update",
+        "settings-skill-updated",
+        "settings-skills-auto-update",
+        "settings-skills-auto-update-notice",
+        "settings-skills-auto-update-notice-hook",
+        "settings-skills-auto-update-notice-part",
         "settings-skills-checking",
         "settings-skills-detached",
         "settings-skills-footer",
@@ -2256,7 +2329,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("The commands a skill runs, such as notchling delegate, stay the same from one version to the next."),
             Body::Plain("Which model to use for a job comes from the built-in list and each provider's own list of models, so a new model needs no app update."),
             Body::Plain("Your override file wins over the built-in list."),
-            Body::Plain("Skills are text that ships with Notchling, so they update when the app does."),
+            Body::Plain("New builds can update the skills Notchling installed when Install is on and you haven’t edited them."),
             Body::Plain("How It Works"),
             Body::Plain("Install Hooks and Skills"),
             Body::Plain("Keep display on"),
@@ -2391,12 +2464,23 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("On, not started yet"),
             Body::Plain("Turn Off"),
             Body::Plain("Turn On"),
+            Body::Plain("This skill changed since it was checked. Review it again before updating."),
             Body::Parts(&[Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Plain("Hide Changes"),
             Body::Plain("Installed"),
             Body::Plain("Left alone"),
+            Body::Plain("Checking for changes…"),
             Body::Plain("Not installed"),
             Body::Plain("Out of date"),
+            Body::Plain("Couldn’t show the changes to this skill."),
+            Body::Plain("Show Changes"),
             Body::Plain("Tool not installed"),
+            Body::Plain("Update"),
+            Body::Plain("Skill updated."),
+            Body::Plain("Keep Notchling's skills up to date"),
+            Body::Plain("Notchling Skills and Hooks Updated"),
+            Body::Parts(&[Part::Lit("Claude Code · "), Part::Str(0)]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" · "), Part::Str(1)]),
             Body::Plain("Checking the skills"),
             Body::Plain("The daemon isn't attached, so the skills can't be checked."),
             Body::Plain("Skills go in each tool's own skills folder. A tool that isn't installed is skipped, and a folder Notchling didn't write is never changed."),

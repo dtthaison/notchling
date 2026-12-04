@@ -190,6 +190,8 @@ const SEARCH_CATEGORIES: &[&str] = &[
 use Fallback as D;
 use Kind as K;
 
+pub const SKILLS_AUTO_UPDATE: &str = "skillsAutoUpdate";
+
 pub const KEYS: &[KeySpec] = &[
     choice("mode", "off", &["off", "on", "whileWorking"], true, "Keep Mac Awake: off, always on, or while an agent works")
         .free("Keep Mac awake", "Keep the Mac awake: off, on, or while agents work", "a preference of this Mac; it gives an agent nothing"),
@@ -279,6 +281,8 @@ pub const KEYS: &[KeySpec] = &[
         .free("Appearance", "How Notchling's windows look: system follows macOS, light or dark forces it", "a display preference"),
     key("checkForUpdates", K::Bool, D::Bool(true), false, "Look for a newer Notchling release when the app starts and once a day; NOTCHLING_RELEASES=off turns it off whatever this says")
         .ask("Check for updates", "Look for a newer Notchling release when the app starts and once a day, and say so in the menu bar and in About", "it makes the app contact github.com on its own"),
+    key("skillsAutoUpdate", K::Bool, D::Bool(true), false, "Keep Notchling’s installed skills and hook entries up to date when a new build starts")
+        .ask("Keep Notchling's skills up to date", "Updates unchanged skills and hook entries when a new build starts and Install is on", "it lets Notchling write to agent configuration on its own"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

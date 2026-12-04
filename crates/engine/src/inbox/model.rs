@@ -27,6 +27,8 @@ pub enum Kind {
     Notice,
 }
 
+pub const INSTALL_AUTO_ID_PREFIX: &str = "install-auto:";
+
 pub const SHELL_STUCK_ID_PREFIX: &str = "shell-stuck:";
 
 impl Kind {
@@ -36,6 +38,14 @@ impl Kind {
 }
 
 impl Item {
+    pub fn detail_limit(&self) -> usize {
+        if self.kind == Kind::Notice && self.id.starts_with(INSTALL_AUTO_ID_PREFIX) {
+            4096
+        } else {
+            super::DETAIL_MAX
+        }
+    }
+
     pub fn stays_on_node(&self) -> bool {
         self.kind.stays_on_node()
     }

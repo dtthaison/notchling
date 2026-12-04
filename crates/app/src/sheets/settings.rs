@@ -199,6 +199,15 @@ pub fn chrome_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
     toggle(read, "claudeUseChrome", t::settings::claude_use_chrome())
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn skills_auto_update_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
+    toggle(
+        read,
+        notchling_engine::settings::keys::SKILLS_AUTO_UPDATE,
+        t::settings::skills_auto_update(),
+    )
+}
+
 fn toggle(read: &dyn Fn(&str) -> Option<Value>, key: &'static str, title: &'static str) -> Row {
     Row {
         key,
@@ -513,6 +522,15 @@ mod tests {
             .find(|r| r.key == key)
             .cloned()
             .unwrap_or_else(|| panic!("{key}"))
+    }
+
+    #[test]
+    fn the_startup_update_toggle_defaults_on_and_can_be_turned_off() {
+        let row = skills_auto_update_row(&|_| None);
+        assert_eq!(row.title, "Keep Notchling's skills up to date");
+        assert_eq!(change(&row, ""), Some(("skillsAutoUpdate", json!(false))));
+        let saved = skills_auto_update_row(&|_| Some(json!(false)));
+        assert_eq!(change(&saved, ""), Some(("skillsAutoUpdate", json!(true))));
     }
 
     #[test]

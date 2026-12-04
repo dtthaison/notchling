@@ -1,4 +1,4 @@
-use super::hooks::{plan_hooks, HookPlan, Refused, Wanted};
+use super::hooks::{plan_hooks_using, HookMarks, HookPlan, Refused, Wanted};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -135,15 +135,20 @@ pub struct FilePlan {
 
 pub fn plan(path: &Path, wanted: &Wanted) -> Result<FilePlan, FileError> {
     let loaded = load(path)?;
-    plan_loaded(path, &loaded, wanted)
+    plan_loaded(path, &loaded, wanted, None)
 }
 
-fn plan_loaded(path: &Path, loaded: &Loaded, wanted: &Wanted) -> Result<FilePlan, FileError> {
+fn plan_loaded(
+    path: &Path,
+    loaded: &Loaded,
+    wanted: &Wanted,
+    automatic: Option<&HookMarks>,
+) -> Result<FilePlan, FileError> {
     Ok(FilePlan {
         path: path.to_path_buf(),
         state: loaded.state,
         read_only: loaded.read_only,
-        hooks: plan_hooks(&loaded.text, wanted)?,
+        hooks: plan_hooks_using(&loaded.text, wanted, automatic)?,
     })
 }
 
@@ -173,6 +178,27 @@ pub fn apply_expecting(
     stamp: u64,
     expect: Option<&Option<String>>,
 ) -> Result<Applied, FileError> {
+    apply_hooks(path, wanted, stamp, expect, None, &|| true)
+}
+
+pub fn update_hooks(
+    path: &Path,
+    wanted: &Wanted,
+    stamp: u64,
+    marks: &HookMarks,
+    allowed: &dyn Fn() -> bool,
+) -> Result<Applied, FileError> {
+    apply_hooks(path, wanted, stamp, None, Some(marks), allowed)
+}
+
+fn apply_hooks(
+    path: &Path,
+    wanted: &Wanted,
+    stamp: u64,
+    expect: Option<&Option<String>>,
+    automatic: Option<&HookMarks>,
+    allowed: &dyn Fn() -> bool,
+) -> Result<Applied, FileError> {
     let loaded = load(path)?;
     if let Some(expect) = expect {
         let now = (loaded.state != State::Missing).then(|| text_hash(&loaded.text));
@@ -180,7 +206,7 @@ pub fn apply_expecting(
             return Err(FileError::Changed);
         }
     }
-    let plan = plan_loaded(path, &loaded, wanted)?;
+    let plan = plan_loaded(path, &loaded, wanted, automatic)?;
     if !plan.hooks.changed {
         return Ok(Applied {
             plan,
@@ -193,10 +219,16 @@ pub fn apply_expecting(
             "settings.json is read-only; it was left alone".into(),
         ));
     }
+    if !allowed() {
+        return Err(FileError::Changed);
+    }
     let backup = match loaded.state {
         State::Missing => None,
         _ => Some(write_backup(path, &loaded.text, stamp)?),
     };
+    if !allowed() {
+        return Err(FileError::Changed);
+    }
     write_checked(&loaded, plan.hooks.text.as_bytes())?;
     if let Some(dir) = path.parent() {
         prune_backups(dir, path);
