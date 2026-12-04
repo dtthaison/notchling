@@ -317,8 +317,9 @@
   ]},
   {"name":"lane.changed","kv":1,"group":"accounts","lock":"toggle","sinks":["audit","activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"lane","type":"ref:lane","optional":false,"list":false,"choices":[]},
-    {"name":"action","type":"choice","optional":false,"list":false,"choices":["created","removed","switched","other"]},
-    {"name":"account","type":"ref:account","optional":true,"list":false,"choices":[]}
+    {"name":"action","type":"choice","optional":false,"list":false,"choices":["created","removed","switched","kept","other"]},
+    {"name":"account","type":"ref:account","optional":true,"list":false,"choices":[]},
+    {"name":"holder","type":"count","optional":true,"list":false,"choices":[]}
   ]},
   {"name":"phone.paired","kv":1,"group":"phone","lock":"always","sinks":["audit","activity"],"default":"on","durability":"push","emitters":["daemon"],"retired":false,"fields":[
     {"name":"device","type":"ref:device","optional":false,"list":false,"choices":[]},

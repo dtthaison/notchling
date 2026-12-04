@@ -25,6 +25,7 @@ log_choice! {
         Created = "created",
         Removed = "removed",
         Switched = "switched",
+        Kept = "kept",
     }
 }
 
@@ -140,7 +141,7 @@ kinds! {
     }
     LaneChanged = "lane.changed", kv 1 {
         title: "Lanes",
-        records: "A lane was created, removed or switched to another account.",
+        records: "A lane was created, removed, switched to another account, or kept open because a process still uses it.",
         why: "Shows how your lanes, the separate account setups, changed over time.",
         default: On,
         lock: Lock::Toggle,
@@ -154,6 +155,7 @@ kinds! {
             lane: Ref<Lane>,
             action: LaneAction,
             account: Option<Ref<Account>>,
+            holder: Option<Count>,
         }
     }
 }

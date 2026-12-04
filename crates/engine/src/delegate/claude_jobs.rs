@@ -1,4 +1,4 @@
-use crate::sessions::jobs::read_sessions;
+use crate::sessions::jobs::{pid_of, read_sessions};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub trait Pids: Send + Sync {
     fn start_of(&self, pid: u32) -> Option<u64>;
     fn group_alive(&self, pgid: u32) -> bool;
     fn parent_of(&self, pid: u32) -> Option<u32>;
-    fn scan(&self) -> Vec<Seen>;
+    fn scan(&self) -> Option<Vec<Seen>>;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,9 +23,18 @@ pub struct Seen {
     pub pid: u32,
     pub config_dir: Option<String>,
     pub job: Option<String>,
+    pub unreadable: bool,
 }
 
 impl Seen {
+    pub fn unreadable(pid: u32) -> Seen {
+        Seen {
+            pid,
+            unreadable: true,
+            ..Seen::default()
+        }
+    }
+
     pub fn from_env<S: AsRef<str>>(pid: u32, entries: impl IntoIterator<Item = S>) -> Seen {
         let mut seen = Seen {
             pid,
@@ -45,7 +54,7 @@ impl Seen {
     }
 
     pub fn matters(&self) -> bool {
-        self.config_dir.is_some() || self.job.is_some()
+        self.config_dir.is_some() || self.job.is_some() || self.unreadable
     }
 }
 
@@ -53,9 +62,66 @@ fn plain_dir(dir: &str) -> &str {
     dir.trim().trim_end_matches('/')
 }
 
+fn last_part(dir: &str) -> Option<&str> {
+    Path::new(dir).file_name().and_then(|n| n.to_str())
+}
+
+#[cfg(unix)]
+fn identity(path: &str) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.dev(), meta.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(_path: &str) -> Option<(u64, u64)> {
+    None
+}
+
+fn canonical(path: &str) -> String {
+    let full = std::fs::canonicalize(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.to_string());
+    let full = plain_dir(&full).to_string();
+    if cfg!(target_os = "macos") {
+        full.to_lowercase()
+    } else {
+        full
+    }
+}
+
+pub fn same_dir(value: &str, lane: &str) -> bool {
+    let (value, lane) = (plain_dir(value), plain_dir(lane));
+    if value.is_empty() || lane.is_empty() {
+        return false;
+    }
+    if !Path::new(value).is_absolute() {
+        return last_part(value).is_some() && last_part(value) == last_part(lane);
+    }
+    match (identity(value), identity(lane)) {
+        (Some(a), Some(b)) => a == b,
+        _ => canonical(value) == canonical(lane),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    Pid(u32),
+    Unknown,
+}
+
+impl Holder {
+    pub fn pid(self) -> Option<u32> {
+        match self {
+            Holder::Pid(pid) => Some(pid),
+            Holder::Unknown => None,
+        }
+    }
+}
+
 pub struct Scan<'a> {
     pids: &'a dyn Pids,
-    seen: OnceCell<Vec<Seen>>,
+    seen: OnceCell<Option<Vec<Seen>>>,
 }
 
 impl<'a> Scan<'a> {
@@ -70,32 +136,75 @@ impl<'a> Scan<'a> {
         self.pids
     }
 
-    fn seen(&self) -> &[Seen] {
-        self.seen.get_or_init(|| self.pids.scan())
+    fn seen(&self) -> Option<&[Seen]> {
+        self.seen.get_or_init(|| self.pids.scan()).as_deref()
+    }
+
+    pub fn complete(&self) -> bool {
+        self.seen().is_some()
+    }
+
+    pub fn cut(&self) -> bool {
+        matches!(self.seen.get(), Some(None))
     }
 
     pub fn marks(&self, job: &str) -> bool {
-        !job.is_empty() && self.seen().iter().any(|s| s.job.as_deref() == Some(job))
+        if job.is_empty() {
+            return false;
+        }
+        match self.seen() {
+            Some(seen) => seen.iter().any(|s| s.job.as_deref() == Some(job)),
+            None => true,
+        }
+    }
+
+    pub fn holder(&self, dir: &str) -> Option<Holder> {
+        if plain_dir(dir).is_empty() {
+            return None;
+        }
+        let Some(seen) = self.seen() else {
+            return Some(Holder::Unknown);
+        };
+        seen.iter()
+            .find(|s| s.config_dir.as_deref().is_some_and(|d| same_dir(d, dir)))
+            .or_else(|| seen.iter().find(|s| s.unreadable))
+            .map(|s| Holder::Pid(s.pid))
     }
 
     pub fn uses(&self, dir: &str) -> bool {
-        let wanted = plain_dir(dir);
-        !wanted.is_empty()
-            && self
-                .seen()
-                .iter()
-                .filter_map(|s| s.config_dir.as_deref())
-                .any(|d| plain_dir(d) == wanted)
+        self.holder(dir).is_some()
+    }
+}
+
+pub fn lane_holder(scan: &Scan, path: &str) -> Option<Holder> {
+    let dir = plain_dir(path);
+    if dir.is_empty() {
+        return None;
+    }
+    let alive = |pid: u32| scan.pids().start_of(pid).is_some();
+    match read_sessions(Path::new(dir), &alive).first() {
+        Some(session) => Some(pid_of(session).map_or(Holder::Unknown, Holder::Pid)),
+        None => scan.holder(dir),
     }
 }
 
 pub fn lane_in_use(scan: &Scan, path: &str) -> bool {
-    let dir = plain_dir(path);
-    if dir.is_empty() {
+    lane_holder(scan, path).is_some()
+}
+
+pub const ADOPT_SLACK_SECS: f64 = 60.0;
+
+pub fn lane_predates(path: &str, started: f64) -> bool {
+    let Ok(meta) = std::fs::metadata(plain_dir(path)) else {
         return false;
-    }
-    let alive = |pid: u32| scan.pids().start_of(pid).is_some();
-    !read_sessions(Path::new(dir), &alive).is_empty() || scan.uses(dir)
+    };
+    let Ok(made) = meta.created().or_else(|_| meta.modified()) else {
+        return false;
+    };
+    let Ok(since) = made.duration_since(std::time::UNIX_EPOCH) else {
+        return true;
+    };
+    since.as_secs_f64() <= started + ADOPT_SLACK_SECS
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,10 +283,8 @@ impl Job {
     }
 
     pub fn ended_in(&self, now: f64, scan: &Scan) -> bool {
-        if self.live_in(scan) {
-            return false;
-        }
-        self.child.is_some() || self.finished || now > self.deadline + MARGIN_SECS
+        let over = self.child.is_some() || self.finished || now > self.deadline + MARGIN_SECS;
+        over && !self.live_in(scan)
     }
 
     pub fn legacy_owner(&self) -> Option<&str> {

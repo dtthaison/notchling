@@ -1,12 +1,13 @@
 use crate::delegate_claude_pids::RealPids;
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
-use notchling_engine::delegate::claude_jobs::{self, Job, Pids, Proc, Scan};
+use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::logic::Candidate;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
+use notchling_events::field::Count;
 use notchling_events::kinds::accounts::{LaneAction, LaneChanged};
 use notchling_events::spec::Outcome;
 use notchling_events::{Event, Lane, Ref};
@@ -24,6 +25,7 @@ pub(crate) struct ClaudeDelegate {
     flow: Mutex<()>,
     pids: Arc<dyn Pids>,
     backoff: Mutex<HashMap<String, (f64, f64)>>,
+    kept: Mutex<HashMap<String, f64>>,
 }
 
 impl Default for ClaudeDelegate {
@@ -34,12 +36,14 @@ impl Default for ClaudeDelegate {
             flow: Mutex::new(()),
             pids: Arc::new(RealPids),
             backoff: Mutex::new(HashMap::new()),
+            kept: Mutex::new(HashMap::new()),
         }
     }
 }
 
 pub(crate) const FIRST_RETRY_SECS: f64 = 60.0;
 pub(crate) const LAST_RETRY_SECS: f64 = 6.0 * 3600.0;
+pub(crate) const KEPT_EVERY_SECS: f64 = 3600.0;
 
 pub(crate) fn accounts_of(source: &dyn ClaudeSource) -> Vec<Account> {
     source
@@ -211,10 +215,39 @@ impl ClaudeDelegate {
         self.sweep_locked(source.as_ref(), &file, now);
     }
 
+    fn kept(&self) -> std::sync::MutexGuard<'_, HashMap<String, f64>> {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn note_kept(&self, source: &dyn ClaudeSource, lane: &str, holder: Holder, now: f64) {
+        {
+            let mut kept = self.kept();
+            if kept.get(lane).is_some_and(|at| now < at + KEPT_EVERY_SECS) {
+                return;
+            }
+            kept.insert(lane.to_string(), now);
+        }
+        source.events().push(Event::new(
+            &LaneChanged {
+                lane: Ref::<Lane>::new(lane),
+                action: LaneAction::Kept,
+                account: None,
+                holder: holder.pid().map(|pid| Count(u64::from(pid))),
+            },
+            Outcome::Info,
+            (now * 1000.0) as i64,
+        ));
+    }
+
     fn adopt_old_lanes(&self, source: &dyn ClaudeSource, file: &Path, jobs: &mut [Job]) {
         for job in jobs.iter_mut().filter(|j| j.format < claude_jobs::FORMAT) {
             if let Some(lane) = job.legacy_owner() {
-                if source.mark_temporary_lane(lane, &job.account).is_err() {
+                let made_by_job = source
+                    .lanes()
+                    .iter()
+                    .find(|l| l.name == lane)
+                    .is_some_and(|l| claude_jobs::lane_predates(&l.path, job.started));
+                if made_by_job && source.mark_temporary_lane(lane, &job.account).is_err() {
                     continue;
                 }
             }
@@ -232,6 +265,8 @@ impl ClaudeDelegate {
         let lanes = source.lanes();
         self.backoff()
             .retain(|name, _| lanes.iter().any(|l| &l.name == name));
+        self.kept()
+            .retain(|name, _| lanes.iter().any(|l| &l.name == name));
         let temporary: Vec<String> = lanes
             .iter()
             .filter(|l| l.temporary)
@@ -242,6 +277,11 @@ impl ClaudeDelegate {
         }
         let scan = Scan::new(self.pids.as_ref());
         let plan = claude_jobs::plan_in(&jobs, &temporary, now, &scan);
+        if scan.cut() {
+            for lane in &temporary {
+                self.note_kept(source, lane, Holder::Unknown, now);
+            }
+        }
         for (lane, ids) in &plan.close {
             if self
                 .backoff()
@@ -250,11 +290,12 @@ impl ClaudeDelegate {
             {
                 continue;
             }
-            let in_use = lanes
+            let holder = lanes
                 .iter()
                 .find(|l| &l.name == lane)
-                .is_some_and(|l| claude_jobs::lane_in_use(&scan, &l.path));
-            if in_use {
+                .and_then(|l| claude_jobs::lane_holder(&scan, &l.path));
+            if let Some(holder) = holder {
+                self.note_kept(source, lane, holder, now);
                 continue;
             }
             match source.close_temporary_lane(lane) {
@@ -275,6 +316,7 @@ impl ClaudeDelegate {
                             lane: Ref::<Lane>::new(lane),
                             action: LaneAction::Removed,
                             account: None,
+                            holder: None,
                         },
                         Outcome::Failed,
                         (now * 1000.0) as i64,

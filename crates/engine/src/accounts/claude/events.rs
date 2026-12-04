@@ -81,6 +81,7 @@ impl ClaudeAccounts {
                 lane: Ref::<Lane>::new(lane),
                 action,
                 account: account.map(Ref::<Account>::new),
+                holder: None,
             },
             Outcome::Ok,
             self.now(),

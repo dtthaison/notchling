@@ -2,6 +2,7 @@ use super::*;
 use notchling_engine::delegate::claude_jobs::Seen;
 use notchling_engine::limits::sources::{AccountInfo, LaneInfo};
 use notchling_engine::limits::usage::{AccountUsage, UsageWindow};
+use notchling_events::emit::{Emit, MemorySink};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -12,6 +13,7 @@ struct FakePids {
     groups: Mutex<HashSet<u32>>,
     parents: Mutex<HashMap<u32, u32>>,
     seen: Mutex<Vec<Seen>>,
+    cut: AtomicBool,
 }
 
 impl FakePids {
@@ -34,8 +36,11 @@ impl Pids for FakePids {
     fn parent_of(&self, pid: u32) -> Option<u32> {
         self.parents.lock().unwrap().get(&pid).copied()
     }
-    fn scan(&self) -> Vec<Seen> {
-        self.seen.lock().unwrap().clone()
+    fn scan(&self) -> Option<Vec<Seen>> {
+        if self.cut.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(self.seen.lock().unwrap().clone())
     }
 }
 
@@ -51,6 +56,7 @@ struct Fake {
     close_fails: Mutex<bool>,
     close_tries: AtomicU32,
     acting: AtomicBool,
+    sink: MemorySink,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -81,6 +87,7 @@ impl Fake {
             close_fails: Mutex::new(false),
             close_tries: AtomicU32::new(0),
             acting: AtomicBool::new(true),
+            sink: MemorySink::new(),
         }
     }
 
@@ -90,6 +97,9 @@ impl Fake {
 }
 
 impl ClaudeSource for Fake {
+    fn events(&self) -> &dyn Emit {
+        &self.sink
+    }
     fn sync_usage(&self) {}
     fn accounts(&self) -> Vec<notchling_engine::limits::sources::AccountInfo> {
         ["a", "b", "c"]
@@ -662,6 +672,7 @@ fn uses(dir: &str, job: Option<&str>) -> Seen {
         pid: 4300,
         config_dir: Some(dir.to_string()),
         job: job.map(String::from),
+        ..Seen::default()
     }
 }
 
@@ -695,6 +706,7 @@ fn a_job_whose_cli_died_unnamed_lives_while_a_process_carries_its_id() {
         pid: 4300,
         config_dir: None,
         job: Some(job.clone()),
+        ..Seen::default()
     });
     s.ops.sweep(T0 + 1e6);
     assert!(s.fake.closed().is_empty());
@@ -747,16 +759,31 @@ fn old_record(id: &str, lane: &str, account: &str) -> Value {
         "opened": true, "started": T0, "deadline": T0 + 60.0})
 }
 
+fn real_lane(s: &Setup, name: &str, account: &str) {
+    let mut made = lane(account);
+    made.name = name.into();
+    made.path = s.dir.join(name).to_string_lossy().to_string();
+    std::fs::create_dir_all(&made.path).unwrap();
+    s.fake.lanes.lock().unwrap().push(made);
+}
+
 #[test]
 fn an_old_record_that_opened_its_lane_makes_the_lane_temporary() {
-    let s = setup("old-record", vec![lane("b"), lane("a")], &["b"]);
+    let s = setup("old-record", vec![lane("a")], &["b"]);
+    real_lane(&s, "lane-b", "b");
+    real_lane(&s, "lane-late", "b");
     let mut taken = lane("c");
     taken.name = "lane-moved".into();
+    taken.path = s.dir.join("lane-b").to_string_lossy().to_string();
     s.fake.lanes.lock().unwrap().push(taken);
+    let mut late = old_record("dj-old-4", "lane-late", "b");
+    late["started"] = json!(1000.0);
+    late["deadline"] = json!(1060.0);
     let records = json!([
         old_record("dj-old-1", "lane-b", "b"),
         old_record("dj-old-2", "lane-moved", "b"),
         old_record("dj-old-3", "lane-gone", "b"),
+        late,
     ]);
     std::fs::write(claude_jobs::path(&s.dir), records.to_string()).unwrap();
     s.ops.sweep(T0 + 1.0);
@@ -767,12 +794,17 @@ fn an_old_record_that_opened_its_lane_makes_the_lane_temporary() {
         .filter(|l| l.temporary)
         .map(|l| l.name)
         .collect();
-    assert_eq!(temporary, vec!["lane-b".to_string()]);
+    assert_eq!(
+        temporary,
+        vec!["lane-b".to_string()],
+        "lane-late was made long after its record began"
+    );
     assert!(s.fake.closed().is_empty(), "the old job may still run");
     assert!(s.jobs().iter().all(|j| j.format == claude_jobs::FORMAT));
     s.ops.sweep(T0 + 61.0 + claude_jobs::MARGIN_SECS);
     assert_eq!(s.fake.closed(), vec!["lane-b".to_string()]);
     assert!(s.fake.lanes().iter().any(|l| l.name == "lane-moved"));
+    assert!(s.fake.lanes().iter().any(|l| l.name == "lane-late"));
 }
 
 #[test]
@@ -794,4 +826,71 @@ fn a_lane_the_limit_watcher_moved_to_another_account_still_closes_after_its_job(
     s.done(&job, T0 + 5.0).unwrap();
     assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
     assert!(s.jobs().is_empty());
+}
+
+fn kept_events(s: &Setup) -> Vec<notchling_events::Event> {
+    s.fake
+        .sink
+        .events()
+        .into_iter()
+        .filter(|e| e.spec.name == "lane.changed" && e.outcome == Outcome::Info)
+        .collect()
+}
+
+#[test]
+fn a_lane_kept_for_a_process_says_so_once_an_hour_with_the_pid() {
+    let s = setup("kept-event", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.pids
+        .seen
+        .lock()
+        .unwrap()
+        .push(uses("/lanes/new-b/", None));
+    s.done(&job, T0 + 5.0).unwrap();
+    assert_eq!(kept_events(&s).len(), 1);
+    s.ops.sweep(T0 + 10.0);
+    s.ops.sweep(T0 + 3000.0);
+    assert_eq!(kept_events(&s).len(), 1);
+    s.ops.sweep(T0 + 3606.0);
+    assert_eq!(kept_events(&s).len(), 2);
+    assert!(s.fake.closed().is_empty());
+}
+
+#[test]
+fn a_scan_that_could_not_finish_keeps_the_lane_and_says_so() {
+    let s = setup("cut-scan", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.pids.cut.store(true, Ordering::SeqCst);
+    s.done(&job, T0 + 5.0).unwrap();
+    s.ops.sweep(T0 + 1e6);
+    assert!(s.fake.closed().is_empty());
+    assert_eq!(s.fake.close_tries.load(Ordering::SeqCst), 0);
+    assert_eq!(kept_events(&s).len(), 2);
+    s.pids.cut.store(false, Ordering::SeqCst);
+    s.ops.sweep(T0 + 1e6 + 1.0);
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+}
+
+#[test]
+fn a_claude_that_hides_its_environment_keeps_the_temporary_lane() {
+    let s = setup("blind-claude", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.pids.seen.lock().unwrap().push(Seen::unreadable(4400));
+    s.done(&job, T0 + 5.0).unwrap();
+    s.ops.sweep(T0 + 1e6);
+    assert!(s.fake.closed().is_empty());
+    assert_eq!(kept_events(&s).len(), 2);
+    s.pids.seen.lock().unwrap().clear();
+    s.ops.sweep(T0 + 1e6 + 1.0);
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+}
+
+#[test]
+fn a_lane_named_by_another_spelling_of_its_folder_is_still_in_use() {
+    let s = setup("spelling", vec![], &["b"]);
+    let job = s.job(json!({}), T0);
+    s.pids.seen.lock().unwrap().push(uses("new-b", None));
+    s.done(&job, T0 + 5.0).unwrap();
+    s.ops.sweep(T0 + 1e6);
+    assert!(s.fake.closed().is_empty());
 }
