@@ -4,6 +4,19 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-04
+
+### Added
+
+- Chat shows the app version beside the ? button.
+- Updating machines runs in the background, with progress in Machines, an Inbox notice when it ends, and `notchling machines update --no-wait`.
+- Notchling keeps its own skills and hooks up to date after an update, unless you edited them (click Update once after installing this version).
+
+### Fixed
+
+- You can now select and copy text in Markdown tables in Chat replies.
+- A new Codex or Antigravity session in Chat no longer shows the previous session's conversation, details and model.
+
 ## [2.2.1] - 2026-12-03
 
 ### Fixed
@@ -218,7 +231,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/dtthaison/notchling/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/dtthaison/notchling/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/dtthaison/notchling/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/dtthaison/notchling/compare/v2.0.2...v2.1.0
