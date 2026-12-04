@@ -10,6 +10,8 @@ pub const NOT_YET: &str = "That mode isn't built yet: use ask or plan.";
 pub enum Mode {
     Plan,
     Ask,
+    Edits,
+    Full,
 }
 
 impl Mode {
@@ -26,6 +28,8 @@ impl Mode {
         match self {
             Mode::Plan => "plan",
             Mode::Ask => "ask",
+            Mode::Edits => "edits",
+            Mode::Full => "full",
         }
     }
 }
@@ -140,6 +144,23 @@ pub enum Verdict {
     Refused(String),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    Standard,
+    Rule,
+}
+
+impl Approval {
+    pub(crate) fn from_decision(state: &str, by: &str, reason: Option<&str>) -> Self {
+        match (state, by, reason) {
+            ("allow", "rule", None) | ("allow", "terminal", Some("saved a folder rule")) => {
+                Self::Rule
+            }
+            _ => Self::Standard,
+        }
+    }
+}
+
 pub struct Request<'a> {
     pub class: Class,
     pub tool: &'a str,
@@ -185,12 +206,16 @@ impl Permissions {
     ) -> Verdict {
         match req.class {
             Class::Read | Class::Free => Verdict::Run,
-            Class::Edit | Class::Shell | Class::Question => self.gated(req, note),
+            Class::Edit | Class::Shell | Class::Question | Class::WebFetch => self.gated(req, note),
         }
     }
 
     fn gated(&mut self, req: &Request, note: &mut dyn FnMut(&str, &str, Option<&str>)) -> Verdict {
-        if self.mode == Mode::Plan && req.class != Class::Question {
+        if self.mode == Mode::Full && req.class == Class::WebFetch {
+            note("allow", "mode", None);
+            return Verdict::Run;
+        }
+        if self.mode == Mode::Plan && !matches!(req.class, Class::Question | Class::WebFetch) {
             let reason = format!(
                 "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
                 req.tool

@@ -11,6 +11,7 @@ pub mod read;
 pub mod spill;
 pub mod todo;
 pub mod walk;
+mod webfetch;
 pub mod write;
 
 #[cfg(test)]
@@ -75,6 +76,7 @@ pub enum Class {
     Edit,
     Shell,
     Question,
+    WebFetch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +159,16 @@ pub trait Tool: Send + Sync {
     }
 
     fn run(&self, input: &Value, ctx: &ToolContext) -> ToolOutput;
+
+    fn run_with_approval(
+        &self,
+        input: &Value,
+        ctx: &ToolContext,
+        _approval: crate::permission::Approval,
+        _approve: &mut dyn FnMut(&Value) -> Result<crate::permission::Approval, String>,
+    ) -> ToolOutput {
+        self.run(input, ctx)
+    }
 }
 
 #[derive(Default)]
@@ -177,6 +189,7 @@ impl Registry {
             .with(Box::new(glob::Glob))
             .with(Box::new(grep::Grep))
             .with(Box::new(bash::Bash::new()))
+            .with(Box::new(webfetch::WebFetch::default()))
             .with(Box::new(todo::TodoWrite))
             .with(Box::new(ask::Ask))
     }
