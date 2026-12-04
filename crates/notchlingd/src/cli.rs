@@ -777,7 +777,7 @@ mod tests {
         );
         let text = usage();
         assert!(
-            text.contains("notchling delegate <codex|agy>") && text.contains("delegate-models")
+            text.contains("notchling delegate <codex|agy|claude>") && text.contains("delegate-models")
         );
     }
 
