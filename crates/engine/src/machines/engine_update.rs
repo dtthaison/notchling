@@ -7,6 +7,8 @@ use super::step::{FixOutcome, StepFix, StepId};
 use super::update_run::Progress;
 use notchling_locale as t;
 use std::collections::BTreeSet;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 fn fail(m: impl Into<String>) -> FixOutcome {
     FixOutcome::fail(m)
@@ -83,9 +85,10 @@ impl SetupEngine {
     }
 
     pub fn run_notchling_update(
-        &self,
+        self: &Arc<Self>,
         confirmed: Confirmed,
-        before: &dyn Fn(&str) -> Result<(), String>,
+        limit: Duration,
+        before: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
         answer: &dyn Fn(&str) -> AdminAnswer,
         report: &dyn Fn(&str, Progress),
     ) {
@@ -93,32 +96,36 @@ impl SetupEngine {
         let PlanKind::UpdateNotchling(names) = &plan.kind else {
             return;
         };
+        let before = Arc::new(before);
         for (name, shown) in names.iter().zip(&plan.steps) {
             report(name, Progress::Updating);
-            let result = (|| {
-                before(name)?;
-                let _claim = self
-                    .claims
-                    .as_ref()
-                    .map(|claims| claims.take(name))
-                    .transpose()?;
-                self.refresh(Some(std::slice::from_ref(name)), true);
-                before(name)?;
-                let now = self.update_notchling_plan(std::slice::from_ref(name))?;
-                if now.steps.first() != Some(shown) {
-                    return Err(t::cluster::update_changed().into());
+            let deadline = Instant::now() + limit;
+            let engine = self.clone();
+            let job_name = name.clone();
+            let shown = shown.clone();
+            let before = before.clone();
+            let typed = answer(name);
+            let (send, receive) = mpsc::channel();
+            let started = std::thread::Builder::new()
+                .name("notchling-machine-update-step".into())
+                .spawn(move || {
+                    let result = engine.update_machine(job_name, &shown, &*before, typed, deadline);
+                    let _ = send.send(result);
+                });
+            let result = match started {
+                Ok(_) => {
+                    match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                        Ok(result) => result,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            Err(t::cluster::update_step_timeout().into())
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            Err(t::cluster::update_interrupted().into())
+                        }
+                    }
                 }
-                let typed = answer(name);
-                let answer = if shown.needs_admin && matches!(typed, AdminAnswer::None) {
-                    self.update_answer(name, shown)
-                } else {
-                    typed
-                };
-                if shown.needs_admin && matches!(answer, AdminAnswer::None) {
-                    return Err(t::cluster::update_password_required().into());
-                }
-                self.apply_binary_update(name, shown, &answer)
-            })();
+                Err(_) => Err(t::cluster::update_interrupted().into()),
+            };
             report(
                 name,
                 match result {
@@ -127,6 +134,43 @@ impl SetupEngine {
                 },
             );
         }
+    }
+
+    fn update_machine(
+        &self,
+        name: String,
+        shown: &ApprovedStep,
+        before: &dyn Fn(&str) -> Result<(), String>,
+        typed: AdminAnswer,
+        deadline: Instant,
+    ) -> Result<(), String> {
+        before(&name)?;
+        let _claim = self
+            .claims
+            .as_ref()
+            .map(|claims| claims.take(&name))
+            .transpose()?;
+        if Instant::now() >= deadline {
+            return Err(t::cluster::update_step_timeout().into());
+        }
+        self.refresh(Some(std::slice::from_ref(&name)), true);
+        before(&name)?;
+        let now = self.update_notchling_plan(std::slice::from_ref(&name))?;
+        if now.steps.first() != Some(shown) {
+            return Err(t::cluster::update_changed().into());
+        }
+        let answer = if shown.needs_admin && matches!(typed, AdminAnswer::None) {
+            self.update_answer(&name, shown)
+        } else {
+            typed
+        };
+        if shown.needs_admin && matches!(answer, AdminAnswer::None) {
+            return Err(t::cluster::update_password_required().into());
+        }
+        if Instant::now() >= deadline {
+            return Err(t::cluster::update_step_timeout().into());
+        }
+        self.apply_binary_update(&name, shown, &answer)
     }
 
     fn update_answer(&self, name: &str, shown: &ApprovedStep) -> AdminAnswer {

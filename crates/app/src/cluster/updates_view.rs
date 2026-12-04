@@ -205,7 +205,23 @@ impl ClusterSheetView {
     }
 
     pub(super) fn update_progress(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
-        let run = self.update.active_run()?;
+        let run = self.update.session.run()?;
+        let action = if run.running() {
+            button(
+                "cluster-update-progress",
+                t::cluster::update_progress_open(),
+                ButtonKind::Secondary,
+                PartState::Rest,
+                a,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.open_update(cx)))
+        } else {
+            let id = run.id.clone();
+            close_button("cluster-update-dismiss", a, cx, move |this, _, cx| {
+                this.update.session.dismiss_run(&id);
+                cx.notify();
+            })
+        };
         Some(
             div()
                 .flex()
@@ -222,16 +238,7 @@ impl ClusterSheetView {
                             Ink::Text,
                             a,
                         )))
-                        .child(
-                            button(
-                                "cluster-update-progress",
-                                t::cluster::update_progress_open(),
-                                ButtonKind::Secondary,
-                                PartState::Rest,
-                                a,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.open_update(cx))),
-                        ),
+                        .child(action),
                 )
                 .children(self.progress_rows(&run, a)),
         )

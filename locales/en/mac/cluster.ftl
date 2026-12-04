@@ -921,6 +921,7 @@ cluster-update-progress-failed = Failed: { $reason }
 cluster-update-already-running = A machine update is already running.
 cluster-update-changed = The update plan changed. Open Update Machines again.
 cluster-update-interrupted = The machine update was interrupted.
+cluster-update-step-timeout = The machine update timed out.
 cluster-update-no-run = No such machine update run.
 cluster-update-bad-names = Supply a list of distinct machine names.
 cluster-update-key-reused = That key was used for a different request. Use a new key.

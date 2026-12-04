@@ -8,7 +8,7 @@ use notchling_engine::machines::update_run::{Progress, Run};
 use super::add_rig_tests::Rig;
 use super::feed::ClusterFeed;
 use super::model::ClusterModel;
-use super::updates_state::Offered;
+use super::updates_state::{Offered, UpdateSession};
 
 fn sync(
     offered: &mut Offered,
@@ -68,6 +68,36 @@ fn reopening_mid_run_keeps_the_run_and_refuses_a_second() {
     assert!(feed.updates().take_status(Some(done.clone())));
     session.submitted(Some(accepted));
     assert_eq!(feed.updates().run(), Some(done));
+}
+
+#[test]
+fn finished_rows_stay_until_dismissed_or_replaced() {
+    let session = UpdateSession::default();
+    let mut first = Run::new("run-1".into(), vec!["m1".into(), "m2".into()]);
+    assert!(session.take_status(Some(first.clone())));
+    session.dismiss_run(&first.id);
+    assert_eq!(session.run(), Some(first.clone()));
+
+    first.report("m1", Progress::Done);
+    first.report(
+        "m2",
+        Progress::Failed {
+            reason: "Timed out".into(),
+        },
+    );
+    assert!(session.take_status(Some(first.clone())));
+    assert_eq!(session.run(), Some(first.clone()));
+    assert!(!session.take_status(None));
+    assert_eq!(session.run(), Some(first.clone()));
+
+    session.dismiss_run(&first.id);
+    assert_eq!(session.run(), None);
+    assert!(!session.take_status(Some(first)));
+    assert_eq!(session.run(), None);
+
+    let second = Run::new("run-2".into(), vec!["m2".into()]);
+    assert!(session.take_status(Some(second.clone())));
+    assert_eq!(session.run(), Some(second));
 }
 
 #[test]

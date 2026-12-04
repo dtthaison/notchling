@@ -1,4 +1,5 @@
 use super::machine_asks_rig::rig_update;
+use super::machine_update_runs::Update;
 use crate::consent_testkit::{agent_caller, app_caller};
 use crate::op_group::OpGroup;
 use notchling_engine::machines::registry::Machine;
@@ -9,6 +10,73 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 const DEADLINE: Duration = Duration::from_secs(5);
+
+#[test]
+fn a_timed_out_machine_does_not_hold_up_the_rest_or_the_next_update() {
+    let (started, did_start) = mpsc::channel();
+    let (release, blocked) = mpsc::channel::<()>();
+    let blocked = Mutex::new(blocked);
+    let machines = ["one", "two"].map(|name| Machine::new(name, &format!("{name}.test"), "worker"));
+    let rig = rig_update(
+        "update-step-timeout",
+        machines.to_vec(),
+        Arc::new(move |name| {
+            if name == "one" {
+                started.send(()).unwrap();
+                assert!(matches!(
+                    blocked.lock().unwrap().recv_timeout(DEADLINE * 2),
+                    Err(mpsc::RecvTimeoutError::Disconnected)
+                ));
+            }
+            FixOutcome::ok("Updated")
+        }),
+    );
+    let start = |id: &str, machines: &[Machine]| {
+        let names: Vec<_> = machines.iter().map(|m| &m.name).collect();
+        let plan = rig
+            .asks
+            .update_plan(&json!({"machines": names}), "personal")
+            .unwrap();
+        rig.asks
+            .updates
+            .start_with_limit(
+                Update {
+                    id: id.into(),
+                    machines: machines.to_vec(),
+                    expected: plan.change["digest"].as_str().unwrap().to_owned(),
+                    session: None,
+                    passwords: Default::default(),
+                    preparation_error: None,
+                },
+                Duration::from_secs(1),
+            )
+            .unwrap();
+        id.to_owned()
+    };
+    let id = start("first", &machines);
+    did_start.recv_timeout(DEADLINE).unwrap();
+    rig.asks.updates.wait(&id, None, DEADLINE);
+    let result = rig.asks.updates.get(Some(&id), None).unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap()["rows"],
+        json!([
+            {"machine": "one", "state": "failed", "reason": "The machine update timed out."},
+            {"machine": "two", "state": "done"},
+        ])
+    );
+
+    let next = start("second", &machines[1..]);
+    rig.asks.updates.wait(&next, None, DEADLINE);
+    let result = rig.asks.updates.get(Some(&next), None).unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap()["rows"],
+        json!([
+            {"machine": "two", "state": "done"},
+        ])
+    );
+    assert!(rig.ssh.calls().is_empty());
+    drop(release);
+}
 
 #[test]
 fn approved_cli_run_reports_waiting_updating_failure_and_success_to_the_app() {

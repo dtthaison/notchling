@@ -14,6 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 const HISTORY: usize = 64;
+const STEP_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 pub(super) struct Update {
     pub id: String,
@@ -75,6 +76,14 @@ impl Runs {
     }
 
     pub(super) fn start(self: &Arc<Self>, update: Update) -> Result<Run, ApiError> {
+        self.start_with_limit(update, STEP_LIMIT)
+    }
+
+    pub(super) fn start_with_limit(
+        self: &Arc<Self>,
+        update: Update,
+        limit: Duration,
+    ) -> Result<Run, ApiError> {
         let names = update
             .machines
             .iter()
@@ -101,9 +110,10 @@ impl Runs {
         if std::thread::Builder::new()
             .name("notchling-machine-update".into())
             .spawn(move || {
-                let reason =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runs.work(&update)))
-                        .unwrap_or_else(|_| Err(t::cluster::update_interrupted().to_owned()));
+                let reason = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runs.work(&update, limit)
+                }))
+                .unwrap_or_else(|_| Err(t::cluster::update_interrupted().to_owned()));
                 runs.finish(&update.id, reason.err().as_deref());
             })
             .is_err()
@@ -113,17 +123,22 @@ impl Runs {
         Ok(run)
     }
 
-    fn work(&self, update: &Update) -> Result<(), String> {
+    fn work(&self, update: &Update, limit: Duration) -> Result<(), String> {
         if let Some(reason) = &update.preparation_error {
             return Err(reason.clone());
         }
         let engine = &self.machines.engine;
-        let check = |name: &str| {
-            if update.session.is_some() {
-                self.machines.gate().map_err(|error| error.message)?;
+        let require_switch = update.session.is_some();
+        let expected_machines = update.machines.clone();
+        let machines = self.machines.clone();
+        let check = move |name: &str| {
+            if require_switch {
+                machines.gate().map_err(|error| error.message)?;
             }
-            let expected = update.machines.iter().find(|machine| machine.name == name);
-            let current = self.machines.all();
+            let expected = expected_machines
+                .iter()
+                .find(|machine| machine.name == name);
+            let current = machines.all();
             let mut matches = current
                 .iter()
                 .filter(|machine| machine.name.eq_ignore_ascii_case(name));
@@ -144,7 +159,8 @@ impl Runs {
         let confirmed = engine.confirm(plan.id, AdminAnswer::None)?;
         engine.run_notchling_update(
             confirmed,
-            &check,
+            limit,
+            check,
             &|name| {
                 update
                     .passwords

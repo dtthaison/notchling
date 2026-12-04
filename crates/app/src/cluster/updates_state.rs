@@ -15,6 +15,7 @@ struct Inner {
     hidden: NotNow,
     pending: Option<Run>,
     remote: Option<Run>,
+    dismissed: Option<String>,
 }
 
 #[derive(Default)]
@@ -37,12 +38,35 @@ impl UpdateSession {
 
     pub fn run(&self) -> Option<Run> {
         let inner = self.inner();
-        inner.pending.as_ref().or(inner.remote.as_ref()).cloned()
+        inner
+            .pending
+            .as_ref()
+            .or_else(|| {
+                inner
+                    .remote
+                    .as_ref()
+                    .filter(|run| inner.dismissed.as_deref() != Some(&run.id))
+            })
+            .cloned()
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn dismiss_run(&self, id: &str) {
+        let mut inner = self.inner();
+        if inner
+            .remote
+            .as_ref()
+            .is_some_and(|run| run.id == id && !run.running())
+        {
+            inner.dismissed = Some(id.to_owned());
+        }
     }
 
     pub fn take_status(&self, run: Option<Run>) -> bool {
         let mut inner = self.inner();
-        if inner.remote == run {
+        if inner.remote == run
+            || (run.is_none() && inner.remote.as_ref().is_some_and(|run| !run.running()))
+        {
             return false;
         }
         inner.remote = run;
