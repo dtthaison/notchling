@@ -29,6 +29,10 @@ use crate::vault::store::Vault;
 use crate::vault::view::VaultSheetView;
 use crate::welcome::hooks::Hooks;
 
+#[cfg(test)]
+#[path = "chat_issue_120_tests.rs"]
+mod chat_issue_120_tests;
+
 pub struct Sheet {
     pub view: AnyView,
     pub fit: Option<f32>,
