@@ -585,7 +585,8 @@ fn the_registry_has_the_claude_code_names_with_strict_schemas() {
             "Bash",
             "WebFetch",
             "TodoWrite",
-            "Ask"
+            "Ask",
+            "Skill"
         ]
     );
     for s in &specs {

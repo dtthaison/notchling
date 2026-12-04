@@ -217,6 +217,7 @@ fn one_shot_uses_the_served_window_and_explicit_profiles_override_it() {
                 "WebFetch",
                 "TodoWrite",
                 "Ask",
+                "Skill",
             ]
         };
         assert_eq!(names(&body), expected);

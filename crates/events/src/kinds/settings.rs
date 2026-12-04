@@ -53,6 +53,7 @@ log_choice! {
         DelegateCodex = "delegateCodex",
         DelegateAgy = "delegateAgy",
         DelegateClaude = "delegateClaude",
+        AgentShareClaudeSkills = "agentShareClaudeSkills",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",
