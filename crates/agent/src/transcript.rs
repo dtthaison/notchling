@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 pub const VERSION: u8 = 1;
 pub const SCHEMA: &str = "notchling-agent.v1";
+pub const SESSION_EXTENSION: &str = "jsonl";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -165,7 +166,7 @@ pub fn session_path(home: &Path, id: &str, ts_ms: u64) -> PathBuf {
         .join(format!("{y:04}"))
         .join(format!("{m:02}"))
         .join(format!("{d:02}"))
-        .join(format!("{id}.jsonl"))
+        .join(format!("{id}.{SESSION_EXTENSION}"))
 }
 
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
@@ -201,6 +202,10 @@ impl Writer {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub fn folder(&self) -> PathBuf {
+        self.path.with_extension("")
     }
 
     pub fn append(&mut self, ts: u64, line: Line) -> std::io::Result<()> {

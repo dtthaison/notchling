@@ -1,17 +1,20 @@
 pub mod guard;
 
 use crate::catalog::ToolsMode;
+use crate::permission::{Mode, Permissions, Request, Verdict};
 use crate::provider::{
     ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role, ToolCall, Usage,
 };
 use crate::secrets::Masker;
-use crate::tools::{Registry, ToolContext};
+use crate::tools::ledger::Ledger;
+use crate::tools::spill::cap;
+use crate::tools::{Registry, Todo, ToolContext};
 use crate::transcript::{text_blocks, Block, Line, Writer};
 use guard::DoomLoop;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub const MAX_STEPS: u32 = 200;
@@ -86,6 +89,7 @@ pub struct Outcome {
     pub steps: u32,
     pub usage: Usage,
     pub denied: u32,
+    pub denials: Vec<String>,
     pub tools_off: bool,
     pub error: Option<String>,
 }
@@ -101,6 +105,28 @@ pub struct Session<'a> {
     turn: u32,
     tools_off: bool,
     transcript_failed: bool,
+    permissions: Permissions,
+    files: Arc<Ledger>,
+    todos: Arc<Mutex<Vec<Todo>>>,
+    id: String,
+}
+
+struct Ran {
+    content: String,
+    error: bool,
+    ms: u64,
+    denial: Option<String>,
+}
+
+impl Ran {
+    fn failed(content: String) -> Ran {
+        Ran {
+            content,
+            error: true,
+            ms: 0,
+            denial: None,
+        }
+    }
 }
 
 impl<'a> Session<'a> {
@@ -125,6 +151,38 @@ impl<'a> Session<'a> {
             turn: 0,
             tools_off,
             transcript_failed: false,
+            permissions: Permissions::headless(Mode::Ask),
+            files: Arc::new(Ledger::default()),
+            todos: Arc::new(Mutex::new(Vec::new())),
+            id: String::new(),
+        }
+    }
+
+    pub fn with_permissions(mut self, permissions: Permissions) -> Session<'a> {
+        self.permissions = permissions;
+        self
+    }
+
+    pub fn with_id(mut self, id: &str) -> Session<'a> {
+        self.id = id.to_string();
+        self
+    }
+
+    pub fn todos(&self) -> Vec<Todo> {
+        self.todos.lock().map(|t| t.clone()).unwrap_or_default()
+    }
+
+    fn spill_dir(&self) -> PathBuf {
+        match &self.writer {
+            Some(w) => w.folder().join("spill"),
+            None => std::env::temp_dir().join(format!(
+                "nl-agent-spill-{}",
+                if self.id.is_empty() {
+                    std::process::id().to_string()
+                } else {
+                    self.id.clone()
+                }
+            )),
         }
     }
 
@@ -198,6 +256,7 @@ impl<'a> Session<'a> {
             steps: 0,
             usage: Usage::default(),
             denied: 0,
+            denials: Vec::new(),
             tools_off: self.tools_off,
             error: None,
         };
@@ -347,32 +406,45 @@ impl<'a> Session<'a> {
         }
         let mut stopping: Option<Stop> = None;
         for call in &completion.tool_calls {
-            let (content, error, ms) = match stopping {
-                Some(Stop::Loop) => (REPEATED.to_string(), true, 0),
-                Some(_) => (INTERRUPTED.to_string(), true, 0),
+            let ran = match stopping {
+                Some(Stop::Loop) => Ran::failed(REPEATED.to_string()),
+                Some(_) => Ran::failed(INTERRUPTED.to_string()),
                 None if cancel.load(Ordering::SeqCst) => {
                     stopping = Some(Stop::Interrupted);
-                    (INTERRUPTED.to_string(), true, 0)
+                    Ran::failed(INTERRUPTED.to_string())
                 }
                 None if doom.third(call) => {
                     stopping = Some(Stop::Loop);
-                    (REPEATED.to_string(), true, 0)
+                    Ran::failed(REPEATED.to_string())
                 }
                 None => self.run_tool(call, cancel, on),
             };
-            let content = self.masker.mask(&content);
+            if let Some(reason) = &ran.denial {
+                out.denied += 1;
+                out.denials
+                    .push(self.masker.mask(&format!("{}: {reason}", call.name)));
+            }
+            let masked = self.masker.mask(&ran.content);
+            let (content, cut, spill) = match cap(&masked, &call.id, &self.spill_dir()) {
+                Some(capped) => (
+                    capped.text,
+                    Some(true),
+                    capped.spill.map(|p| p.display().to_string()),
+                ),
+                None => (masked, None, None),
+            };
             on(Event::ToolResult {
                 id: &call.id,
                 content: &content,
-                error,
+                error: ran.error,
             });
             self.log(Line::ToolResult {
                 call: call.id.clone(),
                 content: text_blocks(&content),
-                error,
-                ms,
-                cut: None,
-                spill: None,
+                error: ran.error,
+                ms: ran.ms,
+                cut,
+                spill,
             });
             self.history.push(Message::tool_result(&call.id, &content));
         }
@@ -388,7 +460,7 @@ impl<'a> Session<'a> {
         call: &ToolCall,
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
-    ) -> (String, bool, u64) {
+    ) -> Ran {
         let args = call.arguments();
         let shown = args.clone().unwrap_or(Value::Null);
         on(Event::ToolUse {
@@ -397,22 +469,58 @@ impl<'a> Session<'a> {
             input: &shown,
         });
         let Some(tool) = self.registry.get(&call.name) else {
-            return (format!("There is no tool named {}.", call.name), true, 0);
+            return Ran::failed(format!("There is no tool named {}.", call.name));
         };
         let input = match args {
             Ok(v) => v,
-            Err(m) => return (m, true, 0),
+            Err(m) => return Ran::failed(m),
         };
-        let ctx = ToolContext {
-            cwd: self.cwd.clone(),
-            cancel: cancel.clone(),
+        let name = tool.spec().name;
+        let detail = self.masker.mask(&tool.detail(&input));
+        let request = Request {
+            class: tool.class(),
+            tool: &name,
+            detail: &detail,
+            grant: tool.grant(&input),
         };
+        let call_id = call.id.clone();
+        let masker = self.masker.clone();
+        let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
+        let verdict = self.permissions.decide(&request, &mut |state, by, reason| {
+            if let Some(w) = writer.as_mut() {
+                let line = Line::Permission {
+                    call: call_id.clone(),
+                    tool: name.clone(),
+                    state: state.to_string(),
+                    by: by.to_string(),
+                    reason: reason.map(|r| masker.mask(r)),
+                };
+                if w.append(now_ms(), line).is_err() {
+                    *failed = true;
+                }
+            }
+        });
+        if let Verdict::Refused(reason) = verdict {
+            return Ran {
+                content: reason.clone(),
+                error: true,
+                ms: 0,
+                denial: Some(reason),
+            };
+        }
+        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
+        ctx.files = self.files.clone();
+        ctx.todos = self.todos.clone();
+        ctx.prompter = self.permissions.prompter();
+        ctx.session = self.id.clone();
+        ctx.roots.push(self.spill_dir());
         let started = Instant::now();
         let result = tool.run(&input, &ctx);
-        (
-            result.content,
-            result.is_error,
-            started.elapsed().as_millis() as u64,
-        )
+        Ran {
+            content: result.content,
+            error: result.is_error,
+            ms: started.elapsed().as_millis() as u64,
+            denial: None,
+        }
     }
 }

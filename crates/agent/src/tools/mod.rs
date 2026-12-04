@@ -1,14 +1,80 @@
+pub mod ask;
+pub mod bash;
 pub mod echo;
+pub mod edit;
+pub mod edit_match;
+pub mod glob;
+pub mod grep;
+pub mod ledger;
+pub mod paths;
+pub mod read;
+pub mod spill;
+pub mod todo;
+pub mod walk;
+pub mod write;
 
+#[cfg(test)]
+mod bash_tests;
+#[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
+mod paths_tests;
+#[cfg(test)]
+mod read_write_tests;
+#[cfg(test)]
+mod search_tests;
+#[cfg(test)]
+mod spill_tests;
+
+use crate::permission::Prompter;
 use crate::provider::ToolSpec;
+use ledger::Ledger;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    Read,
+    Free,
+    Edit,
+    Shell,
+    Question,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Todo {
+    pub content: String,
+    pub status: String,
+}
 
 pub struct ToolContext {
     pub cwd: PathBuf,
     pub cancel: Arc<AtomicBool>,
+    pub files: Arc<Ledger>,
+    pub todos: Arc<Mutex<Vec<Todo>>>,
+    pub prompter: Option<Arc<dyn Prompter>>,
+    pub roots: Vec<PathBuf>,
+    pub session: String,
+}
+
+impl ToolContext {
+    pub fn new(cwd: PathBuf, cancel: Arc<AtomicBool>) -> ToolContext {
+        ToolContext {
+            roots: vec![cwd.clone(), std::env::temp_dir()],
+            cwd,
+            cancel,
+            files: Arc::new(Ledger::default()),
+            todos: Arc::new(Mutex::new(Vec::new())),
+            prompter: None,
+            session: String::new(),
+        }
+    }
+
+    pub fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        paths::confine(&self.cwd, &self.roots, path)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +106,22 @@ pub trait Tool: Send + Sync {
         false
     }
 
+    fn class(&self) -> Class {
+        if self.read_only() {
+            Class::Read
+        } else {
+            Class::Edit
+        }
+    }
+
+    fn detail(&self, _input: &Value) -> String {
+        String::new()
+    }
+
+    fn grant(&self, _input: &Value) -> String {
+        self.spec().name
+    }
+
     fn run(&self, input: &Value, ctx: &ToolContext) -> ToolOutput;
 }
 
@@ -51,6 +133,18 @@ pub struct Registry {
 impl Registry {
     pub fn new() -> Registry {
         Registry::default()
+    }
+
+    pub fn standard() -> Registry {
+        Registry::new()
+            .with(Box::new(read::Read))
+            .with(Box::new(write::Write))
+            .with(Box::new(edit::Edit))
+            .with(Box::new(glob::Glob))
+            .with(Box::new(grep::Grep))
+            .with(Box::new(bash::Bash::new()))
+            .with(Box::new(todo::TodoWrite))
+            .with(Box::new(ask::Ask))
     }
 
     pub fn with(mut self, tool: Box<dyn Tool>) -> Registry {
@@ -72,4 +166,16 @@ impl Registry {
             .find(|t| t.spec().name.eq_ignore_ascii_case(name))
             .map(|t| t.as_ref())
     }
+}
+
+pub fn text_of<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
+    input.get(key).and_then(Value::as_str)
+}
+
+pub fn number_of(input: &Value, key: &str) -> Option<u64> {
+    input.get(key).and_then(Value::as_u64)
+}
+
+pub fn flag_of(input: &Value, key: &str) -> bool {
+    input.get(key).and_then(Value::as_bool).unwrap_or(false)
 }

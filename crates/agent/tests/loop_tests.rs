@@ -245,6 +245,10 @@ impl Tool for Shout {
         }
     }
 
+    fn read_only(&self) -> bool {
+        true
+    }
+
     fn run(&self, _i: &Value, _c: &ToolContext) -> ToolOutput {
         ToolOutput::ok(&format!("the key is {KEY}"))
     }

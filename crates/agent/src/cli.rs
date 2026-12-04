@@ -1,6 +1,7 @@
 use crate::catalog::{probe, ToolsMode, DEFAULT_CONTEXT};
 use crate::endpoint::Endpoint;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
+use crate::permission::{Mode, Permissions};
 use crate::provider::openai::OpenAi;
 use crate::run::{now_ms, Config, Session, Stop, MAX_STEPS};
 use crate::secrets::{Env, Masker};
@@ -23,7 +24,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode ask|plan] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -48,6 +49,7 @@ pub struct Args {
     pub timeout: u64,
     pub fail_on_deny: bool,
     pub tools: ToolsMode,
+    pub mode: Mode,
     pub probe: bool,
     pub home: Option<PathBuf>,
     pub price: (Option<f64>, Option<f64>),
@@ -75,6 +77,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         timeout: 1800,
         fail_on_deny: false,
         tools: ToolsMode::Auto,
+        mode: Mode::Ask,
         probe: false,
         home: None,
         price: (None, None),
@@ -136,6 +139,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 let v = value("--tools")?;
                 a.tools = ToolsMode::parse(&v).ok_or("--tools takes auto, native or off")?;
             }
+            "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
             "--probe" => a.probe = true,
             "--home" => a.home = Some(PathBuf::from(value("--home")?)),
             "--price-input" => a.price.0 = Some(price("--price-input", value("--price-input")?)?),
@@ -293,7 +297,7 @@ fn run_prompt(
         endpoint: endpoint_name,
         api: "openai".into(),
         model: model.clone(),
-        mode: "ask".into(),
+        mode: a.mode.name().into(),
         network: false,
         sandbox: "none".into(),
         tool_calls: tools.name().into(),
@@ -310,7 +314,7 @@ fn run_prompt(
             None
         }
     };
-    let registry = Registry::new();
+    let registry = Registry::standard();
     let config = Config {
         model: model.clone(),
         system: SYSTEM_PROMPT.into(),
@@ -321,7 +325,9 @@ fn run_prompt(
         source: "oneshot".into(),
         context: format!("Folder: {}\nDate: {}", cwd.display(), date_of(started)),
     };
-    let mut session = Session::new(&provider, &registry, config, cwd, writer, masker.clone());
+    let mut session = Session::new(&provider, &registry, config, cwd, writer, masker.clone())
+        .with_permissions(Permissions::headless(a.mode))
+        .with_id(&id);
     printer.init(&id, &model);
     let timed_out = Arc::new(AtomicBool::new(false));
     let finished = Arc::new(AtomicBool::new(false));

@@ -58,6 +58,7 @@ pub fn result_value(session: &str, outcome: &Outcome, cost: Value) -> Value {
         "stop": outcome.stop.name(),
         "toolsOff": outcome.tools_off,
         "denied": outcome.denied,
+        "denials": outcome.denials,
     });
     if let Some(e) = &outcome.error {
         v["error"] = json!(e);
