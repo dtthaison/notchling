@@ -27,7 +27,22 @@ fn the_notchling_skills_land_in_the_agent_home_without_the_codex_sandbox_section
         .iter()
         .map(|spec| spec.name.clone())
         .collect();
-    assert!(wanted.len() >= 4, "{wanted:?}");
+    for name in [
+        "notchling",
+        "notchling-accounts",
+        "notchling-ask",
+        "notchling-cluster",
+        "notchling-delegate",
+        "notchling-jobs",
+        "notchling-machines",
+        "notchling-models",
+        "notchling-pages",
+        "notchling-sessions",
+        "notchling-settings",
+        "notchling-vault",
+    ] {
+        assert!(wanted.iter().any(|w| w == name), "{name} in {wanted:?}");
+    }
     assert_eq!(wrote, wanted.len());
     for name in &wanted {
         assert!(
@@ -97,4 +112,25 @@ fn a_folder_the_user_made_with_the_same_name_is_left_alone() {
     assert!(fs::read_to_string(own.join("SKILL.md"))
         .unwrap()
         .contains("mine"));
+}
+
+#[test]
+fn every_skill_the_app_installs_for_claude_code_is_in_the_agent_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let codex = dir.path().join("codex");
+    let agent: Vec<String> = agent_specs(Path::new(BINARY), &codex)
+        .iter()
+        .map(|spec| spec.name.clone())
+        .collect();
+    for spec in crate::install_ops::default_skills(Path::new(BINARY), &codex) {
+        assert!(agent.contains(&spec.name), "{}", spec.name);
+    }
+    let home = dir.path().join("agent");
+    install(&home, Path::new(BINARY), &codex);
+    let pages = skill(&home, "notchling-pages");
+    assert!(pages.contains("## In Notchling Agent"));
+    let vault = skill(&home, "notchling-vault");
+    assert!(!vault.contains("In Codex's sandbox"));
+    assert!(vault.contains("## In Notchling Agent"));
+    assert!(vault.contains("saved now: run `secrets` to list them"));
 }

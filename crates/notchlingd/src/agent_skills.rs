@@ -2,6 +2,7 @@ use crate::install_ops::default_skills;
 use notchling_engine::delegate::skill::SkillTool;
 use notchling_engine::install::skills::{apply_skills_only, part_id, update_skills, Only};
 use notchling_engine::install::{plan_skills, Action, SkillSpec, ToolRoots, Want};
+use notchling_engine::vault::skill as vault_skill;
 use std::path::{Path, PathBuf};
 
 const SANDBOX_HEADING: &str = "\n## In Codex's sandbox";
@@ -23,17 +24,40 @@ fn agent_text(text: &str) -> String {
     format!("{}\n{AGENT_NOTE}", without_sandbox_section(text).trim_end())
 }
 
-pub fn agent_specs(binary: &Path, codex_home: &Path) -> Vec<SkillSpec> {
-    default_skills(binary, codex_home)
+fn variant(spec: &SkillSpec) -> Option<SkillTool> {
+    [SkillTool::Codex, SkillTool::Claude, SkillTool::Antigravity]
         .into_iter()
-        .filter(|spec| spec.tools.contains(&SkillTool::Codex))
-        .map(|spec| {
+        .find(|tool| spec.tools.contains(tool))
+}
+
+fn vault_spec(binary: &str) -> SkillSpec {
+    let binary = binary.to_string();
+    let saved = vec!["run `secrets` to list them".to_string()];
+    crate::skills_index::with_index(
+        &binary.clone(),
+        SkillSpec {
+            name: vault_skill::NAME.to_string(),
+            tools: vec![SkillTool::Codex],
+            text: Box::new(move |_| {
+                vault_skill::content(&binary, &saved, vault_skill::SkillTool::Codex)
+            }),
+        },
+    )
+}
+
+pub fn agent_specs(binary: &Path, codex_home: &Path) -> Vec<SkillSpec> {
+    let mut specs = default_skills(binary, codex_home);
+    specs.push(vault_spec(&binary.to_string_lossy()));
+    specs
+        .into_iter()
+        .filter_map(|spec| {
+            let tool = variant(&spec)?;
             let name = spec.name.clone();
-            SkillSpec {
+            Some(SkillSpec {
                 name,
                 tools: vec![SkillTool::Codex],
-                text: Box::new(move |_| agent_text(&(spec.text)(SkillTool::Codex))),
-            }
+                text: Box::new(move |_| agent_text(&(spec.text)(tool))),
+            })
         })
         .collect()
 }

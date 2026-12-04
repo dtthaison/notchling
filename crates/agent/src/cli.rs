@@ -401,11 +401,11 @@ fn run_skills(
         let _ = writeln!(
             out,
             "{}",
-            serde_json::Value::Array(skills::rows(&found, small))
+            serde_json::Value::Array(skills::rows(&found, small, None))
         );
         return OK;
     }
-    let lines = skills::lines(&found, small);
+    let lines = skills::lines(&found, small, None);
     if lines.is_empty() {
         let _ = writeln!(out, "No skills for {}.", folder.display());
     }
@@ -651,7 +651,7 @@ fn run_prompt(
             if tools == ToolsMode::Off {
                 system
             } else {
-                skills::with_index(&system, &skill_set, profile == ToolProfile::Small)
+                skills::with_index(&system, &skill_set, profile == ToolProfile::Small, context)
             }
         },
         max_steps: a.max_turns,

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 pub const DESCRIPTION_MAX: usize = 1500;
 pub const INDEX_MAX: usize = 8 * 1024;
+pub const INDEX_CAP: usize = 32 * 1024;
+pub const BRIEF_MAX: usize = 300;
 pub const SMALL_MAX: usize = 10;
 pub const FILE_MAX: u64 = 256 * 1024;
 pub const FILE: &str = "SKILL.md";
@@ -466,28 +468,72 @@ pub struct Index {
     pub unlisted: Vec<String>,
 }
 
-pub fn index(active: &[Skill], small: bool) -> Index {
-    let header = "Skills: call the Skill tool with a name to load that skill's instructions.\n";
+pub fn budget(window: Option<u64>) -> usize {
+    window.map_or(INDEX_MAX, |tokens| {
+        let bytes = usize::try_from(tokens).unwrap_or(usize::MAX);
+        (bytes.saturating_mul(12) / 100).clamp(INDEX_MAX, INDEX_CAP)
+    })
+}
+
+pub fn brief(description: &str) -> String {
+    let end = description
+        .find(". ")
+        .map_or(description.len(), |at| at + 1);
+    let sentence = &description[..end];
+    if sentence.chars().count() <= BRIEF_MAX {
+        return sentence.to_string();
+    }
+    let mut cut: String = sentence.chars().take(BRIEF_MAX - 3).collect();
+    cut.push_str("...");
+    cut
+}
+
+fn first_group(skill: &Skill) -> bool {
+    skill.source == Source::Home || skill.name.starts_with("notchling")
+}
+
+fn listing(ordered: &[&Skill], cap: usize, room: usize, short: bool) -> (String, Vec<String>) {
     let mut text = String::new();
     let mut unlisted = Vec::new();
-    if active.is_empty() {
-        return Index { text, unlisted };
-    }
-    text.push_str(header);
     let mut full = false;
-    for (n, skill) in active.iter().enumerate() {
-        let line = if skill.description.is_empty() {
+    for (n, skill) in ordered.iter().enumerate() {
+        let description = if short {
+            brief(&skill.description)
+        } else {
+            skill.description.clone()
+        };
+        let line = if description.is_empty() {
             format!("- {}\n", skill.name)
         } else {
-            format!("- {}: {}\n", skill.name, skill.description)
+            format!("- {}: {}\n", skill.name, description)
         };
-        if full || (small && n >= SMALL_MAX) || text.len() + line.len() > INDEX_MAX {
+        if full || n >= cap || text.len() + line.len() > room {
             full = true;
             unlisted.push(skill.name.clone());
             continue;
         }
         text.push_str(&line);
     }
+    (text, unlisted)
+}
+
+pub fn index(active: &[Skill], small: bool, window: Option<u64>) -> Index {
+    let header = "Skills: call the Skill tool with a name to load that skill's instructions.\n";
+    if active.is_empty() {
+        return Index {
+            text: String::new(),
+            unlisted: Vec::new(),
+        };
+    }
+    let mut ordered: Vec<&Skill> = active.iter().filter(|s| first_group(s)).collect();
+    ordered.extend(active.iter().filter(|s| !first_group(s)));
+    let cap = if small { SMALL_MAX } else { usize::MAX };
+    let room = budget(window).saturating_sub(header.len());
+    let (mut body, mut unlisted) = listing(&ordered, cap, room, false);
+    if unlisted.len() > ordered.len().saturating_sub(cap) {
+        (body, unlisted) = listing(&ordered, cap, room, true);
+    }
+    let mut text = format!("{header}{body}");
     if !unlisted.is_empty() {
         text.push_str(&format!(
             "[{} more skills are not listed]\n",
@@ -497,8 +543,8 @@ pub fn index(active: &[Skill], small: bool) -> Index {
     Index { text, unlisted }
 }
 
-pub fn with_index(system: &str, skills: &Skills, small: bool) -> String {
-    let index = index(&skills.active, small);
+pub fn with_index(system: &str, skills: &Skills, small: bool, window: Option<u64>) -> String {
+    let index = index(&skills.active, small, window);
     if index.text.is_empty() {
         return system.to_string();
     }
@@ -546,8 +592,8 @@ pub fn load(request: &Request, env: &dyn Env, available: &[String]) -> Skills {
     )
 }
 
-pub fn rows(skills: &Skills, small: bool) -> Vec<Value> {
-    let unlisted = index(&skills.active, small).unlisted;
+pub fn rows(skills: &Skills, small: bool, window: Option<u64>) -> Vec<Value> {
+    let unlisted = index(&skills.active, small, window).unlisted;
     let mut rows: Vec<Value> = skills
         .active
         .iter()
@@ -580,8 +626,8 @@ pub fn rows(skills: &Skills, small: bool) -> Vec<Value> {
     rows
 }
 
-pub fn lines(skills: &Skills, small: bool) -> Vec<String> {
-    rows(skills, small)
+pub fn lines(skills: &Skills, small: bool, window: Option<u64>) -> Vec<String> {
+    rows(skills, small, window)
         .iter()
         .map(|row| {
             let text = |key: &str| row[key].as_str().unwrap_or("").to_string();

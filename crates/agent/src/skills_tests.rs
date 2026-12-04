@@ -295,7 +295,7 @@ fn a_description_is_cut_at_1500_characters() {
 #[test]
 fn the_index_stops_at_8_kib_and_says_how_many_it_left_out() {
     let skills = many(200, &"d".repeat(1200));
-    let index = index(&skills, false);
+    let index = index(&skills, false, None);
     assert!(index.text.len() <= INDEX_MAX + 64, "{}", index.text.len());
     assert!(!index.unlisted.is_empty());
     assert!(index.text.contains(&format!(
@@ -304,8 +304,80 @@ fn the_index_stops_at_8_kib_and_says_how_many_it_left_out() {
     )));
     assert!(index.text.contains("skill-000"));
     let listed = 200 - index.unlisted.len();
-    assert!((5..10).contains(&listed), "{listed}");
+    assert!(listed > 20, "{listed}");
     assert_eq!(index.unlisted[0], format!("skill-{listed:03}"));
+}
+
+#[test]
+fn the_budget_scales_with_the_window_between_8_and_32_kib() {
+    assert_eq!(budget(None), INDEX_MAX);
+    assert_eq!(budget(Some(4_096)), INDEX_MAX);
+    assert_eq!(budget(Some(131_072)), 15_728);
+    assert_eq!(budget(Some(1_000_000)), INDEX_CAP);
+    let skills = many(200, &"word ".repeat(60));
+    let small = index(&skills, false, None);
+    let large = index(&skills, false, Some(131_072));
+    assert!(large.text.len() > small.text.len());
+    assert!(large.text.len() <= 15_728 + 64);
+    assert!(large.unlisted.len() < small.unlisted.len());
+}
+
+#[test]
+fn a_full_budget_cuts_descriptions_to_a_sentence_before_dropping_skills() {
+    let long = format!("Use it for the first thing. {}", "more words ".repeat(120));
+    let skills = many(30, &long);
+    let index = index(&skills, false, None);
+    assert!(index.unlisted.is_empty(), "{:?}", index.unlisted);
+    assert!(index
+        .text
+        .contains("- skill-029: Use it for the first thing.\n"));
+    assert!(!index.text.contains("more words"));
+    let few = many(3, &long);
+    let roomy = super::index(&few, false, None);
+    assert!(roomy.text.contains("more words"));
+}
+
+#[test]
+fn brief_takes_the_first_sentence_or_300_characters() {
+    assert_eq!(brief("One. Two."), "One.");
+    assert_eq!(brief("No stop here"), "No stop here");
+    let cut = brief(&"a".repeat(900));
+    assert_eq!(cut.chars().count(), BRIEF_MAX);
+    assert!(cut.ends_with("..."));
+}
+
+#[test]
+fn own_and_notchling_skills_are_listed_before_the_rest() {
+    let mut skills = many(40, &"x".repeat(250));
+    for skill in skills.iter_mut() {
+        skill.source = Source::Shared;
+    }
+    skills.push(Skill {
+        name: "notchling-vault".into(),
+        description: "v".repeat(250),
+        tools: Vec::new(),
+        source: Source::Shared,
+        dir: PathBuf::from("/skills"),
+        file: PathBuf::from("/skills/SKILL.md"),
+        root: PathBuf::from("/skills"),
+    });
+    skills.push(Skill {
+        name: "zz-own".into(),
+        description: "o".repeat(250),
+        tools: Vec::new(),
+        source: Source::Home,
+        dir: PathBuf::from("/skills"),
+        file: PathBuf::from("/skills/SKILL.md"),
+        root: PathBuf::from("/skills"),
+    });
+    let index = index(&skills, false, None);
+    assert!(!index.unlisted.is_empty());
+    assert!(!index.unlisted.contains(&"notchling-vault".to_string()));
+    assert!(!index.unlisted.contains(&"zz-own".to_string()));
+    let own = index.text.find("- zz-own").unwrap();
+    let vault = index.text.find("- notchling-vault").unwrap();
+    let other = index.text.find("- skill-000").unwrap();
+    assert!(own < other && vault < other);
 }
 
 #[test]
@@ -316,13 +388,13 @@ fn the_small_profile_lists_at_most_ten_with_own_skills_first() {
         s.source = Source::Shared;
         s
     }));
-    let small = index(&skills, true);
+    let small = index(&skills, true, None);
     assert_eq!(small.unlisted.len(), 6);
     let lines = small.text.lines().filter(|l| l.starts_with("- ")).count();
     assert_eq!(lines, 10);
     assert!(small.text.contains("skill-003"));
     assert!(!small.text.contains("shared-011"));
-    let full = index(&skills, false);
+    let full = index(&skills, false, None);
     assert!(full.unlisted.is_empty());
     assert!(!full.text.contains("more skills"));
 }
@@ -330,9 +402,12 @@ fn the_small_profile_lists_at_most_ten_with_own_skills_first() {
 #[test]
 fn the_index_is_the_same_text_every_time_and_empty_without_skills() {
     let skills = many(5, "same");
-    assert_eq!(index(&skills, false).text, index(&skills, false).text);
-    assert_eq!(index(&[], false).text, "");
-    assert_eq!(with_index("base", &Skills::default(), false), "base");
+    assert_eq!(
+        index(&skills, false, None).text,
+        index(&skills, false, None).text
+    );
+    assert_eq!(index(&[], false, None).text, "");
+    assert_eq!(with_index("base", &Skills::default(), false, None), "base");
     let with = with_index(
         "base",
         &Skills {
@@ -340,6 +415,7 @@ fn the_index_is_the_same_text_every_time_and_empty_without_skills() {
             left_out: Vec::new(),
         },
         false,
+        None,
     );
     assert!(with.starts_with("base\n\nSkills:"));
 }
@@ -420,14 +496,14 @@ fn rows_say_what_is_listed_and_what_is_left_out_and_why() {
     );
     let small = ["Read", "Edit", "Bash", "Glob", "Skill"].map(String::from);
     let found = rig.find(false, &small);
-    let rows = rows(&found, true);
+    let rows = rows(&found, true, None);
     assert_eq!(rows[0]["name"], "fine");
     assert_eq!(rows[0]["loaded"], true);
     assert_eq!(rows[0]["listed"], true);
     assert_eq!(rows[1]["name"], "needs-write");
     assert_eq!(rows[1]["loaded"], false);
     assert!(rows[1]["reason"].as_str().unwrap().contains("Write"));
-    let text = lines(&found, true);
+    let text = lines(&found, true, None);
     assert!(text[0].contains("fine") && text[0].contains("listed"));
     assert!(text[1].contains("left out"));
 }
