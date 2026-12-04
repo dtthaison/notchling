@@ -24,6 +24,7 @@ use super::subagent_rows::{decorate, Disk, SubagentRows};
 use crate::notch::requests::{self, HookRequest};
 use crate::tools::foreign::AgyList;
 use crate::tools::live::ToolLive;
+use crate::tools::requests::is_draft;
 use crate::transcripts::Locator;
 
 #[derive(Clone, Debug)]
@@ -166,7 +167,7 @@ impl Loader {
             .collect();
         sessions.extend(extra);
         let selected = selected
-            .filter(|id| sessions.iter().any(|s| s.agent.id == *id))
+            .filter(|id| is_draft(id) || sessions.iter().any(|s| s.agent.id == *id))
             .map(str::to_owned)
             .or_else(|| sessions.first().map(|s| s.agent.id.clone()));
         let session = selected
