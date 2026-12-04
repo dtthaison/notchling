@@ -79,7 +79,11 @@ pub fn used_of(reply: &Value) -> Used {
     let hide = reply
         .get("hide")
         .and_then(Value::as_object)
-        .map(|map| map.keys().cloned().collect())
+        .map(|map| {
+            let mut keys: Vec<String> = map.keys().cloned().collect();
+            keys.sort();
+            keys
+        })
         .unwrap_or_default();
     Used { env, hide }
 }
