@@ -10,6 +10,7 @@ use notchling_engine::consent::{Consent, SETTING};
 use notchling_engine::cost_profile::guard;
 use notchling_engine::limits::mode::PROVIDERS;
 use notchling_engine::limits::{LimitConfig, LimitMode};
+use notchling_engine::settings::keys::frees_when_off;
 use notchling_engine::settings::{
     log_value, spec, switch, Access, KeySpec, Settings, SwitchSpec, KEEP_FINISHED_KEY, KEYS,
     SWITCHES, SWITCH_WHY,
@@ -515,7 +516,8 @@ impl SettingsOps {
             .store()
             .and_then(|s| s.get(spec.name))
             .unwrap_or(Value::Null);
-        if dry && spec.access == Access::Free {
+        let at_once = spec.access == Access::Free || frees_when_off(spec.name, &value);
+        if dry && at_once {
             return Ok(self.dry_reply(
                 "apply",
                 json!({"key": spec.name, "before": before, "after": value}),
@@ -523,7 +525,7 @@ impl SettingsOps {
                 None,
             ));
         }
-        if app || spec.access == Access::Free {
+        if app || at_once {
             let by = if app { "app" } else { "agent" };
             if !app {
                 let said = Said {
@@ -723,3 +725,7 @@ mod scope_tests;
 #[cfg(test)]
 #[path = "settings_ops_search_tests.rs"]
 mod search_tests;
+
+#[cfg(test)]
+#[path = "settings_ops_delegate_tests.rs"]
+mod delegate_tests;

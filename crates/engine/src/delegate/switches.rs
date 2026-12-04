@@ -1,0 +1,55 @@
+use super::deps::Deps;
+use super::options::Tool;
+use crate::settings::keys::{DELEGATE_AGY, DELEGATE_CODEX};
+use crate::settings::Settings;
+use std::path::Path;
+
+pub const TOOLS: [Tool; 2] = [Tool::Codex, Tool::Agy];
+
+pub fn key_of(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Codex => DELEGATE_CODEX,
+        Tool::Agy => DELEGATE_AGY,
+    }
+}
+
+pub fn name_of(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Codex => notchling_locale::delegate::tool_codex(),
+        Tool::Agy => notchling_locale::delegate::tool_agy(),
+    }
+}
+
+pub fn is_off(file: Option<&Path>, tool: Tool) -> bool {
+    file.and_then(|file| Settings::open(file).ok())
+        .and_then(|store| store.get_bool(key_of(tool)))
+        == Some(false)
+}
+
+pub fn off_tools(deps: &Deps) -> Vec<Tool> {
+    let file = deps.settings_file();
+    TOOLS
+        .into_iter()
+        .filter(|tool| is_off(file.as_deref(), *tool))
+        .collect()
+}
+
+pub fn refusal(tool: Tool) -> String {
+    notchling_locale::delegate::tool_off(name_of(tool))
+}
+
+pub fn note(tool: Tool) -> String {
+    notchling_locale::delegate::tool_off_note(name_of(tool))
+}
+
+pub fn turn_on_command(tool: Tool) -> String {
+    format!("notchling settings set {} true", key_of(tool))
+}
+
+pub fn turn_on_hint(tool: Tool) -> String {
+    notchling_locale::delegate::tool_off_ask(name_of(tool), &turn_on_command(tool))
+}
+
+#[cfg(test)]
+#[path = "switches_tests.rs"]
+mod tests;

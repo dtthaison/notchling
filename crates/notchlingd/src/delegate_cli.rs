@@ -2,11 +2,12 @@ use crate::contract::{self, Failure};
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
 use notchling_engine::delegate::command::{self, Context, RecordTo};
-use notchling_engine::delegate::options::DEPTH_VARIABLE;
+use notchling_engine::delegate::options::{Tool, DEPTH_VARIABLE};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
+use notchling_engine::delegate::switches;
 use notchling_engine::settings::Settings;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,7 +82,32 @@ fn setup(json: bool) -> Option<(Layout, Folders)> {
     Some((layout, folders))
 }
 
+pub(crate) fn off_refusal(args: &[String], settings: &Path) -> Option<Failure> {
+    let tool = args.first().and_then(|a| Tool::from_name(a))?;
+    if !switches::is_off(Some(settings), tool) {
+        return None;
+    }
+    let mut failure = Failure::new(contract::REFUSED, "switch_off", switches::refusal(tool));
+    failure.human = Some(format!(
+        "{} {}",
+        failure.message,
+        switches::turn_on_hint(tool)
+    ));
+    failure.ask = Some(json!({
+        "command": switches::turn_on_command(tool),
+        "kind": "settings",
+        "key": switches::key_of(tool),
+        "text": switches::turn_on_hint(tool),
+    }));
+    Some(failure)
+}
+
 pub fn run(args: &[String]) -> i32 {
+    if let Some(refused) = Layout::from_env(None)
+        .and_then(|layout| off_refusal(args, &layout.data_dir.join("settings.json")))
+    {
+        return refused.report(contract::wants_json(args));
+    }
     if let Some(code) = crate::cluster_dispatch_delegate::run_machine(args) {
         return code;
     }
@@ -280,6 +306,53 @@ mod tests {
 
     fn words(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn settings_with(tag: &str, values: &[(&str, bool)]) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("nl-delegate-off-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let mut store = Settings::open(&file).unwrap();
+        for (key, on) in values {
+            store.set(key, json!(on)).unwrap();
+        }
+        file
+    }
+
+    #[test]
+    fn a_tool_that_is_off_is_refused_with_the_setting_to_turn_on() {
+        let file = settings_with("refuse", &[("delegateCodex", false)]);
+        let failure = off_refusal(&words(&["codex", "--json", "--", "hi"]), &file).unwrap();
+        assert_eq!(failure.exit, contract::REFUSED);
+        assert_eq!(failure.reason, "switch_off");
+        assert_eq!(
+            failure.message,
+            "Codex is off for delegated work in Settings → Delegation."
+        );
+        let value = failure.to_value();
+        assert_eq!(value["error"]["exit"], 4);
+        assert_eq!(value["error"]["code"], "forbidden");
+        let ask = &value["error"]["ask"];
+        assert_eq!(ask["command"], "notchling settings set delegateCodex true");
+        assert_eq!(ask["key"], "delegateCodex");
+        assert!(failure.line().ends_with("(refused)"));
+        assert!(off_refusal(&words(&["agy", "--", "hi"]), &file).is_none());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn a_tool_turned_back_on_or_never_turned_off_is_not_refused() {
+        let file = settings_with("on", &[("delegateCodex", false), ("delegateCodex", true)]);
+        assert!(off_refusal(&words(&["codex", "--", "hi"]), &file).is_none());
+        let none = settings_with("default", &[]);
+        for tool in ["codex", "agy", "antigravity"] {
+            assert!(off_refusal(&words(&[tool, "--", "hi"]), &none).is_none());
+        }
+        assert!(off_refusal(&words(&["unknown", "--", "hi"]), &none).is_none());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+        let _ = std::fs::remove_dir_all(none.parent().unwrap());
     }
 
     #[test]

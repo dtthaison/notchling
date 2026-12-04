@@ -1,4 +1,5 @@
 use notchling_engine::search::query::category::Category;
+use notchling_engine::settings::keys::{DELEGATE_AGY, DELEGATE_CLAUDE, DELEGATE_CODEX};
 use notchling_engine::settings::spec;
 use notchling_locale::{self as t, Text};
 use serde_json::{json, Value};
@@ -254,6 +255,18 @@ fn semantic_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
     }
 }
 
+fn delegation_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
+    Section {
+        title: t::settings::section_delegation(),
+        rows: vec![
+            toggle(read, DELEGATE_CODEX, t::settings::delegate_codex()),
+            toggle(read, DELEGATE_AGY, t::settings::delegate_agy()),
+            toggle(read, DELEGATE_CLAUDE, t::settings::delegate_claude()),
+        ],
+        footer: Some(t::settings::footer_delegation()),
+    }
+}
+
 fn limit_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
     let switching = ["limitMode", "codexLimitMode", "antigravityLimitMode"]
         .iter()
@@ -422,6 +435,7 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                 .collect(),
             footer: Some(t::settings::footer_daemon()),
         },
+        delegation_section(read),
         Section {
             title: t::settings::section_keep_mac_awake(),
             rows: vec![
@@ -522,6 +536,55 @@ mod tests {
             .find(|r| r.key == key)
             .cloned()
             .unwrap_or_else(|| panic!("{key}"))
+    }
+
+    #[test]
+    fn the_delegation_section_has_one_switch_per_tool_on_until_turned_off() {
+        let section = delegation_section(&|_| None);
+        assert_eq!(section.title, "Delegation");
+        assert!(section.footer.is_some());
+        let titles: Vec<&str> = section.rows.iter().map(|r| r.title).collect();
+        assert_eq!(
+            titles,
+            [
+                "Delegate to Codex",
+                "Delegate to Antigravity",
+                "Delegate to Claude"
+            ]
+        );
+        for (row, key) in
+            section
+                .rows
+                .iter()
+                .zip(["delegateCodex", "delegateAgy", "delegateClaude"])
+        {
+            assert_eq!(row.key, key);
+            assert_eq!(
+                row.field,
+                Field::Toggle {
+                    on: true,
+                    inverted: false
+                }
+            );
+            assert_eq!(change(row, ""), Some((key, json!(false))));
+        }
+        let saved = |key: &str| (key == "delegateAgy").then_some(json!(false));
+        let rows = delegation_section(&saved).rows;
+        assert_eq!(
+            rows[0].field,
+            Field::Toggle {
+                on: true,
+                inverted: false
+            }
+        );
+        assert_eq!(
+            rows[1].field,
+            Field::Toggle {
+                on: false,
+                inverted: false
+            }
+        );
+        assert_eq!(change(&rows[1], ""), Some(("delegateAgy", json!(true))));
     }
 
     #[test]
@@ -731,6 +794,7 @@ mod tests {
                 "General",
                 "Search",
                 "Daemon",
+                "Delegation",
                 "Keep Mac Awake",
                 "Notch",
                 "Attention",

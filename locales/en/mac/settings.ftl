@@ -53,6 +53,9 @@ settings-section-antigravity = { -brand-antigravity }
 # Section title on the General page: the Chat window.
 settings-section-chat = Chat
 
+# Section title on the General page: which tools agents may hand jobs to. Title Case.
+settings-section-delegation = Delegation
+
 ## General page: notes under a section
 
 # Note under the Search section. The shortcut is a keyboard shortcut; keep ⌘⇧P as it is.
@@ -69,6 +72,9 @@ settings-footer-account-limit = Notify tells you at 90% and 100% of a limit. Not
 
 # Note under the Antigravity section.
 settings-footer-antigravity = The app and Remote Control open { -brand-antigravity } for you: nothing is sent until you press Send there, and the phone can't reply to { -brand-antigravity } sessions then. Remote Control copies your message to paste.
+
+# Note under the Delegation section.
+settings-footer-delegation = Off keeps a tool free for your own work: agents can't hand it new jobs. A job already running keeps going.
 
 # Note under the Chat section.
 settings-footer-chat = Chat shows the newest part of a long session. More shows earlier turns and uses more memory. It applies the next time a session loads.
@@ -100,6 +106,15 @@ settings-maintainer-bots = Maintainer Bots
 
 # Row in the General section: look for a newer Notchling release when the app starts and once a day.
 settings-check-for-updates = Check for updates automatically
+
+# Row in the Delegation section: on lets agents hand jobs to Codex.
+settings-delegate-codex = Delegate to { -brand-codex }
+
+# Row in the Delegation section: on lets agents hand jobs to Antigravity CLI.
+settings-delegate-agy = Delegate to { -brand-antigravity }
+
+# Row in the Delegation section: on lets agents hand jobs to Claude Code.
+settings-delegate-claude = Delegate to { -brand-claude }
 
 # Row in the General section: on shows the Notchling icon in the Dock at all times.
 settings-show-in-dock = Show in Dock
