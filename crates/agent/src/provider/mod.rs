@@ -165,6 +165,16 @@ pub trait Provider: Send + Sync {
     fn ollama_context(&self, _cancel: &Arc<AtomicBool>) -> Option<OllamaContext> {
         None
     }
+
+    fn served_context(&self, _model: &str, _cancel: &Arc<AtomicBool>) -> Option<Served> {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Served {
+    pub tokens: u64,
+    pub source: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
