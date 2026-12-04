@@ -42,6 +42,10 @@ pub fn parse_config(state: &Value) -> Vec<ConfigOption> {
         .collect()
 }
 
+pub fn parse_app(state: &Value) -> bool {
+    state.get("app").and_then(Value::as_bool).unwrap_or(false)
+}
+
 pub fn label(options: &[ConfigOption], started: bool, loading: bool) -> String {
     if !started {
         return "Antigravity".to_owned();
@@ -102,6 +106,8 @@ mod tests {
         assert_eq!(label(&[], true, true), "Antigravity · Loading…");
         assert_eq!(label(&[], true, false), "Antigravity");
         assert!(parse_config(&json!({})).is_empty());
+        assert!(parse_app(&json!({"app": true})));
+        assert!(!parse_app(&json!({})));
         assert_eq!(tip(false), DRAFT_TIP);
         assert_eq!(tip(true), TIP);
     }

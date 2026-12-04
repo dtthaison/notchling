@@ -395,6 +395,7 @@ impl AgyOps {
                 "elsewhere": null,
                 "title": read.title,
                 "folder": read.folder,
+                "app": true,
                 "config": [],
                 "commands": [],
                 "permission": null,
