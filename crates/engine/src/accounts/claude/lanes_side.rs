@@ -201,6 +201,9 @@ impl ClaudeAccounts {
         let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
             return Ok(());
         };
+        if is_expired(&oauth, self.now()) {
+            return Ok(());
+        }
         let saved = self
             .saved_login(&lane.account_id)?
             .and_then(|s| s.object("claudeAiOauth"));
@@ -220,11 +223,13 @@ impl ClaudeAccounts {
         let Some(mut saved) = self.saved_login(&lane.account_id)? else {
             return Ok(false);
         };
-        if !is_expired(&oauth, self.now()) {
-            if let Some(profile) = access_token(&oauth).and_then(|t| self.profile(&t)) {
-                if account_id_from_profile(&profile).as_deref() != Some(lane.account_id.as_str()) {
-                    return Ok(false);
-                }
+        if is_expired(&oauth, self.now()) {
+            if !outlives(&oauth, &saved.object("claudeAiOauth")) {
+                return Ok(false);
+            }
+        } else if let Some(profile) = access_token(&oauth).and_then(|t| self.profile(&t)) {
+            if account_id_from_profile(&profile).as_deref() != Some(lane.account_id.as_str()) {
+                return Ok(false);
             }
         }
         if saved.object("claudeAiOauth").as_ref() == Some(&oauth) {
@@ -233,6 +238,15 @@ impl ClaudeAccounts {
         saved.0.insert("claudeAiOauth".into(), oauth.into_value());
         self.write_saved(&lane.account_id, &saved)?;
         Ok(true)
+    }
+}
+
+fn outlives(lane: &Login, saved: &Option<Login>) -> bool {
+    let expiry = |login: &Login| login.get("expiresAt").and_then(serde_json::Value::as_f64);
+    match (expiry(lane), saved.as_ref().and_then(expiry)) {
+        (Some(lane), Some(saved)) => lane > saved,
+        (Some(_), None) => true,
+        _ => false,
     }
 }
 

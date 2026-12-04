@@ -412,7 +412,7 @@ impl LimitsOps {
             LIMITS_SET_MODE => self.set_mode(args),
             LIMITS_USAGE => self.claude_usage.call(self.accounts.is_on(), args),
             COST_SUMMARY => cost_ops::call(&self.cost, &self.unpriced, args, (self.now)()),
-            DELEGATE_CLAUDE_ACCOUNT => self.delegate_claude.account(args),
+            DELEGATE_CLAUDE_ACCOUNT => self.delegate_claude.account(args, (self.now)()),
             DELEGATE_CLAUDE_DONE => self.claude_done(args),
             DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
                 self.delegate_quota
@@ -429,10 +429,7 @@ impl LimitsOps {
     fn claude_done(&self, args: &Value) -> Result<Value, ApiError> {
         let now = (self.now)();
         let done = self.delegate_claude.done(args, now)?;
-        let account = args
-            .get("account")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let account = done.account.as_str();
         let raised = match (&done.notice, &self.inbox) {
             (Some(text), Some(inbox)) => {
                 let created_ms = (now * 1000.0) as i64;

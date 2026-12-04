@@ -37,6 +37,7 @@ struct Store {
     lane_switched: Mutex<Vec<(String, String)>>,
     whys: Mutex<Vec<LimitWhy>>,
     fail: Mutex<bool>,
+    main_busy: Mutex<bool>,
     events: MemorySink,
 }
 
@@ -91,6 +92,9 @@ impl ClaudeSource for Store {
     fn switch_for_limit(&self, id: &str, why: &LimitWhy) -> Result<(), String> {
         self.whys.lock().unwrap().push(*why);
         self.switch_to(id)
+    }
+    fn main_login_busy(&self) -> bool {
+        *self.main_busy.lock().unwrap()
     }
     fn switch_lane(&self, lane: &str, to: &str) -> Result<(), String> {
         self.lane_switched
@@ -228,6 +232,17 @@ fn notify_and_switch_moves_to_the_account_with_room_and_says_so_once() {
     r.store.set_usage("me", usage(5.0, 5.0, NOW + 60.0));
     r.watcher.check(NOW + 60.0);
     assert_eq!(r.store.switched.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_automatic_switch_waits_while_a_delegated_job_runs_on_the_main_login() {
+    let mut r = rig(two_accounts(96.0), LimitMode::NotifyAndSwitch);
+    *r.store.main_busy.lock().unwrap() = true;
+    r.watcher.check(NOW);
+    assert!(r.store.switched.lock().unwrap().is_empty());
+    *r.store.main_busy.lock().unwrap() = false;
+    r.watcher.check(NOW + 60.0);
+    assert_eq!(*r.store.switched.lock().unwrap(), ["other"]);
 }
 
 #[test]

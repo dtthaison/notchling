@@ -56,6 +56,12 @@ pub trait ClaudeSource: Send + Sync {
     fn open_lane(&self, _id: &str) -> Result<String, String> {
         Err("This source can't open a lane.".to_string())
     }
+    fn close_lane(&self, _name: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn main_login_busy(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

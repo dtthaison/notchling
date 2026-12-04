@@ -20,6 +20,7 @@ fn target(dir: Option<&str>) -> ClaudeTarget {
         account: "acct-1".into(),
         email: "b@example.com".into(),
         config_dir: dir.map(String::from),
+        job: "job-1".into(),
     }
 }
 
@@ -142,4 +143,49 @@ fn the_binary_is_found_in_the_usual_places_then_on_the_path() {
     });
     assert_eq!(local, Some(PathBuf::from("/home/me/.local/bin/claude")));
     assert_eq!(find_binary(&home, "relative:/y", |_| false), None);
+}
+
+#[test]
+fn the_spawned_environment_drops_every_other_login_and_session_variable() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    let spec = rig.claude.specs().remove(0);
+    for name in [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+    ] {
+        assert!(
+            spec.env.contains(&(name.to_string(), None)),
+            "{name} is still passed on"
+        );
+    }
+    assert!(spec.own_group);
+}
+
+#[test]
+fn any_session_variable_of_claude_code_present_in_the_parent_is_dropped_too() {
+    let rig = rig(AcpFake::new());
+    let options = rig.options(Tool::Claude, "x");
+    let present = [
+        "CLAUDE_CODE_PARENT_SESSION_X",
+        "CLAUDE_CODE_FLAG",
+        "PATH",
+        "HOME",
+    ]
+    .map(String::from);
+    let spec = spec_with(&options, &rig.deps, PathBuf::from("/fake/claude"), present);
+    assert!(spec
+        .env
+        .contains(&("CLAUDE_CODE_PARENT_SESSION_X".to_string(), None)));
+    assert!(!spec.env.iter().any(|(k, _)| k == "CLAUDE_CODE_FLAG"));
+    assert!(!spec.env.contains(&("PATH".to_string(), None)));
 }

@@ -106,6 +106,9 @@ impl ToolSpawner for RealSpawner {
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
+            if spec.own_group {
+                command.process_group(0);
+            }
             unsafe {
                 command.pre_exec(|| {
                     libc::signal(libc::SIGINT, libc::SIG_DFL);
@@ -141,6 +144,7 @@ impl ToolSpawner for RealSpawner {
             exit: Mutex::new(None),
             pid,
             child,
+            group: spec.own_group,
         }))
     }
 }
@@ -204,6 +208,7 @@ struct RealProcess {
     exit: Mutex<Option<ExitInfo>>,
     pid: u32,
     child: Arc<Mutex<std::process::Child>>,
+    group: bool,
 }
 
 impl ToolProcess for RealProcess {
@@ -263,13 +268,13 @@ impl RealProcess {
                 // SAFETY: `kill` takes a pid and a signal number and touches no memory; the child
                 // has not been reaped (checked above, under the lock that reaps it).
                 unsafe {
-                    libc::kill(pid, signal);
+                    libc::kill(if self.group { -pid } else { pid }, signal);
                 }
             }
         }
         #[cfg(not(unix))]
         {
-            let _ = (self.pid, signal);
+            let _ = (self.pid, signal, self.group);
             let _ = child.kill();
         }
     }

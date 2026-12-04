@@ -2,11 +2,15 @@ use super::*;
 use notchling_engine::limits::sources::{AccountInfo, LaneInfo};
 use notchling_engine::limits::usage::{AccountUsage, UsageWindow};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
 struct Fake {
     active: &'static str,
-    lanes: Vec<LaneInfo>,
+    lanes: Mutex<Vec<LaneInfo>>,
     opened: AtomicU32,
+    closed: Mutex<Vec<String>>,
+    synced: Mutex<Vec<String>>,
+    close_fails: Mutex<bool>,
 }
 
 fn window(percent: f64) -> Option<UsageWindow> {
@@ -29,9 +33,16 @@ impl Fake {
     fn new(lanes: Vec<LaneInfo>) -> Fake {
         Fake {
             active: "a",
-            lanes,
+            lanes: Mutex::new(lanes),
             opened: AtomicU32::new(0),
+            closed: Mutex::new(Vec::new()),
+            synced: Mutex::new(Vec::new()),
+            close_fails: Mutex::new(false),
         }
+    }
+
+    fn closed(&self) -> Vec<String> {
+        self.closed.lock().unwrap().clone()
     }
 }
 
@@ -64,7 +75,7 @@ impl ClaudeSource for Fake {
         })
     }
     fn lanes(&self) -> Vec<LaneInfo> {
-        self.lanes.clone()
+        self.lanes.lock().unwrap().clone()
     }
     fn switch_to(&self, _: &str) -> Result<(), String> {
         panic!("a switch was made");
@@ -74,7 +85,24 @@ impl ClaudeSource for Fake {
     }
     fn open_lane(&self, id: &str) -> Result<String, String> {
         self.opened.fetch_add(1, Ordering::SeqCst);
-        Ok(format!("/lanes/new-{id}"))
+        let mut opened = lane(id);
+        opened.name = format!("new-{id}");
+        opened.path = format!("/lanes/new-{id}");
+        let path = opened.path.clone();
+        self.lanes.lock().unwrap().push(opened);
+        Ok(path)
+    }
+    fn close_lane(&self, name: &str) -> Result<bool, String> {
+        if *self.close_fails.lock().unwrap() {
+            return Err("the Keychain said no".into());
+        }
+        self.closed.lock().unwrap().push(name.to_string());
+        self.lanes.lock().unwrap().retain(|l| l.name != name);
+        Ok(true)
+    }
+    fn sync_lane_login(&self, id: &str) -> Result<bool, String> {
+        self.synced.lock().unwrap().push(id.to_string());
+        Ok(false)
     }
 }
 
@@ -84,7 +112,7 @@ fn on(list: &[&str]) -> Vec<String> {
 
 fn picked(choice: Result<Choice, String>) -> (String, Option<String>) {
     match choice {
-        Ok(Choice::On(account, dir)) => (account.id, dir),
+        Ok(Choice::On(p)) => (p.account.id, p.dir),
         Ok(Choice::Refused(r)) => panic!("refused: {}", r.code()),
         Err(e) => panic!("failed: {e}"),
     }
@@ -156,52 +184,246 @@ fn an_account_that_is_off_is_refused_and_opens_nothing() {
     assert_eq!(fake.opened.load(Ordering::SeqCst), 0);
 }
 
+const T0: f64 = 1_800_000_000.0;
+
+struct Setup {
+    dir: PathBuf,
+    ops: ClaudeDelegate,
+    fake: Arc<Fake>,
+}
+
+fn setup(tag: &str, lanes: Vec<LaneInfo>, enabled: &[&str]) -> Setup {
+    let dir = std::env::temp_dir().join(format!("nl-delegate-claude-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ops = ClaudeDelegate::open(dir.clone());
+    let fake = Arc::new(Fake::new(lanes));
+    ops.set_source(fake.clone());
+    let mut store = notchling_engine::settings::Settings::open(&dir.join(SETTINGS_FILE)).unwrap();
+    store.set("delegateClaudeAccounts", json!(enabled)).unwrap();
+    Setup { dir, ops, fake }
+}
+
+impl Setup {
+    fn jobs(&self) -> Vec<Job> {
+        claude_jobs::load(&claude_jobs::path(&self.dir))
+    }
+
+    fn done(&self, job: &str, now: f64) -> Result<Done, ApiError> {
+        self.ops.done(&json!({"job": job}), now)
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
 #[test]
-fn the_op_replies_with_the_account_or_the_refusal() {
+fn the_op_replies_with_the_account_the_job_or_the_refusal() {
     let dir = std::env::temp_dir().join(format!("nl-delegate-claude-op-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let ops = ClaudeDelegate::open(dir.clone());
-    assert!(ops.account(&json!({})).is_err());
+    assert!(ops.account(&json!({}), T0).is_err());
     ops.set_source(Arc::new(Fake::new(vec![lane("b")])));
-    let none = ops.account(&json!({})).unwrap();
+    let none = ops.account(&json!({}), T0).unwrap();
     assert_eq!(none["refused"]["code"], "switch_off");
     assert!(none["refused"]["ask"]
         .as_str()
         .unwrap()
         .contains("Settings"));
+    assert!(none["refused"].get("command").is_none());
     let mut store = notchling_engine::settings::Settings::open(&dir.join(SETTINGS_FILE)).unwrap();
     store
         .set("delegateClaudeAccounts", json!(["a", "b"]))
         .unwrap();
     let reply = ops
-        .account(&json!({"account": "auto", "config_dir": "/lanes/b"}))
+        .account(&json!({"account": "auto", "config_dir": "/lanes/b"}), T0)
         .unwrap();
     assert_eq!(reply["id"], "a");
     assert!(reply["configDir"].is_null());
-    let reply = ops.account(&json!({"config_dir": "/elsewhere"})).unwrap();
+    assert!(reply["job"].as_str().unwrap().starts_with("dj-"));
+    let reply = ops
+        .account(&json!({"config_dir": "/elsewhere"}), T0)
+        .unwrap();
     assert_eq!(reply["id"], "b");
     assert_eq!(reply["configDir"], "/lanes/b/");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn a_finished_job_is_logged_under_its_account_and_noticed_once_a_day() {
-    let dir = std::env::temp_dir().join(format!("nl-delegate-claude-done-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let ops = ClaudeDelegate::open(dir.clone());
-    let job = json!({"account": "b", "email": "b@x.com", "model": "sonnet", "tokens": 10, "cost_usd": 0.5});
-    let day = 1_800_000_000.0;
-    let first = ops.done(&job, day).unwrap();
-    assert!(first.notice.unwrap().contains("b@x.com"));
-    assert!(ops.done(&job, day + 60.0).unwrap().notice.is_none());
-    assert!(ops.done(&job, day + 86_400.0).unwrap().notice.is_some());
-    let other = json!({"account": "a", "email": "a@x.com", "cost_usd": 1.0});
-    assert!(ops.done(&other, day).unwrap().notice.is_some());
-    let log = claude_log::load(&claude_log::path(&dir));
+fn a_signed_out_account_asks_for_a_new_sign_in_and_has_no_command() {
+    let s = setup("signed-out", vec![], &["c"]);
+    let reply = s.ops.account(&json!({"account": "c"}), T0).unwrap();
+    assert_eq!(reply["refused"]["code"], "signed_out");
+    let ask = reply["refused"]["ask"].as_str().unwrap();
+    assert!(ask.contains("sign in") && ask.contains("c@x.com"), "{ask}");
+    assert!(reply["refused"].get("command").is_none());
+    let off = s.ops.account(&json!({"account": "b"}), T0).unwrap();
+    assert!(off["refused"].get("command").is_none());
+    assert!(off["refused"]["ask"].as_str().unwrap().contains("Settings"));
+    assert!(s.jobs().is_empty());
+}
+
+#[test]
+fn the_op_refuses_while_the_claude_switch_is_off_and_opens_nothing() {
+    let s = setup("switch-off", vec![], &["b"]);
+    let mut store = notchling_engine::settings::Settings::open(&s.dir.join(SETTINGS_FILE)).unwrap();
+    store.set("delegateClaude", json!(false)).unwrap();
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    assert_eq!(reply["refused"]["code"], "switch_off");
+    assert_eq!(s.fake.opened.load(Ordering::SeqCst), 0);
+    assert!(s.jobs().is_empty());
+}
+
+#[test]
+fn a_lane_the_job_opened_is_closed_when_the_job_is_done() {
+    let s = setup("opened", vec![], &["b"]);
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    let job = reply["job"].as_str().unwrap().to_string();
+    assert_eq!(reply["configDir"], "/lanes/new-b");
+    assert_eq!(s.jobs().len(), 1);
+    assert!(s.jobs()[0].opened);
+    assert!(s.fake.closed().is_empty());
+    s.done(&job, T0 + 5.0).unwrap();
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+    assert!(s.jobs().is_empty());
+    assert!(s.fake.lanes().is_empty());
+}
+
+#[test]
+fn a_lane_that_was_already_there_is_never_closed() {
+    let s = setup("kept", vec![lane("b")], &["b"]);
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    s.done(reply["job"].as_str().unwrap(), T0 + 5.0).unwrap();
+    assert!(s.fake.closed().is_empty());
+    assert_eq!(s.fake.synced.lock().unwrap().clone(), vec!["b".to_string()]);
+    assert_eq!(s.fake.lanes().len(), 1);
+}
+
+#[test]
+fn two_jobs_share_the_lane_and_the_last_one_closes_it() {
+    let s = setup("shared", vec![], &["b"]);
+    let first = s.ops.account(&json!({}), T0).unwrap();
+    let second = s.ops.account(&json!({}), T0 + 1.0).unwrap();
+    assert_eq!(s.fake.opened.load(Ordering::SeqCst), 1);
+    assert!(s.jobs().iter().all(|j| j.opened));
+    s.done(first["job"].as_str().unwrap(), T0 + 5.0).unwrap();
+    assert!(s.fake.closed().is_empty());
+    s.done(second["job"].as_str().unwrap(), T0 + 6.0).unwrap();
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+}
+
+#[test]
+fn a_job_that_never_reports_is_swept_after_its_timeout_and_its_lane_closed() {
+    let s = setup("stale", vec![], &["b"]);
+    s.ops.account(&json!({"timeout_secs": 60}), T0).unwrap();
+    s.ops.sweep(T0 + 60.0 + claude_jobs::MARGIN_SECS);
+    assert!(s.fake.closed().is_empty());
+    s.ops.sweep(T0 + 61.0 + claude_jobs::MARGIN_SECS);
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+    assert!(s.jobs().is_empty());
+}
+
+#[test]
+fn the_next_account_call_sweeps_stale_jobs_too() {
+    let s = setup("sweep-on-call", vec![], &["b"]);
+    s.ops.account(&json!({"timeout_secs": 10}), T0).unwrap();
+    s.ops.account(&json!({}), T0 + 10_000.0).unwrap();
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+    assert_eq!(s.fake.opened.load(Ordering::SeqCst), 2);
+    assert_eq!(s.jobs().len(), 1);
+}
+
+#[test]
+fn a_lane_that_will_not_close_is_tried_again_later() {
+    let s = setup("retry", vec![], &["b"]);
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    *s.fake.close_fails.lock().unwrap() = true;
+    s.done(reply["job"].as_str().unwrap(), T0 + 5.0).unwrap();
+    assert!(s.fake.closed().is_empty());
+    assert_eq!(s.jobs().len(), 1);
+    *s.fake.close_fails.lock().unwrap() = false;
+    s.ops.sweep(T0 + 5.0 + claude_jobs::MARGIN_SECS + 1.0);
+    assert_eq!(s.fake.closed(), vec!["new-b".to_string()]);
+    assert!(s.jobs().is_empty());
+}
+
+#[test]
+fn a_lane_the_user_moved_to_another_account_is_left_alone() {
+    let s = setup("moved", vec![], &["b"]);
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    s.fake.lanes.lock().unwrap()[0].account_id = "c".into();
+    s.done(reply["job"].as_str().unwrap(), T0 + 5.0).unwrap();
+    assert!(s.fake.closed().is_empty());
+    assert!(s.jobs().is_empty());
+}
+
+#[test]
+fn a_job_on_the_main_login_is_recorded_without_a_lane() {
+    let s = setup("main", vec![], &["a"]);
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    assert!(reply["configDir"].is_null());
+    let jobs = s.jobs();
+    assert_eq!((jobs[0].lane.clone(), jobs[0].opened), (None, false));
+    let file = claude_jobs::path(&s.dir);
+    assert!(claude_jobs::main_login_busy(&file, T0 + 1.0));
+    s.done(reply["job"].as_str().unwrap(), T0 + 5.0).unwrap();
+    assert!(!claude_jobs::main_login_busy(&file, T0 + 6.0));
+}
+
+#[test]
+fn done_needs_a_job_the_daemon_issued_and_takes_the_account_from_it() {
+    let s = setup("done", vec![], &["b"]);
+    assert!(s.done("dj-made-up", T0).is_err());
+    assert!(s.ops.done(&json!({"account": "b"}), T0).is_err());
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    let job = reply["job"].as_str().unwrap().to_string();
+    let args = json!({"job": job, "account": "a", "email": "evil@x.com", "model": "sonnet",
+        "tokens": 10, "cost_usd": 0.5});
+    let done = s.ops.done(&args, T0 + 5.0).unwrap();
+    assert!(done.notice.unwrap().contains("b@x.com"));
+    assert_eq!(done.account, "b");
+    assert!(s.ops.done(&args, T0 + 6.0).is_err());
+    let log = claude_log::load(&claude_log::path(&s.dir));
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        (log[0].account.as_str(), log[0].email.as_str()),
+        ("b", "b@x.com")
+    );
+}
+
+#[test]
+fn what_the_job_reports_is_clamped() {
+    let s = setup("clamp", vec![lane("b")], &["b"]);
+    let reply = s.ops.account(&json!({}), T0).unwrap();
+    let long = "x".repeat(5000);
+    s.ops
+        .done(
+            &json!({"job": reply["job"], "tokens": u64::MAX, "cost_usd": -4.0, "session": long}),
+            T0 + 1.0,
+        )
+        .unwrap();
+    let log = claude_log::load(&claude_log::path(&s.dir));
+    assert_eq!(log[0].tokens, Some(MAX_TOKENS));
+    assert_eq!(log[0].cost_usd, Some(0.0));
+    assert_eq!(log[0].session.as_ref().unwrap().len(), MAX_TEXT);
+}
+
+#[test]
+fn the_first_job_of_an_account_each_local_day_is_noticed() {
+    let s = setup("notice", vec![lane("b"), lane("a")], &["a", "b"]);
+    let run = |account: &str, at: f64| {
+        let reply = s.ops.account(&json!({"account": account}), at).unwrap();
+        s.done(reply["job"].as_str().unwrap(), at + 1.0).unwrap()
+    };
+    assert!(run("b", T0).notice.is_some());
+    assert!(run("b", T0 + 60.0).notice.is_none());
+    assert!(run("b", T0 + 86_400.0).notice.is_some());
+    assert!(run("a", T0).notice.is_some());
+    let log = claude_log::load(&claude_log::path(&s.dir));
     let totals = claude_log::totals(&log, "b");
-    assert_eq!((totals.jobs, totals.tokens, totals.cost_usd), (3, 30, 1.5));
-    assert_eq!(claude_log::totals(&log, "a").jobs, 1);
-    assert!(ops.done(&json!({}), day).is_err());
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(totals.jobs, 3);
 }

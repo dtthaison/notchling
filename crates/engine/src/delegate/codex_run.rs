@@ -182,6 +182,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
                 Some(deadline_ms(options.timeout).to_string()),
             ),
         ],
+        own_group: false,
     };
     let process = match deps.codex.spawn(&spec) {
         Ok(p) => p,

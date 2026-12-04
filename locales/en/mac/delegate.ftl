@@ -40,6 +40,9 @@ delegate-claude-account-signed-out = { $account } is signed out. Sign in to it a
 # Said with the refusal, to an agent whose delegated Claude job was refused. { $account } is the account's email.
 delegate-claude-account-ask = To use { $account } for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.
 
+# Said with the refusal, to an agent whose delegated Claude job was refused because the account is signed out. { $account } is the account's email.
+delegate-claude-account-signed-out-ask = Ask the user to sign in to { $account } again in Notchling; only the user can.
+
 # Said with the refusal when no account is on for delegated work.
 delegate-claude-none-on-ask = Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can.
 

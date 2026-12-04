@@ -34,6 +34,7 @@ fn spec(args: &[&str]) -> TurnSpec {
         args: args.iter().map(|a| a.to_string()).collect(),
         cwd: "/work".to_owned(),
         env: Vec::new(),
+        own_group: false,
     }
 }
 

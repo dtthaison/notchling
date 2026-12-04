@@ -7,6 +7,7 @@ fn sh(script: &str) -> TurnSpec {
         args: vec!["-c".into(), script.into()],
         cwd: "/".into(),
         env: Vec::new(),
+        own_group: false,
     }
 }
 
@@ -108,6 +109,7 @@ fn a_program_that_is_not_there_is_a_spawn_error() {
         args: Vec::new(),
         cwd: "/".into(),
         env: Vec::new(),
+        own_group: false,
     };
     assert!(RealSpawner.spawn(&spec).is_err());
     let mut spec = sh("true");
@@ -136,4 +138,24 @@ fn the_capped_reader_handles_the_edges() {
         false
     });
     assert_eq!(count, 1, "stops when asked");
+}
+
+#[test]
+fn a_process_in_its_own_group_takes_its_children_down_when_killed() {
+    let mut spec = sh("sleep 60 & echo $!; wait");
+    spec.own_group = true;
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let Next::Line(line) = process.next() else {
+        panic!("no line");
+    };
+    let child: i32 = line.text.trim().parse().expect("a pid");
+    assert_eq!(unsafe { libc::kill(child, 0) }, 0);
+    process.kill();
+    let (_, exit) = drain(&process);
+    assert!(exit.signaled);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while unsafe { libc::kill(child, 0) } == 0 && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(unsafe { libc::kill(child, 0) }, -1);
 }

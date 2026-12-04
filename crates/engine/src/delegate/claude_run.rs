@@ -70,26 +70,64 @@ pub fn arguments(options: &Options) -> Vec<String> {
 
 const WATCHER_WAIT: Duration = Duration::from_secs(10);
 
+const SCRUBBED: [&str; 9] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    super::record::PARENT_VARIABLE,
+];
+
+pub fn scrubbed_names(present: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut names: Vec<String> = SCRUBBED.iter().map(|n| n.to_string()).collect();
+    for name in present {
+        if name.starts_with("CLAUDE_CODE_") && name.contains("SESSION") && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 pub fn spec(options: &Options, deps: &Deps, program: PathBuf) -> TurnSpec {
+    spec_with(
+        options,
+        deps,
+        program,
+        std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()),
+    )
+}
+
+pub fn spec_with(
+    options: &Options,
+    deps: &Deps,
+    program: PathBuf,
+    present: impl IntoIterator<Item = String>,
+) -> TurnSpec {
     let config = deps
         .claude_target
         .as_ref()
         .and_then(|target| target.config_dir.clone());
+    let mut env: Vec<(String, Option<String>)> = vec![
+        ("NO_COLOR".into(), None),
+        ("PATH".into(), Some(deps.path.clone())),
+        (DEPTH_VARIABLE.into(), Some(deps.depth.to_string())),
+        (
+            DEADLINE_VARIABLE.into(),
+            Some(deadline_ms(options.timeout).to_string()),
+        ),
+        (CONFIG_DIR.into(), config),
+    ];
+    env.extend(scrubbed_names(present).into_iter().map(|name| (name, None)));
     TurnSpec {
         program,
         args: arguments(options),
         cwd: options.folder.clone(),
-        env: vec![
-            ("NO_COLOR".into(), None),
-            ("PATH".into(), Some(deps.path.clone())),
-            (DEPTH_VARIABLE.into(), Some(deps.depth.to_string())),
-            (
-                DEADLINE_VARIABLE.into(),
-                Some(deadline_ms(options.timeout).to_string()),
-            ),
-            (CONFIG_DIR.into(), config),
-            (super::record::PARENT_VARIABLE.into(), None),
-        ],
+        env,
+        own_group: true,
     }
 }
 

@@ -145,8 +145,9 @@ fn closing_a_lane_returns_its_login_and_removes_its_item_and_folder() {
     w.chain.put(
         &service,
         "me",
-        &json!({"claudeAiOauth": oauth(2, 3, NOW - 1)}).to_string(),
+        &json!({"claudeAiOauth": oauth(2, 3, LATER)}).to_string(),
     );
+    w.answers_profile(2);
     assert!(w.store.close_lane(&lane.name).unwrap());
     assert_eq!(
         w.saved_item(2)["claudeAiOauth"]["refreshToken"],
@@ -205,4 +206,47 @@ fn move_all_pushes_a_move_all_switch() {
     let last = switched(&w.sink).pop().unwrap();
     assert_eq!(text(&last, "cause").as_deref(), Some("move_all"));
     assert_eq!(text(&last, "to"), Some(id(2)));
+}
+
+#[test]
+fn an_expired_lane_login_that_is_newer_than_the_saved_one_still_goes_back() {
+    let w = world("lane-return-expired-newer");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(2, 3, LATER + 1000)}).to_string(),
+    );
+    w.clock
+        .store(LATER + 2000, std::sync::atomic::Ordering::SeqCst);
+    assert!(w.store.close_lane(&lane.name).unwrap());
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-3"
+    );
+}
+
+#[test]
+fn an_expired_lane_login_that_is_not_newer_never_overwrites_the_saved_one_and_the_lane_still_closes(
+) {
+    let w = world("lane-return-expired");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(2, 2, NOW - 1)}).to_string(),
+    );
+    assert!(!w.store.sync_lane_login(&id(2)).unwrap());
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-1"
+    );
+    assert!(w.store.close_lane(&lane.name).unwrap());
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-1"
+    );
+    assert!(w.store.lanes().is_empty());
 }

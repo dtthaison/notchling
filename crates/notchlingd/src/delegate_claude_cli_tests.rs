@@ -12,7 +12,7 @@ fn only_the_claude_tool_asks_the_daemon_for_an_account() {
 }
 
 #[test]
-fn a_refusal_is_exit_4_with_the_ask_naming_the_setting() {
+fn an_account_refusal_names_the_setting_and_has_no_command() {
     let reply = json!({"refused": {
         "code": "switch_off",
         "message": "b@x.com is not on for delegated work in Settings → Delegation.",
@@ -25,17 +25,35 @@ fn a_refusal_is_exit_4_with_the_ask_naming_the_setting() {
     assert_eq!(ask["kind"], "settings");
     assert_eq!(ask["key"], KEY);
     assert_eq!(ask["text"], "Ask the user to turn it on.");
+    assert!(ask.get("command").is_none());
     assert!(refusal_failure(&json!({"id": "a"})).is_none());
+}
+
+#[test]
+fn a_tool_switch_refusal_carries_the_command_that_turns_it_on() {
+    let reply = json!({"refused": {
+        "code": "switch_off",
+        "message": "Claude Code is off.",
+        "ask": "Ask the user.",
+        "command": "notchling settings set delegateClaude true",
+    }});
+    let ask = refusal_failure(&reply).unwrap().ask.unwrap();
+    assert_eq!(ask["command"], "notchling settings set delegateClaude true");
+    assert_eq!(ask["key"], "delegateClaude");
 }
 
 #[test]
 fn the_reply_becomes_the_target_account() {
     let target =
-        target_of(&json!({"id": "a", "email": "a@x.com", "configDir": "/lanes/a"})).unwrap();
+        target_of(&json!({"id": "a", "email": "a@x.com", "configDir": "/lanes/a", "job": "dj-1"}))
+            .unwrap();
     assert_eq!(target.account, "a");
+    assert_eq!(target.job, "dj-1");
     assert_eq!(target.config_dir.as_deref(), Some("/lanes/a"));
-    let main = target_of(&json!({"id": "a", "email": "a@x.com", "configDir": null})).unwrap();
+    let main = target_of(&json!({"id": "a", "email": "a@x.com", "configDir": null, "job": "dj-2"}))
+        .unwrap();
     assert_eq!(main.config_dir, None);
+    assert!(target_of(&json!({"id": "a", "email": "a@x.com", "configDir": null})).is_none());
     assert!(target_of(&json!({})).is_none());
 }
 
@@ -45,6 +63,7 @@ fn the_done_report_names_the_account_and_what_the_job_cost() {
         account: "a".into(),
         email: "a@x.com".into(),
         config_dir: None,
+        job: "dj-3".into(),
     };
     let mut outcome = Outcome::new(Tool::Claude);
     outcome.model = Some("sonnet".into());
@@ -52,7 +71,8 @@ fn the_done_report_names_the_account_and_what_the_job_cost() {
     outcome.tokens = Some(42);
     outcome.cost_usd = Some(0.5);
     let args = done_args(&target, &outcome);
-    assert_eq!(args["account"], "a");
+    assert_eq!(args["job"], "dj-3");
+    assert!(args.get("account").is_none() && args.get("email").is_none());
     assert_eq!(args["tokens"], 42);
     assert_eq!(args["cost_usd"], 0.5);
     assert_eq!(args["ok"], true);

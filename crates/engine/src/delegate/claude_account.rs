@@ -52,8 +52,9 @@ impl Refusal {
             Refusal::NoneOn | Refusal::Unknown(_) => {
                 notchling_locale::delegate::claude_none_on_ask().to_string()
             }
-            Refusal::Off(a) | Refusal::SignedOut(a) => {
-                notchling_locale::delegate::claude_account_ask(&a.email)
+            Refusal::Off(a) => notchling_locale::delegate::claude_account_ask(&a.email),
+            Refusal::SignedOut(a) => {
+                notchling_locale::delegate::claude_account_signed_out_ask(&a.email)
             }
         }
     }

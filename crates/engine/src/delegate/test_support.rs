@@ -124,6 +124,7 @@ impl ToolSpawner for ShScript {
                 .cloned()
                 .chain([("PATH".to_string(), Some("/usr/bin:/bin".to_string()))])
                 .collect(),
+            own_group: spec.own_group,
         })
     }
 }

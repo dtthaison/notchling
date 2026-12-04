@@ -10,6 +10,7 @@ pub struct ClaudeTarget {
     pub account: String,
     pub email: String,
     pub config_dir: Option<String>,
+    pub job: String,
 }
 
 pub type ClaudeDone = Arc<dyn Fn(&ClaudeTarget, &super::outcome::Outcome) + Send + Sync>;

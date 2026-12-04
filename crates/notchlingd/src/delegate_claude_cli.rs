@@ -37,12 +37,16 @@ pub(crate) fn refusal_failure(reply: &Value) -> Option<Failure> {
         message.clone(),
     );
     failure.human = Some(format!("{message} {ask}"));
-    failure.ask = Some(json!({
-        "command": switches::turn_on_command(Tool::Claude),
+    let mut ask = json!({
         "kind": "settings",
         "key": KEY,
         "text": ask,
-    }));
+    });
+    if let Some(command) = refused.get("command").and_then(Value::as_str) {
+        ask["command"] = json!(command);
+        ask["key"] = json!(switches::key_of(Tool::Claude));
+    }
+    failure.ask = Some(ask);
     Some(failure)
 }
 
@@ -52,13 +56,13 @@ pub(crate) fn target_of(reply: &Value) -> Option<ClaudeTarget> {
         account: text("id")?,
         email: text("email")?,
         config_dir: text("configDir"),
+        job: text("job")?,
     })
 }
 
 pub(crate) fn done_args(target: &ClaudeTarget, outcome: &Outcome) -> Value {
     let mut args = json!({
-        "account": target.account,
-        "email": target.email,
+        "job": target.job,
         "ok": outcome.error.is_none(),
     });
     if let Some(model) = &outcome.model {
@@ -92,11 +96,12 @@ pub(crate) fn choose(
     socket: &Path,
     account: Option<&str>,
     config_dir: Option<&str>,
+    timeout: Duration,
 ) -> Result<ClaudeTarget, Failure> {
     let mut client =
         Client::connect_with_timeout(socket, ClientKind::Cli, env!("CARGO_PKG_VERSION"), CALL)
             .map_err(|e| Failure::from_client(Some(DELEGATE_CLAUDE_ACCOUNT), e))?;
-    let mut args = json!({});
+    let mut args = json!({"timeout_secs": timeout.as_secs().max(1)});
     if let Some(account) = account {
         args["account"] = json!(account);
     }
