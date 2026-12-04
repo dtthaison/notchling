@@ -5,6 +5,7 @@ use crate::output::{cost_value, result_value, Format, Price, Printer};
 use crate::permission::{Mode, Permissions, TerminalPrompter};
 use crate::provider::openai::OpenAi;
 use crate::repl::{self, Input, Lines, Out, Output};
+use crate::rules::{self, Rules};
 use crate::run::{now_ms, Config, Session, Stop, MAX_STEPS};
 use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
@@ -29,7 +30,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -66,6 +67,7 @@ pub struct Args {
     pub resume: Option<String>,
     pub continue_last: bool,
     pub no_instructions: bool,
+    pub rules: rules::Lists,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +76,7 @@ pub enum Command {
     Probe,
     Home,
     Sessions,
+    Rules,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -101,6 +104,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         resume: None,
         continue_last: false,
         no_instructions: false,
+        rules: rules::Lists::default(),
     };
     let mut it = args.iter().peekable();
     match it.peek().map(|s| s.as_str()) {
@@ -114,6 +118,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         }
         Some("sessions") => {
             a.command = Command::Sessions;
+            it.next();
+        }
+        Some("rules") => {
+            a.command = Command::Rules;
             it.next();
         }
         _ => {}
@@ -167,6 +175,16 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--network" => a.network = true,
             "--add-dir" => a.add_dirs.push(PathBuf::from(value("--add-dir")?)),
             "--no-sandbox" => a.no_sandbox = true,
+            flag @ ("--allow" | "--deny") => {
+                let rule = value(flag)?;
+                rules::validate(&rule)?;
+                if flag == "--allow" {
+                    &mut a.rules.allow
+                } else {
+                    &mut a.rules.deny
+                }
+                .push(rule);
+            }
             "--probe" => a.probe = true,
             "--resume" => a.resume = Some(value("--resume")?),
             "--continue" | "-c" => a.continue_last = true,
@@ -178,7 +196,12 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             other if other.starts_with('-') => return Err(format!("unknown argument: {other}")),
             folder => {
-                if a.folder.is_some() || !matches!(a.command, Command::Prompt | Command::Sessions) {
+                if a.folder.is_some()
+                    || !matches!(
+                        a.command,
+                        Command::Prompt | Command::Sessions | Command::Rules
+                    )
+                {
                     return Err(format!("unexpected argument: {folder}"));
                 }
                 let path = PathBuf::from(folder);
@@ -230,6 +253,7 @@ pub fn run_with_paths(
         }
         Command::Probe => run_probe(&parsed, deps, out, err),
         Command::Sessions => run_sessions(&parsed, &home, out),
+        Command::Rules => rules::run_list(&parsed, &home, deps.env.as_ref(), out, err),
         Command::Prompt => run_prompt(&parsed, &home, deps, out, err, location),
     }
 }
@@ -431,6 +455,18 @@ fn run_prompt(
         }
     };
     let masker = Masker::of(&provider.endpoint().secrets());
+    let rules = match Rules::load(
+        home,
+        &cwd,
+        rules::user_home(deps.env.as_ref()).as_deref(),
+        &a.rules,
+    ) {
+        Ok(rules) => rules,
+        Err(reason) => {
+            let _ = writeln!(err, "{}", crate::display::plain(&masker.mask(&reason)));
+            return BAD_REQUEST;
+        }
+    };
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
     let mut tools = a.tools;
@@ -543,8 +579,8 @@ fn run_prompt(
         let screen = Out::new(output);
         let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
             .with_drain(lines.drainer());
-        let mut session =
-            session.with_permissions(Permissions::new(a.mode, Some(Arc::new(prompter))));
+        let mut session = session
+            .with_permissions(Permissions::new(a.mode, Some(Arc::new(prompter))).with_rules(rules));
         let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
         if session.transcript_failed() {
             printer.error("The transcript couldn't be written to the end.");
@@ -554,7 +590,7 @@ fn run_prompt(
         ));
         return code;
     };
-    let mut session = session.with_permissions(Permissions::headless(a.mode));
+    let mut session = session.with_permissions(Permissions::headless(a.mode).with_rules(rules));
     printer.init(&id, &model);
     let timed_out = Arc::new(AtomicBool::new(false));
     let finished = Arc::new(AtomicBool::new(false));

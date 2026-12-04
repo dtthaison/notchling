@@ -175,11 +175,12 @@ fn the_terminal_reader_understands_y_s_n_and_eof() {
     assert_eq!(t.confirm("Bash", "ls"), Answer::Yes);
     assert_eq!(t.confirm("Bash", "ls"), Answer::Yes);
     assert_eq!(t.confirm("Bash", "ls"), Answer::Session);
-    assert_eq!(t.confirm("Bash", "ls"), Answer::Session);
+    assert_eq!(t.confirm_with_always("Bash", "ls", true), Answer::Always);
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(terminal("").confirm("Bash", "ls"), Answer::No);
+    assert_eq!(terminal("a\nn\n").confirm("Bash", "ls"), Answer::No);
 }
 
 #[test]

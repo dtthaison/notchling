@@ -1,5 +1,7 @@
 use super::*;
 use crate::permission::{Answer, Permissions, Prompter, Request, Verdict};
+use crate::secrets::Masker;
+use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -97,7 +99,13 @@ fn a_grant_for_bash_never_carries_over_to_unsandboxed_bash() {
     };
     for sandboxed in [true, true, false, false] {
         assert_eq!(
-            permissions.decide_access(&request, &Access::Shell { sandboxed }, &mut |_, _, _| {}),
+            permissions.decide_access(
+                &request,
+                &Access::Shell { sandboxed },
+                &Value::Null,
+                &Masker::none(),
+                &mut |_, _, _| {},
+            ),
             Verdict::Run
         );
     }

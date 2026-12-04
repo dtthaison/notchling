@@ -1,7 +1,7 @@
 use super::*;
 use crate::permission::{Permissions, Request, Verdict};
 use crate::sandbox_permissions::Gate;
-use crate::secrets::MapEnv;
+use crate::secrets::{MapEnv, Masker};
 use crate::tools::{glob::Glob, grep::Grep, read::Read, Tool};
 use serde_json::Value;
 
@@ -63,9 +63,15 @@ fn file_tools_deny_credential_and_data_paths_in_every_mode() {
                 };
                 let mut notes = Vec::new();
                 assert_eq!(
-                    permissions.decide_access(&req, &access, &mut |state, by, _| {
-                        notes.push((state.to_owned(), by.to_owned()));
-                    }),
+                    permissions.decide_access(
+                        &req,
+                        &access,
+                        &Value::Null,
+                        &Masker::none(),
+                        &mut |state: &str, by: &str, _: Option<&str>| {
+                            notes.push((state.to_owned(), by.to_owned()));
+                        }
+                    ),
                     Verdict::Refused(DENIED_PATH.into())
                 );
                 assert_eq!(notes, [("deny".into(), "mode".into())]);

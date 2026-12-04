@@ -634,22 +634,23 @@ impl<'a> Session<'a> {
         let call_id = call.id.clone();
         let masker = self.masker.clone();
         let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
-        let verdict =
-            self.permissions
-                .decide_access(&request, &access, &mut |state, by, reason| {
-                    if let Some(w) = writer.as_mut() {
-                        let line = Line::Permission {
-                            call: call_id.clone(),
-                            tool: name.clone(),
-                            state: state.to_string(),
-                            by: by.to_string(),
-                            reason: reason.map(|r| masker.mask(r)),
-                        };
-                        if w.append(now_ms(), line).is_err() {
-                            *failed = true;
-                        }
-                    }
-                });
+        let mut note = |state: &str, by: &str, reason: Option<&str>| {
+            if let Some(w) = writer.as_mut() {
+                let line = Line::Permission {
+                    call: call_id.clone(),
+                    tool: name.clone(),
+                    state: state.to_string(),
+                    by: by.to_string(),
+                    reason: reason.map(|r| masker.mask(r)),
+                };
+                if w.append(now_ms(), line).is_err() {
+                    *failed = true;
+                }
+            }
+        };
+        let verdict = self
+            .permissions
+            .decide_access(&request, &access, &input, &masker, &mut note);
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
