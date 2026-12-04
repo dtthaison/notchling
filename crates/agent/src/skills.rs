@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 pub const DESCRIPTION_MAX: usize = 1500;
 pub const INDEX_MAX: usize = 8 * 1024;
+pub const INDEX_MIN: usize = 1024;
 pub const INDEX_CAP: usize = 32 * 1024;
 pub const BRIEF_MAX: usize = 300;
 pub const SMALL_MAX: usize = 10;
@@ -471,7 +472,7 @@ pub struct Index {
 pub fn budget(window: Option<u64>) -> usize {
     window.map_or(INDEX_MAX, |tokens| {
         let bytes = usize::try_from(tokens).unwrap_or(usize::MAX);
-        (bytes.saturating_mul(12) / 100).clamp(INDEX_MAX, INDEX_CAP)
+        (bytes.saturating_mul(12) / 100).clamp(INDEX_MIN, INDEX_CAP)
     })
 }
 
@@ -489,7 +490,7 @@ pub fn brief(description: &str) -> String {
 }
 
 fn first_group(skill: &Skill) -> bool {
-    skill.source == Source::Home || skill.name.starts_with("notchling")
+    skill.source == Source::Home
 }
 
 fn listing(ordered: &[&Skill], cap: usize, room: usize, short: bool) -> (String, Vec<String>) {
@@ -529,8 +530,8 @@ pub fn index(active: &[Skill], small: bool, window: Option<u64>) -> Index {
     ordered.extend(active.iter().filter(|s| !first_group(s)));
     let cap = if small { SMALL_MAX } else { usize::MAX };
     let room = budget(window).saturating_sub(header.len());
-    let (mut body, mut unlisted) = listing(&ordered, cap, room, false);
-    if unlisted.len() > ordered.len().saturating_sub(cap) {
+    let (mut body, mut unlisted) = listing(&ordered, cap, room, small);
+    if !small && unlisted.len() > ordered.len().saturating_sub(cap) {
         (body, unlisted) = listing(&ordered, cap, room, true);
     }
     let mut text = format!("{header}{body}");

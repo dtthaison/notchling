@@ -5,13 +5,16 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_LINE: u64 = 16 * 1024 * 1024;
 const STDERR_KEEP: usize = 8 * 1024;
 const TICK: Duration = Duration::from_millis(50);
+const INCOMING: usize = 1024;
+
+pub type Notes = Arc<Mutex<Vec<String>>>;
 
 pub struct Launch {
     pub program: String,
@@ -30,9 +33,12 @@ pub struct StdioWire {
     rx: Receiver<Incoming>,
     err: Arc<Mutex<Vec<u8>>>,
     ended: bool,
+    reported: bool,
+    closed: bool,
+    log: Option<(Notes, String)>,
 }
 
-fn reader(from: impl Read + Send + 'static, tx: Sender<Incoming>) {
+fn reader(from: impl Read + Send + 'static, tx: SyncSender<Incoming>) {
     std::thread::spawn(move || {
         let mut from = BufReader::new(from);
         loop {
@@ -47,7 +53,16 @@ fn reader(from: impl Read + Send + 'static, tx: Sender<Incoming>) {
             let Ok(message) = serde_json::from_slice::<Value>(line.trim_ascii()) else {
                 continue;
             };
-            if message.is_object() && tx.send(Incoming::Message(message)).is_err() {
+            if !message.is_object() {
+                continue;
+            }
+            if message.get("method").is_some() {
+                if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) =
+                    tx.try_send(Incoming::Message(message))
+                {
+                    return;
+                }
+            } else if tx.send(Incoming::Message(message)).is_err() {
                 return;
             }
         }
@@ -86,7 +101,8 @@ fn writer(mut to: impl Write + Send + 'static) -> Sender<String> {
 
 impl StdioWire {
     pub fn spawn(launch: &Launch, cwd: &Path) -> Result<StdioWire, String> {
-        let mut command = Command::new(&launch.program);
+        let program = resolve_program(&launch.program, &launch.env);
+        let mut command = Command::new(&program);
         command
             .args(&launch.args)
             .env_clear()
@@ -110,7 +126,7 @@ impl StdioWire {
             let _ = child.wait();
             return Err(format!("Couldn't open the pipes of {}.", launch.program));
         };
-        let (tx, rx) = channel();
+        let (tx, rx) = sync_channel(INCOMING);
         reader(stdout, tx);
         let err = Arc::new(Mutex::new(Vec::new()));
         keep_tail(stderr, err.clone());
@@ -120,7 +136,40 @@ impl StdioWire {
             rx,
             err,
             ended: false,
+            reported: false,
+            closed: false,
+            log: None,
         })
+    }
+
+    pub fn with_log(mut self, notes: Notes, name: &str) -> StdioWire {
+        self.log = Some((notes, name.to_string()));
+        self
+    }
+
+    fn report(&mut self) {
+        if self.reported {
+            return;
+        }
+        self.reported = true;
+        let tail = self.stderr_tail();
+        let Some((notes, name)) = &self.log else {
+            return;
+        };
+        let text = if tail.is_empty() {
+            format!("MCP server {name} stopped.")
+        } else {
+            format!("MCP server {name} stopped. Its last output:\n{tail}")
+        };
+        if let Ok(mut list) = notes.lock() {
+            list.push(text);
+        }
+    }
+
+    fn stopped(&mut self) -> McpError {
+        std::thread::sleep(Duration::from_millis(30));
+        self.report();
+        McpError::Closed(String::new())
     }
 
     pub fn stderr_tail(&self) -> String {
@@ -139,7 +188,7 @@ impl StdioWire {
         line.push('\n');
         match &self.out {
             Some(out) if out.send(line).is_ok() => Ok(()),
-            _ => Err(McpError::Closed(self.stderr_tail())),
+            _ => Err(self.stopped()),
         }
     }
 
@@ -164,7 +213,7 @@ impl Wire for StdioWire {
         on: Handler,
     ) -> Result<Value, McpError> {
         if self.ended {
-            return Err(McpError::Closed(self.stderr_tail()));
+            return Err(self.stopped());
         }
         self.send(body)?;
         loop {
@@ -180,8 +229,7 @@ impl Wire for StdioWire {
                 Ok(Incoming::Message(m)) => self.dispatch(&m, on),
                 Ok(Incoming::End) | Err(RecvTimeoutError::Disconnected) => {
                     self.ended = true;
-                    std::thread::sleep(Duration::from_millis(30));
-                    return Err(McpError::Closed(self.stderr_tail()));
+                    return Err(self.stopped());
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -195,6 +243,15 @@ impl Wire for StdioWire {
         _cancel: &Arc<AtomicBool>,
     ) -> Result<(), McpError> {
         self.send(body)
+    }
+
+    fn dead(&mut self) -> bool {
+        let gone = self.ended || matches!(self.child.try_wait(), Ok(Some(_)));
+        if gone {
+            self.ended = true;
+            self.report();
+        }
+        gone
     }
 
     fn poll(&mut self, on: Handler) {
@@ -211,18 +268,26 @@ impl Wire for StdioWire {
     }
 
     fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
         self.out = None;
         let until = Instant::now() + Duration::from_millis(250);
+        let mut exited = false;
         while Instant::now() < until {
             if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
+                exited = true;
+                break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
         #[cfg(unix)]
         kill_group(self.child.id());
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if !exited {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
     }
 }
 
@@ -241,4 +306,25 @@ fn kill_group(pid: u32) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+}
+
+fn resolve_program(program: &str, env: &BTreeMap<String, String>) -> String {
+    if !cfg!(windows) || program.contains(['/', '\\']) {
+        return program.to_string();
+    }
+    let lookup = |name: &str| {
+        env.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    let extensions = lookup("PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD");
+    for dir in std::env::split_paths(lookup("PATH").unwrap_or("")) {
+        for ext in extensions.split(';').filter(|e| !e.is_empty()) {
+            let candidate = dir.join(format!("{program}{ext}"));
+            if candidate.is_file() {
+                return candidate.display().to_string();
+            }
+        }
+    }
+    program.to_string()
 }

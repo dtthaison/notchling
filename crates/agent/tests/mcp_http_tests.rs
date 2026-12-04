@@ -3,7 +3,7 @@
 use notchling_agent::mcp::client::{Client, McpError};
 use notchling_agent::mcp::http::HttpWire;
 use notchling_engine::providers::http_stream::{
-    HttpStream, ScriptedAnswer, ScriptedStream, TlsStream,
+    HttpStream, ScriptedAnswer, ScriptedStream, StreamRequest, StreamResponse, TlsStream,
 };
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -242,4 +242,154 @@ fn talks_to_a_loopback_http_server_over_a_real_socket() {
     assert_eq!(result.content[0]["text"], "from loopback");
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
     thread.join().unwrap();
+}
+
+struct Wait {
+    pieces: Vec<Vec<u8>>,
+    next: usize,
+    after: Option<Arc<AtomicBool>>,
+    endless: bool,
+}
+
+impl Read for Wait {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.endless {
+            std::thread::sleep(Duration::from_millis(20));
+            let text = b": keepalive\n\n";
+            buf[..text.len()].copy_from_slice(text);
+            return Ok(text.len());
+        }
+        if self.next >= self.pieces.len() {
+            return Ok(0);
+        }
+        if self.next == 1 {
+            if let Some(flag) = &self.after {
+                let end = Instant::now() + Duration::from_secs(10);
+                while !flag.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+        let piece = &self.pieces[self.next];
+        buf[..piece.len()].copy_from_slice(piece);
+        self.next += 1;
+        Ok(piece.len())
+    }
+}
+
+struct Live {
+    replied: Arc<AtomicBool>,
+    endless: bool,
+}
+
+fn sse_head() -> Vec<(String, String)> {
+    vec![("Content-Type".into(), "text/event-stream".into())]
+}
+
+impl HttpStream for Live {
+    fn open(
+        &self,
+        request: &StreamRequest,
+        _cancel: Arc<AtomicBool>,
+    ) -> Result<StreamResponse, String> {
+        let body: Value =
+            serde_json::from_slice(request.body.as_ref().unwrap()).unwrap_or_default();
+        let json = |value: Value| StreamResponse {
+            status: 200,
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: Box::new(std::io::Cursor::new(value.to_string().into_bytes())),
+        };
+        let empty = || StreamResponse {
+            status: 202,
+            headers: Vec::new(),
+            body: Box::new(std::io::Cursor::new(Vec::new())),
+        };
+        match body.get("method").and_then(Value::as_str) {
+            Some("initialize") => Ok(json(rpc(
+                1,
+                json!({"protocolVersion": "2025-06-18", "capabilities": {}}),
+            ))),
+            Some("tools/call") if self.endless => Ok(StreamResponse {
+                status: 200,
+                headers: sse_head(),
+                body: Box::new(Wait {
+                    pieces: Vec::new(),
+                    next: 0,
+                    after: None,
+                    endless: true,
+                }),
+            }),
+            Some("tools/call") => {
+                let ask = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":55,\"method\":\"roots/list\"}\n\n";
+                let done = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"fine\"}]}}\n\n";
+                Ok(StreamResponse {
+                    status: 200,
+                    headers: sse_head(),
+                    body: Box::new(Wait {
+                        pieces: vec![ask.as_bytes().to_vec(), done.as_bytes().to_vec()],
+                        next: 0,
+                        after: Some(self.replied.clone()),
+                        endless: false,
+                    }),
+                })
+            }
+            Some(_) => Ok(empty()),
+            None => {
+                if body.get("id") == Some(&json!(55)) {
+                    self.replied
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                Ok(empty())
+            }
+        }
+    }
+}
+
+#[test]
+fn a_server_request_on_a_live_stream_is_answered_before_the_stream_ends() {
+    let replied = Arc::new(AtomicBool::new(false));
+    let live = Arc::new(Live {
+        replied: replied.clone(),
+        endless: false,
+    });
+    let mut client = connect(live, "https://mcp.test/rpc", false).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let result = client
+        .call("x", json!({}), Duration::from_secs(5), &cancel)
+        .unwrap();
+    assert_eq!(result.content[0]["text"], "fine");
+    assert!(replied.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn keepalive_comments_cannot_keep_a_call_past_its_deadline() {
+    let live = Arc::new(Live {
+        replied: Arc::new(AtomicBool::new(false)),
+        endless: true,
+    });
+    let mut client = connect(live, "https://mcp.test/rpc", false).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let started = Instant::now();
+    let error = client
+        .call("x", json!({}), Duration::from_secs(1), &cancel)
+        .unwrap_err();
+    assert_eq!(error, McpError::Timeout);
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_list_changed_notice_that_arrives_during_a_listing_stays_pending() {
+    let fake = Arc::new(ScriptedStream::new());
+    init_answers(&fake);
+    fake.push(Ok(json_answer(
+        &[],
+        json!([
+            {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"},
+            rpc(2, json!({"tools": []}))
+        ]),
+    )));
+    let mut client = connect(fake, "https://mcp.test/rpc", false).unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    client.list_tools(Duration::from_secs(5), &cancel).unwrap();
+    assert!(client.take_stale());
 }

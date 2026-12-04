@@ -291,3 +291,68 @@ fn a_loopback_ollama_gateway_reports_its_real_window() {
     assert_eq!(v["context"], 131_072, "{seen:?}");
     assert_eq!(v["contextSource"], "/api/ps");
 }
+
+fn version() -> ScriptedAnswer {
+    json_answer(json!({"version": "0.5.0"}))
+}
+
+#[test]
+fn a_model_with_no_runtime_value_falls_back_to_the_ollama_default_capped_by_its_maximum() {
+    let (v, f) = probe_with(vec![
+        json_answer(json!({"models": []})),
+        show(32_768, ""),
+        version(),
+    ]);
+    assert_eq!(v["context"], 4096);
+    assert_eq!(v["contextSource"], "ollama default");
+    assert_eq!(f.requests().len(), 5);
+    let (v, _) = probe_with(vec![
+        json_answer(json!({"models": []})),
+        show(2048, ""),
+        version(),
+    ]);
+    assert_eq!(v["context"], 2048);
+    assert_eq!(v["contextSource"], "/api/show context_length");
+}
+
+#[test]
+fn an_absurd_window_is_ignored() {
+    let (v, _) = probe_with(vec![ps(20_000_000), show(262_144, ""), version()]);
+    assert_eq!(v["context"], 4096);
+    assert_eq!(v["contextSource"], "ollama default");
+    let f = fake();
+    f.push(Ok(json_answer(
+        json!({"data": [{"id": "qwen3.5:9b", "max_model_len": 99_000_000_000u64}]}),
+    )));
+    f.push(Ok(tool_answer("p", "probe_ping", r#"{"value":1}"#)));
+    f.push(Ok(missing()));
+    f.push(Ok(missing()));
+    f.push(Ok(missing()));
+    let (code, out, err) = run_scripted(&f, PROBE);
+    assert_eq!(code, 0, "{err}");
+    let v: Value = serde_json::from_str(out.trim()).unwrap();
+    assert!(v["context"].is_null(), "{v}");
+}
+
+#[test]
+fn a_public_endpoint_without_api_version_never_gets_the_ollama_lookups() {
+    let f = fake();
+    f.push(Ok(json_answer(json!({"data": [{"id": "gpt-x"}]}))));
+    f.push(Ok(tool_answer("p", "probe_ping", r#"{"value":1}"#)));
+    f.push(Ok(missing()));
+    let (code, out, err) = run_scripted(
+        &f,
+        "probe --base-url https://api.example.test/v1 --model gpt-x --json",
+    );
+    assert_eq!(code, 0, "{err}");
+    let v: Value = serde_json::from_str(out.trim()).unwrap();
+    assert!(v["context"].is_null());
+    let urls: Vec<String> = f.requests().iter().map(|r| r.url.clone()).collect();
+    assert!(urls.iter().any(|u| u.ends_with("/api/version")), "{urls:?}");
+    assert!(
+        !urls
+            .iter()
+            .any(|u| u.contains("/api/ps") || u.contains("/api/show")),
+        "{urls:?}"
+    );
+}

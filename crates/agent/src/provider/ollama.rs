@@ -1,14 +1,17 @@
 use super::{OllamaContext, Served};
 use crate::endpoint::Endpoint;
+use crate::mcp::http::bounded;
 use notchling_engine::providers::http::Trust;
 use notchling_engine::providers::http_stream::{HttpStream, StreamRequest};
 use serde_json::Value;
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) const DEFAULT_CONTEXT: u64 = 4096;
+const DEADLINE: Duration = Duration::from_secs(5);
+const MAX_WINDOW: u64 = crate::catalog::MAX_WINDOW;
 
 fn fetch(
     endpoint: &Endpoint,
@@ -24,6 +27,7 @@ fn fetch(
     if body.is_some() {
         headers.push(("Content-Type".into(), "application/json".into()));
     }
+    let end = Instant::now() + DEADLINE;
     let request = StreamRequest {
         method: if body.is_some() { "POST" } else { "GET" },
         url,
@@ -38,7 +42,10 @@ fn fetch(
     if !(200..300).contains(&response.status) {
         return None;
     }
-    serde_json::from_reader(response.body.take(256 * 1024)).ok()
+    if Instant::now() >= end {
+        return None;
+    }
+    serde_json::from_reader(bounded(response.body, end, cancel).take(256 * 1024)).ok()
 }
 
 pub(super) fn context(
@@ -54,7 +61,7 @@ pub(super) fn context(
         version
             .get("num_ctx")
             .and_then(Value::as_u64)
-            .filter(|n| *n > 0)
+            .filter(|n| (1..=MAX_WINDOW).contains(n))
             .map_or(OllamaContext::Default, OllamaContext::Reported),
     )
 }
@@ -75,7 +82,7 @@ fn loaded_context(ps: &Value, model: &str) -> Option<u64> {
             })
         })
         .find_map(|m| m.get("context_length").and_then(Value::as_u64))
-        .filter(|n| *n > 0)
+        .filter(|n| (1..=MAX_WINDOW).contains(n))
 }
 
 fn model_max(show: &Value) -> Option<u64> {
@@ -84,7 +91,7 @@ fn model_max(show: &Value) -> Option<u64> {
         .iter()
         .filter(|(k, _)| k.ends_with(".context_length"))
         .filter_map(|(_, v)| v.as_u64())
-        .find(|n| *n > 0)
+        .find(|n| (1..=MAX_WINDOW).contains(n))
 }
 
 fn parameter_num_ctx(show: &Value) -> Option<u64> {
@@ -98,7 +105,7 @@ fn parameter_num_ctx(show: &Value) -> Option<u64> {
                 .flatten()
         })
         .next_back()
-        .filter(|n| *n > 0)
+        .filter(|n| (1..=MAX_WINDOW).contains(n))
 }
 
 pub(super) fn served(
@@ -107,6 +114,11 @@ pub(super) fn served(
     model: &str,
     cancel: &Arc<AtomicBool>,
 ) -> Option<Served> {
+    let early = if endpoint.is_local() {
+        None
+    } else {
+        Some(context(endpoint, http, cancel)?)
+    };
     let loaded = fetch(endpoint, http, cancel, "/api/ps", None)
         .and_then(|ps| loaded_context(&ps, model))
         .map(|n| (n, "/api/ps"));
@@ -120,7 +132,18 @@ pub(super) fn served(
         .as_ref()
         .and_then(model_max)
         .map(|n| (n, "/api/show context_length"));
-    let runtime = loaded.or(configured)?;
+    let runtime = match loaded.or(configured) {
+        Some(runtime) => runtime,
+        None if show.is_some() => {
+            let reported = early.or_else(|| context(endpoint, http, cancel));
+            let tokens = match reported {
+                Some(OllamaContext::Reported(n)) => n,
+                _ => DEFAULT_CONTEXT,
+            };
+            (tokens, "ollama default")
+        }
+        None => return None,
+    };
     let (tokens, source) = match max {
         Some(max) if max.0 < runtime.0 => max,
         _ => runtime,

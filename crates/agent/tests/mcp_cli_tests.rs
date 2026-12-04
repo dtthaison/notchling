@@ -482,3 +482,88 @@ fn a_flag_config_adds_servers_for_one_run() {
     assert!(tool_names(&script.requests()[0]).contains(&"mcp__once__echo".to_string()));
     assert!(!home.path().join("config.json").exists());
 }
+
+#[test]
+fn import_reads_project_servers_and_a_large_claude_json() {
+    let home = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let f = folder.path().to_str().unwrap();
+    let filler = "x".repeat(2 * 1024 * 1024);
+    fs::write(
+        user.path().join(".claude.json"),
+        json!({
+            "history": filler,
+            "mcpServers": {"global": {"command": "g"}},
+            "projects": {
+                f: {"mcpServers": {"proj": {"command": "p", "args": ["--api-key", CANARY]}}},
+                "/elsewhere": {"mcpServers": {"other": {"command": "o"}}}
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let (code, out, err) = mcp(
+        home.path(),
+        user.path(),
+        &["import", "--from", "claude", f, "--json"],
+    );
+    assert_eq!(code, 0, "{err}");
+    let report = json_of(&out);
+    let names: Vec<&str> = report["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["proj", "global"], "{out}");
+    check_no_values(&out);
+    assert!(report["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w.as_str().unwrap().contains("credential")));
+    let (_, listed, _) = mcp(home.path(), user.path(), &["list", f]);
+    check_no_values(&listed);
+    let (_, listed, _) = mcp(home.path(), user.path(), &["list", f, "--json"]);
+    check_no_values(&listed);
+}
+
+#[test]
+fn add_prints_the_server_with_credential_looking_arguments_masked() {
+    let home = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    let (code, out, err) = mcp(
+        home.path(),
+        user.path(),
+        &["add", "k", "--json", "--", "/bin/echo", "--token", CANARY],
+    );
+    assert_eq!(code, 0, "{err}");
+    check_no_values(&out);
+    assert!(json_of(&out)["warnings"][0]
+        .as_str()
+        .unwrap()
+        .contains("Vault"));
+}
+
+#[test]
+fn removing_a_server_keeps_the_approval_of_another_with_the_same_command() {
+    let home = tempfile::tempdir().unwrap();
+    let user = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        let (code, _, err) = mcp(
+            home.path(),
+            user.path(),
+            &["add", name, "--", "/bin/echo", "same"],
+        );
+        assert_eq!(code, 0, "{err}");
+    }
+    let (code, _, err) = mcp(home.path(), user.path(), &["remove", "a"]);
+    assert_eq!(code, 0, "{err}");
+    let (_, out, _) = mcp(home.path(), user.path(), &["list", "--json"]);
+    let report = json_of(&out);
+    assert_eq!(report["servers"][0]["name"], "b");
+    assert_eq!(report["servers"][0]["approved"], true);
+    let approved = fs::read_to_string(home.path().join("mcp-approved.json")).unwrap();
+    assert_eq!(json_of(&approved)["servers"].as_object().unwrap().len(), 1);
+}

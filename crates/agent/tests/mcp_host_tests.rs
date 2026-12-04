@@ -137,12 +137,18 @@ fn a_server_that_never_answers_is_dropped_with_a_note() {
 }
 
 #[test]
-fn a_crashed_server_is_started_again_for_the_next_call() {
+fn a_crashed_server_is_started_again_for_the_next_call_without_repeating_the_call() {
     let home = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
-    let host = Host::open(vec![server("fake", &[])], options(home.path(), cwd.path()));
+    let log = cwd.path().join("calls.log");
+    let host = Host::open(
+        vec![server("fake", &["--log", log.to_str().unwrap()])],
+        options(home.path(), cwd.path()),
+    );
     let out = call(&host, "mcp__fake__exit", json!({}), cwd.path(), false);
     assert!(out.is_error, "{}", out.content);
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(calls.lines().filter(|l| *l == "exit").count(), 1, "{calls}");
     let again = call(
         &host,
         "mcp__fake__echo",
@@ -151,6 +157,56 @@ fn a_crashed_server_is_started_again_for_the_next_call() {
         false,
     );
     assert!(!again.is_error, "{}", again.content);
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(calls.lines().filter(|l| *l == "exit").count(), 1, "{calls}");
+}
+
+#[test]
+fn the_server_stderr_goes_to_the_notes_and_not_into_the_tool_output() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let host = Host::open(vec![server("fake", &[])], options(home.path(), cwd.path()));
+    let out = call(&host, "mcp__fake__exit", json!({}), cwd.path(), false);
+    assert!(out.is_error);
+    assert!(
+        !out.content.contains("fake-crash-detail"),
+        "{}",
+        out.content
+    );
+    let notes = host.take_notes().join("\n");
+    assert!(notes.contains("fake-crash-detail"), "{notes}");
+}
+
+#[test]
+fn a_tool_name_matches_exactly_first_and_by_case_only_when_unique() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let s = Server::stdio("lazy", "/nonexistent/server", &[]);
+    let def = |name: &str| ToolDef {
+        name: name.into(),
+        description: "d".into(),
+        schema: json!({"type": "object"}),
+        read_only: true,
+    };
+    cache::write(
+        home.path(),
+        &s.hash(),
+        &[def("Look"), def("look"), def("Only")],
+    );
+    let host = Host::open(vec![s], options(home.path(), cwd.path()));
+    assert_eq!(
+        host.get("mcp__lazy__look").unwrap().spec().name,
+        "mcp__lazy__look"
+    );
+    assert_eq!(
+        host.get("mcp__lazy__Look").unwrap().spec().name,
+        "mcp__lazy__Look"
+    );
+    assert!(host.get("mcp__lazy__LOOK").is_none());
+    assert_eq!(
+        host.get("mcp__lazy__only").unwrap().spec().name,
+        "mcp__lazy__Only"
+    );
 }
 
 #[test]

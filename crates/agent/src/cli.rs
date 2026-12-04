@@ -782,6 +782,9 @@ fn run_prompt(
         }
         if let Some(host) = &mcp_host {
             host.shutdown();
+            for note in host.take_notes() {
+                printer.error(&masker.mask(&note));
+            }
         }
         printer.error(&format!(
             "Session {id}. Resume it with: notchling agent --resume {id}"
@@ -793,6 +796,9 @@ fn run_prompt(
     let outcome = session.run(&prompt, &deps.cancel, &mut |e| printer.event(&e));
     if let Some(host) = &mcp_host {
         host.shutdown();
+        for note in host.take_notes() {
+            printer.error(&masker.mask(&note));
+        }
     }
     if session.transcript_failed() {
         printer.error("The transcript couldn't be written to the end.");

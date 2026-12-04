@@ -58,6 +58,10 @@ pub trait Wire: Send {
 
     fn negotiated(&mut self, _version: &str) {}
 
+    fn dead(&mut self) -> bool {
+        false
+    }
+
     fn close(&mut self);
 }
 
@@ -247,6 +251,7 @@ impl Client {
         cancel: &Arc<AtomicBool>,
     ) -> Result<Vec<ToolDef>, McpError> {
         let end = Instant::now() + limit;
+        self.stale = false;
         let mut tools: Vec<ToolDef> = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_PAGES {
@@ -277,7 +282,6 @@ impl Client {
                 break;
             }
         }
-        self.stale = false;
         Ok(tools)
     }
 
@@ -313,6 +317,10 @@ impl Client {
             wire, roots, stale, ..
         } = self;
         wire.poll(&mut |m| answer(roots, stale, m));
+    }
+
+    pub fn dead(&mut self) -> bool {
+        self.wire.dead()
     }
 
     pub fn take_stale(&mut self) -> bool {

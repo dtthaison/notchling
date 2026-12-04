@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub const DEFAULT_CONTEXT: u64 = 32_768;
+pub const MAX_WINDOW: u64 = 10_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolsMode {
@@ -134,7 +135,7 @@ pub fn window_of(
 ) -> Option<(u64, &'static str)> {
     let list = provider.models(cancel).ok()?;
     match list.iter().find(|m| m.id == model).and_then(|m| m.context) {
-        Some(n) if n > 0 => Some((n, "/models")),
+        Some(n) if (1..=MAX_WINDOW).contains(&n) => Some((n, "/models")),
         _ => served_window(provider, model, cancel),
     }
 }
@@ -146,6 +147,7 @@ fn served_window(
 ) -> Option<(u64, &'static str)> {
     provider
         .served_context(model, cancel)
+        .filter(|s| (1..=MAX_WINDOW).contains(&s.tokens))
         .map(|s| (s.tokens, s.source))
 }
 
@@ -159,7 +161,7 @@ pub fn probe(
         .as_ref()
         .and_then(|list| list.iter().find(|m| m.id == model))
         .and_then(|m| m.context)
-        .filter(|n| *n > 0)
+        .filter(|n| (1..=MAX_WINDOW).contains(n))
         .map(|n| (n, "/models"));
     let mut report = ProbeReport {
         model: model.to_string(),

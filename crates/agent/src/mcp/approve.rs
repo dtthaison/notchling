@@ -1,5 +1,5 @@
 use super::approvals::Approvals;
-use super::config::Server;
+use super::config::{Origin, Server};
 use crate::permission::{Answer, Prompter};
 use crate::rules::Rules;
 
@@ -21,16 +21,25 @@ pub(crate) fn run(
     };
     for server in servers {
         let hash = server.hash();
-        if approvals.contains(&hash) || rules.allows_server(&server.name) {
+        if approvals.contains(&hash)
+            || (server.origin != Origin::Folder && rules.flag_allows_server(&server.name))
+        {
             out.servers.push(server);
             continue;
         }
         let Some(prompter) = prompter else {
+            let how = if server.origin != Origin::Folder {
+                format!(
+                    "Approve it in a terminal session, or pass --allow 'mcp__{}'.",
+                    server.name
+                )
+            } else {
+                "Approve it in a terminal session.".to_string()
+            };
             out.notes.push(format!(
-                "MCP server {} ({}) isn't approved, so it's off. Approve it in a terminal session, or pass --allow 'mcp__{}'.",
+                "MCP server {} ({}) isn't approved, so it's off. {how}",
                 server.name,
-                server.origin.name(),
-                server.name
+                server.origin.name()
             ));
             continue;
         };
@@ -38,7 +47,7 @@ pub(crate) fn run(
             "start the MCP server {} from {}: {}",
             server.name,
             server.origin.name(),
-            server.summary()
+            server.describe()
         );
         match prompter.confirm_with_always("MCP server", &detail, true) {
             Answer::Always => {

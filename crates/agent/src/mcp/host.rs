@@ -5,7 +5,7 @@ use super::convert;
 use super::http::HttpWire;
 use super::launch;
 use super::names::tool_name;
-use super::stdio::StdioWire;
+use super::stdio::{Notes, StdioWire};
 use super::tool::McpTool;
 use crate::provider::ToolSpec;
 use crate::tools::{Tool, ToolContext, ToolOutput, ToolSource};
@@ -40,6 +40,7 @@ pub struct Slot {
     pub server: Server,
     pub hash: String,
     opts: Arc<Options>,
+    notes: Notes,
     state: Mutex<State>,
 }
 
@@ -48,7 +49,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Slot {
-    fn new(server: Server, opts: Arc<Options>) -> Arc<Slot> {
+    fn new(server: Server, opts: Arc<Options>, notes: Notes) -> Arc<Slot> {
         let hash = server.hash();
         let tools = cache::read(&opts.home, &hash);
         let state = State {
@@ -60,6 +61,7 @@ impl Slot {
             server,
             hash,
             opts,
+            notes,
             state: Mutex::new(state),
         })
     }
@@ -73,7 +75,10 @@ impl Slot {
                     &self.opts.base_env,
                     &self.opts.secret_program,
                 )?;
-                Box::new(StdioWire::spawn(&launch, &self.opts.cwd)?)
+                Box::new(
+                    StdioWire::spawn(&launch, &self.opts.cwd)?
+                        .with_log(Arc::clone(&self.notes), &self.server.name),
+                )
             }
             Wire::Http { url, .. } => {
                 if launch::plain_url(url) && !launch::loopback(url) && !self.server.allow_http {
@@ -82,7 +87,11 @@ impl Slot {
                         self.server.name
                     ));
                 }
-                let headers = launch::http_headers(&self.server)?;
+                let headers = launch::http_headers(
+                    &self.server,
+                    &self.opts.secret_program,
+                    &self.opts.base_env,
+                )?;
                 Box::new(HttpWire::new(
                     Arc::clone(&self.opts.http),
                     url,
@@ -196,6 +205,9 @@ impl Slot {
 
     pub fn call(&self, name: &str, args: &Value, ctx: &ToolContext) -> ToolOutput {
         let mut state = lock(&self.state);
+        if state.client.as_mut().is_some_and(Client::dead) {
+            state.client = None;
+        }
         let fail = |message: String| {
             ToolOutput::error(&format!(
                 "[from MCP server {}]\n{message}",
@@ -206,7 +218,7 @@ impl Slot {
             return fail(message);
         }
         let mut result = self.attempt(&mut state, name, args, &ctx.cancel);
-        if matches!(result, Err(McpError::Closed(_) | McpError::Expired)) {
+        if matches!(result, Err(McpError::Expired)) {
             state.client = None;
             if self.ensure(&mut state).is_ok() {
                 result = self.attempt(&mut state, name, args, &ctx.cancel);
@@ -226,26 +238,23 @@ impl Slot {
 
 pub struct Host {
     slots: Vec<Arc<Slot>>,
-    notes: Mutex<Vec<String>>,
+    notes: Notes,
 }
 
 impl Host {
     pub fn open(servers: Vec<Server>, opts: Options) -> Arc<Host> {
         let opts = Arc::new(opts);
+        let notes: Notes = Arc::new(Mutex::new(Vec::new()));
         let slots: Vec<Arc<Slot>> = servers
             .into_iter()
-            .map(|s| Slot::new(s, Arc::clone(&opts)))
+            .map(|s| Slot::new(s, Arc::clone(&opts), Arc::clone(&notes)))
             .collect();
-        let mut notes = Vec::new();
         for slot in &slots {
             if let Some(message) = slot.start_listing() {
-                notes.push(message);
+                lock(&notes).push(message);
             }
         }
-        Arc::new(Host {
-            slots,
-            notes: Mutex::new(notes),
-        })
+        Arc::new(Host { slots, notes })
     }
 
     pub fn take_notes(&self) -> Vec<String> {
@@ -288,9 +297,21 @@ impl ToolSource for Host {
     }
 
     fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
-        self.entries()
+        let entries = self.entries();
+        let at = entries.iter().position(|t| t.full == name).or_else(|| {
+            let mut hits = entries
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.full.eq_ignore_ascii_case(name))
+                .map(|(i, _)| i);
+            match (hits.next(), hits.next()) {
+                (Some(i), None) => Some(i),
+                _ => None,
+            }
+        })?;
+        entries
             .into_iter()
-            .find(|t| t.full.eq_ignore_ascii_case(name))
+            .nth(at)
             .map(|t| Arc::new(t) as Arc<dyn Tool>)
     }
 }

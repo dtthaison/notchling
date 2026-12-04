@@ -214,9 +214,12 @@ fn from_codex(text: &str, label: &str, import: &mut Import) {
     }
 }
 
-fn read_text(path: &Path, import: &mut Import) -> Option<String> {
+const SMALL: u64 = 1024 * 1024;
+const BIG: u64 = 64 * 1024 * 1024;
+
+fn read_text(path: &Path, max: u64, import: &mut Import) -> Option<String> {
     match std::fs::metadata(path) {
-        Ok(m) if m.is_file() && m.len() <= 1024 * 1024 => std::fs::read_to_string(path)
+        Ok(m) if m.is_file() && m.len() <= max => std::fs::read_to_string(path)
             .map_err(|e| {
                 import
                     .warnings
@@ -225,8 +228,9 @@ fn read_text(path: &Path, import: &mut Import) -> Option<String> {
             .ok(),
         Ok(_) => {
             import.warnings.push(format!(
-                "{} must be a regular file under 1 MiB.",
-                path.display()
+                "{} must be a regular file under {} MiB.",
+                path.display(),
+                max / SMALL
             ));
             None
         }
@@ -235,7 +239,7 @@ fn read_text(path: &Path, import: &mut Import) -> Option<String> {
 }
 
 fn json_file(path: &Path, label: &str, import: &mut Import) {
-    let Some(text) = read_text(path, import) else {
+    let Some(text) = read_text(path, SMALL, import) else {
         return;
     };
     match serde_json::from_str::<Value>(&text) {
@@ -263,22 +267,38 @@ pub fn paths(source: Source, user_home: &Path, folder: Option<&Path>) -> Vec<Pat
     }
 }
 
+fn project_servers(doc: &Value, folder: &Path) -> Option<Value> {
+    let projects = doc.get("projects")?.as_object()?;
+    let mut keys = vec![folder.display().to_string()];
+    if let Ok(real) = folder.canonicalize() {
+        keys.push(real.display().to_string());
+    }
+    keys.iter()
+        .find_map(|key| projects.get(key))
+        .and_then(|project| project.get("mcpServers"))
+        .filter(|servers| servers.is_object())
+        .cloned()
+}
+
 pub fn read(source: Source, user_home: &Path, folder: Option<&Path>) -> Import {
     let mut import = Import::default();
     for path in paths(source, user_home, folder) {
         let label = path.display().to_string();
         match source {
             Source::Codex => {
-                if let Some(text) = read_text(&path, &mut import) {
+                if let Some(text) = read_text(&path, SMALL, &mut import) {
                     from_codex(&text, &label, &mut import);
                 }
             }
             Source::Claude if path.file_name().is_some_and(|n| n == ".claude.json") => {
-                let Some(text) = read_text(&path, &mut import) else {
+                let Some(text) = read_text(&path, BIG, &mut import) else {
                     continue;
                 };
                 match serde_json::from_str::<Value>(&text) {
                     Ok(doc) => {
+                        if let Some(project) = folder.and_then(|f| project_servers(&doc, f)) {
+                            from_json(&json!({"mcpServers": project}), &label, &mut import);
+                        }
                         let only = json!({"mcpServers": doc.get("mcpServers").cloned()
                             .unwrap_or_else(|| json!({}))});
                         from_json(&only, &label, &mut import);

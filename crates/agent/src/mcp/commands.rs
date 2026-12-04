@@ -147,7 +147,11 @@ fn folder_arg(opts: &Opts, cx: &Context) -> PathBuf {
 
 fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
     let folder = folder_arg(opts, cx);
-    let Loaded { servers, warnings } = config::load(cx.home, Some(&folder), None);
+    let Loaded {
+        servers,
+        mut warnings,
+    } = config::load(cx.home, Some(&folder), None);
+    warnings.extend(servers.iter().filter_map(Server::credential_warning));
     let approvals = Approvals::at(cx.home);
     if opts.json {
         let rows: Vec<Value> = servers
@@ -243,10 +247,17 @@ fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
     Approvals::at(cx.home)
         .add(&server.hash(), name, now())
         .map_err(failed)?;
+    let warnings: Vec<String> = server.credential_warning().into_iter().collect();
     if opts.json {
-        show(out, &json!({"added": name, "server": value}));
+        show(
+            out,
+            &json!({"added": name, "server": server.masked_json(), "warnings": warnings}),
+        );
     } else {
         let _ = writeln!(out, "Added MCP server {}.", plain(name));
+        for w in &warnings {
+            let _ = writeln!(out, "Note: {}", plain(w));
+        }
     }
     Ok(())
 }
@@ -289,6 +300,13 @@ fn import_from(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Fai
     let found = import::read(source, &user_home, Some(&folder));
     let mut rows: Vec<Value> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
+    let mut warnings = found.warnings.clone();
+    warnings.extend(
+        found
+            .found
+            .iter()
+            .filter_map(|item| item.server.credential_warning()),
+    );
     for item in &found.found {
         let status = match config::save(cx.home, &item.server, opts.replace) {
             Ok(()) => "added",
@@ -315,7 +333,7 @@ fn import_from(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Fai
     if opts.json {
         show(
             out,
-            &json!({"source": source.name(), "servers": rows, "warnings": found.warnings}),
+            &json!({"source": source.name(), "servers": rows, "warnings": warnings}),
         );
         return Ok(());
     }
@@ -325,7 +343,7 @@ fn import_from(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Fai
     for line in lines {
         let _ = writeln!(out, "{line}");
     }
-    for w in &found.warnings {
+    for w in &warnings {
         let _ = writeln!(out, "Note: {}", plain(w));
     }
     Ok(())

@@ -1,3 +1,4 @@
+use super::mask;
 use super::names::valid_server;
 use super::vault_refs;
 use notchling_engine::bridge::net::crypto::sha256_hex;
@@ -107,14 +108,55 @@ impl Server {
         match &self.wire {
             Wire::Stdio { command, args, .. } => {
                 let mut text = command.clone();
-                for arg in args {
+                for arg in mask::args(args) {
                     text.push(' ');
-                    text.push_str(arg);
+                    text.push_str(&arg);
                 }
                 text
             }
-            Wire::Http { url, .. } => url.clone(),
+            Wire::Http { url, .. } => mask::url(url),
         }
+    }
+
+    pub fn describe(&self) -> String {
+        let mut text = self.summary();
+        match &self.wire {
+            Wire::Stdio { env, .. } if !env.is_empty() => {
+                let keys: Vec<&str> = env.keys().map(String::as_str).collect();
+                text.push_str(&format!("\nenvironment: {}", keys.join(", ")));
+            }
+            Wire::Http { headers, .. } if !headers.is_empty() => {
+                let keys: Vec<&str> = headers.keys().map(String::as_str).collect();
+                text.push_str(&format!("\nheaders: {}", keys.join(", ")));
+            }
+            _ => {}
+        }
+        let entries: Vec<String> = self.vault_entries().into_iter().collect();
+        if !entries.is_empty() {
+            text.push_str(&format!("\nVault entries: {}", entries.join(", ")));
+        }
+        if let Some(warning) = self.credential_warning() {
+            text.push_str(&format!("\n{warning}"));
+        }
+        text
+    }
+
+    pub fn credential_warning(&self) -> Option<String> {
+        let plain_secret = |map: &BTreeMap<String, String>| {
+            map.iter().any(|(key, value)| {
+                mask::name_is_credential(key) && !value.is_empty() && !vault_refs::has_refs(value)
+            })
+        };
+        let exposed = match &self.wire {
+            Wire::Stdio { args, env, .. } => mask::args(args) != *args || plain_secret(env),
+            Wire::Http { url, headers } => mask::url(url) != *url || plain_secret(headers),
+        };
+        exposed.then(|| {
+            format!(
+                "MCP server {} has what looks like a credential in its settings. Keep it in the Vault: use ${{vault:<entry>}} in an env value.",
+                self.name
+            )
+        })
     }
 
     pub fn vault_entries(&self) -> BTreeSet<String> {
@@ -129,24 +171,41 @@ impl Server {
     }
 
     pub fn hash(&self) -> String {
-        let mut text = String::new();
+        let mut text = String::from("notchling-mcp-server-2");
+        let mut put = |label: &str, value: &str| {
+            text.push('\0');
+            text.push_str(label);
+            text.push(':');
+            text.push_str(&value.len().to_string());
+            text.push(':');
+            text.push_str(value);
+        };
+        put("name", &self.name);
+        put("origin", self.origin.name());
+        put("allowHttp", if self.allow_http { "1" } else { "0" });
         match &self.wire {
-            Wire::Stdio { command, args, .. } => {
-                text.push_str("stdio\0");
-                text.push_str(command);
+            Wire::Stdio { command, args, env } => {
+                put("kind", "stdio");
+                put("command", command);
+                put("args", &args.len().to_string());
                 for arg in args {
-                    text.push('\0');
-                    text.push_str(arg);
+                    put("arg", arg);
+                }
+                put("env", &env.len().to_string());
+                for (key, value) in env {
+                    put("key", key);
+                    put("value", value);
                 }
             }
-            Wire::Http { url, .. } => {
-                text.push_str("http\0");
-                text.push_str(url);
+            Wire::Http { url, headers } => {
+                put("kind", "http");
+                put("url", url);
+                put("headers", &headers.len().to_string());
+                for (key, value) in headers {
+                    put("key", key);
+                    put("value", value);
+                }
             }
-        }
-        for entry in self.vault_entries() {
-            text.push_str("\0vault:");
-            text.push_str(&entry);
         }
         sha256_hex(text.as_bytes())
     }
@@ -154,6 +213,33 @@ impl Server {
     pub fn tool_allowed(&self, tool: &str) -> bool {
         let hit = |list: &[String]| list.iter().any(|p| super::names::glob(p, tool));
         !hit(&self.deny_tools) && (self.allow_tools.is_empty() || hit(&self.allow_tools))
+    }
+
+    pub fn masked_json(&self) -> Value {
+        let hide = |map: &BTreeMap<String, String>| -> BTreeMap<String, String> {
+            map.iter()
+                .map(|(key, value)| {
+                    let shown = if mask::name_is_credential(key) && !vault_refs::has_refs(value) {
+                        "***".to_string()
+                    } else {
+                        value.clone()
+                    };
+                    (key.clone(), shown)
+                })
+                .collect()
+        };
+        let mut shown = self.clone();
+        match &mut shown.wire {
+            Wire::Stdio { args, env, .. } => {
+                *args = mask::args(args);
+                *env = hide(env);
+            }
+            Wire::Http { url, headers } => {
+                *url = mask::url(url);
+                *headers = hide(headers);
+            }
+        }
+        shown.to_json()
     }
 
     pub fn to_json(&self) -> Value {

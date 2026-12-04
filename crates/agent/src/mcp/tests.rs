@@ -47,14 +47,21 @@ fn echo(name: &str) -> Server {
 }
 
 #[test]
-fn the_server_hash_follows_command_args_url_and_vault_names_only() {
+fn the_server_hash_covers_the_whole_server() {
     let base = echo("one");
-    assert_eq!(base.hash(), echo("renamed").hash());
+    assert_eq!(base.hash(), echo("one").hash());
+    assert_ne!(base.hash(), echo("renamed").hash());
     let mut more = echo("one");
     if let Wire::Stdio { args, .. } = &mut more.wire {
         args.push("b".into());
     }
     assert_ne!(base.hash(), more.hash());
+    let mut folder = echo("one");
+    folder.origin = Origin::Folder;
+    assert_ne!(base.hash(), folder.hash());
+    let mut http = echo("one");
+    http.allow_http = true;
+    assert_ne!(base.hash(), http.hash());
     let mut with_env = echo("one");
     if let Wire::Stdio { env, .. } = &mut with_env.wire {
         env.insert("K".into(), "${vault:gh}".into());
@@ -64,10 +71,105 @@ fn the_server_hash_follows_command_args_url_and_vault_names_only() {
         env.insert("K".into(), "${vault:other}".into());
     }
     assert_ne!(with_env.hash(), other_vault.hash());
+    let mut plain_value = with_env.clone();
+    if let Wire::Stdio { env, .. } = &mut plain_value.wire {
+        env.insert("K".into(), "other".into());
+        env.insert("MODE".into(), "x".into());
+    }
+    assert_ne!(with_env.hash(), plain_value.hash());
+    let mut one_arg = echo("one");
+    let mut two_args = echo("one");
+    if let Wire::Stdio { args, .. } = &mut one_arg.wire {
+        *args = vec!["a b".into()];
+    }
+    if let Wire::Stdio { args, .. } = &mut two_args.wire {
+        *args = vec!["a".into(), "b".into()];
+    }
+    assert_ne!(one_arg.hash(), two_args.hash());
     assert_ne!(
         Server::http("w", "https://a.test/x").hash(),
         Server::http("w", "https://b.test/x").hash()
     );
+    let mut headed = Server::http("w", "https://a.test/x");
+    if let Wire::Http { headers, .. } = &mut headed.wire {
+        headers.insert("X".into(), "1".into());
+    }
+    assert_ne!(headed.hash(), Server::http("w", "https://a.test/x").hash());
+}
+
+#[test]
+fn a_rule_in_settings_or_for_another_origin_never_starts_a_server() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("settings.json"),
+        json!({"permissions": {"allow": ["mcp__a"]}}).to_string(),
+    )
+    .unwrap();
+    let approvals = Approvals::at(home.path());
+    let from_settings = rules(home.path(), &[], &[]);
+    let out = approve::run(vec![echo("a")], &approvals, &from_settings, None, 1);
+    assert!(out.servers.is_empty(), "{:?}", out.notes);
+    let flagged = rules(home.path(), &["mcp__a"], &[]);
+    let mut folder = echo("a");
+    folder.origin = Origin::Folder;
+    let out = approve::run(vec![folder], &approvals, &flagged, None, 1);
+    assert!(out.servers.is_empty());
+    assert!(!out.notes[0].contains("--allow"), "{:?}", out.notes);
+    let out = approve::run(vec![echo("a")], &approvals, &flagged, None, 1);
+    assert_eq!(out.servers.len(), 1);
+}
+
+#[test]
+fn the_approval_prompt_shows_env_keys_and_vault_names_with_secrets_masked() {
+    let home = tempfile::tempdir().unwrap();
+    let approvals = Approvals::at(home.path());
+    let none = rules(home.path(), &[], &[]);
+    let mut s = Server::stdio(
+        "a",
+        "/bin/srv",
+        &[
+            "--api-key".into(),
+            "SECRET-ARG".into(),
+            "https://user:pw@h.test/x?token=SECRET-Q&ok=1".into(),
+        ],
+    );
+    if let Wire::Stdio { env, .. } = &mut s.wire {
+        env.insert("GH_TOKEN".into(), "${vault:gh-entry}".into());
+    }
+    let prompter = Scripted::new(&[Answer::No]);
+    approve::run(vec![s], &approvals, &none, Some(&prompter), 1);
+    let shown = prompter.1.lock().unwrap()[0].clone();
+    assert!(shown.contains("GH_TOKEN"), "{shown}");
+    assert!(shown.contains("gh-entry"), "{shown}");
+    assert!(!shown.contains("SECRET-ARG"), "{shown}");
+    assert!(!shown.contains("SECRET-Q"), "{shown}");
+    assert!(!shown.contains("user:pw"), "{shown}");
+    assert!(shown.contains("ok=1"), "{shown}");
+}
+
+#[test]
+fn urls_and_arguments_that_look_like_credentials_are_masked_in_summaries() {
+    let s = Server::http("w", "https://me:pw@h.test/x?api_key=ABC&q=1#f");
+    assert_eq!(s.summary(), "https://***@h.test/x?api_key=***&q=1#f");
+    assert!(s.credential_warning().is_some());
+    let t = Server::stdio(
+        "t",
+        "srv",
+        &[
+            "--password=PW".into(),
+            "--token".into(),
+            "TK".into(),
+            "--ok".into(),
+            "v".into(),
+        ],
+    );
+    assert_eq!(t.summary(), "srv --password=*** --token *** --ok v");
+    assert!(Server::stdio("t", "srv", &["x".into()])
+        .credential_warning()
+        .is_none());
+    let shown = t.masked_json().to_string();
+    assert!(!shown.contains("PW") && !shown.contains("TK"), "{shown}");
+    assert!(t.to_json().to_string().contains("TK"));
 }
 
 #[test]
@@ -152,12 +254,12 @@ fn rules_match_the_tool_and_the_whole_server() {
     assert_eq!(check(&allow, "mcp__my-srv__read-file"), Decision::Allow);
     assert_eq!(check(&allow, "mcp__other__read"), Decision::Default);
     assert_eq!(check(&allow, "mcp__my-srvx__read"), Decision::Default);
-    assert!(allow.allows_server("my-srv"));
-    assert!(!allow.allows_server("other"));
+    assert!(allow.flag_allows_server("my-srv"));
+    assert!(!allow.flag_allows_server("other"));
     let exact = rules(home.path(), &["mcp__my-srv__read-file"], &[]);
     assert_eq!(check(&exact, "mcp__my-srv__read-file"), Decision::Allow);
     assert_eq!(check(&exact, "mcp__my-srv__write"), Decision::Default);
-    assert!(!exact.allows_server("my-srv"));
+    assert!(!exact.flag_allows_server("my-srv"));
     let deny = rules(home.path(), &["mcp__my-srv__read-file"], &["mcp__my-srv"]);
     assert_eq!(
         check(&deny, "mcp__my-srv__read-file"),
@@ -211,6 +313,11 @@ fn secrets_run_through_the_notchling_secret_command_and_plain_servers_do_not() {
     let script = &launch.args[5];
     assert!(script.contains("GH_TOKEN=\"${"), "{script}");
     assert!(script.ends_with("exec \"$@\""));
+    let variable = vault_refs::variable("gh-token", Field::Token);
+    assert!(
+        script.contains(&format!("unset {variable}; exec")),
+        "{script}"
+    );
     assert!(!script.contains("MODE"));
     assert_eq!(launch.args[6..], ["mcp", "npx", "-y", "srv"]);
     assert_eq!(launch.env.get("MODE").map(String::as_str), Some("fast"));
@@ -222,15 +329,38 @@ fn secrets_run_through_the_notchling_secret_command_and_plain_servers_do_not() {
     assert_eq!(plain.args, ["a"]);
 }
 
+#[cfg(unix)]
+fn fake_secret(dir: &Path, entry: &str, value: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("fake-secret");
+    let variable = vault_refs::variable(entry, Field::Token);
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nshift\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexport {variable}={value}\nexec \"$@\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 #[test]
-fn http_headers_with_vault_references_are_refused_with_a_message() {
+fn http_headers_with_vault_references_are_read_through_notchling_secret() {
+    let dir = tempfile::tempdir().unwrap();
     let mut s = Server::http("w", "https://m.test/x");
     if let Wire::Http { headers, .. } = &mut s.wire {
         headers.insert("Authorization".into(), "Bearer ${vault:w}".into());
+        headers.insert("X-Plain".into(), "1".into());
     }
-    let error = launch::http_headers(&s).unwrap_err();
-    assert!(error.contains("Authorization"));
-    assert!(error.contains("stdio"));
+    let base: BTreeMap<String, String> = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+    let program = fake_secret(dir.path(), "w", "tok123");
+    let headers = launch::http_headers(&s, &program, &base).unwrap();
+    assert!(headers.contains(&("Authorization".into(), "Bearer tok123".into())));
+    assert!(headers.contains(&("X-Plain".into(), "1".into())));
+    let error = launch::http_headers(&s, Path::new("/nonexistent/notchling"), &base).unwrap_err();
+    assert!(error.contains("Authorization"), "{error}");
+    assert!(!error.contains("tok123"));
     assert!(launch::loopback("http://127.0.0.1:8/x"));
     assert!(launch::loopback("http://localhost/x"));
     assert!(!launch::loopback("http://example.com/x"));

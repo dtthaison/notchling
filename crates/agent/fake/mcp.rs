@@ -9,6 +9,7 @@ struct Server {
     version: String,
     added: bool,
     next_id: u64,
+    log: Option<String>,
 }
 
 fn send(value: &Value) {
@@ -65,6 +66,15 @@ impl Server {
 
     fn call(&mut self, name: &str, args: &Value) -> Value {
         let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+        if let Some(path) = &self.log {
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(file, "{name}");
+            }
+        }
         match name {
             "echo" => json!({"content": [{"type": "text", "text": text}]}),
             "slow" => {
@@ -103,7 +113,10 @@ impl Server {
                 let value = std::env::var(text).unwrap_or_else(|_| "unset".into());
                 json!({"content": [{"type": "text", "text": value}]})
             }
-            "exit" => std::process::exit(3),
+            "exit" => {
+                eprintln!("fake-crash-detail");
+                std::process::exit(3)
+            }
             _ => json!({"content": [{"type": "text", "text": format!("called {name}")}]}),
         }
     }
@@ -118,6 +131,11 @@ fn main() {
             .and_then(|i| args.get(i + 1))
             .and_then(|v| v.parse::<usize>().ok())
     };
+    let log = args
+        .iter()
+        .position(|a| a == "--log")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
     if flag("--hang") {
         std::thread::sleep(std::time::Duration::from_secs(30));
         return;
@@ -128,6 +146,7 @@ fn main() {
         version: String::new(),
         added: false,
         next_id: 0,
+        log,
     };
     while let Some(message) = read() {
         let Some(method) = message.get("method").and_then(Value::as_str) else {

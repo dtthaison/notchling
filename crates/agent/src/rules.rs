@@ -330,12 +330,17 @@ impl Rules {
         store::folder_file(&self.agent_home, &self.folder).map(|_| rule)
     }
 
-    pub(crate) fn allows_server(&self, server: &str) -> bool {
+    pub(crate) fn flag_allows_server(&self, server: &str) -> bool {
         let whole = format!("mcp__{}", server.to_ascii_lowercase());
         let wild = format!("{whole}__*");
-        self.group.allow.iter().any(|rule| {
-            matches!(rule.pattern, Pattern::Any) && (rule.tool == whole || rule.tool == wild)
-        })
+        self.sources
+            .iter()
+            .filter(|source| source.file.is_none())
+            .flat_map(|source| source.permissions.allow.iter())
+            .any(|rule| {
+                let rule = rule.to_ascii_lowercase();
+                rule == whole || rule == wild
+            })
     }
 
     pub(crate) fn remember(&mut self, text: &str) -> Result<(), String> {

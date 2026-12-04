@@ -9,6 +9,7 @@ pub mod host;
 pub mod http;
 pub mod import;
 pub mod launch;
+pub mod mask;
 pub mod names;
 pub mod schema;
 pub mod setup;

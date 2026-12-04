@@ -3,13 +3,46 @@ use notchling_engine::providers::http_stream::{HttpStream, StreamRequest, Stream
 use notchling_engine::providers::sse::SseReader;
 use notchling_engine::providers::Trust;
 use serde_json::Value;
-use std::io::Read;
+use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MAX_BODY: u64 = 16 * 1024 * 1024;
 const CONNECT: Duration = Duration::from_secs(15);
+
+pub(crate) struct Bounded {
+    inner: Box<dyn Read + Send>,
+    limit: Instant,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Read for Bounded {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.load(Ordering::SeqCst) {
+            return Err(io::Error::other("cancelled"));
+        }
+        if Instant::now() >= self.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the call ran out of time",
+            ));
+        }
+        self.inner.read(buf)
+    }
+}
+
+pub(crate) fn bounded(
+    body: Box<dyn Read + Send>,
+    limit: Instant,
+    cancel: &Arc<AtomicBool>,
+) -> Bounded {
+    Bounded {
+        inner: body,
+        limit,
+        cancel: Arc::clone(cancel),
+    }
+}
 
 pub struct HttpWire {
     stream: Arc<dyn HttpStream>,
@@ -93,7 +126,9 @@ impl HttpWire {
             404 if self.session.is_some() => Err(McpError::Expired),
             status => {
                 let mut text = String::new();
-                let _ = response.body.take(600).read_to_string(&mut text);
+                let _ = bounded(response.body, limit, cancel)
+                    .take(600)
+                    .read_to_string(&mut text);
                 Err(McpError::Closed(format!(
                     "HTTP {status} {}",
                     text.trim().chars().take(300).collect::<String>()
@@ -106,7 +141,9 @@ impl HttpWire {
         if let Some(reply) = on(message) {
             if let Ok(response) = self.open(&reply, limit, cancel) {
                 let mut sink = Vec::new();
-                let _ = response.body.take(4096).read_to_end(&mut sink);
+                let _ = bounded(response.body, limit, cancel)
+                    .take(4096)
+                    .read_to_end(&mut sink);
             }
         }
     }
@@ -134,13 +171,14 @@ impl Wire for HttpWire {
         let response = self.open(body, limit, cancel)?;
         if !is_sse(&response) {
             let mut bytes = Vec::new();
-            response
-                .body
+            bounded(response.body, limit, cancel)
                 .take(MAX_BODY)
                 .read_to_end(&mut bytes)
                 .map_err(|e| {
                     if cancel.load(Ordering::SeqCst) {
                         McpError::Cancelled
+                    } else if e.kind() == io::ErrorKind::TimedOut {
+                        McpError::Timeout
                     } else {
                         McpError::Closed(e.to_string())
                     }
@@ -161,8 +199,7 @@ impl Wire for HttpWire {
             }
             return found.ok_or_else(|| McpError::Protocol("no answer to the request".into()));
         }
-        let mut events = SseReader::new(response.body);
-        let mut later: Vec<Value> = Vec::new();
+        let mut events = SseReader::new(bounded(response.body, limit, cancel));
         let mut found = None;
         loop {
             if cancel.load(Ordering::SeqCst) {
@@ -184,7 +221,7 @@ impl Wire for HttpWire {
                         break;
                     }
                     if message.get("method").is_some() {
-                        later.push(message);
+                        self.reply_to(&message, on, limit, cancel);
                     }
                 }
                 Ok(None) => break,
@@ -202,9 +239,6 @@ impl Wire for HttpWire {
             }
         }
         drop(events);
-        for message in later {
-            self.reply_to(&message, on, limit, cancel);
-        }
         found.ok_or_else(|| McpError::Closed("the stream ended without an answer".into()))
     }
 
@@ -216,7 +250,9 @@ impl Wire for HttpWire {
     ) -> Result<(), McpError> {
         let response = self.open(body, limit, cancel)?;
         let mut sink = Vec::new();
-        let _ = response.body.take(4096).read_to_end(&mut sink);
+        let _ = bounded(response.body, limit, cancel)
+            .take(4096)
+            .read_to_end(&mut sink);
         Ok(())
     }
 

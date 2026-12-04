@@ -309,9 +309,10 @@ fn the_index_stops_at_8_kib_and_says_how_many_it_left_out() {
 }
 
 #[test]
-fn the_budget_scales_with_the_window_between_8_and_32_kib() {
+fn the_budget_scales_with_the_window_between_1_and_32_kib() {
     assert_eq!(budget(None), INDEX_MAX);
-    assert_eq!(budget(Some(4_096)), INDEX_MAX);
+    assert_eq!(budget(Some(4_096)), INDEX_MIN);
+    assert_eq!(budget(Some(0)), INDEX_MIN);
     assert_eq!(budget(Some(131_072)), 15_728);
     assert_eq!(budget(Some(1_000_000)), INDEX_CAP);
     let skills = many(200, &"word ".repeat(60));
@@ -372,12 +373,28 @@ fn own_and_notchling_skills_are_listed_before_the_rest() {
     });
     let index = index(&skills, false, None);
     assert!(!index.unlisted.is_empty());
-    assert!(!index.unlisted.contains(&"notchling-vault".to_string()));
     assert!(!index.unlisted.contains(&"zz-own".to_string()));
     let own = index.text.find("- zz-own").unwrap();
-    let vault = index.text.find("- notchling-vault").unwrap();
     let other = index.text.find("- skill-000").unwrap();
-    assert!(own < other && vault < other);
+    assert!(own < other);
+    if let Some(vault) = index.text.find("- notchling-vault") {
+        assert!(vault > other);
+    }
+    assert!(index.unlisted.contains(&"notchling-vault".to_string()));
+}
+
+#[test]
+fn a_small_window_gets_a_small_index_and_the_small_profile_uses_brief_lines() {
+    let skills = many(80, &format!("First sentence. {}", "more words ".repeat(20)));
+    let tight = index(&skills, false, Some(4_096));
+    assert!(tight.text.len() <= INDEX_MIN + 64, "{}", tight.text.len());
+    assert!(!tight.unlisted.is_empty());
+    let few = many(3, &format!("First sentence. {}", "more words ".repeat(20)));
+    let small = index(&few, true, None);
+    assert!(small.text.contains("First sentence.\n"));
+    assert!(!small.text.contains("more words"));
+    let full = index(&few, false, None);
+    assert!(full.text.contains("more words"));
 }
 
 #[test]
