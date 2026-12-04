@@ -568,7 +568,7 @@ mod tests {
             );
             assert_eq!(change(row, ""), Some((key, json!(false))));
         }
-        let saved = |key: &str| (key == "delegateAgy").then(|| json!(false));
+        let saved = |key: &str| (key == "delegateAgy").then_some(json!(false));
         let rows = delegation_section(&saved).rows;
         assert_eq!(
             rows[0].field,
