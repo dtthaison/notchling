@@ -15,6 +15,14 @@ ignore = "0.4"
 regex = "1"
 globset = "0.4"
 url = "2"
+toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[[bin]]
+name = "notchling-fake-mcp"
+path = "fake/mcp.rs"
+test = false
+doc = false
+bench = false

@@ -41,11 +41,12 @@ impl ToolProfile {
         }
     }
 
-    pub(crate) fn allows(self, name: &str) -> bool {
+    pub(crate) fn allows(self, registry: &Registry, name: &str) -> bool {
         self == Self::Full
             || SMALL
                 .iter()
                 .any(|(tool, _)| tool.eq_ignore_ascii_case(name))
+            || (registry.source_in_small() && name.starts_with("mcp__"))
     }
 
     pub(crate) fn specs(self, registry: &Registry) -> Vec<ToolSpec> {
@@ -53,7 +54,7 @@ impl ToolProfile {
         if self == Self::Full {
             return specs;
         }
-        SMALL
+        let mut small: Vec<ToolSpec> = SMALL
             .iter()
             .filter_map(|(name, description)| {
                 let mut spec = specs.iter().find(|spec| spec.name == *name)?.clone();
@@ -68,6 +69,10 @@ impl ToolProfile {
                 }
                 Some(spec)
             })
-            .collect()
+            .collect();
+        if registry.source_in_small() {
+            small.extend(registry.source_specs());
+        }
+        small
     }
 }

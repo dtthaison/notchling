@@ -43,8 +43,10 @@ impl Access {
             Access::Read { .. } => Allow,
             _ => match (mode, class) {
                 (_, Class::Read | Class::Free) => Allow,
-                (Mode::Full, Class::WebFetch) => Allow,
-                (_, Class::WebFetch) => Ask,
+                (Mode::Full, Class::WebFetch | Class::Mcp | Class::McpRead) => Allow,
+                (_, Class::WebFetch | Class::McpRead) => Ask,
+                (Mode::Plan, Class::Mcp) => DenyPlan,
+                (_, Class::Mcp) => Ask,
                 (Mode::Plan, Class::Edit | Class::Shell) => DenyPlan,
                 (Mode::Edits | Mode::Full, Class::Edit) => Allow,
                 _ => Ask,
