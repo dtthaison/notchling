@@ -28,7 +28,9 @@ impl std::fmt::Display for McpError {
             McpError::Closed(detail) => write!(f, "the server stopped: {detail}"),
             McpError::Expired => f.write_str("the server's session ended"),
             McpError::Rpc { code, message } => write!(f, "the server answered {code}: {message}"),
-            McpError::Protocol(detail) => write!(f, "the server sent something unexpected: {detail}"),
+            McpError::Protocol(detail) => {
+                write!(f, "the server sent something unexpected: {detail}")
+            }
         }
     }
 }
@@ -45,8 +47,12 @@ pub trait Wire: Send {
         on: Handler,
     ) -> Result<Value, McpError>;
 
-    fn notify(&mut self, body: &Value, limit: Instant, cancel: &Arc<AtomicBool>)
-        -> Result<(), McpError>;
+    fn notify(
+        &mut self,
+        body: &Value,
+        limit: Instant,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<(), McpError>;
 
     fn poll(&mut self, on: Handler);
 

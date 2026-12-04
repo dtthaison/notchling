@@ -76,10 +76,7 @@ impl Slot {
                 Box::new(StdioWire::spawn(&launch, &self.opts.cwd)?)
             }
             Wire::Http { url, .. } => {
-                if launch::plain_url(url)
-                    && !launch::loopback(url)
-                    && !self.server.allow_http
-                {
+                if launch::plain_url(url) && !launch::loopback(url) && !self.server.allow_http {
                     return Err(format!(
                         "MCP server {} uses plain http://. Use https, or set allowHttp for it.",
                         self.server.name
@@ -199,7 +196,12 @@ impl Slot {
 
     pub fn call(&self, name: &str, args: &Value, ctx: &ToolContext) -> ToolOutput {
         let mut state = lock(&self.state);
-        let fail = |message: String| ToolOutput::error(&format!("[from MCP server {}]\n{message}", self.server.name));
+        let fail = |message: String| {
+            ToolOutput::error(&format!(
+                "[from MCP server {}]\n{message}",
+                self.server.name
+            ))
+        };
         if let Err(message) = self.ensure(&mut state) {
             return fail(message);
         }

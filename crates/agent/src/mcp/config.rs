@@ -307,7 +307,11 @@ pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server,
         wire,
         allow_tools: strings(object.get("allowTools"), "allowTools")?,
         deny_tools: strings(object.get("denyTools"), "denyTools")?,
-        start_secs: seconds(object.get("startTimeoutSecs"), "startTimeoutSecs", START_SECS)?,
+        start_secs: seconds(
+            object.get("startTimeoutSecs"),
+            "startTimeoutSecs",
+            START_SECS,
+        )?,
         call_secs: seconds(object.get("callTimeoutSecs"), "callTimeoutSecs", CALL_SECS)?,
         allow_http: object
             .get("allowHttp")
@@ -431,7 +435,9 @@ pub fn save(home: &Path, server: &Server, replace: bool) -> Result<(), String> {
         let entry = doc
             .entry("mcpServers")
             .or_insert_with(|| Value::Object(Map::new()));
-        let map = entry.as_object_mut().ok_or("mcpServers must be an object.")?;
+        let map = entry
+            .as_object_mut()
+            .ok_or("mcpServers must be an object.")?;
         if map.contains_key(&server.name) && !replace {
             return Err(format!(
                 "MCP server {} already exists. Remove it first, or pass --replace.",

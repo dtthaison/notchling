@@ -333,10 +333,9 @@ impl Rules {
     pub(crate) fn allows_server(&self, server: &str) -> bool {
         let whole = format!("mcp__{}", server.to_ascii_lowercase());
         let wild = format!("{whole}__*");
-        self.group
-            .allow
-            .iter()
-            .any(|rule| matches!(rule.pattern, Pattern::Any) && (rule.tool == whole || rule.tool == wild))
+        self.group.allow.iter().any(|rule| {
+            matches!(rule.pattern, Pattern::Any) && (rule.tool == whole || rule.tool == wild)
+        })
     }
 
     pub(crate) fn remember(&mut self, text: &str) -> Result<(), String> {

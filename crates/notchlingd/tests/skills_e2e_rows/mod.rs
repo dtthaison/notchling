@@ -592,6 +592,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .sub("[--since <ms>]", "--since 0")
             .sub("[--limit <n>]", "--limit 5"),
         ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --resume <id> --continue --no-instructions --json]").parse_only("it calls a model endpoint"),
+        ex(GENERAL, "agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]").parse_only("it changes the agent's MCP server list"),
         ex(GENERAL, "capabilities [--json] [--socket <path>]"),
         ex(GENERAL, "chat open-file <path> [--session <id>] [--json] [--socket <path>]")
             .sub("<path>", "/etc/hosts")

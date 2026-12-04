@@ -171,7 +171,10 @@ fn from_codex(text: &str, label: &str, import: &mut Import) {
         if let Some(list) = entry.get("args").and_then(toml::Value::as_array) {
             object.insert(
                 "args".into(),
-                json!(list.iter().filter_map(toml::Value::as_str).collect::<Vec<_>>()),
+                json!(list
+                    .iter()
+                    .filter_map(toml::Value::as_str)
+                    .collect::<Vec<_>>()),
             );
         }
         let keys = |field: &str| -> Vec<String> {
@@ -181,8 +184,10 @@ fn from_codex(text: &str, label: &str, import: &mut Import) {
                 .map(|t| t.keys().cloned().collect())
                 .unwrap_or_default()
         };
-        let env: BTreeMap<String, String> =
-            keys("env").into_iter().map(|k| (k, String::new())).collect();
+        let env: BTreeMap<String, String> = keys("env")
+            .into_iter()
+            .map(|k| (k, String::new()))
+            .collect();
         if !env.is_empty() {
             object.insert("env".into(), json!(env));
         }
@@ -212,12 +217,17 @@ fn from_codex(text: &str, label: &str, import: &mut Import) {
 fn read_text(path: &Path, import: &mut Import) -> Option<String> {
     match std::fs::metadata(path) {
         Ok(m) if m.is_file() && m.len() <= 1024 * 1024 => std::fs::read_to_string(path)
-            .map_err(|e| import.warnings.push(format!("Couldn't read {}: {e}.", path.display())))
+            .map_err(|e| {
+                import
+                    .warnings
+                    .push(format!("Couldn't read {}: {e}.", path.display()))
+            })
             .ok(),
         Ok(_) => {
-            import
-                .warnings
-                .push(format!("{} must be a regular file under 1 MiB.", path.display()));
+            import.warnings.push(format!(
+                "{} must be a regular file under 1 MiB.",
+                path.display()
+            ));
             None
         }
         Err(_) => None,

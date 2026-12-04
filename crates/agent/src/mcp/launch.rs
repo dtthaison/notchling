@@ -5,10 +5,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub fn base_env(get: &dyn Fn(&str) -> Option<String>) -> BTreeMap<String, String> {
-    ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM"]
-        .iter()
-        .filter_map(|k| get(k).map(|v| (k.to_string(), v)))
-        .collect()
+    [
+        "PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "SHELL", "TERM",
+    ]
+    .iter()
+    .filter_map(|k| get(k).map(|v| (k.to_string(), v)))
+    .collect()
 }
 
 pub fn stdio_launch(
@@ -46,12 +48,21 @@ pub fn stdio_launch(
                 }
             }
         }
-        script.push_str(&format!("{key}={}; export {key}; ", vault_refs::shell_value(parts)));
+        script.push_str(&format!(
+            "{key}={}; export {key}; ",
+            vault_refs::shell_value(parts)
+        ));
     }
     script.push_str("exec \"$@\"");
     let mut all = vec!["secret".to_string()];
     all.extend(entries);
-    all.extend(["--".into(), "/bin/sh".into(), "-c".into(), script, "mcp".into()]);
+    all.extend([
+        "--".into(),
+        "/bin/sh".into(),
+        "-c".into(),
+        script,
+        "mcp".into(),
+    ]);
     all.push(command.clone());
     all.extend(args.iter().cloned());
     Ok(Launch {
@@ -73,7 +84,10 @@ pub fn http_headers(server: &Server) -> Result<Vec<(String, String)>, String> {
             ));
         }
     }
-    Ok(headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+    Ok(headers
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect())
 }
 
 pub fn loopback(url: &str) -> bool {

@@ -682,8 +682,8 @@ fn run_prompt(
         let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
         };
-        let mut session = session
-            .with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
+        let mut session =
+            session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
         let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
         if session.transcript_failed() {
             printer.error("The transcript couldn't be written to the end.");

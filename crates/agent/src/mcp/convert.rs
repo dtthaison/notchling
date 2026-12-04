@@ -42,7 +42,11 @@ pub fn render(server: &str, result: &CallResult, images: bool) -> ToolOutput {
                     .get("data")
                     .and_then(Value::as_str)
                     .and_then(base64_decode);
-                match (images, picture.is_none(), bytes.and_then(Picture::from_bytes)) {
+                match (
+                    images,
+                    picture.is_none(),
+                    bytes.and_then(Picture::from_bytes),
+                ) {
                     (true, true, Some(found)) => {
                         picture = Some(found);
                         lines.push("[image attached]".into());

@@ -2,16 +2,19 @@ pub mod approvals;
 pub mod approve;
 pub mod cache;
 pub mod client;
+pub mod commands;
 pub mod config;
 pub mod convert;
 pub mod host;
 pub mod http;
+pub mod import;
 pub mod launch;
 pub mod names;
 pub mod schema;
+pub mod setup;
 pub mod stdio;
 pub mod tool;
 pub mod vault_refs;
-pub mod commands;
-pub mod import;
-pub mod setup;
+
+#[cfg(test)]
+mod tests;

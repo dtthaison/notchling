@@ -632,7 +632,9 @@ impl<'a> Session<'a> {
             Err(error) => return Ran::failed(error),
         };
         let name = spec.name;
-        let detail = self.masker.mask(&ctx.detail(&access, &*tool, &name, &input));
+        let detail = self
+            .masker
+            .mask(&ctx.detail(&access, &*tool, &name, &input));
         let request = Request {
             class: tool.class(),
             tool: &name,

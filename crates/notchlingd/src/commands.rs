@@ -166,6 +166,16 @@ pub const BASE: &[Row] = &[
         "notchling",
     ),
     row(
+        "agent mcp",
+        "notchling agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]",
+        "the MCP servers Notchling's agent can use: list them, add or remove one, or import them from Claude Code, Codex or Antigravity (secrets become Vault references, never values)",
+        &[],
+        "none",
+        true,
+        &[0, 1, 2],
+        "notchling",
+    ),
+    row(
         "delegate",
         "notchling delegate <codex|agy> [--model --effort --folder --out --write --session --timeout --json] -- <prompt>",
         "hand a job to another tool and retry once after a quota switch (read-only unless --write)",

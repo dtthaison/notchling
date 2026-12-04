@@ -55,7 +55,13 @@ fn lists_every_page_and_calls_a_tool() {
     assert!(all.contains(&"mcp__fake__echo".to_string()));
     assert!(all.contains(&"mcp__fake__t4".to_string()));
     assert_eq!(all.len(), 15);
-    let out = call(&host, "mcp__fake__echo", json!({"text": "hi"}), cwd.path(), false);
+    let out = call(
+        &host,
+        "mcp__fake__echo",
+        json!({"text": "hi"}),
+        cwd.path(),
+        false,
+    );
     assert!(!out.is_error, "{}", out.content);
     assert!(out.content.starts_with("[from MCP server fake]"));
     assert!(out.content.ends_with("hi"));
@@ -81,7 +87,9 @@ fn answers_roots_list_with_the_session_folder() {
     let host = Host::open(vec![server("fake", &[])], options(home.path(), cwd.path()));
     let out = call(&host, "mcp__fake__roots", json!({}), cwd.path(), false);
     assert!(out.content.contains("file://"), "{}", out.content);
-    assert!(out.content.contains(cwd.path().file_name().unwrap().to_str().unwrap()));
+    assert!(out
+        .content
+        .contains(cwd.path().file_name().unwrap().to_str().unwrap()));
 }
 
 #[test]
@@ -104,7 +112,13 @@ fn a_slow_call_times_out_and_the_server_restarts() {
     let out = call(&host, "mcp__fake__slow", json!({}), cwd.path(), false);
     assert!(out.is_error);
     assert!(out.content.contains("in time"), "{}", out.content);
-    let again = call(&host, "mcp__fake__echo", json!({"text": "back"}), cwd.path(), false);
+    let again = call(
+        &host,
+        "mcp__fake__echo",
+        json!({"text": "back"}),
+        cwd.path(),
+        false,
+    );
     assert!(!again.is_error, "{}", again.content);
     assert!(again.content.ends_with("back"));
 }
@@ -129,7 +143,13 @@ fn a_crashed_server_is_started_again_for_the_next_call() {
     let host = Host::open(vec![server("fake", &[])], options(home.path(), cwd.path()));
     let out = call(&host, "mcp__fake__exit", json!({}), cwd.path(), false);
     assert!(out.is_error, "{}", out.content);
-    let again = call(&host, "mcp__fake__echo", json!({"text": "up"}), cwd.path(), false);
+    let again = call(
+        &host,
+        "mcp__fake__echo",
+        json!({"text": "up"}),
+        cwd.path(),
+        false,
+    );
     assert!(!again.is_error, "{}", again.content);
 }
 
@@ -156,10 +176,22 @@ fn the_server_gets_a_scrubbed_environment() {
         env.insert("PLAIN_SETTING".into(), "kept".into());
     }
     let host = Host::open(vec![s], options(home.path(), cwd.path()));
-    let kept = call(&host, "mcp__fake__env", json!({"text": "PLAIN_SETTING"}), cwd.path(), false);
+    let kept = call(
+        &host,
+        "mcp__fake__env",
+        json!({"text": "PLAIN_SETTING"}),
+        cwd.path(),
+        false,
+    );
     assert!(kept.content.ends_with("kept"), "{}", kept.content);
     for name in ["HOME", "PATH", "NOTCHLING_ENDPOINT_KEY", "OPENAI_API_KEY"] {
-        let out = call(&host, "mcp__fake__env", json!({"text": name}), cwd.path(), false);
+        let out = call(
+            &host,
+            "mcp__fake__env",
+            json!({"text": name}),
+            cwd.path(),
+            false,
+        );
         assert!(out.content.ends_with("unset"), "{name}: {}", out.content);
     }
 }
@@ -188,7 +220,10 @@ fn tool_names_are_cleaned_and_the_schema_is_sanitised() {
     let cwd = tempfile::tempdir().unwrap();
     let host = Host::open(vec![server("fake", &[])], options(home.path(), cwd.path()));
     let specs = host.specs();
-    let bad = specs.iter().find(|s| s.name == "mcp__fake__bad-name").unwrap();
+    let bad = specs
+        .iter()
+        .find(|s| s.name == "mcp__fake__bad-name")
+        .unwrap();
     assert_eq!(bad.parameters["type"], "object");
     assert!(bad.parameters.get("x-unknown").is_none());
     assert!(bad.parameters["properties"]["text"].is_object());
@@ -234,8 +269,14 @@ fn registry_serves_mcp_tools_with_their_permission_class() {
     let cwd = tempfile::tempdir().unwrap();
     let host = Host::open(vec![server("fake", &[])], options(home.path(), cwd.path()));
     let registry = Registry::standard().with_source(host.clone(), true);
-    assert_eq!(registry.get("mcp__fake__echo").unwrap().class(), Class::McpRead);
-    assert_eq!(registry.get("mcp__fake__write").unwrap().class(), Class::Mcp);
+    assert_eq!(
+        registry.get("mcp__fake__echo").unwrap().class(),
+        Class::McpRead
+    );
+    assert_eq!(
+        registry.get("mcp__fake__write").unwrap().class(),
+        Class::Mcp
+    );
     assert!(registry.get("mcp__fake__missing").is_none());
     assert!(registry.specs().iter().any(|s| s.name == "mcp__fake__echo"));
 }

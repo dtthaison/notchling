@@ -49,12 +49,18 @@ fn connect(stream: Arc<dyn HttpStream>, url: &str, plain: bool) -> Result<Client
 fn init_answers(fake: &ScriptedStream) {
     fake.push(Ok(json_answer(
         &[("Mcp-Session-Id", "abc")],
-        rpc(1, json!({"protocolVersion": "2025-06-18", "capabilities": {}})),
+        rpc(
+            1,
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}}),
+        ),
     )));
     fake.push(Ok(answer(202, &[], "")));
 }
 
-fn header<'a>(request: &'a notchling_engine::providers::http_stream::StreamRequest, name: &str) -> Option<&'a str> {
+fn header<'a>(
+    request: &'a notchling_engine::providers::http_stream::StreamRequest,
+    name: &str,
+) -> Option<&'a str> {
     request
         .headers
         .iter()
@@ -68,11 +74,18 @@ fn json_and_sse_answers_carry_the_session_and_protocol_headers() {
     init_answers(&fake);
     fake.push(Ok(json_answer(
         &[],
-        rpc(2, json!({"tools": [{"name": "look", "description": "d",
-            "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}]})),
+        rpc(
+            2,
+            json!({"tools": [{"name": "look", "description": "d",
+            "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}}]}),
+        ),
     )));
     let sse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n\n";
-    fake.push(Ok(answer(200, &[("Content-Type", "text/event-stream")], sse)));
+    fake.push(Ok(answer(
+        200,
+        &[("Content-Type", "text/event-stream")],
+        sse,
+    )));
     let mut client = connect(fake.clone(), "https://mcp.test/rpc", false).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let tools = client.list_tools(Duration::from_secs(5), &cancel).unwrap();
@@ -92,9 +105,10 @@ fn json_and_sse_answers_carry_the_session_and_protocol_headers() {
         assert_eq!(header(later, "MCP-Protocol-Version"), Some("2025-06-18"));
         assert_eq!(header(later, "X-Api"), Some("configured"));
     }
-    assert!(header(&seen[0], "Accept").unwrap().contains("text/event-stream"));
-    let initialized: Value =
-        serde_json::from_slice(seen[1].body.as_ref().unwrap()).unwrap();
+    assert!(header(&seen[0], "Accept")
+        .unwrap()
+        .contains("text/event-stream"));
+    let initialized: Value = serde_json::from_slice(seen[1].body.as_ref().unwrap()).unwrap();
     assert_eq!(initialized["method"], "notifications/initialized");
 }
 
@@ -103,7 +117,11 @@ fn a_server_request_in_an_sse_answer_is_answered_with_a_post() {
     let fake = Arc::new(ScriptedStream::new());
     init_answers(&fake);
     let sse = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":77,\"method\":\"roots/list\"}\n\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[]}}\n\n";
-    fake.push(Ok(answer(200, &[("Content-Type", "text/event-stream")], sse)));
+    fake.push(Ok(answer(
+        200,
+        &[("Content-Type", "text/event-stream")],
+        sse,
+    )));
     fake.push(Ok(answer(202, &[], "")));
     let mut client = connect(fake.clone(), "https://mcp.test/rpc", false).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -145,7 +163,9 @@ fn reply_for(body: &Value) -> Option<String> {
     let id = body.get("id")?.clone();
     let result = match body["method"].as_str()? {
         "initialize" => json!({"protocolVersion": "2025-03-26", "capabilities": {}}),
-        "tools/list" => json!({"tools": [{"name": "ping-http", "inputSchema": {"type": "object"}}]}),
+        "tools/list" => {
+            json!({"tools": [{"name": "ping-http", "inputSchema": {"type": "object"}}]})
+        }
         "tools/call" => json!({"content": [{"type": "text", "text": "from loopback"}]}),
         _ => json!({}),
     };
@@ -179,7 +199,8 @@ fn serve(mut socket: TcpStream) {
         }
         data.extend_from_slice(&buf[..n]);
     }
-    let body: Value = serde_json::from_slice(&data[head_end..head_end + length]).unwrap_or_default();
+    let body: Value =
+        serde_json::from_slice(&data[head_end..head_end + length]).unwrap_or_default();
     let response = match reply_for(&body) {
         Some(text) => format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nMcp-Session-Id: loop\r\nConnection: close\r\n\r\n{text}",

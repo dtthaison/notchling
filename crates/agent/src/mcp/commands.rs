@@ -92,12 +92,7 @@ fn secret_only(label: &str, pairs: &[(String, String)]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run(
-    rest: &[String],
-    cx: &Context,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> i32 {
+pub fn run(rest: &[String], cx: &Context, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let Some((verb, rest)) = rest.split_first() else {
         let _ = writeln!(err, "{USAGE}");
         return BAD_REQUEST;
@@ -173,7 +168,10 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
         return Ok(());
     }
     if servers.is_empty() {
-        let _ = writeln!(out, "No MCP servers. Add one with: notchling agent mcp add <name> -- <command>");
+        let _ = writeln!(
+            out,
+            "No MCP servers. Add one with: notchling agent mcp add <name> -- <command>"
+        );
     }
     for s in &servers {
         let state = if approvals.contains(&s.hash()) {
@@ -198,7 +196,10 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
 }
 
 fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
-    let name = opts.words.first().ok_or_else(|| bad("mcp add needs a name."))?;
+    let name = opts
+        .words
+        .first()
+        .ok_or_else(|| bad("mcp add needs a name."))?;
     if !valid_server(name) {
         return Err(bad(format!(
             "{name} isn't a usable server name: use letters, digits, - and _ (no double underscore), up to 32."
