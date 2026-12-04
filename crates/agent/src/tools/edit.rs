@@ -28,6 +28,10 @@ impl Tool for Edit {
         Class::Edit
     }
 
+    fn grant(&self, input: &Value) -> String {
+        super::edit_grant("Edit", text_of(input, "file_path").unwrap_or_default())
+    }
+
     fn detail(&self, input: &Value) -> String {
         format!(
             "{} (replaces {} with {})",

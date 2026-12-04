@@ -1,5 +1,7 @@
 use super::textform::{calls_from, Piece, Splitter};
 use super::CUT;
+
+const ASSEMBLY_MAX: usize = 8 * 1024 * 1024;
 use super::{
     ChatRequest, Completion, Delta, Message, ModelEntry, Provider, ProviderError, Role, ToolCall,
     Usage,
@@ -305,10 +307,18 @@ impl Assembly {
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
             self.tool_events += 1;
             for (position, call) in calls.iter().enumerate() {
-                let index = call
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(position as u64);
+                let id = call.get("id").and_then(Value::as_str).unwrap_or("");
+                let next = self.calls.keys().next_back().map_or(0, |k| k + 1);
+                let index = match call.get("index").and_then(Value::as_u64) {
+                    Some(i) => i,
+                    None if !id.is_empty() => self
+                        .calls
+                        .iter()
+                        .find(|(_, c)| c.id == id)
+                        .map_or(next, |(k, _)| *k),
+                    None if position > 0 => position as u64,
+                    None => self.calls.keys().next_back().copied().unwrap_or(0),
+                };
                 let slot = self.calls.entry(index).or_default();
                 if let Some(id) = call.get("id").and_then(Value::as_str) {
                     if slot.id.is_empty() {
@@ -330,6 +340,10 @@ impl Assembly {
                     }
                 }
             }
+        }
+        let args_cap = self.calls.values().any(|c| c.args.len() > ASSEMBLY_MAX);
+        if self.text.len() + self.reasoning.len() > ASSEMBLY_MAX || args_cap {
+            return Err("The answer is too large.".to_string());
         }
         Ok(())
     }

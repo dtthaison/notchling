@@ -284,3 +284,75 @@ fn the_terminal_prompt_never_prints_control_characters() {
     assert!(!shown.contains('\r') && !shown.contains('\x1b'));
     assert!(shown.contains("rm -rf x"));
 }
+
+fn edit_request<'a>(grant: &str, detail: &'a str) -> Request<'a> {
+    Request {
+        class: Class::Edit,
+        tool: "Write",
+        detail,
+        grant: grant.to_string(),
+    }
+}
+
+#[test]
+fn a_session_grant_covers_one_folder_and_never_dot_paths() {
+    use crate::tools::{edit_grant, ONCE};
+    assert_eq!(edit_grant("Write", "src/a.rs"), "Write:src");
+    assert_eq!(edit_grant("Write", "./src/../src/b.rs"), "Write:src");
+    assert_eq!(edit_grant("Write", "a.rs"), "Write:.");
+    assert_eq!(edit_grant("Write", "/a/b/../c.txt"), "Write:/a");
+    assert_ne!(
+        edit_grant("Write", "lib/a.rs"),
+        edit_grant("Write", "src/a.rs")
+    );
+    for path in [
+        ".git/hooks/pre-commit",
+        "src/.env",
+        ".github/x.yml",
+        "a/../.git/config",
+    ] {
+        assert!(edit_grant("Write", path).starts_with(ONCE), "{path}");
+    }
+
+    let prompter = Scripted::new(vec![Answer::Session; 5]);
+    let mut p = Permissions::new(Mode::Ask, Some(prompter.clone()));
+    let ask = |p: &mut Permissions, path: &str| {
+        let grant = edit_grant("Write", path);
+        p.decide(&edit_request(&grant, path), &mut |_, _, _| {})
+    };
+    assert_eq!(ask(&mut p, "src/a.rs"), Verdict::Run);
+    assert_eq!(ask(&mut p, "src/b.rs"), Verdict::Run);
+    assert_eq!(prompter.asked.lock().unwrap().len(), 1);
+    assert_eq!(ask(&mut p, "lib/a.rs"), Verdict::Run);
+    assert_eq!(prompter.asked.lock().unwrap().len(), 2);
+    assert_eq!(ask(&mut p, "src/.env"), Verdict::Run);
+    assert_eq!(ask(&mut p, "src/.env"), Verdict::Run);
+    assert_eq!(ask(&mut p, ".git/config"), Verdict::Run);
+    let asked = prompter.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 5);
+    assert!(asked[0].contains("any Write in src"), "{}", asked[0]);
+    assert!(asked[3].contains("this once only"), "{}", asked[3]);
+}
+
+#[test]
+fn typeahead_is_dropped_before_a_prompt_when_a_drain_is_set() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Sink {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = dropped.clone();
+    let t = TerminalPrompter::new(Box::new(Cursor::new(b"n\n".to_vec())), Box::new(Sink(seen)))
+        .with_drain(Box::new(move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+    assert_eq!(t.confirm("Bash", "ls"), Answer::No);
+    assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

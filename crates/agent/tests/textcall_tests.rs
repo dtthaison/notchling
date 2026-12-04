@@ -389,3 +389,53 @@ fn a_repaired_call_still_runs_after_a_normal_finish() {
     let results = run_cut(Some("tool_calls"), true, "{'text': 'fine',}");
     assert_eq!(results[0], ("fine".to_string(), false));
 }
+
+#[test]
+fn resume_replays_a_bad_call_with_its_original_text_not_a_quoted_string() {
+    let home = temp("resume-raw");
+    let meta = Meta {
+        id: "s2".into(),
+        cwd: "/x".into(),
+        endpoint: "e".into(),
+        api: "openai".into(),
+        model: "qwen".into(),
+        mode: "ask".into(),
+        network: false,
+        sandbox: "none".into(),
+        tool_calls: "auto".into(),
+        profile: "full".into(),
+        parent: None,
+        agent: "0".into(),
+        instructions: Vec::new(),
+    };
+    let mut w = Writer::create(&home, meta, 1_700_000_000_000, Masker::none()).unwrap();
+    let path = w.path().to_path_buf();
+    w.append(
+        2,
+        Line::Assistant {
+            id: "a1".into(),
+            turn: 1,
+            blocks: vec![Block::ToolUse {
+                id: "k1".into(),
+                name: "Echo".into(),
+                input: Value::String("{oops".into()),
+            }],
+            interrupted: None,
+        },
+    )
+    .unwrap();
+    drop(w);
+    let records = transcript::read(&path).unwrap();
+    let f = fake();
+    f.push(Ok(text_answer("ok")));
+    let registry = Registry::new().with(Box::new(Echo));
+    let mut s = session_over(&f, &registry, None);
+    s.resume(&records);
+    s.run("next", &cancel(), &mut |_| {});
+    let body = String::from_utf8(f.requests()[0].body.clone().unwrap()).unwrap();
+    let v: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["messages"][1]["tool_calls"][0]["function"]["arguments"],
+        "{oops"
+    );
+}

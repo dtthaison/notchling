@@ -34,6 +34,40 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
+pub const ONCE: &str = "once:";
+
+fn clean_path(path: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|p| p != "..") {
+                    parts.pop();
+                } else if !path.starts_with('/') {
+                    parts.push("..".to_string());
+                }
+            }
+            other => parts.push(other.to_string()),
+        }
+    }
+    parts
+}
+
+pub fn edit_grant(tool: &str, path: &str) -> String {
+    let parts = clean_path(path);
+    if parts.iter().any(|p| p.starts_with('.') && p != "..") {
+        return format!("{ONCE}{tool}:{path}");
+    }
+    let lead = if path.starts_with('/') { "/" } else { "" };
+    let dir = match parts.split_last() {
+        Some((_, rest)) if !rest.is_empty() => format!("{lead}{}", rest.join("/")),
+        _ if !lead.is_empty() => lead.to_string(),
+        _ => ".".to_string(),
+    };
+    format!("{tool}:{dir}")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Read,
@@ -62,7 +96,7 @@ pub struct ToolContext {
 impl ToolContext {
     pub fn new(cwd: PathBuf, cancel: Arc<AtomicBool>) -> ToolContext {
         ToolContext {
-            roots: vec![cwd.clone(), std::env::temp_dir()],
+            roots: vec![cwd.clone()],
             cwd,
             cancel,
             files: Arc::new(Ledger::default()),

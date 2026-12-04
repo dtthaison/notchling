@@ -379,3 +379,40 @@ fn the_registry_finds_tools_whatever_the_case() {
     assert!(reg.get("echo").is_some() && reg.get("ECHO").is_some() && reg.get("x").is_none());
     assert_eq!(reg.specs().len(), 1);
 }
+
+#[test]
+fn two_calls_with_the_same_id_get_different_ids_and_different_spill_files() {
+    let f = fake();
+    let big = |c: char| format!("{}\n", c.to_string().repeat(100)).repeat(700);
+    for c in ['a', 'b'] {
+        let args = json!({"text": big(c)}).to_string();
+        f.push(Ok(answer(&[
+            call_chunk(0, Some("c1"), Some("Echo"), &args),
+            finish_chunk("tool_calls"),
+        ])));
+    }
+    f.push(Ok(text_answer("done")));
+    let registry = echo();
+    let id = format!("dup-spill-{}", std::process::id());
+    let (s, _) = session(&f, &registry, config(ToolsMode::Native), None);
+    let mut s = s.with_id(&id);
+    let (mut ids, mut contents) = (Vec::new(), Vec::new());
+    let out = s.run("go", &cancel(), &mut |e| {
+        if let Event::ToolResult { id, content, .. } = e {
+            ids.push(id.to_string());
+            contents.push(content.to_string());
+        }
+    });
+    assert_eq!(out.stop, Stop::Done, "{:?}", out.error);
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    let path_of = |c: &str| {
+        let rest = c.split("The full output is in ").nth(1).unwrap();
+        rest.split("; Read").next().unwrap().to_string()
+    };
+    let (p0, p1) = (path_of(&contents[0]), path_of(&contents[1]));
+    assert_ne!(p0, p1);
+    assert!(std::fs::read_to_string(&p0).unwrap().starts_with('a'));
+    assert!(std::fs::read_to_string(&p1).unwrap().starts_with('b'));
+    let _ = std::fs::remove_dir_all(std::path::Path::new(&p0).parent().unwrap());
+}

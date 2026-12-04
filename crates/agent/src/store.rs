@@ -51,8 +51,8 @@ fn head(path: &Path) -> Option<Info> {
     let file = std::fs::File::open(path).ok()?;
     let mut meta: Option<(Meta, u64)> = None;
     let mut prompt: Option<String> = None;
-    for line in BufReader::new(file).lines().map_while(Result::ok) {
-        let Ok(record) = serde_json::from_str::<Record>(&line) else {
+    for line in BufReader::new(file).split(b'\n').filter_map(Result::ok) {
+        let Ok(record) = serde_json::from_slice::<Record>(&line) else {
             continue;
         };
         match record.line {

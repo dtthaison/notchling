@@ -131,3 +131,50 @@ fn write_refuses_a_folder_and_a_path_outside() {
     assert!(outside.is_error && outside.content.contains("outside"));
     assert!(!c.cwd.parent().unwrap().join("escape.txt").exists());
 }
+
+#[test]
+fn read_refuses_pipes_and_files_over_the_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = ctx(dir.path());
+    let huge = c.cwd.join("huge.bin");
+    let file = std::fs::File::create(&huge).unwrap();
+    file.set_len(super::read::FILE_MAX + 1).unwrap();
+    let out = read(&c, json!({"file_path": "huge.bin"}));
+    assert!(
+        out.is_error && out.content.contains("256 MiB"),
+        "{}",
+        out.content
+    );
+    let fifo = c.cwd.join("pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if made {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx2 = ToolContext::new(c.cwd.clone(), Arc::new(AtomicBool::new(false)));
+        std::thread::spawn(move || {
+            let _ = tx.send(read(&ctx2, json!({"file_path": "pipe"})));
+        });
+        let out = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(out.is_error && out.content.contains("not a regular file"));
+    }
+}
+
+#[test]
+fn the_shared_temp_folder_is_not_inside_the_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    std::fs::write(other.path().join("x.txt"), "secret").unwrap();
+    let c = ctx(dir.path());
+    let out = read(
+        &c,
+        json!({"file_path": other.path().join("x.txt").display().to_string()}),
+    );
+    assert!(
+        out.is_error && out.content.contains("outside"),
+        "{}",
+        out.content
+    );
+}

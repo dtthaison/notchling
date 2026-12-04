@@ -47,3 +47,8 @@ Working while a `turn_start` has no `turn_end`; queued messages are `queued` lin
 {"v":1,"t":"usage","ts":1796380806001,"turn":1,"model":"qwen3.5-9b","input":5120,"cached":4096,"output":64,"reasoning":0,"window":32768}
 {"v":1,"t":"turn_end","ts":1796380806002,"turn":1,"reason":"done"}
 ```
+
+## Secrets
+
+The endpoint key is never written to the transcript or the spill files: every text goes through the masker first. Known limit: while the agent runs under `notchling secret <entry> -- notchling agent`, the key is in the process environment until the agent removes it at start, so another process of the same user on macOS can read it in that window (`ps eww`). Bash calls never get it.
+

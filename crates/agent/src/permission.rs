@@ -1,5 +1,5 @@
 use crate::display::plain;
-use crate::tools::Class;
+use crate::tools::{Class, ONCE};
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
@@ -46,6 +46,7 @@ pub trait Prompter: Send + Sync {
 struct Terminal {
     input: Box<dyn BufRead + Send>,
     output: Box<dyn Write + Send>,
+    drain: Option<Box<dyn Fn() + Send>>,
 }
 
 pub struct TerminalPrompter {
@@ -55,12 +56,29 @@ pub struct TerminalPrompter {
 impl TerminalPrompter {
     pub fn new(input: Box<dyn BufRead + Send>, output: Box<dyn Write + Send>) -> TerminalPrompter {
         TerminalPrompter {
-            inner: Mutex::new(Terminal { input, output }),
+            inner: Mutex::new(Terminal {
+                input,
+                output,
+                drain: None,
+            }),
         }
+    }
+
+    pub fn with_drain(self, drain: Box<dyn Fn() + Send>) -> TerminalPrompter {
+        if let Ok(mut t) = self.inner.lock() {
+            t.drain = Some(drain);
+        }
+        self
     }
 }
 
 impl Terminal {
+    fn drop_typeahead(&self) {
+        if let Some(drain) = &self.drain {
+            drain();
+        }
+    }
+
     fn line(&mut self) -> Option<String> {
         let mut text = String::new();
         match self.input.read_line(&mut text) {
@@ -75,6 +93,7 @@ impl Prompter for TerminalPrompter {
         let Ok(mut t) = self.inner.lock() else {
             return Answer::No;
         };
+        t.drop_typeahead();
         for _ in 0..3 {
             let _ = write!(
                 t.output,
@@ -100,6 +119,7 @@ impl Prompter for TerminalPrompter {
 
     fn ask(&self, question: &str, options: &[String]) -> Option<String> {
         let mut t = self.inner.lock().ok()?;
+        t.drop_typeahead();
         let _ = writeln!(t.output, "{}", plain(question));
         for (i, option) in options.iter().enumerate() {
             let _ = writeln!(t.output, "  {}. {}", i + 1, plain(option));
@@ -194,13 +214,23 @@ impl Permissions {
             return Verdict::Run;
         }
         note("waiting", "terminal", None);
-        match prompter.confirm(req.tool, req.detail) {
+        let shown = match req.grant.strip_prefix(ONCE) {
+            Some(_) => format!("{} [s allows this once only]", req.detail),
+            None if req.class == Class::Edit => match req.grant.split_once(':') {
+                Some((_, dir)) => format!("{} [s allows any {} in {dir}]", req.detail, req.tool),
+                None => req.detail.to_string(),
+            },
+            None => req.detail.to_string(),
+        };
+        match prompter.confirm(req.tool, &shown) {
             Answer::Yes => {
                 note("allow", "terminal", None);
                 Verdict::Run
             }
             Answer::Session => {
-                self.granted.insert(req.grant.clone());
+                if !req.grant.starts_with(ONCE) {
+                    self.granted.insert(req.grant.clone());
+                }
                 note("session", "terminal", None);
                 Verdict::Run
             }

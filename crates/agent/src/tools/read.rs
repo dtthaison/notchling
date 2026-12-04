@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 pub const PAGE_LINES: usize = 2000;
 pub const PAGE_BYTES: usize = 50 * 1024;
 pub const LINE_CHARS: usize = 2000;
+pub const FILE_MAX: u64 = 256 * 1024 * 1024;
 const LISTING_MAX: usize = 500;
 const IMAGES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tiff"];
 
@@ -63,10 +64,29 @@ impl Tool for Read {
         if IMAGES.contains(&extension.as_str()) {
             return ToolOutput::error("Reading pictures isn't supported yet.");
         }
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
+        match std::fs::metadata(&path) {
+            Ok(m) if !m.is_file() => {
+                return ToolOutput::error(&format!("{} is not a regular file.", path.display()))
+            }
+            Ok(m) if m.len() > FILE_MAX => {
+                return ToolOutput::error(&format!(
+                    "{} is larger than 256 MiB; read part of it with Bash (head, sed).",
+                    path.display()
+                ))
+            }
             Err(e) => return ToolOutput::error(&format!("Couldn't read {}: {e}.", path.display())),
-        };
+            Ok(_) => {}
+        }
+        let mut bytes = Vec::new();
+        let read = std::fs::File::open(&path).and_then(|f| {
+            std::io::Read::read_to_end(&mut std::io::Read::take(f, FILE_MAX + 1), &mut bytes)
+        });
+        if let Err(e) = read {
+            return ToolOutput::error(&format!("Couldn't read {}: {e}.", path.display()));
+        }
+        if bytes.len() as u64 > FILE_MAX {
+            return ToolOutput::error(&format!("{} is larger than 256 MiB.", path.display()));
+        }
         if bytes.iter().take(8000).any(|b| *b == 0) {
             return ToolOutput::error(&format!("{} is a binary file.", path.display()));
         }

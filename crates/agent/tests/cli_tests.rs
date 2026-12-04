@@ -27,6 +27,7 @@ fn deps(fake: &Arc<ScriptedStream>, env: MapEnv, home: &std::path::Path) -> Deps
         cancel: cancel(),
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
+        interactive: false,
         terminal: None,
     }
 }
@@ -459,7 +460,18 @@ fn serve_once(body: &'static str) -> (std::net::SocketAddr, std::thread::JoinHan
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = std::thread::spawn(move || {
-        let (mut s, _) = listener.accept().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let waiting = std::time::Instant::now();
+        let mut s = loop {
+            match listener.accept() {
+                Ok((s, _)) => break s,
+                Err(_) if waiting.elapsed() < Duration::from_secs(10) => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("nobody connected: {e}"),
+            }
+        };
+        s.set_nonblocking(false).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let mut got = Vec::new();
         let mut buf = [0u8; 4096];
@@ -494,6 +506,7 @@ fn the_real_client_streams_from_a_loopback_server_with_a_deadline() {
         cancel: cancel(),
         default_home: home,
         retry: Some(vec![]),
+        interactive: false,
         terminal: None,
     };
     let args = vec![
@@ -521,4 +534,10 @@ fn the_real_client_streams_from_a_loopback_server_with_a_deadline() {
         request.starts_with("POST /v1/chat/completions"),
         "{request}"
     );
+}
+
+#[test]
+fn a_relative_folder_is_made_absolute_when_parsed() {
+    let a = cli::parse(&words(". -p hello --base-url http://x/v1 --model m")).unwrap();
+    assert!(a.folder.unwrap().is_absolute());
 }

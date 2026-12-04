@@ -111,8 +111,22 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
+#[cfg(unix)]
+fn make_private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+}
+
+#[cfg(not(unix))]
+fn make_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)
+}
+
 fn save(text: &str, call: &str, dir: &Path) -> Option<PathBuf> {
-    std::fs::create_dir_all(dir).ok()?;
+    make_private_dir(dir).ok()?;
     let path = dir.join(format!("{}.txt", safe_name(call)));
     write_private(&path, text).ok()?;
     Some(path)

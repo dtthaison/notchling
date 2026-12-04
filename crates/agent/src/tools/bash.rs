@@ -175,9 +175,6 @@ impl Tool for Bash {
             }
             std::thread::sleep(Duration::from_millis(10));
         };
-        if ended.is_some() {
-            kill_group(child.id());
-        }
         let grace = Instant::now() + Duration::from_millis(1500);
         for wait in waits {
             let left = grace.saturating_duration_since(Instant::now());

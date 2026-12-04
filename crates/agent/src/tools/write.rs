@@ -25,6 +25,10 @@ impl Tool for Write {
         Class::Edit
     }
 
+    fn grant(&self, input: &Value) -> String {
+        super::edit_grant("Write", text_of(input, "file_path").unwrap_or_default())
+    }
+
     fn detail(&self, input: &Value) -> String {
         format!(
             "{} ({})",

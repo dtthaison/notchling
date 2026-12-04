@@ -161,3 +161,65 @@ fn dates_come_from_the_timestamp() {
     assert_eq!(transcript::date_of(1_796_380_800_000), "2026-12-04");
     assert_eq!(transcript::date_of(1_709_164_800_000), "2024-02-29");
 }
+
+#[test]
+fn appending_to_a_file_without_a_final_newline_starts_a_new_line() {
+    let home = temp("append-nl");
+    let mut w = Writer::create(&home, meta(), 1_700_000_000_000, Masker::none()).unwrap();
+    let path = w.path().to_path_buf();
+    w.append(
+        2,
+        Line::TurnStart {
+            turn: 1,
+            model: "m".into(),
+        },
+    )
+    .unwrap();
+    drop(w);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.ends_with('\n'));
+    text.pop();
+    std::fs::write(&path, text).unwrap();
+    let mut w = Writer::append_to(&path, Masker::none()).unwrap();
+    w.append(
+        3,
+        Line::TurnStart {
+            turn: 2,
+            model: "m".into(),
+        },
+    )
+    .unwrap();
+    drop(w);
+    let records = transcript::read(&path).unwrap();
+    assert_eq!(records.len(), 3);
+}
+
+#[test]
+fn a_line_that_is_not_text_is_skipped_and_the_rest_still_reads() {
+    let home = temp("bad-utf8");
+    let w = Writer::create(&home, meta(), 1_700_000_000_000, Masker::none()).unwrap();
+    let path = w.path().to_path_buf();
+    drop(w);
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        f.write_all(b"\xff\xfe not json\n").unwrap();
+    }
+    let mut w = Writer::append_to(&path, Masker::none()).unwrap();
+    w.append(
+        3,
+        Line::TurnStart {
+            turn: 1,
+            model: "m".into(),
+        },
+    )
+    .unwrap();
+    drop(w);
+    let records = transcript::read(&path).unwrap();
+    assert_eq!(records.len(), 2);
+    let listed = notchling_agent::store::list(&home, None);
+    assert_eq!(listed.len(), 1);
+}

@@ -58,3 +58,16 @@ fn the_spill_file_is_private() {
         0o600
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn the_spill_folder_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = tempfile::tempdir().unwrap();
+    let dir = base.path().join("nl-agent-spill-x");
+    let text = "line\n".repeat(5000);
+    let capped = cap(&text, "c1", &dir).unwrap();
+    assert!(capped.spill.is_some());
+    let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}

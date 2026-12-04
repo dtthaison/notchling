@@ -203,7 +203,13 @@ impl Writer {
     }
 
     pub fn append_to(path: &Path, masker: Masker) -> std::io::Result<Writer> {
-        let file = OpenOptions::new().append(true).open(path)?;
+        let mut file = OpenOptions::new().append(true).open(path)?;
+        let ends_clean = std::fs::read(path)
+            .map(|b| b.is_empty() || b.ends_with(b"\n"))
+            .unwrap_or(true);
+        if !ends_clean {
+            file.write_all(b"\n")?;
+        }
         Ok(Writer {
             file,
             path: path.to_path_buf(),
@@ -265,9 +271,9 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 pub fn read(path: &Path) -> std::io::Result<Vec<Record>> {
     let file = File::open(path)?;
     Ok(BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
-        .filter_map(|line| serde_json::from_str::<Record>(&line).ok())
+        .split(b'\n')
+        .filter_map(Result::ok)
+        .filter_map(|line| serde_json::from_slice::<Record>(&line).ok())
         .collect())
 }
 

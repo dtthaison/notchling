@@ -1,11 +1,11 @@
 use crate::provider::ToolCall;
-use std::collections::HashMap;
 
 pub const SAME_CALL_LIMIT: u32 = 3;
 
 #[derive(Default)]
 pub struct DoomLoop {
-    seen: HashMap<String, u32>,
+    last: Option<String>,
+    count: u32,
 }
 
 impl DoomLoop {
@@ -15,9 +15,13 @@ impl DoomLoop {
             .map(|v| v.to_string())
             .unwrap_or_else(|_| call.raw_arguments.clone());
         let key = format!("{}\u{0}{args}", call.name.to_lowercase());
-        let count = self.seen.entry(key).or_insert(0);
-        *count += 1;
-        *count >= SAME_CALL_LIMIT
+        if self.last.as_deref() == Some(key.as_str()) {
+            self.count += 1;
+        } else {
+            self.last = Some(key);
+            self.count = 1;
+        }
+        self.count >= SAME_CALL_LIMIT
     }
 }
 
@@ -39,6 +43,18 @@ mod tests {
         assert!(!g.third(&call("Read", r#"{"a":1,"b":2}"#)));
         assert!(!g.third(&call("read", r#"{ "b": 2, "a": 1 }"#)));
         assert!(g.third(&call("Read", r#"{"a":1,"b":2}"#)));
+    }
+
+    #[test]
+    fn only_calls_in_a_row_count() {
+        let mut g = DoomLoop::default();
+        for _ in 0..5 {
+            assert!(!g.third(&call("Read", r#"{"a":1}"#)));
+            assert!(!g.third(&call("Read", r#"{"a":2}"#)));
+        }
+        assert!(!g.third(&call("Read", r#"{"a":1}"#)));
+        assert!(!g.third(&call("Read", r#"{"a":1}"#)));
+        assert!(g.third(&call("Read", r#"{"a":1}"#)));
     }
 
     #[test]

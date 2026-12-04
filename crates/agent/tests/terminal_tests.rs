@@ -69,6 +69,7 @@ fn terminal(
         cancel: cancel(),
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
+        interactive: false,
         terminal: Some((input, Box::new(screen.clone()))),
     };
     let mut args: Vec<String> = vec![folder.display().to_string()];
@@ -179,6 +180,7 @@ fn two_ctrl_c_at_the_prompt_leave() {
         cancel: flag.clone(),
         default_home: home,
         retry: Some(vec![Duration::ZERO]),
+        interactive: false,
         terminal: Some((
             Box::new(std::io::BufReader::new(Sit(Duration::from_secs(3)))),
             Box::new(screen.clone()),
@@ -263,6 +265,7 @@ fn resume_works_with_a_prompt_and_unknown_ids_say_so() {
         cancel: cancel(),
         default_home: home.clone(),
         retry: Some(vec![Duration::ZERO]),
+        interactive: false,
         terminal,
     };
     let base = |extra: &[&str]| -> Vec<String> {
@@ -334,6 +337,7 @@ fn sessions_lists_this_folder_newest_first_and_skips_the_session_folders() {
         cancel: cancel(),
         default_home: home.clone(),
         retry: None,
+        interactive: false,
         terminal: None,
     };
     let args = vec![
@@ -420,6 +424,7 @@ fn the_system_prompt_carries_the_instructions_and_the_meta_names_the_files() {
             cancel: cancel(),
             default_home: home.clone(),
             retry: Some(vec![Duration::ZERO]),
+            interactive: false,
             terminal: None,
         };
         let mut args = vec![
@@ -471,4 +476,77 @@ fn a_linked_instruction_file_is_never_read() {
     assert!(found.text.contains("ROOT RULES"));
     let through_folder = instructions::load(&root.join("linked"), &home);
     assert!(!through_folder.text.contains("OUTSIDE FOLDER FILE"));
+}
+
+struct Feed {
+    rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+impl Read for Feed {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let n = {
+            let data = std::io::BufRead::fill_buf(self)?;
+            let n = data.len().min(out.len());
+            out[..n].copy_from_slice(&data[..n]);
+            n
+        };
+        std::io::BufRead::consume(self, n);
+        Ok(n)
+    }
+}
+
+impl std::io::BufRead for Feed {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.pos >= self.buf.len() {
+            self.buf = self.rx.recv().unwrap_or_default();
+            self.pos = 0;
+        }
+        Ok(&self.buf[self.pos..])
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.pos += n;
+    }
+}
+
+#[test]
+fn lines_typed_ahead_are_dropped_before_an_approval_prompt_on_a_terminal() {
+    use notchling_agent::permission::{Answer, Prompter, TerminalPrompter};
+    use notchling_agent::repl::Lines;
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let feed = Feed {
+        rx,
+        buf: Vec::new(),
+        pos: 0,
+    };
+    let flag = cancel();
+    let lines = Lines::spawn(Box::new(feed), flag.clone()).interactive(true);
+    let screen = Shared::default();
+    let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
+        .with_drain(lines.drainer());
+    tx.send(b"maybe\n".to_vec()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let later = tx.clone();
+    let sender = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = later.send(b"n\n".to_vec());
+    });
+    let stopper = {
+        let flag = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(8));
+            flag.store(true, Ordering::SeqCst);
+        })
+    };
+    assert_eq!(prompter.confirm("Bash", "ls"), Answer::No);
+    sender.join().unwrap();
+    assert!(!flag.load(Ordering::SeqCst), "the answer never came");
+    assert!(
+        !screen.text().contains("Answer y, s or n"),
+        "{}",
+        screen.text()
+    );
+    drop(stopper);
 }

@@ -253,3 +253,43 @@ fn the_model_list_reads_ids_and_the_served_context() {
     assert_eq!(f.requests()[0].method, "GET");
     assert_eq!(f.requests()[0].url, "http://127.0.0.1:8000/v1/models");
 }
+
+fn bare_call(id: Option<&str>, name: Option<&str>, args: &str) -> Value {
+    let mut f = json!({"arguments": args});
+    if let Some(n) = name {
+        f["name"] = json!(n);
+    }
+    let mut c = json!({"function": f});
+    if let Some(i) = id {
+        c["id"] = json!(i);
+    }
+    json!({"choices": [{"index": 0, "delta": {"tool_calls": [c]}}]})
+}
+
+#[test]
+fn calls_without_an_index_open_a_new_slot_when_the_id_changes() {
+    let f = fake();
+    f.push(Ok(answer(&[
+        bare_call(Some("a"), Some("Read"), "{\"x\":"),
+        bare_call(None, None, "1}"),
+        bare_call(Some("b"), Some("Glob"), "{\"y\":2}"),
+        finish_chunk("tool_calls"),
+    ])));
+    let c = run(&keyless(&f)).0.unwrap();
+    assert_eq!(c.tool_calls.len(), 2);
+    assert_eq!(c.tool_calls[0].id, "a");
+    assert_eq!(c.tool_calls[0].arguments().unwrap(), json!({"x": 1}));
+    assert_eq!(c.tool_calls[1].id, "b");
+    assert_eq!(c.tool_calls[1].arguments().unwrap(), json!({"y": 2}));
+}
+
+#[test]
+fn an_answer_over_the_size_cap_is_a_plain_error() {
+    let f = fake();
+    let big = "x".repeat(1024 * 1024);
+    let chunks: Vec<Value> = (0..10).map(|_| text_chunk(&big)).collect();
+    f.push(Ok(ScriptedAnswer::split(200, &sse(&chunks), 65536)));
+    f.push(Ok(ScriptedAnswer::split(200, &sse(&chunks), 65536)));
+    let err = run(&keyless(&f)).0.unwrap_err();
+    assert!(err.to_string().contains("too large"), "{err}");
+}

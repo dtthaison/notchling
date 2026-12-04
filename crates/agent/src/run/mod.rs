@@ -13,6 +13,7 @@ use crate::tools::{Registry, Todo, ToolContext};
 use crate::transcript::{text_blocks, Block, Line, Record, Writer};
 use guard::DoomLoop;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -119,6 +120,8 @@ pub struct Session<'a> {
     todos: Arc<Mutex<Vec<Todo>>>,
     id: String,
     bad_streak: u32,
+    used_ids: HashSet<String>,
+    spills: u32,
 }
 
 struct Ran {
@@ -186,6 +189,8 @@ impl<'a> Session<'a> {
             todos: Arc::new(Mutex::new(Vec::new())),
             id: String::new(),
             bad_streak: 0,
+            used_ids: HashSet::new(),
+            spills: 0,
         }
     }
 
@@ -203,11 +208,15 @@ impl<'a> Session<'a> {
                     let mut message = Message::new(Role::Assistant, &joined(blocks));
                     for block in blocks {
                         if let Block::ToolUse { id, name, input } = block {
+                            self.used_ids.insert(id.clone());
                             pending.push(id.clone());
                             message.tool_calls.push(ToolCall {
                                 id: id.clone(),
                                 name: name.clone(),
-                                raw_arguments: input.to_string(),
+                                raw_arguments: match input {
+                                    Value::String(raw) => raw.clone(),
+                                    other => other.to_string(),
+                                },
                             });
                         }
                     }
@@ -432,15 +441,30 @@ impl<'a> Session<'a> {
         out
     }
 
+    fn unique_ids(&mut self, calls: &mut [ToolCall]) {
+        for call in calls {
+            let mut n = 1;
+            let mut id = call.id.clone();
+            while !self.used_ids.insert(id.clone()) {
+                n += 1;
+                id = format!("{}_{n}", call.id);
+            }
+            call.id = id;
+        }
+    }
+
     fn step(
         &mut self,
         turn: u32,
         out: &mut Outcome,
-        completion: Completion,
+        mut completion: Completion,
         cancel: &Arc<AtomicBool>,
         doom: &mut DoomLoop,
         on: &mut dyn FnMut(Event),
     ) -> bool {
+        let mut calls = std::mem::take(&mut completion.tool_calls);
+        self.unique_ids(&mut calls);
+        completion.tool_calls = calls;
         let text = self.masker.mask(&completion.text);
         let mut blocks = Vec::new();
         if !completion.reasoning.is_empty() {
@@ -516,7 +540,9 @@ impl<'a> Session<'a> {
                     .push(self.masker.mask(&format!("{}: {reason}", call.name)));
             }
             let masked = self.masker.mask(&ran.content);
-            let (content, cut, spill) = match cap(&masked, &call.id, &self.spill_dir()) {
+            self.spills += 1;
+            let spill_name = format!("{}-{}", self.spills, call.id);
+            let (content, cut, spill) = match cap(&masked, &spill_name, &self.spill_dir()) {
                 Some(capped) => (
                     capped.text,
                     Some(true),

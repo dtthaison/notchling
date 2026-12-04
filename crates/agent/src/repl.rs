@@ -24,6 +24,7 @@ pub struct Lines {
     cancel: Arc<AtomicBool>,
     buf: Vec<u8>,
     pos: usize,
+    interactive: bool,
 }
 
 impl Lines {
@@ -46,7 +47,13 @@ impl Lines {
             cancel,
             buf: Vec::new(),
             pos: 0,
+            interactive: false,
         }
+    }
+
+    pub fn interactive(mut self, on: bool) -> Lines {
+        self.interactive = on;
+        self
     }
 
     pub fn share(&self) -> Lines {
@@ -55,7 +62,22 @@ impl Lines {
             cancel: self.cancel.clone(),
             buf: Vec::new(),
             pos: 0,
+            interactive: self.interactive,
         }
+    }
+
+    pub fn drain_typeahead(&self) {
+        if !self.interactive {
+            return;
+        }
+        if let Ok(rx) = self.rx.lock() {
+            while rx.try_recv().is_ok() {}
+        }
+    }
+
+    pub fn drainer(&self) -> Box<dyn Fn() + Send> {
+        let shared = self.share();
+        Box::new(move || shared.drain_typeahead())
     }
 
     pub fn read_next(&mut self) -> Next {
@@ -212,7 +234,10 @@ pub fn run(
                     other if other.starts_with('/') => {
                         screen.line("That isn't a command here. /help lists them.");
                     }
-                    prompt => turn(session, registry, prompt, cancel, &mut screen),
+                    prompt => {
+                        lines.drain_typeahead();
+                        turn(session, registry, prompt, cancel, &mut screen)
+                    }
                 }
             }
         }

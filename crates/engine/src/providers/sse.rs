@@ -11,6 +11,7 @@ pub struct SseReader<R: Read> {
     buf: Vec<u8>,
     data: Vec<String>,
     event: Option<String>,
+    data_bytes: usize,
     eof: bool,
 }
 
@@ -23,6 +24,7 @@ impl<R: Read> SseReader<R> {
             buf: Vec::new(),
             data: Vec::new(),
             event: None,
+            data_bytes: 0,
             eof: false,
         }
     }
@@ -33,6 +35,12 @@ impl<R: Read> SseReader<R> {
                 if let Some(event) = self.feed_line(&line) {
                     return Ok(Some(event));
                 }
+            }
+            if self.data_bytes > MAX_LINE {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "an event was too large",
+                ));
             }
             if self.eof {
                 if !self.buf.is_empty() {
@@ -89,7 +97,10 @@ impl<R: Read> SseReader<R> {
             None => (line, ""),
         };
         match field {
-            "data" => self.data.push(value.to_string()),
+            "data" => {
+                self.data_bytes += value.len() + 1;
+                self.data.push(value.to_string());
+            }
             "event" => self.event = Some(value.to_string()),
             _ => {}
         }
@@ -100,6 +111,7 @@ impl<R: Read> SseReader<R> {
         if self.data.is_empty() && self.event.is_none() {
             return None;
         }
+        self.data_bytes = 0;
         Some(SseEvent {
             event: self.event.take(),
             data: std::mem::take(&mut self.data).join("\n"),
@@ -131,6 +143,14 @@ mod tests {
             out.push(e);
         }
         out
+    }
+
+    #[test]
+    fn an_event_of_many_lines_has_a_size_cap_too() {
+        let line = format!("data: {}\n", "x".repeat(1024 * 1024));
+        let text = line.repeat(10);
+        let mut reader = SseReader::new(Cursor::new(text.into_bytes()));
+        assert!(reader.next_event().is_err());
     }
 
     #[test]

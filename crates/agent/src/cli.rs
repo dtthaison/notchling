@@ -36,6 +36,7 @@ pub struct Deps {
     pub default_home: PathBuf,
     pub retry: Option<Vec<Duration>>,
     pub terminal: Option<(Input, Output)>,
+    pub interactive: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -169,7 +170,8 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 if a.folder.is_some() || !matches!(a.command, Command::Prompt | Command::Sessions) {
                     return Err(format!("unexpected argument: {folder}"));
                 }
-                a.folder = Some(PathBuf::from(folder));
+                let path = PathBuf::from(folder);
+                a.folder = Some(path.canonicalize().unwrap_or(path));
             }
         }
     }
@@ -476,9 +478,10 @@ fn run_prompt(
         let Some((input, output)) = deps.terminal.take() else {
             return BAD_REQUEST;
         };
-        let mut lines = Lines::spawn(input, deps.cancel.clone());
+        let mut lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
         let screen = Out::new(output);
-        let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()));
+        let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
+            .with_drain(lines.drainer());
         let mut session =
             session.with_permissions(Permissions::new(a.mode, Some(Arc::new(prompter))));
         let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);

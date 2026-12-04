@@ -383,7 +383,7 @@ fn the_spill_is_inside_what_the_same_session_may_read() {
     ))
     .with_id("s1");
     session.run("go", &cancel(), &mut |_| {});
-    let spill = path.with_extension("").join("spill/c1.txt");
+    let spill = path.with_extension("").join("spill/1-c1.txt");
     assert!(spill.exists());
     call(
         &f,
@@ -415,6 +415,7 @@ fn deps(fake: &Arc<ScriptedStream>, home: &Path) -> Deps {
         cancel: cancel(),
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
+        interactive: false,
         terminal: None,
     }
 }
