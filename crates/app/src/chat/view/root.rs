@@ -2,6 +2,7 @@ use super::render_map::WindowRegion;
 use super::*;
 use crate::mac::dock::Copy as CopyAction;
 use gpui::Div;
+use notchling_kit::metric::SPACE;
 use notchling_kit::ui::hsla;
 use notchling_kit::Appearance;
 
@@ -210,9 +211,11 @@ fn details_column(view: &ChatView, width: f32, a: Appearance, cx: &mut Context<C
                 .flex()
                 .items_center()
                 .justify_end()
+                .gap(px(SPACE[1]))
                 .fill(Ink::Sidebar, a)
                 .border_l(px(1.0))
                 .border_color(hsla(Ink::Hairline.color(a)))
+                .child(header::version_label(a))
                 .child(header::parts_toggle(a, cx))
                 .window_region(a, cx)
                 .part_at("Details Footer", Corner::TopLeading, a, cx),
