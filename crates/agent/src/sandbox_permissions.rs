@@ -26,8 +26,13 @@ impl Access {
         use Gate::*;
         match self {
             Access::Blocked => DenyPath,
-            Access::Shell { sandboxed: false } if mode == Mode::Plan => DenyPlan,
-            Access::Shell { sandboxed: false } => AskOnce,
+            Access::Shell { sandboxed: false } | Access::Edit { outside: true } => {
+                if mode == Mode::Plan {
+                    DenyPlan
+                } else {
+                    AskOnce
+                }
+            }
             Access::Shell { sandboxed: true } if mode == Mode::Full => Allow,
             Access::Shell { sandboxed: true } => Ask,
             Access::Read { outside, sensitive }
@@ -41,11 +46,7 @@ impl Access {
                 (Mode::Full, Class::WebFetch) => Allow,
                 (_, Class::WebFetch) => Ask,
                 (Mode::Plan, Class::Edit | Class::Shell) => DenyPlan,
-                (Mode::Edits | Mode::Full, Class::Edit)
-                    if !matches!(self, Access::Edit { outside: true }) =>
-                {
-                    Allow
-                }
+                (Mode::Edits | Mode::Full, Class::Edit) => Allow,
                 _ => Ask,
             },
         }
@@ -82,6 +83,18 @@ impl ToolContext {
             return Ok(Access::Standard);
         };
         let given = text_of(input, key).unwrap_or(default);
+        if class == Class::Read {
+            if let Some(path) = self.spill_file(given) {
+                self.file_access = Some(FileAccess {
+                    path,
+                    sensitive: false,
+                });
+                return Ok(Access::Read {
+                    outside: false,
+                    sensitive: false,
+                });
+            }
+        }
         let path = match self.file_policy.matches(&self.cwd, given) {
             Ok(path) => path,
             Err(e) if e == DENIED_PATH => return Ok(Access::Blocked),
@@ -100,6 +113,12 @@ impl ToolContext {
             Class::Read => Access::Read { outside, sensitive },
             _ => Access::Edit { outside },
         })
+    }
+
+    fn spill_file(&self, given: &str) -> Option<PathBuf> {
+        let root = self.spill_root.as_ref()?.canonicalize().ok()?;
+        let path = self.cwd.join(given).canonicalize().ok()?;
+        (path.starts_with(&root) && path.is_file()).then_some(path)
     }
 
     pub(crate) fn detail(

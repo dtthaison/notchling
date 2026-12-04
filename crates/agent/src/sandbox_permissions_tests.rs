@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::*;
 use crate::permission::{Answer, Permissions, Prompter, Request, Verdict};
 use crate::secrets::Masker;
@@ -50,7 +51,7 @@ fn mode_table() {
         (
             Class::Edit,
             Access::Edit { outside: true },
-            [DenyPlan, Ask, Ask, Ask],
+            [DenyPlan, AskOnce, AskOnce, AskOnce],
         ),
         (
             Class::Shell,

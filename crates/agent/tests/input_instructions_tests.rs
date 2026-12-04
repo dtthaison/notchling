@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use notchling_agent::instructions::{load, CAP};
 use std::fs;
 

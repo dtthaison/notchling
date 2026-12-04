@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::*;
 use crate::permission::{Mode, Permissions, Request, TerminalPrompter, Verdict};
 use crate::sandbox_permissions::Access;

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 mod common;
 
 use common::{cancel, text_answer, tool_answer};

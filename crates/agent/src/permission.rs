@@ -254,13 +254,14 @@ impl Permissions {
                         return verdict;
                     }
                 }
-                Decision::Allow if gate != Gate::DenyPlan => {
+                Decision::Allow if matches!(gate, Gate::Allow | Gate::Ask) => {
                     if let Some(verdict) = check.verdict(note) {
                         return verdict;
                     }
                 }
                 Decision::Ask if gate != Gate::DenyPlan => forced = true,
-                _ => always = check.always,
+                Decision::Default if gate == Gate::Ask => always = check.always,
+                _ => {}
             }
         }
         match gate {

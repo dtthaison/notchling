@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::*;
 use crate::permission::{Permissions, Request, Verdict};
 use crate::sandbox_permissions::Gate;
@@ -22,6 +23,7 @@ fn context(root: &Path, mode: Mode) -> ToolContext {
     ctx.mode = mode;
     ctx.file_policy = Arc::new(FilePolicy::new(
         &env,
+        &ctx.cwd.join(".agent"),
         Some(&ctx.cwd.join("notchling")),
         vec![],
     ));
@@ -50,6 +52,10 @@ fn file_tools_deny_credential_and_data_paths_in_every_mode() {
                 "home/.claude/.credentials.json",
                 "home/.gemini/oauth_creds.json",
                 "home/.gemini/jetski-standalone-oauth-token",
+                "home/.netrc",
+                "home/.npmrc",
+                "home/.pypirc",
+                "home/.git-credentials",
                 "codex/auth.json",
                 "notchling/secret",
             ] {
@@ -76,6 +82,37 @@ fn file_tools_deny_credential_and_data_paths_in_every_mode() {
                 );
                 assert_eq!(notes, [("deny".into(), "mode".into())]);
             }
+        }
+    }
+}
+
+#[test]
+fn file_tools_deny_the_resolved_custom_agent_home_with_bash_sandbox_disabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(repo.join(".agent")).unwrap();
+    let settings = repo.join(".agent/settings.json");
+    for mode in [Mode::Edits, Mode::Full] {
+        let sandbox = Sandbox::new(
+            &repo,
+            &repo.join(".agent/../.agent"),
+            &MapEnv::default(),
+            None,
+            Settings {
+                added: &[],
+                mode,
+                network: false,
+                disabled: true,
+            },
+        )
+        .unwrap();
+        let mut ctx = ToolContext::new(repo.clone(), Arc::new(AtomicBool::new(false)));
+        ctx.set_sandbox(&sandbox, mode, repo.join(".agent/session/spill"));
+        for (tool, class) in [("Write", Class::Edit), ("Read", Class::Read)] {
+            let access = ctx
+                .prepare(class, tool, &json!({"file_path": settings}))
+                .unwrap();
+            assert_eq!(access.gate(mode, class), Gate::DenyPath, "{mode:?}: {tool}");
         }
     }
 }
@@ -221,9 +258,56 @@ fn session_edit_approval_is_bound_to_the_resolved_folder() {
         .unwrap_err()
         .contains("changed"));
     let access = ctx.prepare(Class::Edit, "Write", &args).unwrap();
-    assert_eq!(access.gate(Mode::Edits, Class::Edit), Gate::Ask);
+    assert_eq!(access.gate(Mode::Edits, Class::Edit), Gate::AskOnce);
     assert_ne!(ctx.grant(&Write, "Write", &args), inside);
     assert!(ctx
         .detail(&access, &Write, "Write", &args)
         .contains("outside the session folder"));
+}
+
+#[test]
+fn read_opens_the_session_spill_under_a_denied_agent_home_but_nothing_else_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().canonicalize().unwrap();
+    let spill = repo.join(".agent/session/spill");
+    std::fs::create_dir_all(&spill).unwrap();
+    std::fs::write(spill.join("1-call.txt"), "full output").unwrap();
+    std::fs::write(repo.join(".agent/settings.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(repo.join(".agent/settings.json"), spill.join("link.txt")).unwrap();
+    let sandbox = Sandbox::new(
+        &repo,
+        &repo.join(".agent"),
+        &MapEnv::default(),
+        None,
+        Settings {
+            added: &[],
+            mode: Mode::Ask,
+            network: false,
+            disabled: true,
+        },
+    )
+    .unwrap();
+    let mut ctx = ToolContext::new(repo.clone(), Arc::new(AtomicBool::new(false)));
+    ctx.set_sandbox(&sandbox, Mode::Ask, spill.clone());
+    let gate = |ctx: &mut ToolContext, class: Class, tool: &str, path: &Path| {
+        ctx.prepare(class, tool, &json!({"file_path": path}))
+            .unwrap()
+            .gate(Mode::Ask, class)
+    };
+    assert_eq!(
+        gate(&mut ctx, Class::Read, "Read", &spill.join("1-call.txt")),
+        Gate::Allow
+    );
+    for (class, tool, path) in [
+        (Class::Edit, "Write", spill.join("1-call.txt")),
+        (Class::Read, "Read", repo.join(".agent/settings.json")),
+        (Class::Read, "Read", spill.join("link.txt")),
+    ] {
+        assert_eq!(
+            gate(&mut ctx, class, tool, &path),
+            Gate::DenyPath,
+            "{tool} {}",
+            path.display()
+        );
+    }
 }

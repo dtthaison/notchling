@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use crate::permission::{Answer, Mode, Permissions, Prompter, Request, Verdict};
 use crate::rules::{Lists, Rules};
 use crate::sandbox_permissions::Access;
@@ -182,6 +183,38 @@ fn a_deny_rule_beats_the_mode_and_plan_mode_beats_an_allow_rule() {
     );
     assert!(matches!(verdict, Verdict::Refused(r) if r.starts_with("Plan mode: ")));
     assert!(prompt.asked().is_empty());
+}
+
+#[test]
+fn read_allow_rules_cannot_skip_boundary_prompts() {
+    let f = Fixture::new(&["Read"], &[], &["Read(.env.denied)"]);
+    let cases = [
+        ("../outside.txt", true, false),
+        (".env.local", false, true),
+        (".env.denied", false, true),
+    ];
+    for mode in [Mode::Plan, Mode::Ask, Mode::Edits] {
+        let mut permissions = Permissions::headless(mode).with_rules(f.rules());
+        for (path, outside, sensitive) in cases {
+            let expected = if path == ".env.denied" {
+                "A rule denies this"
+            } else {
+                "no one to ask"
+            };
+            let (verdict, _) = decide(
+                &mut permissions,
+                Class::Read,
+                "Read",
+                "Read",
+                &Access::Read { outside, sensitive },
+                &json!({"file_path": path}),
+            );
+            assert!(
+                matches!(&verdict, Verdict::Refused(reason) if reason.contains(expected)),
+                "{mode:?}: {path}: {verdict:?}"
+            );
+        }
+    }
 }
 
 fn fetch(permissions: &mut Permissions, url: &str) -> Verdict {

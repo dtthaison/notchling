@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::*;
 use crate::catalog::ToolsMode;
 use crate::endpoint::Endpoint;

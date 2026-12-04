@@ -13,6 +13,10 @@ const DENIED: &[&str] = &[
     ".ssh",
     ".aws",
     ".gnupg",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".git-credentials",
     ".codex/auth.json",
     ".claude/.credentials.json",
     ".claude.json",
@@ -78,8 +82,9 @@ fn protects(root: &Path, path: &Path) -> bool {
 }
 
 impl FilePolicy {
-    fn new(env: &dyn Env, data: Option<&Path>, added: Vec<PathBuf>) -> Self {
+    fn new(env: &dyn Env, agent_home: &Path, data: Option<&Path>, added: Vec<PathBuf>) -> Self {
         let mut denied = Vec::new();
+        add_path(&mut denied, agent_home.to_path_buf());
         if let Some(data) = data {
             add_path(&mut denied, data.to_path_buf());
         }
@@ -197,7 +202,8 @@ impl Sandbox {
                     .ok_or_else(|| format!("{} is not a folder.", path.display()))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let files = FilePolicy::new(env, location.map(|(data, _)| data), added);
+        let home = std::path::absolute(agent_home).map_err(|e| e.to_string())?;
+        let files = FilePolicy::new(env, &home, location.map(|(data, _)| data), added);
         let mut ready = Self {
             files: Arc::new(files),
             profile: None,
@@ -215,10 +221,6 @@ impl Sandbox {
                 add_path(&mut protected, home.join(path));
             }
         }
-        let home = std::env::current_dir()
-            .map_err(|e| e.to_string())?
-            .join(agent_home);
-        add_path(&mut protected, home);
         protected.sort();
         protected.dedup();
         let mut writable = ready.files.added.clone();

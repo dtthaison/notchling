@@ -1,3 +1,4 @@
+#![cfg(unix)]
 mod common;
 
 use common::*;
@@ -28,7 +29,7 @@ fn verify_flags(cwd: &Path, extra: &Path, other: &Path) {
 }
 
 #[test]
-fn cli_applies_edits_mode_and_the_data_deny_list() {
+fn cli_applies_edits_mode_boundaries_even_with_a_general_edit_allow_rule() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().canonicalize().unwrap();
     let cwd = root.join("repo");
@@ -77,6 +78,8 @@ fn cli_applies_edits_mode_and_the_data_deny_list() {
         "full".into(),
         "--mode".into(),
         "edits".into(),
+        "--allow".into(),
+        "Edit".into(),
         "--network".into(),
         "--no-sandbox".into(),
         "--timeout".into(),
