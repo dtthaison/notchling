@@ -3533,6 +3533,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignore"
+version = "0.4.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6d89fd380afde86567dfba715db065673989d6253f42b88179abd3eae47bda4b"
+dependencies = [
+ "crossbeam-deque",
+ "globset",
+ "log",
+ "memchr",
+ "regex-automata",
+ "same-file",
+ "walkdir",
+ "winapi-util",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4393,6 +4409,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 
 [[package]]
+name = "notchling-agent"
+version = "2.3.0"
+dependencies = [
+ "globset",
+ "ignore",
+ "notchling-engine",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "notchling-app"
 version = "2.3.0"
 dependencies = [
@@ -4528,6 +4558,7 @@ version = "2.3.0"
 dependencies = [
  "hmac",
  "libc",
+ "notchling-agent",
  "notchling-cluster-net",
  "notchling-engine",
  "notchling-events",

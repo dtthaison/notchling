@@ -156,6 +156,16 @@ pub const BASE: &[Row] = &[
         "notchling-pages",
     ),
     row(
+        "agent",
+        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --resume <id> --continue --no-instructions --json]",
+        "run Notchling's own agent over a model endpoint you added: a terminal session, or one prompt with -p (probe checks an endpoint's tools, sessions lists this folder's)",
+        &[],
+        "none",
+        true,
+        &[0, 1, 2, 5, 7, 124],
+        "notchling",
+    ),
+    row(
         "delegate",
         "notchling delegate <codex|agy> [--model --effort --folder --out --write --session --timeout --json] -- <prompt>",
         "hand a job to another tool and retry once after a quota switch (read-only unless --write)",

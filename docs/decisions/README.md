@@ -33,6 +33,7 @@ Most of them come from the design, [revision 2](https://github.com/dtthaison/not
 | [0023](0023-semantic-search-models-disk-is-the-truth.md) | Semantic Search models: the daemon loads what is complete on disk and the app shows what the daemon reports, so there is one source of truth | Accepted |
 | [0024](0024-search-reach-user-everything-agents-fourteen-days.md) | Search reach: the user everything on disk, an agent its organization's last 14 days, masked | Accepted |
 | [0025](0025-hybrid-search-ships-with-granite.md) | Hybrid search ships with text + Granite, Granite floor 0.80; the static floor and the Large tier wait for their models | Proposed |
+| [0026](0026-notchling-agent.md) | Notchling has its own agent over model endpoints you add: one crate, its own transcript format, keys only through the Vault | Proposed |
 | [XXXX](XXXX-localization-fluent-source.md) | One English source in Fluent, every platform's words generated from it | Accepted |
 | [XXXX](XXXX-one-typed-event-stream.md) | One typed event stream: kinds in a registry, fields from a closed list with no text, the daemon the only writer, a sealed Audit | Proposed |
 | [XXXX](XXXX-provider-capability-contract.md) | One capability contract for every tool: 39 capabilities in four states, two shrink-only files, a conformance suite and a generated matrix | Proposed |

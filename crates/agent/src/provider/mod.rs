@@ -1,0 +1,158 @@
+pub mod openai;
+pub mod textform;
+
+use serde_json::Value;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    System,
+    User,
+    Assistant,
+    Tool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub role: Role,
+    pub content: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub tool_call_id: Option<String>,
+}
+
+impl Message {
+    pub fn new(role: Role, content: &str) -> Message {
+        Message {
+            role,
+            content: content.to_string(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    pub fn tool_result(call: &str, content: &str) -> Message {
+        Message {
+            role: Role::Tool,
+            content: content.to_string(),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call.to_string()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub raw_arguments: String,
+}
+
+impl ToolCall {
+    pub fn is_complete(&self) -> bool {
+        let raw = self.raw_arguments.trim();
+        raw.is_empty() || serde_json::from_str::<Value>(raw).is_ok()
+    }
+
+    pub fn arguments(&self) -> Result<Value, String> {
+        if self.raw_arguments.trim().is_empty() {
+            return Ok(Value::Object(Default::default()));
+        }
+        textform::repair_json(&self.raw_arguments)
+            .ok_or_else(|| "The arguments are not valid JSON.".to_string())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatRequest {
+    pub model: String,
+    pub messages: Vec<Message>,
+    pub tools: Vec<ToolSpec>,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Usage {
+    pub input: u64,
+    pub cached: u64,
+    pub output: u64,
+    pub reasoning: u64,
+    pub cost: Option<f64>,
+}
+
+impl Usage {
+    pub fn add(&mut self, other: &Usage) {
+        self.input += other.input;
+        self.cached += other.cached;
+        self.output += other.output;
+        self.reasoning += other.reasoning;
+        self.cost = match (self.cost, other.cost) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, None) => a,
+            (None, b) => b,
+        };
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Delta {
+    Text(String),
+    Reasoning(String),
+}
+
+pub const CUT: &str = "cut";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Completion {
+    pub text: String,
+    pub reasoning: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub usage: Option<Usage>,
+    pub finish: String,
+    pub tool_delta_events: usize,
+    pub text_calls: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProviderError {
+    Tools(String),
+    Status { code: u16, message: String },
+    Network(String),
+    Cancelled,
+}
+
+impl std::fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ProviderError::Tools(m) => write!(f, "The model can't use tools: {m}"),
+            ProviderError::Status { message, .. } => f.write_str(message),
+            ProviderError::Network(m) => f.write_str(m),
+            ProviderError::Cancelled => f.write_str("Stopped."),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelEntry {
+    pub id: String,
+    pub context: Option<u64>,
+}
+
+pub trait Provider: Send + Sync {
+    fn complete(
+        &self,
+        request: &ChatRequest,
+        cancel: &Arc<AtomicBool>,
+        on_delta: &mut dyn FnMut(Delta),
+    ) -> Result<Completion, ProviderError>;
+
+    fn models(&self, cancel: &Arc<AtomicBool>) -> Result<Vec<ModelEntry>, ProviderError>;
+}
