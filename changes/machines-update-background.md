@@ -1,4 +1,4 @@
 ---
 kind: feature
 ---
-Machine updates run in the background, show progress in Machines and the CLI, and report their results in the Inbox.
+Updating machines runs in the background, with progress in Machines, an Inbox notice when it ends, and `notchling machines update --no-wait`.

@@ -1,4 +1,4 @@
 ---
 kind: feature
 ---
-Notchling can update its installed skills and hook entries on startup when their content is unchanged.
+Notchling keeps its own skills and hooks up to date after an update, unless you edited them (click Update once after installing this version).
