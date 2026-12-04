@@ -54,6 +54,7 @@ pub fn result_value(session: &str, outcome: &Outcome, cost: Value) -> Value {
         "text": outcome.text,
         "turns": outcome.steps,
         "usage": usage_value(&outcome.usage),
+        "context": {"used": outcome.context.used, "window": outcome.context.window},
         "cost": cost,
         "stop": outcome.stop.name(),
         "toolsOff": outcome.tools_off,

@@ -49,6 +49,12 @@ pub struct Meta {
     pub instructions: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadReceipt {
+    pub path: String,
+    pub hash: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Line {
@@ -93,6 +99,8 @@ pub enum Line {
     },
     ToolResult {
         call: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
         content: Vec<Block>,
         error: bool,
         ms: u64,
@@ -100,6 +108,8 @@ pub enum Line {
         cut: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spill: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read: Option<ReadReceipt>,
     },
     Usage {
         turn: u32,
@@ -120,9 +130,14 @@ pub enum Line {
     },
     Compaction {
         summary: String,
-        upto: String,
-        before: u64,
-        after: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        upto: Option<String>,
+        #[serde(rename = "upTo", default, skip_serializing_if = "Option::is_none")]
+        up_to: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
     },
     Title {
         text: String,

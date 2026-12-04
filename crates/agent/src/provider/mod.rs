@@ -1,3 +1,4 @@
+pub(crate) mod ollama;
 pub mod openai;
 pub mod textform;
 
@@ -155,4 +156,14 @@ pub trait Provider: Send + Sync {
     ) -> Result<Completion, ProviderError>;
 
     fn models(&self, cancel: &Arc<AtomicBool>) -> Result<Vec<ModelEntry>, ProviderError>;
+
+    fn ollama_context(&self, _cancel: &Arc<AtomicBool>) -> Option<OllamaContext> {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OllamaContext {
+    Reported(u64),
+    Default,
 }

@@ -19,10 +19,10 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 | `turn_start` | `turn`, `model` |
 | `assistant` | `id`, `turn`, `blocks`, `interrupted?` (`thinking` blocks are for display only) |
 | `permission` | `call`, `tool`, `state` (`waiting`, `allow`, `deny`, `session`, `always`), `by`, `reason?` |
-| `tool_result` | `call`, `content`, `error`, `ms`, `cut?`, `spill?` |
+| `tool_result` | `call`, `content`, `error`, `ms`, `cut?`, `spill?`, `id?`, `read?` |
 | `usage` | `turn`, `model`, `input`, `cached`, `output`, `reasoning`, `cost?`, `window` |
 | `turn_end` | `turn`, `reason` (`done`, `interrupted`, `error`, `max_steps`, `loop`, `budget`, `ask`), `error?` |
-| `compaction` | `summary`, `upto`, `before`, `after` |
+| `compaction` | `summary`, `upTo`, `upto?`, `before?`, `after?` |
 | `title` | `text` |
 | `note` | `kind` (`tools_off`, `no_sandbox`, `retry`, `cut`, `repair`), `text` |
 | `config` | `model?`, `mode?`, `network?`, `effort?` (a change in the middle of a session) |
@@ -36,6 +36,12 @@ Content blocks are Anthropic's: `text`, `thinking`, `tool_use` (`id`, `name`, `i
 ## Reading the state
 
 Working while a `turn_start` has no `turn_end`; queued messages are `queued` lines with no `user` or `dropped` line yet.
+
+A `compaction` adds a summary and identifies the last replaced message with `upTo`. The writer also includes the legacy spelling `upto`. The optional `before` and `after` fields count estimated context tokens. All original lines stay in the transcript. On resume, the agent loads the latest summary, then replays the messages after the referenced ID, including messages written before the compaction record itself.
+
+In Phase 1 transcripts, an assistant ID of `a<step>` is read as `a<turn>-<step>` for compaction. A tool result without an ID is read as `r<ordinal>`, counting all tool results from the beginning of the transcript, starting at one.
+
+A successful file `Read` can include a `read` record with the resolved `path` and the SHA-256 `hash` of the full file. Resume restores read-before-write state for retained reads whose current file hash matches.
 
 ## Example
 

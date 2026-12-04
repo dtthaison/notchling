@@ -1,4 +1,8 @@
+mod compact;
+mod compact_resume;
 pub mod guard;
+
+pub use compact::ContextUsage;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -10,7 +14,8 @@ use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
 use crate::tools::spill::cap;
 use crate::tools::{Registry, Todo, ToolContext};
-use crate::transcript::{text_blocks, Block, Line, Record, Writer};
+use crate::transcript::{text_blocks, Block, Line, ReadReceipt, Writer};
+use compact::Context;
 use guard::DoomLoop;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -102,6 +107,7 @@ pub struct Outcome {
     pub denials: Vec<String>,
     pub tools_off: bool,
     pub error: Option<String>,
+    pub context: ContextUsage,
 }
 
 pub struct Session<'a> {
@@ -111,7 +117,7 @@ pub struct Session<'a> {
     cwd: PathBuf,
     writer: Option<Writer>,
     masker: Masker,
-    history: Vec<Message>,
+    history: Context,
     turn: u32,
     tools_off: bool,
     transcript_failed: bool,
@@ -130,6 +136,7 @@ struct Ran {
     ms: u64,
     denial: Option<String>,
     bad: bool,
+    read: Option<ReadReceipt>,
 }
 
 impl Ran {
@@ -140,6 +147,7 @@ impl Ran {
             ms: 0,
             denial: None,
             bad: false,
+            read: None,
         }
     }
 
@@ -172,7 +180,8 @@ impl<'a> Session<'a> {
         masker: Masker,
     ) -> Session<'a> {
         let tools_off = config.tools == ToolsMode::Off;
-        let history = vec![Message::new(Role::System, &config.system)];
+        let mut history = Context::default();
+        history.push(Message::new(Role::System, &config.system), None, 0);
         Session {
             provider,
             registry,
@@ -191,59 +200,6 @@ impl<'a> Session<'a> {
             bad_streak: 0,
             used_ids: HashSet::new(),
             spills: 0,
-        }
-    }
-
-    pub fn resume(&mut self, records: &[Record]) {
-        let mut pending: Vec<String> = Vec::new();
-        for record in records {
-            match &record.line {
-                Line::TurnStart { turn, .. } => self.turn = self.turn.max(*turn),
-                Line::User { text, .. } => {
-                    self.close_calls(&mut pending);
-                    self.history.push(Message::new(Role::User, text));
-                }
-                Line::Assistant { blocks, .. } => {
-                    self.close_calls(&mut pending);
-                    let mut message = Message::new(Role::Assistant, &joined(blocks));
-                    for block in blocks {
-                        if let Block::ToolUse { id, name, input } = block {
-                            self.used_ids.insert(id.clone());
-                            pending.push(id.clone());
-                            message.tool_calls.push(ToolCall {
-                                id: id.clone(),
-                                name: name.clone(),
-                                raw_arguments: match input {
-                                    Value::String(raw) => raw.clone(),
-                                    other => other.to_string(),
-                                },
-                            });
-                        }
-                    }
-                    self.history.push(message);
-                }
-                Line::ToolResult { call, content, .. } => {
-                    pending.retain(|p| p != call);
-                    self.history
-                        .push(Message::tool_result(call, &joined(content)));
-                }
-                _ => {}
-            }
-        }
-        self.close_calls(&mut pending);
-    }
-
-    fn close_calls(&mut self, pending: &mut Vec<String>) {
-        for call in std::mem::take(pending) {
-            self.history.push(Message::tool_result(&call, INTERRUPTED));
-            self.log(Line::ToolResult {
-                call,
-                content: text_blocks(INTERRUPTED),
-                error: true,
-                ms: 0,
-                cut: None,
-                spill: None,
-            });
         }
     }
 
@@ -287,12 +243,14 @@ impl<'a> Session<'a> {
         self.tools_off
     }
 
-    fn log(&mut self, line: Line) {
+    fn log(&mut self, line: Line) -> bool {
         if let Some(writer) = self.writer.as_mut() {
             if writer.append(now_ms(), line).is_err() {
                 self.transcript_failed = true;
+                return false;
             }
         }
+        true
     }
 
     fn request(&self) -> ChatRequest {
@@ -301,7 +259,7 @@ impl<'a> Session<'a> {
         } else {
             self.registry.specs()
         };
-        let mut messages = self.history.clone();
+        let mut messages = self.history.messages();
         if tools.is_empty() {
             if let Some(first) = messages.first_mut() {
                 first
@@ -328,7 +286,7 @@ impl<'a> Session<'a> {
         let turn = self.turn;
         let id = format!("u{turn}");
         self.log(Line::User {
-            id,
+            id: id.clone(),
             text: self.masker.mask(prompt),
             source: self.config.source.clone(),
             outbox: None,
@@ -342,7 +300,8 @@ impl<'a> Session<'a> {
         } else {
             prompt.to_string()
         };
-        self.history.push(Message::new(Role::User, &first));
+        self.history
+            .push(Message::new(Role::User, &first), Some(id), turn);
         let mut out = Outcome {
             stop: Stop::Done,
             text: String::new(),
@@ -352,6 +311,7 @@ impl<'a> Session<'a> {
             denials: Vec::new(),
             tools_off: self.tools_off,
             error: None,
+            context: ContextUsage::default(),
         };
         let mut doom = DoomLoop::default();
         self.bad_streak = 0;
@@ -364,14 +324,20 @@ impl<'a> Session<'a> {
                 out.stop = Stop::MaxSteps;
                 break;
             }
-            if let Some(budget) = self.config.max_budget_tokens {
-                if out.usage.input + out.usage.output >= budget {
-                    out.stop = Stop::Budget;
-                    break;
-                }
+            if self.budget_reached(&out.usage) {
+                out.stop = Stop::Budget;
+                break;
+            }
+            let request = self.prepare_request(&mut out, cancel, on);
+            if cancel.load(Ordering::SeqCst) {
+                out.stop = Stop::Interrupted;
+                break;
+            }
+            if self.budget_reached(&out.usage) {
+                out.stop = Stop::Budget;
+                break;
             }
             out.steps += 1;
-            let request = self.request();
             let sent_tools = !request.tools.is_empty();
             let mut shown = String::new();
             let masker = self.masker.clone();
@@ -392,7 +358,14 @@ impl<'a> Session<'a> {
                 on(Event::Text(&tail));
             }
             let completion = match result {
-                Ok(c) => c,
+                Ok(c) => {
+                    if let Some(usage) = &c.usage {
+                        self.history
+                            .observe(compact::estimate(&request), usage.input);
+                        self.warn_ollama(usage.input, cancel, on);
+                    }
+                    c
+                }
                 Err(ProviderError::Tools(_))
                     if sent_tools && self.config.tools == ToolsMode::Auto =>
                 {
@@ -413,12 +386,15 @@ impl<'a> Session<'a> {
                 Err(ProviderError::Cancelled) => {
                     if !shown.is_empty() {
                         let blocks = text_blocks(&shown);
+                        let id = format!("a{turn}-{}", out.steps);
                         self.log(Line::Assistant {
-                            id: format!("a{}", out.steps),
+                            id: id.clone(),
                             turn,
                             blocks,
                             interrupted: Some(true),
                         });
+                        self.history
+                            .push(Message::new(Role::Assistant, &shown), Some(id), turn);
                     }
                     out.stop = Stop::Interrupted;
                     break;
@@ -438,7 +414,14 @@ impl<'a> Session<'a> {
             reason: out.stop.name().into(),
             error: out.error.clone(),
         });
+        out.context = self.context_usage(&self.request());
         out
+    }
+
+    fn budget_reached(&self, usage: &Usage) -> bool {
+        self.config
+            .max_budget_tokens
+            .is_some_and(|budget| usage.input.saturating_add(usage.output) >= budget)
     }
 
     fn unique_ids(&mut self, calls: &mut [ToolCall]) {
@@ -485,8 +468,9 @@ impl<'a> Session<'a> {
                 input,
             });
         }
+        let id = format!("a{turn}-{}", out.steps);
         self.log(Line::Assistant {
-            id: format!("a{}", out.steps),
+            id: id.clone(),
             turn,
             blocks,
             interrupted: None,
@@ -507,7 +491,7 @@ impl<'a> Session<'a> {
         }
         let mut message = Message::new(Role::Assistant, &text);
         message.tool_calls = completion.tool_calls.clone();
-        self.history.push(message);
+        self.history.push(message, Some(id), turn);
         out.text = text;
         if completion.tool_calls.is_empty() {
             out.stop = Stop::Done;
@@ -555,15 +539,24 @@ impl<'a> Session<'a> {
                 content: &content,
                 error: ran.error,
             });
+            let id = format!("r{}", self.spills);
             self.log(Line::ToolResult {
                 call: call.id.clone(),
+                id: Some(id.clone()),
                 content: text_blocks(&content),
                 error: ran.error,
                 ms: ran.ms,
                 cut,
-                spill,
+                spill: spill.clone(),
+                read: ran.read,
             });
-            self.history.push(Message::tool_result(&call.id, &content));
+            self.history.push_tool(
+                Message::tool_result(&call.id, &content),
+                Some(id),
+                turn,
+                spill,
+                cut.unwrap_or(false),
+            );
         }
         if let Some(stop) = stopping {
             out.stop = stop;
@@ -638,6 +631,7 @@ impl<'a> Session<'a> {
                 ms: 0,
                 denial: Some(reason),
                 bad: false,
+                read: None,
             };
         }
         let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
@@ -654,6 +648,7 @@ impl<'a> Session<'a> {
             ms: started.elapsed().as_millis() as u64,
             denial: None,
             bad: false,
+            read: result.read,
         }
     }
 }
