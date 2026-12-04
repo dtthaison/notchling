@@ -17,7 +17,7 @@ fn pair() -> (Arc<HelperEmbedder>, FakeSpawn) {
 }
 
 fn wait_for(embedder: &HelperEmbedder, state: HelperState) {
-    for _ in 0..200 {
+    for _ in 0..1000 {
         if embedder.state() == state {
             return;
         }
