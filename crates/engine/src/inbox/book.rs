@@ -55,7 +55,8 @@ impl Book {
 
     pub fn raise(&mut self, mut item: Item) -> Vec<Change> {
         item.title = cut(item.title, TITLE_MAX);
-        item.detail = cut(item.detail, DETAIL_MAX);
+        let detail_limit = item.detail_limit();
+        item.detail = cut(item.detail, detail_limit);
         let now_ms = item.created_ms;
         let id = item.id.clone();
         let mut changes = Vec::new();

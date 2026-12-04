@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use notchling_local_api::ClientError;
 use serde_json::{json, Value};
 
-use super::skills_models::{load, reinstall};
-use super::skills_rows::SkillsShown;
+use super::skills_models::{load, preview, reinstall, update};
+use super::skills_rows::{SkillTool, SkillsShown};
 use crate::actions::{Actions, Transport};
 
 #[derive(Default)]
@@ -14,8 +14,10 @@ struct Fake {
 
 impl Transport for Arc<Fake> {
     fn call(&self, op: &str, args: Value) -> Result<Value, ClientError> {
+        let preview = args["skillDiff"].is_string();
         self.seen.lock().unwrap().push((op.to_owned(), args));
         Ok(match op {
+            "install.plan" if preview => json!({"skillDiff": {"text": "-my edit\n+current build"}}),
             "install.plan" => json!({"on": true, "applied": false, "plan": {"skills": [
                 {"name": "notchling-pages", "tool": "claude", "action": "unchanged", "reason": null}]}}),
             "catalog.roles" => json!({"roles": [], "override": {"path": null, "state": "missing"}}),
@@ -97,5 +99,45 @@ fn a_real_plan_reply_with_hooks_gives_skill_names_only_and_the_apply_leaves_the_
     assert_eq!(
         seen[0].1["what"],
         json!(["notchling-pages", "notchling-delegate"])
+    );
+}
+
+#[test]
+fn preview_and_update_target_the_one_tool_and_keep_the_planned_hashes() {
+    let id = "skill:codex:notchling-delegate";
+    let shown = SkillsShown::from_reply(Ok(json!({"on": true, "plan": {
+        "skills": [{"tool": "codex", "name": "notchling-delegate", "action": "update"}],
+        "parts": [{"id": id, "before": "old", "after": "new"}]
+    }})));
+    let SkillsShown::Found { tools, .. } = shown else {
+        panic!("skills missing");
+    };
+    let (actions, fake) = rig();
+    let line = &tools[0].lines[0];
+    assert_eq!(
+        preview(&actions, SkillTool::Codex, line).unwrap(),
+        "-my edit\n+current build"
+    );
+    assert!(update(&actions, SkillTool::Codex, line).is_ok());
+    let seen = fake.seen.lock().unwrap();
+    assert_eq!(
+        seen[0],
+        (
+            "install.plan".to_owned(),
+            json!({
+                "what": ["notchling-delegate"], "skillDiff": id
+            })
+        )
+    );
+    assert_eq!(
+        seen[1],
+        (
+            "install.apply".to_owned(),
+            json!({
+                "what": ["notchling-delegate"],
+                "parts": {(id): "old"},
+                "expectAfter": {(id): "new"},
+            })
+        )
     );
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const MARK: &str = ".notchling-skill";
 const MARK_TEXT: &str = "Written by Notchling. Notchling updates and removes this skill; delete this file to keep the folder as it is.\n";
+const HASH_PREFIX: &str = "sha256: ";
 const SKILL_FILE: &str = "SKILL.md";
 
 pub const CONTRACT: &str = "## Exit codes and `--json` for every Notchling command
@@ -26,6 +27,7 @@ With `--json`, stdout holds exactly one JSON value and stderr stays empty. A fai
 ";
 
 pub const TOOL_MISSING: &str = "the tool is not installed here";
+const SWIFT: &str = "the Swift app wrote it";
 
 #[derive(Clone, Debug)]
 pub struct ToolRoots {
@@ -110,10 +112,10 @@ fn owner(dir: &Path) -> Owner {
     if mark {
         return Owner::Ours;
     }
-    let swift = fs::read_to_string(dir.join(SKILL_FILE))
-        .is_ok_and(|t| t.lines().any(|l| l.trim().starts_with("name: notchling-")));
+    let swift = read_skill(dir)
+        .is_some_and(|t| t.lines().any(|l| l.trim().starts_with("name: notchling-")));
     if swift {
-        Owner::Other("the Swift app wrote it")
+        Owner::Other(SWIFT)
     } else {
         Owner::Other("it is not one Notchling made")
     }
@@ -153,8 +155,7 @@ fn plan_one(roots: &ToolRoots, spec: &SkillSpec, tool: SkillTool, want: Want) ->
         (Owner::Ours, Want::Remove) => done(Action::Remove, None),
         (Owner::Free, _) => done(Action::Write, None),
         (Owner::Ours, _) => {
-            let same =
-                fs::read_to_string(dir.join(SKILL_FILE)).is_ok_and(|t| t == rendered(spec, tool));
+            let same = read_skill(&dir).is_some_and(|t| t == rendered(spec, tool));
             done(
                 if same {
                     Action::Unchanged
@@ -191,6 +192,7 @@ pub fn plan_skills(
 pub struct SkillResult {
     pub plan: SkillPlan,
     pub error: Option<String>,
+    pub wrote: bool,
 }
 
 pub const STALE: &str = "stale";
@@ -200,7 +202,7 @@ pub fn part_id(tool: SkillTool, name: &str) -> String {
 }
 
 pub fn skill_texts(spec: &SkillSpec, plan: &SkillPlan) -> (Option<String>, Option<String>) {
-    let before = fs::read_to_string(plan.dir.join(SKILL_FILE)).ok();
+    let before = read_skill(&plan.dir);
     let after = match plan.action {
         Action::Write | Action::Update | Action::Unchanged => Some(rendered(spec, plan.tool)),
         _ => None,
@@ -224,54 +226,230 @@ pub fn apply_skills_only(
     wants: &[(String, Want)],
     only: Option<&Only>,
 ) -> Vec<SkillResult> {
+    apply_plans(roots, specs, wants, only, None)
+}
+
+pub fn update_skills(
+    roots: &ToolRoots,
+    specs: &[SkillSpec],
+    swift: &dyn Fn(&str, &str) -> bool,
+    allowed: &dyn Fn() -> bool,
+) -> Vec<SkillResult> {
+    let wants = specs
+        .iter()
+        .map(|spec| (spec.name.clone(), Want::Install))
+        .collect::<Vec<_>>();
+    apply_plans(
+        roots,
+        specs,
+        &wants,
+        None,
+        Some(Automatic { swift, allowed }),
+    )
+}
+
+type SwiftMatch<'a> = &'a dyn Fn(&str, &str) -> bool;
+
+struct Automatic<'a> {
+    swift: SwiftMatch<'a>,
+    allowed: &'a dyn Fn() -> bool,
+}
+
+impl Automatic<'_> {
+    fn expected(&self, plan: &mut SkillPlan) -> Option<String> {
+        if !(self.allowed)() {
+            return None;
+        }
+        let owns = match plan.action {
+            Action::Update => installed_hash(&plan.dir)?,
+            Action::Skip
+                if plan.tool == SkillTool::Antigravity
+                    && matches!(owner(&plan.dir), Owner::Other(SWIFT))
+                    && mark_missing(&plan.dir) =>
+            {
+                let text = read_skill(&plan.dir)?;
+                if !(self.swift)(&plan.name, &text) {
+                    return None;
+                }
+                plan.action = Action::Update;
+                super::file::text_hash(&text)
+            }
+            _ => return None,
+        };
+        (skill_hash(&plan.dir).as_ref() == Some(&owns)).then_some(owns)
+    }
+}
+
+fn apply_plans(
+    roots: &ToolRoots,
+    specs: &[SkillSpec],
+    wants: &[(String, Want)],
+    only: Option<&Only>,
+    automatic: Option<Automatic<'_>>,
+) -> Vec<SkillResult> {
     plan_skills(roots, specs, wants)
         .into_iter()
-        .filter(|plan| only.is_none_or(|o| o.contains_key(&part_id(plan.tool, &plan.name))))
-        .map(|plan| {
-            let spec = specs.iter().find(|s| s.name == plan.name);
-            let writes = matches!(plan.action, Action::Write | Action::Update | Action::Remove);
-            let counts = writes || plan.action == Action::Skip;
-            let stale = only
-                .and_then(|o| o.get(&part_id(plan.tool, &plan.name)))
-                .filter(|_| counts)
-                .is_some_and(|expect| {
-                    let now = fs::read_to_string(plan.dir.join(SKILL_FILE))
-                        .ok()
-                        .map(|t| super::file::text_hash(&t));
-                    plan.action == Action::Skip || now != *expect
-                });
-            let error = match (plan.action, spec) {
-                _ if stale => Some(STALE.to_string()),
-                (Action::Write | Action::Update, Some(spec)) => {
-                    write_skill(&plan.dir, &rendered(spec, plan.tool)).err()
+        .filter_map(|mut plan| {
+            let id = part_id(plan.tool, &plan.name);
+            if only.is_some_and(|o| !o.contains_key(&id)) {
+                return None;
+            }
+            let spec = specs.iter().find(|s| s.name == plan.name)?;
+            let adopting = automatic.is_some() && plan.action == Action::Skip;
+            let expected = if let Some(auto) = &automatic {
+                if plan.action == Action::Unchanged && (auto.allowed)() {
+                    let error = seed_mark(&plan.dir, &rendered(spec, plan.tool)).err()?;
+                    return Some(SkillResult {
+                        plan,
+                        error: Some(error),
+                        wrote: false,
+                    });
                 }
-                (Action::Remove, _) => remove_skill(&plan.dir).err(),
-                _ => None,
+                Some(Some(auto.expected(&mut plan)?))
+            } else {
+                only.and_then(|o| o.get(&id)).cloned()
             };
-            SkillResult { plan, error }
+            let writes = matches!(plan.action, Action::Write | Action::Update | Action::Remove);
+            let stale = expected.as_ref().is_some_and(|expect| {
+                (writes || plan.action == Action::Skip)
+                    && (plan.action == Action::Skip || skill_hash(&plan.dir) != *expect)
+            });
+            let (wrote, error) = match plan.action {
+                _ if stale => (false, Some(STALE.to_string())),
+                Action::Write | Action::Update => {
+                    let text = rendered(spec, plan.tool);
+                    let hash = super::file::text_hash(&text);
+                    if automatic.is_some()
+                        && expected.as_ref().and_then(Option::as_ref) == Some(&hash)
+                    {
+                        return None;
+                    }
+                    let allowed = || {
+                        automatic.as_ref().is_none_or(|auto| {
+                            (auto.allowed)()
+                                && if adopting {
+                                    mark_missing(&plan.dir)
+                                } else {
+                                    installed_hash(&plan.dir).as_ref()
+                                        == expected.as_ref().and_then(Option::as_ref)
+                                }
+                        })
+                    };
+                    match write_skill(&plan.dir, &text, plan.action, expected.as_ref(), &allowed) {
+                        Ok(()) => (true, record_hash(&plan.dir, &hash).err()),
+                        Err(error) => (false, Some(error)),
+                    }
+                }
+                Action::Remove => (false, remove_skill(&plan.dir).err()),
+                Action::Unchanged => (
+                    false,
+                    seed_mark(&plan.dir, &rendered(spec, plan.tool)).err(),
+                ),
+                _ => (false, None),
+            };
+            Some(SkillResult { plan, error, wrote })
         })
         .collect()
 }
 
-fn write_skill(dir: &Path, text: &str) -> Result<(), String> {
+fn read_skill(dir: &Path) -> Option<String> {
+    if !fs::symlink_metadata(dir).ok()?.is_dir() {
+        return None;
+    }
+    let path = dir.join(SKILL_FILE);
+    if !fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
+fn skill_hash(dir: &Path) -> Option<String> {
+    read_skill(dir).map(|t| super::file::text_hash(&t))
+}
+
+fn mark(dir: &Path) -> Option<String> {
+    let path = dir.join(MARK);
+    if !fs::symlink_metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
+fn mark_missing(dir: &Path) -> bool {
+    matches!(fs::symlink_metadata(dir.join(MARK)), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+fn installed_hash(dir: &Path) -> Option<String> {
+    let mark = mark(dir)?;
+    Some(
+        mark.strip_prefix(MARK_TEXT)?
+            .strip_prefix(HASH_PREFIX)?
+            .strip_suffix('\n')?
+            .to_owned(),
+    )
+}
+
+fn write_mark(dir: &Path, text: &str) -> Result<(), String> {
+    notchling_platform::files::write_private_no_follow(&dir.join(MARK), text.as_bytes())
+        .map_err(|e| format!("the mark: {e}"))
+}
+
+fn record_hash(dir: &Path, hash: &str) -> Result<(), String> {
+    write_mark(dir, &format!("{MARK_TEXT}{HASH_PREFIX}{hash}\n"))
+}
+
+fn seed_mark(dir: &Path, desired: &str) -> Result<(), String> {
+    if mark(dir).as_deref() == Some(MARK_TEXT) && read_skill(dir).as_deref() == Some(desired) {
+        record_hash(dir, &super::file::text_hash(desired))?;
+    }
+    Ok(())
+}
+
+fn write_skill(
+    dir: &Path,
+    text: &str,
+    action: Action,
+    expected: Option<&Option<String>>,
+    allowed: &dyn Fn() -> bool,
+) -> Result<(), String> {
     let say = |what: &str, e: std::io::Error| format!("{what}: {e}");
-    fs::create_dir_all(dir).map_err(|e| say("the folder", e))?;
-    notchling_platform::files::write_private_no_follow(&dir.join(MARK), MARK_TEXT.as_bytes())
-        .map_err(|e| format!("the mark: {e}"))?;
+    if action == Action::Write {
+        fs::create_dir_all(dir).map_err(|e| say("the folder", e))?;
+        write_mark(dir, MARK_TEXT)?;
+    }
     let file = dir.join(SKILL_FILE);
     if fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file()) {
         return Err("SKILL.md is not a plain file; it was left alone".into());
     }
-    write_text(&file, text).map_err(|e| say("SKILL.md", e))
+    write_text(&file, text, expected, allowed).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::Interrupted {
+            STALE.to_owned()
+        } else {
+            say("SKILL.md", e)
+        }
+    })
 }
 
-fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_text(
+    path: &Path,
+    text: &str,
+    expected: Option<&Option<String>>,
+    allowed: &dyn Fn() -> bool,
+) -> std::io::Result<()> {
     use std::io::Write;
     let temp = path.with_file_name(format!(".SKILL.md.notchling-{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
     let result = (|| {
-        let mut file = fs::File::create(&temp)?;
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
+        if !allowed()
+            || expected.is_some_and(|hash| path.parent().is_none_or(|dir| skill_hash(dir) != *hash))
+        {
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+        }
         fs::rename(&temp, path)
     })();
     if result.is_err() {

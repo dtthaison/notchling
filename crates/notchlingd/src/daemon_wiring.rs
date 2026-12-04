@@ -29,7 +29,7 @@ use crate::every_session::{EverySession, CLAUDE};
 use crate::git_ops::{listed_folders, live_folders, GitOps};
 use crate::identity::{Identifier, Launches};
 use crate::inbox_ops::InboxOps;
-use crate::install_ops::{InstallOps, InstallSetup};
+use crate::install_ops::InstallOps;
 use crate::late_emit::{Events, LateEmit, LateSalt};
 use crate::layout::Layout;
 use crate::limits_ops::LimitsOps;
@@ -648,15 +648,14 @@ impl Wired {
             binary.clone(),
             events.clone(),
         );
-        let mut install = InstallOps::new(
-            InstallSetup::from_layout(layout, binary.clone()),
+        let install = InstallOps::for_daemon(
+            layout,
+            binary,
             switches.install.clone(),
-        )
-        .with_events(events.clone());
-        if let Some(binary) = binary {
-            install = install.with_skill(crate::vault_skill_wiring::spec(&binary, vault.clone()));
-        }
-        let install = Arc::new(install);
+            events.clone(),
+            inbox.clone(),
+            vault.clone(),
+        );
         let cost_profile = crate::cost_profile_ops::wired(layout, &catalog, &switches, &install);
         let states: SwitchStates = {
             let (acting, bridge, switches) = (acting.clone(), bridge.clone(), switches.clone());

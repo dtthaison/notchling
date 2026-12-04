@@ -24,14 +24,11 @@ use super::client_model::{self, ClientPart};
 use super::client_view::ClientHandlers;
 use super::header::sheet_header;
 use super::hook_rows::HooksShown;
-use super::models_refresh;
 use super::models_rows::ModelsShown;
 use super::settings::{
     change, sections, shared_agent_sections, tool_sections, Daemon, Field, Press, Row, Section,
 };
-use super::settings_skills_view::{skills_page, SkillsHandlers, SkillsPageState};
-use super::skills_models;
-use super::skills_rows::{reinstall_result, SkillsShown};
+use super::skills_rows::SkillsShown;
 use super::view::{Acts, Dismiss};
 use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::activity::view::ActivityView;
@@ -42,6 +39,7 @@ mod organizations;
 mod semantic;
 mod shortcut;
 mod sidecar;
+mod skills;
 use crate::mac::shell::{AppAccounts, AppActions, AppBridge, AppSwitchFeed};
 use crate::search::panel::AppSearch;
 use crate::switches::restart::{Area, LiveTurnOn};
@@ -61,6 +59,7 @@ pub struct SettingsView {
     models: ModelsShown,
     skills_busy: bool,
     skills_result: Option<(String, bool)>,
+    skill_preview: Option<(String, String)>,
     models_refreshing: bool,
     models_result: Option<(String, bool)>,
     client: Option<ClientPart>,
@@ -106,6 +105,7 @@ impl SettingsView {
             models: ModelsShown::Checking,
             skills_busy: false,
             skills_result: None,
+            skill_preview: None,
             models_refreshing: false,
             models_result: None,
             client: None,
@@ -328,106 +328,6 @@ impl SettingsView {
                 cx.notify();
             })),
             confirming: self.confirming_back,
-        }
-    }
-
-    pub fn ask_skills(&mut self, cx: &mut Context<Self>) {
-        let actions = self.acts.actions.clone();
-        let home = std::env::var("HOME").unwrap_or_default();
-        cx.spawn(async move |this, cx| {
-            let (skills, models) = cx
-                .background_executor()
-                .spawn(async move { skills_models::load(&actions, &home) })
-                .await;
-            this.update(cx, |view, cx| {
-                view.skills = skills;
-                view.models = models;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn reinstall_skills(&mut self, cx: &mut Context<Self>) {
-        let names = self.skills.names();
-        if self.skills_busy || names.is_empty() {
-            return;
-        }
-        self.skills_busy = true;
-        self.skills_result = None;
-        let actions = self.acts.actions.clone();
-        cx.spawn(async move |this, cx| {
-            let reply = cx
-                .background_executor()
-                .spawn(async move { skills_models::reinstall(&actions, &names) })
-                .await;
-            this.update(cx, |view, cx| {
-                view.skills_busy = false;
-                view.skills_result = Some(match reinstall_result(reply) {
-                    Ok(done) => (done.to_owned(), false),
-                    Err(e) => (e, true),
-                });
-                view.ask_skills(cx);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn refresh_models(&mut self, cx: &mut Context<Self>) {
-        if self.models_refreshing {
-            return;
-        }
-        self.models_refreshing = true;
-        self.models_result = None;
-        let actions = self.acts.actions.clone();
-        cx.spawn(async move |this, cx| {
-            let reply = cx
-                .background_executor()
-                .spawn(async move { skills_models::refresh_models(&actions) })
-                .await;
-            this.update(cx, |view, cx| {
-                view.models_refreshing = false;
-                view.models_result = Some(models_refresh::summary(reply));
-                view.ask_skills(cx);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn open_override(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.models.file().and_then(|f| f.path.clone()) else {
-            return;
-        };
-        let path = std::path::PathBuf::from(path);
-        match notchling_engine::catalog::override_file::ensure(&path) {
-            Ok(made) => {
-                self.skills_result = None;
-                cx.open_with_system(&path);
-                if made {
-                    self.ask_skills(cx);
-                }
-            }
-            Err(why) => {
-                self.skills_result = Some((t::settings::override_failed(&why), true));
-            }
-        }
-        cx.notify();
-    }
-
-    fn skills_handlers(&self, cx: &mut Context<Self>) -> SkillsHandlers {
-        SkillsHandlers {
-            reinstall: Rc::new(cx.listener(|this, _, _, cx| this.reinstall_skills(cx))),
-            refresh_models: Rc::new(cx.listener(|this, _, _, cx| this.refresh_models(cx))),
-            open_override: Rc::new(cx.listener(|this, _, _, cx| this.open_override(cx))),
-            reload: Rc::new(cx.listener(|this, _, _, cx| {
-                this.skills_result = None;
-                this.ask_skills(cx);
-            })),
         }
     }
 
@@ -866,16 +766,7 @@ impl Render for SettingsView {
             ));
         }
         if self.page == Page::Skills {
-            let handlers = self.skills_handlers(cx);
-            let state = SkillsPageState {
-                skills: &self.skills,
-                models: &self.models,
-                busy: self.skills_busy,
-                result: self.skills_result.as_ref(),
-                refreshing: self.models_refreshing,
-                refresh_result: self.models_result.as_ref(),
-            };
-            list = list.child(skills_page(&state, &handlers, a, cx));
+            list = list.child(self.render_skills(&read, n + 1, a, cx));
         }
         let body = if self.page == Page::Activity {
             div()

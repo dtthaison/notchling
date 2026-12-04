@@ -20,7 +20,7 @@ use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
 use notchling_platform::paths::Os;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const INSTALL_OPS: [&str; 3] = [ops::INSTALL_PLAN, ops::INSTALL_APPLY, ops::INSTALL_REMOVE];
 
@@ -154,6 +154,8 @@ pub struct InstallOps {
     clock: Box<dyn Fn() -> u64 + Send + Sync>,
     writing: Mutex<()>,
     events: Option<Events>,
+    history: Option<PathBuf>,
+    auto_updated: OnceLock<Vec<automatic::Updated>>,
 }
 
 fn system_ms() -> u64 {
@@ -175,6 +177,8 @@ impl InstallOps {
             clock: Box::new(system_ms),
             writing: Mutex::new(()),
             events: None,
+            history: None,
+            auto_updated: OnceLock::new(),
         }
     }
 
@@ -236,6 +240,12 @@ impl InstallOps {
             let plan = self.plan(&request)?;
             let mut out = envelope(self.switch.is_on(), false, None, &plan, None);
             out["plan"]["parts"] = json!(self.parts_of(&plan));
+            if let Some(updated) = self.auto_updated.get() {
+                out["autoUpdated"] = json!(updated);
+            }
+            if let Some(id) = args.get("skillDiff").and_then(Value::as_str) {
+                out["skillDiff"] = self.skill_diff(&plan, id)?;
+            }
             return Ok(out);
         }
         let only = parts::only_of(args)?;
@@ -401,6 +411,7 @@ impl InstallOps {
             let expect = only.and_then(|o| o.get(parts::HOOKS));
             match install::apply_expecting(&self.setup.settings, &wanted, (self.clock)(), expect) {
                 Ok(done) => {
+                    self.record_hooks(&done.plan.hooks.text, &wanted);
                     if request.guard == Want::Install {
                         if let Some(data) = self.setup.guard_data.as_deref() {
                             notchling_engine::cost_profile::guard::ensure_policy(data);
@@ -483,7 +494,16 @@ impl OpGroup for InstallOps {
         }
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        if op == ops::INSTALL_PLAN
+            && args.get("skillDiff").is_some()
+            && caller.tier != notchling_local_api::Tier::App
+        {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                "skillDiff is app tier only",
+            ));
+        }
         self.run(op, args)
     }
 }
@@ -543,6 +563,9 @@ fn skill_json(p: &SkillPlan) -> Value {
         "error": null,
     })
 }
+
+#[path = "install_automatic.rs"]
+mod automatic;
 
 #[path = "install_parts.rs"]
 pub(crate) mod parts;

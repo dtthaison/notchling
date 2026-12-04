@@ -1110,12 +1110,19 @@ primary forwards it, for the app tier, to an Active member; a `node` that is not
 a local run, and the node's own id runs locally. A node whose switch is off answers `applied: false`, `on: false` and
 writes nothing. `install.remove` has no `node`.
 
-Settings > Skills & Models lists the skills with `install.plan` (no `what`, so it also plans the
-hooks it ignores) and its Reinstall Skills button sends `install.apply {what: [<every skill name the
-plan listed>]}`, which leaves the hook entries alone. With the switch off the reply says so and nothing is
-written. A skill's `action` reads as: `unchanged` installed, `update` out of date, `write` not installed,
-`skip` with `tool_missing: true` the tool is missing, any other `skip` a folder
-Notchling doesn't own, left alone.
+Settings > Skills & Models lists the skills with `install.plan`. Reinstall Skills passes the
+skill names in `what`. An individual Update passes the selected skill's `parts` and
+`expectAfter` hashes. These calls leave the hooks alone and require the Install switch.
+Show Changes sends `skillDiff: "<skill part id>"` to `install.plan` from the app tier.
+A skill's `action` reads as `unchanged` (installed), `update` (out of date), `write`
+(not installed) or `skip` (tool missing or folder left alone).
+
+After the Install switch first comes on for a new build, the daemon updates installed
+skills and hook entries whose fingerprints match. The `skillsAutoUpdate` setting controls
+this behavior and defaults to true. After a startup check, `install.plan` and
+`notchling install plan --json` can include an `autoUpdated` array in the reply. Each
+entry is either `{kind: "skill", tool, name}` or `{kind: "hook", slot}`. The array
+is empty if the check rewrote nothing. The report lasts for the daemon run.
 
 The envelope:
 

@@ -70,6 +70,14 @@ impl SkillTool {
 pub struct SkillLine {
     pub name: String,
     pub state: SkillState,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+impl SkillLine {
+    pub fn id(&self, tool: SkillTool) -> String {
+        format!("skill:{}:{}", tool.id(), self.name)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,10 +135,21 @@ impl SkillsShown {
                 continue;
             };
             if let Some(group) = tools.iter_mut().find(|g| g.tool == tool) {
-                group.lines.push(SkillLine {
+                let mut line = SkillLine {
                     name: name.to_owned(),
                     state,
-                });
+                    before: None,
+                    after: None,
+                };
+                let id = line.id(tool);
+                if let Some(part) = reply["plan"]["parts"]
+                    .as_array()
+                    .and_then(|parts| parts.iter().find(|part| part["id"].as_str() == Some(&id)))
+                {
+                    line.before = part["before"].as_str().map(str::to_owned);
+                    line.after = part["after"].as_str().map(str::to_owned);
+                }
+                group.lines.push(line);
             }
         }
         tools.retain(|g| !g.lines.is_empty());

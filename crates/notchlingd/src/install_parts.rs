@@ -119,6 +119,33 @@ fn part(
 }
 
 impl InstallOps {
+    pub(super) fn skill_diff(&self, plan: &Plan, id: &str) -> Result<Value, ApiError> {
+        let (skill, spec) = plan
+            .skills
+            .iter()
+            .find_map(|skill| {
+                (skill.action == Action::Update && install::part_id(skill.tool, &skill.name) == id)
+                    .then(|| {
+                        self.setup
+                            .skills
+                            .iter()
+                            .find(|spec| spec.name == skill.name)
+                    })
+                    .flatten()
+                    .map(|spec| (skill, spec))
+            })
+            .ok_or_else(|| ApiError::bad_request("no skill update to preview"))?;
+        let (before, after) = install::skill_texts(spec, skill);
+        let before = before.ok_or_else(|| super::failed("can't read SKILL.md"))?;
+        let after = after.unwrap_or_default();
+        let diff = notchling_engine::cost_profile::diff::unified("SKILL.md", &before, &after);
+        Ok(json!({
+            "text": diff.chars().take(24_000).collect::<String>(),
+            "before": install::text_hash(&before),
+            "after": install::text_hash(&after),
+        }))
+    }
+
     pub(super) fn parts_of(&self, plan: &Plan) -> Vec<Value> {
         let mut out = Vec::new();
         if let Ok(file) = &plan.hooks {
