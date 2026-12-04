@@ -160,13 +160,14 @@ impl Session<'_> {
             }
             let id = id.map(Cow::into_owned);
             match &record.line {
-                Line::User { text, .. } => {
+                Line::User {
+                    text, attachments, ..
+                } => {
                     self.close_calls(&mut pending, replay_turn);
-                    self.history.push(
-                        Message::new(Role::User, text),
-                        id,
-                        replay_turn.saturating_add(1),
-                    );
+                    let mut message = Self::user_message(text, attachments);
+                    message.images = self.restore_pictures(attachments);
+                    self.history
+                        .push(message, id, replay_turn.saturating_add(1));
                 }
                 Line::Assistant { blocks, turn, .. } => {
                     self.close_calls(&mut pending, *turn);
@@ -202,8 +203,10 @@ impl Session<'_> {
                 } => {
                     if let Some(position) = pending.iter().position(|(id, _)| id == call) {
                         let (_, was_read) = pending.remove(position);
+                        let mut message = Message::tool_result(call, &joined(content));
+                        message.images = self.restore_pictures(content);
                         self.history.push_tool(
-                            Message::tool_result(call, &joined(content)),
+                            message,
                             id,
                             replay_turn,
                             spill.clone(),

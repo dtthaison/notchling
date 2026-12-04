@@ -73,6 +73,8 @@ fn cli_applies_edits_mode_and_the_data_deny_list() {
         "fixture".into(),
         "--tools".into(),
         "native".into(),
+        "--tools".into(),
+        "full".into(),
         "--mode".into(),
         "edits".into(),
         "--network".into(),

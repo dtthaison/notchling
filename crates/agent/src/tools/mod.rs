@@ -101,6 +101,7 @@ pub struct ToolContext {
     pub(crate) file_access: Option<FileAccess>,
     pub(crate) mode: Mode,
     pub(crate) shell_profile: Option<Arc<str>>,
+    pub images: bool,
 }
 
 impl ToolContext {
@@ -119,6 +120,7 @@ impl ToolContext {
             file_access: None,
             mode: Mode::Ask,
             shell_profile: None,
+            images: false,
         }
     }
 
@@ -140,6 +142,7 @@ pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
     pub(crate) read: Option<ReadReceipt>,
+    pub picture: Option<crate::pictures::Picture>,
 }
 
 impl ToolOutput {
@@ -148,6 +151,7 @@ impl ToolOutput {
             content: content.to_string(),
             is_error: false,
             read: None,
+            picture: None,
         }
     }
 
@@ -156,6 +160,7 @@ impl ToolOutput {
             content: content.to_string(),
             is_error: true,
             read: None,
+            picture: None,
         }
     }
 }

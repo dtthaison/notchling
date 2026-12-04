@@ -70,6 +70,7 @@ impl Session<'_> {
             Err(reason) => {
                 return Ran {
                     content: reason.clone(),
+                    picture: None,
                     error: true,
                     ms: 0,
                     denial: Some(reason),
@@ -82,6 +83,7 @@ impl Session<'_> {
         let result = tool.run_with_approval(&input, &ctx, approval, &mut approve);
         Ran {
             content: result.content,
+            picture: None,
             error: result.is_error,
             ms: started.elapsed().as_millis() as u64,
             denial,

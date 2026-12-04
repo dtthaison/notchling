@@ -4,6 +4,7 @@ pub mod guard;
 mod tool_approval;
 
 pub use compact::ContextUsage;
+mod input;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -115,6 +116,7 @@ pub struct Session<'a> {
     provider: &'a dyn Provider,
     registry: &'a Registry,
     config: Config,
+    input: input::Input,
     cwd: PathBuf,
     writer: Option<Writer>,
     masker: Masker,
@@ -134,6 +136,7 @@ pub struct Session<'a> {
 
 struct Ran {
     content: String,
+    picture: Option<crate::pictures::Picture>,
     error: bool,
     ms: u64,
     denial: Option<String>,
@@ -145,6 +148,7 @@ impl Ran {
     fn failed(content: String) -> Ran {
         Ran {
             content,
+            picture: None,
             error: true,
             ms: 0,
             denial: None,
@@ -187,6 +191,7 @@ impl<'a> Session<'a> {
         Session {
             provider,
             registry,
+            input: input::Input::new(&config.model),
             config,
             cwd,
             writer,
@@ -265,7 +270,7 @@ impl<'a> Session<'a> {
         let tools = if self.tools_off || self.registry.is_empty() {
             Vec::new()
         } else {
-            self.registry.specs()
+            self.input.profile.specs(self.registry)
         };
         let mut messages = self.history.messages();
         if tools.is_empty() {
@@ -281,6 +286,7 @@ impl<'a> Session<'a> {
             tools,
             max_tokens: None,
             temperature: None,
+            effort: self.input.effort,
         }
     }
 
@@ -293,9 +299,13 @@ impl<'a> Session<'a> {
         self.turn += 1;
         let turn = self.turn;
         let id = format!("u{turn}");
+        let files = self.prompt_files(prompt);
+        let mut message = Self::user_message(prompt, &files.blocks);
+        message.images = files.images;
         self.log(Line::User {
             id: id.clone(),
             text: self.masker.mask(prompt),
+            attachments: files.blocks,
             source: self.config.source.clone(),
             outbox: None,
         });
@@ -303,13 +313,10 @@ impl<'a> Session<'a> {
             turn,
             model: self.config.model.clone(),
         });
-        let first = if turn == 1 && !self.config.context.is_empty() {
-            format!("{}\n\n{prompt}", self.config.context)
-        } else {
-            prompt.to_string()
-        };
-        self.history
-            .push(Message::new(Role::User, &first), Some(id), turn);
+        if turn == 1 && !self.config.context.is_empty() {
+            message.content = format!("{}\n\n{}", self.config.context, message.content);
+        }
+        self.history.push(message, Some(id), turn);
         let mut out = Outcome {
             stop: Stop::Done,
             text: String::new(),
@@ -548,23 +555,22 @@ impl<'a> Session<'a> {
                 error: ran.error,
             });
             let id = format!("r{}", self.spills);
+            let mut blocks = text_blocks(&content);
+            blocks.extend(ran.picture.as_ref().and_then(|p| self.saved_picture(p)));
             self.log(Line::ToolResult {
                 call: call.id.clone(),
                 id: Some(id.clone()),
-                content: text_blocks(&content),
+                content: blocks,
                 error: ran.error,
                 ms: ran.ms,
                 cut,
                 spill: spill.clone(),
                 read: ran.read,
             });
-            self.history.push_tool(
-                Message::tool_result(&call.id, &content),
-                Some(id),
-                turn,
-                spill,
-                cut.unwrap_or(false),
-            );
+            let mut message = Message::tool_result(&call.id, &content);
+            message.images.extend(ran.picture);
+            self.history
+                .push_tool(message, Some(id), turn, spill, cut.unwrap_or(false));
         }
         if let Some(stop) = stopping {
             out.stop = stop;
@@ -595,7 +601,11 @@ impl<'a> Session<'a> {
         if cut && !call.is_complete() {
             return Ran::bad(CUT_CALL.to_string());
         }
-        let Some(tool) = self.registry.get(&call.name) else {
+        let Some(tool) = self
+            .registry
+            .get(&call.name)
+            .filter(|_| self.input.profile.allows(&call.name))
+        else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
         let spec = tool.spec();
@@ -615,6 +625,7 @@ impl<'a> Session<'a> {
         ctx.todos = self.todos.clone();
         ctx.prompter = self.permissions.prompter();
         ctx.session = self.id.clone();
+        ctx.images = self.input.images;
         ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
         let access = match ctx.prepare(tool.class(), &spec.name, &input) {
             Ok(access) => access,
@@ -651,6 +662,7 @@ impl<'a> Session<'a> {
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
+                picture: None,
                 error: true,
                 ms: 0,
                 denial: Some(reason),
@@ -662,6 +674,7 @@ impl<'a> Session<'a> {
         let result = tool.run(&input, &ctx);
         Ran {
             content: result.content,
+            picture: result.picture,
             error: result.is_error,
             ms: started.elapsed().as_millis() as u64,
             denial: None,

@@ -90,6 +90,8 @@ fn headless_cli_runs_allowed_calls_and_records_rule_decisions() {
             "--deny",
             "Grep",
             "--fail-on-deny",
+            "--tools",
+            "full",
             "--json",
             "--timeout",
             "3",

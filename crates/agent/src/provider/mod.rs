@@ -1,5 +1,6 @@
 pub(crate) mod ollama;
 pub mod openai;
+mod openai_content;
 pub mod textform;
 
 use serde_json::Value;
@@ -18,6 +19,7 @@ pub enum Role {
 pub struct Message {
     pub role: Role,
     pub content: String,
+    pub images: Vec<crate::pictures::Picture>,
     pub tool_calls: Vec<ToolCall>,
     pub tool_call_id: Option<String>,
 }
@@ -27,6 +29,7 @@ impl Message {
         Message {
             role,
             content: content.to_string(),
+            images: Vec::new(),
             tool_calls: Vec::new(),
             tool_call_id: None,
         }
@@ -36,6 +39,7 @@ impl Message {
         Message {
             role: Role::Tool,
             content: content.to_string(),
+            images: Vec::new(),
             tool_calls: Vec::new(),
             tool_call_id: Some(call.to_string()),
         }
@@ -78,6 +82,7 @@ pub struct ChatRequest {
     pub tools: Vec<ToolSpec>,
     pub max_tokens: Option<u32>,
     pub temperature: Option<f64>,
+    pub effort: Option<crate::model_options::Effort>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

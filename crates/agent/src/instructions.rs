@@ -1,7 +1,7 @@
+use crate::instruction_imports::Loader;
 use std::path::{Path, PathBuf};
 
 pub const CAP: usize = 32 * 1024;
-const CUT: &str = "[Instructions cut at 32 KB.]";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Instructions {
@@ -17,19 +17,19 @@ fn root_of(cwd: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-fn inside(path: &Path, boundary: &Path) -> bool {
-    let plain = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file());
-    plain
-        && path
-            .canonicalize()
-            .is_ok_and(|real| real.starts_with(boundary))
+pub(crate) fn resolve_inside(path: &Path, boundary: &Path) -> Option<PathBuf> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let real = path.canonicalize().ok()?;
+    real.starts_with(boundary).then_some(real)
 }
 
 fn pick(dir: &Path, boundary: &Path) -> Option<PathBuf> {
     ["AGENTS.md", "CLAUDE.md"]
         .iter()
         .map(|name| dir.join(name))
-        .find(|p| inside(p, boundary))
+        .find(|p| resolve_inside(p, boundary).is_some())
 }
 
 pub fn load(cwd: &Path, home: &Path) -> Instructions {
@@ -38,47 +38,21 @@ pub fn load(cwd: &Path, home: &Path) -> Instructions {
     let mut dirs: Vec<&Path> = cwd.ancestors().take_while(|d| *d != root).collect();
     dirs.push(root.as_path());
     dirs.reverse();
-    let mut sources: Vec<(String, PathBuf)> = Vec::new();
+    let mut loader = Loader::default();
     for dir in dirs {
         if let Some(path) = pick(dir, &boundary) {
-            let label = path
-                .strip_prefix(&root)
-                .map_or_else(|_| path.display().to_string(), |p| p.display().to_string());
-            sources.push((label, path));
+            let label = path.strip_prefix(&root).unwrap_or(&path).display();
+            loader.add(&path, &boundary, &label.to_string());
         }
     }
-    let personal = home.join("AGENTS.md");
-    if personal.is_file() {
-        sources.push(("AGENTS.md in the agent home".to_string(), personal));
+    if let Ok(boundary) = home.canonicalize() {
+        loader.add(
+            &home.join("AGENTS.md"),
+            &boundary,
+            "AGENTS.md in the agent home",
+        );
     }
-    let mut found = Instructions::default();
-    for (label, path) in sources {
-        let Ok(body) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let body = body.trim();
-        if body.is_empty() {
-            continue;
-        }
-        let section = format!("## {label}\n{body}\n\n");
-        if found.text.len() + section.len() > CAP {
-            let room = CAP.saturating_sub(found.text.len());
-            let mut end = room.min(section.len());
-            while !section.is_char_boundary(end) {
-                end -= 1;
-            }
-            found.text.push_str(&section[..end]);
-            found.text.push('\n');
-            found.text.push_str(CUT);
-            found.text.push('\n');
-            found.files.push(path);
-            found.truncated = true;
-            break;
-        }
-        found.text.push_str(&section);
-        found.files.push(path);
-    }
-    found
+    loader.finish()
 }
 
 pub fn system_prompt(base: &str, found: &Instructions) -> String {

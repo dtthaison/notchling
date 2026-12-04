@@ -1,3 +1,4 @@
+use super::openai_content::{messages_json, user_content};
 use super::textform::{calls_from, Piece, Splitter};
 use super::CUT;
 
@@ -168,7 +169,7 @@ pub fn error_message(body: &str) -> String {
 }
 
 pub fn build_body(request: &ChatRequest) -> Value {
-    let messages: Vec<Value> = request.messages.iter().map(message_json).collect();
+    let messages = messages_json(&request.messages, message_json);
     let mut body = json!({
         "model": request.model,
         "messages": messages,
@@ -192,6 +193,7 @@ pub fn build_body(request: &ChatRequest) -> Value {
     if let Some(t) = request.temperature {
         body["temperature"] = json!(t);
     }
+    crate::model_options::apply(&request.model, request.effort, &mut body);
     body
 }
 
@@ -220,7 +222,7 @@ pub(crate) fn message_json(m: &Message) -> Value {
             v
         }
         Role::System => json!({"role": "system", "content": m.content}),
-        Role::User => json!({"role": "user", "content": m.content}),
+        Role::User => json!({"role": "user", "content": user_content(m)}),
     }
 }
 

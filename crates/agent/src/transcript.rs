@@ -70,6 +70,8 @@ pub enum Line {
     User {
         id: String,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Block>,
         source: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outbox: Option<String>,
@@ -255,7 +257,7 @@ impl Writer {
 }
 
 #[cfg(unix)]
-fn make_dirs(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn make_dirs(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -264,12 +266,12 @@ fn make_dirs(dir: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn make_dirs(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn make_dirs(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
 #[cfg(unix)]
-fn open_private(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_private(path: &Path) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .create_new(true)
@@ -279,7 +281,7 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 }
 
 #[cfg(not(unix))]
-fn open_private(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_private(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().create_new(true).append(true).open(path)
 }
 

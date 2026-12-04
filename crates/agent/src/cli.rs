@@ -1,8 +1,10 @@
 use crate::catalog::{probe, ModelInfo, ToolsMode, DEFAULT_CONTEXT};
 use crate::endpoint::Endpoint;
 use crate::instructions;
+use crate::model_options::Effort;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
 use crate::permission::{Mode, Permissions, TerminalPrompter};
+use crate::prompt_deadline::Deadline;
 use crate::provider::openai::OpenAi;
 use crate::repl::{self, Input, Lines, Out, Output};
 use crate::rules::{self, Rules};
@@ -11,15 +13,16 @@ use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
 use crate::secrets::{Env, Masker};
 use crate::store;
+use crate::tool_profile::ToolProfile;
 use crate::tools::Registry;
 use crate::transcript::{self, date_of, Meta, Writer};
 use notchling_engine::bridge::net::crypto::uuid_v4;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const OK: i32 = 0;
 pub const FAILED: i32 = 1;
@@ -30,7 +33,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -57,6 +60,9 @@ pub struct Args {
     pub timeout: u64,
     pub fail_on_deny: bool,
     pub tools: ToolsMode,
+    pub profile: Option<ToolProfile>,
+    pub effort: Option<Effort>,
+    pub images: Option<bool>,
     pub mode: Mode,
     pub network: bool,
     pub add_dirs: Vec<PathBuf>,
@@ -94,6 +100,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         timeout: 1800,
         fail_on_deny: false,
         tools: ToolsMode::Auto,
+        profile: None,
+        effort: None,
+        images: None,
         mode: Mode::Ask,
         network: false,
         add_dirs: Vec::new(),
@@ -169,7 +178,20 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--fail-on-deny" => a.fail_on_deny = true,
             "--tools" => {
                 let v = value("--tools")?;
-                a.tools = ToolsMode::parse(&v).ok_or("--tools takes auto, native or off")?;
+                if let Some(profile) = ToolProfile::parse(&v) {
+                    a.profile = Some(profile);
+                } else {
+                    a.tools = ToolsMode::parse(&v)
+                        .ok_or("--tools takes auto, native, off, full or small")?;
+                }
+            }
+            "--effort" => a.effort = Some(Effort::parse(&value("--effort")?)?),
+            "--images" => {
+                a.images = Some(match value("--images")?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("--images takes on or off".into()),
+                })
             }
             "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
             "--network" => a.network = true,
@@ -367,15 +389,14 @@ fn resolve_resume(
     Ok(Some((info, records)))
 }
 
-fn window_of(
+fn context_of(
     provider: &dyn crate::provider::Provider,
     model: &str,
     cancel: &Arc<AtomicBool>,
-) -> u64 {
-    match provider.models(cancel) {
-        Ok(list) => ModelInfo::new(model, &list, ToolsMode::Auto).context,
-        Err(_) => DEFAULT_CONTEXT,
-    }
+) -> Option<u64> {
+    let list = provider.models(cancel).ok()?;
+    let info = ModelInfo::new(model, &list, ToolsMode::Auto);
+    info.context_known.then_some(info.context)
 }
 
 fn run_prompt(
@@ -454,6 +475,7 @@ fn run_prompt(
             return BAD_REQUEST;
         }
     };
+    let deadline = Deadline::start(a.prompt.as_ref().map(|_| a.timeout), &deps.cancel);
     let masker = Masker::of(&provider.endpoint().secrets());
     let rules = match Rules::load(
         home,
@@ -470,14 +492,12 @@ fn run_prompt(
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
     let mut tools = a.tools;
-    let mut window = DEFAULT_CONTEXT;
+    let mut context = None;
     let mut printer = Printer::new(a.format, out, err);
     if a.probe {
         match probe(&provider, &model, &deps.cancel) {
             Ok(report) => {
-                if let Some(context) = report.context {
-                    window = context;
-                }
+                context = report.context;
                 if report.tools_mode() == ToolsMode::Off && tools == ToolsMode::Auto {
                     tools = ToolsMode::Off;
                     printer.event(&crate::run::Event::Note {
@@ -488,12 +508,17 @@ fn run_prompt(
             }
             Err(e) => {
                 printer.error(&masker.mask(&e.to_string()));
-                return FAILED;
+                return deadline.finish(FAILED);
             }
         }
-    } else if a.prompt.is_none() {
-        window = window_of(&provider, &model, &deps.cancel);
+    } else if a.prompt.is_none() || (a.profile.is_none() && tools != ToolsMode::Off) {
+        context = context_of(&provider, &model, &deps.cancel);
     }
+    let context = context.filter(|n| *n > 0);
+    let window = context.unwrap_or(DEFAULT_CONTEXT);
+    let profile = a
+        .profile
+        .unwrap_or_else(|| ToolProfile::for_window(context));
     let found = if a.no_instructions {
         instructions::Instructions::default()
     } else {
@@ -524,7 +549,7 @@ fn run_prompt(
                 }
                 .into(),
                 tool_calls: tools.name().into(),
-                profile: "full".into(),
+                profile: profile.name().into(),
                 parent: None,
                 agent: env!("CARGO_PKG_VERSION").into(),
                 instructions: found
@@ -567,7 +592,8 @@ fn run_prompt(
         masker.clone(),
     )
     .with_sandbox(sandbox)
-    .with_id(&id);
+    .with_id(&id)
+    .with_input(a.effort, profile, a.images, home, &deps.default_home);
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }
@@ -592,26 +618,7 @@ fn run_prompt(
     };
     let mut session = session.with_permissions(Permissions::headless(a.mode).with_rules(rules));
     printer.init(&id, &model);
-    let timed_out = Arc::new(AtomicBool::new(false));
-    let finished = Arc::new(AtomicBool::new(false));
-    let watchdog = {
-        let (timed_out, finished, cancel) =
-            (timed_out.clone(), finished.clone(), deps.cancel.clone());
-        let deadline = Instant::now() + Duration::from_secs(a.timeout);
-        std::thread::spawn(move || {
-            while !finished.load(Ordering::SeqCst) {
-                if Instant::now() >= deadline {
-                    timed_out.store(true, Ordering::SeqCst);
-                    cancel.store(true, Ordering::SeqCst);
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-        })
-    };
     let outcome = session.run(&prompt, &deps.cancel, &mut |e| printer.event(&e));
-    finished.store(true, Ordering::SeqCst);
-    let _ = watchdog.join();
     if session.transcript_failed() {
         printer.error("The transcript couldn't be written to the end.");
     }
@@ -627,13 +634,10 @@ fn run_prompt(
         printer.error(e);
     }
     printer.finish(result_value(&id, &outcome, cost));
-    if timed_out.load(Ordering::SeqCst) {
-        return TIMED_OUT;
-    }
-    match outcome.stop {
+    deadline.finish(match outcome.stop {
         Stop::Done if a.fail_on_deny && outcome.denied > 0 => DENIED,
         Stop::Done => OK,
         Stop::MaxSteps | Stop::Budget => LIMIT,
         Stop::Interrupted | Stop::Loop | Stop::Error => FAILED,
-    }
+    })
 }

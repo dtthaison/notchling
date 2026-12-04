@@ -83,6 +83,7 @@ impl Tool for WebFetch {
                     content,
                     is_error: false,
                     read: None,
+                    picture: None,
                 }
             }
             Err(error) => ToolOutput::error(&error),
