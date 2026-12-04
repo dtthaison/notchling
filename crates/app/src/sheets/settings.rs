@@ -44,6 +44,7 @@ pub enum Field {
     },
     Shortcut(shortcut::Setting),
     Categories(Vec<(Category, bool)>),
+    ClaudeAccounts(Vec<super::delegate_rows::Line>),
     Semantic(SemanticModel),
     Press(Press),
 }
@@ -505,6 +506,7 @@ pub fn change(row: &Row, option: &str) -> Option<(&'static str, Value)> {
             Some((row.key, json!((value + step).clamp(*min, *max))))
         }
         Field::Categories(rows) => search_rows::change(rows, option),
+        Field::ClaudeAccounts(rows) => super::delegate_rows::change(rows, option),
         Field::Semantic(model) => semantic::change(model, option),
         Field::ReadOnly { .. } | Field::Daemon { .. } | Field::Shortcut(_) | Field::Press(_) => {
             None

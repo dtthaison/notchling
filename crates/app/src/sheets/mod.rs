@@ -19,6 +19,9 @@ mod client_model_check_tests;
 mod client_model_tests;
 #[cfg(target_os = "macos")]
 pub mod client_view;
+pub mod delegate_rows;
+#[cfg(target_os = "macos")]
+pub mod delegate_rows_view;
 #[cfg(target_os = "macos")]
 pub mod header;
 #[cfg(test)]

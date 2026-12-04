@@ -116,6 +116,12 @@ settings-delegate-agy = Delegate to { -brand-antigravity }
 # Row in the Delegation section: on lets agents hand jobs to Claude Code.
 settings-delegate-claude = Delegate to { -brand-claude }
 
+# Row in the Delegation section: one switch for each saved Claude account; an account that is on may be used for delegated jobs.
+settings-delegate-claude-accounts = Use for delegated work
+
+# Note under the Use for delegated work row: the order of the list is the order Auto tries the accounts that are on.
+settings-delegate-claude-accounts-order = Agents use only the accounts that are on. Auto tries them in this order; use the arrows to move one.
+
 # Row in the General section: on shows the Notchling icon in the Dock at all times.
 settings-show-in-dock = Show in Dock
 
