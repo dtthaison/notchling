@@ -601,15 +601,11 @@ impl<'a> Session<'a> {
         if cut && !call.is_complete() {
             return Ran::bad(CUT_CALL.to_string());
         }
-        let Some(tool) = self
-            .registry
-            .get(&call.name)
-            .filter(|_| {
-                self.input
-                    .profile
-                    .allows(self.registry, &call.name, self.input.skills)
-            })
-        else {
+        let Some(tool) = self.registry.get(&call.name).filter(|_| {
+            self.input
+                .profile
+                .allows(self.registry, &call.name, self.input.skills)
+        }) else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
         let spec = tool.spec();
