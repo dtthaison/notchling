@@ -144,6 +144,7 @@ fn an_app_conversation_reads_with_your_messages_and_the_agents_replies_and_never
     assert_eq!(state["open"], true);
     assert_eq!(state["title"], "pong");
     assert_eq!(state["working"], false);
+    assert_eq!(state["app"], true);
     let phone = w.ops.phone_read(OURS, false);
     assert_eq!(phone.conversation.items.len(), 3);
     assert!(w.spawner.calls().is_empty(), "no agy acp was started");

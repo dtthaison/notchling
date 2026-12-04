@@ -32,7 +32,7 @@ use crate::chat::remote_control::Action;
 use crate::chat::rows::{tail_rows, Row};
 use crate::chat::run_command::RunHow;
 use crate::phone::bridge::now_ms;
-use crate::tools::agy_options::parse_config;
+use crate::tools::agy_options::{parse_app, parse_config};
 use crate::tools::agy_permission::{held_prompt, HeldPrompt};
 use crate::tools::codex_picker::CodexPicker;
 use crate::tools::fetch_gate::{Ask, FetchGate};
@@ -88,6 +88,7 @@ pub struct ChatTools {
     pub agy_fetched: Option<(String, u64)>,
     pub fetches: FetchGate,
     pub agy_config: Vec<ConfigOption>,
+    pub agy_app: bool,
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
@@ -137,6 +138,7 @@ impl ChatTools {
             agy_fetched: None,
             fetches: FetchGate::default(),
             agy_config: Vec::new(),
+            agy_app: false,
             opens: OpenGate::default(),
             queued: HashMap::new(),
             outgoing: HashMap::new(),
@@ -974,6 +976,7 @@ impl ChatView {
                     }
                     if let Some(state) = state {
                         view.tools.agy_config = parse_config(&state);
+                        view.tools.agy_app = parse_app(&state);
                     }
                 }
                 if let Some(next) = done.next {
@@ -986,3 +989,7 @@ impl ChatView {
         .detach();
     }
 }
+
+#[cfg(test)]
+#[path = "send_issue_139_tests.rs"]
+mod send_issue_139_tests;
