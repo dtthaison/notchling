@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use crate::display::{command, plain, size};
 use crate::tools::bash::Bash;
 use crate::tools::edit::Edit;

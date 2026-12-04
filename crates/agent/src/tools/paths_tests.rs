@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::paths::confine;
 use std::path::PathBuf;
 

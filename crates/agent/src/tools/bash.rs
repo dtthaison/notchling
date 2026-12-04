@@ -2,6 +2,7 @@ use super::{number_of, text_of, Class, Tool, ToolContext, ToolOutput};
 use crate::provider::ToolSpec;
 use serde_json::{json, Value};
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -138,8 +139,9 @@ impl Tool for Bash {
             .envs(self.environment())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        cmd.process_group(0);
         if !ctx.session.is_empty() {
             cmd.env("NOTCHLING_AGENT_SESSION", &ctx.session);
         }

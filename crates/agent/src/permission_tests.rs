@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use crate::permission::{Answer, Mode, Permissions, Prompter, Request, TerminalPrompter, Verdict};
 use crate::tools::ask::Ask;
 use crate::tools::todo::TodoWrite;

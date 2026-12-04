@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::bash::{scrubbed, Bash};
 use super::{Tool, ToolContext};
 use serde_json::json;

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::read::{Read, PAGE_BYTES, PAGE_LINES};
 use super::write::Write;
 use super::{Tool, ToolContext};

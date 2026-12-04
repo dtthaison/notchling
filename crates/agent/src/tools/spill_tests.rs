@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::spill::{cap, fits, MAX_BYTES, MAX_LINES};
 
 #[test]

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::glob::Glob;
 use super::grep::Grep;
 use super::{Tool, ToolContext};

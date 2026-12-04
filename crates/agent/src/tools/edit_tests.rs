@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::edit::Edit;
 use super::edit_match::{apply, closest, Found};
 use super::read::Read;
