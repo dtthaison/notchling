@@ -482,6 +482,21 @@ fn the_command_line_soft_denies_reports_it_and_fail_on_deny_exits_5() {
 }
 
 #[test]
+fn webfetch_is_soft_denied_in_headless_plan_and_ask() {
+    for mode in ["plan", "ask"] {
+        let f = fake();
+        call(&f, "fetch", "WebFetch", json!({"url": "http://127.0.0.1/"}));
+        f.push(Ok(text_answer("Continuing without the page.")));
+        let (code, out, _, _) = cli_run(&f, &["--mode", mode, "--json"]);
+        assert_eq!(code, 0);
+        let result: Value = serde_json::from_str(out.trim()).unwrap();
+        assert_eq!(result["denied"], 1);
+        let denial = result["denials"][0].as_str().unwrap();
+        assert!(denial.starts_with("WebFetch: ") && denial.contains("no one to ask (-p)"));
+    }
+}
+
+#[test]
 fn the_mode_flag_checks_full_safety_and_plan_stops_writes() {
     let f = fake();
     let (code, _, err, _) = cli_run(&f, &["--mode", "full", "--no-sandbox"]);
@@ -517,6 +532,7 @@ fn the_registry_has_the_claude_code_names_with_strict_schemas() {
             "Glob",
             "Grep",
             "Bash",
+            "WebFetch",
             "TodoWrite",
             "Ask"
         ]

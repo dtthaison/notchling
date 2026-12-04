@@ -1,4 +1,5 @@
 pub mod guard;
+mod tool_approval;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -612,6 +613,9 @@ impl<'a> Session<'a> {
         coerce(&mut input, &spec.parameters);
         if let Some(m) = schema_error(&input, &spec.parameters) {
             return Ran::bad(retry_text(&m, &spec.parameters));
+        }
+        if tool.class() == crate::tools::Class::WebFetch {
+            return self.run_webfetch(tool, call, input, cancel);
         }
         let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
         ctx.files = self.files.clone();

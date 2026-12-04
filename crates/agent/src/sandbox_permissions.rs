@@ -38,6 +38,8 @@ impl Access {
             Access::Read { .. } => Allow,
             _ => match (mode, class) {
                 (_, Class::Read | Class::Free) => Allow,
+                (Mode::Full, Class::WebFetch) => Allow,
+                (_, Class::WebFetch) => Ask,
                 (Mode::Plan, Class::Edit | Class::Shell) => DenyPlan,
                 (Mode::Edits | Mode::Full, Class::Edit)
                     if !matches!(self, Access::Edit { outside: true }) =>

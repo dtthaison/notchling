@@ -160,6 +160,23 @@ pub enum Verdict {
     Refused(String),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    Standard,
+    Rule,
+}
+
+impl Approval {
+    pub(crate) fn from_decision(state: &str, by: &str, reason: Option<&str>) -> Self {
+        match (state, by, reason) {
+            ("allow", "rule", None) | ("allow", "terminal", Some("saved a folder rule")) => {
+                Self::Rule
+            }
+            _ => Self::Standard,
+        }
+    }
+}
+
 pub struct Request<'a> {
     pub class: Class,
     pub tool: &'a str,
@@ -248,7 +265,7 @@ impl Permissions {
         }
         match gate {
             Gate::Allow if !forced => {
-                if matches!(req.class, Class::Edit | Class::Shell) {
+                if matches!(req.class, Class::Edit | Class::Shell | Class::WebFetch) {
                     note("allow", "mode", None);
                 }
                 Verdict::Run
