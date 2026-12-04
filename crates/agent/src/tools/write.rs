@@ -26,7 +26,11 @@ impl Tool for Write {
     }
 
     fn detail(&self, input: &Value) -> String {
-        text_of(input, "file_path").unwrap_or_default().to_string()
+        format!(
+            "{} ({})",
+            text_of(input, "file_path").unwrap_or_default(),
+            crate::display::size(text_of(input, "content").unwrap_or_default())
+        )
     }
 
     fn run(&self, input: &Value, ctx: &ToolContext) -> ToolOutput {

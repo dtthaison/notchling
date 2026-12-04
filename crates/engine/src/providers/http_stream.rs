@@ -187,7 +187,9 @@ impl HttpStream for TlsStream {
         } else {
             Conn::Plain(sock)
         };
+        finish_handshake(&mut conn, &cancel, request.connect_timeout)?;
         conn.write_all(&build_request(request, &url))
+            .and_then(|_| conn.flush())
             .map_err(|_| "the request couldn't be sent".to_string())?;
         let idle = request.idle_timeout;
         let mut raw = Raw {
@@ -241,6 +243,35 @@ impl HttpStream for TlsStream {
             }),
         })
     }
+}
+
+fn finish_handshake(conn: &mut Conn, cancel: &AtomicBool, limit: Duration) -> Result<(), String> {
+    let Conn::Tls(tls) = conn else {
+        return Ok(());
+    };
+    let deadline = Instant::now() + limit;
+    while tls.conn.is_handshaking() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".into());
+        }
+        match tls.conn.complete_io(&mut tls.sock) {
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
+                ) =>
+            {
+                if Instant::now() >= deadline {
+                    return Err("the secure connection timed out".into());
+                }
+            }
+            Err(_) => return Err("the secure connection couldn't be made".into()),
+        }
+    }
+    Ok(())
 }
 
 struct Raw {

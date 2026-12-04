@@ -1,4 +1,5 @@
 use super::textform::{calls_from, Piece, Splitter};
+use super::CUT;
 use super::{
     ChatRequest, Completion, Delta, Message, ModelEntry, Provider, ProviderError, Role, ToolCall,
     Usage,
@@ -418,12 +419,14 @@ impl Provider for OpenAi {
                 return Err(self.failure(response));
             }
             let mut shown = false;
+            let mut done = false;
             let mut assembly = Assembly::new(!request.tools.is_empty());
             let mut sse = SseReader::new(response.body);
             let outcome = loop {
                 match sse.next_event() {
                     Ok(Some(event)) => {
                         if event.data.trim() == "[DONE]" {
+                            done = true;
                             break Ok(());
                         }
                         let Ok(chunk) = serde_json::from_str::<Value>(&event.data) else {
@@ -446,7 +449,12 @@ impl Provider for OpenAi {
                 }
             };
             match outcome {
-                Ok(()) => return Ok(assembly.finish(on_delta)),
+                Ok(()) => {
+                    if !done && assembly.finish.is_empty() {
+                        assembly.finish = CUT.to_string();
+                    }
+                    return Ok(assembly.finish(on_delta));
+                }
                 Err(ProviderError::Network(_)) if !shown && !retried_cut => retried_cut = true,
                 Err(e) => return Err(e),
             }

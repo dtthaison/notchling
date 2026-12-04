@@ -260,3 +260,27 @@ fn todo_write_keeps_the_list_and_checks_it() {
     assert!(TodoWrite.run(&json!({}), &c).is_error);
     assert_eq!(c.todos.lock().unwrap().len(), 3);
 }
+
+#[test]
+fn the_terminal_prompt_never_prints_control_characters() {
+    struct Shared(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Shared {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let t = TerminalPrompter::new(
+        Box::new(Cursor::new(b"n\nn\n".to_vec())),
+        Box::new(Shared(seen.clone())),
+    );
+    t.confirm("Bash", "echo ok\r\x1b[2Krm -rf x");
+    t.ask("Q\x1b[31m?", &["a\rb".into()]);
+    let shown = String::from_utf8(seen.lock().unwrap().clone()).unwrap();
+    assert!(!shown.contains('\r') && !shown.contains('\x1b'));
+    assert!(shown.contains("rm -rf x"));
+}

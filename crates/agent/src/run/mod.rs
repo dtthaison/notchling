@@ -4,7 +4,7 @@ use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
 use crate::provider::textform::{coerce, schema_error};
 use crate::provider::{
-    ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role, ToolCall, Usage,
+    ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role, ToolCall, Usage, CUT,
 };
 use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
@@ -21,6 +21,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 pub const MAX_STEPS: u32 = 200;
 const REPEATED: &str = "Stopped: the same call came three times.";
 const INTERRUPTED: &str = "Interrupted by the user.";
+const CUT_CALL: &str = "The answer was cut off, so this call's arguments are incomplete and it was not run. Send the call again, shorter.";
 const BAD_RETRIES: u32 = 2;
 const BAD_STOP: &str =
     "The model keeps sending tool calls with arguments that don't fit. Say what you want done, or try another model.";
@@ -489,6 +490,7 @@ impl<'a> Session<'a> {
             return true;
         }
         let mut stopping: Option<Stop> = None;
+        let cut = matches!(completion.finish.as_str(), "length" | CUT);
         for call in &completion.tool_calls {
             let ran = match stopping {
                 Some(Stop::Loop) => Ran::failed(REPEATED.to_string()),
@@ -501,7 +503,7 @@ impl<'a> Session<'a> {
                     stopping = Some(Stop::Loop);
                     Ran::failed(REPEATED.to_string())
                 }
-                None => self.run_tool(call, cancel, on),
+                None => self.run_tool(call, cut, cancel, on),
             };
             if ran.bad {
                 self.bad_streak += 1;
@@ -552,6 +554,7 @@ impl<'a> Session<'a> {
     fn run_tool(
         &mut self,
         call: &ToolCall,
+        cut: bool,
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
     ) -> Ran {
@@ -562,6 +565,9 @@ impl<'a> Session<'a> {
             name: &call.name,
             input: &shown,
         });
+        if cut && !call.is_complete() {
+            return Ran::bad(CUT_CALL.to_string());
+        }
         let Some(tool) = self.registry.get(&call.name) else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };

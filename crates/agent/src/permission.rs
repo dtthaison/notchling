@@ -1,3 +1,4 @@
+use crate::display::plain;
 use crate::tools::Class;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
@@ -75,7 +76,12 @@ impl Prompter for TerminalPrompter {
             return Answer::No;
         };
         for _ in 0..3 {
-            let _ = write!(t.output, "Allow {tool}: {detail}? [y]es [s]ession [n]o ");
+            let _ = write!(
+                t.output,
+                "Allow {}: {}? [y]es [s]ession [n]o ",
+                plain(tool),
+                plain(detail)
+            );
             let _ = t.output.flush();
             let Some(line) = t.line() else {
                 return Answer::No;
@@ -94,9 +100,9 @@ impl Prompter for TerminalPrompter {
 
     fn ask(&self, question: &str, options: &[String]) -> Option<String> {
         let mut t = self.inner.lock().ok()?;
-        let _ = writeln!(t.output, "{question}");
+        let _ = writeln!(t.output, "{}", plain(question));
         for (i, option) in options.iter().enumerate() {
-            let _ = writeln!(t.output, "  {}. {option}", i + 1);
+            let _ = writeln!(t.output, "  {}. {}", i + 1, plain(option));
         }
         let _ = write!(t.output, "> ");
         let _ = t.output.flush();

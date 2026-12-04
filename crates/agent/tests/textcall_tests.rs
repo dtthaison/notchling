@@ -324,3 +324,68 @@ fn resume_rebuilds_the_history_and_closes_calls_that_never_got_a_result() {
         .iter()
         .any(|r| matches!(&r.line, Line::User { id, .. } if id == "u2")));
 }
+
+fn raw_answer(
+    chunks: &[Value],
+    done: bool,
+) -> notchling_engine::providers::http_stream::ScriptedAnswer {
+    let mut body = String::new();
+    for c in chunks {
+        body.push_str(&format!("data: {c}\n\n"));
+    }
+    if done {
+        body.push_str("data: [DONE]\n\n");
+    }
+    notchling_engine::providers::http_stream::ScriptedAnswer::split(200, &body, 7)
+}
+
+fn run_cut(finish: Option<&str>, done: bool, args: &str) -> Vec<(String, bool)> {
+    let f = fake();
+    let mut chunks = vec![
+        call_chunk(0, Some("c1"), Some("Echo"), ""),
+        call_chunk(0, None, None, args),
+    ];
+    if let Some(reason) = finish {
+        chunks.push(finish_chunk(reason));
+    }
+    f.push(Ok(raw_answer(&chunks, done)));
+    f.push(Ok(text_answer("done")));
+    let registry = Registry::new().with(Box::new(Echo));
+    let mut s = session_over(&f, &registry, None);
+    let mut results = Vec::new();
+    let out = s.run("go", &cancel(), &mut |e| {
+        if let notchling_agent::run::Event::ToolResult { content, error, .. } = e {
+            results.push((content.to_string(), error));
+        }
+    });
+    assert_eq!(out.stop, Stop::Done, "{:?}", out.error);
+    results
+}
+
+#[test]
+fn a_call_cut_by_the_length_limit_is_not_run() {
+    let results = run_cut(Some("length"), true, "{\"text\": \"par");
+    assert_eq!(results.len(), 1);
+    assert!(results[0].0.contains("cut off") && results[0].1);
+    assert_ne!(results[0].0, "par");
+}
+
+#[test]
+fn a_call_in_a_stream_that_just_ended_is_not_run_when_it_needed_repair() {
+    let results = run_cut(None, false, "{\"text\": \"par");
+    assert!(results[0].0.contains("cut off") && results[0].1);
+}
+
+#[test]
+fn a_whole_call_still_runs_when_the_stream_stopped_at_the_limit() {
+    let results = run_cut(Some("length"), true, "{\"text\": \"whole\"}");
+    assert_eq!(results[0], ("whole".to_string(), false));
+    let results = run_cut(None, false, "{\"text\": \"whole\"}");
+    assert_eq!(results[0], ("whole".to_string(), false));
+}
+
+#[test]
+fn a_repaired_call_still_runs_after_a_normal_finish() {
+    let results = run_cut(Some("tool_calls"), true, "{'text': 'fine',}");
+    assert_eq!(results[0], ("fine".to_string(), false));
+}

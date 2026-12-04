@@ -29,7 +29,12 @@ impl Tool for Edit {
     }
 
     fn detail(&self, input: &Value) -> String {
-        text_of(input, "file_path").unwrap_or_default().to_string()
+        format!(
+            "{} (replaces {} with {})",
+            text_of(input, "file_path").unwrap_or_default(),
+            crate::display::size(text_of(input, "old_string").unwrap_or_default()),
+            crate::display::size(text_of(input, "new_string").unwrap_or_default())
+        )
     }
 
     fn run(&self, input: &Value, ctx: &ToolContext) -> ToolOutput {

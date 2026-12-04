@@ -30,7 +30,7 @@ pub(crate) fn stop_on_signals(stop: Arc<AtomicBool>) {
         libc::signal(libc::SIGHUP, handler);
     }
     std::thread::spawn(move || loop {
-        if SIGNALLED.load(Ordering::SeqCst) {
+        if SIGNALLED.swap(false, Ordering::SeqCst) {
             stop.store(true, Ordering::SeqCst);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -361,5 +361,30 @@ mod tests {
         let f = folders(&layout(Some(&root)), Path::new("/h"), String::new(), None);
         assert!(!f.network);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_stops_once_and_the_flag_can_be_cleared() {
+        let stop = Arc::new(AtomicBool::new(false));
+        stop_on_signals(stop.clone());
+        // SAFETY: raising a signal whose handler only stores to an atomic.
+        unsafe {
+            libc::raise(libc::SIGINT);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !stop.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the signal never arrived"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.store(false, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            !stop.load(Ordering::SeqCst),
+            "the flag came back after it was cleared"
+        );
     }
 }

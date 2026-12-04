@@ -455,3 +455,20 @@ fn the_system_prompt_carries_the_instructions_and_the_meta_names_the_files() {
     let without = run(&["--no-instructions"]);
     assert!(!without.contains("MOO"));
 }
+
+#[test]
+fn a_linked_instruction_file_is_never_read() {
+    let (root, deep, home) = git_tree();
+    let outside = temp("instr-outside");
+    std::fs::write(outside.join("secret.txt"), "SECRET FROM OUTSIDE").unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.txt"), deep.join("AGENTS.md")).unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("sub/CLAUDE.md")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
+    std::fs::write(outside.join("AGENTS.md"), "OUTSIDE FOLDER FILE").unwrap();
+    std::fs::write(root.join("AGENTS.md"), "ROOT RULES").unwrap();
+    let found = instructions::load(&deep, &home);
+    assert!(!found.text.contains("SECRET"), "{}", found.text);
+    assert!(found.text.contains("ROOT RULES"));
+    let through_folder = instructions::load(&root.join("linked"), &home);
+    assert!(!through_folder.text.contains("OUTSIDE FOLDER FILE"));
+}

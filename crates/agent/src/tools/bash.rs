@@ -114,13 +114,7 @@ impl Tool for Bash {
     }
 
     fn detail(&self, input: &Value) -> String {
-        let command = text_of(input, "command").unwrap_or_default();
-        let first = command.lines().next().unwrap_or_default();
-        let mut shown: String = first.chars().take(200).collect();
-        if shown.len() < command.len() {
-            shown.push_str(" ...");
-        }
-        shown
+        crate::display::command(text_of(input, "command").unwrap_or_default())
     }
 
     fn grant(&self, input: &Value) -> String {

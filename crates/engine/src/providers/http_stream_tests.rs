@@ -192,3 +192,30 @@ fn the_scripted_stream_replays_pieces_and_records_requests() {
     assert_eq!(fake.requests().len(), 1);
     assert!(!format!("{:?}", fake.requests()[0]).contains("secret"));
 }
+
+#[test]
+fn a_server_that_waits_longer_than_a_tick_before_its_first_byte_still_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "http://127.0.0.1:{}/v1/chat",
+        listener.local_addr().unwrap().port()
+    );
+    let handle = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = sock.read(&mut buf).unwrap();
+            seen.extend_from_slice(&buf[..n]);
+        }
+        std::thread::sleep(Duration::from_millis(700));
+        for piece in chunked(&["hello"]) {
+            let _ = sock.write_all(&piece);
+        }
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let response = TlsStream.open(&request(url), cancel).unwrap();
+    assert_eq!(response.status, 200);
+    handle.join().unwrap();
+}

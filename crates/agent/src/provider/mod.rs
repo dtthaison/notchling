@@ -56,6 +56,11 @@ pub struct ToolCall {
 }
 
 impl ToolCall {
+    pub fn is_complete(&self) -> bool {
+        let raw = self.raw_arguments.trim();
+        raw.is_empty() || serde_json::from_str::<Value>(raw).is_ok()
+    }
+
     pub fn arguments(&self) -> Result<Value, String> {
         if self.raw_arguments.trim().is_empty() {
             return Ok(Value::Object(Default::default()));
@@ -102,6 +107,8 @@ pub enum Delta {
     Text(String),
     Reasoning(String),
 }
+
+pub const CUT: &str = "cut";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Completion {

@@ -17,21 +17,30 @@ fn root_of(cwd: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-fn pick(dir: &Path) -> Option<PathBuf> {
+fn inside(path: &Path, boundary: &Path) -> bool {
+    let plain = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file());
+    plain
+        && path
+            .canonicalize()
+            .is_ok_and(|real| real.starts_with(boundary))
+}
+
+fn pick(dir: &Path, boundary: &Path) -> Option<PathBuf> {
     ["AGENTS.md", "CLAUDE.md"]
         .iter()
         .map(|name| dir.join(name))
-        .find(|p| p.is_file())
+        .find(|p| inside(p, boundary))
 }
 
 pub fn load(cwd: &Path, home: &Path) -> Instructions {
     let root = root_of(cwd);
+    let boundary = root.canonicalize().unwrap_or_else(|_| root.clone());
     let mut dirs: Vec<&Path> = cwd.ancestors().take_while(|d| *d != root).collect();
     dirs.push(root.as_path());
     dirs.reverse();
     let mut sources: Vec<(String, PathBuf)> = Vec::new();
     for dir in dirs {
-        if let Some(path) = pick(dir) {
+        if let Some(path) = pick(dir, &boundary) {
             let label = path
                 .strip_prefix(&root)
                 .map_or_else(|_| path.display().to_string(), |p| p.display().to_string());
