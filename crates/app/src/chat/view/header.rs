@@ -137,12 +137,23 @@ pub(super) fn parts_toggle(a: Appearance, cx: &mut Context<ChatView>) -> impl In
         .part_at("Parts Button", Corner::BottomTrailing, a, cx)
 }
 
+pub(super) fn version_label(a: Appearance) -> impl IntoElement {
+    label(env!("CARGO_PKG_VERSION"), TypeRole::Meta, Ink::TextMuted, a)
+}
+
 fn header_parts_toggle(
     view: &ChatView,
     a: Appearance,
     cx: &mut Context<ChatView>,
 ) -> Option<impl IntoElement> {
-    (!view.details_visible()).then(|| parts_toggle(a, cx))
+    (!view.details_visible()).then(|| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(SPACE[1]))
+            .child(version_label(a))
+            .child(parts_toggle(a, cx))
+    })
 }
 
 fn inbox_button(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> impl IntoElement {
