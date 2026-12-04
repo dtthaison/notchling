@@ -58,7 +58,7 @@ impl Lines {
         }
     }
 
-    pub fn next(&mut self) -> Next {
+    pub fn read_next(&mut self) -> Next {
         loop {
             if self.cancel.swap(false, Ordering::SeqCst) {
                 return Next::Interrupt;
@@ -179,7 +179,7 @@ pub fn run(
     let mut armed = false;
     loop {
         screen.say("> ");
-        match lines.next() {
+        match lines.read_next() {
             Next::Eof => {
                 screen.line("");
                 break;
@@ -235,7 +235,7 @@ fn turn(
                 .map(|t| t.detail(input))
                 .unwrap_or_default();
             let detail = shorten(detail.lines().next().unwrap_or(""), 100);
-            screen.line(&format!("[{name}] {detail}").trim_end().to_string());
+            screen.line(format!("[{name}] {detail}").trim_end());
         }
         Event::ToolResult {
             error: true,

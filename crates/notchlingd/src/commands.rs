@@ -157,8 +157,8 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "agent",
-        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --json]",
-        "run Notchling's own agent over a model endpoint you added, one prompt at a time (probe checks an endpoint's tools)",
+        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --resume <id> --continue --no-instructions --json]",
+        "run Notchling's own agent over a model endpoint you added: a terminal session, or one prompt with -p (probe checks an endpoint's tools, sessions lists this folder's)",
         &[],
         "none",
         true,

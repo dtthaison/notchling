@@ -37,6 +37,9 @@ fn files_under(root: &Path, found: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            if path.with_extension(SESSION_EXTENSION).exists() {
+                continue;
+            }
             files_under(&path, found);
         } else if path.extension().is_some_and(|e| e == SESSION_EXTENSION) {
             found.push(path);

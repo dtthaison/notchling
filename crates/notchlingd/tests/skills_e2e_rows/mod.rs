@@ -591,7 +591,7 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .sub("[--kind <event>]...", "")
             .sub("[--since <ms>]", "--since 0")
             .sub("[--limit <n>]", "--limit 5"),
-        ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --json]").parse_only("it calls a model endpoint"),
+        ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --resume <id> --continue --no-instructions --json]").parse_only("it calls a model endpoint"),
         ex(GENERAL, "capabilities [--json] [--socket <path>]"),
         ex(GENERAL, "chat open-file <path> [--session <id>] [--json] [--socket <path>]")
             .sub("<path>", "/etc/hosts")
