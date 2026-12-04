@@ -1,3 +1,4 @@
+use super::textform::{calls_from, Piece, Splitter};
 use super::{
     ChatRequest, Completion, Delta, Message, ModelEntry, Provider, ProviderError, Role, ToolCall,
     Usage,
@@ -227,8 +228,9 @@ struct Partial {
     args: String,
 }
 
-#[derive(Default)]
 struct Assembly {
+    parse_text: bool,
+    splitter: Splitter,
     text: String,
     reasoning: String,
     calls: BTreeMap<u64, Partial>,
@@ -238,6 +240,34 @@ struct Assembly {
 }
 
 impl Assembly {
+    fn new(parse_text: bool) -> Assembly {
+        Assembly {
+            parse_text,
+            splitter: Splitter::new(),
+            text: String::new(),
+            reasoning: String::new(),
+            calls: BTreeMap::new(),
+            usage: None,
+            finish: String::new(),
+            tool_events: 0,
+        }
+    }
+
+    fn pieces(&mut self, pieces: Vec<Piece>, on_delta: &mut dyn FnMut(Delta)) {
+        for piece in pieces {
+            match piece {
+                Piece::Text(t) => {
+                    self.text.push_str(&t);
+                    on_delta(Delta::Text(t));
+                }
+                Piece::Reasoning(t) => {
+                    self.reasoning.push_str(&t);
+                    on_delta(Delta::Reasoning(t));
+                }
+            }
+        }
+    }
+
     fn take(&mut self, chunk: &Value, on_delta: &mut dyn FnMut(Delta)) -> Result<(), String> {
         if let Some(err) = chunk.get("error").filter(|e| !e.is_null()) {
             let text = serde_json::to_string(err).unwrap_or_default();
@@ -257,8 +287,9 @@ impl Assembly {
         };
         if let Some(t) = delta.get("content").and_then(Value::as_str) {
             if !t.is_empty() {
-                self.text.push_str(t);
-                on_delta(Delta::Text(t.to_string()));
+                let mut pieces = Vec::new();
+                self.splitter.push(t, &mut pieces);
+                self.pieces(pieces, on_delta);
             }
         }
         for key in ["reasoning_content", "reasoning"] {
@@ -302,8 +333,11 @@ impl Assembly {
         Ok(())
     }
 
-    fn finish(self) -> Completion {
-        let tool_calls = self
+    fn finish(mut self, on_delta: &mut dyn FnMut(Delta)) -> Completion {
+        let mut pieces = Vec::new();
+        let segments = self.splitter.finish(&mut pieces);
+        self.pieces(pieces, on_delta);
+        let mut tool_calls: Vec<ToolCall> = self
             .calls
             .into_iter()
             .filter(|(_, c)| !c.name.is_empty())
@@ -317,7 +351,23 @@ impl Assembly {
                 raw_arguments: c.args,
             })
             .collect();
+        let mut text_calls = false;
+        if !segments.is_empty() {
+            if self.parse_text && tool_calls.is_empty() {
+                let (parsed, rejected) = calls_from(&segments, 0);
+                text_calls = !parsed.is_empty();
+                tool_calls = parsed;
+                for r in rejected {
+                    self.text.push_str(&r);
+                }
+            } else {
+                for s in &segments {
+                    self.text.push_str(s);
+                }
+            }
+        }
         Completion {
+            text_calls,
             text: self.text,
             reasoning: self.reasoning,
             tool_calls,
@@ -368,7 +418,7 @@ impl Provider for OpenAi {
                 return Err(self.failure(response));
             }
             let mut shown = false;
-            let mut assembly = Assembly::default();
+            let mut assembly = Assembly::new(!request.tools.is_empty());
             let mut sse = SseReader::new(response.body);
             let outcome = loop {
                 match sse.next_event() {
@@ -396,7 +446,7 @@ impl Provider for OpenAi {
                 }
             };
             match outcome {
-                Ok(()) => return Ok(assembly.finish()),
+                Ok(()) => return Ok(assembly.finish(on_delta)),
                 Err(ProviderError::Network(_)) if !shown && !retried_cut => retried_cut = true,
                 Err(e) => return Err(e),
             }

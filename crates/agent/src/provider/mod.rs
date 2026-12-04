@@ -1,4 +1,5 @@
 pub mod openai;
+pub mod textform;
 
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
@@ -59,8 +60,8 @@ impl ToolCall {
         if self.raw_arguments.trim().is_empty() {
             return Ok(Value::Object(Default::default()));
         }
-        serde_json::from_str(&self.raw_arguments)
-            .map_err(|_| "The arguments are not valid JSON.".to_string())
+        textform::repair_json(&self.raw_arguments)
+            .ok_or_else(|| "The arguments are not valid JSON.".to_string())
     }
 }
 
@@ -110,6 +111,7 @@ pub struct Completion {
     pub usage: Option<Usage>,
     pub finish: String,
     pub tool_delta_events: usize,
+    pub text_calls: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

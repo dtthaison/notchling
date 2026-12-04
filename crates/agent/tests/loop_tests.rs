@@ -271,6 +271,7 @@ fn the_transcript_has_every_line_in_order_and_hides_the_key() {
         profile: "full".into(),
         parent: None,
         agent: "0".into(),
+        instructions: Vec::new(),
     };
     let writer = Writer::create(&home, meta, 1_796_380_800_000, masker.clone()).unwrap();
     let path = writer.path().to_path_buf();

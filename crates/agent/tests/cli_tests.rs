@@ -27,6 +27,7 @@ fn deps(fake: &Arc<ScriptedStream>, env: MapEnv, home: &std::path::Path) -> Deps
         cancel: cancel(),
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
+        terminal: None,
     }
 }
 
@@ -327,7 +328,7 @@ fn a_bad_call_exits_2_and_says_what_to_fix() {
         &["--base-url", "http://127.0.0.1:1/v1", "--model", "q"],
     );
     assert_eq!(r.code, 2);
-    assert!(r.err.contains("isn't built yet"));
+    assert!(r.err.contains("needs a terminal"));
     let r = run_with(
         &f,
         MapEnv::default(),
@@ -493,6 +494,7 @@ fn the_real_client_streams_from_a_loopback_server_with_a_deadline() {
         cancel: cancel(),
         default_home: home,
         retry: Some(vec![]),
+        terminal: None,
     };
     let args = vec![
         folder.display().to_string(),

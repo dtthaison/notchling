@@ -45,6 +45,8 @@ pub struct Meta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     pub agent: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instructions: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -198,6 +200,15 @@ impl Writer {
         let mut writer = Writer { file, path, masker };
         writer.append(ts_ms, Line::Meta(meta))?;
         Ok(writer)
+    }
+
+    pub fn append_to(path: &Path, masker: Masker) -> std::io::Result<Writer> {
+        let file = OpenOptions::new().append(true).open(path)?;
+        Ok(Writer {
+            file,
+            path: path.to_path_buf(),
+            masker,
+        })
     }
 
     pub fn path(&self) -> &Path {

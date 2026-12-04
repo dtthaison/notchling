@@ -60,6 +60,7 @@ fn meta(cwd: &Path) -> Meta {
         profile: "full".into(),
         parent: None,
         agent: "0".into(),
+        instructions: Vec::new(),
     }
 }
 
@@ -414,6 +415,7 @@ fn deps(fake: &Arc<ScriptedStream>, home: &Path) -> Deps {
         cancel: cancel(),
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
+        terminal: None,
     }
 }
 

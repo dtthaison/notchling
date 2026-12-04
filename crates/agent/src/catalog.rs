@@ -94,8 +94,8 @@ impl ProbeReport {
 
     pub fn tools_mode(&self) -> ToolsMode {
         match self.tools {
-            ToolSupport::Native => ToolsMode::Native,
-            _ => ToolsMode::Off,
+            ToolSupport::Native | ToolSupport::Text => ToolsMode::Native,
+            ToolSupport::Off => ToolsMode::Off,
         }
     }
 }
@@ -148,7 +148,10 @@ pub fn probe(
             report.reasoning = !done.reasoning.is_empty();
             report.usage = done.usage.is_some();
             report.streams_tool_deltas = done.tool_delta_events > 1;
-            if !done.tool_calls.is_empty() {
+            if done.text_calls {
+                report.tools = ToolSupport::Text;
+                report.note = Some(format!("The model wrote the call as text. {SERVING_FIX}"));
+            } else if !done.tool_calls.is_empty() {
                 report.tools = ToolSupport::Native;
             } else if done.text.contains("<tool_call>") || done.text.contains("<function=") {
                 report.tools = ToolSupport::Text;

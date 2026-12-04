@@ -2,6 +2,7 @@ pub mod guard;
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
+use crate::provider::textform::{coerce, schema_error};
 use crate::provider::{
     ChatRequest, Completion, Delta, Message, Provider, ProviderError, Role, ToolCall, Usage,
 };
@@ -9,7 +10,7 @@ use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
 use crate::tools::spill::cap;
 use crate::tools::{Registry, Todo, ToolContext};
-use crate::transcript::{text_blocks, Block, Line, Writer};
+use crate::transcript::{text_blocks, Block, Line, Record, Writer};
 use guard::DoomLoop;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -20,6 +21,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 pub const MAX_STEPS: u32 = 200;
 const REPEATED: &str = "Stopped: the same call came three times.";
 const INTERRUPTED: &str = "Interrupted by the user.";
+const BAD_RETRIES: u32 = 2;
+const BAD_STOP: &str =
+    "The model keeps sending tool calls with arguments that don't fit. Say what you want done, or try another model.";
+
+fn retry_text(problem: &str, schema: &Value) -> String {
+    format!("{problem} Send the call again with arguments that fit this schema: {schema}")
+}
 
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -109,6 +117,7 @@ pub struct Session<'a> {
     files: Arc<Ledger>,
     todos: Arc<Mutex<Vec<Todo>>>,
     id: String,
+    bad_streak: u32,
 }
 
 struct Ran {
@@ -116,6 +125,7 @@ struct Ran {
     error: bool,
     ms: u64,
     denial: Option<String>,
+    bad: bool,
 }
 
 impl Ran {
@@ -125,8 +135,27 @@ impl Ran {
             error: true,
             ms: 0,
             denial: None,
+            bad: false,
         }
     }
+
+    fn bad(content: String) -> Ran {
+        Ran {
+            bad: true,
+            ..Ran::failed(content)
+        }
+    }
+}
+
+fn joined(blocks: &[Block]) -> String {
+    blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 impl<'a> Session<'a> {
@@ -155,7 +184,61 @@ impl<'a> Session<'a> {
             files: Arc::new(Ledger::default()),
             todos: Arc::new(Mutex::new(Vec::new())),
             id: String::new(),
+            bad_streak: 0,
         }
+    }
+
+    pub fn resume(&mut self, records: &[Record]) {
+        let mut pending: Vec<String> = Vec::new();
+        for record in records {
+            match &record.line {
+                Line::TurnStart { turn, .. } => self.turn = self.turn.max(*turn),
+                Line::User { text, .. } => {
+                    self.close_calls(&mut pending);
+                    self.history.push(Message::new(Role::User, text));
+                }
+                Line::Assistant { blocks, .. } => {
+                    self.close_calls(&mut pending);
+                    let mut message = Message::new(Role::Assistant, &joined(blocks));
+                    for block in blocks {
+                        if let Block::ToolUse { id, name, input } = block {
+                            pending.push(id.clone());
+                            message.tool_calls.push(ToolCall {
+                                id: id.clone(),
+                                name: name.clone(),
+                                raw_arguments: input.to_string(),
+                            });
+                        }
+                    }
+                    self.history.push(message);
+                }
+                Line::ToolResult { call, content, .. } => {
+                    pending.retain(|p| p != call);
+                    self.history
+                        .push(Message::tool_result(call, &joined(content)));
+                }
+                _ => {}
+            }
+        }
+        self.close_calls(&mut pending);
+    }
+
+    fn close_calls(&mut self, pending: &mut Vec<String>) {
+        for call in std::mem::take(pending) {
+            self.history.push(Message::tool_result(&call, INTERRUPTED));
+            self.log(Line::ToolResult {
+                call,
+                content: text_blocks(INTERRUPTED),
+                error: true,
+                ms: 0,
+                cut: None,
+                spill: None,
+            });
+        }
+    }
+
+    pub fn turns(&self) -> u32 {
+        self.turn
     }
 
     pub fn with_permissions(mut self, permissions: Permissions) -> Session<'a> {
@@ -261,6 +344,7 @@ impl<'a> Session<'a> {
             error: None,
         };
         let mut doom = DoomLoop::default();
+        self.bad_streak = 0;
         loop {
             if cancel.load(Ordering::SeqCst) {
                 out.stop = Stop::Interrupted;
@@ -419,6 +503,11 @@ impl<'a> Session<'a> {
                 }
                 None => self.run_tool(call, cancel, on),
             };
+            if ran.bad {
+                self.bad_streak += 1;
+            } else if stopping.is_none() {
+                self.bad_streak = 0;
+            }
             if let Some(reason) = &ran.denial {
                 out.denied += 1;
                 out.denials
@@ -452,6 +541,11 @@ impl<'a> Session<'a> {
             out.stop = stop;
             return true;
         }
+        if self.bad_streak > BAD_RETRIES {
+            out.stop = Stop::Error;
+            out.error = Some(BAD_STOP.to_string());
+            return true;
+        }
         false
     }
 
@@ -469,13 +563,18 @@ impl<'a> Session<'a> {
             input: &shown,
         });
         let Some(tool) = self.registry.get(&call.name) else {
-            return Ran::failed(format!("There is no tool named {}.", call.name));
+            return Ran::bad(format!("There is no tool named {}.", call.name));
         };
-        let input = match args {
+        let spec = tool.spec();
+        let mut input = match args {
             Ok(v) => v,
-            Err(m) => return Ran::failed(m),
+            Err(m) => return Ran::bad(retry_text(&m, &spec.parameters)),
         };
-        let name = tool.spec().name;
+        coerce(&mut input, &spec.parameters);
+        if let Some(m) = schema_error(&input, &spec.parameters) {
+            return Ran::bad(retry_text(&m, &spec.parameters));
+        }
+        let name = spec.name;
         let detail = self.masker.mask(&tool.detail(&input));
         let request = Request {
             class: tool.class(),
@@ -506,6 +605,7 @@ impl<'a> Session<'a> {
                 error: true,
                 ms: 0,
                 denial: Some(reason),
+                bad: false,
             };
         }
         let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
@@ -521,6 +621,7 @@ impl<'a> Session<'a> {
             error: result.is_error,
             ms: started.elapsed().as_millis() as u64,
             denial: None,
+            bad: false,
         }
     }
 }

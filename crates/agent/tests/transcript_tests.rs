@@ -27,6 +27,7 @@ fn meta() -> Meta {
         profile: "full".into(),
         parent: Some("p".into()),
         agent: "2.3.0".into(),
+        instructions: Vec::new(),
     }
 }
 

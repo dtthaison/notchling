@@ -1,12 +1,15 @@
-use crate::catalog::{probe, ToolsMode, DEFAULT_CONTEXT};
+use crate::catalog::{probe, ModelInfo, ToolsMode, DEFAULT_CONTEXT};
 use crate::endpoint::Endpoint;
+use crate::instructions;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
-use crate::permission::{Mode, Permissions};
+use crate::permission::{Mode, Permissions, TerminalPrompter};
 use crate::provider::openai::OpenAi;
+use crate::repl::{self, Input, Lines, Out, Output};
 use crate::run::{now_ms, Config, Session, Stop, MAX_STEPS};
 use crate::secrets::{Env, Masker};
+use crate::store;
 use crate::tools::Registry;
-use crate::transcript::{date_of, Meta, Writer};
+use crate::transcript::{self, date_of, Meta, Writer};
 use notchling_engine::bridge::net::crypto::uuid_v4;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::io::Write;
@@ -24,7 +27,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode ask|plan] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode ask|plan] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -32,9 +35,10 @@ pub struct Deps {
     pub cancel: Arc<AtomicBool>,
     pub default_home: PathBuf,
     pub retry: Option<Vec<Duration>>,
+    pub terminal: Option<(Input, Output)>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Args {
     pub command: Command,
     pub folder: Option<PathBuf>,
@@ -53,13 +57,17 @@ pub struct Args {
     pub probe: bool,
     pub home: Option<PathBuf>,
     pub price: (Option<f64>, Option<f64>),
+    pub resume: Option<String>,
+    pub continue_last: bool,
+    pub no_instructions: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Prompt,
     Probe,
     Home,
+    Sessions,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -81,6 +89,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         probe: false,
         home: None,
         price: (None, None),
+        resume: None,
+        continue_last: false,
+        no_instructions: false,
     };
     let mut it = args.iter().peekable();
     match it.peek().map(|s| s.as_str()) {
@@ -90,6 +101,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         }
         Some("home") => {
             a.command = Command::Home;
+            it.next();
+        }
+        Some("sessions") => {
+            a.command = Command::Sessions;
             it.next();
         }
         _ => {}
@@ -141,6 +156,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
             "--probe" => a.probe = true,
+            "--resume" => a.resume = Some(value("--resume")?),
+            "--continue" | "-c" => a.continue_last = true,
+            "--no-instructions" => a.no_instructions = true,
             "--home" => a.home = Some(PathBuf::from(value("--home")?)),
             "--price-input" => a.price.0 = Some(price("--price-input", value("--price-input")?)?),
             "--price-output" => {
@@ -148,7 +166,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             other if other.starts_with('-') => return Err(format!("unknown argument: {other}")),
             folder => {
-                if a.folder.is_some() || a.command != Command::Prompt {
+                if a.folder.is_some() || !matches!(a.command, Command::Prompt | Command::Sessions) {
                     return Err(format!("unexpected argument: {folder}"));
                 }
                 a.folder = Some(PathBuf::from(folder));
@@ -160,6 +178,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     }
     if a.command == Command::Prompt && a.max_turns == 0 {
         return Err("--max-turns needs at least 1".into());
+    }
+    if a.resume.is_some() && a.continue_last {
+        return Err("Use --resume or --continue, not both.".into());
     }
     Ok(a)
 }
@@ -185,6 +206,7 @@ pub fn run(args: &[String], deps: &mut Deps, out: &mut dyn Write, err: &mut dyn 
             OK
         }
         Command::Probe => run_probe(&parsed, deps, out, err),
+        Command::Sessions => run_sessions(&parsed, &home, out),
         Command::Prompt => run_prompt(&parsed, &home, deps, out, err),
     }
 }
@@ -236,6 +258,79 @@ fn run_probe(a: &Args, deps: &mut Deps, out: &mut dyn Write, err: &mut dyn Write
     }
 }
 
+fn run_sessions(a: &Args, home: &std::path::Path, out: &mut dyn Write) -> i32 {
+    let folder = match &a.folder {
+        Some(f) => f.clone(),
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    let found = store::list(home, Some(&folder));
+    if a.format == Format::Json {
+        let list: Vec<_> = found.iter().map(|i| i.to_json()).collect();
+        let _ = writeln!(out, "{}", serde_json::Value::Array(list));
+        return OK;
+    }
+    if found.is_empty() {
+        let _ = writeln!(out, "No sessions in {}.", folder.display());
+    }
+    for i in &found {
+        let _ = writeln!(
+            out,
+            "{}  {}  {}  {}",
+            i.id,
+            date_of(i.started),
+            i.meta.model,
+            store::shorten(&i.first_prompt, 60)
+        );
+    }
+    OK
+}
+
+fn resolve_resume(
+    a: &mut Args,
+    home: &std::path::Path,
+) -> Result<Option<(store::Info, Vec<transcript::Record>)>, String> {
+    let info = if let Some(id) = &a.resume {
+        store::find(home, id)?
+    } else if a.continue_last {
+        let folder = match &a.folder {
+            Some(f) => f.clone(),
+            None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        };
+        store::latest(home, &folder)?
+    } else {
+        return Ok(None);
+    };
+    let records = transcript::read(&info.path)
+        .map_err(|e| format!("The session {} can't be read: {e}", info.id))?;
+    if a.model.is_none() {
+        a.model = Some(info.meta.model.clone());
+    }
+    if a.folder.is_none() {
+        a.folder = Some(PathBuf::from(&info.meta.cwd));
+    }
+    let named = &info.meta.endpoint;
+    if a.endpoint.is_none()
+        && a.base_url.is_none()
+        && !named.is_empty()
+        && !named.contains([':', '/'])
+        && named != "local"
+    {
+        a.endpoint = Some(named.clone());
+    }
+    Ok(Some((info, records)))
+}
+
+fn window_of(
+    provider: &dyn crate::provider::Provider,
+    model: &str,
+    cancel: &Arc<AtomicBool>,
+) -> u64 {
+    match provider.models(cancel) {
+        Ok(list) => ModelInfo::new(model, &list, ToolsMode::Auto).context,
+        Err(_) => DEFAULT_CONTEXT,
+    }
+}
+
 fn run_prompt(
     a: &Args,
     home: &std::path::Path,
@@ -243,11 +338,17 @@ fn run_prompt(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
-    let (Some(prompt), Some(model)) = (a.prompt.clone(), a.model.clone()) else {
-        let _ = writeln!(
-            err,
-            "The terminal session isn't built yet: give -p <prompt> and --model.\n{USAGE}"
-        );
+    let mut a = a.clone();
+    let resumed = match resolve_resume(&mut a, home) {
+        Ok(r) => r,
+        Err(m) => {
+            let _ = writeln!(err, "{m}");
+            return BAD_REQUEST;
+        }
+    };
+    let a = &a;
+    let Some(model) = a.model.clone() else {
+        let _ = writeln!(err, "--model is required.\n{USAGE}");
         return BAD_REQUEST;
     };
     let cwd = match &a.folder {
@@ -256,6 +357,13 @@ fn run_prompt(
     };
     if !cwd.is_dir() {
         let _ = writeln!(err, "{} is not a folder.", cwd.display());
+        return BAD_REQUEST;
+    }
+    if a.prompt.is_none() && deps.terminal.is_none() {
+        let _ = writeln!(
+            err,
+            "The terminal session needs a terminal: give -p <prompt> to run once.\n{USAGE}"
+        );
         return BAD_REQUEST;
     }
     let provider = match open(a, deps) {
@@ -269,10 +377,14 @@ fn run_prompt(
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
     let mut tools = a.tools;
+    let mut window = DEFAULT_CONTEXT;
     let mut printer = Printer::new(a.format, out, err);
     if a.probe {
         match probe(&provider, &model, &deps.cancel) {
             Ok(report) => {
+                if let Some(context) = report.context {
+                    window = context;
+                }
                 if report.tools_mode() == ToolsMode::Off && tools == ToolsMode::Auto {
                     tools = ToolsMode::Off;
                     printer.event(&crate::run::Event::Note {
@@ -286,26 +398,48 @@ fn run_prompt(
                 return FAILED;
             }
         }
+    } else if a.prompt.is_none() {
+        window = window_of(&provider, &model, &deps.cancel);
     }
-    let id = uuid_v4()
-        .unwrap_or_else(|_| format!("s{}", now_ms()))
-        .to_lowercase();
-    let started = now_ms();
-    let meta = Meta {
-        id: id.clone(),
-        cwd: cwd.display().to_string(),
-        endpoint: endpoint_name,
-        api: "openai".into(),
-        model: model.clone(),
-        mode: a.mode.name().into(),
-        network: false,
-        sandbox: "none".into(),
-        tool_calls: tools.name().into(),
-        profile: "full".into(),
-        parent: None,
-        agent: env!("CARGO_PKG_VERSION").into(),
+    let found = if a.no_instructions {
+        instructions::Instructions::default()
+    } else {
+        instructions::load(&cwd, home)
     };
-    let writer = match Writer::create(home, meta, started, masker.clone()) {
+    let started = now_ms();
+    let (id, writer) = match &resumed {
+        Some((info, _)) => (
+            info.id.clone(),
+            Writer::append_to(&info.path, masker.clone()),
+        ),
+        None => {
+            let id = uuid_v4()
+                .unwrap_or_else(|_| format!("s{}", now_ms()))
+                .to_lowercase();
+            let meta = Meta {
+                id: id.clone(),
+                cwd: cwd.display().to_string(),
+                endpoint: endpoint_name,
+                api: "openai".into(),
+                model: model.clone(),
+                mode: a.mode.name().into(),
+                network: false,
+                sandbox: "none".into(),
+                tool_calls: tools.name().into(),
+                profile: "full".into(),
+                parent: None,
+                agent: env!("CARGO_PKG_VERSION").into(),
+                instructions: found
+                    .files
+                    .iter()
+                    .map(|p| p.display().to_string())
+                    .collect(),
+            };
+            let writer = Writer::create(home, meta, started, masker.clone());
+            (id, writer)
+        }
+    };
+    let writer = match writer {
         Ok(w) => Some(w),
         Err(e) => {
             printer.error(&format!(
@@ -315,19 +449,48 @@ fn run_prompt(
         }
     };
     let registry = Registry::standard();
+    let interactive = a.prompt.is_none();
     let config = Config {
         model: model.clone(),
-        system: SYSTEM_PROMPT.into(),
+        system: instructions::system_prompt(SYSTEM_PROMPT, &found),
         max_steps: a.max_turns,
         max_budget_tokens: a.budget,
         tools,
-        window: DEFAULT_CONTEXT,
-        source: "oneshot".into(),
+        window,
+        source: if interactive { "terminal" } else { "oneshot" }.into(),
         context: format!("Folder: {}\nDate: {}", cwd.display(), date_of(started)),
     };
-    let mut session = Session::new(&provider, &registry, config, cwd, writer, masker.clone())
-        .with_permissions(Permissions::headless(a.mode))
-        .with_id(&id);
+    let mut session = Session::new(
+        &provider,
+        &registry,
+        config,
+        cwd.clone(),
+        writer,
+        masker.clone(),
+    )
+    .with_id(&id);
+    if let Some((_, records)) = &resumed {
+        session.resume(records);
+    }
+    let Some(prompt) = a.prompt.clone() else {
+        let Some((input, output)) = deps.terminal.take() else {
+            return BAD_REQUEST;
+        };
+        let mut lines = Lines::spawn(input, deps.cancel.clone());
+        let screen = Out::new(output);
+        let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()));
+        let mut session =
+            session.with_permissions(Permissions::new(a.mode, Some(Arc::new(prompter))));
+        let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
+        if session.transcript_failed() {
+            printer.error("The transcript couldn't be written to the end.");
+        }
+        printer.error(&format!(
+            "Session {id}. Resume it with: notchling agent --resume {id}"
+        ));
+        return code;
+    };
+    let mut session = session.with_permissions(Permissions::headless(a.mode));
     printer.init(&id, &model);
     let timed_out = Arc::new(AtomicBool::new(false));
     let finished = Arc::new(AtomicBool::new(false));

@@ -12,7 +12,7 @@ Every line has `v` (1), `t` (the kind) and `ts` (milliseconds since 1970). A rea
 
 | `t` | Fields |
 | --- | --- |
-| `meta` | `id`, `cwd`, `endpoint`, `api`, `model`, `mode`, `network`, `sandbox`, `toolCalls`, `profile`, `parent?`, `agent` (version). The first line. |
+| `meta` | `id`, `cwd`, `endpoint`, `api`, `model`, `mode`, `network`, `sandbox`, `toolCalls`, `profile`, `parent?`, `agent` (version), `instructions?` (the files read into the system prompt). The first line. |
 | `queued` | `id`, `text`, `delivery` (`steer`, `queue`), `source`, `outbox?`. A message that arrived while a turn ran. |
 | `user` | `id`, `text`, `source` (`terminal`, `notchling`, `phone`, `acp`, `oneshot`), `outbox?`. A message entering the context. |
 | `dropped` | `id`, `reason` (`taken_back`, `stopped`) |

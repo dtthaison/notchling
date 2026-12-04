@@ -196,6 +196,12 @@
         },
         "agent": {
           "type": "string"
+        },
+        "instructions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
