@@ -202,10 +202,14 @@ fn the_pickers_are_made_of_messages() {
         "Antigravity is still opening this session."
     );
     assert_eq!(
+        t::chat::agy_in_app(),
+        "This conversation is in the Antigravity app: change its model and effort there."
+    );
+    assert_eq!(
         t::chat::agy_option_tip("Model"),
         "Model for this session's next turns."
     );
-    let off = pickers::antigravity(&[], false, false);
+    let off = pickers::antigravity(&[], false, false, false);
     assert_eq!(off[0].tip, t::chat::agy_not_started());
     assert_eq!(off[0].label, t::chat::model_placeholder());
 }

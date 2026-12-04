@@ -473,3 +473,16 @@ fn a_history_that_is_off_records_nothing_even_when_asked_directly() {
         Some("kept")
     );
 }
+
+#[test]
+fn a_commit_aimed_at_the_old_composition_range_after_a_clear_is_dropped() {
+    let mut e = edit("xin chào ");
+    e.replace_and_mark(None, "v", Some(1..1));
+    e.replace_and_mark(None, "việt", Some(4..4));
+    let old = e.marked_utf16().unwrap();
+    e.set_text("");
+    e.replace_text(Some(old), "việt");
+    assert_eq!(e.text(), "", "the late commit is dropped");
+    e.replace_text(Some(0..0), "việt");
+    assert_eq!(e.text(), "việt");
+}

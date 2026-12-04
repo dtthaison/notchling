@@ -25,8 +25,8 @@ use crate::chat::prompt_flow::{
     CONFIRM_MS,
 };
 use crate::chat::prompts::{
-    is_dialog, permission_request, preview_prompt, prompt_for, question_key, screen_question,
-    screen_read_key, Preview, Prompt, NEEDS_PREFIX,
+    answered_content_key, is_dialog, permission_content_key, permission_request, preview_prompt,
+    prompt_for, question_key, screen_question, screen_read_key, Preview, Prompt, NEEDS_PREFIX,
 };
 use crate::chat::remote_control::Action;
 use crate::mac::gate;
@@ -36,6 +36,7 @@ use crate::notch::requests::HookRequest;
 use crate::phone::bridge::now_ms;
 
 const SCREEN_RETRY_MS: i64 = 3_000;
+const ANSWER_HIDES_MS: u64 = 10_000;
 
 #[cfg(test)]
 #[path = "prompt_layout_tests.rs"]
@@ -248,6 +249,11 @@ impl ChatView {
         self.prompt.sending = Some(sending);
         self.prompt.error = None;
         let row = self.selected.clone();
+        let content = match &self.prompt.shown {
+            Some(Prompt::Question(q)) => Some(answered_content_key(q)),
+            Some(Prompt::Permission(r)) => row.as_deref().map(|row| permission_content_key(row, r)),
+            _ => None,
+        };
         self.follow_sent_now(cx);
         let actions = self.acts(cx).actions;
         cx.spawn(async move |this, cx| {
@@ -257,9 +263,26 @@ impl ChatView {
                 .await;
             this.update(cx, |view, cx| {
                 view.prompt.sending = None;
+                let settled = |view: &mut ChatView, cx: &mut Context<ChatView>| {
+                    if let Some(content) = content.clone() {
+                        view.source.mark_answered(&content);
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(ANSWER_HIDES_MS))
+                                .await;
+                            this.update(cx, |view, cx| {
+                                view.source.unmark_answered(&content);
+                                cx.notify();
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    }
+                };
                 match result {
                     Ok(_) => {
                         view.source.mark_answered(&key);
+                        settled(view, cx);
                         view.reread_dialog_after(&key);
                         if let (Some(told), Some(row)) = (&told, &row) {
                             view.keep_note(row, told.went_through.clone(), cx);
@@ -272,6 +295,7 @@ impl ChatView {
                     Err(message) => match (&told, &row) {
                         (Some(told), Some(row)) if is_gone(&message) => {
                             view.source.mark_answered(&key);
+                            settled(view, cx);
                             view.reread_dialog_after(&key);
                             view.keep_note(row, told.already_answered.clone(), cx);
                             view.reload_now(cx);
