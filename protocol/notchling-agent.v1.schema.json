@@ -460,6 +460,9 @@
         "t": {
           "const": "tool_result"
         },
+        "id": {
+          "type": "string"
+        },
         "call": {
           "type": "string"
         },
@@ -481,6 +484,19 @@
         },
         "spill": {
           "type": "string"
+        },
+        "read": {
+          "type": "object",
+          "required": ["path", "hash"],
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
         }
       }
     },
@@ -588,10 +604,11 @@
         "v",
         "ts",
         "t",
-        "summary",
-        "upto",
-        "before",
-        "after"
+        "summary"
+      ],
+      "anyOf": [
+        {"required": ["upTo"]},
+        {"required": ["upto"]}
       ],
       "properties": {
         "v": {
@@ -605,6 +622,9 @@
           "const": "compaction"
         },
         "summary": {
+          "type": "string"
+        },
+        "upTo": {
           "type": "string"
         },
         "upto": {

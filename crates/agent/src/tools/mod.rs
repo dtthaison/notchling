@@ -31,6 +31,7 @@ use crate::permission::{Mode, Prompter};
 use crate::provider::ToolSpec;
 use crate::sandbox_paths::FilePolicy;
 use crate::sandbox_permissions::FileAccess;
+use crate::transcript::ReadReceipt;
 use ledger::Ledger;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -138,6 +139,7 @@ impl ToolContext {
 pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
+    pub(crate) read: Option<ReadReceipt>,
 }
 
 impl ToolOutput {
@@ -145,6 +147,7 @@ impl ToolOutput {
         ToolOutput {
             content: content.to_string(),
             is_error: false,
+            read: None,
         }
     }
 
@@ -152,6 +155,7 @@ impl ToolOutput {
         ToolOutput {
             content: content.to_string(),
             is_error: true,
+            read: None,
         }
     }
 }

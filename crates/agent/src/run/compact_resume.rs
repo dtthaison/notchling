@@ -1,0 +1,250 @@
+use super::compact::{estimate, summary_message};
+use super::{joined, Session, INTERRUPTED};
+use crate::provider::{Message, Role, ToolCall};
+use crate::tools::paths::confine;
+use crate::tools::read::FILE_MAX;
+use crate::transcript::{text_blocks, Block, Line, ReadReceipt, Record};
+use notchling_engine::bridge::net::crypto::{hex, sha256};
+use serde_json::Value;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+fn message_ids(records: &[Record]) -> impl Iterator<Item = Option<Cow<'_, str>>> {
+    let mut results = 0;
+    records.iter().map(move |record| match &record.line {
+        Line::User { id, .. } => Some(Cow::Borrowed(id.as_str())),
+        Line::Assistant { id, turn, .. } => {
+            let step = id.strip_prefix('a').and_then(|s| s.parse::<u32>().ok());
+            Some(match step {
+                Some(step) => Cow::Owned(format!("a{turn}-{step}")),
+                None => Cow::Borrowed(id.as_str()),
+            })
+        }
+        Line::ToolResult { id, .. } => {
+            results += 1;
+            Some(match id {
+                Some(id) => Cow::Borrowed(id.as_str()),
+                None => Cow::Owned(format!("r{results}")),
+            })
+        }
+        _ => None,
+    })
+}
+
+fn checkpoint<'a>(
+    records: &'a [Record],
+    message_ids: &[Option<Cow<'a, str>>],
+) -> Option<(usize, usize, &'a str)> {
+    let mut ids = HashMap::new();
+    let mut latest = None;
+    for (index, (record, id)) in records.iter().zip(message_ids).enumerate() {
+        if let Some(id) = id {
+            ids.insert(id.as_ref(), index);
+        }
+        match &record.line {
+            Line::Assistant { id, .. } => {
+                ids.insert(id.as_str(), index);
+            }
+            Line::Compaction {
+                summary,
+                up_to,
+                upto,
+                ..
+            } => {
+                if let Some(anchor) = up_to
+                    .as_ref()
+                    .or(upto.as_ref())
+                    .and_then(|id| ids.get(id.as_str()))
+                {
+                    latest = Some((anchor + 1, index + 1, summary.as_str()));
+                }
+            }
+            _ => {}
+        }
+    }
+    latest
+}
+
+fn last_measurement(records: &[Record], start: usize, model: &str) -> Option<(usize, u64)> {
+    let records = &records[start..];
+    let (usage, input) =
+        records
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, record)| match &record.line {
+                Line::Usage {
+                    input,
+                    model: served,
+                    ..
+                } if served == model && *input > 0 => Some((index, *input)),
+                _ => None,
+            })?;
+    let assistant = records[..usage]
+        .iter()
+        .rposition(|record| matches!(record.line, Line::Assistant { .. }))?;
+    Some((start + assistant, input))
+}
+
+fn matching_read(
+    cwd: &Path,
+    roots: &[PathBuf],
+    receipt: &ReadReceipt,
+) -> Option<(PathBuf, [u8; 32])> {
+    let path = confine(cwd, roots, &receipt.path).ok()?;
+    if path != Path::new(&receipt.path) {
+        return None;
+    }
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > FILE_MAX {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)
+        .ok()?
+        .take(FILE_MAX + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > FILE_MAX {
+        return None;
+    }
+    let hash = sha256(&bytes);
+    (hex(&hash) == receipt.hash).then_some((path, hash))
+}
+
+impl Session<'_> {
+    pub fn resume(&mut self, records: &[Record]) {
+        let message_ids: Vec<_> = message_ids(records).collect();
+        let (start, measured_from) = match checkpoint(records, &message_ids) {
+            Some((start, after_compaction, summary)) => {
+                self.history.push(summary_message(summary), None, 0);
+                (start, after_compaction)
+            }
+            None => (0, 0),
+        };
+        let mut read_receipts = HashMap::new();
+        let mut pending = Vec::new();
+        let mut replay_turn = 0u32;
+        let measurement = last_measurement(records, measured_from, &self.config.model);
+        self.spills = records
+            .iter()
+            .filter(|record| matches!(record.line, Line::ToolResult { .. }))
+            .count() as u32;
+        for (index, (record, id)) in records.iter().zip(message_ids).enumerate() {
+            match &record.line {
+                Line::TurnStart { turn, .. } => {
+                    replay_turn = *turn;
+                    self.turn = self.turn.max(*turn);
+                }
+                Line::User { id, .. } => {
+                    if let Some(turn) = id.strip_prefix('u').and_then(|n| n.parse().ok()) {
+                        self.turn = self.turn.max(turn);
+                    }
+                }
+                Line::Assistant { turn, blocks, .. } => {
+                    self.turn = self.turn.max(*turn);
+                    replay_turn = *turn;
+                    self.used_ids
+                        .extend(blocks.iter().filter_map(|block| match block {
+                            Block::ToolUse { id, .. } => Some(id.clone()),
+                            _ => None,
+                        }));
+                }
+                _ => {}
+            }
+            if index < start {
+                continue;
+            }
+            let id = id.map(Cow::into_owned);
+            match &record.line {
+                Line::User { text, .. } => {
+                    self.close_calls(&mut pending, replay_turn);
+                    self.history.push(
+                        Message::new(Role::User, text),
+                        id,
+                        replay_turn.saturating_add(1),
+                    );
+                }
+                Line::Assistant { blocks, turn, .. } => {
+                    self.close_calls(&mut pending, *turn);
+                    if let Some((_, input)) =
+                        measurement.filter(|(assistant, _)| *assistant == index)
+                    {
+                        self.history.observe(estimate(&self.request()), input);
+                    }
+                    let mut message = Message::new(Role::Assistant, &joined(blocks));
+                    for block in blocks {
+                        if let Block::ToolUse { id, name, input } = block {
+                            pending.push((id.clone(), name.eq_ignore_ascii_case("Read")));
+                            message.tool_calls.push(ToolCall {
+                                id: id.clone(),
+                                name: name.clone(),
+                                raw_arguments: match input {
+                                    Value::String(raw) => raw.clone(),
+                                    other => other.to_string(),
+                                },
+                            });
+                        }
+                    }
+                    self.history.push(message, id, *turn);
+                }
+                Line::ToolResult {
+                    call,
+                    content,
+                    error,
+                    cut,
+                    spill,
+                    read,
+                    ..
+                } => {
+                    if let Some(position) = pending.iter().position(|(id, _)| id == call) {
+                        let (_, was_read) = pending.remove(position);
+                        self.history.push_tool(
+                            Message::tool_result(call, &joined(content)),
+                            id,
+                            replay_turn,
+                            spill.clone(),
+                            cut.unwrap_or(false),
+                        );
+                        if let Some(receipt) = read.as_ref().filter(|_| was_read && !error) {
+                            read_receipts.insert(&receipt.path, receipt);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.close_calls(&mut pending, replay_turn);
+        let roots = [self.cwd.clone(), self.spill_dir()];
+        for receipt in read_receipts.into_values() {
+            if let Some((path, hash)) = matching_read(&self.cwd, &roots, receipt) {
+                self.files.record_hash(&path, hash);
+            }
+        }
+    }
+
+    fn close_calls(&mut self, pending: &mut Vec<(String, bool)>, turn: u32) {
+        for (call, _) in pending.drain(..) {
+            self.spills += 1;
+            let id = format!("r{}", self.spills);
+            self.history.push(
+                Message::tool_result(&call, INTERRUPTED),
+                Some(id.clone()),
+                turn,
+            );
+            self.log(Line::ToolResult {
+                call,
+                id: Some(id),
+                content: text_blocks(INTERRUPTED),
+                error: true,
+                ms: 0,
+                cut: None,
+                spill: None,
+                read: None,
+            });
+        }
+    }
+}

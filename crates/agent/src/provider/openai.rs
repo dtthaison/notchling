@@ -3,8 +3,8 @@ use super::CUT;
 
 const ASSEMBLY_MAX: usize = 8 * 1024 * 1024;
 use super::{
-    ChatRequest, Completion, Delta, Message, ModelEntry, Provider, ProviderError, Role, ToolCall,
-    Usage,
+    ChatRequest, Completion, Delta, Message, ModelEntry, OllamaContext, Provider, ProviderError,
+    Role, ToolCall, Usage,
 };
 use crate::endpoint::Endpoint;
 use crate::secrets::Masker;
@@ -195,7 +195,7 @@ pub fn build_body(request: &ChatRequest) -> Value {
     body
 }
 
-fn message_json(m: &Message) -> Value {
+pub(crate) fn message_json(m: &Message) -> Value {
     match m.role {
         Role::Tool => json!({
             "role": "tool",
@@ -419,6 +419,10 @@ fn read_usage(usage: &Value) -> Usage {
 }
 
 impl Provider for OpenAi {
+    fn ollama_context(&self, cancel: &Arc<AtomicBool>) -> Option<OllamaContext> {
+        super::ollama::context(&self.endpoint, self.http.as_ref(), cancel)
+    }
+
     fn complete(
         &self,
         request: &ChatRequest,

@@ -74,6 +74,7 @@ impl Session<'_> {
                     ms: 0,
                     denial: Some(reason),
                     bad: false,
+                    read: None,
                 };
             }
         };
@@ -85,6 +86,7 @@ impl Session<'_> {
             ms: started.elapsed().as_millis() as u64,
             denial,
             bad: false,
+            read: result.read,
         }
     }
 }

@@ -1,5 +1,7 @@
 use super::{number_of, text_of, Class, Tool, ToolContext, ToolOutput};
 use crate::provider::ToolSpec;
+use crate::transcript::ReadReceipt;
+use notchling_engine::bridge::net::crypto::hex;
 use serde_json::{json, Value};
 
 pub const PAGE_LINES: usize = 2000;
@@ -90,12 +92,19 @@ impl Tool for Read {
         if bytes.iter().take(8000).any(|b| *b == 0) {
             return ToolOutput::error(&format!("{} is a binary file.", path.display()));
         }
-        ctx.files.record(&path, &bytes);
+        let hash = ctx.files.record(&path, &bytes);
+        let read = |content| ToolOutput {
+            read: path.to_str().map(|path| ReadReceipt {
+                path: path.into(),
+                hash: hex(&hash),
+            }),
+            ..ToolOutput::ok(content)
+        };
         let text = String::from_utf8_lossy(&bytes);
         let lines: Vec<&str> = text.lines().collect();
         let total = lines.len();
         if total == 0 {
-            return ToolOutput::ok("[the file is empty]");
+            return read("[the file is empty]");
         }
         let first = number_of(input, "offset").unwrap_or(1).max(1) as usize;
         if first > total {
@@ -122,7 +131,7 @@ impl Tool for Read {
                 last + 1
             ));
         }
-        ToolOutput::ok(out.trim_end_matches('\n'))
+        read(out.trim_end_matches('\n'))
     }
 }
 
