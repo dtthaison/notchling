@@ -367,7 +367,7 @@ impl Host for LiveHost {
     fn tasks_in_flight(&mut self) -> Option<u32> {
         let acting = self.acting()?;
         self.agent(&acting)?;
-        status::tasks_in_flight(&job_state_path(&acting.roots, &self.job))
+        acting.job_tasks(&self.job)
     }
 
     fn chrome_flag(&mut self) -> Option<bool> {

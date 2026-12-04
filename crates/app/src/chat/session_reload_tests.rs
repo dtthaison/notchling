@@ -154,18 +154,18 @@ fn the_card_asks_first_with_reload_and_cancel() {
 }
 
 #[test]
-fn helpers_are_counted_in_the_waiting_line() {
+fn background_commands_are_counted_in_the_waiting_line() {
     let mut card = open_card();
     card.stage = Stage::Waiting(Wait::Tasks { count: 3 });
     assert_eq!(
         card.status().unwrap(),
-        "3 helpers running: reload when they finish?"
+        "3 background commands running: reload when they finish? The conversation is kept."
     );
     assert_eq!(card.acts(), [Act::CancelReload]);
     card.stage = Stage::Waiting(Wait::Tasks { count: 1 });
     assert_eq!(
         card.status().unwrap(),
-        "1 helper running: reload when it finishes?"
+        "1 background command running: reload when it finishes? The conversation is kept."
     );
     card.stage = Stage::Waiting(Wait::Turn);
     assert_eq!(card.status().unwrap(), "Waiting for the turn to end…");

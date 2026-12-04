@@ -356,9 +356,36 @@ fn background_tasks_are_counted_from_the_jobs_file() {
         r#"{"state":"done","respawnFlags":["--no-chrome"],"inFlight":{"tasks":3}}"#,
     )
     .unwrap();
+    session_process(&state, std::process::id());
     let hosts = LiveHosts::new(&ops);
     let mut host = hosts.host(&job_a(&ops));
     assert_eq!(host.tasks_in_flight(), Some(3));
+}
+
+fn session_process(state: &std::path::Path, pid: u32) {
+    let sessions = state.parent().unwrap().parent().unwrap().parent().unwrap();
+    let sessions = sessions.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        sessions.join(format!("{pid}.json")),
+        json!({"pid": pid, "jobId": "abcd1234", "status": "idle"}).to_string(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn background_tasks_of_a_session_that_is_no_longer_running_do_not_count() {
+    let launcher = Arc::new(FakeLauncher::new());
+    let (_d, ops, state) = live("orphans", launcher, r#"["--no-chrome"]"#);
+    std::fs::write(
+        &state,
+        r#"{"state":"done","respawnFlags":["--no-chrome"],"inFlight":{"tasks":1}}"#,
+    )
+    .unwrap();
+    session_process(&state, 4_000_000_000);
+    let hosts = LiveHosts::new(&ops);
+    let mut host = hosts.host(&job_a(&ops));
+    assert_eq!(host.tasks_in_flight(), Some(0));
 }
 
 fn phase_of(s: &Setup) -> Value {

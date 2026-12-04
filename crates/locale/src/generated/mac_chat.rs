@@ -4691,7 +4691,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Try Again"),
             Body::Plain("Waiting for the open question to be answered…"),
             Body::Plain("The session reloads on its own once it can. Cancel to leave it as it is."),
-            Body::Plural(0, &[(Cat::One, &[Part::Lit("1 helper running: reload when it finishes?")]), (Cat::Other, &[Part::Int(0), Part::Lit(" helpers running: reload when they finish?")])]),
+            Body::Plural(0, &[(Cat::One, &[Part::Lit("1 background command running: reload when it finishes? The conversation is kept.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" background commands running: reload when they finish? The conversation is kept.")])]),
             Body::Plain("Waiting for the turn to end…"),
             Body::Plain("Reloading… the conversation is kept"),
             Body::Plain("Remove"),

@@ -966,8 +966,8 @@ chat-reload-copy = Copy Command
 chat-reload-wait-turn = Waiting for the turn to end…
 chat-reload-wait-dialog = Waiting for the open question to be answered…
 chat-reload-wait-tasks = { $count ->
-    [one] 1 helper running: reload when it finishes?
-   *[other] { $count } helpers running: reload when they finish?
+    [one] 1 background command running: reload when it finishes? The conversation is kept.
+   *[other] { $count } background commands running: reload when they finish? The conversation is kept.
 }
 chat-reload-wait-note = The session reloads on its own once it can. Cancel to leave it as it is.
 chat-reload-row = Reloading…
