@@ -25,8 +25,8 @@ use crate::chat::prompt_flow::{
     CONFIRM_MS,
 };
 use crate::chat::prompts::{
-    answered_content_key, is_dialog, permission_request, preview_prompt, prompt_for, question_key,
-    screen_question, screen_read_key, Preview, Prompt, NEEDS_PREFIX,
+    answered_content_key, is_dialog, permission_content_key, permission_request, preview_prompt,
+    prompt_for, question_key, screen_question, screen_read_key, Preview, Prompt, NEEDS_PREFIX,
 };
 use crate::chat::remote_control::Action;
 use crate::mac::gate;
@@ -251,6 +251,7 @@ impl ChatView {
         let row = self.selected.clone();
         let content = match &self.prompt.shown {
             Some(Prompt::Question(q)) => Some(answered_content_key(q)),
+            Some(Prompt::Permission(r)) => row.as_deref().map(|row| permission_content_key(row, r)),
             _ => None,
         };
         self.follow_sent_now(cx);

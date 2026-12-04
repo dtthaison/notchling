@@ -74,6 +74,10 @@ pub fn permission_from_needs(agent: &Agent) -> Option<HookRequest> {
     })
 }
 
+pub fn permission_content_key(row: &str, r: &HookRequest) -> String {
+    format!("pa:{row}\u{1f}{}\u{1f}{}", r.tool_name, r.summary)
+}
+
 pub fn answered_content_key(q: &PendingQuestion) -> String {
     let mut key = String::from("qa:");
     for item in &q.items {
@@ -190,7 +194,9 @@ pub fn prompt_for(
         return Some(Prompt::Question(q));
     }
     permission_from_needs(agent)
-        .filter(|r| !answered.contains(&r.id))
+        .filter(|r| {
+            !answered.contains(&r.id) && !answered.contains(&permission_content_key(&agent.id, r))
+        })
         .map(|r| Prompt::Permission(Box::new(r)))
 }
 
@@ -540,6 +546,25 @@ mod tests {
         assert_eq!(pick(&agent, Some(&prompts), Some(&stale), &answered), None);
         let other = q("toolu_2", "Which cache?");
         assert!(pick(&agent, Some(&[]), Some(&other), &answered).is_some());
+    }
+
+    #[test]
+    fn an_answered_hook_permission_stays_hidden_while_the_jobs_state_still_asks() {
+        let agent = job("job1", "sess-1", Some("approve Bash: ls -la && pwd"));
+        let prompts = vec![permission_prompt("p1", "sess-1", 1)];
+        let Some(Prompt::Permission(hook)) = pick(&agent, Some(&prompts), None, &HashSet::new())
+        else {
+            panic!("the hook's permission")
+        };
+        let answered: HashSet<String> = [
+            hook.id.clone(),
+            permission_content_key(&agent.id, &permission_from_needs(&agent).unwrap()),
+        ]
+        .into();
+        assert_eq!(pick(&agent, Some(&prompts), None, &answered), None);
+        assert_eq!(pick(&agent, Some(&[]), None, &answered), None);
+        let next = job("job1", "sess-1", Some("approve Bash: cargo test"));
+        assert!(pick(&next, Some(&[]), None, &answered).is_some());
     }
 
     #[test]
