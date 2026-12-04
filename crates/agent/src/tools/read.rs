@@ -54,7 +54,7 @@ impl Tool for Read {
             Err(e) => return ToolOutput::error(&e),
         };
         if path.is_dir() {
-            return listing(&path);
+            return listing(&path, ctx);
         }
         let extension = path
             .extension()
@@ -126,12 +126,13 @@ impl Tool for Read {
     }
 }
 
-fn listing(path: &std::path::Path) -> ToolOutput {
+fn listing(path: &std::path::Path, ctx: &ToolContext) -> ToolOutput {
     let Ok(entries) = std::fs::read_dir(path) else {
         return ToolOutput::error(&format!("Couldn't list {}.", path.display()));
     };
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
+        .filter(|e| ctx.searchable(&e.path()))
         .map(|e| {
             let mut name = e.file_name().to_string_lossy().to_string();
             if e.path().is_dir() {

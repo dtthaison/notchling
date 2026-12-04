@@ -1,0 +1,1 @@
+The macOS sandbox policy draws on the workspace-write and Unix socket policy design in [OpenAI Codex](https://github.com/openai/codex/tree/main/codex-rs/sandboxing), licensed under [Apache 2.0](https://github.com/openai/codex/blob/main/LICENSE).

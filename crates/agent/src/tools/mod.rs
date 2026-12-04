@@ -26,8 +26,10 @@ mod search_tests;
 #[cfg(test)]
 mod spill_tests;
 
-use crate::permission::Prompter;
+use crate::permission::{Mode, Prompter};
 use crate::provider::ToolSpec;
+use crate::sandbox_paths::FilePolicy;
+use crate::sandbox_permissions::FileAccess;
 use ledger::Ledger;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -91,10 +93,16 @@ pub struct ToolContext {
     pub prompter: Option<Arc<dyn Prompter>>,
     pub roots: Vec<PathBuf>,
     pub session: String,
+    pub(crate) file_policy: Arc<FilePolicy>,
+    pub(crate) spill_root: Option<PathBuf>,
+    pub(crate) file_access: Option<FileAccess>,
+    pub(crate) mode: Mode,
+    pub(crate) shell_profile: Option<Arc<str>>,
 }
 
 impl ToolContext {
     pub fn new(cwd: PathBuf, cancel: Arc<AtomicBool>) -> ToolContext {
+        let cwd = cwd.canonicalize().unwrap_or(cwd);
         ToolContext {
             roots: vec![cwd.clone()],
             cwd,
@@ -103,10 +111,23 @@ impl ToolContext {
             todos: Arc::new(Mutex::new(Vec::new())),
             prompter: None,
             session: String::new(),
+            file_policy: Arc::default(),
+            spill_root: None,
+            file_access: None,
+            mode: Mode::Ask,
+            shell_profile: None,
         }
     }
 
     pub fn resolve(&self, path: &str) -> Result<PathBuf, String> {
+        let resolved = self.file_policy.matches(&self.cwd, path)?;
+        if let Some(access) = &self.file_access {
+            return if access.path == resolved {
+                Ok(resolved)
+            } else {
+                Err("The path changed after the permission check. Try again.".into())
+            };
+        }
         paths::confine(&self.cwd, &self.roots, path)
     }
 }

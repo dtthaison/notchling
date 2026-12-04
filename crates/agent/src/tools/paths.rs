@@ -44,6 +44,14 @@ fn real(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+pub(crate) fn resolve(cwd: &Path, path: &Path) -> Result<PathBuf, String> {
+    if path.as_os_str().is_empty() {
+        return Err("The path is empty.".into());
+    }
+    let joined = cwd.join(path);
+    real(&joined)
+}
+
 pub fn confine(cwd: &Path, roots: &[PathBuf], path: &str) -> Result<PathBuf, String> {
     if path.trim().is_empty() {
         return Err("The path is empty.".to_string());

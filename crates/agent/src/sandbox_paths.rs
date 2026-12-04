@@ -1,0 +1,252 @@
+use crate::permission::Mode;
+use crate::sandbox::{self, Policy};
+use crate::secrets::Env;
+use crate::tools::paths;
+use crate::tools::{bash::Bash, Class, Tool, ToolContext};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+const DENIED: &[&str] = &[
+    "Library/Keychains",
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".codex/auth.json",
+    ".claude/.credentials.json",
+    ".claude.json",
+    ".gemini/oauth_creds.json",
+    ".gemini/jetski-standalone-oauth-token",
+    ".gemini/antigravity-cli/oauth_creds.json",
+];
+const SHELL_RC: &[&str] = &[
+    ".profile",
+    ".bash_profile",
+    ".bash_login",
+    ".bashrc",
+    ".zshenv",
+    ".zprofile",
+    ".zshrc",
+    ".zlogin",
+    ".zlogout",
+    ".config/fish/config.fish",
+    ".config/fish/conf.d",
+];
+
+pub(crate) const DENIED_PATH: &str = "This path is on the agent's deny list.";
+
+#[derive(Default)]
+pub(crate) struct FilePolicy {
+    pub added: Vec<PathBuf>,
+    denied: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+pub(crate) struct Sandbox {
+    pub files: Arc<FilePolicy>,
+    pub profile: Option<Arc<str>>,
+}
+
+pub(crate) struct Settings<'a> {
+    pub added: &'a [PathBuf],
+    pub mode: Mode,
+    pub network: bool,
+    pub disabled: bool,
+}
+
+fn add_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    if let Ok(resolved) = paths::resolve(Path::new("."), &path) {
+        if path != resolved {
+            paths.push(resolved);
+        }
+    }
+    paths.push(path);
+}
+
+fn env_path(env: &dyn Env, name: &str) -> Option<PathBuf> {
+    env.get(name).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+fn protects(root: &Path, path: &Path) -> bool {
+    if cfg!(any(target_os = "macos", windows)) {
+        Path::new(&path.to_string_lossy().to_lowercase())
+            .starts_with(root.to_string_lossy().to_lowercase())
+    } else {
+        path.starts_with(root)
+    }
+}
+
+impl FilePolicy {
+    fn new(env: &dyn Env, data: Option<&Path>, added: Vec<PathBuf>) -> Self {
+        let mut denied = Vec::new();
+        if let Some(data) = data {
+            add_path(&mut denied, data.to_path_buf());
+        }
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        if let Some(home) = env_path(env, home_var) {
+            for path in DENIED {
+                add_path(&mut denied, home.join(path));
+            }
+        }
+        for (var, file) in [
+            ("CODEX_HOME", "auth.json"),
+            ("CLAUDE_CONFIG_DIR", ".credentials.json"),
+            ("CLAUDE_CONFIG_DIR", ".claude.json"),
+            ("GEMINI_CLI_HOME", ".gemini/oauth_creds.json"),
+            ("GEMINI_CLI_HOME", ".gemini/jetski-standalone-oauth-token"),
+        ] {
+            if let Some(root) = env_path(env, var) {
+                add_path(&mut denied, root.join(file));
+            }
+        }
+        if cfg!(target_os = "macos") {
+            denied.push("/Library/Keychains".into());
+        }
+        denied.sort();
+        denied.dedup();
+        Self { added, denied }
+    }
+
+    pub fn denied(&self, path: &Path) -> bool {
+        self.denied.iter().any(|root| protects(root, path))
+    }
+
+    pub fn matches(&self, cwd: &Path, path: &str) -> Result<PathBuf, String> {
+        let joined = cwd.join(path);
+        if self.denied(&joined) {
+            return Err(DENIED_PATH.into());
+        }
+        let resolved = paths::resolve(cwd, Path::new(path))?;
+        if self.denied(&resolved) {
+            return Err(DENIED_PATH.into());
+        }
+        Ok(resolved)
+    }
+}
+
+pub(crate) fn sensitive(path: &Path) -> bool {
+    path.iter()
+        .map(|part| part.to_string_lossy().to_ascii_lowercase())
+        .any(|name| name.starts_with(".env") || name.ends_with(".pem") || name.starts_with("id_"))
+}
+
+pub(crate) fn target(class: Class, name: &str) -> Option<(&'static str, &'static str)> {
+    match (class, name) {
+        (Class::Read, "Read") | (Class::Edit, "Write" | "Edit") => Some(("file_path", "")),
+        (Class::Read, "Glob" | "Grep") => Some(("path", ".")),
+        _ => None,
+    }
+}
+
+fn git_dir(pointer: &Path, prefix: &str) -> Option<PathBuf> {
+    use std::io::Read;
+    let meta = pointer.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 8192 {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(pointer)
+        .ok()?
+        .take(8193)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(
+        pointer
+            .parent()?
+            .join(text.trim().strip_prefix(prefix)?.trim()),
+    )
+}
+
+fn protect_project(protected: &mut Vec<PathBuf>, root: &Path) {
+    for path in SHELL_RC {
+        add_path(protected, root.join(path));
+    }
+    add_path(protected, root.join(".notchling"));
+    let git = root.join(".git");
+    let dir = git_dir(&git, "gitdir:").unwrap_or_else(|| git.clone());
+    let common = git_dir(&dir.join("commondir"), "").unwrap_or_else(|| dir.clone());
+    if dir != git {
+        add_path(protected, git);
+    }
+    for path in [
+        dir.join("config"),
+        dir.join("config.worktree"),
+        common.join("config"),
+        common.join("hooks"),
+    ] {
+        add_path(protected, path);
+    }
+}
+
+impl Sandbox {
+    pub fn new(
+        cwd: &Path,
+        agent_home: &Path,
+        env: &dyn Env,
+        location: Option<(&Path, &Path)>,
+        settings: Settings<'_>,
+    ) -> Result<Self, String> {
+        let added = settings
+            .added
+            .iter()
+            .map(|path| {
+                std::fs::canonicalize(path)
+                    .ok()
+                    .filter(|p| p.is_dir())
+                    .ok_or_else(|| format!("{} is not a folder.", path.display()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let files = FilePolicy::new(env, location.map(|(data, _)| data), added);
+        let mut ready = Self {
+            files: Arc::new(files),
+            profile: None,
+        };
+        if settings.disabled || !sandbox::available() {
+            return Ok(ready);
+        }
+        let mut protected = Vec::new();
+        let cwd = paths::resolve(Path::new("."), cwd)?;
+        for root in std::iter::once(&cwd).chain(&ready.files.added) {
+            protect_project(&mut protected, root);
+        }
+        if let Some(home) = env_path(env, "HOME") {
+            for path in SHELL_RC {
+                add_path(&mut protected, home.join(path));
+            }
+        }
+        let home = std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(agent_home);
+        add_path(&mut protected, home);
+        protected.sort();
+        protected.dedup();
+        let mut writable = ready.files.added.clone();
+        writable.push(paths::resolve(Path::new("."), Path::new("/tmp"))?);
+        if let Some(temp) = env_path(env, "TMPDIR") {
+            writable.push(paths::resolve(Path::new("."), &temp)?);
+        }
+        let profile = sandbox::profile(&Policy {
+            cwd: cwd.clone(),
+            writable,
+            protected,
+            denied: ready.files.denied.clone(),
+            socket: location.and_then(|(_, socket)| paths::resolve(Path::new("."), socket).ok()),
+            network: settings.network,
+            read_only: settings.mode == Mode::Plan,
+        })?;
+        let profile = Arc::<str>::from(profile);
+        let mut ctx = ToolContext::new(cwd, Arc::new(AtomicBool::new(false)));
+        ctx.shell_profile = Some(profile.clone());
+        let probe =
+            Bash::with_env(Vec::new()).run(&json!({"command": "exit 0", "timeout": 2000}), &ctx);
+        if !probe.is_error {
+            ready.profile = Some(profile);
+        }
+        Ok(ready)
+    }
+}
+
+#[cfg(test)]
+#[path = "sandbox_paths_tests.rs"]
+mod tests;

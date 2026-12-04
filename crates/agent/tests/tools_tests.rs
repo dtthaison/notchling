@@ -285,7 +285,7 @@ fn a_terminal_session_asks_and_the_edit_goes_through_once_read() {
 }
 
 #[test]
-fn paths_outside_the_folder_are_refused_by_every_file_tool() {
+fn outside_read_and_glob_calls_require_approval() {
     let f = fake();
     call(
         &f,
@@ -300,8 +300,8 @@ fn paths_outside_the_folder_are_refused_by_every_file_tool() {
         std::os::unix::fs::symlink("/etc/hosts", d.join("link")).unwrap();
         let _ = d;
     });
-    assert!(r.seen[1].contains("outside the folder"));
-    assert!(r.seen[3].contains("outside the folder"));
+    assert!(r.seen[1].contains("needs the user's approval"));
+    assert!(r.seen[3].contains("needs the user's approval"));
     let f = fake();
     call(
         &f,
@@ -315,7 +315,11 @@ fn paths_outside_the_folder_are_refused_by_every_file_tool() {
         std::os::unix::fs::symlink("/etc/hosts", d.join("link")).unwrap();
         let _ = d;
     });
-    assert!(r2.seen[1].contains("outside the folder"), "{:?}", r2.seen);
+    assert!(
+        r2.seen[1].contains("needs the user's approval"),
+        "{:?}",
+        r2.seen
+    );
 }
 
 #[test]
@@ -478,16 +482,14 @@ fn the_command_line_soft_denies_reports_it_and_fail_on_deny_exits_5() {
 }
 
 #[test]
-fn the_mode_flag_takes_ask_and_plan_and_says_not_yet_to_the_rest() {
+fn the_mode_flag_checks_full_safety_and_plan_stops_writes() {
     let f = fake();
-    for bad in ["edits", "full"] {
-        let (code, _, err, _) = cli_run(&f, &["--mode", bad]);
-        assert_eq!(code, cli::BAD_REQUEST);
-        assert!(err.contains("isn't built yet"), "{err}");
-    }
+    let (code, _, err, _) = cli_run(&f, &["--mode", "full", "--no-sandbox"]);
+    assert_eq!(code, cli::BAD_REQUEST);
+    assert!(err.contains("Full mode needs a working sandbox"), "{err}");
     let (code, _, err, _) = cli_run(&f, &["--mode", "wild"]);
     assert_eq!(code, cli::BAD_REQUEST);
-    assert!(err.contains("ask or plan"));
+    assert!(err.contains("plan, ask, edits or full"));
     let f = fake();
     call(
         &f,

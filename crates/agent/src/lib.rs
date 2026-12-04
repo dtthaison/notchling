@@ -17,3 +17,6 @@ pub mod transcript;
 mod display_tests;
 #[cfg(test)]
 mod permission_tests;
+mod sandbox;
+mod sandbox_paths;
+mod sandbox_permissions;

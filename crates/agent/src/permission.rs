@@ -1,15 +1,17 @@
 use crate::display::plain;
+use crate::sandbox_paths::DENIED_PATH;
+use crate::sandbox_permissions::{prompt_grant, Access, Gate};
 use crate::tools::{Class, ONCE};
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
 
-pub const NOT_YET: &str = "That mode isn't built yet: use ask or plan.";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Plan,
     Ask,
+    Edits,
+    Full,
 }
 
 impl Mode {
@@ -17,8 +19,9 @@ impl Mode {
         match text.trim().to_lowercase().as_str() {
             "ask" => Ok(Mode::Ask),
             "plan" => Ok(Mode::Plan),
-            "edits" | "full" => Err(NOT_YET.to_string()),
-            _ => Err("--mode takes ask or plan".to_string()),
+            "edits" => Ok(Mode::Edits),
+            "full" => Ok(Mode::Full),
+            _ => Err("--mode takes plan, ask, edits or full".to_string()),
         }
     }
 
@@ -26,6 +29,8 @@ impl Mode {
         match self {
             Mode::Plan => "plan",
             Mode::Ask => "ask",
+            Mode::Edits => "edits",
+            Mode::Full => "full",
         }
     }
 }
@@ -183,22 +188,46 @@ impl Permissions {
         req: &Request,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Verdict {
-        match req.class {
-            Class::Read | Class::Free => Verdict::Run,
-            Class::Edit | Class::Shell | Class::Question => self.gated(req, note),
+        self.decide_access(req, &Access::Standard, note)
+    }
+
+    pub(crate) fn decide_access(
+        &mut self,
+        req: &Request,
+        access: &Access,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+    ) -> Verdict {
+        let gate = access.gate(self.mode, req.class);
+        match gate {
+            Gate::Allow => {
+                if matches!(req.class, Class::Edit | Class::Shell) {
+                    note("allow", "mode", None);
+                }
+                Verdict::Run
+            }
+            Gate::DenyPath => {
+                note("deny", "mode", Some(DENIED_PATH));
+                Verdict::Refused(DENIED_PATH.into())
+            }
+            Gate::DenyPlan => {
+                let reason = format!(
+                    "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
+                    req.tool
+                );
+                note("deny", "mode", Some(&reason));
+                Verdict::Refused(reason)
+            }
+            Gate::Ask | Gate::AskOnce => self.gated(req, &prompt_grant(&req.grant, &gate), note),
         }
     }
 
-    fn gated(&mut self, req: &Request, note: &mut dyn FnMut(&str, &str, Option<&str>)) -> Verdict {
-        if self.mode == Mode::Plan && req.class != Class::Question {
-            let reason = format!(
-                "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
-                req.tool
-            );
-            note("deny", "mode", Some(&reason));
-            return Verdict::Refused(reason);
-        }
-        if self.granted.contains(&req.grant) {
+    fn gated(
+        &mut self,
+        req: &Request,
+        grant: &str,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+    ) -> Verdict {
+        if self.granted.contains(grant) {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
         }
@@ -214,9 +243,9 @@ impl Permissions {
             return Verdict::Run;
         }
         note("waiting", "terminal", None);
-        let shown = match req.grant.strip_prefix(ONCE) {
+        let shown = match grant.strip_prefix(ONCE) {
             Some(_) => format!("{} [s allows this once only]", req.detail),
-            None if req.class == Class::Edit => match req.grant.split_once(':') {
+            None if req.class == Class::Edit => match grant.split_once(':') {
                 Some((_, dir)) => format!("{} [s allows any {} in {dir}]", req.detail, req.tool),
                 None => req.detail.to_string(),
             },
@@ -228,8 +257,8 @@ impl Permissions {
                 Verdict::Run
             }
             Answer::Session => {
-                if !req.grant.starts_with(ONCE) {
-                    self.granted.insert(req.grant.clone());
+                if !grant.starts_with(ONCE) {
+                    self.granted.insert(grant.to_string());
                 }
                 note("session", "terminal", None);
                 Verdict::Run

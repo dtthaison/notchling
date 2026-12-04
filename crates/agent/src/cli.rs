@@ -6,6 +6,8 @@ use crate::permission::{Mode, Permissions, TerminalPrompter};
 use crate::provider::openai::OpenAi;
 use crate::repl::{self, Input, Lines, Out, Output};
 use crate::run::{now_ms, Config, Session, Stop, MAX_STEPS};
+use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
+use crate::sandbox_paths::{Sandbox, Settings};
 use crate::secrets::{Env, Masker};
 use crate::store;
 use crate::tools::Registry;
@@ -13,7 +15,7 @@ use crate::transcript::{self, date_of, Meta, Writer};
 use notchling_engine::bridge::net::crypto::uuid_v4;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,7 +29,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode ask|plan] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -55,6 +57,9 @@ pub struct Args {
     pub fail_on_deny: bool,
     pub tools: ToolsMode,
     pub mode: Mode,
+    pub network: bool,
+    pub add_dirs: Vec<PathBuf>,
+    pub no_sandbox: bool,
     pub probe: bool,
     pub home: Option<PathBuf>,
     pub price: (Option<f64>, Option<f64>),
@@ -87,6 +92,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         fail_on_deny: false,
         tools: ToolsMode::Auto,
         mode: Mode::Ask,
+        network: false,
+        add_dirs: Vec::new(),
+        no_sandbox: false,
         probe: false,
         home: None,
         price: (None, None),
@@ -156,6 +164,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 a.tools = ToolsMode::parse(&v).ok_or("--tools takes auto, native or off")?;
             }
             "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
+            "--network" => a.network = true,
+            "--add-dir" => a.add_dirs.push(PathBuf::from(value("--add-dir")?)),
+            "--no-sandbox" => a.no_sandbox = true,
             "--probe" => a.probe = true,
             "--resume" => a.resume = Some(value("--resume")?),
             "--continue" | "-c" => a.continue_last = true,
@@ -188,6 +199,16 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
 }
 
 pub fn run(args: &[String], deps: &mut Deps, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    run_with_paths(args, deps, out, err, None)
+}
+
+pub fn run_with_paths(
+    args: &[String],
+    deps: &mut Deps,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    location: Option<(&Path, &Path)>,
+) -> i32 {
     let parsed = match parse(args) {
         Ok(a) => a,
         Err(m) => {
@@ -209,7 +230,7 @@ pub fn run(args: &[String], deps: &mut Deps, out: &mut dyn Write, err: &mut dyn 
         }
         Command::Probe => run_probe(&parsed, deps, out, err),
         Command::Sessions => run_sessions(&parsed, &home, out),
-        Command::Prompt => run_prompt(&parsed, &home, deps, out, err),
+        Command::Prompt => run_prompt(&parsed, &home, deps, out, err, location),
     }
 }
 
@@ -339,6 +360,7 @@ fn run_prompt(
     deps: &mut Deps,
     out: &mut dyn Write,
     err: &mut dyn Write,
+    location: Option<(&Path, &Path)>,
 ) -> i32 {
     let mut a = a.clone();
     let resumed = match resolve_resume(&mut a, home) {
@@ -367,6 +389,39 @@ fn run_prompt(
             "The terminal session needs a terminal: give -p <prompt> to run once.\n{USAGE}"
         );
         return BAD_REQUEST;
+    }
+    let sandbox = match Sandbox::new(
+        &cwd,
+        home,
+        deps.env.as_ref(),
+        location,
+        Settings {
+            added: &a.add_dirs,
+            mode: a.mode,
+            network: a.network,
+            disabled: a.no_sandbox,
+        },
+    ) {
+        Ok(sandbox) => sandbox,
+        Err(m) => {
+            let _ = writeln!(err, "{m}");
+            return BAD_REQUEST;
+        }
+    };
+    if !sandbox::full_allowed(
+        a.mode,
+        sandbox.profile.is_some(),
+        a.no_sandbox,
+        deps.interactive,
+    ) {
+        let _ = writeln!(err, "{FULL_REQUIRES_SANDBOX}");
+        return BAD_REQUEST;
+    }
+    if sandbox.profile.is_none() {
+        let _ = writeln!(err, "{NO_SANDBOX}");
+    }
+    if a.mode == Mode::Full {
+        let _ = writeln!(err, "Full mode.");
     }
     let provider = match open(a, deps) {
         Ok(p) => p,
@@ -425,8 +480,13 @@ fn run_prompt(
                 api: "openai".into(),
                 model: model.clone(),
                 mode: a.mode.name().into(),
-                network: false,
-                sandbox: "none".into(),
+                network: a.network,
+                sandbox: if sandbox.profile.is_some() {
+                    "seatbelt"
+                } else {
+                    "none"
+                }
+                .into(),
                 tool_calls: tools.name().into(),
                 profile: "full".into(),
                 parent: None,
@@ -470,6 +530,7 @@ fn run_prompt(
         writer,
         masker.clone(),
     )
+    .with_sandbox(sandbox)
     .with_id(&id);
     if let Some((_, records)) = &resumed {
         session.resume(records);

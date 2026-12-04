@@ -116,6 +116,7 @@ pub struct Session<'a> {
     tools_off: bool,
     transcript_failed: bool,
     permissions: Permissions,
+    sandbox: crate::sandbox_paths::Sandbox,
     files: Arc<Ledger>,
     todos: Arc<Mutex<Vec<Todo>>>,
     id: String,
@@ -185,6 +186,7 @@ impl<'a> Session<'a> {
             tools_off,
             transcript_failed: false,
             permissions: Permissions::headless(Mode::Ask),
+            sandbox: crate::sandbox_paths::Sandbox::default(),
             files: Arc::new(Ledger::default()),
             todos: Arc::new(Mutex::new(Vec::new())),
             id: String::new(),
@@ -253,6 +255,11 @@ impl<'a> Session<'a> {
 
     pub fn with_permissions(mut self, permissions: Permissions) -> Session<'a> {
         self.permissions = permissions;
+        self
+    }
+
+    pub(crate) fn with_sandbox(mut self, sandbox: crate::sandbox_paths::Sandbox) -> Self {
+        self.sandbox = sandbox;
         self
     }
 
@@ -606,31 +613,43 @@ impl<'a> Session<'a> {
         if let Some(m) = schema_error(&input, &spec.parameters) {
             return Ran::bad(retry_text(&m, &spec.parameters));
         }
+        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
+        ctx.files = self.files.clone();
+        ctx.todos = self.todos.clone();
+        ctx.prompter = self.permissions.prompter();
+        ctx.session = self.id.clone();
+        ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
+        let access = match ctx.prepare(tool.class(), &spec.name, &input) {
+            Ok(access) => access,
+            Err(error) => return Ran::failed(error),
+        };
         let name = spec.name;
-        let detail = self.masker.mask(&tool.detail(&input));
+        let detail = self.masker.mask(&ctx.detail(&access, tool, &name, &input));
         let request = Request {
             class: tool.class(),
             tool: &name,
             detail: &detail,
-            grant: tool.grant(&input),
+            grant: ctx.grant(tool, &name, &input),
         };
         let call_id = call.id.clone();
         let masker = self.masker.clone();
         let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
-        let verdict = self.permissions.decide(&request, &mut |state, by, reason| {
-            if let Some(w) = writer.as_mut() {
-                let line = Line::Permission {
-                    call: call_id.clone(),
-                    tool: name.clone(),
-                    state: state.to_string(),
-                    by: by.to_string(),
-                    reason: reason.map(|r| masker.mask(r)),
-                };
-                if w.append(now_ms(), line).is_err() {
-                    *failed = true;
-                }
-            }
-        });
+        let verdict =
+            self.permissions
+                .decide_access(&request, &access, &mut |state, by, reason| {
+                    if let Some(w) = writer.as_mut() {
+                        let line = Line::Permission {
+                            call: call_id.clone(),
+                            tool: name.clone(),
+                            state: state.to_string(),
+                            by: by.to_string(),
+                            reason: reason.map(|r| masker.mask(r)),
+                        };
+                        if w.append(now_ms(), line).is_err() {
+                            *failed = true;
+                        }
+                    }
+                });
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),
@@ -640,12 +659,6 @@ impl<'a> Session<'a> {
                 bad: false,
             };
         }
-        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
-        ctx.files = self.files.clone();
-        ctx.todos = self.todos.clone();
-        ctx.prompter = self.permissions.prompter();
-        ctx.session = self.id.clone();
-        ctx.roots.push(self.spill_dir());
         let started = Instant::now();
         let result = tool.run(&input, &ctx);
         Ran {
