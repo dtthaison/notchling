@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::time::Instant;
 
 use gpui::{div, prelude::*, px, Context, Div, Entity, Subscription, Window};
 use notchling_kit::labels::Corner;
@@ -22,7 +21,6 @@ use super::add_test_run::TestRun;
 use super::address_rows_view::{RowEditor, Rows};
 use super::addresses_form::{RowDraft, RowMeta};
 use super::machine_add::{MachineAdd, Probe};
-use super::model::ClusterModel;
 use super::not_joined::NotJoined;
 use super::view::ClusterSheetView;
 use crate::mac::gate;
@@ -37,7 +35,6 @@ use crate::vault::view::VaultSheetView;
 const SHEET_WIDTH: f32 = 560.0;
 const SHEET_MARGIN: f32 = 60.0;
 const PREVIEW_HEIGHT: f32 = 1100.0;
-const NOT_JOINED_EVERY_SECS: u64 = 5;
 
 pub(super) struct AddSheet {
     pub(super) address: Entity<TextEditor>,
@@ -72,28 +69,13 @@ pub(super) struct AddUi {
     pub(super) sheet: Option<AddSheet>,
     nested: Option<NestedVault>,
     pub(super) tall: bool,
-    joined: Option<(u64, Instant, Vec<NotJoined>)>,
+    pub(super) not_joined: Vec<NotJoined>,
+    pub(super) reload_machines: bool,
 }
 
 impl AddUi {
     pub(super) fn forget_list(&mut self) {
-        self.joined = None;
-    }
-
-    fn not_joined(
-        &mut self,
-        feed: &super::feed::ClusterFeed,
-        model: &ClusterModel,
-    ) -> Vec<NotJoined> {
-        let generation = feed.generation();
-        if let Some((seen, at, list)) = &self.joined {
-            if *seen == generation && at.elapsed().as_secs() < NOT_JOINED_EVERY_SECS {
-                return list.clone();
-            }
-        }
-        let list = feed.add_source().not_joined(model);
-        self.joined = Some((generation, Instant::now(), list.clone()));
-        list
+        self.reload_machines = true;
     }
 }
 
@@ -589,10 +571,6 @@ impl ClusterSheetView {
         } else {
             PartState::Rest
         }
-    }
-
-    pub(super) fn not_joined_list(&mut self, model: &ClusterModel) -> Vec<NotJoined> {
-        self.add.not_joined(&self.feed, model)
     }
 
     pub(super) fn add_overlay(

@@ -1,10 +1,11 @@
 use crate::contract::{self, Failure};
 use crate::jobs_cli::{consent_of, scan, through_card, Scanned};
 use notchling_local_api::{ops, CALL_TIMEOUT};
+use notchling_locale as t;
 use serde_json::{json, Value};
 use std::time::Duration;
 
-pub const USAGE: &str = "Usage: notchling machines list\n       notchling machines check [<machine>]\n       notchling machines plan <machine> [<step>]\n       notchling machines peers\n       notchling machines add <user@host> [--name <text>]\n       notchling machines import <peer> --user <user>\n       notchling machines addresses <machine> <address>...\n       notchling machines remove <machine>\n       notchling machines fix <machine> <step>\n       notchling machines setup <machine>\n       notchling machines running <machine> on|off\n       notchling machines network switch <tailnet>\n       the changes take [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
+pub const USAGE: &str = "Usage: notchling machines list\n       notchling machines check [<machine>]\n       notchling machines plan <machine> [<step>]\n       notchling machines peers\n       notchling machines update [<machine>...] [--no-wait] [--json]\n       notchling machines update status [<run>] [--json]\n       notchling machines add <user@host> [--name <text>]\n       notchling machines import <peer> --user <user>\n       notchling machines addresses <machine> <address>...\n       notchling machines remove <machine>\n       notchling machines fix <machine> <step>\n       notchling machines setup <machine>\n       notchling machines running <machine> on|off\n       notchling machines network switch <tailnet>\n       the changes take [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
 
 pub const OWN: [&str; 2] = ["--name", "--user"];
 
@@ -27,6 +28,8 @@ pub fn read_call(words: &[&str]) -> Option<(&'static str, Value)> {
             json!({"action": "fix", "args": {"machine": machine, "step": step}}),
         )),
         ["peers"] => Some((ops::MACHINES_PEERS, json!({}))),
+        ["update", "status"] => Some((ops::MACHINES_UPDATE_STATUS, json!({}))),
+        ["update", "status", id] => Some((ops::MACHINES_UPDATE_STATUS, json!({"id": id}))),
         _ => None,
     }
 }
@@ -103,6 +106,72 @@ pub fn read(scanned: &Scanned, op: &str, args: Value) -> i32 {
     }
 }
 
+pub fn update_args(scanned: &Scanned, names: &[&str]) -> Value {
+    let mut args = json!({"machines": names, "consent": consent_of(scanned)});
+    if scanned.flags.dry_run {
+        args["dryRun"] = json!(true);
+    }
+    args
+}
+
+fn update(scanned: &Scanned, names: &[&str]) -> Result<i32, Failure> {
+    let op = ops::MACHINES_UPDATE;
+    let socket = scanned.socket.as_deref();
+    let deadline = contract::deadline(scanned.flags.timeout, USAGE)?;
+    let mut client = contract::connect(socket)?;
+    let mut reply = contract::call(&mut client, op, update_args(scanned, names))?;
+    if !scanned.flags.wait || scanned.flags.dry_run {
+        println!("{}", contract::pretty(&reply));
+        return Ok(contract::OK);
+    }
+    let id = reply["id"]
+        .as_str()
+        .ok_or_else(|| Failure::failed(t::cluster::update_no_run()))?
+        .to_owned();
+    loop {
+        match reply["state"].as_str() {
+            Some("waiting" | "running") => {}
+            Some("done") => {
+                println!("{}", contract::pretty(&reply));
+                return Ok(contract::OK);
+            }
+            Some("failed") if reply.get("request").is_none() => {
+                let mut failure = Failure::failed(t::cluster::update_run_failed()).with_op(op);
+                failure.request = Some(reply);
+                return Err(failure);
+            }
+            _ if reply.get("request").is_some() => {
+                return Err(crate::consent_cli::failure_of(&reply["request"], op));
+            }
+            _ => return Err(Failure::failed(t::cluster::update_interrupted())),
+        }
+        if std::time::Instant::now() >= deadline {
+            let mut failure = Failure::new(
+                contract::EXPIRED,
+                "expired",
+                t::cluster::update_status_timeout(),
+            )
+            .with_op(op);
+            failure.request = Some(reply);
+            return Err(failure);
+        }
+        let args = |left| {
+            let wait = contract::wait_slice(left, 25_000);
+            (
+                json!({"id": id, "waitMs": wait}),
+                CALL_TIMEOUT + Duration::from_millis(wait),
+            )
+        };
+        reply = contract::call_through_restart(
+            &mut client,
+            socket,
+            ops::MACHINES_UPDATE_STATUS,
+            &args,
+            deadline,
+        )?;
+    }
+}
+
 pub(crate) fn print_help(text: &str) -> i32 {
     println!("{text}");
     contract::OK
@@ -124,6 +193,12 @@ pub(crate) fn run_words(raw: &[String], usage: &str, own: &[&str], prefix: Optio
     let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
     if let Some((op, args)) = read_call(&words) {
         return read(&scanned, op, args);
+    }
+    if let ["update", names @ ..] = words.as_slice() {
+        if names.first() == Some(&"status") {
+            return Failure::usage(usage).report(json);
+        }
+        return update(&scanned, names).unwrap_or_else(|failure| failure.report(json));
     }
     if words == ["network", "list"] {
         return read(&scanned, ops::NETWORK_LIST, json!({}));

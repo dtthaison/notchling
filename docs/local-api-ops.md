@@ -1867,7 +1867,13 @@ These ops exist in the registry and answer `unimplemented` ("is not built yet") 
 | `cost.request` | agent, acts | `{action: "apply" \| "undo" \| "profile", args, reason?, expiresInMs?, key?, dryRun?}` | `{state: "waiting", request}` |
 | `versions.request` | agent, acts | `{tool, to?, reason?, expiresInMs?, key?, dryRun?}` | `{state: "waiting", request}` |
 | `embed.request` | agent, acts | `{model, reason?, expiresInMs?, key?, dryRun?}` | `{state: "waiting", request}` |
+| `machines.update` | agent, acts | `{machines?, consent?}` | `{id, state: "waiting", run, request}` |
+| `machines.update.status` | agent, read | `{id?, waitMs?}` | `{id, state, run, request?}` |
 | `machines.apply` | app | `{consentId, ...}` | the app applies a `machine` card |
+
+`machines.update` updates Notchling itself, one remote machine at a time. A verified agent with the Machines switch on can name machines in its organization or omit the list to offer its registered cluster machines with a different build or a failed binary check. The agent gets a run id as soon as its Machine approval card opens. Allow starts the run with that id and Deny leaves the machines untouched. An agent can only see requests from its verified session and organization. An app-tier call with `{machines, digest, passwords?, preparationError?}` starts the update shown in the app and uses its approved plan digest. The daemon holds one active run and a bounded recent history in memory. Every finished run raises an Inbox notice with its successes and failure reasons.
+
+`run` contains `{id, rows: [{machine, state, reason?}]}` in update order. Each row is `waiting`, `updating`, `done` or `failed`. Without an id, the status op returns the latest visible run or `{run: null}` when there is none. Agent calls can wait up to 25 seconds for an approval or run to finish using `waitMs`. The CLI is `notchling machines update [<machine>...] [--no-wait] --json` and `notchling machines update status [<run>] [--json]`.
 
 `embed.request` asks to download one Semantic Search model of the manifest on a `model` card (kind `model`, for the Mac only). It needs a verified session (`no_session`) and Semantic Search on (`semantic_off`, "Turn on Semantic Search first."), and refuses a model that is already here (`present`) or already downloading (`running`); a model the manifest does not list is a bad request. The card says the model, how many MB come down and how many stay. A yes makes the app call `embed.fetch {model, consentId}`; a no starts nothing. `notchling semantic download <model>` is the command.
 

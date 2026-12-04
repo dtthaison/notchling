@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use notchling_engine::machines::update_run::Run;
 use notchling_engine::vault::entry::VaultEntry;
 use notchling_engine::versions::Tool;
 use notchling_local_api::{ops, topics, Client, ClientError, ClientKind, ConnectOptions, Event};
@@ -440,12 +441,29 @@ fn read_mac(client: &mut Client, shared: &Shared) {
     shared.set_mac(side);
 }
 
+fn read_update(client: &mut Client, shared: &Shared) {
+    if let Ok(reply) = client.call(ops::MACHINES_UPDATE_STATUS, json!({})) {
+        let run = serde_json::from_value::<Option<Run>>(reply["run"].clone());
+        if let Ok(run) = run {
+            if shared.updates.take_status(run) {
+                shared.bump();
+            }
+        }
+    }
+}
+
 fn follow(mut client: Client, shared: &Shared) {
     read_mac(&mut client, shared);
+    read_update(&mut client, shared);
     let mut last = Instant::now();
     while !shared.stopped() {
         match client.next_event(Duration::from_millis(250)) {
-            Ok(Some(event)) => shared.apply(&event),
+            Ok(Some(event)) => {
+                shared.apply(&event);
+                if event.event == topics::MACHINES_CHANGED {
+                    read_update(&mut client, shared);
+                }
+            }
             Ok(None) => {}
             Err(_) => return,
         }
@@ -458,6 +476,9 @@ fn follow(mut client: Client, shared: &Shared) {
                 Err(_) => return,
             }
             read_mac(&mut client, shared);
+            if shared.updates.run().is_some_and(|run| run.running()) {
+                read_update(&mut client, shared);
+            }
         }
     }
 }

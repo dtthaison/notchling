@@ -70,3 +70,22 @@ fn a_check_waits_longer_than_the_other_reads() {
         assert_eq!(read_timeout(op), CALL_TIMEOUT, "{op}");
     }
 }
+
+#[test]
+fn update_subcommands_send_names_and_a_run_selector() {
+    let s = scanned(&["update", "m2", "m1", "--no-wait", "--json"]);
+    assert!(!s.flags.wait);
+    assert!(s.json);
+    assert_eq!(
+        update_args(&s, &["m2", "m1"])["machines"],
+        json!(["m2", "m1"])
+    );
+    assert_eq!(
+        read_call(&["update", "status"]),
+        Some((ops::MACHINES_UPDATE_STATUS, json!({})))
+    );
+    assert_eq!(
+        read_call(&["update", "status", "run-42"]),
+        Some((ops::MACHINES_UPDATE_STATUS, json!({"id": "run-42"})))
+    );
+}

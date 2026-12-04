@@ -74,16 +74,25 @@ fn mine_of(row: &Consent) -> String {
 pub struct MachineAsks {
     me: Weak<MachineAsks>,
     pub machines: Arc<Machines>,
-    consent: Arc<ConsentOps>,
+    pub(super) consent: Arc<ConsentOps>,
+    pub(super) updates: Arc<super::machine_update_runs::Runs>,
 }
 
 impl MachineAsks {
-    pub fn new(machines: Arc<Machines>) -> Arc<MachineAsks> {
+    pub fn with_inbox(
+        machines: Arc<Machines>,
+        inbox: Arc<crate::inbox_ops::InboxOps>,
+    ) -> Arc<MachineAsks> {
         let consent = machines.consent.clone();
+        let updates = Arc::new(super::machine_update_runs::Runs::new(
+            machines.clone(),
+            inbox,
+        ));
         let asks = Arc::new_cyclic(|me| MachineAsks {
             me: me.clone(),
             machines,
             consent: consent.clone(),
+            updates,
         });
         consent.register(MACHINE, Arc::new(Hooks(asks.me.clone())));
         asks
@@ -176,10 +185,11 @@ impl MachineAsks {
         }
         let action = row.change["action"].as_str().unwrap_or_default();
         let args = row.change.get("args").cloned().unwrap_or(Value::Null);
-        let now = self
-            .machines
-            .plan(action, &args, &mine_of(row))
-            .map_err(|e| e.message.clone())?;
+        let now = match action {
+            super::machine_updates::ACTION => self.update_plan(&args, &mine_of(row)),
+            _ => self.machines.plan(action, &args, &mine_of(row)),
+        }
+        .map_err(|e| e.message)?;
         if now.change == unretried(&row.change) && now.facts == row.facts {
             Ok(())
         } else {
@@ -265,6 +275,7 @@ impl MachineAsks {
                 Ok(json!({"removed": machine.name}))
             }
             "fix" | "setup" | "running" => self.run_plan(row, action, &mine, admin),
+            super::machine_updates::ACTION => self.apply_update(row, &mine),
             _ => Err(bad(USAGE)),
         }
     }
@@ -452,7 +463,8 @@ impl Handler for Hooks {
 impl OpGroup for MachineAsks {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::MACHINES_REQUEST => Some(OpSpec::AGENT_ACTS),
+            ops::MACHINES_REQUEST | ops::MACHINES_UPDATE => Some(OpSpec::AGENT_ACTS),
+            ops::MACHINES_UPDATE_STATUS => Some(OpSpec::AGENT_READ),
             ops::MACHINES_APPLY => Some(OpSpec::APP),
             _ => None,
         }
@@ -461,6 +473,8 @@ impl OpGroup for MachineAsks {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::MACHINES_REQUEST => self.request(caller, args),
+            ops::MACHINES_UPDATE => self.start_update(caller, args),
+            ops::MACHINES_UPDATE_STATUS => self.update_status(caller, args),
             ops::MACHINES_APPLY => Err(forbidden(
                 "That needs a request the user has allowed.",
                 "needs_consent",

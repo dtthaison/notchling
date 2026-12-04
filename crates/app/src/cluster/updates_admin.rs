@@ -53,6 +53,20 @@ pub struct Need {
     pub link: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
+pub fn preview_plan(
+    parts: &super::add_parts::AddParts,
+    names: Vec<String>,
+) -> (super::updates_state::Offered, Vec<Need>, Option<String>) {
+    let machines = parts.registry.all();
+    let offered = super::updates_state::Offered::preview(&parts.engine, names);
+    let needs = needs(&machines, &offered.admin_machines());
+    let digest = offered
+        .shown()
+        .map(|plan| notchling_engine::machines::update_run::plan_digest(plan, &machines));
+    (offered, needs, digest)
+}
+
 pub fn needs(machines: &[Machine], admin_machines: &[String]) -> Vec<Need> {
     admin_machines
         .iter()

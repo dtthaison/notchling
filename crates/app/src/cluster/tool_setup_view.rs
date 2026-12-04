@@ -24,7 +24,7 @@ impl ClusterSheetView {
     pub(super) fn start_install(&mut self, node: &str, tool: Tool, cx: &mut Context<Self>) {
         self.menu = None;
         let model = self.feed.snapshot();
-        let view = self.tool_view(&model);
+        let view = self.tool_view();
         let switches = self.access.switches.switches();
         let go = match start_install(&view.setups, node, tool, &model, &switches) {
             Ok(go) => go,
@@ -78,7 +78,7 @@ impl ClusterSheetView {
     pub(super) fn start_sign_in(&mut self, node: &str, tool: Tool, cx: &mut Context<Self>) {
         self.menu = None;
         let model = self.feed.snapshot();
-        let view = self.tool_view(&model);
+        let view = self.tool_view();
         let switches = self.access.switches.switches();
         let go = match start_sign_in(&view.setups, node, tool, &model, &switches) {
             Ok(go) => go,
@@ -140,8 +140,7 @@ impl ClusterSheetView {
 
     pub(super) fn start_check(&mut self, node: &str, tool: Tool, cx: &mut Context<Self>) {
         self.menu = None;
-        let model = self.feed.snapshot();
-        let view = self.tool_view(&model);
+        let view = self.tool_view();
         match start_check(&view.setups, node, tool) {
             Ok(go) => self.check_in_background(go, false, cx),
             Err(why) => {

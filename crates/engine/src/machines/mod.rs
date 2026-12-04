@@ -70,6 +70,7 @@ pub use tool_guard::node_id_of;
 pub mod tool_installs;
 pub mod tool_login;
 pub mod tool_updates;
+pub mod update_run;
 pub mod usage;
 pub mod versions_facts;
 pub mod worker_json;

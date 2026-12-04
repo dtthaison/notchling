@@ -374,8 +374,9 @@ fn no_local_api_op_changes_machines() {
         "machines.check",
         "machines.plan",
         "machines.peers",
+        "machines.update.status",
     ];
-    let card = ["machines.request", "machines.apply"];
+    let card = ["machines.request", "machines.apply", "machines.update"];
     let bad: Vec<&&str> = names
         .iter()
         .filter(|n| n.starts_with("machine") || n.contains(".machine"))

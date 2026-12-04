@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Instant;
 
 use gpui::{div, prelude::*, px, Context, Div, SharedString};
 use notchling_engine::machines::step::StepId;
@@ -18,8 +17,6 @@ use super::tool_updates::{offers, run, start, Offer, State};
 use super::updates::machine_of;
 use super::view::ClusterSheetView;
 
-const EVERY_SECS: u64 = 5;
-
 #[derive(Clone, Default)]
 pub(super) struct ToolView {
     pub(super) offers: Vec<Offer>,
@@ -30,7 +27,7 @@ pub(super) struct ToolView {
 
 pub(super) struct ToolUi {
     pub(super) runs: Arc<ToolRuns>,
-    pub(super) seen: Option<(u64, (bool, bool), Instant, ToolView)>,
+    pub(super) seen: Option<ToolView>,
 }
 
 impl ToolUi {
@@ -56,75 +53,70 @@ pub(super) fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-impl ClusterSheetView {
-    pub(super) fn tool_view(&mut self, model: &ClusterModel) -> ToolView {
-        let switches = self.access.switches.switches();
-        let generation = self.feed.generation();
-        let gates = (
-            switches.is_on(crate::switches::Switch::Install),
-            switches.is_on(crate::switches::Switch::Accounts),
-        );
-        if let Some((seen, was, at, view)) = &self.tools.seen {
-            if *seen == generation && *was == gates && at.elapsed().as_secs() < EVERY_SECS {
-                return view.clone();
+pub(super) fn read_tools(
+    feed: &super::feed::ClusterFeed,
+    model: &ClusterModel,
+    switches: &crate::switches::Switches,
+) -> ToolView {
+    let runs = feed.tool_runs();
+    match feed.add_source().parts() {
+        None => ToolView::default(),
+        Some(parts) => {
+            let machines = parts.registry.all();
+            let node_of = |name: &str| {
+                parts
+                    .engine
+                    .results(name)
+                    .get(&StepId::NODE_JOINED)
+                    .and_then(|r| r.detected.node.clone())
+            };
+            let tools_of = |name: &str| parts.engine.worker_tools(name);
+            let mac = feed.mac();
+            let now = now_ms();
+            let login = |machine: &str, tool: Tool| runs.login_mark(machine, tool);
+            let installed = |machine: &str, tool: Tool| runs.installed_since(machine, tool);
+            let reported = |node: &str, tool: Tool| feed.reported_at(node, tool);
+            let marks = Marks {
+                login: &login,
+                installed: &installed,
+                reported: &reported,
+            };
+            let fixed = correct(model, &machines, &node_of, &tools_of, &marks, now);
+            let model = &fixed;
+            let all = model.rows();
+            let names = all
+                .iter()
+                .filter_map(|row| {
+                    machine_of(row, &all, &machines, &node_of)
+                        .map(|m| (row.id.clone(), m.name.clone()))
+                })
+                .collect();
+            ToolView {
+                offers: offers(
+                    model,
+                    &machines,
+                    &node_of,
+                    &tools_of,
+                    mac.as_ref(),
+                    switches,
+                ),
+                setups: setups(model, &machines, &node_of, mac.as_ref(), switches),
+                corrected: Some(fixed.clone()),
+                machines: names,
             }
         }
-        let view = match self.feed.add_source().parts() {
-            None => ToolView::default(),
-            Some(parts) => {
-                let machines = parts.registry.all();
-                let node_of = |name: &str| {
-                    parts
-                        .engine
-                        .results(name)
-                        .get(&StepId::NODE_JOINED)
-                        .and_then(|r| r.detected.node.clone())
-                };
-                let tools_of = |name: &str| parts.engine.worker_tools(name);
-                let mac = self.feed.mac();
-                let now = now_ms();
-                let login = |machine: &str, tool: Tool| self.tools.runs.login_mark(machine, tool);
-                let installed =
-                    |machine: &str, tool: Tool| self.tools.runs.installed_since(machine, tool);
-                let reported = |node: &str, tool: Tool| self.feed.reported_at(node, tool);
-                let marks = Marks {
-                    login: &login,
-                    installed: &installed,
-                    reported: &reported,
-                };
-                let fixed = correct(model, &machines, &node_of, &tools_of, &marks, now);
-                let model = &fixed;
-                let all = model.rows();
-                let names = all
-                    .iter()
-                    .filter_map(|row| {
-                        machine_of(row, &all, &machines, &node_of)
-                            .map(|m| (row.id.clone(), m.name.clone()))
-                    })
-                    .collect();
-                ToolView {
-                    offers: offers(
-                        model,
-                        &machines,
-                        &node_of,
-                        &tools_of,
-                        mac.as_ref(),
-                        &switches,
-                    ),
-                    setups: setups(model, &machines, &node_of, mac.as_ref(), &switches),
-                    corrected: Some(fixed.clone()),
-                    machines: names,
-                }
-            }
-        };
-        self.tools.seen = Some((generation, gates, Instant::now(), view.clone()));
-        view
+    }
+}
+
+impl ClusterSheetView {
+    pub(super) fn tool_view(&self) -> ToolView {
+        self.tools.seen.clone().unwrap_or_default()
     }
 
     pub(super) fn start_tools(&mut self, node: &str, only: Option<Tool>, cx: &mut Context<Self>) {
         self.menu = None;
         let model = self.feed.snapshot();
-        let view = self.tool_view(&model);
+        let view = self.tool_view();
         let switches = self.access.switches.switches();
         let go = match start(&view.offers, node, only, &model, &switches) {
             Ok(go) => go,

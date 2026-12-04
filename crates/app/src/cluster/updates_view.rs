@@ -1,24 +1,28 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Instant;
 
 use gpui::{div, prelude::*, px, Context, Div, Entity, SharedString, Subscription, Window};
 use notchling_engine::machines::node_updates::UpdateRow;
+use notchling_engine::machines::update_run::{plan_digest, Run};
 use notchling_engine::vault::entry::VaultEntry;
 use notchling_kit::labels::Corner;
-use notchling_kit::metric::{SPACE, SPINNER_SMALL};
+use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button, card, editor_field, hsla, icon, label, spinner, KitPart, TextEditor, TextEditorEvent,
+    button, card, editor_field, hsla, icon, label, KitPart, TextEditor, TextEditorEvent,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_local_api::ops;
 use notchling_locale as t;
+use serde_json::{json, Value};
 
 use super::add_sheet::AddPassword;
-use super::model::ClusterModel;
-use super::updates::{banner, commands, execute, idle_lines, lines, run_label, selected, Kind};
+use super::machine_cache::MachineCache;
+use super::updates::{
+    banner, commands, idle_lines, lines, progress_lines, run_label, selected, Kind, ProgressKind,
+};
 use super::updates_admin::{
-    apply, blocked, prepare, source, Ask, Need, Source, VaultSaver, VaultState,
+    apply, blocked, prepare, preview_plan, source, Ask, Need, Source, VaultSaver, VaultState,
 };
 use super::updates_state::{Offered, UpdateSession};
 use super::view::ClusterSheetView;
@@ -30,7 +34,6 @@ use crate::vault::pick_view::{pick_list, PickEvent};
 
 const SHEET_WIDTH: f32 = 560.0;
 const SHEET_MAX_HEIGHT: f32 = super::HEIGHT - 60.0;
-const EVERY_SECS: u64 = 5;
 
 pub(super) struct UpdateUi {
     session: Arc<UpdateSession>,
@@ -38,6 +41,7 @@ pub(super) struct UpdateUi {
     anyway: BTreeSet<String>,
     deselected: BTreeSet<String>,
     offered: Offered,
+    digest: Option<String>,
     commands: bool,
     passwords: BTreeMap<String, AddPassword>,
     editors: BTreeMap<String, (Entity<TextEditor>, Subscription)>,
@@ -46,7 +50,11 @@ pub(super) struct UpdateUi {
     entries: VaultState,
     needs: Vec<Need>,
     notice: Option<String>,
-    seen: Option<(u64, Instant, Option<String>, Vec<UpdateRow>)>,
+    pub(super) cache: MachineCache,
+    requested: Option<Vec<String>>,
+    plan_epoch: u64,
+    planning: bool,
+    show_run: bool,
 }
 
 impl UpdateUi {
@@ -66,6 +74,7 @@ impl UpdateUi {
             anyway: BTreeSet::new(),
             deselected: BTreeSet::new(),
             offered: Offered::default(),
+            digest: None,
             commands: false,
             passwords: BTreeMap::new(),
             editors: BTreeMap::new(),
@@ -74,24 +83,25 @@ impl UpdateUi {
             entries: VaultState::Reading,
             needs: Vec::new(),
             notice: None,
-            seen: None,
+            cache: MachineCache::default(),
+            requested: None,
+            plan_epoch: 0,
+            planning: false,
+            show_run: false,
         }
     }
 
-    fn offer(
-        &mut self,
-        feed: &super::feed::ClusterFeed,
-        model: &ClusterModel,
-    ) -> (Option<String>, Vec<UpdateRow>) {
-        let generation = feed.generation();
-        if let Some((seen, at, build, rows)) = &self.seen {
-            if *seen == generation && at.elapsed().as_secs() < EVERY_SECS {
-                return (build.clone(), rows.clone());
-            }
-        }
-        let (build, rows) = feed.add_source().updates(model);
-        self.seen = Some((generation, Instant::now(), build.clone(), rows.clone()));
-        (build, rows)
+    fn reset_plan(&mut self) {
+        self.plan_epoch += 1;
+        self.requested = None;
+        self.planning = false;
+        self.offered = Offered::default();
+        self.digest = None;
+        self.needs.clear();
+    }
+
+    fn active_run(&self) -> Option<Run> {
+        self.session.run().filter(Run::running)
     }
 
     fn sources(&self) -> Vec<(Need, Source)> {
@@ -116,17 +126,15 @@ impl UpdateUi {
 }
 
 impl ClusterSheetView {
-    pub(super) fn update_banner_row(
-        &mut self,
-        model: &ClusterModel,
-        a: Appearance,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let (build, rows) = self.update.offer(&self.feed, model);
+    pub(super) fn update_banner_row(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        if self.update.active_run().is_some() {
+            return None;
+        }
+        let (build, rows) = &self.update.cache.offer;
         if self.update.session.hides(build.as_deref()) && !self.update.open {
             return None;
         }
-        let shown = banner(&rows)?;
+        let shown = banner(rows)?;
         let open = button(
             "cluster-update-open",
             &shown.button,
@@ -143,8 +151,9 @@ impl ClusterSheetView {
             a,
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            let build = this.update.seen.as_ref().and_then(|s| s.2.clone());
-            this.update.session.hide(build.as_deref());
+            this.update
+                .session
+                .hide(this.update.cache.offer.0.as_deref());
             cx.notify();
         }));
         Some(
@@ -170,9 +179,66 @@ impl ClusterSheetView {
         )
     }
 
+    fn progress_rows(&self, run: &Run, a: Appearance) -> Vec<Div> {
+        progress_lines(run)
+            .into_iter()
+            .map(|row| {
+                let ink = match row.kind {
+                    ProgressKind::Waiting => Ink::TextMuted,
+                    ProgressKind::Updating => Ink::Working,
+                    ProgressKind::Done => Ink::Done,
+                    ProgressKind::Failed => Ink::Needs,
+                };
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(SPACE[1]))
+                    .child(label(&row.machine, TypeRole::Label, Ink::Text, a))
+                    .child(div().flex_1().min_w(px(0.0)).child(label(
+                        &row.text,
+                        TypeRole::Meta,
+                        ink,
+                        a,
+                    )))
+            })
+            .collect()
+    }
+
+    pub(super) fn update_progress(&self, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
+        let run = self.update.active_run()?;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(SPACE[1]))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(SPACE[1]))
+                        .child(div().flex_1().child(label(
+                            t::cluster::update_title(),
+                            TypeRole::Label,
+                            Ink::Text,
+                            a,
+                        )))
+                        .child(
+                            button(
+                                "cluster-update-progress",
+                                t::cluster::update_progress_open(),
+                                ButtonKind::Secondary,
+                                PartState::Rest,
+                                a,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.open_update(cx))),
+                        ),
+                )
+                .children(self.progress_rows(&run, a)),
+        )
+    }
+
     pub(super) fn preview_update(&mut self, cx: &mut Context<Self>) {
-        self.open_update(cx);
-        self.update.commands = false;
+        self.update.open = true;
         let mut items = vec!["github", "npm", "registry"];
         let state = super::add::renders::update_state();
         if matches!(state.as_str(), "linked" | "two" | "running") {
@@ -187,9 +253,21 @@ impl ClusterSheetView {
                 .field()
                 .push_str("hunter22");
         }
-        if state == "running" {
-            self.update.session.begin();
+        let names = selected(
+            &self.update.cache.offer.1,
+            &self.update.anyway,
+            &self.update.deselected,
+        );
+        if let Some(parts) = self.feed.add_source().parts() {
+            (self.update.offered, self.update.needs, self.update.digest) =
+                preview_plan(&parts, names.clone());
+            self.update.requested = Some(names.clone());
         }
+        if state == "running" {
+            self.update.session.begin(Run::new("preview".into(), names));
+            self.update.show_run = true;
+        }
+        cx.notify();
     }
 
     pub(super) fn open_update(&mut self, cx: &mut Context<Self>) {
@@ -197,95 +275,90 @@ impl ClusterSheetView {
             return;
         }
         self.update.open = true;
+        self.update.show_run = self.update.active_run().is_some();
         self.update.anyway.clear();
         self.update.deselected.clear();
         self.update.commands = false;
         self.update.forget_passwords();
         self.update.notice = None;
         self.update.entries = VaultState::Reading;
-        self.update.needs.clear();
-        self.update.seen = None;
-        let parts = self.feed.add_source().parts();
-        self.update
-            .offered
-            .reset(parts.as_ref().map(|p| &*p.engine));
-        let feed = self.feed.clone();
-        if feed.is_live() {
+        self.update.reset_plan();
+        if !self.update.show_run {
             self.read_vault_entries(cx);
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .spawn(async move { feed.refresh() })
-                    .await;
-                this.update(cx, |view, cx| {
-                    view.update.seen = None;
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+            self.sync_plan(cx);
         }
         cx.notify();
     }
 
-    fn rows(&mut self) -> Vec<UpdateRow> {
-        let model = self.feed.snapshot();
-        self.update.offer(&self.feed, &model).1
-    }
-
-    fn sync_plan(&mut self, rows: &[UpdateRow]) {
-        if self.update.session.running() {
+    pub(super) fn sync_plan(&mut self, cx: &mut Context<Self>) {
+        if !self.update.open || self.update.show_run || self.update.active_run().is_some() {
             return;
         }
-        let Some(parts) = self.feed.add_source().parts() else {
+        let names = selected(
+            &self.update.cache.offer.1,
+            &self.update.anyway,
+            &self.update.deselected,
+        );
+        if self.update.requested.as_ref() == Some(&names) {
             return;
-        };
-        let names = selected(rows, &self.update.anyway, &self.update.deselected);
-        if self.update.offered.sync_names(&parts.engine, names) {
-            self.refresh_needs();
         }
-    }
-
-    fn refresh_needs(&mut self) {
-        let machines = self
-            .feed
-            .add_source()
-            .parts()
-            .map(|p| p.registry.all())
-            .unwrap_or_default();
-        self.update.needs =
-            super::updates_admin::needs(&machines, &self.update.offered.admin_machines());
+        self.update.reset_plan();
+        self.update.requested = Some(names.clone());
+        if names.is_empty() {
+            return;
+        }
+        self.update.planning = true;
+        let epoch = self.update.plan_epoch;
+        let source = self.feed.add_source();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let parts = source.parts()?;
+                    Some(preview_plan(&parts, names))
+                })
+                .await;
+            this.update(cx, |view, cx| {
+                if view.update.plan_epoch == epoch {
+                    view.update.planning = false;
+                    if let Some(result) = result {
+                        (view.update.offered, view.update.needs, view.update.digest) = result;
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn close_update(&mut self, cx: &mut Context<Self>) {
-        self.update.session.dismissed();
-        if !self.update.session.running() {
-            let parts = self.feed.add_source().parts();
-            self.update
-                .offered
-                .reset(parts.as_ref().map(|p| &*p.engine));
-        }
+        self.update.reset_plan();
         self.update.forget_passwords();
         self.update.notice = None;
         self.update.open = false;
+        self.update.show_run = false;
         cx.notify();
     }
 
     fn update_anyway(&mut self, machine: &str, cx: &mut Context<Self>) {
-        if self.update.session.running() {
+        if self.update.active_run().is_some() {
             return;
         }
         self.update.anyway.insert(machine.to_owned());
         self.update.deselected.remove(machine);
+        self.sync_plan(cx);
         cx.notify();
     }
 
     fn update_toggle(&mut self, machine: &str, cx: &mut Context<Self>) {
-        if self.update.session.running() {
+        if self.update.active_run().is_some() {
             return;
         }
         if !self.update.deselected.remove(machine) {
             self.update.deselected.insert(machine.to_owned());
         }
+        self.sync_plan(cx);
         cx.notify();
     }
 
@@ -298,13 +371,18 @@ impl ClusterSheetView {
     }
 
     fn start_update(&mut self, cx: &mut Context<Self>) {
-        let Some(parts) = self.feed.add_source().parts() else {
+        let (Some(plan), Some(expected)) = (
+            self.update.offered.shown().cloned(),
+            self.update.digest.clone(),
+        ) else {
             return;
         };
-        if self.update.session.running()
-            || self.update.offered.shown().is_none()
-            || self.update_blocked().is_some()
-        {
+        if self.update_blocked().is_some() || !self.feed.is_live() {
+            return;
+        }
+        let names = self.update.offered.names();
+        let session = self.update.session.clone();
+        if !session.begin(Run::new(String::new(), names.clone())) {
             return;
         }
         let sources = self.update.sources();
@@ -322,47 +400,70 @@ impl ClusterSheetView {
             }
         }
         let prepared = prepare(&sources, typed);
-        let Some(plan) = self.update.offered.take() else {
-            return;
-        };
-        if !self.update.session.begin() {
-            parts.engine.cancel(plan.id);
-            return;
-        }
-        self.update.forget_passwords();
-        self.update.notice = None;
-        let session = self.update.session.clone();
-        let engine = parts.engine.clone();
+        self.note = None;
+        self.close_update(cx);
         let feed = self.feed.clone();
         let vault = self.access.local.clone();
         let switches = self.access.switches.switches();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
+            let error = cx
+                .background_executor()
                 .spawn(async move {
-                    let saver = VaultSaver {
-                        vault: &vault,
-                        switches: &switches,
-                    };
-                    let outcome = match apply(prepared, &*engine, &saver) {
-                        Ok(typed) => execute(&engine, &plan, &typed),
-                        Err(why) => {
-                            engine.cancel(plan.id);
-                            notchling_engine::machines::step::FixOutcome::fail(why)
+                    let result = (|| {
+                        let saver = VaultSaver {
+                            vault: &vault,
+                            switches: &switches,
+                        };
+                        let prepared = feed
+                            .add_source()
+                            .parts()
+                            .ok_or_else(|| t::cluster::update_interrupted().to_owned())
+                            .and_then(|parts| {
+                                if plan_digest(&plan, &parts.registry.all()) != expected {
+                                    return Err(t::cluster::update_changed().to_owned());
+                                }
+                                apply(prepared, &*parts.engine, &saver)
+                            });
+                        let mut args = json!({"machines": names, "digest": expected});
+                        match prepared {
+                            Ok(typed) => {
+                                args["passwords"] = Value::Object(
+                                    typed
+                                        .iter()
+                                        .map(|(machine, secret)| {
+                                            (machine.clone(), json!(secret.expose()))
+                                        })
+                                        .collect(),
+                                );
+                            }
+                            Err(why) => args["preparationError"] = json!(why),
                         }
-                    };
-                    feed.refresh();
-                    session.finish(outcome);
+                        let reply = feed.send(&super::wire::Request {
+                            op: ops::MACHINES_UPDATE,
+                            args,
+                        })?;
+                        serde_json::from_value::<Run>(reply["run"].clone())
+                            .map_err(|_| t::cluster::update_interrupted().to_owned())
+                    })();
+                    match result {
+                        Ok(run) => {
+                            session.submitted(Some(run));
+                            None
+                        }
+                        Err(error) => {
+                            session.submitted(None);
+                            Some(error)
+                        }
+                    }
                 })
                 .await;
             this.update(cx, |view, cx| {
-                view.update.seen = None;
-                view.update.forget_passwords();
+                view.note = error.map(|error| (error, true));
                 cx.notify();
             })
             .ok();
         })
         .detach();
-        cx.notify();
     }
 
     fn update_pick(&mut self, machine: &str, cx: &mut Context<Self>) {
@@ -393,20 +494,44 @@ impl ClusterSheetView {
                 let Some(machine) = self.update.picking.clone() else {
                     return;
                 };
-                let Some(parts) = self.feed.add_source().parts() else {
-                    return;
-                };
-                match parts.engine.set_admin_secret(&machine, Some(&id)) {
-                    Ok(()) => {
-                        self.update.notice = None;
-                        self.update.passwords.remove(&machine);
-                        self.update.editors.remove(&machine);
-                        self.update.picking = None;
-                        self.update.vault.close();
-                        self.refresh_needs();
-                    }
-                    Err(why) => self.update.notice = Some(t::cluster::update_save_failed(&why)),
-                }
+                let source = self.feed.add_source();
+                let epoch = self.update.plan_epoch;
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn({
+                            let machine = machine.clone();
+                            async move {
+                                let parts = source
+                                    .parts()
+                                    .ok_or_else(|| t::cluster::update_interrupted().to_owned())?;
+                                parts.engine.set_admin_secret(&machine, Some(&id))
+                            }
+                        })
+                        .await;
+                    this.update(cx, |view, cx| {
+                        if view.update.plan_epoch != epoch {
+                            return;
+                        }
+                        match result {
+                            Ok(()) => {
+                                view.update.notice = None;
+                                view.update.passwords.remove(&machine);
+                                view.update.editors.remove(&machine);
+                                view.update.picking = None;
+                                view.update.vault.close();
+                                view.update.requested = None;
+                                view.sync_plan(cx);
+                            }
+                            Err(why) => {
+                                view.update.notice = Some(t::cluster::update_save_failed(&why))
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
             }
             PickEvent::Toggle | PickEvent::Clear | PickEvent::New => {
                 self.update.picking = None;
@@ -447,13 +572,15 @@ impl ClusterSheetView {
         if !self.update.open {
             return None;
         }
-        let rows = self.rows();
-        self.sync_plan(&rows);
+        let rows = self.update.cache.offer.1.clone();
         let model = self.feed.snapshot();
-        let running = self.update.session.running();
-        let outcome = self.update.session.outcome();
-        let idle = running || outcome.is_some();
-        let names = self.update.offered.names();
+        let run = if self.update.show_run {
+            self.update.session.run()
+        } else {
+            self.update.active_run()
+        };
+        let idle = self.update.show_run || run.is_some();
+        let names = selected(&rows, &self.update.anyway, &self.update.deselected);
         let sources = self.update.sources();
         let mut shown = lines(&rows, &self.update.anyway);
         shown.extend(idle_lines(&model, &rows));
@@ -489,82 +616,53 @@ impl ClusterSheetView {
             Ink::TextMuted,
             a,
         ));
-        for line in &shown {
-            body = body.child(self.update_card(line, &names, &sources, idle, window, a, cx));
-        }
-        if let Some(plan) = self.update.offered.shown() {
-            let open = self.update.commands;
-            body = body.child(
-                div().flex().child(
-                    button(
-                        "update-commands",
-                        if open {
-                            t::cluster::add_hide_commands()
-                        } else {
-                            t::cluster::add_show_commands()
-                        },
-                        ButtonKind::Ghost,
-                        PartState::Rest,
-                        a,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.update.commands = !this.update.commands;
-                        cx.notify();
-                    })),
-                ),
-            );
-            if open {
-                let text = commands(plan)
-                    .into_iter()
-                    .map(|(title, shown)| format!("{title}\n{shown}"))
-                    .collect::<Vec<_>>()
-                    .join("\n\n");
-                body = body.child(mono_lines("update-commands-text", &text, 220.0, a));
+        if idle {
+            if let Some(run) = &run {
+                body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(SPACE[1]))
+                    .children(self.progress_rows(run, a));
+            }
+        } else {
+            for line in &shown {
+                body = body.child(self.update_card(line, &names, &sources, window, a, cx));
+            }
+            if let Some(plan) = self.update.offered.shown() {
+                let open = self.update.commands;
+                body = body.child(
+                    div().flex().child(
+                        button(
+                            "update-commands",
+                            if open {
+                                t::cluster::add_hide_commands()
+                            } else {
+                                t::cluster::add_show_commands()
+                            },
+                            ButtonKind::Ghost,
+                            PartState::Rest,
+                            a,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update.commands = !this.update.commands;
+                            cx.notify();
+                        })),
+                    ),
+                );
+                if open {
+                    let text = commands(plan)
+                        .into_iter()
+                        .map(|(title, shown)| format!("{title}\n{shown}"))
+                        .collect::<Vec<_>>()
+                        .join("\n\n");
+                    body = body.child(mono_lines("update-commands-text", &text, 220.0, a));
+                }
+            }
+            if let Some(notice) = &self.update.notice {
+                body = body.child(label(notice, TypeRole::Meta, Ink::Needs, a));
             }
         }
-        if running {
-            body = body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACE[1]))
-                    .child(spinner("update-busy", SPINNER_SMALL, Ink::Working, a))
-                    .child(label(
-                        t::cluster::update_running(),
-                        TypeRole::Body,
-                        Ink::TextMuted,
-                        a,
-                    )),
-            );
-        }
-        if let Some(notice) = &self.update.notice {
-            body = body.child(label(notice, TypeRole::Meta, Ink::Needs, a));
-        }
-        if let Some(outcome) = &outcome {
-            body = body.child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(SPACE[0]))
-                    .child(icon(
-                        if outcome.ok {
-                            Icon::Check
-                        } else {
-                            Icon::Warning
-                        },
-                        TypeRole::Body.spec().size,
-                        if outcome.ok { Ink::Done } else { Ink::Needs },
-                        a,
-                    ))
-                    .child(div().flex_1().min_w(px(0.0)).child(label(
-                        &outcome.message,
-                        TypeRole::Body,
-                        if outcome.ok { Ink::Text } else { Ink::Needs },
-                        a,
-                    ))),
-            );
-        }
-        let footer = self.update_footer(&rows, outcome.is_some(), running, a, cx);
+        let footer = self.update_footer(&rows, idle, a, cx);
         let close = close_button("update-close", a, cx, |this: &mut Self, _, cx| {
             this.close_update(cx)
         });
@@ -606,17 +704,19 @@ impl ClusterSheetView {
     fn update_footer(
         &mut self,
         rows: &[UpdateRow],
-        done: bool,
-        running: bool,
+        idle: bool,
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
         let names = self.update.offered.names();
         let planned = self.update.offered.shown().is_some();
         let blocked = self.update_blocked();
-        let started = running || done;
-        let reason = if started {
+        let reason = if idle {
             None
+        } else if self.update.planning {
+            Some(t::cluster::update_plan_reading().to_owned())
+        } else if let Some(error) = self.update.offered.error() {
+            Some(error.to_owned())
         } else if names.is_empty() {
             let any_runnable = !selected(rows, &self.update.anyway, &BTreeSet::new()).is_empty();
             Some(if any_runnable {
@@ -624,8 +724,6 @@ impl ClusterSheetView {
             } else {
                 t::cluster::update_nothing().to_owned()
             })
-        } else if !planned {
-            self.update.offered.error().map(str::to_owned)
         } else {
             blocked.as_ref().and_then(|b| b.reason())
         };
@@ -640,15 +738,7 @@ impl ClusterSheetView {
                     .min_w(px(0.0))
                     .children(reason.map(|why| label(&why, TypeRole::Meta, Ink::TextMuted, a))),
             );
-        if running {
-            footer = footer.child(button(
-                "update-run",
-                t::cluster::update_running(),
-                ButtonKind::Primary,
-                PartState::Disabled,
-                a,
-            ));
-        } else if !done && !names.is_empty() && planned {
+        if !idle && !names.is_empty() && planned {
             let can_run = blocked.is_none();
             footer = footer.child(
                 button(
@@ -676,7 +766,6 @@ impl ClusterSheetView {
         line: &super::updates::Line,
         names: &[String],
         sources: &[(Need, Source)],
-        idle: bool,
         window: &Window,
         a: Appearance,
         cx: &mut Context<Self>,
@@ -694,7 +783,7 @@ impl ClusterSheetView {
         } else {
             Ink::Text
         };
-        let title: Div = if selectable && !idle {
+        let title: Div = if selectable {
             let machine = line.machine.clone();
             div().child(checkbox(
                 SharedString::from(format!("update-select-{}", line.machine)),
@@ -723,18 +812,14 @@ impl ClusterSheetView {
                     SharedString::from(format!("update-anyway-{}", line.machine)),
                     t::cluster::update_anyway(),
                     ButtonKind::Secondary,
-                    if idle {
-                        PartState::Disabled
-                    } else {
-                        PartState::Rest
-                    },
+                    PartState::Rest,
                     a,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.update_anyway(&name, cx))),
             );
         }
         let mut card_body = div().flex().flex_col().gap(px(SPACE[1])).child(head);
-        if on && !idle {
+        if on {
             if let Some((need, source)) = sources.iter().find(|(n, _)| n.machine == line.machine) {
                 card_body = card_body.child(self.update_admin(need, source, window, a, cx));
             }

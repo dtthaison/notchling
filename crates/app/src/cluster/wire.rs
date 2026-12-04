@@ -18,6 +18,9 @@ impl fmt::Debug for Request {
         if let Some(token) = shown.get_mut("token") {
             *token = json!(HIDDEN);
         }
+        if let Some(passwords) = shown.get_mut("passwords") {
+            *passwords = json!(HIDDEN);
+        }
         f.debug_list().entry(&self.op).entry(&shown).finish()
     }
 }
