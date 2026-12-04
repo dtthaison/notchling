@@ -1,5 +1,8 @@
 use crate::display::plain;
+use crate::rules::{self, Decision, Rules};
+use crate::secrets::Masker;
 use crate::tools::{Class, ONCE};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
@@ -34,11 +37,16 @@ impl Mode {
 pub enum Answer {
     Yes,
     Session,
+    Always,
     No,
 }
 
 pub trait Prompter: Send + Sync {
     fn confirm(&self, tool: &str, detail: &str) -> Answer;
+
+    fn confirm_with_always(&self, tool: &str, detail: &str, _always: bool) -> Answer {
+        self.confirm(tool, detail)
+    }
 
     fn ask(&self, question: &str, options: &[String]) -> Option<String>;
 }
@@ -90,6 +98,10 @@ impl Terminal {
 
 impl Prompter for TerminalPrompter {
     fn confirm(&self, tool: &str, detail: &str) -> Answer {
+        self.confirm_with_always(tool, detail, false)
+    }
+
+    fn confirm_with_always(&self, tool: &str, detail: &str, always: bool) -> Answer {
         let Ok(mut t) = self.inner.lock() else {
             return Answer::No;
         };
@@ -97,9 +109,10 @@ impl Prompter for TerminalPrompter {
         for _ in 0..3 {
             let _ = write!(
                 t.output,
-                "Allow {}: {}? [y]es [s]ession [n]o ",
+                "Allow {}: {}? [y]es [s]ession {}[n]o ",
                 plain(tool),
-                plain(detail)
+                plain(detail),
+                if always { "[a]lways " } else { "" },
             );
             let _ = t.output.flush();
             let Some(line) = t.line() else {
@@ -107,10 +120,12 @@ impl Prompter for TerminalPrompter {
             };
             match line.to_lowercase().as_str() {
                 "y" | "yes" => return Answer::Yes,
-                "s" | "session" | "a" | "always" => return Answer::Session,
+                "s" | "session" => return Answer::Session,
+                "a" | "always" if always => return Answer::Always,
                 "n" | "no" | "" => return Answer::No,
                 _ => {
-                    let _ = writeln!(t.output, "Answer y, s or n.");
+                    let choices = if always { "y, s, a or n" } else { "y, s or n" };
+                    let _ = writeln!(t.output, "Answer {choices}.");
                 }
             }
         }
@@ -151,6 +166,7 @@ pub struct Permissions {
     mode: Mode,
     prompter: Option<Arc<dyn Prompter>>,
     granted: HashSet<String>,
+    rules: Option<Rules>,
 }
 
 impl Permissions {
@@ -159,11 +175,17 @@ impl Permissions {
             mode,
             prompter,
             granted: HashSet::new(),
+            rules: None,
         }
     }
 
     pub fn headless(mode: Mode) -> Permissions {
         Permissions::new(mode, None)
+    }
+
+    pub(crate) fn with_rules(mut self, rules: Rules) -> Permissions {
+        self.rules = Some(rules);
+        self
     }
 
     pub fn mode(&self) -> Mode {
@@ -183,14 +205,45 @@ impl Permissions {
         req: &Request,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
     ) -> Verdict {
+        self.decide_with_input(req, &Value::Null, false, &Masker::none(), note)
+    }
+
+    pub(crate) fn decide_with_input(
+        &mut self,
+        req: &Request,
+        input: &Value,
+        sandboxed: bool,
+        masker: &Masker,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+    ) -> Verdict {
+        let mut always = None;
+        if let Some(rules) = &self.rules {
+            let check = rules.check(req.tool, input, sandboxed, masker);
+            if let Some(verdict) = check.verdict(note) {
+                return verdict;
+            }
+            if check.decision == Decision::Ask {
+                return self.gated(req, note, true, None);
+            }
+            always = check.always;
+        }
         match req.class {
             Class::Read | Class::Free => Verdict::Run,
-            Class::Edit | Class::Shell | Class::Question => self.gated(req, note),
+            Class::Edit | Class::Shell | Class::Question => self.gated(req, note, false, always),
         }
     }
 
-    fn gated(&mut self, req: &Request, note: &mut dyn FnMut(&str, &str, Option<&str>)) -> Verdict {
-        if self.mode == Mode::Plan && req.class != Class::Question {
+    fn gated(
+        &mut self,
+        req: &Request,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+        force: bool,
+        always: Option<String>,
+    ) -> Verdict {
+        if self.mode == Mode::Plan
+            && req.class != Class::Question
+            && (!force || matches!(req.class, Class::Edit | Class::Shell))
+        {
             let reason = format!(
                 "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
                 req.tool
@@ -198,7 +251,7 @@ impl Permissions {
             note("deny", "mode", Some(&reason));
             return Verdict::Refused(reason);
         }
-        if self.granted.contains(&req.grant) {
+        if !force && self.granted.contains(&req.grant) {
             note("allow", "rule", Some("allowed for this session"));
             return Verdict::Run;
         }
@@ -210,30 +263,33 @@ impl Permissions {
             note("deny", "mode", Some(&reason));
             return Verdict::Refused(reason);
         };
-        if req.class == Class::Question {
+        if req.class == Class::Question && !force {
             return Verdict::Run;
         }
         note("waiting", "terminal", None);
-        let shown = match req.grant.strip_prefix(ONCE) {
-            Some(_) => format!("{} [s allows this once only]", req.detail),
-            None if req.class == Class::Edit => match req.grant.split_once(':') {
-                Some((_, dir)) => format!("{} [s allows any {} in {dir}]", req.detail, req.tool),
-                None => req.detail.to_string(),
-            },
-            None => req.detail.to_string(),
+        let mut shown = if force || req.grant.starts_with(ONCE) {
+            format!("{} [s allows this once only]", req.detail)
+        } else if let (Class::Edit, Some((_, dir))) = (req.class, req.grant.split_once(':')) {
+            format!("{} [s allows any {} in {dir}]", req.detail, req.tool)
+        } else {
+            req.detail.to_string()
         };
-        match prompter.confirm(req.tool, &shown) {
+        if let Some(rule) = always.as_ref().filter(|_| req.class == Class::Edit) {
+            shown.push_str(&format!(" [a saves {rule} for this folder]"));
+        }
+        match prompter.confirm_with_always(req.tool, &shown, always.is_some()) {
             Answer::Yes => {
                 note("allow", "terminal", None);
                 Verdict::Run
             }
             Answer::Session => {
-                if !req.grant.starts_with(ONCE) {
+                if !force && !req.grant.starts_with(ONCE) {
                     self.granted.insert(req.grant.clone());
                 }
                 note("session", "terminal", None);
                 Verdict::Run
             }
+            Answer::Always => rules::remember_answer(self.rules.as_mut(), always, note),
             Answer::No => {
                 let reason = "The user denied this.".to_string();
                 note("deny", "terminal", Some(&reason));

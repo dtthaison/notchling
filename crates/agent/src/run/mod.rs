@@ -617,7 +617,7 @@ impl<'a> Session<'a> {
         let call_id = call.id.clone();
         let masker = self.masker.clone();
         let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
-        let verdict = self.permissions.decide(&request, &mut |state, by, reason| {
+        let mut note = |state: &str, by: &str, reason: Option<&str>| {
             if let Some(w) = writer.as_mut() {
                 let line = Line::Permission {
                     call: call_id.clone(),
@@ -630,7 +630,10 @@ impl<'a> Session<'a> {
                     *failed = true;
                 }
             }
-        });
+        };
+        let verdict = self
+            .permissions
+            .decide_with_input(&request, &input, false, &masker, &mut note);
         if let Verdict::Refused(reason) = verdict {
             return Ran {
                 content: reason.clone(),

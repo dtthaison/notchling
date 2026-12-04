@@ -16,7 +16,7 @@ pub fn lexical(path: &Path) -> PathBuf {
     out
 }
 
-fn real(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn real(path: &Path) -> Result<PathBuf, String> {
     let mut missing = Vec::new();
     let mut at = path.to_path_buf();
     loop {
