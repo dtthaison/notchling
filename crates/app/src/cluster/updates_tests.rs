@@ -405,3 +405,36 @@ fn machines_that_need_nothing_are_listed_dimmed_with_the_reason() {
     assert!(idle.iter().all(|l| l.machine != "m1"), "m1 is a real row");
     assert!(idle.iter().any(|l| l.machine == "m5"));
 }
+
+#[test]
+fn update_progress_preserves_machine_order_and_shows_failure_reasons() {
+    use super::updates::{progress_lines, ProgressKind};
+    use notchling_engine::machines::update_run::{Progress, Run};
+
+    let mut run = Run::new(
+        "run".into(),
+        ["m1", "m2", "m3", "m4"].map(str::to_owned).into(),
+    );
+    run.report("m1", Progress::Done);
+    run.report(
+        "m2",
+        Progress::Failed {
+            reason: "Connection lost".into(),
+        },
+    );
+    run.report("m3", Progress::Updating);
+    let rows = progress_lines(&run);
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|r| (r.machine.as_str(), r.text.as_str(), &r.kind))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("m1", "Done", &ProgressKind::Done),
+            ("m2", "Failed: Connection lost", &ProgressKind::Failed),
+            ("m3", "Updating…", &ProgressKind::Updating),
+            ("m4", "Waiting", &ProgressKind::Waiting),
+        ]
+    );
+}

@@ -3,12 +3,12 @@ use std::collections::BTreeSet;
 use notchling_engine::machines::engine_plan::AdminAnswer;
 use notchling_engine::machines::node_updates::{UpdateRow, UpdateState};
 use notchling_engine::machines::registry::{Machine, MachineOs, NodeSettings};
-use notchling_engine::machines::step::FixOutcome;
+use notchling_engine::machines::update_run::{Progress, Run};
 
 use super::add_rig_tests::Rig;
 use super::feed::ClusterFeed;
 use super::model::ClusterModel;
-use super::updates_state::Offered;
+use super::updates_state::{Offered, UpdateSession};
 
 fn sync(
     offered: &mut Offered,
@@ -58,21 +58,46 @@ fn not_now_outlives_the_sheet_and_ends_with_the_build() {
 fn reopening_mid_run_keeps_the_run_and_refuses_a_second() {
     let feed = ClusterFeed::fixed(ClusterModel::default());
     let session = feed.updates();
-    assert!(session.begin());
-    feed.updates().dismissed();
-    assert!(feed.updates().running(), "Finish can't clear a running run");
-    assert!(!feed.updates().begin(), "no second run beside it");
-    feed.updates().finish(FixOutcome::ok("done"));
-    assert!(!session.running());
-    assert_eq!(session.outcome(), Some(FixOutcome::ok("done")));
-    assert_eq!(
-        feed.updates().outcome(),
-        Some(FixOutcome::ok("done")),
-        "a result that came while the sheet was shut is still there"
+    let waiting = Run::new("pending".into(), vec!["m1".into()]);
+    assert!(session.begin(waiting.clone()));
+    assert_eq!(feed.updates().run(), Some(waiting.clone()));
+    assert!(!feed.updates().begin(waiting));
+    let accepted = Run::new("run-1".into(), vec!["m1".into()]);
+    let mut done = accepted.clone();
+    done.report("m1", Progress::Done);
+    assert!(feed.updates().take_status(Some(done.clone())));
+    session.submitted(Some(accepted));
+    assert_eq!(feed.updates().run(), Some(done));
+}
+
+#[test]
+fn finished_rows_stay_until_dismissed_or_replaced() {
+    let session = UpdateSession::default();
+    let mut first = Run::new("run-1".into(), vec!["m1".into(), "m2".into()]);
+    assert!(session.take_status(Some(first.clone())));
+    session.dismiss_run(&first.id);
+    assert_eq!(session.run(), Some(first.clone()));
+
+    first.report("m1", Progress::Done);
+    first.report(
+        "m2",
+        Progress::Failed {
+            reason: "Timed out".into(),
+        },
     );
-    session.dismissed();
-    assert_eq!(session.outcome(), None, "Finish clears it");
-    assert!(session.begin());
+    assert!(session.take_status(Some(first.clone())));
+    assert_eq!(session.run(), Some(first.clone()));
+    assert!(!session.take_status(None));
+    assert_eq!(session.run(), Some(first.clone()));
+
+    session.dismiss_run(&first.id);
+    assert_eq!(session.run(), None);
+    assert!(!session.take_status(Some(first)));
+    assert_eq!(session.run(), None);
+
+    let second = Run::new("run-2".into(), vec!["m2".into()]);
+    assert!(session.take_status(Some(second.clone())));
+    assert_eq!(session.run(), Some(second));
 }
 
 #[test]

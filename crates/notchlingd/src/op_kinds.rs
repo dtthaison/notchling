@@ -207,6 +207,8 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::MACHINES_PLAN, Home::Called),
     (ops::MACHINES_PEERS, Home::Called),
     (ops::MACHINES_REQUEST, Home::Kind("agent.consent")),
+    (ops::MACHINES_UPDATE, Home::Kind("agent.consent")),
+    (ops::MACHINES_UPDATE_STATUS, Home::Called),
     (ops::MACHINES_APPLY, Home::Called),
     (ops::NETWORK_LIST, Home::Called),
     (ops::INSTALL_REQUEST, Home::Kind("agent.consent")),

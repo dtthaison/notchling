@@ -105,6 +105,11 @@ impl AddSource {
         source
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn configured(&self) -> bool {
+        self.root.is_some() || self.parts.get().is_some_and(Option::is_some)
+    }
+
     pub fn parts(&self) -> Option<AddParts> {
         self.parts
             .get_or_init(|| {

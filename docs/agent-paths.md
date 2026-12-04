@@ -82,6 +82,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling machines check [<machine>] [--json] [--socket <path>]` | `machines.check` (agent) | none | 0 1 2 3 4 |
 | `notchling machines plan <machine> [<step>] [--json] [--socket <path>]` | `machines.plan` (agent) | none | 0 1 2 3 4 |
 | `notchling machines peers [--json] [--socket <path>]` | `machines.peers` (agent) | none | 0 1 2 3 4 |
+| `notchling machines update [<machine>...] [--no-wait] [--timeout <seconds>] [--json] [--socket <path>]` | `machines.update` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling machines update status [<run>] [--json] [--socket <path>]` | `machines.update.status` (agent) | none | 0 1 2 3 4 |
 | `notchling network list [--json] [--socket <path>]` | `network.list` (agent) | none | 0 1 2 3 4 |
 | `notchling machines add <user@host> [--name <text>] | notchling machines import <peer> --user <user> | notchling machines addresses <machine> <address>... | notchling machines remove <machine> | notchling machines fix <machine> <step> | notchling machines setup <machine> | notchling machines running <machine> on|off | notchling network switch <tailnet>; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `machines.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling install plan [--what <a,b>] [--json] [--socket <path>]` | `install.plan` (agent) | none | 0 1 2 3 4 |

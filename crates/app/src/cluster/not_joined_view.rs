@@ -76,7 +76,7 @@ impl ClusterSheetView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let list = self.not_joined_list(model);
+        let list = self.add.not_joined.clone();
         if list.is_empty() {
             return None;
         }

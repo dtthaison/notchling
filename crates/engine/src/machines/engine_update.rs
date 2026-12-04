@@ -1,8 +1,14 @@
 use super::engine::SetupEngine;
-use super::engine_plan::{AdminAnswer, AdminNeed, ApprovedStep, PlanId, PlanKind, ShownPlan};
+use super::engine_plan::{
+    AdminAnswer, AdminNeed, ApprovedStep, Confirmed, PlanId, PlanKind, ShownPlan,
+};
 use super::shell;
 use super::step::{FixOutcome, StepFix, StepId};
+use super::update_run::Progress;
+use notchling_locale as t;
 use std::collections::BTreeSet;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 fn fail(m: impl Into<String>) -> FixOutcome {
     FixOutcome::fail(m)
@@ -62,7 +68,9 @@ impl SetupEngine {
     }
 
     fn failing_after_update(&self, name: &str) -> Option<String> {
-        let m = self.machine(name)?;
+        let Some(m) = self.machine(name) else {
+            return Some(t::cluster::update_changed().to_owned());
+        };
         let results = self.results(name);
         [StepId::NODE_BINARY, StepId::NODE_SERVICE]
             .iter()
@@ -74,6 +82,118 @@ impl SetupEngine {
                     None => Some(format!("{}: not checked after the update", step.title)),
                 }
             })
+    }
+
+    pub fn run_notchling_update(
+        self: &Arc<Self>,
+        confirmed: Confirmed,
+        limit: Duration,
+        before: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
+        answer: &dyn Fn(&str) -> AdminAnswer,
+        report: &dyn Fn(&str, Progress),
+    ) {
+        let plan = confirmed.plan();
+        let PlanKind::UpdateNotchling(names) = &plan.kind else {
+            return;
+        };
+        let before = Arc::new(before);
+        for (name, shown) in names.iter().zip(&plan.steps) {
+            report(name, Progress::Updating);
+            let deadline = Instant::now() + limit;
+            let engine = self.clone();
+            let job_name = name.clone();
+            let shown = shown.clone();
+            let before = before.clone();
+            let typed = answer(name);
+            let (send, receive) = mpsc::channel();
+            let started = std::thread::Builder::new()
+                .name("notchling-machine-update-step".into())
+                .spawn(move || {
+                    let result = engine.update_machine(job_name, &shown, &*before, typed, deadline);
+                    let _ = send.send(result);
+                });
+            let result = match started {
+                Ok(_) => {
+                    match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                        Ok(result) => result,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            Err(t::cluster::update_step_timeout().into())
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            Err(t::cluster::update_interrupted().into())
+                        }
+                    }
+                }
+                Err(_) => Err(t::cluster::update_interrupted().into()),
+            };
+            report(
+                name,
+                match result {
+                    Ok(()) => Progress::Done,
+                    Err(reason) => Progress::Failed { reason },
+                },
+            );
+        }
+    }
+
+    fn update_machine(
+        &self,
+        name: String,
+        shown: &ApprovedStep,
+        before: &dyn Fn(&str) -> Result<(), String>,
+        typed: AdminAnswer,
+        deadline: Instant,
+    ) -> Result<(), String> {
+        before(&name)?;
+        let _claim = self
+            .claims
+            .as_ref()
+            .map(|claims| claims.take(&name))
+            .transpose()?;
+        if Instant::now() >= deadline {
+            return Err(t::cluster::update_step_timeout().into());
+        }
+        self.refresh(Some(std::slice::from_ref(&name)), true);
+        before(&name)?;
+        let now = self.update_notchling_plan(std::slice::from_ref(&name))?;
+        if now.steps.first() != Some(shown) {
+            return Err(t::cluster::update_changed().into());
+        }
+        let answer = if shown.needs_admin && matches!(typed, AdminAnswer::None) {
+            self.update_answer(&name, shown)
+        } else {
+            typed
+        };
+        if shown.needs_admin && matches!(answer, AdminAnswer::None) {
+            return Err(t::cluster::update_password_required().into());
+        }
+        if Instant::now() >= deadline {
+            return Err(t::cluster::update_step_timeout().into());
+        }
+        self.apply_binary_update(&name, shown, &answer)
+    }
+
+    fn update_answer(&self, name: &str, shown: &ApprovedStep) -> AdminAnswer {
+        match self.machine(name) {
+            Some(machine) if machine.admin() == super::registry::AdminAccess::RootSsh => {
+                AdminAnswer::RootConfirmed
+            }
+            Some(machine) => self.answer_for(&machine, shown, &|_| AdminAnswer::None),
+            None => AdminAnswer::None,
+        }
+    }
+
+    fn apply_binary_update(
+        &self,
+        name: &str,
+        shown: &ApprovedStep,
+        answer: &AdminAnswer,
+    ) -> Result<(), String> {
+        let outcome = self.run_fix(name, &StepId::NODE_BINARY, answer, &shown.display);
+        if !outcome.ok {
+            return Err(outcome.message);
+        }
+        self.failing_after_update(name).map_or(Ok(()), Err)
     }
 
     pub(super) fn update_notchling(
@@ -99,17 +219,9 @@ impl SetupEngine {
                     ));
                 }
             }
-            let outcome = self.run_fix(name, &StepId::NODE_BINARY, &answer, &shown.display);
-            drop(answer);
-            if !outcome.ok {
+            if let Err(reason) = self.apply_binary_update(name, shown, &answer) {
                 return fail(format!(
-                    "{name}: {}; {done} machine(s) updated before it",
-                    outcome.message
-                ));
-            }
-            if let Some(line) = self.failing_after_update(name) {
-                return fail(format!(
-                    "{name}: {line}; {done} machine(s) updated before it"
+                    "{name}: {reason}; {done} machine(s) updated before it"
                 ));
             }
             done += 1;

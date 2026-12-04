@@ -89,6 +89,7 @@ impl AdminSecrets for FixedAdmin {
 
 pub struct Rig {
     pub(crate) tmp: TempDir,
+    pub inbox: Arc<InboxOps>,
     pub sink: Arc<MemorySink>,
     pub consent: Arc<ConsentOps>,
     pub machines: Arc<Machines>,
@@ -113,6 +114,7 @@ pub struct Rig {
 impl Drop for Rig {
     fn drop(&mut self) {
         self.consent.close();
+        self.inbox.close();
     }
 }
 
@@ -168,14 +170,20 @@ fn fix_step(
 }
 
 pub fn rig(tag: &str, list: Vec<Machine>) -> Rig {
-    rig_with(tag, list, false)
+    rig_with(tag, list, false, None)
 }
 
 pub fn rig_standard(tag: &str, list: Vec<Machine>) -> Rig {
-    rig_with(tag, list, true)
+    rig_with(tag, list, true, None)
 }
 
-fn rig_with(tag: &str, list: Vec<Machine>, standard: bool) -> Rig {
+type UpdateFix = Arc<dyn Fn(&str) -> FixOutcome + Send + Sync>;
+
+pub fn rig_update(tag: &str, list: Vec<Machine>, update: UpdateFix) -> Rig {
+    rig_with(tag, list, false, Some(update))
+}
+
+fn rig_with(tag: &str, list: Vec<Machine>, standard: bool, update: Option<UpdateFix>) -> Rig {
     let tmp = TempDir::new(&format!("machine-asks-{tag}"));
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
@@ -183,7 +191,7 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool) -> Rig {
     let consent = ConsentOps::with_clock(
         Arc::new(ConsentStore::in_memory_for_tests()),
         room,
-        Some(inbox),
+        Some(inbox.clone()),
         Some(Events::fixed(sink.clone(), Salt([3; 32]))),
         Arc::new(crate::acting_ops::now_ms),
     );
@@ -229,7 +237,38 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool) -> Rig {
         offers_data: Some(tmp.root().to_path_buf()),
         audit: Some(roots.audit_file()),
     };
-    let catalog = if standard {
+    let catalog = if let Some(update) = update {
+        Catalog {
+            steps: Arc::new(move |_, _| {
+                let update = update.clone();
+                let pass = || Probe::Local(Arc::new(|_| CheckResult::pass("ok")));
+                vec![
+                    SetupStep::new(
+                        StepId::NODE_BINARY,
+                        "Notchling installed",
+                        vec![],
+                        Cadence::EveryRefresh,
+                        pass(),
+                        StepFix::Run(FixPlan::new("fake-update", false, move |ctx| {
+                            update(&ctx.step.machine.name)
+                        })),
+                    ),
+                    SetupStep::new(
+                        StepId::NODE_SERVICE,
+                        "Notchling running",
+                        vec![],
+                        Cadence::EveryRefresh,
+                        pass(),
+                        StepFix::HowTo(String::new()),
+                    ),
+                ]
+            }),
+            usages: Arc::new(|_| Vec::new()),
+            deliver: Arc::new(|_, _| FixOutcome::ok("")),
+            toggle_script: Arc::new(|_, _| String::new()),
+            offers_replace: Arc::new(|_| false),
+        }
+    } else if standard {
         notchling_engine::machines::catalog::standard()
     } else {
         let (s, f, p, g) = (
@@ -308,9 +347,10 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool) -> Rig {
         consent: consent.clone(),
         changed: Arc::new(move || *counted.lock().unwrap() += 1),
     });
-    let asks = MachineAsks::new(machines.clone());
+    let asks = MachineAsks::with_inbox(machines.clone(), inbox.clone());
     Rig {
         tmp,
+        inbox,
         sink,
         consent,
         machines,

@@ -9,6 +9,7 @@ use notchling_engine::machines::node_updates::{
 };
 use notchling_engine::machines::registry::Machine;
 use notchling_engine::machines::step::FixOutcome;
+use notchling_engine::machines::update_run::{Progress, Run};
 use notchling_locale as t;
 
 use super::model::{ClusterModel, NodeRow};
@@ -199,6 +200,49 @@ pub fn selected(
     runnable(rows, &anyway.iter().cloned().collect::<Vec<_>>())
         .into_iter()
         .filter(|name| !deselected.contains(name))
+        .collect()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProgressKind {
+    Waiting,
+    Updating,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgressLine {
+    pub machine: String,
+    pub text: String,
+    pub kind: ProgressKind,
+}
+
+pub fn progress_lines(run: &Run) -> Vec<ProgressLine> {
+    run.rows
+        .iter()
+        .map(|row| {
+            let (text, kind) = match &row.progress {
+                Progress::Waiting => (
+                    t::cluster::update_progress_waiting().into(),
+                    ProgressKind::Waiting,
+                ),
+                Progress::Updating => (t::cluster::update_running().into(), ProgressKind::Updating),
+                Progress::Done => (
+                    t::cluster::update_progress_done().into(),
+                    ProgressKind::Done,
+                ),
+                Progress::Failed { reason } => (
+                    t::cluster::update_progress_failed(reason),
+                    ProgressKind::Failed,
+                ),
+            };
+            ProgressLine {
+                machine: row.machine.clone(),
+                text,
+                kind,
+            }
+        })
         .collect()
 }
 

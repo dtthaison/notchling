@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use notchling_engine::machines::engine::SetupEngine;
 #[cfg(any(test, target_os = "macos"))]
 use notchling_engine::machines::engine_plan::{PlanKind, ShownPlan};
-use notchling_engine::machines::step::FixOutcome;
+use notchling_engine::machines::update_run::Run;
 #[cfg(any(test, target_os = "macos"))]
 use notchling_locale as t;
 
@@ -13,8 +13,9 @@ use super::updates::NotNow;
 #[derive(Default)]
 struct Inner {
     hidden: NotNow,
-    running: bool,
-    outcome: Option<FixOutcome>,
+    pending: Option<Run>,
+    remote: Option<Run>,
+    dismissed: Option<String>,
 }
 
 #[derive(Default)]
@@ -35,35 +36,66 @@ impl UpdateSession {
         self.inner().hidden.hides(this_build)
     }
 
-    pub fn running(&self) -> bool {
-        self.inner().running
+    pub fn run(&self) -> Option<Run> {
+        let inner = self.inner();
+        inner
+            .pending
+            .as_ref()
+            .or_else(|| {
+                inner
+                    .remote
+                    .as_ref()
+                    .filter(|run| inner.dismissed.as_deref() != Some(&run.id))
+            })
+            .cloned()
     }
 
-    pub fn outcome(&self) -> Option<FixOutcome> {
-        self.inner().outcome.clone()
-    }
-
-    pub fn dismissed(&self) {
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn dismiss_run(&self, id: &str) {
         let mut inner = self.inner();
-        if !inner.running {
-            inner.outcome = None;
+        if inner
+            .remote
+            .as_ref()
+            .is_some_and(|run| run.id == id && !run.running())
+        {
+            inner.dismissed = Some(id.to_owned());
         }
     }
 
-    pub fn begin(&self) -> bool {
+    pub fn take_status(&self, run: Option<Run>) -> bool {
         let mut inner = self.inner();
-        if inner.running {
+        if inner.remote == run
+            || (run.is_none() && inner.remote.as_ref().is_some_and(|run| !run.running()))
+        {
             return false;
         }
-        inner.running = true;
-        inner.outcome = None;
+        inner.remote = run;
         true
     }
 
-    pub fn finish(&self, outcome: FixOutcome) {
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn begin(&self, pending: Run) -> bool {
         let mut inner = self.inner();
-        inner.running = false;
-        inner.outcome = Some(outcome);
+        if inner.pending.is_some() || inner.remote.as_ref().is_some_and(Run::running) {
+            return false;
+        }
+        inner.pending = Some(pending);
+        true
+    }
+
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn submitted(&self, run: Option<Run>) {
+        let mut inner = self.inner();
+        inner.pending = None;
+        if let Some(run) = run {
+            if inner
+                .remote
+                .as_ref()
+                .is_none_or(|current| current.id != run.id)
+            {
+                inner.remote = Some(run);
+            }
+        }
     }
 }
 
@@ -101,6 +133,16 @@ impl Offered {
         true
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn preview(engine: &SetupEngine, names: Vec<String>) -> Self {
+        let mut offered = Self::default();
+        offered.sync_names(engine, names);
+        if let Some(plan) = offered.shown() {
+            engine.cancel(plan.id);
+        }
+        offered
+    }
+
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -129,6 +171,7 @@ impl Offered {
         }
     }
 
+    #[cfg(test)]
     pub fn reset(&mut self, engine: Option<&SetupEngine>) {
         match engine {
             Some(engine) => self.cancel(engine),
@@ -144,6 +187,7 @@ impl Offered {
         }
     }
 
+    #[cfg(test)]
     pub fn take(&mut self) -> Option<ShownPlan> {
         self.shown.take()
     }

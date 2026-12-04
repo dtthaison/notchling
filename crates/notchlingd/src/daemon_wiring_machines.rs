@@ -10,9 +10,14 @@ pub mod machine_asks_plans;
 #[path = "machines_ops.rs"]
 pub mod machines_ops;
 
+#[path = "machine_update_runs.rs"]
+mod machine_update_runs;
+#[path = "machine_updates.rs"]
+mod machine_updates;
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let machines = machine_asks_live::build(wired, layout);
-    let asks = machine_asks::MachineAsks::new(machines.clone());
+    let asks = machine_asks::MachineAsks::with_inbox(machines.clone(), wired.inbox.clone());
     ops.with_group(std::sync::Arc::new(machines_ops::Reads(machines)))
         .with_group(asks.clone())
         .with_cited(asks)
@@ -34,3 +39,7 @@ mod machine_asks_failure_tests;
 #[cfg(test)]
 #[path = "machines_ops_tests.rs"]
 mod machines_ops_tests;
+
+#[cfg(test)]
+#[path = "machine_updates_tests.rs"]
+mod machine_updates_tests;

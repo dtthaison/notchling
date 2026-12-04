@@ -134,6 +134,8 @@ const NEVER_QUIET: &[&str] = &[
     ops::MACHINES_PLAN,
     ops::MACHINES_PEERS,
     ops::MACHINES_REQUEST,
+    ops::MACHINES_UPDATE,
+    ops::MACHINES_UPDATE_STATUS,
     ops::MACHINES_APPLY,
     ops::NETWORK_LIST,
     ops::INSTALL_REQUEST,

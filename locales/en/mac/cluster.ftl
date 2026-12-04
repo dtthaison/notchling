@@ -914,3 +914,22 @@ cluster-ssh-trust-jump = Trust Host doesn't work through a jump host. Connect on
 cluster-ssh-trust-nothing = Couldn't read the host key.
 # $why is what went wrong writing ~/.ssh/known_hosts.
 cluster-ssh-trust-write-failed = Couldn't write known_hosts: { $why }
+
+cluster-update-progress-waiting = Waiting
+cluster-update-progress-done = Done
+cluster-update-progress-failed = Failed: { $reason }
+cluster-update-already-running = A machine update is already running.
+cluster-update-changed = The update plan changed. Open Update Machines again.
+cluster-update-interrupted = The machine update was interrupted.
+cluster-update-step-timeout = The machine update timed out.
+cluster-update-no-run = No such machine update run.
+cluster-update-bad-names = Supply a list of distinct machine names.
+cluster-update-key-reused = That key was used for a different request. Use a new key.
+cluster-update-notice-title = Machine Update Finished
+cluster-update-notice-done = Updated { $machine }.
+cluster-update-notice-failed = Couldn't update { $machine }: { $reason }
+cluster-update-progress-open = View Update
+cluster-update-plan-reading = Preparing the update…
+cluster-update-status-timeout = The update is still pending. Check its run status.
+cluster-update-run-failed = One or more machines couldn't be updated.
+cluster-update-password-required = The machine needs an admin password. Open Update Machines to enter it.

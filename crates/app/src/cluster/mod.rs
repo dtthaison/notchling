@@ -25,6 +25,8 @@ pub mod from_tailscale;
 mod from_tailscale_view;
 pub mod install;
 pub mod machine_add;
+#[cfg(target_os = "macos")]
+mod machine_cache;
 pub mod model;
 pub mod move_sheet;
 #[cfg(target_os = "macos")]

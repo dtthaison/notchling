@@ -199,6 +199,8 @@ pub mod ops {
     pub const MACHINES_PLAN: &str = "machines.plan";
     pub const MACHINES_PEERS: &str = "machines.peers";
     pub const MACHINES_REQUEST: &str = "machines.request";
+    pub const MACHINES_UPDATE: &str = "machines.update";
+    pub const MACHINES_UPDATE_STATUS: &str = "machines.update.status";
     pub const MACHINES_APPLY: &str = "machines.apply";
     pub const NETWORK_LIST: &str = "network.list";
     pub const INSTALL_REQUEST: &str = "install.request";
@@ -766,6 +768,8 @@ mod tests {
             (ops::MACHINES_PLAN, "machines.plan"),
             (ops::MACHINES_PEERS, "machines.peers"),
             (ops::MACHINES_REQUEST, "machines.request"),
+            (ops::MACHINES_UPDATE, "machines.update"),
+            (ops::MACHINES_UPDATE_STATUS, "machines.update.status"),
             (ops::MACHINES_APPLY, "machines.apply"),
             (ops::NETWORK_LIST, "network.list"),
             (ops::INSTALL_REQUEST, "install.request"),

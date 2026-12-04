@@ -114,10 +114,12 @@ impl ClusterSheetView {
         access: VaultAccess,
         cx: &mut Context<Self>,
     ) -> ClusterSheetView {
-        let view = ClusterSheetView::build(feed, access, &this_mac(), cx);
+        let mut view = ClusterSheetView::build(feed, access, &this_mac(), cx);
+        view.load_machine_cache(cx);
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(POLL).await;
             let alive = this.update(cx, |view, cx| {
+                view.load_machine_cache(cx);
                 let generation = view.feed.generation();
                 if generation != view.drawn {
                     cx.notify();
@@ -143,7 +145,9 @@ impl ClusterSheetView {
         name: &str,
         cx: &mut Context<Self>,
     ) -> ClusterSheetView {
-        ClusterSheetView::build(feed, access, name, cx)
+        let mut view = ClusterSheetView::build(feed, access, name, cx);
+        view.load_fixed_machine_cache();
+        view
     }
 
     fn build(
@@ -528,7 +532,7 @@ impl ClusterSheetView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
-        let tools = self.tool_view(model);
+        let tools = self.tool_view();
         let rows = tools.rows(model);
         let mut block = div().flex().flex_col().gap(px(SPACE[1]));
         if !rows.is_empty() {
@@ -672,6 +676,7 @@ impl Render for ClusterSheetView {
                 .child(this.section_label(t::cluster::section_cluster(), a))
                 .child(text)
         };
+        body = body.children(self.update_progress(a, cx));
         let mut machines = false;
         if (!self.feed.is_live() || self.feed.is_down()) && !model.is_loaded() {
             body = body.child(section(
@@ -708,7 +713,7 @@ impl Render for ClusterSheetView {
             body = body.children(self.move_running_line(&model, a, cx));
             body = body.children(self.promote_running_line(&model, a, cx));
             body = body.children(self.add_rows(a, cx));
-            body = body.children(self.update_banner_row(&model, a, cx));
+            body = body.children(self.update_banner_row(a, cx));
             body = body.children(self.waiting_block(&model, a, cx));
             body = body.child(self.members_block(&model, a, cx));
             machines = true;
@@ -727,8 +732,7 @@ impl Render for ClusterSheetView {
                 a,
             ));
         }
-        let can_add =
-            machines && self.editing.is_none() && self.feed.add_source().parts().is_some();
+        let can_add = machines && self.editing.is_none() && self.feed.add_source().configured();
         let trailing: Vec<AnyElement> = can_add
             .then(|| self.add_machine_button(a, cx).into_any_element())
             .into_iter()

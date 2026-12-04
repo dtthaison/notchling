@@ -421,6 +421,17 @@ pub(crate) fn machines_rows() -> Vec<Example> {
             .setup(Setup::SwitchOn("machines"))
             .setup(Setup::Deny)
             .parse_only("it needs a registered machine; the fixture has none"),
+        ex(
+            MACHINES,
+            r#"machines update [<machine>...] [--no-wait] [--timeout <seconds>] [--json] [--socket <path>]"#,
+        )
+        .run(r#"machines update m1 --no-wait --json"#)
+        .exit(4),
+        ex(
+            MACHINES,
+            r#"machines update status [<run>] [--json] [--socket <path>]"#,
+        )
+        .run(r#"machines update status --json"#),
         ex(MACHINES, r#"network list [--json] [--socket <path>]"#)
             .parse_only("it reads the real Tailscale networks"),
         ex(MACHINES, r#"network switch <tailnet>"#)
