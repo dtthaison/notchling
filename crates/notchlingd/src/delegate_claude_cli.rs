@@ -3,7 +3,9 @@ use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::Outcome;
 use notchling_engine::delegate::switches;
-use notchling_local_api::wire::ops::{DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE};
+use notchling_local_api::wire::ops::{
+    DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED,
+};
 use notchling_local_api::{Client, ClientKind};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -90,6 +92,24 @@ pub(crate) fn report_done(socket: &Path, target: &ClaudeTarget, outcome: &Outcom
         return;
     };
     let _ = client.call(DELEGATE_CLAUDE_DONE, done_args(target, outcome));
+}
+
+pub(crate) fn started_args(target: &ClaudeTarget, pid: u32) -> Value {
+    json!({"job": target.job, "pid": pid})
+}
+
+pub(crate) fn report_started(socket: &Path, target: &ClaudeTarget, pid: u32) -> bool {
+    let Ok(mut client) = Client::connect_with_timeout(
+        socket,
+        ClientKind::Cli,
+        env!("CARGO_PKG_VERSION"),
+        DONE_CALL,
+    ) else {
+        return false;
+    };
+    client
+        .call(DELEGATE_CLAUDE_STARTED, started_args(target, pid))
+        .is_ok()
 }
 
 pub(crate) fn choose(

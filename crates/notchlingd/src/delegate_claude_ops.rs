@@ -1,24 +1,45 @@
+use crate::delegate_claude_pids::RealPids;
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
-use notchling_engine::delegate::claude_jobs::{self, Job};
+use notchling_engine::delegate::claude_jobs::{self, Job, Pids, Proc};
 use notchling_engine::delegate::claude_log;
-use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS};
+use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
 use notchling_engine::delegate::switches;
 use notchling_engine::limits::logic::Candidate;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
+use notchling_events::kinds::accounts::{LaneAction, LaneChanged};
+use notchling_events::spec::Outcome;
+use notchling_events::{Event, Lane, Ref};
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const SETTINGS_FILE: &str = "settings.json";
 
-#[derive(Default)]
 pub(crate) struct ClaudeDelegate {
     data_dir: Option<PathBuf>,
     source: Mutex<Option<Arc<dyn ClaudeSource>>>,
     flow: Mutex<()>,
+    pids: Arc<dyn Pids>,
+    backoff: Mutex<HashMap<String, (f64, f64)>>,
 }
+
+impl Default for ClaudeDelegate {
+    fn default() -> ClaudeDelegate {
+        ClaudeDelegate {
+            data_dir: None,
+            source: Mutex::new(None),
+            flow: Mutex::new(()),
+            pids: Arc::new(RealPids),
+            backoff: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+pub(crate) const FIRST_RETRY_SECS: f64 = 60.0;
+pub(crate) const LAST_RETRY_SECS: f64 = 6.0 * 3600.0;
 
 pub(crate) fn accounts_of(source: &dyn ClaudeSource) -> Vec<Account> {
     source
@@ -104,17 +125,11 @@ pub(crate) fn choose(
             opened: false,
         },
         None => {
-            let path = source.open_lane(&account.id)?;
-            let wanted = path.trim_end_matches('/');
-            let name = source
-                .lanes()
-                .into_iter()
-                .find(|l| l.path.trim_end_matches('/') == wanted)
-                .map(|l| l.name);
+            let lane = source.open_temporary_lane(&account.id)?;
             Picked {
                 account,
-                dir: Some(path),
-                lane: name,
+                dir: Some(lane.path),
+                lane: Some(lane.name),
                 opened: true,
             }
         }
@@ -136,7 +151,6 @@ fn now_of_clock() -> f64 {
 
 const MAX_TOKENS: u64 = 1_000_000_000;
 const MAX_COST_USD: f64 = 100_000.0;
-const MAX_TIMEOUT_SECS: u64 = 7 * 86_400;
 const MAX_TEXT: usize = 200;
 
 fn short(text: Option<String>) -> Option<String> {
@@ -147,9 +161,14 @@ impl ClaudeDelegate {
     pub fn open(data_dir: PathBuf) -> ClaudeDelegate {
         ClaudeDelegate {
             data_dir: Some(data_dir),
-            source: Mutex::new(None),
-            flow: Mutex::new(()),
+            ..ClaudeDelegate::default()
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_pids(mut self, pids: Arc<dyn Pids>) -> ClaudeDelegate {
+        self.pids = pids;
+        self
     }
 
     pub fn set_source(&self, source: Arc<dyn ClaudeSource>) {
@@ -172,6 +191,10 @@ impl ClaudeDelegate {
         self.flow.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn backoff(&self) -> std::sync::MutexGuard<'_, HashMap<String, (f64, f64)>> {
+        self.backoff.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn sweep(&self, now: f64) {
         let (Some(source), Some(file)) = (self.source(), self.jobs_file()) else {
             return;
@@ -181,44 +204,57 @@ impl ClaudeDelegate {
     }
 
     fn sweep_locked(&self, source: &dyn ClaudeSource, file: &Path, now: f64) {
-        let Ok(ended) = claude_jobs::sweep(file, now) else {
+        if !source.acting() {
             return;
-        };
-        for lane in &ended.close {
-            let account = ended
-                .jobs
-                .iter()
-                .find(|j| j.opened && j.lane.as_deref() == Some(lane))
-                .map(|j| j.account.clone())
-                .unwrap_or_default();
-            self.close(source, file, lane, &account, now);
         }
-    }
-
-    fn close(&self, source: &dyn ClaudeSource, file: &Path, lane: &str, account: &str, now: f64) {
-        let still_theirs = source
+        let temporary: Vec<String> = source
             .lanes()
-            .iter()
-            .any(|l| l.name == lane && l.account_id == account);
-        if !still_theirs {
+            .into_iter()
+            .filter(|l| l.temporary)
+            .map(|l| l.name)
+            .collect();
+        let jobs = claude_jobs::load(file);
+        if jobs.is_empty() && temporary.is_empty() {
             return;
         }
-        if source.close_lane(lane).is_ok() {
-            return;
+        let plan = claude_jobs::plan(&jobs, &temporary, now, self.pids.as_ref());
+        for (lane, ids) in &plan.close {
+            if self
+                .backoff()
+                .get(lane)
+                .is_some_and(|(next, _)| now < *next)
+            {
+                continue;
+            }
+            match source.close_temporary_lane(lane) {
+                Ok(_) => {
+                    self.backoff().remove(lane);
+                    let _ = claude_jobs::remove(file, ids);
+                }
+                Err(_) => {
+                    let wait = self
+                        .backoff()
+                        .get(lane)
+                        .map_or(FIRST_RETRY_SECS, |(_, wait)| {
+                            (wait * 2.0).min(LAST_RETRY_SECS)
+                        });
+                    self.backoff().insert(lane.clone(), (now + wait, wait));
+                    source.events().push(Event::new(
+                        &LaneChanged {
+                            lane: Ref::<Lane>::new(lane),
+                            action: LaneAction::Removed,
+                            account: None,
+                        },
+                        Outcome::Failed,
+                        (now * 1000.0) as i64,
+                    ));
+                }
+            }
         }
-        let retry = Job {
-            id: claude_jobs::new_id(now),
-            account: account.to_string(),
-            email: String::new(),
-            lane: Some(lane.to_string()),
-            opened: true,
-            started: now,
-            deadline: now,
-        };
-        let _ = claude_jobs::begin(file, retry);
+        let _ = claude_jobs::remove(file, &plan.drop);
     }
 
-    pub fn account(&self, args: &Value, now: f64) -> Result<Value, ApiError> {
+    pub fn account(&self, args: &Value, caller: Option<u32>, now: f64) -> Result<Value, ApiError> {
         let Some(source) = self.source() else {
             return Err(ApiError::internal(
                 "Accounts are off, so no Claude account can be picked.",
@@ -239,13 +275,20 @@ impl ClaudeDelegate {
             .get("timeout_secs")
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_TIMEOUT_SECS)
-            .clamp(1, MAX_TIMEOUT_SECS);
+            .clamp(1, MAX_CLAUDE_TIMEOUT_SECS);
         let enabled = claude_account::enabled(settings.as_deref());
-        let file = self.jobs_file();
+        let Some(file) = self.jobs_file() else {
+            return Err(ApiError::internal(
+                "Notchling has no data folder to record the delegated job in.",
+            ));
+        };
+        let Some(id) = claude_jobs::new_id() else {
+            return Err(ApiError::internal(
+                "Couldn't make an id for the delegated job.",
+            ));
+        };
         let _flow = self.flow();
-        if let Some(file) = &file {
-            self.sweep_locked(source.as_ref(), file, now);
-        }
+        self.sweep_locked(source.as_ref(), &file, now);
         let picked = match choose(source.as_ref(), &enabled, &request, config_dir) {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
@@ -264,29 +307,24 @@ impl ClaudeDelegate {
             lane,
             opened,
         } = picked;
-        let mut job = Job {
-            id: claude_jobs::new_id(now),
+        let job = Job {
+            id,
             account: account.id.clone(),
             email: account.email.clone(),
-            lane: lane.clone(),
-            opened,
+            lane,
             started: now,
             deadline: now + timeout as f64,
+            cli: caller.map(|pid| Proc::of(self.pids.as_ref(), pid)),
+            child: None,
+            finished: false,
         };
-        if let Some(file) = &file {
-            if let Some(lane) = &lane {
-                job.opened = opened || claude_jobs::owns_lane(file, lane);
+        if let Err(e) = claude_jobs::begin(&file, job.clone()) {
+            if opened {
+                self.sweep_locked(source.as_ref(), &file, now);
             }
-            if let Err(e) = claude_jobs::begin(file, job.clone()) {
-                if opened {
-                    if let Some(lane) = &lane {
-                        let _ = source.close_lane(lane);
-                    }
-                }
-                return Err(ApiError::internal(format!(
-                    "Couldn't record the delegated job: {e}"
-                )));
-            }
+            return Err(ApiError::internal(format!(
+                "Couldn't record the delegated job: {e}"
+            )));
         }
         Ok(json!({
             "id": account.id,
@@ -302,28 +340,85 @@ pub(crate) struct Done {
     pub account: String,
 }
 
+fn job_of(args: &Value, op: &str) -> Result<String, ApiError> {
+    args.get("job")
+        .and_then(Value::as_str)
+        .filter(|j| !j.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| ApiError::bad_request(format!("{op} takes {{\"job\": id}}")))
+}
+
+fn unknown_job() -> ApiError {
+    ApiError::bad_request(
+        "That delegated job isn't running: its id is unknown or it already finished.",
+    )
+}
+
+fn not_yours() -> ApiError {
+    ApiError::bad_request("That delegated job belongs to another process.")
+}
+
+fn read_failed(e: std::io::Error) -> ApiError {
+    ApiError::internal(format!("Couldn't read the delegated jobs: {e}"))
+}
+
 impl ClaudeDelegate {
-    pub fn done(&self, args: &Value, now: f64) -> Result<Done, ApiError> {
-        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
-        let id = text("job")
-            .filter(|j| !j.is_empty())
-            .ok_or_else(|| ApiError::bad_request("delegate.claude_done takes {\"job\": id}"))?;
-        let unknown = || {
-            ApiError::bad_request(
-                "That delegated job isn't running: its id is unknown or it already finished.",
-            )
-        };
-        let file = self.jobs_file().ok_or_else(unknown)?;
+    fn running_job(&self, file: &Path, id: &str, caller: Option<u32>) -> Result<Job, ApiError> {
+        let job = claude_jobs::load(file)
+            .into_iter()
+            .find(|j| j.id == id)
+            .filter(|j| !j.finished)
+            .ok_or_else(unknown_job)?;
+        if !job.from_caller(caller) {
+            return Err(not_yours());
+        }
+        Ok(job)
+    }
+
+    pub fn started(&self, args: &Value, caller: Option<u32>) -> Result<Value, ApiError> {
+        let id = job_of(args, "delegate.claude_started")?;
+        let pid = args
+            .get("pid")
+            .and_then(Value::as_u64)
+            .and_then(|p| u32::try_from(p).ok())
+            .filter(|p| *p > 1)
+            .ok_or_else(|| ApiError::bad_request("delegate.claude_started takes a pid."))?;
+        let file = self.jobs_file().ok_or_else(unknown_job)?;
         let _flow = self.flow();
-        let (job, close) = claude_jobs::finish(&file, &id)
-            .map_err(|e| ApiError::internal(format!("Couldn't read the delegated jobs: {e}")))?
-            .ok_or_else(unknown)?;
-        if let Some(source) = self.source() {
-            if close.is_empty() {
-                let _ = source.sync_lane_login(&job.account);
+        let job = self.running_job(&file, &id, caller)?;
+        if let (Some(cli), Some(parent)) = (job.cli, self.pids.parent_of(pid)) {
+            if parent != cli.pid {
+                return Err(ApiError::bad_request(
+                    "That process wasn't started by the delegated job.",
+                ));
             }
-            for lane in &close {
-                self.close(source.as_ref(), &file, lane, &job.account, now);
+        }
+        let child = Proc::of(self.pids.as_ref(), pid);
+        claude_jobs::change(&file, &id, |j| j.child = Some(child))
+            .map_err(read_failed)?
+            .ok_or_else(unknown_job)?;
+        Ok(json!({"ok": true}))
+    }
+
+    pub fn done(&self, args: &Value, caller: Option<u32>, now: f64) -> Result<Done, ApiError> {
+        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
+        let id = job_of(args, "delegate.claude_done")?;
+        let file = self.jobs_file().ok_or_else(unknown_job)?;
+        let _flow = self.flow();
+        let job = self.running_job(&file, &id, caller)?;
+        claude_jobs::change(&file, &id, |j| j.finished = true)
+            .map_err(read_failed)?
+            .ok_or_else(unknown_job)?;
+        if let Some(source) = self.source() {
+            self.sweep_locked(source.as_ref(), &file, now);
+            let kept = job.lane.as_ref().is_some_and(|lane| {
+                source
+                    .lanes()
+                    .iter()
+                    .any(|l| &l.name == lane && l.account_id == job.account)
+            });
+            if kept {
+                let _ = source.sync_lane_login(&job.account);
             }
         }
         let entry = claude_log::Entry {

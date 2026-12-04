@@ -39,7 +39,10 @@ pub struct ClaudeLimits {
     expired: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, RenewState>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
-    jobs: Option<PathBuf>,
+    jobs: Option<(
+        PathBuf,
+        Arc<dyn notchling_engine::delegate::claude_jobs::Pids>,
+    )>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
 
@@ -82,8 +85,12 @@ impl ClaudeLimits {
         self
     }
 
-    pub fn with_jobs(mut self, file: PathBuf) -> ClaudeLimits {
-        self.jobs = Some(file);
+    pub fn with_jobs(
+        mut self,
+        file: PathBuf,
+        pids: Arc<dyn notchling_engine::delegate::claude_jobs::Pids>,
+    ) -> ClaudeLimits {
+        self.jobs = Some((file, pids));
         self
     }
 
@@ -278,6 +285,7 @@ impl ClaudeSource for ClaudeLimits {
                 path: l.path,
                 account_id: l.account_id,
                 email: l.email,
+                temporary: l.temporary,
             })
             .collect()
     }
@@ -308,22 +316,36 @@ impl ClaudeSource for ClaudeLimits {
         self.store.sync_lane_login(id).map_err(|e| e.0)
     }
 
-    fn open_lane(&self, id: &str) -> Result<String, String> {
+    fn acting(&self) -> bool {
+        self.accounts.check().is_ok()
+    }
+
+    fn open_temporary_lane(&self, id: &str) -> Result<LaneInfo, String> {
         self.accounts.check().map_err(|e| e.message)?;
         self.store
-            .open_lane(id)
-            .map(|lane| lane.path)
+            .open_temporary_lane(id)
+            .map(|l| LaneInfo {
+                name: l.name,
+                path: l.path,
+                account_id: l.account_id,
+                email: l.email,
+                temporary: l.temporary,
+            })
             .map_err(|e| e.0)
     }
 
-    fn close_lane(&self, name: &str) -> Result<bool, String> {
+    fn close_temporary_lane(&self, name: &str) -> Result<bool, String> {
         self.accounts.check().map_err(|e| e.message)?;
-        self.store.close_lane(name).map_err(|e| e.0)
+        self.store.close_temporary_lane(name).map_err(|e| e.0)
     }
 
     fn main_login_busy(&self) -> bool {
-        self.jobs.as_ref().is_some_and(|file| {
-            notchling_engine::delegate::claude_jobs::main_login_busy(file, (self.now)())
+        self.jobs.as_ref().is_some_and(|(file, pids)| {
+            notchling_engine::delegate::claude_jobs::main_login_busy(
+                file,
+                (self.now)(),
+                pids.as_ref(),
+            )
         })
     }
 }

@@ -250,3 +250,28 @@ fn an_expired_lane_login_that_is_not_newer_never_overwrites_the_saved_one_and_th
     );
     assert!(w.store.lanes().is_empty());
 }
+
+#[test]
+fn a_temporary_lane_is_marked_in_the_lanes_file_and_only_it_closes_that_way() {
+    let w = world("temporary");
+    let mine = w.store.open_lane(&id(2)).unwrap();
+    assert!(!mine.temporary);
+    assert_eq!(w.store.open_temporary_lane(&id(2)).unwrap(), mine);
+    assert!(!w.store.close_temporary_lane(&mine.name).unwrap());
+    assert!(w.store.lanes().iter().any(|l| l.name == mine.name));
+    let temp = w.store.open_temporary_lane(&id(3)).unwrap();
+    assert!(temp.temporary);
+    let saved = w.store.lanes();
+    assert!(saved.iter().any(|l| l.name == temp.name && l.temporary));
+    assert!(w.store.close_temporary_lane(&temp.name).unwrap());
+    assert!(!w.store.lanes().iter().any(|l| l.name == temp.name));
+}
+
+#[test]
+fn switching_a_temporary_lane_makes_it_an_ordinary_lane() {
+    let w = world("temporary-switch");
+    let temp = w.store.open_temporary_lane(&id(2)).unwrap();
+    let switched = w.store.switch_lane(&temp.name, &id(3)).unwrap();
+    assert!(!switched.temporary);
+    assert!(!w.store.close_temporary_lane(&temp.name).unwrap());
+}

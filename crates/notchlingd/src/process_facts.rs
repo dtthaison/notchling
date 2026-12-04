@@ -259,3 +259,41 @@ pub fn stdout_path(_pid: u32) -> Option<PathBuf> {
 pub fn exe(_pid: u32) -> Option<PathBuf> {
     None
 }
+
+#[cfg(target_os = "macos")]
+pub fn parent(pid: u32) -> Option<u32> {
+    bsdinfo(pid).map(|info| info.pbi_ppid)
+}
+
+#[cfg(target_os = "linux")]
+pub fn parent(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn parent(_pid: u32) -> Option<u32> {
+    None
+}
+
+#[cfg(unix)]
+pub fn group_alive(pgid: u32) -> bool {
+    let Some(group) = libc::pid_t::try_from(pgid).ok().filter(|g| *g > 1) else {
+        return false;
+    };
+    // SAFETY: signal 0 delivers nothing; `killpg` only checks that the group exists.
+    if unsafe { libc::killpg(group, 0) } == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(not(unix))]
+pub fn group_alive(_pgid: u32) -> bool {
+    false
+}

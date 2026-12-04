@@ -607,9 +607,10 @@ impl Wired {
                         Arc::new(RealLauncher::with_claude(claude.clone())),
                         layout.roots(),
                     )))
-                    .with_jobs(notchling_engine::delegate::claude_jobs::path(
-                        &layout.data_dir,
-                    )),
+                    .with_jobs(
+                        notchling_engine::delegate::claude_jobs::path(&layout.data_dir),
+                        Arc::new(crate::delegate_claude_pids::RealPids),
+                    ),
             ),
             Arc::new(SessionJobs::new(acting.clone())),
         );

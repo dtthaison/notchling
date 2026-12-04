@@ -73,6 +73,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         claude: claude.clone(),
         claude_target: None,
         claude_done: None,
+        claude_started: None,
         codex_binary: Some(PathBuf::from("/fake/codex")),
         codex: codex.clone(),
         codex_home: root.join("codex-home"),

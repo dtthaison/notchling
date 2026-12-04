@@ -18,6 +18,7 @@ pub struct LaneInfo {
     pub path: String,
     pub account_id: String,
     pub email: String,
+    pub temporary: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,13 +51,16 @@ pub trait ClaudeSource: Send + Sync {
         self.switch_to(id)
     }
     fn switch_lane(&self, lane: &str, to: &str) -> Result<(), String>;
+    fn acting(&self) -> bool {
+        true
+    }
     fn sync_lane_login(&self, _id: &str) -> Result<bool, String> {
         Ok(false)
     }
-    fn open_lane(&self, _id: &str) -> Result<String, String> {
+    fn open_temporary_lane(&self, _id: &str) -> Result<LaneInfo, String> {
         Err("This source can't open a lane.".to_string())
     }
-    fn close_lane(&self, _name: &str) -> Result<bool, String> {
+    fn close_temporary_lane(&self, _name: &str) -> Result<bool, String> {
         Ok(false)
     }
     fn main_login_busy(&self) -> bool {

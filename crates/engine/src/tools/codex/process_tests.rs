@@ -159,3 +159,28 @@ fn a_process_in_its_own_group_takes_its_children_down_when_killed() {
     }
     assert_eq!(unsafe { libc::kill(child, 0) }, -1);
 }
+
+#[test]
+fn a_group_is_still_stopped_after_its_leader_was_reaped() {
+    let mut spec = sh("sleep 30 >/dev/null 2>&1 & echo $!");
+    spec.own_group = true;
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let (lines, exit) = drain(&process);
+    assert_eq!(exit.code, Some(0));
+    let left: i32 = lines[0].text.trim().parse().expect("a pid");
+    // SAFETY: signal 0 delivers nothing; `kill` only checks that the process exists.
+    assert_eq!(unsafe { libc::kill(left, 0) }, 0, "the grandchild runs");
+    process.kill();
+    process.kill();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // SAFETY: as above.
+    while unsafe { libc::kill(left, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // SAFETY: as above.
+    assert_ne!(
+        unsafe { libc::kill(left, 0) },
+        0,
+        "the grandchild was stopped"
+    );
+}

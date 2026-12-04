@@ -146,6 +146,10 @@ pub fn run(args: &[String]) -> i32 {
                         *claimed.lock().unwrap_or_else(|e| e.into_inner()) = Some(target.clone());
                         deps.claude_target = Some(target);
                         let socket = layout.socket.clone();
+                        deps.claude_started = Some(Arc::new(move |target, pid| {
+                            claude_delegate::report_started(&socket, target, pid)
+                        }));
+                        let socket = layout.socket.clone();
                         let reported = reported.clone();
                         deps.claude_done = Some(Arc::new(move |target, outcome| {
                             reported.store(true, Ordering::SeqCst);

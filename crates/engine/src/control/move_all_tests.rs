@@ -10,6 +10,7 @@ fn lane(name: &str, path: &str, account: &str) -> Lane {
         account_id: account.into(),
         email: format!("{name}@x.com"),
         folder: None,
+        temporary: false,
     }
 }
 

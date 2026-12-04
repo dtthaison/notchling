@@ -15,6 +15,8 @@ pub struct ClaudeTarget {
 
 pub type ClaudeDone = Arc<dyn Fn(&ClaudeTarget, &super::outcome::Outcome) + Send + Sync>;
 
+pub type ClaudeStarted = Arc<dyn Fn(&ClaudeTarget, u32) -> bool + Send + Sync>;
+
 pub type Capture = Arc<dyn Fn(&Path, &[&str]) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
@@ -36,6 +38,7 @@ pub struct Deps {
     pub claude: Arc<dyn ToolSpawner>,
     pub claude_target: Option<ClaudeTarget>,
     pub claude_done: Option<ClaudeDone>,
+    pub claude_started: Option<ClaudeStarted>,
 
     pub capture: Capture,
     pub depth: u32,

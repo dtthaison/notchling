@@ -50,6 +50,8 @@ pub struct Options {
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 1800;
 
+pub const MAX_CLAUDE_TIMEOUT_SECS: u64 = 7 * 86_400;
+
 const MAX_TIMEOUT_SECS: f64 = 315_360_000.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,6 +226,13 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             _ => words.push(a.to_string()),
         }
         i += 1;
+    }
+    if options.tool == Tool::Claude
+        && options.timeout > Duration::from_secs(MAX_CLAUDE_TIMEOUT_SECS)
+    {
+        return fail(format!(
+            "--timeout for delegate claude is at most {MAX_CLAUDE_TIMEOUT_SECS} seconds."
+        ));
     }
     options.prompt = words.join(" ").trim().to_string();
     if options.prompt.is_empty() {

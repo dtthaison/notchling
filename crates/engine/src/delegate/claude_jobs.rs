@@ -1,13 +1,50 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub const FILE_NAME: &str = "delegate-claude-jobs.json";
 pub const MARGIN_SECS: f64 = 300.0;
 
 static WRITE: Mutex<()> = Mutex::new(());
-static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub trait Pids: Send + Sync {
+    fn start_of(&self, pid: u32) -> Option<u64>;
+    fn group_alive(&self, pgid: u32) -> bool;
+    fn parent_of(&self, pid: u32) -> Option<u32>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proc {
+    pub pid: u32,
+    #[serde(default)]
+    pub start: Option<u64>,
+}
+
+impl Proc {
+    pub fn of(pids: &dyn Pids, pid: u32) -> Proc {
+        Proc {
+            pid,
+            start: pids.start_of(pid),
+        }
+    }
+
+    fn same(&self, now: Option<u64>) -> Option<bool> {
+        let now = now?;
+        Some(self.start.is_none_or(|start| start == now))
+    }
+
+    pub fn alive(&self, pids: &dyn Pids) -> bool {
+        self.same(pids.start_of(self.pid)).unwrap_or(false)
+    }
+
+    pub fn group_alive(&self, pids: &dyn Pids) -> bool {
+        match self.same(pids.start_of(self.pid)) {
+            Some(same) => same,
+            None => pids.group_alive(self.pid),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,30 +53,53 @@ pub struct Job {
     pub account: String,
     pub email: String,
     pub lane: Option<String>,
-    pub opened: bool,
     pub started: f64,
     pub deadline: f64,
+    #[serde(default)]
+    pub cli: Option<Proc>,
+    #[serde(default)]
+    pub child: Option<Proc>,
+    #[serde(default)]
+    pub finished: bool,
 }
 
 impl Job {
-    pub fn is_stale(&self, now: f64) -> bool {
-        now > self.deadline + MARGIN_SECS
+    pub fn live(&self, pids: &dyn Pids) -> bool {
+        let cli = !self.finished && self.cli.is_some_and(|p| p.alive(pids));
+        cli || self.child.is_some_and(|p| p.group_alive(pids))
+    }
+
+    pub fn ended(&self, now: f64, pids: &dyn Pids) -> bool {
+        if self.live(pids) {
+            return false;
+        }
+        self.child.is_some() || self.finished || now > self.deadline + MARGIN_SECS
+    }
+
+    pub fn from_caller(&self, pid: Option<u32>) -> bool {
+        match self.cli {
+            Some(cli) => pid == Some(cli.pid),
+            None => true,
+        }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Ended {
-    pub jobs: Vec<Job>,
-    pub close: Vec<String>,
+pub struct Plan {
+    pub close: Vec<(String, Vec<String>)>,
+    pub drop: Vec<String>,
 }
 
 pub fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE_NAME)
 }
 
-pub fn new_id(now: f64) -> String {
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    format!("dj-{}-{}-{n}", (now * 1000.0) as u64, std::process::id())
+pub fn new_id() -> Option<String> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 16];
+    SystemRandom::new().fill(&mut bytes).ok()?;
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    Some(format!("dj-{hex}"))
 }
 
 pub fn load(file: &Path) -> Vec<Job> {
@@ -63,13 +123,6 @@ fn guard() -> std::sync::MutexGuard<'static, ()> {
     WRITE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn owns_lane(file: &Path, lane: &str) -> bool {
-    let _guard = guard();
-    load(file)
-        .iter()
-        .any(|j| j.opened && j.lane.as_deref() == Some(lane))
-}
-
 pub fn begin(file: &Path, job: Job) -> std::io::Result<()> {
     let _guard = guard();
     let mut jobs = load(file);
@@ -77,48 +130,57 @@ pub fn begin(file: &Path, job: Job) -> std::io::Result<()> {
     save(file, &jobs)
 }
 
-fn lanes_to_close(gone: &[Job], rest: &[Job]) -> Vec<String> {
-    let mut close: Vec<String> = Vec::new();
-    for job in gone.iter().filter(|j| j.opened) {
-        let Some(lane) = &job.lane else { continue };
-        let used = rest.iter().any(|j| j.lane.as_ref() == Some(lane));
-        if !used && !close.contains(lane) {
-            close.push(lane.clone());
-        }
-    }
-    close
-}
-
-pub fn finish(file: &Path, id: &str) -> std::io::Result<Option<(Job, Vec<String>)>> {
+pub fn change(file: &Path, id: &str, edit: impl FnOnce(&mut Job)) -> std::io::Result<Option<Job>> {
     let _guard = guard();
-    let mut rest = load(file);
-    let Some(at) = rest.iter().position(|j| j.id == id) else {
+    let mut jobs = load(file);
+    let Some(job) = jobs.iter_mut().find(|j| j.id == id) else {
         return Ok(None);
     };
-    let job = rest.remove(at);
-    save(file, &rest)?;
-    let close = lanes_to_close(std::slice::from_ref(&job), &rest);
-    Ok(Some((job, close)))
+    edit(job);
+    let changed = job.clone();
+    save(file, &jobs)?;
+    Ok(Some(changed))
 }
 
-pub fn sweep(file: &Path, now: f64) -> std::io::Result<Ended> {
-    let _guard = guard();
-    let jobs = load(file);
-    if !jobs.iter().any(|j| j.is_stale(now)) {
-        return Ok(Ended::default());
+pub fn remove(file: &Path, ids: &[String]) -> std::io::Result<()> {
+    if ids.is_empty() {
+        return Ok(());
     }
-    let (gone, rest): (Vec<Job>, Vec<Job>) = jobs.into_iter().partition(|j| j.is_stale(now));
-    save(file, &rest)?;
-    Ok(Ended {
-        close: lanes_to_close(&gone, &rest),
-        jobs: gone,
-    })
+    let _guard = guard();
+    let mut jobs = load(file);
+    let before = jobs.len();
+    jobs.retain(|j| !ids.contains(&j.id));
+    if jobs.len() == before {
+        return Ok(());
+    }
+    save(file, &jobs)
 }
 
-pub fn main_login_busy(file: &Path, now: f64) -> bool {
+pub fn plan(jobs: &[Job], temporary: &[String], now: f64, pids: &dyn Pids) -> Plan {
+    let mut plan = Plan::default();
+    for lane in temporary {
+        let on: Vec<&Job> = jobs
+            .iter()
+            .filter(|j| j.lane.as_ref() == Some(lane))
+            .collect();
+        if on.iter().all(|j| j.ended(now, pids)) {
+            let ids = on.iter().map(|j| j.id.clone()).collect();
+            plan.close.push((lane.clone(), ids));
+        }
+    }
+    for job in jobs {
+        let temp = job.lane.as_ref().is_some_and(|l| temporary.contains(l));
+        if !temp && job.ended(now, pids) {
+            plan.drop.push(job.id.clone());
+        }
+    }
+    plan
+}
+
+pub fn main_login_busy(file: &Path, now: f64, pids: &dyn Pids) -> bool {
     load(file)
         .iter()
-        .any(|j| j.lane.is_none() && !j.is_stale(now))
+        .any(|j| j.lane.is_none() && !j.ended(now, pids))
 }
 
 #[cfg(test)]

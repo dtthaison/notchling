@@ -36,6 +36,7 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
         claude: Arc::new(CodexSpawner),
         claude_target: None,
         claude_done: None,
+        claude_started: None,
         codex_binary,
         codex: Arc::new(CodexSpawner),
         codex_home: folders.codex_home.clone(),

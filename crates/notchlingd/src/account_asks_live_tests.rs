@@ -120,6 +120,7 @@ fn live(tag: &str, registry: impl FnOnce(&Path) -> ProviderRegistry) -> Rig {
         account_id: id.into(),
         email: email.into(),
         folder: None,
+        temporary: false,
     });
     w.ops.store().env().lanes.save(&lanes).unwrap();
     let room = Arc::new(FakeRoom::default());

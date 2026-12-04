@@ -159,6 +159,9 @@ fn the_spawned_environment_drops_every_other_login_and_session_variable() {
         "ANTHROPIC_BASE_URL",
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "ANTHROPIC_FOUNDRY_API_KEY",
         "CLAUDECODE",
         "CLAUDE_CODE_ENTRYPOINT",
         "CLAUDE_CODE_SESSION_ID",
@@ -188,4 +191,49 @@ fn any_session_variable_of_claude_code_present_in_the_parent_is_dropped_too() {
         .contains(&("CLAUDE_CODE_PARENT_SESSION_X".to_string(), None)));
     assert!(!spec.env.iter().any(|(k, _)| k == "CLAUDE_CODE_FLAG"));
     assert!(!spec.env.contains(&("PATH".to_string(), None)));
+}
+
+#[test]
+fn the_child_pid_is_reported_before_the_job_reads_its_output() {
+    use std::sync::Mutex;
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    rig.deps.claude = std::sync::Arc::new(crate::delegate::test_support::ShScript {
+        script: format!("echo '{RESULT}'"),
+    });
+    let seen: std::sync::Arc<Mutex<Vec<u32>>> = Default::default();
+    let log = seen.clone();
+    rig.deps.claude_started = Some(std::sync::Arc::new(move |_t: &ClaudeTarget, pid| {
+        log.lock().unwrap().push(pid);
+        true
+    }));
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert_eq!(outcome.error, None);
+    let pids = seen.lock().unwrap().clone();
+    assert_eq!(pids.len(), 1);
+    assert!(pids[0] > 0);
+}
+
+#[test]
+fn a_child_the_daemon_could_not_record_is_stopped_and_reported_done() {
+    use std::sync::atomic::AtomicUsize;
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(Some("/lanes/b")));
+    rig.deps.claude = std::sync::Arc::new(crate::delegate::test_support::ShScript {
+        script: format!("sleep 30; echo '{RESULT}'"),
+    });
+    rig.deps.claude_started = Some(std::sync::Arc::new(|_t: &ClaudeTarget, _pid| false));
+    let done = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = done.clone();
+    rig.deps.claude_done = Some(std::sync::Arc::new(
+        move |_t: &ClaudeTarget, _o: &Outcome| {
+            count.fetch_add(1, Ordering::SeqCst);
+        },
+    ));
+    let begun = Instant::now();
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert!(begun.elapsed() < Duration::from_secs(20));
+    assert_eq!(outcome.error.as_deref(), Some(NOT_TRACKED));
+    assert_eq!(outcome.reply, "");
+    assert_eq!(done.load(Ordering::SeqCst), 1);
 }

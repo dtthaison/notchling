@@ -118,6 +118,7 @@ pub(super) fn world() -> World {
             account_id: A3.to_string(),
             email: "cat@work.com".to_string(),
             folder: None,
+            temporary: false,
         }],
         providers: vec![
             (

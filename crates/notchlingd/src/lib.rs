@@ -229,6 +229,7 @@ mod daemon_wiring_setup;
 pub mod daemon_wiring_updates;
 mod delegate_claude_cli;
 mod delegate_claude_ops;
+mod delegate_claude_pids;
 pub mod delegate_cli;
 mod delegate_quota_cli;
 mod delegate_quota_ops;

@@ -17,6 +17,8 @@ pub const NO_BINARY: &str = "Couldn't find the claude command. Install Claude Co
 pub const NO_ACCOUNT: &str =
     "Claude Code jobs run on an account that notchling delegate claude picks; start this one with that command.";
 pub const HAS_SHELL: &str = "Claude Code always has a shell, so it can't run without tools.";
+pub const NOT_TRACKED: &str =
+    "Notchling couldn't record the Claude Code process, so it was stopped before it used the account.";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const PLAN: &str = "plan";
 const ACCEPT_EDITS: &str = "acceptEdits";
@@ -70,13 +72,16 @@ pub fn arguments(options: &Options) -> Vec<String> {
 
 const WATCHER_WAIT: Duration = Duration::from_secs(10);
 
-const SCRUBBED: [&str; 9] = [
+const SCRUBBED: [&str; 12] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "ANTHROPIC_FOUNDRY_API_KEY",
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
     super::record::PARENT_VARIABLE,
@@ -235,6 +240,19 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             return o;
         }
     };
+    if let (Some(report), Some(target)) = (&deps.claude_started, &deps.claude_target) {
+        let tracked = process.pid().is_some_and(|pid| report(target, pid));
+        if !tracked {
+            process.kill();
+            while !matches!(process.next(), Next::Exited(_)) {}
+            o.error = Some(NOT_TRACKED.into());
+            o.seconds = started.elapsed().as_secs_f64();
+            if let Some(done) = &deps.claude_done {
+                done(target, &o);
+            }
+            return o;
+        }
+    }
     let timed_out = Arc::new(AtomicBool::new(false));
     let (finished_tx, finished_rx) = channel::<()>();
     let (watched_tx, watched_rx) = channel::<()>();

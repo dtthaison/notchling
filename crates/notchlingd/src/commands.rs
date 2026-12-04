@@ -175,6 +175,7 @@ pub const BASE: &[Row] = &[
             acts("delegate.quota"),
             acts("delegate.claude_account"),
             acts("delegate.claude_done"),
+            acts("delegate.claude_started"),
         ],
         "none",
         true,

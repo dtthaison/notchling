@@ -23,6 +23,14 @@ impl ClaudeAccounts {
     }
 
     pub fn open_lane(&self, id: &str) -> Result<Lane, AccountError> {
+        self.open_lane_as(id, false)
+    }
+
+    pub fn open_temporary_lane(&self, id: &str) -> Result<Lane, AccountError> {
+        self.open_lane_as(id, true)
+    }
+
+    fn open_lane_as(&self, id: &str, temporary: bool) -> Result<Lane, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
@@ -50,6 +58,7 @@ impl ClaudeAccounts {
             account_id: id.to_string(),
             email: account.email.clone(),
             folder: None,
+            temporary,
         };
         service_for(&lane.path)?;
         self.env.lanes.prepare(&lane, &profile, self.now_secs())?;
@@ -113,6 +122,7 @@ impl ClaudeAccounts {
         let _ = self.env.lanes.set_profile(&lanes[i], &profile);
         lanes[i].account_id = id.to_string();
         lanes[i].email = account.email;
+        lanes[i].temporary = false;
         self.env.lanes.save(&lanes)?;
         self.save_list(&list)?;
         self.push_lane(&lanes[i].name, LaneAction::Switched, Some(id));
@@ -120,11 +130,26 @@ impl ClaudeAccounts {
     }
 
     pub fn close_lane(&self, name: &str) -> Result<bool, AccountError> {
+        self.close_lane_if(name, |_| true)
+    }
+
+    pub fn close_temporary_lane(&self, name: &str) -> Result<bool, AccountError> {
+        self.close_lane_if(name, |lane| lane.temporary)
+    }
+
+    fn close_lane_if(
+        &self,
+        name: &str,
+        allowed: impl Fn(&Lane) -> bool,
+    ) -> Result<bool, AccountError> {
         let _state = self.lock();
         let mut lanes = self.env.lanes.all();
         let Some(i) = lanes.iter().position(|l| l.name == name) else {
             return Ok(false);
         };
+        if !allowed(&lanes[i]) {
+            return Ok(false);
+        }
         self.return_login(&lanes[i])?;
         self.lane_login_is_saved(&lanes[i])?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;

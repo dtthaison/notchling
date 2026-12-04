@@ -79,3 +79,17 @@ fn the_done_report_names_the_account_and_what_the_job_cost() {
     outcome.error = Some("boom".into());
     assert_eq!(done_args(&target, &outcome)["ok"], false);
 }
+
+#[test]
+fn the_started_call_names_the_job_and_the_child_pid() {
+    let target = ClaudeTarget {
+        account: "a".into(),
+        email: "a@x.com".into(),
+        config_dir: None,
+        job: "dj-1".into(),
+    };
+    assert_eq!(
+        started_args(&target, 4242),
+        serde_json::json!({"job": "dj-1", "pid": 4242})
+    );
+}

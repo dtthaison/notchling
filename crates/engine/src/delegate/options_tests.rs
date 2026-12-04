@@ -254,3 +254,13 @@ fn the_account_survives_to_args() {
         p
     );
 }
+
+#[test]
+fn a_claude_timeout_longer_than_the_daemon_keeps_a_job_is_refused() {
+    let most = MAX_CLAUDE_TIMEOUT_SECS.to_string();
+    let over = (MAX_CLAUDE_TIMEOUT_SECS + 1).to_string();
+    assert!(parse_in(&["claude", "--timeout", &most, "--", "go"]).is_ok());
+    let err = parse_in(&["claude", "--timeout", &over, "--", "go"]).unwrap_err();
+    assert!(err.message.contains("at most"), "{}", err.message);
+    assert!(parse_in(&["codex", "--timeout", &over, "--", "go"]).is_ok());
+}

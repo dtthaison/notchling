@@ -302,6 +302,7 @@ pub mod ops {
     pub const DELEGATE_QUOTA_STATUS: &str = "delegate.quota_status";
     pub const DELEGATE_CLAUDE_ACCOUNT: &str = "delegate.claude_account";
     pub const DELEGATE_CLAUDE_DONE: &str = "delegate.claude_done";
+    pub const DELEGATE_CLAUDE_STARTED: &str = "delegate.claude_started";
 
     pub const ORGANIZATIONS_LIST: &str = "organizations.list";
     pub const ORGANIZATIONS_CREATE: &str = "organizations.create";

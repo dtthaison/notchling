@@ -17,7 +17,8 @@ use notchling_engine::limits::provider::Setup;
 use notchling_engine::limits::sources::{ClaudeSource, ProviderSource, StoppedJobs};
 use notchling_engine::limits::{ClaudeWatcher, Observed, ProviderLimitWatcher};
 use notchling_local_api::wire::ops::{
-    DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS,
+    DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED, DELEGATE_QUOTA,
+    DELEGATE_QUOTA_STATUS,
 };
 use notchling_local_api::{ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -343,6 +344,7 @@ impl LimitsOps {
         if !self.accounts.is_on() {
             return false;
         }
+        self.delegate_claude.sweep(now);
         let mut w = lock(&self.watchers);
         if self.resync.swap(false, Ordering::SeqCst) {
             w.last_sync = None;
@@ -401,7 +403,9 @@ impl LimitsOps {
             COST_SUMMARY => Some(OpSpec::AGENT_READ),
             DELEGATE_QUOTA => Some(OpSpec::AGENT_ACTS),
             DELEGATE_QUOTA_STATUS => Some(OpSpec::AGENT_READ),
-            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE => Some(OpSpec::AGENT_ACTS),
+            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
+                Some(OpSpec::AGENT_ACTS)
+            }
             _ => None,
         }
     }
@@ -412,8 +416,9 @@ impl LimitsOps {
             LIMITS_SET_MODE => self.set_mode(args),
             LIMITS_USAGE => self.claude_usage.call(self.accounts.is_on(), args),
             COST_SUMMARY => cost_ops::call(&self.cost, &self.unpriced, args, (self.now)()),
-            DELEGATE_CLAUDE_ACCOUNT => self.delegate_claude.account(args, (self.now)()),
-            DELEGATE_CLAUDE_DONE => self.claude_done(args),
+            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
+                self.claude_call(None, op, args)
+            }
             DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
                 self.delegate_quota
                     .call(op, args, &self.accounts, &self.config, (self.now)())
@@ -426,9 +431,22 @@ impl LimitsOps {
         lock(&self.board).seen.get(CLAUDE.id).cloned()
     }
 
-    fn claude_done(&self, args: &Value) -> Result<Value, ApiError> {
+    pub fn claude_call(
+        &self,
+        caller: Option<u32>,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        match op {
+            DELEGATE_CLAUDE_ACCOUNT => self.delegate_claude.account(args, caller, (self.now)()),
+            DELEGATE_CLAUDE_STARTED => self.delegate_claude.started(args, caller),
+            _ => self.claude_done(caller, args),
+        }
+    }
+
+    fn claude_done(&self, caller: Option<u32>, args: &Value) -> Result<Value, ApiError> {
         let now = (self.now)();
-        let done = self.delegate_claude.done(args, now)?;
+        let done = self.delegate_claude.done(args, caller, now)?;
         let account = done.account.as_str();
         let raised = match (&done.notice, &self.inbox) {
             (Some(text), Some(inbox)) => {
@@ -546,8 +564,13 @@ impl OpGroup for LimitsOps {
         LimitsOps::spec(self, op)
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        LimitsOps::call(self, op, args)
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
+                self.claude_call(caller.pid, op, args)
+            }
+            _ => LimitsOps::call(self, op, args),
+        }
     }
 
     fn topics(&self) -> &[&'static str] {

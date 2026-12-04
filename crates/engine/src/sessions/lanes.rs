@@ -10,6 +10,8 @@ pub struct Lane {
     pub email: String,
     #[serde(default)]
     pub folder: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporary: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

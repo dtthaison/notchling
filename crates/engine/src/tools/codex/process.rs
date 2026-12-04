@@ -259,23 +259,31 @@ impl ToolProcess for RealProcess {
 impl RealProcess {
     fn signal(&self, signal: i32) {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
-        }
+        let running = matches!(child.try_wait(), Ok(None));
         #[cfg(unix)]
         {
             if let Ok(pid) = i32::try_from(self.pid) {
-                // SAFETY: `kill` takes a pid and a signal number and touches no memory; the child
-                // has not been reaped (checked above, under the lock that reaps it).
-                unsafe {
-                    libc::kill(if self.group { -pid } else { pid }, signal);
+                if self.group {
+                    // SAFETY: `killpg` takes a group id and a signal number and touches no memory;
+                    // the group id is the leader's pid, which stays reserved while the group has members.
+                    unsafe {
+                        libc::killpg(pid, signal);
+                    }
+                } else if running {
+                    // SAFETY: `kill` takes a pid and a signal number and touches no memory; the child
+                    // has not been reaped (checked above, under the lock that reaps it).
+                    unsafe {
+                        libc::kill(pid, signal);
+                    }
                 }
             }
         }
         #[cfg(not(unix))]
         {
             let _ = (self.pid, signal, self.group);
-            let _ = child.kill();
+            if running {
+                let _ = child.kill();
+            }
         }
     }
 }
