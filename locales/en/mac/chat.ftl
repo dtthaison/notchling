@@ -420,6 +420,7 @@ chat-default-model = Default Model
 chat-pick-model-first = Pick a model first.
 chat-agy-not-started = Your first message starts the session; then this can be picked here.
 chat-agy-opening = { -brand-antigravity } is still opening this session.
+chat-agy-in-app = This conversation is in the { -brand-antigravity } app: change its model and effort there.
 # $name is the option's name, such as Model.
 chat-agy-option-tip = { $name } for this session's next turns.
 
