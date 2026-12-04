@@ -209,6 +209,15 @@ pub(super) fn skills_auto_update_row(read: &dyn Fn(&str) -> Option<Value>) -> Ro
     )
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn agent_share_skills_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
+    toggle(
+        read,
+        "agentShareClaudeSkills",
+        t::settings::agent_share_claude_skills(),
+    )
+}
+
 fn toggle(read: &dyn Fn(&str) -> Option<Value>, key: &'static str, title: &'static str) -> Row {
     Row {
         key,
@@ -585,6 +594,21 @@ mod tests {
             }
         );
         assert_eq!(change(&rows[1], ""), Some(("delegateAgy", json!(true))));
+    }
+
+    #[test]
+    fn the_agent_skills_toggle_defaults_on_and_can_be_turned_off() {
+        let row = agent_share_skills_row(&|_| None);
+        assert_eq!(row.title, "Let Notchling Agent use Claude Code's skills");
+        assert_eq!(
+            change(&row, ""),
+            Some(("agentShareClaudeSkills", json!(false)))
+        );
+        let saved = agent_share_skills_row(&|_| Some(json!(false)));
+        assert_eq!(
+            change(&saved, ""),
+            Some(("agentShareClaudeSkills", json!(true)))
+        );
     }
 
     #[test]
