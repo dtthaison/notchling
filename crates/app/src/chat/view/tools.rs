@@ -986,3 +986,7 @@ impl ChatView {
         .detach();
     }
 }
+
+#[cfg(test)]
+#[path = "send_issue_139_tests.rs"]
+mod send_issue_139_tests;
