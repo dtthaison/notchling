@@ -79,3 +79,65 @@ fn a_missing_folder_is_empty() {
     let cache = Mutex::new(RecordCache::default());
     assert!(read_cached(&cache, &dir).is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_could_not_be_opened_is_tried_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("cache-denied");
+    let record = job(1);
+    write(&dir, &record).unwrap();
+    let path = dir.join(record.file_name());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    let denied = std::fs::read(&path).is_err();
+    let first = read_cached(&cache, &dir);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let second = read_cached(&cache, &dir);
+    assert_eq!(second.len(), 1);
+    if denied {
+        assert!(first.is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_follows_its_target_when_that_changes() {
+    let dir = scratch("cache-link");
+    let elsewhere = scratch("cache-link-target");
+    let record = job(1);
+    write(&elsewhere, &record).unwrap();
+    std::os::unix::fs::symlink(
+        elsewhere.join(record.file_name()),
+        dir.join(record.file_name()),
+    )
+    .unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir)[0].outcome, None);
+    let mut done = record.clone();
+    done.ended = Some(2_000.0);
+    done.outcome = Some(End::Ok);
+    write(&elsewhere, &done).unwrap();
+    assert_eq!(read_cached(&cache, &dir)[0].outcome, Some(End::Ok));
+}
+
+#[test]
+fn threads_reading_two_folders_each_see_all_their_records() {
+    let a = scratch("cache-threads-a");
+    let b = scratch("cache-threads-b");
+    for n in 0..50 {
+        write(&a, &job(n)).unwrap();
+        write(&b, &job(n + 100)).unwrap();
+    }
+    let cache = Arc::new(Mutex::new(RecordCache::default()));
+    let handles: Vec<_> = (0..8)
+        .map(|i| {
+            let cache = cache.clone();
+            let dir = if i % 2 == 0 { a.clone() } else { b.clone() };
+            std::thread::spawn(move || (0..20).all(|_| read_cached(&cache, &dir).len() == 50))
+        })
+        .collect();
+    for handle in handles {
+        assert!(handle.join().unwrap());
+    }
+}

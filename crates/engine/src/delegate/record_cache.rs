@@ -7,11 +7,13 @@ use std::time::SystemTime;
 const SUFFIX: &str = ".json";
 const FILE_LIMIT: usize = 20_000;
 const FOLDER_LIMIT: usize = 16;
+const ATTEMPTS: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     size: u64,
     modified: Option<SystemTime>,
+    inode: u64,
 }
 
 struct Entry {
@@ -30,10 +32,24 @@ impl RecordCache {
     pub fn parsed_in(&self, dir: &Path) -> u64 {
         self.parsed.get(dir).copied().unwrap_or(0)
     }
+
+    fn current(&self, path: &Path, stamp: Stamp) -> bool {
+        self.files.get(path).is_some_and(|e| e.stamp == stamp)
+    }
 }
 
 fn locked(cache: &Mutex<RecordCache>) -> std::sync::MutexGuard<'_, RecordCache> {
     cache.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(unix)]
+fn inode(meta: &std::fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(meta)
+}
+
+#[cfg(not(unix))]
+fn inode(_: &std::fs::Metadata) -> u64 {
+    0
 }
 
 fn listing(dir: &Path) -> Vec<(PathBuf, Stamp)> {
@@ -44,20 +60,24 @@ fn listing(dir: &Path) -> Vec<(PathBuf, Stamp)> {
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().ends_with(SUFFIX))
         .filter_map(|e| {
-            let meta = e.metadata().ok()?;
+            let path = e.path();
+            let meta = std::fs::metadata(&path).ok()?;
             let stamp = Stamp {
                 size: meta.len(),
                 modified: meta.modified().ok(),
+                inode: inode(&meta),
             };
-            Some((e.path(), stamp))
+            Some((path, stamp))
         })
         .collect()
 }
 
-fn parse(path: &Path) -> Option<Delegation> {
+fn parse(path: &Path) -> Option<Option<Delegation>> {
     let data = std::fs::read(path).ok()?;
-    let record = serde_json::from_slice::<Delegation>(&data).ok()?;
-    (record.version <= Delegation::VERSION).then_some(record)
+    let record = serde_json::from_slice::<Delegation>(&data)
+        .ok()
+        .filter(|r| r.version <= Delegation::VERSION);
+    Some(record)
 }
 
 fn sorted(mut records: Vec<Delegation>) -> Vec<Delegation> {
@@ -71,62 +91,85 @@ fn sorted(mut records: Vec<Delegation>) -> Vec<Delegation> {
 
 pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation>> {
     let found = listing(dir);
-    let (stale, held) = {
-        let state = locked(cache);
-        let stale: Vec<PathBuf> = found
-            .iter()
-            .filter(|(path, stamp)| state.files.get(path).is_none_or(|e| e.stamp != *stamp))
-            .map(|(path, _)| path.clone())
-            .collect();
-        let held = state.lists.get(dir).cloned();
-        (stale, held)
-    };
-    let fresh: Vec<(PathBuf, Option<Delegation>)> = stale
-        .into_iter()
-        .map(|path| {
-            let record = parse(&path);
-            (path, record)
-        })
-        .collect();
-    let mut state = locked(cache);
-    let changed = !fresh.is_empty();
     let stamps: HashMap<&PathBuf, Stamp> = found.iter().map(|(p, s)| (p, *s)).collect();
-    *state.parsed.entry(dir.to_path_buf()).or_default() += fresh.len() as u64;
-    for (path, record) in fresh {
-        if let Some(stamp) = stamps.get(&path) {
-            state.files.insert(
-                path,
-                Entry {
-                    stamp: *stamp,
-                    record,
-                },
-            );
+    let mut local: HashMap<PathBuf, Option<Delegation>> = HashMap::new();
+    let mut unreadable: HashSet<PathBuf> = HashSet::new();
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let todo: Vec<PathBuf> = {
+            let state = locked(cache);
+            found
+                .iter()
+                .filter(|(path, stamp)| {
+                    !local.contains_key(path)
+                        && !unreadable.contains(path)
+                        && !state.current(path, *stamp)
+                })
+                .map(|(path, _)| path.clone())
+                .collect()
+        };
+        let mut parsed_now = 0u64;
+        for path in todo {
+            parsed_now += 1;
+            match parse(&path) {
+                Some(record) => {
+                    local.insert(path, record);
+                }
+                None => {
+                    unreadable.insert(path);
+                }
+            }
         }
+        let mut state = locked(cache);
+        *state.parsed.entry(dir.to_path_buf()).or_default() += parsed_now;
+        let changed = !local.is_empty();
+        for (path, record) in local.drain() {
+            if let Some(stamp) = stamps.get(&path) {
+                state.files.insert(
+                    path,
+                    Entry {
+                        stamp: *stamp,
+                        record,
+                    },
+                );
+            }
+        }
+        let complete = found
+            .iter()
+            .all(|(path, stamp)| unreadable.contains(path) || state.current(path, *stamp));
+        if !complete && attempts < ATTEMPTS {
+            continue;
+        }
+        let before = state.files.len();
+        state
+            .files
+            .retain(|path, _| path.parent() != Some(dir) || stamps.contains_key(path));
+        let removed = state.files.len() != before;
+        let held = state.lists.get(dir).cloned();
+        if let Some(held) =
+            held.filter(|_| complete && unreadable.is_empty() && !changed && !removed)
+        {
+            return held;
+        }
+        let records: Vec<Delegation> = found
+            .iter()
+            .filter_map(|(path, _)| state.files.get(path).and_then(|e| e.record.clone()))
+            .collect();
+        let list = Arc::new(sorted(records));
+        if complete && unreadable.is_empty() {
+            if state.lists.len() >= FOLDER_LIMIT {
+                state.lists.clear();
+                state.parsed.clear();
+            }
+            state.lists.insert(dir.to_path_buf(), list.clone());
+        }
+        if state.files.len() > FILE_LIMIT {
+            state.files.clear();
+            state.lists.clear();
+        }
+        return list;
     }
-    let present: HashSet<&PathBuf> = stamps.keys().copied().collect();
-    let before = state.files.len();
-    state
-        .files
-        .retain(|path, _| path.parent() != Some(dir) || present.contains(path));
-    let removed = state.files.len() != before;
-    if let Some(held) = held.filter(|_| !changed && !removed) {
-        return held;
-    }
-    let records: Vec<Delegation> = found
-        .iter()
-        .filter_map(|(path, _)| state.files.get(path).and_then(|e| e.record.clone()))
-        .collect();
-    let list = Arc::new(sorted(records));
-    if state.lists.len() >= FOLDER_LIMIT {
-        state.lists.clear();
-        state.parsed.clear();
-    }
-    state.lists.insert(dir.to_path_buf(), list.clone());
-    if state.files.len() > FILE_LIMIT {
-        state.files.clear();
-        state.lists.clear();
-    }
-    list
 }
 
 pub fn shared() -> &'static Mutex<RecordCache> {
