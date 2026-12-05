@@ -480,3 +480,84 @@ fn recent_projects_leave_out_folders_of_another_machine() {
         "a path that exists here by chance is still the other machine's"
     );
 }
+
+fn notchling_world(dir: &TempDir, working: bool) -> FakeSources {
+    let lines = [
+        r#"{"v":1,"t":"meta","ts":1796420000000,"id":"5a1b0001","cwd":"/work/demo","endpoint":"local-qwen","api":"openai","model":"qwen3.5-9b","mode":"ask","agent":"2.4.0"}"#,
+        r#"{"v":1,"t":"user","ts":1796420001000,"id":"u1","text":"Fix the failing test","source":"terminal"}"#,
+        r#"{"v":1,"t":"assistant","ts":1796420003000,"id":"a1","turn":1,"blocks":[{"type":"text","text":"I will read the test."},{"type":"tool_use","id":"call_read","name":"Read","input":{"file_path":"/work/demo/parser_test.rs"}}]}"#,
+        r#"{"v":1,"t":"tool_result","ts":1796420003100,"call":"call_read","id":"r1","content":[{"type":"text","text":"fn parses() {}"}],"error":false,"ms":3}"#,
+        r#"{"v":1,"t":"assistant","ts":1796420010000,"id":"a2","turn":1,"blocks":[{"type":"text","text":"One test still fails."}]}"#,
+    ];
+    let path = dir.write(
+        "sessions/2026/12/05/5a1b0001.jsonl",
+        &(lines.join("\n") + "\n"),
+    );
+    FakeSources {
+        rows: vec![ForeignRow {
+            id: "notchling:5a1b0001".into(),
+            name: "Fix the failing test".into(),
+            project: "demo".into(),
+            cwd: "/work/demo".into(),
+            since_ms: NOW_MS - 60_000.0,
+            working,
+            transcript_path: Some(path.to_string_lossy().into_owned()),
+        }],
+        clock: Mutex::new(NOW_MS),
+        ..FakeSources::default()
+    }
+}
+
+#[test]
+fn a_notchling_agent_session_is_listed_view_only_with_its_last_reply() {
+    let dir = TempDir::new("bridge-notchling-list");
+    let backend = LiveBackend::new(notchling_world(&dir, false), RecordingActing::default());
+    let sessions = backend.sessions();
+    assert_eq!(sessions.len(), 1);
+    let session = &sessions[0];
+    assert_eq!(session.id, "notchling:5a1b0001");
+    assert_eq!(session.tool, "notchling");
+    assert_eq!(session.control, Control::ViewOnly);
+    assert_eq!(session.state, SessionState::Done);
+    assert_eq!(
+        session.last_message.as_ref().map(|m| m.text.as_str()),
+        Some("One test still fails.")
+    );
+    assert_eq!(
+        session.facts.as_ref().and_then(|f| f.model.as_deref()),
+        Some("qwen3.5-9b")
+    );
+    assert!(backend.commands("notchling:5a1b0001").is_empty());
+}
+
+#[test]
+fn a_running_notchling_agent_session_says_running() {
+    let dir = TempDir::new("bridge-notchling-running");
+    let backend = LiveBackend::new(notchling_world(&dir, true), RecordingActing::default());
+    assert_eq!(backend.sessions()[0].state, SessionState::Running);
+}
+
+#[test]
+fn a_notchling_agent_chat_shows_its_messages_and_tool_calls() {
+    let dir = TempDir::new("bridge-notchling-chat");
+    let backend = LiveBackend::new(notchling_world(&dir, false), RecordingActing::default());
+    let chat = backend
+        .chat_messages("notchling:5a1b0001", None)
+        .expect("chat");
+    let texts: Vec<&str> = chat.iter().map(|m| m.text.as_str()).collect();
+    assert!(texts.contains(&"Fix the failing test"), "{texts:?}");
+    assert!(texts.contains(&"One test still fails."), "{texts:?}");
+    let tools = chat
+        .iter()
+        .find(|m| m.role == notchling_protocol::generated::ChatRole::Tools)
+        .expect("a tools message");
+    let steps = tools.steps.as_ref().expect("steps");
+    assert_eq!(steps[0].name, "Read");
+    assert_eq!(steps[0].output.as_deref(), Some("fn parses() {}"));
+    assert_eq!(
+        backend
+            .chat_messages("notchling:missing", None)
+            .map_err(|e| e.code),
+        Err(notchling_protocol::generated::ErrorCode::NotFound)
+    );
+}

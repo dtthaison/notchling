@@ -12,6 +12,7 @@ pub const PROMPT_PREFIX: &str = "agy-perm:";
 pub enum Tool {
     Codex,
     Agy,
+    Notchling,
 }
 
 impl Tool {
@@ -19,6 +20,7 @@ impl Tool {
         match self {
             Tool::Codex => "codex:",
             Tool::Agy => "agy:",
+            Tool::Notchling => "notchling:",
         }
     }
 
@@ -26,6 +28,7 @@ impl Tool {
         match self {
             Tool::Codex => "codex",
             Tool::Agy => "agy",
+            Tool::Notchling => "notchling",
         }
     }
 }
@@ -62,10 +65,12 @@ pub struct AcpPermission {
 }
 
 pub fn parse(row_id: &str) -> Option<(Tool, String)> {
-    [Tool::Codex, Tool::Agy].into_iter().find_map(|tool| {
-        let id = row_id.strip_prefix(tool.id_prefix())?;
-        (!id.is_empty()).then(|| (tool, id.to_string()))
-    })
+    [Tool::Codex, Tool::Agy, Tool::Notchling]
+        .into_iter()
+        .find_map(|tool| {
+            let id = row_id.strip_prefix(tool.id_prefix())?;
+            (!id.is_empty()).then(|| (tool, id.to_string()))
+        })
 }
 
 pub fn visible(
@@ -111,13 +116,11 @@ pub fn session(row: &ForeignRow, working: bool, pending: Option<PendingPrompt>) 
     } else {
         SessionState::Done
     };
-    let mut session = Session::new(
-        &row.id,
-        &row.name,
-        &row.cwd,
-        Control::Job(row.id.clone()),
-        state,
-    );
+    let control = match tool {
+        Tool::Notchling => Control::ViewOnly,
+        Tool::Codex | Tool::Agy => Control::Job(row.id.clone()),
+    };
+    let mut session = Session::new(&row.id, &row.name, &row.cwd, control, state);
     session.project = row.project.clone();
     session.status_updated_ms = row.since_ms;
     session.started_ms = row.since_ms;

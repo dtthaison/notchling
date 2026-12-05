@@ -45,12 +45,25 @@ fn diff(kind: DiffKind, text: &str) -> DiffLine {
 fn parse_row_ids() {
     assert_eq!(parse("codex:abc"), Some((Tool::Codex, "abc".to_string())));
     assert_eq!(parse("agy:123-4"), Some((Tool::Agy, "123-4".to_string())));
+    assert_eq!(
+        parse("notchling:5a1b0001"),
+        Some((Tool::Notchling, "5a1b0001".to_string()))
+    );
+    assert_eq!(parse("notchling-new:u1"), None);
     assert_eq!(parse("agy:"), None);
     assert_eq!(
         parse("3f2a9c1e-1111-2222-3333-444444444444"),
         None,
         "a Claude Code session is not foreign"
     );
+}
+
+#[test]
+fn a_notchling_agent_row_is_view_only() {
+    let done = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
+    assert_eq!(done.tool, "notchling");
+    assert_eq!(done.control, Control::ViewOnly);
+    assert_eq!(done.state, SessionState::Done);
 }
 
 #[test]
