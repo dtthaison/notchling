@@ -251,6 +251,7 @@ mod tests {
             text: "go".into(),
             images: 0,
             merged: false,
+            pastes: Vec::new(),
         }]);
         assert_eq!(line(&user, true, 0.0).unwrap().text, "Thinking…");
         let writing = conversation(vec![ItemKind::Assistant { text: "A".into() }]);
@@ -441,6 +442,7 @@ mod tests {
             text: "  ".into(),
             images: 1,
             merged: false,
+            pastes: Vec::new(),
         }]);
         image.turn_start = Some(0.0);
         assert_eq!(stalled(&image, true, 9_999.0), None);

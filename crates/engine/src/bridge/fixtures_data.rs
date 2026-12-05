@@ -159,6 +159,7 @@ fn msg(n: usize, role: wire::ChatRole, text: &str, offset_s: f64) -> ChatMessage
         kind: None,
         steps: None,
         output: None,
+        pastes: None,
     }
 }
 
@@ -209,8 +210,9 @@ pub fn chat() -> Vec<ChatMessage> {
     let mut shell = msg(4, User, "!git status --short", -200.0);
     shell.kind = Some(wire::ChatKind::Shell);
     shell.output = Some(" M main.swift\n".into());
-    let mut queued = msg(5, User, "Also add a test", -100.0);
+    let mut queued = msg(5, User, "Also add a test [Pasted text +2 lines]", -100.0);
     queued.queued = true;
+    queued.pastes = Some(vec!["first pasted line\nsecond pasted line".into()]);
     vec![
         first,
         msg(2, Assistant, "I'll read `main.swift` first.", -280.0),

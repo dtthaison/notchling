@@ -1,5 +1,6 @@
 use crate::chat::drops::split_images;
 use crate::chat::markdown_cache::{spans_text, Part};
+use crate::chat::pastes::{self, Part as PastePart};
 use crate::chat::rows::Row;
 use crate::chat::steps::{self, Detail};
 
@@ -11,13 +12,21 @@ pub struct Shown<'a> {
 
 pub fn plain_blocks(row: &Row, id: &str, message: Option<&[Part]>, shown: &Shown) -> Vec<String> {
     match row {
-        Row::User { text, .. } => {
+        Row::User { text, pastes, .. } => {
             let (words, pictures) = split_images(text, shown.is_file);
-            if !words.is_empty() || pictures.is_empty() {
-                vec![words]
-            } else {
-                Vec::new()
+            if words.is_empty() && !pictures.is_empty() {
+                return Vec::new();
             }
+            if !pastes::has_pastes(&words, pastes) {
+                return vec![words];
+            }
+            pastes::parts(&words, pastes)
+                .into_iter()
+                .map(|part| match part {
+                    PastePart::Words(text) => text.to_owned(),
+                    PastePart::Paste { index, .. } => pastes[index].clone(),
+                })
+                .collect()
         }
         Row::Assistant { .. } => message.map(markdown_blocks).unwrap_or_default(),
         Row::Tools(tools) => {
@@ -56,4 +65,24 @@ pub fn markdown_blocks(message: &[Part]) -> Vec<String> {
         }
     }
     out
+}
+
+pub fn closed_paste_blocks(row: &Row, id: &str, shown: &Shown) -> Vec<u16> {
+    let Row::User { text, pastes, .. } = row else {
+        return Vec::new();
+    };
+    let (words, _) = split_images(text, shown.is_file);
+    if !pastes::has_pastes(&words, pastes) {
+        return Vec::new();
+    }
+    pastes::parts(&words, pastes)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(block, part)| match part {
+            PastePart::Paste { index, .. } if !(shown.is_open)(&pastes::key(id, index)) => {
+                u16::try_from(block).ok()
+            }
+            _ => None,
+        })
+        .collect()
 }

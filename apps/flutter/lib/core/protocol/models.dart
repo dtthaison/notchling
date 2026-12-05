@@ -537,6 +537,7 @@ class ChatMessage {
     this.kind = ChatKind.text,
     this.steps = const <ToolStep>[],
     this.output,
+    this.pastes = const <String>[],
   });
 
   factory ChatMessage.fromJson(Json json) => ChatMessage(
@@ -554,6 +555,9 @@ class ChatMessage {
         ? json.objects('steps').map(ToolStep.fromJson).toList()
         : const <ToolStep>[],
     output: json.strOrNull('output'),
+    pastes: json['pastes'] is List<Object?>
+        ? (json['pastes']! as List<Object?>).whereType<String>().toList()
+        : const <String>[],
   );
 
   Json toJson() => <String, Object?>{
@@ -567,6 +571,7 @@ class ChatMessage {
     'kind': kind.name,
     'steps': steps.map((ToolStep t) => t.toJson()).toList(),
     'output': output,
+    if (pastes.isNotEmpty) 'pastes': pastes,
   };
 
   final String id;
@@ -583,6 +588,8 @@ class ChatMessage {
 
   final List<ToolStep> steps;
   final String? output;
+
+  final List<String> pastes;
 }
 
 enum ChatKind {

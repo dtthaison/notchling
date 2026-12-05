@@ -269,6 +269,7 @@ fn an_expired_sent_bubble_does_not_eat_the_turn_of_a_newer_equal_row() {
                 text: "ok".to_owned(),
                 images: 0,
                 merged: false,
+                pastes: Vec::new(),
             },
             date: Some(13.0),
         }],

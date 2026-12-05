@@ -235,6 +235,7 @@ impl Parser {
                 text,
                 images,
                 merged: false,
+                pastes: Vec::new(),
             },
             seconds(ts),
         );
