@@ -4,6 +4,25 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-05
+
+### Added
+
+- Notchling Agent can use MCP servers (stdio and Streamable HTTP, tools only): it asks once before starting a new or changed server, and `notchling agent mcp list|add|remove|import` manages the list, with secrets kept as Vault references.
+- Notchling Agent loads skills: its own folder, the session folder's .notchling, .agents and .claude skills, and your Claude Code skills (turn that off with Share Claude Code skills or --no-shared-skills). A Skill tool loads one, and `notchling agent skills` lists what loads.
+- `notchling delegate claude --account` runs a job on a Claude account you turned on for delegated work.
+- Settings has a Delegation section with one switch per tool (Codex, Antigravity, Claude), so you can keep a tool free for your own work: agents can no longer hand it new jobs, and a job already running keeps going.
+- `notchling agent` runs Notchling's own coding agent over any OpenAI-compatible endpoint (such as a local Ollama or Qwen server), with the endpoint's key taken from the Vault. It reads, edits, searches and runs commands in a sandbox, with Plan, Ask, Edits and Full modes, rules for what it may run, WebFetch, and compaction when the conversation grows long.
+
+### Fixed
+
+- Notchling Agent finds the real context window of an Ollama endpoint instead of assuming a small one, and `--context <tokens>` sets it by hand.
+- In Chat, a conversation that lives in the Antigravity app now says its model and effort are changed in the app, instead of saying forever that Antigravity is still opening it.
+- A question a subagent asks just as its main session stops waiting for questions is now handed to the main session instead of being missed.
+- Turning Chrome on or off, or reloading a session, no longer waits for background commands that belong to a session process that has already ended.
+- A background session that continues an earlier conversation is now recognised when it asks to reload itself, so it no longer hears that Notchling can't tell which session it is.
+- After you answer a question or a permission card in Chat, the card no longer comes back for a moment before it goes away.
+
 ## [2.3.0] - 2026-12-04
 
 ### Added
@@ -231,7 +250,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/dtthaison/notchling/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/dtthaison/notchling/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/dtthaison/notchling/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/dtthaison/notchling/compare/v2.1.0...v2.2.0
