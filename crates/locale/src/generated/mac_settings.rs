@@ -1645,253 +1645,259 @@ pub mod words {
             SHOW_PET.get()
         }
 
-        pub const SIDECAR_CANCEL: Text = Text(63484, 283);
+        pub const SHOW_WHATS_NEW: Text = Text(63484, 283);
+
+        pub fn show_whats_new() -> &'static str {
+            SHOW_WHATS_NEW.get()
+        }
+
+        pub const SIDECAR_CANCEL: Text = Text(63484, 284);
 
         pub fn sidecar_cancel() -> &'static str {
             SIDECAR_CANCEL.get()
         }
 
-        pub const SIDECAR_CONFIRM: Text = Text(63484, 284);
+        pub const SIDECAR_CONFIRM: Text = Text(63484, 285);
 
         pub fn sidecar_confirm() -> &'static str {
             SIDECAR_CONFIRM.get()
         }
 
-        pub const SIDECAR_CONFIRM_NOTE: Text = Text(63484, 285);
+        pub const SIDECAR_CONFIRM_NOTE: Text = Text(63484, 286);
 
         pub fn sidecar_confirm_note() -> &'static str {
             SIDECAR_CONFIRM_NOTE.get()
         }
 
-        pub const SIDECAR_DONE: Text = Text(63484, 286);
+        pub const SIDECAR_DONE: Text = Text(63484, 287);
 
         pub fn sidecar_done() -> &'static str {
             SIDECAR_DONE.get()
         }
 
-        pub const SIDECAR_NOTE: Text = Text(63484, 287);
+        pub const SIDECAR_NOTE: Text = Text(63484, 288);
 
         pub fn sidecar_note() -> &'static str {
             SIDECAR_NOTE.get()
         }
 
-        pub const SIDECAR_STATE_BLOCKED: Text = Text(63484, 288);
+        pub const SIDECAR_STATE_BLOCKED: Text = Text(63484, 289);
 
         pub fn sidecar_state_blocked() -> &'static str {
             SIDECAR_STATE_BLOCKED.get()
         }
 
-        pub const SIDECAR_STATE_CHECKING: Text = Text(63484, 289);
+        pub const SIDECAR_STATE_CHECKING: Text = Text(63484, 290);
 
         pub fn sidecar_state_checking() -> &'static str {
             SIDECAR_STATE_CHECKING.get()
         }
 
-        pub const SIDECAR_STATE_NO_APP: Text = Text(63484, 290);
+        pub const SIDECAR_STATE_NO_APP: Text = Text(63484, 291);
 
         pub fn sidecar_state_no_app() -> &'static str {
             SIDECAR_STATE_NO_APP.get()
         }
 
-        pub const SIDECAR_STATE_OFF: Text = Text(63484, 291);
+        pub const SIDECAR_STATE_OFF: Text = Text(63484, 292);
 
         pub fn sidecar_state_off() -> &'static str {
             SIDECAR_STATE_OFF.get()
         }
 
-        pub const SIDECAR_STATE_ON: Text = Text(63484, 292);
+        pub const SIDECAR_STATE_ON: Text = Text(63484, 293);
 
         pub fn sidecar_state_on() -> &'static str {
             SIDECAR_STATE_ON.get()
         }
 
-        pub const SIDECAR_STATE_PARTIAL: Text = Text(63484, 293);
+        pub const SIDECAR_STATE_PARTIAL: Text = Text(63484, 294);
 
         pub fn sidecar_state_partial() -> &'static str {
             SIDECAR_STATE_PARTIAL.get()
         }
 
-        pub const SIDECAR_STATE_WAITING: Text = Text(63484, 294);
+        pub const SIDECAR_STATE_WAITING: Text = Text(63484, 295);
 
         pub fn sidecar_state_waiting() -> &'static str {
             SIDECAR_STATE_WAITING.get()
         }
 
-        pub const SIDECAR_TURN_OFF: Text = Text(63484, 295);
+        pub const SIDECAR_TURN_OFF: Text = Text(63484, 296);
 
         pub fn sidecar_turn_off() -> &'static str {
             SIDECAR_TURN_OFF.get()
         }
 
-        pub const SIDECAR_TURN_ON: Text = Text(63484, 296);
+        pub const SIDECAR_TURN_ON: Text = Text(63484, 297);
 
         pub fn sidecar_turn_on() -> &'static str {
             SIDECAR_TURN_ON.get()
         }
 
-        pub const SKILL_CHANGED_SINCE_PLAN: Text = Text(63484, 297);
+        pub const SKILL_CHANGED_SINCE_PLAN: Text = Text(63484, 298);
 
         pub fn skill_changed_since_plan() -> &'static str {
             SKILL_CHANGED_SINCE_PLAN.get()
         }
 
         pub fn skill_error(skill: &str, why: &str) -> String {
-            crate::format(Text(63484, 298), &[Arg::Str(skill), Arg::Str(why)])
+            crate::format(Text(63484, 299), &[Arg::Str(skill), Arg::Str(why)])
         }
 
-        pub const SKILL_HIDE_CHANGES: Text = Text(63484, 299);
+        pub const SKILL_HIDE_CHANGES: Text = Text(63484, 300);
 
         pub fn skill_hide_changes() -> &'static str {
             SKILL_HIDE_CHANGES.get()
         }
 
-        pub const SKILL_INSTALLED: Text = Text(63484, 300);
+        pub const SKILL_INSTALLED: Text = Text(63484, 301);
 
         pub fn skill_installed() -> &'static str {
             SKILL_INSTALLED.get()
         }
 
-        pub const SKILL_LEFT_ALONE: Text = Text(63484, 301);
+        pub const SKILL_LEFT_ALONE: Text = Text(63484, 302);
 
         pub fn skill_left_alone() -> &'static str {
             SKILL_LEFT_ALONE.get()
         }
 
-        pub const SKILL_LOADING_CHANGES: Text = Text(63484, 302);
+        pub const SKILL_LOADING_CHANGES: Text = Text(63484, 303);
 
         pub fn skill_loading_changes() -> &'static str {
             SKILL_LOADING_CHANGES.get()
         }
 
-        pub const SKILL_NOT_INSTALLED: Text = Text(63484, 303);
+        pub const SKILL_NOT_INSTALLED: Text = Text(63484, 304);
 
         pub fn skill_not_installed() -> &'static str {
             SKILL_NOT_INSTALLED.get()
         }
 
-        pub const SKILL_OUT_OF_DATE: Text = Text(63484, 304);
+        pub const SKILL_OUT_OF_DATE: Text = Text(63484, 305);
 
         pub fn skill_out_of_date() -> &'static str {
             SKILL_OUT_OF_DATE.get()
         }
 
-        pub const SKILL_PREVIEW_UNAVAILABLE: Text = Text(63484, 305);
+        pub const SKILL_PREVIEW_UNAVAILABLE: Text = Text(63484, 306);
 
         pub fn skill_preview_unavailable() -> &'static str {
             SKILL_PREVIEW_UNAVAILABLE.get()
         }
 
-        pub const SKILL_SHOW_CHANGES: Text = Text(63484, 306);
+        pub const SKILL_SHOW_CHANGES: Text = Text(63484, 307);
 
         pub fn skill_show_changes() -> &'static str {
             SKILL_SHOW_CHANGES.get()
         }
 
-        pub const SKILL_TOOL_MISSING: Text = Text(63484, 307);
+        pub const SKILL_TOOL_MISSING: Text = Text(63484, 308);
 
         pub fn skill_tool_missing() -> &'static str {
             SKILL_TOOL_MISSING.get()
         }
 
-        pub const SKILL_UPDATE: Text = Text(63484, 308);
+        pub const SKILL_UPDATE: Text = Text(63484, 309);
 
         pub fn skill_update() -> &'static str {
             SKILL_UPDATE.get()
         }
 
-        pub const SKILL_UPDATED: Text = Text(63484, 309);
+        pub const SKILL_UPDATED: Text = Text(63484, 310);
 
         pub fn skill_updated() -> &'static str {
             SKILL_UPDATED.get()
         }
 
-        pub const SKILLS_AUTO_UPDATE: Text = Text(63484, 310);
+        pub const SKILLS_AUTO_UPDATE: Text = Text(63484, 311);
 
         pub fn skills_auto_update() -> &'static str {
             SKILLS_AUTO_UPDATE.get()
         }
 
-        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 311);
+        pub const SKILLS_AUTO_UPDATE_NOTICE: Text = Text(63484, 312);
 
         pub fn skills_auto_update_notice() -> &'static str {
             SKILLS_AUTO_UPDATE_NOTICE.get()
         }
 
         pub fn skills_auto_update_notice_hook(slot: &str) -> String {
-            crate::format(Text(63484, 312), &[Arg::Str(slot)])
+            crate::format(Text(63484, 313), &[Arg::Str(slot)])
         }
 
         pub fn skills_auto_update_notice_part(tool: &str, name: &str) -> String {
-            crate::format(Text(63484, 313), &[Arg::Str(tool), Arg::Str(name)])
+            crate::format(Text(63484, 314), &[Arg::Str(tool), Arg::Str(name)])
         }
 
-        pub const SKILLS_CHECKING: Text = Text(63484, 314);
+        pub const SKILLS_CHECKING: Text = Text(63484, 315);
 
         pub fn skills_checking() -> &'static str {
             SKILLS_CHECKING.get()
         }
 
-        pub const SKILLS_DETACHED: Text = Text(63484, 315);
+        pub const SKILLS_DETACHED: Text = Text(63484, 316);
 
         pub fn skills_detached() -> &'static str {
             SKILLS_DETACHED.get()
         }
 
-        pub const SKILLS_FOOTER: Text = Text(63484, 316);
+        pub const SKILLS_FOOTER: Text = Text(63484, 317);
 
         pub fn skills_footer() -> &'static str {
             SKILLS_FOOTER.get()
         }
 
-        pub const SKILLS_REINSTALL: Text = Text(63484, 317);
+        pub const SKILLS_REINSTALL: Text = Text(63484, 318);
 
         pub fn skills_reinstall() -> &'static str {
             SKILLS_REINSTALL.get()
         }
 
-        pub const SKILLS_REINSTALLED: Text = Text(63484, 318);
+        pub const SKILLS_REINSTALLED: Text = Text(63484, 319);
 
         pub fn skills_reinstalled() -> &'static str {
             SKILLS_REINSTALLED.get()
         }
 
-        pub const SKILLS_REINSTALLING: Text = Text(63484, 319);
+        pub const SKILLS_REINSTALLING: Text = Text(63484, 320);
 
         pub fn skills_reinstalling() -> &'static str {
             SKILLS_REINSTALLING.get()
         }
 
-        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 320);
+        pub const SKILLS_SWITCH_OFF: Text = Text(63484, 321);
 
         pub fn skills_switch_off() -> &'static str {
             SKILLS_SWITCH_OFF.get()
         }
 
-        pub const SKILLS_TITLE: Text = Text(63484, 321);
+        pub const SKILLS_TITLE: Text = Text(63484, 322);
 
         pub fn skills_title() -> &'static str {
             SKILLS_TITLE.get()
         }
 
-        pub const TITLE: Text = Text(63484, 322);
+        pub const TITLE: Text = Text(63484, 323);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 323);
+        pub const TOOL_ANTIGRAVITY: Text = Text(63484, 324);
 
         pub fn tool_antigravity() -> &'static str {
             TOOL_ANTIGRAVITY.get()
         }
 
-        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 324);
+        pub const TOOL_CLAUDE_CODE: Text = Text(63484, 325);
 
         pub fn tool_claude_code() -> &'static str {
             TOOL_CLAUDE_CODE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(63484, 325);
+        pub const TOOL_CODEX: Text = Text(63484, 326);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
@@ -2185,6 +2191,7 @@ pub(super) const MODULE: Module = Module {
         "settings-show-in-dock",
         "settings-show-last-reply",
         "settings-show-pet",
+        "settings-show-whats-new",
         "settings-sidecar-cancel",
         "settings-sidecar-confirm",
         "settings-sidecar-confirm-note",
@@ -2514,6 +2521,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Show in Dock"),
             Body::Plain("Show the last reply when peeking"),
             Body::Plain("Animate pet"),
+            Body::Plain("Show What's New After Updates"),
             Body::Plain("Cancel"),
             Body::Plain("Confirm"),
             Body::Plain("This adds one line to Antigravity's config.json, keeps a backup of it, and puts Notchling's sidecar and hooks in place. Continue?"),

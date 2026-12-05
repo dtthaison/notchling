@@ -73,6 +73,7 @@ mod terminal;
 mod tool;
 mod tools;
 mod vault_cards;
+mod whats_new;
 mod worktrees_ask;
 
 use std::collections::{HashMap, HashSet};
@@ -131,6 +132,7 @@ pub const ACCOUNT_MENU_ENV: &str = "NOTCHLING_RENDER_ACCOUNT_MENU";
 pub const PAGE_ENV: &str = page_panel::PAGE_ENV;
 pub use page_panel::open_file_in_chat;
 pub const INBOX_ENV: &str = "NOTCHLING_RENDER_INBOX";
+pub const WHATS_NEW_ENV: &str = "NOTCHLING_RENDER_WHATS_NEW";
 pub const REMOTE_ENV: &str = "NOTCHLING_RENDER_REMOTE";
 pub const SENDING_ENV: &str = "NOTCHLING_RENDER_SENDING";
 pub const OUTBOX_ENV: &str = "NOTCHLING_RENDER_OUTBOX";
@@ -364,6 +366,11 @@ impl ChatView {
         view.page.render_only = true;
         if switch(PARTS_ENV) {
             set_parts(cx, true);
+        }
+        if switch(WHATS_NEW_ENV) {
+            view.open_whats_new(cx);
+        } else {
+            view.open_whats_new_once(cx);
         }
         view
     }
