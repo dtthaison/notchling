@@ -52,6 +52,11 @@ pub struct Note {
 }
 
 impl Note {
+    fn clipped_away(&self) -> bool {
+        self.visible
+            .is_some_and(|v| v.size.width <= Pixels::ZERO || v.size.height <= Pixels::ZERO)
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.visible.unwrap_or_else(|| self.layout.bounds())
     }
@@ -189,6 +194,9 @@ impl SelFrame {
         let mut next = None;
         let mut closest = None;
         for note in &self.notes {
+            if note.clipped_away() {
+                continue;
+            }
             let bounds = note.bounds();
             if position.y > bounds.bottom() {
                 continue;
