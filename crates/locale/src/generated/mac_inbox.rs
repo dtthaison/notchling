@@ -363,142 +363,136 @@ pub mod words {
             crate::format(Text(196, 64), &[Arg::Str(title), Arg::Str(result), Arg::Str(ago)])
         }
 
-        pub const MACHINES_HINT: Text = Text(196, 65);
-
-        pub fn machines_hint() -> &'static str {
-            MACHINES_HINT.get()
-        }
-
-        pub const NO_CHANNEL: Text = Text(196, 66);
+        pub const NO_CHANNEL: Text = Text(196, 65);
 
         pub fn no_channel() -> &'static str {
             NO_CHANNEL.get()
         }
 
-        pub const OPEN_CARD: Text = Text(196, 67);
+        pub const OPEN_CARD: Text = Text(196, 66);
 
         pub fn open_card() -> &'static str {
             OPEN_CARD.get()
         }
 
-        pub const PILL_APPLIED: Text = Text(196, 68);
+        pub const PILL_APPLIED: Text = Text(196, 67);
 
         pub fn pill_applied() -> &'static str {
             PILL_APPLIED.get()
         }
 
-        pub const PILL_APPLYING: Text = Text(196, 69);
+        pub const PILL_APPLYING: Text = Text(196, 68);
 
         pub fn pill_applying() -> &'static str {
             PILL_APPLYING.get()
         }
 
         pub fn pill_ends_in(left: &str) -> String {
-            crate::format(Text(196, 70), &[Arg::Str(left)])
+            crate::format(Text(196, 69), &[Arg::Str(left)])
         }
 
-        pub const PILL_FAILED: Text = Text(196, 71);
+        pub const PILL_FAILED: Text = Text(196, 70);
 
         pub fn pill_failed() -> &'static str {
             PILL_FAILED.get()
         }
 
         pub fn pill_failed_why(why: &str) -> String {
-            crate::format(Text(196, 72), &[Arg::Str(why)])
+            crate::format(Text(196, 71), &[Arg::Str(why)])
         }
 
-        pub const PILL_NO_END: Text = Text(196, 73);
+        pub const PILL_NO_END: Text = Text(196, 72);
 
         pub fn pill_no_end() -> &'static str {
             PILL_NO_END.get()
         }
 
-        pub const PILL_SENT_BACK: Text = Text(196, 74);
+        pub const PILL_SENT_BACK: Text = Text(196, 73);
 
         pub fn pill_sent_back() -> &'static str {
             PILL_SENT_BACK.get()
         }
 
-        pub const PILL_WITHDRAWN: Text = Text(196, 75);
+        pub const PILL_WITHDRAWN: Text = Text(196, 74);
 
         pub fn pill_withdrawn() -> &'static str {
             PILL_WITHDRAWN.get()
         }
 
-        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 76);
+        pub const QUESTION_ANSWERED_IN_CHAT: Text = Text(196, 75);
 
         pub fn question_answered_in_chat() -> &'static str {
             QUESTION_ANSWERED_IN_CHAT.get()
         }
 
         pub fn question_answered_with(by: &str, answer: &str) -> String {
-            crate::format(Text(196, 77), &[Arg::Str(by), Arg::Str(answer)])
+            crate::format(Text(196, 76), &[Arg::Str(by), Arg::Str(answer)])
         }
 
-        pub const QUESTION_BY_MAIN: Text = Text(196, 78);
+        pub const QUESTION_BY_MAIN: Text = Text(196, 77);
 
         pub fn question_by_main() -> &'static str {
             QUESTION_BY_MAIN.get()
         }
 
-        pub const QUESTION_DISMISSED: Text = Text(196, 79);
+        pub const QUESTION_DISMISSED: Text = Text(196, 78);
 
         pub fn question_dismissed() -> &'static str {
             QUESTION_DISMISSED.get()
         }
 
         pub fn sent_back_note(note: &str) -> String {
-            crate::format(Text(196, 80), &[Arg::Str(note)])
+            crate::format(Text(196, 79), &[Arg::Str(note)])
         }
 
         pub fn stopped_for(age: &str) -> String {
-            crate::format(Text(196, 81), &[Arg::Str(age)])
+            crate::format(Text(196, 80), &[Arg::Str(age)])
         }
 
-        pub const TAB_DIDNT_WORK: Text = Text(196, 82);
+        pub const TAB_DIDNT_WORK: Text = Text(196, 81);
 
         pub fn tab_didnt_work() -> &'static str {
             TAB_DIDNT_WORK.get()
         }
 
-        pub const TAB_DONE: Text = Text(196, 83);
+        pub const TAB_DONE: Text = Text(196, 82);
 
         pub fn tab_done() -> &'static str {
             TAB_DONE.get()
         }
 
-        pub const TAB_INFO: Text = Text(196, 84);
+        pub const TAB_INFO: Text = Text(196, 83);
 
         pub fn tab_info() -> &'static str {
             TAB_INFO.get()
         }
 
-        pub const TAB_RUNNING: Text = Text(196, 85);
+        pub const TAB_RUNNING: Text = Text(196, 84);
 
         pub fn tab_running() -> &'static str {
             TAB_RUNNING.get()
         }
 
-        pub const TAB_WAITING: Text = Text(196, 86);
+        pub const TAB_WAITING: Text = Text(196, 85);
 
         pub fn tab_waiting() -> &'static str {
             TAB_WAITING.get()
         }
 
-        pub const TITLE: Text = Text(196, 87);
+        pub const TITLE: Text = Text(196, 86);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const WORKER_SWITCH_GONE: Text = Text(196, 88);
+        pub const WORKER_SWITCH_GONE: Text = Text(196, 87);
 
         pub fn worker_switch_gone() -> &'static str {
             WORKER_SWITCH_GONE.get()
         }
 
         pub fn worker_switch_title(switch: &str, machine: &str) -> String {
-            crate::format(Text(196, 89), &[Arg::Str(switch), Arg::Str(machine)])
+            crate::format(Text(196, 88), &[Arg::Str(switch), Arg::Str(machine)])
         }
     }
 }
@@ -571,7 +565,6 @@ pub(super) const MODULE: Module = Module {
         "inbox-empty-waiting",
         "inbox-keys-hint",
         "inbox-last-answer",
-        "inbox-machines-hint",
         "inbox-no-channel",
         "inbox-open-card",
         "inbox-pill-applied",
@@ -664,7 +657,6 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Nothing waits for you."),
             Body::Plain("↑ ↓ move · Return opens · ⌘D denies · Allow needs a click"),
             Body::Parts(&[Part::Lit("Last answer: "), Part::Str(0), Part::Lit(", "), Part::Str(1), Part::Lit(", "), Part::Str(2), Part::Lit(" ago")]),
-            Body::Plain("Open Machines from the menu bar."),
             Body::Plain("Notifications are off and the notch is hidden. Nothing can tell you an agent is stopped."),
             Body::Plain("Open Card"),
             Body::Plain("Applied"),
