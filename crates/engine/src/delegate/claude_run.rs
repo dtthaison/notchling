@@ -8,6 +8,7 @@ use crate::lanes::VARIABLE as CONFIG_DIR;
 use crate::tools::codex::plan::{ExitInfo, TurnSpec};
 use crate::tools::codex::process::{Next, Stream, ToolProcess};
 use serde_json::Value;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -20,9 +21,31 @@ pub const NO_ACCOUNT: &str =
 pub const HAS_SHELL: &str = "Claude Code always has a shell, so it can't run without tools.";
 pub const NOT_TRACKED: &str =
     "Notchling couldn't record the Claude Code process, so it was stopped before it used the account.";
+pub const NOTE_NO_COMMANDS: &str = "Notchling note: you may read and edit files, but you can't run commands in this job. Don't try: the caller builds, tests and commits.";
+pub const NOTE_READ_ONLY: &str =
+    "Notchling note: this job is read-only: don't edit files or run commands.";
+pub const REFUSED_PREFIX: &str = "Needs a command it may not run: ";
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const PLAN: &str = "plan";
 const ACCEPT_EDITS: &str = "acceptEdits";
+const MAX_ASKED: usize = 256;
+
+fn note_with_commands(commands: &[String]) -> String {
+    format!(
+        "Notchling note: you may read and edit files, and run only these commands: {}. Any other command is refused; leave it to the caller.",
+        commands.join(", ")
+    )
+}
+
+pub fn footer(options: &Options) -> String {
+    if !options.write {
+        NOTE_READ_ONLY.to_string()
+    } else if options.commands.is_empty() {
+        NOTE_NO_COMMANDS.to_string()
+    } else {
+        note_with_commands(&options.commands)
+    }
+}
 
 pub fn find_binary(home: &Path, path: &str, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let usual = [
@@ -66,8 +89,13 @@ pub fn arguments(options: &Options) -> Vec<String> {
     if let Some(session) = &options.session {
         flag("--resume", session);
     }
+    if options.write {
+        for command in &options.commands {
+            flag("--allowedTools", &format!("Bash({command}:*)"));
+        }
+    }
     args.push("--".into());
-    args.push(options.prompt.clone());
+    args.push(format!("{}\n\n{}", options.prompt, footer(options)));
     args
 }
 
@@ -167,6 +195,71 @@ pub struct Seen {
     pub tokens: Option<u64>,
     pub cost_usd: Option<f64>,
     pub failed: Option<String>,
+    pub asked: HashMap<String, String>,
+    pub asked_order: VecDeque<String>,
+    pub refused: Option<String>,
+}
+
+fn is_refusal(text: &str) -> bool {
+    text.trim_start()
+        .starts_with("Claude requested permissions to use")
+        && text.contains("haven't granted")
+}
+
+fn result_text(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|p| p.as_str().or_else(|| p.get("text").and_then(Value::as_str)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn note_tool_use(part: &Value, seen: &mut Seen) {
+    let Some(id) = part.get("id").and_then(Value::as_str) else {
+        return;
+    };
+    let name = part.get("name").and_then(Value::as_str).unwrap_or("a tool");
+    let asked = if name == "Bash" {
+        part.get("input")
+            .and_then(|i| i.get("command"))
+            .and_then(Value::as_str)
+            .unwrap_or(name)
+    } else {
+        name
+    };
+    while seen.asked.len() >= MAX_ASKED {
+        let Some(oldest) = seen.asked_order.pop_front() else {
+            seen.asked.clear();
+            break;
+        };
+        seen.asked.remove(&oldest);
+    }
+    if seen
+        .asked
+        .insert(id.to_string(), asked.to_string())
+        .is_none()
+    {
+        seen.asked_order.push_back(id.to_string());
+    }
+}
+
+fn note_tool_result(part: &Value, seen: &mut Seen) {
+    if seen.refused.is_some() || part.get("is_error").and_then(Value::as_bool) != Some(true) {
+        return;
+    }
+    if !is_refusal(&result_text(part.get("content"))) {
+        return;
+    }
+    let asked = part
+        .get("tool_use_id")
+        .and_then(Value::as_str)
+        .and_then(|id| seen.asked.get(id))
+        .cloned();
+    seen.refused = Some(asked.unwrap_or_else(|| "a tool".into()));
 }
 
 pub fn read_event(line: &str, seen: &mut Seen) {
@@ -198,6 +291,22 @@ pub fn read_event(line: &str, seen: &mut Seen) {
                 .join("\n");
             if !said.is_empty() {
                 seen.reply = said;
+            }
+            for part in parts.into_iter().flatten() {
+                if text(part, "type").as_deref() == Some("tool_use") {
+                    note_tool_use(part, seen);
+                }
+            }
+        }
+        Some("user") => {
+            let parts = root
+                .get("message")
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_array);
+            for part in parts.into_iter().flatten() {
+                if text(part, "type").as_deref() == Some("tool_result") {
+                    note_tool_result(part, seen);
+                }
             }
         }
         Some("result") => {
@@ -293,7 +402,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     let mut stderr_line: Option<String> = None;
     let mut quota_error: Option<String> = None;
     let mut known: Option<String> = options.session.clone();
-    let exit: ExitInfo = loop {
+    let exit: Option<ExitInfo> = loop {
         match process.next() {
             Next::Line(line) => match line.stream {
                 Stream::Out => {
@@ -308,6 +417,9 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
                             );
                         }
                     }
+                    if seen.refused.is_some() {
+                        break None;
+                    }
                 }
                 Stream::Err => {
                     if deps.reply_limits && super::quota::detect(&line.text).is_some() {
@@ -317,26 +429,37 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
                     }
                 }
             },
-            Next::Exited(info) => break info,
+            Next::Exited(info) => break Some(info),
         }
     };
+    let timed_out_before = timed_out.load(Ordering::SeqCst);
     drop(finished_tx);
     let _ = watched_rx.recv_timeout(WATCHER_WAIT);
+    if exit.is_none() {
+        stop_within(&process, STOP_WAIT);
+    }
+    let code = exit.as_ref().and_then(|e| e.code);
 
     o.session = seen.session;
     o.model = o.model.or(seen.model);
     o.reply = seen.reply;
     o.tokens = seen.tokens;
     o.cost_usd = seen.cost_usd;
-    o.timed_out = timed_out.load(Ordering::SeqCst);
+    o.timed_out = if exit.is_none() {
+        timed_out_before
+    } else {
+        timed_out.load(Ordering::SeqCst)
+    };
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));
     } else if let Some(error) = quota_error {
         o.error = Some(error);
+    } else if let Some(refused) = seen.refused {
+        o.error = Some(format!("{REFUSED_PREFIX}{refused}"));
     } else if let Some(error) = seen.failed {
         o.error = Some(error);
-    } else if exit.code != Some(0) {
-        o.error = Some(stderr_line.unwrap_or_else(|| match exit.code {
+    } else if code != Some(0) {
+        o.error = Some(stderr_line.unwrap_or_else(|| match code {
             Some(code) => format!("Claude Code exited with code {code}."),
             None => "Claude Code was stopped.".into(),
         }));

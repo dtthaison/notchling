@@ -415,6 +415,7 @@ mod tests {
             folder: "/w".into(),
             out: None,
             write: false,
+            commands: Vec::new(),
             session: None,
             timeout: std::time::Duration::from_secs(1),
         };

@@ -14,6 +14,7 @@ fn options(tool: Tool, prompt: &str) -> Options {
         write: false,
         session: None,
         timeout: Duration::from_secs(30),
+        commands: Vec::new(),
     }
 }
 

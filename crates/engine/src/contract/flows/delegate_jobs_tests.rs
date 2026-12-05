@@ -22,6 +22,7 @@ fn job(
         write: false,
         session: None,
         timeout: Duration::from_secs(30),
+        commands: Vec::new(),
     };
     let mut d = Delegation::new(parent, "/work", &options, started, pid);
     d.session = session.map(str::to_owned);

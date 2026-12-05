@@ -46,7 +46,11 @@ pub struct Options {
     pub write: bool,
     pub session: Option<String>,
     pub timeout: Duration,
+    pub commands: Vec<String>,
 }
+
+pub const MAX_COMMANDS: usize = 32;
+pub const MAX_COMMAND_CHARS: usize = 200;
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 1800;
 
@@ -78,7 +82,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -134,6 +138,10 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     if o.write {
         list.push("--write".to_string());
     }
+    if !o.commands.is_empty() {
+        list.push("--commands".to_string());
+        list.push(o.commands.join(","));
+    }
     if parsed.json {
         list.push("--json".to_string());
     }
@@ -162,6 +170,37 @@ pub fn enter_depth(raw: Option<&str>) -> Result<u32, String> {
     Ok(depth + 1)
 }
 
+fn parse_commands(list: &str) -> Result<Vec<String>, ParseError> {
+    let commands: Vec<String> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(String::from)
+        .collect();
+    if commands.is_empty() {
+        return fail("--commands needs at least one command.");
+    }
+    if commands.len() > MAX_COMMANDS {
+        return fail(format!("--commands takes at most {MAX_COMMANDS} commands."));
+    }
+    for command in &commands {
+        if command.chars().count() > MAX_COMMAND_CHARS {
+            return fail(format!(
+                "--commands: each command is at most {MAX_COMMAND_CHARS} characters."
+            ));
+        }
+        if command.contains(['\n', '\r', '`', '$', '*', '(', ')', ':', '\0']) {
+            return fail(
+                "--commands: a command can't hold a newline, a backtick, $, *, (, ) or :.",
+            );
+        }
+        if command.starts_with('-') {
+            return fail("--commands: a command can't start with -.");
+        }
+    }
+    Ok(commands)
+}
+
 pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed, ParseError> {
     let Some(tool) = args.first().and_then(|a| Tool::from_name(a)) else {
         return fail(format!(
@@ -178,6 +217,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         write: false,
         session: None,
         timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
+        commands: Vec::new(),
     };
     let mut json = false;
     let mut account: Option<String> = None;
@@ -193,7 +233,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--write" => options.write = true,
             "--json" => json = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
-            | "--prompt-file" | "--account" => {
+            | "--prompt-file" | "--account" | "--commands" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -209,6 +249,12 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                             return fail("--account only goes with delegate claude.");
                         }
                         account = Some(v.trim().to_string());
+                    }
+                    "--commands" => {
+                        if options.tool != Tool::Claude {
+                            return fail("--commands only goes with delegate claude.");
+                        }
+                        options.commands = parse_commands(v)?;
                     }
                     "--timeout" => match v.trim().parse::<f64>() {
                         Ok(t) if t.is_finite() && t > 0.0 => {
@@ -233,6 +279,9 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         return fail(format!(
             "--timeout for delegate claude is at most {MAX_CLAUDE_TIMEOUT_SECS} seconds."
         ));
+    }
+    if !options.commands.is_empty() && !options.write {
+        return fail("--commands needs --write.");
     }
     options.prompt = words.join(" ").trim().to_string();
     if options.prompt.is_empty() {
