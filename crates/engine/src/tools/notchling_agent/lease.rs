@@ -6,6 +6,21 @@ pub fn lock_path(home: &Path, id: &str) -> PathBuf {
     home.join("run").join(format!("{id}.lock"))
 }
 
+pub fn holder_pid(home: &Path, id: &str) -> Option<u32> {
+    holder(home, id).flatten()
+}
+
+pub fn id_held_by(home: &Path, pid: u32) -> Option<String> {
+    let entries = std::fs::read_dir(home.join("run")).ok()?;
+    let mut found = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let id = name.strip_suffix(".lock")?.to_owned();
+        (holder_pid(home, &id) == Some(pid)).then_some(id)
+    });
+    let only = found.next()?;
+    found.next().is_none().then_some(only)
+}
+
 fn holder(home: &Path, id: &str) -> Option<Option<u32>> {
     let text = std::fs::read_to_string(lock_path(home, id)).ok()?;
     Some(

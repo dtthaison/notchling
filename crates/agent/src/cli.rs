@@ -690,6 +690,7 @@ fn run_prompt(
             (id, writer)
         }
     };
+    let _lease = crate::lease::Lease::acquire(home, &id);
     let writer = match writer {
         Ok(w) => Some(w),
         Err(e) => {

@@ -44,3 +44,22 @@ fn a_lock_without_a_pid_falls_back_to_the_age_too() {
     assert!(held(dir.root(), ID, 1_000, 2_000, &alive));
     assert!(!held(dir.root(), ID, 1_000, 1_000 + RECENT_MS, &alive));
 }
+
+#[test]
+fn the_session_a_process_holds_is_found_by_its_pid() {
+    let dir = TempDir::new("agent-lease-by-pid");
+    dir.write(&format!("run/{ID}.lock"), "4242\n");
+    dir.write("run/other.lock", "99\n");
+    dir.write("run/notes.txt", "4242\n");
+    assert_eq!(id_held_by(dir.root(), 4242).as_deref(), Some(ID));
+    assert_eq!(id_held_by(dir.root(), 5), None);
+    assert_eq!(holder_pid(dir.root(), ID), Some(4242));
+}
+
+#[test]
+fn two_locks_naming_one_pid_name_no_session() {
+    let dir = TempDir::new("agent-lease-two");
+    dir.write(&format!("run/{ID}.lock"), "4242\n");
+    dir.write("run/second.lock", "4242\n");
+    assert_eq!(id_held_by(dir.root(), 4242), None);
+}

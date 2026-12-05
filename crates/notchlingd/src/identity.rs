@@ -6,6 +6,8 @@ use notchling_engine::ask::evidence::{command_hash, output_hash};
 use notchling_engine::control::session::home_of;
 use notchling_engine::organizations::Organizations;
 use notchling_engine::sessions::Roots;
+use notchling_engine::tools::notchling_agent::{lease, list as agent_list};
+use notchling_engine::transcript::agent as agent_transcript;
 use notchling_events::kinds::choices::AgentTool;
 use notchling_local_api::AgentIdentity;
 use serde_json::Value;
@@ -77,6 +79,13 @@ pub struct Identifier {
     salt: LateSalt,
     launches: Launches,
     own_exe: PathBuf,
+    agent_home: Option<PathBuf>,
+}
+
+struct AgentRun {
+    pid: u32,
+    session: String,
+    folder: Option<String>,
 }
 
 impl Identifier {
@@ -97,6 +106,7 @@ impl Identifier {
             salt,
             launches,
             own_exe: std::env::current_exe().unwrap_or_default(),
+            agent_home: None,
         }
     }
 
@@ -107,6 +117,11 @@ impl Identifier {
 
     pub fn with_organizations(mut self, organizations: Organizations) -> Identifier {
         self.organizations = Some(organizations);
+        self
+    }
+
+    pub fn with_agent_home(mut self, home: PathBuf) -> Identifier {
+        self.agent_home = Some(home);
         self
     }
 
@@ -122,26 +137,39 @@ impl Identifier {
         });
         let mut who = AgentIdentity::shell();
         who.root = self.root_of(pid);
-        match (self.launched(&chain), self.delegated(&chain), hit) {
-            (Some(launch), delegated, _) => {
+        let agent = self.notchling_agent(&chain).filter(|run| {
+            hit.as_ref().is_none_or(|h| {
+                let at = |pid: u32| chain.iter().position(|p| *p == pid).unwrap_or(usize::MAX);
+                at(run.pid) < at(h.claude_pid)
+            })
+        });
+        let hit = hit.filter(|_| agent.is_none());
+        match (self.launched(&chain), self.delegated(&chain), hit, agent) {
+            (Some(launch), delegated, _, _) => {
                 who.tool = delegated.unwrap_or(launch.tool);
                 who.session = Some(launch.session);
                 who.verified = true;
                 who.folder = launch.folder.or_else(|| self.live_folder(launch.pid));
             }
-            (None, Some(tool), hit) => {
+            (None, delegated, _, Some(run)) => {
+                who.tool = delegated.unwrap_or(AgentTool::Notchling);
+                who.session = Some(format!("{}{}", agent_list::ROW_PREFIX, run.session));
+                who.verified = true;
+                who.folder = run.folder.or_else(|| self.live_folder(run.pid));
+            }
+            (None, Some(tool), hit, None) => {
                 who.tool = tool;
                 who.verified = hit.is_some();
                 who.folder = hit.as_ref().and_then(|h| self.folder_of(h));
                 who.session = hit.map(|h| h.session_id);
             }
-            (None, None, Some(hit)) => {
+            (None, None, Some(hit), None) => {
                 who.tool = AgentTool::Claude;
                 who.folder = self.folder_of(&hit);
                 who.session = Some(hit.session_id);
                 who.verified = true;
             }
-            (None, None, None) => who.tool = self.tool_by_name(&chain),
+            (None, None, None, None) => who.tool = self.tool_by_name(&chain),
         }
         if who.verified {
             who.organization = self.organization_of(who.folder.as_deref());
@@ -239,6 +267,40 @@ impl Identifier {
                 notchling_engine::ask::Asker::Antigravity => Some(AgentTool::Antigravity),
                 _ => None,
             }
+        })
+    }
+
+    fn runs_agent(&self, pid: u32) -> bool {
+        let Some(exe) = self.procs.exe(pid) else {
+            return false;
+        };
+        if !self.same_file(&exe, &self.own_exe) {
+            return false;
+        }
+        let Some(argv) = self.procs.argv(pid) else {
+            return false;
+        };
+        let program = argv
+            .first()
+            .and_then(|first| Path::new(first).file_name())
+            .and_then(|name| name.to_str());
+        program == Some("notchling") && argv.get(1).map(String::as_str) == Some("agent")
+    }
+
+    fn notchling_agent(&self, chain: &[u32]) -> Option<AgentRun> {
+        let home = self.agent_home.as_deref()?;
+        chain.iter().find_map(|pid| {
+            if !self.runs_agent(*pid) || self.procs.exited(*pid) {
+                return None;
+            }
+            let session = lease::id_held_by(home, *pid)?;
+            let path = agent_list::find(home, &session)?;
+            let meta = agent_transcript::meta(&path.to_string_lossy())?;
+            (meta.id == session).then(|| AgentRun {
+                pid: *pid,
+                session,
+                folder: Some(meta.cwd).filter(|cwd| !cwd.is_empty()),
+            })
         })
     }
 
@@ -371,7 +433,8 @@ pub fn for_daemon(
         salt.clone(),
         launches.clone(),
     )
-    .with_organizations(Organizations::new(&layout.data_dir).with_home(&home));
+    .with_organizations(Organizations::new(&layout.data_dir).with_home(&home))
+    .with_agent_home(layout.agent_dir());
     (Arc::new(identity), names)
 }
 
@@ -390,3 +453,7 @@ mod folder_tests;
 #[cfg(test)]
 #[path = "identity_launch_tests.rs"]
 mod launch_tests;
+
+#[cfg(test)]
+#[path = "identity_agent_tests.rs"]
+mod agent_tests;
