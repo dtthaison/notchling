@@ -5,7 +5,13 @@ pub mod support;
 pub struct NotchlingProvider;
 
 impl NotchlingProvider {
-    pub const WIRED: &'static [Capability] = &[];
+    pub const WIRED: &'static [Capability] = &[
+        Capability::SessionList,
+        Capability::SessionStatus,
+        Capability::ConversationRead,
+        Capability::ConversationFollow,
+        Capability::ConversationContext,
+    ];
 }
 
 impl Provider for NotchlingProvider {

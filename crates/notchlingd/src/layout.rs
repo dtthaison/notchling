@@ -2,6 +2,7 @@
 use notchling_engine::logs::KeychainKeyStore;
 use notchling_engine::logs::{FileKeyStore, KeyStore};
 use notchling_engine::sessions::Roots;
+use notchling_engine::tools::notchling_agent::list as notchling_agent_list;
 use notchling_engine::vault::list::VaultIndex;
 use notchling_local_api::lock::lock_path_for;
 use notchling_local_api::{AUDIT_NAME, SOCKET_NAME};
@@ -74,6 +75,15 @@ impl Layout {
             Some(custom) if custom.is_absolute() => custom,
             _ => home.join(".codex"),
         }
+    }
+
+    pub fn agent_dir(&self) -> PathBuf {
+        self.agent_dir_with(std::env::var_os(notchling_agent_list::ENV).as_deref())
+    }
+
+    pub fn agent_dir_with(&self, env: Option<&OsStr>) -> PathBuf {
+        let env = if self.fixture { None } else { env };
+        notchling_agent_list::home(&self.data_dir, env)
     }
 
     pub fn home(&self) -> PathBuf {
@@ -228,6 +238,22 @@ mod tests {
         assert_eq!(
             fixture.antigravity_copy_dir(),
             PathBuf::from("/r/notchling/daemon/antigravity")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_agent_home_is_beside_the_data_folder_unless_the_env_names_one() {
+        let real = Layout::resolve(None, None, real).unwrap();
+        assert_eq!(real.agent_dir_with(None), real.data_dir.join("agent"));
+        assert_eq!(
+            real.agent_dir_with(Some(OsStr::new("/elsewhere/agent"))),
+            PathBuf::from("/elsewhere/agent")
+        );
+        let fixture = Layout::resolve(None, Some(OsStr::new("/r")), real_none).unwrap();
+        assert_eq!(
+            fixture.agent_dir_with(Some(OsStr::new("/Users/me/agent"))),
+            PathBuf::from("/r/notchling/agent")
         );
     }
 

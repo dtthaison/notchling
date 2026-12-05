@@ -7,6 +7,7 @@ use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_engine::tools::agy::app_store;
 use notchling_engine::tools::agy::summaries::Row;
 use notchling_engine::tools::codex::list as codex_list;
+use notchling_engine::tools::notchling_agent::list as notchling_list;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::Read;
@@ -25,9 +26,11 @@ const HEAD_BYTES: u64 = 65_536;
 pub const CLAUDE: &str = "claude";
 pub const CODEX: &str = "codex";
 pub const ANTIGRAVITY: &str = "antigravity";
+pub const NOTCHLING: &str = "notchling";
 
 pub struct EverySession {
     codex_sessions: PathBuf,
+    agent_home: PathBuf,
     within_days: Option<i64>,
     agy_root: PathBuf,
     agy_copy_dir: PathBuf,
@@ -40,6 +43,7 @@ impl EverySession {
     pub fn new(layout: &Layout) -> EverySession {
         EverySession {
             codex_sessions: layout.codex_dir().join("sessions"),
+            agent_home: layout.agent_dir(),
             within_days: (!layout.fixture).then_some(CODEX_DAYS),
             agy_root: layout.antigravity_dir(),
             agy_copy_dir: layout.antigravity_copy_dir(),
@@ -52,6 +56,7 @@ impl EverySession {
     pub fn none() -> EverySession {
         EverySession {
             codex_sessions: PathBuf::new(),
+            agent_home: PathBuf::new(),
             within_days: None,
             agy_root: PathBuf::new(),
             agy_copy_dir: PathBuf::new(),
@@ -129,6 +134,7 @@ impl EverySession {
         let hidden = delegate_jobs::hidden(&delegate_jobs::read(&self.data_dir));
         let mut rows = self.codex(now_ms, &hidden);
         rows.extend(self.antigravity(now_ms));
+        rows.extend(self.notchling(now_ms));
         rows.retain(|agent| !hidden.contains(&agent.id));
         rows
     }
@@ -149,6 +155,19 @@ impl EverySession {
         .collect()
     }
 
+    fn notchling(&self, now_ms: i64) -> Vec<Agent> {
+        if self.agent_home.as_os_str().is_empty() {
+            return Vec::new();
+        }
+        notchling_list::sessions(
+            &self.agent_home,
+            self.within_days,
+            now_ms,
+            CODEX_ROWS,
+            &pid_alive,
+        )
+    }
+
     fn antigravity(&self, now_ms: i64) -> Vec<Agent> {
         app_store::all_rows_cached(
             &self.agy_root,
@@ -167,9 +186,15 @@ pub fn tool_of(row_id: &str) -> &'static str {
         CODEX
     } else if row_id.starts_with("agy:") || row_id.starts_with("antigravity:") {
         ANTIGRAVITY
+    } else if row_id.starts_with(notchling_list::ROW_PREFIX) {
+        NOTCHLING
     } else {
         CLAUDE
     }
+}
+
+fn pid_alive(pid: u32) -> bool {
+    notchling_engine::delegate::record::pid_alive(pid)
 }
 
 fn foreign_row(agent: &Agent) -> ForeignRow {

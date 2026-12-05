@@ -7,14 +7,14 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 33 | 2 | 1 | 4 | 31 |
 | Codex | 22 | 1 | 7 | 10 | 19 |
 | Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 12 | 0 | 15 | 13 | 12 |
+| Notchling Agent | 12 | 0 | 15 | 13 | 7 |
 
 ## Sessions
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `session.list` | N: jobs/ and sessions/ in every lane's config folder · unwired | N: Rollouts under CODEX_HOME/sessions · unwired | N: The summaries copy, nesting_depth 0 · unwired | N: The session folders under its home · unwired |
-| `session.status` | N: Job state, transcript and screen · unwired | N: Rollout tail (turn_open) and Notchling's own runs · unwired | N: Its agy acp, else the holder's log · unwired | N: The transcript tail, the lease and its host · unwired |
+| `session.list` | N: jobs/ and sessions/ in every lane's config folder · unwired | N: Rollouts under CODEX_HOME/sessions · unwired | N: The summaries copy, nesting_depth 0 · unwired | N: The session folders under its home |
+| `session.status` | N: Job state, transcript and screen · unwired | N: Rollout tail (turn_open) and Notchling's own runs · unwired | N: Its agy acp, else the holder's log · unwired | N: The transcript tail, the lease and its host |
 | `session.new` | N: A claude job · unwired | N: First codex exec turn, shown as a draft row · unwired | N: ACP session/new, shown as a draft row · unwired | GAP: phase 5: ACP session/new on a host the daemon starts |
 | `session.stop` | N: claude stop · unwired | NA: Nothing runs between Codex turns; Stop interrupts the turn | N: Closes its agy acp · unwired | GAP: phase 5: closes the host |
 | `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | GAP: phase 5: moves the session to archived |
@@ -26,9 +26,9 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `conversation.read` | N: The session's transcript · unwired | N: The rollout reader · unwired | N: ACP session/load, else the log · unwired | N: Its own transcript · unwired |
-| `conversation.follow` | N: File watch on the transcript · unwired | N: File watch on the rollout, --json for its own runs · unwired | N: ACP updates, else the log · unwired | N: A file watch on its transcript · unwired |
-| `conversation.context` | N: Transcript usage; the window comes from the catalog · unwired | N: model_context_window in the rollout · unwired | N: Tokens in the log; the window is the catalog's · unwired | N: Usage lines and the endpoint's window · unwired |
+| `conversation.read` | N: The session's transcript · unwired | N: The rollout reader · unwired | N: ACP session/load, else the log · unwired | N: Its own transcript |
+| `conversation.follow` | N: File watch on the transcript · unwired | N: File watch on the rollout, --json for its own runs · unwired | N: ACP updates, else the log · unwired | N: A file watch on its transcript |
+| `conversation.context` | N: Transcript usage; the window comes from the catalog · unwired | N: model_context_window in the rollout · unwired | N: Tokens in the log; the window is the catalog's · unwired | N: Usage lines and the endpoint's window |
 
 ## Subagents
 

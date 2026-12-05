@@ -1,4 +1,5 @@
 pub mod acp;
+pub mod agent;
 pub mod bounded;
 pub mod browser;
 pub mod browser_shot;

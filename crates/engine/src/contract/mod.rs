@@ -8,6 +8,7 @@ pub mod channels;
 pub mod claude;
 pub mod codex;
 pub mod conformance;
+mod conformance_notchling;
 mod conformance_subagents;
 pub mod flows;
 pub mod matrix;
