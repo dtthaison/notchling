@@ -95,6 +95,7 @@ pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation
     let mut local: HashMap<PathBuf, Option<Delegation>> = HashMap::new();
     let mut unreadable: HashSet<PathBuf> = HashSet::new();
     let mut attempts = 0;
+    let mut changed = false;
     loop {
         attempts += 1;
         let todo: Vec<PathBuf> = {
@@ -123,7 +124,7 @@ pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation
         }
         let mut state = locked(cache);
         *state.parsed.entry(dir.to_path_buf()).or_default() += parsed_now;
-        let changed = !local.is_empty();
+        changed |= !local.is_empty();
         for (path, record) in local.drain() {
             if let Some(stamp) = stamps.get(&path) {
                 state.files.insert(
@@ -163,6 +164,8 @@ pub fn read_cached(cache: &Mutex<RecordCache>, dir: &Path) -> Arc<Vec<Delegation
                 state.parsed.clear();
             }
             state.lists.insert(dir.to_path_buf(), list.clone());
+        } else {
+            state.lists.remove(dir);
         }
         if state.files.len() > FILE_LIMIT {
             state.files.clear();
