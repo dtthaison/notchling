@@ -37,6 +37,7 @@ mod mac_tray;
 mod mac_units;
 mod mac_update;
 mod mac_usage;
+mod mac_vault;
 mod shared;
 
 pub mod words {
@@ -81,6 +82,7 @@ pub mod words {
     pub use super::mac_units::words::units;
     pub use super::mac_update::words::update;
     pub use super::mac_usage::words::usage;
+    pub use super::mac_vault::words::vault;
 }
 
 pub(crate) const CATALOG: Catalog = Catalog {
@@ -122,6 +124,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_units::MODULE,
         mac_update::MODULE,
         mac_usage::MODULE,
+        mac_vault::MODULE,
         shared::MODULE,
     ],
 };

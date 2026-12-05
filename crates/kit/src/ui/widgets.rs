@@ -43,7 +43,7 @@ fn state_style(style: StyleRefinement, look: &Look, role: Option<TypeRole>) -> S
     style.look(look)
 }
 
-fn interactive(
+pub(super) fn interactive(
     element: Stateful<Div>,
     state: PartState,
     hover: Look,
