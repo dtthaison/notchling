@@ -860,31 +860,36 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                 .map(|b| b.part_at("Account Menu", Corner::Top, a, cx)),
         )
         .children(super::limit_ring::ring(view, a, cx));
-    let above = div()
-        .id("composer-above")
-        .flex()
-        .flex_col()
-        .flex_shrink()
-        .min_h(px(0.0))
-        .overflow_y_scroll()
-        .children(super::prompts::card(view, a, window, cx))
-        .children(super::ask_cards::cards(view, a, window, cx))
-        .children(super::vault_cards::cards(view, a, cx))
-        .children(super::login_banner::banner(view, a, cx))
-        .children(super::blocked_strip::strip(view, a, cx))
-        .children(permission(view, a, cx))
-        .children(view.activity_line().map(|activity| {
-            view.activity_drawn.set(Some(super::now_ms()));
-            let stalled = view.stalled_prompt().is_some();
-            let shell = crate::chat::activity::newest_unfinished_shell(&view.conversation);
-            div()
-                .mx(px(SIDE_PADDING))
-                .pb(px(6.0))
-                .child(super::conversation::activity_row(
-                    &activity, stalled, shell, a, cx,
-                ))
-        }))
-        .children(editing_row(view, a, cx));
+    let above =
+        div()
+            .id("composer-above")
+            .flex()
+            .flex_col()
+            .flex_shrink()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .children(super::prompts::card(view, a, window, cx))
+                    .children(super::ask_cards::cards(view, a, window, cx))
+                    .children(super::vault_cards::cards(view, a, cx))
+                    .children(super::login_banner::banner(view, a, cx))
+                    .children(super::blocked_strip::strip(view, a, cx))
+                    .children(permission(view, a, cx))
+                    .children(view.activity_line().map(|activity| {
+                        view.activity_drawn.set(Some(super::now_ms()));
+                        let stalled = view.stalled_prompt().is_some();
+                        let shell =
+                            crate::chat::activity::newest_unfinished_shell(&view.conversation);
+                        div().mx(px(SIDE_PADDING)).pb(px(6.0)).child(
+                            super::conversation::activity_row(&activity, stalled, shell, a, cx),
+                        )
+                    }))
+                    .children(editing_row(view, a, cx)),
+            );
     div()
         .relative()
         .flex_shrink()
