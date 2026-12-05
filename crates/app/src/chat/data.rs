@@ -3,7 +3,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use notchling_engine::contract::subagents::{Roots as SubagentRoots, SessionRef};
+use notchling_engine::contract::subagents::{ClaudeProjects, Roots as SubagentRoots, SessionRef};
 use notchling_engine::contract::{Registry, Tool as ContractTool};
 use notchling_engine::delegate::record::Delegation;
 use notchling_engine::sessions::{Agent, Monitor, Probes, Roots};
@@ -329,10 +329,17 @@ impl DataRoot {
             antigravity: self.antigravity_dir.clone(),
             antigravity_copy: self.app_dir().join("antigravity"),
             delegations: super::delegated::folder(&self.data_dir),
-            claude_projects: notchling_engine::sessions::config_dirs(&self.roots())
-                .into_iter()
-                .map(|config| config.dir.join("projects"))
-                .collect(),
+            claude_projects: ClaudeProjects::distinct(
+                notchling_engine::sessions::config_dirs(&self.roots())
+                    .into_iter()
+                    .map(|config| {
+                        ClaudeProjects::new(
+                            config.dir.join("projects"),
+                            config.lane.as_ref().map(|lane| lane.email.as_str()),
+                        )
+                    })
+                    .collect(),
+            ),
         }
     }
 

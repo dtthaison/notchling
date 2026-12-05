@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::registry::MAX_DEPTH;
-use super::subagents::{Roots, SessionRef};
+use super::subagents::{ClaudeProjects, Roots, SessionRef};
 use super::{Registry, Tool};
 use crate::delegate::options::{Options, Tool as DelegateTool};
 use crate::delegate::record::{self, Delegation};
@@ -34,7 +34,10 @@ fn roots(dir: &TempDir) -> Roots {
         antigravity: dir.path("agy"),
         antigravity_copy: dir.path("agy-copy"),
         delegations: dir.path("delegations"),
-        claude_projects: vec![dir.path("lane/projects")],
+        claude_projects: vec![ClaudeProjects::new(
+            dir.path("lane/projects"),
+            Some("work@example.com"),
+        )],
     }
 }
 
@@ -140,6 +143,7 @@ fn a_claude_parent_lists_the_claude_job_it_handed_over() {
     let rows = registry().subagents(&parent, &roots(&dir), now_secs());
     assert_eq!(rows.len(), 1);
     assert!(rows[0].id.starts_with("job:"));
+    assert_eq!(rows[0].agent_type, "Claude Code · work@example.com");
     assert_eq!(rows[0].origin.tool, Tool::Claude);
     assert_eq!(rows[0].origin.via, Via::Delegated);
     assert_eq!(rows[0].path, transcript.to_string_lossy());

@@ -29,13 +29,48 @@ impl SessionRef {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeProjects {
+    pub dir: PathBuf,
+    pub emails: Vec<String>,
+}
+
+impl ClaudeProjects {
+    pub fn new(dir: PathBuf, email: Option<&str>) -> Self {
+        ClaudeProjects {
+            dir,
+            emails: email
+                .filter(|e| !e.is_empty())
+                .map(str::to_owned)
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    pub fn is_for(&self, account: &str) -> bool {
+        self.emails.iter().any(|e| e.eq_ignore_ascii_case(account))
+    }
+
+    pub fn distinct(list: Vec<ClaudeProjects>) -> Vec<ClaudeProjects> {
+        let mut out: Vec<(PathBuf, ClaudeProjects)> = Vec::new();
+        for item in list {
+            let key = std::fs::canonicalize(&item.dir).unwrap_or_else(|_| item.dir.clone());
+            match out.iter_mut().find(|(seen, _)| *seen == key) {
+                Some((_, kept)) => kept.emails.extend(item.emails),
+                None => out.push((key, item)),
+            }
+        }
+        out.into_iter().map(|(_, item)| item).collect()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Roots {
     pub codex_sessions: PathBuf,
     pub antigravity: PathBuf,
     pub antigravity_copy: PathBuf,
     pub delegations: PathBuf,
-    pub claude_projects: Vec<PathBuf>,
+    pub claude_projects: Vec<ClaudeProjects>,
 }
 
 pub struct Glance {

@@ -1,8 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use notchling_engine::contract::flows::delegate_jobs;
-use notchling_engine::contract::subagents::{Roots, SessionRef};
+use notchling_engine::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use notchling_engine::contract::Tool;
 use notchling_engine::delegate::record::Delegation;
 use notchling_engine::transcript::model::Timestamp;
@@ -14,7 +14,7 @@ pub use notchling_engine::contract::flows::delegate_jobs::{folder, hidden, paren
 pub struct Places<'a> {
     pub codex_sessions: &'a Path,
     pub antigravity: &'a Path,
-    pub claude_projects: &'a [PathBuf],
+    pub claude_projects: &'a [ClaudeProjects],
 }
 
 fn roots(places: &Places<'_>) -> Roots {
@@ -45,31 +45,18 @@ pub fn subagents(
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
     let parent = parent_of(parents.first().map_or("", String::as_str));
-    let selected: Vec<&Delegation> = records
-        .iter()
-        .filter(|r| parents.contains(&r.parent_session))
-        .collect();
-    let roots = roots(places);
-    selected
+    delegate_jobs::select(records, parents, &parent, &roots(places), now, alive)
         .into_iter()
-        .map(|record| {
-            retitled(
-                delegate_jobs::subagent(record, &parent, &roots, now, alive),
-                record,
-            )
-        })
+        .map(retitled)
         .collect()
 }
 
-fn retitled(mut agent: Subagent, record: &Delegation) -> Subagent {
-    agent.agent_type = match agent.origin.tool {
-        Tool::Antigravity => t::chat::delegated_antigravity().to_owned(),
-        Tool::Claude => match record.account.as_deref() {
-            Some(account) => t::chat::delegated_claude(account),
-            None => t::chat::delegated_claude_bare().to_owned(),
-        },
-        _ => t::chat::delegated_codex().to_owned(),
-    };
+fn retitled(mut agent: Subagent) -> Subagent {
+    match agent.origin.tool {
+        Tool::Antigravity => agent.agent_type = t::chat::delegated_antigravity().to_owned(),
+        Tool::Claude => {}
+        _ => agent.agent_type = t::chat::delegated_codex().to_owned(),
+    }
     agent
 }
 
@@ -80,10 +67,13 @@ pub fn subagent(
     alive: &dyn Fn(u32) -> bool,
 ) -> Subagent {
     let parent = parent_of(&record.parent_session);
-    retitled(
-        delegate_jobs::subagent(record, &parent, &roots(places), now, alive),
+    retitled(delegate_jobs::subagent(
         record,
-    )
+        &parent,
+        &roots(places),
+        now,
+        alive,
+    ))
 }
 
 #[cfg(test)]

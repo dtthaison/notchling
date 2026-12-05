@@ -156,7 +156,10 @@ fn an_antigravity_job_reads_its_log_once_it_exists() {
 fn a_claude_job_is_titled_with_the_account_it_runs_on() {
     let s = Scratch::new("deleg-claude");
     let (codex, agy) = places(&s);
-    let projects = vec![s.path().join("lane/projects")];
+    let projects = vec![ClaudeProjects::new(
+        s.path().join("lane/projects"),
+        Some("work@example.com"),
+    )];
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,

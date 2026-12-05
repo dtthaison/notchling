@@ -1,7 +1,8 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
-use crate::contract::subagents::{Roots, SessionRef};
+use crate::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use crate::contract::Tool;
 use crate::delegate::record::{self, Delegation, End, State};
 use crate::tools::agy::elsewhere;
@@ -11,6 +12,84 @@ use crate::transcript::model::Timestamp;
 use crate::transcript::subagents::{Origin, Status, Subagent};
 
 pub const MAX_BACK: usize = 4;
+pub const MISS_RETRY: Timestamp = 30.0;
+const CACHE_LIMIT: usize = 5_000;
+
+type Key = (PathBuf, String);
+
+#[derive(Default)]
+pub struct TranscriptCache {
+    hits: HashMap<Key, String>,
+    misses: HashMap<Key, Timestamp>,
+}
+
+impl TranscriptCache {
+    pub fn find(
+        &mut self,
+        projects: &Path,
+        session: &str,
+        cwd: &str,
+        now: Timestamp,
+    ) -> Option<String> {
+        let key = (projects.to_path_buf(), session.to_owned());
+        if let Some(hit) = self.hits.get(&key).filter(|p| Path::new(p).is_file()) {
+            return Some(hit.clone());
+        }
+        self.hits.remove(&key);
+        let waiting = self
+            .misses
+            .get(&key)
+            .is_some_and(|at| (0.0..MISS_RETRY).contains(&(now - at)));
+        if waiting {
+            return None;
+        }
+        match find_transcript(&projects.to_string_lossy(), session, cwd) {
+            Some(found) => {
+                self.misses.remove(&key);
+                if self.hits.len() >= CACHE_LIMIT {
+                    self.hits.clear();
+                }
+                self.hits.insert(key, found.clone());
+                Some(found)
+            }
+            None => {
+                if self.misses.len() >= CACHE_LIMIT {
+                    self.misses.clear();
+                }
+                self.misses.insert(key, now);
+                None
+            }
+        }
+    }
+}
+
+fn shared_cache() -> &'static Mutex<TranscriptCache> {
+    static CACHE: OnceLock<Mutex<TranscriptCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(TranscriptCache::default()))
+}
+
+pub fn claude_transcript(
+    cache: &mut TranscriptCache,
+    record: &Delegation,
+    session: &str,
+    roots: &Roots,
+    now: Timestamp,
+) -> Option<String> {
+    let account = record.account.as_deref().filter(|a| !a.is_empty());
+    let mine = |p: &ClaudeProjects| account.is_some_and(|a| p.is_for(a));
+    let (first, rest): (Vec<_>, Vec<_>) = roots.claude_projects.iter().partition(|p| mine(p));
+    first
+        .into_iter()
+        .chain(rest)
+        .find_map(|p| cache.find(&p.dir, session, &record.parent_cwd, now))
+}
+
+fn claude_title(account: Option<&str>) -> String {
+    match account.filter(|a| !a.is_empty()) {
+        Some(account) => notchling_locale::chat::delegated_claude(account),
+        None => notchling_locale::chat::delegated_claude_bare().to_owned(),
+    }
+}
 
 pub fn folder(data_dir: &Path) -> PathBuf {
     data_dir.join(record::FOLDER)
@@ -91,9 +170,9 @@ pub fn subagent(
     alive: &dyn Fn(u32) -> bool,
 ) -> Subagent {
     let (tool, title) = match record.tool.as_str() {
-        "agy" => (Tool::Antigravity, "Antigravity CLI"),
-        "claude" => (Tool::Claude, "Claude Code"),
-        _ => (Tool::Codex, "Codex"),
+        "agy" => (Tool::Antigravity, "Antigravity CLI".to_owned()),
+        "claude" => (Tool::Claude, claude_title(record.account.as_deref())),
+        _ => (Tool::Codex, "Codex".to_owned()),
     };
     let path = record
         .session
@@ -103,9 +182,10 @@ pub fn subagent(
                 let log = elsewhere::log_path(&roots.antigravity, session);
                 log.is_file().then_some(log.to_string_lossy().into_owned())
             }
-            Tool::Claude => roots.claude_projects.iter().find_map(|projects| {
-                find_transcript(&projects.to_string_lossy(), session, &record.parent_cwd)
-            }),
+            Tool::Claude => {
+                let mut cache = shared_cache().lock().unwrap_or_else(|e| e.into_inner());
+                claude_transcript(&mut cache, record, session, roots, now)
+            }
             _ => find_rollout(&roots.codex_sessions, session)
                 .map(|p| p.to_string_lossy().into_owned()),
         })
@@ -120,7 +200,7 @@ pub fn subagent(
         id: format!("job:{}", record.id()),
         path,
         description: record.description.clone(),
-        agent_type: title.to_string(),
+        agent_type: title,
         model: record.model.clone(),
         effort: record.effort.clone(),
         background: false,

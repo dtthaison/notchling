@@ -38,7 +38,10 @@ fn roots(dir: &TempDir) -> Roots {
     Roots {
         codex_sessions: dir.path("codex/sessions"),
         antigravity: dir.path("agy"),
-        claude_projects: vec![dir.path("main/projects"), dir.path("lane/projects")],
+        claude_projects: vec![
+            ClaudeProjects::new(dir.path("main/projects"), None),
+            ClaudeProjects::new(dir.path("lane/projects"), Some("work@example.com")),
+        ],
         ..Roots::default()
     }
 }
@@ -150,6 +153,72 @@ fn a_claude_job_reads_its_transcript_from_any_config_folder() {
     let done = finished(record, End::Ok);
     assert_eq!(at(&done).status, Status::Completed);
     assert_eq!(at(&done).path, transcript.to_string_lossy());
+}
+
+#[test]
+fn a_claude_job_is_titled_with_its_account_unless_it_has_none() {
+    let dir = TempDir::new("jobs-claude-title");
+    let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);
+    let mut record = job(DelegateTool::Claude, "m", None, 100.0, 1);
+    assert_eq!(at(&record).agent_type, "Claude Code");
+    record.account = Some(String::new());
+    assert_eq!(at(&record).agent_type, "Claude Code");
+    record.account = Some("work@example.com".into());
+    assert_eq!(at(&record).agent_type, "Claude Code · work@example.com");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_job_prefers_the_folder_of_its_own_account() {
+    let dir = TempDir::new("jobs-claude-prefer");
+    let main = dir.write("main/projects/-work/s2.jsonl", "{}\n");
+    let lane = dir.write("lane/projects/-work/s2.jsonl", "{}\n");
+    let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);
+    let mut record = job(DelegateTool::Claude, "m", Some("s2"), 100.0, 1);
+    assert_eq!(at(&record).path, main.to_string_lossy());
+    record.account = Some("Work@Example.com".into());
+    assert_eq!(at(&record).path, lane.to_string_lossy());
+    record.account = Some("other@example.com".into());
+    assert_eq!(at(&record).path, main.to_string_lossy());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_projects_folder_linked_from_two_config_folders_counts_once() {
+    let dir = TempDir::new("jobs-claude-distinct");
+    dir.write("main/projects/-work/s3.jsonl", "{}\n");
+    std::fs::create_dir_all(dir.path("lane")).expect("mkdir");
+    std::os::unix::fs::symlink(dir.path("main/projects"), dir.path("lane/projects"))
+        .expect("symlink");
+    let list = ClaudeProjects::distinct(vec![
+        ClaudeProjects::new(dir.path("main/projects"), None),
+        ClaudeProjects::new(dir.path("lane/projects"), Some("work@example.com")),
+        ClaudeProjects::new(dir.path("gone/projects"), None),
+    ]);
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].dir, dir.path("main/projects"));
+    assert!(list[0].is_for("WORK@example.com"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_transcript_search_is_cached_and_a_miss_waits_before_trying_again() {
+    let dir = TempDir::new("jobs-claude-cache");
+    let projects = dir.path("p");
+    let mut cache = TranscriptCache::default();
+    assert_eq!(cache.find(&projects, "s", "/work", 100.0), None);
+    let file = dir.write("p/-work/s.jsonl", "{}\n");
+    let text = file.to_string_lossy().into_owned();
+    assert_eq!(cache.find(&projects, "s", "/work", 110.0), None);
+    assert_eq!(
+        cache.find(&projects, "s", "/work", 131.0),
+        Some(text.clone())
+    );
+    assert_eq!(cache.find(&projects, "s", "/work", 132.0), Some(text));
+    std::fs::remove_file(&file).expect("remove");
+    assert_eq!(cache.find(&projects, "s", "/work", 133.0), None);
+    dir.write("p/-work/s.jsonl", "{}\n");
+    assert_eq!(cache.find(&projects, "s", "/work", 140.0), None);
 }
 
 #[test]
