@@ -861,6 +861,7 @@ pub struct Window {
     pub(crate) appearance_observers: SubscriberSet<(), AnyObserver>,
     active: Rc<Cell<bool>>,
     hovered: Rc<Cell<bool>>,
+    popup: bool,
     pub(crate) needs_present: Rc<Cell<bool>>,
     pub(crate) last_input_timestamp: Rc<Cell<Instant>>,
     pub(crate) refreshing: bool,
@@ -926,6 +927,10 @@ fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> Bounds<Pixels>
         })
 }
 
+fn cursor_applies(hovered: bool, popup: bool, from_mouse: bool) -> bool {
+    hovered || (popup && from_mouse)
+}
+
 impl Window {
     pub(crate) fn new(
         handle: AnyWindowHandle,
@@ -949,6 +954,8 @@ impl Window {
             #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
             tabbing_identifier,
         } = options;
+
+        let popup = matches!(kind, crate::WindowKind::PopUp);
 
         let bounds = window_bounds
             .map(|bounds| bounds.get_bounds())
@@ -1244,6 +1251,7 @@ impl Window {
             appearance_observers: SubscriberSet::new(),
             active,
             hovered,
+            popup,
             needs_present,
             last_input_timestamp,
             refreshing: false,
@@ -1972,7 +1980,7 @@ impl Window {
 
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.record_entities_accessed(cx);
-        self.reset_cursor_style(cx);
+        self.reset_cursor_style(cx, false);
         self.refreshing = false;
         self.invalidator.set_phase(DrawPhase::None);
         self.needs_present.set(true);
@@ -3524,9 +3532,12 @@ impl Window {
         subscription
     }
 
-    fn reset_cursor_style(&self, cx: &mut App) {
-        // Set the cursor only if we're the active window.
-        if self.is_window_hovered() {
+    fn reset_cursor_style(&self, cx: &mut App, from_mouse: bool) {
+        if cursor_applies(
+            self.is_window_hovered(),
+            self.popup && cfg!(target_os = "macos"),
+            from_mouse,
+        ) {
             let style = self
                 .rendered_frame
                 .cursor_style(self)
@@ -3678,7 +3689,9 @@ impl Window {
         let hit_test = self.rendered_frame.hit_test(self.mouse_position());
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
-            self.reset_cursor_style(cx);
+            self.reset_cursor_style(cx, true);
+        } else if self.popup && event.is::<MouseMoveEvent>() {
+            self.reset_cursor_style(cx, true);
         }
 
         #[cfg(any(feature = "inspector", debug_assertions))]
@@ -5099,5 +5112,32 @@ pub fn outline(
         border_widths: (1.).into(),
         border_color: border_color.into(),
         border_style,
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::cursor_applies;
+
+    #[test]
+    fn hovered_window_applies() {
+        assert!(cursor_applies(true, false, false));
+        assert!(cursor_applies(true, true, false));
+    }
+
+    #[test]
+    fn popup_applies_from_mouse() {
+        assert!(cursor_applies(false, true, true));
+    }
+
+    #[test]
+    fn popup_without_mouse_does_not_apply() {
+        assert!(!cursor_applies(false, true, false));
+    }
+
+    #[test]
+    fn plain_window_not_hovered_does_not_apply() {
+        assert!(!cursor_applies(false, false, true));
+        assert!(!cursor_applies(false, false, false));
     }
 }
