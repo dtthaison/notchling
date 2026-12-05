@@ -8,7 +8,7 @@ use crate::lanes::VARIABLE as CONFIG_DIR;
 use crate::tools::codex::plan::{ExitInfo, TurnSpec};
 use crate::tools::codex::process::{Next, Stream, ToolProcess};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
@@ -196,11 +196,12 @@ pub struct Seen {
     pub cost_usd: Option<f64>,
     pub failed: Option<String>,
     pub asked: HashMap<String, String>,
+    pub asked_order: VecDeque<String>,
     pub refused: Option<String>,
 }
 
 fn is_refusal(text: &str) -> bool {
-    text.contains("haven't granted") || text.contains("requested permissions")
+    text.contains("requested permissions to use") && text.contains("haven't granted")
 }
 
 fn result_text(content: Option<&Value>) -> String {
@@ -208,7 +209,7 @@ fn result_text(content: Option<&Value>) -> String {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(parts)) => parts
             .iter()
-            .filter_map(|p| p.get("text").and_then(Value::as_str))
+            .filter_map(|p| p.as_str().or_else(|| p.get("text").and_then(Value::as_str)))
             .collect::<Vec<_>>()
             .join("\n"),
         _ => String::new(),
@@ -228,10 +229,20 @@ fn note_tool_use(part: &Value, seen: &mut Seen) {
     } else {
         name
     };
-    if seen.asked.len() >= MAX_ASKED {
-        seen.asked.clear();
+    while seen.asked.len() >= MAX_ASKED {
+        let Some(oldest) = seen.asked_order.pop_front() else {
+            seen.asked.clear();
+            break;
+        };
+        seen.asked.remove(&oldest);
     }
-    seen.asked.insert(id.to_string(), asked.to_string());
+    if seen
+        .asked
+        .insert(id.to_string(), asked.to_string())
+        .is_none()
+    {
+        seen.asked_order.push_back(id.to_string());
+    }
 }
 
 fn note_tool_result(part: &Value, seen: &mut Seen) {
@@ -389,16 +400,11 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     let mut stderr_line: Option<String> = None;
     let mut quota_error: Option<String> = None;
     let mut known: Option<String> = options.session.clone();
-    let mut stopped_for_refusal = false;
-    let exit: ExitInfo = loop {
+    let exit: Option<ExitInfo> = loop {
         match process.next() {
             Next::Line(line) => match line.stream {
                 Stream::Out => {
                     read_event(&line.text, &mut seen);
-                    if seen.refused.is_some() && !stopped_for_refusal {
-                        stopped_for_refusal = true;
-                        stop_within(&process, STOP_WAIT);
-                    }
                     if known != seen.session {
                         known.clone_from(&seen.session);
                         if let (Some(recorder), Some(session)) = (&deps.recorder, &known) {
@@ -409,6 +415,9 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
                             );
                         }
                     }
+                    if seen.refused.is_some() {
+                        break None;
+                    }
                 }
                 Stream::Err => {
                     if deps.reply_limits && super::quota::detect(&line.text).is_some() {
@@ -418,18 +427,27 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
                     }
                 }
             },
-            Next::Exited(info) => break info,
+            Next::Exited(info) => break Some(info),
         }
     };
+    let timed_out_before = timed_out.load(Ordering::SeqCst);
     drop(finished_tx);
     let _ = watched_rx.recv_timeout(WATCHER_WAIT);
+    if exit.is_none() {
+        stop_within(&process, STOP_WAIT);
+    }
+    let code = exit.as_ref().and_then(|e| e.code);
 
     o.session = seen.session;
     o.model = o.model.or(seen.model);
     o.reply = seen.reply;
     o.tokens = seen.tokens;
     o.cost_usd = seen.cost_usd;
-    o.timed_out = timed_out.load(Ordering::SeqCst);
+    o.timed_out = if exit.is_none() {
+        timed_out_before
+    } else {
+        timed_out.load(Ordering::SeqCst)
+    };
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));
     } else if let Some(error) = quota_error {
@@ -438,8 +456,8 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         o.error = Some(format!("{REFUSED_PREFIX}{refused}"));
     } else if let Some(error) = seen.failed {
         o.error = Some(error);
-    } else if exit.code != Some(0) {
-        o.error = Some(stderr_line.unwrap_or_else(|| match exit.code {
+    } else if code != Some(0) {
+        o.error = Some(stderr_line.unwrap_or_else(|| match code {
             Some(code) => format!("Claude Code exited with code {code}."),
             None => "Claude Code was stopped.".into(),
         }));

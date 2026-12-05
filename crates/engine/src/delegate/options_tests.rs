@@ -282,7 +282,21 @@ fn commands_are_a_trimmed_list_that_needs_claude_and_write() {
 
 #[test]
 fn commands_with_a_newline_a_backtick_or_a_substitution_or_too_many_or_too_long_are_refused() {
-    for bad in ["a\nb", "a`b`", "echo $(id)", "ok,a\rb"] {
+    for bad in [
+        "a\nb",
+        "a`b`",
+        "echo $(id)",
+        "ok,a\rb",
+        "*",
+        "cargo*",
+        "ls) Edit(*",
+        ":",
+        "git:status",
+        "echo $HOME",
+        " --foo",
+        "-rf",
+        "a\0b",
+    ] {
         assert!(
             parse_in(&["claude", "--write", "--commands", bad, "x"]).is_err(),
             "{bad:?}"

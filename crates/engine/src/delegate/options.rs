@@ -189,8 +189,13 @@ fn parse_commands(list: &str) -> Result<Vec<String>, ParseError> {
                 "--commands: each command is at most {MAX_COMMAND_CHARS} characters."
             ));
         }
-        if command.contains(['\n', '\r', '`']) || command.contains("$(") {
-            return fail("--commands: a command can't hold a newline, a backtick or $(.");
+        if command.contains(['\n', '\r', '`', '$', '*', '(', ')', ':', '\0']) {
+            return fail(
+                "--commands: a command can't hold a newline, a backtick, $, *, (, ) or :.",
+            );
+        }
+        if command.starts_with('-') {
+            return fail("--commands: a command can't start with -.");
         }
     }
     Ok(commands)
