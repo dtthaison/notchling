@@ -123,6 +123,9 @@ impl SetupEngine {
                 pause = pause.min(left);
             }
             std::thread::sleep(pause);
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                return Err(t::cluster::update_step_timeout().into());
+            }
             self.refresh_cheap(Some(&[name.to_owned()]));
         }
     }
