@@ -100,10 +100,10 @@ fn sub_dirs(dir: &Path) -> Vec<(i64, PathBuf)> {
         .unwrap_or_default()
 }
 
-pub(crate) fn codex(sessions: &Path, now: f64, window: Option<f64>) -> Vec<Candidate> {
+fn dated_files(root: &Path, now: f64, window: Option<f64>) -> Vec<(String, PathBuf)> {
     let oldest_day = window.map(|w| ((now - w) / 86_400.0).floor() as i64 - 1);
     let mut out = Vec::new();
-    for (year, year_dir) in sub_dirs(sessions) {
+    for (year, year_dir) in sub_dirs(root) {
         for (month, month_dir) in sub_dirs(&year_dir) {
             if !(1..=12).contains(&month) {
                 continue;
@@ -118,38 +118,77 @@ pub(crate) fn codex(sessions: &Path, now: f64, window: Option<f64>) -> Vec<Candi
                     continue;
                 };
                 for file in files.flatten() {
-                    let name = file.file_name().to_string_lossy().into_owned();
-                    if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
-                        continue;
-                    }
-                    let path = file.path();
-                    let Some((modified, size)) = stat(&path) else {
-                        continue;
-                    };
-                    if window.is_some_and(|w| now - modified >= w) {
-                        continue;
-                    }
-                    let id = codex_id(&name);
-                    out.push(Candidate {
-                        meta: SessionMeta {
-                            key: format!("codex:{id}"),
-                            tool_key: SessionTool::Codex.key().into(),
-                            session_id: id,
-                            title: String::new(),
-                            folder: String::new(),
-                            path: path.to_string_lossy().into_owned(),
-                            config_dir: None,
-                            modified,
-                            size,
-                            parent: None,
-                            account: None,
-                            started: None,
-                        },
-                        tool: SessionTool::Codex,
-                    });
+                    out.push((file.file_name().to_string_lossy().into_owned(), file.path()));
                 }
             }
         }
+    }
+    out
+}
+
+pub(crate) fn codex(sessions: &Path, now: f64, window: Option<f64>) -> Vec<Candidate> {
+    let mut out = Vec::new();
+    for (name, path) in dated_files(sessions, now, window) {
+        if !name.starts_with("rollout-") || !name.ends_with(".jsonl") {
+            continue;
+        }
+        let Some((modified, size)) = stat(&path) else {
+            continue;
+        };
+        if window.is_some_and(|w| now - modified >= w) {
+            continue;
+        }
+        let id = codex_id(&name);
+        out.push(Candidate {
+            meta: SessionMeta {
+                key: format!("codex:{id}"),
+                tool_key: SessionTool::Codex.key().into(),
+                session_id: id,
+                title: String::new(),
+                folder: String::new(),
+                path: path.to_string_lossy().into_owned(),
+                config_dir: None,
+                modified,
+                size,
+                parent: None,
+                account: None,
+                started: None,
+            },
+            tool: SessionTool::Codex,
+        });
+    }
+    out
+}
+
+pub(crate) fn notchling(sessions: &Path, now: f64, window: Option<f64>) -> Vec<Candidate> {
+    let mut out = Vec::new();
+    for (name, path) in dated_files(sessions, now, window) {
+        let Some(id) = name.strip_suffix(".jsonl") else {
+            continue;
+        };
+        let Some((modified, size)) = stat(&path) else {
+            continue;
+        };
+        if window.is_some_and(|w| now - modified >= w) {
+            continue;
+        }
+        out.push(Candidate {
+            meta: SessionMeta {
+                key: format!("notchling:{id}"),
+                tool_key: SessionTool::Notchling.key().into(),
+                session_id: id.to_string(),
+                title: String::new(),
+                folder: String::new(),
+                path: path.to_string_lossy().into_owned(),
+                config_dir: None,
+                modified,
+                size,
+                parent: None,
+                account: None,
+                started: None,
+            },
+            tool: SessionTool::Notchling,
+        });
     }
     out
 }

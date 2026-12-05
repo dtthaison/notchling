@@ -116,6 +116,9 @@ pub fn row_for(sessions: &[Session], target: &SessionRef) -> Option<String> {
         SessionTool::Antigravity => sessions
             .iter()
             .find(|s| s.tool == Tool::Antigravity && s.agent.id == format!("agy:{id}")),
+        SessionTool::Notchling => sessions
+            .iter()
+            .find(|s| s.agent.id == format!("notchling:{id}")),
         SessionTool::Claude => sessions
             .iter()
             .filter(|s| s.tool == Tool::Claude)

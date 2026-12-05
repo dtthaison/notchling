@@ -6,6 +6,7 @@ pub enum ToolMark {
     Claude,
     Codex,
     Antigravity,
+    Notchling,
 }
 
 impl ToolMark {
@@ -14,6 +15,7 @@ impl ToolMark {
             ToolMark::Claude => "Claude Code",
             ToolMark::Codex => "Codex",
             ToolMark::Antigravity => "Antigravity CLI",
+            ToolMark::Notchling => "Notchling Agent",
         }
     }
 
@@ -22,6 +24,7 @@ impl ToolMark {
             ToolMark::Claude => &["com.anthropic.claudefordesktop"],
             ToolMark::Codex => &["com.openai.codex"],
             ToolMark::Antigravity => &["com.google.antigravity", "com.google.antigravity-ide"],
+            ToolMark::Notchling => &[],
         }
     }
 
@@ -31,6 +34,7 @@ impl ToolMark {
             ToolMark::Claude => Icon::Claude,
             ToolMark::Codex => Icon::Code,
             ToolMark::Antigravity => Icon::Paperplane,
+            ToolMark::Notchling => Icon::Agent,
         }
     }
 }

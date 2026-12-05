@@ -12,6 +12,8 @@ fn each_wired_cell_passes_over_the_fixture() {
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
+        Capability::UsageCost,
+        Capability::SearchText,
     ] {
         assert_eq!(
             check(Tool::Notchling, c, &root()),

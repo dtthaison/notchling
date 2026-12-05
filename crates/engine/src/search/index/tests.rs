@@ -46,8 +46,76 @@ fn roots(dir: &TempDir) -> IndexRoots {
             config_dir: None,
         }],
         codex_sessions: Some(dir.path("codex/sessions")),
+        notchling_sessions: Some(dir.path("agent/sessions")),
         titled: Vec::new(),
     }
+}
+
+fn agent_meta(id: &str, cwd: &str, model: &str) -> String {
+    format!(
+        r#"{{"v":1,"t":"meta","ts":1796420000000,"id":"{id}","cwd":"{cwd}","endpoint":"local-qwen","api":"openai","model":"{model}","mode":"ask","network":false,"sandbox":"none","toolCalls":"auto","profile":"full","agent":"2.4.0"}}"#
+    )
+}
+
+fn agent_user(text: &str) -> String {
+    format!(
+        r#"{{"v":1,"t":"user","ts":1796420001000,"id":"u1","text":"{text}","source":"terminal"}}"#
+    )
+}
+
+fn agent_assistant(text: &str) -> String {
+    format!(
+        r#"{{"v":1,"t":"assistant","ts":1796420003000,"id":"a1","turn":1,"blocks":[{{"type":"text","text":"{text}"}}]}}"#
+    )
+}
+
+#[test]
+fn notchling_agent_sessions_are_found_by_word_and_by_tool() {
+    let dir = TempDir::new("idx-agent");
+    let id = "5a1b0001-0000-4000-8000-000000000001";
+    let day = civil_day_path(now());
+    transcript(
+        &dir,
+        &format!("agent/sessions/{day}/{id}.jsonl"),
+        &[
+            agent_meta(id, "/w/agent-app", "qwen3.5-9b"),
+            agent_user("fix the flaky parser"),
+            agent_assistant("The tokenizer drops a quote."),
+            r#"{"v":1,"t":"title","ts":1796420010003,"text":"Parser repair"}"#.into(),
+        ],
+        1200.0,
+    );
+    transcript(
+        &dir,
+        "claude/projects/-w-app/c1.jsonl",
+        &[user("fix the other parser", "/w/app"), assistant("Done.")],
+        3600.0,
+    );
+    let index = SessionIndex::new(None);
+    index.refresh(&roots(&dir), now());
+
+    let tokenizer = index.search(&["tokenizer"], now(), 30);
+    assert_eq!(tokenizer.len(), 1);
+    let hit = &tokenizer[0];
+    assert_eq!(hit.meta.key, format!("notchling:{id}"));
+    assert_eq!(hit.meta.tool_key, "notchling");
+    assert_eq!(hit.meta.title, "Parser repair");
+    assert_eq!(hit.meta.folder, "/w/agent-app");
+
+    let model = index.search(&["qwen3.5"], now(), 30);
+    assert!(model
+        .iter()
+        .any(|h| h.meta.key == format!("notchling:{id}")));
+
+    let both = keys(&index, &["parser"]);
+    assert_eq!(both.len(), 2, "{both:?}");
+    let only = index.search(&["parser"], now(), 30);
+    let agent: Vec<&str> = only
+        .iter()
+        .filter(|h| h.meta.tool_key == "notchling")
+        .map(|h| h.meta.session_id.as_str())
+        .collect();
+    assert_eq!(agent, vec![id]);
 }
 
 fn keys(index: &SessionIndex, query: &[&str]) -> Vec<String> {
@@ -338,6 +406,7 @@ fn a_file_that_vanishes_or_cannot_be_read_does_not_stop_the_scan() {
             config_dir: None,
         }],
         codex_sessions: Some(dir.path("absent2")),
+        notchling_sessions: Some(dir.path("absent3")),
         titled: vec![],
     };
     assert_eq!(index.refresh(&nothing, now()), Refresh::default());

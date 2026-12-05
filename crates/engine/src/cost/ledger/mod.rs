@@ -19,6 +19,7 @@ pub const FILE: &str = "usage.db";
 pub const TOOL_CLAUDE: &str = "Claude Code";
 pub const TOOL_CODEX: &str = "Codex";
 pub const TOOL_ANTIGRAVITY: &str = "Antigravity";
+pub const TOOL_NOTCHLING: &str = "Notchling Agent";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {

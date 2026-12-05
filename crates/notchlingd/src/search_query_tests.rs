@@ -180,6 +180,7 @@ pub(super) fn build_with(
             lanes_file: dir.path("data/lanes.json"),
         },
         codex_sessions: dir.path("codex/sessions"),
+        notchling_sessions: dir.path("notchling/agent/sessions"),
         cache: Some(dir.path("data/daemon/search.db")),
     })
     .with_search_settings(Arc::new(move || search_read.lock().unwrap().clone()));
@@ -339,6 +340,7 @@ fn off_or_failing_falls_back_to_text_and_says_so() {
             lanes_file: rig.dir.path("data/lanes.json"),
         },
         codex_sessions: rig.dir.path("codex/sessions"),
+        notchling_sessions: rig.dir.path("notchling/agent/sessions"),
         cache: None,
     });
     let reply = bare

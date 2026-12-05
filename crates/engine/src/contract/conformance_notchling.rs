@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use super::conformance::Checked;
 use super::{Capability, Tool};
+use crate::cost::other::notchling;
+use crate::search::{notchling_line, SessionRole, TranscriptLine};
 use crate::sessions::AgentGroup;
 use crate::tools::notchling_agent::list;
 use crate::transcript::agent::{self, Parser};
@@ -81,6 +83,51 @@ fn context(root: &Path) -> bool {
         && facts.context_tokens <= facts.context_window
 }
 
+fn cost(root: &Path) -> bool {
+    let Some(path) = path_of(root, PARENT) else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    let mut turns = 0;
+    let mut sum = [0.0_f64; 4];
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if let Some(notchling::Event::Tokens { tokens, .. }) = notchling::parse(&value) {
+            turns += 1;
+            for (total, part) in sum.iter_mut().zip(notchling::counts(&tokens)) {
+                *total += part;
+            }
+        }
+    }
+    turns == 3 && sum == [2200.0, 170.0, 2400.0, 0.0]
+}
+
+fn search(root: &Path) -> bool {
+    let Some(path) = path_of(root, PARENT) else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    let lines: Vec<TranscriptLine> = text
+        .lines()
+        .filter_map(|line| notchling_line(line.as_bytes()))
+        .collect();
+    let said = |role: SessionRole, word: &str| {
+        lines.iter().any(|l| {
+            matches!(l, TranscriptLine::Message { role: r, text, .. } if *r == role && text.contains(word))
+        })
+    };
+    said(SessionRole::User, "failing test")
+        && said(SessionRole::Assistant, "One test still fails")
+        && said(SessionRole::Assistant, "qwen3.5-9b")
+        && lines.contains(&TranscriptLine::AiTitle("Fix the parser test".to_string()))
+}
+
 pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
     if tool != Tool::Notchling {
         return Checked::NotWritten;
@@ -91,6 +138,8 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
         Capability::ConversationRead => read(root),
         Capability::ConversationFollow => follow(root),
         Capability::ConversationContext => context(root),
+        Capability::UsageCost => cost(root),
+        Capability::SearchText => search(root),
         _ => return Checked::NotWritten,
     };
     assert!(passed, "notchling {} failed its conformance check", c.id());

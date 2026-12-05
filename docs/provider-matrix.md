@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 33 | 2 | 1 | 4 | 31 |
 | Codex | 22 | 1 | 7 | 10 | 19 |
 | Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 12 | 0 | 15 | 13 | 7 |
+| Notchling Agent | 12 | 0 | 15 | 13 | 5 |
 
 ## Sessions
 
@@ -68,7 +68,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | `account.switch` | N: Saved logins in the Keychain and the config folder · unwired | N: Saved logins in auth.json · unwired | N: The Keychain item and its mirror file · unwired | NA: Endpoints, not accounts |
 | `account.lanes` | N: CLAUDE_CONFIG_DIR per account · unwired | GAP: phase 5: CODEX_HOME per account | NA: One Antigravity login per Mac | NA: Endpoints, not accounts |
 | `usage.limits` | N: Plan limits from the provider's usage source · unwired | N: Plan limits from the provider's usage source · unwired | N: The local language server · unwired | NA: No plan to limit; a 429 is an error |
-| `usage.cost` | N: Transcript usage priced from the catalog · unwired | N: Rollout token counts priced from the catalog · unwired | N: Log token counts priced from the catalog · unwired | N: Usage lines priced from the catalog · unwired |
+| `usage.cost` | N: Transcript usage priced from the catalog · unwired | N: Rollout token counts priced from the catalog · unwired | N: Log token counts priced from the catalog · unwired | N: Usage lines priced from the catalog |
 | `catalog.models` | N: Anthropic's list in data/catalog.json · unwired | N: models_cache.json · unwired | GAP: phase 5: context windows in catalog.json | N: Each endpoint's model list over the catalog · unwired |
 
 ## Delegation
@@ -97,4 +97,4 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `search.text` | N: Transcript text in Search's sessions corpus · unwired | N: Rollout text in Search's sessions corpus · unwired | GAP: phase 5: text from its logs (meanwhile title-index) | N: Text from its transcripts · unwired |
+| `search.text` | N: Transcript text in Search's sessions corpus · unwired | N: Rollout text in Search's sessions corpus · unwired | GAP: phase 5: text from its logs (meanwhile title-index) | N: Text from its transcripts |

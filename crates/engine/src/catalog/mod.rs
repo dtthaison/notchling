@@ -205,7 +205,7 @@ impl Catalog {
         let Some(root) = root.as_object() else {
             return;
         };
-        for tool in Tool::ALL {
+        for tool in Tool::PROVIDERS {
             let Some(section) = root.get(tool.name()).and_then(Value::as_object) else {
                 continue;
             };
