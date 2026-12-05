@@ -117,7 +117,7 @@ pub fn split_learned(text: &str) -> (String, Vec<String>) {
     let mut inside = false;
     let mut fenced = false;
     for line in text.lines() {
-        let fence = line.trim_start().starts_with("```");
+        let fence = super::map::is_fence(line);
         let heading = !fenced && !fence;
         if heading && line.trim() == LEARNED {
             inside = true;
@@ -125,7 +125,7 @@ pub fn split_learned(text: &str) -> (String, Vec<String>) {
             inside = false;
             base.push(line);
         } else if inside {
-            if !line.trim().is_empty() {
+            if !line.trim().is_empty() && !fence {
                 learned.push(line.trim_end().to_string());
             }
         } else {
@@ -184,7 +184,12 @@ pub fn learned_maps(folder: &Path, since: Option<SystemTime>) -> Vec<PathBuf> {
             Some((modified, secs, e.path()))
         })
         .collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
+    found.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(b.1.cmp(&a.1))
+            .then(b.2.as_os_str().len().cmp(&a.2.as_os_str().len()))
+            .then(b.2.cmp(&a.2))
+    });
     found.truncate(MAX_LEARNED_MAPS);
     found.reverse();
     found.into_iter().map(|(_, _, path)| path).collect()
@@ -205,7 +210,8 @@ pub fn refresh(data_dir: &Path, folder: &Path) -> String {
         }
     }
     let out = render(&base, &merged);
-    if existing.as_deref() != Some(out.as_str()) {
+    let plain = std::fs::symlink_metadata(&path).map_or(true, |m| m.is_file());
+    if plain && existing.as_deref() != Some(out.as_str()) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -226,7 +232,10 @@ pub fn fit(text: &str, max: usize) -> String {
     }
     let tail = clip_tail(&learned, max / 3);
     let room = max.saturating_sub(tail.len() + 24);
-    format!("{}\n...\n\n{LEARNED}\n{tail}", clip_head(&base, room))
+    format!(
+        "{}\n...\n\n{LEARNED}\n{tail}",
+        super::map::closed(clip_head(&base, room).trim_end())
+    )
 }
 
 pub fn demote(text: &str) -> String {

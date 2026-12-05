@@ -164,10 +164,14 @@ fn saved_line(path: &Path) -> String {
     )
 }
 
+pub fn is_fence(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix("```")
+        .is_some_and(|rest| !rest.contains('`'))
+}
+
 fn fence_lines(text: &str) -> usize {
-    text.lines()
-        .filter(|l| l.trim_start().starts_with("```"))
-        .count()
+    text.lines().filter(|l| is_fence(l)).count()
 }
 
 pub fn closed(text: &str) -> String {

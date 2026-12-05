@@ -359,3 +359,53 @@ fn a_long_map_is_cut_to_fit_and_keeps_the_end_of_what_was_learned() {
     assert!(fitted.ends_with("- learned 399"));
     assert_eq!(fit("short\n", 100), "short");
 }
+
+#[test]
+fn an_inline_triple_backtick_span_is_not_a_fence() {
+    assert!(crate::delegate::map::is_fence("```sh"));
+    assert!(crate::delegate::map::is_fence("  ```"));
+    assert!(!crate::delegate::map::is_fence(
+        "```cargo test``` runs the suite"
+    ));
+    let (base, learned) = split_learned("```cargo test``` runs\n\n## Learned\n- real note\n");
+    assert!(base.contains("runs"));
+    assert_eq!(learned, lines(&["- real note"]));
+}
+
+#[test]
+fn fence_lines_in_the_learned_notes_are_dropped() {
+    let (_, learned) = split_learned("base\n\n## Learned\n- a\n```sh\nbar\n```\n");
+    assert_eq!(learned, lines(&["- a", "bar"]));
+}
+
+#[test]
+fn a_fit_text_closes_the_base_fence_before_the_learned_section() {
+    let mut text = String::from("```\n");
+    text.push_str(&"code line\n".repeat(1_000));
+    text.push_str("```\n\n## Learned\n- keep\n");
+    let out = fit(&text, 600);
+    assert!(out.len() <= 700, "{}", out.len());
+    let (base, learned) = split_learned(&out);
+    assert_eq!(learned, lines(&["- keep"]));
+    assert_eq!(
+        base.lines()
+            .filter(|l| crate::delegate::map::is_fence(l))
+            .count()
+            % 2,
+        0
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_at_the_project_file_is_not_written_through() {
+    let data = scratch("project-symlink-data");
+    let folder = scratch("project-symlink-folder");
+    let target = data.join("victim.txt");
+    std::fs::write(&target, "keep").unwrap();
+    let path = path_for(&data, &folder);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    refresh(&data, &folder);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+}
