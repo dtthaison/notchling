@@ -24,6 +24,7 @@ use super::model::{
 use super::repo_form::{check, request as repo_request, FormError};
 use super::reviews::{finding_line, precision_line, rateable, summary_line, ReviewRow, Reviews};
 use super::room::RoomState;
+use super::verdicts::{verdict_line, verdict_note, Verdicts};
 use super::wire;
 use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::acting::Request;
@@ -529,6 +530,33 @@ impl BotsView {
         section
     }
 
+    fn verdicts_section(&self, verdicts: &Verdicts, a: Appearance) -> Div {
+        let section = div().flex().flex_col().gap(px(6.0)).child(label(
+            t::bots::verify_verdicts(),
+            TypeRole::Section,
+            Ink::TextFaint,
+            a,
+        ));
+        if verdicts.rows.is_empty() {
+            return section.child(label(
+                t::bots::verify_no_verdicts(),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        section.children(verdicts.rows.iter().map(|row| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(label(&verdict_line(row), TypeRole::Body, Ink::Text, a))
+                .children(
+                    verdict_note(row).map(|note| label(&note, TypeRole::Meta, Ink::TextMuted, a)),
+                )
+        }))
+    }
+
     fn project_card(&self, project: &ProjectCard, a: Appearance, cx: &mut Context<Self>) -> Div {
         let now = self.now();
         let mut head = div()
@@ -678,6 +706,7 @@ impl BotsView {
             .child(runs)
             .children(parked)
             .child(self.reviews_section(&project.name, &project.reviews, a, cx))
+            .child(self.verdicts_section(&project.verdicts, a))
     }
 
     fn quiet_fold(&self, board: &Board, a: Appearance, cx: &mut Context<Self>) -> Option<Div> {
