@@ -58,7 +58,7 @@ pub(crate) fn model_view() -> Value {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub(crate) fn endpoint_view(action: &str) -> Value {
     let (op, args, line, facts) = match action {
         "remove" => (
