@@ -399,3 +399,51 @@ fn a_model_card_names_the_model_and_applies_embed_fetch_with_its_id() {
         "Download Standard: 195 MB to fetch, 195 MB kept on this Mac"
     );
 }
+
+#[test]
+fn an_endpoint_card_names_the_address_and_where_the_key_lives_never_the_key() {
+    let add = card(&endpoint_view("add"));
+    assert_eq!(
+        add.facts,
+        vec![
+            "Add endpoint work at https://openrouter.ai/api/v1: key from Vault entry or".to_owned()
+        ]
+    );
+    let apply = add.family_apply.expect("apply");
+    assert_eq!(apply.op, "agent.endpoint.save");
+    assert_eq!(apply.family, Family::Endpoint);
+    assert!(!apply.family.has_parts());
+    assert_eq!(
+        apply.request("c20", &[], None),
+        json!({"name": "work", "preset": "openrouter",
+               "url": "https://openrouter.ai/api/v1", "vaultEntry": "or",
+               "consentId": "c20"})
+    );
+    assert!(add.allow.enabled());
+}
+
+#[test]
+fn the_other_endpoint_lines_read_plainly() {
+    let line = |name: &str, args: Value| fact_line_of(name, &args);
+    assert_eq!(
+        line(
+            "consent-endpoint-update",
+            json!({"name": "box", "url": "http://localhost:8080/v1", "key": "none", "entry": ""})
+        ),
+        "Change endpoint box to http://localhost:8080/v1: no key"
+    );
+    assert_eq!(
+        line("consent-endpoint-remove", json!({"name": "box"})),
+        "Remove endpoint box. A key Notchling saved for it is removed too."
+    );
+    let remove = card(&endpoint_view("remove"));
+    assert_eq!(
+        remove.family_apply.expect("apply").op,
+        "agent.endpoint.remove"
+    );
+    assert!(super::consent_family::fact_line(
+        "consent-endpoint-add",
+        &json!({"name": "box", "url": "http://x/v1", "key": "other"})
+    )
+    .is_none());
+}

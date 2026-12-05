@@ -2,6 +2,8 @@ pub mod catalog;
 pub mod cli;
 pub mod display;
 pub mod endpoint;
+pub mod endpoint_open;
+pub mod endpoints;
 mod instruction_imports;
 pub mod instructions;
 pub mod lease;

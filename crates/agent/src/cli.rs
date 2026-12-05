@@ -35,7 +35,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -321,7 +321,7 @@ pub fn run_with_paths(
             let _ = writeln!(out, "{}", home.display());
             OK
         }
-        Command::Probe => run_probe(&parsed, deps, out, err),
+        Command::Probe => run_probe(&parsed, deps, out, err, location),
         Command::Sessions => run_sessions(&parsed, &home, out),
         Command::Rules => rules::run_list(&parsed, &home, deps.env.as_ref(), out, err),
         Command::Skills => run_skills(&parsed, &home, deps, out, location),
@@ -352,13 +352,33 @@ pub fn skills_home(args: &[String], env: &dyn Env, default_home: &Path) -> Optio
         .then(|| resolve_home(&parsed, env, default_home))
 }
 
-fn open(a: &Args, deps: &mut Deps) -> Result<OpenAi, String> {
+fn open(a: &Args, deps: &mut Deps, location: Option<(&Path, &Path)>) -> Result<OpenAi, String> {
     let endpoint = match (&a.endpoint, &a.base_url) {
         (Some(_), Some(_)) => return Err("Use --endpoint or --base-url, not both.".into()),
-        (Some(name), None) => Endpoint::from_vault(name, deps.env.as_mut(), a.allow_http)?,
+        (Some(name), None) => {
+            let folder = a
+                .folder
+                .clone()
+                .or_else(|| std::env::current_dir().ok())
+                .unwrap_or_else(|| PathBuf::from("."));
+            let saved = crate::endpoint_open::saved(
+                name,
+                location.map(|(data, _)| data),
+                deps.vault.as_deref(),
+                &folder,
+                &deps.cancel,
+            )?;
+            match saved {
+                Some(endpoint) => endpoint,
+                None => Endpoint::from_vault(name, deps.env.as_mut(), a.allow_http)?,
+            }
+        }
         (None, Some(url)) => Endpoint::keyless(url)?,
         (None, None) => {
-            return Err("Name an endpoint: --endpoint <Vault entry> or --base-url <url>.".into())
+            return Err(
+                "Name an endpoint: --endpoint <name> (added with notchling agent endpoint add, or a Vault entry run through notchling secret) or --base-url <url>."
+                    .into(),
+            )
         }
     };
     let mut provider = OpenAi::new(endpoint, deps.http.clone());
@@ -368,12 +388,18 @@ fn open(a: &Args, deps: &mut Deps) -> Result<OpenAi, String> {
     Ok(provider)
 }
 
-fn run_probe(a: &Args, deps: &mut Deps, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+fn run_probe(
+    a: &Args,
+    deps: &mut Deps,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    location: Option<(&Path, &Path)>,
+) -> i32 {
     let Some(model) = a.model.clone() else {
         let _ = writeln!(err, "--model is required.\n{USAGE}");
         return BAD_REQUEST;
     };
-    let provider = match open(a, deps) {
+    let provider = match open(a, deps, location) {
         Ok(p) => p,
         Err(m) => {
             let _ = writeln!(err, "{m}");
@@ -584,7 +610,7 @@ fn run_prompt(
     if a.mode == Mode::Full {
         let _ = writeln!(err, "Full mode.");
     }
-    let provider = match open(a, deps) {
+    let provider = match open(a, deps, location) {
         Ok(p) => p,
         Err(m) => {
             let _ = writeln!(err, "{m}");
