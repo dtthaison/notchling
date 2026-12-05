@@ -531,7 +531,12 @@ impl VaultSheetView {
     fn key(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
         if k.key == "escape" {
-            if self.form.is_some() {
+            if self.removing.is_some() {
+                if !self.busy {
+                    self.removing = None;
+                    cx.notify();
+                }
+            } else if self.form.is_some() {
                 self.set_form(None, cx);
                 cx.notify();
             } else if !self.search.read(cx).text().is_empty() {

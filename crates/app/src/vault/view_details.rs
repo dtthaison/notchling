@@ -55,7 +55,11 @@ impl VaultSheetView {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(label(&row.name, TypeRole::Heading, Ink::Text, a))
+                    .child(
+                        label(&row.name, TypeRole::Heading, Ink::Text, a)
+                            .min_w(px(0.0))
+                            .elide(),
+                    )
                     .child(copy_button(&row.name, copied, a, cx)),
             )
             .child(kind);

@@ -194,3 +194,12 @@ fn the_subtitle_is_the_host_or_else_the_kind() {
     assert_eq!(subtitle(&VaultEntry::new("c", Kind::Login)), "Login");
     assert_eq!(subtitle(&with_url("d", "")), "Token");
 }
+
+#[test]
+fn a_blank_organization_makes_no_sidebar_item() {
+    let mut blank = named("a");
+    blank.organization = Some("  ".into());
+    let mut empty = named("b");
+    empty.organization = Some(String::new());
+    assert!(organizations(&[blank, empty]).is_empty());
+}

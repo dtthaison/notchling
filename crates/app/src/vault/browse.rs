@@ -43,7 +43,9 @@ pub fn keeps(entry: &VaultEntry, filter: &Filter, today: i64) -> bool {
         Filter::Tokens => matches!(entry.kind, Kind::Token),
         Filter::RenewSoon => renews_soon(entry, today),
         Filter::AsksEachTime => entry.asks(),
-        Filter::Organization(id) => entry.organization.as_deref() == Some(id.as_str()),
+        Filter::Organization(id) => {
+            entry.organization.as_deref().map(str::trim) == Some(id.as_str())
+        }
     }
 }
 
@@ -105,7 +107,11 @@ pub fn counts(entries: &[VaultEntry], today: i64) -> Counts {
 
 pub fn organizations(entries: &[VaultEntry]) -> Vec<(String, usize)> {
     let mut found: BTreeMap<String, usize> = BTreeMap::new();
-    for id in entries.iter().filter_map(|e| e.organization.as_deref()) {
+    for id in entries
+        .iter()
+        .filter_map(|e| e.organization.as_deref().map(str::trim))
+        .filter(|id| !id.is_empty())
+    {
         *found.entry(id.to_owned()).or_default() += 1;
     }
     found.into_iter().collect()

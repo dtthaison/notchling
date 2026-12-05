@@ -69,9 +69,16 @@ impl VaultSheetView {
             .items_center()
             .gap(px(10.0))
             .child(
-                editor_field(&self.search, focused, a)
+                div()
+                    .id("vault-search")
                     .flex_1()
-                    .min_w(px(0.0)),
+                    .min_w(px(0.0))
+                    .cursor_text()
+                    .child(editor_field(&self.search, focused, a))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.search.read(cx).focus(window);
+                        cx.notify();
+                    })),
             )
             .child(label(count, TypeRole::Meta, Ink::TextMuted, a).flex_shrink_0());
         div()
