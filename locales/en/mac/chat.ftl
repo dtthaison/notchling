@@ -86,6 +86,9 @@ chat-limit-see-all = See all →
 # The names of the tools a session hands a job to, shown as a subagent's title.
 chat-delegated-codex = { -brand-codex }
 chat-delegated-antigravity = { -brand-antigravity } CLI
+# $account is the email of the Claude account the job runs on.
+chat-delegated-claude = { -brand-claude-code } · { $account }
+chat-delegated-claude-bare = { -brand-claude-code }
 
 ## Notchling Agent sessions
 

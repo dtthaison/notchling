@@ -1,16 +1,127 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
-use crate::contract::subagents::{Roots, SessionRef};
+use crate::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use crate::contract::Tool;
 use crate::delegate::record::{self, Delegation, End, State};
 use crate::tools::agy::elsewhere;
 use crate::tools::codex::list::find_rollout;
-use crate::transcript::locate::predecessor;
+use crate::transcript::locate::{find_transcript, predecessor};
 use crate::transcript::model::Timestamp;
 use crate::transcript::subagents::{Origin, Status, Subagent};
 
 pub const MAX_BACK: usize = 4;
+pub const MISS_RETRY: Timestamp = 30.0;
+const CACHE_LIMIT: usize = 5_000;
+
+type Key = (PathBuf, String, String);
+
+enum Seen {
+    Hit(String),
+    Waiting,
+    Unknown,
+}
+
+#[derive(Default)]
+pub struct TranscriptCache {
+    hits: HashMap<Key, String>,
+    misses: HashMap<Key, Timestamp>,
+}
+
+impl TranscriptCache {
+    fn seen(&self, key: &Key, now: Timestamp) -> Seen {
+        if let Some(hit) = self.hits.get(key) {
+            return Seen::Hit(hit.clone());
+        }
+        let waiting = self
+            .misses
+            .get(key)
+            .is_some_and(|at| (0.0..MISS_RETRY).contains(&(now - at)));
+        if waiting {
+            Seen::Waiting
+        } else {
+            Seen::Unknown
+        }
+    }
+
+    fn record(&mut self, key: Key, found: Option<&String>, now: Timestamp) {
+        match found {
+            Some(found) => {
+                self.misses.remove(&key);
+                if self.hits.len() >= CACHE_LIMIT {
+                    self.hits.clear();
+                }
+                self.hits.insert(key, found.clone());
+            }
+            None => {
+                self.hits.remove(&key);
+                if self.misses.len() >= CACHE_LIMIT {
+                    self.misses.clear();
+                }
+                self.misses.insert(key, now);
+            }
+        }
+    }
+}
+
+fn locked(cache: &Mutex<TranscriptCache>) -> std::sync::MutexGuard<'_, TranscriptCache> {
+    cache.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn lookup(
+    cache: &Mutex<TranscriptCache>,
+    projects: &Path,
+    session: &str,
+    cwd: &str,
+    now: Timestamp,
+) -> Option<String> {
+    let key = (projects.to_path_buf(), session.to_owned(), cwd.to_owned());
+    let seen = locked(cache).seen(&key, now);
+    match seen {
+        Seen::Hit(hit) if Path::new(&hit).is_file() => return Some(hit),
+        Seen::Waiting => return None,
+        Seen::Hit(_) | Seen::Unknown => {}
+    }
+    let found = find_transcript(&projects.to_string_lossy(), session, cwd);
+    locked(cache).record(key, found.as_ref(), now);
+    found
+}
+
+fn shared_cache() -> &'static Mutex<TranscriptCache> {
+    static CACHE: OnceLock<Mutex<TranscriptCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(TranscriptCache::default()))
+}
+
+pub fn claude_transcript(
+    cache: &Mutex<TranscriptCache>,
+    record: &Delegation,
+    session: &str,
+    roots: &Roots,
+    now: Timestamp,
+) -> Option<String> {
+    let account = record.account.as_deref().filter(|a| !a.is_empty());
+    let mine: Vec<&ClaudeProjects> = roots
+        .claude_projects
+        .iter()
+        .filter(|p| account.is_some_and(|a| p.is_for(a)))
+        .collect();
+    let searched = if mine.is_empty() {
+        roots.claude_projects.iter().collect()
+    } else {
+        mine
+    };
+    searched
+        .into_iter()
+        .find_map(|p| lookup(cache, &p.dir, session, &record.parent_cwd, now))
+}
+
+fn claude_title(account: Option<&str>) -> String {
+    match account.filter(|a| !a.is_empty()) {
+        Some(account) => notchling_locale::chat::delegated_claude(account),
+        None => notchling_locale::chat::delegated_claude_bare().to_owned(),
+    }
+}
 
 pub fn folder(data_dir: &Path) -> PathBuf {
     data_dir.join(record::FOLDER)
@@ -91,8 +202,9 @@ pub fn subagent(
     alive: &dyn Fn(u32) -> bool,
 ) -> Subagent {
     let (tool, title) = match record.tool.as_str() {
-        "agy" => (Tool::Antigravity, "Antigravity CLI"),
-        _ => (Tool::Codex, "Codex"),
+        "agy" => (Tool::Antigravity, "Antigravity CLI".to_owned()),
+        "claude" => (Tool::Claude, claude_title(record.account.as_deref())),
+        _ => (Tool::Codex, "Codex".to_owned()),
     };
     let path = record
         .session
@@ -100,11 +212,12 @@ pub fn subagent(
         .and_then(|session| match tool {
             Tool::Antigravity => {
                 let log = elsewhere::log_path(&roots.antigravity, session);
-                log.is_file().then_some(log)
+                log.is_file().then_some(log.to_string_lossy().into_owned())
             }
-            _ => find_rollout(&roots.codex_sessions, session),
+            Tool::Claude => claude_transcript(shared_cache(), record, session, roots, now),
+            _ => find_rollout(&roots.codex_sessions, session)
+                .map(|p| p.to_string_lossy().into_owned()),
         })
-        .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
     let status = match record.state(now, alive) {
         State::Running => Status::Running,
@@ -116,7 +229,7 @@ pub fn subagent(
         id: format!("job:{}", record.id()),
         path,
         description: record.description.clone(),
-        agent_type: title.to_string(),
+        agent_type: title,
         model: record.model.clone(),
         effort: record.effort.clone(),
         background: false,
