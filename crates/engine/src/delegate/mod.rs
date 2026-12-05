@@ -21,6 +21,7 @@ pub mod quota;
 pub mod quota_switch;
 pub mod real;
 pub mod record;
+pub mod record_cache;
 pub mod role_models;
 pub mod role_view;
 pub mod second_opinion;
