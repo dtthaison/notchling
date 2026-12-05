@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::reviews::{reviews_of, Reviews};
 use super::schedule::{rows_of, ScheduleRow};
+use super::verdicts::{verdicts_of, Verdicts};
 
 pub const QUIET_MS: i64 = 24 * 60 * 60 * 1000;
 pub const POLL_MS: u64 = 4_000;
@@ -22,6 +23,7 @@ pub struct Raw {
     pub items: Vec<(String, Value)>,
     pub details: Vec<(String, Value)>,
     pub reviews: Vec<(String, Value)>,
+    pub verdicts: Vec<(String, Value)>,
     pub work: Option<Value>,
 }
 
@@ -61,6 +63,7 @@ pub struct ProjectCard {
     pub parked: Vec<ParkedRow>,
     pub waiting: usize,
     pub reviews: Reviews,
+    pub verdicts: Verdicts,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -185,6 +188,9 @@ fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
     let reviews = named(&raw.reviews, &name)
         .map(reviews_of)
         .unwrap_or_default();
+    let verdicts = named(&raw.verdicts, &name)
+        .map(verdicts_of)
+        .unwrap_or_default();
     ProjectCard {
         name,
         organization,
@@ -196,6 +202,7 @@ fn card_of(raw: &Raw, name: String, now_ms: i64) -> ProjectCard {
         parked,
         waiting,
         reviews,
+        verdicts,
     }
 }
 

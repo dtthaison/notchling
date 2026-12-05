@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 
 use super::model::{list, parked_ids, Raw, RUNS_SHOWN};
 use super::reviews::{ReviewRow, REVIEWS_SHOWN};
+use super::verdicts::VERDICTS_SHOWN;
 use crate::acting::Request;
 
 pub fn list_request() -> Request {
@@ -30,6 +31,13 @@ pub fn reviews_request(project: &str) -> Request {
     Request {
         op: ops::BOTS_REVIEWS,
         args: json!({"project": project, "limit": REVIEWS_SHOWN}),
+    }
+}
+
+pub fn verdicts_request(project: &str) -> Request {
+    Request {
+        op: ops::BOTS_VERDICTS,
+        args: json!({"project": project, "limit": VERDICTS_SHOWN}),
     }
 }
 
@@ -109,6 +117,9 @@ pub fn fetch(read: &dyn Fn(&Request) -> Result<Value, String>) -> Result<Raw, St
         }
         if let Ok(reviews) = read(&reviews_request(&project)) {
             raw.reviews.push((project.clone(), reviews));
+        }
+        if let Ok(verdicts) = read(&verdicts_request(&project)) {
+            raw.verdicts.push((project.clone(), verdicts));
         }
         let Ok(items) = read(&items_request(&project)) else {
             continue;
