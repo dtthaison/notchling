@@ -1,8 +1,9 @@
 use super::{HEAD_BYTES, TAIL_BYTES, WHOLE_FILE_BYTES};
 use crate::search::{
-    claude_line, codex_line, IndexedSession, SessionMeta, SessionTextBuilder, SessionTool,
-    TranscriptLine, MAX_LINE_BYTES,
+    claude_line, codex_line, notchling_line, IndexedSession, SessionMeta, SessionTextBuilder,
+    SessionTool, TranscriptLine, MAX_LINE_BYTES,
 };
+use crate::transcript::agent as agent_transcript;
 use crate::transcript::codex as codex_transcript;
 use crate::transcript::scan::{scan_lines, Line};
 use crate::transcript::tail::{tail_start_with, LONG_LINE_SCAN};
@@ -52,6 +53,13 @@ pub(super) fn contents(path: &str, from: u64) -> Option<Vec<u8>> {
 fn lines(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     data.split(|&b| b == b'\n')
         .filter(|l| !l.is_empty() && l.len() <= MAX_LINE_BYTES)
+}
+
+fn first_millis(data: &[u8]) -> Option<f64> {
+    lines(data).take(5).find_map(|line| {
+        let value: serde_json::Value = serde_json::from_slice(line).ok()?;
+        Some(value.get("ts")?.as_f64()? / 1000.0)
+    })
 }
 
 fn first_timestamp(data: &[u8]) -> Option<f64> {
@@ -124,13 +132,30 @@ fn run(
                 }
             }
         }
+        SessionTool::Notchling => {
+            let Some(info) = agent_transcript::meta(&candidate.path) else {
+                return Read1::Empty;
+            };
+            if info.parent.is_some() {
+                return Read1::Empty;
+            }
+            meta.started = first_millis(&data);
+            for line in lines(&data) {
+                if let Some(l) = notchling_line(line) {
+                    if let Some(kept) = keep.as_mut() {
+                        kept.push(l.clone());
+                    }
+                    builder.add(l);
+                }
+            }
+        }
         SessionTool::Antigravity => return Read1::Empty,
     }
     let text = builder.text();
     if text.is_empty() {
         return Read1::Empty;
     }
-    if tool == SessionTool::Claude {
+    if matches!(tool, SessionTool::Claude | SessionTool::Notchling) {
         meta.folder = builder.cwd().unwrap_or("").to_string();
     }
     meta.title = match codex_meta.and_then(|m| m.title) {

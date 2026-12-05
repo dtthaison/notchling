@@ -71,10 +71,8 @@
   "codex usage.limits",
   "notchling catalog.models",
   "notchling delegate.caller",
-  "notchling search.text",
   "notchling setup.skills",
   "notchling signal.needs_you",
-  "notchling signal.turn_finished",
-  "notchling usage.cost"
+  "notchling signal.turn_finished"
  ]
 }

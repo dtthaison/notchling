@@ -1,8 +1,11 @@
-use super::other::{antigravity_call, antigravity_ctx, codex_call, codex_ctx, Reading};
+use super::other::{
+    antigravity_call, antigravity_ctx, codex_call, codex_ctx, notchling_call, notchling_ctx,
+    Reading,
+};
 use super::{claude, db, Call, Ledger, LedgerError, Progress, ROW_DAYS};
 use crate::cost::paths::{contains, file_id, walk};
 use crate::cost::summary::day_key;
-use crate::cost::tracker::{Tracker, ANTIGRAVITY, CODEX};
+use crate::cost::tracker::{Tracker, ANTIGRAVITY, CODEX, NOTCHLING_AGENT};
 use crate::transcript::codex::fork as codex_fork;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -233,6 +236,19 @@ fn update(
                 let found = serde_json::from_slice::<Value>(line)
                     .ok()
                     .and_then(|o| antigravity_call(&o, &ctx, &mut reading, catalog));
+                sink.put(found);
+            })?;
+            state = reading.save();
+        }
+        NOTCHLING_AGENT => {
+            let ctx = notchling_ctx(&item.path, &id);
+            (offset, done) = read_lines(&item.path, offset, deadline, |line| {
+                if !(contains(line, br#""t":"usage""#) || contains(line, br#""t":"meta""#)) {
+                    return;
+                }
+                let found = serde_json::from_slice::<Value>(line)
+                    .ok()
+                    .and_then(|o| notchling_call(&o, &ctx, &mut reading, catalog));
                 sink.put(found);
             })?;
             state = reading.save();

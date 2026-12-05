@@ -42,6 +42,9 @@ impl Corpus for SessionsCorpus {
         if let Some(sessions) = &self.roots.codex_sessions {
             candidates.extend(scan::codex(sessions, now, window));
         }
+        if let Some(sessions) = &self.roots.notchling_sessions {
+            candidates.extend(scan::notchling(sessions, now, window));
+        }
         let mut stamps: Vec<DocStamp> = candidates
             .iter()
             .map(|c| DocStamp {

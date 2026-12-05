@@ -61,6 +61,7 @@ fn rig() -> (TempDir, IndexRoots, AccountOf) {
             },
         ],
         codex_sessions: None,
+        notchling_sessions: None,
         titled: Vec::new(),
     };
     (dir, roots, accounts)

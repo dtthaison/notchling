@@ -145,6 +145,116 @@ pub mod antigravity {
     }
 }
 
+pub mod notchling {
+    use super::*;
+    use std::net::IpAddr;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Tokens {
+        pub input: f64,
+        pub cached: f64,
+        pub output: f64,
+        pub date: f64,
+        pub turn: f64,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Event {
+        Meta {
+            model: Option<String>,
+            folder: Option<String>,
+            local: Option<bool>,
+        },
+        Tokens {
+            model: Option<String>,
+            tokens: Tokens,
+        },
+    }
+
+    fn text(object: &Value, key: &str) -> Option<String> {
+        object
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    }
+
+    fn bare_host(text: &str) -> String {
+        let t = text.trim();
+        let t = t.split_once("://").map_or(t, |(_, rest)| rest);
+        let t = t.split(['/', '?']).next().unwrap_or(t);
+        let t = t.rsplit_once('@').map_or(t, |(_, host)| host);
+        if let Some(rest) = t.strip_prefix('[') {
+            return rest.split(']').next().unwrap_or("").to_lowercase();
+        }
+        if t.matches(':').count() == 1 {
+            return t.split(':').next().unwrap_or(t).to_lowercase();
+        }
+        t.to_lowercase()
+    }
+
+    pub fn self_hosted(host: &str) -> bool {
+        let host = bare_host(host);
+        if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".ts.net") {
+            return true;
+        }
+        match host.parse::<IpAddr>() {
+            Ok(IpAddr::V4(ip)) => {
+                let o = ip.octets();
+                ip.is_loopback()
+                    || o[0] == 10
+                    || (o[0] == 172 && (16..=31).contains(&o[1]))
+                    || (o[0] == 192 && o[1] == 168)
+                    || (o[0] == 100 && (64..=127).contains(&o[1]))
+            }
+            Ok(IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+            Err(_) => false,
+        }
+    }
+
+    pub fn parse(object: &Value) -> Option<Event> {
+        match object.get("t").and_then(Value::as_str)? {
+            "meta" => {
+                let host = text(object, "host").or_else(|| {
+                    text(object, "endpoint")
+                        .filter(|e| e == "localhost" || e.contains('.') || e.contains(':'))
+                });
+                Some(Event::Meta {
+                    model: text(object, "model"),
+                    folder: text(object, "cwd"),
+                    local: host.map(|h| self_hosted(&h)),
+                })
+            }
+            "usage" => {
+                let n = |key: &str| object.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+                let date = object.get("ts").and_then(Value::as_f64)? / 1000.0;
+                Some(Event::Tokens {
+                    model: text(object, "model"),
+                    tokens: Tokens {
+                        input: n("input"),
+                        cached: n("cached"),
+                        output: n("output"),
+                        date,
+                        turn: n("turn"),
+                    },
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn counts(t: &Tokens) -> [f64; 4] {
+        [(t.input - t.cached).max(0.0), t.output, t.cached, 0.0]
+    }
+
+    pub fn call_key(file_id: &str, t: &Tokens, counts: &[f64; 4]) -> String {
+        format!(
+            "notchling|{file_id}|{}|{}|{}|{}",
+            t.date, t.turn, counts[0], counts[1]
+        )
+    }
+}
+
 pub struct OtherPrices;
 
 impl OtherPrices {

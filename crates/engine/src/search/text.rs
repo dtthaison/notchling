@@ -10,6 +10,13 @@ const CLAUDE_MARKERS: [&[u8]; 4] = [
     br#""aiTitle""#,
 ];
 
+const NOTCHLING_MARKERS: [&[u8]; 4] = [
+    br#""t":"meta""#,
+    br#""t":"title""#,
+    br#""t":"user""#,
+    br#""t":"assistant""#,
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionRole {
     User,
@@ -123,6 +130,47 @@ pub fn codex_line(line: &[u8]) -> Option<TranscriptLine> {
         }
         "assistant" => {
             clean(&part_text(&parts, "output_text"), SessionRole::Assistant).map(|text| {
+                TranscriptLine::Message {
+                    role: SessionRole::Assistant,
+                    text,
+                    cwd: None,
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
+pub fn notchling_line(line: &[u8]) -> Option<TranscriptLine> {
+    if line.len() > MAX_LINE_BYTES || !NOTCHLING_MARKERS.iter().any(|m| contains(line, m)) {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(line).ok()?;
+    let obj = value.as_object()?;
+    match str_of(obj, "t")? {
+        "meta" => {
+            let cwd = str_of(obj, "cwd").filter(|c| !c.is_empty());
+            let model = str_of(obj, "model").filter(|m| !m.is_empty());
+            let text = model.or(cwd)?;
+            clean(text, SessionRole::Assistant).map(|text| TranscriptLine::Message {
+                role: SessionRole::Assistant,
+                text,
+                cwd: cwd.map(str::to_string),
+            })
+        }
+        "title" => str_of(obj, "text")
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| TranscriptLine::AiTitle(t.trim().to_string())),
+        "user" => {
+            clean(str_of(obj, "text")?, SessionRole::User).map(|text| TranscriptLine::Message {
+                role: SessionRole::User,
+                text,
+                cwd: None,
+            })
+        }
+        "assistant" => {
+            let parts = object_array(obj.get("blocks"))?;
+            clean(&part_text(&parts, "text"), SessionRole::Assistant).map(|text| {
                 TranscriptLine::Message {
                     role: SessionRole::Assistant,
                     text,

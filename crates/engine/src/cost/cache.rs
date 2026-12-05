@@ -72,6 +72,8 @@ pub struct Cache {
     pub priced_at: BTreeMap<String, Option<Price>>,
     #[serde(with = "packed")]
     pub seen: BTreeMap<String, Vec<u64>>,
+    #[serde(default)]
+    pub local_models: BTreeSet<String>,
 }
 
 impl Cache {
@@ -82,6 +84,7 @@ impl Cache {
             cells: BTreeMap::new(),
             priced_at: BTreeMap::new(),
             seen: BTreeMap::new(),
+            local_models: BTreeSet::new(),
         }
     }
 }

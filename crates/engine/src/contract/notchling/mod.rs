@@ -11,6 +11,8 @@ impl NotchlingProvider {
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
+        Capability::UsageCost,
+        Capability::SearchText,
     ];
 }
 

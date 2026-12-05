@@ -25,6 +25,8 @@ mod ledger_testkit;
 #[cfg(test)]
 mod ledger_tests;
 #[cfg(test)]
+mod notchling_tests;
+#[cfg(test)]
 mod sources_tests;
 #[cfg(test)]
 mod tracker_tests;

@@ -41,6 +41,7 @@ pub struct PagesSetup {
     pub writable: bool,
     pub roots: Roots,
     pub codex_sessions: PathBuf,
+    pub notchling_sessions: PathBuf,
     pub cache: Option<PathBuf>,
 }
 
@@ -64,6 +65,7 @@ impl PagesSetup {
             writable: layout.fixture,
             roots,
             codex_sessions: codex_home.join("sessions"),
+            notchling_sessions: layout.agent_dir().join("sessions"),
             cache: (!layout.socket_given).then(|| layout.data_dir.join("daemon").join("search.db")),
         }
     }
@@ -123,6 +125,7 @@ pub struct PagesOps {
     index: Arc<SessionIndex>,
     roots: Roots,
     codex_sessions: PathBuf,
+    notchling_sessions: PathBuf,
     titles: Titles,
     accounts: Option<AccountOf>,
     settings: SearchRead,
@@ -150,6 +153,7 @@ impl PagesOps {
             index: Arc::new(SessionIndex::with_range(setup.cache, None)),
             roots: setup.roots,
             codex_sessions: setup.codex_sessions,
+            notchling_sessions: setup.notchling_sessions,
             titles: Arc::new(Vec::new),
             accounts: None,
             settings: Arc::new(SearchSettings::default),
@@ -321,6 +325,7 @@ impl PagesOps {
                 })
                 .collect(),
             codex_sessions: Some(self.codex_sessions.clone()),
+            notchling_sessions: Some(self.notchling_sessions.clone()),
             titled: (self.titles)(),
         }
     }

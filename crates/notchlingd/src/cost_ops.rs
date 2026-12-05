@@ -3,7 +3,9 @@ use notchling_engine::catalog::Catalog;
 use notchling_engine::cost::account_log::AccountSwitches;
 use notchling_engine::cost::ledger::{Ledger, FILE};
 use notchling_engine::cost::summary::Summary;
-use notchling_engine::cost::tracker::{Root, ANTIGRAVITY, CLAUDE_CODE, CODEX, DESKTOP};
+use notchling_engine::cost::tracker::{
+    Root, ANTIGRAVITY, CLAUDE_CODE, CODEX, DESKTOP, NOTCHLING_AGENT,
+};
 use notchling_engine::cost::{CostService, Snapshot, Tracker, Window};
 use notchling_local_api::ApiError;
 use serde_json::{json, Map, Value};
@@ -33,6 +35,7 @@ impl CostSetup {
                 root(desktop.join("claude-code-sessions"), DESKTOP),
                 root(layout.codex_dir().join("sessions"), CODEX),
                 root(layout.antigravity_dir().join("brain"), ANTIGRAVITY),
+                root(layout.agent_dir().join("sessions"), NOTCHLING_AGENT),
             ],
             cache_data: (!layout.socket_given).then(|| layout.data_dir.clone()),
             account_log: layout.data_dir.join("account-log.json"),
