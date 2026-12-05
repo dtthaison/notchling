@@ -46,6 +46,8 @@ pub mod tasks;
 pub mod templates;
 pub mod title_code;
 pub mod trigger;
+pub mod verdict_state;
+pub mod verify;
 pub mod worktrees;
 pub mod write_fence;
 pub mod zone;
@@ -66,6 +68,8 @@ mod preflight_tests;
 mod review_tests;
 #[cfg(test)]
 mod spec_tests;
+#[cfg(test)]
+mod verify_tests;
 #[cfg(test)]
 mod zone_tests;
 

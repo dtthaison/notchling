@@ -1,0 +1,545 @@
+use crate::bots_loop::Sweep;
+pub use crate::bots_merge::{Clock, Spawn};
+use crate::bots_recipe::CancelToken;
+use crate::bots_review_ports::{Delegate, Pick};
+use crate::bots_review_real::{only_agy, ROLE};
+use notchling_engine::bots::verdict_state::VerdictRow;
+use notchling_engine::bots::verify::{
+    classify_prompt, find_duplicate, fit_prompt, issue_hash, parse_classified, parse_fit, plain,
+    Candidate, Class, Classified, Outcome, ParseError, BODY_CHARS, GOALS_CHARS,
+};
+use notchling_engine::bots::BotStore;
+use notchling_engine::github::{timestamp, GitHub, Issue, Repo};
+use std::collections::{HashSet, VecDeque};
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+
+pub const BOT: &str = "verifier";
+pub const EVERY_MS: i64 = 600_000;
+pub const PER_SWEEP: usize = 3;
+pub const RETRY_FAILED_MS: i64 = 3_600_000;
+pub const CLOSED_WINDOW_SECS: u64 = 90 * 86_400;
+pub const DETAIL_CHARS: usize = 300;
+pub const TEST_CHARS: usize = 120;
+const GOALS_FILE: &str = "docs/goals.md";
+const OFF: &str = "off";
+const FAILED: &str = "failed";
+const NO_PICK: &str = "no_model";
+const JUDGE_FAILED: &str = "judge_failed";
+const UNPARSABLE: &str = "unparsable";
+const REPRO_FAILED: &str = "reproducer_failed";
+const GITHUB_FAILED: &str = "github";
+
+pub fn thread_spawn() -> Spawn {
+    Arc::new(|job| {
+        let _ = std::thread::Builder::new()
+            .name("bots-verify".to_string())
+            .spawn(job);
+    })
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReproRequest {
+    pub project: String,
+    pub repo: String,
+    pub root: String,
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Repro {
+    Reproduced { test: String, how: String },
+    NotReproduced { why: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReproError {
+    Unavailable,
+    Failed,
+    Cancelled,
+}
+
+pub trait Reproducer: Send + Sync {
+    fn reproduce(&self, request: &ReproRequest, cancel: &CancelToken) -> Result<Repro, ReproError>;
+}
+
+pub struct NoReproducer;
+
+impl Reproducer for NoReproducer {
+    fn reproduce(
+        &self,
+        _request: &ReproRequest,
+        _cancel: &CancelToken,
+    ) -> Result<Repro, ReproError> {
+        Err(ReproError::Unavailable)
+    }
+}
+
+#[derive(Default)]
+pub struct FakeReproducer {
+    script: Mutex<VecDeque<Result<Repro, ReproError>>>,
+    seen: Mutex<Vec<ReproRequest>>,
+}
+
+impl FakeReproducer {
+    pub fn new(script: Vec<Result<Repro, ReproError>>) -> FakeReproducer {
+        FakeReproducer {
+            script: Mutex::new(script.into()),
+            seen: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn reply(&self, reply: Result<Repro, ReproError>) {
+        lock(&self.script).push_back(reply);
+    }
+
+    pub fn requests(&self) -> Vec<ReproRequest> {
+        lock(&self.seen).clone()
+    }
+}
+
+impl Reproducer for FakeReproducer {
+    fn reproduce(
+        &self,
+        request: &ReproRequest,
+        _cancel: &CancelToken,
+    ) -> Result<Repro, ReproError> {
+        lock(&self.seen).push(request.clone());
+        lock(&self.script)
+            .pop_front()
+            .unwrap_or(Err(ReproError::Failed))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub project: String,
+    pub repo: Repo,
+    pub root: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    NoProject,
+    WhichProject,
+    NotOpen,
+    Busy,
+    Github,
+}
+
+type Key = (String, u64);
+
+pub struct Verifier {
+    me: Weak<Verifier>,
+    store: Arc<BotStore>,
+    github: Arc<dyn GitHub>,
+    judge: Arc<dyn Delegate>,
+    reproducer: Arc<dyn Reproducer>,
+    spawn: Spawn,
+    now: Clock,
+    flying: Mutex<HashSet<Key>>,
+}
+
+impl Verifier {
+    pub fn new(
+        store: Arc<BotStore>,
+        github: Arc<dyn GitHub>,
+        judge: Arc<dyn Delegate>,
+        reproducer: Arc<dyn Reproducer>,
+        spawn: Spawn,
+        now: Clock,
+    ) -> Arc<Verifier> {
+        Arc::new_cyclic(|me| Verifier {
+            me: me.clone(),
+            store,
+            github,
+            judge,
+            reproducer,
+            spawn,
+            now,
+            flying: Mutex::new(HashSet::new()),
+        })
+    }
+
+    fn now(&self) -> i64 {
+        (self.now)()
+    }
+
+    fn listed(&self, running_only: bool) -> Vec<Target> {
+        let Ok(instances) = self.store.list_instances(None, None) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for instance in instances {
+            if instance.bot != BOT || (running_only && instance.level.as_str() == OFF) {
+                continue;
+            }
+            if running_only
+                && self
+                    .store
+                    .paused(&instance.bot, &instance.project)
+                    .unwrap_or(true)
+            {
+                continue;
+            }
+            let Ok(Some(row)) = self.store.project_repo(&instance.project) else {
+                continue;
+            };
+            let Ok(repo) = Repo::parse(&row.repo) else {
+                continue;
+            };
+            if !seen.insert(repo.full().to_ascii_lowercase()) {
+                continue;
+            }
+            out.push(Target {
+                project: instance.project,
+                repo,
+                root: row.root,
+            });
+        }
+        out
+    }
+
+    pub fn targets(&self) -> Vec<Target> {
+        self.listed(true)
+    }
+
+    pub fn pick(&self, project: Option<&str>) -> Result<Target, Refusal> {
+        let mut targets = self.listed(false);
+        match project {
+            Some(name) => {
+                let Ok(Some(row)) = self.store.project_repo(name) else {
+                    return Err(Refusal::NoProject);
+                };
+                let repo = Repo::parse(&row.repo).map_err(|_| Refusal::NoProject)?;
+                Ok(Target {
+                    project: name.to_string(),
+                    repo,
+                    root: row.root,
+                })
+            }
+            None => match targets.len() {
+                0 => Err(Refusal::NoProject),
+                1 => Ok(targets.remove(0)),
+                _ => Err(Refusal::WhichProject),
+            },
+        }
+    }
+
+    fn row(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        class: Class,
+        outcome: Outcome,
+        detail: &str,
+    ) -> VerdictRow {
+        VerdictRow {
+            project: target.project.clone(),
+            repo: target.repo.full(),
+            number: issue.number,
+            class: class.as_str().to_string(),
+            outcome: outcome.as_str().to_string(),
+            detail: detail.to_string(),
+            duplicate_of: None,
+            missing: Vec::new(),
+            test: None,
+            issue_hash: issue_hash(&issue.title_hash, &issue.body_hash),
+            created_ms: self.now(),
+        }
+    }
+
+    fn ask<T>(
+        &self,
+        pick: &Pick,
+        prompt: &str,
+        cancel: &CancelToken,
+        parse: impl Fn(&str) -> Result<T, ParseError>,
+    ) -> Result<T, &'static str> {
+        for _ in 0..2 {
+            let reply = self
+                .judge
+                .ask(pick, prompt, cancel)
+                .map_err(|_| JUDGE_FAILED)?;
+            if let Ok(found) = parse(&reply) {
+                return Ok(found);
+            }
+        }
+        Err(UNPARSABLE)
+    }
+
+    pub fn verify_issue(&self, target: &Target, issue: &Issue, others: &[Candidate]) -> VerdictRow {
+        let cancel = CancelToken::new();
+        let Some(pick) = only_agy(&self.judge.picks(ROLE)) else {
+            return self.row(target, issue, Class::Other, Outcome::Failed, NO_PICK);
+        };
+        let prompt = classify_prompt(issue.title.expose(), issue.body.expose());
+        let classified = match self.ask(&pick, &prompt, &cancel, parse_classified) {
+            Ok(found) => found,
+            Err(why) => return self.row(target, issue, Class::Other, Outcome::Failed, why),
+        };
+        match classified.class {
+            Class::Bug => self.bug(target, issue, classified, others, &cancel),
+            Class::Feature | Class::Enhancement => {
+                self.fit(target, issue, classified.class, &pick, &cancel)
+            }
+            Class::Other => self.row(target, issue, Class::Other, Outcome::Other, ""),
+        }
+    }
+
+    fn bug(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        classified: Classified,
+        others: &[Candidate],
+        cancel: &CancelToken,
+    ) -> VerdictRow {
+        let title = issue.title.expose();
+        if let Some(of) = find_duplicate(issue.number, title, others) {
+            let mut row = self.row(target, issue, Class::Bug, Outcome::Duplicate, "");
+            row.duplicate_of = Some(of);
+            return row;
+        }
+        if !classified.missing.is_empty() {
+            let mut row = self.row(target, issue, Class::Bug, Outcome::NeedsDetails, "");
+            row.missing = classified.missing;
+            return row;
+        }
+        let request = ReproRequest {
+            project: target.project.clone(),
+            repo: target.repo.full(),
+            root: target.root.clone(),
+            number: issue.number,
+            title: title.to_string(),
+            body: issue.body.expose().chars().take(BODY_CHARS).collect(),
+        };
+        match self.reproducer.reproduce(&request, cancel) {
+            Ok(Repro::Reproduced { test, how }) => {
+                let detail = plain(&how, DETAIL_CHARS);
+                let mut row = self.row(target, issue, Class::Bug, Outcome::Reproduced, &detail);
+                row.test = Some(plain(&test, TEST_CHARS));
+                row
+            }
+            Ok(Repro::NotReproduced { why }) => self.row(
+                target,
+                issue,
+                Class::Bug,
+                Outcome::NotReproduced,
+                &plain(&why, DETAIL_CHARS),
+            ),
+            Err(ReproError::Unavailable) => {
+                self.row(target, issue, Class::Bug, Outcome::Unverified, "")
+            }
+            Err(ReproError::Failed | ReproError::Cancelled) => {
+                self.row(target, issue, Class::Bug, Outcome::Failed, REPRO_FAILED)
+            }
+        }
+    }
+
+    fn fit(
+        &self,
+        target: &Target,
+        issue: &Issue,
+        class: Class,
+        pick: &Pick,
+        cancel: &CancelToken,
+    ) -> VerdictRow {
+        let Some(goals) = goals_of(&target.root) else {
+            return self.row(target, issue, class, Outcome::Unverified, "");
+        };
+        let prompt = fit_prompt(issue.title.expose(), issue.body.expose(), &goals);
+        match self.ask(pick, &prompt, cancel, parse_fit) {
+            Ok(fit) => {
+                let outcome = if fit.fits {
+                    Outcome::Fits
+                } else {
+                    Outcome::NoFit
+                };
+                self.row(target, issue, class, outcome, &fit.why)
+            }
+            Err(why) => self.row(target, issue, class, Outcome::Failed, why),
+        }
+    }
+
+    fn fetch(&self, target: &Target, number: u64) -> Result<Issue, Refusal> {
+        let issue = self
+            .github
+            .issue(&target.repo, number, None)
+            .ok()
+            .and_then(|page| page.fresh())
+            .ok_or(Refusal::Github)?;
+        if issue.is_pull_request || !issue.state.eq_ignore_ascii_case("open") {
+            return Err(Refusal::NotOpen);
+        }
+        Ok(issue)
+    }
+
+    fn others(&self, repo: &Repo, own: u64) -> Option<Vec<Candidate>> {
+        let open = self.github.open_issues(repo, None).ok()?.fresh()?;
+        let closed = self.github.closed_issues(repo, None).ok()?.fresh()?;
+        let now = u64::try_from(self.now() / 1000).unwrap_or(0);
+        let cutoff = now.saturating_sub(CLOSED_WINDOW_SECS);
+        let recent = closed
+            .into_iter()
+            .filter(|issue| timestamp(&issue.updated_at).is_ok_and(|at| at >= cutoff));
+        Some(
+            open.into_iter()
+                .chain(recent)
+                .filter(|issue| issue.number != own && !issue.is_pull_request)
+                .map(|issue| Candidate {
+                    number: issue.number,
+                    title: issue.title.expose().to_string(),
+                })
+                .collect(),
+        )
+    }
+
+    fn judge_and_store(&self, target: &Target, issue: &Issue) -> VerdictRow {
+        let row = match self.others(&target.repo, issue.number) {
+            Some(others) => self.verify_issue(target, issue, &others),
+            None => self.row(target, issue, Class::Other, Outcome::Failed, GITHUB_FAILED),
+        };
+        let _ = self.store.put_verdict(&row);
+        row
+    }
+
+    pub fn verify_one(&self, target: &Target, number: u64) -> Result<VerdictRow, Refusal> {
+        let issue = self.fetch(target, number)?;
+        Ok(self.judge_and_store(target, &issue))
+    }
+
+    fn claim(&self, repo: &Repo, number: u64) -> bool {
+        lock(&self.flying).insert((repo.full().to_ascii_lowercase(), number))
+    }
+
+    fn release(&self, repo: &Repo, number: u64) {
+        lock(&self.flying).remove(&(repo.full().to_ascii_lowercase(), number));
+    }
+
+    pub fn start(&self, target: &Target, number: u64) -> Result<(), Refusal> {
+        let issue = self.fetch(target, number)?;
+        if !self.claim(&target.repo, number) {
+            return Err(Refusal::Busy);
+        }
+        let hold = Hold::new(self.me.clone(), &target.repo, number);
+        let me = self.me.clone();
+        let target = target.clone();
+        (self.spawn)(Box::new(move || {
+            let _hold = hold;
+            if let Some(verifier) = me.upgrade() {
+                verifier.judge_and_store(&target, &issue);
+            }
+        }));
+        Ok(())
+    }
+
+    fn due(&self, target: &Target, now_ms: i64) -> Vec<u64> {
+        let Ok(states) = self.store.verdict_states(&target.repo.full()) else {
+            return Vec::new();
+        };
+        let Some(open) = self
+            .github
+            .open_issues(&target.repo, None)
+            .ok()
+            .and_then(|page| page.fresh())
+        else {
+            return Vec::new();
+        };
+        let mut numbers: Vec<u64> = open
+            .iter()
+            .filter(|issue| !issue.is_pull_request)
+            .map(|issue| issue.number)
+            .filter(
+                |number| match states.iter().find(|(seen, _, _)| seen == number) {
+                    None => true,
+                    Some((_, outcome, at)) => {
+                        outcome == FAILED && now_ms.saturating_sub(*at) >= RETRY_FAILED_MS
+                    }
+                },
+            )
+            .collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        numbers
+    }
+
+    fn sweep_project(&self, target: &Target, now_ms: i64) {
+        let mut claimed = Vec::new();
+        for number in self.due(target, now_ms) {
+            if claimed.len() >= PER_SWEEP {
+                break;
+            }
+            if self.claim(&target.repo, number) {
+                claimed.push(Hold::new(self.me.clone(), &target.repo, number));
+            }
+        }
+        if claimed.is_empty() {
+            return;
+        }
+        let me = self.me.clone();
+        let target = target.clone();
+        (self.spawn)(Box::new(move || {
+            let Some(verifier) = me.upgrade() else {
+                return;
+            };
+            for hold in claimed {
+                let _ = verifier.verify_one(&target, hold.number);
+                drop(hold);
+            }
+        }));
+    }
+}
+
+struct Hold {
+    verifier: Weak<Verifier>,
+    repo: Repo,
+    number: u64,
+}
+
+impl Hold {
+    fn new(verifier: Weak<Verifier>, repo: &Repo, number: u64) -> Hold {
+        Hold {
+            verifier,
+            repo: repo.clone(),
+            number,
+        }
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Some(verifier) = self.verifier.upgrade() {
+            verifier.release(&self.repo, self.number);
+        }
+    }
+}
+
+fn goals_of(root: &str) -> Option<String> {
+    let text = std::fs::read_to_string(Path::new(root).join(GOALS_FILE)).ok()?;
+    let goals: String = text.chars().take(GOALS_CHARS).collect();
+    (!goals.trim().is_empty()).then_some(goals)
+}
+
+impl Sweep for Verifier {
+    fn sweep(&self, now_ms: i64) {
+        for target in self.targets() {
+            self.sweep_project(&target, now_ms);
+        }
+    }
+
+    fn every_ms(&self) -> i64 {
+        EVERY_MS
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_verify_tests.rs"]
+pub(crate) mod tests;

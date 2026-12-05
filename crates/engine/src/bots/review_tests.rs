@@ -376,7 +376,7 @@ fn templates_name_the_reviewer_triggers_and_a_read_only_grant() {
     let only = templates::find("review-only").unwrap();
     assert_eq!(only.enabled_bots(), vec!["reviewer"]);
     let maintainer = templates::find("maintainer").unwrap();
-    assert_eq!(maintainer.bots.len(), 4);
+    assert_eq!(maintainer.bots.len(), 5);
     assert_eq!(maintainer.enabled_bots(), vec!["reviewer"]);
     assert!(maintainer.runs("reviewer"));
     assert!(!maintainer.runs("builder"));

@@ -131,8 +131,9 @@ fn install_records_the_instances_and_one_grant_each() {
         .iter()
         .map(|b| b["bot"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 4);
+    assert_eq!(names.len(), 5);
     assert!(names.contains(&"planner") && names.contains(&"scout"));
+    assert!(names.contains(&"verifier"));
     let got = r
         .agent(
             ops::BOTS_GET,

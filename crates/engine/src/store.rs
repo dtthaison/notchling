@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 18;
+const SCHEMA: i64 = 19;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -415,6 +415,12 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              created_ms INTEGER NOT NULL, decided_ms INTEGER NOT NULL,
              PRIMARY KEY (repo, number));
          CREATE INDEX IF NOT EXISTS bot_issues_project ON bot_issues(project, created_ms);
+         CREATE TABLE IF NOT EXISTS bot_verdicts (
+             repo TEXT NOT NULL, number INTEGER NOT NULL, project TEXT NOT NULL,
+             class TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT NOT NULL,
+             duplicate_of INTEGER, missing TEXT NOT NULL, test TEXT, issue_hash TEXT NOT NULL,
+             created_ms INTEGER NOT NULL, PRIMARY KEY (repo, number));
+         CREATE INDEX IF NOT EXISTS bot_verdicts_project ON bot_verdicts(project, created_ms);
          CREATE TABLE IF NOT EXISTS bot_checks (
              id TEXT PRIMARY KEY, organization TEXT NOT NULL, project TEXT NOT NULL,
              item TEXT NOT NULL, run TEXT, sha TEXT NOT NULL, kind TEXT NOT NULL,
@@ -967,3 +973,7 @@ mod tests {
 #[cfg(test)]
 #[path = "store_v18_tests.rs"]
 mod store_v18_tests;
+
+#[cfg(test)]
+#[path = "store_v19_tests.rs"]
+mod store_v19_tests;

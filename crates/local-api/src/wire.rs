@@ -252,6 +252,8 @@ pub mod ops {
     pub const BOTS_FEEDBACK: &str = "bots.feedback";
     pub const BOTS_STOP: &str = "bots.stop";
     pub const BOTS_PR_READY: &str = "bots.pr.ready";
+    pub const BOTS_VERIFY: &str = "bots.verify";
+    pub const BOTS_VERDICTS: &str = "bots.verdicts";
     pub const BOTS_PROPOSE: &str = "bots.propose";
     pub const BOTS_INSTALL: &str = "bots.install";
     pub const BOTS_TRIGGER_ADD: &str = "bots.trigger.add";
