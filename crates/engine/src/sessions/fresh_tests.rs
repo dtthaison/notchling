@@ -182,3 +182,50 @@ fn job_process_ignores_a_session_file_of_a_dead_pid() {
         Some((std::process::id(), Some(2)))
     );
 }
+
+fn tasks_dir(tag: &str, pid: u64, tasks: u64) -> (TempDir, std::path::PathBuf) {
+    let dir = TempDir::new(tag);
+    dir.write("claude/jobs/be50d36a/state.json", &job("done", tasks, "x"));
+    let mut file: serde_json::Value = serde_json::from_str(&live("idle")).unwrap();
+    file["pid"] = json!(pid);
+    dir.write("claude/sessions/1.json", &file.to_string());
+    let state = dir.path("claude/jobs/be50d36a/state.json");
+    (dir, state)
+}
+
+#[test]
+fn tasks_of_a_session_whose_process_runs_still_count() {
+    let (dir, state) = tasks_dir("fresh-tasks-live", 77, 2);
+    let probes = Probes {
+        is_alive: &|pid| pid == 77,
+        host_app: &|_| None,
+    };
+    assert_eq!(
+        job_tasks(&roots(&dir), &probes, "be50d36a", &state),
+        Some(2)
+    );
+}
+
+#[test]
+fn tasks_of_a_session_whose_process_is_gone_do_not_count() {
+    let (dir, state) = tasks_dir("fresh-tasks-gone", 77, 2);
+    let probes = Probes {
+        is_alive: &|_| false,
+        host_app: &|_| None,
+    };
+    assert_eq!(
+        job_tasks(&roots(&dir), &probes, "be50d36a", &state),
+        Some(0)
+    );
+}
+
+#[test]
+fn tasks_stay_unknown_when_the_jobs_file_cannot_be_read() {
+    let (dir, state) = tasks_dir("fresh-tasks-unknown", 77, 0);
+    let probes = Probes {
+        is_alive: &|_| false,
+        host_app: &|_| None,
+    };
+    dir.write("claude/jobs/be50d36a/state.json", "{ half a wri");
+    assert_eq!(job_tasks(&roots(&dir), &probes, "be50d36a", &state), None);
+}

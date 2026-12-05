@@ -545,7 +545,7 @@ impl LiveHost {
     }
 
     fn tasks(&self, acting: &ActingOps) -> Option<u32> {
-        status::tasks_in_flight(&job_state_path(&acting.roots, &self.job))
+        acting.job_tasks(&self.job)
     }
 
     fn swap(&self, acting: &ActingOps, agent: &Agent) -> Result<(), String> {

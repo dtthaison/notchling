@@ -431,16 +431,45 @@ fn the_live_host_respawns_the_same_job_with_its_own_flags_untouched() {
 #[test]
 fn background_tasks_from_the_jobs_file_hold_the_restart() {
     let launcher = Arc::new(FakeLauncher::new());
-    let (_d, ops, _state) = live(
+    let (_d, ops, state) = live(
         "helpers",
         launcher.clone(),
         r#"{"state":"done","respawnFlags":["--model","opus"],"inFlight":{"tasks":3}}"#,
     );
+    session_process(&state, std::process::id());
     let hosts = LiveHosts::new(&ops);
     let mut host = hosts.host(&job_a(&ops));
     assert_eq!(host.tasks_in_flight(), Some(3));
     assert_eq!(host.restart(), Ok(false));
     assert!(launcher.commands().is_empty());
+}
+
+fn session_process(state: &std::path::Path, pid: u32) {
+    let sessions = state.parent().unwrap().parent().unwrap().parent().unwrap();
+    let sessions = sessions.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(
+        sessions.join(format!("{pid}.json")),
+        json!({"pid": pid, "jobId": "abcd1234", "status": "idle"}).to_string(),
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn background_tasks_of_a_session_that_is_no_longer_running_do_not_hold_the_restart() {
+    let launcher = Arc::new(FakeLauncher::new());
+    let (_d, ops, state) = live(
+        "orphans",
+        launcher.clone(),
+        r#"{"state":"done","respawnFlags":["--model","opus"],"inFlight":{"tasks":1}}"#,
+    );
+    session_process(&state, 4_000_000_000);
+    let hosts = LiveHosts::new(&ops);
+    let mut host = hosts.host(&job_a(&ops));
+    assert_eq!(host.tasks_in_flight(), Some(0));
+    assert_eq!(host.restart(), Ok(true));
+    assert_eq!(launcher.commands().len(), 1);
 }
 
 #[test]

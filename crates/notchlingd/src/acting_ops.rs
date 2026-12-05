@@ -207,6 +207,15 @@ impl ActingOps {
         (self.status)(&self.roots, job)
     }
 
+    pub(crate) fn job_tasks(&self, job: &str) -> Option<u32> {
+        fresh::job_tasks(
+            &self.roots,
+            &Probes::from_proc(),
+            job,
+            &notchling_engine::control::job_state_path(&self.roots, job),
+        )
+    }
+
     #[cfg(test)]
     pub(crate) fn with_status_reader(mut self, status: StatusRead) -> ActingOps {
         self.status = status;

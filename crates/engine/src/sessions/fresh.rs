@@ -3,6 +3,7 @@ use super::iso::parse_iso_ms;
 use super::jobs::{agent_from_job, pid_of, rank, read_json, read_sessions, stale_busy, Rank};
 use super::lanes::{config_dirs, Roots};
 use super::monitor::Probes;
+use crate::chrome::status::tasks_in_flight;
 use crate::transcript::util::modified_secs;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -318,6 +319,14 @@ pub fn job_process(roots: &Roots, probes: &Probes, short_id: &str) -> Option<(u3
             .and_then(|p| u32::try_from(p).ok())
     })?;
     Some((pid, live.get("startedAt").and_then(ms_of)))
+}
+
+pub fn job_tasks(roots: &Roots, probes: &Probes, short_id: &str, state: &Path) -> Option<u32> {
+    let tasks = tasks_in_flight(state)?;
+    if tasks > 0 && job_process(roots, probes, short_id).is_none() {
+        return Some(0);
+    }
+    Some(tasks)
 }
 
 #[cfg(test)]
