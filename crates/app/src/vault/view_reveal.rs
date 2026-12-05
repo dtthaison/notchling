@@ -74,7 +74,12 @@ impl VaultSheetView {
         self.store().is_some_and(|v| v.can_read()) && self.switches().is_on(Switch::Vault)
     }
 
-    pub(super) fn guard_reveals(&mut self, entries: &[VaultEntry], cx: &mut Context<Self>) {
+    pub(super) fn guard_reveals(
+        &mut self,
+        entries: &[VaultEntry],
+        selected: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         let hide = hides(self.can_read(), self.switches().is_on(Switch::Vault));
         if hide.form {
             self.form_shown = FormShown::hidden();
@@ -102,7 +107,8 @@ impl VaultSheetView {
             return;
         }
         for (entry, (_, rev)) in entries.iter().zip(&current) {
-            if !has_username(entry)
+            if Some(entry.name.as_str()) != selected
+                || !has_username(entry)
                 || self
                     .usernames
                     .get(&entry.name)
