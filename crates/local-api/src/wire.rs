@@ -258,6 +258,10 @@ pub mod ops {
     pub const BOTS_TRIGGER_UPDATE: &str = "bots.trigger.update";
     pub const BOTS_TRIGGER_REMOVE: &str = "bots.trigger.remove";
     pub const BOTS_LEVEL_SET: &str = "bots.level.set";
+    pub const DELIVERY_METRICS: &str = "delivery.metrics";
+    pub const DELIVERY_STATUS: &str = "delivery.status";
+    pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
+    pub const DELIVERY_CONFIG_SET: &str = "delivery.config.set";
     pub const PROJECTS_LIST: &str = "projects.list";
     pub const PROJECTS_GET: &str = "projects.get";
     pub const PROJECTS_SET: &str = "projects.set";

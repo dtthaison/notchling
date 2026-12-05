@@ -36,6 +36,7 @@ use crate::bots_session_stop::JobSessionStop;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
+use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
@@ -272,6 +273,25 @@ fn node_checks(
     )))
 }
 
+fn bot_project_repos(store: &Arc<BotStore>) -> Projects {
+    let store = store.clone();
+    Arc::new(move || {
+        let mut names: Vec<String> = store
+            .list_instances(None, None)
+            .map(|rows| rows.into_iter().map(|row| row.project).collect())
+            .unwrap_or_default();
+        names.sort();
+        names.dedup();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let repo = store.project_repo(&name).ok().flatten()?.repo;
+                (!repo.is_empty()).then_some((name, repo))
+            })
+            .collect()
+    })
+}
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
@@ -283,6 +303,11 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     }
     let store = Arc::new(store);
+    let ops = ops.with_group(DeliveryOps::new(
+        Arc::new(GhCli::gh()),
+        layout.data_dir.clone(),
+        bot_project_repos(&store),
+    ));
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));

@@ -189,6 +189,7 @@ pub mod commands;
 pub mod commands_accounts;
 pub mod commands_bots;
 pub mod commands_cluster;
+pub mod commands_delivery;
 mod commands_inbox;
 pub mod commands_jobs;
 pub mod commands_machines;
@@ -237,6 +238,9 @@ mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
+pub mod delivery_cli;
+pub mod delivery_ops;
+pub mod delivery_text;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
@@ -564,6 +568,10 @@ mod daemon_tests;
 #[cfg(test)]
 mod daemon_wiring_embed_tests;
 #[cfg(test)]
+mod delivery_cli_tests;
+#[cfg(test)]
+mod delivery_ops_tests;
+#[cfg(test)]
 mod embed_fetch_tests;
 #[cfg(test)]
 mod embed_jobs_tests;
@@ -820,6 +828,7 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),
