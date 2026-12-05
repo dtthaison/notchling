@@ -34,6 +34,7 @@ fn roots(dir: &TempDir) -> Roots {
         antigravity: dir.path("agy"),
         antigravity_copy: dir.path("agy-copy"),
         delegations: dir.path("delegations"),
+        claude_projects: vec![dir.path("lane/projects")],
     }
 }
 
@@ -101,6 +102,49 @@ fn a_codex_child_with_a_job_of_its_own_is_a_tree() {
         at(&child.id) < at(&nested.id),
         "a parent comes before its rows"
     );
+}
+
+#[test]
+fn a_claude_parent_lists_the_claude_job_it_handed_over() {
+    let dir = TempDir::new("reg-claude-job");
+    let transcript = dir.write("lane/projects/-w/job-session.jsonl", "{}\n");
+    let options = Options {
+        tool: DelegateTool::Claude,
+        prompt: "review the diff".into(),
+        model: None,
+        effort: None,
+        folder: "/w".into(),
+        out: None,
+        write: false,
+        session: Some("job-session".into()),
+        timeout: Duration::from_secs(30),
+    };
+    let mut record = Delegation::new(
+        "claude-parent",
+        "/w",
+        &options,
+        now_secs() - 50.0,
+        std::process::id(),
+    );
+    record.session = Some("job-session".into());
+    record.account = Some("work@example.com".into());
+    record::write(&dir.path("delegations"), &record).unwrap();
+    let parent = SessionRef {
+        id: "claude-parent".into(),
+        tool: Tool::Claude,
+        transcript: None,
+        name: String::new(),
+        finished: Arc::default(),
+        session: "claude-parent".into(),
+    };
+    let rows = registry().subagents(&parent, &roots(&dir), now_secs());
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].id.starts_with("job:"));
+    assert_eq!(rows[0].origin.tool, Tool::Claude);
+    assert_eq!(rows[0].origin.via, Via::Delegated);
+    assert_eq!(rows[0].path, transcript.to_string_lossy());
+    assert_eq!(rows[0].parent, "claude-parent");
+    assert!(registry().glance(&rows[0]).is_some());
 }
 
 #[test]

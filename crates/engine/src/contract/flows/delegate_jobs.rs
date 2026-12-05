@@ -6,7 +6,7 @@ use crate::contract::Tool;
 use crate::delegate::record::{self, Delegation, End, State};
 use crate::tools::agy::elsewhere;
 use crate::tools::codex::list::find_rollout;
-use crate::transcript::locate::predecessor;
+use crate::transcript::locate::{find_transcript, predecessor};
 use crate::transcript::model::Timestamp;
 use crate::transcript::subagents::{Origin, Status, Subagent};
 
@@ -92,6 +92,7 @@ pub fn subagent(
 ) -> Subagent {
     let (tool, title) = match record.tool.as_str() {
         "agy" => (Tool::Antigravity, "Antigravity CLI"),
+        "claude" => (Tool::Claude, "Claude Code"),
         _ => (Tool::Codex, "Codex"),
     };
     let path = record
@@ -100,11 +101,14 @@ pub fn subagent(
         .and_then(|session| match tool {
             Tool::Antigravity => {
                 let log = elsewhere::log_path(&roots.antigravity, session);
-                log.is_file().then_some(log)
+                log.is_file().then_some(log.to_string_lossy().into_owned())
             }
-            _ => find_rollout(&roots.codex_sessions, session),
+            Tool::Claude => roots.claude_projects.iter().find_map(|projects| {
+                find_transcript(&projects.to_string_lossy(), session, &record.parent_cwd)
+            }),
+            _ => find_rollout(&roots.codex_sessions, session)
+                .map(|p| p.to_string_lossy().into_owned()),
         })
-        .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
     let status = match record.state(now, alive) {
         State::Running => Status::Running,

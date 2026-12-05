@@ -35,6 +35,7 @@ pub struct Roots {
     pub antigravity: PathBuf,
     pub antigravity_copy: PathBuf,
     pub delegations: PathBuf,
+    pub claude_projects: Vec<PathBuf>,
 }
 
 pub struct Glance {

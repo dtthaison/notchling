@@ -329,6 +329,10 @@ impl DataRoot {
             antigravity: self.antigravity_dir.clone(),
             antigravity_copy: self.app_dir().join("antigravity"),
             delegations: super::delegated::folder(&self.data_dir),
+            claude_projects: notchling_engine::sessions::config_dirs(&self.roots())
+                .into_iter()
+                .map(|config| config.dir.join("projects"))
+                .collect(),
         }
     }
 

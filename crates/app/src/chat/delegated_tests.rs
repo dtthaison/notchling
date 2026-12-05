@@ -48,6 +48,7 @@ fn only_the_jobs_a_session_handed_over_are_its_subagents() {
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,
+        claude_projects: &[],
     };
     let records = vec![
         job(Tool::Codex, "mine", Some("c1"), 100.0, 1),
@@ -79,6 +80,7 @@ fn a_job_reads_as_a_subagent_with_the_tools_name_model_and_status() {
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,
+        claude_projects: &[],
     };
     let running = subagent(
         &job(Tool::Codex, "m", Some("c1"), 100.0, 1),
@@ -125,6 +127,7 @@ fn a_job_whose_command_died_without_saying_so_is_not_running() {
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,
+        claude_projects: &[],
     };
     let orphan = subagent(&job(Tool::Agy, "m", Some("a1"), 100.0, 9), &p, 130.0, &dead);
     assert_eq!(orphan.status, Status::Stopped);
@@ -138,6 +141,7 @@ fn an_antigravity_job_reads_its_log_once_it_exists() {
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,
+        claude_projects: &[],
     };
     let record = job(Tool::Agy, "m", Some("a1"), 100.0, 1);
     assert_eq!(subagent(&record, &p, 130.0, &alive).path, "");
@@ -147,6 +151,31 @@ fn an_antigravity_job_reads_its_log_once_it_exists() {
     assert_eq!(found.agent_type, "Antigravity CLI");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_claude_job_is_titled_with_the_account_it_runs_on() {
+    let s = Scratch::new("deleg-claude");
+    let (codex, agy) = places(&s);
+    let projects = vec![s.path().join("lane/projects")];
+    let p = Places {
+        codex_sessions: &codex,
+        antigravity: &agy,
+        claude_projects: &projects,
+    };
+    let transcript = s.write("lane/projects/-work/s1.jsonl", "{}\n");
+    let mut record = job(Tool::Claude, "m", Some("s1"), 100.0, 1);
+    let bare = subagent(&record, &p, 130.0, &alive);
+    assert_eq!(bare.agent_type, "Claude Code");
+    assert_eq!(bare.origin, Origin::delegated(Kind::Claude));
+    assert_eq!(bare.path, transcript.to_string_lossy());
+    record.account = Some("work@example.com".into());
+    let named = subagent(&record, &p, 130.0, &alive);
+    assert_eq!(named.agent_type, "Claude Code · work@example.com");
+    let listed = subagents(&[record], &["m".into()], &p, 130.0, &alive);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].agent_type, "Claude Code · work@example.com");
+}
+
 #[test]
 fn the_job_keeps_its_id_when_its_session_gets_one() {
     let s = Scratch::new("deleg-id");
@@ -154,6 +183,7 @@ fn the_job_keeps_its_id_when_its_session_gets_one() {
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,
+        claude_projects: &[],
     };
     let before = subagent(&job(Tool::Codex, "m", None, 100.0, 5), &p, 101.0, &alive);
     let after = subagent(
@@ -210,6 +240,7 @@ fn a_session_is_matched_by_its_transcripts_id_and_by_those_its_clears_ended() {
     let p = Places {
         codex_sessions: &codex,
         antigravity: &agy,
+        claude_projects: &[],
     };
     let records = vec![
         job(Tool::Codex, "old-id", Some("c1"), 100.0, 1),

@@ -38,6 +38,7 @@ fn roots(dir: &TempDir) -> Roots {
     Roots {
         codex_sessions: dir.path("codex/sessions"),
         antigravity: dir.path("agy"),
+        claude_projects: vec![dir.path("main/projects"), dir.path("lane/projects")],
         ..Roots::default()
     }
 }
@@ -132,6 +133,35 @@ fn an_antigravity_job_reads_its_log_once_it_exists() {
     let log = dir.write("agy/brain/a1/.system_generated/logs/transcript.jsonl", "");
     assert_eq!(at().path, log.to_string_lossy());
     assert_eq!(at().agent_type, "Antigravity CLI");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_job_reads_its_transcript_from_any_config_folder() {
+    let dir = TempDir::new("jobs-claude");
+    let record = job(DelegateTool::Claude, "m", Some("s1"), 100.0, 1);
+    let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);
+    let transcript = dir.write("lane/projects/-work/s1.jsonl", "{}\n");
+    let row = at(&record);
+    assert_eq!(row.origin, Origin::delegated(Tool::Claude));
+    assert_eq!(row.agent_type, "Claude Code");
+    assert_eq!(row.path, transcript.to_string_lossy());
+    assert_eq!(row.status, Status::Running);
+    let done = finished(record, End::Ok);
+    assert_eq!(at(&done).status, Status::Completed);
+    assert_eq!(at(&done).path, transcript.to_string_lossy());
+}
+
+#[test]
+fn a_claude_job_without_a_transcript_still_has_a_row() {
+    let dir = TempDir::new("jobs-claude-none");
+    let at = |d: &Delegation| subagent(d, &parent("m"), &roots(&dir), 130.0, &alive);
+    let waiting = at(&job(DelegateTool::Claude, "m", Some("s1"), 100.0, 1));
+    assert_eq!(waiting.path, "");
+    assert_eq!(waiting.origin, Origin::delegated(Tool::Claude));
+    assert_eq!(waiting.status, Status::Running);
+    let unnamed = at(&job(DelegateTool::Claude, "m", None, 100.0, 1));
+    assert_eq!(unnamed.path, "");
 }
 
 #[test]
