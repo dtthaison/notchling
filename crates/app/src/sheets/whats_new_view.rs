@@ -176,15 +176,15 @@ impl Render for WhatsNewView {
                 a,
                 cx,
             ))
-            .child(
+            .child(scrollable(
                 div()
+                    .id("whats-new-body")
                     .flex_1()
                     .min_h(px(0.0))
-                    .overflow_hidden()
-                    .child(scrollable(
-                        div().id("whats-new-body").p(px(SIDE_PADDING)).child(body),
-                    )),
-            )
+                    .overflow_y_scroll()
+                    .p(px(SIDE_PADDING))
+                    .child(body),
+            ))
             .child(self.footer(a, cx))
     }
 }

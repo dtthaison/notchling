@@ -369,8 +369,6 @@ impl ChatView {
         }
         if switch(WHATS_NEW_ENV) {
             view.open_whats_new(cx);
-        } else {
-            view.open_whats_new_once(cx);
         }
         view
     }
@@ -594,6 +592,7 @@ impl ChatView {
             }
         })
         .detach();
+        view.open_whats_new_once(cx);
         view
     }
 
