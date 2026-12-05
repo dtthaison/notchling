@@ -161,7 +161,9 @@ fn codex_gets_the_rows_and_the_hits_and_the_map_is_saved() {
     );
     let saved = fx
         .folder
-        .join(format!("docs/local/delegate-map-1234-{}.md", pid()));
+        .join("docs")
+        .join("local")
+        .join(format!("delegate-map-1234-{}.md", pid()));
     assert_eq!(built.saved.as_deref(), Some(saved.as_path()));
     assert!(built.text.starts_with("\n\n## Task map (Notchling)\n"));
     assert!(built.text.contains("### Feature map rows\n| Search |"));
@@ -293,7 +295,9 @@ fn the_feature_map_is_found_above_a_subfolder() {
     assert!(built.text.contains("| Delegation |"), "{}", built.text);
     assert!(!built.text.contains("| Search |"));
     assert!(sub
-        .join(format!("docs/local/delegate-map-9-{}.md", pid()))
+        .join("docs")
+        .join("local")
+        .join(format!("delegate-map-9-{}.md", pid()))
         .is_file());
 }
 
@@ -347,7 +351,7 @@ fn two_maps_in_the_same_second_get_their_own_files() {
 #[test]
 fn only_a_few_names_are_tried() {
     let fx = fixture();
-    let dir = fx.folder.join("docs/local");
+    let dir = fx.folder.join("docs").join("local");
     std::fs::create_dir_all(&dir).unwrap();
     for attempt in 1..=MAX_NAME_TRIES {
         let name = if attempt == 1 {
@@ -368,7 +372,7 @@ fn a_symlink_at_the_map_name_is_not_written_through() {
     let fx = fixture();
     let victim = fx.root.join("victim.txt");
     std::fs::write(&victim, "keep me").unwrap();
-    let dir = fx.folder.join("docs/local");
+    let dir = fx.folder.join("docs").join("local");
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink(&victim, dir.join(format!("delegate-map-6-{}.md", pid()))).unwrap();
     let built = build(&options(Tool::Codex, "do the thing", &fx.folder), None, 6);
