@@ -373,6 +373,7 @@ fn session_process(state: &std::path::Path, pid: u32) {
     .unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn background_tasks_of_a_session_that_is_no_longer_running_do_not_count() {
     let launcher = Arc::new(FakeLauncher::new());
