@@ -2,6 +2,7 @@ use super::options::Options;
 use super::outcome::Outcome;
 use notchling_platform::files;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -42,6 +43,24 @@ pub struct Delegation {
     pub pid: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub write: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followup_of: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub followups: u32,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Delegation {
@@ -68,6 +87,11 @@ impl Delegation {
             outcome: None,
             pid,
             account: None,
+            folder: Some(options.folder.clone()),
+            write: options.write,
+            commands: options.commands.clone(),
+            followup_of: options.session.clone().filter(|s| plain_id(s)),
+            followups: 0,
         }
     }
 
@@ -135,6 +159,50 @@ pub fn write(dir: &Path, record: &Delegation) -> std::io::Result<()> {
         .map_err(std::io::Error::other)
 }
 
+fn read_one(path: &Path) -> Option<Delegation> {
+    let data = std::fs::read(path).ok()?;
+    serde_json::from_slice::<Delegation>(&data)
+        .ok()
+        .filter(|d| d.version <= Delegation::VERSION)
+}
+
+pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
+    let mut roots: Vec<Delegation> = Vec::new();
+    let mut by_session: HashMap<String, usize> = HashMap::new();
+    for r in records {
+        let root = r
+            .followup_of
+            .as_ref()
+            .and_then(|s| by_session.get(s))
+            .copied();
+        let Some(i) = root else {
+            if let Some(session) = &r.session {
+                by_session.insert(session.clone(), roots.len());
+            }
+            roots.push(r.clone());
+            continue;
+        };
+        let target = &mut roots[i];
+        if r.session.is_some() {
+            target.session = r.session.clone();
+        }
+        target.ended = r.ended;
+        target.outcome = r.outcome;
+        target.pid = r.pid;
+        if r.model.is_some() {
+            target.model = r.model.clone();
+        }
+        if r.effort.is_some() {
+            target.effort = r.effort.clone();
+        }
+        target.followups += 1 + r.followups;
+        if let Some(session) = &r.session {
+            by_session.insert(session.clone(), i);
+        }
+    }
+    roots
+}
+
 pub fn read_all(dir: &Path) -> Vec<Delegation> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -190,8 +258,15 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn start(dir: &Path, record: Delegation, now: f64) -> Recorder {
+    pub fn start(dir: &Path, mut record: Delegation, now: f64) -> Recorder {
         prune(dir, now, &pid_alive);
+        if let Some(old) = read_one(&dir.join(record.file_name())) {
+            if old.tool == record.tool && old.session == record.session {
+                record.description = old.description;
+                record.started = old.started;
+                record.followups = old.followups + 1;
+            }
+        }
         let recorder = Recorder {
             dir: dir.to_path_buf(),
             record: Mutex::new(record),

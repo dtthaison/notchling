@@ -60,7 +60,12 @@ fn a_codex_job_prints_the_header_the_session_and_the_reply() {
     );
     assert_eq!(
         lines.collect::<Vec<_>>(),
-        ["Session: 019e-s1", "", "Looks fine."]
+        [
+            "Session: 019e-s1",
+            "Follow up with: notchling delegate followup 019e-s1 --tool codex -- \"<text>\"",
+            "",
+            "Looks fine."
+        ]
     );
     assert_eq!(ran.err, "");
     let spec = rig.codex.specs().remove(0);
@@ -243,7 +248,7 @@ fn an_agy_job_waits_for_the_turn_and_prints_what_it_declined() {
         "{}",
         ran.out
     );
-    assert!(ran.out.contains(", 99 tokens\nSession: s9\nDeclined (not allowed in a delegated run):\n  Run make\n\nReviewed."));
+    assert!(ran.out.contains(", 99 tokens\nSession: s9\nFollow up with: notchling delegate followup s9 --tool agy -- \"<text>\"\nDeclined (not allowed in a delegated run):\n  Run make\n\nReviewed."));
     let prompt = &rig.agy.spawned()[0].requests("session/prompt")[0];
     assert!(prompt["params"]["prompt"][0]["text"]
         .as_str()

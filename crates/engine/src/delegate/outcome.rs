@@ -88,6 +88,11 @@ pub fn render(o: &Outcome) -> String {
     if let Some(s) = &o.session {
         lines.push(format!("Session: {s}"));
     }
+    if let Some(base) = super::followup::line(o) {
+        lines.push(notchling_locale::delegate::followup(&format!(
+            "{base} \"<text>\""
+        )));
+    }
     if o.wrapped_up {
         lines.push(notchling_locale::delegate::wrapped_up().to_string());
     }
@@ -135,6 +140,9 @@ pub fn to_json(o: &Outcome) -> String {
             d.insert(key, json!(v));
         }
     }
+    if let Some(base) = super::followup::line(o) {
+        d.insert("followup", json!(base));
+    }
     if let Some(t) = o.tokens {
         d.insert("tokens", json!(t));
     }
@@ -175,18 +183,31 @@ mod tests {
         o
     }
 
+    fn follow_line(o: &Outcome) -> String {
+        notchling_locale::delegate::followup(&format!(
+            "{} \"<text>\"",
+            crate::delegate::followup::line(o).unwrap()
+        ))
+    }
+
     #[test]
     fn it_renders_the_swift_text_and_exit_codes() {
         let mut o = done();
         let text = render(&o);
         assert!(text.starts_with("Codex (m, high): done in 42s"));
-        assert!(text.contains("Session: s1\nGenerated:\n  /a.png"));
+        assert!(text.contains(&format!(
+            "Session: s1\n{}\nGenerated:\n  /a.png",
+            follow_line(&o)
+        )));
         assert!(text.ends_with("\n\nDone."));
         assert_eq!(o.exit_code(), 0);
         o.error = Some("x".into());
         assert_eq!(o.exit_code(), 1);
         assert!(render(&o).contains("failed in 42s"));
-        assert!(render(&o).contains("Session: s1\nError: x\nGenerated:"));
+        assert!(render(&o).contains(&format!(
+            "Session: s1\n{}\nError: x\nGenerated:",
+            follow_line(&o)
+        )));
         o.timed_out = true;
         assert_eq!(o.exit_code(), 124);
         assert!(render(&o).starts_with("Codex (m, high): timed out in 42s"));
@@ -215,12 +236,36 @@ mod tests {
         o.wrapped_up = true;
         let text = render(&o);
         assert!(text.contains(&format!(
-            "Session: s1\n{}\nGenerated:",
+            "Session: s1\n{}\n{}\nGenerated:",
+            follow_line(&o),
             notchling_locale::delegate::wrapped_up()
         )));
         let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
         assert_eq!(v["wrappedUp"], true);
         assert_eq!(v["ok"], true);
+    }
+
+    #[test]
+    fn a_job_with_a_session_says_how_to_follow_it_up() {
+        let mut o = done();
+        let text = render(&o);
+        assert!(text
+            .contains("Follow up with: notchling delegate followup s1 --tool codex -- \"<text>\""));
+        let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
+        assert_eq!(
+            v["followup"],
+            "notchling delegate followup s1 --tool codex --"
+        );
+        o.tool = Tool::Claude;
+        o.account = Some("a@b.c".into());
+        let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
+        assert_eq!(
+            v["followup"],
+            "notchling delegate followup s1 --tool claude --account a@b.c --"
+        );
+        o.session = None;
+        assert!(!render(&o).contains("Follow up with"));
+        assert!(!to_json(&o).contains("followup"));
     }
 
     #[test]

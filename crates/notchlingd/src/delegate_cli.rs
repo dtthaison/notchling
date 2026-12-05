@@ -3,6 +3,7 @@ use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
 use notchling_engine::delegate::command::{self, Context, RecordTo};
+use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{Tool, DEPTH_VARIABLE};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
@@ -104,7 +105,27 @@ pub(crate) fn off_refusal(args: &[String], settings: &Path) -> Option<Failure> {
 }
 
 pub fn run(args: &[String]) -> i32 {
-    if let Some(refused) = Layout::from_env(None)
+    let layout = Layout::from_env(None);
+    let rewritten: Vec<String>;
+    let args = if followup::wants(args) {
+        let found = layout
+            .as_ref()
+            .map(|layout| record::read_all(&layout.data_dir.join(record::FOLDER)))
+            .unwrap_or_default();
+        match followup::rewrite(args, &found, &|path| std::fs::read_to_string(path).ok()) {
+            Ok(list) => {
+                rewritten = list;
+                &rewritten[..]
+            }
+            Err(message) => {
+                return Failure::failed(&message).report(contract::wants_json(args));
+            }
+        }
+    } else {
+        args
+    };
+    if let Some(refused) = layout
+        .as_ref()
         .and_then(|layout| off_refusal(args, &layout.data_dir.join("settings.json")))
     {
         return refused.report(contract::wants_json(args));

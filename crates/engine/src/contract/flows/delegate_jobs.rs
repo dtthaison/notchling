@@ -187,7 +187,7 @@ pub fn select(
     now: Timestamp,
     alive: &dyn Fn(u32) -> bool,
 ) -> Vec<Subagent> {
-    records
+    record::fold_followups(records)
         .iter()
         .filter(|r| parents.contains(&r.parent_session))
         .map(|r| subagent(r, parent, roots, now, alive))
