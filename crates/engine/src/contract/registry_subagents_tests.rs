@@ -120,6 +120,7 @@ fn a_claude_parent_lists_the_claude_job_it_handed_over() {
         folder: "/w".into(),
         out: None,
         write: false,
+        commands: Vec::new(),
         session: Some("job-session".into()),
         timeout: Duration::from_secs(30),
     };
