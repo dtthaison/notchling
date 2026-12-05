@@ -48,6 +48,16 @@ pub fn notice(timeout: Duration, now: SystemTime) -> Option<String> {
     ))
 }
 
+pub const RULES: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); build and test only what you touched, each command under a time limit; near the time or tool-call limit, commit what passes and write a handoff (goal, state, decisions, next step, files, checks).";
+
+pub fn with_rules(prompt: &str, write: bool) -> String {
+    if write {
+        format!("{prompt}\n\n{RULES}")
+    } else {
+        prompt.to_string()
+    }
+}
+
 pub fn brief(prompt: &str, timeout: Duration, now: SystemTime) -> String {
     match notice(timeout, now) {
         Some(notice) => format!("{prompt}\n\n{notice}"),
