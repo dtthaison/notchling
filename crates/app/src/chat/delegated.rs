@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use notchling_engine::contract::flows::delegate_jobs;
-use notchling_engine::contract::subagents::{Roots, SessionRef};
+use notchling_engine::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use notchling_engine::contract::Tool;
 use notchling_engine::delegate::record::Delegation;
 use notchling_engine::transcript::model::Timestamp;
@@ -14,12 +14,14 @@ pub use notchling_engine::contract::flows::delegate_jobs::{folder, hidden, paren
 pub struct Places<'a> {
     pub codex_sessions: &'a Path,
     pub antigravity: &'a Path,
+    pub claude_projects: &'a [ClaudeProjects],
 }
 
 fn roots(places: &Places<'_>) -> Roots {
     Roots {
         codex_sessions: places.codex_sessions.to_path_buf(),
         antigravity: places.antigravity.to_path_buf(),
+        claude_projects: places.claude_projects.to_vec(),
         ..Roots::default()
     }
 }
@@ -50,11 +52,11 @@ pub fn subagents(
 }
 
 fn retitled(mut agent: Subagent) -> Subagent {
-    agent.agent_type = match agent.origin.tool {
-        Tool::Antigravity => t::chat::delegated_antigravity(),
-        _ => t::chat::delegated_codex(),
+    match agent.origin.tool {
+        Tool::Antigravity => agent.agent_type = t::chat::delegated_antigravity().to_owned(),
+        Tool::Claude => {}
+        _ => agent.agent_type = t::chat::delegated_codex().to_owned(),
     }
-    .to_owned();
     agent
 }
 
