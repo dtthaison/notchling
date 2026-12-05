@@ -24,16 +24,16 @@ fn the_reminder_comes_before_the_deadline_by_a_fifth_of_it_or_two_minutes() {
 
 #[test]
 fn the_clock_is_hours_minutes_seconds_in_utc() {
-    assert_eq!(clock(at(3661)), "01:01:01 UTC");
-    assert_eq!(clock(at(0)), "00:00:00 UTC");
-    assert_eq!(clock(at(86_400 + 59)), "00:00:59 UTC");
+    assert_eq!(clock(at(3661)), "1970-01-01 01:01:01 UTC");
+    assert_eq!(clock(at(0)), "1970-01-01 00:00:00 UTC");
+    assert_eq!(clock(at(86_400 + 59)), "1970-01-02 00:00:59 UTC");
 }
 
 #[test]
 fn the_notice_names_the_deadline_and_the_reminder() {
     let text = notice(secs(1800), at(36_000)).unwrap();
-    assert!(text.starts_with("Notchling deadline: this job is stopped at 10:30:00 UTC."));
-    assert!(text.contains("From 10:25:30 UTC, stop starting new work"));
+    assert!(text.starts_with("Notchling deadline: this job is stopped at 1970-01-01 10:30:00 UTC."));
+    assert!(text.contains("From 1970-01-01 10:25:30 UTC, stop starting new work"));
     assert!(text.contains("commit what passes"));
     assert!(text.contains("goal, state, decisions, next step, files, checks"));
     assert_eq!(notice(secs(100), at(36_000)), None);
@@ -67,4 +67,10 @@ fn it_wrapped_up_only_when_it_ended_by_itself_after_the_reminder() {
     failed.error = Some("boom".into());
     assert!(!wrapped_up(&failed, timeout));
     assert!(!wrapped_up(&finished(95.0), secs(100)));
+}
+
+#[test]
+fn a_multi_day_deadline_names_its_date() {
+    assert_eq!(clock(at(1_785_000_000)), "2026-07-25 17:20:00 UTC");
+    assert_eq!(clock(at(951_782_400 + 86_399)), "2000-02-29 23:59:59 UTC");
 }

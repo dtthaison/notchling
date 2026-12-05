@@ -325,6 +325,7 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             .collect();
     }
     o.seconds = started.elapsed().as_secs_f64();
+    o.wrapped_up = handoff::wrapped_up(&o, options.timeout);
     conn.close();
     o
 }

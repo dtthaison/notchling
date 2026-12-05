@@ -469,6 +469,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         }));
     }
     o.seconds = started.elapsed().as_secs_f64();
+    o.wrapped_up = handoff::wrapped_up(&o, options.timeout);
     if let (Some(done), Some(target)) = (&deps.claude_done, &deps.claude_target) {
         done(target, &o);
     }

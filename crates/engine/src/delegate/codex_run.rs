@@ -258,6 +258,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
             .collect();
     }
     o.seconds = started.elapsed().as_secs_f64();
+    o.wrapped_up = handoff::wrapped_up(&o, options.timeout);
     o
 }
 

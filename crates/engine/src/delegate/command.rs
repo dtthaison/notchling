@@ -3,7 +3,7 @@ use super::deps::Deps;
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
-use super::{agy_pick, handoff, media, role_models, switches};
+use super::{agy_pick, media, role_models, switches};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::transcript::util::now_secs;
@@ -83,7 +83,6 @@ pub fn run(
     deps.recorder = recorder.clone();
     let stop = deps.stop.clone();
     let mut outcome = quota_run::run(options.clone(), &deps, prepared, started, deadline, err);
-    outcome.wrapped_up = handoff::wrapped_up(&outcome, options.timeout);
     if let (Some(dir), false) = (&options.out, outcome.media.is_empty()) {
         let files: Vec<PathBuf> = outcome.media.iter().map(PathBuf::from).collect();
         match media::copy_to(&files, Path::new(dir)) {
