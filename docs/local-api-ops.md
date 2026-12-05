@@ -2016,3 +2016,17 @@ How a project delivers, from GitHub, and its `.notchling/delivery.json`. One gro
 
 Errors are `bad_request` with a reason: `no_project` (none given, none known), `bad_value` (`days`, `project`, `key`, or `set` and `changes` of the wrong shape), and for an edit `no_such_key`, `read_only` (`version`), `bad_value` (the value does not fit), `unreadable` (the file on GitHub cannot be read as JSON) and `invalid` (the change gives a config that fails its checks). A GitHub failure is `failed` with reason `not_found`, `forbidden`, `rate_limited`, `github_unavailable` or `github_error`. The `notchling` commands are `delivery metrics`, `delivery status`, `delivery config get` and `delivery config set <key> <value>` (`delivery_cli.rs`, text in `delivery_text.rs`, rows in `commands_delivery.rs`); all take `--project`, `--json` and `--socket`, `metrics` takes `--days`, and `config set` prints the new file and what changed and says nothing was written.
 
+### `delivery_train_ops.rs`
+
+The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the GitHub side, which is a fake in tests and not yet a real one in the daemon: until it is, every step says there is no GitHub side and changes nothing). The train's own switch is in memory and off at every start; `delivery.train.run` turns it on or off, and while it is on the bots loop steps each known project once a sweep (so the bots switch must be on too). Each project's train state (phase, batch size, holds, ejected pull requests, quarantine pull requests to go first) is one document in the data folder (`daemon/delivery-train`). The train lands only pull requests that are approved at their head, past the gate and green, moves `main` only to the exact commit it tested (never a fresh merge, never a revert, never a retry until green), and a flake never lands.
+
+| Op | Tier | Args | Reply |
+| --- | --- | --- | --- |
+| `delivery.train.status` | agent | `{project?}` | `{on, projects: [{project, position, size, clean, next, landed, held: {project, prs: [{pr, reason}]}, ejected: [{pr, head}], priority, flakesInRow, failuresInRow, last, run}], hint?}`; reads only what was kept. `position` is `idle`, `building`, `testing`, `diagnosing`, `bisecting` or `landing` |
+| `delivery.train.run` | app | `{project?, off?}` | `{on, projects: [report]}`; turns the switch on (or off with `off: true`) and takes one step for the project (or every known one); a report is `{project, position, steps, notes, error?}` |
+| `delivery.train.hold` | agent | `{project, pr?, reason}` | `{project, pr, held: true, reason}`; holds the whole project, or one pull request, until a resume; `reason` is plain text of at most 200 characters. A hold made while a batch is testing stops its landing |
+| `delivery.train.resume` | app | `{project, pr?}` | `{project, pr, held: false}`; only the user resumes. Nothing held is `not_found` |
+
+Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr`, `off` or `reason` of the wrong shape). The commands are `notchling delivery train status|run|hold|resume` (`delivery_cli.rs`; `run` takes `--off`, `hold` takes `[<pr>]` and `--reason`, `resume` takes `[<pr>]`).
+
+

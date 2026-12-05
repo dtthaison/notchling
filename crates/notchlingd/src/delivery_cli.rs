@@ -1,14 +1,14 @@
 use crate::contract::{self, Failure};
 use crate::delivery_ops::MAX_DAYS;
 use crate::delivery_text;
-use crate::jobs_cli::scan;
+use crate::jobs_cli::scan_with_flags;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed; put it on a branch and open a pull request";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed; put it on a branch and open a pull request\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -20,6 +20,10 @@ pub enum Action {
     Status,
     ConfigGet { key: Option<String> },
     ConfigSet { key: String, value: String },
+    TrainStatus,
+    TrainRun { off: bool },
+    TrainHold { pr: Option<u64>, reason: String },
+    TrainResume { pr: Option<u64> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,8 +43,16 @@ fn days_of(text: &str) -> Result<u32, String> {
     }
 }
 
+fn pr_of(text: &str) -> Result<u64, String> {
+    match text.parse::<u64>() {
+        Ok(n) if n > 0 => Ok(n),
+        _ => Err(format!("<pr> is a pull request number.\n{USAGE}")),
+    }
+}
+
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let scanned = scan(args, USAGE, &OWN)?;
+    let scanned = scan_with_flags(args, USAGE, &OWN, &["--off"])?;
+    let off = scanned.one("off").is_some();
     let project = scanned.one("project").map(str::to_string);
     let days = scanned.one("days").map(days_of).transpose()?;
     let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
@@ -55,12 +67,43 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             key: (*key).to_string(),
             value: (*value).to_string(),
         },
+        ["train", "status"] => Action::TrainStatus,
+        ["train", "run"] => Action::TrainRun { off },
+        ["train", "hold"] => Action::TrainHold {
+            pr: None,
+            reason: scanned.flags.reason.clone().unwrap_or_default(),
+        },
+        ["train", "hold", pr] => Action::TrainHold {
+            pr: Some(pr_of(pr)?),
+            reason: scanned.flags.reason.clone().unwrap_or_default(),
+        },
+        ["train", "resume"] => Action::TrainResume { pr: None },
+        ["train", "resume", pr] => Action::TrainResume {
+            pr: Some(pr_of(pr)?),
+        },
         _ => return Err(USAGE.to_string()),
     };
+    if off && !matches!(action, Action::TrainRun { .. }) {
+        return Err(format!("--off goes only with train run.\n{USAGE}"));
+    }
+    if scanned.flags.reason.is_some() && !matches!(action, Action::TrainHold { .. }) {
+        return Err(format!("--reason goes only with train hold.\n{USAGE}"));
+    }
+    if let Action::TrainHold { reason, .. } = &action {
+        if reason.trim().is_empty() {
+            return Err(format!("train hold needs --reason.\n{USAGE}"));
+        }
+    }
     if days.is_some() && !matches!(action, Action::Metrics { .. }) {
         return Err(format!("--days goes only with metrics.\n{USAGE}"));
     }
-    let needs_project = matches!(action, Action::ConfigGet { .. } | Action::ConfigSet { .. });
+    let needs_project = matches!(
+        action,
+        Action::ConfigGet { .. }
+            | Action::ConfigSet { .. }
+            | Action::TrainHold { .. }
+            | Action::TrainResume { .. }
+    );
     if needs_project && project.is_none() {
         return Err(format!("--project is needed.\n{USAGE}"));
     }
@@ -95,6 +138,26 @@ pub fn request(args: &Args) -> (&'static str, Value) {
             body["set"] = json!([{"key": key, "value": value}]);
             (ops::DELIVERY_CONFIG_GET, body)
         }
+        Action::TrainStatus => (ops::DELIVERY_TRAIN_STATUS, body),
+        Action::TrainRun { off } => {
+            if *off {
+                body["off"] = json!(true);
+            }
+            (ops::DELIVERY_TRAIN_RUN, body)
+        }
+        Action::TrainHold { pr, reason } => {
+            if let Some(pr) = pr {
+                body["pr"] = json!(pr);
+            }
+            body["reason"] = json!(reason);
+            (ops::DELIVERY_TRAIN_HOLD, body)
+        }
+        Action::TrainResume { pr } => {
+            if let Some(pr) = pr {
+                body["pr"] = json!(pr);
+            }
+            (ops::DELIVERY_TRAIN_RESUME, body)
+        }
     }
 }
 
@@ -107,6 +170,9 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::Status => delivery_text::status(reply, now),
         Action::ConfigGet { key } => delivery_text::config_get(reply, key.as_deref()),
         Action::ConfigSet { .. } => delivery_text::config_set(reply),
+        Action::TrainStatus => delivery_text::train_status(reply),
+        Action::TrainRun { .. } => delivery_text::train_run(reply),
+        Action::TrainHold { .. } | Action::TrainResume { .. } => delivery_text::train_hold(reply),
     }
 }
 

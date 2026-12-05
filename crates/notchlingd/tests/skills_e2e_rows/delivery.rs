@@ -32,5 +32,32 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .sub("<value>", "250")
         .sub("<owner/repo>", "octo/hello")
         .parse_only(READS),
+        ex(
+            GENERAL,
+            "delivery train status [--project <owner/repo>] [--json] [--socket <path>]",
+        )
+        .sub("[--project <owner/repo>]", ""),
+        ex(
+            GENERAL,
+            "delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]",
+        )
+        .sub("[--project <owner/repo>]", "--project octo/hello")
+        .sub("[--off]", "--off")
+        .parse_only("it turns the train on or off"),
+        ex(
+            GENERAL,
+            "delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]",
+        )
+        .sub("[<pr>]", "12")
+        .sub("<owner/repo>", "octo/hello")
+        .sub("<text>", "checking")
+        .parse_only("it writes the train's kept state"),
+        ex(
+            GENERAL,
+            "delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]",
+        )
+        .sub("[<pr>]", "12")
+        .sub("<owner/repo>", "octo/hello")
+        .parse_only("it writes the train's kept state"),
     ]
 }

@@ -1,9 +1,11 @@
 pub mod checks;
+pub mod host;
 pub mod machine;
 pub mod machine_bisect;
 pub mod quarantine;
 pub mod queue;
 pub mod ready;
+pub mod store;
 pub mod types;
 
 #[cfg(test)]
@@ -23,5 +25,7 @@ mod quarantine_tests;
 mod queue_tests;
 #[cfg(test)]
 mod ready_tests;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod types_tests;

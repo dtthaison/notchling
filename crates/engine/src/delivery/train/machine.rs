@@ -247,7 +247,7 @@ impl State {
         n
     }
 
-    pub(super) fn blocked(&self, members: &[Member]) -> bool {
+    pub fn blocked(&self, members: &[Member]) -> bool {
         self.holds.project.is_some()
             || members
                 .iter()

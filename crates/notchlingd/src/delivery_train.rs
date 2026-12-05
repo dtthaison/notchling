@@ -1,0 +1,398 @@
+use crate::bots_loop::Sweep;
+use crate::delivery_ops::{Clock, Projects};
+use crate::switches::SwitchFlag;
+use notchling_engine::delivery::config::{self, Config, State as ConfigState};
+use notchling_engine::delivery::source::Source;
+use notchling_engine::delivery::train::checks::{judge, Checks};
+use notchling_engine::delivery::train::host::{Built, Host, Moved};
+use notchling_engine::delivery::train::machine::{
+    Command, Observation, Phase, Probe, State as TrainState,
+};
+use notchling_engine::delivery::train::store;
+use notchling_engine::github::Repo;
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+pub const NAME: &str = "train";
+pub const OFF: &str =
+    "the train is off: no pull request lands until the maintainer turns it on with notchling delivery train run";
+pub const EVERY_MS: i64 = 60_000;
+pub const STEPS: usize = 24;
+const NOTE_CHARS: usize = 300;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub project: String,
+    pub position: String,
+    pub steps: Vec<String>,
+    pub notes: Vec<String>,
+    pub error: Option<String>,
+}
+
+impl Report {
+    fn new(project: &str) -> Report {
+        Report {
+            project: project.to_string(),
+            position: "idle".to_string(),
+            steps: Vec::new(),
+            notes: Vec::new(),
+            error: None,
+        }
+    }
+}
+
+pub struct Train {
+    host: Arc<dyn Host>,
+    source: Arc<dyn Source>,
+    data_dir: PathBuf,
+    projects: Projects,
+    now: Clock,
+    switch: Arc<SwitchFlag>,
+    busy: Mutex<BTreeSet<String>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct Release<'a> {
+    busy: &'a Mutex<BTreeSet<String>>,
+    project: &'a str,
+}
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        lock(self.busy).remove(self.project);
+    }
+}
+
+fn short(text: &str) -> String {
+    text.chars().take(NOTE_CHARS).collect()
+}
+
+fn names(commands: &[Command]) -> String {
+    let words: Vec<&str> = commands
+        .iter()
+        .map(|c| match c {
+            Command::Idle { .. } => "idle",
+            Command::Wait => "wait",
+            Command::Build { .. } => "build",
+            Command::Rerun { .. } => "rerun",
+            Command::Diagnose { .. } => "diagnose",
+            Command::Land { .. } => "land",
+            Command::Eject(_) => "eject",
+            Command::Quarantine { .. } => "quarantine",
+        })
+        .collect();
+    words.join(" ")
+}
+
+impl Train {
+    pub fn new(
+        host: Arc<dyn Host>,
+        source: Arc<dyn Source>,
+        data_dir: PathBuf,
+        projects: Projects,
+        now: Clock,
+    ) -> Arc<Train> {
+        Arc::new(Train {
+            host,
+            source,
+            data_dir,
+            projects,
+            now,
+            switch: SwitchFlag::off(NAME, OFF),
+            busy: Mutex::new(BTreeSet::new()),
+        })
+    }
+
+    pub fn switch(&self) -> &Arc<SwitchFlag> {
+        &self.switch
+    }
+
+    pub fn data_dir(&self) -> &PathBuf {
+        &self.data_dir
+    }
+
+    pub fn source(&self) -> &Arc<dyn Source> {
+        &self.source
+    }
+
+    pub fn projects(&self) -> Vec<(String, String)> {
+        (self.projects)()
+    }
+
+    pub fn repos(&self) -> Vec<Repo> {
+        let mut repos: Vec<Repo> = Vec::new();
+        for (_, text) in self.projects() {
+            if let Ok(repo) = Repo::parse(&text) {
+                if !repos.contains(&repo) {
+                    repos.push(repo);
+                }
+            }
+        }
+        repos
+    }
+
+    pub fn config(&self, repo: &Repo) -> Result<Config, String> {
+        let branch = self
+            .source
+            .default_branch(repo)
+            .map_err(|e| format!("the default branch can't be read: {e}"))?;
+        let text = self
+            .source
+            .config_text(repo, &branch)
+            .map_err(|e| format!("{} can't be read: {e}", config::FILE))?;
+        let loaded = config::load(text.as_deref());
+        match loaded.state {
+            ConfigState::Valid => Ok(loaded.config),
+            ConfigState::Missing => {
+                Err(format!("{} is missing: the train stays off", config::FILE))
+            }
+            ConfigState::Broken => Err(format!(
+                "{} is broken ({}): the train stays off",
+                config::FILE,
+                loaded
+                    .problem
+                    .map_or_else(|| "unreadable".to_string(), |p| p.to_string())
+            )),
+        }
+    }
+
+    pub fn tick(&self, repo: &Repo) -> Report {
+        let project = repo.full();
+        let mut report = Report::new(&project);
+        if !lock(&self.busy).insert(project.clone()) {
+            report.error = Some("a cycle is already running for this project".to_string());
+            return report;
+        }
+        let _release = Release {
+            busy: &self.busy,
+            project: &project,
+        };
+        let result = self.cycle(repo, &mut report);
+        if let Err(error) = result {
+            report.error = Some(short(&error));
+        }
+        report
+    }
+
+    fn cycle(&self, repo: &Repo, report: &mut Report) -> Result<(), String> {
+        let config = self.config(repo)?;
+        let project = repo.full();
+        let mut state = store::load(&self.data_dir, &project)?
+            .unwrap_or_else(|| TrainState::new(&config.train));
+        report.position = state.position().to_string();
+        for _ in 0..STEPS {
+            if let Some(kept) = store::load(&self.data_dir, &project)? {
+                state.holds = kept.holds;
+            }
+            let now = (self.now)();
+            let observed = self.observe(repo, &config, &state, now)?;
+            let commands = state.advance(&config.train, observed);
+            report.steps.push(names(&commands));
+            let mut stop = false;
+            for command in commands {
+                match command {
+                    Command::Wait | Command::Idle { .. } => stop = true,
+                    Command::Build { .. } | Command::Land { .. } | Command::Diagnose { .. } => {}
+                    Command::Rerun { sha, names } => self
+                        .host
+                        .rerun(repo, &sha, &names)
+                        .map_err(|e| format!("the diagnostic re-run was not started: {e}"))?,
+                    Command::Eject(eject) => {
+                        if let Err(error) = self.host.eject(repo, &eject) {
+                            report
+                                .notes
+                                .push(short(&format!("#{} was not told: {error}", eject.number)));
+                        }
+                    }
+                    Command::Quarantine { flaky } => {
+                        match self.host.quarantine(repo, &config, &flaky, now) {
+                            Ok(number) => {
+                                state.priority.insert(number);
+                            }
+                            Err(error) => report
+                                .notes
+                                .push(short(&format!("no quarantine pull request: {error}"))),
+                        }
+                    }
+                }
+            }
+            self.keep(&project, &mut state)?;
+            report.position = state.position().to_string();
+            if stop {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn keep(&self, project: &str, state: &mut TrainState) -> Result<(), String> {
+        let mine = state.clone();
+        let saved = store::modify(&self.data_dir, project, |kept| {
+            let mut next = mine;
+            if let Some(kept) = kept {
+                next.holds = kept.holds;
+            }
+            Ok(next)
+        })?;
+        state.holds = saved.holds;
+        Ok(())
+    }
+
+    fn observe(
+        &self,
+
+        repo: &Repo,
+        config: &Config,
+        state: &TrainState,
+        now: u64,
+    ) -> Result<Observation, String> {
+        let host = |e: notchling_engine::delivery::train::host::HostError| e.to_string();
+        let branch = config.branch.as_str();
+        match &state.phase {
+            Phase::Idle => Ok(Observation::Ready {
+                main: self.host.main_tip(repo, branch).map_err(host)?,
+                pulls: self.host.ready(repo, config).map_err(host)?,
+                now,
+            }),
+            Phase::Building { n, base, members } => {
+                self.build(repo, branch, *n, base, members, now)
+            }
+            Phase::Testing(run) => self.checks(repo, config, run, now),
+            Phase::Diagnosing(run) => Ok(Observation::Diagnosed {
+                flaky: self
+                    .host
+                    .diagnose(repo, &run.candidate, &run.retried)
+                    .map_err(host)?,
+            }),
+            Phase::Bisecting(bisect) => match &bisect.probe {
+                Probe::Building { n, len } => {
+                    let upto = (*len).min(bisect.members.len());
+                    self.build(repo, branch, *n, &bisect.base, &bisect.members[..upto], now)
+                }
+                Probe::Testing { run, .. } => self.checks(repo, config, run, now),
+            },
+            Phase::Landing(landing) => {
+                let mut held = state.clone();
+                if let Some(kept) = store::load(&self.data_dir, &repo.full())? {
+                    held.holds = kept.holds;
+                }
+                if held.blocked(&landing.members) {
+                    return Ok(Observation::MainMoved);
+                }
+                Ok(
+                    match self
+                        .host
+                        .fast_forward(repo, branch, &landing.base, &landing.sha)
+                        .map_err(host)?
+                    {
+                        Moved::Landed => Observation::Landed,
+                        Moved::MainMoved => Observation::MainMoved,
+                    },
+                )
+            }
+        }
+    }
+
+    fn build(
+        &self,
+        repo: &Repo,
+        branch: &str,
+        n: u64,
+        base: &str,
+        members: &[notchling_engine::delivery::train::types::Member],
+        now: u64,
+    ) -> Result<Observation, String> {
+        Ok(
+            match self
+                .host
+                .build(repo, branch, n, base, members)
+                .map_err(|e| e.to_string())?
+            {
+                Built::Done {
+                    sha,
+                    included,
+                    ejected,
+                } => Observation::Built {
+                    sha,
+                    included,
+                    ejected,
+                    now,
+                },
+                Built::Failed(reason) => Observation::BuildFailed { reason },
+            },
+        )
+    }
+
+    fn checks(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        run: &notchling_engine::delivery::train::machine::Run,
+        now: u64,
+    ) -> Result<Observation, String> {
+        let seen = self
+            .host
+            .checks(repo, &run.candidate)
+            .map_err(|e| e.to_string())?;
+        let rerun_seen: Vec<String> = seen
+            .iter()
+            .filter(|c| c.attempt > 1)
+            .map(|c| c.name.clone())
+            .collect();
+        if !run.rerun && run.retried.is_empty() && !rerun_seen.is_empty() {
+            return Ok(Observation::Checks {
+                result: Checks::Failed(rerun_seen),
+                now,
+            });
+        }
+        let result = judge(
+            &config.checks.train,
+            &seen,
+            now.saturating_sub(run.pushed_at),
+            config.train.timeout_minutes,
+            &run.retried,
+        );
+        Ok(Observation::Checks { result, now })
+    }
+}
+
+pub struct TrainSweep {
+    train: Arc<Train>,
+}
+
+impl TrainSweep {
+    pub fn new(train: Arc<Train>) -> TrainSweep {
+        TrainSweep { train }
+    }
+}
+
+impl Sweep for TrainSweep {
+    fn sweep(&self, _now_ms: i64) {
+        if !self.train.switch.is_on() {
+            return;
+        }
+        for repo in self.train.repos() {
+            if !self.train.switch.is_on() {
+                return;
+            }
+            self.train.tick(&repo);
+        }
+    }
+
+    fn every_ms(&self) -> i64 {
+        EVERY_MS
+    }
+}
+
+#[cfg(test)]
+#[path = "delivery_train_rig_tests.rs"]
+pub(crate) mod rig_tests;
+#[cfg(test)]
+#[path = "delivery_train_tests.rs"]
+mod tests;

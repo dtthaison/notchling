@@ -43,11 +43,11 @@ fn system_now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn no_project() -> ApiError {
+pub(crate) fn no_project() -> ApiError {
     ApiError::bad_request("Say which project with --project owner/repo.").with_reason("no_project")
 }
 
-fn bad_value(message: String) -> ApiError {
+pub(crate) fn bad_value(message: String) -> ApiError {
     ApiError::bad_request(message).with_reason("bad_value")
 }
 
@@ -63,7 +63,7 @@ fn days_of(args: &Value) -> Result<u32, ApiError> {
     }
 }
 
-fn project_arg(args: &Value) -> Result<Option<String>, ApiError> {
+pub(crate) fn project_arg(args: &Value) -> Result<Option<String>, ApiError> {
     match args.get("project") {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => {

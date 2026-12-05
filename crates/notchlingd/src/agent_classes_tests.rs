@@ -115,6 +115,7 @@ const READS: &[&str] = &[
     ops::DELIVERY_METRICS,
     ops::DELIVERY_STATUS,
     ops::DELIVERY_CONFIG_GET,
+    ops::DELIVERY_TRAIN_STATUS,
     ops::PROJECTS_LIST,
     ops::PROJECTS_GET,
     ops::WORK_LIST,
@@ -126,6 +127,7 @@ const READS: &[&str] = &[
 
 const ACTS: &[&str] = &[
     ops::PROJECTS_SET,
+    ops::DELIVERY_TRAIN_HOLD,
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,

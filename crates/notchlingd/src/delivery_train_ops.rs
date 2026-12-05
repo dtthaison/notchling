@@ -1,0 +1,273 @@
+use crate::delivery_ops::{bad_value, no_project, project_arg};
+use crate::delivery_train::Train;
+use crate::op_group::OpGroup;
+use notchling_engine::delivery::train::machine::{Phase, Probe, State};
+use notchling_engine::delivery::train::store;
+use notchling_engine::delivery::train::types::Member;
+use notchling_engine::github::Repo;
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+pub const REASON_CHARS: usize = 200;
+pub const HINT: &str =
+    "Nothing has run yet. Turn the train on with notchling delivery train run --project owner/repo.";
+
+pub struct DeliveryTrainOps {
+    train: Arc<Train>,
+}
+
+fn kept(error: String) -> ApiError {
+    ApiError::internal(format!("the train state can't be kept: {error}"))
+}
+
+fn flag(args: &Value, name: &str) -> Result<bool, ApiError> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(on)) => Ok(*on),
+        Some(_) => Err(bad_value(format!("{name} is true or false"))),
+    }
+}
+
+fn pr_arg(args: &Value) -> Result<Option<u64>, ApiError> {
+    match args.get("pr") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .filter(|n| *n > 0)
+            .map(Some)
+            .ok_or_else(|| bad_value("pr is a pull request number".to_string())),
+    }
+}
+
+fn reason_arg(args: &Value) -> Result<String, ApiError> {
+    let text = args
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if text.is_empty() {
+        return Err(bad_value("a hold needs a reason".to_string()));
+    }
+    if text.chars().count() > REASON_CHARS || text.chars().any(char::is_control) {
+        return Err(bad_value(format!(
+            "the reason is plain text of at most {REASON_CHARS} characters"
+        )));
+    }
+    Ok(text.to_string())
+}
+
+fn numbers(members: &[Member]) -> Vec<u64> {
+    members.iter().map(|m| m.number).collect()
+}
+
+fn run_of(phase: &Phase) -> Value {
+    match phase {
+        Phase::Idle => Value::Null,
+        Phase::Building { n, base, members } => {
+            json!({"n": n, "base": base, "pulls": numbers(members)})
+        }
+        Phase::Testing(run) | Phase::Diagnosing(run) => json!({
+            "n": run.n, "base": run.base, "candidate": run.candidate,
+            "pulls": numbers(&run.members), "pushedAt": run.pushed_at,
+            "rerun": run.rerun, "retried": run.retried,
+        }),
+        Phase::Bisecting(bisect) => {
+            let probe = match &bisect.probe {
+                Probe::Building { len, .. } | Probe::Testing { len, .. } => *len,
+            };
+            json!({
+                "base": bisect.base, "pulls": numbers(&bisect.members),
+                "good": bisect.lo, "bad": bisect.hi, "probe": probe,
+                "failed": bisect.failed,
+            })
+        }
+        Phase::Landing(landing) => json!({
+            "base": landing.base, "candidate": landing.sha, "pulls": numbers(&landing.members),
+        }),
+    }
+}
+
+fn row(project: &str, state: &State) -> Value {
+    let held: Vec<Value> = state
+        .holds
+        .prs
+        .iter()
+        .map(|(number, reason)| json!({"pr": number, "reason": reason}))
+        .collect();
+    let ejected: Vec<Value> = state
+        .ejected
+        .iter()
+        .map(|(number, head)| json!({"pr": number, "head": head}))
+        .collect();
+    json!({
+        "project": project,
+        "position": state.position(),
+        "size": state.sizing.size,
+        "clean": state.sizing.clean,
+        "next": state.next,
+        "landed": state.landed,
+        "held": {"project": state.holds.project, "prs": held},
+        "ejected": ejected,
+        "priority": state.priority.iter().collect::<Vec<_>>(),
+        "flakesInRow": state.flakes_in_row,
+        "failuresInRow": state.failures_in_row,
+        "last": state.last,
+        "run": run_of(&state.phase),
+    })
+}
+
+impl DeliveryTrainOps {
+    pub fn new(train: Arc<Train>) -> Arc<DeliveryTrainOps> {
+        Arc::new(DeliveryTrainOps { train })
+    }
+
+    fn resolve(&self, name: &str) -> Result<Repo, ApiError> {
+        if let Ok(repo) = Repo::parse(name) {
+            return Ok(repo);
+        }
+        self.train
+            .projects()
+            .into_iter()
+            .find(|(project, _)| project == name)
+            .and_then(|(_, repo)| Repo::parse(&repo).ok())
+            .ok_or_else(|| {
+                ApiError::bad_request(format!(
+                    "{name} is not a project Notchling knows. Use owner/repo."
+                ))
+                .with_reason("no_project")
+            })
+    }
+
+    fn one(&self, args: &Value) -> Result<Repo, ApiError> {
+        match project_arg(args)? {
+            Some(name) => self.resolve(&name),
+            None => Err(no_project()),
+        }
+    }
+
+    fn state_of(&self, repo: &Repo) -> Result<State, ApiError> {
+        if let Some(state) = store::load(self.train.data_dir(), &repo.full()).map_err(kept)? {
+            return Ok(state);
+        }
+        let cfg = self
+            .train
+            .config(repo)
+            .map(|config| config.train)
+            .unwrap_or_default();
+        Ok(State::new(&cfg))
+    }
+
+    pub fn status(&self, args: &Value) -> Result<Value, ApiError> {
+        let mut all = store::all(self.train.data_dir()).map_err(kept)?;
+        let rows: Vec<Value> = match project_arg(args)? {
+            Some(name) => {
+                let project = self.resolve(&name)?.full();
+                match all.remove(&project) {
+                    Some(state) => vec![row(&project, &state)],
+                    None => Vec::new(),
+                }
+            }
+            None => all
+                .iter()
+                .map(|(project, state)| row(project, state))
+                .collect(),
+        };
+        let empty = rows.is_empty();
+        let mut reply = json!({"on": self.train.switch().is_on(), "projects": rows});
+        if empty {
+            if let Some(map) = reply.as_object_mut() {
+                map.insert("hint".into(), json!(HINT));
+            }
+        }
+        Ok(reply)
+    }
+
+    pub fn run(&self, args: &Value) -> Result<Value, ApiError> {
+        let off = flag(args, "off")?;
+        if off {
+            self.train.switch().set(false);
+            return Ok(json!({"on": false, "projects": []}));
+        }
+        let repos = match project_arg(args)? {
+            Some(name) => vec![self.resolve(&name)?],
+            None => self.train.repos(),
+        };
+        if repos.is_empty() {
+            return Err(no_project());
+        }
+        self.train.switch().set(true);
+        let reports: Vec<Value> = repos
+            .iter()
+            .map(|repo| {
+                serde_json::to_value(self.train.tick(repo))
+                    .unwrap_or_else(|_| json!({"project": repo.full()}))
+            })
+            .collect();
+        Ok(json!({"on": true, "projects": reports}))
+    }
+
+    pub fn hold(&self, args: &Value) -> Result<Value, ApiError> {
+        let repo = self.one(args)?;
+        let reason = reason_arg(args)?;
+        let pr = pr_arg(args)?;
+        let fresh = self.state_of(&repo)?;
+        store::modify(self.train.data_dir(), &repo.full(), |kept| {
+            let mut state = kept.unwrap_or(fresh);
+            match pr {
+                Some(number) => state.hold_pr(number, &reason),
+                None => state.hold_project(&reason),
+            }
+            Ok(state)
+        })
+        .map_err(kept)?;
+        Ok(json!({"project": repo.full(), "pr": pr, "held": true, "reason": reason}))
+    }
+
+    pub fn resume(&self, args: &Value) -> Result<Value, ApiError> {
+        let repo = self.one(args)?;
+        let pr = pr_arg(args)?;
+        let Some(first) = store::load(self.train.data_dir(), &repo.full()).map_err(kept)? else {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                "Nothing is held: the train has not run for this project.",
+            )
+            .with_reason("not_found"));
+        };
+        store::modify(self.train.data_dir(), &repo.full(), |kept| {
+            let mut state = kept.unwrap_or(first);
+            match pr {
+                Some(number) => state.resume_pr(number),
+                None => state.resume_project(),
+            }
+            Ok(state)
+        })
+        .map_err(kept)?;
+        Ok(json!({"project": repo.full(), "pr": pr, "held": false}))
+    }
+}
+
+impl OpGroup for DeliveryTrainOps {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::DELIVERY_TRAIN_STATUS => Some(OpSpec::AGENT_READ),
+            ops::DELIVERY_TRAIN_HOLD => Some(OpSpec::AGENT_ACTS),
+            ops::DELIVERY_TRAIN_RUN | ops::DELIVERY_TRAIN_RESUME => Some(OpSpec::APP),
+            _ => None,
+        }
+    }
+
+    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::DELIVERY_TRAIN_STATUS => self.status(args),
+            ops::DELIVERY_TRAIN_RUN => self.run(args),
+            ops::DELIVERY_TRAIN_HOLD => self.hold(args),
+            ops::DELIVERY_TRAIN_RESUME => self.resume(args),
+            other => Err(ApiError::internal(format!("{other} has no handler"))),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "delivery_train_ops_tests.rs"]
+mod tests;

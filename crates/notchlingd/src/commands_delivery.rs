@@ -1,4 +1,4 @@
-use crate::commands::{app, read, row, Row, READ_EXITS};
+use crate::commands::{acts, app, read, row, Row, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -36,6 +36,46 @@ pub const ROWS: &[Row] = &[
         "notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]",
         "preview a change to a project's .notchling/delivery.json: prints the new file and what changed, and writes nothing; put it on a branch and open a pull request",
         &[app("delivery.config.set")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "delivery train status",
+        "notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]",
+        "where each project's merge train is: its position, batch size, what it landed, what is held and what was sent back; reads only what the daemon kept",
+        &[read("delivery.train.status")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "delivery train run",
+        "notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]",
+        "turn the merge train on for this daemon run and take one step now, or turn it off with --off; the train lands only approved, green pull requests and moves the default branch only to the exact commit it tested",
+        &[app("delivery.train.run")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "delivery train hold",
+        "notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]",
+        "stop the merge train from landing a pull request, or anything in the project, until the user resumes it",
+        &[acts("delivery.train.hold")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
+        "delivery train resume",
+        "notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]",
+        "let the merge train land a held pull request, or the whole project, again; only the user resumes",
+        &[app("delivery.train.resume")],
         "none",
         true,
         READ_EXITS,

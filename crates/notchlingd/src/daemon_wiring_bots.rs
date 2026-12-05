@@ -37,6 +37,8 @@ use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
 use crate::delivery_ops::{DeliveryOps, Projects};
+use crate::delivery_train::{Train, TrainSweep};
+use crate::delivery_train_ops::DeliveryTrainOps;
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
@@ -303,11 +305,21 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     }
     let store = Arc::new(store);
+    let gh = Arc::new(GhCli::gh());
+    let projects = bot_project_repos(&store);
     let ops = ops.with_group(DeliveryOps::new(
-        Arc::new(GhCli::gh()),
+        gh.clone(),
         layout.data_dir.clone(),
-        bot_project_repos(&store),
+        projects.clone(),
     ));
+    let train = Train::new(
+        Arc::new(notchling_engine::delivery::train::host::NotSetUp),
+        gh,
+        layout.data_dir.clone(),
+        projects,
+        Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
+    );
+    let ops = ops.with_group(DeliveryTrainOps::new(train.clone()));
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
@@ -353,6 +365,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     );
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
+        bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {

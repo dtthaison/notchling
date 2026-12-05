@@ -338,3 +338,99 @@ pub fn config_set(reply: &Value) -> String {
     lines.push(NOT_WRITTEN.to_string());
     lines.join("\n")
 }
+
+fn numbers_at(value: &Value, pointer: &str) -> String {
+    let list: Vec<String> = array_at(value, pointer)
+        .iter()
+        .filter_map(Value::as_u64)
+        .map(|n| format!("#{n}"))
+        .collect();
+    list.join(" ")
+}
+
+pub fn train_status(reply: &Value) -> String {
+    let on = reply.get("on").and_then(Value::as_bool) == Some(true);
+    let mut lines = vec![if on {
+        "The train is on.".to_string()
+    } else {
+        "The train is off.".to_string()
+    }];
+    for row in array_at(reply, "/projects") {
+        let project = str_at(row, "/project");
+        lines.push(format!(
+            "{project}: {}, batch {}, {} landed",
+            str_at(row, "/position"),
+            u64_at(row, "/size"),
+            u64_at(row, "/landed"),
+        ));
+        let run = numbers_at(row, "/run/pulls");
+        if !run.is_empty() {
+            lines.push(format!("  in the run: {run}"));
+        }
+        if let Some(reason) = row.pointer("/held/project").and_then(Value::as_str) {
+            lines.push(format!("  held: {reason}"));
+        }
+        for held in array_at(row, "/held/prs") {
+            lines.push(format!(
+                "  #{} held: {}",
+                u64_at(held, "/pr"),
+                str_at(held, "/reason")
+            ));
+        }
+        let ejected: Vec<String> = array_at(row, "/ejected")
+            .iter()
+            .map(|e| format!("#{}", u64_at(e, "/pr")))
+            .collect();
+        if !ejected.is_empty() {
+            lines.push(format!("  sent back: {}", ejected.join(" ")));
+        }
+        let last = str_at(row, "/last");
+        if !last.is_empty() {
+            lines.push(format!("  last: {last}"));
+        }
+    }
+    if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
+        lines.push(hint.to_string());
+    }
+    lines.join("\n")
+}
+
+pub fn train_run(reply: &Value) -> String {
+    let on = reply.get("on").and_then(Value::as_bool) == Some(true);
+    if !on {
+        return "The train is off.".to_string();
+    }
+    let mut lines = vec!["The train is on.".to_string()];
+    for row in array_at(reply, "/projects") {
+        let project = str_at(row, "/project");
+        let steps: Vec<&str> = array_at(row, "/steps")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        lines.push(format!(
+            "{project}: {} ({})",
+            str_at(row, "/position"),
+            steps.join(", then ")
+        ));
+        for note in array_at(row, "/notes").iter().filter_map(Value::as_str) {
+            lines.push(format!("  {note}"));
+        }
+        if let Some(error) = row.get("error").and_then(Value::as_str) {
+            lines.push(format!("  stopped: {error}"));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn train_hold(reply: &Value) -> String {
+    let project = str_at(reply, "/project");
+    let what = match reply.get("pr").and_then(Value::as_u64) {
+        Some(pr) => format!("#{pr} in {project}"),
+        None => project.to_string(),
+    };
+    if reply.get("held").and_then(Value::as_bool) == Some(true) {
+        format!("{what} is held: {}", str_at(reply, "/reason"))
+    } else {
+        format!("{what} is not held any more.")
+    }
+}

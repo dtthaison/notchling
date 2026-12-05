@@ -494,3 +494,34 @@ fn small_formatters_round_the_way_the_text_says() {
     assert_eq!(delivery_text::age(NOW, NOW - 3 * 86_400), "3 days ago");
     assert_eq!(delivery_text::age(NOW, NOW + 100), "just now");
 }
+
+#[test]
+fn train_commands_parse_and_name_their_ops() {
+    assert_eq!(parsed("train status"), args(Action::TrainStatus));
+    let run = parsed("train run --project octo/hello --off");
+    assert_eq!(run.action, Action::TrainRun { off: true });
+    let (op, body) = request(&run);
+    assert_eq!(op, ops::DELIVERY_TRAIN_RUN);
+    assert_eq!(body, json!({"project": "octo/hello", "off": true}));
+    let hold = parsed("train hold 12 --project octo/hello --reason wait");
+    let (op, body) = request(&hold);
+    assert_eq!(op, ops::DELIVERY_TRAIN_HOLD);
+    assert_eq!(
+        body,
+        json!({"project": "octo/hello", "pr": 12, "reason": "wait"})
+    );
+    let resume = parsed("train resume --project octo/hello");
+    let (op, body) = request(&resume);
+    assert_eq!(op, ops::DELIVERY_TRAIN_RESUME);
+    assert_eq!(body, json!({"project": "octo/hello"}));
+}
+
+#[test]
+fn train_commands_refuse_what_they_cannot_take() {
+    assert!(refused("train hold --project octo/hello").contains("--reason"));
+    assert!(refused("train hold --reason wait").contains("--project"));
+    assert!(refused("train resume").contains("--project"));
+    assert!(refused("train hold zero --project octo/hello --reason wait").contains("<pr>"));
+    assert!(refused("status --off").contains("--off"));
+    assert!(refused("status --reason wait").contains("--reason"));
+}
