@@ -1,7 +1,12 @@
 const HEADER: &str = include_str!("header.rs");
 
-const SHEETS: [(&str, &str, &str); 23] = [
+const SHEETS: [(&str, &str, &str); 24] = [
     ("new session", include_str!("view.rs"), "sheet_header("),
+    (
+        "what's new",
+        include_str!("whats_new_view.rs"),
+        "sheet_header(",
+    ),
     (
         "settings",
         include_str!("settings_view.rs"),

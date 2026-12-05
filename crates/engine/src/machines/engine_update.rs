@@ -4,11 +4,18 @@ use super::engine_plan::{
 };
 use super::shell;
 use super::step::{FixOutcome, StepFix, StepId};
+use super::steps_node_mac::NOT_ANSWERING;
 use super::update_run::Progress;
 use notchling_locale as t;
 use std::collections::BTreeSet;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
+
+pub(super) const SERVICE_TRIES: u32 = 10;
+
+fn still_starting(why: &str) -> bool {
+    why.contains(NOT_ANSWERING) || why.contains("the service is activating")
+}
 
 fn fail(m: impl Into<String>) -> FixOutcome {
     FixOutcome::fail(m)
@@ -40,6 +47,13 @@ impl SetupEngine {
             let m = self
                 .machine(name)
                 .ok_or(format!("no machine named {name}"))?;
+            if !self
+                .step_list(&m)
+                .iter()
+                .any(|s| s.id == StepId::NODE_BINARY)
+            {
+                return Err(t::cluster::update_no_notchling(name));
+            }
             let step = self.find_step(&m, &StepId::NODE_BINARY)?;
             let StepFix::Run(plan) = &step.fix else {
                 return Err(format!("{name} has no Notchling Fix to run"));
@@ -67,21 +81,53 @@ impl SetupEngine {
         })
     }
 
-    fn failing_after_update(&self, name: &str) -> Option<String> {
+    fn failing_after_update(&self, name: &str) -> Option<(StepId, String)> {
         let Some(m) = self.machine(name) else {
-            return Some(t::cluster::update_changed().to_owned());
+            return Some((StepId::NODE_BINARY, t::cluster::update_changed().to_owned()));
         };
         let results = self.results(name);
         [StepId::NODE_BINARY, StepId::NODE_SERVICE]
             .iter()
             .find_map(|id| {
                 let step = self.find_step(&m, id).ok()?;
-                match results.get(id) {
-                    Some(r) if r.state.is_pass() => None,
-                    Some(r) => Some(format!("{}: {}", step.title, r.state.text())),
-                    None => Some(format!("{}: not checked after the update", step.title)),
-                }
+                let why = match results.get(id) {
+                    Some(r) if r.state.is_pass() => return None,
+                    Some(r) => format!("{}: {}", step.title, r.state.text()),
+                    None => format!("{}: not checked after the update", step.title),
+                };
+                Some((id.clone(), why))
             })
+    }
+
+    fn settled_after_update(&self, name: &str, deadline: Option<Instant>) -> Result<(), String> {
+        let mut waited = 0;
+        loop {
+            match self.failing_after_update(name) {
+                None => return Ok(()),
+                Some((id, why)) => {
+                    if id != StepId::NODE_SERVICE
+                        || !still_starting(&why)
+                        || waited >= SERVICE_TRIES
+                    {
+                        return Err(why);
+                    }
+                }
+            }
+            waited += 1;
+            let mut pause = self.service_wait;
+            if let Some(deadline) = deadline {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(t::cluster::update_step_timeout().into());
+                }
+                pause = pause.min(left);
+            }
+            std::thread::sleep(pause);
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                return Err(t::cluster::update_step_timeout().into());
+            }
+            self.refresh_cheap(Some(&[name.to_owned()]));
+        }
     }
 
     pub fn run_notchling_update(
@@ -170,7 +216,7 @@ impl SetupEngine {
         if Instant::now() >= deadline {
             return Err(t::cluster::update_step_timeout().into());
         }
-        self.apply_binary_update(&name, shown, &answer)
+        self.apply_binary_update(&name, shown, &answer, Some(deadline))
     }
 
     fn update_answer(&self, name: &str, shown: &ApprovedStep) -> AdminAnswer {
@@ -188,12 +234,13 @@ impl SetupEngine {
         name: &str,
         shown: &ApprovedStep,
         answer: &AdminAnswer,
+        deadline: Option<Instant>,
     ) -> Result<(), String> {
         let outcome = self.run_fix(name, &StepId::NODE_BINARY, answer, &shown.display);
         if !outcome.ok {
             return Err(outcome.message);
         }
-        self.failing_after_update(name).map_or(Ok(()), Err)
+        self.settled_after_update(name, deadline)
     }
 
     pub(super) fn update_notchling(
@@ -219,7 +266,7 @@ impl SetupEngine {
                     ));
                 }
             }
-            if let Err(reason) = self.apply_binary_update(name, shown, &answer) {
+            if let Err(reason) = self.apply_binary_update(name, shown, &answer, None) {
                 return fail(format!(
                     "{name}: {reason}; {done} machine(s) updated before it"
                 ));

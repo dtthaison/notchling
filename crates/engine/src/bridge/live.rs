@@ -7,7 +7,7 @@ use super::model::*;
 use super::relay::Relay;
 use super::wire::BridgeFailure;
 use crate::inbox::{ActionId, Item};
-use crate::transcript::{chat, codex, conversation, model::Conversation, snapshot};
+use crate::transcript::{agent, chat, codex, conversation, model::Conversation, snapshot};
 use notchling_protocol::generated as wire;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -200,11 +200,15 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                 let working = match tool {
                     Tool::Codex => live.codex_running.contains(&id) || row.working,
                     Tool::Agy => live.agy_working.contains(&id),
+                    Tool::Notchling => row.working,
                 };
                 let mut session = foreign::session(row, working, pending)?;
                 match (tool, &row.transcript_path) {
                     (Tool::Codex, Some(path)) if now_ms - row.since_ms < ENRICH_WITHIN_MS => {
                         foreign::enrich(&mut session, &codex::read(path));
+                    }
+                    (Tool::Notchling, Some(path)) if now_ms - row.since_ms < ENRICH_WITHIN_MS => {
+                        foreign::enrich(&mut session, &agent::read(path));
                     }
                     _ => {
                         if let Some(conversation) = live.conversations.get(&row.id) {
@@ -238,6 +242,13 @@ impl<S: Sources, A: Acting> LiveBackend<S, A> {
                 live.conversations.get(row_id).cloned().unwrap_or_default(),
                 live.agy_working.contains(&id),
             ),
+            Tool::Notchling => {
+                let path = row
+                    .transcript_path
+                    .as_deref()
+                    .ok_or_else(|| BridgeFailure::not_found("Transcript not found yet."))?;
+                (agent::read(path), row.working)
+            }
         };
         Ok(foreign::messages(
             &conversation,

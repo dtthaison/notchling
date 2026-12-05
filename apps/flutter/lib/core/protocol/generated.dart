@@ -607,7 +607,7 @@ class Session {
   final Facts? facts;
   final LastMessage? lastMessage;
 
-  /// claude, codex or agy. Additive: an older Mac sends none, an older phone ignores it.
+  /// claude, codex, agy or notchling (a Notchling Agent session: the phone lists and reads it, and it is view only until the Mac can answer it). Additive: an older Mac sends none, an older phone ignores it.
   final String tool;
   final SessionNode? node;
 }

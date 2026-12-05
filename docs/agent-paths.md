@@ -10,6 +10,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling sessions [--json] [--socket <path>]` | `sessions.list` (agent) | none | 0 1 2 3 4 |
 | `notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `sessions.history` (agent) | none | 0 1 2 3 4 |
 | `notchling providers [--json]` | none | none | 0 1 2 |
+| `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
 | `notchling page <link|id|words> [--json] [--socket <path>]` | `pages.find` (agent) | none | 0 1 2 3 4 |
 | `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]` | none | none | 0 1 2 5 7 124 |

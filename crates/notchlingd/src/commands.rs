@@ -136,6 +136,16 @@ pub const BASE: &[Row] = &[
         "notchling",
     ),
     row(
+        "whats-new",
+        "notchling whats-new [<version>] [--all] [--json]",
+        "the release notes of this version, or of a version you name, from the changelog built into the app",
+        &[],
+        "none",
+        true,
+        LOCAL_EXITS,
+        "notchling",
+    ),
+    row(
         "pages",
         "notchling pages [words] [--json] [--socket <path>]",
         "the saved Artifact pages of this session's organization (id, title, account), newest first",

@@ -408,6 +408,7 @@ pub fn sections(read: &dyn Fn(&str) -> Option<Value>, daemon: &Daemon) -> Vec<Se
                     &appearance::CHOICES,
                 ),
                 toggle(read, updates::SETTING_KEY, t::settings::check_for_updates()),
+                toggle(read, "showWhatsNew", t::settings::show_whats_new()),
                 toggle(read, dock::KEY, t::settings::show_in_dock()),
             ],
             footer: None,
@@ -751,7 +752,7 @@ mod tests {
     fn the_general_section_offers_appearance_with_system_the_default() {
         let general = sections(&|_| None, &with(Acting::Off)).remove(0);
         assert_eq!(general.title, "General");
-        assert_eq!(general.rows.len(), 3);
+        assert_eq!(general.rows.len(), 4);
         let row = &general.rows[0];
         assert_eq!(row.title, "Appearance");
         let Field::Choice { selected, options } = row.field.clone() else {
@@ -787,9 +788,25 @@ mod tests {
     }
 
     #[test]
-    fn show_in_dock_is_a_general_toggle_that_starts_on() {
+    fn show_whats_new_is_a_general_toggle_that_starts_on() {
         let general = sections(&|_| None, &with(Acting::Off)).remove(0);
         let row = &general.rows[2];
+        assert_eq!(row.key, "showWhatsNew");
+        assert_eq!(row.title, "Show What's New After Updates");
+        assert!(matches!(
+            row.field,
+            Field::Toggle {
+                on: true,
+                inverted: false
+            }
+        ));
+        assert_eq!(change(row, ""), Some(("showWhatsNew", json!(false))));
+    }
+
+    #[test]
+    fn show_in_dock_is_a_general_toggle_that_starts_on() {
+        let general = sections(&|_| None, &with(Acting::Off)).remove(0);
+        let row = &general.rows[3];
         assert_eq!(row.key, "showInDock");
         assert_eq!(row.title, "Show in Dock");
         assert!(matches!(
@@ -805,7 +822,7 @@ mod tests {
             &with(Acting::Off),
         )
         .remove(0);
-        assert!(matches!(off.rows[2].field, Field::Toggle { on: false, .. }));
+        assert!(matches!(off.rows[3].field, Field::Toggle { on: false, .. }));
     }
 
     #[test]

@@ -41,6 +41,7 @@ impl Row {
             cwd: self.folder.clone(),
             since_ms: self.modified * 1000.0,
             working,
+            needs_input: false,
             transcript_path: None,
         }
     }
