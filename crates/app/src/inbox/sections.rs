@@ -1,14 +1,13 @@
 use gpui::{div, prelude::*, px, Context, Div, SharedString, Stateful};
 use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, button_with, label, KitStyled};
+use notchling_kit::ui::{compact_button, compact_button_with, label, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::triage::{Section, Triage};
 use super::view::InboxPanelView;
 
-const TAB_PADDING: f32 = 6.0;
 const TAB_GAP: f32 = 2.0;
 const TAB_COUNT_GAP: f32 = 3.0;
 
@@ -69,13 +68,12 @@ impl InboxPanelView {
                 .child(label(&count.to_string(), TypeRole::Meta, Ink::TextMuted, a));
             let id = SharedString::from(format!("inbox-tab-{section:?}"));
             bar = bar.child(
-                button_with(id, content, kind, PartState::Rest, a)
-                    .px(px(TAB_PADDING))
-                    .flex_shrink_0()
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                compact_button_with(id, content, kind, PartState::Rest, a).on_click(cx.listener(
+                    move |this, _, _, cx| {
                         this.select_tab(section);
                         cx.notify();
-                    })),
+                    },
+                )),
             );
         }
         bar
@@ -160,7 +158,7 @@ impl InboxPanelView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let row = id.to_owned();
-        button(
+        compact_button(
             SharedString::from(format!("inbox-clear-{id}")),
             t::inbox::clear(),
             ButtonKind::Secondary,

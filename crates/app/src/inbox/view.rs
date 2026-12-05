@@ -11,7 +11,8 @@ use notchling_engine::inbox::{ActionId, Item};
 use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button, card, hsla, icon_button_small, label, scrollable, window_appearance, KitPart, KitStyled,
+    card, compact_button, hsla, icon_button_small, label, scrollable, window_appearance, KitPart,
+    KitStyled,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
@@ -433,7 +434,7 @@ impl InboxPanelView {
                 PartState::Disabled
             };
             let id = SharedString::from(format!("inbox-{}-{action:?}", row.id));
-            let mut one = button(id, text, kind, state, a);
+            let mut one = compact_button(id, text, kind, state, a);
             if live {
                 let (row_id, action, open) = (row.id.clone(), *action, row.open.clone());
                 one = one.on_click(cx.listener(move |this, _, _, cx| {
@@ -464,7 +465,7 @@ impl InboxPanelView {
         };
         let id = SharedString::from(format!("inbox-change-{}", row.id));
         let title = words.unwrap_or(t::consent::change());
-        let mut one = button(id, title, ButtonKind::Secondary, state, a);
+        let mut one = compact_button(id, title, ButtonKind::Secondary, state, a);
         if live {
             let row_id = row.id.clone();
             one = one.on_click(cx.listener(move |this, _, window, cx| {
@@ -819,7 +820,7 @@ impl Render for InboxPanelView {
             .map(|row| (row.id.clone(), row.open.clone()))
             .collect();
         let approve_all = (ready.len() > 1).then(|| {
-            button(
+            compact_button(
                 "inbox-approve-all",
                 &t::bots::merge_approve_all(&ready.len().to_string()),
                 ButtonKind::Primary,

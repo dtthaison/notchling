@@ -1,7 +1,7 @@
 use gpui::{div, prelude::*, px, Div, ElementId, SharedString, Stateful};
 use notchling_kit::metric::{RADIUS_SM, SPACE};
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, hsla, label, KitStyled};
+use notchling_kit::ui::{compact_button, hsla, label, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -104,14 +104,14 @@ pub fn buttons(card: &ConsentCard, busy: bool, a: Appearance) -> Buttons {
         PartState::Disabled
     };
     Buttons {
-        allow: button(
+        allow: compact_button(
             key("allow"),
             card.labels.allow.unwrap_or(t::consent::allow()),
             ButtonKind::Secondary,
             allow_state,
             a,
         ),
-        deny: button(
+        deny: compact_button(
             key("deny"),
             card.labels.deny.unwrap_or(t::consent::deny()),
             ButtonKind::Secondary,

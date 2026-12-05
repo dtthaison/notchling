@@ -10,9 +10,9 @@ use super::tool_images::tool_image;
 use super::{hsla, KitStyled, SYSTEM_FONT};
 use crate::ink::avatar as avatar_colors;
 use crate::metric::{
-    BUTTON_PADDING, CONTROL, ICON_BUTTON, ICON_BUTTON_SMALL, OPTION_BADGE, PILL_HEIGHT,
-    RADIUS_CARD, RADIUS_MD, RADIUS_SM, SESSION_LINE_HEADING, SESSION_LINE_META, SESSION_ROW,
-    SESSION_ROW_ACCOUNT, TOOL_ICON,
+    BUTTON_PADDING, BUTTON_PADDING_COMPACT, CONTROL, ICON_BUTTON, ICON_BUTTON_SMALL, OPTION_BADGE,
+    PILL_HEIGHT, RADIUS_CARD, RADIUS_MD, RADIUS_SM, SESSION_LINE_HEADING, SESSION_LINE_META,
+    SESSION_ROW, SESSION_ROW_ACCOUNT, TOOL_ICON,
 };
 use crate::part::{
     button_look, field_look, initials, option_look, row_look, ButtonKind, Look, PartState,
@@ -101,6 +101,28 @@ pub fn button_with(
         button_look(kind, PartState::Pressed, appearance),
         Some(TypeRole::Label),
     )
+}
+
+pub fn compact_button(
+    id: impl Into<ElementId>,
+    title: &str,
+    kind: ButtonKind,
+    state: PartState,
+    appearance: Appearance,
+) -> Stateful<Div> {
+    compact_button_with(id, title.to_owned(), kind, state, appearance)
+}
+
+pub fn compact_button_with(
+    id: impl Into<ElementId>,
+    content: impl IntoElement,
+    kind: ButtonKind,
+    state: PartState,
+    appearance: Appearance,
+) -> Stateful<Div> {
+    button_with(id, content, kind, state, appearance)
+        .px(px(BUTTON_PADDING_COMPACT))
+        .flex_shrink_0()
 }
 
 pub fn icon_button(
