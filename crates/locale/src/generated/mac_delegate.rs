@@ -45,51 +45,55 @@ pub mod words {
             crate::format(Text(60543, 8), &[Arg::Str(command)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 9);
+        pub fn map_saved(path: &str) -> String {
+            crate::format(Text(60543, 9), &[Arg::Str(path)])
+        }
+
+        pub const QUOTA_INVALID: Text = Text(60543, 10);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 10), &[Arg::Str(account)])
+            crate::format(Text(60543, 11), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 11), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 12), &[Arg::Str(accounts)])
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 12);
+        pub const TOOL_AGY: Text = Text(60543, 13);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 13);
+        pub const TOOL_CLAUDE: Text = Text(60543, 14);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 14);
+        pub const TOOL_CODEX: Text = Text(60543, 15);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 15), &[Arg::Str(tool)])
+            crate::format(Text(60543, 16), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 16), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 17), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 17), &[Arg::Str(tool)])
+            crate::format(Text(60543, 18), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 18);
+        pub const WRAPPED_UP: Text = Text(60543, 19);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -109,6 +113,7 @@ pub(super) const MODULE: Module = Module {
         "delegate-claude-none-on-ask",
         "delegate-claude-notice",
         "delegate-followup",
+        "delegate-map-saved",
         "delegate-quota-invalid",
         "delegate-quota-retried",
         "delegate-quota-tried",
@@ -131,6 +136,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can."),
             Body::Parts(&[Part::Lit("Agents are handing jobs to "), Part::Str(0), Part::Lit(" today. It is on for delegated work in Settings → Delegation.")]),
             Body::Parts(&[Part::Lit("Follow up with: "), Part::Str(0)]),
+            Body::Parts(&[Part::Lit("Task map saved to "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("The delegate quota report is invalid."),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),

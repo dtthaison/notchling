@@ -15,6 +15,7 @@ fn record(tool: Tool, session: Option<&str>, started: f64) -> Delegation {
         folder: "/work".into(),
         out: None,
         write: true,
+        map: false,
         session: None,
         timeout: Duration::from_secs(60),
         commands: Vec::new(),
@@ -214,6 +215,18 @@ fn a_job_id_finds_its_record() {
     let r = record(Tool::Agy, Some("g-2"), 3.0);
     let list = rewrite(&args(&[&r.id(), "--", "more"]), &[r], &no_files).unwrap();
     assert_eq!(&list[..3], &words(&["agy", "--session", "g-2"])[..]);
+}
+
+#[test]
+fn map_passes_through_to_the_delegate_command() {
+    let list = rewrite(
+        &args(&["c-1", "--map", "--", "go"]),
+        &[claude_record()],
+        &no_files,
+    )
+    .unwrap();
+    assert!(list.contains(&"--map".to_string()));
+    assert_eq!(list.last().unwrap(), "go");
 }
 
 #[test]

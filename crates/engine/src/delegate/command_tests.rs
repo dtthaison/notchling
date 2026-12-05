@@ -119,6 +119,43 @@ fn exit_codes_are_0_1_and_124() {
     );
 }
 
+#[test]
+fn map_adds_the_task_map_to_the_prompt_and_says_where_it_was_saved() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let ran = delegate(&rig, &["codex", "--map", "--", "review", "it"], None);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let prompt = rig.codex.specs().remove(0).args.pop().unwrap();
+    assert!(
+        prompt.starts_with("review it\n\n## Task map (Notchling)\n"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Map saved at "));
+    assert!(ran.err.starts_with("Task map saved to "), "{}", ran.err);
+    let saved: Vec<_> = std::fs::read_dir(rig.folder.join("docs/local"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .collect();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0]
+        .file_name()
+        .to_string_lossy()
+        .starts_with("delegate-map-"));
+    assert!(crate::delegate::map_project::path_for(&rig.root, &rig.folder).is_file());
+}
+
+#[test]
+fn without_map_the_prompt_is_as_typed_and_nothing_is_saved() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let ran = delegate(&rig, &["codex", "--", "review", "it"], None);
+    assert_eq!(ran.code, 0);
+    let prompt = rig.codex.specs().remove(0).args.pop().unwrap();
+    assert!(!prompt.contains("Task map"));
+    assert_eq!(ran.err, "");
+    assert!(!rig.folder.join("docs").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_command_line_that_cannot_run_exits_2_and_starts_nothing() {

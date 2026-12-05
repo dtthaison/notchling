@@ -3,7 +3,7 @@ use super::deps::Deps;
 use super::options::{self, Tool};
 use super::outcome::{render, to_json, Outcome};
 use super::record::{Delegation, Recorder};
-use super::{agy_pick, media, role_models, switches};
+use super::{agy_pick, map, media, role_models, switches};
 use crate::catalog::roles::Roles;
 use crate::tools::codex::models;
 use crate::transcript::util::now_secs;
@@ -54,6 +54,23 @@ pub fn run(
         outcome.error = Some(switches::refusal(options.tool));
         return finish(&outcome, parsed.json, out);
     }
+    let mut options = options;
+    let described = options.map.then(|| options.clone());
+    if options.map {
+        let built = map::build(
+            &options,
+            deps.catalog_file.as_deref().and_then(Path::parent),
+            now_secs() as u64,
+        );
+        options.prompt.push_str(&built.text);
+        if let Some(path) = &built.saved {
+            let _ = writeln!(
+                err,
+                "{}",
+                notchling_locale::delegate::map_saved(&path.to_string_lossy())
+            );
+        }
+    }
     let started = Instant::now();
     let deadline = started + options.timeout;
     let Some(prepared) = quota_run::prepare(&options, &deps, deadline) else {
@@ -73,7 +90,7 @@ pub fn run(
         let mut record = Delegation::new(
             to.parent_session,
             to.parent_cwd,
-            &options,
+            described.as_ref().unwrap_or(&options),
             now_secs(),
             to.pid,
         );

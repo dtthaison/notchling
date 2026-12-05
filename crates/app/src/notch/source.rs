@@ -416,6 +416,7 @@ mod tests {
             out: None,
             write: false,
             commands: Vec::new(),
+            map: false,
             session: None,
             timeout: std::time::Duration::from_secs(1),
         };

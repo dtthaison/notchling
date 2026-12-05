@@ -15,6 +15,7 @@ fn options(tool: Tool, prompt: &str) -> Options {
         session: None,
         timeout: Duration::from_secs(30),
         commands: Vec::new(),
+        map: false,
     }
 }
 

@@ -150,7 +150,7 @@ pub fn rewrite(
                 passed.push(value(args, i, a)?.to_string());
                 i += 1;
             }
-            "--write" | "--json" => passed.push(a.to_string()),
+            "--write" | "--map" | "--json" => passed.push(a.to_string()),
             _ if a.starts_with("--") => return Err(format!("Unknown option {a}.")),
             _ => {
                 if job.is_none() {

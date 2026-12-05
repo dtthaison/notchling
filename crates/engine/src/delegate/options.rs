@@ -44,6 +44,7 @@ pub struct Options {
     pub folder: String,
     pub out: Option<String>,
     pub write: bool,
+    pub map: bool,
     pub session: Option<String>,
     pub timeout: Duration,
     pub commands: Vec<String>,
@@ -82,7 +83,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -137,6 +138,9 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     list.push(secs);
     if o.write {
         list.push("--write".to_string());
+    }
+    if o.map {
+        list.push("--map".to_string());
     }
     if !o.commands.is_empty() {
         list.push("--commands".to_string());
@@ -215,6 +219,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         folder: absolute("", cwd, home),
         out: None,
         write: false,
+        map: false,
         session: None,
         timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
         commands: Vec::new(),
@@ -231,6 +236,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                 break;
             }
             "--write" => options.write = true,
+            "--map" => options.map = true,
             "--json" => json = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
             | "--prompt-file" | "--account" | "--commands" => {

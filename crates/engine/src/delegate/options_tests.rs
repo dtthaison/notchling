@@ -342,6 +342,25 @@ fn commands_survive_to_args() {
 }
 
 #[test]
+fn map_is_a_flag_that_is_off_by_default_and_survives_to_args() {
+    assert!(!parse_in(&["codex", "go"]).unwrap().options.map);
+    let p = parse_in(&["agy", "--map", "--write", "--json", "--", "go"]).unwrap();
+    assert!(p.options.map);
+    let list = to_args(&p);
+    let map_at = list.iter().position(|a| a == "--map").unwrap();
+    let json_at = list.iter().position(|a| a == "--json").unwrap();
+    assert!(map_at < json_at);
+    assert_eq!(
+        parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>()).unwrap(),
+        p
+    );
+    assert!(!to_args(&parse_in(&["agy", "go"]).unwrap())
+        .iter()
+        .any(|a| a == "--map"));
+    assert!(USAGE.contains("[--write] [--map]"));
+}
+
+#[test]
 fn a_claude_timeout_longer_than_the_daemon_keeps_a_job_is_refused() {
     let most = MAX_CLAUDE_TIMEOUT_SECS.to_string();
     let over = (MAX_CLAUDE_TIMEOUT_SECS + 1).to_string();

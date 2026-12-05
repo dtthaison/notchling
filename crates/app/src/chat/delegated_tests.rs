@@ -17,6 +17,7 @@ fn job(tool: Tool, parent: &str, session: Option<&str>, started: f64, pid: u32) 
         out: None,
         write: false,
         commands: Vec::new(),
+        map: false,
         session: None,
         timeout: Duration::from_secs(30),
     };

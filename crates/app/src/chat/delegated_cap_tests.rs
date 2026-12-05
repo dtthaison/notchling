@@ -37,6 +37,7 @@ fn handed_over(scratch: &Scratch, session: &str) {
         out: None,
         write: false,
         commands: Vec::new(),
+        map: false,
         session: None,
         timeout: Duration::from_secs(30),
     };
