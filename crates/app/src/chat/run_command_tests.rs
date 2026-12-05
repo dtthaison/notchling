@@ -379,3 +379,22 @@ fn an_untagged_block_without_a_prompt_keeps_the_strict_rules() {
         assert_eq!(run("console", text), None, "{text}");
     }
 }
+
+#[test]
+fn a_full_path_to_a_known_command_runs_untagged() {
+    for text in [
+        "/opt/homebrew/bin/gh pr review 165 -R dtthaison/notchling --approve",
+        "/usr/bin/git status",
+        "/Applications/Notchling.app/Contents/MacOS/notchling status",
+        "~/.cargo/bin/cargo test",
+    ] {
+        assert_eq!(run("", text).as_deref(), Some(text), "{text}");
+        assert_eq!(run("code", text).as_deref(), Some(text), "{text}");
+    }
+}
+
+#[test]
+fn a_full_path_to_an_unknown_program_stays_text_when_untagged() {
+    assert_eq!(run("", "/usr/local/bin/frobnicate --now"), None);
+    assert_eq!(run("", "/etc/hosts"), None);
+}

@@ -277,6 +277,11 @@ fn looks_like_command(line: &str) -> bool {
     };
     let rest: Vec<&str> = words.collect();
     let script = first.starts_with("./") || first.starts_with("~/") || first.starts_with("tools/");
+    let first = if first.starts_with('/') || first.starts_with("~/") {
+        first.rsplit('/').next().unwrap_or(first)
+    } else {
+        first
+    };
     if !script && !COMMAND_WORDS.contains(&first) {
         return false;
     }
