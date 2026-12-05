@@ -43,6 +43,12 @@ impl Sel<'_> {
             Sel::File => "",
         }
     }
+
+    pub fn skip(&self) {
+        if let Sel::Row { next, .. } = self {
+            next.set(next.get().saturating_add(1));
+        }
+    }
 }
 
 fn selectable(

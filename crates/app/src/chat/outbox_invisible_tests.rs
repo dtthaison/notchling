@@ -71,6 +71,7 @@ fn transcript(turns: &[(&str, usize, f64)]) -> Conversation {
                     text: (*text).to_owned(),
                     images: *images,
                     merged: false,
+                    pastes: Vec::new(),
                 },
                 date: Some(*at),
             })

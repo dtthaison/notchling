@@ -105,6 +105,7 @@ pub mod paging;
 pub mod panels;
 #[cfg(test)]
 mod parse_cost_tests;
+pub mod pastes;
 pub mod paths;
 pub mod pending_ask;
 pub mod pending_child;

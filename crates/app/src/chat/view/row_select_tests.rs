@@ -138,6 +138,7 @@ fn queued_rows_have_distinct_keys() {
         sending: false,
         outbox: None,
         merged: false,
+        pastes: Vec::new(),
     };
     let sending = Row::User {
         text: "going".into(),
@@ -146,6 +147,7 @@ fn queued_rows_have_distinct_keys() {
         sending: true,
         outbox: None,
         merged: false,
+        pastes: Vec::new(),
     };
     let keys = [
         key_of(&items, 0, &queued),

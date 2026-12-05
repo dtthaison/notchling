@@ -61,12 +61,15 @@ pub fn strip_ansi(text: &str) -> String {
     out
 }
 
-pub fn collapse_pastes(text: &str) -> String {
+pub fn split_pastes(text: &str) -> (String, Vec<String>) {
+    let mut bodies = Vec::new();
     if !text.contains("<pasted_content") {
-        return text.to_string();
+        return (text.to_string(), bodies);
     }
     let mut out = text.to_string();
-    while let Some(open) = out.find("<pasted_content") {
+    let mut from = 0;
+    while let Some(found) = out[from..].find("<pasted_content") {
+        let open = from + found;
         let after_open = open + "<pasted_content".len();
         let Some(open_end) = out[after_open..].find('>').map(|i| after_open + i + 1) else {
             break;
@@ -81,16 +84,22 @@ pub fn collapse_pastes(text: &str) -> String {
         let Some(close_end) = out[after_close..].find('>').map(|i| after_close + i + 1) else {
             break;
         };
-        let body = trim_newlines(&out[open_end..close]);
+        let body = trim_newlines(&out[open_end..close]).to_string();
         let count = body.split('\n').count();
         let replacement = if count > 1 {
             format!("[Pasted text +{count} lines]")
         } else {
             "[Pasted text]".to_string()
         };
+        bodies.push(body);
         out.replace_range(open..close_end, &replacement);
+        from = open + replacement.len();
     }
-    out
+    (out, bodies)
+}
+
+pub fn collapse_pastes(text: &str) -> String {
+    split_pastes(text).0
 }
 
 pub fn last_path_component(path: &str) -> &str {
