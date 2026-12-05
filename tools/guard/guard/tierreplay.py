@@ -68,8 +68,8 @@ def assess_commit(repo: Path, sha: str, parent: str, subject: str, rules: tier.R
     try:
         names = subprocess.run(["git", "-C", str(repo), "diff", "--name-only", "--no-renames", parent, sha],
                                check=True, capture_output=True).stdout.count(b"\n")
-        if names > MAX_FILES:
-            reason = f"T2 SIZE: {names} files (over {tier.Size().t1_files}; not read, over {MAX_FILES})"
+        if names > MAX_FILES and not rules.broken:
+            reason = f"T2 SIZE: {names} files (over {rules.size.t1_files}; not read, over {MAX_FILES})"
             return Row(sha, subject, tier.T2, 0, names, (reason,), True)
         changes = diff(repo, parent, sha)
         guard = gate.tier_guard_reasons(repo, parent, sha, changes)

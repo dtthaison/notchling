@@ -447,10 +447,10 @@ def _change_reasons(c: Change, rules: Rules, texts: Optional[Texts]) -> List[Rea
             out.append(Reason(T2, "T2-PATH", end))
     if out:
         return out
-    if all(_ordered(rules.t0, end) for end in ends) or _new_test_or_note(c, rules):
-        return []
     if c.binary and os.path.splitext(c.path)[1].lower() not in ASSET_EXTS:
         return [Reason(T2, "BINARY", c.path)]
+    if all(_ordered(rules.t0, end) for end in ends) or _new_test_or_note(c, rules):
+        return []
     if any(is_test(end, rules) for end in ends):
         return _test_edit(c, texts)
     return [Reason(T1, "CODE", c.path)]

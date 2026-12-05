@@ -744,5 +744,18 @@ class AssessTests(unittest.TestCase):
         self.assertEqual(v.tier, T1)
 
 
+class BinaryOrderTests(unittest.TestCase):
+    def test_a_non_asset_binary_in_a_t0_path_is_t2(self):
+        for path in ["docs/payload.bin", "crates/engine/tests/blob.bin"]:
+            v = classify([Change(path, "A", None, (), (), True)], default_rules())
+            self.assertEqual(v.tier, "T2", path)
+            self.assertIn("BINARY", v.reasons[0])
+
+    def test_an_asset_binary_in_docs_stays_t0(self):
+        v = classify([Change("docs/a.png", "A", None, (), (), True)], default_rules())
+        self.assertEqual(v.tier, "T0")
+
+
 if __name__ == "__main__":
     unittest.main()
+
