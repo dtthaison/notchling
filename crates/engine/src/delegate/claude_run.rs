@@ -201,7 +201,9 @@ pub struct Seen {
 }
 
 fn is_refusal(text: &str) -> bool {
-    text.contains("requested permissions to use") && text.contains("haven't granted")
+    text.trim_start()
+        .starts_with("Claude requested permissions to use")
+        && text.contains("haven't granted")
 }
 
 fn result_text(content: Option<&Value>) -> String {

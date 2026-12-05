@@ -481,7 +481,7 @@ fn an_allowed_command_whose_output_mentions_permissions_does_not_stop_the_job() 
     let mut rig = rig(AcpFake::new());
     rig.deps.claude_target = Some(target(None));
     let ask = asks("t4", "Bash", r#"{"command":"rg granted"}"#);
-    let failed = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","is_error":true,"content":"src/a.rs: you haven't granted it\nsrc/b.rs: requested permissions"}]}}"#;
+    let failed = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t4","is_error":true,"content":"src/a.rs: Claude requested permissions to use Bash, but you haven't granted it yet."}]}}"#;
     rig.claude
         .push(FakeRun::ok(&[INIT, ask.as_str(), failed, RESULT]));
     let mut options = rig.options(Tool::Claude, "x");
