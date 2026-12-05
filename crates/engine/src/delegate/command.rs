@@ -54,6 +54,21 @@ pub fn run(
         outcome.error = Some(switches::refusal(options.tool));
         return finish(&outcome, parsed.json, out);
     }
+    let started = Instant::now();
+    let deadline = started + options.timeout;
+    let Some(prepared) = quota_run::prepare(&options, &deps, deadline) else {
+        let mut outcome = Outcome::new(options.tool);
+        outcome.timed_out = true;
+        outcome.seconds = started.elapsed().as_secs_f64();
+        return finish(&outcome, parsed.json, out);
+    };
+    if let Some(message) = quota_run::refusal(&options, &deps, &prepared) {
+        let mut outcome = Outcome::new(options.tool);
+        outcome.model = options.model.clone();
+        outcome.effort = options.effort.clone();
+        outcome.error = Some(message);
+        return finish(&outcome, parsed.json, out);
+    }
     let mut options = options;
     let described = options.map.then(|| options.clone());
     if options.map {
@@ -70,21 +85,6 @@ pub fn run(
                 notchling_locale::delegate::map_saved(&path.to_string_lossy())
             );
         }
-    }
-    let started = Instant::now();
-    let deadline = started + options.timeout;
-    let Some(prepared) = quota_run::prepare(&options, &deps, deadline) else {
-        let mut outcome = Outcome::new(options.tool);
-        outcome.timed_out = true;
-        outcome.seconds = started.elapsed().as_secs_f64();
-        return finish(&outcome, parsed.json, out);
-    };
-    if let Some(message) = quota_run::refusal(&options, &deps, &prepared) {
-        let mut outcome = Outcome::new(options.tool);
-        outcome.model = options.model.clone();
-        outcome.effort = options.effort.clone();
-        outcome.error = Some(message);
-        return finish(&outcome, parsed.json, out);
     }
     let recorder = ctx.record.as_ref().map(|to| {
         let mut record = Delegation::new(

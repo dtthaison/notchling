@@ -1,7 +1,10 @@
-use super::map::{clip_head, clip_tail};
+use super::map::{clip_head, clip_tail, closed};
+use super::map_hits::read_regular;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+pub const MAX_LEARNED_MAPS: usize = 8;
 pub const LEARNED: &str = "## Learned";
 pub const KEEP_LEARNED: usize = 60;
 pub const OVERVIEW_LINES: usize = 60;
@@ -19,7 +22,7 @@ pub fn path_for(data_dir: &Path, folder: &Path) -> PathBuf {
 }
 
 fn npm_scripts(folder: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(folder.join("package.json")) else {
+    let Some(text) = read_regular(&folder.join("package.json")) else {
         return Vec::new();
     };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -76,13 +79,13 @@ pub fn layout(folder: &Path) -> Vec<String> {
 
 fn overview(folder: &Path) -> Option<(&'static str, String)> {
     ["AGENTS.md", "README.md"].into_iter().find_map(|name| {
-        let text = std::fs::read_to_string(folder.join(name)).ok()?;
+        let text = read_regular(&folder.join(name))?;
         let lines: Vec<&str> = text
             .lines()
             .take(OVERVIEW_LINES)
             .filter(|l| l.trim() != LEARNED)
             .collect();
-        Some((name, lines.join("\n")))
+        Some((name, closed(&lines.join("\n"))))
     })
 }
 
@@ -112,10 +115,13 @@ pub fn split_learned(text: &str) -> (String, Vec<String>) {
     let mut base: Vec<&str> = Vec::new();
     let mut learned: Vec<String> = Vec::new();
     let mut inside = false;
+    let mut fenced = false;
     for line in text.lines() {
-        if line.trim() == LEARNED {
+        let fence = line.trim_start().starts_with("```");
+        let heading = !fenced && !fence;
+        if heading && line.trim() == LEARNED {
             inside = true;
-        } else if inside && line.starts_with("## ") {
+        } else if heading && inside && line.starts_with("## ") {
             inside = false;
             base.push(line);
         } else if inside {
@@ -125,11 +131,15 @@ pub fn split_learned(text: &str) -> (String, Vec<String>) {
         } else {
             base.push(line);
         }
+        if fence {
+            fenced = !fenced;
+        }
     }
     (base.join("\n"), learned)
 }
 
 pub fn render(base: &str, learned: &[String]) -> String {
+    let base = closed(base.trim_end());
     if learned.is_empty() {
         return format!("{}\n", base.trim_end());
     }
@@ -147,33 +157,54 @@ pub fn merge(old: Vec<String>, fresh: Vec<String>) -> Vec<String> {
     all.split_off(skip)
 }
 
-pub fn newest_map(folder: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(folder.join("docs").join("local"))
-        .ok()?
+pub fn map_secs(name: &str) -> Option<u64> {
+    name.strip_prefix("delegate-map-")?
+        .strip_suffix(".md")?
+        .split('-')
+        .next()?
+        .parse::<u64>()
+        .ok()
+}
+
+pub fn learned_maps(folder: &Path, since: Option<SystemTime>) -> Vec<PathBuf> {
+    let Ok(read) = std::fs::read_dir(folder.join("docs").join("local")) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(SystemTime, u64, PathBuf)> = read
         .filter_map(Result::ok)
         .filter_map(|e| {
-            let name = e.file_name().to_str()?.to_string();
-            let secs = name
-                .strip_prefix("delegate-map-")?
-                .strip_suffix(".md")?
-                .parse::<u64>()
-                .ok()?;
-            Some((secs, e.path()))
+            let secs = map_secs(e.file_name().to_str()?)?;
+            if !e.file_type().ok()?.is_file() {
+                return None;
+            }
+            let modified = e.metadata().ok()?.modified().ok()?;
+            if since.is_some_and(|s| modified < s) {
+                return None;
+            }
+            Some((modified, secs, e.path()))
         })
-        .max_by_key(|(secs, _)| *secs)
-        .map(|(_, path)| path)
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
+    found.truncate(MAX_LEARNED_MAPS);
+    found.reverse();
+    found.into_iter().map(|(_, _, path)| path).collect()
 }
 
 pub fn refresh(data_dir: &Path, folder: &Path) -> String {
     let path = path_for(data_dir, folder);
-    let existing = std::fs::read_to_string(&path).ok();
+    let existing = read_regular(&path);
     let text = existing.clone().unwrap_or_else(|| initial(folder));
     let (base, learned) = split_learned(&text);
-    let fresh = newest_map(folder)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|t| split_learned(&t).1)
-        .unwrap_or_default();
-    let out = render(&base, &merge(learned, fresh));
+    let since = existing
+        .as_ref()
+        .and_then(|_| std::fs::symlink_metadata(&path).ok()?.modified().ok());
+    let mut merged = learned;
+    for map in learned_maps(folder, since) {
+        if let Some(text) = read_regular(&map) {
+            merged = merge(merged, split_learned(&text).1);
+        }
+    }
+    let out = render(&base, &merged);
     if existing.as_deref() != Some(out.as_str()) {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);

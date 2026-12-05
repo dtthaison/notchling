@@ -199,6 +199,117 @@ fn snippets_stop_at_the_budget() {
 }
 
 #[test]
+fn a_regular_file_is_read_whole() {
+    let root = scratch("hits-regular");
+    put(&root, "a.txt", "one\ntwo\n");
+    assert_eq!(
+        read_regular(&root.join("a.txt")).as_deref(),
+        Some("one\ntwo\n")
+    );
+    assert_eq!(read_regular(&root.join("missing.txt")), None);
+    assert_eq!(read_regular(&root), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_file_over_the_cap_or_with_a_nul_or_bad_utf8_is_not_read() {
+    let root = scratch("hits-unreadable");
+    put(&root, "big.txt", &"x".repeat(MAX_FILE_BYTES as usize + 1));
+    put(&root, "edge.txt", &"x".repeat(MAX_FILE_BYTES as usize));
+    std::fs::write(root.join("nul.txt"), b"a\0b").unwrap();
+    std::fs::write(root.join("bad.txt"), b"a\xff\xfeb").unwrap();
+    assert_eq!(read_regular(&root.join("big.txt")), None);
+    assert_eq!(
+        read_regular(&root.join("edge.txt")).map(|t| t.len() as u64),
+        Some(MAX_FILE_BYTES)
+    );
+    assert_eq!(read_regular(&root.join("nul.txt")), None);
+    assert_eq!(read_regular(&root.join("bad.txt")), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_is_not_read() {
+    let root = scratch("hits-symlink");
+    put(&root, "real.txt", "secret\n");
+    std::os::unix::fs::symlink(root.join("real.txt"), root.join("link.txt")).unwrap();
+    assert_eq!(read_regular(&root.join("link.txt")), None);
+    assert!(read_regular(&root.join("real.txt")).is_some());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_snippet_is_never_read_through_a_symlink() {
+    let root = scratch("hits-inline-symlink");
+    let outside = scratch("hits-outside");
+    twenty_lines(&outside);
+    std::os::unix::fs::symlink(outside.join("src/a.rs"), root.join("link.rs")).unwrap();
+    let hits = vec![Hit {
+        path: "link.rs".into(),
+        line: 10,
+        text: "line10".into(),
+    }];
+    assert_eq!(inline(&root, &hits, 4096), "");
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
+#[test]
+fn a_snippet_skips_a_file_that_is_too_big_or_binary() {
+    let root = scratch("hits-inline-skip");
+    put(
+        &root,
+        "big.rs",
+        &"line\n".repeat(MAX_FILE_BYTES as usize / 4),
+    );
+    std::fs::write(root.join("bin.rs"), b"line\0\nline\n").unwrap();
+    let hits: Vec<Hit> = ["big.rs", "bin.rs"]
+        .iter()
+        .map(|p| Hit {
+            path: (*p).into(),
+            line: 1,
+            text: "line".into(),
+        })
+        .collect();
+    assert_eq!(inline(&root, &hits, 4096), "");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_folder_is_not_walked() {
+    let root = scratch("hits-walk-symlink");
+    let outside = scratch("hits-walk-outside");
+    put(&outside, "x.rs", "retry_count\n");
+    put(&root, "src/a.rs", "retry_count\n");
+    std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
+    std::os::unix::fs::symlink(outside.join("x.rs"), root.join("src/link.rs")).unwrap();
+    let hits = search(&root, &words(&["retry_count"]));
+    assert_eq!(
+        hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
+        ["src/a.rs"]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&outside);
+}
+
+#[test]
+fn the_walk_stops_after_so_many_folders() {
+    let root = scratch("hits-dirs");
+    put(&root, "a0000/f.txt", "retry_count\n");
+    for n in 1..=MAX_DIRS + 50 {
+        std::fs::create_dir_all(root.join(format!("a{n:05}"))).unwrap();
+    }
+    put(&root, "zz/f.txt", "retry_count\n");
+    let hits = search(&root, &words(&["retry_count"]));
+    let paths: Vec<&str> = hits.iter().map(|h| h.path.as_str()).collect();
+    assert_eq!(paths, ["a0000/f.txt"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn hits_print_as_path_line_text() {
     let hits = vec![Hit {
         path: "src/a.rs".into(),

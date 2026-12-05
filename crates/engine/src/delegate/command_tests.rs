@@ -558,6 +558,28 @@ mod quota_gate {
     }
 
     #[test]
+    fn a_refused_job_with_map_saves_no_map() {
+        let rig = gated();
+        quota::save(&rig.root.join("quota"), "antigravity", &argon_full());
+        let ran = delegate(
+            &rig,
+            &[
+                "agy",
+                "--model",
+                "gemini-4-argon-high",
+                "--map",
+                "--",
+                "hello",
+            ],
+            None,
+        );
+        assert_eq!(ran.code, 1);
+        assert_eq!(ran.err, "");
+        assert!(!rig.folder.join("docs").exists());
+        assert!(!crate::delegate::map_project::path_for(&rig.root, &rig.folder).exists());
+    }
+
+    #[test]
     fn json_carries_the_same_error() {
         let rig = gated();
         quota::save(&rig.root.join("quota"), "antigravity", &argon_full());

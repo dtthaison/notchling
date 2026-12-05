@@ -1,5 +1,7 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
+pub const MAX_DIRS: usize = 5000;
 pub const MAX_IDENTS: usize = 12;
 pub const PER_IDENT: usize = 6;
 pub const MAX_HITS: usize = 40;
@@ -127,19 +129,41 @@ fn path_names(rel: &str, ident: &str) -> bool {
     rel == ident || rel.ends_with(&format!("/{ident}"))
 }
 
+pub fn read_regular(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    (!text.contains('\0')).then_some(text)
+}
+
 struct Walk<'a> {
     idents: &'a [String],
     counts: Vec<usize>,
     hits: Vec<Hit>,
     files: usize,
+    dirs: usize,
 }
 
 impl Walk<'_> {
     fn done(&self) -> bool {
-        self.files >= MAX_FILES || self.counts.iter().all(|c| *c >= PER_IDENT)
+        self.files >= MAX_FILES
+            || self.dirs >= MAX_DIRS
+            || self.counts.iter().all(|c| *c >= PER_IDENT)
     }
 
     fn dir(&mut self, path: &Path, rel: &str) {
+        self.dirs += 1;
         let Ok(read) = std::fs::read_dir(path) else {
             return;
         };
@@ -188,18 +212,9 @@ impl Walk<'_> {
                 });
             }
         }
-        if !std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_FILE_BYTES) {
-            return;
-        }
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(text) = read_regular(path) else {
             return;
         };
-        let Ok(text) = String::from_utf8(bytes) else {
-            return;
-        };
-        if text.contains('\0') {
-            return;
-        }
         for (n, line) in text.lines().enumerate() {
             let found = idents
                 .iter()
@@ -227,6 +242,7 @@ pub fn search(folder: &Path, idents: &[String]) -> Vec<Hit> {
         counts: vec![0; idents.len()],
         hits: Vec::new(),
         files: 0,
+        dirs: 0,
     };
     walk.dir(folder, "");
     let mut hits = walk.hits;
@@ -255,7 +271,7 @@ pub fn inline(folder: &Path, hits: &[Hit], budget: usize) -> String {
         {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(folder.join(&hit.path)) else {
+        let Some(text) = read_regular(&folder.join(&hit.path)) else {
             continue;
         };
         let lines: Vec<&str> = text.lines().collect();

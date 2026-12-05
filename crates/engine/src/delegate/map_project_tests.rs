@@ -127,40 +127,175 @@ fn the_map_is_built_once_and_reused() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+fn stamp(path: &Path, secs_from_now: i64) {
+    let now = SystemTime::now();
+    let at = if secs_from_now >= 0 {
+        now + std::time::Duration::from_secs(secs_from_now as u64)
+    } else {
+        now - std::time::Duration::from_secs(secs_from_now.unsigned_abs())
+    };
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
+}
+
+fn put_map(folder: &Path, name: &str, text: &str, secs_from_now: i64) -> PathBuf {
+    put(folder, &format!("docs/local/{name}"), text);
+    let path = folder.join("docs/local").join(name);
+    stamp(&path, secs_from_now);
+    path
+}
+
 #[test]
-fn what_the_newest_map_learned_reaches_the_project_map() {
+fn what_every_recent_map_learned_reaches_the_project_map() {
     let root = scratch("project-learned");
     let (data, folder) = (root.join("data"), root.join("work"));
     put(&folder, "README.md", "readme\n");
-    put(
+    put_map(
         &folder,
-        "docs/local/delegate-map-100.md",
+        "delegate-map-100-1.md",
         "map\n\n## Learned\n- old note\n",
+        -20,
     );
-    put(
+    put_map(
         &folder,
-        "docs/local/delegate-map-200.md",
+        "delegate-map-200-1.md",
         "map\nMap saved at x. Add what you learned under a `## Learned` heading.\n\n## Learned\n- first note\n- second note\n",
+        -10,
     );
     let text = refresh(&data, &folder);
     assert!(
-        text.ends_with("\n\n## Learned\n- first note\n- second note\n"),
+        text.ends_with("\n\n## Learned\n- old note\n- first note\n- second note\n"),
         "{text}"
     );
-    assert!(!text.contains("old note") && !text.contains("Map saved at"));
+    assert!(!text.contains("Map saved at"));
 
-    put(
+    put_map(
         &folder,
-        "docs/local/delegate-map-300.md",
+        "delegate-map-300-1.md",
         "map\n## Learned\n- second note\n- third note\n",
+        60,
     );
     let text = refresh(&data, &folder);
     assert!(
-        text.ends_with("\n\n## Learned\n- first note\n- second note\n- third note\n"),
+        text.ends_with("\n\n## Learned\n- old note\n- first note\n- second note\n- third note\n"),
         "{text}"
     );
     assert_eq!(refresh(&data, &folder), text);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_the_newest_eight_maps_are_read() {
+    let root = scratch("project-eight");
+    let (data, folder) = (root.join("data"), root.join("work"));
+    put(&folder, "README.md", "readme\n");
+    for n in 0..10i64 {
+        put_map(
+            &folder,
+            &format!("delegate-map-{n}-1.md"),
+            &format!("map\n## Learned\n- note {n}\n"),
+            n - 100,
+        );
+    }
+    let found = learned_maps(&folder, None);
+    assert_eq!(found.len(), MAX_LEARNED_MAPS);
+    assert!(found[0].ends_with("delegate-map-2-1.md"));
+    assert!(found[7].ends_with("delegate-map-9-1.md"));
+    let text = refresh(&data, &folder);
+    assert!(text.contains("- note 2\n") && text.contains("- note 9\n"));
+    assert!(!text.contains("- note 1\n") && !text.contains("- note 0\n"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_map_older_than_the_project_file_is_not_read_again() {
+    let root = scratch("project-since");
+    let (data, folder) = (root.join("data"), root.join("work"));
+    put(&folder, "README.md", "readme\n");
+    refresh(&data, &folder);
+    let project = path_for(&data, &folder);
+    stamp(&project, -50);
+    put_map(
+        &folder,
+        "delegate-map-1-1.md",
+        "map\n## Learned\n- stale note\n",
+        -500,
+    );
+    put_map(
+        &folder,
+        "delegate-map-2-1.md",
+        "map\n## Learned\n- fresh note\n",
+        100,
+    );
+    let text = refresh(&data, &folder);
+    assert!(text.contains("- fresh note\n"), "{text}");
+    assert!(!text.contains("stale note"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_regular_map_files_are_read() {
+    let root = scratch("project-regular");
+    let (data, folder) = (root.join("data"), root.join("work"));
+    put(&folder, "README.md", "readme\n");
+    put(
+        &folder,
+        "docs/local/delegate-map-7-1.md/inner.md",
+        "## Learned\n- from a folder\n",
+    );
+    put(&root, "outside.md", "map\n## Learned\n- from a link\n");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        root.join("outside.md"),
+        folder.join("docs/local/delegate-map-8-1.md"),
+    )
+    .unwrap();
+    put_map(
+        &folder,
+        "delegate-map-9-1.md",
+        "map\n## Learned\n- real note\n",
+        -5,
+    );
+    let found = learned_maps(&folder, None);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].ends_with("delegate-map-9-1.md"));
+    let text = refresh(&data, &folder);
+    assert!(text.contains("- real note\n"));
+    assert!(!text.contains("from a folder") && !text.contains("from a link"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn map_names_give_their_seconds() {
+    assert_eq!(map_secs("delegate-map-1234.md"), Some(1234));
+    assert_eq!(map_secs("delegate-map-1234-77.md"), Some(1234));
+    assert_eq!(map_secs("delegate-map-1234-77-2.md"), Some(1234));
+    assert_eq!(map_secs("delegate-map-bad.md"), None);
+    assert_eq!(map_secs("notes.md"), None);
+}
+
+#[test]
+fn a_learned_heading_inside_a_code_fence_is_not_the_section() {
+    let text = "base\n```\n## Learned\n- inside\n## Other\n```\nafter\n\n## Learned\n- real\n";
+    let (base, learned) = split_learned(text);
+    assert_eq!(
+        base,
+        "base\n```\n## Learned\n- inside\n## Other\n```\nafter\n"
+    );
+    assert_eq!(learned, lines(&["- real"]));
+}
+
+#[test]
+fn an_open_fence_in_the_base_is_closed_before_the_learned_section() {
+    let out = render("base\n```\ncode", &lines(&["- a"]));
+    assert_eq!(out, "base\n```\ncode\n```\n\n## Learned\n- a\n");
+    let (base, learned) = split_learned(&out);
+    assert_eq!(learned, lines(&["- a"]));
+    assert_eq!(base, "base\n```\ncode\n```\n");
 }
 
 #[test]

@@ -1,8 +1,12 @@
-use super::map_hits::{self, clip};
+use super::map_hits::{self, clip, read_regular};
 use super::map_project;
 use super::options::{Options, Tool};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
+pub const MAX_NAME_TRIES: usize = 5;
+pub const FENCE_ROOM: usize = 5;
+pub const SAVED_RESERVE: usize = 400;
 pub const MAX_TOTAL: usize = 40 * 1024;
 pub const MAX_PROJECT: usize = 6 * 1024;
 pub const INLINE_BUDGET: usize = 24 * 1024;
@@ -125,7 +129,7 @@ pub fn feature_rows(table: &str, prompt: &str, rel_folder: &str) -> Vec<String> 
 
 fn feature_map(folder: &Path) -> Option<(String, String)> {
     folder.ancestors().take(8).find_map(|dir| {
-        let text = std::fs::read_to_string(dir.join("docs").join("feature-map.md")).ok()?;
+        let text = read_regular(&dir.join("docs").join("feature-map.md"))?;
         let rel = folder
             .strip_prefix(dir)
             .ok()?
@@ -160,56 +164,102 @@ fn saved_line(path: &Path) -> String {
     )
 }
 
-fn write(path: &Path, text: &str) -> bool {
-    let Some(parent) = path.parent() else {
-        return false;
-    };
-    std::fs::create_dir_all(parent).is_ok() && std::fs::write(path, text).is_ok()
+fn fence_lines(text: &str) -> usize {
+    text.lines()
+        .filter(|l| l.trim_start().starts_with("```"))
+        .count()
+}
+
+pub fn closed(text: &str) -> String {
+    if fence_lines(text) % 2 == 1 {
+        format!("{}\n```", text.trim_end())
+    } else {
+        text.to_string()
+    }
+}
+
+fn create_unique(dir: &Path, now_secs: u64) -> Option<(PathBuf, std::fs::File)> {
+    std::fs::create_dir_all(dir).ok()?;
+    let pid = std::process::id();
+    for attempt in 1..=MAX_NAME_TRIES {
+        let name = if attempt == 1 {
+            format!("delegate-map-{now_secs}-{pid}.md")
+        } else {
+            format!("delegate-map-{now_secs}-{pid}-{attempt}.md")
+        };
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Some((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn clipped(body: &str, room: usize) -> String {
+    closed(clip_head(body, room.saturating_sub(FENCE_ROOM)).trim_end())
 }
 
 pub fn finish(body: &str, folder: &Path, now_secs: u64) -> Built {
-    let path = folder
-        .join("docs")
-        .join("local")
-        .join(format!("delegate-map-{now_secs}.md"));
+    let created = create_unique(&folder.join("docs").join("local"), now_secs);
+    let Some((path, mut file)) = created else {
+        return Built {
+            text: clipped(body, MAX_TOTAL),
+            saved: None,
+        };
+    };
     let line = saved_line(&path);
-    let room = MAX_TOTAL.saturating_sub(line.len() + 2);
-    let body = clip_head(body, room).trim_end();
+    let body = clipped(body, MAX_TOTAL.saturating_sub(line.len() + 2));
     let text = format!("{body}\n\n{line}");
-    if write(&path, text.trim_start()) {
+    if file.write_all(text.trim_start().as_bytes()).is_ok() {
         Built {
             text,
             saved: Some(path),
         }
     } else {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
         Built {
-            text: body.to_string(),
+            text: body,
             saved: None,
         }
     }
+}
+
+pub fn inline_room(used: usize, folder_len: usize) -> usize {
+    MAX_TOTAL
+        .saturating_sub(used + folder_len + SAVED_RESERVE)
+        .min(INLINE_BUDGET)
 }
 
 pub fn build(options: &Options, data_dir: Option<&Path>, now_secs: u64) -> Built {
     let folder = Path::new(&options.folder);
     let project = data_dir
         .map(|dir| {
-            map_project::demote(&map_project::fit(
+            closed(&map_project::demote(&map_project::fit(
                 &map_project::refresh(dir, folder),
                 MAX_PROJECT,
-            ))
+            )))
         })
         .unwrap_or_default();
     let rows = feature_map(folder)
         .map(|(table, rel)| feature_rows(&table, &options.prompt, &rel))
         .unwrap_or_default();
     let hits = map_hits::search(folder, &map_hits::identifiers(&options.prompt));
+    let hits_text = map_hits::render(&hits);
     let inline = if options.tool == Tool::Agy {
-        map_hits::inline(folder, &hits, INLINE_BUDGET)
+        let used = compose(&project, &rows, &hits_text, "").len();
+        map_hits::inline(folder, &hits, inline_room(used, options.folder.len()))
     } else {
         String::new()
     };
     finish(
-        &compose(&project, &rows, &map_hits::render(&hits), &inline),
+        &compose(&project, &rows, &hits_text, &inline),
         folder,
         now_secs,
     )
