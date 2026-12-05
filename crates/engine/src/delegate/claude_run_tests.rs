@@ -74,6 +74,21 @@ fn a_read_only_job_runs_in_plan_mode_with_the_accounts_config_folder() {
 }
 
 #[test]
+fn a_long_job_is_told_its_deadline_before_the_footer() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(None));
+    rig.claude.push(FakeRun::ok(&[INIT, RESULT]));
+    let mut options = rig.options(Tool::Claude, "review this");
+    options.timeout = Duration::from_secs(1800);
+    run(&options, &rig.deps);
+    let spec = rig.claude.specs().remove(0);
+    let prompt = spec.args.last().unwrap();
+    assert!(prompt.starts_with("review this\n\nNotchling deadline:"));
+    assert!(prompt.ends_with(NOTE_READ_ONLY));
+    assert!(prompt.contains("write a handoff as your final reply"));
+}
+
+#[test]
 fn write_accepts_edits_and_the_main_account_uses_no_config_folder() {
     let mut rig = rig(AcpFake::new());
     rig.deps.claude_target = Some(target(None));

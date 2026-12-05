@@ -68,7 +68,10 @@ fn a_codex_job_prints_the_header_the_session_and_the_reply() {
     assert!(spec
         .args
         .contains(&"sandbox_mode=\"read-only\"".to_string()));
-    assert_eq!(spec.args.last().map(String::as_str), Some("review it"));
+    assert!(spec
+        .args
+        .last()
+        .is_some_and(|p| p.starts_with("review it\n\nNotchling deadline:")));
 }
 
 #[test]
@@ -242,7 +245,19 @@ fn an_agy_job_waits_for_the_turn_and_prints_what_it_declined() {
     );
     assert!(ran.out.contains(", 99 tokens\nSession: s9\nDeclined (not allowed in a delegated run):\n  Run make\n\nReviewed."));
     let prompt = &rig.agy.spawned()[0].requests("session/prompt")[0];
-    assert_eq!(prompt["params"]["prompt"][0]["text"], "review the diff");
+    assert!(prompt["params"]["prompt"][0]["text"]
+        .as_str()
+        .is_some_and(|t| t.starts_with("review the diff\n\nNotchling deadline:")));
+}
+
+#[test]
+fn a_job_that_finishes_at_once_did_not_wrap_up() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let ran = delegate(&rig, &["codex", "--json", "x"], None);
+    let v: Value = serde_json::from_str(&ran.out).unwrap();
+    assert!(v.get("wrappedUp").is_none());
+    assert!(!ran.out.contains("deadline"));
 }
 
 const CACHE: &str = r#"{"models":[

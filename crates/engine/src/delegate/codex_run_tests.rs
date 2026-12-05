@@ -58,6 +58,19 @@ fn a_read_only_turn_runs_codex_in_its_read_only_sandbox_with_no_network() {
 }
 
 #[test]
+fn a_long_job_is_told_its_deadline_after_its_prompt() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE]));
+    let mut options = rig.options(Tool::Codex, "review this");
+    options.timeout = Duration::from_secs(1800);
+    run(&options, &rig.deps);
+    let spec = rig.codex.specs().remove(0);
+    let prompt = spec.args.last().unwrap();
+    assert!(prompt.starts_with("review this\n\nNotchling deadline:"));
+    assert!(prompt.contains("write a handoff as your final reply"));
+}
+
+#[test]
 fn write_uses_the_workspace_sandbox_and_the_network_only_when_allowed() {
     let mut rig = rig(AcpFake::new());
     rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE]));

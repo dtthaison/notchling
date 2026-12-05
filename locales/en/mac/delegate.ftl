@@ -7,6 +7,9 @@ delegate-quota-tried = Tried accounts { $accounts }.
 # Returned to a local API client when its quota report has invalid fields.
 delegate-quota-invalid = The delegate quota report is invalid.
 
+# Printed in the result of a delegated job that ended on its own after Notchling asked it to wrap up before its time limit. The reply that follows it is the job's handoff.
+delegate-wrapped-up = It ended near its deadline; the reply below is its handoff.
+
 # Name of Codex in the delegation messages.
 delegate-tool-codex = { -brand-codex }
 

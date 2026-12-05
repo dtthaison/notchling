@@ -1,4 +1,5 @@
 use super::deps::Deps;
+use super::handoff;
 use super::media;
 use super::options::{deadline_ms, Options, Tool, DEPTH_VARIABLE};
 use super::outcome::Outcome;
@@ -146,6 +147,9 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         o.error = Some(format!("{session} isn't a Codex session id."));
         return o;
     }
+    let mut options = options.clone();
+    options.prompt = handoff::brief(&options.prompt, options.timeout, SystemTime::now());
+    let options = &options;
     if !cfg!(target_os = "macos") && options.prompt.len() > MAX_PROMPT_BYTES {
         o.error = Some(format!(
             "The prompt is over {} KB; put the long part in a file and tell Codex to read it.",
