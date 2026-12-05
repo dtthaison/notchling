@@ -251,6 +251,7 @@ impl ChatView {
 
     pub fn show_machines(&mut self, cx: &mut Context<Self>) {
         self.inbox_panel = None;
+        self.phone = None;
         if self.open_subagent.is_some() {
             self.close_subagent(cx);
         }
