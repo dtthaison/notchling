@@ -249,6 +249,14 @@ impl ChatView {
         }
     }
 
+    pub fn show_machines(&mut self, cx: &mut Context<Self>) {
+        self.inbox_panel = None;
+        if self.open_subagent.is_some() {
+            self.close_subagent(cx);
+        }
+        self.open_cluster_sheet(cx);
+    }
+
     pub fn applied_setting(&mut self, key: &str, value: &Value, cx: &mut Context<Self>) {
         crate::mac::settings_live::app_wide(key, value, cx);
         if self.tools.take_channel(key, value) {
