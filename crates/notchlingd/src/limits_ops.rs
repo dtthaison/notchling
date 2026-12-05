@@ -1,5 +1,6 @@
 use crate::acting_ops::Room;
 use crate::cost_ops;
+use crate::delegate_claude_ops::ClaudeDelegate;
 use crate::delegate_quota_ops::QuotaOps;
 use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
@@ -15,7 +16,10 @@ use notchling_engine::limits::mode::{LimitConfig, LimitMode, CLAUDE, PROVIDERS};
 use notchling_engine::limits::provider::Setup;
 use notchling_engine::limits::sources::{ClaudeSource, ProviderSource, StoppedJobs};
 use notchling_engine::limits::{ClaudeWatcher, Observed, ProviderLimitWatcher};
-use notchling_local_api::wire::ops::{DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS};
+use notchling_local_api::wire::ops::{
+    DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED, DELEGATE_QUOTA,
+    DELEGATE_QUOTA_STATUS,
+};
 use notchling_local_api::{ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -104,6 +108,7 @@ pub struct LimitsOps {
     unpriced: cost_ops::UnpricedLog,
     claude_usage: ClaudeUsage,
     delegate_quota: QuotaOps,
+    delegate_claude: ClaudeDelegate,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
     inbox: Option<Arc<InboxOps>>,
     raised: Arc<AtomicU64>,
@@ -175,6 +180,7 @@ impl LimitsOps {
             unpriced: cost_ops::UnpricedLog::new(),
             claude_usage: ClaudeUsage::default(),
             delegate_quota: QuotaOps::default(),
+            delegate_claude: ClaudeDelegate::default(),
             now: Arc::new(system_now),
             inbox: None,
             raised: Arc::new(AtomicU64::new(0)),
@@ -206,6 +212,7 @@ impl LimitsOps {
         .with_inbox(inbox);
         if !layout.socket_given {
             ops.delegate_quota = QuotaOps::open(layout.data_dir.clone(), &layout.codex_dir());
+            ops.delegate_claude = ClaudeDelegate::open(layout.data_dir.clone());
         }
         ops
     }
@@ -266,6 +273,7 @@ impl LimitsOps {
 
     pub fn set_claude(&self, source: Arc<dyn ClaudeSource>, jobs: Arc<dyn StoppedJobs>) {
         self.claude_usage.set_source(source.clone());
+        self.delegate_claude.set_source(source.clone());
         let watcher =
             ClaudeWatcher::new(source.clone(), jobs, self.config.clone(), self.announcer());
         self.put(Slot::Claude {
@@ -336,6 +344,7 @@ impl LimitsOps {
         if !self.accounts.is_on() {
             return false;
         }
+        self.delegate_claude.sweep(now);
         let mut w = lock(&self.watchers);
         if self.resync.swap(false, Ordering::SeqCst) {
             w.last_sync = None;
@@ -394,6 +403,9 @@ impl LimitsOps {
             COST_SUMMARY => Some(OpSpec::AGENT_READ),
             DELEGATE_QUOTA => Some(OpSpec::AGENT_ACTS),
             DELEGATE_QUOTA_STATUS => Some(OpSpec::AGENT_READ),
+            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
+                Some(OpSpec::AGENT_ACTS)
+            }
             _ => None,
         }
     }
@@ -404,6 +416,9 @@ impl LimitsOps {
             LIMITS_SET_MODE => self.set_mode(args),
             LIMITS_USAGE => self.claude_usage.call(self.accounts.is_on(), args),
             COST_SUMMARY => cost_ops::call(&self.cost, &self.unpriced, args, (self.now)()),
+            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
+                self.claude_call(None, op, args)
+            }
             DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
                 self.delegate_quota
                     .call(op, args, &self.accounts, &self.config, (self.now)())
@@ -414,6 +429,38 @@ impl LimitsOps {
 
     pub fn claude_observed(&self) -> Option<notchling_engine::limits::claude::Observed> {
         lock(&self.board).seen.get(CLAUDE.id).cloned()
+    }
+
+    pub fn claude_call(
+        &self,
+        caller: Option<u32>,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
+        match op {
+            DELEGATE_CLAUDE_ACCOUNT => self.delegate_claude.account(args, caller, (self.now)()),
+            DELEGATE_CLAUDE_STARTED => self.delegate_claude.started(args, caller),
+            _ => self.claude_done(caller, args),
+        }
+    }
+
+    fn claude_done(&self, caller: Option<u32>, args: &Value) -> Result<Value, ApiError> {
+        let now = (self.now)();
+        let done = self.delegate_claude.done(args, caller, now)?;
+        let account = done.account.as_str();
+        let raised = match (&done.notice, &self.inbox) {
+            (Some(text), Some(inbox)) => {
+                let created_ms = (now * 1000.0) as i64;
+                let day = notchling_engine::delegate::claude_log::day_of(now);
+                let mut item =
+                    limit_item(format!("delegate-claude:{account}:{day}"), text, created_ms);
+                item.kind = Kind::Notice;
+                inbox.raise(item, None);
+                true
+            }
+            _ => false,
+        };
+        Ok(json!({"notice": raised}))
     }
 
     fn status(&self) -> Value {
@@ -517,8 +564,13 @@ impl OpGroup for LimitsOps {
         LimitsOps::spec(self, op)
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        LimitsOps::call(self, op, args)
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
+                self.claude_call(caller.pid, op, args)
+            }
+            _ => LimitsOps::call(self, op, args),
+        }
     }
 
     fn topics(&self) -> &[&'static str] {

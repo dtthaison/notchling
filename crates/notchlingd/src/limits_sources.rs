@@ -19,6 +19,7 @@ use notchling_engine::reply::plan as reply_plan;
 use notchling_engine::sessions::AgentTarget;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
@@ -38,6 +39,10 @@ pub struct ClaudeLimits {
     expired: Mutex<BTreeSet<String>>,
     renewal: Mutex<HashMap<String, RenewState>>,
     renewer: Option<Arc<dyn LoginRenewer>>,
+    jobs: Option<(
+        PathBuf,
+        Arc<dyn notchling_engine::delegate::claude_jobs::Pids>,
+    )>,
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
 
@@ -65,6 +70,7 @@ impl ClaudeLimits {
             expired: Mutex::new(BTreeSet::new()),
             renewal: Mutex::new(HashMap::new()),
             renewer: None,
+            jobs: None,
             now: Arc::new(now_secs),
         }
     }
@@ -76,6 +82,15 @@ impl ClaudeLimits {
 
     pub fn with_clock(mut self, now: Arc<dyn Fn() -> f64 + Send + Sync>) -> ClaudeLimits {
         self.now = now;
+        self
+    }
+
+    pub fn with_jobs(
+        mut self,
+        file: PathBuf,
+        pids: Arc<dyn notchling_engine::delegate::claude_jobs::Pids>,
+    ) -> ClaudeLimits {
+        self.jobs = Some((file, pids));
         self
     }
 
@@ -270,6 +285,7 @@ impl ClaudeSource for ClaudeLimits {
                 path: l.path,
                 account_id: l.account_id,
                 email: l.email,
+                temporary: l.temporary,
             })
             .collect()
     }
@@ -290,9 +306,54 @@ impl ClaudeSource for ClaudeLimits {
     fn switch_lane(&self, lane: &str, to: &str) -> Result<(), String> {
         self.accounts.check().map_err(|e| e.message)?;
         self.store
-            .switch_lane(lane, to)
+            .switch_lane_for_limit(lane, to)
             .map(|_| ())
             .map_err(|e| e.0)
+    }
+
+    fn sync_lane_login(&self, id: &str) -> Result<bool, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store.sync_lane_login(id).map_err(|e| e.0)
+    }
+
+    fn acting(&self) -> bool {
+        self.accounts.check().is_ok()
+    }
+
+    fn open_temporary_lane(&self, id: &str) -> Result<LaneInfo, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store
+            .open_temporary_lane(id)
+            .map(|l| LaneInfo {
+                name: l.name,
+                path: l.path,
+                account_id: l.account_id,
+                email: l.email,
+                temporary: l.temporary,
+            })
+            .map_err(|e| e.0)
+    }
+
+    fn close_temporary_lane(&self, name: &str) -> Result<bool, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store.close_temporary_lane(name).map_err(|e| e.0)
+    }
+
+    fn mark_temporary_lane(&self, name: &str, account: &str) -> Result<bool, String> {
+        self.accounts.check().map_err(|e| e.message)?;
+        self.store
+            .mark_lane_temporary(name, account)
+            .map_err(|e| e.0)
+    }
+
+    fn main_login_busy(&self) -> bool {
+        self.jobs.as_ref().is_some_and(|(file, pids)| {
+            notchling_engine::delegate::claude_jobs::main_login_busy(
+                file,
+                (self.now)(),
+                pids.as_ref(),
+            )
+        })
     }
 }
 

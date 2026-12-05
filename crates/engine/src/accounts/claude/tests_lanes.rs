@@ -145,8 +145,9 @@ fn closing_a_lane_returns_its_login_and_removes_its_item_and_folder() {
     w.chain.put(
         &service,
         "me",
-        &json!({"claudeAiOauth": oauth(2, 3, NOW - 1)}).to_string(),
+        &json!({"claudeAiOauth": oauth(2, 3, LATER)}).to_string(),
     );
+    w.answers_profile(2);
     assert!(w.store.close_lane(&lane.name).unwrap());
     assert_eq!(
         w.saved_item(2)["claudeAiOauth"]["refreshToken"],
@@ -205,4 +206,106 @@ fn move_all_pushes_a_move_all_switch() {
     let last = switched(&w.sink).pop().unwrap();
     assert_eq!(text(&last, "cause").as_deref(), Some("move_all"));
     assert_eq!(text(&last, "to"), Some(id(2)));
+}
+
+#[test]
+fn an_expired_lane_login_that_is_newer_than_the_saved_one_still_goes_back() {
+    let w = world("lane-return-expired-newer");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(2, 3, LATER + 1000)}).to_string(),
+    );
+    w.clock
+        .store(LATER + 2000, std::sync::atomic::Ordering::SeqCst);
+    assert!(w.store.close_lane(&lane.name).unwrap());
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-3"
+    );
+}
+
+#[test]
+fn an_expired_lane_login_that_is_not_newer_never_overwrites_the_saved_one_and_the_lane_still_closes(
+) {
+    let w = world("lane-return-expired");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    let service = service_for(&lane.path).unwrap();
+    w.chain.put(
+        &service,
+        "me",
+        &json!({"claudeAiOauth": oauth(2, 2, NOW - 1)}).to_string(),
+    );
+    assert!(!w.store.sync_lane_login(&id(2)).unwrap());
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-1"
+    );
+    assert!(w.store.close_lane(&lane.name).unwrap());
+    assert_eq!(
+        w.saved_item(2)["claudeAiOauth"]["refreshToken"],
+        "test-refresh-2-1"
+    );
+    assert!(w.store.lanes().is_empty());
+}
+
+#[test]
+fn a_temporary_lane_is_marked_in_the_lanes_file_and_only_it_closes_that_way() {
+    let w = world("temporary");
+    let mine = w.store.open_lane(&id(2)).unwrap();
+    assert!(!mine.temporary);
+    assert_eq!(w.store.open_temporary_lane(&id(2)).unwrap(), mine);
+    assert!(!w.store.close_temporary_lane(&mine.name).unwrap());
+    assert!(w.store.lanes().iter().any(|l| l.name == mine.name));
+    let temp = w.store.open_temporary_lane(&id(3)).unwrap();
+    assert!(temp.temporary);
+    let saved = w.store.lanes();
+    assert!(saved.iter().any(|l| l.name == temp.name && l.temporary));
+    assert!(w.store.close_temporary_lane(&temp.name).unwrap());
+    assert!(!w.store.lanes().iter().any(|l| l.name == temp.name));
+}
+
+#[test]
+fn switching_a_temporary_lane_makes_it_an_ordinary_lane() {
+    let w = world("temporary-switch");
+    let temp = w.store.open_temporary_lane(&id(2)).unwrap();
+    let switched = w.store.switch_lane(&temp.name, &id(3)).unwrap();
+    assert!(!switched.temporary);
+    assert!(!w.store.close_temporary_lane(&temp.name).unwrap());
+}
+
+#[test]
+fn a_limit_switch_keeps_a_temporary_lane_temporary() {
+    let w = world("temporary-limit-switch");
+    let temp = w.store.open_temporary_lane(&id(2)).unwrap();
+    let switched = w.store.switch_lane_for_limit(&temp.name, &id(3)).unwrap();
+    assert!(switched.temporary);
+    assert_eq!(switched.account_id, id(3));
+    assert!(w
+        .store
+        .lanes()
+        .iter()
+        .any(|l| l.name == temp.name && l.temporary));
+    assert!(w.store.close_temporary_lane(&temp.name).unwrap());
+    let other = world("ordinary-limit-switch");
+    let mine = other.store.open_lane(&id(2)).unwrap();
+    let switched = other
+        .store
+        .switch_lane_for_limit(&mine.name, &id(3))
+        .unwrap();
+    assert!(!switched.temporary);
+}
+
+#[test]
+fn an_old_jobs_lane_is_marked_temporary_only_while_its_account_holds_it() {
+    let w = world("temporary-mark");
+    let lane = w.store.open_lane(&id(2)).unwrap();
+    assert!(!w.store.mark_lane_temporary(&lane.name, &id(3)).unwrap());
+    assert!(!w.store.mark_lane_temporary("no-such-lane", &id(2)).unwrap());
+    assert!(!w.store.lanes()[0].temporary);
+    assert!(w.store.mark_lane_temporary(&lane.name, &id(2)).unwrap());
+    assert!(w.store.lanes()[0].temporary);
+    assert!(!w.store.mark_lane_temporary(&lane.name, &id(2)).unwrap());
 }

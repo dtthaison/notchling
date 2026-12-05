@@ -5,48 +5,84 @@ pub mod words {
     pub mod delegate {
         use crate::{Arg, Text};
 
-        pub const QUOTA_INVALID: Text = Text(60543, 0);
+        pub fn claude_account_ask(account: &str) -> String {
+            crate::format(Text(60543, 0), &[Arg::Str(account)])
+        }
+
+        pub fn claude_account_off(account: &str) -> String {
+            crate::format(Text(60543, 1), &[Arg::Str(account)])
+        }
+
+        pub fn claude_account_signed_out(account: &str) -> String {
+            crate::format(Text(60543, 2), &[Arg::Str(account)])
+        }
+
+        pub fn claude_account_signed_out_ask(account: &str) -> String {
+            crate::format(Text(60543, 3), &[Arg::Str(account)])
+        }
+
+        pub fn claude_account_unknown(account: &str) -> String {
+            crate::format(Text(60543, 4), &[Arg::Str(account)])
+        }
+
+        pub const CLAUDE_NONE_ON: Text = Text(60543, 5);
+
+        pub fn claude_none_on() -> &'static str {
+            CLAUDE_NONE_ON.get()
+        }
+
+        pub const CLAUDE_NONE_ON_ASK: Text = Text(60543, 6);
+
+        pub fn claude_none_on_ask() -> &'static str {
+            CLAUDE_NONE_ON_ASK.get()
+        }
+
+        pub fn claude_notice(account: &str) -> String {
+            crate::format(Text(60543, 7), &[Arg::Str(account)])
+        }
+
+        pub const QUOTA_INVALID: Text = Text(60543, 8);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 1), &[Arg::Str(account)])
+            crate::format(Text(60543, 9), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 2), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 10), &[Arg::Str(accounts)])
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 3);
+        pub const TOOL_AGY: Text = Text(60543, 11);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 4);
+        pub const TOOL_CLAUDE: Text = Text(60543, 12);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 5);
+        pub const TOOL_CODEX: Text = Text(60543, 13);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 6), &[Arg::Str(tool)])
+            crate::format(Text(60543, 14), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 7), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 15), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 8), &[Arg::Str(tool)])
+            crate::format(Text(60543, 16), &[Arg::Str(tool)])
         }
     }
 }
@@ -54,6 +90,14 @@ pub mod words {
 pub(super) const MODULE: Module = Module {
     id: 60543,
     keys: &[
+        "delegate-claude-account-ask",
+        "delegate-claude-account-off",
+        "delegate-claude-account-signed-out",
+        "delegate-claude-account-signed-out-ask",
+        "delegate-claude-account-unknown",
+        "delegate-claude-none-on",
+        "delegate-claude-none-on-ask",
+        "delegate-claude-notice",
         "delegate-quota-invalid",
         "delegate-quota-retried",
         "delegate-quota-tried",
@@ -66,6 +110,14 @@ pub(super) const MODULE: Module = Module {
     ],
     tables: &[
         Table::Full(&[
+            Body::Parts(&[Part::Lit("To use "), Part::Str(0), Part::Lit(" for delegated work, ask the user to turn on Use for delegated work for it in Settings → Delegation; only the user can.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is not on for delegated work in Settings → Delegation.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" is signed out. Sign in to it again in Notchling.")]),
+            Body::Parts(&[Part::Lit("Ask the user to sign in to "), Part::Str(0), Part::Lit(" again in Notchling; only the user can.")]),
+            Body::Parts(&[Part::Lit("No saved Claude account matches "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("No Claude account is on for delegated work in Settings → Delegation."),
+            Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can."),
+            Body::Parts(&[Part::Lit("Agents are handing jobs to "), Part::Str(0), Part::Lit(" today. It is on for delegated work in Settings → Delegation.")]),
             Body::Plain("The delegate quota report is invalid."),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),

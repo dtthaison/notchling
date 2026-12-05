@@ -18,6 +18,7 @@ pub fn catalog_name(tool: Tool) -> &'static str {
     match tool {
         Tool::Codex => "codex",
         Tool::Agy => "antigravity",
+        Tool::Claude => "claude",
     }
 }
 
@@ -91,6 +92,7 @@ pub fn efforts_json(roles: &ToolRoles) -> Value {
         .collect()
 }
 
+#[derive(Default)]
 pub struct Live {
     pub models: Vec<String>,
     pub hints: Vec<(String, String)>,
@@ -166,6 +168,7 @@ fn live_of(tool: Tool, deps: &Deps) -> Live {
                 efforts: listed,
             }
         }
+        Tool::Claude => Live::default(),
     }
 }
 
@@ -225,6 +228,7 @@ pub fn resolve(
 
 pub struct Found {
     pub picks: Vec<(String, String, String)>,
+    pub account: Option<String>,
     pub notes: Vec<String>,
     pub error: Option<String>,
 }
@@ -247,6 +251,7 @@ fn family_of(model: &str) -> &str {
 struct Lives {
     codex: Option<Live>,
     agy: Option<Live>,
+    claude: Option<Live>,
     quotas: Vec<(Tool, Option<AccountQuota>)>,
     off: Vec<Tool>,
 }
@@ -256,6 +261,7 @@ impl Lives {
         let slot = match tool {
             Tool::Codex => &mut self.codex,
             Tool::Agy => &mut self.agy,
+            Tool::Claude => &mut self.claude,
         };
         slot.get_or_insert_with(|| live_of(tool, deps))
     }
@@ -355,8 +361,17 @@ fn choose(
         if lives.off.contains(&tool) {
             continue;
         }
-        let live = lives.of(tool, deps);
         let tool_roles = roles.tool(catalog_name(tool));
+        let named;
+        let live = if tool == Tool::Claude {
+            named = Live {
+                models: vec![marked.clone()],
+                ..Live::default()
+            };
+            &named
+        } else {
+            lives.of(tool, deps)
+        };
         let (model, note) = resolve(&marked, &effort, role, tool_roles, live);
         let Some(model) = model else {
             continue;
@@ -443,6 +458,10 @@ fn finish(before: Vec<Cand>, chosen: Cand, now: f64) -> (Cand, Vec<String>) {
     (chosen, notes)
 }
 
+fn enabled_claude(deps: &Deps) -> Vec<String> {
+    super::claude_account::enabled(deps.settings_file().as_deref())
+}
+
 fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
     let Some(picked @ (ProfileRole::Code | ProfileRole::Fix)) = ProfileRole::parse(role) else {
         return Vec::new();
@@ -467,6 +486,16 @@ fn profile_steps(role: &str, deps: &Deps) -> Vec<(Tool, String, String)> {
         };
         steps.push((run_tool, model.clone(), cell.effort.clone()));
     }
+    if enabled_claude(deps).is_empty() || !profile.is_on(CatalogTool::Claude) {
+        return steps;
+    }
+    if let Some(model) = profile
+        .picks
+        .get(&(picked, CatalogTool::Claude))
+        .and_then(|cell| cell.model.as_ref().map(|m| (m, &cell.effort)))
+    {
+        steps.push((Tool::Claude, model.0.clone(), model.1.clone()));
+    }
     steps
 }
 
@@ -474,6 +503,7 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
     let role = role.to_lowercase();
     let mut found = Found {
         picks: Vec::new(),
+        account: None,
         notes: Vec::new(),
         error: None,
     };
@@ -490,6 +520,9 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
         marked = true;
         seats = 1;
         if let Ok((cand, notes)) = choose(&role, custom, roles, deps, &mut lives, &taken) {
+            if cand.tool == Tool::Claude {
+                found.account = enabled_claude(deps).into_iter().next();
+            }
             found
                 .picks
                 .push((cand.tool.raw().to_string(), cand.model, cand.effort));
@@ -546,12 +579,15 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
     found
 }
 
-fn pick_line(tool: &str, model: &str, effort: &str) -> String {
-    if effort.is_empty() {
-        format!("{tool} --model {model}")
-    } else {
-        format!("{tool} --model {model} --effort {effort}")
+fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> String {
+    let mut line = format!("{tool} --model {model}");
+    if !effort.is_empty() {
+        line.push_str(&format!(" --effort {effort}"));
     }
+    if let (true, Some(account)) = (tool == Tool::Claude.raw(), account) {
+        line.push_str(&format!(" --account {account}"));
+    }
+    line
 }
 
 pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut dyn Write) -> i32 {
@@ -564,6 +600,9 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
                 let mut one = json!({"tool": tool, "model": model});
                 if !effort.is_empty() {
                     one["effort"] = effort.clone().into();
+                }
+                if let (true, Some(account)) = (tool == Tool::Claude.raw(), &found.account) {
+                    one["account"] = account.clone().into();
                 }
                 one
             }).collect::<Vec<_>>(),
@@ -588,7 +627,7 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
     let mut lines: Vec<String> = found
         .picks
         .iter()
-        .map(|(tool, model, effort)| pick_line(tool, model, effort))
+        .map(|(tool, model, effort)| pick_line(tool, model, effort, found.account.as_deref()))
         .collect();
     lines.extend(found.notes.iter().map(|n| format!("note: {n}")));
     let _ = writeln!(out, "{}", lines.join("\n"));

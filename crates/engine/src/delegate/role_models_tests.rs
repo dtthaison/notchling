@@ -528,3 +528,34 @@ fn cost_profile_picks_route_code_and_fix_to_agy_or_codex() {
     store.set("costAgy", json!(false)).unwrap();
     assert_eq!(pick(&rig2, "fix").0, 1);
 }
+
+#[test]
+fn a_claude_pick_is_named_with_an_account_only_when_one_is_on_for_delegated_work() {
+    let rig = with(Some(CODEX), Some(AGY));
+    set_picks(&rig, "code.claude=opus high; fix.claude=opus xhigh");
+    assert_eq!(pick(&rig, "code").0, 1);
+    let file = rig.deps.settings_file().unwrap();
+    let mut store = crate::settings::Settings::open(&file).unwrap();
+    store
+        .set("delegateClaudeAccounts", json!(["acc-1", "acc-2"]))
+        .unwrap();
+    assert_eq!(
+        pick(&rig, "code"),
+        (
+            0,
+            "claude --model opus --effort high --account acc-1\n".into()
+        )
+    );
+    let mut out = Vec::new();
+    assert_eq!(
+        models_listing_json(&words(&["--for", "fix"]), &rig.deps, &mut out),
+        0
+    );
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(
+        v["picks"],
+        json!([{"tool": "claude", "model": "opus", "effort": "xhigh", "account": "acc-1"}])
+    );
+    store.set("delegateClaudeAccounts", json!([])).unwrap();
+    assert_eq!(pick(&rig, "code").0, 1);
+}

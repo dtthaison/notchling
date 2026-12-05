@@ -73,6 +73,7 @@ impl QuotaOps {
                 match tool {
                     Tool::Codex => CODEX.id,
                     Tool::Agy => ANTIGRAVITY.id,
+                    Tool::Claude => return None,
                 },
                 account,
             ),
@@ -112,6 +113,7 @@ impl QuotaOps {
         let mode = config.mode(&match tool {
             Tool::Codex => CODEX,
             Tool::Agy => ANTIGRAVITY,
+            Tool::Claude => return Err(bad_report()),
         });
         let scope_matches = tool != Tool::Codex
             || self.codex_scope.as_ref().is_none_or(|scope| {

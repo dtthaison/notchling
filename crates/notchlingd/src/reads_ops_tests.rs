@@ -839,6 +839,7 @@ fn plant_claude(rig: &Rig) -> Vec<String> {
         account_id: "a2a2:0202".into(),
         email: "bob@work-corp.com".into(),
         folder: None,
+        temporary: false,
     };
     LaneStore::new(&rig.home, &rig.data).save(&[lane]).unwrap();
     set_live_claude(rig, "a1a1", "0101", "ann@work-corp.com");

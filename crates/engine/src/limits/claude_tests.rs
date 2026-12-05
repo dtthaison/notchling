@@ -37,6 +37,7 @@ struct Store {
     lane_switched: Mutex<Vec<(String, String)>>,
     whys: Mutex<Vec<LimitWhy>>,
     fail: Mutex<bool>,
+    main_busy: Mutex<bool>,
     events: MemorySink,
 }
 
@@ -91,6 +92,9 @@ impl ClaudeSource for Store {
     fn switch_for_limit(&self, id: &str, why: &LimitWhy) -> Result<(), String> {
         self.whys.lock().unwrap().push(*why);
         self.switch_to(id)
+    }
+    fn main_login_busy(&self) -> bool {
+        *self.main_busy.lock().unwrap()
     }
     fn switch_lane(&self, lane: &str, to: &str) -> Result<(), String> {
         self.lane_switched
@@ -231,6 +235,17 @@ fn notify_and_switch_moves_to_the_account_with_room_and_says_so_once() {
 }
 
 #[test]
+fn the_automatic_switch_waits_while_a_delegated_job_runs_on_the_main_login() {
+    let mut r = rig(two_accounts(96.0), LimitMode::NotifyAndSwitch);
+    *r.store.main_busy.lock().unwrap() = true;
+    r.watcher.check(NOW);
+    assert!(r.store.switched.lock().unwrap().is_empty());
+    *r.store.main_busy.lock().unwrap() = false;
+    r.watcher.check(NOW + 60.0);
+    assert_eq!(*r.store.switched.lock().unwrap(), ["other"]);
+}
+
+#[test]
 fn the_switch_says_which_window_crossed_and_how_far() {
     let mut r = rig(two_accounts(96.0), LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);
@@ -322,6 +337,7 @@ fn signed_out_stale_and_in_lane_accounts_are_not_targets() {
         path: "/l/work".into(),
         account_id: "lane".into(),
         email: "lane@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);
@@ -403,6 +419,7 @@ fn a_lane_prefers_the_earlier_weekly_reset() {
         path: "/l/work".into(),
         account_id: "laned".into(),
         email: "laned@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);
@@ -427,6 +444,7 @@ fn a_lane_switches_on_its_own_to_an_account_live_nowhere() {
         path: "/l/work".into(),
         account_id: "laned".into(),
         email: "laned@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);
@@ -458,6 +476,7 @@ fn a_lane_never_takes_the_account_the_main_login_holds() {
         path: "/l/work".into(),
         account_id: "laned".into(),
         email: "laned@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);
@@ -483,6 +502,7 @@ fn lanes_do_not_switch_in_notify_mode() {
         path: "/l/work".into(),
         account_id: "laned".into(),
         email: "laned@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::Notify);
     r.watcher.check(NOW);
@@ -519,6 +539,7 @@ fn no_target_activity_records_the_limit_and_refusal_counts() {
         path: "/l/work".into(),
         account_id: "in-lane".into(),
         email: "in-lane@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);
@@ -633,6 +654,7 @@ fn only_jobs_the_switch_moved_are_nudged() {
         path: "/l/work".into(),
         account_id: "elsewhere".into(),
         email: "e@x.com".into(),
+        temporary: false,
     });
     let mut r = rig(store, LimitMode::NotifyAndSwitch);
     r.watcher.check(NOW);

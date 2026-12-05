@@ -5,6 +5,7 @@ use std::time::Duration;
 pub enum Tool {
     Codex,
     Agy,
+    Claude,
 }
 
 impl Tool {
@@ -12,6 +13,7 @@ impl Tool {
         match name.to_lowercase().as_str() {
             "codex" => Some(Tool::Codex),
             "agy" | "antigravity" => Some(Tool::Agy),
+            "claude" => Some(Tool::Claude),
             _ => None,
         }
     }
@@ -20,6 +22,7 @@ impl Tool {
         match self {
             Tool::Codex => "codex",
             Tool::Agy => "agy",
+            Tool::Claude => "claude",
         }
     }
 
@@ -27,6 +30,7 @@ impl Tool {
         match self {
             Tool::Codex => "Codex",
             Tool::Agy => "Antigravity CLI",
+            Tool::Claude => "Claude Code",
         }
     }
 }
@@ -46,12 +50,15 @@ pub struct Options {
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 1800;
 
+pub const MAX_CLAUDE_TIMEOUT_SECS: u64 = 7 * 86_400;
+
 const MAX_TIMEOUT_SECS: f64 = 315_360_000.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Parsed {
     pub options: Options,
     pub json: bool,
+    pub account: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,7 +78,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--session <id>] [--timeout <seconds>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -116,6 +123,7 @@ pub fn to_args(parsed: &Parsed) -> Vec<String> {
     pair("--folder", &Some(o.folder.clone()));
     pair("--out", &o.out);
     pair("--session", &o.session);
+    pair("--account", &parsed.account);
     let secs = if o.timeout.subsec_nanos() == 0 {
         o.timeout.as_secs().to_string()
     } else {
@@ -156,7 +164,9 @@ pub fn enter_depth(raw: Option<&str>) -> Result<u32, String> {
 
 pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed, ParseError> {
     let Some(tool) = args.first().and_then(|a| Tool::from_name(a)) else {
-        return fail(format!("Name the tool first: codex or agy.\n{USAGE}"));
+        return fail(format!(
+            "Name the tool first: codex, agy or claude.\n{USAGE}"
+        ));
     };
     let mut options = Options {
         tool,
@@ -170,6 +180,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
     };
     let mut json = false;
+    let mut account: Option<String> = None;
     let mut words: Vec<String> = Vec::new();
     let mut i = 1;
     while i < args.len() {
@@ -182,7 +193,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--write" => options.write = true,
             "--json" => json = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
-            | "--prompt-file" => {
+            | "--prompt-file" | "--account" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -193,6 +204,12 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                     "--folder" => options.folder = absolute(v, cwd, home),
                     "--out" => options.out = Some(absolute(v, cwd, home)),
                     "--session" => options.session = Some(v.clone()),
+                    "--account" => {
+                        if options.tool != Tool::Claude {
+                            return fail("--account only goes with delegate claude.");
+                        }
+                        account = Some(v.trim().to_string());
+                    }
                     "--timeout" => match v.trim().parse::<f64>() {
                         Ok(t) if t.is_finite() && t > 0.0 => {
                             options.timeout = Duration::from_secs_f64(t.min(MAX_TIMEOUT_SECS));
@@ -210,11 +227,22 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         }
         i += 1;
     }
+    if options.tool == Tool::Claude
+        && options.timeout > Duration::from_secs(MAX_CLAUDE_TIMEOUT_SECS)
+    {
+        return fail(format!(
+            "--timeout for delegate claude is at most {MAX_CLAUDE_TIMEOUT_SECS} seconds."
+        ));
+    }
     options.prompt = words.join(" ").trim().to_string();
     if options.prompt.is_empty() {
         return fail(format!("No prompt given.\n{USAGE}"));
     }
-    Ok(Parsed { options, json })
+    Ok(Parsed {
+        options,
+        json,
+        account,
+    })
 }
 
 pub fn absolute(path: &str, cwd: &Path, home: Option<&Path>) -> String {

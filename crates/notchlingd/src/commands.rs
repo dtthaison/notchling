@@ -187,9 +187,16 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate",
-        "notchling delegate <codex|agy> [--model --effort --folder --out --write --session --timeout --json] -- <prompt>",
-        "hand a job to another tool and retry once after a quota switch (read-only unless --write)",
-        &[acts("delegate.begin"), acts("delegate.end"), acts("delegate.quota")],
+        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --session --timeout --account <id|email|auto> --json] -- <prompt>",
+        "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation",
+        &[
+            acts("delegate.begin"),
+            acts("delegate.end"),
+            acts("delegate.quota"),
+            acts("delegate.claude_account"),
+            acts("delegate.claude_done"),
+            acts("delegate.claude_started"),
+        ],
         "none",
         true,
         &[0, 1, 2, 3, 4, 124],
@@ -197,7 +204,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate-models",
-        "notchling delegate-models [codex|agy] [--for <role>] [--json]",
+        "notchling delegate-models [codex|agy|claude] [--for <role>] [--json]",
         "the models and efforts each tool offers, and the pick for a role",
         &[read("delegate.quota_status")],
         "none",

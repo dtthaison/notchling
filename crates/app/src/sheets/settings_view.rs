@@ -35,6 +35,7 @@ use crate::activity::view::ActivityView;
 mod chrome;
 mod cluster;
 mod costs;
+mod delegation;
 mod organizations;
 mod semantic;
 mod shortcut;
@@ -533,6 +534,9 @@ impl SettingsView {
                 Field::Categories(rows) => Some(super::search_rows_view::categories_block(
                     row, rows, *n, a, cx,
                 )),
+                Field::ClaudeAccounts(rows) => Some(super::delegate_rows_view::accounts_block(
+                    row, rows, *n, a, cx,
+                )),
                 Field::Semantic(model) => Some(super::semantic_view::block(row, model, *n, a, cx)),
                 _ => None,
             };
@@ -679,7 +683,7 @@ impl SettingsView {
                     .on_click(cx.listener(move |this, _, _, cx| this.press(press, cx))),
                 )
             }
-            Field::List { .. } | Field::Categories(_) => div(),
+            Field::List { .. } | Field::Categories(_) | Field::ClaudeAccounts(_) => div(),
             Field::ReadOnly { value, .. } => div()
                 .px(px(8.0))
                 .h(px(20.0))
@@ -731,6 +735,7 @@ impl Render for SettingsView {
             Vec::new()
         };
         self.show_semantic(&mut general, cx);
+        self.show_claude_accounts(&read, &mut general, cx);
         for (at, section) in general.iter().enumerate() {
             list = list.child(self.section_view(section, &mut n, a, cx));
             if at == CLUSTER_AFTER {

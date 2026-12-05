@@ -602,12 +602,15 @@ impl Wired {
         ));
         limits.set_claude(
             Arc::new(
-                ClaudeLimits::new(on.clone(), claude_store).with_renewer(Arc::new(
-                    ClaudeRenewer::new(
+                ClaudeLimits::new(on.clone(), claude_store)
+                    .with_renewer(Arc::new(ClaudeRenewer::new(
                         Arc::new(RealLauncher::with_claude(claude.clone())),
                         layout.roots(),
+                    )))
+                    .with_jobs(
+                        notchling_engine::delegate::claude_jobs::path(&layout.data_dir),
+                        Arc::new(crate::delegate_claude_pids::RealPids),
                     ),
-                )),
             ),
             Arc::new(SessionJobs::new(acting.clone())),
         );

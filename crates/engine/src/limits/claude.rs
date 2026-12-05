@@ -213,7 +213,7 @@ impl ClaudeWatcher {
         now: f64,
         switch_at: i64,
     ) -> Outcome {
-        if !may_switch(self.last_switch, now) {
+        if !may_switch(self.last_switch, now) || self.source.main_login_busy() {
             return Outcome::Nothing;
         }
         let candidates = self.candidates(accounts);

@@ -106,6 +106,9 @@ impl ToolSpawner for RealSpawner {
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
+            if spec.own_group {
+                command.process_group(0);
+            }
             unsafe {
                 command.pre_exec(|| {
                     libc::signal(libc::SIGINT, libc::SIG_DFL);
@@ -121,6 +124,7 @@ impl ToolSpawner for RealSpawner {
         }
         let mut child = command.spawn().map_err(|e| SpawnError(e.to_string()))?;
         let pid = child.id();
+        let leader_start = if spec.own_group { start_of(pid) } else { None };
         let (tx, rx) = channel();
         let readers = Arc::new(AtomicUsize::new(2));
         if let Some(out) = child.stdout.take() {
@@ -141,6 +145,8 @@ impl ToolSpawner for RealSpawner {
             exit: Mutex::new(None),
             pid,
             child,
+            group: spec.own_group,
+            leader_start,
         }))
     }
 }
@@ -204,6 +210,48 @@ struct RealProcess {
     exit: Mutex<Option<ExitInfo>>,
     pid: u32,
     child: Arc<Mutex<std::process::Child>>,
+    group: bool,
+    leader_start: Option<u64>,
+}
+
+#[cfg(unix)]
+pub(crate) fn group_still_ours(running: bool, recorded: Option<u64>, now: Option<u64>) -> bool {
+    running || now.is_none_or(|now| recorded == Some(now))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn start_of(pid: u32) -> Option<u64> {
+    let pid = libc::c_int::try_from(pid).ok().filter(|p| *p > 0)?;
+    // SAFETY: proc_bsdinfo is plain data; all zeroes is a valid value.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the buffer is a proc_bsdinfo of the size passed.
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            size,
+        )
+    };
+    (n == size).then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn start_of(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn start_of(_pid: u32) -> Option<u64> {
+    None
 }
 
 impl ToolProcess for RealProcess {
@@ -254,23 +302,34 @@ impl ToolProcess for RealProcess {
 impl RealProcess {
     fn signal(&self, signal: i32) {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        if !matches!(child.try_wait(), Ok(None)) {
-            return;
-        }
+        let running = matches!(child.try_wait(), Ok(None));
         #[cfg(unix)]
         {
             if let Ok(pid) = i32::try_from(self.pid) {
-                // SAFETY: `kill` takes a pid and a signal number and touches no memory; the child
-                // has not been reaped (checked above, under the lock that reaps it).
-                unsafe {
-                    libc::kill(pid, signal);
+                if self.group {
+                    if !group_still_ours(running, self.leader_start, start_of(self.pid)) {
+                        return;
+                    }
+                    // SAFETY: `killpg` takes a group id and a signal number and touches no memory;
+                    // the group id is the leader's pid, which stays reserved while the group has members.
+                    unsafe {
+                        libc::killpg(pid, signal);
+                    }
+                } else if running {
+                    // SAFETY: `kill` takes a pid and a signal number and touches no memory; the child
+                    // has not been reaped (checked above, under the lock that reaps it).
+                    unsafe {
+                        libc::kill(pid, signal);
+                    }
                 }
             }
         }
         #[cfg(not(unix))]
         {
-            let _ = (self.pid, signal);
-            let _ = child.kill();
+            let _ = (self.pid, signal, self.group, self.leader_start);
+            if running {
+                let _ = child.kill();
+            }
         }
     }
 }

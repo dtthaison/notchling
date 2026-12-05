@@ -15,6 +15,7 @@ fn lane(store: &LaneStore, name: &str) -> Lane {
         account_id: "acc:org".into(),
         email: "w@example.com".into(),
         folder: None,
+        temporary: false,
     }
 }
 

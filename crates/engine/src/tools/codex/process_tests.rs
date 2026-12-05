@@ -7,6 +7,7 @@ fn sh(script: &str) -> TurnSpec {
         args: vec!["-c".into(), script.into()],
         cwd: "/".into(),
         env: Vec::new(),
+        own_group: false,
     }
 }
 
@@ -108,6 +109,7 @@ fn a_program_that_is_not_there_is_a_spawn_error() {
         args: Vec::new(),
         cwd: "/".into(),
         env: Vec::new(),
+        own_group: false,
     };
     assert!(RealSpawner.spawn(&spec).is_err());
     let mut spec = sh("true");
@@ -136,4 +138,74 @@ fn the_capped_reader_handles_the_edges() {
         false
     });
     assert_eq!(count, 1, "stops when asked");
+}
+
+#[test]
+fn a_process_in_its_own_group_takes_its_children_down_when_killed() {
+    let mut spec = sh("sleep 60 & echo $!; wait");
+    spec.own_group = true;
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let Next::Line(line) = process.next() else {
+        panic!("no line");
+    };
+    let child: i32 = line.text.trim().parse().expect("a pid");
+    assert_eq!(unsafe { libc::kill(child, 0) }, 0);
+    process.kill();
+    let (_, exit) = drain(&process);
+    assert!(exit.signaled);
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    while unsafe { libc::kill(child, 0) } == 0 && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(unsafe { libc::kill(child, 0) }, -1);
+}
+
+#[test]
+fn a_group_is_still_stopped_after_its_leader_was_reaped() {
+    let mut spec = sh("sleep 30 >/dev/null 2>&1 & echo $!");
+    spec.own_group = true;
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let (lines, exit) = drain(&process);
+    assert_eq!(exit.code, Some(0));
+    let left: i32 = lines[0].text.trim().parse().expect("a pid");
+    // SAFETY: signal 0 delivers nothing; `kill` only checks that the process exists.
+    assert_eq!(unsafe { libc::kill(left, 0) }, 0, "the grandchild runs");
+    process.kill();
+    process.kill();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // SAFETY: as above.
+    while unsafe { libc::kill(left, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // SAFETY: as above.
+    assert_ne!(
+        unsafe { libc::kill(left, 0) },
+        0,
+        "the grandchild was stopped"
+    );
+}
+
+#[test]
+fn a_reaped_leader_whose_pid_now_names_another_process_is_not_signalled() {
+    assert!(group_still_ours(true, Some(5), Some(9)));
+    assert!(group_still_ours(false, Some(5), None));
+    assert!(group_still_ours(false, None, None));
+    assert!(group_still_ours(false, Some(5), Some(5)));
+    assert!(!group_still_ours(false, Some(5), Some(9)));
+    assert!(!group_still_ours(false, None, Some(9)));
+}
+
+#[test]
+fn the_leader_start_is_known_while_it_runs() {
+    let mut spec = sh("sleep 30");
+    spec.own_group = true;
+    let process = RealSpawner.spawn(&spec).expect("starts");
+    let pid = process.pid().expect("a pid");
+    let start = start_of(pid);
+    assert!(start.is_some());
+    assert_eq!(start, start_of(pid));
+    process.kill();
+    let (_, exit) = drain(&process);
+    assert!(exit.signaled);
+    assert_ne!(start_of(pid), start);
 }

@@ -81,6 +81,17 @@ fn procargs_split_into_argv_after_the_exec_path() {
     assert_eq!(crate::process_facts::parse_procargs2(&raw[..6]), None);
 }
 
+#[test]
+fn procargs_environment_follows_argv_and_ends_at_an_empty_string() {
+    let mut raw = 2u32.to_ne_bytes().to_vec();
+    raw.extend(b"/bin/sleep\0\0sleep\0x\0HOME=/x\0CLAUDE_CONFIG_DIR=/lanes/b\0\0ptr_munge=1\0");
+    let env = crate::process_facts::parse_procargs2_env(&raw).unwrap();
+    assert_eq!(env, ["HOME=/x", "CLAUDE_CONFIG_DIR=/lanes/b"]);
+    let mut short = 3u32.to_ne_bytes().to_vec();
+    short.extend(b"/bin/sh\0sh\0");
+    assert_eq!(crate::process_facts::parse_procargs2_env(&short), None);
+}
+
 #[cfg(unix)]
 #[test]
 fn this_process_is_ours_and_a_pid_no_process_can_have_is_gone() {

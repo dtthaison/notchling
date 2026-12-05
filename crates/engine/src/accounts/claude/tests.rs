@@ -154,6 +154,7 @@ fn a_switch_to_an_account_in_a_lane_or_without_a_login_changes_nothing() {
         account_id: id(2),
         email: email(2),
         folder: None,
+        temporary: false,
     };
     lanes.save(&[lane]).unwrap();
     let item = w.chain.get(LIVE_SERVICE, "me");
@@ -247,6 +248,7 @@ fn removing_forgets_the_login_unless_a_lane_holds_it() {
             account_id: id(3),
             email: email(3),
             folder: None,
+            temporary: false,
         }])
         .unwrap();
     let snap = w.store.remove(&id(2)).unwrap();

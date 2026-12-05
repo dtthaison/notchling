@@ -82,7 +82,7 @@ enum Stage {
     Terminated(Instant),
 }
 
-fn watch(
+pub(super) fn watch(
     process: Arc<dyn ToolProcess>,
     deps: &Deps,
     timeout: Duration,
@@ -182,6 +182,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
                 Some(deadline_ms(options.timeout).to_string()),
             ),
         ],
+        own_group: false,
     };
     let process = match deps.codex.spawn(&spec) {
         Ok(p) => p,

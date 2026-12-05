@@ -21,6 +21,7 @@ pub fn tool_name(tool: Tool) -> &'static str {
     match tool {
         Tool::Codex => "Codex",
         Tool::Agy => "Antigravity",
+        Tool::Claude => "Claude",
     }
 }
 
@@ -79,6 +80,7 @@ impl SecondOpinionSheet {
         match self.tool {
             Tool::Codex => &self.codex_models,
             Tool::Agy => &self.agy_models,
+            Tool::Claude => &[],
         }
     }
 

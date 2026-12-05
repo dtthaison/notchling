@@ -3,7 +3,7 @@ use super::super::options::{Options, Tool};
 use super::super::outcome::Outcome;
 use super::super::quota::{self, Verdict};
 use super::super::quota_switch::{try_gate, AccountQuota, Progress, Report};
-use super::super::{agy_run, codex_run};
+use super::super::{agy_run, claude_run, codex_run};
 use crate::transcript::util::now_secs;
 use std::fs::{File, TryLockError};
 use std::io::Write;
@@ -20,7 +20,11 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
         account: None,
         gate: None,
     };
-    let Some(switch) = deps.quota_switch.as_ref().filter(|_| deps.reply_limits) else {
+    let Some(switch) = deps
+        .quota_switch
+        .as_ref()
+        .filter(|_| deps.reply_limits && options.tool != Tool::Claude)
+    else {
         return Some(prepared);
     };
     if let Some(source) = &deps.quota {
@@ -46,6 +50,9 @@ pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Opti
 }
 
 pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Option<String> {
+    if options.tool == Tool::Claude {
+        return None;
+    }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = options.model.as_deref().unwrap_or_default();
     let blocked = prepared
@@ -85,6 +92,7 @@ pub(super) fn run(
         } else {
             match options.tool {
                 Tool::Codex => codex_run::run(&options, deps),
+                Tool::Claude => claude_run::run(&options, deps),
                 Tool::Agy => {
                     super::trust_folder(&options.folder, deps, err);
                     agy_run::run(&options, deps, err)
@@ -149,7 +157,11 @@ fn report_hit(
     deadline: Instant,
     wait: bool,
 ) -> Progress {
-    if !deps.reply_limits || outcome.timed_out || deps.stop.load(Ordering::SeqCst) {
+    if !deps.reply_limits
+        || options.tool == Tool::Claude
+        || outcome.timed_out
+        || deps.stop.load(Ordering::SeqCst)
+    {
         return Progress::Ignored;
     }
     let Some(hit) = outcome

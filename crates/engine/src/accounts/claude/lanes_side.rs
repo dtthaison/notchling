@@ -23,6 +23,14 @@ impl ClaudeAccounts {
     }
 
     pub fn open_lane(&self, id: &str) -> Result<Lane, AccountError> {
+        self.open_lane_as(id, false)
+    }
+
+    pub fn open_temporary_lane(&self, id: &str) -> Result<Lane, AccountError> {
+        self.open_lane_as(id, true)
+    }
+
+    fn open_lane_as(&self, id: &str, temporary: bool) -> Result<Lane, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
@@ -50,6 +58,7 @@ impl ClaudeAccounts {
             account_id: id.to_string(),
             email: account.email.clone(),
             folder: None,
+            temporary,
         };
         service_for(&lane.path)?;
         self.env.lanes.prepare(&lane, &profile, self.now_secs())?;
@@ -66,7 +75,40 @@ impl ClaudeAccounts {
         Ok(lane)
     }
 
+    pub fn sync_lane_login(&self, id: &str) -> Result<bool, AccountError> {
+        if !valid_id(id) {
+            return Err(err("That isn't an account id."));
+        }
+        let _state = self.lock();
+        match self.env.lanes.lane_for_account(id) {
+            Some(lane) => self.return_login(&lane),
+            None => Ok(false),
+        }
+    }
+
     pub fn switch_lane(&self, name: &str, id: &str) -> Result<Lane, AccountError> {
+        self.switch_lane_as(name, id, false)
+    }
+
+    pub fn switch_lane_for_limit(&self, name: &str, id: &str) -> Result<Lane, AccountError> {
+        self.switch_lane_as(name, id, true)
+    }
+
+    pub fn mark_lane_temporary(&self, name: &str, account: &str) -> Result<bool, AccountError> {
+        let _state = self.lock();
+        let mut lanes = self.env.lanes.all();
+        let Some(lane) = lanes
+            .iter_mut()
+            .find(|l| l.name == name && l.account_id == account && !l.temporary)
+        else {
+            return Ok(false);
+        };
+        lane.temporary = true;
+        self.env.lanes.save(&lanes)?;
+        Ok(true)
+    }
+
+    fn switch_lane_as(&self, name: &str, id: &str, automatic: bool) -> Result<Lane, AccountError> {
         if !valid_id(id) {
             return Err(err("That isn't an account id."));
         }
@@ -102,6 +144,7 @@ impl ClaudeAccounts {
         let _ = self.env.lanes.set_profile(&lanes[i], &profile);
         lanes[i].account_id = id.to_string();
         lanes[i].email = account.email;
+        lanes[i].temporary = automatic && lanes[i].temporary;
         self.env.lanes.save(&lanes)?;
         self.save_list(&list)?;
         self.push_lane(&lanes[i].name, LaneAction::Switched, Some(id));
@@ -109,11 +152,26 @@ impl ClaudeAccounts {
     }
 
     pub fn close_lane(&self, name: &str) -> Result<bool, AccountError> {
+        self.close_lane_if(name, |_| true)
+    }
+
+    pub fn close_temporary_lane(&self, name: &str) -> Result<bool, AccountError> {
+        self.close_lane_if(name, |lane| lane.temporary)
+    }
+
+    fn close_lane_if(
+        &self,
+        name: &str,
+        allowed: impl Fn(&Lane) -> bool,
+    ) -> Result<bool, AccountError> {
         let _state = self.lock();
         let mut lanes = self.env.lanes.all();
         let Some(i) = lanes.iter().position(|l| l.name == name) else {
             return Ok(false);
         };
+        if !allowed(&lanes[i]) {
+            return Ok(false);
+        }
         self.return_login(&lanes[i])?;
         self.lane_login_is_saved(&lanes[i])?;
         self.env.lanes.remove_login(&self.env.keys, &lanes[i])?;
@@ -190,6 +248,9 @@ impl ClaudeAccounts {
         let Some(oauth) = self.env.lanes.login(&self.env.keys, lane)? else {
             return Ok(());
         };
+        if is_expired(&oauth, self.now()) {
+            return Ok(());
+        }
         let saved = self
             .saved_login(&lane.account_id)?
             .and_then(|s| s.object("claudeAiOauth"));
@@ -209,11 +270,13 @@ impl ClaudeAccounts {
         let Some(mut saved) = self.saved_login(&lane.account_id)? else {
             return Ok(false);
         };
-        if !is_expired(&oauth, self.now()) {
-            if let Some(profile) = access_token(&oauth).and_then(|t| self.profile(&t)) {
-                if account_id_from_profile(&profile).as_deref() != Some(lane.account_id.as_str()) {
-                    return Ok(false);
-                }
+        if is_expired(&oauth, self.now()) {
+            if !outlives(&oauth, &saved.object("claudeAiOauth")) {
+                return Ok(false);
+            }
+        } else if let Some(profile) = access_token(&oauth).and_then(|t| self.profile(&t)) {
+            if account_id_from_profile(&profile).as_deref() != Some(lane.account_id.as_str()) {
+                return Ok(false);
             }
         }
         if saved.object("claudeAiOauth").as_ref() == Some(&oauth) {
@@ -222,6 +285,15 @@ impl ClaudeAccounts {
         saved.0.insert("claudeAiOauth".into(), oauth.into_value());
         self.write_saved(&lane.account_id, &saved)?;
         Ok(true)
+    }
+}
+
+fn outlives(lane: &Login, saved: &Option<Login>) -> bool {
+    let expiry = |login: &Login| login.get("expiresAt").and_then(serde_json::Value::as_f64);
+    match (expiry(lane), saved.as_ref().and_then(expiry)) {
+        (Some(lane), Some(saved)) => lane > saved,
+        (Some(_), None) => true,
+        _ => false,
     }
 }
 

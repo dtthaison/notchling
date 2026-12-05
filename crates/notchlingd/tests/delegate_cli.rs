@@ -179,7 +179,7 @@ fn a_bad_command_line_under_json_is_one_usage_error_and_nothing_on_stderr() {
     for args in [
         &["delegate", "--json"][..],
         &["delegate", "codex", "--json"],
-        &["delegate", "claude", "--json", "x"],
+        &["delegate", "gemini", "--json", "x"],
     ] {
         let out = run(&dir.0, args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
@@ -212,7 +212,7 @@ fn a_bad_command_line_prints_the_usage_and_exits_2() {
     let dir = scratch("usage");
     for args in [
         &["delegate"][..],
-        &["delegate", "claude", "x"],
+        &["delegate", "gemini", "x"],
         &["delegate", "codex"],
     ] {
         let out = run(&dir.0, args);

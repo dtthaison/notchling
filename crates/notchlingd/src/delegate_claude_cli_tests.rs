@@ -1,0 +1,95 @@
+use super::*;
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn only_the_claude_tool_asks_the_daemon_for_an_account() {
+    assert!(wants_claude(&words(&["claude", "--", "hi"])));
+    assert!(!wants_claude(&words(&["codex", "--", "hi"])));
+    assert!(!wants_claude(&words(&[])));
+}
+
+#[test]
+fn an_account_refusal_names_the_setting_and_has_no_command() {
+    let reply = json!({"refused": {
+        "code": "switch_off",
+        "message": "b@x.com is not on for delegated work in Settings → Delegation.",
+        "ask": "Ask the user to turn it on.",
+    }});
+    let failure = refusal_failure(&reply).unwrap();
+    assert_eq!(failure.exit, contract::REFUSED);
+    assert_eq!(failure.reason, "switch_off");
+    let ask = failure.ask.unwrap();
+    assert_eq!(ask["kind"], "settings");
+    assert_eq!(ask["key"], KEY);
+    assert_eq!(ask["text"], "Ask the user to turn it on.");
+    assert!(ask.get("command").is_none());
+    assert!(refusal_failure(&json!({"id": "a"})).is_none());
+}
+
+#[test]
+fn a_tool_switch_refusal_carries_the_command_that_turns_it_on() {
+    let reply = json!({"refused": {
+        "code": "switch_off",
+        "message": "Claude Code is off.",
+        "ask": "Ask the user.",
+        "command": "notchling settings set delegateClaude true",
+    }});
+    let ask = refusal_failure(&reply).unwrap().ask.unwrap();
+    assert_eq!(ask["command"], "notchling settings set delegateClaude true");
+    assert_eq!(ask["key"], "delegateClaude");
+}
+
+#[test]
+fn the_reply_becomes_the_target_account() {
+    let target =
+        target_of(&json!({"id": "a", "email": "a@x.com", "configDir": "/lanes/a", "job": "dj-1"}))
+            .unwrap();
+    assert_eq!(target.account, "a");
+    assert_eq!(target.job, "dj-1");
+    assert_eq!(target.config_dir.as_deref(), Some("/lanes/a"));
+    let main = target_of(&json!({"id": "a", "email": "a@x.com", "configDir": null, "job": "dj-2"}))
+        .unwrap();
+    assert_eq!(main.config_dir, None);
+    assert!(target_of(&json!({"id": "a", "email": "a@x.com", "configDir": null})).is_none());
+    assert!(target_of(&json!({})).is_none());
+}
+
+#[test]
+fn the_done_report_names_the_account_and_what_the_job_cost() {
+    let target = ClaudeTarget {
+        account: "a".into(),
+        email: "a@x.com".into(),
+        config_dir: None,
+        job: "dj-3".into(),
+    };
+    let mut outcome = Outcome::new(Tool::Claude);
+    outcome.model = Some("sonnet".into());
+    outcome.session = Some("s1".into());
+    outcome.tokens = Some(42);
+    outcome.cost_usd = Some(0.5);
+    let args = done_args(&target, &outcome);
+    assert_eq!(args["job"], "dj-3");
+    assert!(args.get("account").is_none() && args.get("email").is_none());
+    assert_eq!(args["tokens"], 42);
+    assert_eq!(args["cost_usd"], 0.5);
+    assert_eq!(args["ok"], true);
+    outcome.error = Some("boom".into());
+    assert_eq!(done_args(&target, &outcome)["ok"], false);
+}
+
+#[test]
+fn the_started_call_names_the_job_and_the_child_pid() {
+    let target = ClaudeTarget {
+        account: "a".into(),
+        email: "a@x.com".into(),
+        config_dir: None,
+        job: "dj-1".into(),
+    };
+    assert_eq!(
+        started_args(&target, 4242),
+        serde_json::json!({"job": "dj-1", "pid": 4242})
+    );
+}

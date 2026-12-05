@@ -70,13 +70,14 @@ pub fn run(
         return finish(&outcome, parsed.json, out);
     }
     let recorder = ctx.record.as_ref().map(|to| {
-        let record = Delegation::new(
+        let mut record = Delegation::new(
             to.parent_session,
             to.parent_cwd,
             &options,
             now_secs(),
             to.pid,
         );
+        record.account = deps.claude_target.as_ref().map(|t| t.email.clone());
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
     deps.recorder = recorder.clone();

@@ -27,6 +27,7 @@ pub struct TurnSpec {
     pub args: Vec<String>,
     pub cwd: String,
     pub env: Vec<(String, Option<String>)>,
+    pub own_group: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +104,7 @@ pub fn turn_spec(codex: &Path, turn: &Turn<'_>, path: Option<&str>) -> TurnSpec 
         ),
         cwd: turn.folder.to_string(),
         env,
+        own_group: false,
     }
 }
 
