@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
+pub(super) const SERVICE_TRIES: u32 = 10;
+
 fn fail(m: impl Into<String>) -> FixOutcome {
     FixOutcome::fail(m)
 }
@@ -40,6 +42,13 @@ impl SetupEngine {
             let m = self
                 .machine(name)
                 .ok_or(format!("no machine named {name}"))?;
+            if !self
+                .step_list(&m)
+                .iter()
+                .any(|s| s.id == StepId::NODE_BINARY)
+            {
+                return Err(t::cluster::update_no_notchling(name));
+            }
             let step = self.find_step(&m, &StepId::NODE_BINARY)?;
             let StepFix::Run(plan) = &step.fix else {
                 return Err(format!("{name} has no Notchling Fix to run"));
@@ -67,21 +76,39 @@ impl SetupEngine {
         })
     }
 
-    fn failing_after_update(&self, name: &str) -> Option<String> {
+    fn failing_after_update(&self, name: &str) -> Option<(StepId, String)> {
         let Some(m) = self.machine(name) else {
-            return Some(t::cluster::update_changed().to_owned());
+            return Some((StepId::NODE_BINARY, t::cluster::update_changed().to_owned()));
         };
         let results = self.results(name);
         [StepId::NODE_BINARY, StepId::NODE_SERVICE]
             .iter()
             .find_map(|id| {
                 let step = self.find_step(&m, id).ok()?;
-                match results.get(id) {
-                    Some(r) if r.state.is_pass() => None,
-                    Some(r) => Some(format!("{}: {}", step.title, r.state.text())),
-                    None => Some(format!("{}: not checked after the update", step.title)),
-                }
+                let why = match results.get(id) {
+                    Some(r) if r.state.is_pass() => return None,
+                    Some(r) => format!("{}: {}", step.title, r.state.text()),
+                    None => format!("{}: not checked after the update", step.title),
+                };
+                Some((id.clone(), why))
             })
+    }
+
+    fn settled_after_update(&self, name: &str) -> Result<(), String> {
+        let mut waited = 0;
+        loop {
+            match self.failing_after_update(name) {
+                None => return Ok(()),
+                Some((id, why)) => {
+                    if id != StepId::NODE_SERVICE || waited >= SERVICE_TRIES {
+                        return Err(why);
+                    }
+                }
+            }
+            waited += 1;
+            std::thread::sleep(self.service_wait);
+            self.refresh_cheap(Some(&[name.to_owned()]));
+        }
     }
 
     pub fn run_notchling_update(
@@ -193,7 +220,7 @@ impl SetupEngine {
         if !outcome.ok {
             return Err(outcome.message);
         }
-        self.failing_after_update(name).map_or(Ok(()), Err)
+        self.settled_after_update(name)
     }
 
     pub(super) fn update_notchling(

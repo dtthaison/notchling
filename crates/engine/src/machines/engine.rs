@@ -20,6 +20,7 @@ use crate::versions::WorkerTools;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 pub type StepList = Arc<dyn Fn(&Machine, &[Machine]) -> Vec<SetupStep> + Send + Sync>;
 pub type UsageList = Arc<dyn Fn(&[Machine]) -> Vec<SecretUsage> + Send + Sync>;
@@ -113,6 +114,7 @@ pub struct SetupEngine {
     pub(super) router: Arc<Router>,
     pub(super) claims: Option<Claims>,
     pub(super) agent_limits: bool,
+    pub(super) service_wait: Duration,
 }
 
 #[derive(Default)]
@@ -196,6 +198,7 @@ impl SetupEngine {
             router: Arc::new(Router::off()),
             claims,
             agent_limits: false,
+            service_wait: Duration::from_secs(3),
         };
         engine.load_offers();
         engine.load_tools();
@@ -219,6 +222,11 @@ impl SetupEngine {
 
     pub fn with_downloads(mut self, downloads: Arc<dyn ReleaseDownloads>) -> SetupEngine {
         self.downloads = downloads;
+        self
+    }
+
+    pub fn with_service_wait(mut self, wait: Duration) -> SetupEngine {
+        self.service_wait = wait;
         self
     }
 

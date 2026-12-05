@@ -420,3 +420,94 @@ fn update_anyway_runs_a_busy_machine() {
     assert_eq!(runnable(&rows, &["vps".to_string()]), ["m1", "vps"]);
     assert_eq!(runnable(&rows, &["m1".to_string()]), ["m1"]);
 }
+
+#[test]
+fn a_machine_without_notchling_is_told_so_not_that_a_step_is_missing() {
+    let mut setup = Setup::new(|m, _| {
+        if m.name == "plain" {
+            vec![step("reachable")]
+        } else {
+            vec![step("node-binary")]
+        }
+    });
+    setup.machines = vec![linux("plain"), linux("v1")];
+    let w = setup.build();
+    let why = w
+        .engine
+        .plan("", PlanKind::UpdateNotchling(names(&["plain"])))
+        .unwrap_err();
+    assert!(!why.contains("has no step"), "{why}");
+    assert!(why.contains("plain doesn't run Notchling"), "{why}");
+    let why = w
+        .engine
+        .plan("", PlanKind::UpdateNotchling(names(&["plain", "v1"])))
+        .unwrap_err();
+    assert!(why.contains("plain doesn't run Notchling"), "{why}");
+}
+
+fn slow_start_world(failures: usize, seen: &Arc<Mutex<Vec<String>>>) -> World {
+    let seen = seen.clone();
+    let probes = Arc::new(Mutex::new(0usize));
+    let mut setup = Setup::new(move |m, _| {
+        let name = m.name.clone();
+        let seen = seen.clone();
+        let probes = probes.clone();
+        vec![
+            StepBuilder::new("node-binary")
+                .parse(|_, _| super::step::CheckResult::pass("fine"))
+                .fix(super::step::StepFix::Run(super::step::FixPlan::new(
+                    format!("update {name}"),
+                    false,
+                    move |_| {
+                        lock(&seen).push(name.clone());
+                        super::step::FixOutcome::ok("restarted")
+                    },
+                )))
+                .build(),
+            StepBuilder::new("node-service")
+                .needs(&["node-binary"])
+                .parse(move |_, _| {
+                    let mut n = lock(&probes);
+                    *n += 1;
+                    if *n <= failures {
+                        super::step::CheckResult::fail(
+                            "the service is loaded, but the daemon doesn't answer",
+                        )
+                    } else {
+                        super::step::CheckResult::pass("notchlingd 2.4.0, up 3s")
+                    }
+                })
+                .build(),
+        ]
+    });
+    setup.machines = vec![linux("v1")];
+    setup.build()
+}
+
+fn run_slow_start(failures: usize) -> super::step::FixOutcome {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let w = slow_start_world(failures, &seen);
+    let plan = w
+        .engine
+        .plan("", PlanKind::UpdateNotchling(names(&["v1"])))
+        .unwrap();
+    w.engine
+        .run(w.engine.confirm(plan.id, AdminAnswer::None).unwrap())
+}
+
+#[test]
+fn update_waits_for_a_restarted_daemon_to_start_answering() {
+    let out = run_slow_start(3);
+    assert!(out.ok, "{}", out.message);
+}
+
+#[test]
+fn update_still_fails_when_the_daemon_never_answers() {
+    let out = run_slow_start(1000);
+    assert!(!out.ok);
+    assert!(
+        out.message.contains("the daemon doesn't answer"),
+        "{}",
+        out.message
+    );
+}
