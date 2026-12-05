@@ -87,14 +87,16 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  # cargo-deny runs on oracle-sg for pushes to main and pull requests from this repository (the binary is
+  # installed there; a fork's pull request stays on GitHub's runners and builds it).
   rust-deny:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","oracle-sg"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
+      - run: command -v cargo-deny >/dev/null && cargo deny --version | grep -q " $CARGO_DENY_VERSION$" || cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
       - run: cargo deny check
 
   # Keeps the static Linux builds for the cluster's other machines compiling (tools/build-node.sh);
