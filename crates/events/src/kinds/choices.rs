@@ -261,6 +261,7 @@ log_choice! {
         Claude = "claude",
         Codex = "codex",
         Antigravity = "antigravity",
+        Notchling = "notchling",
         Shell = "shell",
         Unknown = "unknown",
     }

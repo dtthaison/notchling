@@ -1,6 +1,6 @@
 use super::account_log::{self, AccountSwitches, Entry};
 use super::cache::{cell_key, cell_parts, price_key, tool_of, Cache, Cell, Mark, Tokens};
-use super::other::{antigravity, codex, OtherPrices};
+use super::other::{antigravity, codex, notchling, OtherPrices};
 pub use super::paths::hash;
 use super::paths::{account_in_path, contains, file_id, project_name, walk};
 use super::prices;
@@ -20,6 +20,7 @@ pub const CLAUDE_CODE: &str = "Claude Code";
 pub const DESKTOP: &str = "Desktop";
 pub const CODEX: &str = "Codex";
 pub const ANTIGRAVITY: &str = "Antigravity CLI";
+pub const NOTCHLING_AGENT: &str = "Notchling Agent";
 
 const KEEP_DAYS: i64 = 400;
 const PERSIST_EVERY: f64 = 5.0 * 60.0;
@@ -40,6 +41,7 @@ struct Reading {
     project: Option<String>,
     account: Option<String>,
     total: Option<f64>,
+    local: Option<bool>,
 }
 
 struct Ctx<'a> {
@@ -396,6 +398,7 @@ impl Tracker {
             project: mark.project.clone(),
             account: mark.account.clone(),
             total: mark.total,
+            local: mark.local,
         };
         let file_id = file_id(&text);
         let ctx = Ctx {
@@ -417,6 +420,7 @@ impl Tracker {
         mark.project = reading.project;
         mark.account = reading.account;
         mark.total = reading.total;
+        mark.local = reading.local;
         if let Some(cache) = self.cache.as_mut() {
             cache.files.insert(text, mark);
         }
@@ -467,7 +471,64 @@ impl Tracker {
         match ctx.channel {
             CODEX => self.codex_line(line, ctx, reading),
             ANTIGRAVITY => self.antigravity_line(line, ctx, reading),
+            NOTCHLING_AGENT => self.notchling_line(line, ctx, reading),
             _ => self.claude_line(line, ctx),
+        }
+    }
+
+    fn notchling_line(&mut self, line: &[u8], ctx: &Ctx, reading: &mut Reading) {
+        if !(contains(line, br#""t":"usage""#) || contains(line, br#""t":"meta""#)) {
+            return;
+        }
+        let Some(event) = serde_json::from_slice::<Value>(line)
+            .ok()
+            .and_then(|o| notchling::parse(&o))
+        else {
+            return;
+        };
+        match event {
+            notchling::Event::Meta {
+                model,
+                folder,
+                local,
+            } => {
+                if let Some(model) = model {
+                    reading.model = Some(model);
+                }
+                if let Some(folder) = folder {
+                    reading.project = Path::new(&folder)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned());
+                }
+                reading.local = local;
+            }
+            notchling::Event::Tokens { model, tokens: t } => {
+                let counts = notchling::counts(&t);
+                let model = model
+                    .or_else(|| reading.model.clone())
+                    .unwrap_or_else(|| "notchling".into());
+                if let (Some(local), Some(cache)) = (reading.local, self.cache.as_mut()) {
+                    if local {
+                        cache.local_models.insert(model.clone());
+                    } else {
+                        cache.local_models.remove(&model);
+                    }
+                }
+                let price = |p: &Price| OtherPrices::cost_at(p, &counts);
+                self.take(Request {
+                    day: self.day_of(t.date),
+                    key: hash(&notchling::call_key(ctx.file_id, &t, &counts)),
+                    account: reading.account.clone().unwrap_or_default(),
+                    channel: NOTCHLING_AGENT,
+                    model,
+                    project: reading
+                        .project
+                        .clone()
+                        .unwrap_or_else(|| NOTCHLING_AGENT.into()),
+                    tokens: five(counts),
+                    price: &price,
+                });
+            }
         }
     }
 

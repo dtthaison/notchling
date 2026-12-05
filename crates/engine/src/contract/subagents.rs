@@ -89,7 +89,7 @@ impl Subagent {
             (Via::Delegated, Some(p)) => match tool {
                 Tool::Codex => rollout_thread(p).map(|t| format!("codex:{t}")),
                 Tool::Antigravity => brain_session(p).map(|c| format!("antigravity:{c}")),
-                Tool::Claude => None,
+                Tool::Claude | Tool::Notchling => None,
             },
             _ => None,
         }

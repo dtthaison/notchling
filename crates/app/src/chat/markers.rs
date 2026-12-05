@@ -46,7 +46,11 @@ pub const FACT_BRANCH: &str = "Branch";
 pub const FACT_TURNS: &str = "Turns";
 pub const FACT_TOKENS: &str = "Tokens";
 pub const FACT_COMMANDS: &str = "Commands";
+pub const FACT_MODEL: &str = "Model";
+pub const FACT_ENDPOINT: &str = "Endpoint";
+pub const FACT_MODE: &str = "Mode";
 
 pub const TOOL_CLAUDE_CODE: &str = "Claude Code";
 pub const TOOL_CODEX: &str = "Codex";
 pub const TOOL_ANTIGRAVITY: &str = "Antigravity";
+pub const TOOL_NOTCHLING: &str = "Notchling Agent";

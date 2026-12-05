@@ -40,7 +40,7 @@ impl LiveDirectory {
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
-        if matches!(tool_of(id), "codex" | "antigravity") {
+        if matches!(tool_of(id), "codex" | "antigravity" | "notchling") {
             return self.every.agents(now_ms()).into_iter().find(|a| a.id == id);
         }
         let found = {

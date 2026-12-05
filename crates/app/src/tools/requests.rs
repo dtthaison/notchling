@@ -9,12 +9,15 @@ pub const CODEX_PREFIX: &str = "codex:";
 pub const AGY_PREFIX: &str = "agy:";
 pub const CODEX_DRAFT_PREFIX: &str = "codex-new:";
 pub const AGY_DRAFT_PREFIX: &str = "agy-new:";
+pub const NOTCHLING_PREFIX: &str = "notchling:";
+pub const NOTCHLING_DRAFT_PREFIX: &str = "notchling-new:";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowTool {
     Claude,
     Codex,
     Agy,
+    Notchling,
 }
 
 impl RowTool {
@@ -25,6 +28,9 @@ impl RowTool {
             RowTool::Codex
         } else if row_id.starts_with(AGY_PREFIX) || row_id.starts_with(AGY_DRAFT_PREFIX) {
             RowTool::Agy
+        } else if row_id.starts_with(NOTCHLING_PREFIX) || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
+        {
+            RowTool::Notchling
         } else {
             RowTool::Claude
         }
@@ -35,6 +41,7 @@ impl RowTool {
             RowTool::Claude => "Claude Code",
             RowTool::Codex => "Codex",
             RowTool::Agy => "Antigravity",
+            RowTool::Notchling => "Notchling Agent",
         }
     }
 }
@@ -240,6 +247,13 @@ mod tests {
         assert!(is_draft("codex-new:u1") && is_draft("agy-new:u1"));
         assert!(!is_draft("codex:abc"));
         assert_eq!(RowTool::Agy.name(), "Antigravity");
+        assert_eq!(RowTool::of("notchling:abc"), RowTool::Notchling);
+        assert_eq!(RowTool::of("notchling-new:u1"), RowTool::Notchling);
+        assert_eq!(
+            RowTool::of("00000000000000a1/notchling:abc"),
+            RowTool::Notchling
+        );
+        assert_eq!(RowTool::Notchling.name(), "Notchling Agent");
     }
 
     #[test]

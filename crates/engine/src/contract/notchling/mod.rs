@@ -1,0 +1,31 @@
+use super::{Capability, Provider, Support, Tool};
+
+pub mod support;
+
+pub struct NotchlingProvider;
+
+impl NotchlingProvider {
+    pub const WIRED: &'static [Capability] = &[
+        Capability::SessionList,
+        Capability::SessionStatus,
+        Capability::ConversationRead,
+        Capability::ConversationFollow,
+        Capability::ConversationContext,
+        Capability::UsageCost,
+        Capability::SearchText,
+    ];
+}
+
+impl Provider for NotchlingProvider {
+    fn tool(&self) -> Tool {
+        Tool::Notchling
+    }
+
+    fn support(&self, c: Capability) -> Support {
+        support::support(c)
+    }
+
+    fn wired(&self) -> &'static [Capability] {
+        NotchlingProvider::WIRED
+    }
+}

@@ -1,6 +1,7 @@
 use notchling_engine::cost::prices::display_name;
 use notchling_engine::cost::summary::Summary;
 use notchling_engine::vault::expiry::day_number;
+use notchling_locale as t;
 
 use super::wire::CostReply;
 
@@ -120,7 +121,12 @@ fn unpriced_names(summary: &Summary) -> Vec<String> {
 }
 
 fn unpriced_line(summary: &Summary) -> Option<String> {
-    let names = unpriced_names(summary);
+    let names: Vec<String> = summary
+        .unpriced
+        .iter()
+        .filter(|id| !summary.self_hosted.contains(id))
+        .map(|id| display_name(id))
+        .collect();
     let (last, rest) = names.split_last()?;
     let list = if rest.is_empty() {
         last.clone()
@@ -213,6 +219,11 @@ fn breakdowns(
     }
     if !summary.model_detail.is_empty() {
         let unpriced = unpriced_names(summary);
+        let hosted: Vec<String> = summary
+            .self_hosted
+            .iter()
+            .map(|id| display_name(id))
+            .collect();
         sections.push(Breakdown {
             title: format!("By Model, {label}"),
             rows: summary
@@ -227,7 +238,12 @@ fn breakdowns(
                     },
                     value: if unpriced.contains(&m.name) {
                         let all = m.input + m.output + m.cache_read + m.cache_write;
-                        format!("{NO_PRICE} · {} tokens", tokens(all))
+                        let word = if hosted.contains(&m.name) {
+                            t::costs::price_self_hosted()
+                        } else {
+                            t::costs::price_none()
+                        };
+                        format!("{word} · {} tokens", tokens(all))
                     } else {
                         dollars(m.cost)
                     },
@@ -389,6 +405,7 @@ mod tests {
             channel_tokens: BTreeMap::from([("Codex".to_owned(), 123_456.0)]),
             unpriced: vec![],
             borrowed: vec![],
+            self_hosted: vec![],
         };
         CostReply {
             range: "30".into(),
@@ -478,7 +495,7 @@ mod tests {
         );
         assert_eq!(
             (models[1].name.as_str(), models[1].value.as_str()),
-            ("Nova 1", "No Price · 1.5k tokens")
+            ("Nova 1", "no price · 1.5k tokens")
         );
         assert_eq!(
             v.unpriced.as_deref(),

@@ -199,7 +199,7 @@
   ]},
   {"name":"agent.called","kv":1,"group":"agents","lock":"always","sinks":["audit","activity"],"default":"on","durability":"commit_from_agent","emitters":["daemon"],"retired":false,"fields":[
     {"name":"op","type":"op","optional":false,"list":false,"choices":[]},
-    {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","shell","unknown","other"]},
+    {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","notchling","shell","unknown","other"]},
     {"name":"verified","type":"flag","optional":false,"list":false,"choices":[]},
     {"name":"result","type":"choice","optional":false,"list":false,"choices":["ok","refused","failed","pending","dry_run","other"]},
     {"name":"code","type":"error_code","optional":true,"list":false,"choices":["bad_request","unknown_op","forbidden","needs_approval","internal","unimplemented","unavailable","failed"]},
@@ -224,7 +224,7 @@
     {"name":"lane","type":"ref:lane","optional":true,"list":false,"choices":[]},
     {"name":"job","type":"ref:job","optional":true,"list":false,"choices":[]},
     {"name":"action","type":"choice","optional":true,"list":false,"choices":["cluster_create","cluster_invite","cluster_remove","cluster_main","cluster_failover","cluster_move_home","cluster_allow","account_switch","account_add","account_remove","account_move_all","lane_create","lane_remove","lane_switch","session_move","machine_add","machine_fix","machine_update","machine_remove","tailscale_network","install_set_up","cost_set","cost_apply","cost_undo","tool_update","model_download","bot_grant","bot_mark","bot_shortcut","bot_replay","other"]},
-    {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","shell","unknown","other"]},
+    {"name":"tool","type":"choice","optional":false,"list":false,"choices":["claude","codex","antigravity","notchling","shell","unknown","other"]},
     {"name":"reason_chars","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"parts","type":"count","optional":false,"list":false,"choices":[]},
     {"name":"parts_allowed","type":"count","optional":false,"list":false,"choices":[]},

@@ -78,6 +78,7 @@ fn ops_for(dir: &Dir, settings: SearchSettings) -> (PagesOps, Shared) {
             lanes_file: dir.path("data/lanes.json"),
         },
         codex_sessions: dir.path("codex/sessions"),
+        notchling_sessions: dir.path("notchling/agent/sessions"),
         cache: Some(dir.path("data/daemon/search.db")),
     })
     .with_search_settings(Arc::new(move || read.lock().unwrap().clone()));
@@ -365,6 +366,7 @@ fn a_query_that_read_the_settings_before_a_disable_cannot_undo_it() {
                 lanes_file: dir.path("data/lanes.json"),
             },
             codex_sessions: dir.path("codex/sessions"),
+            notchling_sessions: dir.path("notchling/agent/sessions"),
             cache: Some(dir.path("data/daemon/search.db")),
         })
         .with_search_settings(Arc::new(move || {

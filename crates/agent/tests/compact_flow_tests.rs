@@ -36,6 +36,7 @@ fn writer(folder: &Path) -> Writer {
             id: "session".into(),
             cwd: folder.display().to_string(),
             endpoint: "local".into(),
+            host: String::new(),
             api: "openai".into(),
             model: "q".into(),
             mode: "ask".into(),

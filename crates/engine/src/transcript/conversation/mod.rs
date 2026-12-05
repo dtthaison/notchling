@@ -16,6 +16,7 @@ pub use glance::{
 pub(crate) use join::earlier_message_paths;
 pub use parser::Parser;
 pub(crate) use parser::MAX_LINE;
+pub(crate) use tools::{clip, written_lines};
 pub use tools::{diff_lines, make_call, pretty, result_text};
 pub use user::{model_id_in_confirmation, user_item};
 

@@ -1,0 +1,78 @@
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+pub const RECENT_MS: i64 = 120_000;
+pub const MAX_LOCK_BYTES: u64 = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    pub start: u64,
+}
+
+pub fn lock_path(home: &Path, id: &str) -> PathBuf {
+    home.join("run").join(format!("{id}.lock"))
+}
+
+pub fn start_of(pid: u32) -> Option<u64> {
+    crate::tools::codex::process::start_of(pid)
+}
+
+pub fn render(holder: Holder) -> String {
+    format!("{} {}\n", holder.pid, holder.start)
+}
+
+pub fn parse(text: &str) -> Option<Holder> {
+    let body = text.strip_suffix('\n')?;
+    let (pid, start) = body.split_once(' ')?;
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if !digits(pid) || !digits(start) {
+        return None;
+    }
+    let pid: u32 = pid.parse().ok()?;
+    let start: u64 = start.parse().ok()?;
+    (pid > 1).then_some(Holder { pid, start })
+}
+
+pub fn read_text(path: &Path) -> Option<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_LOCK_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_LOCK_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+pub fn read_holder(path: &Path) -> Option<Holder> {
+    parse(&read_text(path)?)
+}
+
+pub fn id_held_by(home: &Path, holder: Holder) -> Option<String> {
+    let entries = std::fs::read_dir(home.join("run")).ok()?;
+    let mut found = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let id = name.strip_suffix(".lock")?.to_owned();
+        (read_holder(&entry.path()) == Some(holder)).then_some(id)
+    });
+    let only = found.next()?;
+    found.next().is_none().then_some(only)
+}
+
+pub fn held(
+    home: &Path,
+    id: &str,
+    wrote_ms: i64,
+    now_ms: i64,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> bool {
+    match read_holder(&lock_path(home, id)) {
+        Some(holder) => {
+            is_alive(holder.pid) && start_of(holder.pid).is_none_or(|start| start == holder.start)
+        }
+        None => now_ms.saturating_sub(wrote_ms) < RECENT_MS,
+    }
+}

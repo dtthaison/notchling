@@ -42,7 +42,8 @@ pub fn tool_of_row(id: &str) -> Tool {
 
 pub fn may_be_main(agent: &Agent) -> Result<(), String> {
     let tool = tool_of_row(&agent.id);
-    let movable_tool = matches!(tool, Tool::Claude | Tool::Codex);
+    let movable_tool =
+        matches!(tool, Tool::Claude | Tool::Codex) && !agent.id.starts_with("notchling:");
     let here = agent.node.is_none() && agent.command.is_none();
     if !(movable_tool && here && !agent.cwd.trim().is_empty()) {
         return Err(NOT_MAIN.to_string());

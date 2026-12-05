@@ -1,0 +1,21 @@
+{"v":1,"t":"meta","ts":1796420000000,"id":"5a1b0001-0000-4000-8000-000000000001","cwd":"/work/demo","endpoint":"local-qwen","api":"openai","model":"qwen3.5-9b","mode":"ask","network":false,"sandbox":"none","toolCalls":"auto","profile":"full","agent":"2.4.0"}
+{"v":1,"t":"user","ts":1796420001000,"id":"u1","text":"Fix the failing test in the parser\nthen run the suite","source":"terminal"}
+{"v":1,"t":"turn_start","ts":1796420001010,"turn":1,"model":"qwen3.5-9b"}
+{"v":1,"t":"future_kind","ts":1796420001020,"anything":true}
+this line is not json
+{"v":1,"t":"assistant","ts":1796420003000,"id":"a1-1","turn":1,"blocks":[{"type":"thinking","text":"Look at the test first."},{"type":"text","text":"I will read the test."},{"type":"tool_use","id":"call_read","name":"Read","input":{"file_path":"/work/demo/parser_test.rs"}}]}
+{"v":1,"t":"usage","ts":1796420003001,"turn":1,"model":"qwen3.5-9b","input":1000,"cached":0,"output":50,"reasoning":0,"window":32768}
+{"v":1,"t":"tool_result","ts":1796420003100,"call":"call_read","id":"r1","content":[{"type":"text","text":"fn parses() {}"}],"error":false,"ms":3}
+{"v":1,"t":"assistant","ts":1796420005000,"id":"a1-2","turn":1,"blocks":[{"type":"tool_use","id":"call_edit","name":"Edit","input":{"file_path":"/work/demo/parser.rs","old_string":"a\nb","new_string":"a\nc","replace_all":false}},{"type":"tool_use","id":"call_bash","name":"Bash","input":{"command":"cargo test","description":"Run the suite"}}]}
+{"v":1,"t":"usage","ts":1796420005001,"turn":1,"model":"qwen3.5-9b","input":1400,"cached":1000,"output":80,"reasoning":0,"window":32768}
+{"v":1,"t":"permission","ts":1796420005002,"call":"call_bash","tool":"Bash","state":"waiting","by":"terminal"}
+{"v":1,"t":"permission","ts":1796420006000,"call":"call_bash","tool":"Bash","state":"allow","by":"terminal"}
+{"v":1,"t":"tool_result","ts":1796420006100,"call":"call_edit","id":"r2","content":[{"type":"text","text":"Edited"}],"error":false,"ms":2}
+{"v":1,"t":"tool_result","ts":1796420009000,"call":"call_bash","id":"r3","content":[{"type":"text","text":"test result: FAILED. 1 failed"}],"error":true,"ms":2800}
+{"v":1,"t":"note","ts":1796420009100,"kind":"retry","text":"The endpoint was slow; retried."}
+{"v":1,"t":"compaction","ts":1796420009200,"summary":"Earlier work","upTo":"a1-1","before":9000,"after":1200}
+{"v":1,"t":"assistant","ts":1796420010000,"id":"a1-3","turn":1,"blocks":[{"type":"text","text":"One test still fails."}]}
+{"v":1,"t":"usage","ts":1796420010001,"turn":1,"model":"qwen3.5-9b","input":2200,"cached":1400,"output":40,"reasoning":0,"window":32768}
+{"v":1,"t":"turn_end","ts":1796420010002,"turn":1,"reason":"done"}
+{"v":1,"t":"title","ts":1796420010003,"text":"Fix the parser test"}
+{"v":1,"t":"queued","ts":1796420011000,"id":"q1","text":"and update the changelog","delivery":"queue","source":"notchling"}

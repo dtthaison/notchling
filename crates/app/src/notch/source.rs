@@ -5,12 +5,13 @@ use std::sync::Arc;
 use notchling_engine::sessions::{Agent, Monitor, Probes, Roots};
 use notchling_engine::settings::dirs::{data_dir, DirEnv};
 use notchling_engine::settings::KeepFinished;
+use notchling_engine::transcript::agent as transcript_agent;
 use notchling_engine::transcript::codex;
 use notchling_engine::transcript::model::Conversation;
 use notchling_engine::transcript::snapshot::{self, Snapshot};
 
 use super::requests::{self, HookRequest};
-use crate::chat::codex_list;
+use crate::chat::{codex_list, notchling_list};
 use crate::tools::foreign::{self, AgyList};
 use crate::tools::live::ToolLive;
 use crate::tools::requests::RowTool;
@@ -191,6 +192,17 @@ impl Source {
                 _ => None,
             };
             if let Some(conversation) = conversation {
+                snapshots.insert(agent.id.clone(), foreign::snapshot(&conversation));
+            }
+            agents.push(agent);
+        }
+        for agent in notchling_list::rows(&self.root.data_dir, self.root.fixture.is_some(), now_ms)
+        {
+            if agents.iter().any(|a| a.id == agent.id) {
+                continue;
+            }
+            if let Some(path) = agent.transcript_path.as_deref() {
+                let conversation = transcript_agent::read_shared(path);
                 snapshots.insert(agent.id.clone(), foreign::snapshot(&conversation));
             }
             agents.push(agent);
@@ -413,6 +425,30 @@ mod tests {
         let rows = source.foreign_rows(&ToolLive::default(), 1_794_160_000_000);
         let ids: Vec<&str> = rows.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["codex:mine"]);
+    }
+
+    #[test]
+    fn a_notchling_agent_session_is_a_notch_row_with_a_snapshot_once() {
+        let s = crate::testutil::Scratch::new("notch-notchling-agent");
+        s.write(
+            "notchling/agent/sessions/2026/12/05/dd88bb22.jsonl",
+            concat!(
+                r#"{"t":"meta","id":"dd88bb22","cwd":"/tmp/work","endpoint":"proxy","model":"m-1","mode":"plan","ts":1}"#,
+                "\n",
+                r#"{"t":"user","text":"hello there"}"#,
+                "\n"
+            ),
+        );
+        let mut source = Source::keeping_everything(DataRoot::fixture(s.path()));
+        let loaded = source.load_live(
+            Some(Vec::new()),
+            Some(Vec::new()),
+            &ToolLive::default(),
+            1_796_000_000_000,
+        );
+        let ids: Vec<&str> = loaded.agents.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["notchling:dd88bb22"]);
+        assert!(loaded.snapshots.contains_key("notchling:dd88bb22"));
     }
 
     #[test]

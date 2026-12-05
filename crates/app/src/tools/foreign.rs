@@ -70,7 +70,7 @@ pub fn visible(rows: Vec<Agent>, now_ms: i64) -> Vec<Agent> {
         let count = match RowTool::of(&a.id) {
             RowTool::Codex => &mut codex,
             RowTool::Agy => &mut agy,
-            RowTool::Claude => return true,
+            RowTool::Claude | RowTool::Notchling => return true,
         };
         if *count >= PER_TOOL {
             return false;

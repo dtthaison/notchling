@@ -607,6 +607,7 @@ fn run_prompt(
     };
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
+    let endpoint_host = provider.endpoint().host();
     let mut tools = a.tools;
     let mut context = a.context;
     let mut printer = Printer::new(a.format, out, err);
@@ -666,6 +667,7 @@ fn run_prompt(
                 id: id.clone(),
                 cwd: cwd.display().to_string(),
                 endpoint: endpoint_name,
+                host: endpoint_host,
                 api: "openai".into(),
                 model: model.clone(),
                 mode: a.mode.name().into(),
@@ -690,6 +692,7 @@ fn run_prompt(
             (id, writer)
         }
     };
+    let _lease = crate::lease::Lease::acquire(home, &id);
     let writer = match writer {
         Ok(w) => Some(w),
         Err(e) => {

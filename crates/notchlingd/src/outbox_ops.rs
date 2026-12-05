@@ -96,10 +96,16 @@ fn save_failed() -> ApiError {
 
 fn tool_of(id: &str) -> Tool {
     match RowTool::of_row(id) {
-        RowTool::Claude => Tool::Claude,
+        RowTool::Claude | RowTool::Notchling => Tool::Claude,
         RowTool::Codex => Tool::Codex,
         RowTool::Antigravity => Tool::Antigravity,
     }
+}
+
+pub(crate) fn is_notchling_row(id: &str) -> bool {
+    let bare = Qualified::parse(id).map(|q| q.id);
+    let id = bare.as_deref().unwrap_or(id);
+    matches!(RowTool::of_row(id), RowTool::Notchling)
 }
 
 fn is_draft(id: &str) -> bool {
@@ -519,6 +525,9 @@ impl OutboxOps {
     }
 
     fn target(&self, id: &str, text: &str) -> Result<Target, ApiError> {
+        if is_notchling_row(id) {
+            return Err(bad(notchling_locale::chat::notchling_reply_later()));
+        }
         if is_draft(id) {
             return Err(bad("Start the session with codex.send or agy.send."));
         }

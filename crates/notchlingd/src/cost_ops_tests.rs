@@ -134,7 +134,8 @@ fn the_cost_cache_is_the_daemons_own_document_and_never_the_swift_apps() {
             "Desktop",
             "Desktop",
             "Codex",
-            "Antigravity CLI"
+            "Antigravity CLI",
+            "Notchling Agent"
         ]
     );
     for r in &setup.roots {

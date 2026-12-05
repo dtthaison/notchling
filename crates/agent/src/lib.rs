@@ -4,6 +4,7 @@ pub mod display;
 pub mod endpoint;
 mod instruction_imports;
 pub mod instructions;
+pub mod lease;
 pub mod mcp;
 pub mod model_options;
 mod net_guard;

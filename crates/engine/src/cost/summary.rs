@@ -76,6 +76,8 @@ pub struct Summary {
     pub unpriced: Vec<String>,
     #[serde(default)]
     pub borrowed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub self_hosted: Vec<String>,
 }
 
 pub fn day_key(day: i64) -> String {
@@ -111,11 +113,15 @@ pub struct Tables {
     pub tokens: DayTable<[f64; 4]>,
     pub channel_tokens: DayTable<f64>,
     pub unpriced: BTreeMap<String, BTreeSet<String>>,
+    pub local: BTreeSet<String>,
 }
 
 impl Tables {
     pub fn from(cache: &Cache) -> Tables {
-        let mut t = Tables::default();
+        let mut t = Tables {
+            local: cache.local_models.clone(),
+            ..Tables::default()
+        };
         for (day, cells) in &cache.cells {
             for (k, cell) in cells {
                 let (account, channel, model, project) = cell_parts(k);
@@ -293,6 +299,12 @@ pub fn summarize(
         .map(|k| name_of(k).to_string())
         .collect::<BTreeSet<_>>()
         .into_iter()
+        .collect();
+    s.self_hosted = s
+        .unpriced
+        .iter()
+        .filter(|m| cache.local.contains(*m))
+        .cloned()
         .collect();
     s.borrowed = tokens_by_model
         .keys()

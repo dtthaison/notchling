@@ -15,7 +15,7 @@ pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn numbered_dirs(dir: &Path, digits: usize) -> Vec<(u32, PathBuf)> {
+pub(crate) fn numbered_dirs(dir: &Path, digits: usize) -> Vec<(u32, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };

@@ -7,6 +7,7 @@ use notchling_engine::sessions::job_fan::{state_path, FanEntry, FanKind, FanRead
 use notchling_engine::sessions::{Agent, AgentTarget, Monitor};
 use notchling_engine::tools::agy::elsewhere;
 use notchling_engine::tools::codex::children::{ChildSource, DayFolders};
+use notchling_engine::transcript::agent;
 use notchling_engine::transcript::codex;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 use notchling_engine::transcript::shell_titles::ShellTitles;
@@ -324,6 +325,7 @@ impl Loader {
     fn read_subagent(&mut self, path: &str) -> Arc<Conversation> {
         match self.subagent_origin.tool {
             SubTool::Claude => subagents::read_shared(path),
+            SubTool::Notchling => agent::read_shared(path),
             SubTool::Codex => codex::read_shared(path),
             SubTool::Antigravity => {
                 let stamp = std::fs::metadata(path)

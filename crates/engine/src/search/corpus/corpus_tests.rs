@@ -45,6 +45,7 @@ fn roots(dir: &TempDir) -> IndexRoots {
             config_dir: None,
         }],
         codex_sessions: Some(dir.path("codex/sessions")),
+        notchling_sessions: None,
         titled: Vec::new(),
     }
 }

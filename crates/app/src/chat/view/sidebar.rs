@@ -127,6 +127,7 @@ fn mark_of(tool: Tool) -> ToolMark {
         Tool::Claude => ToolMark::Claude,
         Tool::Codex => ToolMark::Codex,
         Tool::Antigravity => ToolMark::Antigravity,
+        Tool::Notchling => ToolMark::Notchling,
     }
 }
 
@@ -351,4 +352,17 @@ pub(super) fn render(m: &SidebarModel, a: Appearance, cx: &mut Context<ChatView>
         .child(footer(a, m.daemon_note, cx))
         .part_inside("Sidebar", Corner::Trailing, a, cx)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_row_carries_its_own_mark() {
+        assert_eq!(mark_of(Tool::Claude), ToolMark::Claude);
+        assert_eq!(mark_of(Tool::Codex), ToolMark::Codex);
+        assert_eq!(mark_of(Tool::Antigravity), ToolMark::Antigravity);
+        assert_eq!(mark_of(Tool::Notchling), ToolMark::Notchling);
+    }
 }

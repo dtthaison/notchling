@@ -575,6 +575,8 @@ mod event_assert;
 #[cfg(test)]
 mod every_session_cap_tests;
 #[cfg(test)]
+mod every_session_notchling_tests;
+#[cfg(test)]
 mod every_session_tests;
 #[cfg(all(test, unix))]
 mod fd_testkit;

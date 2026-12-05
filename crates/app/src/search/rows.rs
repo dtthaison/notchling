@@ -42,6 +42,9 @@ fn tool_mark(tool: SessionTool, selected: bool, a: Appearance) -> Div {
         SessionTool::Antigravity => {
             icon_box(selected, a).child(tool_icon(ToolMark::Antigravity, 20.0, a))
         }
+        SessionTool::Notchling => {
+            icon_box(selected, a).child(tool_icon(ToolMark::Notchling, 20.0, a))
+        }
     }
 }
 

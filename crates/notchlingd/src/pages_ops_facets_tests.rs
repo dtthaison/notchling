@@ -98,6 +98,7 @@ fn rig(dir: &Dir) -> PagesOps {
             lanes_file: dir.path("data/lanes.json"),
         },
         codex_sessions: dir.path("codex/sessions"),
+        notchling_sessions: dir.path("notchling/agent/sessions"),
         cache: Some(dir.path("data/daemon/search.db")),
     })
     .with_accounts(Arc::new(|_, _| "work".to_string()))

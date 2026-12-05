@@ -37,7 +37,7 @@ pub fn markdown(registry: &Registry) -> String {
     );
     out.push_str("| Tool | Native | Fallback | Not applicable | Gap | Unwired |\n");
     out.push_str("| --- | --- | --- | --- | --- | --- |\n");
-    for tool in Tool::ALL {
+    for tool in Tool::PROVIDERS {
         let of_tool = cells.iter().filter(|c| c.tool == tool);
         let count = |kind: Kind| of_tool.clone().filter(|c| c.support.kind() == kind).count();
         let unwired = of_tool
@@ -56,11 +56,19 @@ pub fn markdown(registry: &Registry) -> String {
     }
     for group in Group::ALL {
         out.push_str(&format!("\n## {}\n\n", group.title()));
-        out.push_str("| Capability | Claude Code | Codex | Antigravity |\n");
-        out.push_str("| --- | --- | --- | --- |\n");
+        out.push_str("| Capability |");
+        for tool in Tool::PROVIDERS {
+            out.push_str(&format!(" {} |", tool.title()));
+        }
+        out.push('\n');
+        out.push_str("| --- |");
+        for _ in Tool::PROVIDERS {
+            out.push_str(" --- |");
+        }
+        out.push('\n');
         for c in Capability::ALL.into_iter().filter(|c| c.group() == group) {
             out.push_str(&format!("| `{}` |", c.id()));
-            for tool in Tool::ALL {
+            for tool in Tool::PROVIDERS {
                 out.push_str(&format!(" {} |", cell_text(at(tool, c))));
             }
             out.push('\n');
@@ -85,7 +93,7 @@ pub fn json(registry: &Registry) -> Value {
         })
         .collect();
     json!({
-        "tools": Tool::ALL.iter().map(|t| t.name()).collect::<Vec<_>>(),
+        "tools": Tool::PROVIDERS.iter().map(|t| t.name()).collect::<Vec<_>>(),
         "cells": cells,
     })
 }
