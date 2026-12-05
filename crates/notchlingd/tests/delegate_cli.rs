@@ -88,7 +88,7 @@ fn a_codex_job_runs_read_only_prints_the_reply_and_copies_its_images() {
     let stdout = text(&out.stdout);
     assert!(stdout.starts_with("Codex (m1): done in "), "{stdout}");
     assert!(
-        stdout.contains("Session: 019e-s1\nGenerated:\n  "),
+        stdout.contains("Session: 019e-s1\nFollow up with: notchling delegate followup 019e-s1 --tool codex -- \"<text>\"\nGenerated:\n  "),
         "{stdout}"
     );
     assert!(
