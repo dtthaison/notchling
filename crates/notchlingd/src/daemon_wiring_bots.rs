@@ -33,6 +33,8 @@ use crate::bots_replay_host::{trees_root, FileHost, ReplayBuilder};
 use crate::bots_review::ReviewHeads;
 use crate::bots_review_real::RealReviewer;
 use crate::bots_session_stop::JobSessionStop;
+use crate::bots_verify::{thread_spawn as verify_spawn, NoReproducer, Verifier};
+use crate::bots_verify_ops::VerifyOps;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
@@ -175,6 +177,28 @@ pub fn recipes(
     }));
     let parts = bots_build_wire::parts(build_edges);
     bots_build_wire::with_builders(recipes, &parts)
+}
+
+fn build_verifier(store: &Arc<BotStore>, layout: &Layout) -> Arc<Verifier> {
+    let real_home = notchling_platform::paths::home().unwrap_or_else(|| layout.home());
+    let folders = delegate_cli::folders(
+        layout,
+        &real_home,
+        std::env::var("PATH").unwrap_or_default(),
+        std::env::var_os("CODEX_HOME").as_deref(),
+    );
+    let judge = Arc::new(RealReviewer::new(
+        folders,
+        std::env::temp_dir().join("notchling-bots-verify"),
+    ));
+    Verifier::new(
+        store.clone(),
+        Arc::new(GhCli::gh()),
+        judge,
+        Arc::new(NoReproducer),
+        verify_spawn(),
+        Arc::new(crate::acting_ops::now_ms),
+    )
 }
 
 fn bot_usage(store: &Arc<BotStore>, wired: &Wired) -> Arc<LedgerUsage> {
@@ -326,8 +350,10 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         merge_spawn(),
         Arc::new(crate::acting_ops::now_ms),
     );
+    let verifier = build_verifier(&store, layout);
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
+        bots.add_sweep(verifier.clone());
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));
         bots.add_sweep(Arc::new(WorktreeSweep {
@@ -371,6 +397,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     }
     let keep = OutputsOps::new(group.clone(), outputs);
     let merge_ops = MergeOps::new(merge_cards, group.clone());
+    let verify_ops = VerifyOps::new(verifier, group.clone());
     let publish = publish.map(|publish| publish_ops(&store, &group, wired, publish));
     let cost = BotsCost::new(
         group.clone(),
@@ -400,6 +427,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         None => ops,
     };
     ops.with_group(merge_ops)
+        .with_group(verify_ops)
         .with_group(group.clone())
         .with_group(cost)
         .with_group(issues)
