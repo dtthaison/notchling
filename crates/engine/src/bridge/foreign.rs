@@ -12,6 +12,7 @@ pub const PROMPT_PREFIX: &str = "agy-perm:";
 pub enum Tool {
     Codex,
     Agy,
+    Notchling,
 }
 
 impl Tool {
@@ -19,6 +20,7 @@ impl Tool {
         match self {
             Tool::Codex => "codex:",
             Tool::Agy => "agy:",
+            Tool::Notchling => "notchling:",
         }
     }
 
@@ -26,6 +28,7 @@ impl Tool {
         match self {
             Tool::Codex => "codex",
             Tool::Agy => "agy",
+            Tool::Notchling => "notchling",
         }
     }
 }
@@ -38,6 +41,7 @@ pub struct ForeignRow {
     pub cwd: String,
     pub since_ms: f64,
     pub working: bool,
+    pub needs_input: bool,
     pub transcript_path: Option<String>,
 }
 
@@ -62,10 +66,12 @@ pub struct AcpPermission {
 }
 
 pub fn parse(row_id: &str) -> Option<(Tool, String)> {
-    [Tool::Codex, Tool::Agy].into_iter().find_map(|tool| {
-        let id = row_id.strip_prefix(tool.id_prefix())?;
-        (!id.is_empty()).then(|| (tool, id.to_string()))
-    })
+    [Tool::Codex, Tool::Agy, Tool::Notchling]
+        .into_iter()
+        .find_map(|tool| {
+            let id = row_id.strip_prefix(tool.id_prefix())?;
+            (!id.is_empty()).then(|| (tool, id.to_string()))
+        })
 }
 
 pub fn visible(
@@ -104,26 +110,27 @@ pub fn visible(
 
 pub fn session(row: &ForeignRow, working: bool, pending: Option<PendingPrompt>) -> Option<Session> {
     let (tool, _) = parse(&row.id)?;
-    let state = if pending.is_some() {
+    let state = if pending.is_some() || row.needs_input {
         SessionState::NeedsInput
     } else if working {
         SessionState::Running
     } else {
         SessionState::Done
     };
-    let mut session = Session::new(
-        &row.id,
-        &row.name,
-        &row.cwd,
-        Control::Job(row.id.clone()),
-        state,
-    );
+    let control = match tool {
+        Tool::Notchling => Control::ViewOnly,
+        Tool::Codex | Tool::Agy => Control::Job(row.id.clone()),
+    };
+    let mut session = Session::new(&row.id, &row.name, &row.cwd, control, state);
     session.project = row.project.clone();
     session.status_updated_ms = row.since_ms;
     session.started_ms = row.since_ms;
     session.transcript_path = row.transcript_path.clone();
     session.pending = pending;
     session.tool = tool.name().into();
+    if tool == Tool::Notchling {
+        session.entrypoint = tool.name().into();
+    }
     Some(session)
 }
 
