@@ -69,3 +69,23 @@ fn a_message_with_bodies_but_no_placeholder_shows_as_it_is() {
     assert_eq!(parts("plain", &pastes), [Part::Words("plain")]);
     assert_eq!(full_text("plain", &pastes), "plain");
 }
+
+#[test]
+fn a_placeholder_the_person_typed_does_not_take_a_body() {
+    let text = "Explain [Pasted text] in [Pasted text +2 lines]";
+    let pastes = bodies(&["first\nsecond"]);
+    assert_eq!(
+        full_text(text, &pastes),
+        "Explain [Pasted text] in first\nsecond"
+    );
+    assert_eq!(
+        parts(text, &pastes),
+        [
+            Part::Words("Explain [Pasted text] in"),
+            Part::Paste {
+                index: 0,
+                label: "[Pasted text +2 lines]"
+            },
+        ]
+    );
+}

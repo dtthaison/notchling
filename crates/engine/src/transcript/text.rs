@@ -61,6 +61,15 @@ pub fn strip_ansi(text: &str) -> String {
     out
 }
 
+pub fn paste_label(body: &str) -> String {
+    let count = body.split('\n').count();
+    if count > 1 {
+        format!("[Pasted text +{count} lines]")
+    } else {
+        "[Pasted text]".to_string()
+    }
+}
+
 pub fn split_pastes(text: &str) -> (String, Vec<String>) {
     let mut bodies = Vec::new();
     if !text.contains("<pasted_content") {
@@ -85,12 +94,7 @@ pub fn split_pastes(text: &str) -> (String, Vec<String>) {
             break;
         };
         let body = trim_newlines(&out[open_end..close]).to_string();
-        let count = body.split('\n').count();
-        let replacement = if count > 1 {
-            format!("[Pasted text +{count} lines]")
-        } else {
-            "[Pasted text]".to_string()
-        };
+        let replacement = paste_label(&body);
         bodies.push(body);
         out.replace_range(open..close_end, &replacement);
         from = open + replacement.len();

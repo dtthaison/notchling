@@ -380,7 +380,12 @@ fn pasted(
                 .py(px(8.0))
                 .kit_type(TypeRole::Mono)
                 .ink(Ink::Text, a)
-                .child(markdown::plain(&format!("{key}-text"), sel, body, a)),
+                .child(markdown::plain_clipped(
+                    &format!("{key}-text"),
+                    sel,
+                    body,
+                    a,
+                )),
         )
         .into_any_element()
 }

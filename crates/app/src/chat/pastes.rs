@@ -1,3 +1,5 @@
+use notchling_engine::transcript::text::paste_label;
+
 const OPEN: &str = "[Pasted text";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,26 +22,26 @@ fn placeholder_len(rest: &str) -> Option<usize> {
     Some(rest.len() - tail.len())
 }
 
-fn matches<'a>(text: &'a str, taken: usize) -> Vec<(usize, &'a str)> {
+fn matches<'a>(text: &'a str, pastes: &[String]) -> Vec<(usize, &'a str)> {
     let mut found = Vec::new();
     let mut from = 0;
-    while found.len() < taken {
+    while let Some(body) = pastes.get(found.len()) {
         let Some(at) = text[from..].find(OPEN).map(|i| from + i) else {
             break;
         };
         match placeholder_len(&text[at..]) {
-            Some(len) => {
+            Some(len) if text[at..at + len] == paste_label(body) => {
                 found.push((at, &text[at..at + len]));
                 from = at + len;
             }
-            None => from = at + OPEN.len(),
+            _ => from = at + OPEN.len(),
         }
     }
     found
 }
 
 pub fn parts<'a>(text: &'a str, pastes: &[String]) -> Vec<Part<'a>> {
-    let found = matches(text, pastes.len());
+    let found = matches(text, pastes);
     if found.is_empty() {
         return vec![Part::Words(text)];
     }
@@ -61,11 +63,11 @@ pub fn parts<'a>(text: &'a str, pastes: &[String]) -> Vec<Part<'a>> {
 }
 
 pub fn has_pastes(text: &str, pastes: &[String]) -> bool {
-    !matches(text, pastes.len()).is_empty()
+    !matches(text, pastes).is_empty()
 }
 
 pub fn full_text(text: &str, pastes: &[String]) -> String {
-    let found = matches(text, pastes.len());
+    let found = matches(text, pastes);
     if found.is_empty() {
         return text.to_owned();
     }

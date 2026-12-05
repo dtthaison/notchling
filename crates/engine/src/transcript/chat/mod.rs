@@ -207,6 +207,7 @@ impl State {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn add_user(
         &mut self,
         text: String,

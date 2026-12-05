@@ -55,6 +55,7 @@ fn note(row: &str, block: u16, text: &str) -> Note {
         text: text.to_owned(),
         layout: TextLayout::default(),
         links: Vec::new(),
+        visible: None,
     }
 }
 

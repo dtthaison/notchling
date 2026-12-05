@@ -48,6 +48,13 @@ pub struct Note {
     text: String,
     layout: TextLayout,
     links: Vec<(Range<usize>, String)>,
+    visible: Option<Bounds<Pixels>>,
+}
+
+impl Note {
+    fn bounds(&self) -> Bounds<Pixels> {
+        self.visible.unwrap_or_else(|| self.layout.bounds())
+    }
 }
 
 pub type SelState = Rc<RefCell<SelFrame>>;
@@ -148,7 +155,7 @@ impl SelFrame {
             .map(|n| {
                 let key = (n.row.clone(), n.block);
                 let reach = reachable(self.hits.get(&key), window);
-                (key, n.layout.bounds().contains(&position), reach)
+                (key, n.bounds().contains(&position), reach)
             })
             .collect();
         pick(&candidates)
@@ -173,10 +180,7 @@ impl SelFrame {
     }
 
     pub fn link_at(&self, position: Point<Pixels>) -> Option<String> {
-        let note = self
-            .notes
-            .iter()
-            .find(|n| n.layout.bounds().contains(&position))?;
+        let note = self.notes.iter().find(|n| n.bounds().contains(&position))?;
         let index = note.layout.index_for_position(position).ok()?;
         crate::chat::link_target::link_at(&note.links, index).map(str::to_owned)
     }
@@ -185,7 +189,7 @@ impl SelFrame {
         let mut next = None;
         let mut closest = None;
         for note in &self.notes {
-            let bounds = note.layout.bounds();
+            let bounds = note.bounds();
             if position.y > bounds.bottom() {
                 continue;
             }
@@ -420,12 +424,18 @@ pub fn selectable(
         a,
         state: state.clone(),
         links: Vec::new(),
+        clipped: false,
     }
 }
 
 impl Selectable {
     pub fn links(mut self, links: Vec<(Range<usize>, String)>) -> Selectable {
         self.links = links;
+        self
+    }
+
+    pub fn clipped(mut self) -> Selectable {
+        self.clipped = true;
         self
     }
 }
@@ -439,6 +449,7 @@ pub struct Selectable {
     a: Appearance,
     state: SelState,
     links: Vec<(Range<usize>, String)>,
+    clipped: bool,
 }
 
 impl IntoElement for Selectable {
@@ -486,6 +497,9 @@ impl Element for Selectable {
     ) -> Hitbox {
         child.prepaint(window, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let visible = self
+            .clipped
+            .then(|| bounds.intersect(&window.content_mask().bounds));
         let mut frame = self.state.borrow_mut();
         frame
             .hits
@@ -496,6 +510,7 @@ impl Element for Selectable {
             text: std::mem::take(&mut self.text),
             layout: self.layout.clone(),
             links: std::mem::take(&mut self.links),
+            visible,
         });
         drop(frame);
         hitbox
