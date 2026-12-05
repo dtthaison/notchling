@@ -205,20 +205,20 @@ fn a_projects_folder_linked_from_two_config_folders_counts_once() {
 fn a_transcript_search_is_cached_and_a_miss_waits_before_trying_again() {
     let dir = TempDir::new("jobs-claude-cache");
     let projects = dir.path("p");
-    let mut cache = TranscriptCache::default();
-    assert_eq!(cache.find(&projects, "s", "/work", 100.0), None);
+    let cache = std::sync::Mutex::new(TranscriptCache::default());
+    assert_eq!(lookup(&cache, &projects, "s", "/work", 100.0), None);
     let file = dir.write("p/-work/s.jsonl", "{}\n");
     let text = file.to_string_lossy().into_owned();
-    assert_eq!(cache.find(&projects, "s", "/work", 110.0), None);
+    assert_eq!(lookup(&cache, &projects, "s", "/work", 110.0), None);
     assert_eq!(
-        cache.find(&projects, "s", "/work", 131.0),
+        lookup(&cache, &projects, "s", "/work", 131.0),
         Some(text.clone())
     );
-    assert_eq!(cache.find(&projects, "s", "/work", 132.0), Some(text));
+    assert_eq!(lookup(&cache, &projects, "s", "/work", 132.0), Some(text));
     std::fs::remove_file(&file).expect("remove");
-    assert_eq!(cache.find(&projects, "s", "/work", 133.0), None);
+    assert_eq!(lookup(&cache, &projects, "s", "/work", 133.0), None);
     dir.write("p/-work/s.jsonl", "{}\n");
-    assert_eq!(cache.find(&projects, "s", "/work", 140.0), None);
+    assert_eq!(lookup(&cache, &projects, "s", "/work", 140.0), None);
 }
 
 #[test]
@@ -284,4 +284,33 @@ fn the_sessions_of_jobs_are_hidden_and_records_come_from_the_folder() {
     assert!(read(dir.root()).is_empty());
     record::write(&folder(dir.root()), &records[0]).unwrap();
     assert_eq!(read(dir.root()).len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_job_never_shows_another_accounts_copy_of_its_session() {
+    let dir = TempDir::new("jobs-claude-own-only");
+    dir.write("main/projects/-work/s4.jsonl", "{}\n");
+    let mut record = job(DelegateTool::Claude, "m", Some("s4"), 100.0, 1);
+    record.account = Some("work@example.com".into());
+    let row = subagent(&record, &parent("m"), &roots(&dir), 130.0, &alive);
+    assert_eq!(row.path, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cached_transcript_belongs_to_the_folder_it_was_looked_up_for() {
+    let dir = TempDir::new("jobs-claude-cache-cwd");
+    let projects = dir.path("p");
+    let a = dir.write("p/-work-a/s.jsonl", "{}\n");
+    let b = dir.write("p/-work-b/s.jsonl", "{}\n");
+    let cache = std::sync::Mutex::new(TranscriptCache::default());
+    assert_eq!(
+        lookup(&cache, &projects, "s", "/work/a", 100.0),
+        Some(a.to_string_lossy().into_owned())
+    );
+    assert_eq!(
+        lookup(&cache, &projects, "s", "/work/b", 101.0),
+        Some(b.to_string_lossy().into_owned())
+    );
 }

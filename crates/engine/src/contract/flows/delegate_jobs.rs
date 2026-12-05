@@ -15,7 +15,13 @@ pub const MAX_BACK: usize = 4;
 pub const MISS_RETRY: Timestamp = 30.0;
 const CACHE_LIMIT: usize = 5_000;
 
-type Key = (PathBuf, String);
+type Key = (PathBuf, String, String);
+
+enum Seen {
+    Hit(String),
+    Waiting,
+    Unknown,
+}
 
 #[derive(Default)]
 pub struct TranscriptCache {
@@ -24,43 +30,62 @@ pub struct TranscriptCache {
 }
 
 impl TranscriptCache {
-    pub fn find(
-        &mut self,
-        projects: &Path,
-        session: &str,
-        cwd: &str,
-        now: Timestamp,
-    ) -> Option<String> {
-        let key = (projects.to_path_buf(), session.to_owned());
-        if let Some(hit) = self.hits.get(&key).filter(|p| Path::new(p).is_file()) {
-            return Some(hit.clone());
+    fn seen(&self, key: &Key, now: Timestamp) -> Seen {
+        if let Some(hit) = self.hits.get(key) {
+            return Seen::Hit(hit.clone());
         }
-        self.hits.remove(&key);
         let waiting = self
             .misses
-            .get(&key)
+            .get(key)
             .is_some_and(|at| (0.0..MISS_RETRY).contains(&(now - at)));
         if waiting {
-            return None;
+            Seen::Waiting
+        } else {
+            Seen::Unknown
         }
-        match find_transcript(&projects.to_string_lossy(), session, cwd) {
+    }
+
+    fn record(&mut self, key: Key, found: Option<&String>, now: Timestamp) {
+        match found {
             Some(found) => {
                 self.misses.remove(&key);
                 if self.hits.len() >= CACHE_LIMIT {
                     self.hits.clear();
                 }
                 self.hits.insert(key, found.clone());
-                Some(found)
             }
             None => {
+                self.hits.remove(&key);
                 if self.misses.len() >= CACHE_LIMIT {
                     self.misses.clear();
                 }
                 self.misses.insert(key, now);
-                None
             }
         }
     }
+}
+
+fn locked(cache: &Mutex<TranscriptCache>) -> std::sync::MutexGuard<'_, TranscriptCache> {
+    cache.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn lookup(
+    cache: &Mutex<TranscriptCache>,
+    projects: &Path,
+    session: &str,
+    cwd: &str,
+    now: Timestamp,
+) -> Option<String> {
+    let key = (projects.to_path_buf(), session.to_owned(), cwd.to_owned());
+    let seen = locked(cache).seen(&key, now);
+    match seen {
+        Seen::Hit(hit) if Path::new(&hit).is_file() => return Some(hit),
+        Seen::Waiting => return None,
+        Seen::Hit(_) | Seen::Unknown => {}
+    }
+    let found = find_transcript(&projects.to_string_lossy(), session, cwd);
+    locked(cache).record(key, found.as_ref(), now);
+    found
 }
 
 fn shared_cache() -> &'static Mutex<TranscriptCache> {
@@ -69,19 +94,26 @@ fn shared_cache() -> &'static Mutex<TranscriptCache> {
 }
 
 pub fn claude_transcript(
-    cache: &mut TranscriptCache,
+    cache: &Mutex<TranscriptCache>,
     record: &Delegation,
     session: &str,
     roots: &Roots,
     now: Timestamp,
 ) -> Option<String> {
     let account = record.account.as_deref().filter(|a| !a.is_empty());
-    let mine = |p: &ClaudeProjects| account.is_some_and(|a| p.is_for(a));
-    let (first, rest): (Vec<_>, Vec<_>) = roots.claude_projects.iter().partition(|p| mine(p));
-    first
+    let mine: Vec<&ClaudeProjects> = roots
+        .claude_projects
+        .iter()
+        .filter(|p| account.is_some_and(|a| p.is_for(a)))
+        .collect();
+    let searched = if mine.is_empty() {
+        roots.claude_projects.iter().collect()
+    } else {
+        mine
+    };
+    searched
         .into_iter()
-        .chain(rest)
-        .find_map(|p| cache.find(&p.dir, session, &record.parent_cwd, now))
+        .find_map(|p| lookup(cache, &p.dir, session, &record.parent_cwd, now))
 }
 
 fn claude_title(account: Option<&str>) -> String {
@@ -182,10 +214,7 @@ pub fn subagent(
                 let log = elsewhere::log_path(&roots.antigravity, session);
                 log.is_file().then_some(log.to_string_lossy().into_owned())
             }
-            Tool::Claude => {
-                let mut cache = shared_cache().lock().unwrap_or_else(|e| e.into_inner());
-                claude_transcript(&mut cache, record, session, roots, now)
-            }
+            Tool::Claude => claude_transcript(shared_cache(), record, session, roots, now),
             _ => find_rollout(&roots.codex_sessions, session)
                 .map(|p| p.to_string_lossy().into_owned()),
         })
