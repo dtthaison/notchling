@@ -1,9 +1,10 @@
-use crate::catalog::{probe, ModelInfo, ToolsMode, DEFAULT_CONTEXT};
+use crate::catalog::{probe, window_of, ToolsMode, DEFAULT_CONTEXT};
 use crate::endpoint::Endpoint;
 use crate::instructions;
+use crate::mcp;
 use crate::model_options::Effort;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
-use crate::permission::{Mode, Permissions, TerminalPrompter};
+use crate::permission::{Mode, Permissions, Prompter, TerminalPrompter};
 use crate::prompt_deadline::Deadline;
 use crate::provider::openai::OpenAi;
 use crate::repl::{self, Input, Lines, Out, Output};
@@ -12,6 +13,7 @@ use crate::run::{now_ms, Config, Session, Stop, MAX_STEPS};
 use crate::sandbox::{self, FULL_REQUIRES_SANDBOX, NO_SANDBOX};
 use crate::sandbox_paths::{Sandbox, Settings};
 use crate::secrets::{Env, Masker};
+use crate::skills;
 use crate::store;
 use crate::tool_profile::ToolProfile;
 use crate::tools::Registry;
@@ -33,7 +35,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--json]\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <vault entry> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <vault entry> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <vault entry> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -43,6 +45,7 @@ pub struct Deps {
     pub retry: Option<Vec<Duration>>,
     pub terminal: Option<(Input, Output)>,
     pub interactive: bool,
+    pub vault: Option<Arc<dyn crate::mcp::vault::Vault>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,6 +66,7 @@ pub struct Args {
     pub profile: Option<ToolProfile>,
     pub effort: Option<Effort>,
     pub images: Option<bool>,
+    pub context: Option<u64>,
     pub mode: Mode,
     pub network: bool,
     pub add_dirs: Vec<PathBuf>,
@@ -73,7 +77,11 @@ pub struct Args {
     pub resume: Option<String>,
     pub continue_last: bool,
     pub no_instructions: bool,
+    pub no_shared_skills: bool,
     pub rules: rules::Lists,
+    pub mcp: Option<bool>,
+    pub mcp_config: Option<PathBuf>,
+    pub rest: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,6 +91,8 @@ pub enum Command {
     Home,
     Sessions,
     Rules,
+    Skills,
+    Mcp,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -103,6 +113,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         profile: None,
         effort: None,
         images: None,
+        context: None,
         mode: Mode::Ask,
         network: false,
         add_dirs: Vec::new(),
@@ -113,7 +124,11 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         resume: None,
         continue_last: false,
         no_instructions: false,
+        no_shared_skills: false,
         rules: rules::Lists::default(),
+        mcp: None,
+        mcp_config: None,
+        rest: Vec::new(),
     };
     let mut it = args.iter().peekable();
     match it.peek().map(|s| s.as_str()) {
@@ -132,6 +147,27 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         Some("rules") => {
             a.command = Command::Rules;
             it.next();
+        }
+        Some("skills") => {
+            a.command = Command::Skills;
+            it.next();
+        }
+        Some("mcp") => {
+            a.command = Command::Mcp;
+            it.next();
+            let mut before = true;
+            while let Some(arg) = it.next() {
+                if before && arg == "--home" {
+                    let v = it.next().ok_or("--home needs a value")?;
+                    a.home = Some(PathBuf::from(v));
+                    continue;
+                }
+                if arg == "--" {
+                    before = false;
+                }
+                a.rest.push(arg.clone());
+            }
+            return Ok(a);
         }
         _ => {}
     }
@@ -193,6 +229,23 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                     _ => return Err("--images takes on or off".into()),
                 })
             }
+            "--context" => {
+                a.context = Some(
+                    number("--context", value("--context")?)
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or("--context needs a whole number of tokens above 0")?,
+                )
+            }
+            "--mcp" => {
+                a.mcp = Some(match value("--mcp")?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("--mcp takes on or off".into()),
+                })
+            }
+            "--no-mcp" => a.mcp = Some(false),
+            "--mcp-config" => a.mcp_config = Some(PathBuf::from(value("--mcp-config")?)),
             "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
             "--network" => a.network = true,
             "--add-dir" => a.add_dirs.push(PathBuf::from(value("--add-dir")?)),
@@ -211,6 +264,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--resume" => a.resume = Some(value("--resume")?),
             "--continue" | "-c" => a.continue_last = true,
             "--no-instructions" => a.no_instructions = true,
+            "--no-shared-skills" => a.no_shared_skills = true,
             "--home" => a.home = Some(PathBuf::from(value("--home")?)),
             "--price-input" => a.price.0 = Some(price("--price-input", value("--price-input")?)?),
             "--price-output" => {
@@ -221,7 +275,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 if a.folder.is_some()
                     || !matches!(
                         a.command,
-                        Command::Prompt | Command::Sessions | Command::Rules
+                        Command::Prompt | Command::Sessions | Command::Rules | Command::Skills
                     )
                 {
                     return Err(format!("unexpected argument: {folder}"));
@@ -261,13 +315,7 @@ pub fn run_with_paths(
             return BAD_REQUEST;
         }
     };
-    let home = deps
-        .env
-        .get("NOTCHLING_AGENT_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| parsed.home.clone())
-        .unwrap_or_else(|| deps.default_home.clone());
+    let home = resolve_home(&parsed, deps.env.as_ref(), &deps.default_home);
     match parsed.command {
         Command::Home => {
             let _ = writeln!(out, "{}", home.display());
@@ -276,8 +324,32 @@ pub fn run_with_paths(
         Command::Probe => run_probe(&parsed, deps, out, err),
         Command::Sessions => run_sessions(&parsed, &home, out),
         Command::Rules => rules::run_list(&parsed, &home, deps.env.as_ref(), out, err),
+        Command::Skills => run_skills(&parsed, &home, deps, out, location),
+        Command::Mcp => {
+            let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let cx = mcp::commands::Context {
+                home: &home,
+                user_home: rules::user_home(deps.env.as_ref()),
+                folder,
+            };
+            mcp::commands::run(&parsed.rest, &cx, out, err)
+        }
         Command::Prompt => run_prompt(&parsed, &home, deps, out, err, location),
     }
+}
+
+fn resolve_home(a: &Args, env: &dyn Env, default_home: &Path) -> PathBuf {
+    env.get("NOTCHLING_AGENT_HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| a.home.clone())
+        .unwrap_or_else(|| default_home.to_path_buf())
+}
+
+pub fn skills_home(args: &[String], env: &dyn Env, default_home: &Path) -> Option<PathBuf> {
+    let parsed = parse(args).ok()?;
+    matches!(parsed.command, Command::Prompt | Command::Skills)
+        .then(|| resolve_home(&parsed, env, default_home))
 }
 
 fn open(a: &Args, deps: &mut Deps) -> Result<OpenAi, String> {
@@ -309,11 +381,23 @@ fn run_probe(a: &Args, deps: &mut Deps, out: &mut dyn Write, err: &mut dyn Write
         }
     };
     match probe(&provider, &model, &deps.cancel) {
-        Ok(report) => {
+        Ok(mut report) => {
+            if let Some(n) = a.context {
+                report.context = Some(n);
+                report.context_source = Some("--context");
+            }
             if a.format == Format::Json {
                 let _ = writeln!(out, "{}", report.to_json());
             } else {
                 let _ = writeln!(out, "{}: tools {}", report.model, report.tools.name());
+                match (report.context, report.context_source) {
+                    (Some(n), Some(from)) => {
+                        let _ = writeln!(out, "context {n} tokens (from {from})");
+                    }
+                    _ => {
+                        let _ = writeln!(out, "context not reported: use --context <tokens>");
+                    }
+                }
                 if let Some(n) = &report.note {
                     let _ = writeln!(out, "{n}");
                 }
@@ -354,6 +438,48 @@ fn run_sessions(a: &Args, home: &std::path::Path, out: &mut dyn Write) -> i32 {
     OK
 }
 
+fn run_skills(
+    a: &Args,
+    home: &Path,
+    deps: &Deps,
+    out: &mut dyn Write,
+    location: Option<(&Path, &Path)>,
+) -> i32 {
+    let folder = match &a.folder {
+        Some(f) => f.clone(),
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    let profile = a.profile.unwrap_or(ToolProfile::Full);
+    let names = profile.names(&Registry::standard());
+    let found = skills::load(
+        &skills::Request {
+            refuse_shared: a.no_shared_skills,
+            home,
+            folder: &folder,
+            data: location.map(|(data, _)| data),
+        },
+        deps.env.as_ref(),
+        &names,
+    );
+    let small = profile == ToolProfile::Small;
+    if a.format == Format::Json {
+        let _ = writeln!(
+            out,
+            "{}",
+            serde_json::Value::Array(skills::rows(&found, small, None))
+        );
+        return OK;
+    }
+    let lines = skills::lines(&found, small, None);
+    if lines.is_empty() {
+        let _ = writeln!(out, "No skills for {}.", folder.display());
+    }
+    for line in lines {
+        let _ = writeln!(out, "{line}");
+    }
+    OK
+}
+
 fn resolve_resume(
     a: &mut Args,
     home: &std::path::Path,
@@ -387,16 +513,6 @@ fn resolve_resume(
         a.endpoint = Some(named.clone());
     }
     Ok(Some((info, records)))
-}
-
-fn context_of(
-    provider: &dyn crate::provider::Provider,
-    model: &str,
-    cancel: &Arc<AtomicBool>,
-) -> Option<u64> {
-    let list = provider.models(cancel).ok()?;
-    let info = ModelInfo::new(model, &list, ToolsMode::Auto);
-    info.context_known.then_some(info.context)
 }
 
 fn run_prompt(
@@ -492,12 +608,12 @@ fn run_prompt(
     let local = provider.endpoint().is_local();
     let endpoint_name = provider.endpoint().name.clone();
     let mut tools = a.tools;
-    let mut context = None;
+    let mut context = a.context;
     let mut printer = Printer::new(a.format, out, err);
     if a.probe {
         match probe(&provider, &model, &deps.cancel) {
             Ok(report) => {
-                context = report.context;
+                context = context.or(report.context);
                 if report.tools_mode() == ToolsMode::Off && tools == ToolsMode::Auto {
                     tools = ToolsMode::Off;
                     printer.event(&crate::run::Event::Note {
@@ -511,8 +627,10 @@ fn run_prompt(
                 return deadline.finish(FAILED);
             }
         }
-    } else if a.prompt.is_none() || (a.profile.is_none() && tools != ToolsMode::Off) {
-        context = context_of(&provider, &model, &deps.cancel);
+    } else if context.is_none()
+        && (a.prompt.is_none() || (a.profile.is_none() && tools != ToolsMode::Off))
+    {
+        context = window_of(&provider, &model, &deps.cancel).map(|w| w.0);
     }
     let context = context.filter(|n| *n > 0);
     let window = context.unwrap_or(DEFAULT_CONTEXT);
@@ -524,6 +642,16 @@ fn run_prompt(
     } else {
         instructions::load(&cwd, home)
     };
+    let skill_set = skills::load(
+        &skills::Request {
+            refuse_shared: a.no_shared_skills,
+            home,
+            folder: &cwd,
+            data: location.map(|(data, _)| data),
+        },
+        deps.env.as_ref(),
+        &profile.names(&Registry::standard()),
+    );
     let started = now_ms();
     let (id, writer) = match &resumed {
         Some((info, _)) => (
@@ -571,11 +699,57 @@ fn run_prompt(
             None
         }
     };
-    let registry = Registry::standard();
+    let mut terminal = None;
+    let mut prompter: Option<Arc<TerminalPrompter>> = None;
+    if a.prompt.is_none() {
+        if let Some((input, output)) = deps.terminal.take() {
+            let lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
+            let screen = Out::new(output);
+            prompter = Some(Arc::new(
+                TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
+                    .with_drain(lines.drainer()),
+            ));
+            terminal = Some((lines, screen));
+        }
+    }
+    let mut registry = Registry::standard_with(skill_set.active.clone());
+    let mut mcp_host = None;
+    if tools != ToolsMode::Off
+        && a.mcp != Some(false)
+        && (profile == ToolProfile::Full || a.mcp == Some(true))
+    {
+        let (host, notes) = mcp::setup::open(mcp::setup::Setup {
+            home,
+            cwd: &cwd,
+            add_dirs: &a.add_dirs,
+            http: deps.http.clone(),
+            cancel: deps.cancel.clone(),
+            env: deps.env.as_ref(),
+            flag: a.mcp_config.as_deref(),
+            rules: &rules,
+            prompter: prompter.as_deref().map(|p| p as &dyn Prompter),
+            secret_program: None,
+            vault: deps.vault.clone(),
+        });
+        for note in notes {
+            printer.error(&masker.mask(&note));
+        }
+        if let Some(host) = host {
+            registry = registry.with_source(host.clone(), a.mcp == Some(true));
+            mcp_host = Some(host);
+        }
+    }
     let interactive = a.prompt.is_none();
     let config = Config {
         model: model.clone(),
-        system: instructions::system_prompt(SYSTEM_PROMPT, &found),
+        system: {
+            let system = instructions::system_prompt(SYSTEM_PROMPT, &found);
+            if tools == ToolsMode::Off {
+                system
+            } else {
+                skills::with_index(&system, &skill_set, profile == ToolProfile::Small, context)
+            }
+        },
         max_steps: a.max_turns,
         max_budget_tokens: a.budget,
         tools,
@@ -593,23 +767,26 @@ fn run_prompt(
     )
     .with_sandbox(sandbox)
     .with_id(&id)
-    .with_input(a.effort, profile, a.images, home, &deps.default_home);
+    .with_input(a.effort, profile, a.images, home, &deps.default_home)
+    .with_skills(&skill_set.active);
     if let Some((_, records)) = &resumed {
         session.resume(records);
     }
     let Some(prompt) = a.prompt.clone() else {
-        let Some((input, output)) = deps.terminal.take() else {
+        let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
         };
-        let mut lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
-        let screen = Out::new(output);
-        let prompter = TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
-            .with_drain(lines.drainer());
-        let mut session = session
-            .with_permissions(Permissions::new(a.mode, Some(Arc::new(prompter))).with_rules(rules));
+        let mut session =
+            session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
         let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
         if session.transcript_failed() {
             printer.error("The transcript couldn't be written to the end.");
+        }
+        if let Some(host) = &mcp_host {
+            host.shutdown();
+            for note in host.take_notes() {
+                printer.error(&masker.mask(&note));
+            }
         }
         printer.error(&format!(
             "Session {id}. Resume it with: notchling agent --resume {id}"
@@ -619,6 +796,12 @@ fn run_prompt(
     let mut session = session.with_permissions(Permissions::headless(a.mode).with_rules(rules));
     printer.init(&id, &model);
     let outcome = session.run(&prompt, &deps.cancel, &mut |e| printer.event(&e));
+    if let Some(host) = &mcp_host {
+        host.shutdown();
+        for note in host.take_notes() {
+            printer.error(&masker.mask(&note));
+        }
+    }
     if session.transcript_failed() {
         printer.error("The transcript couldn't be written to the end.");
     }

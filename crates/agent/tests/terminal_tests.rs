@@ -71,6 +71,7 @@ fn terminal(
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
+        vault: None,
         terminal: Some((input, Box::new(screen.clone()))),
     };
     let mut args: Vec<String> = vec![folder.display().to_string()];
@@ -189,6 +190,7 @@ fn two_ctrl_c_at_the_prompt_leave() {
         default_home: home,
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
+        vault: None,
         terminal: Some((
             Box::new(std::io::BufReader::new(Sit(Duration::from_secs(3)))),
             Box::new(screen.clone()),
@@ -274,6 +276,7 @@ fn resume_works_with_a_prompt_and_unknown_ids_say_so() {
         default_home: home.clone(),
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
+        vault: None,
         terminal,
     };
     let base = |extra: &[&str]| -> Vec<String> {
@@ -348,6 +351,7 @@ fn sessions_lists_this_folder_newest_first_and_skips_the_session_folders() {
         default_home: home.clone(),
         retry: None,
         interactive: false,
+        vault: None,
         terminal: None,
     };
     let args = vec![
@@ -435,6 +439,7 @@ fn the_system_prompt_carries_the_instructions_and_the_meta_names_the_files() {
             default_home: home.clone(),
             retry: Some(vec![Duration::ZERO]),
             interactive: false,
+            vault: None,
             terminal: None,
         };
         let mut args = vec![

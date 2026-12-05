@@ -270,7 +270,7 @@ impl<'a> Session<'a> {
         let tools = if self.tools_off || self.registry.is_empty() {
             Vec::new()
         } else {
-            self.input.profile.specs(self.registry)
+            self.input.profile.specs(self.registry, self.input.skills)
         };
         let mut messages = self.history.messages();
         if tools.is_empty() {
@@ -601,11 +601,11 @@ impl<'a> Session<'a> {
         if cut && !call.is_complete() {
             return Ran::bad(CUT_CALL.to_string());
         }
-        let Some(tool) = self
-            .registry
-            .get(&call.name)
-            .filter(|_| self.input.profile.allows(&call.name))
-        else {
+        let Some(tool) = self.registry.get(&call.name).filter(|_| {
+            self.input
+                .profile
+                .allows(self.registry, &call.name, self.input.skills)
+        }) else {
             return Ran::bad(format!("There is no tool named {}.", call.name));
         };
         let spec = tool.spec();
@@ -618,7 +618,7 @@ impl<'a> Session<'a> {
             return Ran::bad(retry_text(&m, &spec.parameters));
         }
         if tool.class() == crate::tools::Class::WebFetch {
-            return self.run_webfetch(tool, call, input, cancel);
+            return self.run_webfetch(&*tool, call, input, cancel);
         }
         let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
         ctx.files = self.files.clone();
@@ -626,18 +626,21 @@ impl<'a> Session<'a> {
         ctx.prompter = self.permissions.prompter();
         ctx.session = self.id.clone();
         ctx.images = self.input.images;
+        ctx.skill_roots = self.input.skill_roots.clone();
         ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
         let access = match ctx.prepare(tool.class(), &spec.name, &input) {
             Ok(access) => access,
             Err(error) => return Ran::failed(error),
         };
         let name = spec.name;
-        let detail = self.masker.mask(&ctx.detail(&access, tool, &name, &input));
+        let detail = self
+            .masker
+            .mask(&ctx.detail(&access, &*tool, &name, &input));
         let request = Request {
             class: tool.class(),
             tool: &name,
             detail: &detail,
-            grant: ctx.grant(tool, &name, &input),
+            grant: ctx.grant(&*tool, &name, &input),
         };
         let call_id = call.id.clone();
         let masker = self.masker.clone();

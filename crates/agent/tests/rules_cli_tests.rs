@@ -28,6 +28,7 @@ fn run(
         retry: None,
         terminal: None,
         interactive: false,
+        vault: None,
     };
     let mut all = vec![folder.display().to_string()];
     all.extend(args.iter().map(|arg| arg.to_string()));

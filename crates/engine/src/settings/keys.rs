@@ -297,6 +297,8 @@ pub const KEYS: &[KeySpec] = &[
         .ask("Delegate to Antigravity", "Let agents hand jobs to Antigravity CLI; off keeps it free for your own work", "it lets agents start Antigravity jobs on your plan"),
     key("delegateClaude", K::Bool, D::Bool(true), false, "Let agents hand jobs to Claude Code; off refuses new jobs and never stops one already running")
         .ask("Delegate to Claude", "Let agents hand jobs to Claude Code; off keeps it free for your own work", "it lets agents start Claude Code jobs on your plan"),
+    key("agentShareClaudeSkills", K::Bool, D::Bool(true), false, "Let Notchling Agent load the skills in ~/.claude/skills beside its own; off keeps it to its own skills and the folder's")
+        .ask("Share Claude Code skills", "Let Notchling Agent use the skills in ~/.claude/skills as well as its own", "it lets text from your Claude Code skills steer Notchling Agent"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

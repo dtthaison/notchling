@@ -200,9 +200,11 @@ pub fn codex(picker: &CodexPicker) -> Vec<Menu> {
     ]
 }
 
-pub fn antigravity(options: &[ConfigOption], started: bool, loading: bool) -> Vec<Menu> {
+pub fn antigravity(options: &[ConfigOption], started: bool, loading: bool, app: bool) -> Vec<Menu> {
     let why = if !started {
         Some(t::chat::agy_not_started())
+    } else if app {
+        Some(t::chat::agy_in_app())
     } else if loading || options.is_empty() {
         Some(t::chat::agy_opening())
     } else {
@@ -303,7 +305,7 @@ mod tests {
     fn every_tool_has_a_model_and_an_effort_picker_with_the_same_parts() {
         let claude = claude(Some("claude-opus-5-5"), Some("high"), &[]);
         let codex = codex(&CodexPicker::default());
-        let agy = antigravity(&[], false, false);
+        let agy = antigravity(&[], false, false, false);
         for menus in [&claude, &codex, &agy] {
             assert_eq!(menus[0].id, MODEL);
             assert_eq!(menus[0].part(), "Model Picker");
@@ -392,15 +394,28 @@ mod tests {
                 &[("medium", "Medium")],
             ),
         ];
-        let menus = antigravity(&options, true, false);
+        let menus = antigravity(&options, true, false, false);
         let ids: Vec<&str> = menus.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, [MODEL, EFFORT, "mode"]);
         assert_eq!(menus[0].label, "Gemini 4 Argon");
         assert_eq!(menus[2].part(), "Mode Picker");
         assert!(menus[0].rows[0].selected);
         assert_eq!(agy_option(EFFORT), "thought_level");
-        let draft = antigravity(&options, false, false);
+        let draft = antigravity(&options, false, false, false);
         assert!(draft.iter().all(|m| !m.enabled));
         assert_eq!(draft[0].tip, t::chat::agy_not_started());
+    }
+
+    #[test]
+    fn an_app_conversation_says_to_change_its_model_in_the_app() {
+        let menus = antigravity(&[], true, false, true);
+        assert_eq!(menus.len(), 2);
+        for menu in &menus {
+            assert!(!menu.enabled);
+            assert_eq!(menu.tip, t::chat::agy_in_app());
+            assert_ne!(menu.tip, t::chat::agy_opening());
+        }
+        let opening = antigravity(&[], true, false, false);
+        assert_eq!(opening[0].tip, t::chat::agy_opening());
     }
 }

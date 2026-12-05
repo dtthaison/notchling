@@ -492,6 +492,13 @@ impl SessionSource {
         }
     }
 
+    pub fn unmark_answered(&self, key: &str) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.answered.remove(key) {
+            state.generation += 1;
+        }
+    }
+
     pub fn generation(&self) -> u64 {
         self.shared
             .state

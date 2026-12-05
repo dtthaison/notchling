@@ -11,6 +11,8 @@ pub(super) struct Input {
     pub(super) effort: Option<Effort>,
     pub(super) profile: ToolProfile,
     pub(super) images: bool,
+    pub(super) skills: bool,
+    pub(super) skill_roots: Vec<PathBuf>,
     home: Option<PathBuf>,
     private: Vec<PathBuf>,
 }
@@ -21,6 +23,8 @@ impl Input {
             effort: None,
             profile: ToolProfile::Full,
             images: supports_images(model),
+            skills: false,
+            skill_roots: Vec::new(),
             home: None,
             private: Vec::new(),
         }
@@ -49,6 +53,12 @@ impl<'a> Session<'a> {
             .into_iter()
             .filter_map(|p| p.canonicalize().ok())
             .collect();
+        self
+    }
+
+    pub(crate) fn with_skills(mut self, skills: &[crate::skills::Skill]) -> Self {
+        self.input.skills = !skills.is_empty();
+        self.input.skill_roots = skills.iter().map(|s| s.dir.clone()).collect();
         self
     }
 

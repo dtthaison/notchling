@@ -307,7 +307,10 @@ impl TextEdit {
 
     pub fn replace_text(&mut self, range_utf16: Option<Range<usize>>, text: &str) {
         let stale = self.stale_composition.take();
-        if range_utf16.is_none() && self.marked.is_none() && stale.as_deref() == Some(text) {
+        let aimed_at_nothing = range_utf16
+            .as_ref()
+            .is_none_or(|r| r.start >= self.text.encode_utf16().count());
+        if aimed_at_nothing && self.marked.is_none() && stale.as_deref() == Some(text) {
             return;
         }
         let range = self.target(range_utf16);

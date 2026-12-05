@@ -285,6 +285,7 @@ impl ChatView {
         self.tools.agy = None;
         self.tools.agy_fetched = None;
         self.tools.agy_config.clear();
+        self.tools.agy_app = false;
         self.show_draft(cx);
         self.start_load(cx);
         self.branches_switched(before, cx);

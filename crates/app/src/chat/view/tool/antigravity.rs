@@ -115,6 +115,7 @@ impl ChatTool for Antigravity {
             &view.tools.agy_config,
             !is_draft(&session.agent.id),
             view.tools.agy.as_ref().is_some_and(|a| a.loading),
+            view.tools.agy_app,
         )
     }
 
