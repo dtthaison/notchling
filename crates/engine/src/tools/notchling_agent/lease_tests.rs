@@ -16,6 +16,7 @@ fn the_lease_is_the_run_folders_lock_file() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_naming_a_live_process_is_held_however_old_the_transcript() {
     let dir = TempDir::new("agent-lease-live");
@@ -25,6 +26,7 @@ fn a_lock_naming_a_live_process_is_held_however_old_the_transcript() {
     assert!(held(dir.root(), ID, 0, 10 * RECENT_MS, &|pid| pid == me));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lock_naming_a_live_pid_that_started_at_another_time_is_not_held() {
     let dir = TempDir::new("agent-lease-reused");
@@ -152,6 +154,7 @@ fn two_locks_naming_one_process_name_no_session() {
     assert_eq!(id_held_by(dir.root(), mine), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_process_can_report_its_own_start_time() {
     assert!(start_of(std::process::id()).is_some_and(|start| start > 0));

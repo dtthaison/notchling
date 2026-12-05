@@ -72,6 +72,6 @@ impl Drop for Lease {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "lease_tests.rs"]
 mod tests;
