@@ -834,8 +834,11 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
         .when(control.enabled && !editing && !view.attach_refused(), |c| {
             c.drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(accent_edge))
         })
+        .flex_shrink_0()
+        .debug_selector(|| "chat-reply-card".to_owned())
         .part_at("Composer", Corner::BottomLeading, a, cx);
     let footer = div()
+        .flex_shrink_0()
         .mx(px(SIDE_PADDING))
         .min_h(px(CONTROL))
         .mt(px(6.0))
@@ -857,13 +860,13 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                 .map(|b| b.part_at("Account Menu", Corner::Top, a, cx)),
         )
         .children(super::limit_ring::ring(view, a, cx));
-    div()
-        .relative()
-        .flex_shrink_0()
+    let above = div()
+        .id("composer-above")
         .flex()
         .flex_col()
-        .pt(px(8.0))
-        .pb(px(BOTTOM_PAD))
+        .flex_shrink()
+        .min_h(px(0.0))
+        .overflow_y_scroll()
         .children(super::prompts::card(view, a, window, cx))
         .children(super::ask_cards::cards(view, a, window, cx))
         .children(super::vault_cards::cards(view, a, cx))
@@ -881,12 +884,26 @@ pub fn render(view: &ChatView, a: Appearance, window: &Window, cx: &mut Context<
                     &activity, stalled, shell, a, cx,
                 ))
         }))
-        .children(editing_row(view, a, cx))
+        .children(editing_row(view, a, cx));
+    div()
+        .relative()
+        .flex_shrink()
+        .min_h(px(0.0))
+        .flex()
+        .flex_col()
+        .pt(px(8.0))
+        .pb(px(BOTTOM_PAD))
+        .debug_selector(|| "chat-composer".to_owned())
+        .child(above)
         .child(card)
         .child(footer)
         .children(super::slash_menu::render(view, a, cx))
         .window_region(a, cx)
 }
+
+#[cfg(test)]
+#[path = "composer_room_tests.rs"]
+mod room_tests;
 
 #[cfg(test)]
 mod tests {
