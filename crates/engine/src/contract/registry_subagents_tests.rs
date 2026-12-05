@@ -59,6 +59,7 @@ fn job(dir: &TempDir, parent: &str, session: &str, n: usize) {
         folder: "/w".into(),
         out: None,
         write: false,
+        commands: Vec::new(),
         session: Some(session.into()),
         timeout: Duration::from_secs(30),
     };

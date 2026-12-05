@@ -51,6 +51,7 @@ impl Rig {
             write: false,
             session: None,
             timeout: Duration::from_secs(30),
+            commands: Vec::new(),
         }
     }
 }

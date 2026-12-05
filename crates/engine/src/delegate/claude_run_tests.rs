@@ -58,7 +58,8 @@ fn a_read_only_job_runs_in_plan_mode_with_the_accounts_config_folder() {
     assert!(contains(&spec.args, &["--model", "opus"]));
     assert!(contains(&spec.args, &["--effort", "high"]));
     assert!(contains(&spec.args, &["--permission-mode", "plan"]));
-    assert!(contains(&spec.args, &["--", "review this"]));
+    let prompt = format!("review this\n\n{NOTE_READ_ONLY}");
+    assert!(contains(&spec.args, &["--", prompt.as_str()]));
     assert!(spec.env.contains(&(
         "CLAUDE_CONFIG_DIR".to_string(),
         Some("/lanes/b".to_string())
@@ -251,6 +252,117 @@ fn the_child_carries_its_job_id() {
     assert!(spec
         .env
         .contains(&(JOB_VARIABLE.to_string(), Some("job-1".to_string()))));
+}
+
+fn asks(id: &str, name: &str, input: &str) -> String {
+    format!(
+        r#"{{"type":"assistant","session_id":"5f1c-session","message":{{"content":[{{"type":"tool_use","id":"{id}","name":"{name}","input":{input}}}]}}}}"#
+    )
+}
+
+fn answers_refused(id: &str) -> String {
+    format!(
+        r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","is_error":true,"content":"Claude requested permissions to use Bash, but you haven't granted it yet."}}]}}}}"#
+    )
+}
+
+fn last_prompt(args: &[String]) -> String {
+    args.last().cloned().unwrap_or_default()
+}
+
+#[test]
+fn the_prompt_ends_with_a_note_for_each_mode() {
+    let rig = rig(AcpFake::new());
+    let mut options = rig.options(Tool::Claude, "change it");
+    assert_eq!(
+        last_prompt(&arguments(&options)),
+        format!("change it\n\n{NOTE_READ_ONLY}")
+    );
+    options.write = true;
+    assert_eq!(
+        last_prompt(&arguments(&options)),
+        format!("change it\n\n{NOTE_NO_COMMANDS}")
+    );
+    options.commands = vec!["cargo".into(), "rg".into(), "git status".into()];
+    assert_eq!(
+        last_prompt(&arguments(&options)),
+        "change it\n\nNotchling note: you may read and edit files, and run only these commands: cargo, rg, git status. Any other command is refused; leave it to the caller."
+    );
+}
+
+#[test]
+fn each_allowed_command_is_one_allowed_tools_flag() {
+    let rig = rig(AcpFake::new());
+    let mut options = rig.options(Tool::Claude, "x");
+    options.write = true;
+    options.commands = vec!["cargo".into(), "git status".into()];
+    let args = arguments(&options);
+    assert!(contains(&args, &["--allowedTools", "Bash(cargo:*)"]));
+    assert!(contains(&args, &["--allowedTools", "Bash(git status:*)"]));
+    assert_eq!(args.iter().filter(|a| *a == "--allowedTools").count(), 2);
+    options.commands.clear();
+    assert!(!arguments(&options).iter().any(|a| a == "--allowedTools"));
+}
+
+#[test]
+fn a_refused_command_stops_the_job_early_and_names_the_command() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(None));
+    let ask = asks("t1", "Bash", r#"{"command":"cargo test"}"#);
+    let refused = answers_refused("t1");
+    rig.claude
+        .push(FakeRun::held(&[INIT, ask.as_str(), refused.as_str(), SAID]));
+    let mut options = rig.options(Tool::Claude, "x");
+    options.write = true;
+    let outcome = run(&options, &rig.deps);
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some("Needs a command it may not run: cargo test")
+    );
+    assert!(rig.claude.processes()[0].kills() >= 1);
+}
+
+#[test]
+fn a_refused_tool_that_is_not_bash_is_named_by_its_tool() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(None));
+    let ask = asks("t2", "WebFetch", r#"{"url":"https://example.com"}"#);
+    let refused = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":[{"type":"text","text":"Claude requested permissions to use WebFetch, but you haven't granted it yet."}]}]}}"#;
+    rig.claude
+        .push(FakeRun::held(&[INIT, ask.as_str(), refused]));
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert_eq!(
+        outcome.error.as_deref(),
+        Some("Needs a command it may not run: WebFetch")
+    );
+}
+
+#[test]
+fn an_ordinary_tool_error_does_not_stop_the_job() {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.claude_target = Some(target(None));
+    let ask = asks("t3", "Read", r#"{"file_path":"/nope"}"#);
+    let failed = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":"File does not exist."}]}}"#;
+    rig.claude
+        .push(FakeRun::ok(&[INIT, ask.as_str(), failed, RESULT]));
+    let outcome = run(&rig.options(Tool::Claude, "x"), &rig.deps);
+    assert_eq!(outcome.error, None);
+    assert_eq!(outcome.reply, "Line 3 looks off.");
+    assert_eq!(rig.claude.processes()[0].kills(), 0);
+}
+
+#[test]
+fn the_first_refusal_is_kept_and_the_asked_map_stays_bounded() {
+    let mut seen = Seen::default();
+    read_event(&asks("t1", "Bash", r#"{"command":"ls"}"#), &mut seen);
+    read_event(&asks("t2", "Bash", r#"{"command":"rm x"}"#), &mut seen);
+    read_event(&answers_refused("t1"), &mut seen);
+    read_event(&answers_refused("t2"), &mut seen);
+    assert_eq!(seen.refused.as_deref(), Some("ls"));
+    for n in 0..300 {
+        read_event(&asks(&format!("n{n}"), "Read", "{}"), &mut seen);
+    }
+    assert!(seen.asked.len() <= MAX_ASKED);
 }
 
 struct Stuck;
