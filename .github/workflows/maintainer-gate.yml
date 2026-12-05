@@ -5,6 +5,10 @@ name: Maintainer gate
 # verdict, so the job itself passes once the status is posted (it fails only when it can't decide or
 # post): a PR that waits for the maintainer is not a failed run, and sends no failed-run email.
 #
+# It also reports a shadow delivery tier (T0, T1 or T2), from rules read from the default branch
+# (`origin/<default>:.notchling/delivery.json`, else the built-in ones), in the status description and
+# in a separate `delivery-tier` status that is not required by any ruleset. The verdict is unchanged.
+#
 # Safety: this runs with a write token (statuses), so it runs only the default branch's code. The
 # checkout names it (`ref:` is the repository's default branch, whatever the event or GitHub
 # version), and the PR head is fetched as data for `git diff` and never checked out or run. Event
@@ -91,4 +95,5 @@ jobs:
             | python3 -c 'import json,sys; print(json.dumps([json.loads(l) for l in sys.stdin if l.strip()]))' > "$RUNNER_TEMP/reviews.json"
           base="$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA")"
           python3 -m guard gate --repo . --base "$base" --head "$HEAD_SHA" \
-            --reviews "$RUNNER_TEMP/reviews.json" --post --target-url "$RUN_URL"
+            --reviews "$RUNNER_TEMP/reviews.json" --post --target-url "$RUN_URL" \
+            --rules-ref "origin/$DEFAULT_BRANCH"
