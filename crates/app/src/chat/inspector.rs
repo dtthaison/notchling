@@ -193,6 +193,20 @@ pub fn facts(conversation: &Conversation) -> Vec<(&'static str, String)> {
     out
 }
 
+pub fn agent_facts(model: &str, endpoint: &str, mode: &str) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    if !model.is_empty() {
+        out.push((markers::FACT_MODEL, t::chat::fact_model(model)));
+    }
+    if !endpoint.is_empty() {
+        out.push((markers::FACT_ENDPOINT, t::chat::fact_endpoint(endpoint)));
+    }
+    if !mode.is_empty() {
+        out.push((markers::FACT_MODE, t::chat::fact_mode(mode)));
+    }
+    out
+}
+
 pub fn inspector(
     conversation: &Conversation,
     subagents: &[SubagentRow],
@@ -268,6 +282,7 @@ pub fn fact_icon(label: &str) -> Icon {
         markers::FACT_TURNS => Icon::Turns,
         markers::FACT_TOKENS => Icon::Tokens,
         markers::FACT_COMMANDS => Icon::Terminal,
+        markers::FACT_MODEL => Icon::Agent,
         _ => Icon::File,
     }
 }
@@ -298,6 +313,30 @@ mod tests {
     fn rows(agents: &[Subagent]) -> Vec<SubagentRow> {
         let all: Vec<usize> = (0..agents.len()).collect();
         SubagentRows::default().rows(agents, &all)
+    }
+
+    #[test]
+    fn a_notchling_agent_session_lists_its_model_endpoint_and_mode() {
+        let facts = agent_facts("sonnet-5", "work-proxy", "plan");
+        let names: Vec<&str> = facts.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                markers::FACT_MODEL,
+                markers::FACT_ENDPOINT,
+                markers::FACT_MODE
+            ]
+        );
+        assert!(facts[0].1.contains("sonnet-5"));
+        assert!(facts[1].1.contains("work-proxy"));
+        assert!(facts[2].1.contains("plan"));
+        assert_eq!(fact_icon(markers::FACT_MODEL), Icon::Agent);
+    }
+
+    #[test]
+    fn an_empty_model_endpoint_or_mode_is_left_out() {
+        assert!(agent_facts("", "", "").is_empty());
+        assert_eq!(agent_facts("", "e", "").len(), 1);
     }
 
     #[test]

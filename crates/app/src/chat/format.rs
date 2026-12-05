@@ -86,15 +86,17 @@ pub fn context_window_source(model: Option<&str>, catalog: &[ModelInfo]) -> Opti
     entry.borrowed_from.clone().filter(|_| entry.borrowed)
 }
 
-pub fn context_text(
+pub fn context_text_in(
     context_tokens: u64,
+    known_window: u64,
     model: Option<&str>,
     catalog: &[ModelInfo],
 ) -> Option<String> {
     if context_tokens == 0 {
         return None;
     }
-    Some(match context_window(model, catalog) {
+    let window = context_window(model, catalog).or((known_window > 0).then_some(known_window));
+    Some(match window {
         Some(window) => format!(
             "{} / {} · {}%",
             tokens(context_tokens),
@@ -175,14 +177,27 @@ mod tests {
         assert_eq!(context_window(Some("claude-sonnet-5-5"), &c), None);
         assert_eq!(context_window(None, &c), None);
         assert_eq!(
-            context_text(148_800, Some("claude-opus-5-5"), &c).as_deref(),
+            context_text_in(148_800, 0, Some("claude-opus-5-5"), &c).as_deref(),
             Some("148.8k / 400k · 37%")
         );
         assert_eq!(
-            context_text(148_800, Some("claude-sonnet-5-5"), &c).as_deref(),
+            context_text_in(148_800, 0, Some("claude-sonnet-5-5"), &c).as_deref(),
             Some("148.8k")
         );
-        assert_eq!(context_text(0, Some("claude-opus-5-5"), &c), None);
+        assert_eq!(context_text_in(0, 0, Some("claude-opus-5-5"), &c), None);
+    }
+
+    #[test]
+    fn a_window_the_transcript_names_stands_in_when_the_catalog_has_none() {
+        let c = catalog();
+        assert_eq!(
+            context_text_in(100_000, 200_000, Some("proxy-model"), &c).as_deref(),
+            Some("100k / 200k · 50%")
+        );
+        assert_eq!(
+            context_text_in(148_800, 200_000, Some("claude-opus-5-5"), &c).as_deref(),
+            Some("148.8k / 400k · 37%")
+        );
     }
 
     #[test]

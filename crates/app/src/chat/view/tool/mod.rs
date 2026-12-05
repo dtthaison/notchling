@@ -10,6 +10,7 @@ use crate::tools::agy_hand_off::Words;
 mod antigravity;
 mod claude;
 mod codex;
+mod notchling;
 mod shell_job;
 
 pub(super) use shell_job::bar as shell_bar;
@@ -68,6 +69,7 @@ pub(super) fn of(tool: Tool) -> &'static dyn ChatTool {
         Tool::Claude => &claude::Claude,
         Tool::Codex => &codex::Codex,
         Tool::Antigravity => &antigravity::Antigravity,
+        Tool::Notchling => &notchling::Notchling,
     }
 }
 
@@ -97,8 +99,14 @@ mod codex_remote_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use notchling_locale as t;
 
-    const ALL: [Tool; 3] = [Tool::Claude, Tool::Codex, Tool::Antigravity];
+    const ALL: [Tool; 4] = [
+        Tool::Claude,
+        Tool::Codex,
+        Tool::Antigravity,
+        Tool::Notchling,
+    ];
 
     #[test]
     fn every_tool_has_its_own_box_text_and_stop() {
@@ -114,5 +122,15 @@ mod tests {
     fn only_codex_queues_through_the_daemon_so_far() {
         let queueing: Vec<_> = ALL.into_iter().filter(|t| of(*t).queues()).collect();
         assert_eq!(queueing, [Tool::Codex]);
+    }
+
+    #[test]
+    fn a_notchling_agent_session_shows_a_note_in_place_of_the_reply_box() {
+        let note = t::chat::notchling_reply_later();
+        assert!(!note.is_empty());
+        assert_eq!(
+            of(Tool::Notchling).placeholder(),
+            t::chat::message_notchling_placeholder()
+        );
     }
 }

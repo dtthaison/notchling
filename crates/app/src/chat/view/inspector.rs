@@ -18,15 +18,18 @@ use notchling_kit::{Appearance, Icon, Ink, Status, TypeRole};
 use super::paged_rows::{group_more_row, more_row, subagent_row, More};
 use super::select::{self, Scope};
 use super::{repo_section, worktrees_ask, ChatView};
+use crate::chat::data::Tool;
 use crate::chat::format::short_path;
 use crate::chat::inspector::{
-    fact_icon, fact_text, inspector_with_fan, Inspector, Mark, ShellRow, SubagentRow, TaskRow,
+    agent_facts, fact_icon, fact_text, inspector_with_fan, Inspector, Mark, ShellRow, SubagentRow,
+    TaskRow,
 };
 use crate::chat::paging::Counts;
 use crate::chat::remote_control::Action;
 use crate::chat::shell_list::Listing;
 use crate::chat::shell_rows;
 use crate::chat::worktrees::GitSection;
+use notchling_engine::transcript::agent;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 
 pub(super) const WIDTH: f32 = crate::chat::panels::DETAILS_DEFAULT;
@@ -125,6 +128,17 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
         worktrees_ask::section_of(view),
     );
     model.reveal = !view.selected_refused(Action::Files);
+    if let Some(meta) = view
+        .selected_session()
+        .filter(|s| s.tool == Tool::Notchling)
+        .and_then(|s| s.transcript.as_deref())
+        .and_then(|path| path.to_str())
+        .and_then(agent::meta)
+    {
+        let mut facts = agent_facts(&meta.model, &meta.endpoint, &meta.mode);
+        facts.append(&mut model.i.facts);
+        model.i.facts = facts;
+    }
     for row in model.i.shells.iter_mut() {
         row.left_behind = row.running && view.shell_probe_left(&row.output_path);
         if !row.running && view.shell_probe_stopped(&row.output_path) {

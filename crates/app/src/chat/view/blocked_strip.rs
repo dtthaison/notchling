@@ -30,6 +30,7 @@ pub(super) fn session_keys(session: &Session) -> SessionKeys {
     let own_prefix = match session.tool {
         Tool::Codex => Some("codex:"),
         Tool::Antigravity => Some("agy:"),
+        Tool::Notchling => Some("notchling:"),
         Tool::Claude => None,
     };
     if let Some(prefix) = own_prefix {

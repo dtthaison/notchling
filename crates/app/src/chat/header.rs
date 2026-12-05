@@ -6,8 +6,8 @@ use notchling_engine::transcript::model::Conversation;
 use notchling_kit::Status;
 
 use super::claude_picker::model_label;
-use super::data::Session;
-use super::format::{context_text, context_window_source, model_name, short_path};
+use super::data::{Session, Tool};
+use super::format::{context_text_in, context_window_source, model_name, short_path};
 use super::sidebar::status_of;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,13 +41,19 @@ pub fn header(
     } else {
         t::chat::header_host(tool, &agent.host)
     };
+    let known_window = if session.tool == Tool::Notchling {
+        conversation.facts.context_window
+    } else {
+        0
+    };
     Header {
         title: agent.name.clone(),
         folder: short_path(&agent.cwd, home),
         status: status_of(agent.group),
         status_word: agent.label.clone(),
-        context: context_text(
+        context: context_text_in(
             conversation.facts.context_tokens,
+            known_window,
             conversation.facts.model.as_deref(),
             catalog,
         ),
