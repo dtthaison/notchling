@@ -48,6 +48,7 @@ fn without_a_lock_the_transcripts_age_decides() {
     let dir = TempDir::new("agent-lease-none");
     assert!(held(dir.root(), ID, 1_000, 1_000 + RECENT_MS - 1, &alive));
     assert!(!held(dir.root(), ID, 1_000, 1_000 + RECENT_MS, &alive));
+    assert!(!held(dir.root(), ID, 1_000 + RECENT_MS, 1_000, &alive));
 }
 
 #[test]
