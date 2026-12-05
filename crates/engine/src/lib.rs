@@ -13,6 +13,7 @@ pub mod control;
 pub mod cost;
 pub mod cost_profile;
 pub mod delegate;
+pub mod delivery;
 pub mod docfile;
 pub mod git;
 pub mod github;
