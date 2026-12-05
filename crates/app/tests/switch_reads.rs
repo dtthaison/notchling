@@ -72,6 +72,7 @@ fn world() -> World {
             folder: "/work/app".into(),
             out: None,
             write: false,
+            commands: Vec::new(),
             session: None,
             timeout: std::time::Duration::from_secs(30),
         };
