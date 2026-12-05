@@ -19,8 +19,19 @@ fn the_lease_is_the_run_folders_lock_file() {
 #[test]
 fn a_lock_naming_a_live_process_is_held_however_old_the_transcript() {
     let dir = TempDir::new("agent-lease-live");
-    dir.write(&format!("run/{ID}.lock"), "4242 1000\n");
-    assert!(held(dir.root(), ID, 0, 10 * RECENT_MS, &alive));
+    let me = std::process::id();
+    let start = start_of(me).unwrap();
+    dir.write(&format!("run/{ID}.lock"), &format!("{me} {start}\n"));
+    assert!(held(dir.root(), ID, 0, 10 * RECENT_MS, &|pid| pid == me));
+}
+
+#[test]
+fn a_lock_naming_a_live_pid_that_started_at_another_time_is_not_held() {
+    let dir = TempDir::new("agent-lease-reused");
+    let me = std::process::id();
+    let start = start_of(me).unwrap();
+    dir.write(&format!("run/{ID}.lock"), &format!("{me} {}\n", start + 1));
+    assert!(!held(dir.root(), ID, 1_000, 1_001, &|pid| pid == me));
 }
 
 #[test]

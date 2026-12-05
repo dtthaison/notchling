@@ -70,7 +70,9 @@ pub fn held(
     is_alive: &dyn Fn(u32) -> bool,
 ) -> bool {
     match read_holder(&lock_path(home, id)) {
-        Some(holder) => is_alive(holder.pid),
+        Some(holder) => {
+            is_alive(holder.pid) && start_of(holder.pid).is_none_or(|start| start == holder.start)
+        }
         None => now_ms.saturating_sub(wrote_ms) < RECENT_MS,
     }
 }
