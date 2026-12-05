@@ -641,12 +641,16 @@ impl Host for LiveHost {
     }
 }
 
+pub(crate) fn answers_to(agent: &Agent, id: &str) -> bool {
+    agent.id == id
+        || agent.resume_session_id.as_deref() == Some(id)
+        || matches!(&agent.target, AgentTarget::Job(job) if job == id)
+}
+
 impl ActingOps {
     fn own_agent(&self, pid: u32) -> Option<Agent> {
         let own = self.session_of(pid)?;
-        self.agents_now()
-            .into_iter()
-            .find(|a| a.id == own || matches!(&a.target, AgentTarget::Job(job) if *job == own))
+        self.agents_now().into_iter().find(|a| answers_to(a, &own))
     }
 
     fn reload_target(&self, caller: &Caller, args: &Value) -> Result<(Agent, bool), ApiError> {
@@ -664,7 +668,7 @@ impl ActingOps {
             .ok_or_else(|| {
                 forbidden("Notchling can't tell which session this is.").with_reason("no_session")
             })?;
-        if asked != "self" && asked != own.id {
+        if asked != "self" && !answers_to(&own, asked) {
             return Err(forbidden("A session may reload only itself.").with_reason("other_session"));
         }
         Ok((own, true))
