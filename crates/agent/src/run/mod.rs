@@ -1,9 +1,11 @@
 mod compact;
 mod compact_resume;
 pub mod guard;
+mod shell;
 mod tool_approval;
 
 pub use compact::ContextUsage;
+pub use shell::ShellRun;
 mod input;
 
 use crate::catalog::ToolsMode;
@@ -132,6 +134,7 @@ pub struct Session<'a> {
     bad_streak: u32,
     used_ids: HashSet<String>,
     spills: u32,
+    shells: u32,
 }
 
 struct Ran {
@@ -208,6 +211,7 @@ impl<'a> Session<'a> {
             bad_streak: 0,
             used_ids: HashSet::new(),
             spills: 0,
+            shells: 0,
         }
     }
 
@@ -584,6 +588,18 @@ impl<'a> Session<'a> {
         false
     }
 
+    fn tool_context(&self, cancel: &Arc<AtomicBool>) -> ToolContext {
+        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
+        ctx.files = self.files.clone();
+        ctx.todos = self.todos.clone();
+        ctx.prompter = self.permissions.prompter();
+        ctx.session = self.id.clone();
+        ctx.images = self.input.images;
+        ctx.skill_roots = self.input.skill_roots.clone();
+        ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
+        ctx
+    }
+
     fn run_tool(
         &mut self,
         call: &ToolCall,
@@ -620,14 +636,7 @@ impl<'a> Session<'a> {
         if tool.class() == crate::tools::Class::WebFetch {
             return self.run_webfetch(&*tool, call, input, cancel);
         }
-        let mut ctx = ToolContext::new(self.cwd.clone(), cancel.clone());
-        ctx.files = self.files.clone();
-        ctx.todos = self.todos.clone();
-        ctx.prompter = self.permissions.prompter();
-        ctx.session = self.id.clone();
-        ctx.images = self.input.images;
-        ctx.skill_roots = self.input.skill_roots.clone();
-        ctx.set_sandbox(&self.sandbox, self.permissions.mode(), self.spill_dir());
+        let mut ctx = self.tool_context(cancel);
         let access = match ctx.prepare(tool.class(), &spec.name, &input) {
             Ok(access) => access,
             Err(error) => return Ran::failed(error),
