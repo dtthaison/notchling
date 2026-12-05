@@ -105,7 +105,7 @@ impl<T: Transport> Api<T> {
         &self.transport
     }
 
-    fn fetch<V>(
+    pub(crate) fn fetch<V>(
         &self,
         request: Request,
         parse: impl FnOnce(&Response) -> Result<V, Error>,
@@ -114,7 +114,7 @@ impl<T: Transport> Api<T> {
         self.answer(response, parse)
     }
 
-    fn answer<V>(
+    pub(crate) fn answer<V>(
         &self,
         response: Response,
         parse: impl FnOnce(&Response) -> Result<V, Error>,

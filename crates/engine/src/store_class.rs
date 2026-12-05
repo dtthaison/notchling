@@ -58,6 +58,7 @@ pub fn doc_class(name: &str) -> Option<Class> {
         | "machines/pending-updates"
         | "machines/registry"
         | "organizations"
+        | crate::delivery::store::DOC
         | "daemon/vault" => Some(Class::Node),
         _ => None,
     }

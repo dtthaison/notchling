@@ -1,7 +1,23 @@
 pub mod config;
+pub mod date;
 pub mod edit;
+pub mod metrics;
+pub mod model;
+pub mod source;
+pub mod store;
+mod wire;
 
 #[cfg(test)]
 mod config_tests;
 #[cfg(test)]
+mod date_tests;
+#[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod metrics_tests;
+#[cfg(test)]
+mod source_tests;
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
+mod wire_tests;
