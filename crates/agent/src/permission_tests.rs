@@ -359,3 +359,37 @@ fn typeahead_is_dropped_before_a_prompt_when_a_drain_is_set() {
     assert_eq!(t.confirm("Bash", "ls"), Answer::No);
     assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+fn typed(mode: Mode, access: &crate::sandbox_permissions::Access) -> (Verdict, Vec<String>) {
+    let mut p = Permissions::headless(mode);
+    let mut notes = Vec::new();
+    let verdict = p.decide_typed(
+        &request(Class::Shell, "Bash"),
+        access,
+        &json!({"command": "ls"}),
+        &crate::secrets::Masker::none(),
+        &mut |state, by, _| notes.push(format!("{state}/{by}")),
+    );
+    (verdict, notes)
+}
+
+#[test]
+fn a_typed_command_runs_without_a_prompt_unless_plan_mode_or_a_blocked_path_refuses_it() {
+    use crate::sandbox_permissions::Access;
+    let (verdict, notes) = typed(Mode::Ask, &Access::Shell { sandboxed: true });
+    assert_eq!(verdict, Verdict::Run);
+    assert_eq!(notes, ["allow/terminal"]);
+    let (verdict, _) = typed(Mode::Ask, &Access::Shell { sandboxed: false });
+    assert_eq!(verdict, Verdict::Run);
+    let (verdict, _) = typed(Mode::Plan, &Access::Shell { sandboxed: true });
+    assert_eq!(verdict, Verdict::Run);
+    let (verdict, notes) = typed(Mode::Plan, &Access::Shell { sandboxed: false });
+    let Verdict::Refused(reason) = verdict else {
+        panic!()
+    };
+    assert!(reason.starts_with("Plan mode: "));
+    assert_eq!(notes, ["deny/mode"]);
+    let (verdict, notes) = typed(Mode::Full, &Access::Blocked);
+    assert!(refused(&verdict));
+    assert_eq!(notes, ["deny/mode"]);
+}
