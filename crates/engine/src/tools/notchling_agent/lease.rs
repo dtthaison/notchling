@@ -73,6 +73,6 @@ pub fn held(
         Some(holder) => {
             is_alive(holder.pid) && start_of(holder.pid).is_none_or(|start| start == holder.start)
         }
-        None => now_ms.saturating_sub(wrote_ms) < RECENT_MS,
+        None => (0..RECENT_MS).contains(&now_ms.saturating_sub(wrote_ms)),
     }
 }
