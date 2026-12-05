@@ -470,9 +470,7 @@ fn slow_start_world(failures: usize, seen: &Arc<Mutex<Vec<String>>>) -> World {
                     let mut n = lock(&probes);
                     *n += 1;
                     if *n <= failures {
-                        super::step::CheckResult::fail(
-                            "the service is loaded, but the daemon doesn't answer",
-                        )
+                        super::step::CheckResult::fail(super::steps_node_mac::NOT_ANSWERING)
                     } else {
                         super::step::CheckResult::pass("notchlingd 2.4.0, up 3s")
                     }
@@ -510,4 +508,44 @@ fn update_still_fails_when_the_daemon_never_answers() {
         "{}",
         out.message
     );
+}
+
+#[test]
+fn update_does_not_wait_on_a_service_that_is_not_loaded() {
+    let probes = Arc::new(Mutex::new(0usize));
+    let counted = probes.clone();
+    let mut setup = Setup::new(move |_, _| {
+        let counted = counted.clone();
+        vec![
+            StepBuilder::new("node-binary")
+                .parse(|_, _| super::step::CheckResult::pass("fine"))
+                .fix(super::step::StepFix::Run(super::step::FixPlan::new(
+                    "update v1".to_string(),
+                    false,
+                    |_| super::step::FixOutcome::ok("restarted"),
+                )))
+                .build(),
+            StepBuilder::new("node-service")
+                .needs(&["node-binary"])
+                .parse(move |_, _| {
+                    *lock(&counted) += 1;
+                    super::step::CheckResult::fail(
+                        "the service file is there, but the service isn't loaded",
+                    )
+                })
+                .build(),
+        ]
+    });
+    setup.machines = vec![linux("v1")];
+    let w = setup.build();
+    let plan = w
+        .engine
+        .plan("", PlanKind::UpdateNotchling(names(&["v1"])))
+        .unwrap();
+    let out = w
+        .engine
+        .run(w.engine.confirm(plan.id, AdminAnswer::None).unwrap());
+    assert!(!out.ok);
+    assert!(out.message.contains("isn't loaded"), "{}", out.message);
+    assert!(*lock(&probes) <= 3, "{}", *lock(&probes));
 }
