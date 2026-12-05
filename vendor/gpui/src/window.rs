@@ -3687,7 +3687,9 @@ impl Window {
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
         let hit_test = self.rendered_frame.hit_test(self.mouse_position());
-        if hit_test != self.mouse_hit_test {
+        if self.popup && event.is::<crate::MouseExitEvent>() {
+            self.mouse_hit_test = HitTest::default();
+        } else if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
             self.reset_cursor_style(cx, true);
         } else if self.popup && event.is::<MouseMoveEvent>() {

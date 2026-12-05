@@ -27,7 +27,7 @@ with `.elide()` (`notchling_kit::ui`) took this path. Crash reports `notchling-a
 
 ### Pointing hand in a background pop-up
 
-A `WindowKind::PopUp` window sets the cursor on mouse moves even when it is not the key window (`Window::reset_cursor_style`, `cursor_applies` in `src/window.rs`), and its tracking area has `NSTrackingCursorUpdate` with a `cursorUpdate:` that re-sets the current cursor (`src/platform/mac/window.rs`), because macOS gives the cursor of a background app to the view only with such a tracking area (issue #149). A redraw never sets the cursor of an inactive pop-up; only mouse events do.
+A `WindowKind::PopUp` window sets the cursor on mouse moves even when it is not the key window (`Window::reset_cursor_style`, `cursor_applies` in `src/window.rs`), and its tracking area has `NSTrackingCursorUpdate` with a `cursorUpdate:` that re-sets the current cursor (`src/platform/mac/window.rs`), because macOS gives the cursor of a background app to the view only with such a tracking area (issue #149). A redraw never sets the cursor of an inactive pop-up; only mouse events do, and the exit of the mouse forgets the element it was over so the next entry sets the cursor again.
 
 ## Leaving the patch
 
