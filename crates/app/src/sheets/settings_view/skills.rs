@@ -1,10 +1,10 @@
 use super::super::models_refresh;
-use super::super::settings::skills_auto_update_row;
+use super::super::settings::{agent_share_skills_row, skills_auto_update_row};
 use super::super::settings_skills_view::{skills_page, SkillsHandlers, SkillsPageState};
 use super::super::skills_models;
 use super::super::skills_rows::{reinstall_result, SkillLine, SkillTool};
 use super::SettingsView;
-use gpui::{prelude::*, px, Context, Div};
+use gpui::{div, prelude::*, px, Context, Div};
 use notchling_kit::ui::{card, label};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
@@ -160,6 +160,23 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn preference_card(
+        &self,
+        row: &crate::sheets::settings::Row,
+        n: usize,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        card(a)
+            .px(px(14.0))
+            .py(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .child(label(row.title, TypeRole::Body, Ink::Text, a).flex_1())
+            .child(self.field(row, n, a, cx))
+    }
+
     fn skills_handlers(&self, cx: &mut Context<Self>) -> SkillsHandlers {
         let preview = cx.entity().downgrade();
         let update = preview.clone();
@@ -201,15 +218,12 @@ impl SettingsView {
             refresh_result: self.models_result.as_ref(),
             preview: self.skill_preview.as_ref(),
         };
-        let row = skills_auto_update_row(read);
-        let preference = card(a)
-            .px(px(14.0))
-            .py(px(8.0))
+        let preference = div()
             .flex()
-            .items_center()
-            .gap(px(12.0))
-            .child(label(row.title, TypeRole::Body, Ink::Text, a).flex_1())
-            .child(self.field(&row, n, a, cx));
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.preference_card(&skills_auto_update_row(read), n, a, cx))
+            .child(self.preference_card(&agent_share_skills_row(read), n + 10_000, a, cx));
         skills_page(&state, &handlers, preference, a, cx)
     }
 }

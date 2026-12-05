@@ -5,7 +5,7 @@ use super::CUT;
 const ASSEMBLY_MAX: usize = 8 * 1024 * 1024;
 use super::{
     ChatRequest, Completion, Delta, Message, ModelEntry, OllamaContext, Provider, ProviderError,
-    Role, ToolCall, Usage,
+    Role, Served, ToolCall, Usage,
 };
 use crate::endpoint::Endpoint;
 use crate::secrets::Masker;
@@ -423,6 +423,10 @@ fn read_usage(usage: &Value) -> Usage {
 impl Provider for OpenAi {
     fn ollama_context(&self, cancel: &Arc<AtomicBool>) -> Option<OllamaContext> {
         super::ollama::context(&self.endpoint, self.http.as_ref(), cancel)
+    }
+
+    fn served_context(&self, model: &str, cancel: &Arc<AtomicBool>) -> Option<Served> {
+        super::ollama::served(&self.endpoint, self.http.as_ref(), model, cancel)
     }
 
     fn complete(

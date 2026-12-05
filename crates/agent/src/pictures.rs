@@ -86,6 +86,19 @@ impl Picture {
         })
     }
 
+    pub(crate) fn from_bytes(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.len() as u64 > MAX_IMAGE {
+            return None;
+        }
+        let format = [Format::Png, Format::Jpeg, Format::Gif, Format::Webp]
+            .into_iter()
+            .find(|f| f.matches(&bytes))?;
+        Some(Self {
+            format,
+            bytes: bytes.into(),
+        })
+    }
+
     pub(crate) fn data_url(&self) -> String {
         format!(
             "data:image/{};base64,{}",

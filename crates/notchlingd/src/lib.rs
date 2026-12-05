@@ -15,6 +15,8 @@ mod acting_permission;
 pub mod activity_ops;
 pub mod agent_cli;
 pub mod agent_named;
+pub mod agent_skills;
+pub mod agent_vault;
 pub mod agy_app;
 pub mod agy_elsewhere;
 pub mod agy_hook_run;
@@ -429,6 +431,8 @@ mod activity_mine_tests;
 mod activity_ops_tests;
 #[cfg(test)]
 mod agent_classes_tests;
+#[cfg(test)]
+mod agent_skills_tests;
 #[cfg(test)]
 mod agy_phone_tests;
 #[cfg(all(test, unix))]

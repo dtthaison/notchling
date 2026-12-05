@@ -421,6 +421,7 @@ fn deps(fake: &Arc<ScriptedStream>, home: &Path) -> Deps {
         default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
+        vault: None,
         terminal: None,
     }
 }
@@ -585,7 +586,8 @@ fn the_registry_has_the_claude_code_names_with_strict_schemas() {
             "Bash",
             "WebFetch",
             "TodoWrite",
-            "Ask"
+            "Ask",
+            "Skill"
         ]
     );
     for s in &specs {

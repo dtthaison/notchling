@@ -15,6 +15,27 @@ ignore = "0.4"
 regex = "1"
 globset = "0.4"
 url = "2"
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+
+[features]
+test-bins = []
 
 [dev-dependencies]
 tempfile = "3"
+notchling-agent = { path = ".", features = ["test-bins"] }
+
+[[bin]]
+name = "notchling-fake-mcp"
+path = "fake/mcp.rs"
+required-features = ["test-bins"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "notchling-fake-secret"
+path = "fake/secret.rs"
+required-features = ["test-bins"]
+test = false
+doc = false
+bench = false

@@ -979,6 +979,9 @@ settings-attention-open-settings = Open System Settings
 # Switch on the Skills & Models page for updating already-installed skills and hook entries.
 settings-skills-auto-update = Keep { -brand-notchling }'s skills up to date
 
+# Switch on the Skills & Models page: on lets Notchling Agent also load the skills in the Claude Code skills folder.
+settings-agent-share-claude-skills = Let { -brand-notchling } Agent use { -brand-claude-code }'s skills
+
 # One Inbox notice after a startup update rewrites installed skills or hooks.
 settings-skills-auto-update-notice = { -brand-notchling } Skills and Hooks Updated
 settings-skills-auto-update-notice-part = { $tool } · { $name }

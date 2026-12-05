@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 pub const DEFAULT_CONTEXT: u64 = 32_768;
+pub const MAX_WINDOW: u64 = 10_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolsMode {
@@ -76,6 +77,7 @@ pub struct ProbeReport {
     pub reasoning: bool,
     pub usage: bool,
     pub context: Option<u64>,
+    pub context_source: Option<&'static str>,
     pub note: Option<String>,
 }
 
@@ -88,6 +90,7 @@ impl ProbeReport {
             "reasoning": self.reasoning,
             "usage": self.usage,
             "context": self.context,
+            "contextSource": self.context_source,
             "note": self.note,
         })
     }
@@ -125,26 +128,58 @@ pub fn probe_request(model: &str) -> ChatRequest {
     }
 }
 
+pub fn window_of(
+    provider: &dyn Provider,
+    model: &str,
+    cancel: &Arc<AtomicBool>,
+) -> Option<(u64, &'static str)> {
+    let list = provider.models(cancel).ok()?;
+    match list.iter().find(|m| m.id == model).and_then(|m| m.context) {
+        Some(n) if (1..=MAX_WINDOW).contains(&n) => Some((n, "/models")),
+        _ => served_window(provider, model, cancel),
+    }
+}
+
+fn served_window(
+    provider: &dyn Provider,
+    model: &str,
+    cancel: &Arc<AtomicBool>,
+) -> Option<(u64, &'static str)> {
+    provider
+        .served_context(model, cancel)
+        .filter(|s| (1..=MAX_WINDOW).contains(&s.tokens))
+        .map(|s| (s.tokens, s.source))
+}
+
 pub fn probe(
     provider: &dyn Provider,
     model: &str,
     cancel: &Arc<AtomicBool>,
 ) -> Result<ProbeReport, ProviderError> {
-    let context = provider
-        .models(cancel)
-        .ok()
-        .and_then(|list| list.into_iter().find(|m| m.id == model))
-        .and_then(|m| m.context);
+    let listed = provider.models(cancel).ok();
+    let mut found = listed
+        .as_ref()
+        .and_then(|list| list.iter().find(|m| m.id == model))
+        .and_then(|m| m.context)
+        .filter(|n| (1..=MAX_WINDOW).contains(n))
+        .map(|n| (n, "/models"));
     let mut report = ProbeReport {
         model: model.to_string(),
         tools: ToolSupport::Off,
         streams_tool_deltas: false,
         reasoning: false,
         usage: false,
-        context,
+        context: None,
+        context_source: None,
         note: None,
     };
-    match provider.complete(&probe_request(model), cancel, &mut |_| {}) {
+    let outcome = provider.complete(&probe_request(model), cancel, &mut |_| {});
+    if found.is_none() && listed.is_some() {
+        found = served_window(provider, model, cancel);
+    }
+    report.context = found.map(|f| f.0);
+    report.context_source = found.map(|f| f.1);
+    match outcome {
         Ok(done) => {
             report.reasoning = !done.reasoning.is_empty();
             report.usage = done.usage.is_some();
