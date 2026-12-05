@@ -20,6 +20,7 @@ pub const CLAUDE_CODE: &str = "Claude Code";
 pub const DESKTOP: &str = "Desktop";
 pub const CODEX: &str = "Codex";
 pub const ANTIGRAVITY: &str = "Antigravity CLI";
+pub const NOTCHLING_AGENT: &str = "Notchling Agent";
 
 const KEEP_DAYS: i64 = 400;
 const PERSIST_EVERY: f64 = 5.0 * 60.0;

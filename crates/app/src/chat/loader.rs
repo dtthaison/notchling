@@ -323,7 +323,7 @@ struct AgyLog {
 impl Loader {
     fn read_subagent(&mut self, path: &str) -> Arc<Conversation> {
         match self.subagent_origin.tool {
-            SubTool::Claude => subagents::read_shared(path),
+            SubTool::Claude | SubTool::Notchling => subagents::read_shared(path),
             SubTool::Codex => codex::read_shared(path),
             SubTool::Antigravity => {
                 let stamp = std::fs::metadata(path)

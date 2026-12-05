@@ -153,7 +153,7 @@ pub fn of(tool: Tool) -> &'static [&'static dyn Channel] {
 pub fn setting_key(tool: Tool) -> Option<&'static str> {
     match tool {
         Tool::Antigravity => Some("antigravityChannel"),
-        Tool::Claude | Tool::Codex => None,
+        Tool::Claude | Tool::Codex | Tool::Notchling => None,
     }
 }
 

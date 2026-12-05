@@ -1,6 +1,7 @@
 use super::antigravity::AntigravityProvider;
 use super::claude::ClaudeProvider;
 use super::codex::CodexProvider;
+use super::notchling::NotchlingProvider;
 use super::{Capability, Kind, Provider, Support, Tool};
 
 fn codex() -> &'static CodexProvider {
@@ -12,14 +13,19 @@ fn codex() -> &'static CodexProvider {
     &ONE
 }
 
-fn all() -> [&'static dyn Provider; 3] {
-    [&ClaudeProvider, codex(), &AntigravityProvider]
+fn all() -> [&'static dyn Provider; 4] {
+    [
+        &ClaudeProvider,
+        codex(),
+        &AntigravityProvider,
+        &NotchlingProvider,
+    ]
 }
 
 #[test]
 fn the_providers_are_in_tool_order() {
     let tools: Vec<Tool> = all().iter().map(|p| p.tool()).collect();
-    assert_eq!(tools, Tool::ALL);
+    assert_eq!(tools, Tool::PROVIDERS);
 }
 
 #[test]
@@ -64,9 +70,10 @@ fn gaps_name_a_phase_or_a_design() {
                     .strip_prefix("phase ")
                     .and_then(|r| r.split_once(": "))
                     .is_some_and(|(n, _)| matches!(n, "1" | "2" | "3" | "4" | "5" | "6"));
+                let later = plan.starts_with("v2: ");
                 let design =
                     plan.starts_with("design: 0019") || plan.starts_with("design: version-sync");
-                assert!(phase || design, "{at}");
+                assert!(phase || design || later, "{at}");
             }
         }
     }
@@ -112,7 +119,7 @@ fn built_setup_is_native() {
 #[test]
 fn the_wildcard_lint_is_on_in_every_declaration() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/contract");
-    for dir in ["claude", "codex", "antigravity"] {
+    for dir in ["claude", "codex", "antigravity", "notchling"] {
         let text = std::fs::read_to_string(root.join(dir).join("support.rs")).unwrap();
         assert!(
             text.starts_with("#![deny(clippy::wildcard_enum_match_arm)]"),
@@ -120,4 +127,19 @@ fn the_wildcard_lint_is_on_in_every_declaration() {
         );
         assert!(!text.contains("_ =>"), "{dir}");
     }
+}
+
+#[test]
+fn notchling_reads_natively_and_drives_in_phase_five() {
+    let p = NotchlingProvider;
+    assert_eq!(p.tool(), Tool::Notchling);
+    assert_eq!(p.support(Capability::ConversationRead).kind(), Kind::Native);
+    assert!(matches!(
+        p.support(Capability::TurnSend),
+        Support::Gap { plan, .. } if plan.starts_with("phase 5: ")
+    ));
+    assert!(matches!(
+        p.support(Capability::CommandSlash),
+        Support::Gap { plan, .. } if plan.starts_with("v2: ")
+    ));
 }

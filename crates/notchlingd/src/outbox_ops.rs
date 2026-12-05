@@ -96,7 +96,7 @@ fn save_failed() -> ApiError {
 
 fn tool_of(id: &str) -> Tool {
     match RowTool::of_row(id) {
-        RowTool::Claude => Tool::Claude,
+        RowTool::Claude | RowTool::Notchling => Tool::Claude,
         RowTool::Codex => Tool::Codex,
         RowTool::Antigravity => Tool::Antigravity,
     }

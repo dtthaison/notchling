@@ -2,7 +2,7 @@ use super::Tool;
 
 pub const GAPS: &str = include_str!("gaps.json");
 pub const UNWIRED: &str = include_str!("unwired.json");
-pub const FOUNDING: [Tool; 3] = Tool::ALL;
+pub const FOUNDING: [Tool; 4] = Tool::PROVIDERS;
 
 pub fn entries(text: &str) -> Result<Vec<String>, String> {
     let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;

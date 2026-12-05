@@ -62,7 +62,10 @@ fn a_new_tool_starts_with_no_gaps() {
         .into_iter()
         .chain(entries(UNWIRED).unwrap())
         .collect();
-    for tool in Tool::ALL.into_iter().filter(|t| !FOUNDING.contains(t)) {
+    for tool in Tool::PROVIDERS
+        .into_iter()
+        .filter(|t| !FOUNDING.contains(t))
+    {
         for c in Capability::ALL {
             assert_ne!(registry.support(tool, c).kind(), Kind::Gap, "{}", c.id());
         }
@@ -73,7 +76,7 @@ fn a_new_tool_starts_with_no_gaps() {
 #[test]
 fn wired_cells_are_native_or_fallback() {
     let registry = Registry::standard();
-    for tool in Tool::ALL {
+    for tool in Tool::PROVIDERS {
         for c in registry.of(tool).wired() {
             assert!(
                 matches!(
@@ -91,11 +94,11 @@ fn wired_cells_are_native_or_fallback() {
 #[test]
 fn the_registry_answers_for_each_tool_in_order() {
     let registry = Registry::standard();
-    for tool in Tool::ALL {
+    for tool in Tool::PROVIDERS {
         assert_eq!(registry.of(tool).tool(), tool);
     }
     let cells = registry.cells();
-    assert_eq!(cells.len(), Tool::ALL.len() * Capability::ALL.len());
+    assert_eq!(cells.len(), Tool::PROVIDERS.len() * Capability::ALL.len());
     assert_eq!(cells[0].entry(), "claude session.list");
     assert_eq!(cells[40].entry(), "codex session.list");
 }

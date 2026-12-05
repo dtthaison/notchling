@@ -11,6 +11,7 @@ pub mod conformance;
 mod conformance_subagents;
 pub mod flows;
 pub mod matrix;
+pub mod notchling;
 mod provider;
 mod registry;
 pub mod subagents;

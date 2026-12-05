@@ -199,5 +199,6 @@ pub fn of(tool: Tool) -> &'static [&'static dyn Channel] {
         Tool::Claude => &CLAUDE,
         Tool::Codex => &CODEX,
         Tool::Antigravity => &ANTIGRAVITY,
+        Tool::Notchling => &[],
     }
 }

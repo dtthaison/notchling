@@ -6,6 +6,7 @@ use super::channel::Channel;
 use super::claude::ClaudeProvider;
 use super::codex::CodexProvider;
 use super::flows::delegate_jobs;
+use super::notchling::NotchlingProvider;
 use super::subagents::{Glance, Roots, SessionRef};
 use super::{Capability, Provider, Support, Tool};
 use crate::delegate::record;
@@ -44,6 +45,7 @@ impl Registry {
                 Box::new(ClaudeProvider),
                 Box::new(CodexProvider::new(children)),
                 Box::new(AntigravityProvider),
+                Box::new(NotchlingProvider),
             ],
         }
     }
@@ -65,8 +67,8 @@ impl Registry {
     }
 
     pub fn cells(&self) -> Vec<Cell> {
-        let mut out = Vec::with_capacity(Tool::ALL.len() * Capability::ALL.len());
-        for tool in Tool::ALL {
+        let mut out = Vec::with_capacity(Tool::PROVIDERS.len() * Capability::ALL.len());
+        for tool in Tool::PROVIDERS {
             for capability in Capability::ALL {
                 out.push(Cell {
                     tool,

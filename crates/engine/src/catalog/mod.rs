@@ -103,7 +103,7 @@ pub struct Catalog {
     current: Vec<String>,
     older: Vec<String>,
     efforts: Vec<String>,
-    tools: [ToolData; 3],
+    tools: [ToolData; Tool::PROVIDERS.len()],
 }
 
 pub fn model_key(model: &str) -> String {

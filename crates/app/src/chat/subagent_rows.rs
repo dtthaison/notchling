@@ -91,7 +91,7 @@ pub fn subagent_row(agent: &Subagent, read: Option<&Facts>) -> SubagentRow {
         running: agent.is_running(),
         mark,
         tool: match agent.origin.tool {
-            Tool::Claude => ToolMark::Claude,
+            Tool::Claude | Tool::Notchling => ToolMark::Claude,
             Tool::Codex => ToolMark::Codex,
             Tool::Antigravity => ToolMark::Antigravity,
         },

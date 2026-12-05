@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::summary::{account_of, name_of};
-use super::tracker::{ANTIGRAVITY, CLAUDE_CODE, CODEX};
+use super::tracker::{ANTIGRAVITY, CLAUDE_CODE, CODEX, NOTCHLING_AGENT};
 use crate::catalog::{Catalog, Price, Tool};
 use crate::store;
 
@@ -55,6 +55,7 @@ pub fn tool_of(channel: &str) -> Tool {
     match channel {
         CODEX => Tool::Codex,
         ANTIGRAVITY => Tool::Antigravity,
+        NOTCHLING_AGENT => Tool::Notchling,
         _ => Tool::Claude,
     }
 }
@@ -264,6 +265,7 @@ fn main_channel(tool: Tool) -> &'static str {
         Tool::Claude => CLAUDE_CODE,
         Tool::Codex => CODEX,
         Tool::Antigravity => ANTIGRAVITY,
+        Tool::Notchling => NOTCHLING_AGENT,
     }
 }
 

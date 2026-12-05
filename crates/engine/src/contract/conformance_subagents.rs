@@ -136,6 +136,7 @@ fn world(tool: Tool, root: &Path) -> Option<World> {
             })
         }
         Tool::Antigravity => antigravity_world(root),
+        Tool::Notchling => None,
     }
 }
 

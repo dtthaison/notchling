@@ -12,6 +12,13 @@ fn tool_reads_agy_and_writes_antigravity() {
         "\"antigravity\""
     );
     assert_eq!(Tool::parse("gemini"), None);
+    assert_eq!(Tool::parse("notchling"), Some(Tool::Notchling));
+    assert_eq!(Tool::parse("notchling-agent"), Some(Tool::Notchling));
+    assert_eq!(Tool::Notchling.title(), "Notchling Agent");
+    assert_eq!(
+        serde_json::to_string(&Tool::Notchling).unwrap(),
+        "\"notchling\""
+    );
     assert_eq!(Tool::Antigravity.name(), "antigravity");
 }
 
@@ -23,6 +30,9 @@ fn row_ids_name_their_tool() {
     for id in ["agy:c1", "agy-new:1", "antigravity:c1", "antigravity-new:1"] {
         assert_eq!(Tool::of_row(id), Tool::Antigravity, "{id}");
     }
+    assert_eq!(Tool::of_row("notchling:s1"), Tool::Notchling);
+    assert_eq!(Tool::of_row("notchling-new:1"), Tool::Notchling);
+    assert_eq!(Tool::Notchling.row_prefix(), "notchling:");
     assert_eq!(Tool::Claude.row_prefix(), "");
     assert_eq!(Tool::Codex.row_prefix(), "codex:");
     assert_eq!(Tool::Antigravity.row_prefix(), "antigravity:");
