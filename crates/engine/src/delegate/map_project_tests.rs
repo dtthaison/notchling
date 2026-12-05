@@ -144,7 +144,7 @@ fn stamp(path: &Path, secs_from_now: i64) {
 
 fn put_map(folder: &Path, name: &str, text: &str, secs_from_now: i64) -> PathBuf {
     put(folder, &format!("docs/local/{name}"), text);
-    let path = folder.join("docs/local").join(name);
+    let path = folder.join("docs").join("local").join(name);
     stamp(&path, secs_from_now);
     path
 }
@@ -251,7 +251,10 @@ fn only_regular_map_files_are_read() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(
         root.join("outside.md"),
-        folder.join("docs/local/delegate-map-8-1.md"),
+        folder
+            .join("docs")
+            .join("local")
+            .join("delegate-map-8-1.md"),
     )
     .unwrap();
     put_map(
