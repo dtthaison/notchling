@@ -118,7 +118,7 @@ pub fn run(args: &[String]) -> i32 {
                 &rewritten[..]
             }
             Err(message) => {
-                return Failure::failed(&message).report(contract::wants_json(args));
+                return Failure::usage(&message).report(contract::wants_json(args));
             }
         }
     } else {

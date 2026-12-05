@@ -331,6 +331,59 @@ fn a_followup_takes_the_latest_status_and_model() {
     assert_eq!(folded[0].followups, 1);
 }
 
+#[test]
+fn a_running_followup_to_an_old_job_is_not_stale_and_is_not_pruned() {
+    let dir = scratch("rec-followup-old");
+    let mut first = started(Tool::Codex, 1_000.0, 1);
+    first.session = Some("s1".into());
+    first.ended = Some(1_060.0);
+    first.outcome = Some(End::Ok);
+    write(&dir, &first).unwrap();
+
+    let now = 1_000.0 + 29.99 * 86_400.0;
+    let mut o = options(Tool::Codex, "Again");
+    o.session = Some("s1".into());
+    Recorder::start(&dir, Delegation::new("p", "/w", &o, now, 42), now);
+    let all = read_all(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].started, 1_000.0);
+    assert_eq!(all[0].state(now + 0.02 * 86_400.0, &alive), State::Running);
+    prune(&dir, now + 0.02 * 86_400.0, &alive);
+    assert_eq!(read_all(&dir).len(), 1);
+}
+
+#[test]
+fn a_pending_record_of_a_reused_pid_is_not_taken_for_a_followup() {
+    let dir = scratch("rec-pending-reuse");
+    let mut old = started(Tool::Codex, 100.0, 500);
+    old.description = "Old crashed job".into();
+    write(&dir, &old).unwrap();
+    let o = options(Tool::Codex, "New job");
+    Recorder::start(&dir, Delegation::new("p", "/w", &o, 200.0, 500), 200.0);
+    let all = read_all(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].description, "New job");
+    assert_eq!(all[0].started, 200.0);
+    assert_eq!(all[0].followups, 0);
+}
+
+#[test]
+fn a_resume_brings_its_own_account_and_folder_into_the_fold() {
+    let mut first = started(Tool::Claude, 1.0, 1);
+    first.session = Some("a".into());
+    first.account = Some("a@b.c".into());
+    first.parent_cwd = "/repo-a".into();
+    let mut resume = started(Tool::Claude, 5.0, 2);
+    resume.session = Some("b".into());
+    resume.followup_of = Some("a".into());
+    resume.account = Some("other@b.c".into());
+    resume.parent_cwd = "/repo-b".into();
+    let folded = fold_followups(&[first, resume]);
+    assert_eq!(folded[0].account.as_deref(), Some("other@b.c"));
+    assert_eq!(folded[0].parent_cwd, "/repo-b");
+    assert_eq!(folded[0].began(), 5.0);
+}
+
 #[cfg(unix)]
 #[test]
 fn pid_alive_knows_this_process_and_not_a_dead_one() {

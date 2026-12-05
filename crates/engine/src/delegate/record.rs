@@ -53,6 +53,8 @@ pub struct Delegation {
     pub followup_of: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub followups: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_started: Option<f64>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -92,6 +94,7 @@ impl Delegation {
             commands: options.commands.clone(),
             followup_of: options.session.clone().filter(|s| plain_id(s)),
             followups: 0,
+            last_started: None,
         }
     }
 
@@ -121,11 +124,15 @@ impl Delegation {
         }
     }
 
+    pub fn began(&self) -> f64 {
+        self.last_started.unwrap_or(self.started)
+    }
+
     pub fn state(&self, now: f64, alive: &dyn Fn(u32) -> bool) -> State {
         if self.ended.is_some() {
             return State::Ended(self.outcome.unwrap_or(End::Ok));
         }
-        if now - self.started > STALE_AFTER_SECS || !alive(self.pid) {
+        if now - self.began() > STALE_AFTER_SECS || !alive(self.pid) {
             return State::Ended(End::Stopped);
         }
         State::Running
@@ -196,6 +203,13 @@ pub fn fold_followups(records: &[Delegation]) -> Vec<Delegation> {
             target.effort = r.effort.clone();
         }
         target.followups += 1 + r.followups;
+        target.last_started = Some(r.began());
+        if r.account.is_some() {
+            target.account = r.account.clone();
+        }
+        if !r.parent_cwd.is_empty() {
+            target.parent_cwd = r.parent_cwd.clone();
+        }
         if let Some(session) = &r.session {
             by_session.insert(session.clone(), i);
         }
@@ -228,7 +242,7 @@ pub fn hidden_rows(records: &[Delegation]) -> Vec<String> {
 
 pub fn prune(dir: &Path, now: f64, alive: &dyn Fn(u32) -> bool) {
     for record in read_all(dir) {
-        if now - record.started > KEEP_SECS && record.state(now, alive) != State::Running {
+        if now - record.began() > KEEP_SECS && record.state(now, alive) != State::Running {
             let _ = std::fs::remove_file(dir.join(record.file_name()));
         }
     }
@@ -261,7 +275,9 @@ impl Recorder {
     pub fn start(dir: &Path, mut record: Delegation, now: f64) -> Recorder {
         prune(dir, now, &pid_alive);
         if let Some(old) = read_one(&dir.join(record.file_name())) {
-            if old.tool == record.tool && old.session == record.session {
+            if record.session.is_some() && old.tool == record.tool && old.session == record.session
+            {
+                record.last_started = Some(record.started);
                 record.description = old.description;
                 record.started = old.started;
                 record.followups = old.followups + 1;
