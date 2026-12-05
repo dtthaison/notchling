@@ -77,8 +77,8 @@ When you delegate:
 When you are delegated to (Notchling adds this to the prompt of every job that may write files):
 
 - Read the map first; read narrowly: search, then about 150 lines at a time.
-- Build and test only what you touched, each command under a time limit.
-- Near the time or tool-call limit, commit what passes and write a handoff: files, decisions, what the next step needs.
+- Where you may run commands, build and test only what you touched, each command under a time limit. A job that can't run commands (agy, claude without `--commands`) leaves building, testing and committing to the caller.
+- Near the time or tool-call limit, commit what passes (where you may) and write a handoff: files, decisions, what the next step needs.
 
 ## Examples
 
@@ -198,7 +198,7 @@ mod tests {
             assert!(text.contains("When you are delegated to"));
             assert!(text.contains("search, then about 150 lines at a time"));
             assert!(text.contains("each command under a time limit"));
-            assert!(text.contains("commit what passes and write a handoff"));
+            assert!(text.contains("commit what passes (where you may) and write a handoff"));
         }
         assert!(
             content("/b", SkillTool::Claude, None).contains("[--write] [--map] [--session <id>]")

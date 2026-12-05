@@ -149,7 +149,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
     }
     let mut options = options.clone();
     options.prompt = handoff::brief(
-        &handoff::with_rules(&options.prompt, options.write),
+        &handoff::with_rules(&options.prompt, options.write, true),
         options.timeout,
         SystemTime::now(),
     );

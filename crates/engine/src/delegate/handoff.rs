@@ -50,11 +50,13 @@ pub fn notice(timeout: Duration, now: SystemTime) -> Option<String> {
 
 pub const RULES: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); build and test only what you touched, each command under a time limit; near the time or tool-call limit, commit what passes and write a handoff (goal, state, decisions, next step, files, checks).";
 
-pub fn with_rules(prompt: &str, write: bool) -> String {
-    if write {
-        format!("{prompt}\n\n{RULES}")
-    } else {
-        prompt.to_string()
+pub const RULES_NO_COMMANDS: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); near the time or tool-call limit, stop and write a handoff as your final reply (goal, state, decisions, next step, files); the caller builds, tests and commits.";
+
+pub fn with_rules(prompt: &str, write: bool, runs_commands: bool) -> String {
+    match (write, runs_commands) {
+        (false, _) => prompt.to_string(),
+        (true, true) => format!("{prompt}\n\n{RULES}"),
+        (true, false) => format!("{prompt}\n\n{RULES_NO_COMMANDS}"),
     }
 }
 
