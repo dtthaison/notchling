@@ -328,6 +328,22 @@ fn codex_and_agy_ids_need_a_valid_suffix() {
 }
 
 #[test]
+fn a_notchling_agent_row_refuses_a_reply_as_a_later_version_not_as_a_missing_session() {
+    let r = rig();
+    for id in ["notchling:5a1b0001", "notchling-new:u1"] {
+        assert_eq!(
+            code(call(&r, ops::SESSION_SEND, json!({"id": id, "text": "hi"}))),
+            (
+                ErrorCode::BadRequest,
+                notchling_locale::chat::notchling_reply_later().into()
+            ),
+            "{id}"
+        );
+    }
+    assert!(r.store.list(None).unwrap().is_empty());
+}
+
+#[test]
 fn antigravity_alias_is_keyed_as_agy() {
     let r = rig();
     let sent = send(&r, "antigravity:c9", "to agy");

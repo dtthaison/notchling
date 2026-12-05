@@ -216,13 +216,14 @@ pub mod notchling {
         match object.get("t").and_then(Value::as_str)? {
             "meta" => {
                 let host = text(object, "host").or_else(|| {
-                    text(object, "endpoint")
-                        .filter(|e| e == "localhost" || e.contains('.') || e.contains(':'))
+                    text(object, "endpoint").filter(|e| {
+                        e == "local" || e == "localhost" || e.contains('.') || e.contains(':')
+                    })
                 });
                 Some(Event::Meta {
                     model: text(object, "model"),
                     folder: text(object, "cwd"),
-                    local: host.map(|h| self_hosted(&h)),
+                    local: host.map(|h| h == "local" || self_hosted(&h)),
                 })
             }
             "usage" => {

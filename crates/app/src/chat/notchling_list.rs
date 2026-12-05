@@ -4,6 +4,8 @@ use notchling_engine::delegate::record::pid_alive;
 use notchling_engine::sessions::Agent;
 use notchling_engine::tools::notchling_agent::list;
 
+use crate::tools::requests::RowTool;
+
 pub const ROWS: usize = 30;
 pub const DAYS: i64 = 14;
 
@@ -23,7 +25,7 @@ pub fn rows(data_dir: &Path, fixture: bool, now_ms: i64) -> Vec<Agent> {
 }
 
 pub fn is_row(id: &str) -> bool {
-    id.starts_with(list::ROW_PREFIX) || id.starts_with("notchling-new:")
+    RowTool::of(id) == RowTool::Notchling
 }
 
 #[cfg(test)]
@@ -42,6 +44,8 @@ mod tests {
     fn the_row_prefix_marks_a_notchling_agent_row() {
         assert!(is_row("notchling:5a1b0001"));
         assert!(is_row("notchling-new:u1"));
+        assert!(is_row("00000000000000a1/notchling:5a1b0001"));
+        assert!(!is_row("00000000000000a1/5a1b0001"));
         assert!(!is_row("codex:5a1b0001"));
         assert!(!is_row("5a1b0001"));
     }

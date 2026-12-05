@@ -1,33 +1,65 @@
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const RECENT_MS: i64 = 120_000;
+pub const MAX_LOCK_BYTES: u64 = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    pub start: u64,
+}
 
 pub fn lock_path(home: &Path, id: &str) -> PathBuf {
     home.join("run").join(format!("{id}.lock"))
 }
 
-pub fn holder_pid(home: &Path, id: &str) -> Option<u32> {
-    holder(home, id).flatten()
+pub fn start_of(pid: u32) -> Option<u64> {
+    crate::tools::codex::process::start_of(pid)
 }
 
-pub fn id_held_by(home: &Path, pid: u32) -> Option<String> {
+pub fn render(holder: Holder) -> String {
+    format!("{} {}\n", holder.pid, holder.start)
+}
+
+pub fn parse(text: &str) -> Option<Holder> {
+    let body = text.strip_suffix('\n')?;
+    let (pid, start) = body.split_once(' ')?;
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if !digits(pid) || !digits(start) {
+        return None;
+    }
+    let pid: u32 = pid.parse().ok()?;
+    let start: u64 = start.parse().ok()?;
+    (pid > 1).then_some(Holder { pid, start })
+}
+
+pub fn read_text(path: &Path) -> Option<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_LOCK_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_LOCK_BYTES {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+pub fn read_holder(path: &Path) -> Option<Holder> {
+    parse(&read_text(path)?)
+}
+
+pub fn id_held_by(home: &Path, holder: Holder) -> Option<String> {
     let entries = std::fs::read_dir(home.join("run")).ok()?;
     let mut found = entries.flatten().filter_map(|entry| {
         let name = entry.file_name().into_string().ok()?;
         let id = name.strip_suffix(".lock")?.to_owned();
-        (holder_pid(home, &id) == Some(pid)).then_some(id)
+        (read_holder(&entry.path()) == Some(holder)).then_some(id)
     });
     let only = found.next()?;
     found.next().is_none().then_some(only)
-}
-
-fn holder(home: &Path, id: &str) -> Option<Option<u32>> {
-    let text = std::fs::read_to_string(lock_path(home, id)).ok()?;
-    Some(
-        text.split(|c: char| !c.is_ascii_digit())
-            .find(|part| !part.is_empty())
-            .and_then(|part| part.parse().ok()),
-    )
 }
 
 pub fn held(
@@ -37,8 +69,8 @@ pub fn held(
     now_ms: i64,
     is_alive: &dyn Fn(u32) -> bool,
 ) -> bool {
-    match holder(home, id) {
-        Some(Some(pid)) => is_alive(pid),
-        Some(None) | None => now_ms.saturating_sub(wrote_ms) < RECENT_MS,
+    match read_holder(&lock_path(home, id)) {
+        Some(holder) => is_alive(holder.pid),
+        None => now_ms.saturating_sub(wrote_ms) < RECENT_MS,
     }
 }

@@ -303,6 +303,26 @@ mod tests {
     }
 
     #[test]
+    fn a_notchling_agent_row_the_daemon_says_is_gone_is_not_kept_as_a_claude_row() {
+        let mut live = ToolLive::default();
+        live.rows.insert("notchling:n1".into(), None);
+        live.rows
+            .insert("00000000000000a1/notchling:n2".into(), None);
+        let mut rows = vec![
+            agent("notchling:n1", AgentGroup::Working, "Working"),
+            agent(
+                "00000000000000a1/notchling:n2",
+                AgentGroup::Working,
+                "Working",
+            ),
+            agent("aa11bb22", AgentGroup::Working, "Working"),
+        ];
+        live.overlay(&mut rows);
+        let ids: Vec<&str> = rows.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["aa11bb22"]);
+    }
+
+    #[test]
     fn antigravity_changes_say_what_the_daemon_holds() {
         let mut live = ToolLive::default();
         let row = serde_json::to_value(agent("agy:a1", AgentGroup::Working, "Working")).unwrap();

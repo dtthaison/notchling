@@ -1,6 +1,8 @@
 mod status;
 
 #[cfg(test)]
+mod bounds_tests;
+#[cfg(test)]
 mod parser_tests;
 #[cfg(test)]
 mod status_tests;
@@ -10,7 +12,7 @@ pub use status::{state, tail, State, Tail};
 use super::codex::stamped::{Stamp, Stamped};
 use super::conversation::{clip, make_call, result_text, written_lines};
 use super::model::*;
-use super::tail::{Cursors, LineParser};
+use super::tail::{Cursors, LineParser, LONG_LINE_SCAN, MAX_LINE_BYTES};
 use super::text::prefix_chars;
 use super::util::{count_of, parse_object, str_of};
 use serde_json::{Map, Value};
@@ -18,11 +20,15 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 const HEAD_BYTES: u64 = 1_500_000;
 const TITLE_CHARS: usize = 80;
 const DIFF_ROWS: usize = 60;
+const MAX_ITEMS: usize = 20_000;
+const KEEP_ITEMS: usize = 15_000;
+const MAX_FILES: usize = 500;
+const MAX_QUEUED: usize = 200;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meta {
@@ -49,32 +55,12 @@ pub fn title_of(text: &str) -> String {
     }
 }
 
-fn meta_kept() -> &'static Mutex<HashMap<String, Meta>> {
-    static KEPT: OnceLock<Mutex<HashMap<String, Meta>>> = OnceLock::new();
-    KEPT.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 pub fn meta(path: &str) -> Option<Meta> {
-    if let Some(hit) = meta_kept()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(path)
-    {
-        return Some(hit.clone());
-    }
     static OPEN: Stamped<Option<Meta>> = Stamped::new();
-    let found = match Stamp::of(Path::new(path)) {
+    match Stamp::of(Path::new(path)) {
         Some(stamp) => OPEN.get(path, stamp, || read_meta(path)),
         None => read_meta(path),
-    }?;
-    if found.first_prompt.is_some() {
-        let mut kept = meta_kept().lock().unwrap_or_else(|e| e.into_inner());
-        if kept.len() >= Stamped::<Meta>::MAX {
-            kept.clear();
-        }
-        kept.insert(path.to_string(), found.clone());
     }
-    Some(found)
 }
 
 fn read_meta(path: &str) -> Option<Meta> {
@@ -132,6 +118,7 @@ pub struct Parser {
     open_calls: HashMap<String, (usize, usize)>,
     queued: Vec<(String, String)>,
     seen_users: HashSet<String>,
+    pushed: usize,
 }
 
 fn seconds(ts: Option<i64>) -> Option<Timestamp> {
@@ -201,6 +188,19 @@ impl Parser {
 
     fn push(&mut self, id: String, kind: ItemKind, date: Option<Timestamp>) {
         self.items.push(ChatItem { id, kind, date });
+        self.pushed += 1;
+        if self.items.len() > MAX_ITEMS {
+            self.trim();
+        }
+    }
+
+    fn trim(&mut self) {
+        let drop = self.items.len().saturating_sub(KEEP_ITEMS);
+        self.items.drain(..drop);
+        self.open_calls.retain(|_, (item, _)| *item >= drop);
+        for (item, _) in self.open_calls.values_mut() {
+            *item -= drop;
+        }
     }
 
     fn notice(&mut self, id: String, text: &str, symbol: &str, date: Option<Timestamp>) {
@@ -210,6 +210,9 @@ impl Parser {
     fn user(&mut self, value: &Value, ts: Option<i64>) {
         let id = str_of(value, "id").unwrap_or("").to_string();
         self.queued.retain(|(queued, _)| *queued != id);
+        if self.seen_users.len() >= MAX_ITEMS {
+            self.seen_users.clear();
+        }
         if !id.is_empty() && !self.seen_users.insert(id.clone()) {
             return;
         }
@@ -222,7 +225,7 @@ impl Parser {
             return;
         }
         let id = if id.is_empty() {
-            format!("user-{}", self.items.len())
+            format!("user-{}", self.pushed)
         } else {
             id
         };
@@ -312,7 +315,7 @@ impl Parser {
         }
         if matches!(call.kind, ToolKind::Edit | ToolKind::Write) {
             if let Some(path) = input.get("file_path").and_then(Value::as_str) {
-                if !self.files.iter().any(|f| f == path) {
+                if self.files.len() < MAX_FILES && !self.files.iter().any(|f| f == path) {
                     self.files.push(path.to_string());
                 }
             }
@@ -433,7 +436,10 @@ impl LineParser for Parser {
             Some("queued") => {
                 let id = str_of(&value, "id").unwrap_or("").to_string();
                 let text = str_of(&value, "text").unwrap_or("").to_string();
-                if !text.trim().is_empty() && !self.queued.iter().any(|(q, _)| *q == id) {
+                if !text.trim().is_empty()
+                    && self.queued.len() < MAX_QUEUED
+                    && !self.queued.iter().any(|(q, _)| *q == id)
+                {
                     self.queued.push((id, text));
                 }
             }
@@ -454,7 +460,7 @@ impl LineParser for Parser {
             Some("usage") => self.usage(&value),
             Some("turn_end") => self.turn_end(&value, ts),
             Some("compaction") => {
-                let id = format!("compaction-{}", self.items.len());
+                let id = format!("compaction-{}", self.pushed);
                 self.notice(
                     id,
                     "Conversation compacted",
@@ -465,7 +471,7 @@ impl LineParser for Parser {
             Some("note") => {
                 let text = str_of(&value, "text").unwrap_or("").trim();
                 if !text.is_empty() {
-                    let id = format!("note-{}", self.items.len());
+                    let id = format!("note-{}", self.pushed);
                     self.notice(id, text, "info.circle", seconds(ts));
                 }
             }
@@ -476,7 +482,7 @@ impl LineParser for Parser {
                         Some(reason) => format!("{tool} was denied: {reason}"),
                         None => format!("{tool} was denied"),
                     };
-                    let id = format!("deny-{}", self.items.len());
+                    let id = format!("deny-{}", self.pushed);
                     self.notice(id, &text, "hand.raised", seconds(ts));
                 }
             }
@@ -496,7 +502,8 @@ impl LineParser for Parser {
 fn cursors() -> &'static Cursors<Parser, Arc<Conversation>> {
     static CURSORS: OnceLock<Cursors<Parser, Arc<Conversation>>> = OnceLock::new();
     CURSORS.get_or_init(|| {
-        Cursors::chat(30, |p: &Parser| Arc::new(p.conversation())).long_lines_free(64_000_000)
+        Cursors::chat(30, |p: &Parser| Arc::new(p.conversation()))
+            .skipping_lines_over(MAX_LINE_BYTES, LONG_LINE_SCAN)
     })
 }
 

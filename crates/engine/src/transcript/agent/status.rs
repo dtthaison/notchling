@@ -59,7 +59,7 @@ fn read_tail(path: &str) -> Tail {
     let mut window = FIRST_WINDOW;
     loop {
         let from = size.saturating_sub(window);
-        let Some((found, saw_turn)) = scan(&mut file, from) else {
+        let Some((found, saw_turn)) = scan(&mut file, from, size - from) else {
             return Tail::default();
         };
         if saw_turn || from == 0 || window >= LAST_WINDOW {
@@ -69,10 +69,13 @@ fn read_tail(path: &str) -> Tail {
     }
 }
 
-fn scan(file: &mut File, from: u64) -> Option<(Tail, bool)> {
+pub(super) fn scan(file: &mut File, from: u64, len: u64) -> Option<(Tail, bool)> {
     file.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
+    file.by_ref()
+        .take(len.min(LAST_WINDOW))
+        .read_to_end(&mut bytes)
+        .ok()?;
     let mut lines = bytes.split(|&b| b == b'\n');
     if from > 0 {
         lines.next();

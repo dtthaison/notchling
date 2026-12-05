@@ -123,6 +123,105 @@ fn the_same_transcript_read_twice_counts_once() {
     assert!((summary.today - 0.0018).abs() < 1e-9, "{}", summary.today);
 }
 
+fn meta_line(fields: &str) -> String {
+    let ms = (NOW * 1000.0) as u64;
+    format!(
+        r#"{{"v":1,"t":"meta","ts":{ms},"id":"s1","cwd":"/work/demo",{fields},"model":"{MODEL}"}}"#
+    )
+}
+
+fn usage_line(turn: u32) -> String {
+    let ms = (NOW * 1000.0) as u64;
+    format!(
+        r#"{{"v":1,"t":"usage","ts":{ms},"turn":{turn},"model":"{MODEL}","input":1000,"cached":400,"output":500,"reasoning":0,"window":32768}}"#
+    )
+}
+
+fn append(path: &PathBuf, text: &str) {
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .expect("open");
+    file.write_all(text.as_bytes()).expect("append");
+}
+
+#[test]
+fn usage_lines_that_arrive_after_the_meta_keep_the_model_self_hosted() {
+    let tmp = TempDir::new("cost-agent-incremental");
+    let mut t = tracker(&tmp, Catalog::built_in());
+    let path = write(
+        &tmp,
+        "agent/sessions/2026/12/05/s1.jsonl",
+        &format!("{}\n", meta_line(r#""endpoint":"box","host":"10.0.0.5""#)),
+    );
+    t.refresh(NOW);
+    append(&path, &format!("{}\n", usage_line(1)));
+    assert!(t.refresh(NOW + 5.0));
+    let ranged = t.ranged(NOW);
+    let summary = &ranged.overall[&Window::Days(30)];
+    assert_eq!(summary.unpriced, vec![MODEL.to_string()]);
+    assert_eq!(summary.self_hosted, vec![MODEL.to_string()]);
+}
+
+#[test]
+fn a_later_usage_line_does_not_make_a_public_model_self_hosted() {
+    let tmp = TempDir::new("cost-agent-incremental-public");
+    let mut t = tracker(&tmp, Catalog::built_in());
+    let path = write(
+        &tmp,
+        "agent/sessions/2026/12/05/s1.jsonl",
+        &format!(
+            "{}\n{}\n",
+            meta_line(r#""endpoint":"box","host":"api.example.com""#),
+            usage_line(1)
+        ),
+    );
+    t.refresh(NOW);
+    append(&path, &format!("{}\n", usage_line(2)));
+    assert!(t.refresh(NOW + 5.0));
+    let ranged = t.ranged(NOW);
+    let summary = &ranged.overall[&Window::Days(30)];
+    assert_eq!(summary.unpriced, vec![MODEL.to_string()]);
+    assert!(summary.self_hosted.is_empty());
+}
+
+#[test]
+fn the_keyless_local_endpoint_is_self_hosted() {
+    let tmp = TempDir::new("cost-agent-keyless");
+    let mut t = tracker(&tmp, Catalog::built_in());
+    write(
+        &tmp,
+        "agent/sessions/2026/12/05/s1.jsonl",
+        &format!(
+            "{}\n{}\n",
+            meta_line(r#""endpoint":"local""#),
+            usage_line(1)
+        ),
+    );
+    assert!(t.refresh(NOW));
+    let ranged = t.ranged(NOW);
+    let summary = &ranged.overall[&Window::Days(30)];
+    assert_eq!(summary.self_hosted, vec![MODEL.to_string()]);
+}
+
+#[test]
+fn a_named_endpoint_without_a_host_says_nothing_about_self_hosting() {
+    let object: serde_json::Value =
+        serde_json::from_str(&meta_line(r#""endpoint":"box""#)).expect("json");
+    match super::other::notchling::parse(&object) {
+        Some(super::other::notchling::Event::Meta { local, .. }) => assert_eq!(local, None),
+        _ => panic!("not a meta event"),
+    }
+    let keyless: serde_json::Value =
+        serde_json::from_str(&meta_line(r#""endpoint":"local""#)).expect("json");
+    match super::other::notchling::parse(&keyless) {
+        Some(super::other::notchling::Event::Meta { local, .. }) => {
+            assert_eq!(local, Some(true));
+        }
+        _ => panic!("not a meta event"),
+    }
+}
+
 #[test]
 fn hosts_on_this_mac_or_a_private_network_are_self_hosted() {
     for host in [

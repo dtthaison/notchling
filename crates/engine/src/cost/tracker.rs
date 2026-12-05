@@ -398,7 +398,7 @@ impl Tracker {
             project: mark.project.clone(),
             account: mark.account.clone(),
             total: mark.total,
-            local: None,
+            local: mark.local,
         };
         let file_id = file_id(&text);
         let ctx = Ctx {
@@ -420,6 +420,7 @@ impl Tracker {
         mark.project = reading.project;
         mark.account = reading.account;
         mark.total = reading.total;
+        mark.local = reading.local;
         if let Some(cache) = self.cache.as_mut() {
             cache.files.insert(text, mark);
         }

@@ -1,6 +1,7 @@
 use crate::caller_session::{find_session_where, is_claude_binary, SessionHit, LINEAGE_DEPTH};
 use crate::late_emit::LateSalt;
 use crate::vault_caller::Processes;
+use notchling_agent::cli as agent_args;
 use notchling_engine::ask::delegate_tool;
 use notchling_engine::ask::evidence::{command_hash, output_hash};
 use notchling_engine::control::session::home_of;
@@ -270,7 +271,7 @@ impl Identifier {
         })
     }
 
-    fn runs_agent(&self, pid: u32) -> bool {
+    fn runs_agent_prompt(&self, pid: u32) -> bool {
         let Some(exe) = self.procs.exe(pid) else {
             return false;
         };
@@ -284,16 +285,23 @@ impl Identifier {
             .first()
             .and_then(|first| Path::new(first).file_name())
             .and_then(|name| name.to_str());
-        program == Some("notchling") && argv.get(1).map(String::as_str) == Some("agent")
+        if program != Some("notchling") || argv.get(1).map(String::as_str) != Some("agent") {
+            return false;
+        }
+        argv.get(2..)
+            .and_then(|rest| agent_args::parse(rest).ok())
+            .is_some_and(|parsed| parsed.command == agent_args::Command::Prompt)
     }
 
     fn notchling_agent(&self, chain: &[u32]) -> Option<AgentRun> {
         let home = self.agent_home.as_deref()?;
         chain.iter().find_map(|pid| {
-            if !self.runs_agent(*pid) || self.procs.exited(*pid) {
+            if !self.runs_agent_prompt(*pid) || self.procs.exited(*pid) {
                 return None;
             }
-            let session = lease::id_held_by(home, *pid)?;
+            let start = self.procs.start_time(*pid)?;
+            let holder = lease::Holder { pid: *pid, start };
+            let session = lease::id_held_by(home, holder)?;
             let path = agent_list::find(home, &session)?;
             let meta = agent_transcript::meta(&path.to_string_lossy())?;
             (meta.id == session).then(|| AgentRun {

@@ -140,6 +140,7 @@ fn run(
                 return Read1::Empty;
             }
             meta.started = first_millis(&data);
+            meta.folder.clone_from(&info.cwd);
             for line in lines(&data) {
                 if let Some(l) = notchling_line(line) {
                     if let Some(kept) = keep.as_mut() {
@@ -155,7 +156,7 @@ fn run(
     if text.is_empty() {
         return Read1::Empty;
     }
-    if matches!(tool, SessionTool::Claude | SessionTool::Notchling) {
+    if tool == SessionTool::Claude || (tool == SessionTool::Notchling && meta.folder.is_empty()) {
         meta.folder = builder.cwd().unwrap_or("").to_string();
     }
     meta.title = match codex_meta.and_then(|m| m.title) {

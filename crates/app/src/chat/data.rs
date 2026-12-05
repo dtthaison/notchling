@@ -34,13 +34,11 @@ pub enum Tool {
 
 impl Tool {
     pub fn of(row_id: &str) -> Tool {
-        if super::notchling_list::is_row(row_id) {
-            return Tool::Notchling;
-        }
         match RowTool::of(row_id) {
             RowTool::Claude => Tool::Claude,
             RowTool::Codex => Tool::Codex,
             RowTool::Agy => Tool::Antigravity,
+            RowTool::Notchling => Tool::Notchling,
         }
     }
 
@@ -480,6 +478,10 @@ mod tests {
     fn a_notchling_agent_row_is_its_own_tool() {
         assert_eq!(Tool::of("notchling:abc123"), Tool::Notchling);
         assert_eq!(Tool::of("notchling-new:77"), Tool::Notchling);
+        assert_eq!(
+            Tool::of("00000000000000a1/notchling:abc123"),
+            Tool::Notchling
+        );
         assert_eq!(Tool::of("codex:abc"), Tool::Codex);
         assert_eq!(Tool::of("abc123"), Tool::Claude);
         assert_eq!(Tool::Notchling.name(), markers::TOOL_NOTCHLING);

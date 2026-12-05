@@ -263,6 +263,7 @@ fn the_transcript_has_every_line_in_order_and_hides_the_key() {
         id: "s1".into(),
         cwd: "/x".into(),
         endpoint: "e".into(),
+        host: String::new(),
         api: "openai".into(),
         model: "qwen".into(),
         mode: "ask".into(),

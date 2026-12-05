@@ -27,6 +27,8 @@ pub struct Mark {
     pub project: Option<String>,
     pub account: Option<String>,
     pub total: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<bool>,
 }
 
 type DayTable<V> = BTreeMap<String, BTreeMap<String, V>>;

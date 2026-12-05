@@ -278,6 +278,7 @@ fn the_session_spills_a_large_fetched_page_and_gives_the_model_a_capped_result()
         id: "webfetch-test".into(),
         cwd: cwd.display().to_string(),
         endpoint: "fixture".into(),
+        host: String::new(),
         api: "openai".into(),
         model: "fixture".into(),
         mode: "full".into(),

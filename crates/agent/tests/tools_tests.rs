@@ -52,6 +52,7 @@ fn meta(cwd: &Path) -> Meta {
         id: "s1".into(),
         cwd: cwd.display().to_string(),
         endpoint: "e".into(),
+        host: String::new(),
         api: "openai".into(),
         model: "qwen".into(),
         mode: "ask".into(),

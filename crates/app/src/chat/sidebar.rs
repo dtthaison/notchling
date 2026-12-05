@@ -266,10 +266,15 @@ pub fn sidebar_model(
 }
 
 pub fn copyable_id(row_id: &str) -> Option<&str> {
-    if row_id.starts_with("codex-new:") || row_id.starts_with("agy-new:") {
+    if row_id.starts_with("codex-new:")
+        || row_id.starts_with("agy-new:")
+        || row_id.starts_with("notchling-new:")
+    {
         return None;
     }
-    let foreign = |id: &str| id.starts_with("codex:") || id.starts_with("agy:");
+    let foreign = |id: &str| {
+        id.starts_with("codex:") || id.starts_with("agy:") || id.starts_with("notchling:")
+    };
     let named = match row_id.split_once('/') {
         Some((node, id))
             if notchling_engine::cluster::NodeId::parse(node).is_some() && foreign(id) =>
@@ -281,6 +286,7 @@ pub fn copyable_id(row_id: &str) -> Option<&str> {
     let id = named
         .strip_prefix("codex:")
         .or_else(|| named.strip_prefix("agy:"))
+        .or_else(|| named.strip_prefix("notchling:"))
         .unwrap_or(named);
     (!id.is_empty()).then_some(id)
 }
@@ -347,6 +353,12 @@ pub(crate) mod tests {
         );
         let qualified = "00000000000000a1/aa11bb22";
         assert_eq!(copyable_id(qualified), Some(qualified));
+        assert_eq!(copyable_id("notchling:5a1b0001"), Some("5a1b0001"));
+        assert_eq!(
+            copyable_id("00000000000000a1/notchling:5a1b0001"),
+            Some("5a1b0001")
+        );
+        assert_eq!(copyable_id("notchling-new:u1"), None);
     }
 
     #[test]

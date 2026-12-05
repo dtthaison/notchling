@@ -118,6 +118,38 @@ fn notchling_agent_sessions_are_found_by_word_and_by_tool() {
     assert_eq!(agent, vec![id]);
 }
 
+#[test]
+fn an_agent_session_with_a_huge_meta_line_keeps_its_folder() {
+    let dir = TempDir::new("idx-agent-big-meta");
+    let id = "5a1b0002-0000-4000-8000-000000000002";
+    let day = civil_day_path(now());
+    let max = crate::search::MAX_LINE_BYTES;
+    let big = "x".repeat(max + 1_000);
+    let meta = agent_meta(id, "/w/big-meta", "qwen3.5-9b");
+    let meta = meta.replacen(
+        r#""agent":"2.4.0""#,
+        &format!(r#""agent":"2.4.0","instructions":["{big}"]"#),
+        1,
+    );
+    assert!(meta.len() > max);
+    transcript(
+        &dir,
+        &format!("agent/sessions/{day}/{id}.jsonl"),
+        &[
+            meta,
+            agent_user("rename the loader"),
+            agent_assistant("Done."),
+        ],
+        1200.0,
+    );
+    let index = SessionIndex::new(None);
+    index.refresh(&roots(&dir), now());
+    let hits = index.search(&["loader"], now(), 30);
+    assert_eq!(hits.len(), 1, "{:?}", keys(&index, &["loader"]));
+    assert_eq!(hits[0].meta.key, format!("notchling:{id}"));
+    assert_eq!(hits[0].meta.folder, "/w/big-meta");
+}
+
 fn keys(index: &SessionIndex, query: &[&str]) -> Vec<String> {
     index
         .search(query, now(), 30)
