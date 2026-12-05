@@ -171,6 +171,8 @@ pub fn tool_of_id(id: &str) -> &'static str {
         "codex"
     } else if id.starts_with("agy:") {
         "antigravity"
+    } else if id.starts_with("notchling:") {
+        "notchling"
     } else {
         "claude"
     }
@@ -308,6 +310,9 @@ impl SessionAsks {
     }
 
     fn target_of(&self, id: &str) -> Result<Target, ApiError> {
+        if crate::outbox_ops::is_notchling_row(id) {
+            return Err(bad(notchling_locale::chat::notchling_reply_later()).with_reason("not_yet"));
+        }
         let target = self
             .dir
             .find(id)

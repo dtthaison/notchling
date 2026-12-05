@@ -528,6 +528,26 @@ fn another_organization_is_refused_before_any_card() {
 }
 
 #[test]
+fn a_notchling_agent_session_is_refused_as_not_yet_for_every_action() {
+    let r = rig("notchling-agent");
+    for id in ["notchling:5a1b0001", "00000000000000a1/notchling:5a1b0001"] {
+        for (op, args) in [
+            (ops::SESSION_SAY, json!({"id": id, "text": TEXT})),
+            (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
+            (ops::SESSION_DISCARD, json!({"id": id})),
+            (ops::SESSION_RESUME, json!({"id": id})),
+        ] {
+            let e = r.call(op, args).unwrap_err();
+            assert_eq!(e.code, ErrorCode::BadRequest, "{op} {id}");
+            assert_eq!(reason(&e), "not_yet", "{op} {id}");
+        }
+    }
+    assert_eq!(tool_of_id("notchling:5a1b0001"), "notchling");
+    assert_eq!(r.cards(), 0);
+    assert!(r.ops_run().is_empty());
+}
+
+#[test]
 fn a_start_that_skips_permission_prompts_is_never() {
     let r = rig("never");
     for key in [

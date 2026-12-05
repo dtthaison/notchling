@@ -408,7 +408,7 @@ pub fn peek(origin: Origin, path: &str, with_recent: bool) -> Option<Peeked> {
     match origin.tool {
         Tool::Claude => super::conversation::peek_subagent(path, with_recent),
         Tool::Codex => super::codex::peek(path, with_recent),
-        Tool::Antigravity => None,
+        Tool::Antigravity | Tool::Notchling => None,
     }
 }
 

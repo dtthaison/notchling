@@ -76,6 +76,7 @@ pub struct TitledSession {
 pub struct IndexRoots {
     pub claude: Vec<ClaudeRoot>,
     pub codex_sessions: Option<PathBuf>,
+    pub notchling_sessions: Option<PathBuf>,
     pub titled: Vec<TitledSession>,
 }
 
@@ -446,6 +447,9 @@ impl SessionIndex {
         let mut candidates = scan::claude(&roots.claude, now, range);
         if let Some(sessions) = &roots.codex_sessions {
             candidates.extend(scan::codex(sessions, now, range));
+        }
+        if let Some(sessions) = &roots.notchling_sessions {
+            candidates.extend(scan::notchling(sessions, now, range));
         }
         candidates.sort_by(|a, b| {
             b.meta

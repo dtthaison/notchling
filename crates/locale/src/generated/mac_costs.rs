@@ -501,431 +501,443 @@ pub mod words {
             PRESET_TITLE.get()
         }
 
+        pub const PRICE_NONE: Text = Text(61392, 90);
+
+        pub fn price_none() -> &'static str {
+            PRICE_NONE.get()
+        }
+
+        pub const PRICE_SELF_HOSTED: Text = Text(61392, 91);
+
+        pub fn price_self_hosted() -> &'static str {
+            PRICE_SELF_HOSTED.get()
+        }
+
         pub fn read_failed(why: &str) -> String {
-            crate::format(Text(61392, 90), &[Arg::Str(why)])
+            crate::format(Text(61392, 92), &[Arg::Str(why)])
         }
 
         pub fn report_more(count: impl Into<Num>) -> String {
-            crate::format(Text(61392, 91), &[Arg::Num(count.into())])
+            crate::format(Text(61392, 93), &[Arg::Num(count.into())])
         }
 
-        pub const REPORT_TITLE: Text = Text(61392, 92);
+        pub const REPORT_TITLE: Text = Text(61392, 94);
 
         pub fn report_title() -> &'static str {
             REPORT_TITLE.get()
         }
 
-        pub const ROLE_CODE: Text = Text(61392, 93);
+        pub const ROLE_CODE: Text = Text(61392, 95);
 
         pub fn role_code() -> &'static str {
             ROLE_CODE.get()
         }
 
-        pub const ROLE_FIX: Text = Text(61392, 94);
+        pub const ROLE_FIX: Text = Text(61392, 96);
 
         pub fn role_fix() -> &'static str {
             ROLE_FIX.get()
         }
 
-        pub const ROLE_HARDEST: Text = Text(61392, 95);
+        pub const ROLE_HARDEST: Text = Text(61392, 97);
 
         pub fn role_hardest() -> &'static str {
             ROLE_HARDEST.get()
         }
 
-        pub const ROLE_IMAGE: Text = Text(61392, 96);
+        pub const ROLE_IMAGE: Text = Text(61392, 98);
 
         pub fn role_image() -> &'static str {
             ROLE_IMAGE.get()
         }
 
-        pub const ROLE_JUDGE: Text = Text(61392, 97);
+        pub const ROLE_JUDGE: Text = Text(61392, 99);
 
         pub fn role_judge() -> &'static str {
             ROLE_JUDGE.get()
         }
 
-        pub const ROLE_READ: Text = Text(61392, 98);
+        pub const ROLE_READ: Text = Text(61392, 100);
 
         pub fn role_read() -> &'static str {
             ROLE_READ.get()
         }
 
-        pub const ROLE_REVIEW: Text = Text(61392, 99);
+        pub const ROLE_REVIEW: Text = Text(61392, 101);
 
         pub fn role_review() -> &'static str {
             ROLE_REVIEW.get()
         }
 
-        pub const ROLES_FOOTER: Text = Text(61392, 100);
+        pub const ROLES_FOOTER: Text = Text(61392, 102);
 
         pub fn roles_footer() -> &'static str {
             ROLES_FOOTER.get()
         }
 
-        pub const ROLES_TITLE: Text = Text(61392, 101);
+        pub const ROLES_TITLE: Text = Text(61392, 103);
 
         pub fn roles_title() -> &'static str {
             ROLES_TITLE.get()
         }
 
-        pub const SETUP_APPLYING: Text = Text(61392, 102);
+        pub const SETUP_APPLYING: Text = Text(61392, 104);
 
         pub fn setup_applying() -> &'static str {
             SETUP_APPLYING.get()
         }
 
         pub fn setup_done(count: impl Into<Num>) -> String {
-            crate::format(Text(61392, 103), &[Arg::Num(count.into())])
+            crate::format(Text(61392, 105), &[Arg::Num(count.into())])
         }
 
-        pub const SETUP_FAILED_FOOTER: Text = Text(61392, 104);
+        pub const SETUP_FAILED_FOOTER: Text = Text(61392, 106);
 
         pub fn setup_failed_footer() -> &'static str {
             SETUP_FAILED_FOOTER.get()
         }
 
-        pub const SETUP_INSTALL_OFF: Text = Text(61392, 105);
+        pub const SETUP_INSTALL_OFF: Text = Text(61392, 107);
 
         pub fn setup_install_off() -> &'static str {
             SETUP_INSTALL_OFF.get()
         }
 
-        pub const SETUP_INTRO: Text = Text(61392, 106);
+        pub const SETUP_INTRO: Text = Text(61392, 108);
 
         pub fn setup_intro() -> &'static str {
             SETUP_INTRO.get()
         }
 
-        pub const SETUP_NO_CHANGES: Text = Text(61392, 107);
+        pub const SETUP_NO_CHANGES: Text = Text(61392, 109);
 
         pub fn setup_no_changes() -> &'static str {
             SETUP_NO_CHANGES.get()
         }
 
-        pub const SETUP_NOTHING_WRITTEN: Text = Text(61392, 108);
+        pub const SETUP_NOTHING_WRITTEN: Text = Text(61392, 110);
 
         pub fn setup_nothing_written() -> &'static str {
             SETUP_NOTHING_WRITTEN.get()
         }
 
-        pub const SETUP_OPEN: Text = Text(61392, 109);
+        pub const SETUP_OPEN: Text = Text(61392, 111);
 
         pub fn setup_open() -> &'static str {
             SETUP_OPEN.get()
         }
 
-        pub const SETUP_READING: Text = Text(61392, 110);
+        pub const SETUP_READING: Text = Text(61392, 112);
 
         pub fn setup_reading() -> &'static str {
             SETUP_READING.get()
         }
 
-        pub const SETUP_SHEET_TITLE: Text = Text(61392, 111);
+        pub const SETUP_SHEET_TITLE: Text = Text(61392, 113);
 
         pub fn setup_sheet_title() -> &'static str {
             SETUP_SHEET_TITLE.get()
         }
 
-        pub const SETUP_TITLE: Text = Text(61392, 112);
+        pub const SETUP_TITLE: Text = Text(61392, 114);
 
         pub fn setup_title() -> &'static str {
             SETUP_TITLE.get()
         }
 
-        pub const SETUP_UNREADABLE: Text = Text(61392, 113);
+        pub const SETUP_UNREADABLE: Text = Text(61392, 115);
 
         pub fn setup_unreadable() -> &'static str {
             SETUP_UNREADABLE.get()
         }
 
         pub fn spend_activity(calls: &str, tokens: &str) -> String {
-            crate::format(Text(61392, 114), &[Arg::Str(calls), Arg::Str(tokens)])
+            crate::format(Text(61392, 116), &[Arg::Str(calls), Arg::Str(tokens)])
         }
 
-        pub const SPEND_AFTER: Text = Text(61392, 115);
+        pub const SPEND_AFTER: Text = Text(61392, 117);
 
         pub fn spend_after() -> &'static str {
             SPEND_AFTER.get()
         }
 
-        pub const SPEND_BEFORE: Text = Text(61392, 116);
+        pub const SPEND_BEFORE: Text = Text(61392, 118);
 
         pub fn spend_before() -> &'static str {
             SPEND_BEFORE.get()
         }
 
         pub fn spend_change(change: &str) -> String {
-            crate::format(Text(61392, 117), &[Arg::Str(change)])
+            crate::format(Text(61392, 119), &[Arg::Str(change)])
         }
 
         pub fn spend_days_since(count: impl Into<Num>) -> String {
-            crate::format(Text(61392, 118), &[Arg::Num(count.into())])
+            crate::format(Text(61392, 120), &[Arg::Num(count.into())])
         }
 
-        pub const SPEND_FOOTER: Text = Text(61392, 119);
+        pub const SPEND_FOOTER: Text = Text(61392, 121);
 
         pub fn spend_footer() -> &'static str {
             SPEND_FOOTER.get()
         }
 
         pub fn spend_intro(days: &str, applied: &str) -> String {
-            crate::format(Text(61392, 120), &[Arg::Str(days), Arg::Str(applied)])
+            crate::format(Text(61392, 122), &[Arg::Str(days), Arg::Str(applied)])
         }
 
-        pub const SPEND_LOADING: Text = Text(61392, 121);
+        pub const SPEND_LOADING: Text = Text(61392, 123);
 
         pub fn spend_loading() -> &'static str {
             SPEND_LOADING.get()
         }
 
-        pub const SPEND_MONTH: Text = Text(61392, 122);
+        pub const SPEND_MONTH: Text = Text(61392, 124);
 
         pub fn spend_month() -> &'static str {
             SPEND_MONTH.get()
         }
 
         pub fn spend_no_price(tokens: &str) -> String {
-            crate::format(Text(61392, 123), &[Arg::Str(tokens)])
+            crate::format(Text(61392, 125), &[Arg::Str(tokens)])
         }
 
-        pub const SPEND_NO_USAGE: Text = Text(61392, 124);
+        pub const SPEND_NO_USAGE: Text = Text(61392, 126);
 
         pub fn spend_no_usage() -> &'static str {
             SPEND_NO_USAGE.get()
         }
 
-        pub const SPEND_NOT_APPLIED: Text = Text(61392, 125);
+        pub const SPEND_NOT_APPLIED: Text = Text(61392, 127);
 
         pub fn spend_not_applied() -> &'static str {
             SPEND_NOT_APPLIED.get()
         }
 
         pub fn spend_per_day(amount: &str) -> String {
-            crate::format(Text(61392, 126), &[Arg::Str(amount)])
+            crate::format(Text(61392, 128), &[Arg::Str(amount)])
         }
 
         pub fn spend_range(from: &str, to: &str) -> String {
-            crate::format(Text(61392, 127), &[Arg::Str(from), Arg::Str(to)])
+            crate::format(Text(61392, 129), &[Arg::Str(from), Arg::Str(to)])
         }
 
-        pub const SPEND_TITLE: Text = Text(61392, 128);
+        pub const SPEND_TITLE: Text = Text(61392, 130);
 
         pub fn spend_title() -> &'static str {
             SPEND_TITLE.get()
         }
 
         pub fn spend_total(amount: &str) -> String {
-            crate::format(Text(61392, 129), &[Arg::Str(amount)])
+            crate::format(Text(61392, 131), &[Arg::Str(amount)])
         }
 
         pub fn spend_unpriced(tokens: &str) -> String {
-            crate::format(Text(61392, 130), &[Arg::Str(tokens)])
+            crate::format(Text(61392, 132), &[Arg::Str(tokens)])
         }
 
-        pub const SPEND_WEEK: Text = Text(61392, 131);
+        pub const SPEND_WEEK: Text = Text(61392, 133);
 
         pub fn spend_week() -> &'static str {
             SPEND_WEEK.get()
         }
 
-        pub const TAB_CACHE: Text = Text(61392, 132);
+        pub const TAB_CACHE: Text = Text(61392, 134);
 
         pub fn tab_cache() -> &'static str {
             TAB_CACHE.get()
         }
 
-        pub const TAB_CHECK: Text = Text(61392, 133);
+        pub const TAB_CHECK: Text = Text(61392, 135);
 
         pub fn tab_check() -> &'static str {
             TAB_CHECK.get()
         }
 
-        pub const TAB_ROLES: Text = Text(61392, 134);
+        pub const TAB_ROLES: Text = Text(61392, 136);
 
         pub fn tab_roles() -> &'static str {
             TAB_ROLES.get()
         }
 
-        pub const TAB_SPEND: Text = Text(61392, 135);
+        pub const TAB_SPEND: Text = Text(61392, 137);
 
         pub fn tab_spend() -> &'static str {
             TAB_SPEND.get()
         }
 
-        pub const TOOL_FOUND: Text = Text(61392, 136);
+        pub const TOOL_FOUND: Text = Text(61392, 138);
 
         pub fn tool_found() -> &'static str {
             TOOL_FOUND.get()
         }
 
-        pub const TOOL_MISSING: Text = Text(61392, 137);
+        pub const TOOL_MISSING: Text = Text(61392, 139);
 
         pub fn tool_missing() -> &'static str {
             TOOL_MISSING.get()
         }
 
-        pub const TOOL_OFF: Text = Text(61392, 138);
+        pub const TOOL_OFF: Text = Text(61392, 140);
 
         pub fn tool_off() -> &'static str {
             TOOL_OFF.get()
         }
 
-        pub const TOOL_SKIPPED: Text = Text(61392, 139);
+        pub const TOOL_SKIPPED: Text = Text(61392, 141);
 
         pub fn tool_skipped() -> &'static str {
             TOOL_SKIPPED.get()
         }
 
-        pub const TOOL_UNKNOWN_VERSION: Text = Text(61392, 140);
+        pub const TOOL_UNKNOWN_VERSION: Text = Text(61392, 142);
 
         pub fn tool_unknown_version() -> &'static str {
             TOOL_UNKNOWN_VERSION.get()
         }
 
-        pub const TTL_FIVE_MINUTES: Text = Text(61392, 141);
+        pub const TTL_FIVE_MINUTES: Text = Text(61392, 143);
 
         pub fn ttl_five_minutes() -> &'static str {
             TTL_FIVE_MINUTES.get()
         }
 
-        pub const TTL_ONE_HOUR: Text = Text(61392, 142);
+        pub const TTL_ONE_HOUR: Text = Text(61392, 144);
 
         pub fn ttl_one_hour() -> &'static str {
             TTL_ONE_HOUR.get()
         }
 
         pub fn ttl_other(text: &str) -> String {
-            crate::format(Text(61392, 143), &[Arg::Str(text)])
+            crate::format(Text(61392, 145), &[Arg::Str(text)])
         }
 
-        pub const UNDO: Text = Text(61392, 144);
+        pub const UNDO: Text = Text(61392, 146);
 
         pub fn undo() -> &'static str {
             UNDO.get()
         }
 
-        pub const UNDO_BACKUP_MISSING: Text = Text(61392, 145);
+        pub const UNDO_BACKUP_MISSING: Text = Text(61392, 147);
 
         pub fn undo_backup_missing() -> &'static str {
             UNDO_BACKUP_MISSING.get()
         }
 
-        pub const UNDO_CHANGED_SINCE: Text = Text(61392, 146);
+        pub const UNDO_CHANGED_SINCE: Text = Text(61392, 148);
 
         pub fn undo_changed_since() -> &'static str {
             UNDO_CHANGED_SINCE.get()
         }
 
-        pub const UNDO_KEPT: Text = Text(61392, 147);
+        pub const UNDO_KEPT: Text = Text(61392, 149);
 
         pub fn undo_kept() -> &'static str {
             UNDO_KEPT.get()
         }
 
-        pub const UNDO_NEVER_APPLIED: Text = Text(61392, 148);
+        pub const UNDO_NEVER_APPLIED: Text = Text(61392, 150);
 
         pub fn undo_never_applied() -> &'static str {
             UNDO_NEVER_APPLIED.get()
         }
 
-        pub const UNDO_RE_CREATED: Text = Text(61392, 149);
+        pub const UNDO_RE_CREATED: Text = Text(61392, 151);
 
         pub fn undo_re_created() -> &'static str {
             UNDO_RE_CREATED.get()
         }
 
-        pub const UNDO_TITLE: Text = Text(61392, 150);
+        pub const UNDO_TITLE: Text = Text(61392, 152);
 
         pub fn undo_title() -> &'static str {
             UNDO_TITLE.get()
         }
 
-        pub const UNDONE_CLEAN: Text = Text(61392, 151);
+        pub const UNDONE_CLEAN: Text = Text(61392, 153);
 
         pub fn undone_clean() -> &'static str {
             UNDONE_CLEAN.get()
         }
 
         pub fn undone_conflicts(count: impl Into<Num>) -> String {
-            crate::format(Text(61392, 152), &[Arg::Num(count.into())])
+            crate::format(Text(61392, 154), &[Arg::Num(count.into())])
         }
 
-        pub const UNREADABLE: Text = Text(61392, 153);
+        pub const UNREADABLE: Text = Text(61392, 155);
 
         pub fn unreadable() -> &'static str {
             UNREADABLE.get()
         }
 
-        pub const WHY_ALIAS_SET: Text = Text(61392, 154);
+        pub const WHY_ALIAS_SET: Text = Text(61392, 156);
 
         pub fn why_alias_set() -> &'static str {
             WHY_ALIAS_SET.get()
         }
 
-        pub const WHY_CHANGED_SINCE: Text = Text(61392, 155);
+        pub const WHY_CHANGED_SINCE: Text = Text(61392, 157);
 
         pub fn why_changed_since() -> &'static str {
             WHY_CHANGED_SINCE.get()
         }
 
-        pub const WHY_CODEX_REJECTS: Text = Text(61392, 156);
+        pub const WHY_CODEX_REJECTS: Text = Text(61392, 158);
 
         pub fn why_codex_rejects() -> &'static str {
             WHY_CODEX_REJECTS.get()
         }
 
-        pub const WHY_DUPLICATE_ID: Text = Text(61392, 157);
+        pub const WHY_DUPLICATE_ID: Text = Text(61392, 159);
 
         pub fn why_duplicate_id() -> &'static str {
             WHY_DUPLICATE_ID.get()
         }
 
-        pub const WHY_EDITED: Text = Text(61392, 158);
+        pub const WHY_EDITED: Text = Text(61392, 160);
 
         pub fn why_edited() -> &'static str {
             WHY_EDITED.get()
         }
 
         pub fn why_for_key(key: &str, why: &str) -> String {
-            crate::format(Text(61392, 159), &[Arg::Str(key), Arg::Str(why)])
+            crate::format(Text(61392, 161), &[Arg::Str(key), Arg::Str(why)])
         }
 
-        pub const WHY_KEPT: Text = Text(61392, 160);
+        pub const WHY_KEPT: Text = Text(61392, 162);
 
         pub fn why_kept() -> &'static str {
             WHY_KEPT.get()
         }
 
-        pub const WHY_REPLACEMENT_SKIPPED: Text = Text(61392, 161);
+        pub const WHY_REPLACEMENT_SKIPPED: Text = Text(61392, 163);
 
         pub fn why_replacement_skipped() -> &'static str {
             WHY_REPLACEMENT_SKIPPED.get()
         }
 
-        pub const WHY_TOML_LAYOUT: Text = Text(61392, 162);
+        pub const WHY_TOML_LAYOUT: Text = Text(61392, 164);
 
         pub fn why_toml_layout() -> &'static str {
             WHY_TOML_LAYOUT.get()
         }
 
         pub fn written_backup(path: &str) -> String {
-            crate::format(Text(61392, 163), &[Arg::Str(path)])
+            crate::format(Text(61392, 165), &[Arg::Str(path)])
         }
 
-        pub const WRITTEN_DONE: Text = Text(61392, 164);
+        pub const WRITTEN_DONE: Text = Text(61392, 166);
 
         pub fn written_done() -> &'static str {
             WRITTEN_DONE.get()
         }
 
-        pub const WRITTEN_FAILED: Text = Text(61392, 165);
+        pub const WRITTEN_FAILED: Text = Text(61392, 167);
 
         pub fn written_failed() -> &'static str {
             WRITTEN_FAILED.get()
         }
 
-        pub const WRITTEN_TITLE: Text = Text(61392, 166);
+        pub const WRITTEN_TITLE: Text = Text(61392, 168);
 
         pub fn written_title() -> &'static str {
             WRITTEN_TITLE.get()
@@ -1026,6 +1038,8 @@ pub(super) const MODULE: Module = Module {
         "costs-preset-quality",
         "costs-preset-saver",
         "costs-preset-title",
+        "costs-price-none",
+        "costs-price-self-hosted",
         "costs-read-failed",
         "costs-report-more",
         "costs-report-title",
@@ -1196,6 +1210,8 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Quality"),
             Body::Plain("Saver"),
             Body::Plain("Preset"),
+            Body::Plain("no price"),
+            Body::Plain("self-hosted"),
             Body::Parts(&[Part::Lit("The Cost Profile couldn't be read: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("and "), Part::Int(0), Part::Lit(" more lines")]),
             Body::Plain("Imported From Your Rules"),

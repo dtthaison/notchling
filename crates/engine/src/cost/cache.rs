@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::summary::{account_of, name_of};
-use super::tracker::{ANTIGRAVITY, CLAUDE_CODE, CODEX};
+use super::tracker::{ANTIGRAVITY, CLAUDE_CODE, CODEX, NOTCHLING_AGENT};
 use crate::catalog::{Catalog, Price, Tool};
 use crate::store;
 
@@ -27,6 +27,8 @@ pub struct Mark {
     pub project: Option<String>,
     pub account: Option<String>,
     pub total: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<bool>,
 }
 
 type DayTable<V> = BTreeMap<String, BTreeMap<String, V>>;
@@ -55,6 +57,7 @@ pub fn tool_of(channel: &str) -> Tool {
     match channel {
         CODEX => Tool::Codex,
         ANTIGRAVITY => Tool::Antigravity,
+        NOTCHLING_AGENT => Tool::Notchling,
         _ => Tool::Claude,
     }
 }
@@ -71,6 +74,8 @@ pub struct Cache {
     pub priced_at: BTreeMap<String, Option<Price>>,
     #[serde(with = "packed")]
     pub seen: BTreeMap<String, Vec<u64>>,
+    #[serde(default)]
+    pub local_models: BTreeSet<String>,
 }
 
 impl Cache {
@@ -81,6 +86,7 @@ impl Cache {
             cells: BTreeMap::new(),
             priced_at: BTreeMap::new(),
             seen: BTreeMap::new(),
+            local_models: BTreeSet::new(),
         }
     }
 }
@@ -264,6 +270,7 @@ fn main_channel(tool: Tool) -> &'static str {
         Tool::Claude => CLAUDE_CODE,
         Tool::Codex => CODEX,
         Tool::Antigravity => ANTIGRAVITY,
+        Tool::Notchling => NOTCHLING_AGENT,
     }
 }
 

@@ -96,6 +96,7 @@ struct Delegated {
 fn tool_label(tool: Tool) -> &'static str {
     match tool {
         Tool::Antigravity => "Antigravity",
+        Tool::Notchling => "Notchling Agent",
         Tool::Codex => "Codex",
         Tool::Claude => "Claude",
     }
@@ -104,6 +105,7 @@ fn tool_label(tool: Tool) -> &'static str {
 fn delegate_cmd(tool: Tool) -> &'static str {
     match tool {
         Tool::Antigravity => "agy",
+        Tool::Notchling => "notchling",
         Tool::Codex => "codex",
         Tool::Claude => "claude",
     }

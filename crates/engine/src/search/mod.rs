@@ -26,8 +26,8 @@ pub use rank::{
 };
 pub use snippet::{collapse, highlights, snippet, DEFAULT_RADIUS};
 pub use text::{
-    claude_line, clean, codex_line, first_line_title, SessionRole, TranscriptLine, MAX_LINE_BYTES,
-    MAX_MESSAGE_CHARS,
+    claude_line, clean, codex_line, first_line_title, notchling_line, SessionRole, TranscriptLine,
+    MAX_LINE_BYTES, MAX_MESSAGE_CHARS,
 };
 
 #[cfg(test)]

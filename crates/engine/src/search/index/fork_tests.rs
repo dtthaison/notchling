@@ -28,6 +28,7 @@ pub(super) fn roots(dir: &TempDir) -> IndexRoots {
     IndexRoots {
         claude: Vec::new(),
         codex_sessions: Some(dir.path("codex/sessions")),
+        notchling_sessions: None,
         titled: Vec::new(),
     }
 }

@@ -68,6 +68,11 @@
   "codex turn.options",
   "codex turn.send",
   "codex usage.cost",
-  "codex usage.limits"
+  "codex usage.limits",
+  "notchling catalog.models",
+  "notchling delegate.caller",
+  "notchling setup.skills",
+  "notchling signal.needs_you",
+  "notchling signal.turn_finished"
  ]
 }

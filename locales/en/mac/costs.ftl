@@ -438,6 +438,14 @@ costs-undo-re-created = Created again since; left as it is
 # Under a file Undo could not put back: its backup is gone.
 costs-undo-backup-missing = Its backup is missing
 
+## Models without a price
+
+# Shown in place of a dollar figure for a model with no price when its endpoint is on this Mac, on a private network or on Tailscale, so the tokens cost nothing to a provider.
+costs-price-self-hosted = self-hosted
+
+# Shown in place of a dollar figure for a model that has no price in the table and runs on a public endpoint.
+costs-price-none = no price
+
 # Under a file Undo found never written.
 costs-undo-never-applied = Was never written
 

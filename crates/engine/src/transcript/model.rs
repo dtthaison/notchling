@@ -264,6 +264,7 @@ pub struct SessionFacts {
     pub output_tokens: u64,
     pub cached_tokens: u64,
     pub context_tokens: u64,
+    pub context_window: u64,
     pub turns: u64,
     pub files: Vec<String>,
     pub commands: u64,

@@ -19,6 +19,7 @@ fn meta() -> Meta {
         id: "id-1".into(),
         cwd: "/x".into(),
         endpoint: "e".into(),
+        host: String::new(),
         api: "openai".into(),
         model: "m".into(),
         mode: "ask".into(),

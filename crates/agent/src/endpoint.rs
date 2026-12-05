@@ -85,6 +85,10 @@ impl Endpoint {
         Ok(endpoint)
     }
 
+    pub fn host(&self) -> String {
+        Url::parse(&self.base).map(|u| u.host).unwrap_or_default()
+    }
+
     fn set_base(&mut self, url: &str) -> Result<(), String> {
         let parsed = Url::parse(url.trim())?;
         let scheme = if parsed.https { "https" } else { "http" };
@@ -228,6 +232,16 @@ mod tests {
         assert!(Endpoint::keyless("http://192.168.1.5:8000/v1").is_ok());
         assert!(Endpoint::keyless("http://example.com/v1").is_err());
         assert!(Endpoint::keyless("https://example.com/v1").is_ok());
+    }
+
+    #[test]
+    fn the_host_is_the_urls_host_without_port_or_path() {
+        let ep = Endpoint::keyless("http://127.0.0.1:8080/v1").unwrap();
+        assert_eq!(ep.name, "local");
+        assert_eq!(ep.host(), "127.0.0.1");
+        let mut e = env(Some("sk-abc"), Some("https://openrouter.ai/api/v1/"));
+        let ep = Endpoint::from_vault("openrouter", &mut e, false).unwrap();
+        assert_eq!(ep.host(), "openrouter.ai");
     }
 
     #[test]

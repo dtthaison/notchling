@@ -7,16 +7,26 @@ pub enum Tool {
     Codex,
     #[serde(alias = "agy")]
     Antigravity,
+    #[serde(alias = "notchling-agent")]
+    Notchling,
 }
 
 impl Tool {
     pub const ALL: [Tool; 3] = [Tool::Claude, Tool::Codex, Tool::Antigravity];
+
+    pub const PROVIDERS: [Tool; 4] = [
+        Tool::Claude,
+        Tool::Codex,
+        Tool::Antigravity,
+        Tool::Notchling,
+    ];
 
     pub fn parse(name: &str) -> Option<Tool> {
         match name {
             "claude" => Some(Tool::Claude),
             "codex" => Some(Tool::Codex),
             "antigravity" | "agy" => Some(Tool::Antigravity),
+            "notchling" | "notchling-agent" => Some(Tool::Notchling),
             _ => None,
         }
     }
@@ -26,6 +36,7 @@ impl Tool {
             Tool::Claude => "claude",
             Tool::Codex => "codex",
             Tool::Antigravity => "antigravity",
+            Tool::Notchling => "notchling",
         }
     }
 
@@ -34,6 +45,7 @@ impl Tool {
             Tool::Claude => "Claude Code",
             Tool::Codex => "Codex",
             Tool::Antigravity => "Antigravity",
+            Tool::Notchling => "Notchling Agent",
         }
     }
 
@@ -50,6 +62,8 @@ impl Tool {
             || row_id.starts_with("agy-new:")
         {
             Tool::Antigravity
+        } else if row_id.starts_with("notchling:") || row_id.starts_with("notchling-new:") {
+            Tool::Notchling
         } else {
             Tool::Claude
         }
@@ -60,6 +74,7 @@ impl Tool {
             Tool::Claude => "",
             Tool::Codex => "codex:",
             Tool::Antigravity => "antigravity:",
+            Tool::Notchling => "notchling:",
         }
     }
 }

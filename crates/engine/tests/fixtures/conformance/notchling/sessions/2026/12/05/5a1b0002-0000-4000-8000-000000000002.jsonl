@@ -1,0 +1,5 @@
+{"v":1,"t":"meta","ts":1796420020000,"id":"5a1b0002-0000-4000-8000-000000000002","cwd":"/work/other","endpoint":"local-qwen","api":"openai","model":"qwen3.5-9b","mode":"ask","network":false,"sandbox":"none","toolCalls":"auto","profile":"full","agent":"2.4.0"}
+{"v":1,"t":"user","ts":1796420021000,"id":"u1","text":"Delete the build folder","source":"terminal"}
+{"v":1,"t":"turn_start","ts":1796420021010,"turn":1,"model":"qwen3.5-9b"}
+{"v":1,"t":"assistant","ts":1796420023000,"id":"a1-1","turn":1,"blocks":[{"type":"tool_use","id":"call_rm","name":"Bash","input":{"command":"rm -rf build"}}]}
+{"v":1,"t":"permission","ts":1796420023001,"call":"call_rm","tool":"Bash","state":"waiting","by":"terminal"}

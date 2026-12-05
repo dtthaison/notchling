@@ -35,6 +35,8 @@ pub struct Meta {
     pub id: String,
     pub cwd: String,
     pub endpoint: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub host: String,
     pub api: String,
     pub model: String,
     pub mode: String,
@@ -298,4 +300,59 @@ pub fn parse_lines(text: &str) -> Vec<Record> {
     text.lines()
         .filter_map(|line| serde_json::from_str::<Record>(line).ok())
         .collect()
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    fn meta(host: &str) -> Meta {
+        Meta {
+            id: "s1".into(),
+            cwd: "/w".into(),
+            endpoint: "local".into(),
+            host: host.into(),
+            api: "openai".into(),
+            model: "m".into(),
+            mode: "ask".into(),
+            network: false,
+            sandbox: "none".into(),
+            tool_calls: "auto".into(),
+            profile: "full".into(),
+            parent: None,
+            agent: "1".into(),
+            instructions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_meta_line_carries_the_endpoint_host() {
+        let record = Record {
+            v: VERSION,
+            ts: 1,
+            line: Line::Meta(meta("127.0.0.1")),
+        };
+        let text = serde_json::to_string(&record).unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["host"], "127.0.0.1");
+        assert_eq!(parse_lines(&text), vec![record]);
+    }
+
+    #[test]
+    fn an_old_meta_line_without_a_host_still_reads() {
+        let text = r#"{"v":1,"ts":1,"t":"meta","id":"s1","cwd":"/w","endpoint":"box","api":"openai","model":"m","mode":"ask","network":false,"sandbox":"none","toolCalls":"auto","profile":"full","agent":"1"}"#;
+        let records = parse_lines(text);
+        assert_eq!(records.len(), 1);
+        match &records[0].line {
+            Line::Meta(m) => assert!(m.host.is_empty()),
+            _ => panic!("not a meta line"),
+        }
+        let empty = serde_json::to_string(&Record {
+            v: VERSION,
+            ts: 1,
+            line: Line::Meta(meta("")),
+        })
+        .unwrap();
+        assert!(!empty.contains("\"host\""));
+    }
 }

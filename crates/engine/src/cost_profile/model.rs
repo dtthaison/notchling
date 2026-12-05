@@ -65,6 +65,7 @@ pub fn tool_key(tool: Tool) -> &'static str {
         Tool::Claude => "claude",
         Tool::Codex => "codex",
         Tool::Antigravity => "agy",
+        Tool::Notchling => "notchling",
     }
 }
 

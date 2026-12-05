@@ -10,7 +10,7 @@ use notchling_engine::sessions::{Agent, Monitor, Probes, Roots};
 use notchling_engine::settings::KeepFinished;
 use notchling_engine::transcript::model::Conversation;
 use notchling_engine::transcript::subagents::Subagent;
-use notchling_engine::transcript::{codex, conversation};
+use notchling_engine::transcript::{agent, codex, conversation};
 use notchling_platform::paths;
 
 use super::codex_list;
@@ -29,6 +29,7 @@ pub enum Tool {
     Claude,
     Codex,
     Antigravity,
+    Notchling,
 }
 
 impl Tool {
@@ -37,6 +38,7 @@ impl Tool {
             RowTool::Claude => Tool::Claude,
             RowTool::Codex => Tool::Codex,
             RowTool::Agy => Tool::Antigravity,
+            RowTool::Notchling => Tool::Notchling,
         }
     }
 
@@ -45,6 +47,7 @@ impl Tool {
             Tool::Claude => markers::TOOL_CLAUDE_CODE,
             Tool::Codex => markers::TOOL_CODEX,
             Tool::Antigravity => markers::TOOL_ANTIGRAVITY,
+            Tool::Notchling => markers::TOOL_NOTCHLING,
         }
     }
 
@@ -53,6 +56,7 @@ impl Tool {
             Tool::Claude => t::chat::tool_claude_code(),
             Tool::Codex => t::chat::tool_codex(),
             Tool::Antigravity => t::chat::tool_antigravity(),
+            Tool::Notchling => t::chat::tool_notchling_agent(),
         }
     }
 }
@@ -196,6 +200,11 @@ impl DataRoot {
             out.push(config.dir.join("projects"));
         }
         out.push(self.codex_dir.join("sessions"));
+        out.push(
+            notchling_engine::tools::notchling_agent::list::sessions_dir(
+                &super::notchling_list::home(&self.data_dir, self.fixture.is_some()),
+            ),
+        );
         distinct_folders(out)
     }
 
@@ -286,6 +295,15 @@ impl DataRoot {
             tool: Tool::Antigravity,
             transcript: None,
         }));
+        out.extend(
+            super::notchling_list::rows(&self.data_dir, self.fixture.is_some(), now_ms)
+                .into_iter()
+                .map(|agent| Session {
+                    transcript: agent.transcript_path.as_ref().map(PathBuf::from),
+                    agent,
+                    tool: Tool::Notchling,
+                }),
+        );
         out.sort_by(|a, b| {
             a.agent
                 .group
@@ -311,6 +329,7 @@ impl DataRoot {
                 conversation::read_shared(&path),
             ),
             Tool::Codex => codex::read_shared(&path),
+            Tool::Notchling => agent::read_shared(&path),
             Tool::Antigravity => Arc::default(),
         }
     }
@@ -366,6 +385,7 @@ impl DataRoot {
                 Tool::Claude => ContractTool::Claude,
                 Tool::Codex => ContractTool::Codex,
                 Tool::Antigravity => ContractTool::Antigravity,
+                Tool::Notchling => ContractTool::Notchling,
             },
             transcript: session.transcript.clone(),
             name: session.agent.name.clone(),
@@ -463,6 +483,52 @@ mod tests {
         assert!(folders.contains(&lane.join("jobs")), "{folders:?}");
         assert!(folders.contains(&lane.join("sessions")), "{folders:?}");
         assert!(folders.contains(&main.join("jobs")), "{folders:?}");
+    }
+
+    #[test]
+    fn a_notchling_agent_row_is_its_own_tool() {
+        assert_eq!(Tool::of("notchling:abc123"), Tool::Notchling);
+        assert_eq!(Tool::of("notchling-new:77"), Tool::Notchling);
+        assert_eq!(
+            Tool::of("00000000000000a1/notchling:abc123"),
+            Tool::Notchling
+        );
+        assert_eq!(Tool::of("codex:abc"), Tool::Codex);
+        assert_eq!(Tool::of("abc123"), Tool::Claude);
+        assert_eq!(Tool::Notchling.name(), markers::TOOL_NOTCHLING);
+    }
+
+    #[test]
+    fn a_notchling_agent_session_in_the_data_folder_is_listed_with_its_transcript() {
+        use crate::testutil::Scratch;
+        let s = Scratch::new("chat-notchling-agent-list");
+        let path = s.write(
+            "notchling/agent/sessions/2026/12/05/cc77aa11.jsonl",
+            concat!(
+                r#"{"t":"meta","id":"cc77aa11","cwd":"/tmp/work","endpoint":"proxy","model":"m-1","mode":"plan","ts":1}"#,
+                "\n",
+                r#"{"t":"user","text":"hello there"}"#,
+                "\n"
+            ),
+        );
+        let root = DataRoot::fixture(s.path());
+        let sessions = root.sessions_from(
+            &mut root.new_monitor(),
+            &mut root.new_locator(),
+            &mut root.new_agy_list(),
+            Some(Vec::new()),
+            1_796_000_000_000,
+        );
+        let row = sessions
+            .iter()
+            .find(|row| row.tool == Tool::Notchling)
+            .expect("the agent session is listed");
+        assert_eq!(row.agent.id, "notchling:cc77aa11");
+        assert_eq!(row.transcript.as_deref(), Some(path.as_path()));
+        assert_eq!(sessions.len(), 1);
+        assert!(root
+            .watch_folders()
+            .contains(&s.path().join("notchling/agent/sessions")));
     }
 
     #[test]

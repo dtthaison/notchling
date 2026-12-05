@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::conformance_subagents;
+use super::{conformance_notchling, conformance_subagents};
 use super::{Capability, Registry, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +15,11 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SubagentStatus
         | Capability::SubagentGlance
         | Capability::SubagentOpen => conformance_subagents::check(registry, tool, c, root),
+        Capability::SessionList
+        | Capability::SessionStatus
+        | Capability::ConversationRead
+        | Capability::ConversationFollow
+        | Capability::ConversationContext => conformance_notchling::check(tool, c, root),
         _ => Checked::NotWritten,
     }
 }

@@ -230,6 +230,7 @@ pub fn resolve(profile: &Profile, role: Role, tool: Tool, avail: &Available) -> 
         Tool::Claude => claude_cell(role, &cell, avail),
         Tool::Codex => other_cell(&cell, &avail.codex),
         Tool::Antigravity => other_cell(&cell, &avail.agy),
+        Tool::Notchling => return None,
     };
     resolved.own = own;
     Some(resolved)

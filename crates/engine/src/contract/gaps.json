@@ -25,6 +25,19 @@
   "codex signal.subagent_finished",
   "codex turn.take_back",
   "codex version.detect",
-  "codex version.update"
+  "codex version.update",
+  "notchling command.slash",
+  "notchling delegate.target",
+  "notchling folder.trust",
+  "notchling prompt.permission",
+  "notchling prompt.question",
+  "notchling session.new",
+  "notchling session.remove",
+  "notchling session.stop",
+  "notchling turn.hold",
+  "notchling turn.interrupt",
+  "notchling turn.options",
+  "notchling turn.send",
+  "notchling turn.take_back"
  ]
 }

@@ -1,6 +1,6 @@
-use super::{Call, TOOL_ANTIGRAVITY, TOOL_CODEX};
+use super::{Call, TOOL_ANTIGRAVITY, TOOL_CODEX, TOOL_NOTCHLING};
 use crate::catalog::{Catalog, Tool};
-use crate::cost::other::{antigravity, codex, OtherPrices};
+use crate::cost::other::{antigravity, codex, notchling, OtherPrices};
 use crate::cost::paths::{hash, is_uuid};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -90,6 +90,18 @@ pub fn antigravity_ctx(path: &Path, file_id: &str) -> Ctx {
     }
 }
 
+pub fn notchling_ctx(path: &Path, file_id: &str) -> Ctx {
+    Ctx {
+        session: path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        sub: false,
+        agent_type: None,
+        file_id: file_id.to_string(),
+    }
+}
+
 fn row(ctx: &Ctx, tool: &str, ts: f64, model: String, counts: [f64; 4], cost: Option<f64>) -> Call {
     Call {
         ts,
@@ -148,6 +160,36 @@ pub fn codex_call(
             Some((
                 hash(&format!("codex|{}|{id}", ctx.file_id)),
                 row(ctx, TOOL_CODEX, t.date, model, counts, cost),
+            ))
+        }
+    }
+}
+
+pub fn notchling_call(
+    object: &Value,
+    ctx: &Ctx,
+    reading: &mut Reading,
+    catalog: &Catalog,
+) -> Option<(u64, Call)> {
+    match notchling::parse(object)? {
+        notchling::Event::Meta { model, .. } => {
+            if let Some(model) = model {
+                reading.model = Some(model);
+            }
+            None
+        }
+        notchling::Event::Tokens { model, tokens: t } => {
+            let counts = notchling::counts(&t);
+            if counts.iter().all(|c| *c == 0.0) {
+                return None;
+            }
+            let model = model
+                .or_else(|| reading.model.clone())
+                .unwrap_or_else(|| "notchling".into());
+            let cost = OtherPrices::cost(catalog, Tool::Notchling, &model, &counts);
+            Some((
+                hash(&notchling::call_key(&ctx.file_id, &t, &counts)),
+                row(ctx, TOOL_NOTCHLING, t.date, model, counts, cost),
             ))
         }
     }

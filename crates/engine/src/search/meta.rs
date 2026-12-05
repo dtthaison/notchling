@@ -9,6 +9,7 @@ pub enum SessionTool {
     Claude,
     Codex,
     Antigravity,
+    Notchling,
 }
 
 impl SessionTool {
@@ -17,6 +18,7 @@ impl SessionTool {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Antigravity => "agy",
+            Self::Notchling => "notchling",
         }
     }
 
@@ -25,6 +27,7 @@ impl SessionTool {
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
             "agy" => Some(Self::Antigravity),
+            "notchling" => Some(Self::Notchling),
             _ => None,
         }
     }
