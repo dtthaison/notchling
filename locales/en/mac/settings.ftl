@@ -107,6 +107,9 @@ settings-maintainer-bots = Maintainer Bots
 # Row in the General section: look for a newer Notchling release when the app starts and once a day.
 settings-check-for-updates = Check for updates automatically
 
+# Row in the General section: on opens the What's New sheet once in Chat after the app is updated. What's New is the sheet's name. Title Case.
+settings-show-whats-new = Show What's New After Updates
+
 # Row in the Delegation section: on lets agents hand jobs to Codex.
 settings-delegate-codex = Delegate to { -brand-codex }
 

@@ -74,6 +74,8 @@ log_choice! {
         VaultReminderSent = "vaultReminderSent",
         BridgeEnabled = "bridgeEnabled",
         DebugAccessCertsFile = "debugAccessCertsFile",
+        WhatsNewSeen = "whatsNewSeen",
+        ShowWhatsNew = "showWhatsNew",
         Unknown = "unknown",
     }
 }

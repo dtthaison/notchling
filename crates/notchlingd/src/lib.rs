@@ -400,6 +400,7 @@ pub mod versions_ops;
 pub mod versions_update;
 pub mod wake_loop;
 pub mod watch_cli;
+pub mod whats_new_cli;
 pub mod work_acts;
 pub mod work_cli;
 pub mod work_ops;
@@ -737,6 +738,8 @@ mod wake_loop_tests;
 #[cfg(test)]
 mod watch_cli_tests;
 #[cfg(test)]
+mod whats_new_cli_tests;
+#[cfg(test)]
 mod work_acts_retry_tests;
 
 use cli::{Command, ServiceAction};
@@ -784,6 +787,7 @@ pub fn run(command: Command) -> i32 {
         Command::Delegate { args } => delegate_cli::run(&args),
         Command::DelegateModels { args } => delegate_cli::models(&args),
         Command::Models { args } => models_cli::run(&args),
+        Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
         Command::Cost { args } => match args.first().map(String::as_str) {
             Some("profile") => install_cli::cost_profile(&args[1..]),
             Some("report") => cost_report_cli::run(&args),
