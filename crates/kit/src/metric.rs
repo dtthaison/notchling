@@ -29,6 +29,7 @@ pub const PANEL_EDGE_BEFORE: f32 = 2.0;
 pub const WINDOW_DEFAULT: (f32, f32) = (1040.0, 720.0);
 pub const WINDOW_MIN: (f32, f32) = (720.0, 460.0);
 pub const BUTTON_PADDING: f32 = 12.0;
+pub const BUTTON_PADDING_COMPACT: f32 = 6.0;
 
 pub const MENU_PADDING: f32 = 4.0;
 pub const MENU_ROW_X: f32 = 8.0;

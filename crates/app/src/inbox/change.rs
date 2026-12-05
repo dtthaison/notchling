@@ -2,7 +2,7 @@ use gpui::{div, prelude::*, px, Context, Div, Entity, SharedString, Subscription
 use notchling_engine::inbox::NOTE_MAX;
 use notchling_kit::metric::SPACE;
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, editor_field, label, TextEditor, TextEditorEvent};
+use notchling_kit::ui::{compact_button, editor_field, label, TextEditor, TextEditorEvent};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -136,7 +136,7 @@ impl InboxPanelView {
         } else {
             PartState::Disabled
         };
-        let send = button(
+        let send = compact_button(
             SharedString::from(format!("inbox-change-send-{row_id}")),
             t::consent::change_send(),
             ButtonKind::Primary,
@@ -144,7 +144,7 @@ impl InboxPanelView {
             a,
         )
         .on_click(cx.listener(|this, _, _, cx| this.send_change(cx)));
-        let cancel = button(
+        let cancel = compact_button(
             SharedString::from(format!("inbox-change-cancel-{row_id}")),
             t::consent::change_cancel(),
             ButtonKind::Secondary,
