@@ -300,6 +300,8 @@ pub const KEYS: &[KeySpec] = &[
         .ask("Delegate to Claude", "Let agents hand jobs to Claude Code; off keeps it free for your own work", "it lets agents start Claude Code jobs on your plan"),
     key("delegateClaudeAccounts", K::StringList, D::Empty, false, "Claude accounts agents may use for delegated work with notchling delegate claude, by account id; the list is also the order auto tries them in")
         .never("Claude accounts for delegated work", "Which Claude accounts agents may run delegated jobs on, in the order to try them", "only the user lets an account's plan be spent; turn it on in Settings → Delegation"),
+    key("agentShareClaudeSkills", K::Bool, D::Bool(true), false, "Let Notchling Agent load the skills in ~/.claude/skills beside its own; off keeps it to its own skills and the folder's")
+        .ask("Share Claude Code skills", "Let Notchling Agent use the skills in ~/.claude/skills as well as its own", "it lets text from your Claude Code skills steer Notchling Agent"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")

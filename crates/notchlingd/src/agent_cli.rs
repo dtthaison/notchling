@@ -11,6 +11,9 @@ pub fn run(args: &[String]) -> i32 {
         || std::env::temp_dir().join("notchling-agent"),
         |layout| layout.data_dir.join("agent"),
     );
+    if let Some(layout) = &layout {
+        crate::agent_skills::for_args(args, &default_home, &layout.codex_dir());
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     crate::delegate_cli::stop_on_signals(cancel.clone());
     let mut deps = Deps {
@@ -24,6 +27,9 @@ pub fn run(args: &[String]) -> i32 {
             Box::new(std::io::BufReader::new(std::io::stdin())),
             Box::new(std::io::stdout()),
         )),
+        vault: Some(Arc::new(crate::agent_vault::DaemonVault {
+            socket: layout.as_ref().map(|l| l.socket.clone()),
+        })),
     };
     cli::run_with_paths(
         args,

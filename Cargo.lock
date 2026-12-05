@@ -4414,11 +4414,13 @@ version = "2.3.0"
 dependencies = [
  "globset",
  "ignore",
+ "notchling-agent",
  "notchling-engine",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
+ "toml 0.8.23",
  "url",
  "zeroize",
 ]

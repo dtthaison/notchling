@@ -60,6 +60,15 @@ pub trait HttpStream: Send + Sync {
         request: &StreamRequest,
         cancel: Arc<AtomicBool>,
     ) -> Result<StreamResponse, String>;
+
+    fn open_by(
+        &self,
+        request: &StreamRequest,
+        cancel: Arc<AtomicBool>,
+        _deadline: Instant,
+    ) -> Result<StreamResponse, String> {
+        self.open(request, cancel)
+    }
 }
 
 pub fn cancelled_error() -> std::io::Error {
@@ -168,6 +177,15 @@ impl HttpStream for TlsStream {
     ) -> Result<StreamResponse, String> {
         self.open_inner(request, cancel, None, |_| Ok(()))
     }
+
+    fn open_by(
+        &self,
+        request: &StreamRequest,
+        cancel: Arc<AtomicBool>,
+        deadline: Instant,
+    ) -> Result<StreamResponse, String> {
+        self.open_inner_with(request, cancel, Some(deadline), false, |_| Ok(()))
+    }
 }
 
 impl TlsStream {
@@ -191,6 +209,17 @@ impl TlsStream {
         deadline: Option<Instant>,
         check: impl FnOnce(&[SocketAddr]) -> Result<(), String>,
     ) -> Result<StreamResponse, String> {
+        self.open_inner_with(request, cancel, deadline, deadline.is_some(), check)
+    }
+
+    fn open_inner_with(
+        &self,
+        request: &StreamRequest,
+        cancel: Arc<AtomicBool>,
+        deadline: Option<Instant>,
+        absolute_host: bool,
+        check: impl FnOnce(&[SocketAddr]) -> Result<(), String>,
+    ) -> Result<StreamResponse, String> {
         let url = Url::parse(&request.url)?;
         if !url.https && !request.allow_plain {
             return Err("plain http isn't allowed for this address".into());
@@ -202,7 +231,7 @@ impl TlsStream {
         } else if let Ok(ip) = url.host.parse::<IpAddr>() {
             vec![SocketAddr::new(ip, url.port)]
         } else {
-            let host = if deadline.is_some() && !url.host.ends_with('.') {
+            let host = if absolute_host && !url.host.ends_with('.') {
                 format!("{}.", url.host)
             } else {
                 url.host.clone()
@@ -257,6 +286,9 @@ impl TlsStream {
                 Ok(0) => return Err("the server closed the connection".into()),
                 Ok(n) => head.extend_from_slice(&chunk[..n]),
                 Err(e) if is_cancelled(&e) => return Err("cancelled".into()),
+                Err(e) if deadline.is_some() && e.kind() == std::io::ErrorKind::TimedOut => {
+                    return Err("the answer timed out".into())
+                }
                 Err(_) => return Err("the answer couldn't be read".into()),
             }
         };

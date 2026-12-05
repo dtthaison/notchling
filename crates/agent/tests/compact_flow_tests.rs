@@ -325,6 +325,7 @@ fn terminal(f: Arc<ScriptedStream>, input: &'static str, interactive: bool) -> S
             default_home: dir.path().into(),
             retry: Some(vec![]),
             interactive,
+            vault: None,
             terminal: Some((Box::new(Cursor::new(input)), Box::new(output.clone()))),
         };
         let args = [
@@ -480,6 +481,7 @@ fn json_and_stream_json_results_include_the_context_meter() {
             default_home: dir.path().into(),
             retry: Some(vec![]),
             interactive: false,
+            vault: None,
             terminal: None,
         };
         let args = [

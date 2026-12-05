@@ -2,7 +2,7 @@ use crate::contract::{self, Failure};
 use crate::settings_cli::Flags;
 use notchling_engine::vault::list::describe;
 use notchling_engine::vault::naming;
-use notchling_engine::vault::{expiry, runner, Kind, VaultEntry, VaultRequest};
+use notchling_engine::vault::{expiry, runner, Kind, VaultEntry, VaultRequest, USE_TIMEOUT};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -10,7 +10,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const USE_TIMEOUT: Duration = Duration::from_secs(300 + 15);
 const CALL_WAIT: Duration = Duration::from_secs(15);
 const POLL_MS: u64 = 25_000;
 

@@ -12,7 +12,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling providers [--json]` | none | none | 0 1 2 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
 | `notchling page <link|id|words> [--json] [--socket <path>]` | `pages.find` (agent) | none | 0 1 2 3 4 |
-| `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --mode --probe --resume <id> --continue --no-instructions --json]` | none | none | 0 1 2 5 7 124 |
+| `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]` | none | none | 0 1 2 5 7 124 |
+| `notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--json]` | none | none | 0 1 2 |
+| `notchling agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]` | none | none | 0 1 2 |
 | `notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --session --timeout --account <id|email|auto> --json] -- <prompt>` | `delegate.begin` (agent, acts), `delegate.end` (agent, acts), `delegate.quota` (agent, acts), `delegate.claude_account` (agent, acts), `delegate.claude_done` (agent, acts), `delegate.claude_started` (agent, acts) | none | 0 1 2 3 4 124 |
 | `notchling delegate-models [codex|agy|claude] [--for <role>] [--json]` | `delegate.quota_status` (agent) | none | 0 1 2 3 4 |
 | `notchling models [check|update] [--json] [--no-skills] [--force]` | `models.check` (agent), `models.update` (agent, acts) | none | 0 1 2 3 4 |

@@ -18,6 +18,8 @@ const SMALL: &[(&str, &str)] = &[
     ("Glob", "Find paths matching a glob."),
 ];
 
+const SKILL: (&str, &str) = ("Skill", "Load a skill by name.");
+
 impl ToolProfile {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
@@ -41,20 +43,33 @@ impl ToolProfile {
         }
     }
 
-    pub(crate) fn allows(self, name: &str) -> bool {
+    pub(crate) fn allows(self, registry: &Registry, name: &str, skills: bool) -> bool {
         self == Self::Full
+            || (skills && name.eq_ignore_ascii_case(SKILL.0))
             || SMALL
                 .iter()
                 .any(|(tool, _)| tool.eq_ignore_ascii_case(name))
+            || (registry.source_in_small() && name.starts_with("mcp__"))
     }
 
-    pub(crate) fn specs(self, registry: &Registry) -> Vec<ToolSpec> {
+    pub(crate) fn names(self, registry: &Registry) -> Vec<String> {
+        registry
+            .specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .filter(|name| self.allows(registry, name, true))
+            .collect()
+    }
+
+    pub(crate) fn specs(self, registry: &Registry, skills: bool) -> Vec<ToolSpec> {
         let specs = registry.specs();
         if self == Self::Full {
             return specs;
         }
-        SMALL
+        let extra = skills.then_some(&SKILL);
+        let mut small: Vec<ToolSpec> = SMALL
             .iter()
+            .chain(extra)
             .filter_map(|(name, description)| {
                 let mut spec = specs.iter().find(|spec| spec.name == *name)?.clone();
                 spec.description = (*description).into();
@@ -68,6 +83,10 @@ impl ToolProfile {
                 }
                 Some(spec)
             })
-            .collect()
+            .collect();
+        if registry.source_in_small() {
+            small.extend(registry.source_specs());
+        }
+        small
     }
 }
