@@ -133,6 +133,7 @@ fn nothing_runs_without_an_account_a_binary_or_a_known_effort() {
     assert!(rig.claude.specs().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_binary_is_found_in_the_usual_places_then_on_the_path() {
     let home = PathBuf::from("/home/me");
@@ -193,6 +194,7 @@ fn any_session_variable_of_claude_code_present_in_the_parent_is_dropped_too() {
     assert!(!spec.env.contains(&("PATH".to_string(), None)));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_child_pid_is_reported_before_the_job_reads_its_output() {
     use std::sync::Mutex;
@@ -214,6 +216,7 @@ fn the_child_pid_is_reported_before_the_job_reads_its_output() {
     assert!(pids[0] > 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_child_the_daemon_could_not_record_is_stopped_and_reported_done() {
     use std::sync::atomic::AtomicUsize;
