@@ -6,6 +6,7 @@ pub enum ToolMark {
     Claude,
     Codex,
     Antigravity,
+    Notchling,
 }
 
 impl ToolMark {
@@ -14,6 +15,7 @@ impl ToolMark {
             ToolMark::Claude => "Claude Code",
             ToolMark::Codex => "Codex",
             ToolMark::Antigravity => "Antigravity CLI",
+            ToolMark::Notchling => "Notchling Agent",
         }
     }
 
@@ -22,6 +24,7 @@ impl ToolMark {
             ToolMark::Claude => &["com.anthropic.claudefordesktop"],
             ToolMark::Codex => &["com.openai.codex"],
             ToolMark::Antigravity => &["com.google.antigravity", "com.google.antigravity-ide"],
+            ToolMark::Notchling => &[],
         }
     }
 
@@ -31,6 +34,18 @@ impl ToolMark {
             ToolMark::Claude => Icon::Claude,
             ToolMark::Codex => Icon::Code,
             ToolMark::Antigravity => Icon::Paperplane,
+            ToolMark::Notchling => Icon::Agent,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notchling_agent_has_its_own_name_and_no_app_to_borrow_an_icon_from() {
+        assert_eq!(ToolMark::Notchling.name(), "Notchling Agent");
+        assert!(ToolMark::Notchling.bundle_ids().is_empty());
     }
 }

@@ -63,6 +63,7 @@ pub fn row_account(tool: Tool, config_dir: Option<&str>, s: &Snapshot) -> Option
             let account = provider.accounts.iter().find(|a| &a.id == active)?;
             named(&account.email, false)
         }
+        Tool::Notchling => None,
     }
 }
 

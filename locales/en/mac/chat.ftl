@@ -87,6 +87,17 @@ chat-limit-see-all = See all →
 chat-delegated-codex = { -brand-codex }
 chat-delegated-antigravity = { -brand-antigravity } CLI
 
+## Notchling Agent sessions
+
+# The tool's name in the Details Panel and the Sidebar, and the note that stands in for the reply box while Chat only shows these sessions.
+chat-tool-notchling-agent = Notchling Agent
+chat-notchling-reply-later = Replying to Notchling Agent sessions comes in a later version
+chat-message-notchling-placeholder = Read only for now
+# The Details Panel's lines for what a Notchling Agent session runs on: the model, the service it talks to and how it asks before acting. $name is that model, service or mode.
+chat-fact-model = Model: { $name }
+chat-fact-endpoint = Endpoint: { $name }
+chat-fact-mode = Mode: { $name }
+
 ## Conversation
 
 # Shown beside a stalled turn's activity line.
