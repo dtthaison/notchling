@@ -41,6 +41,7 @@ pub struct ForeignRow {
     pub cwd: String,
     pub since_ms: f64,
     pub working: bool,
+    pub needs_input: bool,
     pub transcript_path: Option<String>,
 }
 
@@ -109,7 +110,7 @@ pub fn visible(
 
 pub fn session(row: &ForeignRow, working: bool, pending: Option<PendingPrompt>) -> Option<Session> {
     let (tool, _) = parse(&row.id)?;
-    let state = if pending.is_some() {
+    let state = if pending.is_some() || row.needs_input {
         SessionState::NeedsInput
     } else if working {
         SessionState::Running
@@ -127,6 +128,9 @@ pub fn session(row: &ForeignRow, working: bool, pending: Option<PendingPrompt>) 
     session.transcript_path = row.transcript_path.clone();
     session.pending = pending;
     session.tool = tool.name().into();
+    if tool == Tool::Notchling {
+        session.entrypoint = tool.name().into();
+    }
     Some(session)
 }
 

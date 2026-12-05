@@ -15,6 +15,7 @@ fn row(id: &str, since_ms: f64) -> ForeignRow {
         cwd: "/tmp/proj".into(),
         since_ms,
         working: false,
+        needs_input: false,
         transcript_path: id
             .starts_with("codex:")
             .then(|| "/tmp/rollout-x.jsonl".into()),
@@ -64,6 +65,12 @@ fn a_notchling_agent_row_is_view_only() {
     assert_eq!(done.tool, "notchling");
     assert_eq!(done.control, Control::ViewOnly);
     assert_eq!(done.state, SessionState::Done);
+    assert_eq!(done.entrypoint, "notchling");
+    let mut waiting_row = row("notchling:abc", SINCE);
+    waiting_row.needs_input = true;
+    let waiting = session(&waiting_row, false, None).expect("notchling");
+    assert_eq!(waiting.state, SessionState::NeedsInput);
+    assert!(waiting.pending.is_none());
 }
 
 #[test]

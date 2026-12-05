@@ -222,6 +222,7 @@ fn agy_world() -> FakeSources {
         cwd: "/src/proj".into(),
         since_ms: NOW_MS - 60_000.0,
         working: false,
+        needs_input: false,
         transcript_path: None,
     };
     let permission = AcpPermission {
@@ -501,6 +502,7 @@ fn notchling_world(dir: &TempDir, working: bool) -> FakeSources {
             cwd: "/work/demo".into(),
             since_ms: NOW_MS - 60_000.0,
             working,
+            needs_input: false,
             transcript_path: Some(path.to_string_lossy().into_owned()),
         }],
         clock: Mutex::new(NOW_MS),
