@@ -237,7 +237,7 @@ fn clean(args: &Value, key: &str, max: usize) -> Option<String> {
 
 fn endpoint_key(args: &Value) -> Option<String> {
     match arg(args, "key")?.as_str() {
-        "vault" => Some(t::consent::endpoint_key_vault(&clean(args, "entry", 56)?)),
+        "vault" => Some(t::consent::endpoint_key_vault(&clean(args, "entry", 64)?)),
         "none" => Some(t::consent::endpoint_key_none().to_owned()),
         _ => None,
     }

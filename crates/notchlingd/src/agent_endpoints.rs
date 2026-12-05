@@ -253,6 +253,9 @@ impl Endpoints {
     }
 
     pub(crate) fn vault_entry(&self, name: &str) -> Result<VaultEntry, ApiError> {
+        if !self.vault.is_on() {
+            return Err(self.vault.off_refusal());
+        }
         self.vault
             .store()
             .entry(name)
@@ -285,6 +288,10 @@ impl Endpoints {
             },
         };
         let base = Endpoint::normalized(&url, keyed).map_err(bad)?;
+        let drops = before.as_ref().is_some_and(|b| b.owned && b.entry != entry);
+        if drops && !self.vault.is_on() {
+            return Err(self.vault.off_refusal());
+        }
         let mut made = false;
         if let Some(secret) = &key {
             if !self.vault.is_on() {
@@ -305,11 +312,11 @@ impl Endpoints {
             item.url = Some(base.clone());
             let entry_json = serde_json::to_value(&item).map_err(|e| failed(e.to_string()))?;
             let mut saving = json!({"entry": entry_json, "value": {"secret": secret}});
-            if mine {
+            if !made {
                 saving["replacing"] = json!(name);
             }
             self.vault.call(caller, ops::VAULT_SAVE, &saving)?;
-        } else if mine && before.as_ref().is_some_and(|b| b.url != base) {
+        } else if owned && mine && before.as_ref().is_some_and(|b| b.url != base) {
             if let Ok(Some(mut item)) = self.vault.store().entry(&name) {
                 item.url = Some(base.clone());
                 if let Ok(entry_json) = serde_json::to_value(&item) {
@@ -360,6 +367,9 @@ impl Endpoints {
 
     fn remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let id = named(args)?;
+        if !self.vault.is_on() && self.load()?.get(&id).is_some_and(|r| r.owned) {
+            return Err(self.vault.off_refusal());
+        }
         let row = {
             let _held = self.hold();
             let mut registry = self.load()?;

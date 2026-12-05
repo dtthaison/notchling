@@ -12,7 +12,9 @@ use serde_json::{json, Value};
 pub const USAGE: &str = "agent.endpoint.request takes {\"action\": \"add\" | \"update\" | \"remove\", \"name\": the endpoint, \"preset\"?, \"url\"?, \"vaultEntry\"?}";
 const NO_KEYS: &str = "A request never carries an API key: add the key in Notchling, or save it in the Vault and name the entry with vaultEntry.";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
-const SECRET_FIELDS: [&str; 6] = ["apiKey", "api_key", "secret", "token", "password", "value"];
+const SECRET_FIELDS: [&str; 7] = [
+    "apiKey", "api_key", "secret", "token", "password", "value", "key",
+];
 
 pub fn cites(op: &str, args: &Value) -> bool {
     matches!(op, ops::AGENT_ENDPOINT_SAVE | ops::AGENT_ENDPOINT_REMOVE)
@@ -112,6 +114,7 @@ impl Endpoints {
                 "name": id,
                 "url": change_url,
                 "entry": entry,
+                "before": before.as_ref().map(|b| json!({"entry": b.entry, "owned": b.owned, "url": b.url})),
                 "args": inner,
                 "apply": {"op": op, "args": inner},
             }),
@@ -140,11 +143,31 @@ impl Endpoints {
             Some("add" | "update" | "remove") => {}
             _ => return Err("that is not an endpoint change".to_string()),
         }
-        if let Some(entry) = row.change["args"]["vaultEntry"].as_str() {
-            match self.vault.store().entry(entry) {
-                Ok(Some(_)) => {}
-                _ => return Err(format!("the Vault entry {entry} is gone")),
+        if matches!(row.change["action"].as_str(), Some("update" | "remove")) {
+            let now = registry
+                .get(id)
+                .map(|b| json!({"entry": b.entry, "owned": b.owned, "url": b.url}));
+            if now.as_ref() != Some(&row.change["before"]) {
+                return Err(format!("{id} was changed meanwhile"));
             }
+        }
+        if row.change["action"].as_str() != Some("remove") {
+            if let Some(entry) = row.change["entry"].as_str() {
+                match self.vault.store().entry(entry) {
+                    Ok(Some(_)) => {}
+                    _ => return Err(format!("the Vault entry {entry} is gone")),
+                }
+            }
+        }
+        let drops_owned = registry.get(id).is_some_and(|b| {
+            b.owned
+                && (row.change["action"] == "remove"
+                    || b.entry.as_deref() != row.change["entry"].as_str())
+        });
+        if drops_owned && !self.vault.is_on() {
+            return Err(
+                "the Vault is off, so the key Notchling saved can't be removed".to_string(),
+            );
         }
         Ok(())
     }
@@ -168,7 +191,6 @@ impl Endpoints {
         if SECRET_FIELDS
             .iter()
             .any(|field| given.get(*field).is_some())
-            || given.get("key").is_some()
         {
             return Err(bad("A request card can't carry a key."));
         }

@@ -464,7 +464,9 @@ fn an_agent_request_opens_a_card_that_carries_no_key() {
 #[test]
 fn a_request_refuses_a_secret_in_any_field() {
     let r = rig("secret", true);
-    for field in ["apiKey", "api_key", "secret", "token", "password", "value"] {
+    for field in [
+        "apiKey", "api_key", "secret", "token", "password", "value", "key",
+    ] {
         let mut args = json!({"action": "add", "name": "work", "preset": "openrouter"});
         args[field] = json!(KEY);
         let e = r
@@ -641,4 +643,73 @@ fn the_same_idempotency_key_returns_the_same_card_and_a_changed_one_is_refused()
         .call(&agent_caller(), ops::AGENT_ENDPOINT_REQUEST, other)
         .unwrap_err();
     assert!(e.message.contains("different request"), "{}", e.message);
+}
+
+#[test]
+fn a_key_saved_again_after_its_owned_entry_was_deleted_makes_a_new_entry() {
+    let r = rig("redo", true);
+    r.save(json!({"name": "work", "preset": "openrouter", "key": KEY, "probe": false}))
+        .unwrap();
+    r.vault
+        .call(
+            &app_caller(),
+            ops::VAULT_REMOVE,
+            &json!({"name": "agent-work"}),
+        )
+        .unwrap();
+    r.save(json!({"name": "work", "key": "fake-endpoint-key-0002", "probe": false}))
+        .unwrap();
+    let entry = r.entry("agent-work").unwrap();
+    let value = r.vault.store().value(&entry).unwrap().unwrap();
+    assert_eq!(value.secret, "fake-endpoint-key-0002");
+}
+
+#[test]
+fn an_update_card_whose_endpoint_changed_meanwhile_is_stale() {
+    let r = rig("drift", true);
+    r.seed_entry("prod", false);
+    r.save(json!({"name": "work", "preset": "openrouter", "key": KEY, "probe": false}))
+        .unwrap();
+    let id = r.card(json!({"action": "update", "name": "work", "url": "https://proxy.example/v1"}));
+    r.save(json!({"name": "work", "vaultEntry": "prod", "probe": false}))
+        .unwrap();
+    let e = r.apply(&id).unwrap_err();
+    assert!(e.message.contains("no longer fits"), "{}", e.message);
+    assert_eq!(r.rows()[0].entry.as_deref(), Some("prod"));
+}
+
+#[test]
+fn removing_an_owned_endpoint_while_the_vault_is_off_changes_nothing() {
+    let r = rig("off-remove", false);
+    let mut row = Saved::new("work", "custom", "https://gpu.example/v1");
+    row.entry = Some("agent-work".into());
+    row.owned = true;
+    let mut registry = Registry::default();
+    registry.upsert(row);
+    registry.save(&r.endpoints.file).unwrap();
+    assert!(r
+        .call(
+            &app_caller(),
+            ops::AGENT_ENDPOINT_REMOVE,
+            json!({"name": "work"})
+        )
+        .is_err());
+    assert_eq!(r.rows().len(), 1);
+}
+
+#[test]
+fn naming_a_vault_entry_while_the_vault_is_off_is_refused() {
+    let r = rig("off-name", false);
+    let e = r
+        .call(
+            &agent_caller(),
+            ops::AGENT_ENDPOINT_REQUEST,
+            json!({"action": "add", "name": "work", "preset": "openrouter", "vaultEntry": "or"}),
+        )
+        .unwrap_err();
+    assert!(
+        !e.message.contains("There is no Vault entry"),
+        "{}",
+        e.message
+    );
 }
