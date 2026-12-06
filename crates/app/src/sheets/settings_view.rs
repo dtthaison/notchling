@@ -36,6 +36,7 @@ mod chrome;
 mod cluster;
 mod costs;
 mod delegation;
+mod delivery;
 mod organizations;
 mod semantic;
 mod shortcut;
@@ -74,6 +75,7 @@ pub struct SettingsView {
     organizations: Option<Entity<crate::organizations::view::OrganizationsView>>,
     costs: Option<Entity<crate::costs::view::CostsView>>,
     costs_setup: Option<Entity<crate::costs::setup_view::SetupView>>,
+    delivery: Option<Entity<crate::delivery::view::DeliveryView>>,
     claude_dir: Option<std::path::PathBuf>,
     sidecar: sidecar::SidecarUi,
     semantic: Option<Value>,
@@ -120,6 +122,7 @@ impl SettingsView {
             organizations: None,
             costs: None,
             costs_setup: None,
+            delivery: None,
             claude_dir: None,
             sidecar: sidecar::SidecarUi::default(),
             semantic: None,
@@ -196,6 +199,9 @@ impl SettingsView {
         }
         if page == Page::Costs {
             self.show_costs(cx);
+        }
+        if page == Page::Delivery {
+            self.show_delivery(cx);
         }
         if page == Page::Activity {
             match &self.activity {
@@ -452,6 +458,7 @@ impl SettingsView {
     fn page_tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
+            .flex_wrap()
             .p(px(2.0))
             .gap(px(2.0))
             .rounded(px(RADIUS_SM))
@@ -744,6 +751,7 @@ impl Render for SettingsView {
         }
         list = list.children(self.organizations_page());
         list = list.children(self.costs_page());
+        list = list.children(self.delivery_page());
         if self.page == Page::Agents {
             for section in shared_agent_sections(&read) {
                 list = list.child(self.section_view(&section, &mut n, a, cx));

@@ -149,3 +149,151 @@ fn another_project_starts_clean() {
     assert!(m.changes().is_empty());
     assert_eq!(m.paths(T0), Vec::<String>::new());
 }
+
+#[test]
+fn a_number_that_does_not_parse_is_marked_and_blocks_saving_until_fixed() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    assert!(m.can_save());
+    assert!(!m.set_number("size.t1Files", "x"));
+    assert!(m.is_bad("size.t1Files"));
+    assert!(!m.can_save());
+    assert!(m.set_number("size.t1Files", "20"));
+    assert!(!m.is_bad("size.t1Files"));
+    assert!(m.can_save());
+}
+
+#[test]
+fn a_preview_is_asked_for_only_with_changes_and_a_stale_reply_is_dropped() {
+    let mut m = ready();
+    assert!(m.begin_preview().is_none());
+    assert_eq!(m.preview, Preview::Idle);
+    m.add_path(T0, "docs/**");
+    let first = m.begin_preview().expect("job");
+    assert_eq!(first.project, "octo/hello");
+    assert_eq!(m.preview, Preview::Checking);
+    m.add_path(T0, "more/**");
+    let second = m.begin_preview().expect("job");
+    m.finish_preview(first.id, Err("late".into()));
+    assert_eq!(m.preview, Preview::Checking);
+    m.finish_preview(
+        second.id,
+        Ok(json!({"changes": [
+            {"key": "tiers.t0", "from": [], "to": ["docs/**", "more/**"]},
+            {"nope": 1},
+        ]})),
+    );
+    assert_eq!(
+        m.preview,
+        Preview::Ready(vec![Line {
+            key: "tiers.t0".into(),
+            from: json!([]),
+            to: json!(["docs/**", "more/**"]),
+        }])
+    );
+    assert_eq!(show(&json!(["a", "b"])), "a, b");
+    assert_eq!(show(&Value::Null), "");
+    assert_eq!(show(&json!(3)), "3");
+}
+
+#[test]
+fn a_refused_preview_blocks_saving() {
+    let mut m = ready();
+    m.set_number("train.batch", "9");
+    let job = m.begin_preview().expect("job");
+    m.finish_preview(job.id, Err("train.batch is above maxBatch".into()));
+    assert!(!m.can_save());
+    m.discard();
+    assert_eq!(m.preview, Preview::Idle);
+}
+
+#[test]
+fn adopting_sends_the_draft_or_one_default_so_the_file_gets_made() {
+    let mut m = DeliveryModel::default();
+    m.choose("octo/hello");
+    m.finish(Ok(json!({"state": "missing", "config": config()})));
+    let changes = m.adopt_changes();
+    assert_eq!(
+        changes,
+        vec![Change {
+            key: ADOPT_KEY.into(),
+            value: json!(300)
+        }]
+    );
+    m.add_path(T0, "docs/**");
+    assert_eq!(m.adopt_changes()[0].key, T0);
+}
+
+#[test]
+fn an_already_proposed_change_is_said_so_and_other_failures_keep_their_words() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    m.landed_failure("proposed", Some(&json!({"reason": "already_proposed"})));
+    assert_eq!(m.saved, Saved::Already);
+    assert!(m.can_save());
+    m.landed_failure("no key", Some(&json!({"reason": "vault_off"})));
+    assert_eq!(m.saved, Saved::Failed("no key".into()));
+    m.landed_failure("down", None);
+    assert_eq!(m.saved, Saved::Failed("down".into()));
+}
+
+#[test]
+fn status_and_metrics_replies_give_the_same_numbers_and_none_is_empty() {
+    let snapshot = json!({
+        "at": 1000, "days": 30, "complete": true,
+        "metrics": {"merged": 12, "mainRed": {"count": 2, "shas": []},
+            "flake": {"rate": 0.25}, "followUps": {"rate": null}},
+    });
+    let mut m = ready();
+    let project = m.begin_health().expect("project");
+    assert_eq!(m.health, Health::Loading);
+    m.finish_health(
+        &project,
+        Ok(json!({"projects": [{"last": snapshot}]})),
+        false,
+    );
+    let want = Numbers {
+        at: 1000,
+        days: 30,
+        merged: 12,
+        main_red: 2,
+        flake_rate: Some(0.25),
+        follow_up_rate: None,
+        complete: true,
+    };
+    assert_eq!(m.health, Health::Ready(want.clone()));
+    m.finish_health(&project, Ok(json!({"projects": [snapshot]})), true);
+    assert_eq!(m.health, Health::Ready(want));
+    m.finish_health(&project, Ok(json!({"projects": [{"last": null}]})), false);
+    assert_eq!(m.health, Health::Empty);
+    m.finish_health(&project, Err("down".into()), false);
+    assert_eq!(m.health, Health::Failed("down".into()));
+    m.finish_health("octo/other", Err("late".into()), false);
+    assert_eq!(m.health, Health::Failed("down".into()));
+}
+
+#[test]
+fn the_train_row_counts_what_is_held_and_ejected() {
+    let mut m = ready();
+    m.finish_train(
+        "octo/hello",
+        Ok(json!({"on": true, "projects": [{
+            "landed": 4,
+            "held": {"project": false, "prs": [{"pr": 1, "reason": "x"}]},
+            "ejected": [{"pr": 2, "reason": "y"}, {"pr": 3, "reason": "z"}],
+        }]})),
+    );
+    assert_eq!(
+        m.train,
+        Some(Train {
+            on: true,
+            landed: 4,
+            held: 1,
+            ejected: 2
+        })
+    );
+    m.finish_train("octo/hello", Ok(json!({"on": false, "projects": []})));
+    assert_eq!(m.train, Some(Train::default()));
+    m.finish_train("octo/hello", Err("down".into()));
+    assert_eq!(m.train, None);
+}

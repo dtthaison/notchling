@@ -10,16 +10,18 @@ pub enum Page {
     Agents,
     Skills,
     Costs,
+    Delivery,
     Activity,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 7] = [
         Page::General,
         Page::Organizations,
         Page::Agents,
         Page::Skills,
         Page::Costs,
+        Page::Delivery,
         Page::Activity,
     ];
 
@@ -30,6 +32,7 @@ impl Page {
             Page::Agents => t::settings::page_agents(),
             Page::Skills => t::settings::page_skills(),
             Page::Costs => t::settings::page_costs(),
+            Page::Delivery => t::settings::page_delivery(),
             Page::Activity => t::settings::page_activity(),
         }
     }
@@ -41,6 +44,7 @@ impl Page {
             Page::Agents => "agents",
             Page::Skills => "skills",
             Page::Costs => "costs",
+            Page::Delivery => "delivery",
             Page::Activity => "activity",
         }
     }

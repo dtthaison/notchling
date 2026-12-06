@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const T0: &str = "tiers.t0";
 pub const T0_NEW_ONLY: &str = "tiers.t0NewOnly";
@@ -12,6 +12,11 @@ pub const SIZE_KEYS: [&str; 4] = [
     "size.t1Commits",
 ];
 pub const GITHUB: &str = "github";
+pub const REVIEWER: &str = "reviewerApp";
+pub const BATCH: &str = "train.batch";
+pub const MAX_JOBS: &str = "runners.maxJobs";
+pub const ADOPT_KEY: &str = "size.t0Lines";
+const ALREADY: &str = "already_proposed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
@@ -37,8 +42,59 @@ pub enum Load {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Saved {
     No,
+    Already,
     Opened { number: u64, url: String },
     Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub key: String,
+    pub from: Value,
+    pub to: Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Preview {
+    Idle,
+    Checking,
+    Ready(Vec<Line>),
+    Failed(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct PreviewJob {
+    pub id: u64,
+    pub project: String,
+    pub changes: Vec<Change>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Numbers {
+    pub at: u64,
+    pub days: u32,
+    pub merged: u32,
+    pub main_red: u32,
+    pub flake_rate: Option<f64>,
+    pub follow_up_rate: Option<f64>,
+    pub complete: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Health {
+    Idle,
+    Loading,
+    Failed(String),
+    Empty,
+    Ready(Numbers),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Train {
+    pub on: bool,
+    pub landed: u64,
+    pub held: usize,
+    pub ejected: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -50,6 +106,11 @@ pub struct DeliveryModel {
     config: Value,
     draft: BTreeMap<String, Value>,
     pub saved: Saved,
+    pub preview: Preview,
+    preview_id: u64,
+    pub health: Health,
+    pub train: Option<Train>,
+    bad: BTreeSet<String>,
 }
 
 impl Default for DeliveryModel {
@@ -62,6 +123,11 @@ impl Default for DeliveryModel {
             config: Value::Null,
             draft: BTreeMap::new(),
             saved: Saved::No,
+            preview: Preview::Idle,
+            preview_id: 0,
+            health: Health::Idle,
+            train: None,
+            bad: BTreeSet::new(),
         }
     }
 }
@@ -76,6 +142,15 @@ fn texts(value: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+pub fn show(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(show).collect::<Vec<_>>().join(", "),
+        other => other.to_string(),
+    }
 }
 
 fn lookup<'a>(config: &'a Value, key: &str) -> &'a Value {
@@ -110,7 +185,11 @@ impl DeliveryModel {
         self.load = Load::Loading;
         self.config = Value::Null;
         self.draft.clear();
+        self.bad.clear();
         self.saved = Saved::No;
+        self.preview = Preview::Idle;
+        self.health = Health::Idle;
+        self.train = None;
     }
 
     pub fn finish(&mut self, reply: Result<Value, String>) {
@@ -130,6 +209,8 @@ impl DeliveryModel {
                 };
                 self.config = reply.get("config").cloned().unwrap_or(Value::Null);
                 self.draft.clear();
+                self.bad.clear();
+                self.preview = Preview::Idle;
                 self.load = Load::Ready;
             }
         }
@@ -179,11 +260,23 @@ impl DeliveryModel {
     pub fn set_number(&mut self, key: &str, text: &str) -> bool {
         match text.trim().parse::<u32>() {
             Ok(n) => {
+                self.bad.remove(key);
                 self.put(key, json!(n));
                 true
             }
-            Err(_) => false,
+            Err(_) => {
+                self.bad.insert(key.to_string());
+                false
+            }
         }
+    }
+
+    pub fn is_bad(&self, key: &str) -> bool {
+        self.bad.contains(key)
+    }
+
+    pub fn text(&self, key: &str) -> String {
+        show(&self.value(key))
     }
 
     pub fn set_reviewer(&mut self, text: &str) {
@@ -193,7 +286,7 @@ impl DeliveryModel {
         } else {
             json!(text)
         };
-        self.put("reviewerApp", value);
+        self.put(REVIEWER, value);
     }
 
     pub fn runner_key(os: &str) -> String {
@@ -226,7 +319,113 @@ impl DeliveryModel {
     }
 
     pub fn can_save(&self) -> bool {
-        self.load == Load::Ready && self.project.is_some() && !self.draft.is_empty()
+        self.load == Load::Ready
+            && self.project.is_some()
+            && !self.draft.is_empty()
+            && self.bad.is_empty()
+            && !matches!(self.preview, Preview::Failed(_))
+    }
+
+    pub fn adopt_changes(&self) -> Vec<Change> {
+        let changes = self.changes();
+        if !changes.is_empty() {
+            return changes;
+        }
+        vec![Change {
+            key: ADOPT_KEY.to_string(),
+            value: self.value(ADOPT_KEY),
+        }]
+    }
+
+    pub fn begin_preview(&mut self) -> Option<PreviewJob> {
+        self.preview_id += 1;
+        let project = self.project.clone()?;
+        let changes = self.changes();
+        if changes.is_empty() || !self.bad.is_empty() {
+            self.preview = Preview::Idle;
+            return None;
+        }
+        self.preview = Preview::Checking;
+        Some(PreviewJob {
+            id: self.preview_id,
+            project,
+            changes,
+        })
+    }
+
+    pub fn finish_preview(&mut self, id: u64, reply: Result<Value, String>) {
+        if id != self.preview_id {
+            return;
+        }
+        self.preview = match reply {
+            Err(message) => Preview::Failed(message),
+            Ok(reply) => Preview::Ready(
+                reply
+                    .get("changes")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|row| {
+                                Some(Line {
+                                    key: row.get("key")?.as_str()?.to_string(),
+                                    from: row.get("from").cloned().unwrap_or(Value::Null),
+                                    to: row.get("to").cloned().unwrap_or(Value::Null),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ),
+        };
+    }
+
+    pub fn begin_health(&mut self) -> Option<String> {
+        let project = self.project.clone()?;
+        self.health = Health::Loading;
+        Some(project)
+    }
+
+    pub fn finish_health(&mut self, project: &str, reply: Result<Value, String>, fresh: bool) {
+        if self.project.as_deref() != Some(project) {
+            return;
+        }
+        self.health = match reply {
+            Err(message) => Health::Failed(message),
+            Ok(reply) => {
+                let snapshot = if fresh {
+                    reply.pointer("/projects/0")
+                } else {
+                    reply.pointer("/projects/0/last")
+                };
+                match snapshot.and_then(numbers) {
+                    Some(numbers) => Health::Ready(numbers),
+                    None => Health::Empty,
+                }
+            }
+        };
+    }
+
+    pub fn finish_train(&mut self, project: &str, reply: Result<Value, String>) {
+        if self.project.as_deref() != Some(project) {
+            return;
+        }
+        self.train = reply.ok().map(|reply| {
+            let row = reply.pointer("/projects/0").cloned().unwrap_or(Value::Null);
+            let count = |path: &str| {
+                row.pointer(path)
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len)
+            };
+            Train {
+                on: reply.get("on").and_then(Value::as_bool).unwrap_or(false),
+                landed: row.get("landed").and_then(Value::as_u64).unwrap_or(0),
+                held: count("/held/prs"),
+                ejected: row
+                    .get("ejected")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len),
+            }
+        });
     }
 
     pub fn can_adopt(&self) -> bool {
@@ -235,7 +434,20 @@ impl DeliveryModel {
 
     pub fn discard(&mut self) {
         self.draft.clear();
+        self.bad.clear();
         self.saved = Saved::No;
+        self.preview = Preview::Idle;
+    }
+
+    pub fn landed_failure(&mut self, message: &str, data: Option<&Value>) {
+        let reason = data
+            .and_then(|data| data.get("reason"))
+            .and_then(Value::as_str);
+        self.saved = if reason == Some(ALREADY) {
+            Saved::Already
+        } else {
+            Saved::Failed(message.to_string())
+        };
     }
 
     pub fn landed(&mut self, reply: Result<Value, String>) {
@@ -257,4 +469,21 @@ impl DeliveryModel {
             self.draft.clear();
         }
     }
+}
+
+fn numbers(snapshot: &Value) -> Option<Numbers> {
+    let metrics = snapshot.get("metrics")?;
+    let count = |value: Option<&Value>| value.and_then(Value::as_u64).unwrap_or(0) as u32;
+    Some(Numbers {
+        at: snapshot.get("at").and_then(Value::as_u64).unwrap_or(0),
+        days: count(snapshot.get("days")),
+        merged: count(metrics.get("merged")),
+        main_red: count(metrics.pointer("/mainRed/count")),
+        flake_rate: metrics.pointer("/flake/rate").and_then(Value::as_f64),
+        follow_up_rate: metrics.pointer("/followUps/rate").and_then(Value::as_f64),
+        complete: snapshot
+            .get("complete")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
 }
