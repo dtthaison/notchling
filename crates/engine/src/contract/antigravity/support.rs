@@ -66,5 +66,12 @@ pub fn support(c: Capability) -> Support {
         Capability::SearchText => {
             Support::gap_meanwhile("phase 5: text from its logs", Flow::TitleIndex)
         }
+        Capability::AccountManage => Support::native("Accounts tab; notchling accounts"),
+        Capability::SessionRowAccount => Support::native("Sidebar row: the active login's email"),
+        Capability::SessionNewApp => Support::native("New Session sheet, Antigravity section"),
+        Capability::SessionNewAgent => {
+            Support::gap("v2: session.start with tool agy; it answers not_yet")
+        }
+        Capability::PhoneReply => Support::native("The ACP channel takes phone replies"),
     }
 }

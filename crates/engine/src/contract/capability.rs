@@ -10,10 +10,11 @@ pub enum Group {
     Setup,
     Versions,
     Search,
+    Surfaces,
 }
 
 impl Group {
-    pub const ALL: [Group; 10] = [
+    pub const ALL: [Group; 11] = [
         Group::Sessions,
         Group::Conversation,
         Group::Subagents,
@@ -24,6 +25,7 @@ impl Group {
         Group::Setup,
         Group::Versions,
         Group::Search,
+        Group::Surfaces,
     ];
 
     pub fn title(self) -> &'static str {
@@ -38,6 +40,7 @@ impl Group {
             Group::Setup => "Setup",
             Group::Versions => "Versions",
             Group::Search => "Search",
+            Group::Surfaces => "Surfaces",
         }
     }
 }
@@ -84,10 +87,22 @@ pub enum Capability {
     VersionDetect,
     VersionUpdate,
     SearchText,
+    AccountManage,
+    SessionRowAccount,
+    SessionNewApp,
+    SessionNewAgent,
+    PhoneReply,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 40] = [
+    pub const PREVIEW_GATE: [Capability; 4] = [
+        Capability::SessionNew,
+        Capability::TurnSend,
+        Capability::SessionRemove,
+        Capability::AccountManage,
+    ];
+
+    pub const ALL: [Capability; 45] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -128,6 +143,11 @@ impl Capability {
         Capability::VersionDetect,
         Capability::VersionUpdate,
         Capability::SearchText,
+        Capability::AccountManage,
+        Capability::SessionRowAccount,
+        Capability::SessionNewApp,
+        Capability::SessionNewAgent,
+        Capability::PhoneReply,
     ];
 
     pub fn id(self) -> &'static str {
@@ -172,6 +192,11 @@ impl Capability {
             Capability::VersionDetect => "version.detect",
             Capability::VersionUpdate => "version.update",
             Capability::SearchText => "search.text",
+            Capability::AccountManage => "account.manage",
+            Capability::SessionRowAccount => "session.row_account",
+            Capability::SessionNewApp => "session.new.app",
+            Capability::SessionNewAgent => "session.new.agent",
+            Capability::PhoneReply => "phone.reply",
         }
     }
 
@@ -217,6 +242,11 @@ impl Capability {
             Capability::VersionDetect => "Installed version",
             Capability::VersionUpdate => "Update",
             Capability::SearchText => "Search text",
+            Capability::AccountManage => "Manage logins and endpoints",
+            Capability::SessionRowAccount => "Account on the row",
+            Capability::SessionNewApp => "New Session sheet",
+            Capability::SessionNewAgent => "Start from an agent",
+            Capability::PhoneReply => "Reply from the phone",
         }
     }
 
@@ -260,6 +290,11 @@ impl Capability {
             }
             Capability::VersionDetect | Capability::VersionUpdate => Group::Versions,
             Capability::SearchText => Group::Search,
+            Capability::AccountManage
+            | Capability::SessionRowAccount
+            | Capability::SessionNewApp
+            | Capability::SessionNewAgent
+            | Capability::PhoneReply => Group::Surfaces,
         }
     }
 

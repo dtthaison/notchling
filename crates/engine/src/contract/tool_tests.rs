@@ -39,13 +39,13 @@ fn row_ids_name_their_tool() {
 }
 
 #[test]
-fn forty_capabilities_with_unique_ids() {
-    assert_eq!(Capability::ALL.len(), 40);
+fn forty_five_capabilities_with_unique_ids() {
+    assert_eq!(Capability::ALL.len(), 45);
     let mut seen = std::collections::HashSet::new();
     for c in Capability::ALL {
         assert!(seen.insert(c.id()), "{} twice", c.id());
         let dots = c.id().bytes().filter(|b| *b == b'.').count();
-        assert_eq!(dots, 1, "{}", c.id());
+        assert!((1..=2).contains(&dots), "{}", c.id());
         assert!(
             c.id()
                 .bytes()
@@ -60,7 +60,7 @@ fn forty_capabilities_with_unique_ids() {
         .iter()
         .map(|g| Capability::ALL.iter().filter(|c| c.group() == *g).count())
         .collect();
-    assert_eq!(counts, [8, 3, 5, 3, 8, 5, 2, 3, 2, 1]);
+    assert_eq!(counts, [8, 3, 5, 3, 8, 5, 2, 3, 2, 1, 5]);
     let order: Vec<Group> = Capability::ALL.iter().map(|c| c.group()).collect();
     let mut sorted = order.clone();
     sorted.sort();

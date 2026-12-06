@@ -1,0 +1,50 @@
+use std::path::PathBuf;
+
+use notchling_engine::contract::{Capability, Kind, Registry, Tool as Contract};
+use notchling_engine::sessions::AgentGroup;
+
+use super::data::Tool;
+use super::sidebar::sidebar_model;
+use super::sidebar::tests::session;
+use crate::accounts::renders::{snapshot, Shown};
+
+const NOW: i64 = 1_000_000_000_000;
+
+fn fixture() -> String {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn row_account(tool: Contract) -> Option<String> {
+    let (id, own) = match tool {
+        Contract::Claude => ("job-1", Tool::Claude),
+        Contract::Codex => ("codex:1", Tool::Codex),
+        Contract::Antigravity => ("antigravity:1", Tool::Antigravity),
+        Contract::Notchling => ("notchling:1", Tool::Notchling),
+    };
+    let mut one = session(id, AgentGroup::Working, None, own);
+    if tool == Contract::Notchling {
+        one.agent.transcript_path = Some(fixture());
+    }
+    let model = sidebar_model(&[one], NOW, None, &snapshot(Shown::Claude), None);
+    model.accounts[0].as_ref().map(|a| a.text.clone())
+}
+
+#[test]
+fn a_row_shows_its_account_for_each_tool_the_contract_says_it_does() {
+    let registry = Registry::standard();
+    for tool in Contract::PROVIDERS {
+        let native = registry.support(tool, Capability::SessionRowAccount).kind() == Kind::Native;
+        assert_eq!(row_account(tool).is_some(), native, "{}", tool.name());
+    }
+}
+
+#[test]
+fn the_notchling_agent_row_names_its_endpoint_and_model() {
+    assert_eq!(
+        row_account(Contract::Notchling).as_deref(),
+        Some("local-qwen \u{b7} qwen3.5-9b")
+    );
+}

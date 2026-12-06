@@ -91,3 +91,11 @@ fn the_page_and_tool_lists_keep_their_order() {
     assert_eq!(Page::Skills.title(), "Skills & Models");
     assert_eq!(Page::Activity.title(), "Activity");
 }
+
+#[test]
+fn a_tool_with_a_gap_in_what_the_user_meets_first_is_labelled_preview() {
+    assert!(Tool::NotchlingAgent.preview());
+    assert!(!Tool::ClaudeCode.preview());
+    assert!(!Tool::Codex.preview());
+    assert_eq!(notchling_locale::settings::agent_preview(), "Preview");
+}

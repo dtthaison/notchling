@@ -234,3 +234,25 @@ fn full_is_never_a_default_mode() {
     let reply = start(&r, json!({"model": "qwen3"})).unwrap();
     assert_eq!(reply["request"]["facts"][3]["args"]["mode"], "ask");
 }
+
+#[test]
+fn session_start_takes_the_tools_the_contract_calls_native_and_refuses_the_rest() {
+    use notchling_engine::contract::{Capability, Kind, Registry, Tool};
+    let r = rig("agent-contract");
+    let registry = Registry::standard();
+    for (tool, word) in [
+        (Tool::Claude, "claude"),
+        (Tool::Codex, "codex"),
+        (Tool::Antigravity, "agy"),
+        (Tool::Notchling, "agent"),
+    ] {
+        let native = registry.support(tool, Capability::SessionNewAgent).kind() == Kind::Native;
+        let args = json!({"folder": "/work/a", "tool": word, "endpoint": "gpu", "model": "qwen3"});
+        let answer = r.call(ops::SESSION_START, args);
+        let refused = answer
+            .as_ref()
+            .err()
+            .is_some_and(|e| reason(e) == "not_yet");
+        assert_eq!(native, !refused, "{word}");
+    }
+}

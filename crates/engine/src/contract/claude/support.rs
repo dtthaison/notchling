@@ -66,5 +66,10 @@ pub fn support(c: Capability) -> Support {
         Capability::VersionDetect => Support::gap("design: version-sync"),
         Capability::VersionUpdate => Support::gap("design: version-sync"),
         Capability::SearchText => Support::native("Transcript text in Search's sessions corpus"),
+        Capability::AccountManage => Support::native("Accounts tab; notchling accounts"),
+        Capability::SessionRowAccount => Support::native("Sidebar row: the login or lane's email"),
+        Capability::SessionNewApp => Support::native("New Session sheet, Claude Code section"),
+        Capability::SessionNewAgent => Support::native("session.start with tool claude"),
+        Capability::PhoneReply => Support::native("The terminal channel takes phone replies"),
     }
 }

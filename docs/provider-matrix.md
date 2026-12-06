@@ -4,10 +4,19 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 33 | 2 | 1 | 4 | 31 |
-| Codex | 22 | 1 | 7 | 10 | 19 |
-| Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 12 | 0 | 15 | 13 | 5 |
+| Claude Code | 38 | 2 | 1 | 4 | 35 |
+| Codex | 26 | 1 | 7 | 11 | 22 |
+| Antigravity | 27 | 0 | 5 | 13 | 22 |
+| Notchling Agent | 15 | 0 | 15 | 15 | 8 |
+
+Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
+
+| Tool | Preview | Gaps behind it |
+| --- | --- | --- |
+| Claude Code | no | none |
+| Codex | no | none |
+| Antigravity | yes | session.remove |
+| Notchling Agent | yes | session.new, turn.send, session.remove |
 
 ## Sessions
 
@@ -98,3 +107,13 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
 | `search.text` | N: Transcript text in Search's sessions corpus · unwired | N: Rollout text in Search's sessions corpus · unwired | GAP: phase 5: text from its logs (meanwhile title-index) | N: Text from its transcripts |
+
+## Surfaces
+
+| Capability | Claude Code | Codex | Antigravity | Notchling Agent |
+| --- | --- | --- | --- | --- |
+| `account.manage` | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts > Agent tab; notchling agent endpoint add\|test\|remove · unwired |
+| `session.row_account` | N: Sidebar row: the login or lane's email · unwired | N: Sidebar row: the active login's email · unwired | N: Sidebar row: the active login's email · unwired | N: Sidebar row: its endpoint and model · unwired |
+| `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: a section in the New Session sheet (#213) |
+| `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent · unwired |
+| `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | GAP: phase 5: needs turn.send; no phone channel yet |
