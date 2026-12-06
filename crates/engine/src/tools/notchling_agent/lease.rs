@@ -14,6 +14,19 @@ pub fn lock_path(home: &Path, id: &str) -> PathBuf {
     home.join("run").join(format!("{id}.lock"))
 }
 
+const SOCK_MAX: usize = 100;
+
+pub fn sock_path(home: &Path, id: &str) -> Option<PathBuf> {
+    let run = home.join("run");
+    let full = run.join(format!("{id}.sock"));
+    if full.as_os_str().len() <= SOCK_MAX {
+        return Some(full);
+    }
+    let short: String = id.chars().take(12).collect();
+    let short = run.join(format!("{short}.sock"));
+    (short.as_os_str().len() <= SOCK_MAX).then_some(short)
+}
+
 pub fn start_of(pid: u32) -> Option<u64> {
     crate::tools::codex::process::start_of(pid)
 }

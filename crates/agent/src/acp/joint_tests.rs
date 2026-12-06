@@ -1,0 +1,193 @@
+use super::super::out::Out;
+use super::*;
+use crate::secrets::Masker;
+use notchling_engine::tools::acp::{pipe, Handler};
+use serde_json::{json, Value};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+struct Terminal {
+    release: Mutex<Option<Receiver<()>>>,
+    answer: Answer,
+    abort: Arc<AtomicBool>,
+}
+
+impl Prompter for Terminal {
+    fn confirm(&self, _tool: &str, _detail: &str) -> Answer {
+        let release = self.release.lock().unwrap().take();
+        if let Some(release) = release {
+            let until = std::time::Instant::now() + LIMIT;
+            while std::time::Instant::now() < until && !self.abort.load(Ordering::SeqCst) {
+                match release.recv_timeout(Duration::from_millis(10)) {
+                    Ok(()) => return self.answer,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            return Answer::No;
+        }
+        self.answer
+    }
+
+    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+        None
+    }
+}
+
+struct Chat {
+    conn: Mutex<Option<Connection>>,
+    reply: Option<Value>,
+}
+
+impl Handler for Chat {
+    fn notification(&self, _method: &str, _params: &Value) {}
+
+    fn request(&self, id: &Value, _method: &str, _params: &Value) {
+        if let (Some(reply), Some(conn)) = (&self.reply, self.conn.lock().unwrap().as_ref()) {
+            conn.respond(id, reply.clone());
+        }
+    }
+
+    fn exit(&self, _message: Option<String>) {}
+}
+
+struct Rig {
+    joint: Joint,
+    conn: Connection,
+    far: Connection,
+    hushed: Arc<Mutex<Vec<bool>>>,
+    noted: Arc<Mutex<Vec<String>>>,
+}
+
+fn rig(terminal: Terminal, reply: Option<Value>, connected: bool) -> Rig {
+    let (agent, client) = pipe::pair();
+    let conn = Connection::over(agent.reader, agent.writer, "agent");
+    let far = Connection::over(client.reader, client.writer, "chat");
+    let chat = Arc::new(Chat {
+        conn: Mutex::new(Some(far.clone())),
+        reply,
+    });
+    conn.start(Arc::new(Chat {
+        conn: Mutex::new(None),
+        reply: None,
+    }));
+    far.start(chat);
+    let settled = Arc::new(AtomicBool::new(false));
+    let gone: super::super::prompter::Gone = {
+        let settled = settled.clone();
+        Arc::new(move || settled.load(Ordering::SeqCst))
+    };
+    let prompter = Arc::new(AcpPrompter::new(
+        conn.clone(),
+        Out::over(&conn),
+        "s1",
+        &Masker::none(),
+        gone,
+        Duration::from_secs(30),
+    ));
+    let slot: Slot = Arc::default();
+    if connected {
+        *slot.lock().unwrap() = Some(Far {
+            prompter,
+            conn: conn.clone(),
+        });
+    }
+    let (hushed, noted) = (
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(Mutex::new(Vec::new())),
+    );
+    let (h, n) = (hushed.clone(), noted.clone());
+    let abort = terminal.abort.clone();
+    let joint = Joint::new(
+        Arc::new(terminal),
+        slot,
+        settled,
+        Box::new(move |on| {
+            if on {
+                abort.store(true, Ordering::SeqCst);
+            }
+            h.lock().unwrap().push(on)
+        }),
+        Box::new(move |text| n.lock().unwrap().push(text.to_string())),
+    );
+    Rig {
+        joint,
+        conn,
+        far,
+        hushed,
+        noted,
+    }
+}
+
+fn typed(answer: Answer) -> Terminal {
+    Terminal {
+        release: Mutex::new(None),
+        answer,
+        abort: Arc::default(),
+    }
+}
+
+fn held(answer: Answer) -> (Terminal, std::sync::mpsc::Sender<()>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    (
+        Terminal {
+            release: Mutex::new(Some(rx)),
+            answer,
+            abort: Arc::default(),
+        },
+        tx,
+    )
+}
+
+fn selected(option: &str) -> Value {
+    json!({"outcome": {"outcome": "selected", "optionId": option}})
+}
+
+#[test]
+fn with_no_chat_attached_the_terminal_answers_alone() {
+    let rig = rig(typed(Answer::Yes), None, false);
+    assert_eq!(rig.joint.confirm("Write", "a.txt"), Answer::Yes);
+    assert!(rig.hushed.lock().unwrap().is_empty());
+    assert!(rig.noted.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_terminal_answering_first_settles_chats_card() {
+    let (terminal, release) = held(Answer::Yes);
+    let rig = rig(terminal, None, true);
+    release.send(()).unwrap();
+    assert_eq!(rig.joint.confirm("Write", "a.txt"), Answer::Yes);
+    assert!(rig.joint.settled.load(Ordering::SeqCst));
+    assert_eq!(*rig.hushed.lock().unwrap(), [false]);
+    assert!(rig.noted.lock().unwrap().is_empty());
+    rig.conn.close();
+    rig.far.close();
+}
+
+#[test]
+fn chat_answering_first_hushes_the_terminal_and_says_so() {
+    let (terminal, _release) = held(Answer::Yes);
+    let rig = rig(terminal, Some(selected("allow_session")), true);
+    assert_eq!(rig.joint.confirm("Write", "a.txt"), Answer::Session);
+    assert_eq!(*rig.hushed.lock().unwrap(), [true, false]);
+    assert_eq!(*rig.noted.lock().unwrap(), ["Answered from Chat."]);
+    rig.conn.close();
+    rig.far.close();
+}
+
+#[test]
+fn an_answer_from_a_closed_chat_is_ignored() {
+    let (terminal, release) = held(Answer::Yes);
+    let rig = rig(terminal, None, true);
+    rig.far.close();
+    let until = std::time::Instant::now() + LIMIT;
+    while !rig.conn.is_closed() {
+        assert!(std::time::Instant::now() < until, "the pipe never closed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    release.send(()).unwrap();
+    assert_eq!(rig.joint.confirm("Write", "a.txt"), Answer::Yes);
+    assert!(rig.noted.lock().unwrap().is_empty());
+}

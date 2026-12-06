@@ -1,4 +1,4 @@
-use notchling_engine::tools::acp::Connection;
+use notchling_engine::tools::acp::{Connection, Done};
 use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ enum Line {
     Notify(String, Value),
     Respond(Value, Value),
     Error(Value, i64, String),
+    Request(String, Value, Done),
     Stop(Sender<()>),
 }
 
@@ -23,6 +24,13 @@ impl Out {
         let (tx, rx) = channel();
         let conn = conn.clone();
         std::thread::spawn(move || drain(&conn, rx));
+        Out {
+            tx: Arc::new(Mutex::new(tx)),
+        }
+    }
+
+    pub(super) fn silent() -> Out {
+        let (tx, _) = channel();
         Out {
             tx: Arc::new(Mutex::new(tx)),
         }
@@ -45,6 +53,10 @@ impl Out {
         self.push(Line::Error(id.clone(), code, message.to_string()));
     }
 
+    pub(super) fn request(&self, method: &str, params: Value, done: Done) {
+        self.push(Line::Request(method.to_string(), params, done));
+    }
+
     pub(super) fn finish(&self) {
         let (done, written) = channel();
         self.push(Line::Stop(done));
@@ -58,6 +70,9 @@ fn drain(conn: &Connection, lines: Receiver<Line>) {
             Line::Notify(method, params) => conn.notify(&method, params),
             Line::Respond(id, result) => conn.respond(&id, result),
             Line::Error(id, code, message) => conn.respond_error(&id, code, &message),
+            Line::Request(method, params, done) => {
+                conn.request(&method, params, done);
+            }
             Line::Stop(done) => {
                 let _ = done.send(());
                 return;

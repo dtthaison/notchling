@@ -1,5 +1,5 @@
 use super::host::Live;
-use super::live::{Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
+use super::live::{Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
 use super::state::{Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
@@ -39,6 +39,7 @@ impl Runner {
         Runner {
             inner: Arc::new(Inner {
                 spawner,
+                dial: None,
                 binary,
                 now,
                 timing,
@@ -53,6 +54,13 @@ impl Runner {
                 out,
             }),
         }
+    }
+
+    pub fn with_dial(mut self, dial: Arc<dyn Dial>) -> Runner {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.dial = Some(dial);
+        }
+        self
     }
 
     #[cfg(test)]
@@ -266,6 +274,9 @@ impl Runner {
     }
 }
 
+#[cfg(test)]
+#[path = "runner_dial_tests.rs"]
+mod dial_tests;
 #[cfg(test)]
 #[path = "runner_lifecycle_tests.rs"]
 mod lifecycle_tests;

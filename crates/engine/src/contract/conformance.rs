@@ -27,7 +27,10 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SignalTurnFinished
         | Capability::TurnSend
         | Capability::TurnHold
-        | Capability::TurnTakeBack => conformance_notchling_drive::check(tool, c, root),
+        | Capability::TurnTakeBack
+        | Capability::PromptPermission
+        | Capability::PromptQuestion
+        | Capability::SignalNeedsYou => conformance_notchling_drive::check(tool, c, root),
         _ => Checked::NotWritten,
     }
 }

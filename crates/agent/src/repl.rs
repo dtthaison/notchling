@@ -1,8 +1,9 @@
 use crate::model_options::Effort;
 use crate::permission::Mode;
-use crate::run::{Event, Session, Stop};
+use crate::run::{Event, Outcome, Session, Stop};
 use crate::store::shorten;
 use crate::tools::Registry;
+use std::cell::RefCell;
 use std::io::{BufRead, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -76,6 +77,13 @@ fn retune(session: &mut Session, retune: Retune, cancel: &Arc<AtomicBool>) -> St
     said.unwrap_or_else(|error| error)
 }
 
+pub trait Remote {
+    fn pump(&self, session: &mut Session, echo: &dyn Fn(Event<'_>)) -> bool;
+    fn begin_turn(&self, cancel: &Arc<AtomicBool>) -> bool;
+    fn show(&self, event: Event<'_>);
+    fn end_turn(&self, session: &mut Session, outcome: &Outcome, echo: &dyn Fn(Event<'_>));
+}
+
 pub type Input = Box<dyn BufRead + Send>;
 pub type Output = Box<dyn Write + Send>;
 
@@ -88,6 +96,7 @@ pub enum Next {
 pub struct Lines {
     rx: Arc<Mutex<Receiver<String>>>,
     cancel: Arc<AtomicBool>,
+    abort: Arc<AtomicBool>,
     buf: Vec<u8>,
     pos: usize,
     interactive: bool,
@@ -111,10 +120,16 @@ impl Lines {
         Lines {
             rx: Arc::new(Mutex::new(rx)),
             cancel,
+            abort: Arc::new(AtomicBool::new(false)),
             buf: Vec::new(),
             pos: 0,
             interactive: false,
         }
+    }
+
+    pub fn hush(&self) -> Box<dyn Fn(bool) + Send + Sync> {
+        let abort = self.abort.clone();
+        Box::new(move |on| abort.store(on, Ordering::SeqCst))
     }
 
     pub fn interactive(mut self, on: bool) -> Lines {
@@ -126,6 +141,7 @@ impl Lines {
         Lines {
             rx: self.rx.clone(),
             cancel: self.cancel.clone(),
+            abort: self.abort.clone(),
             buf: Vec::new(),
             pos: 0,
             interactive: self.interactive,
@@ -147,6 +163,10 @@ impl Lines {
     }
 
     pub fn read_next(&mut self) -> Next {
+        self.read_next_while(&mut || {})
+    }
+
+    pub fn read_next_while(&mut self, idle: &mut dyn FnMut()) -> Next {
         loop {
             if self.cancel.swap(false, Ordering::SeqCst) {
                 return Next::Interrupt;
@@ -156,7 +176,10 @@ impl Lines {
             };
             match rx.recv_timeout(TICK) {
                 Ok(line) => return Next::Line(line),
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    drop(rx);
+                    idle();
+                }
                 Err(RecvTimeoutError::Disconnected) => return Next::Eof,
             }
         }
@@ -179,7 +202,7 @@ impl BufRead for Lines {
             self.buf.clear();
             self.pos = 0;
             loop {
-                if self.cancel.load(Ordering::SeqCst) {
+                if self.cancel.load(Ordering::SeqCst) || self.abort.load(Ordering::SeqCst) {
                     break;
                 }
                 let Ok(rx) = self.rx.lock() else {
@@ -258,7 +281,13 @@ pub fn run(
     lines: &mut Lines,
     out: Out,
     cancel: &Arc<AtomicBool>,
+    remote: Option<&dyn Remote>,
 ) -> i32 {
+    let echoing = RefCell::new(Screen {
+        out: out.clone(),
+        at_start: true,
+    });
+    let echo = |event: Event<'_>| render(&mut echoing.borrow_mut(), registry, event);
     let mut screen = Screen {
         out,
         at_start: true,
@@ -267,7 +296,16 @@ pub fn run(
     let mut armed = false;
     loop {
         screen.say("> ");
-        match lines.read_next() {
+        let next = match remote {
+            Some(remote) => lines.read_next_while(&mut || {
+                if remote.pump(session, &echo) {
+                    echoing.borrow_mut().line("");
+                    screen.say("> ");
+                }
+            }),
+            None => lines.read_next(),
+        };
+        match next {
             Next::Eof => {
                 screen.line("");
                 break;
@@ -342,6 +380,7 @@ pub fn run(
                             cancel,
                             &mut screen,
                             lines.interactive,
+                            remote.map(|remote| (remote, &echo as &dyn Fn(Event<'_>))),
                         )
                     }
                 }
@@ -351,6 +390,8 @@ pub fn run(
     0
 }
 
+type Tied<'a> = (&'a dyn Remote, &'a dyn Fn(Event<'_>));
+
 fn turn(
     session: &mut Session,
     registry: &Registry,
@@ -358,8 +399,24 @@ fn turn(
     cancel: &Arc<AtomicBool>,
     screen: &mut Screen,
     interactive: bool,
+    remote: Option<Tied<'_>>,
 ) {
-    let outcome = session.run(prompt, cancel, &mut |event| match event {
+    let tracked = remote.is_some_and(|(remote, _)| remote.begin_turn(cancel));
+    let outcome = session.run(prompt, cancel, &mut |event| {
+        if let (true, Some((remote, _))) = (tracked, remote) {
+            remote.show(event);
+        }
+        render(screen, registry, event)
+    });
+    cancel.store(false, Ordering::SeqCst);
+    finish(screen, &outcome, interactive);
+    if let (true, Some((remote, echo))) = (tracked, remote) {
+        remote.end_turn(session, &outcome, echo);
+    }
+}
+
+fn render(screen: &mut Screen, registry: &Registry, event: Event<'_>) {
+    match event {
         Event::Text(t) => screen.say(t),
         Event::ToolUse { name, input, .. } => {
             let detail = registry
@@ -379,8 +436,10 @@ fn turn(
         }
         Event::Note { text, .. } => screen.line(text),
         _ => {}
-    });
-    cancel.store(false, Ordering::SeqCst);
+    }
+}
+
+fn finish(screen: &mut Screen, outcome: &Outcome, interactive: bool) {
     match outcome.stop {
         Stop::Done => {}
         Stop::Interrupted => screen.line("Interrupted."),

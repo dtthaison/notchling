@@ -877,9 +877,45 @@ fn run_prompt(
         let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
         };
+        let note_out = screen.clone();
+        let mut prompter: Arc<dyn Prompter> = prompter;
+        #[cfg(unix)]
+        let attach = {
+            let attach = crate::acp::Attach::open(
+                crate::acp::Wiring {
+                    home,
+                    session: &session,
+                    window,
+                    masker: &masker,
+                    records: resumed.as_ref().map(|(_, records)| records.as_slice()),
+                    terminal: prompter.clone(),
+                    hush: lines.hush(),
+                    note: Box::new(move |text| {
+                        let mut out = note_out.clone();
+                        let _ = writeln!(out, "\n{text}");
+                    }),
+                },
+                &id,
+            );
+            attach.map(|(attach, joint)| {
+                prompter = joint;
+                attach
+            })
+        };
         let mut session =
             session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
-        let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
+        #[cfg(unix)]
+        let remote: Option<&dyn repl::Remote> = attach.as_ref().map(|a| a as &dyn repl::Remote);
+        #[cfg(not(unix))]
+        let remote: Option<&dyn repl::Remote> = None;
+        let code = repl::run(
+            &mut session,
+            &registry,
+            &mut lines,
+            screen,
+            &deps.cancel,
+            remote,
+        );
         if session.transcript_failed() {
             printer.error("The transcript couldn't be written to the end.");
         }
