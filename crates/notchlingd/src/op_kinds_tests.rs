@@ -149,6 +149,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::AGENT_ENDPOINT_REQUEST,
     ops::AGENT_ENDPOINT_SAVE,
     ops::AGENT_ENDPOINT_REMOVE,
+    ops::AGENT_TRUST,
     ops::CLUSTER_ADMIN_REQUEST,
     ops::ACCOUNTS_REQUEST,
     ops::JOBS_TAIL,

@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 33 | 2 | 1 | 4 | 31 |
 | Codex | 22 | 1 | 7 | 10 | 19 |
 | Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 16 | 0 | 15 | 9 | 4 |
+| Notchling Agent | 17 | 0 | 15 | 8 | 3 |
 
 ## Sessions
 
@@ -20,7 +20,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | N: Closes an idle host, then moves the session to the Trash |
 | `session.resume` | N: claude --bg --resume · unwired | NA: Nothing runs between Codex turns; TurnSend resumes | NA: Conversations have no exited process; ACP loads them on demand | NA: No process to bring back; the next message loads it |
 | `session.move` | N: Lanes: Move and Move All · unwired | GAP: phase 5: a lane needs its own CODEX_HOME | NA: One Antigravity login per Mac; a switch moves every session | NA: No accounts or lanes |
-| `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | GAP: phase 5: its own trust list |
+| `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
 
 ## Conversation
 
@@ -69,7 +69,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | `account.lanes` | N: CLAUDE_CONFIG_DIR per account · unwired | GAP: phase 5: CODEX_HOME per account | NA: One Antigravity login per Mac | NA: Endpoints, not accounts |
 | `usage.limits` | N: Plan limits from the provider's usage source · unwired | N: Plan limits from the provider's usage source · unwired | N: The local language server · unwired | NA: No plan to limit; a 429 is an error |
 | `usage.cost` | N: Transcript usage priced from the catalog · unwired | N: Rollout token counts priced from the catalog · unwired | N: Log token counts priced from the catalog · unwired | N: Usage lines priced from the catalog |
-| `catalog.models` | N: Anthropic's list in data/catalog.json · unwired | N: models_cache.json · unwired | GAP: phase 5: context windows in catalog.json | N: Each endpoint's model list over the catalog · unwired |
+| `catalog.models` | N: Anthropic's list in data/catalog.json · unwired | N: models_cache.json · unwired | GAP: phase 5: context windows in catalog.json | N: Each endpoint's model list over the catalog |
 
 ## Delegation
 

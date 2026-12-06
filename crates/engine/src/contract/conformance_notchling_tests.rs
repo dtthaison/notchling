@@ -9,10 +9,12 @@ fn each_wired_cell_passes_over_the_fixture() {
     for c in [
         Capability::SessionList,
         Capability::SessionStatus,
+        Capability::FolderTrust,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
         Capability::UsageCost,
+        Capability::CatalogModels,
         Capability::SearchText,
     ] {
         assert_eq!(

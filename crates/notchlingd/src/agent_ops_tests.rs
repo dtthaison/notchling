@@ -173,3 +173,69 @@ fn remove_closes_an_idle_host_then_trashes_and_refuses_a_working_one() {
         .join(format!("{A}.jsonl"))
         .is_file());
 }
+
+#[test]
+fn agent_trust_is_the_apps_alone_and_writes_the_trusted_list() {
+    let w = world(true);
+    assert_eq!(
+        w.ops.spec(ops::AGENT_TRUST),
+        Some(notchling_local_api::OpSpec::APP)
+    );
+    let folder = w.rig.dir.0.join("work");
+    let reply = w
+        .call(
+            ops::AGENT_TRUST,
+            json!({"folder": folder.to_str().unwrap()}),
+        )
+        .unwrap();
+    assert_eq!(reply["trusted"], true);
+    assert_eq!(reply["already"], false);
+    let home = w.rig.dir.0.join("agent");
+    assert!(notchling_engine::tools::notchling_agent::trust::listed(
+        &home, &folder
+    ));
+    let again = w
+        .call(
+            ops::AGENT_TRUST,
+            json!({"folder": folder.to_str().unwrap()}),
+        )
+        .unwrap();
+    assert_eq!(again["already"], true);
+}
+
+#[test]
+fn agent_trust_refuses_a_missing_folder_and_a_relative_one() {
+    let w = world(true);
+    assert!(w
+        .call(ops::AGENT_TRUST, json!({"folder": "/no/such/folder"}))
+        .is_err());
+    assert!(w.call(ops::AGENT_TRUST, json!({"folder": "work"})).is_err());
+    assert!(w.call(ops::AGENT_TRUST, json!({})).is_err());
+}
+
+#[test]
+fn an_agent_caller_is_refused_agent_trust_with_the_app_only_reason() {
+    let (_, data) = crate::commands::why_not(ops::AGENT_TRUST).expect("an agent path reason");
+    assert_eq!(data["reason"], "app_only");
+    assert_eq!(
+        crate::acting_ops::ActingOps::spec(&world(true).ops, ops::AGENT_TRUST),
+        Some(notchling_local_api::OpSpec::APP)
+    );
+}
+
+#[test]
+fn agent_trust_with_acting_off_is_refused_and_writes_nothing() {
+    let w = world(false);
+    let folder = w.rig.dir.0.join("work");
+    let e = w
+        .call(
+            ops::AGENT_TRUST,
+            json!({"folder": folder.to_str().unwrap()}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let home = w.rig.dir.0.join("agent");
+    assert!(!notchling_engine::tools::notchling_agent::trust::listed(
+        &home, &folder
+    ));
+}

@@ -41,4 +41,14 @@ pub const ROWS: &[Row] = &[
         &[0, 1, 2],
         "notchling",
     ),
+    row(
+        "agent trust",
+        "notchling agent trust [<folder>] [--home <folder>] [--json]",
+        "trust a folder for Notchling's agent, so it loads the folder's instructions, skills, MCP servers and saved rules; only you can run this in a terminal, an agent is refused",
+        &[],
+        "none",
+        true,
+        &[0, 2, 4, 5],
+        "notchling",
+    ),
 ];

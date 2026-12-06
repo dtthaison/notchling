@@ -89,6 +89,7 @@ pub(crate) fn pick() -> Pick {
         endpoint: "local".into(),
         model: "m1".into(),
         mode: "ask".into(),
+        network: None,
     }
 }
 

@@ -272,6 +272,7 @@ impl AgentHosts {
             endpoint: pick.endpoint.clone(),
             model: Some(pick.model.clone()),
             mode: Some(pick.mode.clone()),
+            network: pick.network,
             ..HostPick::default()
         };
         let made = endpoint_scope(Some(pick.endpoint.clone()), || {

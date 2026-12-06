@@ -13,10 +13,12 @@ impl NotchlingProvider {
         Capability::SessionRemove,
         Capability::TurnInterrupt,
         Capability::SignalTurnFinished,
+        Capability::FolderTrust,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
         Capability::UsageCost,
+        Capability::CatalogModels,
         Capability::SearchText,
     ];
 }

@@ -34,6 +34,7 @@ fn an_agent_start_shows_the_endpoint_model_and_mode_and_runs_session_new_when_al
             "consent-session-endpoint",
             "consent-session-model",
             "consent-session-mode",
+            "consent-session-untrusted",
             "consent-session-child"
         ]
     );
@@ -107,6 +108,18 @@ fn an_agent_start_never_asks_to_trust_the_folder() {
     let r = rig("agent-trust");
     let reply = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
     assert!(!lines(&reply).contains(&"consent-session-trusts".to_string()));
+}
+
+#[test]
+fn an_agent_start_in_an_untrusted_folder_says_it_runs_without_project_files_and_never_trusts() {
+    let r = rig("agent-untrusted");
+    let reply = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
+    assert!(lines(&reply).contains(&"consent-session-untrusted".to_string()));
+    assert_eq!(reply["request"]["facts"][0]["args"]["tool"], "notchling");
+    r.dir.trusted.lock().unwrap().insert("/work/a".to_string());
+    let trusted = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
+    assert!(!lines(&trusted).contains(&"consent-session-untrusted".to_string()));
+    assert!(!lines(&trusted).contains(&"consent-session-trusts".to_string()));
 }
 
 #[test]
