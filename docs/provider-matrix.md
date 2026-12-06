@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 33 | 2 | 1 | 4 | 31 |
 | Codex | 22 | 1 | 7 | 10 | 19 |
 | Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 12 | 0 | 15 | 13 | 5 |
+| Notchling Agent | 13 | 0 | 15 | 12 | 5 |
 
 ## Sessions
 
@@ -20,7 +20,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | GAP: phase 5: moves the session to archived |
 | `session.resume` | N: claude --bg --resume · unwired | NA: Nothing runs between Codex turns; TurnSend resumes | NA: Conversations have no exited process; ACP loads them on demand | NA: No process to bring back; the next message loads it |
 | `session.move` | N: Lanes: Move and Move All · unwired | GAP: phase 5: a lane needs its own CODEX_HOME | NA: One Antigravity login per Mac; a switch moves every session | NA: No accounts or lanes |
-| `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | GAP: phase 5: its own trust list |
+| `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
 
 ## Conversation
 

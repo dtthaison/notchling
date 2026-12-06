@@ -25,7 +25,8 @@ pub fn run(args: &[String]) -> i32 {
         cancel,
         default_home,
         retry: None,
-        interactive: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+        interactive: std::io::IsTerminal::is_terminal(&std::io::stdin())
+            && std::io::IsTerminal::is_terminal(&std::io::stdout()),
         terminal: Some((
             Box::new(std::io::BufReader::new(std::io::stdin())),
             Box::new(std::io::stdout()),

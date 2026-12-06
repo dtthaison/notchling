@@ -15,7 +15,7 @@ pub fn support(c: Capability) -> Support {
             Support::not_applicable("No process to bring back; the next message loads it")
         }
         Capability::SessionMove => Support::not_applicable("No accounts or lanes"),
-        Capability::FolderTrust => Support::gap("phase 5: its own trust list"),
+        Capability::FolderTrust => Support::native("Its own trusted folder list"),
         Capability::ConversationRead => Support::native("Its own transcript"),
         Capability::ConversationFollow => Support::native("A file watch on its transcript"),
         Capability::ConversationContext => Support::native("Usage lines and the endpoint's window"),

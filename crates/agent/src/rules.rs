@@ -116,13 +116,19 @@ pub(crate) fn run_list(
         .folder
         .clone()
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    let listed = Rules::load(agent_home, &folder, user_home(env).as_deref(), &args.rules).and_then(
-        |rules| {
-            rules
-                .list(args.format == crate::output::Format::Json, out)
-                .map_err(|e| e.to_string())
-        },
-    );
+    let trusted = args.trust || crate::trust::is_trusted(agent_home, &folder);
+    let listed = Rules::load_for(
+        agent_home,
+        &folder,
+        user_home(env).as_deref(),
+        &args.rules,
+        trusted,
+    )
+    .and_then(|rules| {
+        rules
+            .list(args.format == crate::output::Format::Json, out)
+            .map_err(|e| e.to_string())
+    });
     match listed {
         Ok(()) => OK,
         Err(message) => {
@@ -133,11 +139,22 @@ pub(crate) fn run_list(
 }
 
 impl Rules {
+    #[cfg(test)]
     pub(crate) fn load(
         agent_home: &Path,
         folder: &Path,
         home: Option<&Path>,
         flags: &Lists,
+    ) -> Result<Self, String> {
+        Self::load_for(agent_home, folder, home, flags, true)
+    }
+
+    pub(crate) fn load_for(
+        agent_home: &Path,
+        folder: &Path,
+        home: Option<&Path>,
+        flags: &Lists,
+        trusted: bool,
     ) -> Result<Self, String> {
         let folder = folder
             .canonicalize()
@@ -153,11 +170,10 @@ impl Rules {
             group: Group::default(),
         };
         rules.read(Some(rules.agent_home.join("settings.json")), false, flags)?;
-        rules.read(
-            store::folder_file(&rules.agent_home, &rules.folder),
-            true,
-            flags,
-        )?;
+        let saved = trusted
+            .then(|| store::folder_file(&rules.agent_home, &rules.folder))
+            .flatten();
+        rules.read(saved, true, flags)?;
         rules.read(None, false, flags)?;
         Ok(rules)
     }
