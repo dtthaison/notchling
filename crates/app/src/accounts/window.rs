@@ -8,8 +8,9 @@ use notchling_kit::metric::SIDE_PADDING;
 use notchling_kit::ui::{label, window_appearance, KitStyled};
 use notchling_kit::{Ink, TypeRole};
 
+use super::agent::{Field, Form};
 use super::limits::{self, Zone};
-use super::model::{Tab, CLAUDE_CODE, CLAUDE_DESKTOP, CODEX};
+use super::model::{Tab, AGENT, CLAUDE_CODE, CLAUDE_DESKTOP, CODEX};
 use super::renders::{self, Shown};
 use super::store::Accounts;
 use super::view::AccountsView;
@@ -140,6 +141,20 @@ pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
             .into(),
         Shown::Codex => cx
             .new(|_| AccountsView::fixed(store, feed, CODEX, Tab::Accounts, renders::NOW))
+            .into(),
+        Shown::Agent => cx
+            .new(|_| AccountsView::fixed(store, feed, AGENT, Tab::Accounts, renders::NOW))
+            .into(),
+        Shown::AgentForm => cx
+            .new(|cx| {
+                let mut view = AccountsView::fixed(store, feed, AGENT, Tab::Accounts, renders::NOW);
+                let mut form = Form::add(&[]);
+                form.set_preset("openrouter");
+                form.set_text(Field::Name, "work");
+                form.set_text(Field::Key, "sk-or-example");
+                view.open_endpoint_form(form, cx);
+                view
+            })
             .into(),
         Shown::Claude | Shown::Off => {
             let menu = name == renders::MENU_RENDER;
