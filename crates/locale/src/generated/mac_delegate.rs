@@ -84,6 +84,12 @@ pub mod words {
         pub fn tool_off_note(tool: &str) -> String {
             crate::format(Text(60543, 16), &[Arg::Str(tool)])
         }
+
+        pub const WRAPPED_UP: Text = Text(60543, 17);
+
+        pub fn wrapped_up() -> &'static str {
+            WRAPPED_UP.get()
+        }
     }
 }
 
@@ -107,6 +113,7 @@ pub(super) const MODULE: Module = Module {
         "delegate-tool-off",
         "delegate-tool-off-ask",
         "delegate-tool-off-note",
+        "delegate-wrapped-up",
     ],
     tables: &[
         Table::Full(&[
@@ -127,6 +134,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" is off for delegated work in Settings → Delegation.")]),
             Body::Parts(&[Part::Lit("To turn "), Part::Str(0), Part::Lit(" back on, ask the user, or request it with `"), Part::Str(1), Part::Lit("`; the user answers on a card in Notchling.")]),
             Body::Parts(&[Part::Str(0), Part::Lit(" is off for delegated work in Settings → Delegation, so it is not picked.")]),
+            Body::Plain("It ended near its deadline; the reply below is its handoff."),
         ]),
     ],
 };

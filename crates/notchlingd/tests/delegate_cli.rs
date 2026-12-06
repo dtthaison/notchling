@@ -106,7 +106,7 @@ fn a_codex_job_runs_read_only_prints_the_reply_and_copies_its_images() {
         seen.starts_with("1|exec --json --skip-git-repo-check -c sandbox_mode=\"read-only\""),
         "{seen}"
     );
-    assert!(seen.trim_end().ends_with("draw a cup"), "{seen}");
+    assert!(seen.contains("draw a cup\n\nNotchling deadline:"), "{seen}");
     assert!(!seen.contains("network_access"), "{seen}");
 }
 

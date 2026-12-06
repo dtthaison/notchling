@@ -11,6 +11,7 @@ pub mod codex_run;
 pub mod command;
 pub mod deps;
 pub mod family;
+pub mod handoff;
 pub mod media;
 pub mod models_skill;
 pub mod models_update;

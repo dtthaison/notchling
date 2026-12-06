@@ -20,6 +20,7 @@ pub struct Outcome {
     pub tried_accounts: Vec<String>,
     pub account: Option<String>,
     pub cost_usd: Option<f64>,
+    pub wrapped_up: bool,
 }
 
 impl Outcome {
@@ -41,6 +42,7 @@ impl Outcome {
             tried_accounts: Vec::new(),
             account: None,
             cost_usd: None,
+            wrapped_up: false,
         }
     }
 
@@ -85,6 +87,9 @@ pub fn render(o: &Outcome) -> String {
     }
     if let Some(s) = &o.session {
         lines.push(format!("Session: {s}"));
+    }
+    if o.wrapped_up {
+        lines.push(notchling_locale::delegate::wrapped_up().to_string());
     }
     if let Some(e) = &o.error {
         lines.push(format!("Error: {e}"));
@@ -148,6 +153,9 @@ pub fn to_json(o: &Outcome) -> String {
     if o.timed_out {
         d.insert("timedOut", json!(true));
     }
+    if o.wrapped_up {
+        d.insert("wrappedUp", json!(true));
+    }
     serde_json::to_string(&d).unwrap_or_default()
 }
 
@@ -197,6 +205,22 @@ mod tests {
             text,
             "Antigravity CLI: done in 2s, 900 tokens\nCopied to:\n  /o/a.png\nDeclined (not allowed in a delegated run):\n  Run ls"
         );
+    }
+
+    #[test]
+    fn a_wrapped_up_job_says_so_after_its_session() {
+        let mut o = done();
+        assert!(!render(&o).contains(notchling_locale::delegate::wrapped_up()));
+        assert!(!to_json(&o).contains("wrappedUp"));
+        o.wrapped_up = true;
+        let text = render(&o);
+        assert!(text.contains(&format!(
+            "Session: s1\n{}\nGenerated:",
+            notchling_locale::delegate::wrapped_up()
+        )));
+        let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
+        assert_eq!(v["wrappedUp"], true);
+        assert_eq!(v["ok"], true);
     }
 
     #[test]

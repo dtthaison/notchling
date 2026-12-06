@@ -1,6 +1,7 @@
 use super::claude_jobs::JOB_VARIABLE;
 use super::codex_run::watch;
 use super::deps::Deps;
+use super::handoff;
 use super::options::{deadline_ms, Options, Tool, DEPTH_VARIABLE};
 use super::outcome::Outcome;
 use crate::ask::DEADLINE_VARIABLE;
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub const NO_BINARY: &str = "Couldn't find the claude command. Install Claude Code first.";
 pub const NO_ACCOUNT: &str =
@@ -364,6 +365,9 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         ));
         return o;
     }
+    let mut options = options.clone();
+    options.prompt = handoff::brief(&options.prompt, options.timeout, SystemTime::now());
+    let options = &options;
     let turn = spec(options, deps, claude.clone());
     let process = match deps.claude.spawn(&turn) {
         Ok(p) => p,
@@ -465,6 +469,7 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         }));
     }
     o.seconds = started.elapsed().as_secs_f64();
+    o.wrapped_up = handoff::wrapped_up(&o, options.timeout);
     if let (Some(done), Some(target)) = (&deps.claude_done, &deps.claude_target) {
         done(target, &o);
     }
