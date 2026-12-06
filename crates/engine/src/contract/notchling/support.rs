@@ -62,7 +62,7 @@ pub fn support(c: Capability) -> Support {
         ),
         Capability::SessionNewApp => {
             Support::gap(
-                "the New Session sheet has a Notchling section; its conformance check is not written yet",
+                "phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet",
             )
         }
         Capability::SessionNewAgent => Support::native("session.start with tool agent"),
