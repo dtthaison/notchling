@@ -3,8 +3,10 @@ use super::store::{
     AntigravityDeps, AntigravityPaths, AntigravityStore, BUNDLE_IDS, LIVE_ACCOUNT, LIVE_SERVICE,
     SERVICE,
 };
+use crate::accounts::book::{self, Saved};
 use crate::accounts::generic_password::{FakeKeychain, Keychain};
 use crate::accounts::procs::{FakeApps, FakeProcs};
+use crate::docfile::DocFile;
 use crate::providers::{AccountProvider, AddProgress, FakeHttp};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,10 +24,22 @@ impl Rig {
         Rig::with_procs(tag, FakeProcs::new(), apps)
     }
 
-    fn with_procs(tag: &str, procs: FakeProcs, apps: FakeApps) -> Rig {
+    pub(super) fn with_procs(tag: &str, procs: FakeProcs, apps: FakeApps) -> Rig {
+        Rig::seeded(tag, procs, apps, &[])
+    }
+
+    pub(super) fn seeded(tag: &str, procs: FakeProcs, apps: FakeApps, book: &[Saved]) -> Rig {
         let root = std::env::temp_dir().join(format!("nl-agy-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("gemini")).unwrap();
+        if !book.is_empty() {
+            let file = DocFile::new(
+                &root,
+                book::ANTIGRAVITY_DOC,
+                root.join("state/antigravity.json"),
+            );
+            assert!(book::write_accounts(&file, book));
+        }
         let keychain = Arc::new(FakeKeychain::new());
         let (http, apps) = (Arc::new(FakeHttp::new()), Arc::new(apps));
         let store = AntigravityStore::new(

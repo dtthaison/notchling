@@ -5,12 +5,16 @@ use crate::providers::{AccountError, AddProgress};
 impl AntigravityStore {
     pub(super) fn resolve(&self, login: &str) -> Option<Saved> {
         let mut account = login::account_in(login)?;
-        if account.id.starts_with(EMAIL_ID_PREFIX) {
-            if let Some(known) = lock(&self.inner)
-                .accounts
-                .iter()
-                .find(|a| a.email.to_lowercase() == account.email.to_lowercase())
-            {
+        let by_email = account.id.starts_with(EMAIL_ID_PREFIX);
+        let exact = lock(&self.inner)
+            .accounts
+            .iter()
+            .any(|a| a.id == account.id);
+        if !exact && (by_email || account.email.contains('@')) {
+            if let Some(known) = lock(&self.inner).accounts.iter().find(|a| {
+                (by_email || a.id.starts_with(EMAIL_ID_PREFIX))
+                    && a.email.to_lowercase() == account.email.to_lowercase()
+            }) {
                 account = Saved {
                     id: known.id.clone(),
                     email: known.email.clone(),
@@ -103,6 +107,14 @@ impl AntigravityStore {
             ));
         }
         self.record(&mut inner, &account, login);
+        let mut stale = false;
+        if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == account.id) {
+            stale = a.plan.take().is_some();
+        }
+        if stale {
+            let accounts = inner.accounts.clone();
+            self.save_book(&accounts);
+        }
         inner.active = Some(account.id.clone());
         inner.added = Some(account.id.clone());
         drop(inner);
