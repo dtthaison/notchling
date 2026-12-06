@@ -490,3 +490,36 @@ fn a_bisected_landing_ejects_after_it_lands() {
     assert_eq!(st.sizing.clean, 0);
     assert_eq!(st.landed, 1);
 }
+
+#[test]
+fn a_rerun_seen_before_the_state_knew_of_it_is_the_retry_and_is_never_asked_for_again() {
+    let c = cfg(1, 4);
+    let names = vec!["rust-test".to_string()];
+    let seen = |result: Checks| {
+        let mut st = State::new(&c);
+        st.advance(&c, ready(&[1]));
+        st.advance(&c, built("cand1", &[1]));
+        let retried = Observation::Retried {
+            names: names.clone(),
+            result,
+        };
+        let cmds = st.advance(&c, retried);
+        (st, cmds)
+    };
+    let (_, cmds) = seen(Checks::Failed(names.clone()));
+    assert!(
+        matches!(cmds.as_slice(), [Command::Eject(e)] if e.number == 1),
+        "{cmds:?}"
+    );
+    let (_, cmds) = seen(Checks::Green);
+    assert!(
+        matches!(cmds.first(), Some(Command::Diagnose { .. })),
+        "{cmds:?}"
+    );
+    let (st, cmds) = seen(Checks::Pending);
+    assert_eq!(cmds, vec![Command::Wait]);
+    match st.phase {
+        Phase::Testing(run) => assert!(run.rerun && run.retried == names),
+        other => panic!("{other:?}"),
+    }
+}

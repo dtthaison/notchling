@@ -26,7 +26,7 @@ pub enum Checks {
     TimedOut(Vec<String>),
 }
 
-fn rank(state: CheckState) -> u8 {
+pub(crate) fn rank(state: CheckState) -> u8 {
     match state {
         CheckState::Failure | CheckState::Cancelled => 0,
         CheckState::Queued | CheckState::Running => 1,

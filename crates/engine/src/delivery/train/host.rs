@@ -23,6 +23,28 @@ impl fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
+pub const GONE: &str = "GitHub no longer has it, or no longer accepts it";
+
+impl From<crate::github::Error> for HostError {
+    fn from(error: crate::github::Error) -> HostError {
+        use crate::github::Error;
+        match error {
+            Error::Status(403) | Error::Forbidden => HostError::Refused(
+                "GitHub refused it: the delivery App lacks a permission, or a ruleset blocks it"
+                    .into(),
+            ),
+            Error::Status(401) => {
+                HostError::Unavailable("GitHub refused the delivery App's token".into())
+            }
+            Error::RateLimited(_) => {
+                HostError::Unavailable("GitHub is rate limiting the delivery App: waiting".into())
+            }
+            Error::NotFound | Error::Status(410 | 422) => HostError::Unavailable(GONE.into()),
+            other => HostError::Unavailable(other.to_string()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Built {
     Done {
@@ -31,6 +53,12 @@ pub enum Built {
         ejected: Vec<Eject>,
     },
     Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reran {
+    Started,
+    Nothing(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +83,7 @@ pub trait Host: Send + Sync {
 
     fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError>;
 
-    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<(), HostError>;
+    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError>;
 
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError>;
 
@@ -100,7 +128,7 @@ impl Host for NotSetUp {
         Err(HostError::NotSetUp(WHY.into()))
     }
 
-    fn rerun(&self, _: &Repo, _: &str, _: &[String]) -> Result<(), HostError> {
+    fn rerun(&self, _: &Repo, _: &str, _: &[String]) -> Result<Reran, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
 
