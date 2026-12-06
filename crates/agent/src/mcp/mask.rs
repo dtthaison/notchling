@@ -101,15 +101,20 @@ fn credential_query_key(key: &str) -> bool {
     credential_name(key) || QUERY_KEYS.contains(&key.to_ascii_lowercase().as_str())
 }
 
-fn json_pairs(text: &str) -> String {
+fn json_pair() -> Option<&'static regex::Regex> {
     static PAIR: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-    let Some(pair) = PAIR.get_or_init(|| {
-        regex::Regex::new(r#""([A-Za-z0-9_.\-]+)"(\s*:\s*)"(?:[^"\\]|\\.)*""#).ok()
-    }) else {
+    PAIR.get_or_init(|| {
+        regex::Regex::new(r#""([A-Za-z0-9_.\-]+)"(\s*:\s*)"((?:[^"\\]|\\.)*)""#).ok()
+    })
+    .as_ref()
+}
+
+fn json_pairs(text: &str) -> String {
+    let Some(pair) = json_pair() else {
         return text.to_string();
     };
     pair.replace_all(text, |c: &regex::Captures| {
-        if credential_name(&c[1]) {
+        if credential_name(&c[1]) && !filled(&c[3]) {
             format!("\"{}\"{}\"{HIDDEN}\"", &c[1], &c[2])
         } else {
             c[0].to_string()
@@ -268,16 +273,19 @@ fn scheme_word(word: &str) -> bool {
     )
 }
 
+fn filled(value: &str) -> bool {
+    let words: Vec<&str> = value.split_whitespace().collect();
+    match words.as_slice() {
+        [only] => *only == HIDDEN,
+        [first, last] => scheme_word(first) && *last == HIDDEN,
+        _ => false,
+    }
+}
+
 fn header(text: &str) -> String {
     match text.split_once(':') {
         Some((name, value)) if credential_name(name) => {
-            let words: Vec<&str> = value.split_whitespace().collect();
-            let kept = match words.as_slice() {
-                [only] => *only == HIDDEN,
-                [first, last] => scheme_word(first) && *last == HIDDEN,
-                _ => false,
-            };
-            if kept {
+            if filled(value) {
                 text.to_string()
             } else {
                 format!("{name}: {HIDDEN}")
@@ -390,6 +398,32 @@ impl Scrub {
     fn line(&mut self, line: &str) -> String {
         self.hide_line = false;
         let mut out = String::new();
+        let mut last = 0;
+        if let Some(pair) = json_pair() {
+            for found in pair.captures_iter(line) {
+                let Some(whole) = found.get(0) else {
+                    continue;
+                };
+                if !credential_name(&found[1]) {
+                    continue;
+                }
+                out.push_str(&self.words(&line[last..whole.start()]));
+                out.push_str(&json_pairs(whole.as_str()));
+                self.hide_next = false;
+                self.header_next = false;
+                self.user_next = false;
+                last = whole.end();
+            }
+        }
+        out.push_str(&self.words(&line[last..]));
+        self.hide_next = false;
+        self.header_next = false;
+        self.user_next = false;
+        out
+    }
+
+    fn words(&mut self, line: &str) -> String {
+        let mut out = String::new();
         let mut rest = line;
         while !rest.is_empty() {
             let space = rest.len() - rest.trim_start().len();
@@ -401,9 +435,6 @@ impl Scrub {
             }
             rest = &rest[end..];
         }
-        self.hide_next = false;
-        self.header_next = false;
-        self.user_next = false;
         out
     }
 }

@@ -208,6 +208,9 @@ fn a_reference_fills_a_credential_slot_in_an_address_a_pair_or_after_a_flag() {
         "https://hooks.test/run?api_key=${vault:hook}",
         "https://hooks.test/cb#access_token=${vault:hook}",
         "{\"api_key\":\"${vault:k}\"}",
+        "{\"api_key\": \"${vault:k}\"}",
+        "{\"auth\":\"Bearer ${vault:k}\"}",
+        "{\"auth\": \"Bearer ${vault:k}\", \"mode\": \"fast\"}",
         "Bearer ${vault:tok} extra",
         "--token ${vault:tok} --verbose",
         "-token=${vault:tok}",
@@ -242,11 +245,37 @@ fn a_reference_fills_a_credential_slot_in_an_address_a_pair_or_after_a_flag() {
     ));
     let stdio = json!({"command": "npx", "args": ["--token", "${vault:tok}", "--verbose"],
         "env": {"DATABASE_URL": "postgres://app:${vault:db:password}@db.internal:5432/prod",
-        "CFG": "{\"api_key\":\"${vault:k}\"}", "OPTS": "--token ${vault:tok} --verbose"}});
+        "CFG": "{\"api_key\":\"${vault:k}\"}", "OPTS": "--token ${vault:tok} --verbose",
+        "SPACED": "{\"api_key\": \"${vault:k}\"}", "AUTH": "{\"auth\":\"Bearer ${vault:k}\"}"}});
     body(stdio).unwrap();
     let http = json!({"type": "http", "url": "https://hooks.test/run?api_key=${vault:hook}",
         "headers": {"Authorization": "Bearer ${vault:tok} extra"}});
     gate::checked("web", &http).unwrap();
+}
+
+#[test]
+fn a_json_value_is_read_whole_so_only_a_filled_one_passes() {
+    for text in [
+        format!("{{\"api_key\": \"{PLAIN}\"}}"),
+        format!("{{\"auth\":\"Bearer {PLAIN}\"}}"),
+        format!("{{\"auth\": \"Bearer {PLAIN}\"}}"),
+        format!("{{\"api_key\": \"${{vault:k}}{PLAIN}\"}}"),
+        format!("{{\"api_key\": \"${{vault:k}}\", \"token\": \"{PLAIN}\"}}"),
+        format!("{{\"api_key\": {PLAIN}}}"),
+        format!("{{\"auth\": \"Bearer ${{vault:k}} {PLAIN}\"}}"),
+    ] {
+        for slot in [Slot::Env("CFG"), Slot::Header("X-Custom"), Slot::Arg(None)] {
+            assert!(refused(slot, &text), "{slot:?} {text}");
+        }
+        let masked = super::mask::text(&text);
+        assert!(!masked.contains(PLAIN), "{masked}");
+    }
+    assert_eq!(
+        super::mask::text("{\"auth\": \"Bearer ***\", \"mode\": \"fast\"}"),
+        "{\"auth\": \"Bearer ***\", \"mode\": \"fast\"}"
+    );
+    let server = json!({"command": "npx", "env": {"CFG": format!("{{\"api_key\": \"{PLAIN}\"}}")}});
+    assert_eq!(body(server).unwrap_err(), Refused::Secret);
 }
 
 #[test]
