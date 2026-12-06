@@ -23,6 +23,9 @@ impl ActingOps {
                 "always can't be granted from another node; allow once, or answer on this machine",
             ));
         }
+        if text_arg(args, "id").is_ok_and(crate::agent_cards::is_agent_prompt) {
+            return self.agent_decision(caller, args);
+        }
         let who = who(caller, args);
         let Some(prompt) = self.held(args)? else {
             if args.get("expect").is_some() {
@@ -102,6 +105,9 @@ impl ActingOps {
     }
 
     pub(crate) fn answer(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) {
+            return self.agent_answer(caller, args);
+        }
         let who = who(caller, args);
         let answers = args
             .get("answers")
@@ -150,6 +156,9 @@ impl ActingOps {
     }
 
     pub(crate) fn question(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) {
+            return self.agent_question(text_arg(args, "id")?);
+        }
         if let Some(prompt) = self.held_for_reading(args)? {
             if let Some(q) = &prompt.question {
                 let mut out = question_json(q);

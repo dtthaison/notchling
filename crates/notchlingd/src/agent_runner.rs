@@ -97,9 +97,10 @@ pub struct HostSetup {
 }
 
 pub struct AgentHosts {
-    runner: Runner,
+    pub(crate) runner: Runner,
     acting: Arc<Acting>,
-    setup: HostSetup,
+    pub(crate) setup: HostSetup,
+    pub(crate) sink: Arc<AgentSink>,
 }
 
 fn run_error(e: RunError) -> ApiError {
@@ -109,7 +110,7 @@ fn run_error(e: RunError) -> ApiError {
     }
 }
 
-fn bare(id: &str) -> &str {
+pub(crate) fn bare(id: &str) -> &str {
     id.strip_prefix(ROW_PREFIX).unwrap_or(id)
 }
 
@@ -145,10 +146,11 @@ impl AgentHosts {
             keys,
             acting: acting.clone(),
         });
+        let sink = Arc::new(AgentSink::new(room));
         let runner = Runner::new(
             spawner,
             setup.binary.clone(),
-            Arc::new(AgentSink::new(room)),
+            sink.clone(),
             Arc::new(crate::agy_sink::now_secs),
             setup.timing,
         );
@@ -156,6 +158,7 @@ impl AgentHosts {
             runner,
             acting,
             setup,
+            sink,
         })
     }
 

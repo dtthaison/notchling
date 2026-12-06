@@ -35,7 +35,7 @@ impl AskOps {
         }
     }
 
-    fn end_row(&self, id: &str, from: &[AskState], to: AskState, then: AskThen, now_ms: i64) {
+    pub(crate) fn end_row(&self, id: &str, from: &[AskState], to: AskState, then: AskThen, now_ms: i64) {
         if !matches!(self.store.close(id, from, to, now_ms), Ok(true)) {
             return;
         }

@@ -368,6 +368,7 @@ impl ActingOps {
         match op {
             ops::SETTINGS_SET_ACTING | ops::PROMPTS_LIST => Some(OpSpec::APP),
             ops::AGENT_STATE => Some(OpSpec::APP),
+            ops::AGENT_PERMISSION => Some(OpSpec::APP),
             ops::SETTINGS_GET_ACTING | ops::PROMPTS_MINE => Some(OpSpec::AGENT_READ),
             ops::SESSION_QUESTION | ops::SESSION_RELOAD => Some(OpSpec::AGENT_ACTS),
             ops::HOOK_REQUEST => Some(OpSpec::AGENT_HOOK),
@@ -396,10 +397,14 @@ impl ActingOps {
                 if let Some(agy) = self.agy.get() {
                     list.extend(agy.prompts());
                 }
+                if let Some(agents) = self.agents.get() {
+                    list.extend(agents.prompts());
+                }
                 Ok(Value::Array(fit_list(list)))
             }
             ops::PROMPTS_MINE => Ok(self.prompts_mine()),
             ops::AGENT_STATE => self.agent_state(args),
+            ops::AGENT_PERMISSION => self.agent_permission(caller, args),
             ops::SESSION_QUESTION => self.question(caller, args),
             ops::SESSION_SHELL_OUTPUT => self.shell_output(caller, args),
             ops::SESSION_DIALOG => self.dialog(caller, args),
