@@ -1,3 +1,4 @@
+pub mod acp;
 pub mod catalog;
 pub mod cli;
 pub mod display;

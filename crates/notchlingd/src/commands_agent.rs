@@ -31,4 +31,14 @@ pub const ROWS: &[Row] = &[
         &[0, 1, 2, 3, 4, 5, 7, 124],
         "notchling",
     ),
+    row(
+        "agent acp",
+        "notchling agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]",
+        "internal: serve one Notchling Agent session over the Agent Client Protocol on standard input and output, for Notchling to drive; people and agents don't run it",
+        &[],
+        "none",
+        false,
+        &[0, 1, 2],
+        "notchling",
+    ),
 ];

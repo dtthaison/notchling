@@ -290,7 +290,12 @@ impl Identifier {
         }
         argv.get(2..)
             .and_then(|rest| agent_args::parse(rest).ok())
-            .is_some_and(|parsed| parsed.command == agent_args::Command::Prompt)
+            .is_some_and(|parsed| {
+                matches!(
+                    parsed.command,
+                    agent_args::Command::Prompt | agent_args::Command::Acp
+                )
+            })
     }
 
     fn notchling_agent(&self, chain: &[u32]) -> Option<AgentRun> {

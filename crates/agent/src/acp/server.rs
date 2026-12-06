@@ -1,0 +1,514 @@
+use super::session::{self, Prepared};
+use super::wire;
+use crate::cli::{Args, Deps, OK};
+use crate::model_options::Effort;
+use crate::permission::{Mode, Permissions};
+use crate::run::{Event, Mailbox, Outcome, Session};
+use crate::transcript::{Line, Record};
+use notchling_engine::tools::acp::{Connection, Handler, Source, METHOD_NOT_FOUND};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+const INVALID_PARAMS: i64 = -32602;
+const FAILED: i64 = -32603;
+const NO_SESSION: &str = "No session is open: send session/new first.";
+
+enum Msg {
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+        cancel: Option<Arc<AtomicBool>>,
+    },
+    Wake,
+    Exit,
+}
+
+struct Live {
+    id: String,
+    mailbox: Mailbox,
+    model: String,
+    mode: Mode,
+    effort: Option<Effort>,
+    seen: HashMap<String, String>,
+}
+
+#[derive(Default)]
+struct State {
+    live: Mutex<Option<Live>>,
+    busy: AtomicBool,
+    closed: AtomicBool,
+    turn: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+impl State {
+    fn live(&self) -> MutexGuard<'_, Option<Live>> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn turn(&self) -> MutexGuard<'_, Option<Arc<AtomicBool>>> {
+        self.turn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn claim(&self) -> Option<Arc<AtomicBool>> {
+        self.busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()?;
+        let flag = Arc::new(AtomicBool::new(false));
+        *self.turn() = Some(flag.clone());
+        Some(flag)
+    }
+
+    fn release(&self) {
+        *self.turn() = None;
+        self.busy.store(false, Ordering::SeqCst);
+    }
+
+    fn cancel(&self) {
+        if let Some(flag) = self.turn().as_ref() {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+struct Front {
+    conn: Connection,
+    tx: Mutex<Sender<Msg>>,
+    state: Arc<State>,
+}
+
+impl Front {
+    fn send(&self, msg: Msg) {
+        let _ = self.tx.lock().unwrap_or_else(|e| e.into_inner()).send(msg);
+    }
+
+    fn refuse(&self, id: &Value, message: &str) {
+        self.conn.respond_error(id, INVALID_PARAMS, message);
+    }
+
+    fn matching<'a>(
+        &self,
+        id: &Value,
+        params: &Value,
+        live: &'a mut Option<Live>,
+    ) -> Option<&'a mut Live> {
+        let Some(open) = live.as_mut() else {
+            self.refuse(id, NO_SESSION);
+            return None;
+        };
+        match params.get("sessionId").and_then(Value::as_str) {
+            Some(named) if named != open.id => {
+                self.refuse(id, "That is not this session.");
+                None
+            }
+            _ => Some(open),
+        }
+    }
+
+    fn set_option(&self, id: &Value, params: &Value) {
+        let mut guard = self.state.live();
+        let Some(live) = self.matching(id, params, &mut guard) else {
+            return;
+        };
+        let option = params.get("configId").and_then(Value::as_str);
+        let value = params.get("value").and_then(Value::as_str);
+        let (Some(option), Some(value)) = (option, value) else {
+            self.refuse(id, "set_config_option needs configId and value.");
+            return;
+        };
+        let done = match option {
+            "model" => live.mailbox.set_model(value).map(|()| {
+                live.model = value.to_string();
+            }),
+            "mode" => Mode::parse(value)
+                .and_then(|mode| {
+                    live.mailbox.set_mode(mode, false)?;
+                    Ok(mode)
+                })
+                .map(|mode| live.mode = mode),
+            "effort" => Effort::parse(value).map_err(str::to_string).map(|effort| {
+                live.mailbox.set_effort(effort);
+                live.effort = Some(effort);
+            }),
+            other => Err(format!("{other} is not an option.")),
+        };
+        match done {
+            Ok(()) => {
+                let options = wire::options(
+                    &live.model,
+                    live.mode,
+                    live.effort,
+                    &live.mailbox.models().unwrap_or_default(),
+                );
+                drop(guard);
+                self.conn.respond(id, json!({"configOptions": options}));
+            }
+            Err(message) => {
+                drop(guard);
+                self.refuse(id, &message);
+            }
+        }
+    }
+
+    fn put(&self, id: &Value, params: &Value, steer: bool) {
+        let mut guard = self.state.live();
+        let Some(live) = self.matching(id, params, &mut guard) else {
+            return;
+        };
+        let Some(text) = params
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+        else {
+            drop(guard);
+            self.refuse(id, "A message needs text.");
+            return;
+        };
+        let outbox = params.get("outbox").and_then(Value::as_str);
+        if let Some(known) = outbox.and_then(|o| live.seen.get(o)) {
+            let known = known.clone();
+            drop(guard);
+            self.conn
+                .respond(id, json!({"id": known, "duplicate": true}));
+            return;
+        }
+        let source = params
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("acp");
+        let queued = if steer {
+            live.mailbox.steer(text, source, outbox)
+        } else {
+            live.mailbox.queue(text, source, outbox)
+        };
+        if let Some(outbox) = outbox {
+            live.seen.insert(outbox.to_string(), queued.clone());
+        }
+        drop(guard);
+        self.conn
+            .respond(id, json!({"id": queued, "duplicate": false}));
+        self.send(Msg::Wake);
+    }
+
+    fn take_back(&self, id: &Value, params: &Value) {
+        let mut guard = self.state.live();
+        let Some(live) = self.matching(id, params, &mut guard) else {
+            return;
+        };
+        let by_id = params.get("id").and_then(Value::as_str);
+        let by_outbox = params.get("outbox").and_then(Value::as_str);
+        let named = match (by_id, by_outbox) {
+            (Some(named), _) => Some(named.to_string()),
+            (None, Some(outbox)) => live.seen.get(outbox).cloned(),
+            (None, None) => {
+                drop(guard);
+                self.refuse(id, "take_back needs id or outbox.");
+                return;
+            }
+        };
+        let Some(named) = named else {
+            drop(guard);
+            self.conn.respond(id, json!({"taken": false}));
+            return;
+        };
+        let taken = live.mailbox.take_back(&named);
+        if taken {
+            live.seen.retain(|_, queued| *queued != named);
+        }
+        drop(guard);
+        self.conn.respond(id, json!({"taken": taken}));
+    }
+
+    fn prompt(&self, id: &Value, params: &Value) {
+        {
+            let mut guard = self.state.live();
+            let Some(live) = self.matching(id, params, &mut guard) else {
+                return;
+            };
+            let outbox = wire::outbox_of(params);
+            if let Some(known) = outbox.and_then(|o| live.seen.get(o)).cloned() {
+                drop(guard);
+                self.conn.respond(
+                    id,
+                    json!({"stopReason": "end_turn", "_meta": {"duplicate": true, "id": known}}),
+                );
+                return;
+            }
+        }
+        let Some(flag) = self.state.claim() else {
+            self.refuse(
+                id,
+                "A turn is running: queue or steer the message with _notchling/queue.",
+            );
+            return;
+        };
+        self.send(Msg::Request {
+            id: id.clone(),
+            method: "session/prompt".into(),
+            params: params.clone(),
+            cancel: Some(flag),
+        });
+    }
+}
+
+impl Handler for Front {
+    fn notification(&self, method: &str, _params: &Value) {
+        if method == "session/cancel" {
+            self.state.cancel();
+        }
+    }
+
+    fn request(&self, id: &Value, method: &str, params: &Value) {
+        match method {
+            "initialize" | "session/new" | "session/load" => self.send(Msg::Request {
+                id: id.clone(),
+                method: method.to_string(),
+                params: params.clone(),
+                cancel: None,
+            }),
+            "session/prompt" => self.prompt(id, params),
+            "session/set_config_option" => self.set_option(id, params),
+            "_notchling/queue" => self.put(id, params, false),
+            "_notchling/steer" => self.put(id, params, true),
+            "_notchling/take_back" => self.take_back(id, params),
+            _ => self
+                .conn
+                .respond_error(id, METHOD_NOT_FOUND, "Not supported"),
+        }
+    }
+
+    fn exit(&self, _message: Option<String>) {
+        self.state.closed.store(true, Ordering::SeqCst);
+        self.state.cancel();
+        self.send(Msg::Exit);
+    }
+}
+
+pub fn serve<R, W>(
+    deps: &mut Deps,
+    args: &Args,
+    location: Option<(&Path, &Path)>,
+    reader: R,
+    writer: W,
+) -> i32
+where
+    R: Source,
+    W: Write + Send + 'static,
+{
+    let home = crate::cli::resolve_home(args, deps.env.as_ref(), &deps.default_home);
+    let conn = Connection::over(reader, writer, "The ACP client");
+    let (tx, rx) = channel();
+    let state = Arc::new(State::default());
+    conn.start(Arc::new(Front {
+        conn: conn.clone(),
+        tx: Mutex::new(tx),
+        state: state.clone(),
+    }));
+    while let Ok(msg) = rx.recv() {
+        let Msg::Request {
+            id, method, params, ..
+        } = msg
+        else {
+            if matches!(msg, Msg::Exit) {
+                break;
+            }
+            continue;
+        };
+        match method.as_str() {
+            "initialize" => conn.respond(&id, wire::initialize()),
+            "session/new" | "session/load" => {
+                let start = match wire::start_of(&method, &params) {
+                    Ok(start) => start,
+                    Err(message) => {
+                        conn.respond_error(&id, INVALID_PARAMS, &message);
+                        continue;
+                    }
+                };
+                match session::prepare(deps, args, &home, location, &start) {
+                    Ok(prepared) => {
+                        host(prepared, &conn, &state, &rx, &id, &method);
+                        break;
+                    }
+                    Err(message) => conn.respond_error(&id, FAILED, &message),
+                }
+            }
+            _ => conn.respond_error(&id, INVALID_PARAMS, NO_SESSION),
+        }
+    }
+    conn.close();
+    OK
+}
+
+fn host(
+    prepared: Prepared,
+    conn: &Connection,
+    state: &Arc<State>,
+    rx: &Receiver<Msg>,
+    request: &Value,
+    method: &str,
+) {
+    let id = prepared.id.clone();
+    let window = prepared.config.window;
+    let mut session = Session::new(
+        &prepared.provider,
+        &prepared.registry,
+        prepared.config.clone(),
+        prepared.cwd.clone(),
+        prepared.writer,
+        prepared.masker.clone(),
+    )
+    .with_sandbox(prepared.sandbox)
+    .with_id(&id)
+    .with_input(
+        prepared.effort,
+        prepared.profile,
+        prepared.images,
+        &prepared.home,
+        &prepared.default_home,
+    )
+    .with_skills(&prepared.skills)
+    .with_permissions(Permissions::headless(prepared.mode).with_rules(prepared.rules));
+    for note in &prepared.notes {
+        conn.notify(
+            "_notchling/note",
+            json!({"sessionId": id, "kind": "mcp", "text": note}),
+        );
+    }
+    let mailbox = session.mailbox();
+    if let Some(models) = &prepared.models {
+        mailbox.set_models(models.clone());
+    }
+    let records = prepared.records.as_deref();
+    if let Some(records) = records {
+        session.resume(records);
+    }
+    *state.live() = Some(Live {
+        id: id.clone(),
+        mailbox: mailbox.clone(),
+        model: prepared.config.model.clone(),
+        mode: prepared.mode,
+        effort: prepared.effort,
+        seen: records.map(seen_outboxes).unwrap_or_default(),
+    });
+    let mut result = json!({
+        "sessionId": id,
+        "configOptions": wire::options(
+            &prepared.config.model,
+            prepared.mode,
+            prepared.effort,
+            prepared.models.as_deref().unwrap_or_default(),
+        ),
+    });
+    if method == "session/load" {
+        result.as_object_mut().map(|o| o.remove("sessionId"));
+    }
+    if let Some(records) = records {
+        for update in wire::replay(records) {
+            conn.notify("session/update", json!({"sessionId": id, "update": update}));
+        }
+    }
+    conn.respond(request, result);
+    let show = |event: Event| wire::event(conn, &id, window, event);
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            Msg::Exit => break,
+            Msg::Wake => {}
+            Msg::Request {
+                id: rpc,
+                method,
+                params,
+                cancel,
+            } => match (method.as_str(), cancel) {
+                ("session/prompt", Some(flag)) => {
+                    let text = wire::prompt_text(&params);
+                    let outbox = wire::outbox_of(&params).map(str::to_string);
+                    if let Some(outbox) = &outbox {
+                        if let Some(live) = state.live().as_mut() {
+                            live.seen
+                                .insert(outbox.clone(), format!("u{}", session.turns() + 1));
+                        }
+                    }
+                    let outcome =
+                        session.run_with_outbox(&text, outbox.as_deref(), &flag, &mut |e| show(e));
+                    state.release();
+                    answer(conn, &rpc, &outcome);
+                }
+                ("initialize", _) => conn.respond(&rpc, wire::initialize()),
+                _ => conn.respond_error(
+                    &rpc,
+                    INVALID_PARAMS,
+                    "One session runs in this process: it is already open.",
+                ),
+            },
+        }
+        while !state.closed.load(Ordering::SeqCst) {
+            let Some(flag) = state.claim() else {
+                break;
+            };
+            let outcome = session.run_next(&flag, &mut |e| show(e));
+            state.release();
+            match outcome {
+                Some(outcome) => conn.notify(
+                    "_notchling/turn_end",
+                    json!({
+                        "sessionId": id,
+                        "stopReason": wire::stop_reason(outcome.stop),
+                        "error": outcome.error,
+                        "usage": wire::usage(&outcome),
+                    }),
+                ),
+                None => break,
+            }
+        }
+    }
+    mailbox.drop_all("session_closed");
+    if let Some(host) = &prepared.host {
+        host.shutdown();
+    }
+    *state.live() = None;
+}
+
+fn answer(conn: &Connection, rpc: &Value, outcome: &Outcome) {
+    match outcome.stop {
+        crate::run::Stop::Error => conn.respond_error(
+            rpc,
+            FAILED,
+            outcome.error.as_deref().unwrap_or("The turn failed."),
+        ),
+        _ => conn.respond(
+            rpc,
+            json!({
+                "stopReason": wire::stop_reason(outcome.stop),
+                "usage": wire::usage(outcome),
+            }),
+        ),
+    }
+}
+
+fn seen_outboxes(records: &[Record]) -> HashMap<String, String> {
+    let mut seen: HashMap<String, String> = HashMap::new();
+    for record in records {
+        match &record.line {
+            Line::User {
+                id,
+                outbox: Some(outbox),
+                ..
+            }
+            | Line::Queued {
+                id,
+                outbox: Some(outbox),
+                ..
+            } => {
+                seen.insert(outbox.clone(), id.clone());
+            }
+            Line::Dropped { id, .. } => seen.retain(|_, known| known != id),
+            _ => {}
+        }
+    }
+    seen
+}
