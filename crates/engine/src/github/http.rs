@@ -3,6 +3,7 @@ use super::types::{Error, Etag};
 
 pub const JSON: &str = "application/vnd.github+json";
 pub const DIFF: &str = "application/vnd.github.diff";
+pub const RAW: &str = "application/vnd.github.raw+json";
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Request {
