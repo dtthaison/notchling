@@ -356,8 +356,7 @@ pub mod search_scope;
 mod search_since;
 pub mod semantic_cli;
 pub mod service;
-mod service_run;
-pub(crate) use service_run::current_uid;
+pub(crate) use service::current_uid;
 pub mod session_asks;
 pub mod session_children;
 pub mod session_cli;
@@ -860,7 +859,7 @@ pub fn run(command: Command) -> i32 {
         Command::Ask { args } => ask_cli::run_ask(&args, None),
         Command::Asks { args } => ask_cli::run_asks(&args, None),
         Command::Answer { args } => ask_cli::run_answer(&args, None),
-        Command::Service { action, dir } => service_run::run_service(action, dir.as_deref()),
+        Command::Service { action, dir } => service::run_service(action, dir.as_deref()),
         Command::AgySidecar => match Layout::from_env(None) {
             Some(l) => agy_sidecar_run::run(&l),
             None => 0,
