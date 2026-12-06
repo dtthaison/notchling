@@ -1,0 +1,245 @@
+use crate::vault_ops::{was_denied, ReleaseFor, VaultOps};
+use notchling_engine::delivery::config::{self, State};
+use notchling_engine::delivery::source::Source;
+use notchling_engine::delivery::train::checks::CheckRun;
+use notchling_engine::delivery::train::github::{GithubHost, Jwt};
+use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved};
+use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
+use notchling_engine::github::write::{AppClient, WriteTransport};
+use notchling_engine::github::Repo;
+use notchling_local_api::ApiError;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+pub const LOOK_AGAIN: Duration = Duration::from_secs(60);
+const NODE: &str = "delivery-train";
+
+pub trait Keys: Send + Sync {
+    fn key(&self, repo: &Repo, entry: &str) -> Result<Zeroizing<String>, HostError>;
+}
+
+pub struct VaultKeys {
+    vault: Arc<VaultOps>,
+}
+
+impl VaultKeys {
+    pub fn new(vault: Arc<VaultOps>) -> VaultKeys {
+        VaultKeys { vault }
+    }
+}
+
+fn denied(error: &ApiError) -> HostError {
+    if was_denied(error) {
+        return HostError::Refused("the user did not release the delivery App's key".into());
+    }
+    match error
+        .data
+        .as_ref()
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str)
+    {
+        Some("switch_off") => HostError::Refused("the Secret Vault is off".into()),
+        Some("expired" | "cancelled" | "no_app") => {
+            HostError::Refused("the delivery App's key was not released".into())
+        }
+        _ => HostError::Unavailable("the delivery App's key could not be read".into()),
+    }
+}
+
+impl Keys for VaultKeys {
+    fn key(&self, repo: &Repo, entry: &str) -> Result<Zeroizing<String>, HostError> {
+        let who = ReleaseFor {
+            node_name: NODE.to_string(),
+            job: "train".to_string(),
+            command: "train step".to_string(),
+            folder: repo.full(),
+        };
+        self.vault
+            .release_key(&who, entry, &|| Ok(()))
+            .map_err(|e| denied(&e))
+    }
+}
+
+struct VaultJwt {
+    keys: Arc<dyn Keys>,
+    app: String,
+    entry: String,
+}
+
+impl Jwt for VaultJwt {
+    fn jwt(&self, repo: &Repo) -> Result<Zeroizing<String>, HostError> {
+        let key = self.keys.key(repo, &self.entry)?;
+        AppClient::jwt(&self.app, &key)
+            .map_err(|_| HostError::Refused("the delivery App's key is not a valid key".into()))
+    }
+}
+
+struct Entry {
+    looked: Instant,
+    named: Option<(String, String)>,
+    host: Option<Arc<GithubHost>>,
+}
+
+pub struct ConfiguredHost {
+    source: Arc<dyn Source>,
+    keys: Arc<dyn Keys>,
+    transport: Arc<dyn WriteTransport>,
+    entries: Mutex<BTreeMap<Repo, Entry>>,
+    again: Duration,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn not_named(why: &str) -> HostError {
+    HostError::NotSetUp(format!(
+        "the train has no GitHub side here: {why}. Put deliveryAppId and deliveryAppKey in {}",
+        config::FILE
+    ))
+}
+
+impl ConfiguredHost {
+    pub fn new(
+        source: Arc<dyn Source>,
+        keys: Arc<dyn Keys>,
+        transport: Arc<dyn WriteTransport>,
+    ) -> ConfiguredHost {
+        ConfiguredHost {
+            source,
+            keys,
+            transport,
+            entries: Mutex::new(BTreeMap::new()),
+            again: LOOK_AGAIN,
+        }
+    }
+
+    pub fn looking_again_every(mut self, again: Duration) -> ConfiguredHost {
+        self.again = again;
+        self
+    }
+
+    fn named(&self, repo: &Repo) -> Result<Option<(String, String)>, HostError> {
+        let branch = self.source.default_branch(repo).map_err(|e| {
+            HostError::Unavailable(format!("the default branch can't be read: {e}"))
+        })?;
+        let text = self
+            .source
+            .config_text(repo, &branch)
+            .map_err(|e| HostError::Unavailable(format!("{} can't be read: {e}", config::FILE)))?;
+        let loaded = config::load(text.as_deref());
+        if loaded.state != State::Valid {
+            return Ok(None);
+        }
+        Ok(loaded
+            .config
+            .delivery_app_id
+            .zip(loaded.config.delivery_app_key))
+    }
+
+    fn pick(&self, repo: &Repo) -> Result<Arc<GithubHost>, HostError> {
+        let fresh = lock(&self.entries)
+            .get(repo)
+            .filter(|entry| entry.looked.elapsed() < self.again)
+            .map(|entry| entry.host.clone());
+        let host = match fresh {
+            Some(host) => host,
+            None => self.look(repo)?,
+        };
+        host.ok_or_else(|| not_named("the project's delivery.json names no delivery App"))
+    }
+
+    fn look(&self, repo: &Repo) -> Result<Option<Arc<GithubHost>>, HostError> {
+        let named = self.named(repo)?;
+        let mut entries = lock(&self.entries);
+        let kept = entries
+            .get(repo)
+            .filter(|entry| entry.named == named)
+            .and_then(|entry| entry.host.clone());
+        let host = match (&named, kept) {
+            (_, Some(kept)) => Some(kept),
+            (Some((app, entry)), None) => Some(Arc::new(GithubHost::new(
+                self.transport.clone(),
+                Arc::new(VaultJwt {
+                    keys: self.keys.clone(),
+                    app: app.clone(),
+                    entry: entry.clone(),
+                }),
+            ))),
+            (None, None) => None,
+        };
+        entries.insert(
+            repo.clone(),
+            Entry {
+                looked: Instant::now(),
+                named,
+                host: host.clone(),
+            },
+        );
+        Ok(host)
+    }
+}
+
+impl Host for ConfiguredHost {
+    fn main_tip(&self, repo: &Repo, branch: &str) -> Result<String, HostError> {
+        self.pick(repo)?.main_tip(repo, branch)
+    }
+
+    fn ready(&self, repo: &Repo, config: &config::Config) -> Result<Vec<ReadyPull>, HostError> {
+        self.pick(repo)?.ready(repo, config)
+    }
+
+    fn build(
+        &self,
+        repo: &Repo,
+        branch: &str,
+        n: u64,
+        base: &str,
+        members: &[Member],
+    ) -> Result<Built, HostError> {
+        self.pick(repo)?.build(repo, branch, n, base, members)
+    }
+
+    fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {
+        self.pick(repo)?.checks(repo, sha)
+    }
+
+    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<(), HostError> {
+        self.pick(repo)?.rerun(repo, sha, names)
+    }
+
+    fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError> {
+        self.pick(repo)?.diagnose(repo, sha, names)
+    }
+
+    fn fast_forward(
+        &self,
+        repo: &Repo,
+        branch: &str,
+        expect: &str,
+        tested: &str,
+    ) -> Result<Moved, HostError> {
+        self.pick(repo)?.fast_forward(repo, branch, expect, tested)
+    }
+
+    fn eject(&self, repo: &Repo, eject: &Eject) -> Result<(), HostError> {
+        self.pick(repo)?.eject(repo, eject)
+    }
+
+    fn quarantine(
+        &self,
+        repo: &Repo,
+        config: &config::Config,
+        flaky: &[Flaky],
+        now: u64,
+    ) -> Result<u64, HostError> {
+        self.pick(repo)?.quarantine(repo, config, flaky, now)
+    }
+}
+
+#[cfg(test)]
+#[path = "delivery_host_tests.rs"]
+mod tests;

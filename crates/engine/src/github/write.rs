@@ -121,6 +121,7 @@ type Cache = Mutex<Option<Cached>>;
 pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
     cache: Cache,
+    permissions: Value,
 }
 
 fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
@@ -130,6 +131,7 @@ fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
 fn answer(response: WriteResponse) -> Result<Value, Error> {
     match response.status {
         204 => Ok(Value::Null),
+        200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(Value::Null),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| Error::Unreadable("GitHub write response")),
         404 => Err(Error::NotFound),
@@ -142,7 +144,13 @@ impl AppClient {
         Self {
             transport,
             cache: Mutex::default(),
+            permissions: json!({"contents": "write", "pull_requests": "write", "issues": "write"}),
         }
+    }
+
+    pub fn with_permissions(mut self, permissions: Value) -> Self {
+        self.permissions = permissions;
+        self
     }
 
     pub fn forget(&self) {
@@ -189,7 +197,7 @@ impl AppClient {
             .ok_or(Error::Unreadable("GitHub App installation"))?;
         let request = json!({
             "repositories": [repo.name()],
-            "permissions": {"contents": "write", "pull_requests": "write", "issues": "write"},
+            "permissions": self.permissions,
         });
         gate()?;
         let started = Instant::now();

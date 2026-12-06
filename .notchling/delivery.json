@@ -5,6 +5,8 @@
   "approvers": ["dtthaison"],
   "reviewerApp": "notchling-delivery[bot]",
   "authorApps": ["notchling-agents[bot]"],
+  "deliveryAppId": null,
+  "deliveryAppKey": null,
   "tiers": {
     "t2": ["**"],
     "t0": [],

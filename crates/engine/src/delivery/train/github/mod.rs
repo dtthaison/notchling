@@ -1,0 +1,195 @@
+mod notify;
+mod pulls;
+mod refs;
+mod runs;
+
+#[cfg(test)]
+mod fake;
+#[cfg(test)]
+mod notify_tests;
+#[cfg(test)]
+mod pulls_tests;
+#[cfg(test)]
+mod refs_tests;
+#[cfg(test)]
+mod runs_tests;
+
+use super::checks::CheckRun;
+use super::host::{Built, Host, HostError, Moved};
+use super::types::{Eject, Flaky, Member, ReadyPull};
+use crate::delivery::config::Config;
+use crate::github::write::{repo_path, AppClient, Token, WriteTransport};
+use crate::github::{Error, Repo};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+const KEEP_FOR: Duration = Duration::from_secs(60);
+const PER_PAGE: u32 = 100;
+
+pub trait Jwt: Send + Sync {
+    fn jwt(&self, repo: &Repo) -> Result<Zeroizing<String>, HostError>;
+}
+
+pub struct GithubHost {
+    app: AppClient,
+    jwt: Arc<dyn Jwt>,
+}
+
+pub(super) struct Api<'a> {
+    app: &'a AppClient,
+    token: Arc<Token>,
+    repo: &'a Repo,
+}
+
+impl Api<'_> {
+    pub(super) fn call(
+        &self,
+        method: &'static str,
+        tail: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Error> {
+        self.app
+            .request(&self.token, method, &repo_path(self.repo, tail), body)
+    }
+
+    pub(super) fn get(&self, tail: &str) -> Result<Value, Error> {
+        self.call("GET", tail, None)
+    }
+
+    pub(super) fn pages(
+        &self,
+        tail: &str,
+        key: Option<&str>,
+        max: u32,
+    ) -> Result<Vec<Value>, Error> {
+        let joint = if tail.contains('?') { '&' } else { '?' };
+        let mut rows = Vec::new();
+        for page in 1..=max {
+            let answer = self.get(&format!("{tail}{joint}per_page={PER_PAGE}&page={page}"))?;
+            let list = match key {
+                Some(key) => answer.get(key).cloned().unwrap_or(Value::Null),
+                None => answer,
+            };
+            let Value::Array(items) = list else {
+                return Err(Error::Unreadable("a GitHub list"));
+            };
+            let full = items.len() >= PER_PAGE as usize;
+            rows.extend(items);
+            if !full {
+                break;
+            }
+        }
+        Ok(rows)
+    }
+
+    pub(super) fn repo(&self) -> &Repo {
+        self.repo
+    }
+}
+
+impl GithubHost {
+    pub fn new(transport: Arc<dyn WriteTransport>, jwt: Arc<dyn Jwt>) -> GithubHost {
+        let permissions = json!({
+            "contents": "write",
+            "pull_requests": "write",
+            "issues": "write",
+            "checks": "read",
+            "statuses": "write",
+            "actions": "write",
+        });
+        GithubHost {
+            app: AppClient::new(transport).with_permissions(permissions),
+            jwt,
+        }
+    }
+
+    fn api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
+        let token =
+            self.app
+                .token::<HostError>(repo, KEEP_FOR, || self.jwt.jwt(repo), || Ok(()))?;
+        Ok(Api {
+            app: &self.app,
+            token,
+            repo,
+        })
+    }
+}
+
+pub(super) fn sha_ok(sha: &str) -> Result<(), HostError> {
+    let ok = matches!(sha.len(), 40 | 64)
+        && sha
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if ok {
+        Ok(())
+    } else {
+        Err(HostError::Refused(
+            "a commit id is not 40 or 64 lowercase hex digits".into(),
+        ))
+    }
+}
+
+pub(super) fn branch_checked(branch: &str) -> Result<(), HostError> {
+    if crate::delivery::config::branch_ok(branch) {
+        Ok(())
+    } else {
+        Err(HostError::Refused(
+            "the branch name is not a valid branch name".into(),
+        ))
+    }
+}
+
+impl Host for GithubHost {
+    fn main_tip(&self, repo: &Repo, branch: &str) -> Result<String, HostError> {
+        refs::tip(&self.api(repo)?, branch)
+    }
+
+    fn ready(&self, repo: &Repo, config: &Config) -> Result<Vec<ReadyPull>, HostError> {
+        pulls::ready(&self.api(repo)?, config)
+    }
+
+    fn build(
+        &self,
+        repo: &Repo,
+        branch: &str,
+        n: u64,
+        base: &str,
+        members: &[Member],
+    ) -> Result<Built, HostError> {
+        refs::build(&self.api(repo)?, branch, n, base, members)
+    }
+
+    fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {
+        Ok(runs::seen(&self.api(repo)?, sha)?.runs)
+    }
+
+    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<(), HostError> {
+        runs::rerun(&self.api(repo)?, sha, names)
+    }
+
+    fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError> {
+        runs::diagnose(&self.api(repo)?, sha, names)
+    }
+
+    fn fast_forward(
+        &self,
+        repo: &Repo,
+        branch: &str,
+        expect: &str,
+        tested: &str,
+    ) -> Result<Moved, HostError> {
+        refs::fast_forward(&self.api(repo)?, branch, expect, tested)
+    }
+
+    fn eject(&self, repo: &Repo, eject: &Eject) -> Result<(), HostError> {
+        notify::eject(&self.api(repo)?, eject)
+    }
+
+    fn quarantine(&self, _: &Repo, _: &Config, _: &[Flaky], _: u64) -> Result<u64, HostError> {
+        Err(HostError::NotSetUp(
+            "quarantine pull requests are not opened by the train yet".into(),
+        ))
+    }
+}

@@ -271,6 +271,10 @@ fn bad_values_name_their_field() {
             json!((0..11).map(|i| format!("a{i}[bot]")).collect::<Vec<_>>()),
             "authorApps",
         ),
+        ("deliveryAppId", json!("12ab"), "deliveryAppId"),
+        ("deliveryAppId", json!("12"), "deliveryAppId"),
+        ("deliveryAppKey", json!("Bad Name"), "deliveryAppKey"),
+        ("deliveryAppKey", json!("fine-name"), "deliveryAppId"),
         ("branch", json!("../x"), "branch"),
         ("branch", json!("-x"), "branch"),
         ("branch", json!("/x"), "branch"),
@@ -412,4 +416,16 @@ fn problem_text_is_plain() {
         Problem::TooLarge.to_string(),
         ".notchling/delivery.json is larger than 64 KB"
     );
+}
+
+#[test]
+fn the_delivery_app_is_named_by_its_number_and_its_vault_entry_together() {
+    let text = r#"{"version":1,"approvers":["a"],"deliveryAppId":"123456","deliveryAppKey":"github-notchling-delivery-app-key"}"#;
+    let config = parse(text).unwrap();
+    assert_eq!(config.delivery_app_id.as_deref(), Some("123456"));
+    assert_eq!(
+        config.delivery_app_key.as_deref(),
+        Some("github-notchling-delivery-app-key")
+    );
+    assert!(Config::defaults().delivery_app_id.is_none());
 }

@@ -23,6 +23,22 @@ impl fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
+impl From<crate::github::Error> for HostError {
+    fn from(error: crate::github::Error) -> HostError {
+        use crate::github::Error;
+        match error {
+            Error::Status(403) | Error::Forbidden => HostError::Refused(
+                "GitHub refused it: the delivery App lacks a permission, or a ruleset blocks it"
+                    .into(),
+            ),
+            Error::Status(401) => {
+                HostError::Unavailable("GitHub refused the delivery App's token".into())
+            }
+            other => HostError::Unavailable(other.to_string()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Built {
     Done {

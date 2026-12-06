@@ -1,0 +1,176 @@
+use super::fake::{host, repo, Script, C};
+use crate::delivery::train::checks::{CheckRun, CheckState};
+use crate::delivery::train::host::{Host, HostError};
+use serde_json::{json, Value};
+
+fn run(id: u64, name: &str, status: &str, conclusion: Value, run_id: u64) -> Value {
+    json!({
+        "id": id, "name": name, "status": status, "conclusion": conclusion,
+        "details_url": format!("https://github.com/o/n/actions/runs/{run_id}/job/{id}"),
+        "completed_at": "2026-12-06T10:00:00Z",
+    })
+}
+
+fn runs_route(script: &Script, rows: Vec<Value>) {
+    let tail = format!("/commits/{C}/check-runs");
+    script.on(
+        "GET",
+        &tail,
+        200,
+        json!({"total_count": rows.len(), "check_runs": rows}),
+    );
+}
+
+fn statuses_route(script: &Script, rows: Value) {
+    script.on("GET", &format!("/commits/{C}/statuses"), 200, rows);
+}
+
+fn names(runs: &[CheckRun]) -> Vec<(String, CheckState, u32)> {
+    runs.iter()
+        .map(|r| (r.name.clone(), r.state, r.attempt))
+        .collect()
+}
+
+#[test]
+fn checks_reads_the_train_branch_commit_with_every_attempt() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "guard", "completed", json!("success"), 10),
+            run(2, "rust-test", "completed", json!("failure"), 10),
+            run(5, "rust-test", "completed", json!("success"), 10),
+            run(3, "rust-clippy", "in_progress", Value::Null, 10),
+            run(4, "node-builds", "queued", Value::Null, 10),
+            run(6, "phone-test", "completed", json!("cancelled"), 10),
+            run(7, "deny", "completed", json!("skipped"), 10),
+        ],
+    );
+    statuses_route(
+        &script,
+        json!([
+            {"context": "legacy", "state": "success", "updated_at": "2026-12-06T11:00:00Z"},
+            {"context": "legacy", "state": "failure", "updated_at": "2026-12-06T09:00:00Z"},
+            {"context": "slow", "state": "pending", "updated_at": "2026-12-06T09:00:00Z"},
+        ]),
+    );
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    assert_eq!(
+        names(&seen),
+        vec![
+            ("guard".into(), CheckState::Success, 1),
+            ("rust-test".into(), CheckState::Failure, 1),
+            ("rust-clippy".into(), CheckState::Running, 1),
+            ("node-builds".into(), CheckState::Queued, 1),
+            ("rust-test".into(), CheckState::Success, 2),
+            ("phone-test".into(), CheckState::Cancelled, 1),
+            ("deny".into(), CheckState::Success, 1),
+            ("legacy".into(), CheckState::Success, 1),
+            ("slow".into(), CheckState::Running, 1),
+        ]
+    );
+    assert!(script.repo_calls().contains(&(
+        "GET".to_string(),
+        format!("/commits/{C}/check-runs?filter=all&per_page=100&page=1")
+    )));
+}
+
+#[test]
+fn the_same_job_name_in_two_workflows_is_not_an_attempt() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("success"), 10),
+            run(2, "build", "completed", json!("success"), 11),
+        ],
+    );
+    statuses_route(&script, json!([]));
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    assert!(seen.iter().all(|r| r.attempt == 1));
+}
+
+#[test]
+fn checks_refuses_a_commit_that_is_not_an_id() {
+    let script = Script::new();
+    let err = host(&script).checks(&repo(), "train/main/1").unwrap_err();
+    assert!(matches!(err, HostError::Refused(_)));
+}
+
+#[test]
+fn rerun_asks_for_the_failed_jobs_once_per_run() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "rust-test", "completed", json!("failure"), 10),
+            run(2, "rust-clippy", "completed", json!("failure"), 10),
+            run(3, "node-builds", "completed", json!("failure"), 11),
+        ],
+    );
+    script.on("POST", "/actions/runs/", 201, json!({}));
+    host(&script)
+        .rerun(
+            &repo(),
+            C,
+            &[
+                "rust-test".into(),
+                "rust-clippy".into(),
+                "node-builds".into(),
+            ],
+        )
+        .unwrap();
+    let posts: Vec<String> = script
+        .repo_calls()
+        .into_iter()
+        .filter(|(m, _)| m == "POST")
+        .map(|(_, p)| p)
+        .collect();
+    assert_eq!(
+        posts,
+        vec![
+            "/actions/runs/10/rerun-failed-jobs",
+            "/actions/runs/11/rerun-failed-jobs"
+        ]
+    );
+}
+
+#[test]
+fn rerun_without_a_failed_run_to_ask_for_is_refused_and_asks_for_nothing() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![run(1, "rust-test", "completed", json!("success"), 10)],
+    );
+    let err = host(&script)
+        .rerun(&repo(), C, &["rust-test".into()])
+        .unwrap_err();
+    assert!(matches!(err, HostError::Refused(_)));
+    assert!(!script.repo_calls().iter().any(|(m, _)| m == "POST"));
+}
+
+#[test]
+fn diagnose_names_a_check_that_failed_then_passed_with_both_links() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "rust-test", "completed", json!("failure"), 10),
+            run(4, "rust-test", "completed", json!("success"), 10),
+            run(2, "rust-clippy", "completed", json!("failure"), 10),
+            run(5, "rust-clippy", "completed", json!("failure"), 10),
+        ],
+    );
+    let flaky = host(&script)
+        .diagnose(&repo(), C, &["rust-test".into(), "rust-clippy".into()])
+        .unwrap();
+    assert_eq!(flaky.len(), 1);
+    assert_eq!(flaky[0].check, "rust-test");
+    assert_eq!(
+        flaky[0].evidence,
+        vec![
+            "https://github.com/o/n/actions/runs/10/job/1",
+            "https://github.com/o/n/actions/runs/10/job/4"
+        ]
+    );
+}

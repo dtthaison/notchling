@@ -51,6 +51,10 @@ pub struct Config {
     #[serde(default)]
     pub author_apps: Vec<String>,
     #[serde(default)]
+    pub delivery_app_id: Option<String>,
+    #[serde(default)]
+    pub delivery_app_key: Option<String>,
+    #[serde(default)]
     pub tiers: Tiers,
     #[serde(default)]
     pub capabilities: Capabilities,
@@ -222,6 +226,8 @@ impl Config {
             approvers: Vec::new(),
             reviewer_app: None,
             author_apps: Vec::new(),
+            delivery_app_id: None,
+            delivery_app_key: None,
             tiers: Tiers::default(),
             capabilities: Capabilities::default(),
             size: Size::default(),
@@ -340,6 +346,33 @@ fn apps(config: &Config) -> Result<(), Problem> {
         "authorApps",
         bot_ok,
         "has an entry that does not look like name[bot]",
+    )?;
+    delivery_app(config)
+}
+
+fn delivery_app(config: &Config) -> Result<(), Problem> {
+    if let Some(id) = &config.delivery_app_id {
+        ensure(
+            (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()),
+            "deliveryAppId",
+            "must be the App's number",
+        )?;
+    }
+    if let Some(key) = &config.delivery_app_key {
+        ensure(
+            (1..=64).contains(&key.len())
+                && !key.starts_with('-')
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+            "deliveryAppKey",
+            "must be a Secret Vault entry name",
+        )?;
+    }
+    ensure(
+        config.delivery_app_id.is_some() == config.delivery_app_key.is_some(),
+        "deliveryAppId",
+        "and deliveryAppKey go together",
     )
 }
 

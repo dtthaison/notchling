@@ -336,8 +336,13 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         layout.data_dir.clone(),
         projects.clone(),
     ));
+    let host = Arc::new(crate::delivery_host::ConfiguredHost::new(
+        gh.clone(),
+        Arc::new(crate::delivery_host::VaultKeys::new(wired.vault.clone())),
+        Arc::new(Https),
+    ));
     let train = Train::new(
-        Arc::new(notchling_engine::delivery::train::host::NotSetUp),
+        host,
         gh,
         layout.data_dir.clone(),
         projects,
