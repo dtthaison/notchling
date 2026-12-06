@@ -8,6 +8,7 @@ use notchling_engine::providers::usage::Standing;
 use notchling_local_api::{ClientError, SOCKET_NAME};
 use serde_json::{json, Value};
 
+use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
 use super::standing;
 use super::wire::{
     parse_add, parse_claude_list, parse_claude_usage, parse_cost, parse_lanes, parse_limits,
@@ -35,6 +36,7 @@ pub struct Snapshot {
     pub limits: LimitsStatus,
     pub cost: Option<CostReply>,
     pub add: Option<AddProgress>,
+    pub endpoints: Vec<Endpoint>,
     pub error: Option<String>,
 }
 
@@ -385,6 +387,34 @@ impl Accounts {
             }
             s.error = None;
         });
+    }
+
+    pub fn refresh_endpoints(&self) {
+        if let Ok(v) = self.call(&Call::agent_endpoints()) {
+            let list = parse_endpoints(&v);
+            self.update(|s| s.endpoints = list);
+        }
+    }
+
+    fn endpoint_call(&self, call: &Call) -> Result<Value, String> {
+        let result = self.call(call).map_err(|e| message(&e));
+        self.refresh_endpoints();
+        result
+    }
+
+    pub fn test_endpoint(&self, name: &str) -> Result<(), String> {
+        self.endpoint_call(&Call::agent_endpoint_test(name))
+            .map(|_| ())
+    }
+
+    pub fn save_endpoint(&self, args: Value) -> Result<Saved, String> {
+        let reply = self.endpoint_call(&Call::agent_endpoint_save(args))?;
+        parse_saved(&reply).ok_or_else(|| "The daemon's reply had no endpoint.".to_owned())
+    }
+
+    pub fn remove_endpoint(&self, name: &str) -> Result<(), String> {
+        self.endpoint_call(&Call::agent_endpoint_remove(name))
+            .map(|_| ())
     }
 
     pub fn refresh_cost(&self, range: &str) {

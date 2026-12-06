@@ -51,6 +51,22 @@ impl Call {
         Call::new(ops::ACCOUNTS_RESULT, json!({ "ticket": ticket }))
     }
 
+    pub fn agent_endpoints() -> Call {
+        Call::new(ops::AGENT_ENDPOINTS, json!({}))
+    }
+
+    pub fn agent_endpoint_test(name: &str) -> Call {
+        Call::new(ops::AGENT_ENDPOINT_TEST, json!({ "name": name }))
+    }
+
+    pub fn agent_endpoint_save(args: Value) -> Call {
+        Call::new(ops::AGENT_ENDPOINT_SAVE, args)
+    }
+
+    pub fn agent_endpoint_remove(name: &str) -> Call {
+        Call::new(ops::AGENT_ENDPOINT_REMOVE, json!({ "name": name }))
+    }
+
     pub fn lanes_list() -> Call {
         Call::new(ops::LANES_LIST, json!({}))
     }
