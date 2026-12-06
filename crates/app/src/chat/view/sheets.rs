@@ -18,22 +18,22 @@ use crate::accounts::view::{AccountsView, NewSessionFor};
 use crate::acting::Acting;
 use crate::actions::Actions;
 use crate::chat::data::Tool;
-use crate::chat::sidebar::PendingSession;
-use crate::tools::requests::NOTCHLING_PREFIX;
 use crate::chat::remote_control::Action;
+use crate::chat::sidebar::PendingSession;
 use crate::mac::shell::{AppActions, AppVault};
 use crate::search::wire::SessionRef;
 use crate::sheets::layout;
 use crate::sheets::new_session::{accounts, draft_session, folders, NewSession};
 use crate::sheets::new_session_agent::{self, AgentDefaults};
-use crate::sheets::settings_agent::{ENDPOINT_KEY, MODE_KEY};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
+use crate::sheets::settings_agent::{ENDPOINT_KEY, MODE_KEY};
 use crate::sheets::settings_view::{ManageEndpoints, SettingChanged, SettingsView};
 use crate::sheets::view::{
     AccountsHandle, Acts, Dismiss, NewSessionView, OpenAccountsAgent, StartDraft, StartedAgent,
     StartedJob,
 };
+use crate::tools::requests::NOTCHLING_PREFIX;
 use crate::tools::second_opinion::SecondOpinionSheet;
 use crate::vault::store::Vault;
 use crate::vault::view::VaultSheetView;
@@ -184,7 +184,11 @@ impl ChatView {
         self.open_new_session_for(None, cx);
     }
 
-    pub(super) fn open_new_session_for(&mut self, endpoint: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn open_new_session_for(
+        &mut self,
+        endpoint: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if !self.accounts.is_live() {
             self.build_new_session(endpoint, cx);
             return;
@@ -269,7 +273,12 @@ impl ChatView {
         self.show(entity, cx);
     }
 
-    pub(super) fn show_started_agent(&mut self, session: &str, folder: &str, cx: &mut Context<Self>) {
+    pub(super) fn show_started_agent(
+        &mut self,
+        session: &str,
+        folder: &str,
+        cx: &mut Context<Self>,
+    ) {
         let draft = new_session_agent::draft(folder, super::now_ms());
         let id = draft.agent.id.clone();
         self.new_drafts.push(draft.clone());

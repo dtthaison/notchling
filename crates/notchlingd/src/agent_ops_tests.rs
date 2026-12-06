@@ -187,7 +187,10 @@ fn agent_trust_is_the_apps_alone_and_writes_the_trusted_list() {
     );
     let folder = w.rig.dir.0.join("work");
     let reply = w
-        .call(ops::AGENT_TRUST, json!({"folder": folder.to_str().unwrap()}))
+        .call(
+            ops::AGENT_TRUST,
+            json!({"folder": folder.to_str().unwrap()}),
+        )
         .unwrap();
     assert_eq!(reply["trusted"], true);
     assert_eq!(reply["already"], false);
@@ -196,7 +199,10 @@ fn agent_trust_is_the_apps_alone_and_writes_the_trusted_list() {
         &home, &folder
     ));
     let again = w
-        .call(ops::AGENT_TRUST, json!({"folder": folder.to_str().unwrap()}))
+        .call(
+            ops::AGENT_TRUST,
+            json!({"folder": folder.to_str().unwrap()}),
+        )
         .unwrap();
     assert_eq!(again["already"], true);
 }

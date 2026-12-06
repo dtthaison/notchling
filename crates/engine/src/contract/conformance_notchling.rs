@@ -147,10 +147,9 @@ fn catalog(root: &Path) -> bool {
         efforts: Vec::new(),
         default_effort: None,
     }];
-    let models = Catalog::load(&root.join("no-catalog-override.json")).models(Tool::Notchling, &live);
-    models.len() == 1
-        && models[0].id == "qwen3.5-9b"
-        && models[0].context_window == Some(32_768)
+    let models =
+        Catalog::load(&root.join("no-catalog-override.json")).models(Tool::Notchling, &live);
+    models.len() == 1 && models[0].id == "qwen3.5-9b" && models[0].context_window == Some(32_768)
 }
 
 pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {

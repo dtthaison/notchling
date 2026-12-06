@@ -38,7 +38,9 @@ fn network_is_a_bool_the_pick_carries_and_the_command_line_never_does() {
     assert_eq!(on.change()["network"], true);
     assert!(pick(json!({})).unwrap().change().get("network").is_none());
     assert!(pick(json!({"network": "on"})).is_err());
-    assert!(!argv("/app/notchling", "/w", &on).iter().any(|a| a == "--network"));
+    assert!(!argv("/app/notchling", "/w", &on)
+        .iter()
+        .any(|a| a == "--network"));
 }
 
 #[test]

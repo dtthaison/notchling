@@ -133,11 +133,7 @@ fn an_endpoint_with_no_models_cannot_start() {
     let sheet = sheet(&picked("empty"));
     assert!(!sheet.agent_ready());
     assert_eq!(sheet.footer(), t::chat::sheet_agent_no_models());
-    assert!(
-        !sheet
-            .start_control(crate::acting::Acting::On)
-            .enabled
-    );
+    assert!(!sheet.start_control(crate::acting::Acting::On).enabled);
 }
 
 #[test]
