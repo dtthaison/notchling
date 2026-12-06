@@ -10,6 +10,7 @@ pub mod codex;
 pub mod conformance;
 mod conformance_notchling;
 mod conformance_subagents;
+mod conformance_surfaces;
 pub mod flows;
 pub mod matrix;
 pub mod notchling;

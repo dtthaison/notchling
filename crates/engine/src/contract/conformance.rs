@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{conformance_notchling, conformance_subagents};
+use super::{conformance_notchling, conformance_subagents, conformance_surfaces};
 use super::{Capability, Registry, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::ConversationRead
         | Capability::ConversationFollow
         | Capability::ConversationContext => conformance_notchling::check(tool, c, root),
+        Capability::PhoneReply => conformance_surfaces::phone_reply(registry, tool),
         _ => Checked::NotWritten,
     }
 }
