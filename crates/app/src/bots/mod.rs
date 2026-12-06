@@ -9,6 +9,7 @@ pub mod repo_form;
 pub mod reviews;
 pub mod room;
 mod schedule;
+pub mod verdicts;
 pub mod wire;
 
 #[cfg(target_os = "macos")]
@@ -43,6 +44,9 @@ mod reviews_tests;
 
 #[cfg(test)]
 mod schedule_tests;
+
+#[cfg(test)]
+mod verdicts_tests;
 
 #[cfg(test)]
 mod words_tests;

@@ -146,6 +146,16 @@ const SCOUT: BotSpec = BotSpec {
     schedules: &[],
     items: &[],
 };
+const VERIFIER: BotSpec = BotSpec {
+    bot: "verifier",
+    recipe: "verifier",
+    enabled: false,
+    tools: &[],
+    commands: &[],
+    project_paths: false,
+    schedules: &[],
+    items: &[],
+};
 
 pub const TEMPLATES: &[Template] = &[
     Template {
@@ -158,7 +168,7 @@ pub const TEMPLATES: &[Template] = &[
         id: "maintainer",
         version: 1,
         level: Level::Active,
-        bots: &[PLANNER, BUILDER, REVIEWER, SCOUT],
+        bots: &[PLANNER, BUILDER, REVIEWER, SCOUT, VERIFIER],
     },
 ];
 

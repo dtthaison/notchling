@@ -52,6 +52,28 @@ fn a_read_that_needs_a_project_says_so() {
 }
 
 #[test]
+fn verify_and_verdicts_map_to_their_ops() {
+    assert_eq!(
+        call(&["verify", "12"]),
+        (ops::BOTS_VERIFY, json!({"number": 12}))
+    );
+    assert_eq!(
+        call(&["verify", "12", "--project", "p"]),
+        (ops::BOTS_VERIFY, json!({"number": 12, "project": "p"}))
+    );
+    assert!(plan_of(&["verify"]).is_err());
+    assert!(plan_of(&["verify", "0"]).is_err());
+    assert!(plan_of(&["verify", "x"]).is_err());
+    assert_eq!(call(&["verdicts"]), (ops::BOTS_VERDICTS, json!({})));
+    assert_eq!(
+        call(&["verdicts", "--project", "p", "--limit", "4"]),
+        (ops::BOTS_VERDICTS, json!({"project": "p", "limit": 4}))
+    );
+    let e = plan_of(&["verdicts", "--limit", "many"]).err().unwrap();
+    assert!(e.contains("--limit takes a number"), "{e}");
+}
+
+#[test]
 fn stop_takes_a_project_or_all() {
     assert_eq!(
         call(&["stop", "all"]),
