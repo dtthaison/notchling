@@ -245,9 +245,10 @@ impl Inner {
             wire.close_input();
         }));
         let (runner, l) = (self.clone(), live.clone());
-        let end = Instant::now() + seconds(self.timing.kill_after);
+        let wait = seconds(self.timing.kill_after);
+        let started = Instant::now();
         std::thread::spawn(move || {
-            while !l.is_closed() && Instant::now() < end {
+            while !l.is_closed() && started.elapsed() < wait {
                 std::thread::sleep(Duration::from_millis(10));
             }
             runner.finish(&l, None);

@@ -3,13 +3,14 @@ use crate::acting_ops::{bad, switch_off, Room};
 use crate::agent_launch::Pick;
 use crate::agent_sink::AgentSink;
 use crate::layout::Layout;
+use crate::session_directory::Offered;
 use crate::vault_ops::VaultOps;
 use notchling_agent::defaults::IDLE_KEY;
 use notchling_agent::endpoints::{Registry, FILE};
 use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
-use notchling_engine::tools::notchling_agent::{Pick as HostPick, RunError, Runner, Timing};
+use notchling_engine::tools::notchling_agent::{Pick as HostPick, RunError, Runner, Stage, Timing};
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
@@ -25,6 +26,9 @@ pub const KEY_ENTRY_VAR: &str = "NOTCHLING_AGENT_HOST_KEY_ENTRY";
 pub const IDLE_DEFAULT_MINUTES: i64 = 10;
 const IDLE_MAX_MINUTES: i64 = 120;
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
+const CLOSE_GRACE: Duration = Duration::from_secs(3);
+const SET_TRIES: usize = 2;
+const CLOSING: &str = "That session is closing. Try again in a moment.";
 const NOT_HOSTED: &str = "That session isn't running in Notchling.";
 const KEY_COMMAND: &str = "notchling agent acp --endpoint";
 
@@ -136,6 +140,15 @@ impl Spawner for HostSpawner {
         }
         spawned
     }
+}
+
+pub(crate) type Check<'a> = &'a dyn Fn() -> Result<(), ApiError>;
+
+pub(crate) fn close_wait(kill_after: f64) -> Duration {
+    Duration::try_from_secs_f64(kill_after)
+        .unwrap_or_default()
+        .saturating_add(CLOSE_GRACE)
+        .max(CLOSE_WAIT)
 }
 
 pub struct HostSetup {
@@ -374,33 +387,61 @@ impl AgentHosts {
         })
     }
 
-    pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), ApiError> {
-        self.runner
-            .set_option(bare(id), option, value)
-            .map_err(run_error)
-    }
-
-    pub fn model_values(&self, id: &str) -> Option<Vec<String>> {
-        let bare = bare(id);
-        if !self.runner.is_open(bare) {
-            return None;
-        }
-        let options = self.runner.config(bare);
-        let model = options.iter().find(|o| o.id == "model")?;
-        Some(model.values.iter().map(|v| v.value.clone()).collect())
-    }
-
-    pub(crate) fn serialized<R>(&self, id: &str, then: impl FnOnce() -> R) -> R {
-        let lock = self.session_lock(bare(id));
-        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        then()
-    }
-
-    pub(crate) fn settle_closing(&self, id: &str) {
+    pub(crate) fn set_or_save(
+        &self,
+        id: &str,
+        option: &str,
+        value: &str,
+        save: &dyn Fn(Check, bool) -> Result<(), ApiError>,
+    ) -> Result<bool, ApiError> {
+        let epoch = self.admit()?;
         let id = bare(id);
-        let end = Instant::now() + CLOSE_WAIT;
-        while self.runner.closing(id) && Instant::now() < end {
+        let on = || self.settled(epoch, Ok::<(), RunError>(()));
+        let limit = close_wait(self.setup.timing.kill_after);
+        let (mut tries, mut hosted) = (0, false);
+        let mut started = Instant::now();
+        loop {
+            let ready = {
+                let lock = self.session_lock(id);
+                let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                match self.runner.stage(id) {
+                    None => {
+                        on()?;
+                        save(&on, hosted)?;
+                        return Ok(false);
+                    }
+                    Some(stage) => !matches!(stage, Stage::Closing),
+                }
+            };
+            hosted = true;
+            if ready {
+                if tries == SET_TRIES {
+                    return Err(ApiError::new(ErrorCode::Failed, CLOSING));
+                }
+                tries += 1;
+                match self.runner.set_option(id, option, value) {
+                    Ok(()) => return Ok(true),
+                    Err(RunError::Closing) => started = Instant::now(),
+                    Err(other) => return Err(run_error(other)),
+                }
+                continue;
+            }
+            if started.elapsed() >= limit {
+                return Err(ApiError::new(ErrorCode::Failed, CLOSING));
+            }
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    pub fn models(&self, id: &str) -> Offered {
+        match self.runner.stage(bare(id)) {
+            None | Some(Stage::Closing) => Offered::Closed,
+            Some(Stage::Loading) => Offered::Loading,
+            Some(Stage::Ready(options)) => {
+                let model = options.iter().find(|o| o.id == "model");
+                let values = model.map(|m| m.values.iter().map(|v| v.value.clone()).collect());
+                Offered::Live(values.unwrap_or_default())
+            }
         }
     }
 

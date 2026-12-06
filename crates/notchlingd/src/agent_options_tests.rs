@@ -1,16 +1,24 @@
 use crate::acting_ops::ActingOps;
 use crate::acting_ops_tests::{app, setup_in};
-use crate::agent_runner::tests::{rig_with, Rig, A};
+use crate::agent_runner::close_wait;
+use crate::agent_runner::tests::{
+    close_unlocked, home, open_unlocked, options, responder_unless, rig_answering, until, Quiet,
+    Rig, A,
+};
+use crate::session_directory::Offered;
 use notchling_agent::endpoints::{Registry, Saved, FILE};
 use notchling_agent::transcript::{self, Line};
 use notchling_engine::control::FakeLauncher;
 use notchling_engine::sessions::Roots;
 use notchling_engine::tools::notchling_agent::lease;
 use notchling_engine::tools::notchling_agent::list;
+use notchling_engine::tools::notchling_agent::remove;
 use notchling_local_api::{ops, ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::mpsc::channel;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 struct World {
     ops: ActingOps,
@@ -18,6 +26,16 @@ struct World {
 }
 
 fn world(on: bool) -> World {
+    world_of(on, Quiet::default(), 0.05)
+}
+
+fn quiet_on(method: &'static str) -> Quiet {
+    let quiet = Quiet::default();
+    quiet.lock().unwrap().push(method);
+    quiet
+}
+
+fn world_of(on: bool, quiet: Quiet, kill_after: f64) -> World {
     let launcher = Arc::new(FakeLauncher::default());
     let tmp = std::env::temp_dir().join(format!("notchlingd-options-{}", std::process::id()));
     let roots = Roots {
@@ -25,7 +43,12 @@ fn world(on: bool) -> World {
         lanes_file: tmp.join("lanes.json"),
     };
     let ops = setup_in(on, &[], json!([]), roots, Some(launcher)).ops;
-    let rig = rig_with(ops.acting_switch(), false);
+    let rig = rig_answering(
+        ops.acting_switch(),
+        false,
+        responder_unless(quiet),
+        kill_after,
+    );
     let mut registry = Registry::default();
     let mut row = Saved::new("gpu", "custom", "http://100.64.0.9:8000/v1");
     row.models = vec!["a".into(), "b".into()];
@@ -82,6 +105,31 @@ impl World {
             .iter()
             .flat_map(|h| h.requests("session/set_config_option"))
             .collect()
+    }
+
+    fn asked(&self, method: &str) -> usize {
+        let hosts = self.rig.spawner.spawned();
+        hosts.iter().map(|h| h.requests(method).len()).sum()
+    }
+
+    fn loading(&self) {
+        self.rig.hosts.open(A).unwrap();
+        until("session/load", || self.asked("session/load") > 0);
+    }
+
+    fn loaded(&self) {
+        self.rig.hosts.open(A).unwrap();
+        until("the options", || {
+            self.rig.hosts.models(A) == Offered::Live(vec!["a".into(), "b".into()])
+        });
+    }
+
+    fn list_model(&self, model: &str) {
+        let mut registry = Registry::default();
+        let mut row = Saved::new("local-qwen", "custom", "http://100.64.0.9:8001/v1");
+        row.models = vec![model.to_string()];
+        registry.upsert(row);
+        registry.save(&self.rig.dir.0.join(FILE)).unwrap();
     }
 
     fn transcript(&self) -> PathBuf {
@@ -277,7 +325,12 @@ fn a_saved_model_is_refused_when_the_daemon_has_no_endpoint_data() {
         lanes_file: tmp.join("lanes.json"),
     };
     let ops = setup_in(true, &[], json!([]), roots, Some(launcher)).ops;
-    let rig = rig_with(ops.acting_switch(), false);
+    let rig = rig_answering(
+        ops.acting_switch(),
+        false,
+        responder_unless(Quiet::default()),
+        0.05,
+    );
     let ops = ops.with_agent_home(rig.dir.0.join("agent"), rig.dir.0.join("trash"));
     let id = format!("notchling:{A}");
     let e = ops
@@ -342,18 +395,24 @@ fn a_session_lock_on_one_session_does_not_hold_up_another() {
 }
 
 #[test]
-fn a_transcript_written_a_moment_ago_with_no_holder_is_not_written_to() {
+fn a_transcript_written_a_moment_ago_with_no_holder_is_saved_and_its_time_moves() {
     let w = world(true);
     let id = format!("notchling:{A}");
+    let recent = SystemTime::now() - Duration::from_secs(10);
     std::fs::File::options()
         .write(true)
         .open(w.transcript())
         .unwrap()
-        .set_modified(std::time::SystemTime::now())
+        .set_modified(recent)
         .unwrap();
-    let e = w.set(&id, "model", "qwen3").unwrap_err();
-    assert!(e.message.contains("somewhere else"), "{}", e.message);
-    assert!(w.configs().is_empty());
+    let reply = w.set(&id, "model", "qwen3").unwrap();
+    assert_eq!(reply["saved"], true, "{reply}");
+    assert_eq!(w.configs().len(), 1);
+    let after = std::fs::metadata(w.transcript())
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert!(after > recent);
 }
 
 #[test]
@@ -366,4 +425,190 @@ fn an_option_set_on_a_host_that_is_closing_is_saved_once_it_is_gone() {
     assert_eq!(reply["saved"], true, "{reply}");
     assert_eq!(reply["applied"], false);
     assert_eq!(w.configs().len(), 1);
+}
+
+const LONG: Duration = Duration::from_secs(10);
+
+#[test]
+fn an_option_is_not_saved_when_acting_goes_off_while_its_host_closes() {
+    let w = world_of(true, quiet_on("session/load"), 0.05);
+    let id = format!("notchling:{A}");
+    w.loading();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "mode", "plan"));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        w.rig.acting.set(false);
+        w.rig.hosts.acting_off();
+        let e = heard
+            .recv_timeout(LONG)
+            .expect("the call ended")
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{}", e.message);
+        assert_eq!(e.message, crate::acting::ACTING_OFF);
+    });
+    assert!(w.configs().is_empty());
+}
+
+#[test]
+fn an_option_the_host_never_answered_is_not_saved_when_the_host_closes() {
+    let w = world_of(true, quiet_on("session/set_config_option"), 0.05);
+    let id = format!("notchling:{A}");
+    w.list_model("b");
+    w.loaded();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "model", "b"));
+        });
+        until("the request", || w.sent().len() == 1);
+        w.rig.hosts.stop(A).unwrap();
+        let e = heard
+            .recv_timeout(LONG)
+            .expect("the call ended")
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Failed, "{}", e.message);
+    });
+    assert!(w.configs().is_empty());
+}
+
+#[test]
+fn an_option_goes_to_the_host_that_opened_while_the_old_one_was_closing() {
+    let quiet = quiet_on("session/load");
+    let w = world_of(true, quiet.clone(), 0.05);
+    let id = format!("notchling:{A}");
+    w.loading();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "model", "b"));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        close_unlocked(&w.rig, A);
+        let lock = w.rig.hosts.session_lock(A);
+        let guard = lock.lock().unwrap();
+        until("the old host to go", || !w.rig.hosts.is_open(A));
+        quiet.lock().unwrap().clear();
+        open_unlocked(&w.rig, A);
+        until("the new host", || {
+            w.rig.hosts.models(A) == Offered::Live(vec!["a".into(), "b".into()])
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        drop(guard);
+        let reply = heard.recv_timeout(LONG).expect("the call ended").unwrap();
+        assert_eq!(reply["applied"], true, "{reply}");
+    });
+    assert_eq!(w.sent().len(), 1);
+    assert!(w.configs().is_empty());
+}
+
+#[test]
+fn an_option_waits_for_the_lease_its_own_closed_host_still_holds() {
+    let w = world_of(true, quiet_on("session/load"), 0.05);
+    let id = format!("notchling:{A}");
+    w.loading();
+    let path = lease::lock_path(&w.rig.dir.0.join("agent"), A);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let pid = std::process::id();
+    let me = lease::Holder {
+        pid,
+        start: lease::start_of(pid).unwrap(),
+    };
+    let held = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .unwrap();
+    held.try_lock().unwrap();
+    std::fs::write(&path, lease::render(me)).unwrap();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "mode", "plan"));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        w.rig.hosts.stop(A).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        held.set_len(0).unwrap();
+        drop(held);
+        let reply = heard.recv_timeout(LONG).expect("the call ended").unwrap();
+        assert_eq!(reply["saved"], true, "{reply}");
+    });
+    assert_eq!(w.configs().len(), 1);
+}
+
+#[test]
+fn a_session_held_elsewhere_is_refused_at_once_when_no_host_was_open() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    let path = lease::lock_path(&w.rig.dir.0.join("agent"), A);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let held = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .unwrap();
+    held.try_lock().unwrap();
+    let started = std::time::Instant::now();
+    let e = w.set(&id, "mode", "plan").unwrap_err();
+    assert!(e.message.contains("somewhere else"), "{}", e.message);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(w.configs().is_empty());
+}
+
+#[test]
+fn a_loading_host_reports_loading_and_a_closing_host_reports_closed() {
+    let w = world_of(true, quiet_on("session/load"), 30.0);
+    w.loading();
+    assert_eq!(w.rig.hosts.models(A), Offered::Loading);
+    let host = w.rig.spawner.spawned().remove(0);
+    let load = host.requests("session/load").remove(0);
+    host.push(&json!({"jsonrpc": "2.0", "id": load["id"], "result":
+        {"configOptions": options("a")}}));
+    until("the options", || {
+        w.rig.hosts.models(A) == Offered::Live(vec!["a".into(), "b".into()])
+    });
+    w.rig.hosts.stop(A).unwrap();
+    assert_eq!(w.rig.hosts.models(A), Offered::Closed);
+    host.die(None);
+    until("the host to go", || !w.rig.hosts.is_open(A));
+}
+
+#[test]
+fn the_wait_for_a_closing_host_covers_its_kill_wait() {
+    assert_eq!(close_wait(0.05), Duration::from_secs(10));
+    assert!(close_wait(30.0) >= Duration::from_secs(33));
+    assert_eq!(close_wait(f64::NAN), Duration::from_secs(10));
+    assert!(close_wait(1.0e19) >= Duration::from_secs(10));
+}
+
+#[test]
+fn a_remove_is_refused_while_another_writer_holds_the_session_lock_file() {
+    let dir = home();
+    let (agent, trash) = (dir.0.join("agent"), dir.0.join("trash"));
+    let path = lease::lock_path(&agent, A);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let held = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .unwrap();
+    held.try_lock().unwrap();
+    let refused = remove::remove_by_lock(&agent, &trash, A, &|_| false);
+    assert_eq!(refused, Err(remove::Refusal::Running));
+    assert!(list::find(&agent, A).is_some());
+    drop(held);
+    assert_eq!(
+        remove::remove_by_lock(&agent, &trash, A, &|_| false),
+        Ok(())
+    );
+    assert!(list::find(&agent, A).is_none());
 }

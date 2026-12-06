@@ -2,6 +2,7 @@ use crate::catalog::{probe, window_of, ToolsMode, DEFAULT_CONTEXT};
 use crate::defaults::{self, Defaults};
 use crate::endpoint::Endpoint;
 use crate::instructions;
+use crate::lease::Lease;
 use crate::mcp;
 use crate::model_options::Effort;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
@@ -573,23 +574,27 @@ fn run_skills(
     OK
 }
 
-fn resolve_resume(
-    a: &mut Args,
-    home: &std::path::Path,
-) -> Result<Option<(store::Info, Vec<transcript::Record>)>, String> {
-    let info = if let Some(id) = &a.resume {
-        store::find(home, id)?
+const HELD: &str = "That session is running somewhere else, so it can't be used here.";
+
+type Resumed = (store::Info, Vec<transcript::Record>, Lease);
+
+fn resolve_resume(a: &mut Args, home: &std::path::Path) -> Result<Option<Resumed>, (i32, String)> {
+    let bad = |m: String| (BAD_REQUEST, m);
+    let found = if let Some(id) = &a.resume {
+        store::find(home, id).map_err(bad)?
     } else if a.continue_last {
         let folder = match &a.folder {
             Some(f) => f.clone(),
             None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         };
-        store::latest(home, &folder)?
+        store::latest(home, &folder).map_err(bad)?
     } else {
         return Ok(None);
     };
+    let lease = Lease::acquire(home, &found.id).ok_or((FAILED, HELD.to_string()))?;
+    let info = store::find(home, &found.id).map_err(bad)?;
     let records = transcript::read(&info.path)
-        .map_err(|e| format!("The session {} can't be read: {e}", info.id))?;
+        .map_err(|e| bad(format!("The session {} can't be read: {e}", info.id)))?;
     if a.model.is_none() {
         a.model = Some(info.meta.model.clone());
     }
@@ -605,7 +610,7 @@ fn resolve_resume(
     {
         a.endpoint = Some(named.clone());
     }
-    Ok(Some((info, records)))
+    Ok(Some((info, records, lease)))
 }
 
 fn run_prompt(
@@ -617,11 +622,16 @@ fn run_prompt(
     location: Option<(&Path, &Path)>,
 ) -> i32 {
     let mut a = a.clone();
-    let resumed = match resolve_resume(&mut a, home) {
-        Ok(r) => r,
-        Err(m) => {
+    let (resumed, held) = match resolve_resume(&mut a, home) {
+        Ok(Some((info, records, lease))) => (Some((info, records)), Some(lease)),
+        Ok(None) => (None, None),
+        Err((FAILED, m)) => {
+            Printer::new(a.format, out, err).error(&m);
+            return FAILED;
+        }
+        Err((code, m)) => {
             let _ = writeln!(err, "{m}");
-            return BAD_REQUEST;
+            return code;
         }
     };
     if let Err(m) = fill_defaults(&mut a, location) {
@@ -757,8 +767,8 @@ fn run_prompt(
             .unwrap_or_else(|_| format!("s{}", now_ms()))
             .to_lowercase(),
     };
-    let Some(_lease) = crate::lease::Lease::acquire(home, &id) else {
-        printer.error("That session is running somewhere else, so it can't be used here.");
+    let Some(_lease) = held.or_else(|| Lease::acquire(home, &id)) else {
+        printer.error(HELD);
         return deadline.finish(FAILED);
     };
     let writer = match &resumed {

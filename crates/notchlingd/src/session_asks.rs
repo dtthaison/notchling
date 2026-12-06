@@ -1,5 +1,5 @@
 use crate::acting_ops::now_ms;
-use crate::agent_launch::{check_pick, Listed};
+use crate::agent_launch::check_pick;
 use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
@@ -130,44 +130,7 @@ impl Action {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TargetState {
-    #[default]
-    Running,
-    Resumable,
-    Ended,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub id: String,
-    pub tool: &'static str,
-    pub folder: String,
-    pub name: String,
-    pub remote: bool,
-    pub state: TargetState,
-    pub also: Vec<String>,
-}
-
-pub trait Directory: Send + Sync {
-    fn find(&self, id: &str) -> Option<Target>;
-    fn find_removable(&self, id: &str) -> Option<Target> {
-        self.find(id)
-    }
-    fn organization(&self, folder: &str) -> String;
-    fn trusted(&self, tool: &str, folder: &str) -> bool;
-    fn folder_exists(&self, folder: &str) -> bool;
-    fn endpoint(&self, name: &str) -> Option<Listed>;
-    fn session_endpoint(&self, _id: &str) -> Option<String> {
-        None
-    }
-    fn session_models(&self, _id: &str) -> Option<Vec<String>> {
-        None
-    }
-    fn agent_defaults(&self) -> Defaults {
-        Defaults::default()
-    }
-}
+pub use crate::session_directory::{Directory, Offered, Target, TargetState};
 
 pub type Runner = Arc<dyn Fn(&str, &Value) -> Result<Value, ApiError> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;

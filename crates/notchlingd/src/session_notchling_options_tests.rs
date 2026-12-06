@@ -137,7 +137,8 @@ fn an_open_session_takes_a_model_its_own_host_lists_not_the_endpoints() {
     let r = rig("notchling-tune-live");
     let id = "notchling:5a1b0015";
     hosted(&r, id, TargetState::Running);
-    *r.dir.live_models.lock().unwrap() = Some(vec!["live-only".to_string(), "other".to_string()]);
+    *r.dir.live_models.lock().unwrap() =
+        Offered::Live(vec!["live-only".to_string(), "other".to_string()]);
     let e = r
         .call(
             ops::SESSION_TUNE,
@@ -163,7 +164,7 @@ fn an_open_session_whose_endpoint_is_gone_still_takes_a_live_model() {
     let id = "notchling:5a1b0016";
     hosted(&r, id, TargetState::Running);
     *r.dir.endpoint_now.lock().unwrap() = Some(None);
-    *r.dir.live_models.lock().unwrap() = Some(vec!["live-only".to_string()]);
+    *r.dir.live_models.lock().unwrap() = Offered::Live(vec!["live-only".to_string()]);
     let said = r
         .call(
             ops::SESSION_TUNE,
@@ -171,4 +172,38 @@ fn an_open_session_whose_endpoint_is_gone_still_takes_a_live_model() {
         )
         .unwrap();
     assert_eq!(said["state"], "waiting", "{said}");
+}
+
+#[test]
+fn a_model_for_a_session_that_is_still_loading_is_refused_without_a_card() {
+    let r = rig("notchling-tune-loading");
+    let id = "notchling:5a1b0017";
+    hosted(&r, id, TargetState::Running);
+    *r.dir.live_models.lock().unwrap() = Offered::Loading;
+    let e = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "model", "value": "qwen3"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(e.message.contains("still loading"), "{}", e.message);
+    assert_eq!(r.cards(), 0);
+}
+
+#[test]
+fn a_session_whose_host_offers_no_models_says_so_plainly() {
+    let r = rig("notchling-tune-no-models");
+    let id = "notchling:5a1b0018";
+    hosted(&r, id, TargetState::Running);
+    *r.dir.live_models.lock().unwrap() = Offered::Live(Vec::new());
+    let e = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "model", "value": "qwen3"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert_eq!(e.message, "This session doesn't offer a choice of model.");
+    assert_eq!(r.cards(), 0);
 }

@@ -506,3 +506,49 @@ fn closing_reports_a_host_that_is_closing_and_nothing_else() {
     until("gone", || !rig.runner.is_open(&id));
     assert!(!rig.runner.closing(&id));
 }
+
+#[test]
+fn a_host_with_an_enormous_kill_wait_closes_without_a_panic() {
+    let huge = Timing {
+        kill_after: 1.0e19,
+        ..Timing::default()
+    };
+    let rig = rig_timed(FakeSpawner::with_responder(responder()), huge);
+    let (id, host) = started(&rig);
+    let outcome = catch_unwind(AssertUnwindSafe(|| rig.runner.close(&id)));
+    assert!(outcome.is_ok(), "close panicked");
+    host.die(None);
+    until("gone", || !rig.runner.is_open(&id));
+}
+
+#[test]
+fn set_option_with_an_enormous_load_wait_still_waits_for_a_loading_host() {
+    let huge = Timing {
+        load: 1.0e19,
+        ..long_close()
+    };
+    let rig = rig_timed(ignoring("session/load"), huge);
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let load = host.requests("session/load").remove(0);
+    let (late, id) = (host.clone(), load["id"].clone());
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        late.push(&json!({"jsonrpc": "2.0", "id": id, "result":
+            {"configOptions": options("a")}}));
+    });
+    let set = rig.runner.set_option("old", "model", "b");
+    pusher.join().unwrap();
+    assert_eq!(set, Ok(()), "{set:?}");
+    host.die(None);
+}
+
+#[test]
+fn set_option_on_a_session_with_no_host_says_it_is_closing() {
+    let rig = rig();
+    assert_eq!(
+        rig.runner.set_option("nope", "model", "b"),
+        Err(RunError::Closing)
+    );
+}

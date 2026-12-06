@@ -14,6 +14,24 @@ pub fn lock_path(home: &Path, id: &str) -> PathBuf {
     home.join("run").join(format!("{id}.lock"))
 }
 
+pub fn claim(home: &Path, id: &str) -> Option<std::fs::File> {
+    let path = lock_path(home, id);
+    let mut dir = std::fs::DirBuilder::new();
+    let mut options = std::fs::File::options();
+    dir.recursive(true);
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        dir.mode(0o700);
+        options.mode(0o600);
+    }
+    dir.create(path.parent()?).ok()?;
+    let file = options.open(&path).ok()?;
+    file.try_lock().ok()?;
+    Some(file)
+}
+
 pub fn start_of(pid: u32) -> Option<u64> {
     crate::tools::codex::process::start_of(pid)
 }

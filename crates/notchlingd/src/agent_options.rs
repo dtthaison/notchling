@@ -1,6 +1,7 @@
 use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps};
 use crate::agent_launch::{listed, Listed, AGENT_MODES};
+use crate::agent_runner::Check;
 use notchling_agent::endpoints::FILE;
 use notchling_agent::lease::Lease;
 use notchling_agent::model_options::Effort;
@@ -12,11 +13,14 @@ use notchling_engine::tools::notchling_agent::remove;
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub const OPTIONS: [&str; 3] = ["model", "mode", "effort"];
 const USAGE: &str =
     "agent.set_option takes {\"id\": \"notchling:<id>\", \"config\": \"model\"|\"mode\"|\"effort\", \"value\": text}";
 const RUNNING_ELSEWHERE: &str = "That session is running somewhere else, so change it there.";
+const LEASE_WAIT: Duration = Duration::from_secs(3);
 
 fn shaped(config: &str, value: &str) -> Result<(), ApiError> {
     if !OPTIONS.contains(&config) {
@@ -50,40 +54,32 @@ impl ActingOps {
             return Err(bad(USAGE));
         }
         shaped(config, value)?;
-        if !self.acting.is_on() {
-            return Err(switch_off("acting", ACTING_OFF));
-        }
-        let reply = |applied: bool| {
-            json!({"id": id, "config": config, "value": value,
-                "applied": applied, "saved": !applied})
+        let on = || match self.acting.is_on() {
+            true => Ok(()),
+            false => Err(switch_off("acting", ACTING_OFF)),
         };
-        let Some(hosts) = self.agents.get() else {
-            self.save_option(id, config, value)?;
-            return Ok(reply(false));
-        };
-        let hosted = hosts.serialized(id, || {
-            if hosts.is_open(id) {
-                return Ok(true);
+        on()?;
+        let applied = match self.agents.get() {
+            Some(hosts) => hosts.set_or_save(id, config, value, &|on: Check, hosted: bool| {
+                self.save_option(id, config, value, on, hosted)
+            })?,
+            None => {
+                self.save_option(id, config, value, &on, false)?;
+                false
             }
-            self.save_option(id, config, value).map(|()| false)
-        })?;
-        if !hosted {
-            return Ok(reply(false));
-        }
-        let Err(refused) = hosts.set_option(id, config, value) else {
-            return Ok(reply(true));
         };
-        hosts.settle_closing(id);
-        hosts.serialized(id, || {
-            if hosts.is_open(id) {
-                return Err(refused);
-            }
-            self.save_option(id, config, value)?;
-            Ok(reply(false))
-        })
+        Ok(json!({"id": id, "config": config, "value": value,
+            "applied": applied, "saved": !applied}))
     }
 
-    fn save_option(&self, id: &str, config: &str, value: &str) -> Result<(), ApiError> {
+    fn save_option(
+        &self,
+        id: &str,
+        config: &str,
+        value: &str,
+        on: Check,
+        hosted: bool,
+    ) -> Result<(), ApiError> {
         let no_session = || bad("No such session.").with_reason("no_session");
         let Some((home, _)) = &self.agent_home else {
             return Err(no_session());
@@ -91,11 +87,6 @@ impl ActingOps {
         let bare = id.strip_prefix(ROW_PREFIX).unwrap_or(id);
         let path = agent_list::find(home, bare).ok_or_else(no_session)?;
         let meta = agent_transcript::meta(&path.to_string_lossy()).ok_or_else(no_session)?;
-        let elsewhere = || bad(RUNNING_ELSEWHERE).with_reason("usage");
-        if remove::is_running(home, bare, now_ms(), &pid_alive).unwrap_or(false) {
-            return Err(elsewhere());
-        }
-        let _lease = Lease::acquire(home, bare).ok_or_else(elsewhere)?;
         let (mut model, mut mode, mut effort) = (None, None, None);
         match config {
             "model" => {
@@ -108,27 +99,22 @@ impl ActingOps {
                 effort = Some(value.to_string());
             }
         }
-        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        let mut writer = Writer::append_to(&path, Masker::none())
-            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))?;
-        let written = writer
-            .append(
-                u64::try_from(now_ms()).unwrap_or_default(),
-                Line::Config {
-                    model,
-                    mode,
-                    network: None,
-                    effort,
-                },
-            )
-            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()));
-        drop(writer);
-        if let Some(modified) = modified {
-            if let Ok(file) = std::fs::File::options().write(true).open(&path) {
-                let _ = file.set_modified(modified);
-            }
+        let _lease = lease_for(home, bare, hosted)?;
+        on()?;
+        if !path.is_file() {
+            return Err(no_session());
         }
-        written
+        let failed = |e: std::io::Error| ApiError::new(ErrorCode::Failed, e.to_string());
+        let mut writer = Writer::append_to(&path, Masker::none()).map_err(failed)?;
+        let line = Line::Config {
+            model,
+            mode,
+            network: None,
+            effort,
+        };
+        writer
+            .append(u64::try_from(now_ms()).unwrap_or_default(), line)
+            .map_err(failed)
     }
 
     fn check_model(&self, endpoint: &str, model: &str) -> Result<(), ApiError> {
@@ -148,16 +134,35 @@ impl ActingOps {
     }
 }
 
+fn lease_for(home: &Path, id: &str, hosted: bool) -> Result<Lease, ApiError> {
+    let started = Instant::now();
+    loop {
+        if !remove::is_running_by_lock(home, id, &pid_alive).unwrap_or(false) {
+            if let Some(lease) = Lease::acquire(home, id) {
+                return Ok(lease);
+            }
+        }
+        if !hosted || started.elapsed() >= LEASE_WAIT {
+            return Err(bad(RUNNING_ELSEWHERE).with_reason("usage"));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 pub(crate) fn model_offered(models: &[String], model: &str) -> Result<(), ApiError> {
     if models.iter().any(|m| m == model) {
         return Ok(());
     }
-    Err(bad(format!(
-        "This session doesn't offer the model {model}: {}.",
-        models.join(", ")
-    ))
-    .with_reason("bad_value")
-    .with_field("field", json!("model")))
+    let text = match models.is_empty() {
+        true => "This session doesn't offer a choice of model.".to_string(),
+        false => format!(
+            "This session doesn't offer the model {model}: {}.",
+            models.join(", ")
+        ),
+    };
+    Err(bad(text)
+        .with_reason("bad_value")
+        .with_field("field", json!("model")))
 }
 
 pub(crate) fn model_listed(row: &Listed, model: &str) -> Result<(), ApiError> {

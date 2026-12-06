@@ -124,10 +124,39 @@ pub(crate) fn rig(on: bool, give: bool) -> Rig {
     rig_with(Arc::new(Acting::in_memory(on)), give)
 }
 
+pub(crate) type Quiet = Arc<Mutex<Vec<&'static str>>>;
+
+pub(crate) fn responder_unless(quiet: Quiet) -> Responder {
+    let good = responder();
+    Arc::new(move |message: &Value, host: &FakeHandle| {
+        let method = message["method"].as_str().unwrap_or_default();
+        if !quiet.lock().unwrap().contains(&method) {
+            good(message, host);
+        }
+    })
+}
+
+pub(crate) fn open_unlocked(r: &Rig, id: &str) {
+    r.hosts.runner.open(id, "/work/demo").unwrap();
+}
+
+pub(crate) fn close_unlocked(r: &Rig, id: &str) {
+    r.hosts.runner.close(id);
+}
+
 pub(crate) fn rig_with(acting: Arc<Acting>, give: bool) -> Rig {
+    rig_answering(acting, give, responder(), 0.05)
+}
+
+pub(crate) fn rig_answering(
+    acting: Arc<Acting>,
+    give: bool,
+    responder: Responder,
+    kill_after: f64,
+) -> Rig {
     let dir = home();
     let room = Arc::new(FakeRoom::default());
-    let spawner = Arc::new(FakeSpawner::with_responder(responder()));
+    let spawner = Arc::new(FakeSpawner::with_responder(responder));
     let keys = Arc::new(Keys {
         calls: Mutex::new(Vec::new()),
         give,
@@ -142,7 +171,7 @@ pub(crate) fn rig_with(acting: Arc<Acting>, give: bool) -> Rig {
             trash: dir.0.join("trash"),
             binary: Some("/fake/notchling".into()),
             timing: Timing {
-                kill_after: 0.05,
+                kill_after,
                 ..Timing::default()
             },
         },

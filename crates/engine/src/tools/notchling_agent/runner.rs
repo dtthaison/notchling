@@ -10,6 +10,12 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub enum Stage {
+    Loading,
+    Ready(Vec<ConfigOption>),
+    Closing,
+}
+
 #[derive(Clone)]
 pub struct Runner {
     inner: Arc<Inner>,
@@ -117,7 +123,7 @@ impl Runner {
     }
 
     pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {
-        let live = self.host(id)?;
+        let live = self.inner.host(id).ok_or(RunError::Closing)?;
         self.settled(&live)?;
         let params = json!({"sessionId": id, "configId": option, "value": value});
         let result = self
@@ -132,10 +138,9 @@ impl Runner {
 
     fn settled(&self, live: &Arc<Live>) -> Result<(), RunError> {
         let wait = Duration::try_from_secs_f64(self.inner.timing.load).unwrap_or_default();
-        let now = Instant::now();
-        let until = now.checked_add(wait).unwrap_or(now);
+        let started = Instant::now();
         while live.lock().loading() {
-            if Instant::now() >= until {
+            if started.elapsed() >= wait {
                 return Err(RunError::Refused(format!("{NAME} didn't answer in time.")));
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -227,6 +232,18 @@ impl Runner {
         self.inner
             .host(id)
             .is_some_and(|l| !l.lock().phase().open())
+    }
+
+    pub fn stage(&self, id: &str) -> Option<Stage> {
+        let live = self.inner.host(id)?;
+        let st = live.lock();
+        Some(if !st.phase().open() {
+            Stage::Closing
+        } else if st.loading() {
+            Stage::Loading
+        } else {
+            Stage::Ready(st.config().to_vec())
+        })
     }
 
     pub fn is_working(&self, id: &str) -> bool {

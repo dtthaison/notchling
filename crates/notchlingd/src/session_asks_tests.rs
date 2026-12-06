@@ -1,5 +1,6 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
+use crate::agent_launch::Listed;
 use crate::consent_testkit::{agent_caller, verified};
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
@@ -22,7 +23,7 @@ struct FakeDir {
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
     endpoint_now: Mutex<Option<Option<Listed>>>,
-    live_models: Mutex<Option<Vec<String>>>,
+    live_models: Mutex<Offered>,
     defaults: Mutex<Defaults>,
 }
 
@@ -47,7 +48,7 @@ impl Directory for FakeDir {
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
     }
-    fn session_models(&self, _id: &str) -> Option<Vec<String>> {
+    fn session_models(&self, _id: &str) -> Offered {
         self.live_models.lock().unwrap().clone()
     }
     fn session_endpoint(&self, id: &str) -> Option<String> {

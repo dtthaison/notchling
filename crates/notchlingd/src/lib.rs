@@ -364,6 +364,7 @@ pub(crate) use service::current_uid;
 pub mod session_asks;
 pub mod session_children;
 pub mod session_cli;
+pub mod session_directory;
 pub mod session_live;
 mod sessions_args;
 pub mod settings_cli;
