@@ -41,6 +41,13 @@ fn the_json_says_which_tools_are_in_preview_and_why() {
     assert_eq!(preview.len(), 4);
     let of = |tool: &str| preview.iter().find(|p| p["tool"] == tool).unwrap();
     assert_eq!(of("claude")["preview"], false);
+    assert_eq!(of("codex")["preview"], false);
+    assert_eq!(of("codex")["gaps"], serde_json::json!([]));
+    assert_eq!(of("antigravity")["preview"], true);
+    assert_eq!(
+        of("antigravity")["gaps"],
+        serde_json::json!(["session.remove"])
+    );
     assert_eq!(of("notchling")["preview"], true);
     assert!(of("notchling")["gaps"]
         .as_array()

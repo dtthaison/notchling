@@ -243,7 +243,7 @@ impl Capability {
             Capability::VersionUpdate => "Update",
             Capability::SearchText => "Search text",
             Capability::AccountManage => "Manage logins and endpoints",
-            Capability::SessionRowAccount => "Account on the row",
+            Capability::SessionRowAccount => "Account on the Mac Sidebar row",
             Capability::SessionNewApp => "New Session sheet",
             Capability::SessionNewAgent => "Start from an agent",
             Capability::PhoneReply => "Reply from the phone",

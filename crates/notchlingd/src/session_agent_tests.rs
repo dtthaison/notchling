@@ -238,21 +238,36 @@ fn full_is_never_a_default_mode() {
 #[test]
 fn session_start_takes_the_tools_the_contract_calls_native_and_refuses_the_rest() {
     use notchling_engine::contract::{Capability, Kind, Registry, Tool};
-    let r = rig("agent-contract");
     let registry = Registry::standard();
-    for (tool, word) in [
-        (Tool::Claude, "claude"),
-        (Tool::Codex, "codex"),
-        (Tool::Antigravity, "agy"),
-        (Tool::Notchling, "agent"),
+    for (tool, word, extra) in [
+        (Tool::Claude, "claude", json!({})),
+        (Tool::Codex, "codex", json!({})),
+        (Tool::Antigravity, "agy", json!({})),
+        (
+            Tool::Notchling,
+            "agent",
+            json!({"endpoint": "gpu", "model": "qwen3"}),
+        ),
     ] {
+        let r = rig(&format!("agent-contract-{word}"));
         let native = registry.support(tool, Capability::SessionNewAgent).kind() == Kind::Native;
-        let args = json!({"folder": "/work/a", "tool": word, "endpoint": "gpu", "model": "qwen3"});
+        let mut args = json!({"folder": "/work/a", "tool": word});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         let answer = r.call(ops::SESSION_START, args);
-        let refused = answer
-            .as_ref()
-            .err()
-            .is_some_and(|e| reason(e) == "not_yet");
-        assert_eq!(native, !refused, "{word}");
+        if native {
+            let reply = answer.unwrap_or_else(|e| panic!("{word}: {}", e.message));
+            let id = r.card_of(&reply);
+            assert!(r.ops_run().is_empty(), "{word}: asking runs nothing");
+            r.allow(&id, "mac");
+            let calls = r.calls.lock().unwrap().clone();
+            assert_eq!(calls.len(), 1, "{word}");
+            assert_eq!(calls[0].0, ops::SESSION_NEW, "{word}");
+        } else {
+            let e = answer.expect_err(word);
+            assert_eq!(reason(&e), "not_yet", "{word}");
+            assert_eq!(r.cards(), 0, "{word}");
+        }
     }
 }

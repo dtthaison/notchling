@@ -48,3 +48,15 @@ fn the_notchling_agent_row_names_its_endpoint_and_model() {
         Some("local-qwen \u{b7} qwen3.5-9b")
     );
 }
+
+#[test]
+fn a_login_row_shows_the_active_email_of_its_own_tool() {
+    assert_eq!(
+        row_account(Contract::Claude).as_deref(),
+        Some("me@example.com")
+    );
+    for tool in [Contract::Codex, Contract::Antigravity] {
+        let text = row_account(tool).unwrap_or_else(|| panic!("{}", tool.name()));
+        assert!(text.contains('@'), "{}: {text}", tool.name());
+    }
+}

@@ -97,5 +97,6 @@ fn a_tool_with_a_gap_in_what_the_user_meets_first_is_labelled_preview() {
     assert!(Tool::NotchlingAgent.preview());
     assert!(!Tool::ClaudeCode.preview());
     assert!(!Tool::Codex.preview());
+    assert!(Tool::Antigravity.preview());
     assert_eq!(notchling_locale::settings::agent_preview(), "Preview");
 }

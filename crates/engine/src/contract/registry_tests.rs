@@ -106,18 +106,20 @@ fn the_registry_answers_for_each_tool_in_order() {
 #[test]
 fn a_tool_is_in_preview_when_a_gate_capability_is_a_gap() {
     let registry = Registry::standard();
-    for tool in Tool::PROVIDERS {
-        let gaps: Vec<Capability> = Capability::PREVIEW_GATE
-            .into_iter()
-            .filter(|c| registry.support(tool, *c).kind() == Kind::Gap)
-            .collect();
-        assert_eq!(registry.preview(tool), gaps, "{}", tool.name());
-    }
-    assert!(registry.preview(Tool::Claude).is_empty());
-    assert!(registry.preview(Tool::Codex).is_empty());
-    assert!(registry
-        .preview(Tool::Notchling)
-        .contains(&Capability::SessionNew));
+    assert_eq!(registry.preview(Tool::Claude), []);
+    assert_eq!(registry.preview(Tool::Codex), []);
+    assert_eq!(
+        registry.preview(Tool::Antigravity),
+        [Capability::SessionRemove]
+    );
+    assert_eq!(
+        registry.preview(Tool::Notchling),
+        [
+            Capability::SessionNew,
+            Capability::TurnSend,
+            Capability::SessionRemove
+        ]
+    );
 }
 
 #[test]

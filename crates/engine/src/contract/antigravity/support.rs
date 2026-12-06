@@ -67,7 +67,9 @@ pub fn support(c: Capability) -> Support {
             Support::gap_meanwhile("phase 5: text from its logs", Flow::TitleIndex)
         }
         Capability::AccountManage => Support::native("Accounts tab; notchling accounts"),
-        Capability::SessionRowAccount => Support::native("Sidebar row: the active login's email"),
+        Capability::SessionRowAccount => Support::native(
+            "Mac Sidebar row: the active login's email; the phone row has no account field",
+        ),
         Capability::SessionNewApp => Support::native("New Session sheet, Antigravity section"),
         Capability::SessionNewAgent => {
             Support::gap("v2: session.start with tool agy; it answers not_yet")

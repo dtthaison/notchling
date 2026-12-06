@@ -78,6 +78,60 @@ class PreviewTests(unittest.TestCase):
         found = gate.checkin_reasons(repo, base, head)
         self.assertTrue(any(r.startswith("GUARD-PREVIEW:") for r in found))
 
+    def offending(self, text, tools=("antigravity", "notchling"), kind="feature"):
+        body = "---\nkind: %s\n---\n%s\n" % (kind, text)
+        return preview.offenders(body, set(tools))
+
+    def test_ordinary_sentences_are_not_flagged(self):
+        for text in (
+            "Fixed a crash when switching provider accounts in Antigravity.",
+            "Antigravity support is listed in notchling providers.",
+            "Antigravity shows up in `notchling providers --json`.",
+            "Claude Code is now a provider with lanes; Antigravity sessions refresh faster.",
+            "Antigravity sessions are listed under provider accounts.",
+            "Notchling now supports Codex as a provider.",
+            "Notchling Agent sessions show their endpoint on the row.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), [])
+
+    def test_claims_are_flagged_in_their_usual_forms(self):
+        for text, tool in (
+            ("Antigravity is a provider.", "antigravity"),
+            ("Notchling Agent is now a provider like Claude Code, Codex and Antigravity.", "notchling"),
+            ("Claude Code, Codex and Notchling Agent are providers.", "notchling"),
+            ("Added Notchling Agent as a full provider.", "notchling"),
+            ("Notchling's agent is a provider.", "notchling"),
+            ("Notchling is a provider like Codex.", "notchling"),
+            ("Notchling Agent is now first-class.", "notchling"),
+            ("Notchling Agent is now a full provider (no longer a preview).", "notchling"),
+            ("HTML preview in Notchling Agent, now a full provider.", "notchling"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), [tool])
+
+    def test_preview_only_counts_in_the_same_sentence(self):
+        self.assertEqual(self.offending(
+            "Notchling Agent is a provider. Its sessions have a preview pane."), ["notchling"])
+        self.assertEqual(self.offending(
+            "Notchling Agent is a provider in preview."), [])
+        self.assertEqual(self.offending(
+            "Notchling Agent is still in preview as a provider."), [])
+
+    def test_an_internal_fragment_is_skipped(self):
+        self.assertEqual(self.offending("Notchling Agent is a provider.", kind="internal"), [])
+        self.assertEqual(self.offending("Notchling Agent is a provider.", kind="'Internal'"), [])
+
+    def test_a_fragment_without_front_matter_is_still_read(self):
+        self.assertEqual(preview.offenders("Notchling Agent is a provider.", {"notchling"}), ["notchling"])
+
+    def test_the_gate_skips_an_internal_fragment_and_a_plain_sentence(self):
+        base = {GAPS: gaps("antigravity session.remove")}
+        self.assertEqual(self.reasons(base, {
+            "changes/a.md": "---\nkind: internal\n---\nAntigravity is a provider.\n",
+            "changes/b.md": fragment("Fixed a crash switching provider accounts in Antigravity."),
+        }), [])
+
 
 if __name__ == "__main__":
     unittest.main()

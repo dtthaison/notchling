@@ -68,7 +68,9 @@ pub fn support(c: Capability) -> Support {
         Capability::VersionUpdate => Support::gap("design: version-sync"),
         Capability::SearchText => Support::native("Rollout text in Search's sessions corpus"),
         Capability::AccountManage => Support::native("Accounts tab; notchling accounts"),
-        Capability::SessionRowAccount => Support::native("Sidebar row: the active login's email"),
+        Capability::SessionRowAccount => Support::native(
+            "Mac Sidebar row: the active login's email; the phone row has no account field",
+        ),
         Capability::SessionNewApp => Support::native("New Session sheet, Codex section"),
         Capability::SessionNewAgent => {
             Support::gap("v2: session.start with tool codex; it answers not_yet")

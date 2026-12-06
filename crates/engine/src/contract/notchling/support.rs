@@ -53,7 +53,9 @@ pub fn support(c: Capability) -> Support {
         Capability::AccountManage => {
             Support::native("Accounts > Agent tab; notchling agent endpoint add|test|remove")
         }
-        Capability::SessionRowAccount => Support::native("Sidebar row: its endpoint and model"),
+        Capability::SessionRowAccount => Support::native(
+            "Mac Sidebar row: its endpoint and model; the phone row has no endpoint field",
+        ),
         Capability::SessionNewApp => {
             Support::gap("phase 5: a section in the New Session sheet (#213)")
         }
