@@ -47,6 +47,24 @@ fn the_brief_is_the_prompt_then_the_notice() {
     assert_eq!(brief("Fix the bug.", secs(100), at(36_000)), "Fix the bug.");
 }
 
+#[test]
+fn a_job_that_writes_gets_the_working_rules_and_a_read_only_one_does_not() {
+    let text = with_rules("Fix the bug.", true, true);
+    assert!(text.starts_with("Fix the bug.\n\nHow to work on this job:"));
+    assert!(text.contains("read the task map or index"));
+    assert!(text.contains("search first, then about 150 lines at a time"));
+    assert!(text.contains("each command under a time limit"));
+    assert!(text.contains("commit what passes and write a handoff"));
+    assert_eq!(with_rules("Review it.", false, true), "Review it.");
+    let quiet = with_rules("Fix the bug.", true, false);
+    assert!(quiet.contains("the caller builds, tests and commits"));
+    assert!(!quiet.contains("build and test only what you touched"));
+    assert!(!quiet.contains("commit what passes"));
+    assert_eq!(with_rules("Review it.", false, false), "Review it.");
+    let both = brief(&text, secs(1800), at(36_000));
+    assert!(both.find("How to work").unwrap() < both.find("Notchling deadline").unwrap());
+}
+
 fn finished(seconds: f64) -> Outcome {
     let mut o = Outcome::new(Tool::Codex);
     o.seconds = seconds;

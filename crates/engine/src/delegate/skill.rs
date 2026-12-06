@@ -15,7 +15,7 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 # Delegate to another agent
 
 ```sh
-'{binary}' delegate <codex|agy> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>] [--write] [--session <id>] [--timeout <s>] [--json] -- '<prompt>'
+'{binary}' delegate <codex|agy> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>] [--write] [--map] [--session <id>] [--timeout <s>] [--json] -- '<prompt>'
 ```
 
 - `codex`: OpenAI Codex (GPT models). Its image tool makes images.
@@ -25,6 +25,7 @@ description: Use to hand a job to another AI tool on this Mac and get its result
 - `--folder`: the workspace the other agent works in (default: the current folder). Name it for a review.
 - `--write`: let it change files in that folder. Without it, it only reads (Codex read-only sandbox; agy's permission requests are declined and listed). Use `--write` only when the job is to change files.
 - `--out <dir>`: copy the images, videos or audio it generated there. Without it, they are listed where the tool saved them.
+- `--map`: attach a task map to the prompt (feature-map rows and `file:line` hits for the names in it); see Delegating well.
 - `--session <id>`: continue that session (the id is in the output), for a follow-up on the same job.
 - Exit code 0 when it finished, 1 when it failed, 124 on timeout (default 1800 s). Nested delegation stops at two levels.
 - With `--json`, a failure prints `{"error": {...}, "result": {...}}`: the job's own `reply`, `session` and `error` are in `result`.
@@ -63,6 +64,21 @@ Use `--raw` with Claude to see the usage keys and percentages from its last read
 
 - agy can't run commands in a review: put the diff and the task text in files under `.review/` and point it at them. Codex can run `git diff` itself.
 - The output is another model's opinion: check each finding against the code before fixing it.
+
+## Delegating well
+
+When you delegate:
+
+- One task per job, small enough for one run. Split big work into steps and run independent steps in parallel, each on its own branch.
+- Hand over a map: the project's feature or area index if it has one, and the exact files and lines (`rg -n` of the names involved). `--map` builds this for you: it attaches the matching feature-map rows and `file:line` hits to the prompt and saves the map under `docs/local/` of the folder.
+- A tool that can't run commands (agy) needs the code to change pasted into the prompt; `--map` inlines the lines around the top hits for it.
+- Build and test after, yourself. Send failures back into the same session (`--session <id>`, or `delegate followup`) instead of starting a fresh job, so it keeps what it read.
+
+When you are delegated to (Notchling adds this to the prompt of every job that may write files):
+
+- Read the map first; read narrowly: search, then about 150 lines at a time.
+- Where you may run commands, build and test only what you touched, each command under a time limit. A job that can't run commands (agy, claude without `--commands`) leaves building, testing and committing to the caller.
+- Near the time or tool-call limit, commit what passes (where you may) and write a handoff: files, decisions, what the next step needs.
 
 ## Examples
 
@@ -143,6 +159,7 @@ mod tests {
             "--folder",
             "--out",
             "--write",
+            "--map",
             "--session",
             "--timeout",
             "--json",
@@ -168,6 +185,25 @@ mod tests {
         }
         assert!(text.contains(".review/"));
         assert!(text.contains("check each finding against the code"));
+    }
+
+    #[test]
+    fn the_skill_says_how_to_delegate_and_how_to_work_when_delegated_to() {
+        for tool in [SkillTool::Claude, SkillTool::Codex, SkillTool::Antigravity] {
+            let text = content("/Apps/N", tool, None);
+            assert!(text.contains("## Delegating well"));
+            assert!(text.contains("One task per job"));
+            assert!(text.contains("`--map` builds this for you"));
+            assert!(text.contains("`--session <id>`, or `delegate followup`"));
+            assert!(text.contains("When you are delegated to"));
+            assert!(text.contains("search, then about 150 lines at a time"));
+            assert!(text.contains("each command under a time limit"));
+            assert!(text.contains("commit what passes (where you may) and write a handoff"));
+        }
+        assert!(
+            content("/b", SkillTool::Claude, None).contains("[--write] [--map] [--session <id>]")
+        );
+        assert!(!TEMPLATE.contains("AGENTS.md"));
     }
 
     #[test]
