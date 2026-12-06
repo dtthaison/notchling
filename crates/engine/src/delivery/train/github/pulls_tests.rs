@@ -53,6 +53,8 @@ fn gate_run() -> Value {
     json!({
         "path": ".github/workflows/delivery-gate.yml", "head_branch": "agent/x", "head_sha": B,
         "status": "completed", "conclusion": "success", "event": "pull_request_target",
+        "created_at": "2026-12-06T08:50:00Z", "updated_at": "2026-12-06T09:00:30Z",
+        "pull_requests": [],
     })
 }
 
@@ -66,6 +68,12 @@ fn world(rows: Vec<Value>) -> std::sync::Arc<Script> {
     );
     script.on("GET", "/pulls?state=open&base=main", 200, json!(rows));
     script.on("GET", "/actions/runs/77", 200, gate_run());
+    script.on(
+        "GET",
+        "/commits?sha=main&path=.notchling/delivery.json",
+        200,
+        json!([{"commit": {"committer": {"date": "2026-12-05T00:00:00Z"}}}]),
+    );
     script.on(
         "GET",
         "/compare/",
@@ -397,4 +405,93 @@ fn a_server_error_on_one_pull_still_stops_the_listing() {
     let script = world(vec![pull(5, B)]);
     script.on("GET", &format!("/commits/{B}/statuses"), 500, json!({}));
     assert!(host(&script).ready(&repo(), &config()).is_err());
+}
+
+#[test]
+fn a_gate_status_posted_outside_the_runs_own_time_is_not_that_runs_verdict() {
+    for (at, counts) in [
+        ("2026-12-06T09:00:00Z", true),
+        ("2026-12-06T09:01:00Z", true),
+        ("2026-12-06T12:00:00Z", false),
+        ("2026-12-06T08:00:00Z", false),
+    ] {
+        let script = world(vec![pull(5, B)]);
+        let mut status = gate_status("T1: approved");
+        status[0]["updated_at"] = json!(at);
+        script.then(
+            "GET",
+            &format!("/commits/{B}/statuses"),
+            vec![(200, status)],
+        );
+        assert_eq!(run(&script, &config())[0].gate_ok, counts, "{at}");
+    }
+}
+
+#[test]
+fn a_gate_run_that_judged_another_pull_or_another_base_does_not_count() {
+    for (listed, counts) in [
+        (json!([]), true),
+        (json!([{"number": 5, "base": {"ref": "main"}}]), true),
+        (json!([{"number": 9, "base": {"ref": "main"}}]), false),
+        (json!([{"number": 5, "base": {"ref": "release"}}]), false),
+        (
+            json!([
+                {"number": 9, "base": {"ref": "main"}},
+                {"number": 5, "base": {"ref": "main"}},
+            ]),
+            true,
+        ),
+    ] {
+        let script = world(vec![pull(5, B)]);
+        let mut run_json = gate_run();
+        run_json["pull_requests"] = listed.clone();
+        script.then("GET", "/actions/runs/77", vec![(200, run_json)]);
+        assert_eq!(run(&script, &config())[0].gate_ok, counts, "{listed}");
+    }
+}
+
+#[test]
+fn a_gate_run_older_than_the_rules_on_main_is_stale() {
+    for (changed, counts) in [
+        ("2026-12-06T08:40:00Z", true),
+        ("2026-12-06T08:55:00Z", false),
+    ] {
+        let script = world(vec![pull(5, B)]);
+        script.then(
+            "GET",
+            "/commits?sha=main&path=.notchling/delivery.json",
+            vec![(200, json!([{"commit": {"committer": {"date": changed}}}]))],
+        );
+        assert_eq!(run(&script, &config())[0].gate_ok, counts, "{changed}");
+    }
+}
+
+#[test]
+fn the_newest_gate_status_decides_whatever_order_github_lists_them() {
+    let mut newer_failure = gate_status("T1: approved");
+    newer_failure[0]["state"] = json!("failure");
+    newer_failure[0]["updated_at"] = json!("2026-12-06T09:00:20Z");
+    let older_success = gate_status("T1: approved");
+    for rows in [
+        json!([older_success[0].clone(), newer_failure[0].clone()]),
+        json!([newer_failure[0].clone(), older_success[0].clone()]),
+    ] {
+        let script = world(vec![pull(5, B)]);
+        script.then("GET", &format!("/commits/{B}/statuses"), vec![(200, rows)]);
+        assert!(!run(&script, &config())[0].gate_ok);
+    }
+}
+
+#[test]
+fn a_priority_pull_with_too_many_events_is_still_judged_just_not_first_in_line() {
+    let mut row = pull(5, B);
+    row["labels"] = json!([{"name": "notchling:priority"}]);
+    let script = world(vec![row]);
+    let events: Vec<Value> = (0..300)
+        .map(|_| json!({"event": "labeled", "label": {"name": "notchling:priority"}, "actor": {"login": "maint"}}))
+        .collect();
+    script.on("GET", "/issues/5/events", 200, json!(events));
+    let got = run(&script, &config());
+    assert!(eligible(&got[0]).is_ok());
+    assert!(!got[0].priority);
 }

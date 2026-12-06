@@ -236,3 +236,63 @@ fn more_check_runs_than_are_read_is_unavailable_not_silently_cut() {
         Err(HostError::Unavailable(_))
     ));
 }
+
+fn retried_green(seen: &[CheckRun], retried: &[String]) -> crate::delivery::train::checks::Checks {
+    crate::delivery::train::checks::judge(&["build".to_string()], seen, 0, 30, retried)
+}
+
+#[test]
+fn a_failing_run_of_a_shared_check_name_keeps_its_own_attempt_so_a_retry_waits() {
+    use crate::delivery::train::checks::Checks;
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("success"), 11),
+        ],
+    );
+    statuses_route(&script, json!([]));
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    assert!(seen.iter().all(|r| r.attempt == 1), "{seen:?}");
+    assert_eq!(
+        retried_green(&seen, &[]),
+        Checks::Failed(vec!["build".into()])
+    );
+    assert_eq!(
+        retried_green(&seen, &["build".to_string()]),
+        Checks::Pending
+    );
+}
+
+#[test]
+fn a_rerun_of_one_workflow_turns_the_shared_check_name_green_once_it_passes() {
+    use crate::delivery::train::checks::Checks;
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("success"), 11),
+            run(3, "build", "in_progress", Value::Null, 10),
+        ],
+    );
+    statuses_route(&script, json!([]));
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    assert_eq!(
+        retried_green(&seen, &["build".to_string()]),
+        Checks::Pending
+    );
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("success"), 11),
+            run(3, "build", "completed", json!("success"), 10),
+        ],
+    );
+    statuses_route(&script, json!([]));
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    assert_eq!(retried_green(&seen, &["build".to_string()]), Checks::Green);
+}

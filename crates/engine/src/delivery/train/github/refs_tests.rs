@@ -353,3 +353,27 @@ fn a_410_is_a_gone_answer_and_a_rate_limited_403_is_a_wait_not_a_refusal() {
         Err(HostError::Unavailable(_))
     ));
 }
+
+#[test]
+fn an_empty_201_from_merges_is_not_an_already_merged_204() {
+    let script = Script::new();
+    script.on("POST", "/git/refs", 201, json!({}));
+    script.on("POST", "/merges", 201, serde_json::Value::Null);
+    script.on("DELETE", "/git/refs/heads/train/main/3", 204, json!({}));
+    let err = host(&script)
+        .build(&repo(), "main", 3, A, &[member(5, B)])
+        .unwrap_err();
+    assert!(matches!(err, HostError::Unavailable(_)));
+}
+
+#[test]
+fn a_204_from_merges_is_already_merged_and_moves_no_tip() {
+    let script = Script::new();
+    script.on("POST", "/git/refs", 201, json!({}));
+    script.on("POST", "/merges", 204, serde_json::Value::Null);
+    script.on("DELETE", "/git/refs/heads/train/main/3", 204, json!({}));
+    let built = host(&script)
+        .build(&repo(), "main", 3, A, &[member(5, B)])
+        .unwrap();
+    assert!(matches!(built, Built::Done { ref sha, .. } if sha.is_empty()));
+}

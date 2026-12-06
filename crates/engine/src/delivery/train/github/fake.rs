@@ -105,10 +105,12 @@ impl Script {
 }
 
 fn reply(status: u16, body: &Value) -> Result<WriteResponse, Error> {
-    Ok(WriteResponse {
-        status,
-        body: body.to_string().into_bytes(),
-    })
+    let body = if body.is_null() {
+        Vec::new()
+    } else {
+        body.to_string().into_bytes()
+    };
+    Ok(WriteResponse { status, body })
 }
 
 impl WriteTransport for Script {

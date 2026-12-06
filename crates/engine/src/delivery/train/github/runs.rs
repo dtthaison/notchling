@@ -60,7 +60,7 @@ pub(super) fn check_rows(api: &Api<'_>, sha: &str) -> Result<Vec<Value>, HostErr
     Ok(rows)
 }
 
-fn surface_open_runs(runs: &mut [CheckRun], owners: &[(String, u64)]) {
+fn surface_open_runs(runs: Vec<CheckRun>, owners: &[(String, u64)]) -> Vec<CheckRun> {
     let mut latest: BTreeMap<(&str, u64), usize> = BTreeMap::new();
     for (index, (name, id)) in owners.iter().enumerate() {
         latest.insert((name.as_str(), *id), index);
@@ -69,8 +69,8 @@ fn surface_open_runs(runs: &mut [CheckRun], owners: &[(String, u64)]) {
     for ((name, _), index) in &latest {
         by_name.entry(*name).or_default().push(*index);
     }
-    for indexes in by_name.values().filter(|i| i.len() > 1) {
-        let top = indexes.iter().map(|i| runs[*i].attempt).max().unwrap_or(0);
+    let mut dropped = BTreeSet::new();
+    for (name, indexes) in by_name.iter().filter(|(_, i)| i.len() > 1) {
         let worst = indexes
             .iter()
             .copied()
@@ -79,10 +79,22 @@ fn surface_open_runs(runs: &mut [CheckRun], owners: &[(String, u64)]) {
                 CheckState::Queued | CheckState::Running => 1,
                 CheckState::Success => 2,
             });
-        if let Some(worst) = worst.filter(|w| runs[*w].state != CheckState::Success) {
-            runs[worst].attempt = top + 1;
-        }
+        let Some(worst) = worst.filter(|w| runs[*w].state != CheckState::Success) else {
+            continue;
+        };
+        dropped.extend(
+            owners
+                .iter()
+                .enumerate()
+                .filter(|(i, (n, _))| n == name && *i != worst)
+                .map(|(i, _)| i),
+        );
     }
+    runs.into_iter()
+        .enumerate()
+        .filter(|(i, _)| !dropped.contains(i))
+        .map(|(_, run)| run)
+        .collect()
 }
 
 pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
@@ -104,7 +116,7 @@ pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
             attempt: *attempt,
         });
     }
-    surface_open_runs(&mut runs, &owners);
+    let mut runs = surface_open_runs(runs, &owners);
     let statuses = api.pages_all(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)?;
     let mut named = BTreeSet::new();
     for row in &statuses {

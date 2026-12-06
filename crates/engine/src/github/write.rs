@@ -132,7 +132,7 @@ fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
 fn answer(response: WriteResponse) -> Result<Value, Error> {
     match response.status {
         204 => Ok(Value::Null),
-        200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(Value::Null),
+        200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(json!({})),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| Error::Unreadable("GitHub write response")),
         404 | 410 => Err(Error::NotFound),
