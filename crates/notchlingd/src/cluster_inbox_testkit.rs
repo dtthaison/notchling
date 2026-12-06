@@ -51,7 +51,7 @@ pub(crate) struct Fabric {
 
 pub(crate) struct Wire {
     pub me: NodeId,
-    pub fabric: Arc<Fabric>,
+    pub fabric: std::sync::Weak<Fabric>,
 }
 
 impl Fabric {
@@ -113,22 +113,30 @@ impl Fabric {
     }
 }
 
+impl Wire {
+    fn fabric(&self) -> Arc<Fabric> {
+        self.fabric
+            .upgrade()
+            .expect("the fabric outlives its wires")
+    }
+}
+
 impl Net for Wire {
     fn me(&self) -> Option<NodeId> {
         Some(self.me.clone())
     }
 
     fn home(&self) -> Option<NodeId> {
-        self.fabric.home.lock().unwrap().clone()
+        self.fabric().home.lock().unwrap().clone()
     }
 
     fn peers(&self) -> Vec<Peer> {
         let home = self.home();
-        let down = self.fabric.down.lock().unwrap().clone();
-        let removed = self.fabric.removed.lock().unwrap().clone();
-        let not_keeping = self.fabric.not_keeping.lock().unwrap().clone();
-        let knows = self.fabric.knows_consent.lock().unwrap().clone();
-        self.fabric
+        let down = self.fabric().down.lock().unwrap().clone();
+        let removed = self.fabric().removed.lock().unwrap().clone();
+        let not_keeping = self.fabric().not_keeping.lock().unwrap().clone();
+        let knows = self.fabric().knows_consent.lock().unwrap().clone();
+        self.fabric()
             .machines
             .lock()
             .unwrap()
@@ -145,13 +153,13 @@ impl Net for Wire {
     }
 
     fn is_client(&self) -> bool {
-        self.fabric.machine(&self.me).client
+        self.fabric().machine(&self.me).client
     }
 
     fn keeps(&self) -> bool {
         self.home().as_ref() == Some(&self.me)
-            || (self.fabric.machine(&self.me).keeps
-                && !self.fabric.not_keeping.lock().unwrap().contains(&self.me))
+            || (self.fabric().machine(&self.me).keeps
+                && !self.fabric().not_keeping.lock().unwrap().contains(&self.me))
     }
 
     fn call(
@@ -162,21 +170,21 @@ impl Net for Wire {
         tier: OriginTier,
         _within: Duration,
     ) -> Result<Value, ApiError> {
-        let target = self.fabric.machine(to);
-        if self.fabric.down.lock().unwrap().contains(to) {
+        let target = self.fabric().machine(to);
+        if self.fabric().down.lock().unwrap().contains(to) {
             return Err(ApiError::new(
                 ErrorCode::Failed,
                 format!("{} is offline", target.name),
             ));
         }
-        self.fabric.attempts.lock().unwrap().push(to.clone());
-        if self.fabric.failing.lock().unwrap().contains(to) {
+        self.fabric().attempts.lock().unwrap().push(to.clone());
+        if self.fabric().failing.lock().unwrap().contains(to) {
             return Err(ApiError::new(
                 ErrorCode::Failed,
                 "the cluster node didn't answer",
             ));
         }
-        self.fabric.sent.lock().unwrap().push((
+        self.fabric().sent.lock().unwrap().push((
             self.me.clone(),
             to.clone(),
             op.to_string(),
@@ -226,7 +234,7 @@ pub(crate) fn cluster_of(specs: &[(NodeId, Spec)], home: &NodeId) -> Arc<Fabric>
         let id = id.clone();
         let wire = Arc::new(Wire {
             me: id.clone(),
-            fabric: fabric.clone(),
+            fabric: Arc::downgrade(&fabric),
         });
         let rig = rig();
         let ticks = fabric.clock.clone();

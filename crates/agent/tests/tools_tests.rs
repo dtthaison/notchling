@@ -71,7 +71,8 @@ struct Run {
     seen: Vec<String>,
     lines: Vec<Line>,
     folder: PathBuf,
-    home: PathBuf,
+    home: Temp,
+    _folder: Temp,
     transcript: PathBuf,
 }
 
@@ -81,7 +82,8 @@ fn drive(
     answers: Option<Vec<Answer>>,
     setup: &dyn Fn(&Path),
 ) -> Run {
-    let folder = temp("tools-folder").canonicalize().unwrap();
+    let folder_guard = temp("tools-folder");
+    let folder = folder_guard.canonicalize().unwrap();
     setup(&folder);
     let home = temp("tools-home");
     let writer = Writer::create(&home, meta(&folder), 1_796_380_800_000, Masker::none()).unwrap();
@@ -127,6 +129,7 @@ fn drive(
         lines,
         folder,
         home,
+        _folder: folder_guard,
         transcript,
     }
 }
@@ -367,7 +370,8 @@ fn the_spill_is_inside_what_the_same_session_may_read() {
         json!({"command": "seq 1 6000", "timeout": 20000, "description": null}),
     );
     f.push(Ok(text_answer("ok")));
-    let folder = temp("spill-folder").canonicalize().unwrap();
+    let folder_guard = temp("spill-folder");
+    let folder = folder_guard.canonicalize().unwrap();
     let home = temp("spill-home");
     let writer = Writer::create(&home, meta(&folder), 1_796_380_800_000, Masker::none()).unwrap();
     let path = writer.path().to_path_buf();
@@ -427,7 +431,7 @@ fn deps(fake: &Arc<ScriptedStream>, home: &Path) -> Deps {
     }
 }
 
-fn cli_run(f: &Arc<ScriptedStream>, extra: &[&str]) -> (i32, String, String, PathBuf) {
+fn cli_run(f: &Arc<ScriptedStream>, extra: &[&str]) -> (i32, String, String, Temp) {
     let folder = temp("cli-tools-folder");
     let home = temp("cli-tools-home");
     let mut args: Vec<String> = vec![

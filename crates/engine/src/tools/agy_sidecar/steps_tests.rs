@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 const ID: &str = "457369a9-35a1-40f8-92b9-26b6398b78a1";
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-steps-{name}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-steps-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

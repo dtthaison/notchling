@@ -49,7 +49,9 @@ struct Rig {
 }
 
 fn rig(tag: &str, write: bool) -> Rig {
-    let base = std::env::temp_dir().join(format!("nl-checks-node-{tag}-{}", std::process::id()));
+    let base = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-checks-node-{tag}-{}", std::process::id())),
+    );
     let _ = fs::remove_dir_all(&base);
     let root = base.join("drop");
     fs::create_dir_all(&root).unwrap();

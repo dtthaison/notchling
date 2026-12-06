@@ -31,6 +31,8 @@ pub mod session_source;
 pub mod sheets;
 pub mod switches;
 #[cfg(test)]
+mod test_tmp;
+#[cfg(test)]
 mod testutil;
 pub mod tools;
 pub mod transcripts;

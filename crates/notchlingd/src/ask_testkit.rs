@@ -94,6 +94,7 @@ pub(crate) struct Scratch(pub PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
+        crate::inbox_ops::live::settle_under(&self.0);
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

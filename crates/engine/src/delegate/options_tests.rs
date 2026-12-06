@@ -104,7 +104,9 @@ fn a_huge_timeout_is_capped_and_a_fraction_is_kept() {
 
 #[test]
 fn the_prompt_can_come_from_a_file() {
-    let dir = std::env::temp_dir().join(format!("nl-delegate-opts-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-delegate-opts-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("p.txt"), "from file\n").unwrap();
     let p = parse(&args(&["agy", "--prompt-file", "p.txt"]), &dir, None).unwrap();
@@ -253,6 +255,111 @@ fn the_account_survives_to_args() {
         parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>()).unwrap(),
         p
     );
+}
+
+#[test]
+fn commands_are_a_trimmed_list_that_needs_claude_and_write() {
+    let p = parse_in(&[
+        "claude",
+        "--write",
+        "--commands",
+        " cargo , rg,,git status ,",
+        "--",
+        "go",
+    ])
+    .unwrap();
+    assert_eq!(p.options.commands, args(&["cargo", "rg", "git status"]));
+    assert!(parse_in(&["claude", "--write", "x"])
+        .unwrap()
+        .options
+        .commands
+        .is_empty());
+    let err = parse_in(&["codex", "--write", "--commands", "cargo", "x"]).unwrap_err();
+    assert_eq!(err.message, "--commands only goes with delegate claude.");
+    let err = parse_in(&["claude", "--commands", "cargo", "x"]).unwrap_err();
+    assert_eq!(err.message, "--commands needs --write.");
+    assert!(parse_in(&["claude", "--write", "--commands"]).is_err());
+    assert!(parse_in(&["claude", "--write", "--commands", " , ", "x"]).is_err());
+}
+
+#[test]
+fn commands_with_a_newline_a_backtick_or_a_substitution_or_too_many_or_too_long_are_refused() {
+    for bad in [
+        "a\nb",
+        "a`b`",
+        "echo $(id)",
+        "ok,a\rb",
+        "*",
+        "cargo*",
+        "ls) Edit(*",
+        ":",
+        "git:status",
+        "echo $HOME",
+        " --foo",
+        "-rf",
+        "a\0b",
+    ] {
+        assert!(
+            parse_in(&["claude", "--write", "--commands", bad, "x"]).is_err(),
+            "{bad:?}"
+        );
+    }
+    let long = "a".repeat(MAX_COMMAND_CHARS + 1);
+    assert!(parse_in(&["claude", "--write", "--commands", &long, "x"]).is_err());
+    let fits = "a".repeat(MAX_COMMAND_CHARS);
+    assert!(parse_in(&["claude", "--write", "--commands", &fits, "x"]).is_ok());
+    let many = (0..=MAX_COMMANDS)
+        .map(|n| format!("c{n}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert!(parse_in(&["claude", "--write", "--commands", &many, "x"]).is_err());
+    let most = (0..MAX_COMMANDS)
+        .map(|n| format!("c{n}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert!(parse_in(&["claude", "--write", "--commands", &most, "x"]).is_ok());
+}
+
+#[test]
+fn commands_survive_to_args() {
+    let p = parse_in(&[
+        "claude",
+        "--write",
+        "--commands",
+        "cargo,git status",
+        "--",
+        "go",
+    ])
+    .unwrap();
+    let list = to_args(&p);
+    let at = list.iter().position(|a| a == "--commands").unwrap();
+    assert_eq!(list[at + 1], "cargo,git status");
+    assert_eq!(
+        parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>()).unwrap(),
+        p
+    );
+    assert!(!to_args(&parse_in(&["claude", "go"]).unwrap())
+        .iter()
+        .any(|a| a == "--commands"));
+}
+
+#[test]
+fn map_is_a_flag_that_is_off_by_default_and_survives_to_args() {
+    assert!(!parse_in(&["codex", "go"]).unwrap().options.map);
+    let p = parse_in(&["agy", "--map", "--write", "--json", "--", "go"]).unwrap();
+    assert!(p.options.map);
+    let list = to_args(&p);
+    let map_at = list.iter().position(|a| a == "--map").unwrap();
+    let json_at = list.iter().position(|a| a == "--json").unwrap();
+    assert!(map_at < json_at);
+    assert_eq!(
+        parse_in(&list.iter().map(String::as_str).collect::<Vec<_>>()).unwrap(),
+        p
+    );
+    assert!(!to_args(&parse_in(&["agy", "go"]).unwrap())
+        .iter()
+        .any(|a| a == "--map"));
+    assert!(USAGE.contains("[--write] [--map]"));
 }
 
 #[test]

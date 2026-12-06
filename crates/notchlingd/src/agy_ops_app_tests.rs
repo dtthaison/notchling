@@ -31,11 +31,11 @@ fn copy_tree(from: &Path, to: &Path) {
 
 fn world(tag: &str) -> World {
     static N: AtomicU32 = AtomicU32::new(0);
-    let base = std::env::temp_dir().join(format!(
+    let base = crate::test_tmp::sweep_at_exit(std::env::temp_dir().join(format!(
         "nl-agyapp-{tag}-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&base);
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/fixtures/agy-app"),

@@ -566,7 +566,7 @@ pub(crate) fn table() -> Vec<Example> {
         ex(VAULT, "secret registry -- 'printf %s \"$REGISTRY_PASSWORD\" | docker login -u \"$REGISTRY_USERNAME\" --password-stdin \"$REGISTRY_URL\"'").parse_only("the Keychain"),
         ex(VAULT, "secret-request <name> --kind token|login --url '<url>' --note '<what it is for>' --how '<steps to get it>' --expires YYYY-MM-DD --reason '<why you need it now>'").parse_only("the Keychain"),
         ex(VAULT, "secrets '<URL, host or words from the task>'").parse_only("the Keychain"),
-        ex(DELEGATE, "delegate <codex|agy> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>] [--write] [--session <id>] [--timeout <s>] [--json] -- '<prompt>'").parse_only("it starts another AI tool"),
+        ex(DELEGATE, "delegate <codex|agy> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>] [--write] [--map] [--session <id>] [--timeout <s>] [--json] -- '<prompt>'").parse_only("it starts another AI tool"),
         ex(DELEGATE, "delegate agy --model <model> --effort high --folder . -- 'Review the uncommitted changes (git diff HEAD) for bugs. List each with file:line and why. Do not change files.'").parse_only("it starts another AI tool"),
         ex(DELEGATE, "delegate codex --model <model> --effort high --write --folder ./site -- 'Add a dark mode to styles.css.'").parse_only("it starts another AI tool"),
         ex(DELEGATE, "delegate codex --out ./assets -- 'Generate a 1024x1024 app icon: a paper plane, flat, blue on white.'").parse_only("it starts another AI tool"),

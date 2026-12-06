@@ -256,7 +256,9 @@ pub(crate) fn persist_state(cluster: &std::path::Path, seed: &Seed) {
 pub(crate) fn world(tag: &str, seed: Seed) -> World {
     static N: AtomicU32 = AtomicU32::new(0);
     let n = N.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("nl-keeper-{tag}-{}-{n}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-keeper-{tag}-{}-{n}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     let cluster = dir.join("cluster");
     std::fs::create_dir_all(&cluster).expect("dirs");
