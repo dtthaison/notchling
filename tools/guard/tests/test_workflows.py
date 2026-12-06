@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -27,6 +28,14 @@ def jobs(text):
 GATE = ".github/workflows/maintainer-gate.yml"
 PR_SIGNAL = ".github/workflows/pr-signal.yml"
 DEFAULT_BRANCH_REF = "${{ github.event.repository.default_branch }}"
+
+
+SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+def pr(number, state="open", base="main", sha=SHA, repo="fork/r", ref="topic"):
+    return {"number": number, "state": state, "base": {"ref": base},
+            "head": {"sha": sha, "ref": ref, "repo": {"full_name": repo}}}
 
 
 def step_named(text, prefix):
@@ -98,11 +107,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("if:", text)
         for run in re.findall(r"run: (.*)", text):
             self.assertNotIn("${{", run)
+        for run in re.findall(r"run: [|>][-+]?\n((?:[ ]{10,}.*\n?|\n)+)", text):
+            self.assertNotIn("${{", run)
 
-    def test_gate_concurrency_is_per_head_commit(self):
+    def test_gate_concurrency_never_cancels_another_run(self):
         text = read(GATE)
         group = re.search(r"(?m)^  group: (.*)$", text).group(1)
-        self.assertEqual(group, "maintainer-gate-${{ github.event.workflow_run.head_sha }}")
+        self.assertEqual(group, "maintainer-gate-${{ github.event.workflow_run.id }}")
+        self.assertRegex(text, r"(?m)^  cancel-in-progress: false\s*$")
         self.assertNotIn("github.event.pull_request", text)
 
     def test_gate_merge_base_is_against_the_default_branch(self):
@@ -122,45 +134,73 @@ class WorkflowTests(unittest.TestCase):
         for name in ("Fetch the PR head", "Decide and post"):
             self.assertRegex(step_named(text, name), r"(?m)^        if: steps\.pr\.outputs\.post == 'true'\s*$", name)
 
-    def test_gate_lookup_exits_without_posting_when_base_is_not_the_default_branch(self):
+    def lookup(self, listed, base_env=None):
         script = run_script(step_named(read(GATE), "Find the pull request"))
-        sha = "0123456789abcdef0123456789abcdef01234567"
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        gh = tmp / "bin" / "gh"
+        gh.parent.mkdir()
+        (tmp / "list.json").write_text(json.dumps(listed))
+        gh.write_text('#!/bin/sh\ncase "$*" in\n'
+                      '  *"commits/' + SHA + '/pulls?per_page=100"*) cat "$FAKE_LIST" ;;\n'
+                      '  *.head.sha*) echo ' + SHA + ' ;;\n'
+                      '  *) echo "unexpected gh call: $*" >&2; exit 98 ;;\nesac\n')
+        gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
+        (tmp / "find.sh").write_text(script)
+        out = tmp / "out"
+        out.write_text("")
+        env = dict(os.environ, PATH=str(gh.parent) + os.pathsep + os.environ["PATH"], GH_REPO="o/r",
+                   RUN_HEAD=SHA, DEFAULT_BRANCH="main", FAKE_LIST=str(tmp / "list.json"),
+                   RUN_PATH=".github/workflows/pr-signal.yml", RUN_HEAD_REPO="fork/r", RUN_HEAD_BRANCH="topic",
+                   GITHUB_OUTPUT=str(out))
+        env.update(base_env or {})
+        r = subprocess.run(["bash", str(tmp / "find.sh")], env=env, capture_output=True, text=True,
+                           timeout=60, stdin=subprocess.DEVNULL)
+        return r, out.read_text().splitlines()
+
+    def test_gate_lookup_picks_the_open_pull_request_into_the_default_branch(self):
+        closed = pr(3, state="closed")
+        other_base = pr(4, base="feature-b")
+        open_main = pr(7)
+        other_sha = pr(5, sha="f" * 40)
+        other_repo = pr(6, repo="elsewhere/r")
+        other_branch = pr(8, ref="other")
         cases = [
-            ('[{"number": 7}]', "main", True),
-            ('[{"number": 7}]', "agent/feature-x", False),
-            ('[{"number": 7}]', "release/1.0", False),
-            ("[]", "main", True),
-            ("null", "main", True),
-            ("[]", "feature-b", False),
+            ("single", [open_main], "7"),
+            ("closed first", [closed, open_main], "7"),
+            ("non-main first", [other_base, open_main], "7"),
+            ("closed and non-main first", [closed, other_base, open_main], "7"),
+            ("other sha, repo and branch first", [other_sha, other_repo, other_branch, open_main], "7"),
+            ("only closed", [closed], None),
+            ("only non-main", [other_base], None),
+            ("none", [], None),
+            ("not a list", None, None),
         ]
-        for run_prs, base, posts in cases:
-            with self.subTest(run_prs=run_prs, base=base):
-                tmp = Path(tempfile.mkdtemp())
-                self.addCleanup(shutil.rmtree, tmp, True)
-                gh = tmp / "bin" / "gh"
-                gh.parent.mkdir()
-                gh.write_text('#!/bin/sh\ncase "$*" in\n'
-                              '  *"commits/' + sha + '/pulls"*) echo 7 ;;\n'
-                              '  *.head.sha*) echo ' + sha + ' ;;\n'
-                              '  *.base.ref*) echo "$FAKE_BASE" ;;\n'
-                              '  *) echo "unexpected gh call: $*" >&2; exit 98 ;;\nesac\n')
-                gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
-                (tmp / "find.sh").write_text(script)
-                out = tmp / "out"
-                out.write_text("")
-                env = dict(os.environ, PATH=str(gh.parent) + os.pathsep + os.environ["PATH"], GH_REPO="o/r",
-                           RUN_PRS=run_prs, RUN_HEAD=sha, DEFAULT_BRANCH="main",
-                           FAKE_BASE=base, GITHUB_OUTPUT=str(out))
-                r = subprocess.run(["bash", str(tmp / "find.sh")], env=env, capture_output=True, text=True,
-                                   timeout=60, stdin=subprocess.DEVNULL)
+        for name, listed, number in cases:
+            with self.subTest(name=name):
+                r, got = self.lookup(listed)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                got = out.read_text()
-                self.assertEqual("post=true" in got.splitlines(), posts, got)
-                if posts:
-                    self.assertIn("number=7", got.splitlines())
-                    self.assertIn("head=" + sha, got.splitlines())
+                if number:
+                    self.assertEqual(got, ["post=true", "number=" + number, "head=" + SHA])
                 else:
-                    self.assertNotIn("number=", got)
+                    self.assertEqual(got, [])
+
+    def test_gate_lookup_for_a_review_signal_does_not_need_the_repository_and_branch(self):
+        review = {"RUN_PATH": ".github/workflows/review-signal.yml", "RUN_HEAD_REPO": "", "RUN_HEAD_BRANCH": ""}
+        r, got = self.lookup([pr(3, state="closed"), pr(4, base="feature-b"), pr(7)], review)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(got, ["post=true", "number=7", "head=" + SHA])
+        r, got = self.lookup([pr(7, repo="elsewhere/r", ref="other")], review)
+        self.assertEqual(got, ["post=true", "number=7", "head=" + SHA])
+
+    def test_gate_lookup_is_case_blind_on_the_repository_and_fails_on_several_matches(self):
+        r, got = self.lookup([pr(7, repo="Fork/R")])
+        self.assertEqual(got, ["post=true", "number=7", "head=" + SHA])
+        r, got = self.lookup([pr(7), pr(9)])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(got, [])
+        r, got = self.lookup([pr(7), pr(9, repo="elsewhere/r")])
+        self.assertEqual(got, ["post=true", "number=7", "head=" + SHA])
 
     def test_only_the_release_workflow_can_write_contents(self):
         writers = [f.name for f in sorted(WORKFLOWS.glob("*.yml")) if re.search(r"contents:\s*write", read(f".github/workflows/{f.name}"))]

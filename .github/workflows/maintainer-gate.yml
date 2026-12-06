@@ -24,9 +24,12 @@ name: Maintainer gate
 # marked ready or edited, which covers a retarget) and "Review signal" (review-signal.yml: a review
 # is submitted or dismissed). It does not use `pull_request_target`: GitHub blocks that event by
 # default on public repositories since 2026-12-02, and every such run ended in startup_failure. A
-# workflow_run event names the signal run's head commit and its PRs; the PR number is looked up
-# from them and the head is read again from the API, so a stray or forged signal can only make the
-# gate re-decide a PR's current head.
+# workflow_run event names the signal run's head commit, repository and branch; the PR is the one
+# open PR into the default branch whose head is that commit (and, for a Pull request signal, that
+# repository and branch), found in `commits/<sha>/pulls`, never the first listed. No match posts
+# nothing; several matches fail the run. The head is read again from the API, so a stray or forged
+# signal can only make the gate re-decide a PR's current head. The group is per run: a group shared
+# by commit could cancel another PR's run (a Review signal run carries no PR-specific commit).
 on:
   workflow_run:
     workflows: ["Pull request signal", "Review signal"]
@@ -38,8 +41,8 @@ permissions:
   statuses: write
 
 concurrency:
-  group: maintainer-gate-${{ github.event.workflow_run.head_sha }}
-  cancel-in-progress: true
+  group: maintainer-gate-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
 
 jobs:
   decide:
@@ -49,7 +52,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
       RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       PYTHONPATH: tools/guard
@@ -61,22 +63,45 @@ jobs:
           persist-credentials: false
       - name: Find the pull request
         id: pr
+        env:
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          n="$(printf '%s' "${RUN_PRS:-[]}" | python3 -c 'import json,sys; p=json.load(sys.stdin) or []; print(p[0]["number"] if p else "")')"
-          if [ -z "$n" ]; then
-            # Fork PRs aren't listed on workflow_run; look the head commit up instead.
-            n="$(gh api "repos/$GH_REPO/commits/$RUN_HEAD/pulls" --jq '.[0].number // empty')"
-          fi
-          [ -n "$n" ] || { echo "no pull request for this event"; exit 1; }
-          case "$n" in *[!0-9]*) echo "bad PR number"; exit 1;; esac
+          case "$RUN_HEAD" in *[!0-9a-f]*|"") echo "bad head sha"; exit 1;; esac
+          listed="$(gh api "repos/$GH_REPO/commits/$RUN_HEAD/pulls?per_page=100")"
+          n="$(printf '%s' "$listed" | python3 -c '
+          import json, os, re, sys
+          prs = json.load(sys.stdin)
+          env = os.environ
+          from_pr_signal = re.fullmatch(r"\.github/workflows/pr-signal\.yml(?:@\S+)?", env.get("RUN_PATH", "")) is not None
+          hits = []
+          for pr in prs if isinstance(prs, list) else []:
+              if not isinstance(pr, dict) or pr.get("state") != "open" or type(pr.get("number")) is not int:
+                  continue
+              base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+              head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+              repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
+              if base.get("ref") != env["DEFAULT_BRANCH"] or head.get("sha") != env["RUN_HEAD"]:
+                  continue
+              if from_pr_signal:
+                  name = repo.get("full_name")
+                  if not isinstance(name, str) or name.lower() != env.get("RUN_HEAD_REPO", "").lower() or head.get("ref") != env.get("RUN_HEAD_BRANCH"):
+                      continue
+              hits.append(str(pr["number"]))
+          if len(hits) > 1:
+              print("ambiguous: " + " ".join(hits))
+          else:
+              print(hits[0] if hits else "")
+          ')"
+          case "$n" in
+            "") echo "no open pull request into $DEFAULT_BRANCH has head $RUN_HEAD: no status posted"; exit 0;;
+            ambiguous*) echo "several pull requests match this run ($n): no status posted"; exit 1;;
+            *[!0-9]*) echo "bad PR number"; exit 1;;
+          esac
           head="$(gh api "repos/$GH_REPO/pulls/$n" --jq .head.sha)"
-          base_ref="$(gh api "repos/$GH_REPO/pulls/$n" --jq .base.ref)"
           case "$head" in *[!0-9a-f]*|"") echo "bad head sha"; exit 1;; esac
-          if [ "$base_ref" != "$DEFAULT_BRANCH" ]; then
-            echo "pull request $n targets $base_ref, not $DEFAULT_BRANCH: no status posted"
-            exit 0
-          fi
           { echo "post=true"; echo "number=$n"; echo "head=$head"; } >> "$GITHUB_OUTPUT"
       - name: Fetch the PR head as data (never checked out)
         if: steps.pr.outputs.post == 'true'
