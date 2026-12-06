@@ -77,6 +77,7 @@ pub mod ops {
     pub const EMBED_FETCH_CANCEL: &str = "embed.fetch.cancel";
     pub const EMBED_REQUEST: &str = "embed.request";
 
+    pub const AGENT_STATE: &str = "agent.state";
     pub const AGENT_ENDPOINTS: &str = "agent.endpoints";
     pub const AGENT_ENDPOINT_TEST: &str = "agent.endpoint.test";
     pub const AGENT_ENDPOINT_REQUEST: &str = "agent.endpoint.request";
@@ -788,6 +789,7 @@ mod tests {
             (ops::COST_REQUEST, "cost.request"),
             (ops::VERSIONS_REQUEST, "versions.request"),
             (ops::EMBED_REQUEST, "embed.request"),
+            (ops::AGENT_STATE, "agent.state"),
             (ops::AGENT_ENDPOINTS, "agent.endpoints"),
             (ops::AGENT_ENDPOINT_TEST, "agent.endpoint.test"),
             (ops::AGENT_ENDPOINT_REQUEST, "agent.endpoint.request"),

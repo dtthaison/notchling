@@ -1,5 +1,6 @@
 use crate::layout::Layout;
 use notchling_agent::cli::{self, Deps};
+use notchling_agent::mcp::vault::Vault;
 use notchling_agent::secrets::ProcessEnv;
 use notchling_engine::providers::http_stream::TlsStream;
 use std::sync::atomic::AtomicBool;
@@ -19,6 +20,11 @@ pub fn run(args: &[String]) -> i32 {
     }
     let cancel = Arc::new(AtomicBool::new(false));
     crate::delegate_cli::stop_on_signals(cancel.clone());
+    let socket = layout.as_ref().map(|l| l.socket.clone());
+    let vault: Arc<dyn Vault> = match crate::agent_vault::HeldKey::take(socket.clone()) {
+        Some(held) => Arc::new(held),
+        None => Arc::new(crate::agent_vault::DaemonVault { socket }),
+    };
     let mut deps = Deps {
         env: Box::new(ProcessEnv),
         http: Arc::new(TlsStream),
@@ -30,9 +36,7 @@ pub fn run(args: &[String]) -> i32 {
             Box::new(std::io::BufReader::new(std::io::stdin())),
             Box::new(std::io::stdout()),
         )),
-        vault: Some(Arc::new(crate::agent_vault::DaemonVault {
-            socket: layout.as_ref().map(|l| l.socket.clone()),
-        })),
+        vault: Some(vault),
     };
     cli::run_with_paths(
         args,

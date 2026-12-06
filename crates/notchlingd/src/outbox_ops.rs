@@ -108,6 +108,10 @@ pub(crate) fn is_notchling_row(id: &str) -> bool {
     matches!(RowTool::of_row(id), RowTool::Notchling)
 }
 
+pub(crate) fn is_hosted_row(id: &str) -> bool {
+    id.starts_with(notchling_engine::tools::notchling_agent::list::ROW_PREFIX)
+}
+
 fn is_draft(id: &str) -> bool {
     ["codex-new:", "agy-new:", "antigravity-new:"]
         .iter()

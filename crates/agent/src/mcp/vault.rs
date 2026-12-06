@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default)]
@@ -22,6 +23,15 @@ pub trait Vault: Send + Sync {
         limit: Duration,
         cancel: &AtomicBool,
     ) -> Result<Used, String>;
+
+    fn for_mcp(&self) -> Option<Arc<dyn Vault>> {
+        None
+    }
+}
+
+pub fn for_mcp(vault: &Option<Arc<dyn Vault>>) -> Option<Arc<dyn Vault>> {
+    let vault = vault.as_ref()?;
+    Some(vault.for_mcp().unwrap_or_else(|| vault.clone()))
 }
 
 pub fn wait_cancellable<T: Send + 'static>(

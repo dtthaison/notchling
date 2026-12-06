@@ -8,6 +8,11 @@ impl NotchlingProvider {
     pub const WIRED: &'static [Capability] = &[
         Capability::SessionList,
         Capability::SessionStatus,
+        Capability::SessionNew,
+        Capability::SessionStop,
+        Capability::SessionRemove,
+        Capability::TurnInterrupt,
+        Capability::SignalTurnFinished,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,

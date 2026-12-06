@@ -53,9 +53,10 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
         .lock()
         .unwrap()
         .insert(id.to_string(), agent_target(id, TargetState::Ended));
+    let remote = "00000000000000a1/notchling:5a1b0003";
     for (op, args) in [
-        (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
-        (ops::SESSION_RESUME, json!({"id": id})),
+        (ops::SESSION_HALT, json!({"id": remote, "how": "stop"})),
+        (ops::SESSION_RESUME, json!({"id": remote})),
     ] {
         let e = r.call(op, args).unwrap_err();
         assert_eq!(reason(&e), "not_yet", "{op}");
@@ -65,4 +66,23 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
         .call(ops::SESSION_SAY, json!({"id": id, "text": TEXT}))
         .unwrap_err();
     assert!(said.message.contains("Replying"), "{}", said.message);
+}
+
+#[test]
+fn an_agents_own_child_notchling_session_is_resumed_only_through_a_card() {
+    let r = rig("notchling-child-resume");
+    let id = "notchling:5a1b000a";
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), agent_target(id, TargetState::Ended));
+    r.make_child(id, "parent");
+    let said = r.call(ops::SESSION_RESUME, json!({"id": id})).unwrap();
+    assert_ne!(said["free"], json!(true), "{said}");
+    assert!(r.ops_run().is_empty(), "nothing ran before the answer");
+    assert_eq!(r.cards(), 1);
+    let card = r.card_of(&said);
+    assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
+    assert_eq!(r.ops_run(), [ops::SESSION_RESUME]);
 }

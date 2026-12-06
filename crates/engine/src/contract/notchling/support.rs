@@ -7,10 +7,12 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionList => Support::native("The session folders under its home"),
         Capability::SessionStatus => Support::native("The transcript tail, the lease and its host"),
         Capability::SessionNew => {
-            Support::gap("phase 5: ACP session/new on a host the daemon starts")
+            Support::native("ACP session/new on a host the daemon starts, or a Terminal window")
         }
-        Capability::SessionStop => Support::gap("phase 5: closes the host"),
-        Capability::SessionRemove => Support::gap("phase 5: moves the session to archived"),
+        Capability::SessionStop => Support::native("Closes the host; the session stays on disk"),
+        Capability::SessionRemove => {
+            Support::native("Closes an idle host, then moves the session to the Trash")
+        }
         Capability::SessionResume => {
             Support::not_applicable("No process to bring back; the next message loads it")
         }
@@ -32,7 +34,7 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnSend => Support::gap("phase 5: ACP session/prompt"),
         Capability::TurnHold => Support::gap("phase 5: queued lines, steer or queue"),
         Capability::TurnTakeBack => Support::gap("phase 5: a dropped line"),
-        Capability::TurnInterrupt => Support::gap("phase 5: ACP session/cancel"),
+        Capability::TurnInterrupt => Support::native("ACP session/cancel on the host"),
         Capability::TurnOptions => Support::gap("phase 5: model, mode and effort"),
         Capability::PromptQuestion => Support::gap("phase 5: the Ask tool"),
         Capability::PromptPermission => Support::gap("phase 5: permission cards"),

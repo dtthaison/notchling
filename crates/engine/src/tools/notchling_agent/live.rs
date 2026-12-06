@@ -5,7 +5,7 @@ use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spa
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -24,6 +24,7 @@ pub(super) struct Inner {
     pub(super) live: Mutex<HashMap<Key, Arc<Live>>>,
     pub(super) seq: AtomicUsize,
     pub(super) reserved: AtomicUsize,
+    pub(super) epoch: AtomicU64,
     pub(super) out: Sender<Event>,
 }
 
@@ -42,6 +43,11 @@ impl Drop for Slot {
     }
 }
 
+enum Place {
+    Free(Slot),
+    Taken(Arc<Live>),
+}
+
 struct Leave<'a> {
     inner: &'a Inner,
     live: &'a Arc<Live>,
@@ -56,6 +62,22 @@ impl Drop for Leave<'_> {
         }
         st.left();
     }
+}
+
+struct Unborn<'a> {
+    inner: &'a Inner,
+    live: &'a Arc<Live>,
+}
+
+impl Drop for Unborn<'_> {
+    fn drop(&mut self) {
+        self.inner
+            .finish_if(self.live, None, |_| self.live.unborn());
+    }
+}
+
+fn closed() -> String {
+    format!("{NAME} was closed.")
 }
 
 fn late() -> String {
@@ -75,6 +97,21 @@ impl Inner {
         self.lock_live().get(&Key::Session(id.to_string())).cloned()
     }
 
+    fn current(&self, epoch: Option<u64>) -> Result<(), RunError> {
+        match epoch {
+            Some(epoch) if epoch != self.epoch.load(Ordering::SeqCst) => {
+                Err(RunError::Refused(closed()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(super) fn close_round(&self) -> Vec<Arc<Live>> {
+        let map = self.lock_live();
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        map.values().cloned().collect()
+    }
+
     pub(super) fn host(&self, id: &str) -> Option<Arc<Live>> {
         self.get(id).filter(|l| l.lock().phase() != Phase::Gone)
     }
@@ -83,7 +120,7 @@ impl Inner {
         if let Some(wire) = live.wired(self.wire_wait) {
             return Ok(wire);
         }
-        self.finish(live, Some(late()));
+        self.finish_if(live, Some(late()), |_| !live.unborn());
         Err(RunError::Refused(late()))
     }
 
@@ -123,9 +160,13 @@ impl Inner {
         true
     }
 
-    fn reserve(self: &Arc<Self>) -> Result<Slot, RunError> {
+    fn reserve(self: &Arc<Self>, key: &Key, epoch: Option<u64>) -> Result<Place, RunError> {
         let (slot, victim) = {
             let map = self.lock_live();
+            self.current(epoch)?;
+            if let Some(existing) = map.get(key) {
+                return Ok(Place::Taken(existing.clone()));
+            }
             let mut open: Vec<(f64, &Arc<Live>)> = map
                 .values()
                 .filter_map(|l| {
@@ -148,10 +189,19 @@ impl Inner {
                 self.shutdown(&victim, wire, Vec::new());
             }
         }
-        Ok(slot)
+        Ok(Place::Free(slot))
+    }
+
+    fn drop_unstarted(&self, live: &Arc<Live>) -> bool {
+        self.finish_if(live, Some(closed()), |st| {
+            live.unborn() || st.phase() == Phase::Starting
+        })
     }
 
     pub(super) fn begin_close(self: &Arc<Self>, live: &Arc<Live>) {
+        if self.drop_unstarted(live) {
+            return;
+        }
         let Ok(wire) = self.wired(live) else {
             return;
         };
@@ -159,6 +209,34 @@ impl Inner {
         if let Some(replies) = replies {
             self.shutdown(live, wire, replies);
         }
+    }
+
+    pub(super) fn begin_close_unless_working(self: &Arc<Self>, live: &Arc<Live>) -> bool {
+        if live.lock().phase().turn() {
+            return false;
+        }
+        if self.drop_unstarted(live) {
+            return true;
+        }
+        let Some(wire) = live.wired(self.wire_wait) else {
+            let mut working = false;
+            self.finish_if(live, Some(late()), |st| {
+                working = st.phase().turn();
+                !working
+            });
+            return !working;
+        };
+        let replies = {
+            let mut st = live.lock();
+            if st.phase().turn() {
+                return false;
+            }
+            st.close()
+        };
+        if let Some(replies) = replies {
+            self.shutdown(live, wire, replies);
+        }
+        true
     }
 
     pub(super) fn shutdown(self: &Arc<Self>, live: &Arc<Live>, wire: Wired, replies: Vec<Reply>) {
@@ -200,35 +278,58 @@ impl Inner {
         true
     }
 
+    fn bear(
+        &self,
+        live: &Arc<Live>,
+        binary: &str,
+        folder: &str,
+        first: &mut Option<Held>,
+    ) -> Result<(), RunError> {
+        let _unborn = Unborn { inner: self, live };
+        let wanted = || live.lock().phase() != Phase::Gone;
+        let args = ["agent".to_string(), "acp".to_string()];
+        let spawned = self
+            .spawner
+            .spawn_while(binary, &args, folder, &wanted)
+            .map_err(|e| {
+                if wanted() {
+                    RunError::Start(format!("Couldn't start {NAME}: {e}"))
+                } else {
+                    RunError::Start(closed())
+                }
+            })?;
+        if live.attach(Connection::new(spawned, NAME), first) {
+            Ok(())
+        } else {
+            Err(RunError::Start(closed()))
+        }
+    }
+
     pub(super) fn launch(
         self: &Arc<Self>,
         folder: &str,
         key: Key,
         ready: Ready,
         first: &mut Option<Held>,
+        epoch: Option<u64>,
     ) -> Result<(Arc<Live>, bool), RunError> {
         let binary = self.binary.clone().ok_or(RunError::NoBinary)?;
-        let slot = self.reserve()?;
-        let spawned = self
-            .spawner
-            .spawn(&binary, &["agent".to_string(), "acp".to_string()], folder)
-            .map_err(|e| RunError::Start(format!("Couldn't start {NAME}: {e}")))?;
-        let now = (self.now)();
-        let st = St::new(key.clone(), now, self.out.clone());
-        let (live, wire) = Live::born(Connection::new(spawned, NAME), st);
+        let slot = match self.reserve(&key, epoch)? {
+            Place::Free(slot) => slot,
+            Place::Taken(existing) => return Ok((existing, false)),
+        };
+        let st = St::new(key.clone(), (self.now)(), self.out.clone());
+        let (live, wire) = Live::seat(st);
         {
             let mut map = self.lock_live();
+            self.current(epoch)?;
             if let Some(existing) = map.get(&key).cloned() {
-                drop(map);
-                live.kill();
                 return Ok((existing, false));
-            }
-            if let Some(held) = first.take() {
-                live.lock().hold(held);
             }
             map.insert(key, live.clone());
             drop(slot);
         }
+        self.bear(&live, &binary, folder, first)?;
         live.listen(Arc::new(Wire {
             live: Arc::downgrade(&live),
             runner: Arc::downgrade(self),
@@ -252,9 +353,15 @@ impl Inner {
         id: &str,
         folder: &str,
         first: &mut Option<Held>,
+        epoch: Option<u64>,
     ) -> Result<Arc<Live>, RunError> {
         let now = (self.now)();
-        if let Some(live) = self.get(id) {
+        let found = {
+            let map = self.lock_live();
+            self.current(epoch)?;
+            map.get(&Key::Session(id.to_string())).cloned()
+        };
+        if let Some(live) = found {
             live.lock().touch(now)?;
             return Ok(live);
         }
@@ -273,14 +380,20 @@ impl Inner {
             });
             runner.ask(live, "session/load", params, done);
         });
-        let (live, created) = self.launch(folder, Key::Session(id.to_string()), ready, first)?;
+        let key = Key::Session(id.to_string());
+        let (live, created) = self.launch(folder, key, ready, first, epoch)?;
         if !created {
             live.lock().touch(now)?;
         }
         Ok(live)
     }
 
-    pub(super) fn start(self: &Arc<Self>, folder: &str, pick: &Pick) -> Result<String, RunError> {
+    pub(super) fn start(
+        self: &Arc<Self>,
+        folder: &str,
+        pick: &Pick,
+        epoch: Option<u64>,
+    ) -> Result<String, RunError> {
         let key = Key::Starting(self.seq.fetch_add(1, Ordering::SeqCst));
         let (tx, rx) = channel();
         let params = json!({"cwd": folder, "mcpServers": [], "_meta": pick.to_meta()});
@@ -295,10 +408,10 @@ impl Inner {
                 let _ = told.send(made.and_then(|r| runner2.adopt(&l2, &r)));
             });
             if !runner.ask(live, "session/new", params, done) {
-                let _ = tx.send(Err(RunError::Start(format!("{NAME} was closed."))));
+                let _ = tx.send(Err(RunError::Start(closed())));
             }
         });
-        let (live, _) = self.launch(folder, key, ready, &mut None)?;
+        let (live, _) = self.launch(folder, key, ready, &mut None, epoch)?;
         let late = |_| Err(RunError::Start(format!("{NAME} didn't start in time.")));
         let made = rx.recv_timeout(seconds(self.timing.load));
         self.conclude(&live, made.unwrap_or_else(late))
@@ -331,7 +444,7 @@ impl Inner {
         let mut st = live.lock();
         let old = st.key().clone();
         if map.contains_key(&key) || !st.adopt(id, now, result) {
-            return Err(RunError::Start(format!("{NAME} was closed.")));
+            return Err(RunError::Start(closed()));
         }
         map.remove(&old);
         map.insert(key, live.clone());

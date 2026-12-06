@@ -187,6 +187,10 @@ impl Mailbox {
         dropped.into_iter().map(|p| p.id).collect()
     }
 
+    pub fn has_pending(&self) -> bool {
+        !self.lock().pending.is_empty()
+    }
+
     pub fn pending(&self) -> Vec<Pending> {
         self.lock().pending.clone()
     }

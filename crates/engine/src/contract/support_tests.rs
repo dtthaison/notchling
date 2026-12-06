@@ -134,6 +134,16 @@ fn notchling_reads_natively_and_drives_in_phase_five() {
     let p = NotchlingProvider;
     assert_eq!(p.tool(), Tool::Notchling);
     assert_eq!(p.support(Capability::ConversationRead).kind(), Kind::Native);
+    for c in [
+        Capability::SessionNew,
+        Capability::SessionStop,
+        Capability::SessionRemove,
+        Capability::TurnInterrupt,
+        Capability::SignalTurnFinished,
+    ] {
+        assert_eq!(p.support(c).kind(), Kind::Native, "{}", c.id());
+        assert!(NotchlingProvider::WIRED.contains(&c), "{}", c.id());
+    }
     assert!(matches!(
         p.support(Capability::TurnSend),
         Support::Gap { plan, .. } if plan.starts_with("phase 5: ")

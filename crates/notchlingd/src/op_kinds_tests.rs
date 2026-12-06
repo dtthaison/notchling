@@ -210,6 +210,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::CODEX_DELETE,
     ops::AGY_SESSIONS,
     ops::AGY_STATE,
+    ops::AGENT_STATE,
     ops::AGY_CONVERSATION,
     ops::AGY_OPEN,
     ops::AGY_SEND,
