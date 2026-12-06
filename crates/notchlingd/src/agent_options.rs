@@ -99,7 +99,7 @@ impl ActingOps {
                 effort = Some(value.to_string());
             }
         }
-        let _lease = lease_for(home, bare, &path, hosted)?;
+        let _lease = lease_for(home, bare, &path, hosted, on)?;
         on()?;
         let failed = |e: std::io::Error| ApiError::new(ErrorCode::Failed, e.to_string());
         let mut writer = Writer::append_to(&path, Masker::none()).map_err(failed)?;
@@ -135,7 +135,13 @@ fn no_session() -> ApiError {
     bad("No such session.").with_reason("no_session")
 }
 
-fn lease_for(home: &Path, id: &str, path: &Path, hosted: bool) -> Result<Lease, ApiError> {
+fn lease_for(
+    home: &Path,
+    id: &str,
+    path: &Path,
+    hosted: bool,
+    on: Check,
+) -> Result<Lease, ApiError> {
     let here = || path.is_file().then_some(()).ok_or(());
     let started = Instant::now();
     loop {
@@ -156,6 +162,7 @@ fn lease_for(home: &Path, id: &str, path: &Path, hosted: bool) -> Result<Lease, 
             (false, true) => Duration::ZERO,
         };
         if started.elapsed() >= wait {
+            on()?;
             return Err(bad(RUNNING_ELSEWHERE).with_reason("usage"));
         }
         std::thread::sleep(Duration::from_millis(10));

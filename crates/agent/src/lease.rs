@@ -59,11 +59,7 @@ impl Lease {
         found: impl FnOnce() -> Result<T, E>,
     ) -> Option<Result<(Lease, T), E>> {
         let lease = Self::acquire(home, id)?;
-        let found = found();
-        if found.is_err() {
-            let _ = std::fs::remove_file(shared::lock_path(home, id));
-        }
-        Some(found.map(|found| (lease, found)))
+        Some(found().map(|found| (lease, found)))
     }
 
     pub(crate) fn acquire_as(home: &Path, id: &str, me: Holder) -> Option<Lease> {

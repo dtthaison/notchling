@@ -596,16 +596,55 @@ fn set_option_with_a_load_wait_that_is_not_a_number_still_waits_for_a_loading_ho
 fn the_options_follow_the_answers_in_order_whoever_reads_its_answer_first() {
     let rig = rig_timed(ignoring("session/set_config_option"), Timing::default());
     let (id, host) = started(&rig);
-    let first = rig.runner.ask_option(&id, "model", "b").unwrap();
-    let second = rig.runner.ask_option(&id, "model", "a").unwrap();
+    let first = rig.runner.ask_option(&id, "model", "b", LONG).unwrap();
+    let second = rig.runner.ask_option(&id, "model", "a", LONG).unwrap();
     let asked = host.requests("session/set_config_option");
     assert_eq!(asked.len(), 2);
     for (request, current) in asked.iter().zip(["b", "a"]) {
         host.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result":
             {"configOptions": options(current)}}));
     }
-    assert_eq!(second.wait(), Ok(()));
-    assert_eq!(first.wait(), Ok(()));
+    assert_eq!(second.wait(LONG), Ok(()));
+    assert_eq!(first.wait(LONG), Ok(()));
     assert_eq!(rig.runner.config(&id)[0].current, "a");
+    host.die(None);
+}
+
+fn late() -> Result<(), RunError> {
+    Err(RunError::Refused(
+        "Notchling Agent didn't answer in time.".into(),
+    ))
+}
+
+fn set_within(rig: &Rig, id: &str, within: Duration) -> Receiver<Result<(), RunError>> {
+    let (told, heard) = channel();
+    let (runner, id) = (rig.runner.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let _ = told.send(runner.set_option_within(&id, "model", "b", within));
+    });
+    heard
+}
+
+#[test]
+fn set_option_gives_up_on_a_loading_host_when_the_time_it_was_given_ends() {
+    let rig = rig_timed(ignoring("session/load"), long_close());
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let heard = set_within(&rig, "old", Duration::from_millis(200));
+    assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(late()));
+    assert!(host.requests("session/set_config_option").is_empty());
+    assert!(rig.runner.is_open("old"));
+    host.die(None);
+}
+
+#[test]
+fn set_option_stops_waiting_for_the_answer_when_the_time_it_was_given_ends() {
+    let rig = rig_timed(ignoring("session/set_config_option"), long_close());
+    let (id, host) = started(&rig);
+    let heard = set_within(&rig, &id, Duration::from_millis(200));
+    assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(late()));
+    assert_eq!(host.requests("session/set_config_option").len(), 1);
+    assert!(rig.runner.is_open(&id));
     host.die(None);
 }

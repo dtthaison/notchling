@@ -433,7 +433,8 @@ impl AgentHosts {
                 continue;
             }
             tries += 1;
-            match self.runner.set_option(id, option, value) {
+            let left = limit.saturating_sub(started.elapsed());
+            match self.runner.set_option_within(id, option, value, left) {
                 Err(RunError::Closing) => {}
                 made => return self.settled(epoch, made).map(|()| true),
             }

@@ -686,7 +686,7 @@ fn a_save_that_meets_a_remove_in_flight_says_there_is_no_such_session() {
 }
 
 #[test]
-fn a_save_whose_transcript_went_while_it_waited_leaves_no_lock_file() {
+fn a_save_whose_transcript_went_while_it_waited_says_no_such_session_and_holds_no_lock() {
     let w = world_of(true, quiet_on("session/load"), 0.05);
     let id = format!("notchling:{A}");
     w.loading();
@@ -711,5 +711,29 @@ fn a_save_whose_transcript_went_while_it_waited_leaves_no_lock_file() {
             .unwrap_err();
         assert_eq!(e.message, "No such session.");
     });
-    assert!(!path.exists());
+    let home = w.rig.dir.0.join("agent");
+    assert!(notchling_agent::lease::Lease::acquire(&home, A).is_some());
+}
+
+#[test]
+fn a_save_that_waited_for_a_lock_says_acting_is_off_once_it_is() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    let held = flocked(&lease::lock_path(&w.rig.dir.0.join("agent"), A));
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "mode", "plan"));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        w.rig.acting.set(false);
+        let e = heard
+            .recv_timeout(LONG)
+            .expect("the call ended")
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{}", e.message);
+        assert_eq!(e.message, crate::acting::ACTING_OFF);
+    });
+    drop(held);
+    assert!(w.configs().is_empty());
 }

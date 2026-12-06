@@ -18,11 +18,14 @@ pub enum Stage {
 
 pub(super) struct Asked(Receiver<Result<(), String>>);
 
+fn late() -> RunError {
+    RunError::Refused(format!("{NAME} didn't answer in time."))
+}
+
 impl Asked {
-    pub(super) fn wait(self) -> Result<(), RunError> {
-        let late = |_| RunError::Refused(format!("{NAME} didn't answer in time."));
-        let answer = self.0.recv_timeout(REPLY_WAIT).map_err(late)?;
-        answer.map_err(RunError::Refused)
+    pub(super) fn wait(self, within: Duration) -> Result<(), RunError> {
+        let answer = self.0.recv_timeout(REPLY_WAIT.min(within));
+        answer.map_err(|_| late())?.map_err(RunError::Refused)
     }
 }
 
@@ -133,7 +136,19 @@ impl Runner {
     }
 
     pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {
-        self.ask_option(id, option, value)?.wait()
+        self.set_option_within(id, option, value, Duration::MAX)
+    }
+
+    pub fn set_option_within(
+        &self,
+        id: &str,
+        option: &str,
+        value: &str,
+        within: Duration,
+    ) -> Result<(), RunError> {
+        let started = Instant::now();
+        let asked = self.ask_option(id, option, value, within)?;
+        asked.wait(within.saturating_sub(started.elapsed()))
     }
 
     pub(super) fn ask_option(
@@ -141,12 +156,19 @@ impl Runner {
         id: &str,
         option: &str,
         value: &str,
+        within: Duration,
     ) -> Result<Asked, RunError> {
+        let started = Instant::now();
         let live = self.inner.host(id).ok_or(RunError::Closing)?;
-        self.settled(&live)?;
+        self.settled(&live, within)?;
         let params = json!({"sessionId": id, "configId": option, "value": value});
         let (tx, answer) = channel();
-        let wire = self.inner.wired(&live)?;
+        let left = within.saturating_sub(started.elapsed());
+        let wire = if left < self.inner.wire_wait {
+            live.wired(left).ok_or_else(late)?
+        } else {
+            self.inner.wired(&live)?
+        };
         live.lock().check_option(option, value)?;
         let (host, option, value) = (live.clone(), option.to_string(), value.to_string());
         wire.request(
@@ -163,12 +185,12 @@ impl Runner {
         Ok(Asked(answer))
     }
 
-    fn settled(&self, live: &Arc<Live>) -> Result<(), RunError> {
-        let wait = self.inner.timing.load_wait();
+    fn settled(&self, live: &Arc<Live>, within: Duration) -> Result<(), RunError> {
+        let wait = self.inner.timing.load_wait().min(within);
         let started = Instant::now();
         while live.lock().loading() {
             if started.elapsed() >= wait {
-                return Err(RunError::Refused(format!("{NAME} didn't answer in time.")));
+                return Err(late());
             }
             std::thread::sleep(Duration::from_millis(10));
         }

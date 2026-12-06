@@ -167,14 +167,17 @@ fn many_processes_racing_for_one_lock_leave_one_winner() {
 }
 
 #[test]
-fn a_lease_taken_for_a_session_that_is_gone_leaves_no_lock_file() {
+fn a_lease_for_a_session_that_is_gone_keeps_the_lock_file_so_two_holders_never_meet() {
     let home = Home::new("gone");
+    let path = lock_path(&home.0, ID);
+    make_run_dir(path.parent().unwrap()).unwrap();
+    let other = open_lock(&path).unwrap();
     let missed = Lease::acquire_for(&home.0, ID, || Err::<(), &str>("gone"));
     assert!(matches!(missed, Some(Err("gone"))));
-    assert!(!lock_path(&home.0, ID).exists());
+    other.try_lock().unwrap();
+    assert!(Lease::acquire(&home.0, ID).is_none());
+    assert!(Lease::acquire_for(&home.0, ID, || Ok::<u8, &str>(7)).is_none());
+    drop(other);
     let kept = Lease::acquire_for(&home.0, ID, || Ok::<u8, &str>(7));
     assert!(matches!(kept, Some(Ok((_, 7)))));
-    assert!(lock_path(&home.0, ID).exists());
-    let held = Lease::acquire_for(&home.0, ID, || Ok::<u8, &str>(7));
-    assert!(held.is_none());
 }
