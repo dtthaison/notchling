@@ -30,6 +30,7 @@ impl Runner {
                 timing,
                 live: Mutex::new(HashMap::new()),
                 seq: AtomicUsize::new(0),
+                reserved: AtomicUsize::new(0),
             }),
         }
     }
@@ -54,6 +55,9 @@ impl Runner {
         let live = inner.open(id, folder)?;
         let queued = {
             let mut st = live.lock();
+            if st.closing {
+                return Err(RunError::Closing);
+            }
             if st.loaded {
                 false
             } else {
@@ -61,7 +65,15 @@ impl Runner {
                 let (text, outbox) = (text.to_string(), outbox.to_string());
                 st.when_loaded.push(Box::new(move |failed| match failed {
                     None => {
-                        runner.send_prompt(&l, &text, &outbox, delivery);
+                        if let Err(e) = runner.send_prompt(&l, &text, &outbox, delivery) {
+                            runner.emit(
+                                &l,
+                                Change::TurnEnded {
+                                    stop: None,
+                                    error: Some(e.to_string()),
+                                },
+                            );
+                        }
                     }
                     Some(error) => runner.emit(
                         &l,
@@ -77,7 +89,7 @@ impl Runner {
         if queued {
             return Ok(Route::Loading);
         }
-        Ok(inner.send_prompt(&live, text, outbox, delivery))
+        inner.send_prompt(&live, text, outbox, delivery)
     }
 
     pub fn cancel(&self, id: &str) {
@@ -86,15 +98,19 @@ impl Runner {
         };
         let (permission, ask, working) = {
             let mut st = live.lock();
-            (st.permission.take(), st.ask.take(), st.working)
+            (
+                st.permission.take(),
+                st.ask.take(),
+                st.working && !st.closing,
+            )
         };
         if let Some((p, _)) = permission {
-            live.conn.respond(&p.rpc_id, cancelled());
             self.inner.gone_permission(&live, &p, "cancelled");
+            live.conn.respond(&p.rpc_id, cancelled());
         }
         if let Some(a) = ask {
-            live.conn.respond(&a.rpc_id, json!({}));
             self.inner.gone_ask(&live, &a.rpc_id, false);
+            live.conn.respond(&a.rpc_id, json!({}));
         }
         if working {
             live.conn.notify("session/cancel", json!({"sessionId": id}));
@@ -170,8 +186,8 @@ impl Runner {
             Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o}}),
             None => cancelled(),
         };
-        live.conn.respond(&permission.rpc_id, result);
         self.inner.gone_permission(&live, &permission, &outcome);
+        live.conn.respond(&permission.rpc_id, result);
         Ok(outcome)
     }
 
@@ -195,9 +211,9 @@ impl Runner {
             Some(a) => json!({"answer": a}),
             None => json!({}),
         };
-        live.conn.respond(&waiting.rpc_id, result);
         self.inner
             .gone_ask(&live, &waiting.rpc_id, answer.is_some());
+        live.conn.respond(&waiting.rpc_id, result);
         Ok(())
     }
 
@@ -248,8 +264,8 @@ impl Runner {
                 if stale_ask {
                     let ask = live.lock().ask.take();
                     if let Some(a) = ask {
-                        live.conn.respond(&a.rpc_id, json!({}));
                         inner.gone_ask(&live, &a.rpc_id, false);
+                        live.conn.respond(&a.rpc_id, json!({}));
                     }
                 }
                 if idle {
@@ -268,8 +284,8 @@ impl Runner {
             Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o.id}}),
             None => cancelled(),
         };
-        live.conn.respond(&p.rpc_id, result);
         self.inner.gone_permission(live, &p, "timeout");
+        live.conn.respond(&p.rpc_id, result);
     }
 
     fn host(&self, id: &str) -> Result<Arc<super::live::Live>, RunError> {
@@ -304,6 +320,9 @@ impl Runner {
     }
 }
 
+#[cfg(test)]
+#[path = "runner_race_tests.rs"]
+mod race_tests;
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod tests;

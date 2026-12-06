@@ -4,7 +4,7 @@ use crate::tools::acp::{
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -62,6 +62,15 @@ pub(super) struct Inner {
     pub(super) timing: Timing,
     pub(super) live: Mutex<HashMap<String, Arc<Live>>>,
     pub(super) seq: AtomicUsize,
+    pub(super) reserved: AtomicUsize,
+}
+
+struct Slot(Arc<Inner>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.reserved.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub(super) fn cancelled() -> Value {
@@ -99,24 +108,32 @@ impl Inner {
         }
     }
 
-    fn make_room(self: &Arc<Self>) -> Result<(), RunError> {
+    fn reserve(self: &Arc<Self>) -> Result<Slot, RunError> {
         let victim = {
             let map = self.lock_live();
             let open: Vec<&Arc<Live>> = map.values().filter(|l| !l.lock().closing).collect();
-            if open.len() < MAX_HOSTS {
-                return Ok(());
-            }
-            open.into_iter()
-                .filter_map(|l| {
-                    let st = l.lock();
-                    st.idle().then(|| (st.last_used, l.clone()))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, l)| l)
+            let victim = if open.len() + self.reserved.load(Ordering::SeqCst) < MAX_HOSTS {
+                None
+            } else {
+                let found = open
+                    .into_iter()
+                    .filter_map(|l| {
+                        let st = l.lock();
+                        st.idle().then(|| (st.last_used, l.clone()))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, l)| l);
+                let found = found.ok_or(RunError::Full(MAX_HOSTS))?;
+                found.lock().closing = true;
+                Some(found)
+            };
+            self.reserved.fetch_add(1, Ordering::SeqCst);
+            victim
         };
-        let victim = victim.ok_or(RunError::Full(MAX_HOSTS))?;
-        self.begin_close(&victim);
-        Ok(())
+        if let Some(victim) = victim {
+            self.shutdown(&victim);
+        }
+        Ok(Slot(self.clone()))
     }
 
     pub(super) fn begin_close(self: &Arc<Self>, live: &Arc<Live>) {
@@ -127,6 +144,10 @@ impl Inner {
             }
             st.closing = true;
         }
+        self.shutdown(live);
+    }
+
+    fn shutdown(self: &Arc<Self>, live: &Arc<Live>) {
         self.settle(live);
         live.conn.close_input();
         let (runner, l) = (self.clone(), live.clone());
@@ -145,12 +166,12 @@ impl Inner {
             (st.permission.take(), st.ask.take())
         };
         if let Some((p, _)) = permission {
-            live.conn.respond(&p.rpc_id, cancelled());
             self.gone_permission(live, &p, "cancelled");
+            live.conn.respond(&p.rpc_id, cancelled());
         }
         if let Some(a) = ask {
-            live.conn.respond(&a.rpc_id, json!({}));
             self.gone_ask(live, &a.rpc_id, false);
+            live.conn.respond(&a.rpc_id, json!({}));
         }
     }
 
@@ -216,7 +237,7 @@ impl Inner {
         session_id: Option<String>,
     ) -> Result<(Arc<Live>, bool), RunError> {
         let binary = self.binary.clone().ok_or(RunError::NoBinary)?;
-        self.make_room()?;
+        let slot = self.reserve()?;
         let spawned = self
             .spawner
             .spawn(&binary, &["agent".to_string(), "acp".to_string()], folder)
@@ -240,6 +261,7 @@ impl Inner {
                 return Ok((existing, false));
             }
             map.insert(key, live.clone());
+            drop(slot);
         }
         conn.start(Arc::new(Wire {
             live: Arc::downgrade(&live),
@@ -274,7 +296,12 @@ impl Inner {
         }
         let (live, created) = self.launch(folder, id.to_string(), Some(id.to_string()))?;
         if !created {
-            return Ok(live);
+            let closing = live.lock().closing;
+            return if closing {
+                Err(RunError::Closing)
+            } else {
+                Ok(live)
+            };
         }
         let (runner, l, session, cwd) = (
             self.clone(),
@@ -307,6 +334,8 @@ impl Inner {
         let key = format!("starting-{}", self.seq.fetch_add(1, Ordering::SeqCst));
         let (live, _) = self.launch(folder, key, None)?;
         let (tx, rx) = channel();
+        let claimed = Arc::new(AtomicBool::new(false));
+        let late = claimed.clone();
         let (runner, l, cwd, meta) = (
             self.clone(),
             live.clone(),
@@ -332,6 +361,10 @@ impl Inner {
                                     .ok_or_else(|| format!("{NAME} didn't start a session."))
                             });
                             let _ = tx.send(match made {
+                                Ok(_) if late.swap(true, Ordering::SeqCst) => {
+                                    l2.conn.close();
+                                    Err(RunError::Start(format!("{NAME} didn't start in time.")))
+                                }
                                 Ok((id, r)) if runner2.rekey(&l2, &id) => {
                                     runner2.loaded(&l2, &r);
                                     Ok(id)
@@ -351,6 +384,10 @@ impl Inner {
                 self.finish(&live, Some(e.to_string()));
                 Err(e)
             }
+            Err(_) if claimed.swap(true, Ordering::SeqCst) => match rx.recv_timeout(REPLY_WAIT) {
+                Ok(result) => result,
+                Err(_) => Err(RunError::Start(format!("{NAME} didn't start in time."))),
+            },
             Err(_) => {
                 self.finish(&live, None);
                 Err(RunError::Start(format!("{NAME} didn't start in time.")))
@@ -367,6 +404,9 @@ impl Inner {
         let Some(key) = key else {
             return false;
         };
+        if map.contains_key(id) {
+            return false;
+        }
         map.remove(&key);
         live.lock().session_id = Some(id.to_string());
         map.insert(id.to_string(), live.clone());
@@ -374,12 +414,22 @@ impl Inner {
     }
 
     fn loaded(&self, live: &Arc<Live>, result: &Value) {
-        let jobs = {
+        let (jobs, closing) = {
             let mut st = live.lock();
-            st.loaded = true;
-            st.config = ConfigOption::parse(result.get("configOptions"));
-            std::mem::take(&mut st.when_loaded)
+            let closing = st.closing;
+            if !closing {
+                st.loaded = true;
+                st.last_used = (self.now)();
+                st.config = ConfigOption::parse(result.get("configOptions"));
+            }
+            (std::mem::take(&mut st.when_loaded), closing)
         };
+        if closing {
+            for job in jobs {
+                job(Some(RunError::Closing.to_string()));
+            }
+            return;
+        }
         self.emit(live, Change::Started);
         for job in jobs {
             job(None);
@@ -392,9 +442,12 @@ impl Inner {
         text: &str,
         outbox: &str,
         delivery: Delivery,
-    ) -> Route {
+    ) -> Result<Route, RunError> {
         let route = {
             let mut st = live.lock();
+            if st.closing {
+                return Err(RunError::Closing);
+            }
             st.last_used = (self.now)();
             if st.working {
                 match delivery {
@@ -429,7 +482,7 @@ impl Inner {
                 );
             }
         }
-        route
+        Ok(route)
     }
 
     fn turn_done(&self, live: &Arc<Live>, result: Result<Value, String>) {
@@ -507,6 +560,9 @@ impl Handler for Wire {
             return;
         };
         let now = (runner.now)();
+        if live.lock().closing || live.conn.is_closed() {
+            return;
+        }
         match method {
             "session/request_permission" => {
                 let Some(permission) = Permission::parse(id, params) else {
@@ -514,10 +570,17 @@ impl Handler for Wire {
                         .respond_error(id, METHOD_NOT_FOUND, "Not supported");
                     return;
                 };
-                let old = live.lock().permission.replace((permission.clone(), now));
+                let old = live.lock().permission.take();
                 if let Some((old, _)) = old {
-                    live.conn.respond(&old.rpc_id, cancelled());
                     runner.gone_permission(&live, &old, "cancelled");
+                    live.conn.respond(&old.rpc_id, cancelled());
+                }
+                {
+                    let mut st = live.lock();
+                    if st.closing || live.conn.is_closed() {
+                        return;
+                    }
+                    st.permission = Some((permission.clone(), now));
                 }
                 runner.emit(&live, Change::Permission(Box::new(permission)));
             }
@@ -535,13 +598,20 @@ impl Handler for Wire {
                     .iter()
                     .filter_map(|o| o.as_str().map(String::from))
                     .collect();
-                let old = live.lock().ask.replace(Waiting {
-                    rpc_id: id.clone(),
-                    since: now,
-                });
+                let old = live.lock().ask.take();
                 if let Some(old) = old {
-                    live.conn.respond(&old.rpc_id, json!({}));
                     runner.gone_ask(&live, &old.rpc_id, false);
+                    live.conn.respond(&old.rpc_id, json!({}));
+                }
+                {
+                    let mut st = live.lock();
+                    if st.closing || live.conn.is_closed() {
+                        return;
+                    }
+                    st.ask = Some(Waiting {
+                        rpc_id: id.clone(),
+                        since: now,
+                    });
                 }
                 runner.emit(
                     &live,

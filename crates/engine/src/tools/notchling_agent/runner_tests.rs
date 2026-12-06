@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-struct Events(Mutex<Vec<(String, Change)>>);
+pub(super) struct Events(Mutex<Vec<(String, Change)>>);
 
 impl Sink for Events {
     fn changed(&self, session: &str, change: Change) {
@@ -14,7 +14,7 @@ impl Sink for Events {
 }
 
 impl Events {
-    fn all(&self) -> Vec<Change> {
+    pub(super) fn all(&self) -> Vec<Change> {
         self.0
             .lock()
             .unwrap()
@@ -23,7 +23,7 @@ impl Events {
             .collect()
     }
 
-    fn wait(&self, what: &str, pred: impl Fn(&Change) -> bool) -> Change {
+    pub(super) fn wait(&self, what: &str, pred: impl Fn(&Change) -> bool) -> Change {
         let end = Instant::now() + Duration::from_secs(10);
         loop {
             if let Some(found) = self.all().into_iter().find(|c| pred(c)) {
@@ -38,24 +38,24 @@ impl Events {
         }
     }
 
-    fn count(&self, pred: impl Fn(&Change) -> bool) -> usize {
+    pub(super) fn count(&self, pred: impl Fn(&Change) -> bool) -> usize {
         self.all().iter().filter(|c| pred(c)).count()
     }
 }
 
-struct Rig {
-    runner: Runner,
-    events: Arc<Events>,
-    spawner: Arc<FakeSpawner>,
-    clock: Arc<AtomicU64>,
+pub(super) struct Rig {
+    pub(super) runner: Runner,
+    pub(super) events: Arc<Events>,
+    pub(super) spawner: Arc<FakeSpawner>,
+    pub(super) clock: Arc<AtomicU64>,
 }
 
-fn options(current: &str) -> Value {
+pub(super) fn options(current: &str) -> Value {
     json!([{"id": "model", "name": "Model", "type": "select", "currentValue": current,
         "options": [{"value": "a", "name": "A"}, {"value": "b", "name": "B"}]}])
 }
 
-fn responder() -> crate::tools::acp::fake::Responder {
+pub(super) fn responder() -> crate::tools::acp::fake::Responder {
     let next = Arc::new(AtomicUsize::new(0));
     Arc::new(move |message: &Value, host: &FakeHandle| {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
@@ -76,19 +76,23 @@ fn responder() -> crate::tools::acp::fake::Responder {
     })
 }
 
-fn rig() -> Rig {
+pub(super) fn rig() -> Rig {
     rig_with(FakeSpawner::with_responder(responder()))
 }
 
-fn rig_with(spawner: FakeSpawner) -> Rig {
-    let spawner = Arc::new(spawner);
-    let events = Arc::new(Events::default());
-    let clock = Arc::new(AtomicU64::new(1_000));
-    let c = clock.clone();
+pub(super) fn rig_with(spawner: FakeSpawner) -> Rig {
     let timing = Timing {
         kill_after: 0.05,
         ..Timing::default()
     };
+    rig_timed(spawner, timing)
+}
+
+pub(super) fn rig_timed(spawner: FakeSpawner, timing: Timing) -> Rig {
+    let spawner = Arc::new(spawner);
+    let events = Arc::new(Events::default());
+    let clock = Arc::new(AtomicU64::new(1_000));
+    let c = clock.clone();
     let runner = Runner::new(
         spawner.clone(),
         Some("/fake/notchling".into()),
@@ -104,7 +108,7 @@ fn rig_with(spawner: FakeSpawner) -> Rig {
     }
 }
 
-fn pick() -> Pick {
+pub(super) fn pick() -> Pick {
     Pick {
         endpoint: "local".into(),
         model: Some("m1".into()),
@@ -113,31 +117,31 @@ fn pick() -> Pick {
     }
 }
 
-fn started(rig: &Rig) -> (String, FakeHandle) {
+pub(super) fn started(rig: &Rig) -> (String, FakeHandle) {
     let id = rig.runner.start("/work", &pick()).unwrap();
     let host = rig.spawner.spawned().pop().unwrap();
     (id, host)
 }
 
-fn say(rig: &Rig, id: &str, text: &str, outbox: &str, delivery: Delivery) -> Route {
+pub(super) fn say(rig: &Rig, id: &str, text: &str, outbox: &str, delivery: Delivery) -> Route {
     rig.runner
         .prompt(id, "/work", text, outbox, delivery)
         .unwrap()
 }
 
-fn methods(host: &FakeHandle) -> Vec<String> {
+pub(super) fn methods(host: &FakeHandle) -> Vec<String> {
     host.written()
         .iter()
         .filter_map(|m| m["method"].as_str().map(String::from))
         .collect()
 }
 
-fn end_turn(host: &FakeHandle) {
+pub(super) fn end_turn(host: &FakeHandle) {
     let prompt = host.requests("session/prompt").pop().unwrap();
     host.push(&json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}}));
 }
 
-fn permission(host: &FakeHandle, rpc: i64) {
+pub(super) fn permission(host: &FakeHandle, rpc: i64) {
     host.push(
         &json!({"jsonrpc": "2.0", "id": rpc, "method": "session/request_permission",
         "params": {"toolCall": {"toolCallId": "t1", "title": "Edit a.rs", "kind": "edit"},
@@ -147,7 +151,7 @@ fn permission(host: &FakeHandle, rpc: i64) {
     );
 }
 
-fn responses(host: &FakeHandle, rpc: i64) -> Vec<Value> {
+pub(super) fn responses(host: &FakeHandle, rpc: i64) -> Vec<Value> {
     host.written()
         .into_iter()
         .filter(|m| m["id"] == rpc && m.get("method").is_none())
@@ -582,8 +586,4 @@ fn close_shuts_stdin_first_then_kills_a_host_that_stays() {
     assert!(host.input_closed());
     rig.events.wait("Closed", |c| *c == Change::Closed);
     assert!(host.killed());
-    assert!(matches!(
-        rig.runner.prompt(&id, "/work", "x", "o", Delivery::Queue),
-        Ok(_) | Err(RunError::Closing)
-    ));
 }
