@@ -5,7 +5,7 @@ use notchling_engine::tools::notchling_agent::{Change, Sink};
 use notchling_local_api::topics;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 const CHUNK_EVERY: Duration = Duration::from_millis(250);
@@ -13,7 +13,7 @@ const CHUNK_EVERY: Duration = Duration::from_millis(250);
 pub struct AgentSink {
     room: Arc<dyn Room>,
     last_chunk: Mutex<HashMap<String, Instant>>,
-    desk: OnceLock<Arc<dyn AskDesk>>,
+    desk: OnceLock<Weak<dyn AskDesk>>,
     folders: OnceLock<Folders>,
 }
 
@@ -28,12 +28,12 @@ impl AgentSink {
     }
 
     pub fn attach(&self, desk: Arc<dyn AskDesk>, folders: Folders) {
-        let _ = self.desk.set(desk);
+        let _ = self.desk.set(Arc::downgrade(&desk));
         let _ = self.folders.set(folders);
     }
 
-    pub fn desk(&self) -> Option<&Arc<dyn AskDesk>> {
-        self.desk.get()
+    pub fn desk(&self) -> Option<Arc<dyn AskDesk>> {
+        self.desk.get().and_then(Weak::upgrade)
     }
 
     fn folder(&self, session: &str) -> String {
@@ -57,7 +57,7 @@ impl AgentSink {
                 question,
                 options,
             } => {
-                if let Some(desk) = self.desk.get() {
+                if let Some(desk) = self.desk() {
                     desk.raise(session, rpc_id, question, options, &self.folder(session));
                 }
             }
@@ -65,7 +65,7 @@ impl AgentSink {
                 rpc_id,
                 answered: false,
             } => {
-                if let Some(desk) = self.desk.get() {
+                if let Some(desk) = self.desk() {
                     desk.withdraw(session, rpc_id);
                 }
             }

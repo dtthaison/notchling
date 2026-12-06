@@ -3,8 +3,8 @@ use crate::acting_ops::ActingOps;
 use crate::acting_ops_tests::{app, setup_in};
 use crate::agent_runner::tests::{rig_with, until, work, Rig};
 use crate::ask_testkit::{rig as ask_rig, Rig as AskRig};
-use notchling_engine::tools::acp::fake::FakeHandle;
 use notchling_engine::sessions::Roots;
+use notchling_engine::tools::acp::fake::FakeHandle;
 use notchling_local_api::{ops, topics, OpSpec};
 
 pub(crate) struct World {
@@ -26,7 +26,10 @@ pub(crate) fn world() -> World {
     let ask = ask_rig();
     ask.ops.attach_agents(&rig.hosts);
     rig.hosts.attach_asks(ask.ops.clone());
-    let id = rig.hosts.start("/work", &crate::agent_runner::tests::pick()).unwrap();
+    let id = rig
+        .hosts
+        .start("/work", &crate::agent_runner::tests::pick())
+        .unwrap();
     work(&rig, &id);
     let id = format!("notchling:{id}");
     World { ops, rig, ask, id }
@@ -132,19 +135,33 @@ fn an_option_the_prompt_does_not_have_and_a_wrong_id_are_refused_and_it_stays_pe
     let w = world();
     w.permission(7);
     let e = w
-        .call(ops::AGENT_PERMISSION, json!({"id": w.id, "optionId": "nope"}))
+        .call(
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "optionId": "nope"}),
+        )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::BadRequest);
     let e = w
-        .call(ops::AGENT_PERMISSION, json!({"id": w.id, "rpcId": "8", "optionId": "yes"}))
+        .call(
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "rpcId": "8", "optionId": "yes"}),
+        )
         .unwrap_err();
     assert_eq!(e.message, ALREADY);
     let e = w
-        .call(ops::AGENT_PERMISSION, json!({"id": "claude-1", "optionId": "yes"}))
+        .call(
+            ops::AGENT_PERMISSION,
+            json!({"id": "claude-1", "optionId": "yes"}),
+        )
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::BadRequest);
     assert!(w.reply_to(7).is_empty());
-    assert!(w.rig.hosts.runner.permission(w.id.trim_start_matches("notchling:")).is_some());
+    assert!(w
+        .rig
+        .hosts
+        .runner
+        .permission(w.id.trim_start_matches("notchling:"))
+        .is_some());
 }
 
 #[test]
@@ -154,7 +171,10 @@ fn agent_permission_without_an_option_cancels() {
     let out = w.call(ops::AGENT_PERMISSION, json!({"id": w.id})).unwrap();
     assert_eq!(out["outcome"], "cancelled");
     until("the host's answer", || !w.reply_to(7).is_empty());
-    assert_eq!(w.reply_to(7)[0]["result"]["outcome"], json!({"outcome": "cancelled"}));
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"],
+        json!({"outcome": "cancelled"})
+    );
 }
 
 #[test]
@@ -166,7 +186,10 @@ fn session_permission_routes_a_notchling_row_by_decision_or_prompt_id() {
         .unwrap()
         .to_string();
     let out = w
-        .call(ops::SESSION_PERMISSION, json!({"id": prompt, "decision": "deny"}))
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": prompt, "decision": "deny"}),
+        )
         .unwrap();
     assert_eq!(out["outcome"], "reject_once");
     until("the host's answer", || !w.reply_to(7).is_empty());
@@ -176,11 +199,17 @@ fn session_permission_routes_a_notchling_row_by_decision_or_prompt_id() {
     );
     w.permission(9);
     let out = w
-        .call(ops::SESSION_PERMISSION, json!({"id": w.id, "decision": "always"}))
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": w.id, "decision": "always"}),
+        )
         .unwrap();
     assert_eq!(out["outcome"], "allow_always");
     let e = w
-        .call(ops::SESSION_PERMISSION, json!({"id": w.id, "decision": "allow"}))
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": w.id, "decision": "allow"}),
+        )
         .unwrap_err();
     assert_eq!(e.message, ALREADY);
 }
@@ -198,7 +227,10 @@ fn a_permission_that_times_out_is_denied_and_resolved() {
     assert_eq!(resolved["outcome"], "timeout");
     assert_eq!(resolved["by"], "timeout");
     until("the host's denial", || !w.reply_to(7).is_empty());
-    assert_eq!(w.reply_to(7)[0]["result"]["outcome"]["optionId"], json!("no"));
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"]["optionId"],
+        json!("no")
+    );
 }
 
 fn world_with_timeout() -> World {
@@ -207,9 +239,11 @@ fn world_with_timeout() -> World {
         use crate::agent_runner::{AgentHosts, HostSetup};
         let acting = w.ops.acting_switch();
         let dir = crate::agent_runner::tests::Dir::new("cards-timeout");
-        let spawner = Arc::new(notchling_engine::tools::acp::fake::FakeSpawner::with_responder(
-            crate::agent_runner::tests::responder(),
-        ));
+        let spawner = Arc::new(
+            notchling_engine::tools::acp::fake::FakeSpawner::with_responder(
+                crate::agent_runner::tests::responder(),
+            ),
+        );
         let room = Arc::new(crate::acting_ops_tests::FakeRoom::default());
         let hosts = AgentHosts::new(
             acting.clone(),
@@ -242,7 +276,10 @@ fn world_with_timeout() -> World {
             dir,
         }
     };
-    let id = rig.hosts.start("/work", &crate::agent_runner::tests::pick()).unwrap();
+    let id = rig
+        .hosts
+        .start("/work", &crate::agent_runner::tests::pick())
+        .unwrap();
     work(&rig, &id);
     let id = format!("notchling:{id}");
     World { rig, id, ..w }
@@ -254,7 +291,9 @@ fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_does_not() {
     w.permission(7);
     let list = w.call(ops::PROMPTS_LIST, json!({})).unwrap();
     let rows = list.as_array().unwrap();
-    assert!(rows.iter().any(|p| p["tool"] == "notchling" && p["rpcId"] == "7"));
+    assert!(rows
+        .iter()
+        .any(|p| p["tool"] == "notchling" && p["rpcId"] == "7"));
     assert!(w.ops.prompts().list().is_empty());
     let id = rows[0]["id"].as_str().unwrap();
     assert!(notchling_engine::bridge::foreign::parse_prompt(id).is_none());

@@ -39,7 +39,8 @@ impl AskOps {
     pub(crate) fn hand_to_agent(&self, row: &Row) {
         let (Some(rpc), Some(session)) = (
             row.key.strip_prefix(KEY),
-            row.session.strip_prefix(notchling_engine::tools::notchling_agent::list::ROW_PREFIX),
+            row.session
+                .strip_prefix(notchling_engine::tools::notchling_agent::list::ROW_PREFIX),
         ) else {
             return;
         };

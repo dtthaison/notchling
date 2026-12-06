@@ -109,12 +109,8 @@ impl AgentHosts {
 
     pub fn attach_asks(self: &Arc<Self>, desk: Arc<dyn AskDesk>) {
         let hosts = Arc::downgrade(self);
-        let folders: Folders = Arc::new(move |id| {
-            hosts
-                .upgrade()
-                .map(|h| h.folder_of(id))
-                .unwrap_or_default()
-        });
+        let folders: Folders =
+            Arc::new(move |id| hosts.upgrade().map(|h| h.folder_of(id)).unwrap_or_default());
         self.sink.attach(desk, folders);
     }
 
@@ -148,8 +144,10 @@ impl AgentHosts {
             return Err(bad("That isn't one of the prompt's choices."));
         }
         match self.runner.answer_permission(session, &rpc, option) {
-            Ok(outcome) => Ok(json!({"outcome": outcome, "promptId": prompt_id(session, &rpc),
-                "kind": kind, "tool": waiting.call.name})),
+            Ok(outcome) => Ok(
+                json!({"outcome": outcome, "promptId": prompt_id(session, &rpc),
+                "kind": kind, "tool": waiting.call.name}),
+            ),
             Err(RunError::Refused(why)) if why.starts_with("no permission") => Err(already()),
             Err(other) => Err(failed(other)),
         }
@@ -201,7 +199,11 @@ pub(crate) fn is_agent_prompt(id: &str) -> bool {
 }
 
 impl ActingOps {
-    pub(crate) fn agent_permission(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn agent_permission(
+        &self,
+        caller: &Caller,
+        args: &Value,
+    ) -> Result<Value, ApiError> {
         reason_arg(args)?;
         let id = text_arg(args, "id")?;
         if !crate::outbox_ops::is_notchling_row(id) {

@@ -177,11 +177,13 @@ fn permission(_: &Path) -> bool {
     let Some((id, host)) = working(&d) else {
         return false;
     };
-    host.push(&serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "session/request_permission",
+    host.push(
+        &serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "session/request_permission",
         "params": {"toolCall": {"toolCallId": "t1", "title": "Edit a.rs", "kind": "edit"},
             "options": [
                 {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
-                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}));
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+    );
     let asked = until(|| {
         d.seen
             .0
@@ -205,8 +207,10 @@ fn question(_: &Path) -> bool {
     let Some((id, host)) = working(&d) else {
         return false;
     };
-    host.push(&serde_json::json!({"jsonrpc": "2.0", "id": 8, "method": "_notchling/ask",
-        "params": {"question": "Which file?", "options": ["a.rs", "b.rs"]}}));
+    host.push(
+        &serde_json::json!({"jsonrpc": "2.0", "id": 8, "method": "_notchling/ask",
+        "params": {"question": "Which file?", "options": ["a.rs", "b.rs"]}}),
+    );
     let asked = until(|| {
         d.seen.0.lock().unwrap().iter().any(|c| {
             matches!(c, Change::Ask { question, options, .. }
@@ -225,9 +229,11 @@ fn needs_you(_: &Path) -> bool {
     let Some((id, host)) = working(&d) else {
         return false;
     };
-    host.push(&serde_json::json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission",
+    host.push(
+        &serde_json::json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission",
         "params": {"toolCall": {"toolCallId": "t2", "title": "Run ls", "kind": "execute"},
-            "options": [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}));
+            "options": [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+    );
     let waiting = until(|| {
         d.seen
             .0

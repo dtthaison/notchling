@@ -6,8 +6,10 @@ use notchling_local_api::{ops, topics};
 use serde_json::{json, Value};
 
 fn ask(w: &World, rpc: &str, options: Value) {
-    w.host().push(&json!({"jsonrpc": "2.0", "id": rpc, "method": "_notchling/ask",
-        "params": {"question": "Which file?", "options": options}}));
+    w.host().push(
+        &json!({"jsonrpc": "2.0", "id": rpc, "method": "_notchling/ask",
+        "params": {"question": "Which file?", "options": options}}),
+    );
     until("the ask row", || w.ask.store.list(None).unwrap().len() == 1);
 }
 
@@ -41,7 +43,10 @@ fn an_answer_reaches_the_host_and_the_row_is_delivered() {
     person(&w.ask, ops::ASK_ANSWER, json!({"id": id, "choice": 2})).unwrap();
     until("the host's answer", || !reply(&w, "q1").is_empty());
     assert_eq!(reply(&w, "q1")[0]["result"], json!({"answer": "b.rs"}));
-    assert_eq!(w.ask.store.get(&id).unwrap().unwrap().state, AskState::Delivered);
+    assert_eq!(
+        w.ask.store.get(&id).unwrap().unwrap().state,
+        AskState::Delivered
+    );
 }
 
 #[test]
@@ -71,7 +76,8 @@ fn the_end_of_the_turn_withdraws_the_row() {
     ask(&w, "q1", json!(["a.rs", "b.rs"]));
     let id = w.ask.store.list(None).unwrap()[0].id.clone();
     let prompt = w.host().requests("session/prompt").pop().unwrap();
-    w.host().push(&json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}}));
+    w.host()
+        .push(&json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}}));
     until("the row is withdrawn", || {
         w.ask.store.get(&id).unwrap().unwrap().state == AskState::Gone
     });
@@ -83,7 +89,8 @@ fn session_choose_reads_and_answers_the_ask_through_its_card() {
     ask(&w, "q1", json!(["a.rs", "b.rs"]));
     let question = w.call(ops::SESSION_QUESTION, json!({"id": w.id})).unwrap();
     assert_eq!(question["items"][0]["options"], json!(["a.rs", "b.rs"]));
-    w.call(ops::SESSION_ANSWER, json!({"id": w.id, "answers": [[1]]})).unwrap();
+    w.call(ops::SESSION_ANSWER, json!({"id": w.id, "answers": [[1]]}))
+        .unwrap();
     until("the host's answer", || !reply(&w, "q1").is_empty());
     assert_eq!(reply(&w, "q1")[0]["result"], json!({"answer": "a.rs"}));
     let e = w
@@ -97,6 +104,12 @@ fn a_repeated_ask_with_the_same_rpc_id_makes_one_row() {
     let w = world();
     ask(&w, "q1", json!(["a.rs", "b.rs"]));
     let desk: &dyn crate::agent_cards::AskDesk = &*w.ask.ops;
-    desk.raise(w.id.trim_start_matches("notchling:"), "q1", "Which file?", &[], "");
+    desk.raise(
+        w.id.trim_start_matches("notchling:"),
+        "q1",
+        "Which file?",
+        &[],
+        "",
+    );
     assert_eq!(w.ask.store.list(None).unwrap().len(), 1);
 }

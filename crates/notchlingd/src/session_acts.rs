@@ -220,7 +220,8 @@ impl SessionAsks {
             .filter(|a| !a.is_empty() && a.len() <= MAX_ITEMS)
             .ok_or_else(|| bad(CHOOSE_USAGE))?;
         self.gate(args)?;
-        let hosted = text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
+        let hosted =
+            text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
         let tool = if hosted { "notchling" } else { "claude" };
         let aimed = self.aimed(caller, args, CHOOSE_USAGE, tool)?;
         let items = match args.get("question").and_then(|q| q.get("items")) {
