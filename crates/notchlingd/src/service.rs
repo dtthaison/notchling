@@ -212,6 +212,7 @@ pub fn uninstall(os: Os, dir: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+#[cfg(unix)]
 pub(crate) fn current_uid() -> u32 {
     // SAFETY: getuid takes nothing and can't fail.
     unsafe { libc::getuid() }
