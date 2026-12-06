@@ -52,6 +52,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("persist-credentials: false", text)
         self.assertNotIn("actions/checkout@", text.split(FETCH)[1])
 
+    def test_gate_reports_the_shadow_tier_from_rules_on_the_default_branch(self):
+        text = read(GATE)
+        step = step_named(text, "Decide and post")
+        self.assertIn('--rules-ref "origin/$DEFAULT_BRANCH"', step)
+        self.assertIn("python3 -m guard gate", step)
+        self.assertEqual(text.count("actions/checkout@"), 1)
+        self.assertEqual(re.findall(r"(?m)^\s*(?:-\s*)?ref:\s*(.*?)\s*$", text), [DEFAULT_BRANCH_REF])
+        self.assertNotIn("ref: ${{ github.event.pull_request.head", text)
+        self.assertNotIn("github.event.pull_request.head", text)
+
     def test_gate_judges_only_prs_into_main_and_reruns_on_retarget(self):
         text = read(GATE)
         block = text.split("pull_request_target:", 1)[1].split("workflow_run:", 1)[0]

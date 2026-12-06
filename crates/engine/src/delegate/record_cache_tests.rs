@@ -1,0 +1,143 @@
+use super::*;
+use crate::delegate::options::Tool;
+use crate::delegate::record::{write, Delegation, End};
+use crate::delegate::test_support::scratch;
+use std::time::Duration;
+
+fn job(n: usize) -> Delegation {
+    let options = crate::delegate::options::Options {
+        tool: Tool::Codex,
+        prompt: format!("job {n}"),
+        model: None,
+        effort: None,
+        folder: "/w".into(),
+        out: None,
+        write: false,
+        session: None,
+        timeout: Duration::from_secs(30),
+    };
+    let mut record = Delegation::new("parent", "/w", &options, 1_000.0 + n as f64, 1);
+    record.session = Some(format!("s{n:05}"));
+    record
+}
+
+#[test]
+fn an_unchanged_folder_parses_nothing_the_second_time() {
+    let dir = scratch("cache-same");
+    for n in 0..2_000 {
+        write(&dir, &job(n)).unwrap();
+    }
+    let cache = Mutex::new(RecordCache::default());
+    let first = read_cached(&cache, &dir);
+    assert_eq!(first.len(), 2_000);
+    assert_eq!(locked(&cache).parsed_in(&dir), 2_000);
+    let second = read_cached(&cache, &dir);
+    assert_eq!(second.len(), 2_000);
+    assert_eq!(locked(&cache).parsed_in(&dir), 2_000);
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(first.windows(2).all(|w| w[0].started <= w[1].started));
+}
+
+#[test]
+fn a_new_a_changed_and_a_removed_file_are_the_only_ones_that_move() {
+    let dir = scratch("cache-moves");
+    for n in 0..20 {
+        write(&dir, &job(n)).unwrap();
+    }
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir).len(), 20);
+    write(&dir, &job(20)).unwrap();
+    let mut done = job(3);
+    done.ended = Some(2_000.0);
+    done.outcome = Some(End::Failed);
+    write(&dir, &done).unwrap();
+    std::fs::remove_file(dir.join(job(5).file_name())).unwrap();
+    let now = read_cached(&cache, &dir);
+    assert_eq!(now.len(), 20);
+    assert_eq!(locked(&cache).parsed_in(&dir), 22);
+    assert!(now.iter().all(|r| r.session != job(5).session));
+    let changed = now.iter().find(|r| r.session == job(3).session).unwrap();
+    assert_eq!(changed.outcome, Some(End::Failed));
+    assert!(now.iter().any(|r| r.session == job(20).session));
+}
+
+#[test]
+fn a_file_that_does_not_parse_is_left_out_and_not_parsed_again() {
+    let dir = scratch("cache-bad");
+    write(&dir, &job(1)).unwrap();
+    std::fs::write(dir.join("broken.json"), b"{").unwrap();
+    std::fs::write(dir.join("note.txt"), b"x").unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir).len(), 1);
+    assert_eq!(read_cached(&cache, &dir).len(), 1);
+    assert_eq!(locked(&cache).parsed_in(&dir), 2);
+}
+
+#[test]
+fn a_missing_folder_is_empty() {
+    let dir = scratch("cache-missing").join("none");
+    let cache = Mutex::new(RecordCache::default());
+    assert!(read_cached(&cache, &dir).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_could_not_be_opened_is_tried_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("cache-denied");
+    let record = job(1);
+    write(&dir, &record).unwrap();
+    let path = dir.join(record.file_name());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    let denied = std::fs::read(&path).is_err();
+    let first = read_cached(&cache, &dir);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let second = read_cached(&cache, &dir);
+    assert_eq!(second.len(), 1);
+    if denied {
+        assert!(first.is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_follows_its_target_when_that_changes() {
+    let dir = scratch("cache-link");
+    let elsewhere = scratch("cache-link-target");
+    let record = job(1);
+    write(&elsewhere, &record).unwrap();
+    std::os::unix::fs::symlink(
+        elsewhere.join(record.file_name()),
+        dir.join(record.file_name()),
+    )
+    .unwrap();
+    let cache = Mutex::new(RecordCache::default());
+    assert_eq!(read_cached(&cache, &dir)[0].outcome, None);
+    let mut done = record.clone();
+    done.ended = Some(2_000.0);
+    done.outcome = Some(End::Ok);
+    write(&elsewhere, &done).unwrap();
+    assert_eq!(read_cached(&cache, &dir)[0].outcome, Some(End::Ok));
+}
+
+#[test]
+fn threads_reading_two_folders_each_see_all_their_records() {
+    let a = scratch("cache-threads-a");
+    let b = scratch("cache-threads-b");
+    for n in 0..50 {
+        write(&a, &job(n)).unwrap();
+        write(&b, &job(n + 100)).unwrap();
+    }
+    let cache = Arc::new(Mutex::new(RecordCache::default()));
+    let handles: Vec<_> = (0..8)
+        .map(|i| {
+            let cache = cache.clone();
+            let dir = if i % 2 == 0 { a.clone() } else { b.clone() };
+            std::thread::spawn(move || (0..20).all(|_| read_cached(&cache, &dir).len() == 50))
+        })
+        .collect();
+    for handle in handles {
+        assert!(handle.join().unwrap());
+    }
+}

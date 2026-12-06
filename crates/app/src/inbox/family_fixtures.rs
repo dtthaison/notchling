@@ -58,6 +58,37 @@ pub(crate) fn model_view() -> Value {
     )
 }
 
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn endpoint_view(action: &str) -> Value {
+    let (op, args, line, facts) = match action {
+        "remove" => (
+            "agent.endpoint.remove",
+            json!({"name": "work"}),
+            "consent-endpoint-remove",
+            json!({"name": "work"}),
+        ),
+        _ => (
+            "agent.endpoint.save",
+            json!({"name": "work", "preset": "openrouter",
+                   "url": "https://openrouter.ai/api/v1", "vaultEntry": "or"}),
+            if action == "update" {
+                "consent-endpoint-update"
+            } else {
+                "consent-endpoint-add"
+            },
+            json!({"name": "work", "url": "https://openrouter.ai/api/v1",
+                   "key": "vault", "entry": "or"}),
+        ),
+    };
+    family(
+        "endpoint",
+        json!({"action": action, "name": "work", "args": args,
+               "apply": {"op": op, "args": args}}),
+        json!([{"line": line, "args": facts}]),
+        Value::Null,
+    )
+}
+
 pub(crate) fn install_view() -> Value {
     family(
         "install",

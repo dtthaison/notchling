@@ -67,9 +67,12 @@
       {
         "id": "0A000000-0000-4000-8000-000000000005",
         "images": [],
+        "pastes": [
+          "first pasted line\nsecond pasted line"
+        ],
         "queued": true,
         "role": "user",
-        "text": "Also add a test",
+        "text": "Also add a test [Pasted text +2 lines]",
         "time": 1793541365000
       },
       {

@@ -16,6 +16,7 @@ pub enum Family {
     Model,
     Bots,
     Work,
+    Endpoint,
 }
 
 impl Family {
@@ -27,6 +28,7 @@ impl Family {
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
+            "endpoint" => Some(Family::Endpoint),
             other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
@@ -233,6 +235,14 @@ fn clean(args: &Value, key: &str, max: usize) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+fn endpoint_key(args: &Value) -> Option<String> {
+    match arg(args, "key")?.as_str() {
+        "vault" => Some(t::consent::endpoint_key_vault(&clean(args, "entry", 64)?)),
+        "none" => Some(t::consent::endpoint_key_none().to_owned()),
+        _ => None,
+    }
+}
+
 fn count(args: &Value) -> Option<u64> {
     args.get("count").and_then(Value::as_u64)
 }
@@ -339,6 +349,17 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &arg(args, "download")?,
             &arg(args, "kept")?,
         ),
+        "consent-endpoint-add" => t::consent::endpoint_add(
+            &clean(args, "name", 56)?,
+            &capped(&arg(args, "url")?),
+            &endpoint_key(args)?,
+        ),
+        "consent-endpoint-update" => t::consent::endpoint_update(
+            &clean(args, "name", 56)?,
+            &capped(&arg(args, "url")?),
+            &endpoint_key(args)?,
+        ),
+        "consent-endpoint-remove" => t::consent::endpoint_remove(&clean(args, "name", 56)?),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),

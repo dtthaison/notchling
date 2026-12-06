@@ -1,5 +1,5 @@
 use crate::transcript::model::ItemKind;
-use crate::transcript::text::{between, collapse_pastes, prefix_chars, strip_ansi, trim_newlines};
+use crate::transcript::text::{between, prefix_chars, split_pastes, strip_ansi, trim_newlines};
 
 pub fn model_id_in_confirmation(text: &str) -> Option<String> {
     let mut best: Option<(usize, &str)> = None;
@@ -98,6 +98,7 @@ pub fn user_item(raw: &str, images: usize) -> Option<ItemKind> {
             text: format!("! {command}"),
             images,
             merged: false,
+            pastes: Vec::new(),
         });
     }
     if let Some(output) = shell_output(&text) {
@@ -122,7 +123,7 @@ pub fn user_item(raw: &str, images: usize) -> Option<ItemKind> {
     } else if text.starts_with('<') && !text.starts_with("<pasted_content") {
         return None;
     }
-    let text = collapse_pastes(&text);
+    let (text, pastes) = split_pastes(&text);
     if text.is_empty() && images == 0 {
         return None;
     }
@@ -130,5 +131,6 @@ pub fn user_item(raw: &str, images: usize) -> Option<ItemKind> {
         text,
         images,
         merged: false,
+        pastes,
     })
 }

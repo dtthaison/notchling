@@ -9,7 +9,7 @@ pub const FOLDER: &str = "delegations";
 pub const PARENT_VARIABLE: &str = "CLAUDE_CODE_SESSION_ID";
 pub const DESCRIPTION_CHARS: usize = 80;
 pub const STALE_AFTER_SECS: f64 = 24.0 * 3600.0;
-pub const KEEP_SECS: f64 = 30.0 * 24.0 * 3600.0;
+pub const KEEP_SECS: f64 = 14.0 * 24.0 * 3600.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

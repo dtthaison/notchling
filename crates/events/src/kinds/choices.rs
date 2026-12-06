@@ -194,6 +194,7 @@ log_choice! {
         WorkSteer = "work_steer",
         Plan = "plan",
         OutputChange = "output_change",
+        Endpoint = "endpoint",
     }
 }
 
@@ -229,6 +230,9 @@ log_choice! {
         BotMark = "bot_mark",
         BotShortcut = "bot_shortcut",
         BotReplay = "bot_replay",
+        EndpointAdd = "endpoint_add",
+        EndpointUpdate = "endpoint_update",
+        EndpointRemove = "endpoint_remove",
     }
 }
 

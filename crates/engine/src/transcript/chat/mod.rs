@@ -13,7 +13,7 @@ use super::browser;
 use super::model::Timestamp;
 use super::tail::MAX_LINE_BYTES;
 use super::tally::ToolTally;
-use super::text::{collapse_pastes, prefix_chars};
+use super::text::{prefix_chars, split_pastes};
 use super::typed::typed_prompt;
 use super::util::{date_field, parse_object, str_of};
 use serde_json::{Map, Value};
@@ -51,6 +51,7 @@ pub struct ChatMessage {
     pub steps: Vec<ToolStep>,
     pub output: Option<String>,
     pub images: Vec<ImageRef>,
+    pub pastes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -107,6 +108,7 @@ struct Draft {
     steps: Vec<ToolStep>,
     output: Option<String>,
     images: Vec<ImageRef>,
+    pastes: Vec<String>,
 }
 
 impl Draft {
@@ -123,6 +125,7 @@ impl Draft {
             steps: Vec::new(),
             output: None,
             images: Vec::new(),
+            pastes: Vec::new(),
         }
     }
 }
@@ -204,6 +207,7 @@ impl State {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn add_user(
         &mut self,
         text: String,
@@ -212,6 +216,7 @@ impl State {
         offset: u64,
         merge: bool,
         images: Vec<ImageRef>,
+        pastes: Vec<String>,
     ) {
         self.flush_tools();
         if merge {
@@ -227,11 +232,13 @@ impl State {
                     last.text.push_str(&text);
                 }
                 last.images.extend(images);
+                last.pastes.extend(pastes);
                 return;
             }
         }
         let mut draft = Draft::new(ChatRole::User, text, timestamp, seed, offset);
         draft.images = images;
+        draft.pastes = pastes;
         self.drafts.push(draft);
     }
 
@@ -316,13 +323,15 @@ fn parse_source(
                     if !st.was_taken(&content, timestamp) {
                         let seed = str_of(&object, "commandUuid")
                             .map_or_else(|| format!("{path}:q{index}"), String::from);
+                        let (shown, pastes) = split_pastes(&content);
                         st.add_user(
-                            collapse_pastes(&content),
+                            shown,
                             timestamp,
                             seed,
                             source.offset,
                             false,
                             Vec::new(),
+                            pastes,
                         );
                         st.taken.push((content, timestamp));
                     }
@@ -351,7 +360,8 @@ fn parse_source(
                     }
                     _ => {}
                 }
-                let text = collapse_pastes(&text).trim().to_string();
+                let (text, pastes) = split_pastes(&text);
+                let text = text.trim().to_string();
                 let pictures: Vec<ImageRef> = images::refs(
                     attachment.get("prompt"),
                     source.offset,
@@ -380,6 +390,7 @@ fn parse_source(
                     source.offset,
                     false,
                     pictures,
+                    pastes,
                 );
                 st.taken.push((text, timestamp));
                 continue;
@@ -475,7 +486,8 @@ fn parse_source(
                 }
             }
         }
-        let text = collapse_pastes(&text).trim().to_string();
+        let (text, pastes) = split_pastes(&text);
+        let text = text.trim().to_string();
         let (own, tool_pictures): (Vec<_>, Vec<_>) = images::refs(
             message.get("content"),
             source.offset,
@@ -536,7 +548,7 @@ fn parse_source(
             if st.was_taken(&text, timestamp) {
                 continue;
             }
-            st.add_user(text, timestamp, seed, source.offset, true, pictures);
+            st.add_user(text, timestamp, seed, source.offset, true, pictures, pastes);
             continue;
         }
         st.flush_tools();
@@ -559,14 +571,10 @@ fn parse_source(
     st.flush_tools();
     for item in std::mem::take(&mut st.waiting) {
         let seed = format!("queued:{}:{:x}", item.offset, fnv(&item.content));
-        let mut d = Draft::new(
-            ChatRole::User,
-            collapse_pastes(&item.content),
-            item.timestamp,
-            seed,
-            item.offset,
-        );
+        let (shown, pastes) = split_pastes(&item.content);
+        let mut d = Draft::new(ChatRole::User, shown, item.timestamp, seed, item.offset);
         d.queued = true;
+        d.pastes = pastes;
         st.drafts.push(d);
     }
 
@@ -586,6 +594,7 @@ fn parse_source(
             steps: d.steps,
             output: d.output,
             images: d.images,
+            pastes: d.pastes,
         })
         .collect();
     ParseResult {

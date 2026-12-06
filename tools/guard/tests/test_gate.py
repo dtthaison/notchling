@@ -285,7 +285,8 @@ class GateCliTests(unittest.TestCase):
     def test_cli_posting_exits_zero_and_posts_the_failure(self):
         repo, base, head = self.repo_with_zones({"build.sh": "echo 2\n"})
         posted = []
-        with mock.patch("guard.gate.post_status", lambda sha, d, url=None: posted.append((sha, d.passed))):
+        with mock.patch("guard.gate.post_status", lambda sha, d, url=None: posted.append((sha, d.passed))), \
+                mock.patch("guard.gate.post_tier_status"):
             code, out = self.run_cli(["gate", "--repo", str(repo), "--base", base, "--head", head, "--post"])
         self.assertEqual(code, 0)
         self.assertIn("FAIL Needs the maintainer", out)

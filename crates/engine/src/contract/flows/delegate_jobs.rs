@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::contract::subagents::{ClaudeProjects, Roots, SessionRef};
 use crate::contract::Tool;
 use crate::delegate::record::{self, Delegation, End, State};
+use crate::delegate::record_cache;
 use crate::tools::agy::elsewhere;
 use crate::tools::codex::list::find_rollout;
 use crate::transcript::locate::{find_transcript, predecessor};
@@ -127,12 +128,12 @@ pub fn folder(data_dir: &Path) -> PathBuf {
     data_dir.join(record::FOLDER)
 }
 
-pub fn read_folder(dir: &Path) -> Vec<Delegation> {
-    record::read_all(dir)
+pub fn read_folder(dir: &Path) -> Arc<Vec<Delegation>> {
+    record_cache::read_shared(dir)
 }
 
-pub fn read(data_dir: &Path) -> Vec<Delegation> {
-    record::read_all(&folder(data_dir))
+pub fn read(data_dir: &Path) -> Arc<Vec<Delegation>> {
+    record_cache::read_shared(&folder(data_dir))
 }
 
 pub fn hidden(records: &[Delegation]) -> HashSet<String> {
