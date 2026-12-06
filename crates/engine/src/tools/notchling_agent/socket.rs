@@ -106,6 +106,7 @@ impl Source for SockSource {
 
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 const HELLO_MAX: usize = 256;
+const HELLO_LEAST: Duration = Duration::from_millis(1);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Hello {
@@ -119,7 +120,7 @@ fn greeted(mut next: impl FnMut(Duration) -> std::io::Result<Option<u8>>, wait: 
     let mut line = Vec::new();
     while line.len() < HELLO_MAX {
         let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left < HELLO_LEAST {
             return Hello::Unknown;
         }
         match next(left) {
@@ -141,19 +142,20 @@ fn greeted(mut next: impl FnMut(Duration) -> std::io::Result<Option<u8>>, wait: 
     Hello::Unknown
 }
 
-fn hello(mut stream: &UnixStream) -> Hello {
-    let read = |left: Duration| {
-        match stream.set_read_timeout(Some(left)) {
-            Err(e) if e.kind() != ErrorKind::InvalidInput => return Err(e),
-            _ => {}
-        }
-        let mut byte = [0u8; 1];
-        Ok(match stream.read(&mut byte)? {
-            0 => None,
-            _ => Some(byte[0]),
-        })
-    };
-    match greeted(read, HELLO_WAIT) {
+fn read_byte(mut stream: &UnixStream, left: Duration) -> std::io::Result<Option<u8>> {
+    match stream.set_read_timeout(Some(left)) {
+        Err(e) if e.kind() != ErrorKind::InvalidInput => return Err(e),
+        _ => {}
+    }
+    let mut byte = [0u8; 1];
+    Ok(match stream.read(&mut byte)? {
+        0 => None,
+        _ => Some(byte[0]),
+    })
+}
+
+fn hello(stream: &UnixStream) -> Hello {
+    match greeted(|left| read_byte(stream, left), HELLO_WAIT) {
         Hello::Attached if stream.set_read_timeout(None).is_err() => Hello::Unknown,
         said => said,
     }

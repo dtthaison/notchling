@@ -222,15 +222,14 @@ impl State {
         answer: impl FnOnce(),
     ) -> bool {
         let mut gate = self.gate();
-        let ran = matches!(gate.phase, Phase::Running(_));
         gate.phase = Phase::Idle;
         gate.asker = None;
         if let Some(turn) = &self.turn {
             turn.store(false, Ordering::SeqCst);
         }
         let parked = std::mem::take(&mut gate.parked);
-        if let Some(ctrl) = self.ctrl.as_ref().filter(|_| ran) {
-            ctrl.store(parked, Ordering::SeqCst);
+        if let Some(ctrl) = self.ctrl.as_ref().filter(|_| parked) {
+            ctrl.store(true, Ordering::SeqCst);
         }
         let owed = gate.owed.take();
         let more = gate.putting == 0 && pending();
@@ -274,11 +273,14 @@ impl State {
 
     #[cfg(unix)]
     pub(super) fn relay(&self) {
-        if !self.ctrl.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+        let Some(ctrl) = &self.ctrl else {
             return;
-        }
-        if let Phase::Running(flag) = &self.gate().phase {
-            flag.store(true, Ordering::SeqCst);
+        };
+        let gate = self.gate();
+        if let Phase::Running(flag) = &gate.phase {
+            if ctrl.swap(false, Ordering::SeqCst) {
+                flag.store(true, Ordering::SeqCst);
+            }
         }
     }
 

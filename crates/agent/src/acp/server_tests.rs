@@ -442,10 +442,24 @@ fn ctrl_c_stops_only_a_turn_that_is_running() {
     ctrl.store(true, Ordering::SeqCst);
     state.relay();
     assert!(flag.load(Ordering::SeqCst));
+    assert!(!ctrl.load(Ordering::SeqCst));
     release(&state);
     assert!(!ctrl.load(Ordering::SeqCst));
     assert!(!flag.load(Ordering::SeqCst));
     state.relay();
+    assert!(!flag.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_relay_leaves_a_ctrl_c_alone_while_no_turn_runs() {
+    let ctrl = Arc::new(AtomicBool::new(true));
+    let state = bound(&ctrl);
+    state.relay();
+    assert!(ctrl.load(Ordering::SeqCst));
+    let flag = state.claim().unwrap();
+    state.relay();
+    assert!(ctrl.load(Ordering::SeqCst));
     assert!(!flag.load(Ordering::SeqCst));
 }
 
@@ -490,6 +504,18 @@ fn a_ctrl_c_just_before_a_terminal_line_still_stops_its_turn() {
     assert!(flag.load(Ordering::SeqCst));
     release(&state);
     assert!(!ctrl.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ctrl_c_pressed_after_a_turn_ended_is_kept_for_the_prompt() {
+    let ctrl = Arc::new(AtomicBool::new(false));
+    let state = bound(&ctrl);
+    state.claim().unwrap();
+    state.begin();
+    ctrl.store(true, Ordering::SeqCst);
+    release(&state);
+    assert!(ctrl.load(Ordering::SeqCst));
 }
 
 fn storing(

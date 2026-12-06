@@ -143,13 +143,15 @@ fn an_interrupted_read_of_the_hello_is_tried_again() {
 #[test]
 fn the_hello_has_one_deadline_for_the_whole_line() {
     let wait = Duration::from_millis(30);
-    let mut longest = Duration::ZERO;
+    let (mut longest, mut shortest) = (Duration::ZERO, wait);
     let read = |left: Duration| {
         longest = longest.max(left);
+        shortest = shortest.min(left);
         Err(ErrorKind::Interrupted.into())
     };
     assert_eq!(greeted(read, wait), Hello::Unknown);
     assert!(longest <= wait);
+    assert!(shortest >= Duration::from_millis(1));
 }
 
 #[test]
@@ -204,4 +206,18 @@ fn a_busy_line_is_still_read_after_the_terminal_hung_up() {
     let (theirs, ours) = UnixStream::pair().unwrap();
     drop(theirs);
     assert_eq!(hello(&ours), Hello::Unknown);
+}
+
+#[test]
+fn a_read_with_almost_no_time_left_does_not_keep_an_older_longer_timeout() {
+    let (theirs, ours) = UnixStream::pair().unwrap();
+    ours.set_read_timeout(Some(Duration::from_secs(3600)))
+        .unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_byte(&ours, Duration::from_nanos(500)).is_err());
+    });
+    let timed_out = rx.recv_timeout(Duration::from_secs(10));
+    drop(theirs);
+    assert_eq!(timed_out, Ok(true), "the read outlived its deadline");
 }
