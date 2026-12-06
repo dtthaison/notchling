@@ -669,7 +669,7 @@ impl ActingOps {
 
     fn interrupt(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?.to_string();
-        if crate::outbox_ops::is_notchling_row(&id) {
+        if crate::outbox_ops::is_hosted_row(&id) {
             return self.hosts()?.interrupt(&id);
         }
         let first = self.agent(args)?;

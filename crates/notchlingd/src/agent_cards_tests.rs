@@ -8,6 +8,7 @@ use notchling_engine::tools::acp::fake::FakeHandle;
 use notchling_local_api::{ops, topics, OpSpec};
 
 pub(crate) struct World {
+    pub tmp: crate::agent_runner::tests::Dir,
     pub ops: ActingOps,
     pub rig: Rig,
     pub ask: AskRig,
@@ -15,7 +16,8 @@ pub(crate) struct World {
 }
 
 pub(crate) fn world() -> World {
-    let tmp = std::env::temp_dir().join(format!("notchlingd-cards-{}", std::process::id()));
+    let guard = crate::agent_runner::tests::Dir::new("cards");
+    let tmp = guard.0.clone();
     let roots = Roots {
         main_dir: tmp.join("claude"),
         lanes_file: tmp.join("lanes.json"),
@@ -32,7 +34,13 @@ pub(crate) fn world() -> World {
         .unwrap();
     work(&rig, &id);
     let id = format!("notchling:{id}");
-    World { ops, rig, ask, id }
+    World {
+        tmp: guard,
+        ops,
+        rig,
+        ask,
+        id,
+    }
 }
 
 impl World {
@@ -395,4 +403,18 @@ fn a_decision_without_an_rpc_id_is_pinned_to_the_prompt_it_read() {
     assert_eq!(option.as_deref(), Some("yes"));
     let e = pick(&waiting, Some("6"), "allow").unwrap_err();
     assert_eq!(e.message, ALREADY);
+}
+
+#[test]
+fn the_world_removes_its_temp_dir_when_it_is_dropped() {
+    let w = world();
+    let dir = w.tmp.0.clone();
+    assert!(dir.is_dir());
+    drop(w);
+    assert!(!dir.exists());
+    let w = world_with_timeout();
+    let dir = w.tmp.0.clone();
+    assert!(dir.is_dir());
+    drop(w);
+    assert!(!dir.exists());
 }

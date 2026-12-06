@@ -260,6 +260,9 @@ impl Mirrors {
         machine_name: Option<String>,
     ) -> Result<Vec<Change>, Refusal> {
         let shown = display_named(owner, item, machine_name)?;
+        if shown.stays_on_node() {
+            return Ok(Vec::new());
+        }
         let mut changes = Vec::new();
         if !self.items.contains_key(&shown.id) && self.count(owner) >= MAX_PER_NODE {
             changes.extend(self.evict_one(owner));
@@ -289,7 +292,10 @@ impl Mirrors {
     ) -> Result<Vec<Change>, Refusal> {
         let mut shown = Vec::new();
         for item in open.into_iter().filter(|item| item.state == State::Open) {
-            shown.push(display_named(owner, item, machine_name.clone())?);
+            let item = display_named(owner, item, machine_name.clone())?;
+            if !item.stays_on_node() {
+                shown.push(item);
+            }
         }
         shown.truncate(MAX_PER_NODE);
         let mut changes = Vec::new();
@@ -378,6 +384,7 @@ impl Mirrors {
 pub fn localize(me: &NodeId, home: &NodeId, items: Vec<Item>) -> Vec<Item> {
     items
         .into_iter()
+        .filter(|item| !item.stays_on_node())
         .filter_map(|mut item| {
             let owner = match Qualified::parse(&item.id) {
                 Some(q) if q.node == *me => return None,

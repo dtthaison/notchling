@@ -8,24 +8,20 @@ use notchling_engine::ask::{
 use notchling_events::kinds::choices::AskThen;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, LazyLock, Weak};
 
 pub(crate) const KEY: &str = "notchling-ask:";
 
-static SEQ: AtomicU64 = AtomicU64::new(0);
+static SEQ: LazyLock<AtomicU64> =
+    LazyLock::new(|| AtomicU64::new(crate::acting_ops::now_ms().max(0) as u64));
 
-fn key_of(session: &str, rpc: &str) -> String {
-    format!(
-        "{KEY}{session}:{}:{rpc}",
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    )
+fn key_of(rpc: &str) -> String {
+    format!("{KEY}{}:{rpc}", SEQ.fetch_add(1, Ordering::Relaxed))
 }
 
 fn rpc_of(key: &str) -> Option<&str> {
-    let mut parts = key.strip_prefix(KEY)?.splitn(3, ':');
-    parts.next()?;
-    parts.next()?;
-    parts.next().filter(|rpc| !rpc.is_empty())
+    let (seq, rpc) = key.strip_prefix(KEY)?.split_once(':')?;
+    (!seq.is_empty() && seq.bytes().all(|b| b.is_ascii_digit())).then_some(rpc)
 }
 
 fn choices_of(options: &[String]) -> Option<Vec<String>> {
@@ -82,7 +78,7 @@ impl AskDesk for AskOps {
         {
             return;
         }
-        let key = key_of(session, rpc);
+        let key = key_of(rpc);
         let question: String = question.chars().take(MAX_QUESTION_CHARS).collect();
         let mut choices = choices_of(options);
         if check_new(&question, choices.as_deref(), false).is_err() {

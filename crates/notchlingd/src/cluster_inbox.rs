@@ -354,6 +354,7 @@ struct Queue {
     held_off: BTreeMap<NodeId, i64>,
     fails: BTreeMap<NodeId, u32>,
     last_targets: Vec<NodeId>,
+    at_home: BTreeSet<String>,
     stop: bool,
 }
 
@@ -452,11 +453,21 @@ impl Outbox {
     }
 
     pub fn push(&self, changes: Vec<Change>) {
-        let changes: Vec<Change> = changes.into_iter().filter(for_peers).collect();
+        let mut queue = lock(&self.queue);
+        let changes: Vec<Change> = changes
+            .into_iter()
+            .filter(|change| match change {
+                Change::Raised(item) | Change::Updated(item) if item.stays_on_node() => {
+                    queue.at_home.insert(item.id.clone());
+                    false
+                }
+                Change::Removed(id) if queue.at_home.remove(id) => false,
+                other => for_peers(other),
+            })
+            .collect();
         if changes.is_empty() {
             return;
         }
-        let mut queue = lock(&self.queue);
         if queue.changes.len() + changes.len() > QUEUE_MAX {
             queue.changes.clear();
             queue.overflow = true;
@@ -633,3 +644,7 @@ mod fix_tests;
 #[cfg(test)]
 #[path = "cluster_inbox_local_tests.rs"]
 mod local_tests;
+
+#[cfg(test)]
+#[path = "cluster_inbox_stays_tests.rs"]
+mod stays_tests;

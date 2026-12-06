@@ -207,3 +207,37 @@ fn a_notchling_ask_card_stays_on_this_mac() {
         AskState::Open
     );
 }
+
+#[test]
+fn a_session_id_with_colons_and_a_colon_rpc_id_still_answer_the_right_host() {
+    let w = world();
+    desk(&w).raise("ses:1", "0:q1", "Which file?", &[], "");
+    desk(&w).raise("ses:1", "0:q1", "Which file?", &[], "");
+    assert_eq!(w.ask.store.list(None).unwrap().len(), 1);
+    desk(&w).withdraw("ses:1", "0:q1");
+    assert_eq!(states(&w)[0].1, AskState::Gone);
+}
+
+#[test]
+fn an_empty_rpc_id_dedupes_and_withdraws_like_any_other() {
+    let w = world();
+    desk(&w).raise("a", "", "Which file?", &[], "");
+    desk(&w).raise("a", "", "Which file?", &[], "");
+    assert_eq!(w.ask.store.list(None).unwrap().len(), 1);
+    desk(&w).withdraw("a", "");
+    assert_eq!(states(&w)[0].1, AskState::Gone);
+}
+
+#[test]
+fn an_ask_key_starts_from_the_clock_so_a_restart_cannot_reuse_one() {
+    let w = world();
+    desk(&w).raise("a", "1", "Which file?", &[], "");
+    let key = w.ask.store.list(None).unwrap().remove(0).key;
+    let seq: i64 = key
+        .strip_prefix(super::KEY)
+        .and_then(|rest| rest.split(':').next())
+        .and_then(|seq| seq.parse().ok())
+        .expect("a numeric sequence");
+    assert!(seq >= crate::acting_ops::now_ms() - 60_000);
+    assert!(!key.contains("notchling:a"));
+}
