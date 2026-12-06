@@ -95,6 +95,29 @@ fn short_id(id: &str) -> String {
     id.chars().take(8).collect()
 }
 
+pub const KEYLESS_ENDPOINT: &str = "local";
+
+pub fn account_of(meta: &agent::Meta) -> Option<String> {
+    let named = meta.endpoint.trim();
+    let host = meta.host.trim();
+    let endpoint = if (named.is_empty() || named == KEYLESS_ENDPOINT) && !host.is_empty() {
+        host
+    } else {
+        named
+    };
+    let model = meta.model.trim();
+    match (endpoint.is_empty(), model.is_empty()) {
+        (true, true) => None,
+        (true, false) => Some(model.to_owned()),
+        (false, true) => Some(endpoint.to_owned()),
+        (false, false) => Some(format!("{endpoint} \u{b7} {model}")),
+    }
+}
+
+pub fn account_line(transcript_path: &str) -> Option<String> {
+    account_of(&agent::meta(transcript_path)?)
+}
+
 pub fn session(
     home: &Path,
     path: &Path,

@@ -223,6 +223,10 @@ impl Permissions {
         self.mode
     }
 
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+    }
+
     pub fn is_headless(&self) -> bool {
         self.prompter.is_none()
     }

@@ -35,6 +35,7 @@ pub struct Meta {
     pub id: String,
     pub cwd: String,
     pub endpoint: String,
+    pub host: String,
     pub model: String,
     pub mode: String,
     pub parent: Option<String>,
@@ -83,6 +84,7 @@ fn read_meta(path: &str) -> Option<Meta> {
                     id: text("id"),
                     cwd: text("cwd"),
                     endpoint: text("endpoint"),
+                    host: text("host"),
                     model: text("model"),
                     mode: text("mode"),
                     parent: str_of(&value, "parent")
@@ -433,6 +435,11 @@ impl LineParser for Parser {
                 if self.facts.model.is_none() {
                     self.facts.model = str_of(&value, "model").map(String::from);
                 }
+                if self.facts.mode.is_none() {
+                    self.facts.mode = str_of(&value, "mode")
+                        .filter(|m| !m.is_empty())
+                        .map(String::from);
+                }
             }
             Some("queued") => {
                 let id = str_of(&value, "id").unwrap_or("").to_string();
@@ -493,6 +500,9 @@ impl LineParser for Parser {
                 }
                 if let Some(effort) = str_of(&value, "effort").filter(|e| !e.is_empty()) {
                     self.facts.effort = Some(effort.to_string());
+                }
+                if let Some(mode) = str_of(&value, "mode").filter(|m| !m.is_empty()) {
+                    self.facts.mode = Some(mode.to_string());
                 }
             }
             _ => {}

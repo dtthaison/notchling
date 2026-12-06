@@ -216,3 +216,61 @@ fn resume_names_a_session_and_its_flags() {
         "Resumed the session j1 (the user said yes)."
     );
 }
+
+#[test]
+fn new_with_the_agent_tool_takes_an_endpoint_a_model_and_a_mode() {
+    let a = parse(&words(&[
+        "new",
+        "/work/app",
+        "--tool",
+        "agent",
+        "--endpoint",
+        "gpu",
+        "--model",
+        "qwen3",
+        "--mode",
+        "plan",
+        "--dry-run",
+    ]))
+    .unwrap();
+    assert_eq!(
+        request_body(&a),
+        json!({"folder": "/work/app", "model": "qwen3", "tool": "agent", "endpoint": "gpu",
+               "mode": "plan", "consent": {}, "dryRun": true})
+    );
+    assert_eq!(a.verb.op(), ops::SESSION_START);
+}
+
+#[test]
+fn the_agent_tool_needs_its_model_and_the_options_need_the_tool() {
+    for bad in [
+        &["new", "/w", "--tool", "agent"][..],
+        &["new", "/w", "--tool", "agent", "--endpoint", "e"][..],
+        &["new", "/w", "--endpoint", "e"][..],
+        &["new", "/w", "--mode", "plan"][..],
+        &["new", "/w", "--tool", "vim"][..],
+        &["stop", "abc", "--tool", "agent"][..],
+        &["stop", "abc", "--mode", "plan"][..],
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad:?}");
+    }
+    let claude = parse(&words(&["new", "/w", "--tool", "claude"])).unwrap();
+    assert_eq!(request_body(&claude)["tool"], "claude");
+}
+
+#[test]
+fn the_agent_tool_leaves_the_endpoint_and_mode_to_the_defaults() {
+    let a = parse(&words(&[
+        "new",
+        "/w",
+        "--tool",
+        "agent",
+        "--model",
+        "m",
+        "--dry-run",
+    ]))
+    .unwrap();
+    let body = request_body(&a);
+    assert_eq!(body["model"], "m");
+    assert!(body.get("endpoint").is_none() && body.get("mode").is_none());
+}

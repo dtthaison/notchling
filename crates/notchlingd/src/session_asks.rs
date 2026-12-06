@@ -1,8 +1,10 @@
 use crate::acting_ops::now_ms;
+use crate::agent_launch::{check_pick, Listed};
 use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::session_children::{Child, Children};
+use notchling_agent::defaults::Defaults;
 use notchling_engine::consent::{Consent, SESSION, SESSION_STOP};
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{
@@ -12,7 +14,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
 pub const MESSAGE_BYTES: usize = 20_000;
-const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\", \"model\": text, \"effort\": text, \"message\": text}";
+const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\"|\"agent\", \"model\": text, \"effort\": text, \"message\": text, \"endpoint\": text, \"mode\": \"plan\"|\"ask\"|\"edits\"}";
 const SAY_USAGE: &str = "session.say takes {\"id\": text, \"text\": text}";
 const HALT_USAGE: &str = "session.halt takes {\"id\": text, \"how\": \"stop\"|\"interrupt\"}";
 const DISCARD_USAGE: &str = "session.discard takes {\"id\": text}";
@@ -148,9 +150,16 @@ pub struct Target {
 
 pub trait Directory: Send + Sync {
     fn find(&self, id: &str) -> Option<Target>;
+    fn find_removable(&self, id: &str) -> Option<Target> {
+        self.find(id)
+    }
     fn organization(&self, folder: &str) -> String;
     fn trusted(&self, tool: &str, folder: &str) -> bool;
     fn folder_exists(&self, folder: &str) -> bool;
+    fn endpoint(&self, name: &str) -> Option<Listed>;
+    fn agent_defaults(&self) -> Defaults {
+        Defaults::default()
+    }
 }
 
 pub type Runner = Arc<dyn Fn(&str, &Value) -> Result<Value, ApiError> + Send + Sync>;
@@ -162,6 +171,7 @@ pub fn tool_word(word: &str) -> Option<&'static str> {
         "claude" => Some("claude"),
         "codex" => Some("codex"),
         "agy" | "antigravity" => Some("antigravity"),
+        "agent" | "notchling" => Some("notchling"),
         _ => None,
     }
 }
@@ -309,14 +319,22 @@ impl SessionAsks {
         Ok(theirs)
     }
 
-    fn target_of(&self, id: &str) -> Result<Target, ApiError> {
-        if crate::outbox_ops::is_notchling_row(id) {
-            return Err(bad(notchling_locale::chat::notchling_reply_later()).with_reason("not_yet"));
+    fn target_of(&self, id: &str, action: Option<Action>) -> Result<Target, ApiError> {
+        if crate::outbox_ops::is_notchling_row(id)
+            && (action != Some(Action::Remove) || id.contains('/'))
+        {
+            let message = match action {
+                Some(Action::Say) => notchling_locale::chat::notchling_reply_later().to_string(),
+                _ => "That can't be done to this kind of session.".to_string(),
+            };
+            return Err(bad(&message).with_reason("not_yet"));
         }
-        let target = self
-            .dir
-            .find(id)
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let found = if action == Some(Action::Remove) {
+            self.dir.find_removable(id)
+        } else {
+            self.dir.find(id)
+        };
+        let target = found.ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         if target.remote {
             return Err(bad("That session runs on another machine.").with_reason("not_yet"));
         }
@@ -327,8 +345,26 @@ impl SessionAsks {
         let mut lines = vec![json!({"line": action.line(change), "args": {
             "tool": change["tool"], "folder": change["folder"], "name": change["name"],
         }})];
+        if let Some(endpoint) = change["endpoint"]
+            .as_str()
+            .filter(|_| action == Action::Start)
+        {
+            let host = match change["host"].as_str() {
+                Some(host) => host.to_string(),
+                None => self
+                    .dir
+                    .endpoint(endpoint)
+                    .map(|e| e.host)
+                    .unwrap_or_default(),
+            };
+            lines.push(json!({"line": "consent-session-endpoint",
+                "args": {"endpoint": endpoint, "host": host}}));
+        }
         if let Some(model) = change["model"].as_str().filter(|_| action == Action::Start) {
             lines.push(json!({"line": "consent-session-model", "args": {"model": model}}));
+        }
+        if let Some(mode) = change["mode"].as_str().filter(|_| action == Action::Start) {
+            lines.push(json!({"line": "consent-session-mode", "args": {"mode": mode}}));
         }
         if trusts {
             lines.push(json!({"line": "consent-session-trusts", "args": {}}));
@@ -399,6 +435,9 @@ impl SessionAsks {
             None => "claude",
             Some(word) => tool_word(word).ok_or_else(|| bad(START_USAGE))?,
         };
+        if tool == "notchling" {
+            return self.start_agent(caller, args, folder);
+        }
         if tool != "claude" {
             return Err(
                 bad("Starting a Codex or Antigravity session isn't built yet.")
@@ -434,6 +473,39 @@ impl SessionAsks {
             "trusts": trusts,
         });
         self.open(caller, args, Action::Start, folder, change, trusts)
+    }
+
+    fn start_agent(&self, caller: &Caller, args: &Value, folder: &str) -> Result<Value, ApiError> {
+        for key in ["effort", "message"] {
+            if !matches!(args.get(key), None | Some(Value::Null)) {
+                return Err(bad(
+                    "A Notchling Agent session takes an endpoint, a model and a mode only.",
+                )
+                .with_reason("usage"));
+            }
+        }
+        let pick = check_pick(args, false, &self.dir.agent_defaults(), |name| {
+            self.dir.endpoint(name)
+        })?;
+        let who = self.consent.who(caller);
+        let organization = self.check_org(&who, folder)?;
+        if !self.dir.folder_exists(folder) {
+            return Err(bad("That folder doesn't exist.").with_reason("bad_value"));
+        }
+        let mut change = json!({
+            "action": "start", "tool": "notchling", "folder": folder, "name": folder,
+            "message": null, "organization": organization, "trusts": false,
+        });
+        if let (Some(map), Some(extra)) = (change.as_object_mut(), pick.change().as_object()) {
+            map.extend(extra.clone());
+        }
+        let host = self
+            .dir
+            .endpoint(&pick.endpoint)
+            .map(|e| e.host)
+            .unwrap_or_default();
+        change["host"] = json!(host);
+        self.open(caller, args, Action::Start, folder, change, false)
     }
 
     fn change_of(
@@ -494,7 +566,13 @@ impl SessionAsks {
         } else {
             None
         };
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, Some(action))?;
+        if action == Action::Remove
+            && target.tool == "notchling"
+            && target.state == TargetState::Running
+        {
+            return Err(bad("That session is still running.").with_reason("usage"));
+        }
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
@@ -571,7 +649,7 @@ impl SessionAsks {
                 ));
             }
             let id = text_of(args, "id", RESUME_USAGE)?;
-            let target = self.target_of(id)?;
+            let target = self.target_of(id, Some(Action::Resume))?;
             Self::check_resumable(&target, false)?;
             if dry_run(args) {
                 let organization = self.dir.organization(&target.folder);
@@ -586,7 +664,7 @@ impl SessionAsks {
         }
         self.gate(args)?;
         let id = text_of(args, "id", RESUME_USAGE)?;
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, Some(Action::Resume))?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
@@ -619,6 +697,7 @@ impl SessionAsks {
             ("claude", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
             ("claude", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("codex", Action::Remove) => (ops::CODEX_DELETE.into(), json!({"id": id})),
+            ("notchling", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("claude", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),
             _ => {
                 return Err(
@@ -673,6 +752,14 @@ impl SessionAsks {
         let change = &row.change;
         let folder = change["folder"].as_str().unwrap_or_default();
         let mut args = json!({"folder": folder});
+        if change["tool"] == json!("notchling") {
+            args["tool"] = json!("notchling");
+            for key in ["endpoint", "model", "mode"] {
+                args[key] = change[key].clone();
+            }
+            (self.run)(ops::SESSION_NEW, &args).map_err(|e| e.message)?;
+            return Ok(json!({"session": null, "started": true, "messageQueued": true}));
+        }
         if let Some(model) = change["model"].as_str() {
             args["flags"] = json!(["--model", model]);
         }
@@ -735,6 +822,27 @@ impl SessionAsks {
         self.execute(&target, action, row.change["message"].as_str())
     }
 
+    fn agent_still_fits(&self, change: &Value) -> Result<(), String> {
+        let pick = check_pick(change, true, &Defaults::default(), |name| {
+            self.dir.endpoint(name)
+        })
+        .map_err(|e| e.message)?;
+        let shown = change["host"].as_str().unwrap_or_default();
+        let now = self
+            .dir
+            .endpoint(&pick.endpoint)
+            .map(|e| e.host)
+            .unwrap_or_default();
+        if now == shown {
+            Ok(())
+        } else {
+            Err(format!(
+                "the endpoint {} changed its address",
+                pick.endpoint
+            ))
+        }
+    }
+
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
         if !(self.acting)() {
             return Err("Act on Sessions is off".to_string());
@@ -742,11 +850,13 @@ impl SessionAsks {
         match row.change["action"].as_str() {
             Some("start") => {
                 let folder = row.change["folder"].as_str().unwrap_or_default();
-                if self.dir.folder_exists(folder) {
-                    Ok(())
-                } else {
-                    Err("the folder is gone".to_string())
+                if !self.dir.folder_exists(folder) {
+                    return Err("the folder is gone".to_string());
                 }
+                if row.change["tool"] == json!("notchling") {
+                    return self.agent_still_fits(&row.change);
+                }
+                Ok(())
             }
             Some("resume") => {
                 let id = row.change["session"].as_str().unwrap_or_default();

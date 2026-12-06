@@ -36,9 +36,12 @@ fn warmed() -> (Arc<HelperEmbedder>, FakeSpawn) {
 #[test]
 fn cold_query_starts_the_helper_and_answers_not_ready() {
     let (helper, spawn) = pair();
+    let release = spawn.hold_spawn();
     assert_eq!(helper.state(), HelperState::Cold);
     assert_eq!(helper.embed_query("hello"), Err(EmbedError::NotReady));
+    assert_eq!(helper.state(), HelperState::Warming);
     assert_eq!(helper.embed_query("hello again"), Err(EmbedError::NotReady));
+    release.send(()).unwrap();
     wait_for(&helper, HelperState::Ready);
     assert_eq!(spawn.spawns(), 1);
     assert_eq!(helper.dims(), FAKE_DIMS);

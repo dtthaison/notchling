@@ -1,4 +1,7 @@
-use notchling_platform::paths::{home_in, Env, Os};
+use crate::cli::ServiceAction;
+use crate::layout_for;
+use crate::LOG_NAME;
+use notchling_platform::paths::{home_in, process_env, Env, Os};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -206,6 +209,82 @@ pub fn uninstall(os: Os, dir: &Path) -> io::Result<Option<PathBuf>> {
         Ok(()) => Ok(Some(path)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn current_uid() -> u32 {
+    // SAFETY: getuid takes nothing and can't fail.
+    unsafe { libc::getuid() }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn current_uid() -> u32 {
+    0
+}
+
+pub(crate) fn run_service(action: ServiceAction, dir: Option<&Path>) -> i32 {
+    let os = Os::current();
+    let Some(layout) = layout_for(None) else {
+        return 1;
+    };
+    let binary = match std::env::current_exe().and_then(std::fs::canonicalize) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("notchling: can't find this binary: {e}");
+            return 1;
+        }
+    };
+    let spec = ServiceSpec {
+        binary,
+        log: layout.data_dir.join(LOG_NAME),
+    };
+    if action == ServiceAction::Print {
+        print!("{}", render(os, &spec));
+        return 0;
+    }
+    let dir = match dir
+        .map(Path::to_path_buf)
+        .or_else(|| default_dir(os, &process_env))
+    {
+        Some(d) => d,
+        None => {
+            eprintln!("notchling: no folder for the service file; pass --dir");
+            return 1;
+        }
+    };
+    let uid = current_uid();
+    match action {
+        ServiceAction::Install => match install(os, &spec, &dir) {
+            Ok(path) => {
+                println!("Wrote {}", path.display());
+                println!("Load it with: {}", load_command(os, &path, uid));
+                0
+            }
+            Err(e) => {
+                eprintln!("notchling: {e}");
+                1
+            }
+        },
+        ServiceAction::Uninstall => {
+            let path = dir.join(file_name(os));
+            println!("Unload it first with: {}", unload_command(os, &path, uid));
+            match uninstall(os, &dir) {
+                Ok(Some(path)) => {
+                    println!("Removed {}", path.display());
+                    0
+                }
+                Ok(None) => {
+                    println!("No service file in {}", dir.display());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("notchling: {e}");
+                    1
+                }
+            }
+        }
+        ServiceAction::Print => 0,
     }
 }
 

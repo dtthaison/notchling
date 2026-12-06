@@ -14,6 +14,7 @@ fn mark(tool: Tool) -> ToolMark {
         Tool::ClaudeCode => ToolMark::Claude,
         Tool::Codex => ToolMark::Codex,
         Tool::Antigravity => ToolMark::Antigravity,
+        Tool::NotchlingAgent => ToolMark::Notchling,
     }
 }
 

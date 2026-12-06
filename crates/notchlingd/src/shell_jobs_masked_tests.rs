@@ -167,9 +167,13 @@ fn job_without_grants_is_logged_as_is() {
 #[test]
 fn a_grant_that_arrives_mid_job_masks_from_then_on() {
     let rig = rig("late");
-    rig.run("sleep 0.4; echo NL-MARKER-1");
-    std::thread::sleep(Duration::from_millis(100));
+    let go = rig.work.path().join("go");
+    rig.run(&format!(
+        "i=0; while [ ! -e '{}' ] && [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.02; done; echo NL-MARKER-1",
+        go.display()
+    ));
     rig.grant("api-key", "NL-MARKER-1");
+    std::fs::write(&go, "").unwrap();
     rig.reporter.wait(JOB);
     let log = rig.log();
     assert!(!log.contains("NL-MARKER"));

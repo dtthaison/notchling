@@ -14,11 +14,19 @@ fn the_tabs_are_claude_code_then_the_daemons_providers_in_order() {
     let titles: Vec<&str> = tabs_of.iter().map(|t| t.title.as_str()).collect();
     assert_eq!(
         titles,
-        ["Claude Code", "Claude Desktop", "Codex", "Antigravity"]
+        [
+            "Claude Code",
+            "Claude Desktop",
+            "Codex",
+            "Antigravity",
+            "Agent"
+        ]
     );
     let alone = tabs(&Snapshot::default());
-    assert_eq!(alone.len(), 1);
-    assert_eq!(alone[0].id, CLAUDE_CODE);
+    assert_eq!(
+        alone.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        [CLAUDE_CODE, AGENT]
+    );
     assert_eq!(Tab::TokenCost.title(), "Token Cost");
     assert_eq!(initial("ops@example.com"), "O");
     assert_eq!(initial(""), "?");

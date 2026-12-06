@@ -23,7 +23,7 @@ use crate::sheets::layout;
 use crate::sheets::new_session::{accounts, draft_session, folders, NewSession};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
-use crate::sheets::settings_view::{SettingChanged, SettingsView};
+use crate::sheets::settings_view::{ManageEndpoints, SettingChanged, SettingsView};
 use crate::sheets::view::{AccountsHandle, Acts, Dismiss, NewSessionView, StartDraft, StartedJob};
 use crate::tools::second_opinion::SecondOpinionSheet;
 use crate::vault::store::Vault;
@@ -311,9 +311,14 @@ impl ChatView {
             this.applied_setting(&e.key, &e.value, cx);
         })
         .detach();
+        cx.subscribe(&entity, |this, _, e: &ManageEndpoints, cx| {
+            this.open_accounts_sheet(Some(e.provider), cx);
+        })
+        .detach();
         entity.update(cx, |view, cx| {
             view.ask_hooks(hooks, cx);
             view.ask_client(cx);
+            view.ask_endpoints(cx);
             view.ask_sidecar(cx);
             view.watch_cluster(cx);
             view.watch_semantic(cx);

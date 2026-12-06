@@ -9,6 +9,8 @@ consent-card-tool-claude = Claude Code
 consent-card-tool-codex = Codex
 # Names the tool that asked, on the consent card in the Inbox.
 consent-card-tool-antigravity = Antigravity
+# Names the tool that asked, on the consent card in the Inbox.
+consent-card-tool-notchling = Notchling Agent
 # Names who asked when it is not one of the tools Notchling knows, on the consent card in the Inbox.
 consent-card-tool-other = An agent
 
@@ -138,6 +140,10 @@ consent-card-fact-session-browse-off = Turn Chrome off for { $name } ({ $folder 
 consent-card-fact-session-tune = Change an option of { $name } ({ $folder })
 # Said on a start request that picks a model. $model is the model name, such as opus.
 consent-card-fact-session-model = Uses the model { $model }
+# Said on a Notchling Agent start request: the endpoint's name and the host the prompts and code go to.
+consent-card-fact-session-endpoint = Sends to the endpoint { $endpoint } ({ $host })
+# Said on a Notchling Agent start request. $mode is the permission mode: plan, ask or edits.
+consent-card-fact-session-mode = Starts in { $mode } mode
 # Said when the session would start in a folder Claude Code does not trust yet.
 consent-card-fact-session-trusts = Trusts this folder
 # Said on a start request: what the agent may do with the session it starts.

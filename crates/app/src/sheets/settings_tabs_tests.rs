@@ -26,11 +26,16 @@ fn notifying(key: &str) -> Option<Value> {
 fn the_tabs_are_the_providers_in_the_order_they_have_elsewhere() {
     assert_eq!(
         Tool::ALL.map(Tool::title),
-        ["Claude Code", "Codex", "Antigravity"]
+        ["Claude Code", "Codex", "Antigravity", "Notchling Agent"]
     );
     assert_eq!(
         Tool::ALL.map(Tool::contract),
-        notchling_engine::contract::Tool::ALL
+        [
+            notchling_engine::contract::Tool::Claude,
+            notchling_engine::contract::Tool::Codex,
+            notchling_engine::contract::Tool::Antigravity,
+            notchling_engine::contract::Tool::Notchling,
+        ]
     );
     assert_eq!(Tool::ALL[0], Tool::ClaudeCode, "the default tab");
 }
@@ -54,6 +59,16 @@ fn each_tab_shows_only_its_providers_rows() {
     assert_eq!(
         keys(tool_sections(Tool::Antigravity, &read)),
         ["antigravityChannel", "antigravityRemoteIn"]
+    );
+    assert_eq!(
+        keys(tool_sections(Tool::NotchlingAgent, &read)),
+        [
+            "agentDefaultEndpoint",
+            "",
+            "agentDefaultMode",
+            "agentIdleMinutes",
+            "agentShareClaudeSkills"
+        ]
     );
 }
 
@@ -131,7 +146,7 @@ fn every_row_there_was_is_in_exactly_one_place() {
     let mut places: BTreeMap<&str, usize> = BTreeMap::new();
     let mut count = |rows: Vec<Row>| {
         for row in rows {
-            if !row.key.is_empty() {
+            if !row.key.is_empty() && !row.key.starts_with("agent") {
                 *places.entry(row.key).or_default() += 1;
             }
         }
@@ -169,8 +184,8 @@ fn every_row_there_was_is_in_exactly_one_place() {
         .sum();
     assert_eq!(
         all,
-        before.len() - 1 + 7 + 1,
-        "the seven daemon rows and the sound row have no key"
+        before.len() - 1 + 7 + 1 + 5,
+        "the seven daemon rows and the sound row have no key, and the Notchling Agent tab adds five"
     );
 }
 

@@ -169,7 +169,7 @@ impl SessionAsks {
         tool: &str,
     ) -> Result<(Target, String), ApiError> {
         let id = text_of(args, "id", usage)?;
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, None)?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         if target.tool != tool {

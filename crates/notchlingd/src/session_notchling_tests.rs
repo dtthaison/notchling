@@ -1,0 +1,68 @@
+use super::*;
+
+fn agent_target(id: &str, state: TargetState) -> Target {
+    Target {
+        id: id.to_string(),
+        tool: "notchling",
+        folder: "/work/a".to_string(),
+        name: "agent session".to_string(),
+        remote: false,
+        state,
+        also: Vec::new(),
+    }
+}
+
+#[test]
+fn removing_a_notchling_agent_session_opens_its_card_and_runs_the_remove() {
+    let r = rig("notchling-remove");
+    let id = "notchling:5a1b0001";
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), agent_target(id, TargetState::Ended));
+    let said = r.call(ops::SESSION_DISCARD, json!({"id": id})).unwrap();
+    let card = r.card_of(&said);
+    assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
+    assert_eq!(r.ops_run(), [ops::SESSION_REMOVE]);
+    assert_eq!(r.calls.lock().unwrap()[0].1, json!({"id": id}));
+}
+
+#[test]
+fn a_running_notchling_agent_session_is_refused_before_any_card() {
+    let r = rig("notchling-remove-running");
+    let id = "notchling:5a1b0002";
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), agent_target(id, TargetState::Running));
+    let e = r.call(ops::SESSION_DISCARD, json!({"id": id})).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert_eq!(reason(&e), "usage");
+    assert!(!e.message.contains("Replying"), "{}", e.message);
+    assert_eq!(r.cards(), 0);
+}
+
+#[test]
+fn what_an_agent_session_cannot_do_is_not_called_replying() {
+    let r = rig("notchling-words");
+    let id = "notchling:5a1b0003";
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), agent_target(id, TargetState::Ended));
+    for (op, args) in [
+        (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
+        (ops::SESSION_RESUME, json!({"id": id})),
+    ] {
+        let e = r.call(op, args).unwrap_err();
+        assert_eq!(reason(&e), "not_yet", "{op}");
+        assert!(!e.message.contains("Replying"), "{op}: {}", e.message);
+    }
+    let said = r
+        .call(ops::SESSION_SAY, json!({"id": id, "text": TEXT}))
+        .unwrap_err();
+    assert!(said.message.contains("Replying"), "{}", said.message);
+}

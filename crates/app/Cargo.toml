@@ -51,4 +51,5 @@ gpui = { version = "=0.2.2", features = ["runtime_shaders", "test-support"] }
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
 p12 = "0.6.3"
+notchling-agent = { path = "../agent" }
 libc = "0.2"

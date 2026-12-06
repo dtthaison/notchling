@@ -55,6 +55,9 @@ log_choice! {
         DelegateClaude = "delegateClaude",
         DelegateClaudeAccounts = "delegateClaudeAccounts",
         AgentShareClaudeSkills = "agentShareClaudeSkills",
+        AgentDefaultEndpoint = "agentDefaultEndpoint",
+        AgentDefaultMode = "agentDefaultMode",
+        AgentIdleMinutes = "agentIdleMinutes",
         ShowInDock = "showInDock",
         SearchShortcut = "searchShortcut",
         ClusterFailover = "clusterFailover",
@@ -118,6 +121,9 @@ log_choice! {
         Normal = "normal",
         Urgent = "urgent",
         Block = "block",
+        Plan = "plan",
+        Ask = "ask",
+        Edits = "edits",
     }
 }
 
