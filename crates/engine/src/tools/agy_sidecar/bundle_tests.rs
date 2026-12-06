@@ -2,7 +2,9 @@ use super::bundle::{is_antigravity_app_executable, BUNDLE_ID};
 use std::path::{Path, PathBuf};
 
 fn bundle(name: &str, folder: &str, id: &str, plist: Option<&str>) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("nl-bundle-{name}-{}", std::process::id()));
+    let root = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-bundle-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&root);
     let app = root.join(folder);
     std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();

@@ -147,15 +147,15 @@ fn pause_and_level_touch_only_the_named_project_and_bot() {
             store.upsert_instance(&instance).unwrap();
         }
     }
-    assert_eq!(store.set_paused(Some("a"), true).unwrap(), 4);
+    assert_eq!(store.set_paused(Some("a"), true).unwrap(), 5);
     assert!(store.paused("builder", "a").unwrap());
     assert!(!store.paused("builder", "b").unwrap());
-    assert_eq!(store.set_paused(None, true).unwrap(), 8);
+    assert_eq!(store.set_paused(None, true).unwrap(), 10);
     assert_eq!(
         store.set_level(Some("builder"), "a", Level::Watch).unwrap(),
         1
     );
-    assert_eq!(store.set_level(None, "b", Level::Off).unwrap(), 4);
+    assert_eq!(store.set_level(None, "b", Level::Off).unwrap(), 5);
     assert_eq!(store.set_level(Some("ghost"), "a", Level::Off).unwrap(), 0);
 }
 
@@ -164,7 +164,7 @@ fn the_templates_are_the_two_the_plan_names() {
     let maintainer = templates::find("maintainer").unwrap();
     assert_eq!(
         maintainer.bot_names(),
-        vec!["planner", "builder", "reviewer", "scout"]
+        vec!["planner", "builder", "reviewer", "scout", "verifier"]
     );
     let review = templates::find("review-only").unwrap();
     assert_eq!(review.bot_names(), vec!["reviewer"]);

@@ -101,6 +101,8 @@ pub mod bots_review_real;
 pub mod bots_review_step;
 pub mod bots_reviews;
 pub mod bots_session_stop;
+pub mod bots_verify;
+pub mod bots_verify_ops;
 pub mod bots_worktrees;
 pub mod bots_writer;
 pub mod bridge_backend;
@@ -193,7 +195,6 @@ pub mod commands_accounts;
 pub mod commands_agent;
 pub mod commands_bots;
 pub mod commands_cluster;
-pub mod commands_delivery;
 mod commands_inbox;
 pub mod commands_jobs;
 pub mod commands_machines;
@@ -239,15 +240,14 @@ mod delegate_claude_cli;
 mod delegate_claude_ops;
 mod delegate_claude_pids;
 pub mod delegate_cli;
+pub mod delegate_followup_ops;
 mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
 pub mod delivery_cli;
 pub mod delivery_ops;
-pub mod delivery_text;
 pub mod delivery_train;
-pub mod delivery_train_ops;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
@@ -730,6 +730,8 @@ mod snap_restore_testkit;
 mod snap_restore_tests;
 #[cfg(all(test, unix))]
 mod snap_testkit;
+#[cfg(test)]
+mod test_tmp;
 #[cfg(test)]
 mod vault_ops_lock_tests;
 #[cfg(test)]

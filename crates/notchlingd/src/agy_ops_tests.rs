@@ -65,7 +65,26 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
+#[derive(Default)]
+pub(crate) struct Sweep(Mutex<Vec<PathBuf>>);
+
+impl Sweep {
+    pub(crate) fn keep(&self, path: PathBuf) -> PathBuf {
+        self.0.lock().unwrap().push(path.clone());
+        path
+    }
+}
+
+impl Drop for Sweep {
+    fn drop(&mut self) {
+        for path in self.0.lock().unwrap().drain(..) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
 pub(crate) struct Rig {
+    pub(crate) sweep: Sweep,
     pub(crate) root: PathBuf,
     pub(crate) copies: PathBuf,
     pub(crate) ops: Arc<AgyOps>,
@@ -85,12 +104,13 @@ pub(crate) fn rig_full(
     binary: Option<&str>,
     dispatch_wait: Duration,
 ) -> Rig {
-    let folder = scratch("work");
+    let sweep = Sweep::default();
+    let folder = sweep.keep(scratch("work"));
     let room = Arc::new(FakeRoom::default());
     let acting = Arc::new(Acting::in_memory(on));
     let spawner = Arc::new(spawner);
-    let root = antigravity_root(&folder);
-    let copies = scratch("copy");
+    let root = sweep.keep(antigravity_root(&folder));
+    let copies = sweep.keep(scratch("copy"));
     let ops = AgyOps::new(
         acting.clone(),
         room.clone(),
@@ -98,7 +118,7 @@ pub(crate) fn rig_full(
         AgySetup {
             root: root.clone(),
             copy_dir: copies.clone(),
-            home: scratch("home"),
+            home: sweep.keep(scratch("home")),
             binary: binary.map(String::from),
             start_wait: Duration::from_secs(10),
             dispatch_wait,
@@ -106,6 +126,7 @@ pub(crate) fn rig_full(
         },
     );
     Rig {
+        sweep,
         root,
         copies,
         ops: Arc::new(ops),
@@ -531,7 +552,7 @@ fn a_loaded_sessions_options_become_antigravitys_models_in_the_catalog() {
     use notchling_engine::catalog::live_cache::LiveCache;
     use notchling_engine::catalog::{Catalog, Tool};
     let rig = rig(true);
-    let state = scratch("catalog");
+    let state = rig.sweep.keep(scratch("catalog"));
     let catalog = Arc::new(
         CatalogService::new(
             Catalog::built_in(),

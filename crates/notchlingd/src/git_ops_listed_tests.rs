@@ -43,6 +43,8 @@ fn handed_over(fixture: &Fixture, session: &str) {
         folder: "/work".into(),
         out: None,
         write: false,
+        commands: Vec::new(),
+        map: false,
         session: Some(session.into()),
         timeout: Duration::from_secs(30),
     };

@@ -17,7 +17,9 @@ fn record(started: i64) -> Record {
 fn file(tag: &str) -> PathBuf {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("nl-book-{tag}-{}-{n}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-book-{tag}-{}-{n}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     dir.join("jobs.json")
 }

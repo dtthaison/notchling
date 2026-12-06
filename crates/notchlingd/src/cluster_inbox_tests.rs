@@ -342,7 +342,7 @@ fn the_followed_home_list_is_pushed_to_the_clients_app() {
     let (home, client) = (fabric.machine(&node(5)), fabric.machine(&node(2)));
     let wire = Arc::new(Wire {
         me: node(2),
-        fabric: fabric.clone(),
+        fabric: Arc::downgrade(&fabric),
     });
     let follow = Follow::new(
         client.rig.ops.clone(),

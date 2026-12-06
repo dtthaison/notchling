@@ -165,6 +165,22 @@ fn a_read_only_turn_picks_the_model_and_level_and_keeps_the_text_after_the_last_
 }
 
 #[test]
+fn a_long_job_is_told_its_deadline_after_its_prompt() {
+    let rig = rig_with(agent(plain_turn()));
+    let mut options = rig.options(Tool::Agy, "review this");
+    options.timeout = Duration::from_secs(1800);
+    let (outcome, _) = run_it(&rig, &options);
+    assert_eq!(outcome.error, None);
+    let h = rig.agy.spawned().remove(0);
+    let text = h.requests("session/prompt")[0]["params"]["prompt"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(text.starts_with("review this\n\nNotchling deadline:"));
+    assert!(text.contains("write a handoff as your final reply"));
+}
+
+#[test]
 fn the_defaults_are_reported_when_nothing_was_picked() {
     let rig = rig_with(agent(plain_turn()));
     let (outcome, _) = run_it(&rig, &rig.options(Tool::Agy, "x"));

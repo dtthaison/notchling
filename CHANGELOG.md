@@ -4,6 +4,31 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-06
+
+### Added
+
+- In a Notchling Agent session, a line starting with ! runs as a shell command in the terminal session.
+- Add a model endpoint for Notchling Agent like a login: its URL and API key go in the Vault, `notchling agent endpoint add|update|list|test|remove` manages it, and Notchling asks on a card before an agent adds one.
+- Notchling Agent is a provider like Claude Code, Codex and Antigravity: its sessions show in the notch and Chat, with costs, search and who started them.
+- Click the version beside ? in Chat to see What's New, and see it once by itself after an update; `notchling whats-new` prints the same notes.
+- Delegated Claude jobs show under Subagents in Chat, with their account and conversation.
+- A pasted message in Chat keeps its pasted text: a chip shows its size and opens the full text.
+- Notchling Agent sessions are listed and readable from the phone.
+- A command written with its full path, like /opt/homebrew/bin/gh, gets a Run button in Chat.
+- The Vault has search by name, compact rows, and the same Sidebar, list and Details Panel layout as Chat.
+
+### Fixed
+
+- A Notchling Agent transcript with a time after now no longer counts as just written.
+- Chat no longer rereads every delegation record on each refresh, which made the Mac slow with many delegated jobs.
+- Open Machines on a version-drift card in the Inbox opens Chat's Machines sheet.
+- Inbox card buttons use the same padding as its tabs.
+- When a login refuses a switch, limit watching passes over that account for the next one at the next check.
+- Updating a machine says plainly when it runs no Notchling, and waits for a restarted daemon.
+- Buttons in the notch's pop-up windows show the pointing-hand cursor.
+- Chat's reply box stays in the window when several cards stack above it.
+
 ## [2.4.0] - 2026-12-05
 
 ### Added
@@ -250,7 +275,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/dtthaison/notchling/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/dtthaison/notchling/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/dtthaison/notchling/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/dtthaison/notchling/compare/v2.2.0...v2.2.1

@@ -1,6 +1,5 @@
 use crate::contract::{self, Failure};
 use crate::delivery_ops::MAX_DAYS;
-use crate::delivery_text;
 use crate::jobs_cli::scan_with_flags;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
@@ -202,6 +201,11 @@ pub fn run(args: &[String]) -> i32 {
         Err(failure) => failure.report(json),
     }
 }
+
+#[path = "commands_delivery.rs"]
+pub mod commands;
+#[path = "delivery_text.rs"]
+pub mod delivery_text;
 
 #[cfg(test)]
 #[path = "delivery_cli_tests.rs"]

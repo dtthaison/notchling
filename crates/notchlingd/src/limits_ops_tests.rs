@@ -24,7 +24,9 @@ impl TempDir {
     pub(crate) fn new(tag: &str) -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("nl-limits-{tag}-{}-{n}", std::process::id()));
+        let dir = crate::test_tmp::sweep_at_exit(
+            std::env::temp_dir().join(format!("nl-limits-{tag}-{}-{n}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         TempDir(dir)
@@ -47,6 +49,7 @@ impl TempDir {
 
 impl Drop for TempDir {
     fn drop(&mut self) {
+        crate::inbox_ops::live::settle_under(&self.0);
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

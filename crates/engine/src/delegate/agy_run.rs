@@ -2,6 +2,7 @@ use super::agy_ask;
 use super::agy_confine;
 use super::agy_pick;
 use super::deps::Deps;
+use super::handoff;
 use super::media;
 use super::options::{deadline_ms, Options, Tool};
 use super::outcome::Outcome;
@@ -239,6 +240,13 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         o.error = Some(NO_BINARY.into());
         return o;
     };
+    let mut options = options.clone();
+    options.prompt = handoff::brief(
+        &handoff::with_rules(&options.prompt, options.write, false),
+        options.timeout,
+        SystemTime::now(),
+    );
+    let options = &options;
     let spawned = match deps.agy.spawn_with_env(
         binary,
         &["acp".to_string()],
@@ -321,6 +329,7 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
             .collect();
     }
     o.seconds = started.elapsed().as_secs_f64();
+    o.wrapped_up = handoff::wrapped_up(&o, options.timeout);
     conn.close();
     o
 }

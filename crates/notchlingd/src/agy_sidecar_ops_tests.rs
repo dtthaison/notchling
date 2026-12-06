@@ -25,6 +25,7 @@ const CONFIG: &str = "{\n  \"plugins\": {},\n  \"sidecars\": {\"swarm/board\": {
 struct FakeProcs {
     parents: HashMap<u32, u32>,
     exes: HashMap<u32, PathBuf>,
+    _sweep: agy_t::Sweep,
 }
 
 fn fake_app(folder: &str, id: &str) -> PathBuf {
@@ -46,7 +47,15 @@ impl FakeProcs {
     }
 
     fn under(antigravity: PathBuf) -> FakeProcs {
+        let sweep = agy_t::Sweep::default();
+        if let Some(bundle) = antigravity.ancestors().find(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("nl-sidecar-bundle-"))
+        }) {
+            sweep.keep(bundle.to_path_buf());
+        }
         FakeProcs {
+            _sweep: sweep,
             parents: HashMap::from([
                 (SIDECAR_PID, 400),
                 (GONE_PID, 400),
@@ -118,7 +127,7 @@ struct Rigged {
 }
 
 fn choose(agy: &agy_t::Rig, channel: &str) {
-    let path = scratch("settings").join("settings.json");
+    let path = agy.sweep.keep(scratch("settings")).join("settings.json");
     Settings::open(&path)
         .unwrap()
         .set("antigravityChannel", json!(channel))
@@ -133,7 +142,7 @@ fn rigged(channel: Option<&str>, install_on: bool, app_present: bool) -> Rigged 
     }
     let Setup { ops, room, .. } = setup(true, &[], json!([]));
     let acting = Arc::new(ops);
-    let home = scratch("home");
+    let home = agy.sweep.keep(scratch("home"));
     let roots = Roots {
         config: home.join(".gemini/config"),
         data: home.join(".gemini/antigravity"),

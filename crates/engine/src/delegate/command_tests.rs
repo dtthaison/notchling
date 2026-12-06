@@ -60,7 +60,12 @@ fn a_codex_job_prints_the_header_the_session_and_the_reply() {
     );
     assert_eq!(
         lines.collect::<Vec<_>>(),
-        ["Session: 019e-s1", "", "Looks fine."]
+        [
+            "Session: 019e-s1",
+            "Follow up with: notchling delegate followup 019e-s1 --tool codex -- \"<text>\"",
+            "",
+            "Looks fine."
+        ]
     );
     assert_eq!(ran.err, "");
     let spec = rig.codex.specs().remove(0);
@@ -68,7 +73,10 @@ fn a_codex_job_prints_the_header_the_session_and_the_reply() {
     assert!(spec
         .args
         .contains(&"sandbox_mode=\"read-only\"".to_string()));
-    assert_eq!(spec.args.last().map(String::as_str), Some("review it"));
+    assert!(spec
+        .args
+        .last()
+        .is_some_and(|p| p.starts_with("review it\n\nNotchling deadline:")));
 }
 
 #[test]
@@ -109,6 +117,43 @@ fn exit_codes_are_0_1_and_124() {
         (v["timedOut"].as_bool(), v["ok"].as_bool()),
         (Some(true), Some(false))
     );
+}
+
+#[test]
+fn map_adds_the_task_map_to_the_prompt_and_says_where_it_was_saved() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let ran = delegate(&rig, &["codex", "--map", "--", "review", "it"], None);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let prompt = rig.codex.specs().remove(0).args.pop().unwrap();
+    assert!(
+        prompt.starts_with("review it\n\n## Task map (Notchling)\n"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Map saved at "));
+    assert!(ran.err.starts_with("Task map saved to "), "{}", ran.err);
+    let saved: Vec<_> = std::fs::read_dir(rig.folder.join("docs/local"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .collect();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0]
+        .file_name()
+        .to_string_lossy()
+        .starts_with("delegate-map-"));
+    assert!(crate::delegate::map_project::path_for(&rig.root, &rig.folder).is_file());
+}
+
+#[test]
+fn without_map_the_prompt_is_as_typed_and_nothing_is_saved() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let ran = delegate(&rig, &["codex", "--", "review", "it"], None);
+    assert_eq!(ran.code, 0);
+    let prompt = rig.codex.specs().remove(0).args.pop().unwrap();
+    assert!(!prompt.contains("Task map"));
+    assert_eq!(ran.err, "");
+    assert!(!rig.folder.join("docs").exists());
 }
 
 #[cfg(unix)]
@@ -240,9 +285,21 @@ fn an_agy_job_waits_for_the_turn_and_prints_what_it_declined() {
         "{}",
         ran.out
     );
-    assert!(ran.out.contains(", 99 tokens\nSession: s9\nDeclined (not allowed in a delegated run):\n  Run make\n\nReviewed."));
+    assert!(ran.out.contains(", 99 tokens\nSession: s9\nFollow up with: notchling delegate followup s9 --tool agy -- \"<text>\"\nDeclined (not allowed in a delegated run):\n  Run make\n\nReviewed."));
     let prompt = &rig.agy.spawned()[0].requests("session/prompt")[0];
-    assert_eq!(prompt["params"]["prompt"][0]["text"], "review the diff");
+    assert!(prompt["params"]["prompt"][0]["text"]
+        .as_str()
+        .is_some_and(|t| t.starts_with("review the diff\n\nNotchling deadline:")));
+}
+
+#[test]
+fn a_job_that_finishes_at_once_did_not_wrap_up() {
+    let rig = rig(AcpFake::new());
+    rig.codex.push(FakeRun::ok(&[STARTED, MESSAGE, DONE]));
+    let ran = delegate(&rig, &["codex", "--json", "x"], None);
+    let v: Value = serde_json::from_str(&ran.out).unwrap();
+    assert!(v.get("wrappedUp").is_none());
+    assert!(!ran.out.contains("deadline"));
 }
 
 const CACHE: &str = r#"{"models":[
@@ -498,6 +555,28 @@ mod quota_gate {
             ran.out
         );
         assert_eq!(rig.agy.calls().len(), 0, "nothing was started");
+    }
+
+    #[test]
+    fn a_refused_job_with_map_saves_no_map() {
+        let rig = gated();
+        quota::save(&rig.root.join("quota"), "antigravity", &argon_full());
+        let ran = delegate(
+            &rig,
+            &[
+                "agy",
+                "--model",
+                "gemini-4-argon-high",
+                "--map",
+                "--",
+                "hello",
+            ],
+            None,
+        );
+        assert_eq!(ran.code, 1);
+        assert_eq!(ran.err, "");
+        assert!(!rig.folder.join("docs").exists());
+        assert!(!crate::delegate::map_project::path_for(&rig.root, &rig.folder).exists());
     }
 
     #[test]

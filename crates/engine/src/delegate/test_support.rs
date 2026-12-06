@@ -12,11 +12,11 @@ use std::time::Duration;
 
 pub fn scratch(tag: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::test_tmp::sweep_at_exit(std::env::temp_dir().join(format!(
         "nl-delegate-{tag}-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
-    ));
+    )));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch folder");
     dir
@@ -49,8 +49,10 @@ impl Rig {
             folder: self.folder.to_string_lossy().into_owned(),
             out: None,
             write: false,
+            map: false,
             session: None,
             timeout: Duration::from_secs(30),
+            commands: Vec::new(),
         }
     }
 }

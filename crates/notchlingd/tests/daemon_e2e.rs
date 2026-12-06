@@ -49,6 +49,7 @@ fn daemon(root: &Path, home: &Path) -> Command {
     c.arg("daemon")
         .env("NOTCHLING_DATA_ROOT", root)
         .env("HOME", home)
+        .env("TMPDIR", home)
         .env_remove(notchling_local_api::APP_TIER_PATHS_ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -334,7 +334,7 @@ fn two_ctrl_c_at_the_prompt_leave() {
         env: Box::new(MapEnv::default()),
         http: f.clone(),
         cancel: flag.clone(),
-        default_home: home,
+        default_home: home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
         interactive: false,
         vault: None,
@@ -521,7 +521,7 @@ fn sessions_lists_this_folder_newest_first_and_skips_the_session_folders() {
     assert!(text.contains("newer one"));
 }
 
-fn git_tree() -> (PathBuf, PathBuf, PathBuf) {
+fn git_tree() -> (Temp, PathBuf, Temp) {
     let root = temp("instr-root");
     std::fs::create_dir(root.join(".git")).unwrap();
     let sub = root.join("sub");

@@ -1,5 +1,5 @@
+use crate::delivery_cli::delivery_text::{self, NOT_WRITTEN};
 use crate::delivery_cli::{parse, request, shown, Action, Args, USAGE};
-use crate::delivery_text::{self, NOT_WRITTEN};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::path::PathBuf;
