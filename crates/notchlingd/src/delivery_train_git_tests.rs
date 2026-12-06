@@ -5,27 +5,77 @@ use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved};
 use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
 use notchling_engine::github::Repo;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const GIT_DEADLINE: Duration = Duration::from_secs(30);
+const FIXED_DATE: &str = "2026-12-06T12:00:00+00:00";
+const OUTER: [&str; 8] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_QUARANTINE_PATH",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+];
 
 fn git(dir: &Path, args: &[&str]) -> (bool, String) {
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .args(args)
         .current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_AUTHOR_NAME", "Test")
         .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
         .env("GIT_COMMITTER_NAME", "Test")
         .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-        .output()
-        .expect("git runs");
+        .env("GIT_AUTHOR_DATE", FIXED_DATE)
+        .env("GIT_COMMITTER_DATE", FIXED_DATE)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for name in OUTER {
+        command.env_remove(name);
+    }
+    let mut child = command.spawn().expect("git starts");
+    let mut out = child.stdout.take().expect("stdout");
+    let mut err = child.stderr.take().expect("stderr");
+    let stdout = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = out.read_to_string(&mut text);
+        text
+    });
+    let stderr = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = err.read_to_string(&mut text);
+        text
+    });
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("git state") {
+            break status;
+        }
+        if start.elapsed() > GIT_DEADLINE {
+            let _ = child.kill();
+            let _ = child.wait();
+            let text = stderr.join().unwrap_or_default();
+            panic!("git {args:?} did not finish in {GIT_DEADLINE:?}: {text}");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let _ = stderr.join();
     (
-        out.status.success(),
-        String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        status.success(),
+        stdout.join().unwrap_or_default().trim().to_string(),
     )
 }
 
@@ -43,6 +93,7 @@ struct Seen {
     reruns: Vec<String>,
     quarantined: usize,
     landed: Vec<(String, String)>,
+    green: BTreeSet<String>,
 }
 
 struct GitHost {
@@ -149,6 +200,9 @@ impl Host for GitHost {
         } else {
             CheckState::Success
         };
+        if state == CheckState::Success {
+            self.with(|s| s.green.insert(sha.to_string()));
+        }
         Ok(["guard", "rust-test"]
             .iter()
             .map(|name| CheckRun {
@@ -335,10 +389,24 @@ impl Lab {
 
     fn only_fast_forwards(&self) {
         let landed = self.host.with(|s| s.landed.clone());
+        let green = self.host.with(|s| s.green.clone());
+        let tested: Vec<String> = must(
+            &self.host.dir,
+            &[
+                "for-each-ref",
+                "--format=%(objectname)",
+                "refs/heads/train/main",
+            ],
+        )
+        .lines()
+        .map(str::to_string)
+        .collect();
         let mut at = self.start.clone();
         for (old, new) in &landed {
             assert_eq!(*old, at);
             assert!(git(&self.host.dir, &["merge-base", "--is-ancestor", old, new]).0);
+            assert!(green.contains(new), "{new} landed without a green run");
+            assert!(tested.contains(new), "{new} is not a train candidate");
             at = new.clone();
         }
         assert_eq!(at, self.main());
@@ -470,4 +538,54 @@ fn a_pull_that_conflicts_with_one_ahead_of_it_is_sent_back() {
         "one".to_string()
     );
     lab.only_fast_forwards();
+}
+
+#[test]
+fn a_main_that_moved_during_the_run_is_never_overwritten() {
+    let lab = lab("git-moved", 2, vec![plain(1, "a.txt"), plain(2, "b.txt")]);
+    lab.tick();
+    let dir = &lab.host.dir;
+    let tree = must(dir, &["rev-parse", &format!("{}^{{tree}}", lab.start)]);
+    let outside = must(
+        dir,
+        &["commit-tree", &tree, "-p", &lab.start, "-m", "outside"],
+    );
+    must(
+        dir,
+        &["update-ref", "refs/heads/main", &outside, &lab.start],
+    );
+    lab.tick();
+    lab.tick();
+    assert_eq!(lab.main(), outside);
+    assert!(lab.host.with(|s| s.landed.is_empty()));
+    assert!(lab.host.with(|s| s.ejected.is_empty()));
+    lab.settle();
+    let landed = lab.host.with(|s| s.landed.clone());
+    assert_eq!(landed.len(), 1);
+    assert_eq!(landed[0].0, outside);
+    assert!(git(dir, &["merge-base", "--is-ancestor", &outside, "main"]).0);
+    assert!(lab.has("a.txt") && lab.has("b.txt"));
+}
+
+#[test]
+fn a_commit_that_does_not_descend_from_main_is_refused() {
+    let lab = lab("git-refused", 1, vec![plain(1, "a.txt")]);
+    let dir = &lab.host.dir;
+    let head = lab.host.with(|s| s.pulls[&1].clone());
+    let tree = must(dir, &["rev-parse", &format!("{}^{{tree}}", lab.start)]);
+    let outside = must(
+        dir,
+        &["commit-tree", &tree, "-p", &lab.start, "-m", "outside"],
+    );
+    must(
+        dir,
+        &["update-ref", "refs/heads/main", &outside, &lab.start],
+    );
+    let repo = Repo::parse("octo/hello").expect("repo");
+    let answer = lab.host.fast_forward(&repo, "main", &outside, &head);
+    assert_eq!(answer, Err(HostError::Refused("not a fast-forward".into())));
+    assert_eq!(lab.main(), outside);
+    let behind = lab.host.fast_forward(&repo, "main", &lab.start, &head);
+    assert_eq!(behind, Ok(Moved::MainMoved));
+    assert_eq!(lab.main(), outside);
 }
