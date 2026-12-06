@@ -93,10 +93,13 @@ fn a_queued_turn_the_host_starts_by_itself_keeps_the_session_working() {
         json!({"sessionId": id, "stopReason": "end_turn", "error": null}),
     );
     until("idle at the end", || !rig.runner.is_working(&id));
-    let ended = rig.events.count(
-        |c| matches!(c, Change::TurnEnded { stop: Some(s), error: None } if s == "end_turn"),
-    );
-    assert_eq!(ended, 2);
+    let ended = || {
+        rig.events.count(
+            |c| matches!(c, Change::TurnEnded { stop: Some(s), error: None } if s == "end_turn"),
+        )
+    };
+    until("both turns ended", || ended() >= 2);
+    assert_eq!(ended(), 2);
 }
 
 #[test]
