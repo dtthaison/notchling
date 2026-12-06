@@ -202,3 +202,7 @@ pub fn run(args: &[String]) -> i32 {
         Err(failure) => failure.report(json),
     }
 }
+
+#[cfg(test)]
+#[path = "delivery_cli_tests.rs"]
+mod delivery_cli_tests;

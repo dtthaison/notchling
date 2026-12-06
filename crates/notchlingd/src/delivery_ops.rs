@@ -601,3 +601,7 @@ impl OpGroup for DeliveryOps {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "delivery_ops_tests.rs"]
+mod delivery_ops_tests;

@@ -575,10 +575,6 @@ mod daemon_tests;
 #[cfg(test)]
 mod daemon_wiring_embed_tests;
 #[cfg(test)]
-mod delivery_cli_tests;
-#[cfg(test)]
-mod delivery_ops_tests;
-#[cfg(test)]
 mod embed_fetch_tests;
 #[cfg(test)]
 mod embed_jobs_tests;
