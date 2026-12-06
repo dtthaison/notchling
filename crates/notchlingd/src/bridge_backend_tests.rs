@@ -55,6 +55,29 @@ fn phone_message_to_codex_session_queues_row() {
 }
 
 #[test]
+fn phone_message_to_agy_session_queues_row() {
+    let r = rig();
+    r.ops.set_agy_check(Arc::new(|_| Ok(())));
+    phone(&r)
+        .send_message("to agy", &session(Control::Job(AGY_ROW.into())))
+        .unwrap();
+    let rows = r.ops.store().list(Some(AGY_ROW)).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "to agy");
+    assert_eq!(rows[0].via, Via::Phone);
+}
+
+#[test]
+fn phone_message_to_a_view_only_row_is_refused_and_queues_nothing() {
+    let r = rig();
+    let err = phone(&r)
+        .send_message("to the agent", &session(Control::ViewOnly))
+        .unwrap_err();
+    assert_eq!(err.message, "This session is view only.");
+    assert!(r.ops.store().list(None).unwrap().is_empty());
+}
+
+#[test]
 fn phone_message_to_held_agy_session_fails_with_its_message() {
     let r = rig();
     let held = "Another agy has this conversation open.";
