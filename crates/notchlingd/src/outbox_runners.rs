@@ -10,7 +10,7 @@ use notchling_engine::tools::notchling_agent::{Delivery as Handoff, Route};
 use notchling_engine::transcript::agent::landed::Landed;
 use notchling_local_api::ApiError;
 use serde_json::{json, Value};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Delivery {
@@ -153,16 +153,19 @@ impl Hosted for AgentHosts {
 
 #[derive(Default)]
 pub struct HostedSlot {
-    host: OnceLock<Arc<dyn Hosted>>,
+    host: OnceLock<Weak<dyn Hosted>>,
 }
 
 impl HostedSlot {
     pub fn set(&self, host: Arc<dyn Hosted>) {
-        let _ = self.host.set(host);
+        let _ = self.host.set(Arc::downgrade(&host));
     }
 
     fn with<R>(&self, absent: R, then: impl FnOnce(&Arc<dyn Hosted>) -> R) -> R {
-        self.host.get().map_or(absent, then)
+        match self.host.get().and_then(Weak::upgrade) {
+            Some(host) => then(&host),
+            None => absent,
+        }
     }
 }
 
