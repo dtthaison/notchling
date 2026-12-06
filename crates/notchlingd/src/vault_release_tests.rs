@@ -271,7 +271,7 @@ fn a_host_key_is_audited_as_given_once_before_the_host_is_spawned() {
     hosts.start("/w/app", &gpu()).unwrap();
     assert_eq!(results(&s.sink, "vault.secret_used"), ["given"]);
     assert_eq!(spawner.calls().len(), 1);
-    hosts.close();
+    crate::agent_runner::tests::shut(&hosts, &spawner);
 }
 
 #[test]
