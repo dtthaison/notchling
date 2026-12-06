@@ -5,7 +5,7 @@ use crate::instructions;
 use crate::mcp;
 use crate::model_options::Effort;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
-use crate::permission::{Mode, Permissions, Prompter, TerminalPrompter};
+use crate::permission::{Answer, Mode, Permissions, Prompter, TerminalPrompter};
 use crate::prompt_deadline::Deadline;
 use crate::provider::openai::OpenAi;
 use crate::repl::{self, Input, Lines, Out, Output};
@@ -19,6 +19,7 @@ use crate::store;
 use crate::tool_profile::ToolProfile;
 use crate::tools::Registry;
 use crate::transcript::{self, date_of, Meta, Writer};
+use crate::trust;
 use notchling_engine::bridge::net::crypto::uuid_v4;
 use notchling_engine::providers::http_stream::HttpStream;
 use std::io::Write;
@@ -30,13 +31,14 @@ use std::time::Duration;
 pub const OK: i32 = 0;
 pub const FAILED: i32 = 1;
 pub const BAD_REQUEST: i32 = 2;
+pub const NOT_TERMINAL: i32 = 4;
 pub const DENIED: i32 = 5;
 pub const LIMIT: i32 = 7;
 pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>] [--trust]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>] [--trust]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust]\n  notchling agent trust [<folder>] [--json] [--home <folder>]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -83,6 +85,7 @@ pub struct Args {
     pub rules: rules::Lists,
     pub mcp: Option<bool>,
     pub mcp_config: Option<PathBuf>,
+    pub trust: bool,
     pub rest: Vec<String>,
 }
 
@@ -94,6 +97,7 @@ pub enum Command {
     Sessions,
     Rules,
     Skills,
+    Trust,
     Mcp,
     Acp,
 }
@@ -132,6 +136,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         rules: rules::Lists::default(),
         mcp: None,
         mcp_config: None,
+        trust: false,
         rest: Vec::new(),
     };
     let mut it = args.iter().peekable();
@@ -158,6 +163,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         }
         Some("acp") => {
             a.command = Command::Acp;
+            it.next();
+        }
+        Some("trust") => {
+            a.command = Command::Trust;
             it.next();
         }
         Some("mcp") => {
@@ -253,6 +262,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 })
             }
             "--no-mcp" => a.mcp = Some(false),
+            "--trust" => a.trust = true,
             "--mcp-config" => a.mcp_config = Some(PathBuf::from(value("--mcp-config")?)),
             "--mode" => {
                 a.mode = Mode::parse(&value("--mode")?)?;
@@ -286,7 +296,11 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                 if a.folder.is_some()
                     || !matches!(
                         a.command,
-                        Command::Prompt | Command::Sessions | Command::Rules | Command::Skills
+                        Command::Prompt
+                            | Command::Sessions
+                            | Command::Rules
+                            | Command::Skills
+                            | Command::Trust
                     )
                 {
                     return Err(format!("unexpected argument: {folder}"));
@@ -336,6 +350,14 @@ pub fn run_with_paths(
         Command::Sessions => run_sessions(&parsed, &home, out),
         Command::Rules => rules::run_list(&parsed, &home, deps.env.as_ref(), out, err),
         Command::Skills => run_skills(&parsed, &home, deps, out, location),
+        Command::Trust => run_trust(
+            &parsed,
+            &home,
+            deps.env.as_ref(),
+            deps.interactive,
+            out,
+            err,
+        ),
         Command::Mcp => {
             let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let cx = mcp::commands::Context {
@@ -531,6 +553,51 @@ fn run_sessions(a: &Args, home: &std::path::Path, out: &mut dyn Write) -> i32 {
     OK
 }
 
+const SESSION_TRUST: &str = "A session can't trust a folder. Ask the user to run this.";
+const TRUST_TERMINAL: &str = "Trusting a folder needs a terminal. Run this yourself in a terminal.";
+
+fn in_session(env: &dyn Env) -> bool {
+    env.get(trust::SESSION_ENV).is_some_and(|v| !v.is_empty())
+}
+
+fn run_trust(
+    a: &Args,
+    home: &Path,
+    env: &dyn Env,
+    interactive: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if in_session(env) {
+        let _ = writeln!(err, "{SESSION_TRUST}");
+        return DENIED;
+    }
+    if !interactive {
+        let _ = writeln!(err, "{TRUST_TERMINAL}");
+        return NOT_TERMINAL;
+    }
+    let folder = match &a.folder {
+        Some(f) => f.clone(),
+        None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    };
+    match trust::trust(home, &folder) {
+        Ok(done) => {
+            if a.format == Format::Json {
+                let _ = writeln!(out, "{}", done.to_json());
+            } else if done.already {
+                let _ = writeln!(out, "{} was already trusted.", done.folder);
+            } else {
+                let _ = writeln!(out, "Trusted {}.", done.folder);
+            }
+            OK
+        }
+        Err(m) => {
+            let _ = writeln!(err, "{m}");
+            BAD_REQUEST
+        }
+    }
+}
+
 fn run_skills(
     a: &Args,
     home: &Path,
@@ -550,6 +617,7 @@ fn run_skills(
             home,
             folder: &folder,
             data: location.map(|(data, _)| data),
+            project: a.trust || trust::is_trusted(home, &folder),
         },
         deps.env.as_ref(),
         &names,
@@ -594,7 +662,8 @@ fn resolve_resume(
         a.model = Some(info.meta.model.clone());
     }
     if a.folder.is_none() {
-        a.folder = Some(PathBuf::from(&info.meta.cwd));
+        let saved = PathBuf::from(&info.meta.cwd);
+        a.folder = Some(saved.canonicalize().unwrap_or(saved));
     }
     let named = &info.meta.endpoint;
     if a.endpoint.is_none()
@@ -616,6 +685,10 @@ fn run_prompt(
     err: &mut dyn Write,
     location: Option<(&Path, &Path)>,
 ) -> i32 {
+    if a.trust && in_session(deps.env.as_ref()) {
+        let _ = writeln!(err, "{SESSION_TRUST}");
+        return DENIED;
+    }
     let mut a = a.clone();
     let resumed = match resolve_resume(&mut a, home) {
         Ok(r) => r,
@@ -690,11 +763,51 @@ fn run_prompt(
     };
     let deadline = Deadline::start(a.prompt.as_ref().map(|_| a.timeout), &deps.cancel);
     let masker = Masker::of(&provider.endpoint().secrets());
-    let rules = match Rules::load(
+    let mut terminal = None;
+    let mut prompter: Option<Arc<TerminalPrompter>> = None;
+    if a.prompt.is_none() {
+        if let Some((input, output)) = deps.terminal.take() {
+            let lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
+            let screen = Out::new(output);
+            prompter = Some(Arc::new(
+                TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
+                    .with_drain(lines.drainer()),
+            ));
+            terminal = Some((lines, screen));
+        }
+    }
+    if let Err(m) = trust::settle(home) {
+        let _ = writeln!(err, "{m}");
+        return FAILED;
+    }
+    let mut trusted = a.trust || trust::is_trusted(home, &cwd);
+    let has_project_files = trust::has_project_files(&cwd, home);
+    let may_ask = deps.interactive && !in_session(deps.env.as_ref());
+    if !trusted && has_project_files && may_ask {
+        if let Some(prompter) = prompter.as_deref() {
+            match prompter.confirm_with_always(
+                trust::QUESTION_TOOL,
+                &trust::question_detail(&cwd),
+                true,
+            ) {
+                Answer::Always => match trust::trust(home, &cwd) {
+                    Ok(_) => trusted = true,
+                    Err(m) => {
+                        let _ = writeln!(err, "{m}");
+                    }
+                },
+                Answer::Yes | Answer::Session => trusted = true,
+                Answer::No => {}
+            }
+        }
+    }
+    let note_untrusted = !trusted && has_project_files;
+    let rules = match Rules::load_for(
         home,
         &cwd,
         rules::user_home(deps.env.as_ref()).as_deref(),
         &a.rules,
+        trusted,
     ) {
         Ok(rules) => rules,
         Err(reason) => {
@@ -735,10 +848,16 @@ fn run_prompt(
     let profile = a
         .profile
         .unwrap_or_else(|| ToolProfile::for_window(context));
+    if note_untrusted {
+        printer.event(&crate::run::Event::Note {
+            kind: "untrusted_folder",
+            text: trust::NOTE,
+        });
+    }
     let found = if a.no_instructions {
         instructions::Instructions::default()
     } else {
-        instructions::load(&cwd, home)
+        instructions::load_for(&cwd, home, trusted)
     };
     let skill_set = skills::load(
         &skills::Request {
@@ -746,6 +865,7 @@ fn run_prompt(
             home,
             folder: &cwd,
             data: location.map(|(data, _)| data),
+            project: trusted,
         },
         deps.env.as_ref(),
         &profile.names(&Registry::standard()),
@@ -799,19 +919,6 @@ fn run_prompt(
             None
         }
     };
-    let mut terminal = None;
-    let mut prompter: Option<Arc<TerminalPrompter>> = None;
-    if a.prompt.is_none() {
-        if let Some((input, output)) = deps.terminal.take() {
-            let lines = Lines::spawn(input, deps.cancel.clone()).interactive(deps.interactive);
-            let screen = Out::new(output);
-            prompter = Some(Arc::new(
-                TerminalPrompter::new(Box::new(lines.share()), Box::new(screen.clone()))
-                    .with_drain(lines.drainer()),
-            ));
-            terminal = Some((lines, screen));
-        }
-    }
     let mut registry = Registry::standard_with(skill_set.active.clone());
     let mut mcp_host = None;
     if tools != ToolsMode::Off
@@ -821,6 +928,7 @@ fn run_prompt(
         let (host, notes) = mcp::setup::open(mcp::setup::Setup {
             home,
             cwd: &cwd,
+            trusted,
             add_dirs: &a.add_dirs,
             http: deps.http.clone(),
             cancel: deps.cancel.clone(),

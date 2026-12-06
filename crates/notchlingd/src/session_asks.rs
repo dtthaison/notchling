@@ -369,6 +369,9 @@ impl SessionAsks {
         if trusts {
             lines.push(json!({"line": "consent-session-trusts", "args": {}}));
         }
+        if action == Action::Start && change["untrusted"] == json!(true) {
+            lines.push(json!({"line": "consent-session-untrusted", "args": {}}));
+        }
         if action == Action::Start {
             lines.push(json!({"line": "consent-session-child", "args": {}}));
         }
@@ -516,6 +519,7 @@ impl SessionAsks {
         if terminal {
             change["terminal"] = json!(true);
         }
+        change["untrusted"] = json!(!self.dir.trusted("notchling", folder));
         self.open(caller, args, Action::Start, folder, change, false)
     }
 

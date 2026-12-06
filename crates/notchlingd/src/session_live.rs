@@ -28,6 +28,7 @@ pub struct LiveDirectory {
     history: History,
     endpoints: Option<std::path::PathBuf>,
     hosts: Option<Arc<AgentHosts>>,
+    agent_home: Option<std::path::PathBuf>,
 }
 
 impl LiveDirectory {
@@ -45,6 +46,7 @@ impl LiveDirectory {
             history: History::new(),
             endpoints: None,
             hosts: None,
+            agent_home: None,
         }
     }
 
@@ -73,6 +75,11 @@ impl LiveDirectory {
             target.state = state;
         }
         Some(target)
+    }
+
+    pub fn with_agent_home(mut self, home: std::path::PathBuf) -> LiveDirectory {
+        self.agent_home = Some(home);
+        self
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
@@ -200,6 +207,12 @@ impl Directory for LiveDirectory {
     }
 
     fn trusted(&self, tool: &str, folder: &str) -> bool {
+        if tool == "notchling" {
+            return self
+                .agent_home
+                .as_deref()
+                .is_some_and(|home| notchling_agent::trust::is_trusted(home, Path::new(folder)));
+        }
         if tool != "claude" {
             return true;
         }

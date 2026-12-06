@@ -182,11 +182,13 @@ pub(super) fn prepare(
     }
     let provider = cli::open(&a, deps, location)?;
     let masker = Masker::of(&provider.endpoint().secrets());
-    let rules = Rules::load(
+    let trusted = a.trust || crate::trust::is_trusted(home, &cwd);
+    let rules = Rules::load_for(
         home,
         &cwd,
         rules::user_home(deps.env.as_ref()).as_deref(),
         &a.rules,
+        trusted,
     )
     .map_err(|reason| crate::display::plain(&masker.mask(&reason)))?;
     let listed = provider.models(&deps.cancel).ok();
@@ -215,7 +217,7 @@ pub(super) fn prepare(
     let found = if a.no_instructions {
         instructions::Instructions::default()
     } else {
-        instructions::load(&cwd, home)
+        instructions::load_for(&cwd, home, trusted)
     };
     let skill_set = skills::load(
         &skills::Request {
@@ -223,6 +225,7 @@ pub(super) fn prepare(
             home,
             folder: &cwd,
             data: location.map(|(data, _)| data),
+            project: trusted,
         },
         deps.env.as_ref(),
         &profile.names(&Registry::standard()),
@@ -279,6 +282,7 @@ pub(super) fn prepare(
             prompter: None,
             secret_program: None,
             vault: deps.vault.clone(),
+            trusted,
         });
         notes.extend(opened_notes.iter().map(|n| masker.mask(n)));
         if let Some(opened) = opened {

@@ -9,6 +9,7 @@ mod state;
 
 pub use runner::Runner;
 pub use sink::{Change, Clock, Delivery, Pick, Route, RunError, Sink, Timing, MAX_HOSTS};
+pub mod trust;
 
 #[cfg(test)]
 mod lease_tests;

@@ -28,6 +28,7 @@ pub mod store;
 pub mod tool_profile;
 pub mod tools;
 pub mod transcript;
+pub mod trust;
 
 #[cfg(test)]
 mod display_tests;
@@ -38,3 +39,5 @@ mod permission_tests;
 mod sandbox;
 mod sandbox_paths;
 mod sandbox_permissions;
+#[cfg(test)]
+mod trust_tests;
