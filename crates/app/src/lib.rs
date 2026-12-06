@@ -14,6 +14,7 @@ pub mod cli;
 pub mod cluster;
 pub mod costs;
 pub mod crash_log;
+pub mod delivery;
 pub mod dock;
 pub mod inbox;
 pub mod keep_awake;
