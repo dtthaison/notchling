@@ -82,6 +82,7 @@ fn rows_with_no_setting_key_are_named_by_meaning() {
             t::settings::MACHINES_FOR_AGENTS.english(),
             t::settings::MAINTAINER_BOTS.english(),
             t::settings::ATTENTION_SOUND.english(),
+            t::settings::AGENT_ENDPOINTS.english(),
         ]
     );
     assert_eq!(
@@ -96,6 +97,9 @@ fn choice_labels_are_per_setting() {
     let mut seen = HashSet::new();
     let mut choices = 0;
     for row in &rows {
+        if row.key == "agentDefaultEndpoint" {
+            continue;
+        }
         let (Field::Choice { options, .. } | Field::List { options, .. }) = &row.field else {
             continue;
         };
@@ -108,7 +112,7 @@ fn choice_labels_are_per_setting() {
             choices += 1;
         }
     }
-    assert_eq!(choices, 3 + 3 + 3 * 3 + 3 + 4 + 2 + 4 + 3 + 3 + 3);
+    assert_eq!(choices, 3 + 3 + 3 * 3 + 3 + 4 + 2 + 4 + 3 + 3 + 3 + 3);
 }
 
 #[test]
@@ -131,6 +135,7 @@ fn section_titles_and_footers_come_from_messages() {
             t::settings::SECTION_CLAUDE_CODE.get(),
             t::settings::SECTION_CODEX.get(),
             t::settings::SECTION_ANTIGRAVITY.get(),
+            t::settings::SECTION_NOTCHLING_AGENT.get(),
         ]
     );
     let footers: Vec<Option<&str>> = sections.iter().map(|s| s.footer).collect();
@@ -149,6 +154,7 @@ fn section_titles_and_footers_come_from_messages() {
             None,
             None,
             Some(t::settings::FOOTER_ANTIGRAVITY.get()),
+            Some(t::settings::FOOTER_NOTCHLING_AGENT.get()),
         ]
     );
     assert_eq!(shared_agent_sections(&read).len(), 1);
@@ -170,7 +176,7 @@ fn pages_and_hooks_use_messages() {
     assert_eq!(Tool::Antigravity.title(), t::settings::tool_antigravity());
     assert_eq!(
         Tool::ALL.map(Tool::id),
-        ["claude-code", "codex", "antigravity"],
+        ["claude-code", "codex", "antigravity", "notchling-agent"],
         "an element id never changes with the language"
     );
     assert_eq!(

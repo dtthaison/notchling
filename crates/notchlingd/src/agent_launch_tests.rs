@@ -1,4 +1,5 @@
 use super::*;
+use notchling_agent::defaults::Defaults;
 use notchling_engine::control::FakeLauncher;
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ fn pick(extra: Value) -> Result<Pick, ApiError> {
     if let (Some(into), Some(from)) = (args.as_object_mut(), extra.as_object()) {
         into.extend(from.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
-    check_pick(&args, false, lookup)
+    check_pick(&args, false, &Defaults::default(), lookup)
 }
 
 #[test]
@@ -42,6 +43,7 @@ fn the_pick_refuses_what_the_endpoint_does_not_offer() {
     let any = check_pick(
         &json!({"endpoint": "gpu", "model": "whatever"}),
         false,
+        &Defaults::default(),
         |_| Some(open.clone()),
     );
     assert!(any.is_ok(), "an endpoint that listed no models takes any");
@@ -50,9 +52,14 @@ fn the_pick_refuses_what_the_endpoint_does_not_offer() {
 #[test]
 fn full_is_for_the_app_only() {
     let args = json!({"endpoint": "gpu", "model": "qwen3", "mode": "full"});
-    let refused = check_pick(&args, false, lookup).unwrap_err();
+    let refused = check_pick(&args, false, &Defaults::default(), lookup).unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
-    assert_eq!(check_pick(&args, true, lookup).unwrap().mode, "full");
+    assert_eq!(
+        check_pick(&args, true, &Defaults::default(), lookup)
+            .unwrap()
+            .mode,
+        "full"
+    );
 }
 
 #[test]
@@ -174,4 +181,51 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
     assert_eq!(unknown.unwrap_err().code, ErrorCode::BadRequest);
     assert_eq!(launcher.commands().len(), 4);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn from_defaults(args: Value, defaults: &Defaults) -> Result<Pick, ApiError> {
+    check_pick(&args, false, defaults, lookup)
+}
+
+#[test]
+fn defaults_fill_a_missing_endpoint_and_mode() {
+    let defaults = Defaults::of(Some("GPU"), Some("plan"));
+    let p = from_defaults(json!({"model": "qwen3"}), &defaults).unwrap();
+    assert_eq!(p.endpoint, "gpu");
+    assert_eq!(p.mode, "plan");
+}
+
+#[test]
+fn what_the_caller_names_wins_over_the_defaults() {
+    let defaults = Defaults::of(Some("other"), Some("plan"));
+    let p = from_defaults(
+        json!({"endpoint": "gpu", "model": "qwen3", "mode": "edits"}),
+        &defaults,
+    )
+    .unwrap();
+    assert_eq!((p.endpoint.as_str(), p.mode.as_str()), ("gpu", "edits"));
+}
+
+#[test]
+fn a_stale_default_endpoint_says_so_plainly() {
+    let defaults = Defaults::of(Some("gone"), None);
+    let e = from_defaults(json!({"model": "qwen3"}), &defaults).unwrap_err();
+    assert!(e.message.contains("default endpoint gone"), "{}", e.message);
+    let named =
+        from_defaults(json!({"endpoint": "gone", "model": "qwen3"}), &defaults).unwrap_err();
+    assert_eq!(named.message, "There is no endpoint named gone.");
+}
+
+#[test]
+fn no_endpoint_and_no_default_is_a_usage_error() {
+    let e = from_defaults(json!({"model": "qwen3"}), &Defaults::default()).unwrap_err();
+    assert_eq!(e.message, USAGE);
+}
+
+#[test]
+fn a_default_never_picks_full() {
+    let defaults = Defaults::of(Some("gpu"), Some("full"));
+    assert_eq!(defaults.mode, None);
+    let p = from_defaults(json!({"model": "qwen3"}), &defaults).unwrap();
+    assert_eq!(p.mode, "ask");
 }

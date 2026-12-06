@@ -201,10 +201,8 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if !agent && (endpoint.is_some() || mode.is_some()) {
         return Err(format!("--endpoint and --mode need --tool agent.\n{USAGE}"));
     }
-    if agent && (endpoint.is_none() || model.is_none()) {
-        return Err(format!(
-            "--tool agent needs --endpoint and --model.\n{USAGE}"
-        ));
+    if agent && model.is_none() {
+        return Err(format!("--tool agent needs --model.\n{USAGE}"));
     }
     if let Some(tool) = tool {
         fields.insert("tool".into(), json!(tool));

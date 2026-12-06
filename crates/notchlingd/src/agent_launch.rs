@@ -1,4 +1,5 @@
 use crate::acting_ops::{bad, ActingOps};
+use notchling_agent::defaults::{self, Defaults};
 use notchling_agent::endpoints::{Registry, Saved, FILE};
 use notchling_agent::permission::Mode;
 use notchling_engine::control::plan::Command;
@@ -68,14 +69,18 @@ fn word(args: &Value, key: &str) -> Result<Option<String>, ApiError> {
 pub fn check_pick(
     args: &Value,
     allow_full: bool,
+    defaults: &Defaults,
     lookup: impl Fn(&str) -> Option<Listed>,
 ) -> Result<Pick, ApiError> {
-    let name = word(args, "endpoint")?
-        .map(|n| n.to_lowercase())
+    let named = word(args, "endpoint")?.map(|n| n.to_lowercase());
+    let from_default = named.is_none();
+    let name = named
+        .or_else(|| defaults.endpoint.clone())
         .ok_or_else(|| bad(USAGE))?;
     let model = word(args, "model")?.ok_or_else(|| bad(USAGE))?;
     let mode = word(args, "mode")?
         .map(|m| m.to_lowercase())
+        .or_else(|| defaults.mode.clone())
         .unwrap_or_else(|| DEFAULT_MODE.to_string());
     if mode == "full" {
         if !allow_full {
@@ -90,7 +95,12 @@ pub fn check_pick(
     }
     Mode::parse(&mode).map_err(bad)?;
     let Some(endpoint) = lookup(&name) else {
-        return Err(bad(format!("There is no endpoint named {name}."))
+        let message = if from_default {
+            defaults::stale(&name)
+        } else {
+            format!("There is no endpoint named {name}.")
+        };
+        return Err(bad(message)
             .with_reason("bad_value")
             .with_field("field", json!("endpoint")));
     };
@@ -178,7 +188,9 @@ impl ActingOps {
             .agent_data
             .as_ref()
             .ok_or_else(|| ApiError::new(ErrorCode::Failed, "Notchling Agent can't start here."))?;
-        let pick = check_pick(args, true, |name| listed(&data.join(FILE), name))?;
+        let pick = check_pick(args, true, &Defaults::read(data), |name| {
+            listed(&data.join(FILE), name)
+        })?;
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "notchling".to_string());
