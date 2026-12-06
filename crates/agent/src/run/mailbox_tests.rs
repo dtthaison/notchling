@@ -45,12 +45,22 @@ fn full_needs_the_user_and_a_sandbox_or_an_unsandboxed_terminal() {
 #[test]
 fn later_changes_win_and_are_taken_once() {
     let m = mailbox();
-    m.set_busy(true);
+    m.begin_turn();
     m.set_model("a").unwrap();
     m.set_model("b").unwrap();
     m.set_effort(Effort::Low);
     let change = m.take_change();
     assert_eq!(change.model.as_deref(), Some("b"));
     assert_eq!(change.effort, Some(Effort::Low));
+    assert!(m.take_change().is_empty());
+}
+
+#[test]
+fn ending_a_turn_hands_back_what_was_set_during_it() {
+    let m = mailbox();
+    m.begin_turn();
+    m.set_model("late").unwrap();
+    let change = m.end_turn();
+    assert_eq!(change.model.as_deref(), Some("late"));
     assert!(m.take_change().is_empty());
 }

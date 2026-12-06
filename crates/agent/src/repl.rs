@@ -300,7 +300,11 @@ pub fn run(
                     command if parse_retune(command).is_some() => {
                         if let Some(parsed) = parse_retune(command) {
                             let said = match parsed {
-                                Ok(parsed) => retune(session, parsed, cancel),
+                                Ok(parsed) => {
+                                    let said = retune(session, parsed, cancel);
+                                    cancel.store(false, Ordering::SeqCst);
+                                    said
+                                }
                                 Err(error) => error,
                             };
                             screen.line(&said);

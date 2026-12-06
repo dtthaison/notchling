@@ -7,6 +7,7 @@ use notchling_agent::permission::{Mode, Permissions};
 use notchling_agent::provider::ToolSpec;
 use notchling_agent::run::{Config, Event, Mailbox, Outcome, Session, Stop};
 use notchling_agent::secrets::Masker;
+use notchling_agent::tools::write::Write;
 use notchling_agent::tools::{Registry, Tool, ToolContext, ToolOutput};
 use notchling_agent::transcript::{self, Line, Meta, Writer};
 use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
@@ -50,6 +51,10 @@ struct Rig {
 }
 
 fn rig(model: &str, act: Act) -> Rig {
+    rig_mode(model, act, Mode::Ask)
+}
+
+fn rig_mode(model: &str, act: Act, mode: Mode) -> Rig {
     let home = temp("mailbox");
     let meta = Meta {
         id: "s1".into(),
@@ -71,10 +76,14 @@ fn rig(model: &str, act: Act) -> Rig {
     let path = writer.path().to_path_buf();
     let fake = fake();
     let slot = Arc::new(Mutex::new(None));
-    let registry: &'static Registry = Box::leak(Box::new(Registry::new().with(Box::new(Acting {
-        mailbox: slot.clone(),
-        act,
-    }))));
+    let registry: &'static Registry = Box::leak(Box::new(
+        Registry::new()
+            .with(Box::new(Acting {
+                mailbox: slot.clone(),
+                act,
+            }))
+            .with(Box::new(Write)),
+    ));
     let provider: &'static _ = Box::leak(Box::new(keyless(&fake)));
     let config = Config {
         model: model.into(),
@@ -94,7 +103,7 @@ fn rig(model: &str, act: Act) -> Rig {
         Some(writer),
         Masker::none(),
     )
-    .with_permissions(Permissions::headless(Mode::Ask));
+    .with_permissions(Permissions::headless(mode));
     let mailbox = session.mailbox();
     *slot.lock().unwrap() = Some(mailbox.clone());
     Rig {
@@ -444,4 +453,65 @@ fn a_session_without_mailbox_use_writes_the_same_lines_as_before() {
         user_lines(&r.path),
         [("u1".into(), "notchling".into(), None)]
     );
+}
+
+#[test]
+fn a_downgrade_to_plan_stops_the_next_call_of_the_same_answer() {
+    let target = std::env::temp_dir().join(format!("nl-mailbox-write-{}", std::process::id()));
+    let _ = std::fs::remove_file(&target);
+    let mut r = rig_mode(
+        "qwen",
+        once(|m| format!("{:?}", m.set_mode(Mode::Plan, false).is_ok())),
+        Mode::Edits,
+    );
+    let args = json!({"file_path": target.display().to_string(), "content": "x"}).to_string();
+    r.fake.push(Ok(answer(&[
+        call_chunk(0, Some("c1"), Some("Act"), ""),
+        call_chunk(0, None, None, "{}"),
+        call_chunk(1, Some("c2"), Some("Write"), ""),
+        call_chunk(1, None, None, &args),
+        finish_chunk("tool_calls"),
+        usage_chunk(20, 5),
+    ])));
+    r.fake.push(Ok(text_answer("done")));
+    go(&mut r, "start");
+    let written = target.exists();
+    let _ = std::fs::remove_file(&target);
+    assert!(!written, "the Write ran after the switch to Plan");
+    assert_eq!(r.session.mode(), Mode::Plan);
+}
+
+#[test]
+fn a_change_made_during_the_last_call_is_logged_applied_and_in_order() {
+    let mut r = rig("qwen", once(|_| String::new()));
+    r.fake.push(Ok(text_answer("hi")));
+    let mailbox = r.mailbox.clone();
+    r.session.run("start", &cancel(), &mut |e: Event| {
+        if let Event::Text(_) = e {
+            mailbox.set_model("late").unwrap();
+        }
+    });
+    assert_eq!(r.session.model(), "late");
+    r.mailbox.set_model("later").unwrap();
+    r.fake.push(Ok(text_answer("again")));
+    go(&mut r, "next");
+    assert_eq!(bodies(&r.fake)[1]["model"], "later");
+    let models: Vec<_> = lines(&r.path)
+        .into_iter()
+        .filter_map(|l| match l {
+            Line::Config { model, .. } => model,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(models, ["late", "later"]);
+}
+
+#[test]
+fn a_resumed_session_does_not_reuse_a_queued_id() {
+    let mut r = rig("qwen", once(|_| String::new()));
+    let old = r#"{"v":1,"t":"queued","ts":1,"id":"q4","text":"old","delivery":"queue","source":"notchling"}
+{"v":1,"t":"user","ts":2,"id":"q4","text":"old","source":"notchling"}
+"#;
+    r.session.resume(&transcript::parse_lines(old));
+    assert_eq!(r.mailbox.queue("new", "notchling", None), "q5");
 }

@@ -389,9 +389,10 @@ impl<'a> Session<'a> {
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
     ) -> Outcome {
-        self.mailbox.set_busy(true);
+        self.mailbox.begin_turn();
         let out = self.turn_loop(prompt, origin, cancel, on);
-        self.mailbox.set_busy(false);
+        let change = self.mailbox.end_turn();
+        self.apply(change);
         out
     }
 
@@ -415,6 +416,10 @@ impl<'a> Session<'a> {
 
     fn apply_changes(&mut self) {
         let change = self.mailbox.take_change();
+        self.apply(change);
+    }
+
+    fn apply(&mut self, change: mailbox::Change) {
         if let Some(model) = change.model {
             self.input.images = self
                 .input
@@ -669,7 +674,10 @@ impl<'a> Session<'a> {
                     stopping = Some(Stop::Loop);
                     Ran::failed(REPEATED.to_string())
                 }
-                None => self.run_tool(call, cut, cancel, on),
+                None => {
+                    self.apply_changes();
+                    self.run_tool(call, cut, cancel, on)
+                }
             };
             if ran.bad {
                 self.bad_streak += 1;

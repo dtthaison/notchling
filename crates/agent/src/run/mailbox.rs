@@ -266,8 +266,23 @@ impl Mailbox {
         state.full_without_sandbox = full_without_sandbox;
     }
 
-    pub(super) fn set_busy(&self, busy: bool) {
-        self.lock().busy = busy;
+    pub(super) fn begin_turn(&self) {
+        self.lock().busy = true;
+    }
+
+    pub(super) fn end_turn(&self) -> Change {
+        let mut state = self.lock();
+        state.busy = false;
+        self.flush(&mut state)
+    }
+
+    fn flush(&self, state: &mut State) -> Change {
+        let change = std::mem::take(&mut state.change);
+        let unlogged = std::mem::take(&mut state.unlogged);
+        if !unlogged.is_empty() {
+            self.write(state, unlogged.line());
+        }
+        change
     }
 
     pub(super) fn seed(&self, used: u64) {
@@ -299,12 +314,7 @@ impl Mailbox {
 
     pub(super) fn take_change(&self) -> Change {
         let mut state = self.lock();
-        let change = std::mem::take(&mut state.change);
-        let unlogged = std::mem::take(&mut state.unlogged);
-        if !unlogged.is_empty() {
-            self.write(&mut state, unlogged.line());
-        }
-        change
+        self.flush(&mut state)
     }
 }
 
