@@ -251,6 +251,7 @@ fn a_prompt_run_with_flags_is_a_session() {
         &["agent", "--endpoint", "qwen", "--model", "m", "-p", "go"][..],
         &["agent", "--resume", "abc"][..],
         &["agent"][..],
+        &["agent", "acp", "--home", "/h"][..],
     ] {
         let home = Home::new("flags");
         home.lease("800 5000\n");
