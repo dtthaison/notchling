@@ -458,7 +458,7 @@ fn only_an_inner_op_passes_through_the_inbox_calls() {
     assert_eq!(err.code, ErrorCode::UnknownOp);
     let net = crate::cluster_inbox_testkit::Wire {
         me: node(5),
-        fabric: fabric.clone(),
+        fabric: Arc::downgrade(&fabric),
     };
     assert!(net.keeps());
 }

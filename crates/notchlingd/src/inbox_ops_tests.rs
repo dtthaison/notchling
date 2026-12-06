@@ -428,6 +428,7 @@ fn a_slow_publish_blocks_no_op_and_events_keep_book_order() {
         events: Mutex::new(Vec::new()),
     });
     let ops = InboxOps::with_clock(tmp.path("data"), room.clone(), Arc::new(|| NOW));
+    let release = release;
     ops.raise(item("a"), None);
     let seen = ops
         .call(&app(), ops::INBOX_SEEN, &json!({"ids": ["a"]}))

@@ -10,7 +10,9 @@ const BIN: &str = "/Applications/Notchling.app/Contents/MacOS/notchling";
 const GOOD: &str = "{\"plugins\": {}}\n";
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-blocked-{name}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-blocked-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

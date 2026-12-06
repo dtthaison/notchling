@@ -262,6 +262,44 @@ fn answer_json(answer: Option<ActionId>) -> Value {
     serde_json::to_value(answer).unwrap_or(Value::Null)
 }
 
+#[cfg(test)]
+pub(crate) mod live {
+    use super::{lock, InboxOps};
+    use std::path::Path;
+    use std::sync::{Arc, Mutex, Weak};
+    use std::time::Duration;
+
+    static LIVE: Mutex<Vec<Weak<InboxOps>>> = Mutex::new(Vec::new());
+
+    pub(super) fn track(ops: &Arc<InboxOps>) {
+        let mut live = lock(&LIVE);
+        live.retain(|w| w.strong_count() > 0);
+        live.push(Arc::downgrade(ops));
+    }
+
+    pub(crate) fn settle_under(root: &Path) {
+        let ops: Vec<Arc<InboxOps>> = lock(&LIVE).iter().filter_map(Weak::upgrade).collect();
+        for op in ops {
+            if op.data_dir.starts_with(root) {
+                op.flush_within(Duration::from_secs(5));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for InboxOps {
+    fn drop(&mut self) {
+        let writes = lock(&self.inner).writes.take();
+        drop(writes);
+        if let Some(handle) = lock(&self.writer).take() {
+            if handle.thread().id() != std::thread::current().id() {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
 impl InboxOps {
     pub fn new(data_dir: PathBuf, room: Arc<dyn Room>) -> Arc<InboxOps> {
         InboxOps::with_clock(data_dir, room, Arc::new(now_ms))
@@ -297,7 +335,10 @@ impl InboxOps {
             thread: Mutex::new(None),
             writer: Mutex::new(writer),
         };
-        Arc::new(ops)
+        let ops = Arc::new(ops);
+        #[cfg(test)]
+        live::track(&ops);
+        ops
     }
 
     pub fn with_events(self: Arc<Self>, events: Events) -> Arc<InboxOps> {

@@ -70,7 +70,9 @@ mod real {
     use std::os::unix::fs::PermissionsExt;
 
     fn script(name: &str, body: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nl-agentapi-{name}-{}", std::process::id()));
+        let dir = crate::test_tmp::sweep_at_exit(
+            std::env::temp_dir().join(format!("nl-agentapi-{name}-{}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("agentapi");

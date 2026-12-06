@@ -7,7 +7,9 @@ const BIN: &str = "/Applications/Notchling.app/Contents/MacOS/notchling";
 const USERS: &str = "{\n  \"lint\": {\n    \"PostToolUse\": [\n      {\"matcher\": \"run_command\", \"hooks\": [{\"command\": \"./lint.sh\", \"timeout\": 10}]}\n    ]\n  },\n  \"reminder\": {\"enabled\": false, \"PreInvocation\": [{\"command\": \"./r.sh\"}]}\n}\n";
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-hooks-{name}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-hooks-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

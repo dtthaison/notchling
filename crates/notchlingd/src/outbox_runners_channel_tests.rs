@@ -11,6 +11,7 @@ fn choose(a: &AgyBench, channel: &str) {
         a.rig.folder.file_name().unwrap().to_string_lossy()
     ));
     std::fs::create_dir_all(&dir).unwrap();
+    a.rig.sweep.keep(dir.clone());
     let path = dir.join("settings.json");
     Settings::open(&path)
         .unwrap()
@@ -56,6 +57,7 @@ fn an_unknown_choice_falls_back_to_acp() {
     let a = agy();
     let dir = std::env::temp_dir().join(format!("nl-channel-junk-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    a.rig.sweep.keep(dir.clone());
     let path = dir.join("settings.json");
     std::fs::write(
         &path,

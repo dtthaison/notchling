@@ -104,7 +104,9 @@ fn a_huge_timeout_is_capped_and_a_fraction_is_kept() {
 
 #[test]
 fn the_prompt_can_come_from_a_file() {
-    let dir = std::env::temp_dir().join(format!("nl-delegate-opts-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-delegate-opts-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("p.txt"), "from file\n").unwrap();
     let p = parse(&args(&["agy", "--prompt-file", "p.txt"]), &dir, None).unwrap();

@@ -196,9 +196,12 @@ const PROMPT_DIR: &str = "notchling-second-opinion";
 pub fn store_for_run(root: Option<&DataRoot>, exe: Option<&Path>) -> Option<SecondOpinionStore> {
     let root = root.filter(|r| r.fixture.is_none())?;
     let program: PathBuf = notchling_binary(exe?)?;
+    let prompts = std::env::temp_dir().join(PROMPT_DIR);
+    #[cfg(test)]
+    crate::test_tmp::sweep_at_exit(prompts.clone());
     Some(SecondOpinionStore::new(
         Some(root.data_dir.clone()),
-        std::env::temp_dir().join(PROMPT_DIR),
+        prompts,
         Arc::new(ProcessHost::new(program)),
         Box::new(now_secs),
         Box::new(make_id),

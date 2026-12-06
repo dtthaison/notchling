@@ -21,6 +21,8 @@ mod scratch_tests;
 #[cfg(test)]
 mod serve_tests;
 #[cfg(test)]
+mod test_tmp;
+#[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tokens_tests;
