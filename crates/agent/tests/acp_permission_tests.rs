@@ -86,6 +86,13 @@ struct Rig {
     folder: Temp,
 }
 
+impl Drop for Rig {
+    fn drop(&mut self) {
+        self.conn.close();
+        let _ = self.done.recv_timeout(WAIT);
+    }
+}
+
 fn selected(option: &str) -> Value {
     json!({"outcome": {"outcome": "selected", "optionId": option}})
 }

@@ -40,6 +40,7 @@ enum Reply {
     TimedOut,
     Closed,
     Failed,
+    NeverSent,
 }
 
 fn clip_bytes(text: &str, max: usize) -> String {
@@ -84,7 +85,7 @@ impl AcpPrompter {
 
     fn exchange(&self, method: &str, params: Value) -> Reply {
         if (self.gone)() {
-            return Reply::Cancelled;
+            return Reply::NeverSent;
         }
         let (tx, rx) = channel();
         let sent = self.conn.request(
@@ -132,7 +133,7 @@ impl AcpPrompter {
             Reply::Cancelled => "cancelled",
             Reply::TimedOut => "timeout",
             Reply::Closed => "closed",
-            Reply::Answer(_) | Reply::Failed => return,
+            Reply::Answer(_) | Reply::Failed | Reply::NeverSent => return,
         };
         self.conn.notify(
             "_notchling/prompt_withdrawn",
@@ -237,7 +238,10 @@ impl AcpPrompter {
         }
         let reply = self.exchange("session/request_permission", params);
         self.withdrawn("permission", id, &reply);
-        let lost = matches!(reply, Reply::Cancelled | Reply::TimedOut | Reply::Closed);
+        let lost = matches!(
+            reply,
+            Reply::Cancelled | Reply::TimedOut | Reply::Closed | Reply::NeverSent
+        );
         let Reply::Answer(value) = reply else {
             return (Answer::No, lost);
         };
@@ -331,5 +335,58 @@ impl Prompter for AcpPrompter {
             .map(str::trim)
             .filter(|a| !a.is_empty())
             .map(str::to_string)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notchling_engine::tools::acp::{pipe, Handler};
+
+    struct Tap(Mutex<Vec<String>>);
+
+    impl Handler for Tap {
+        fn notification(&self, method: &str, _params: &Value) {
+            self.0.lock().unwrap().push(method.to_string());
+        }
+
+        fn request(&self, _id: &Value, method: &str, _params: &Value) {
+            self.0.lock().unwrap().push(method.to_string());
+        }
+
+        fn exit(&self, _message: Option<String>) {}
+    }
+
+    fn rig(gone: bool) -> (AcpPrompter, Arc<Tap>, Connection) {
+        let (agent, client) = pipe::pair();
+        let agent_conn = Connection::over(agent.reader, agent.writer, "agent");
+        let tap = Arc::new(Tap(Mutex::new(Vec::new())));
+        let client_conn = Connection::over(client.reader, client.writer, "client");
+        agent_conn.start(Arc::new(Tap(Mutex::new(Vec::new()))));
+        client_conn.start(tap.clone());
+        let prompter = AcpPrompter::new(
+            agent_conn,
+            "s1",
+            &Masker::none(),
+            Arc::new(move || gone),
+            Duration::from_secs(5),
+        );
+        (prompter, tap, client_conn)
+    }
+
+    fn settle(tap: &Tap, conn: &Connection) -> Vec<String> {
+        std::thread::sleep(Duration::from_millis(200));
+        let seen = tap.0.lock().unwrap().clone();
+        conn.close();
+        seen
+    }
+
+    #[test]
+    fn a_prompt_that_was_never_sent_is_not_withdrawn() {
+        let (prompter, tap, client) = rig(true);
+        prompter.at_call("c1");
+        assert_eq!(prompter.confirm("Write", "a.txt"), Answer::No);
+        assert_eq!(prompter.ask("which?", &["a".to_string()]), None);
+        assert!(settle(&tap, &client).is_empty());
     }
 }
