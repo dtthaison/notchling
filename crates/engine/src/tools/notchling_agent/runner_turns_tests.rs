@@ -306,7 +306,11 @@ fn a_late_answer_to_the_first_try_does_not_uncount_the_retry() {
     until("the first end", || ended(&rig) == 1);
     assert!(rig.runner.is_working(&id), "the retry is still on its way");
     host.push(&json!({"jsonrpc": "2.0", "id": tries[1]["id"], "result": {}}));
-    again.recv_timeout(WAIT).expect("the retry never returned");
+    let retried = again.recv_timeout(WAIT).expect("the retry never returned");
+    assert!(matches!(
+        retried,
+        Ok(Route::Queue) | Err(RunError::Refused(_))
+    ));
     until("idle", || !rig.runner.is_working(&id));
 }
 
@@ -321,7 +325,7 @@ fn a_host_that_never_answers_a_prompt_is_closed_as_stuck() {
     assert!(rig.runner.is_working(&id), "the host may still take it");
     rig.clock.fetch_add(30, Ordering::SeqCst);
     rig.runner.reap();
-    assert_eq!(rig.runner.hosts(), [id.clone()], "not before the bound");
+    assert_eq!(rig.runner.hosts(), vec![id.clone()], "not before the bound");
     rig.clock.fetch_add(31, Ordering::SeqCst);
     rig.runner.reap();
     assert!(rig.runner.hosts().is_empty(), "the stuck host is closed");
