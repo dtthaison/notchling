@@ -608,3 +608,48 @@ fn a_proposal_reply_for_a_project_left_is_not_current() {
     m.choose("octo/other");
     assert!(!m.propose_current(job.id));
 }
+
+#[test]
+fn a_preview_reply_still_in_flight_is_dropped_after_discard() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_preview().expect("job");
+    m.discard();
+    assert_eq!(m.preview, Preview::Idle);
+    m.finish_preview(job.id, Err("late".into()));
+    assert_eq!(m.preview, Preview::Idle);
+    m.finish_preview(
+        job.id,
+        Ok(json!({"changes": [{"key": T0, "from": [], "to": ["docs/**"]}]})),
+    );
+    assert_eq!(m.preview, Preview::Idle);
+}
+
+#[test]
+fn a_preview_reply_still_in_flight_is_dropped_once_a_reload_leaves_nothing_changed() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_preview().expect("job");
+    let load = m.begin_load().expect("project");
+    let mut now = config();
+    now["tiers"]["t0"] = json!(["docs/**"]);
+    m.finish(load.id, Ok(json!({"state": "valid", "config": now})));
+    assert!(m.changes().is_empty());
+    assert_eq!(m.preview, Preview::Idle);
+    m.finish_preview(job.id, Err("late".into()));
+    assert_eq!(m.preview, Preview::Idle);
+}
+
+#[test]
+fn edits_on_a_project_without_the_file_ask_for_an_approver_first() {
+    let mut m = adopting();
+    assert!(!m.needs_approver());
+    m.set_number("size.t0Lines", "250");
+    assert!(m.needs_approver());
+    assert!(m.begin_preview().is_none());
+    m.add_path(APPROVERS, "octocat");
+    assert!(!m.needs_approver());
+    let mut valid = ready();
+    valid.set_number("size.t0Lines", "250");
+    assert!(!valid.needs_approver());
+}

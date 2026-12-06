@@ -1152,6 +1152,9 @@ settings-delivery-no-changes = Nothing changed yet.
 # Shown under Changes while the daemon works out the effect.
 settings-delivery-checking = Checking the change…
 
+# Shown under Changes when a project without a file has edits but no approver yet.
+settings-delivery-add-approver-first = Add an approver first; the change is checked once there is one.
+
 # One changed field; $key is its name, $from and $to its old and new value.
 settings-delivery-change-line = { $key }: { $from } → { $to }
 

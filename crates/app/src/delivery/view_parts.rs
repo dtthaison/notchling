@@ -518,6 +518,14 @@ impl DeliveryView {
                     a,
                 ));
             }
+            Preview::Idle if self.model.needs_approver() => {
+                lines = lines.child(label(
+                    t::settings::delivery_add_approver_first(),
+                    TypeRole::Meta,
+                    Ink::TextFaint,
+                    a,
+                ));
+            }
             Preview::Idle => {}
             Preview::Checking => {
                 lines = lines.child(label(

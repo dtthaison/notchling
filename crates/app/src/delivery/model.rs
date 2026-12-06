@@ -274,6 +274,7 @@ impl DeliveryModel {
                 if self.draft.is_empty() {
                     self.bad.clear();
                     self.preview = Preview::Idle;
+                    self.preview_id += 1;
                 }
                 self.load = Load::Ready;
             }
@@ -405,6 +406,10 @@ impl DeliveryModel {
             && self.bad.is_empty()
             && !self.proposing
             && !matches!(self.preview, Preview::Failed(_))
+    }
+
+    pub fn needs_approver(&self) -> bool {
+        self.adopting() && !self.draft.is_empty() && self.paths(APPROVERS).is_empty()
     }
 
     pub fn can_discard(&self) -> bool {
@@ -588,6 +593,7 @@ impl DeliveryModel {
         self.bad.clear();
         self.saved = Saved::No;
         self.preview = Preview::Idle;
+        self.preview_id += 1;
     }
 
     pub fn landed_failure(&mut self, id: u64, message: &str, data: Option<&Value>) {
