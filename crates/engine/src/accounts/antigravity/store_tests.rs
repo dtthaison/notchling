@@ -128,6 +128,58 @@ fn the_email_only_format_joins_the_saved_account_with_that_email() {
 }
 
 #[test]
+fn a_full_login_joins_the_saved_email_only_account_with_that_email() {
+    let rig = Rig::new("email-first", FakeApps::new());
+    rig.set_live(&fake_email_login("a@example.com", "t1"));
+    rig.store.sync(false);
+    assert_eq!(
+        rig.store.state().active_id.as_deref(),
+        Some("email:a@example.com")
+    );
+    rig.set_live(&fake_login("1234", "A@EXAMPLE.com", "t2"));
+    rig.store.sync(false);
+    let state = rig.store.state();
+    assert_eq!(state.accounts.len(), 1, "no second row for the same person");
+    assert_eq!(state.active_id.as_deref(), Some("email:a@example.com"));
+}
+
+#[test]
+fn a_refresh_after_a_new_login_writes_the_new_plan_into_the_same_row() {
+    let procs = FakeProcs::new()
+        .answer(
+            "/usr/bin/pgrep -f bin/language_server --standalone",
+            "4242\n",
+        )
+        .answer("/bin/ps -o command= -p 4242", "x --csrf_token tok\n")
+        .answer(
+            "/usr/sbin/lsof -nP -a -p 4242 -iTCP -sTCP:LISTEN",
+            "l 4242 me 1u IPv4 0 0t0 TCP 127.0.0.1:5000 (LISTEN)\n",
+        );
+    let rig = Rig::with_procs("plan-refresh", procs, FakeApps::new());
+    rig.set_live(&fake_email_login("a@example.com", "t1"));
+    rig.http.ok(
+        200,
+        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"}}}"#,
+    );
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    assert_eq!(
+        rig.store.state().accounts[0].plan.as_deref(),
+        Some("Starter")
+    );
+    rig.set_live(&fake_login("1234", "A@example.com", "t2"));
+    rig.http.ok(
+        200,
+        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Pro"}}}"#,
+    );
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    let state = rig.store.state();
+    assert_eq!(state.accounts.len(), 1);
+    assert_eq!(state.accounts[0].plan.as_deref(), Some("Google AI Pro"));
+}
+
+#[test]
 fn the_file_mirror_is_read_when_the_item_is_missing() {
     let rig = Rig::new("mirror", FakeApps::new());
     std::fs::write(rig.token_file(), fake_login("77", "m@example.com", "t")).unwrap();

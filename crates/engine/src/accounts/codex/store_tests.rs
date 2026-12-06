@@ -236,6 +236,20 @@ fn sync_lists_the_live_account_and_remembers_it_across_a_restart() {
 }
 
 #[test]
+fn a_refresh_writes_the_new_plan_into_the_saved_account() {
+    let rig = Rig::new("plan-refresh", FakeProcs::new(), FakeApps::new());
+    rig.live(&login_at(FUTURE));
+    rig.http.ok(200, r#"{"plan_type":"plus"}"#);
+    rig.store.sync(false);
+    assert_eq!(rig.store.state().accounts[0].plan.as_deref(), Some("Plus"));
+    rig.http.ok(200, r#"{"plan_type":"pro"}"#);
+    rig.store.sync(true);
+    let state = rig.store.state();
+    assert_eq!(state.accounts.len(), 1);
+    assert_eq!(state.accounts[0].plan.as_deref(), Some("Pro"));
+}
+
+#[test]
 fn limits_are_asked_for_with_the_workspace_and_cached_for_two_minutes() {
     let rig = Rig::new("limits", FakeProcs::new(), FakeApps::new());
     rig.live(&login_at(FUTURE));

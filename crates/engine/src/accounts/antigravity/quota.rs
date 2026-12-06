@@ -154,6 +154,14 @@ fn post(http: &dyn HttpClient, method: &str, port: u16, csrf: Option<&str>) -> O
     (reply.status == 200).then_some(reply.body)
 }
 
+fn plan_title(name: &str) -> String {
+    let name = name.trim();
+    match name.to_lowercase().as_str() {
+        "pro" | "plus" | "ultra" => format!("Google AI {name}"),
+        _ => name.to_string(),
+    }
+}
+
 pub fn parse_status(data: &[u8]) -> (Option<String>, Option<String>) {
     let Ok(root) = serde_json::from_slice::<Value>(data) else {
         return (None, None);
@@ -165,12 +173,21 @@ pub fn parse_status(data: &[u8]) -> (Option<String>, Option<String>) {
         .get("email")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let plan = status
-        .get("userTier")
-        .and_then(|t| t.get("name"))
+    let named = status
+        .get("planInfo")
+        .and_then(|p| p.get("planName"))
         .and_then(Value::as_str)
-        .map(|n| n.replace("Antigravity ", "").replace(" Quota", ""))
+        .map(plan_title)
         .filter(|p| !p.is_empty());
+    let tier = || {
+        status
+            .get("userTier")
+            .and_then(|t| t.get("name"))
+            .and_then(Value::as_str)
+            .map(|n| n.replace("Antigravity ", "").replace(" Quota", ""))
+            .filter(|p| !p.is_empty())
+    };
+    let plan = named.or_else(tier);
     (email, plan)
 }
 
@@ -269,8 +286,30 @@ mod tests {
     fn status_and_usage() {
         let (email, plan) = parse_status(STATUS.as_bytes());
         assert_eq!(email.as_deref(), Some("a@example.com"));
-        assert_eq!(plan.as_deref(), Some("Starter"));
+        assert_eq!(plan.as_deref(), Some("Google AI Pro"));
         assert_eq!(parse_status(b"{}"), (None, None));
+        let plan_of = |json: &str| parse_status(json.as_bytes()).1;
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"}}}"#)
+                .as_deref(),
+            Some("Starter")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":""}}}"#).as_deref(),
+            Some("Starter")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"planInfo":{"planName":"Google AI Ultra"}}}"#).as_deref(),
+            Some("Google AI Ultra")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"planInfo":{"planName":"Ultra"}}}"#).as_deref(),
+            Some("Google AI Ultra")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"planInfo":{"planName":"Teams"}}}"#).as_deref(),
+            Some("Teams")
+        );
         let usage = parse_usage(QUOTA.as_bytes(), 5.0).unwrap();
         let bars = &usage.groups[0].bars;
         assert_eq!(usage.groups[0].name, "Gemini");
@@ -296,7 +335,7 @@ mod tests {
         http.ok(200, STATUS);
         http.ok(200, QUOTA);
         let snap = fetch(&procs, &http, Some("a@example.com"), 9.0).unwrap();
-        assert_eq!(snap.plan.as_deref(), Some("Starter"));
+        assert_eq!(snap.plan.as_deref(), Some("Google AI Pro"));
         assert_eq!(snap.usage.unwrap().fetched, 9.0);
         let reqs = http.requests();
         assert_eq!(reqs.len(), 3);
