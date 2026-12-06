@@ -1,17 +1,15 @@
 use super::super::checks::{judge, Checks};
 use super::super::host::{HostError, GONE};
 use super::super::types::ReadyPull;
+use super::gate::{gate, Rules};
 use super::{branch_checked, refs, runs, sha_ok, Api, TOO_MANY};
 use crate::delivery::config::Config;
 use crate::github::{timestamp, Error};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub const GATE: &str = "delivery-gate";
 pub const HOLD_LABEL: &str = "notchling:hold";
 pub const PRIORITY_LABEL: &str = "notchling:priority";
-const GATE_FILES: [&str; 2] = ["delivery-gate.yml", "maintainer-gate.yml"];
-const GATE_EVENTS: [&str; 2] = ["pull_request_target", "workflow_run"];
 const PULL_PAGES: u32 = 5;
 const SMALL_PAGES: u32 = 3;
 const TITLE_MAX: usize = 200;
@@ -24,134 +22,10 @@ fn at(row: &Value, key: &str) -> u64 {
     timestamp(text(row, key)).unwrap_or(0)
 }
 
-struct Gate {
-    t0: bool,
-    at: u64,
-}
-
 struct Verdict {
     approved: bool,
     vetoed: bool,
     at: u64,
-}
-
-const GATE_CREATOR: &str = "github-actions[bot]";
-
-const RULES_FILE: &str = ".notchling/delivery.json";
-const POST_SLACK: u64 = 60;
-
-struct Subject<'a> {
-    branch: &'a str,
-    number: u64,
-    head: &'a str,
-}
-
-fn rules_changed_at(api: &Api<'_>, branch: &str) -> Result<u64, HostError> {
-    let tail = format!("/commits?sha={branch}&path={RULES_FILE}&per_page=1");
-    match api.get(&tail) {
-        Ok(Value::Array(rows)) => Ok(rows
-            .first()
-            .map_or(0, |row| at(&row["commit"]["committer"], "date"))),
-        Ok(_) => Err(HostError::Unavailable(
-            "GitHub's commit list is unreadable".into(),
-        )),
-        Err(Error::NotFound) => Ok(0),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn judged_this_pull(run: &Value, subject: &Subject<'_>) -> bool {
-    let listed = run["pull_requests"]
-        .as_array()
-        .map_or(&[][..], Vec::as_slice);
-    listed.is_empty()
-        || listed.iter().any(|pull| {
-            pull["number"].as_u64() == Some(subject.number)
-                && text(&pull["base"], "ref") == subject.branch
-        })
-}
-
-fn from_gate_run(
-    api: &Api<'_>,
-    url: &str,
-    subject: &Subject<'_>,
-    posted_at: u64,
-) -> Result<bool, HostError> {
-    let prefix = format!("https://github.com/{}/actions/runs/", api.repo()).to_lowercase();
-    let lower = url.to_lowercase();
-    let Some(rest) = lower.strip_prefix(&prefix) else {
-        return Ok(false);
-    };
-    let id: u64 = rest
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>()
-        .parse()
-        .unwrap_or(0);
-    if id == 0 {
-        return Ok(false);
-    }
-    let run = match api.get(&format!("/actions/runs/{id}")) {
-        Ok(run) => run,
-        Err(Error::NotFound) => return Ok(false),
-        Err(error) => return Err(error.into()),
-    };
-    let path = text(&run, "path").split('@').next().unwrap_or_default();
-    let file = path.rsplit('/').next().unwrap_or_default();
-    let (started, finished) = (at(&run, "created_at"), at(&run, "updated_at"));
-    let bound = path.starts_with(".github/workflows/")
-        && GATE_FILES.contains(&file)
-        && text(&run, "head_sha") == subject.head
-        && text(&run, "status") == "completed"
-        && text(&run, "conclusion") == "success"
-        && GATE_EVENTS.contains(&text(&run, "event"))
-        && judged_this_pull(&run, subject)
-        && started > 0
-        && posted_at >= started
-        && posted_at <= finished + POST_SLACK;
-    if !bound {
-        return Ok(false);
-    }
-    Ok(started >= rules_changed_at(api, subject.branch)?)
-}
-
-fn gate(
-    api: &Api<'_>,
-    config: &Config,
-    number: u64,
-    head: &str,
-) -> Result<Option<Gate>, HostError> {
-    let mut rows = api.pages_all(&format!("/commits/{head}/statuses"), None, 2)?;
-    rows.sort_by_key(|row| std::cmp::Reverse(at(row, "updated_at")));
-    let Some(row) = rows.iter().find(|row| text(row, "context") == GATE) else {
-        return Ok(None);
-    };
-    let creator = row["creator"]["login"].as_str().unwrap_or_default();
-    let trusted = creator.eq_ignore_ascii_case(GATE_CREATOR)
-        || config
-            .reviewer_app
-            .as_deref()
-            .is_some_and(|app| app.eq_ignore_ascii_case(creator));
-    let subject = Subject {
-        branch: &config.branch,
-        number,
-        head,
-    };
-    if text(row, "state") != "success"
-        || !trusted
-        || !from_gate_run(
-            api,
-            text(row, "target_url"),
-            &subject,
-            at(row, "updated_at"),
-        )?
-    {
-        return Ok(None);
-    }
-    Ok(Some(Gate {
-        t0: text(row, "description").starts_with("T0"),
-        at: at(row, "updated_at"),
-    }))
 }
 
 fn verdict(api: &Api<'_>, config: &Config, number: u64, head: &str) -> Result<Verdict, HostError> {
@@ -283,6 +157,7 @@ fn candidate(api: &Api<'_>, row: &Value, branch: &str) -> Option<(ReadyPull, boo
             ready_at: 0,
             priority: false,
             alone: false,
+            gate_why: None,
         };
         (pull, has_priority)
     })
@@ -291,27 +166,34 @@ fn candidate(api: &Api<'_>, row: &Value, branch: &str) -> Option<(ReadyPull, boo
 fn judged(
     api: &Api<'_>,
     config: &Config,
-    main: &str,
+    rules: &mut Rules<'_>,
     mut pull: ReadyPull,
     has_priority: bool,
 ) -> Result<ReadyPull, HostError> {
     if pull.draft {
         return Ok(pull);
     }
-    let gate = gate(api, config, pull.number, &pull.head)?;
+    let gate = gate(api, config, rules, pull.number, &pull.head)?;
     let review = verdict(api, config, pull.number, &pull.head)?;
-    let t0 = gate.as_ref().is_some_and(|g| g.t0);
+    let t0 = gate.as_ref().is_ok_and(|g| g.t0);
     pull.approved_at_head = !review.vetoed && (review.approved || t0);
-    pull.gate_ok = gate.is_some();
-    let Some(gate) = gate.filter(|_| pull.approved_at_head) else {
-        return Ok(pull);
+    pull.gate_ok = gate.is_ok();
+    let gate = match gate {
+        Ok(gate) => gate,
+        Err(why) => {
+            pull.gate_why = Some(why.as_str().to_string());
+            return Ok(pull);
+        }
     };
+    if !pull.approved_at_head {
+        return Ok(pull);
+    }
     let seen = runs::seen(api, &pull.head)?;
     pull.checks_green = judge(&config.checks.pr, &seen.runs, 0, 1, &[]) == Checks::Green;
     if !pull.checks_green {
         return Ok(pull);
     }
-    pull.base_resolvable = base_resolvable(api, main, &pull.head)?;
+    pull.base_resolvable = base_resolvable(api, rules.main(), &pull.head)?;
     if !pull.base_resolvable {
         return Ok(pull);
     }
@@ -332,10 +214,11 @@ pub(super) fn ready(api: &Api<'_>, config: &Config) -> Result<Vec<ReadyPull>, Ho
     let main = refs::tip(api, branch)?;
     let tail = format!("/pulls?state=open&base={branch}&sort=created&direction=asc");
     let rows = api.pages(&tail, None, PULL_PAGES)?;
+    let mut rules = Rules::new(&main);
     let mut out = Vec::new();
     for row in &rows {
         if let Some((pull, has_priority)) = candidate(api, row, branch) {
-            match judged(api, config, &main, pull.clone(), has_priority) {
+            match judged(api, config, &mut rules, pull.clone(), has_priority) {
                 Ok(judged) => out.push(judged),
                 Err(HostError::Unavailable(why)) if why == GONE || why == TOO_MANY => {
                     out.push(pull)

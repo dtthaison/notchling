@@ -146,7 +146,8 @@ impl WriteTransport for Script {
         let found = inner
             .routes
             .iter_mut()
-            .find(|r| r.method == method && path.starts_with(&r.prefix));
+            .filter(|r| r.method == method && path.starts_with(&r.prefix))
+            .max_by_key(|r| r.prefix.len());
         match found {
             Some(route) => {
                 let at = route.hits.min(route.replies.len() - 1);

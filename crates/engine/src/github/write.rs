@@ -133,8 +133,11 @@ fn answer(response: WriteResponse) -> Result<Value, Error> {
     match response.status {
         204 => Ok(Value::Null),
         200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(json!({})),
-        200..=299 => serde_json::from_slice(&response.body)
-            .map_err(|_| Error::Unreadable("GitHub write response")),
+        200..=299 => match serde_json::from_slice(&response.body) {
+            Ok(Value::Null) => Ok(json!({})),
+            Ok(value) => Ok(value),
+            Err(_) => Err(Error::Unreadable("GitHub write response")),
+        },
         404 | 410 => Err(Error::NotFound),
         429 => Err(Error::RateLimited(Backoff::NONE)),
         403 if limited(&response.body) => Err(Error::RateLimited(Backoff::NONE)),
@@ -296,6 +299,22 @@ impl AppClient {
 mod tests {
     use super::*;
     use crate::github::write_fake::{FakeWrite, FAKE_JWT};
+
+    #[test]
+    fn a_2xx_other_than_204_never_reads_as_no_content() {
+        for body in [&b""[..], b"  ", b"null"] {
+            let response = WriteResponse {
+                status: 201,
+                body: body.to_vec(),
+            };
+            assert_eq!(answer(response).unwrap(), json!({}));
+        }
+        let response = WriteResponse {
+            status: 204,
+            body: Vec::new(),
+        };
+        assert_eq!(answer(response).unwrap(), Value::Null);
+    }
 
     #[test]
     fn expiry_is_checked_on_lookup_without_a_background_token_handle() {

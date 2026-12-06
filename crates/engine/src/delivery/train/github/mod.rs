@@ -1,3 +1,4 @@
+mod gate;
 mod notify;
 mod pulls;
 mod refs;
@@ -5,6 +6,8 @@ mod runs;
 
 #[cfg(test)]
 mod fake;
+#[cfg(test)]
+mod gate_tests;
 #[cfg(test)]
 mod notify_tests;
 #[cfg(test)]

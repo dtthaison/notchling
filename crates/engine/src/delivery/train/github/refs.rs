@@ -70,6 +70,16 @@ pub(super) fn build(
     sha_ok(base)?;
     members.iter().try_for_each(|m| sha_ok(&m.head))?;
     open_ref(api, &name, base)?;
+    match merged(api, &name, base, members) {
+        Ok(built) => Ok(built),
+        Err(error) => {
+            let _ = api.call("DELETE", &format!("/git/refs/heads/{name}"), None);
+            Err(error)
+        }
+    }
+}
+
+fn merged(api: &Api<'_>, name: &str, base: &str, members: &[Member]) -> Result<Built, HostError> {
     let mut tip = base.to_string();
     let mut included = Vec::new();
     let mut ejected = Vec::new();

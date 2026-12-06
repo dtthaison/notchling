@@ -377,3 +377,19 @@ fn a_204_from_merges_is_already_merged_and_moves_no_tip() {
         .unwrap();
     assert!(matches!(built, Built::Done { ref sha, .. } if sha.is_empty()));
 }
+
+#[test]
+fn a_merge_answer_without_a_commit_id_removes_the_train_branch_before_failing() {
+    let script = Script::new();
+    script.on("POST", "/git/refs", 201, json!({}));
+    script.on("POST", "/merges", 201, serde_json::Value::Null);
+    script.on("DELETE", "/git/refs/heads/train/main/3", 204, json!({}));
+    let err = host(&script)
+        .build(&repo(), "main", 3, A, &[member(5, B)])
+        .unwrap_err();
+    assert!(matches!(err, HostError::Unavailable(_)));
+    assert!(script.repo_calls().contains(&(
+        "DELETE".to_string(),
+        "/git/refs/heads/train/main/3".to_string()
+    )));
+}

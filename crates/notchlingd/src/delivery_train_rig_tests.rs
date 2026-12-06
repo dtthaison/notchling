@@ -133,6 +133,7 @@ pub(crate) fn pull(number: u64) -> ReadyPull {
         ready_at: NOW + number,
         priority: false,
         alone: false,
+        gate_why: None,
     }
 }
 

@@ -32,7 +32,7 @@ fn names(runs: &[CheckRun]) -> Vec<(String, CheckState, u32)> {
 }
 
 #[test]
-fn checks_reads_the_train_branch_commit_with_every_attempt() {
+fn checks_reads_the_train_branch_commit_one_row_per_check_name() {
     let script = Script::new();
     runs_route(
         &script,
@@ -58,14 +58,13 @@ fn checks_reads_the_train_branch_commit_with_every_attempt() {
     assert_eq!(
         names(&seen),
         vec![
-            ("guard".into(), CheckState::Success, 1),
-            ("rust-test".into(), CheckState::Failure, 1),
-            ("rust-clippy".into(), CheckState::Running, 1),
-            ("node-builds".into(), CheckState::Queued, 1),
-            ("rust-test".into(), CheckState::Success, 2),
-            ("phone-test".into(), CheckState::Cancelled, 1),
             ("deny".into(), CheckState::Success, 1),
+            ("guard".into(), CheckState::Success, 1),
             ("legacy".into(), CheckState::Success, 1),
+            ("node-builds".into(), CheckState::Queued, 1),
+            ("phone-test".into(), CheckState::Cancelled, 1),
+            ("rust-clippy".into(), CheckState::Running, 1),
+            ("rust-test".into(), CheckState::Success, 2),
             ("slow".into(), CheckState::Running, 1),
         ]
     );
@@ -295,4 +294,60 @@ fn a_rerun_of_one_workflow_turns_the_shared_check_name_green_once_it_passes() {
     statuses_route(&script, json!([]));
     let seen = host(&script).checks(&repo(), C).unwrap();
     assert_eq!(retried_green(&seen, &["build".to_string()]), Checks::Green);
+}
+
+fn judged(rows: Vec<Value>, retried: &[String]) -> crate::delivery::train::checks::Checks {
+    let script = Script::new();
+    runs_route(&script, rows);
+    statuses_route(&script, json!([]));
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    retried_green(&seen, retried)
+}
+
+#[test]
+fn a_second_attempt_failure_in_one_workflow_is_not_hidden_by_a_first_attempt_in_another() {
+    use crate::delivery::train::checks::Checks;
+    let got = judged(
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("failure"), 11),
+            run(3, "build", "completed", json!("failure"), 11),
+        ],
+        &["build".to_string()],
+    );
+    assert_eq!(got, Checks::Failed(vec!["build".into()]));
+}
+
+#[test]
+fn a_first_attempt_failure_in_another_workflow_counts_once_the_retried_one_passed() {
+    use crate::delivery::train::checks::Checks;
+    let got = judged(
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("failure"), 11),
+            run(3, "build", "completed", json!("success"), 10),
+        ],
+        &["build".to_string()],
+    );
+    assert_eq!(got, Checks::Failed(vec!["build".into()]));
+}
+
+#[test]
+fn a_status_sharing_a_check_name_is_one_more_source_of_that_name() {
+    use crate::delivery::train::checks::Checks;
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![run(1, "build", "completed", json!("success"), 10)],
+    );
+    statuses_route(
+        &script,
+        json!([{"context": "build", "state": "failure", "updated_at": "2026-12-06T09:00:00Z"}]),
+    );
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    assert_eq!(names(&seen), vec![("build".into(), CheckState::Failure, 1)]);
+    assert_eq!(
+        retried_green(&seen, &[]),
+        Checks::Failed(vec!["build".into()])
+    );
 }

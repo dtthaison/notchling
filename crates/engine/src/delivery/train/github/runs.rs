@@ -1,4 +1,4 @@
-use super::super::checks::{CheckRun, CheckState};
+use super::super::checks::{rank, CheckRun, CheckState};
 use super::super::host::HostError;
 use super::super::types::Flaky;
 use super::{sha_ok, Api};
@@ -60,63 +60,39 @@ pub(super) fn check_rows(api: &Api<'_>, sha: &str) -> Result<Vec<Value>, HostErr
     Ok(rows)
 }
 
-fn surface_open_runs(runs: Vec<CheckRun>, owners: &[(String, u64)]) -> Vec<CheckRun> {
-    let mut latest: BTreeMap<(&str, u64), usize> = BTreeMap::new();
-    for (index, (name, id)) in owners.iter().enumerate() {
-        latest.insert((name.as_str(), *id), index);
+pub(super) fn per_name(seen: &[(String, Option<u64>, CheckState)]) -> Vec<CheckRun> {
+    let mut sources: BTreeMap<(&str, Option<u64>), (CheckState, u32)> = BTreeMap::new();
+    for (name, source, state) in seen {
+        let entry = sources.entry((name, *source)).or_insert((*state, 0));
+        *entry = (*state, entry.1 + 1);
     }
-    let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for ((name, _), index) in &latest {
-        by_name.entry(*name).or_default().push(*index);
+    let mut by_name: BTreeMap<&str, CheckRun> = BTreeMap::new();
+    for ((name, _), (state, attempt)) in sources {
+        let run = by_name.entry(name).or_insert_with(|| CheckRun {
+            name: name.to_string(),
+            state,
+            attempt,
+        });
+        if rank(state) < rank(run.state) {
+            run.state = state;
+        }
+        run.attempt = run.attempt.max(attempt);
     }
-    let mut dropped = BTreeSet::new();
-    for (name, indexes) in by_name.iter().filter(|(_, i)| i.len() > 1) {
-        let worst = indexes
-            .iter()
-            .copied()
-            .min_by_key(|i| match runs[*i].state {
-                CheckState::Failure | CheckState::Cancelled => 0,
-                CheckState::Queued | CheckState::Running => 1,
-                CheckState::Success => 2,
-            });
-        let Some(worst) = worst.filter(|w| runs[*w].state != CheckState::Success) else {
-            continue;
-        };
-        dropped.extend(
-            owners
-                .iter()
-                .enumerate()
-                .filter(|(i, (n, _))| n == name && *i != worst)
-                .map(|(i, _)| i),
-        );
-    }
-    runs.into_iter()
-        .enumerate()
-        .filter(|(i, _)| !dropped.contains(i))
-        .map(|(_, run)| run)
-        .collect()
+    by_name.into_values().collect()
 }
 
 pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
     let rows = check_rows(api, sha)?;
-    let mut attempts: BTreeMap<(String, u64), u32> = BTreeMap::new();
-    let mut runs = Vec::new();
-    let mut owners = Vec::new();
+    let mut all = Vec::new();
     let mut last_done = 0;
     for row in &rows {
-        let name = text(row, "name").to_string();
-        let id = run_id(text(row, "details_url"));
-        let attempt = attempts.entry((name.clone(), id)).or_insert(0);
-        *attempt += 1;
         last_done = last_done.max(done_at(row, "completed_at"));
-        owners.push((name.clone(), id));
-        runs.push(CheckRun {
-            name,
-            state: check_state(row),
-            attempt: *attempt,
-        });
+        all.push((
+            text(row, "name").to_string(),
+            Some(run_id(text(row, "details_url"))),
+            check_state(row),
+        ));
     }
-    let mut runs = surface_open_runs(runs, &owners);
     let statuses = api.pages_all(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)?;
     let mut named = BTreeSet::new();
     for row in &statuses {
@@ -125,13 +101,12 @@ pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
             continue;
         }
         last_done = last_done.max(done_at(row, "updated_at"));
-        runs.push(CheckRun {
-            name,
-            state: status_state(row),
-            attempt: 1,
-        });
+        all.push((name, None, status_state(row)));
     }
-    Ok(Seen { runs, last_done })
+    Ok(Seen {
+        runs: per_name(&all),
+        last_done,
+    })
 }
 
 pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<(), HostError> {

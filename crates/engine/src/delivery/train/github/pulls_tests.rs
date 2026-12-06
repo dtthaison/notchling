@@ -1,4 +1,5 @@
 use super::fake::{host, repo, Script, A, B, C};
+use super::gate_tests::{bound_to, gate_check, gate_route};
 use crate::delivery::config::Config;
 use crate::delivery::train::host::Host;
 use crate::delivery::train::ready::eligible;
@@ -23,15 +24,6 @@ fn pull(number: u64, head: &str) -> Value {
     })
 }
 
-fn gate_status(description: &str) -> Value {
-    json!([{
-        "context": "delivery-gate", "state": "success", "description": description,
-        "creator": {"login": "github-actions[bot]"},
-        "target_url": "https://github.com/o/n/actions/runs/77",
-        "updated_at": "2026-12-06T09:00:00Z",
-    }])
-}
-
 fn approved(commit: &str) -> Value {
     json!([{
         "state": "APPROVED", "commit_id": commit,
@@ -49,15 +41,6 @@ fn passing() -> Value {
     ]})
 }
 
-fn gate_run() -> Value {
-    json!({
-        "path": ".github/workflows/delivery-gate.yml", "head_branch": "agent/x", "head_sha": B,
-        "status": "completed", "conclusion": "success", "event": "pull_request_target",
-        "created_at": "2026-12-06T08:50:00Z", "updated_at": "2026-12-06T09:00:30Z",
-        "pull_requests": [],
-    })
-}
-
 fn world(rows: Vec<Value>) -> std::sync::Arc<Script> {
     let script = Script::new();
     script.on(
@@ -67,13 +50,6 @@ fn world(rows: Vec<Value>) -> std::sync::Arc<Script> {
         json!({"object": {"sha": A}}),
     );
     script.on("GET", "/pulls?state=open&base=main", 200, json!(rows));
-    script.on("GET", "/actions/runs/77", 200, gate_run());
-    script.on(
-        "GET",
-        "/commits?sha=main&path=.notchling/delivery.json",
-        200,
-        json!([{"commit": {"committer": {"date": "2026-12-05T00:00:00Z"}}}]),
-    );
     script.on(
         "GET",
         "/compare/",
@@ -87,14 +63,16 @@ fn world(rows: Vec<Value>) -> std::sync::Arc<Script> {
         json!([{"filename": "src/a.rs"}]),
     );
     script.on("GET", "/pulls/5/reviews", 200, approved(B));
-    script.on(
-        "GET",
-        &format!("/commits/{B}/statuses"),
-        200,
-        gate_status("T1: approved"),
-    );
+    script.on("GET", &format!("/commits/{B}/statuses"), 200, json!([]));
+    gate_on(&script, B, 5, "T1: approved");
     script.on("GET", &format!("/commits/{B}/check-runs"), 200, passing());
     script
+}
+
+fn gate_on(script: &Script, head: &str, number: u64, title: &str) {
+    let mut row = gate_check(7, "success", title, &bound_to(number, A));
+    row["head_sha"] = json!(head);
+    gate_route(script, head, vec![row]);
 }
 
 fn run(script: &std::sync::Arc<Script>, config: &Config) -> Vec<ReadyPull> {
@@ -117,76 +95,6 @@ fn a_pull_that_is_approved_gated_green_and_resolvable_is_ready() {
     assert!(script
         .repo_calls()
         .contains(&("GET".to_string(), format!("/compare/{A}...{B}?per_page=1"))));
-}
-
-#[test]
-fn a_gate_status_from_any_other_workflow_does_not_count() {
-    for patch in [
-        json!({"path": ".github/workflows/evil.yml"}),
-        json!({"event": "pull_request"}),
-        json!({"head_sha": C}),
-        json!({"status": "in_progress"}),
-        json!({"conclusion": "failure"}),
-        json!({"conclusion": null}),
-    ] {
-        let mut run_json = gate_run();
-        for (key, value) in patch.as_object().unwrap() {
-            run_json[key] = value.clone();
-        }
-        let script = world(vec![pull(5, B)]);
-        script.then("GET", "/actions/runs/77", vec![(200, run_json)]);
-        let got = run(&script, &config());
-        assert!(!got[0].gate_ok, "{patch}");
-        assert!(eligible(&got[0]).is_err());
-    }
-}
-
-#[test]
-fn a_gate_run_of_a_pull_request_target_event_counts_whatever_branch_it_names() {
-    for branch in ["main", "agent/208-foo", "fork-owner:feature"] {
-        let script = world(vec![pull(5, B)]);
-        let mut run_json = gate_run();
-        run_json["head_branch"] = json!(branch);
-        script.then("GET", "/actions/runs/77", vec![(200, run_json)]);
-        assert!(run(&script, &config())[0].gate_ok, "{branch}");
-    }
-}
-
-#[test]
-fn a_gate_status_posted_by_anyone_but_the_actions_bot_or_the_delivery_app_is_forged() {
-    for (creator, counts) in [
-        ("github-actions[bot]", true),
-        ("notchling-delivery[bot]", true),
-        ("some-writer", false),
-        ("", false),
-    ] {
-        let script = world(vec![pull(5, B)]);
-        let mut status = gate_status("T0: forged");
-        status[0]["creator"] = json!({"login": creator});
-        script.then(
-            "GET",
-            &format!("/commits/{B}/statuses"),
-            vec![(200, status)],
-        );
-        script.then("GET", "/pulls/5/reviews", vec![(200, json!([]))]);
-        let got = run(&script, &config());
-        assert_eq!(got[0].gate_ok, counts, "{creator}");
-        assert_eq!(got[0].approved_at_head, counts, "{creator}");
-    }
-}
-
-#[test]
-fn a_gate_status_whose_link_is_not_this_repos_run_does_not_count() {
-    let script = world(vec![pull(5, B)]);
-    let mut status = gate_status("T1: approved");
-    status[0]["target_url"] = json!("https://example.com/o/n/actions/runs/77");
-    script.then(
-        "GET",
-        &format!("/commits/{B}/statuses"),
-        vec![(200, status)],
-    );
-    let got = run(&script, &config());
-    assert!(!got[0].gate_ok);
 }
 
 #[test]
@@ -222,11 +130,7 @@ fn a_review_by_anyone_else_is_ignored() {
 fn a_t0_pull_needs_no_review() {
     let script = world(vec![pull(5, B)]);
     script.then("GET", "/pulls/5/reviews", vec![(200, json!([]))]);
-    script.then(
-        "GET",
-        &format!("/commits/{B}/statuses"),
-        vec![(200, gate_status("T0: docs only"))],
-    );
+    gate_on(&script, B, 5, "T0: docs only");
     assert!(eligible(&run(&script, &config())[0]).is_ok());
 }
 
@@ -282,7 +186,7 @@ fn drafts_forks_held_and_other_base_pulls_are_left_out_or_marked() {
         script
             .repo_calls()
             .iter()
-            .filter(|(_, t)| t.contains("/statuses"))
+            .filter(|(_, t)| t.contains("/check-runs"))
             .count(),
         0
     );
@@ -362,15 +266,8 @@ fn a_pull_with_more_reviews_than_are_read_is_not_ready_and_the_others_still_are(
         .collect();
     script.then("GET", "/pulls/5/reviews", vec![(200, json!(many))]);
     script.on("GET", "/pulls/6/reviews", 200, approved(C));
-    script.on(
-        "GET",
-        &format!("/commits/{C}/statuses"),
-        200,
-        gate_status("T1: approved"),
-    );
-    let mut other = gate_run();
-    other["head_sha"] = json!(C);
-    script.on("GET", "/actions/runs/77", 200, other);
+    script.on("GET", &format!("/commits/{C}/statuses"), 200, json!([]));
+    gate_on(&script, C, 6, "T1: approved");
     script.on("GET", &format!("/commits/{C}/check-runs"), 200, passing());
     script.on("GET", "/pulls/6/files", 200, json!([{"filename": "a.rs"}]));
     let got = run(&script, &config());
@@ -381,17 +278,15 @@ fn a_pull_with_more_reviews_than_are_read_is_not_ready_and_the_others_still_are(
 #[test]
 fn one_pull_whose_head_vanished_does_not_hide_the_rest_of_the_queue() {
     let script = world(vec![pull(5, B), pull(6, C)]);
-    script.on("GET", &format!("/commits/{B}/statuses"), 404, json!({}));
-    script.on("GET", "/pulls/6/reviews", 200, approved(C));
     script.on(
         "GET",
-        &format!("/commits/{C}/statuses"),
-        200,
-        gate_status("T1: approved"),
+        &format!("/commits/{B}/check-runs?check_name="),
+        404,
+        json!({}),
     );
-    let mut other = gate_run();
-    other["head_sha"] = json!(C);
-    script.on("GET", "/actions/runs/77", 200, other);
+    script.on("GET", "/pulls/6/reviews", 200, approved(C));
+    script.on("GET", &format!("/commits/{C}/statuses"), 200, json!([]));
+    gate_on(&script, C, 6, "T1: approved");
     script.on("GET", &format!("/commits/{C}/check-runs"), 200, passing());
     script.on("GET", "/pulls/6/files", 200, json!([{"filename": "a.rs"}]));
     let got = run(&script, &config());
@@ -403,83 +298,13 @@ fn one_pull_whose_head_vanished_does_not_hide_the_rest_of_the_queue() {
 #[test]
 fn a_server_error_on_one_pull_still_stops_the_listing() {
     let script = world(vec![pull(5, B)]);
-    script.on("GET", &format!("/commits/{B}/statuses"), 500, json!({}));
+    script.on(
+        "GET",
+        &format!("/commits/{B}/check-runs?check_name="),
+        500,
+        json!({}),
+    );
     assert!(host(&script).ready(&repo(), &config()).is_err());
-}
-
-#[test]
-fn a_gate_status_posted_outside_the_runs_own_time_is_not_that_runs_verdict() {
-    for (at, counts) in [
-        ("2026-12-06T09:00:00Z", true),
-        ("2026-12-06T09:01:00Z", true),
-        ("2026-12-06T12:00:00Z", false),
-        ("2026-12-06T08:00:00Z", false),
-    ] {
-        let script = world(vec![pull(5, B)]);
-        let mut status = gate_status("T1: approved");
-        status[0]["updated_at"] = json!(at);
-        script.then(
-            "GET",
-            &format!("/commits/{B}/statuses"),
-            vec![(200, status)],
-        );
-        assert_eq!(run(&script, &config())[0].gate_ok, counts, "{at}");
-    }
-}
-
-#[test]
-fn a_gate_run_that_judged_another_pull_or_another_base_does_not_count() {
-    for (listed, counts) in [
-        (json!([]), true),
-        (json!([{"number": 5, "base": {"ref": "main"}}]), true),
-        (json!([{"number": 9, "base": {"ref": "main"}}]), false),
-        (json!([{"number": 5, "base": {"ref": "release"}}]), false),
-        (
-            json!([
-                {"number": 9, "base": {"ref": "main"}},
-                {"number": 5, "base": {"ref": "main"}},
-            ]),
-            true,
-        ),
-    ] {
-        let script = world(vec![pull(5, B)]);
-        let mut run_json = gate_run();
-        run_json["pull_requests"] = listed.clone();
-        script.then("GET", "/actions/runs/77", vec![(200, run_json)]);
-        assert_eq!(run(&script, &config())[0].gate_ok, counts, "{listed}");
-    }
-}
-
-#[test]
-fn a_gate_run_older_than_the_rules_on_main_is_stale() {
-    for (changed, counts) in [
-        ("2026-12-06T08:40:00Z", true),
-        ("2026-12-06T08:55:00Z", false),
-    ] {
-        let script = world(vec![pull(5, B)]);
-        script.then(
-            "GET",
-            "/commits?sha=main&path=.notchling/delivery.json",
-            vec![(200, json!([{"commit": {"committer": {"date": changed}}}]))],
-        );
-        assert_eq!(run(&script, &config())[0].gate_ok, counts, "{changed}");
-    }
-}
-
-#[test]
-fn the_newest_gate_status_decides_whatever_order_github_lists_them() {
-    let mut newer_failure = gate_status("T1: approved");
-    newer_failure[0]["state"] = json!("failure");
-    newer_failure[0]["updated_at"] = json!("2026-12-06T09:00:20Z");
-    let older_success = gate_status("T1: approved");
-    for rows in [
-        json!([older_success[0].clone(), newer_failure[0].clone()]),
-        json!([newer_failure[0].clone(), older_success[0].clone()]),
-    ] {
-        let script = world(vec![pull(5, B)]);
-        script.then("GET", &format!("/commits/{B}/statuses"), vec![(200, rows)]);
-        assert!(!run(&script, &config())[0].gate_ok);
-    }
 }
 
 #[test]
