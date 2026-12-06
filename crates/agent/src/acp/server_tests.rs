@@ -230,3 +230,40 @@ fn a_lost_message_that_reuses_an_id_keeps_the_delivered_one_known() {
     assert_eq!(seen.get("ob-1").map(String::as_str), Some("q1"));
     assert!(!seen.contains_key("ob-9"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_bound_state_hands_every_turn_the_terminal_flag() {
+    let turn = Arc::new(AtomicBool::new(false));
+    let state = State::bound(Arc::new(AtomicBool::new(false)), turn.clone());
+    let flag = state.claim().unwrap();
+    assert!(Arc::ptr_eq(&flag, &turn));
+    turn.store(true, Ordering::SeqCst);
+    assert!(state.interrupted());
+    release(&state);
+    assert!(!turn.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancel_from_chat_does_not_outlive_the_turn() {
+    let turn = Arc::new(AtomicBool::new(false));
+    let state = State::bound(Arc::new(AtomicBool::new(false)), turn.clone());
+    state.claim().unwrap();
+    state.begin();
+    state.cancel();
+    assert!(turn.load(Ordering::SeqCst));
+    release(&state);
+    assert!(!turn.load(Ordering::SeqCst));
+    state.cancel();
+    assert!(!turn.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stale_ctrl_c_does_not_cancel_the_next_turn() {
+    let turn = Arc::new(AtomicBool::new(true));
+    let state = State::bound(Arc::new(AtomicBool::new(false)), turn.clone());
+    let flag = state.claim().unwrap();
+    assert!(!flag.load(Ordering::SeqCst));
+}

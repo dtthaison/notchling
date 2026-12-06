@@ -67,13 +67,26 @@ pub(super) struct State {
     live: Mutex<Option<Live>>,
     gate: Mutex<Gate>,
     pub(super) signal: Arc<AtomicBool>,
+    turn: Option<Arc<AtomicBool>>,
 }
 
 impl State {
-    pub(super) fn signalled(signal: Arc<AtomicBool>) -> State {
+    #[cfg(unix)]
+    pub(super) fn bound(signal: Arc<AtomicBool>, turn: Arc<AtomicBool>) -> State {
         State {
             signal,
+            turn: Some(turn),
             ..State::default()
+        }
+    }
+
+    fn fresh(&self) -> Arc<AtomicBool> {
+        match &self.turn {
+            Some(turn) => {
+                turn.store(false, Ordering::SeqCst);
+                turn.clone()
+            }
+            None => Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -94,7 +107,7 @@ impl State {
         if !self.free(&gate) {
             return None;
         }
-        let flag = Arc::new(AtomicBool::new(false));
+        let flag = self.fresh();
         gate.phase = Phase::Claimed(flag.clone());
         Some(flag)
     }
@@ -102,7 +115,7 @@ impl State {
     fn next(&self, gate: &mut Gate, pending: bool) -> bool {
         let starts = pending && self.free(gate);
         if starts {
-            gate.phase = Phase::Queued(Arc::new(AtomicBool::new(false)));
+            gate.phase = Phase::Queued(self.fresh());
         }
         starts
     }
@@ -134,17 +147,18 @@ impl State {
     pub(super) fn finish(&self, pending: impl FnOnce() -> bool, told: impl FnOnce(bool)) {
         let mut gate = self.gate();
         gate.phase = Phase::Idle;
+        if let Some(turn) = &self.turn {
+            turn.store(false, Ordering::SeqCst);
+        }
         let starts = self.next(&mut gate, pending());
         told(starts);
     }
 
-    pub(super) fn claim_with(&self, flag: Arc<AtomicBool>) -> bool {
-        let mut gate = self.gate();
-        let free = self.free(&gate);
-        if free {
-            gate.phase = Phase::Claimed(flag);
+    fn if_busy(&self, then: impl FnOnce()) {
+        let gate = self.gate();
+        if !matches!(gate.phase, Phase::Idle) {
+            then();
         }
-        free
     }
 
     pub(super) fn begin(&self) {
@@ -377,6 +391,23 @@ impl Front {
         self.out.respond(id, json!({"taken": taken}));
     }
 
+    fn load(&self, id: &Value, params: &Value) {
+        let mut guard = self.state.live();
+        let Some(live) = self.matching(id, params, &mut guard) else {
+            return;
+        };
+        let options = wire::options(
+            &live.model,
+            live.mode,
+            live.effort,
+            &live.mailbox.models().unwrap_or_default(),
+        );
+        let session = live.id.clone();
+        drop(guard);
+        self.out.respond(id, json!({"configOptions": options}));
+        self.state.if_busy(|| start(&self.out, &session));
+    }
+
     fn prompt(&self, id: &Value, params: &Value) {
         let mut guard = self.state.live();
         let Some(live) = self.matching(id, params, &mut guard) else {
@@ -428,7 +459,13 @@ impl Handler for Front {
     }
 
     fn request(&self, id: &Value, method: &str, params: &Value) {
+        let attached = self.detach.is_some();
         match method {
+            "initialize" if attached => self.out.respond(id, wire::initialize()),
+            "session/load" if attached => self.load(id, params),
+            "session/new" if attached => {
+                self.refuse(id, "One session runs in this process: it is already open.")
+            }
             "initialize" | "session/new" | "session/load" => self.send(Msg::Request {
                 id: id.clone(),
                 method: method.to_string(),
@@ -683,6 +720,7 @@ fn host(
         mailbox: &mailbox,
         window,
         echo: &|_| {},
+        current: None,
     };
     while let Ok(msg) = rx.recv() {
         if !turns.handle(&mut session, msg) {
@@ -704,6 +742,7 @@ pub(super) struct Turns<'a> {
     pub(super) mailbox: &'a Mailbox,
     pub(super) window: u64,
     pub(super) echo: &'a dyn Fn(Event<'_>),
+    pub(super) current: Option<&'a dyn Fn() -> Out>,
 }
 
 impl Turns<'_> {
@@ -731,15 +770,19 @@ impl Turns<'_> {
                 }
                 let outcome = session.run_with_outbox(&text, outbox.as_deref(), &flag, &mut |e| {
                     (self.echo)(e);
-                    wire::event(&out, self.id, self.window, e)
+                    wire::event(&self.here(&out), self.id, self.window, e)
                 });
                 self.state.finish(
                     || self.mailbox.has_pending(),
                     |starts| {
+                        let here = self.here(&out);
                         if starts {
-                            start(&out, self.id);
+                            start(&here, self.id);
                         }
                         answer(&out, &rpc, &outcome);
+                        if !here.same(&out) {
+                            here.notify("_notchling/turn_end", self.ended_note(Some(&outcome)));
+                        }
                     },
                 );
             }
@@ -759,15 +802,20 @@ impl Turns<'_> {
             ran = true;
             let outcome = session.run_next(&flag, &mut |e| {
                 (self.echo)(e);
-                wire::event(out, self.id, self.window, e)
+                wire::event(&self.here(out), self.id, self.window, e)
             });
-            self.ended(out, outcome.as_ref());
+            self.ended(&self.here(out), outcome.as_ref());
         }
         ran
     }
 
-    pub(super) fn ended(&self, out: &Out, outcome: Option<&Outcome>) {
-        let ended = match outcome {
+    fn here(&self, out: &Out) -> Out {
+        self.current
+            .map_or_else(|| out.clone(), |current| current())
+    }
+
+    fn ended_note(&self, outcome: Option<&Outcome>) -> Value {
+        match outcome {
             Some(outcome) => json!({
                 "sessionId": self.id,
                 "stopReason": wire::stop_reason(outcome.stop),
@@ -775,7 +823,11 @@ impl Turns<'_> {
                 "usage": wire::usage(outcome),
             }),
             None => json!({"sessionId": self.id, "stopReason": "cancelled", "error": null}),
-        };
+        }
+    }
+
+    pub(super) fn ended(&self, out: &Out, outcome: Option<&Outcome>) {
+        let ended = self.ended_note(outcome);
         self.state.finish(
             || self.mailbox.has_pending(),
             |starts| {

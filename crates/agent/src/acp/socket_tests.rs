@@ -59,3 +59,59 @@ fn a_home_too_deep_for_a_socket_binds_nothing() {
     let deep = PathBuf::from(format!("/tmp/{}", "d".repeat(120)));
     assert!(Listening::bind(&deep, "abc", |_| {}).is_none());
 }
+
+#[test]
+fn a_file_in_the_sockets_place_is_left_alone() {
+    let home = home("file");
+    let path = sock_path(&home, "abc").unwrap();
+    std::fs::write(&path, "keep").unwrap();
+    assert!(Listening::bind(&home, "abc", |_| {}).is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_symlink_in_the_sockets_place_is_not_followed() {
+    let home = home("link");
+    let target = home.join("target.txt");
+    std::fs::write(&target, "keep").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let path = sock_path(&home, "abc").unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    assert!(Listening::bind(&home, "abc", |_| {}).is_none());
+    assert!(std::fs::symlink_metadata(&path)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o644);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn an_owner_does_not_remove_a_socket_that_replaced_its_own() {
+    let home = home("swap");
+    let first = Listening::bind(&home, "abc", |_| {}).unwrap();
+    let path = first.path().to_path_buf();
+    std::fs::remove_file(&path).unwrap();
+    let second = Listening::bind(&home, "abc", |_| {}).unwrap();
+    drop(first);
+    assert!(path.exists());
+    drop(second);
+    assert!(!path.exists());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn no_scratch_folder_is_left_behind() {
+    let home = home("nest");
+    let listening = Listening::bind(&home, "abc", |_| {}).unwrap();
+    let names: Vec<String> = std::fs::read_dir(home.join("run"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    drop(listening);
+    let _ = std::fs::remove_dir_all(&home);
+}

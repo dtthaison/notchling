@@ -4,6 +4,7 @@ use super::prompter::{AcpPrompter, Gone, WAIT};
 use super::server::{seen_outboxes, start, Front, Live, Msg, State, Turns};
 use super::socket::Listening;
 use super::wire;
+use crate::permission::Mode;
 use crate::permission::Prompter;
 use crate::repl::Remote;
 use crate::run::{Event, Mailbox, Outcome, Session};
@@ -12,12 +13,16 @@ use crate::transcript::Record;
 use notchling_engine::tools::acp::Connection;
 use notchling_engine::tools::notchling_agent::socket::SockSource;
 use serde_json::json;
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
-const NOT_THIS: &str = "That is not this session.";
+const REJOIN: Duration = Duration::from_secs(2);
+const ATTACHED: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/attached\",\"params\":{}}\n";
+const BUSY: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/busy\",\"params\":{}}\n";
 
 struct Client {
     number: u64,
@@ -26,6 +31,7 @@ struct Client {
 
 struct Shared {
     client: Mutex<Option<Client>>,
+    freed: Condvar,
     slot: Slot,
     count: AtomicU64,
 }
@@ -36,7 +42,7 @@ pub struct Attach {
     shared: Arc<Shared>,
     id: String,
     window: u64,
-    _listening: Listening,
+    listening: Option<Listening>,
 }
 
 pub struct Wiring<'a> {
@@ -45,6 +51,8 @@ pub struct Wiring<'a> {
     pub window: u64,
     pub masker: &'a Masker,
     pub records: Option<&'a [Record]>,
+    pub mode: Mode,
+    pub cancel: Arc<AtomicBool>,
     pub terminal: Arc<dyn Prompter>,
     pub hush: Box<dyn Fn(bool) + Send + Sync>,
     pub note: Box<dyn Fn(&str) + Send + Sync>,
@@ -56,10 +64,26 @@ impl Shared {
     }
 
     fn release(&self, number: u64) {
-        let mut client = self.lock();
+        let client = self.lock();
         if client.as_ref().is_some_and(|c| c.number == number) {
-            *client = None;
-            *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.end(client);
+        }
+    }
+
+    fn close_all(&self) {
+        self.end(self.lock());
+    }
+
+    fn end(&self, mut client: std::sync::MutexGuard<'_, Option<Client>>) {
+        let gone = client.take();
+        let far = self.slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.freed.notify_all();
+        drop(client);
+        if let Some(gone) = gone {
+            gone.out.finish();
+        }
+        if let Some(far) = far {
+            far.conn.close();
         }
     }
 }
@@ -72,8 +96,16 @@ fn join(
     session: (&str, &Masker),
     settled: &Arc<AtomicBool>,
 ) {
-    let mut client = shared.lock();
+    let client = shared.lock();
+    let (mut client, _) = shared
+        .freed
+        .wait_timeout_while(client, REJOIN, |c| c.is_some())
+        .unwrap_or_else(|e| e.into_inner());
     if client.is_some() {
+        let _ = (&stream).write_all(BUSY.as_bytes());
+        return;
+    }
+    if (&stream).write_all(ATTACHED.as_bytes()).is_err() {
         return;
     }
     let Ok(source) = SockSource::new(&stream) else {
@@ -120,11 +152,13 @@ impl Attach {
             window,
             masker,
             records,
+            mode,
+            cancel,
             terminal,
             hush,
             note,
         } = wiring;
-        let state = Arc::new(State::signalled(Arc::new(AtomicBool::new(false))));
+        let state = Arc::new(State::bound(Arc::new(AtomicBool::new(false)), cancel));
         let mailbox = session.mailbox();
         let (seen, lost) = records.map(seen_outboxes).unwrap_or_default();
         mailbox.forget(&lost, "host_gone");
@@ -132,13 +166,14 @@ impl Attach {
             id: id.to_string(),
             mailbox,
             model: session.model().to_string(),
-            mode: session.mode(),
+            mode,
             effort: session.effort(),
             seen,
         });
         let (tx, rx) = channel();
         let shared = Arc::new(Shared {
             client: Mutex::new(None),
+            freed: Condvar::new(),
             slot: Slot::default(),
             count: AtomicU64::new(0),
         });
@@ -167,14 +202,14 @@ impl Attach {
                 shared,
                 id: id.to_string(),
                 window,
-                _listening: listening,
+                listening: Some(listening),
             },
             prompter,
         ))
     }
 
-    pub fn socket(&self) -> &Path {
-        self._listening.path()
+    pub fn socket(&self) -> Option<&Path> {
+        self.listening.as_ref().map(Listening::path)
     }
 
     fn out(&self) -> Out {
@@ -184,22 +219,34 @@ impl Attach {
             .map_or_else(Out::silent, |c| c.out.clone())
     }
 
-    fn sync(&self, session: &mut Session) {
+    fn sync(&self, session: &mut Session) -> bool {
         session.apply_pending();
-        if let Some(live) = self.state.live().as_mut() {
-            live.model = session.model().to_string();
-            live.mode = session.mode();
-            live.effort = session.effort();
-        }
+        let mut live = self.state.live();
+        let Some(live) = live.as_mut() else {
+            return false;
+        };
+        let changed = live.model != session.model()
+            || live.mode != session.mode()
+            || live.effort != session.effort();
+        live.model = session.model().to_string();
+        live.mode = session.mode();
+        live.effort = session.effort();
+        changed
     }
 
-    fn turns<'a>(&'a self, mailbox: &'a Mailbox, echo: &'a dyn Fn(Event<'_>)) -> Turns<'a> {
+    fn turns<'a>(
+        &'a self,
+        mailbox: &'a Mailbox,
+        echo: &'a dyn Fn(Event<'_>),
+        current: &'a dyn Fn() -> Out,
+    ) -> Turns<'a> {
         Turns {
             state: &self.state,
             id: &self.id,
             mailbox,
             window: self.window,
             echo,
+            current: Some(current),
         }
     }
 }
@@ -208,45 +255,52 @@ impl Remote for Attach {
     fn pump(&self, session: &mut Session, echo: &dyn Fn(Event<'_>)) -> bool {
         self.sync(session);
         let mailbox = session.mailbox();
-        let turns = self.turns(&mailbox, echo);
-        let mut worked = false;
+        let current = || self.out();
+        let turns = self.turns(&mailbox, echo, &current);
+        let mut ran = false;
         while let Ok(msg) = self.rx.try_recv() {
-            worked = true;
-            match msg {
-                Msg::Request {
-                    id,
-                    method,
-                    params,
-                    out,
-                    ..
-                } if method == "session/load" => {
-                    let named = params.get("sessionId").and_then(|v| v.as_str());
-                    if named.is_some_and(|named| named != self.id) {
-                        out.respond_error(&id, -32602, NOT_THIS);
-                        continue;
-                    }
-                    let models = mailbox.models().unwrap_or_default();
-                    let options =
-                        wire::options(session.model(), session.mode(), session.effort(), &models);
-                    out.respond(&id, json!({"configOptions": options}));
-                }
-                other => {
-                    turns.handle(session, other);
-                }
-            }
-            worked |= turns.drain(session, &self.out());
+            ran |= matches!(&msg, Msg::Request { method, .. } if method == "session/prompt");
+            turns.handle(session, msg);
+            ran |= turns.drain(session, &self.out());
         }
-        worked |= turns.drain(session, &self.out());
-        worked
+        ran |= turns.drain(session, &self.out());
+        ran
     }
 
-    fn begin_turn(&self, cancel: &Arc<AtomicBool>) -> bool {
-        if !self.state.claim_with(cancel.clone()) {
+    fn begin_turn(&self) -> bool {
+        if self.state.claim().is_none() {
             return false;
         }
         self.state.begin();
         start(&self.out(), &self.id);
         true
+    }
+
+    fn queue(&self, session: &mut Session, text: &str) -> bool {
+        let mailbox = session.mailbox();
+        let out = self.out();
+        self.state
+            .queue(
+                || mailbox.queue(text, "terminal", None),
+                |_, starts| {
+                    if starts {
+                        start(&out, &self.id);
+                    }
+                },
+            )
+            .is_some()
+    }
+
+    fn retuned(&self, session: &mut Session) {
+        if !self.sync(session) {
+            return;
+        }
+        let models = session.mailbox().models().unwrap_or_default();
+        let options = wire::options(session.model(), session.mode(), session.effort(), &models);
+        self.out().notify(
+            "session/update",
+            json!({"sessionId": self.id, "update": {"sessionUpdate": "config_option_update", "configOptions": options}}),
+        );
     }
 
     fn show(&self, event: Event<'_>) {
@@ -255,7 +309,8 @@ impl Remote for Attach {
 
     fn end_turn(&self, session: &mut Session, outcome: &Outcome, echo: &dyn Fn(Event<'_>)) {
         let mailbox = session.mailbox();
-        let turns = self.turns(&mailbox, echo);
+        let current = || self.out();
+        let turns = self.turns(&mailbox, echo, &current);
         let out = self.out();
         turns.ended(&out, Some(outcome));
         turns.drain(session, &out);
@@ -265,8 +320,14 @@ impl Remote for Attach {
 impl Drop for Attach {
     fn drop(&mut self) {
         self.state.close();
+        drop(self.listening.take());
+        self.shared.close_all();
         if let Some(live) = self.state.live().take() {
             live.mailbox.drop_all("session_closed");
         }
     }
 }
+
+#[cfg(test)]
+#[path = "attach_tests.rs"]
+mod tests;

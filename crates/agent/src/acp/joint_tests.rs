@@ -39,12 +39,21 @@ impl Prompter for Terminal {
 struct Chat {
     conn: Mutex<Option<Connection>>,
     reply: Option<Value>,
+    told: Mutex<Option<std::sync::mpsc::Sender<String>>>,
+    asked: Mutex<Option<std::sync::mpsc::Sender<String>>>,
 }
 
 impl Handler for Chat {
-    fn notification(&self, _method: &str, _params: &Value) {}
+    fn notification(&self, method: &str, _params: &Value) {
+        if let Some(told) = self.told.lock().unwrap().as_ref() {
+            let _ = told.send(method.to_string());
+        }
+    }
 
-    fn request(&self, id: &Value, _method: &str, _params: &Value) {
+    fn request(&self, id: &Value, method: &str, _params: &Value) {
+        if let Some(asked) = self.asked.lock().unwrap().as_ref() {
+            let _ = asked.send(method.to_string());
+        }
         if let (Some(reply), Some(conn)) = (&self.reply, self.conn.lock().unwrap().as_ref()) {
             conn.respond(id, reply.clone());
         }
@@ -62,16 +71,38 @@ struct Rig {
 }
 
 fn rig(terminal: Terminal, reply: Option<Value>, connected: bool) -> Rig {
+    rig_with(
+        terminal,
+        reply,
+        connected,
+        Duration::from_secs(30),
+        None,
+        None,
+    )
+}
+
+fn rig_with(
+    terminal: Terminal,
+    reply: Option<Value>,
+    connected: bool,
+    wait: Duration,
+    told: Option<std::sync::mpsc::Sender<String>>,
+    asked: Option<std::sync::mpsc::Sender<String>>,
+) -> Rig {
     let (agent, client) = pipe::pair();
     let conn = Connection::over(agent.reader, agent.writer, "agent");
     let far = Connection::over(client.reader, client.writer, "chat");
     let chat = Arc::new(Chat {
         conn: Mutex::new(Some(far.clone())),
         reply,
+        told: Mutex::new(told),
+        asked: Mutex::new(asked),
     });
     conn.start(Arc::new(Chat {
         conn: Mutex::new(None),
         reply: None,
+        told: Mutex::new(None),
+        asked: Mutex::new(None),
     }));
     far.start(chat);
     let settled = Arc::new(AtomicBool::new(false));
@@ -85,7 +116,7 @@ fn rig(terminal: Terminal, reply: Option<Value>, connected: bool) -> Rig {
         "s1",
         &Masker::none(),
         gone,
-        Duration::from_secs(30),
+        wait,
     ));
     let slot: Slot = Arc::default();
     if connected {
@@ -190,4 +221,90 @@ fn an_answer_from_a_closed_chat_is_ignored() {
     release.send(()).unwrap();
     assert_eq!(rig.joint.confirm("Write", "a.txt"), Answer::Yes);
     assert!(rig.noted.lock().unwrap().is_empty());
+}
+
+struct Released {
+    rx: Mutex<Receiver<String>>,
+    answer: Answer,
+}
+
+impl Prompter for Released {
+    fn confirm(&self, _tool: &str, _detail: &str) -> Answer {
+        let rx = self.rx.lock().unwrap();
+        match rx.recv_timeout(LIMIT) {
+            Ok(_) => self.answer,
+            Err(_) => Answer::No,
+        }
+    }
+
+    fn ask(&self, _question: &str, _options: &[String]) -> Option<String> {
+        None
+    }
+}
+
+#[test]
+fn a_chat_that_never_answers_leaves_the_question_to_the_terminal() {
+    let (told, heard) = std::sync::mpsc::channel();
+    let rig = rig_with(
+        typed(Answer::No),
+        None,
+        true,
+        Duration::from_millis(50),
+        Some(told),
+        None,
+    );
+    let joint = Joint::new(
+        Arc::new(Released {
+            rx: Mutex::new(heard),
+            answer: Answer::Yes,
+        }),
+        rig.joint.slot.clone(),
+        rig.joint.settled.clone(),
+        Box::new(|_| {}),
+        Box::new({
+            let noted = rig.noted.clone();
+            move |text| noted.lock().unwrap().push(text.to_string())
+        }),
+    );
+    assert_eq!(joint.confirm("Write", "a.txt"), Answer::Yes);
+    assert!(rig.noted.lock().unwrap().is_empty());
+    rig.conn.close();
+    rig.far.close();
+}
+
+#[test]
+fn whichever_side_wins_chat_is_never_left_believing_it_did_not() {
+    let (told, heard) = std::sync::mpsc::channel();
+    let (asked, arrived) = std::sync::mpsc::channel();
+    let rig = rig_with(
+        typed(Answer::No),
+        Some(selected("allow_session")),
+        true,
+        Duration::from_secs(30),
+        Some(told),
+        Some(asked),
+    );
+    let joint = Joint::new(
+        Arc::new(Released {
+            rx: Mutex::new(arrived),
+            answer: Answer::Yes,
+        }),
+        rig.joint.slot.clone(),
+        rig.joint.settled.clone(),
+        Box::new(|_| {}),
+        Box::new({
+            let noted = rig.noted.clone();
+            move |text| noted.lock().unwrap().push(text.to_string())
+        }),
+    );
+    match joint.confirm("Write", "a.txt") {
+        Answer::Session => assert_eq!(*rig.noted.lock().unwrap(), ["Answered from Chat."]),
+        Answer::Yes => {
+            let said = heard.recv_timeout(LIMIT).expect("chat was never told");
+            assert_eq!(said, "_notchling/prompt_withdrawn");
+        }
+        other => panic!("{other:?}"),
+    }
+    rig.conn.close();
+    rig.far.close();
 }

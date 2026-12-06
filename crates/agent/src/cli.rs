@@ -877,30 +877,34 @@ fn run_prompt(
         let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
         };
-        let note_out = screen.clone();
-        let mut prompter: Arc<dyn Prompter> = prompter;
+        let prompter: Arc<dyn Prompter> = prompter;
         #[cfg(unix)]
-        let attach = {
-            let attach = crate::acp::Attach::open(
-                crate::acp::Wiring {
-                    home,
-                    session: &session,
-                    window,
-                    masker: &masker,
-                    records: resumed.as_ref().map(|(_, records)| records.as_slice()),
-                    terminal: prompter.clone(),
-                    hush: lines.hush(),
-                    note: Box::new(move |text| {
-                        let mut out = note_out.clone();
-                        let _ = writeln!(out, "\n{text}");
-                    }),
-                },
-                &id,
-            );
-            attach.map(|(attach, joint)| {
-                prompter = joint;
-                attach
-            })
+        let (attach, prompter) = {
+            let note_out = screen.clone();
+            let attach = _lease.as_ref().and_then(|_| {
+                crate::acp::Attach::open(
+                    crate::acp::Wiring {
+                        home,
+                        session: &session,
+                        window,
+                        masker: &masker,
+                        records: resumed.as_ref().map(|(_, records)| records.as_slice()),
+                        mode: a.mode,
+                        cancel: deps.cancel.clone(),
+                        terminal: prompter.clone(),
+                        hush: lines.hush(),
+                        note: Box::new(move |text| {
+                            let mut out = note_out.clone();
+                            let _ = writeln!(out, "\n{text}");
+                        }),
+                    },
+                    &id,
+                )
+            });
+            match attach {
+                Some((attach, joint)) => (Some(attach), joint),
+                None => (None, prompter),
+            }
         };
         let mut session =
             session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));

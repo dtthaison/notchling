@@ -24,6 +24,34 @@ const SETUP_CALL: &str = "setup";
 
 pub(super) type Gone = Arc<dyn Fn() -> bool + Send + Sync>;
 
+#[cfg(unix)]
+pub(super) struct Heard {
+    kind: &'static str,
+    call: String,
+}
+
+#[cfg(unix)]
+thread_local! {
+    static HEARD: std::cell::RefCell<Option<Heard>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(unix)]
+pub(super) fn take_heard() -> Option<Heard> {
+    HEARD.with(|heard| heard.borrow_mut().take())
+}
+
+#[cfg(unix)]
+fn hear(kind: &'static str, call: &str, reply: &Reply) {
+    if matches!(reply, Reply::Answer(_)) {
+        HEARD.with(|heard| {
+            *heard.borrow_mut() = Some(Heard {
+                kind,
+                call: call.to_string(),
+            });
+        });
+    }
+}
+
 pub(super) struct AcpPrompter {
     conn: Connection,
     out: Out,
@@ -145,6 +173,11 @@ impl AcpPrompter {
         );
     }
 
+    #[cfg(unix)]
+    pub(super) fn overruled(&self, heard: &Heard) {
+        self.withdrawn(heard.kind, &heard.call, &Reply::Cancelled);
+    }
+
     fn raw(&self, value: &Value, depth: usize) -> Value {
         match value {
             Value::String(text) => Value::String(self.bounded(text, RAW_STRING_BYTES)),
@@ -242,6 +275,8 @@ impl AcpPrompter {
         }
         let reply = self.exchange("session/request_permission", params);
         self.withdrawn("permission", id, &reply);
+        #[cfg(unix)]
+        hear("permission", id, &reply);
         let lost = matches!(
             reply,
             Reply::Cancelled | Reply::TimedOut | Reply::Closed | Reply::NeverSent
@@ -330,6 +365,8 @@ impl Prompter for AcpPrompter {
         });
         let reply = self.exchange("_notchling/ask", params);
         self.withdrawn("ask", &call, &reply);
+        #[cfg(unix)]
+        hear("ask", &call, &reply);
         let Reply::Answer(value) = reply else {
             return None;
         };

@@ -1,10 +1,10 @@
 use notchling_engine::tools::notchling_agent::lease::sock_path;
 use notchling_engine::tools::notchling_agent::socket::{current_uid, peer_uid, same_user};
 use std::io::ErrorKind;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,8 +14,49 @@ pub(super) fn admits(peer: Option<u32>, mine: u32) -> bool {
     peer.is_some_and(|peer| same_user(peer, mine))
 }
 
+fn clear_stale(path: &Path) -> Option<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Some(()),
+        Err(_) => None,
+        Ok(meta) if !meta.file_type().is_socket() => None,
+        Ok(_) => match UnixStream::connect(path) {
+            Ok(_) => None,
+            Err(e) if e.kind() == ErrorKind::ConnectionRefused => std::fs::remove_file(path).ok(),
+            Err(_) => None,
+        },
+    }
+}
+
+fn bind_private(path: &Path) -> Option<UnixListener> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let run = path.parent()?;
+    let nest = run.join(format!(
+        ".b{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::DirBuilder::new().mode(0o700).create(&nest).ok()?;
+    let inner = nest.join("s");
+    let bound = (|| {
+        let listener = UnixListener::bind(&inner)?;
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        std::fs::rename(&inner, path)?;
+        Ok::<_, std::io::Error>(listener)
+    })();
+    let _ = std::fs::remove_file(&inner);
+    let _ = std::fs::remove_dir(&nest);
+    bound.ok()
+}
+
+fn ours(path: &Path, ino: u64) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| meta.file_type().is_socket() && meta.ino() == ino)
+}
+
 pub(super) struct Listening {
     path: PathBuf,
+    ino: u64,
     stop: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -27,16 +68,12 @@ impl Listening {
         on_client: impl Fn(UnixStream) + Send + 'static,
     ) -> Option<Listening> {
         let path = sock_path(home, id)?;
-        if UnixStream::connect(&path).is_ok() {
+        clear_stale(&path)?;
+        let listener = bind_private(&path)?;
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
             return None;
-        }
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path).ok()?;
-        let private = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        if private.is_err() || listener.set_nonblocking(true).is_err() {
-            let _ = std::fs::remove_file(&path);
-            return None;
-        }
+        };
+        let ino = meta.ino();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let mine = current_uid();
@@ -51,12 +88,13 @@ impl Listening {
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(POLL),
                     Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                    Err(_) => return,
+                    Err(_) => std::thread::sleep(POLL),
                 }
             }
         });
         Some(Listening {
             path,
+            ino,
             stop,
             thread: Some(thread),
         })
@@ -73,7 +111,9 @@ impl Drop for Listening {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
-        let _ = std::fs::remove_file(&self.path);
+        if ours(&self.path, self.ino) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 

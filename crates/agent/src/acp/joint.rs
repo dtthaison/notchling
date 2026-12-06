@@ -1,4 +1,4 @@
-use super::prompter::AcpPrompter;
+use super::prompter::{take_heard, AcpPrompter, Heard};
 use crate::permission::{Answer, Asking, Prompter};
 use notchling_engine::tools::acp::Connection;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +8,11 @@ use std::sync::{Arc, Mutex};
 pub(super) struct Far {
     pub(super) prompter: Arc<AcpPrompter>,
     pub(super) conn: Connection,
+}
+
+enum Side<T> {
+    Here(T),
+    There(Option<Heard>, T),
 }
 
 pub(super) type Slot = Arc<Mutex<Option<Far>>>;
@@ -37,32 +42,35 @@ impl Joint {
         }
     }
 
-    fn remote(&self) -> Option<(Arc<AcpPrompter>, Connection)> {
+    fn remote(&self) -> Option<Arc<AcpPrompter>> {
         let slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_ref().map(|r| (r.prompter.clone(), r.conn.clone()))
+        slot.as_ref().map(|r| r.prompter.clone())
     }
 
     fn race<T: Send>(&self, ask: &(dyn Fn(&dyn Prompter) -> T + Sync)) -> Option<T> {
-        let Some((remote, conn)) = self.remote() else {
+        let Some(remote) = self.remote() else {
             return Some(ask(self.terminal.as_ref()));
         };
         self.settled.store(false, Ordering::SeqCst);
-        let (tx, rx) = channel::<(bool, T)>();
+        let (tx, rx) = channel::<Side<T>>();
         let terminal = self.terminal.as_ref();
         let won = std::thread::scope(|scope| {
             let local = tx.clone();
             scope.spawn(move || {
-                let _ = local.send((false, ask(terminal)));
+                let _ = local.send(Side::Here(ask(terminal)));
             });
             let far = tx;
-            let remote = remote.as_ref();
+            let asked = remote.as_ref();
             scope.spawn(move || {
-                let _ = far.send((true, ask(remote)));
+                let _ = take_heard();
+                let answer = ask(asked);
+                let _ = far.send(Side::There(take_heard(), answer));
             });
             let won = loop {
                 match rx.recv() {
-                    Ok((true, _)) if conn.is_closed() => {}
-                    Ok(first) => break Some(first),
+                    Ok(Side::There(None, _)) => {}
+                    Ok(Side::There(Some(_), answer)) => break Some((true, answer)),
+                    Ok(Side::Here(answer)) => break Some((false, answer)),
                     Err(_) => break None,
                 }
             };
@@ -73,6 +81,13 @@ impl Joint {
             }
             won
         });
+        if matches!(won, Some((false, _))) {
+            while let Ok(late) = rx.try_recv() {
+                if let Side::There(Some(heard), _) = late {
+                    remote.overruled(&heard);
+                }
+            }
+        }
         (self.hush)(false);
         won.map(|(_, answer)| answer)
     }
@@ -85,7 +100,7 @@ impl Prompter for Joint {
 
     fn at_call(&self, call: &str) {
         self.terminal.at_call(call);
-        if let Some((remote, _)) = self.remote() {
+        if let Some(remote) = self.remote() {
             remote.at_call(call);
         }
     }

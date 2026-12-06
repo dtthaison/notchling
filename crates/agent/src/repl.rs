@@ -79,7 +79,9 @@ fn retune(session: &mut Session, retune: Retune, cancel: &Arc<AtomicBool>) -> St
 
 pub trait Remote {
     fn pump(&self, session: &mut Session, echo: &dyn Fn(Event<'_>)) -> bool;
-    fn begin_turn(&self, cancel: &Arc<AtomicBool>) -> bool;
+    fn begin_turn(&self) -> bool;
+    fn queue(&self, session: &mut Session, text: &str) -> bool;
+    fn retuned(&self, session: &mut Session);
     fn show(&self, event: Event<'_>);
     fn end_turn(&self, session: &mut Session, outcome: &Outcome, echo: &dyn Fn(Event<'_>));
 }
@@ -268,10 +270,14 @@ impl Screen {
     }
 
     fn line(&mut self, text: &str) {
+        self.fresh();
+        self.say(&format!("{text}\n"));
+    }
+
+    fn fresh(&mut self) {
         if !self.at_start {
             self.say("\n");
         }
-        self.say(&format!("{text}\n"));
     }
 }
 
@@ -287,7 +293,14 @@ pub fn run(
         out: out.clone(),
         at_start: true,
     });
-    let echo = |event: Event<'_>| render(&mut echoing.borrow_mut(), registry, event);
+    let prompting = std::cell::Cell::new(false);
+    let echo = |event: Event<'_>| {
+        let mut echoing = echoing.borrow_mut();
+        if prompting.replace(false) {
+            echoing.say("\n");
+        }
+        render(&mut echoing, registry, event)
+    };
     let mut screen = Screen {
         out,
         at_start: true,
@@ -296,15 +309,18 @@ pub fn run(
     let mut armed = false;
     loop {
         screen.say("> ");
+        prompting.set(true);
         let next = match remote {
             Some(remote) => lines.read_next_while(&mut || {
                 if remote.pump(session, &echo) {
-                    echoing.borrow_mut().line("");
+                    echoing.borrow_mut().fresh();
                     screen.say("> ");
+                    prompting.set(true);
                 }
             }),
             None => lines.read_next(),
         };
+        prompting.set(false);
         match next {
             Next::Eof => {
                 screen.line("");
@@ -341,6 +357,9 @@ pub fn run(
                                 Ok(parsed) => {
                                     let said = retune(session, parsed, cancel);
                                     cancel.store(false, Ordering::SeqCst);
+                                    if let Some(remote) = remote {
+                                        remote.retuned(session);
+                                    }
                                     said
                                 }
                                 Err(error) => error,
@@ -370,6 +389,13 @@ pub fn run(
                     }
                     other if other.starts_with('/') => {
                         screen.line("That isn't a command here. /help lists them.");
+                    }
+                    prompt if remote.is_some_and(|remote| !remote.begin_turn()) => {
+                        let queued = remote.is_some_and(|remote| remote.queue(session, prompt));
+                        screen.line(match queued {
+                            true => "Queued: it runs after the turn from Chat.",
+                            false => "The session is closing.",
+                        });
                     }
                     prompt => {
                         lines.drain_typeahead();
@@ -401,7 +427,7 @@ fn turn(
     interactive: bool,
     remote: Option<Tied<'_>>,
 ) {
-    let tracked = remote.is_some_and(|(remote, _)| remote.begin_turn(cancel));
+    let tracked = remote.is_some();
     let outcome = session.run(prompt, cancel, &mut |event| {
         if let (true, Some((remote, _))) = (tracked, remote) {
             remote.show(event);

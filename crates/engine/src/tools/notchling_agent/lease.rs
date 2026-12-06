@@ -16,14 +16,26 @@ pub fn lock_path(home: &Path, id: &str) -> PathBuf {
 
 const SOCK_MAX: usize = 100;
 
+fn sock_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn fnv(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 pub fn sock_path(home: &Path, id: &str) -> Option<PathBuf> {
+    if !sock_id(id) {
+        return None;
+    }
     let run = home.join("run");
     let full = run.join(format!("{id}.sock"));
     if full.as_os_str().len() <= SOCK_MAX {
         return Some(full);
     }
-    let short: String = id.chars().take(12).collect();
-    let short = run.join(format!("{short}.sock"));
+    let short = run.join(format!("h{:016x}.sock", fnv(id)));
     (short.as_os_str().len() <= SOCK_MAX).then_some(short)
 }
 

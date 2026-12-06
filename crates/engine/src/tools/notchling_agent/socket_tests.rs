@@ -5,10 +5,24 @@ use std::os::unix::net::UnixListener;
 use std::time::Duration;
 
 fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-sock-{name}-{}", std::process::id()));
+    let dir = std::path::PathBuf::from(format!("/tmp/nlse-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("run")).unwrap();
     dir
+}
+
+fn accept_within(listener: &UnixListener, wait: Duration) -> UnixStream {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => return stream,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(std::time::Instant::now() < until, "nobody dialed");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
 }
 
 #[test]
@@ -42,8 +56,13 @@ fn a_dialed_socket_carries_lines_both_ways() {
     let home = temp("dial");
     let path = sock_path(&home, "abc").unwrap();
     let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
     let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
+        let stream = accept_within(&listener, Duration::from_secs(10));
+        stream.set_nonblocking(false).unwrap();
+        (&stream)
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/attached\",\"params\":{}}\n")
+            .unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
@@ -64,4 +83,39 @@ fn a_dialed_socket_carries_lines_both_ways() {
     assert_eq!(server.join().unwrap(), "hello\n");
     process.killer().kill();
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_busy_socket_is_not_handed_over() {
+    let home = temp("busy");
+    let path = sock_path(&home, "abc").unwrap();
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let stream = accept_within(&listener, Duration::from_secs(10));
+        stream.set_nonblocking(false).unwrap();
+        let _ = (&stream)
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/busy\",\"params\":{}}\n");
+    });
+    assert!(SocketDial::new(&home).dial("abc").is_none());
+    server.join().unwrap();
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn long_ids_in_a_deep_home_do_not_share_a_socket() {
+    let home = std::path::PathBuf::from(format!("/tmp/{}", "d".repeat(50)));
+    let a = sock_path(&home, "0123456789ab-first-session-id-000000").unwrap();
+    let b = sock_path(&home, "0123456789ab-other-session-id-000000").unwrap();
+    assert_ne!(a, b);
+    assert!(a.as_os_str().len() <= 100);
+}
+
+#[test]
+fn an_id_that_could_leave_the_folder_has_no_socket() {
+    let home = std::path::PathBuf::from("/tmp/h");
+    assert!(sock_path(&home, "../x").is_none());
+    assert!(sock_path(&home, "a/b").is_none());
+    assert!(sock_path(&home, "").is_none());
+    assert!(sock_path(&home, "abc-123").is_some());
 }

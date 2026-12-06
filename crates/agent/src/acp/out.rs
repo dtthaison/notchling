@@ -17,15 +17,23 @@ enum Line {
 #[derive(Clone)]
 pub(super) struct Out {
     tx: Arc<Mutex<Sender<Line>>>,
+    live: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Out {
     pub(super) fn over(conn: &Connection) -> Out {
         let (tx, rx) = channel();
         let conn = conn.clone();
-        std::thread::spawn(move || drain(&conn, rx));
+        let live = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let ending = live.clone();
+        std::thread::spawn(move || {
+            drain(&conn, rx);
+            drop(conn);
+            ending.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
         Out {
             tx: Arc::new(Mutex::new(tx)),
+            live,
         }
     }
 
@@ -33,12 +41,22 @@ impl Out {
         let (tx, _) = channel();
         Out {
             tx: Arc::new(Mutex::new(tx)),
+            live: Arc::default(),
         }
     }
 
     fn push(&self, line: Line) {
         let tx = self.tx.lock().unwrap_or_else(|e| e.into_inner());
         let _ = tx.send(line);
+    }
+
+    #[cfg(test)]
+    pub(super) fn draining(&self) -> bool {
+        self.live.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(super) fn same(&self, other: &Out) -> bool {
+        Arc::ptr_eq(&self.tx, &other.tx)
     }
 
     pub(super) fn notify(&self, method: &str, params: Value) {
@@ -58,6 +76,9 @@ impl Out {
     }
 
     pub(super) fn finish(&self) {
+        if !self.live.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let (done, written) = channel();
         self.push(Line::Stop(done));
         let _ = written.recv_timeout(FLUSH_WAIT);

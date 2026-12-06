@@ -219,6 +219,7 @@ struct Term {
     screen: Screen,
     done: Receiver<i32>,
     fake: Arc<ScriptedStream>,
+    ctrl_c: Arc<std::sync::atomic::AtomicBool>,
     home: Home,
     folder: Temp,
 }
@@ -234,6 +235,8 @@ impl Term {
         let (keys, rx) = channel();
         let screen = Screen::default();
         let (done_tx, done) = channel();
+        let ctrl_c = cancel();
+        let pressed = ctrl_c.clone();
         let (http, path, cwd, shown) = (
             fake.clone(),
             home.to_path_buf(),
@@ -244,7 +247,7 @@ impl Term {
             let mut deps = Deps {
                 env: Box::new(MapEnv::default()),
                 http,
-                cancel: cancel(),
+                cancel: pressed,
                 default_home: path.clone(),
                 retry: Some(vec![Duration::ZERO]),
                 interactive: false,
@@ -280,6 +283,7 @@ impl Term {
             screen,
             done,
             fake,
+            ctrl_c,
             home,
             folder,
         }
@@ -395,12 +399,7 @@ fn the_socket_is_private_and_takes_one_client() {
         .unwrap();
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
     assert_eq!(mode & 0o077, 0, "{mode:o}");
-    let mut second = connect(&term.home, &term.id()).expect("the listener accepts then drops");
-    second
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let mut byte = [0u8; 1];
-    assert_eq!(second.read(&mut byte).unwrap_or(0), 0);
+    assert!(connect(&term.home, &term.id()).is_none());
     chat.ask("initialize", json!({"protocolVersion": 1}))
         .unwrap();
     assert_eq!(term.leave(), 0);
@@ -414,19 +413,8 @@ fn closing_chat_leaves_the_terminal_running_and_another_chat_can_attach() {
     term.fake.push(Ok(text_answer("still here")));
     term.type_in("hello\n");
     assert!(term.screen_has("still here"), "{}", term.screen.text());
-    let until = Instant::now() + WAIT;
-    let again = loop {
-        let try_again = Chat::attach(&term.home, &id);
-        if try_again
-            .call("initialize", json!({"protocolVersion": 1}))
-            .recv_timeout(Duration::from_secs(2))
-            .is_ok_and(|r| r.is_ok())
-        {
-            break try_again;
-        }
-        assert!(Instant::now() < until, "chat could not attach again");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let again = Chat::attach(&term.home, &id);
+    again.open(&id);
     drop(again);
     assert_eq!(term.leave(), 0);
 }
@@ -529,5 +517,134 @@ fn a_queued_message_can_be_taken_back_before_it_runs() {
     chat.conn.respond(&rpc, selected("allow_once"));
     assert!(term.screen_has("first done"), "{}", term.screen.text());
     assert_eq!(term.fake.requests().len(), 3);
+    assert_eq!(term.leave(), 0);
+}
+
+fn wait_for(path: &Path) {
+    let until = Instant::now() + WAIT;
+    while !path.exists() {
+        assert!(Instant::now() < until, "{} never appeared", path.display());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_terminal_line_while_chat_holds_the_turn_waits_its_turn() {
+    let term = Term::start();
+    term.fake.push(Ok(text_answer("from chat")));
+    term.fake.push(Ok(text_answer("from terminal")));
+    let (id, chat) = term.chat();
+    let (started, go) = (term.folder.join("started"), term.folder.join("go"));
+    term.type_in(&format!(
+        "!touch {} && while [ ! -e {} ]; do sleep 0.02; done\n",
+        started.display(),
+        go.display()
+    ));
+    wait_for(&started);
+    let prompted = chat.call(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": [{"type": "text", "text": "ping"}],
+               "_meta": {"outbox": "o1"}}),
+    );
+    chat.note("_notchling/accepted");
+    term.type_in("hello\n");
+    std::fs::write(&go, "").unwrap();
+    let done = prompted
+        .recv_timeout(WAIT)
+        .expect("chat never answered")
+        .unwrap();
+    assert_eq!(done["stopReason"], "end_turn");
+    assert!(term.screen_has("from terminal"), "{}", term.screen.text());
+    let until = Instant::now() + WAIT;
+    while !chat.said("from terminal") {
+        assert!(Instant::now() < until, "chat never saw the terminal turn");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(chat.said("from chat"));
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn chat_can_attach_while_the_terminal_is_in_a_turn() {
+    let term = Term::start();
+    write_call(&term, "c1", "made.txt");
+    term.fake.push(Ok(text_answer("done")));
+    let id = term.id();
+    term.type_in("write it\n");
+    assert!(term.screen_has("Write"), "{}", term.screen.text());
+    let chat = Chat::attach(&term.home, &id);
+    chat.open(&id);
+    term.type_in("y\n");
+    assert!(term.screen_has("done"), "{}", term.screen.text());
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn ctrl_c_at_the_terminal_stops_a_turn_from_chat() {
+    let term = Term::start();
+    let never = term.folder.join("never");
+    term.fake.push(Ok(tool_answer(
+        "b1",
+        "Bash",
+        &json!({"command": format!("while [ ! -e {} ]; do sleep 0.05; done", never.display())})
+            .to_string(),
+    )));
+    term.fake.push(Ok(text_answer("stopped")));
+    let (id, chat) = term.chat();
+    let prompted = chat.call(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": [{"type": "text", "text": "wait"}]}),
+    );
+    let (rpc, method, _) = chat.hold();
+    assert_eq!(method, "session/request_permission");
+    chat.conn.respond(&rpc, selected("allow_once"));
+    term.ctrl_c.store(true, std::sync::atomic::Ordering::SeqCst);
+    let done = prompted.recv_timeout(WAIT).expect("the turn never stopped");
+    let _ = std::fs::write(&never, "");
+    assert_eq!(done.unwrap()["stopReason"], "cancelled");
+    assert!(!term.screen.text().contains("Press Ctrl-C again"));
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn chat_that_comes_back_mid_turn_sees_the_turn_end() {
+    let term = Term::start();
+    let go = term.folder.join("go");
+    term.fake.push(Ok(tool_answer(
+        "b1",
+        "Bash",
+        &json!({"command": format!("while [ ! -e {} ]; do sleep 0.05; done", go.display())})
+            .to_string(),
+    )));
+    term.fake.push(Ok(text_answer("all done")));
+    let (id, chat) = term.chat();
+    let _prompted = chat.call(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": [{"type": "text", "text": "wait"}]}),
+    );
+    let (rpc, _, _) = chat.hold();
+    chat.conn.respond(&rpc, selected("allow_once"));
+    chat.conn.close();
+    let again = Chat::attach(&term.home, &id);
+    again.open(&id);
+    again.note("_notchling/turn_start");
+    std::fs::write(&go, "").unwrap();
+    let ended = again.note("_notchling/turn_end");
+    assert_eq!(ended["stopReason"], "end_turn");
+    assert!(term.screen_has("all done"), "{}", term.screen.text());
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn a_mode_changed_at_the_terminal_reaches_chat() {
+    let term = Term::start();
+    let (_, chat) = term.chat();
+    term.type_in("/mode plan\n");
+    let until = Instant::now() + WAIT;
+    while !chat.said("config_option_update") {
+        assert!(Instant::now() < until, "chat never heard of the new mode");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(chat.said("\"currentValue\":\"plan\""));
     assert_eq!(term.leave(), 0);
 }

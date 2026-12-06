@@ -7,6 +7,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub fn same_user(peer: u32, mine: u32) -> bool {
     peer == mine
@@ -17,23 +18,31 @@ pub fn current_uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
 pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
-    let mut uid: libc::uid_t = 0;
-    let mut gid: libc::gid_t = 0;
+    let mut uid: libc::uid_t = libc::uid_t::MAX;
+    let mut gid: libc::gid_t = libc::gid_t::MAX;
     // SAFETY: both out-pointers are valid for the call.
     let got = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
-    (got == 0).then_some(uid)
+    (got == 0 && uid != libc::uid_t::MAX).then_some(uid)
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
     let mut cred = libc::ucred {
         pid: 0,
-        uid: 0,
-        gid: 0,
+        uid: libc::uid_t::MAX,
+        gid: libc::gid_t::MAX,
     };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let mut len = size;
     // SAFETY: `cred` and `len` are valid and `len` is `cred`'s size.
     let got = unsafe {
         libc::getsockopt(
@@ -44,7 +53,21 @@ pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
             &mut len,
         )
     };
-    (got == 0).then_some(cred.uid)
+    (got == 0 && len == size && cred.uid != libc::uid_t::MAX).then_some(cred.uid)
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly",
+    target_os = "linux",
+    target_os = "android"
+)))]
+pub fn peer_uid(_stream: &UnixStream) -> Option<u32> {
+    None
 }
 
 pub struct SockSource {
@@ -81,10 +104,38 @@ impl Source for SockSource {
     }
 }
 
+const HELLO_WAIT: Duration = Duration::from_secs(5);
+const HELLO_MAX: usize = 256;
+
+fn hello(mut stream: &UnixStream) -> bool {
+    if stream.set_read_timeout(Some(HELLO_WAIT)).is_err() {
+        return false;
+    }
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while line.len() < HELLO_MAX {
+        match stream.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => break,
+            Ok(1) => line.push(byte[0]),
+            _ => return false,
+        }
+    }
+    let said: Option<serde_json::Value> = serde_json::from_slice(&line).ok();
+    let attached = said
+        .as_ref()
+        .and_then(|v| v.get("method"))
+        .and_then(serde_json::Value::as_str)
+        == Some("_notchling/attached");
+    attached && stream.set_read_timeout(None).is_ok()
+}
+
 pub fn connect(home: &Path, id: &str) -> Option<UnixStream> {
     let path = sock_path(home, id)?;
     let stream = UnixStream::connect(path).ok()?;
-    same_user(peer_uid(&stream)?, current_uid()).then_some(stream)
+    if !same_user(peer_uid(&stream)?, current_uid()) {
+        return None;
+    }
+    hello(&stream).then_some(stream)
 }
 
 pub struct SocketDial {
