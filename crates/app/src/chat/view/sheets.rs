@@ -44,6 +44,10 @@ use notchling_engine::search::SessionTool;
 #[path = "chat_issue_120_tests.rs"]
 mod chat_issue_120_tests;
 
+#[cfg(test)]
+#[path = "agent_sheet_tests.rs"]
+mod agent_sheet_tests;
+
 pub struct Sheet {
     pub view: AnyView,
     pub fit: Option<f32>,
@@ -167,7 +171,9 @@ impl ChatView {
         height: Option<f32>,
         cx: &mut Context<Self>,
     ) {
+        self.new_session_seq += 1;
         let closing = cx.subscribe(&entity, |this, _, _: &Dismiss, cx| {
+            this.new_session_seq += 1;
             this.sheet = None;
             cx.notify();
         });
@@ -189,8 +195,9 @@ impl ChatView {
         endpoint: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        let token = self.begin_new_session();
         if !self.accounts.is_live() {
-            self.build_new_session(endpoint, cx);
+            self.finish_new_session(token, endpoint, cx);
             return;
         }
         let store = self.accounts.clone();
@@ -198,10 +205,26 @@ impl ChatView {
             cx.background_executor()
                 .spawn(async move { store.refresh_endpoints() })
                 .await;
-            this.update(cx, |view, cx| view.build_new_session(endpoint, cx))
+            this.update(cx, |view, cx| view.finish_new_session(token, endpoint, cx))
                 .ok();
         })
         .detach();
+    }
+
+    pub(super) fn begin_new_session(&mut self) -> u64 {
+        self.new_session_seq += 1;
+        self.new_session_seq
+    }
+
+    pub(super) fn finish_new_session(
+        &mut self,
+        token: u64,
+        endpoint: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if token == self.new_session_seq {
+            self.build_new_session(endpoint, cx);
+        }
     }
 
     fn build_new_session(&mut self, endpoint: Option<String>, cx: &mut Context<Self>) {

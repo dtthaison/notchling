@@ -197,6 +197,7 @@ impl NewSessionView {
         cx: &mut Context<Self>,
     ) {
         let actions = self.acts.actions.clone();
+        let (agent, worker) = (self.model.agent_selected(), self.model.on_worker());
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -214,7 +215,7 @@ impl NewSessionView {
                 if let Some(job) = job {
                     cx.emit(StartedJob { job });
                 }
-                if let (true, Some(reply)) = (view.model.agent_selected(), &reply) {
+                if let (true, Some(reply)) = (agent, &reply) {
                     if let Some(session) = reply.get("session").and_then(|s| s.as_str()) {
                         let folder = reply.get("folder").and_then(|f| f.as_str());
                         cx.emit(StartedAgent {
@@ -223,7 +224,7 @@ impl NewSessionView {
                         });
                     }
                 }
-                if let (true, Some(reply)) = (view.model.on_worker(), &reply) {
+                if let (true, Some(reply)) = (worker, &reply) {
                     view.model.dispatched(reply);
                 } else if let Some(next) = done(&mut view.model, result) {
                     view.send(

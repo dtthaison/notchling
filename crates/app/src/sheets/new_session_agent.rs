@@ -85,7 +85,7 @@ pub fn endpoint_choices(endpoints: &[Endpoint], default: Option<&str>) -> Vec<Ac
                 .as_ref()
                 .and_then(|p| p.model.clone())
                 .filter(|m| e.models.contains(m));
-            let detail = if default == Some(e.name.as_str()) {
+            let detail = if default.is_some_and(|d| d.eq_ignore_ascii_case(&e.name)) {
                 t::chat::sheet_agent_default().to_owned()
             } else {
                 e.host.clone()
@@ -133,7 +133,7 @@ impl NewSession {
             let found = self
                 .accounts
                 .iter()
-                .position(|a| matches!(&a.pick, Pick::Agent { endpoint, .. } if *endpoint == name));
+                .position(|a| matches!(&a.pick, Pick::Agent { endpoint, .. } if endpoint.eq_ignore_ascii_case(&name)));
             if found.is_some() {
                 self.account = found;
             }
@@ -179,6 +179,9 @@ impl NewSession {
     }
 
     pub fn pick_model(&mut self, i: usize) {
+        if self.busy() {
+            return;
+        }
         if i < self.agent_models().len() {
             self.agent.model = Some(i);
             self.reset_stage();
@@ -186,11 +189,17 @@ impl NewSession {
     }
 
     pub fn set_mode(&mut self, mode: AgentMode) {
+        if self.busy() {
+            return;
+        }
         self.agent.mode = mode;
         self.reset_stage();
     }
 
     pub fn toggle_network(&mut self) {
+        if self.busy() {
+            return;
+        }
         self.agent.network = !self.agent.network;
         self.reset_stage();
     }
@@ -285,6 +294,8 @@ impl NewSession {
     }
 }
 
+static DRAFTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub fn draft(folder: &str, now_ms: i64) -> crate::chat::data::Session {
     use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
     let project = Path::new(folder)
@@ -294,7 +305,11 @@ pub fn draft(folder: &str, now_ms: i64) -> crate::chat::data::Session {
         .to_owned();
     let host = t::chat::tool_notchling_agent();
     let agent = Agent {
-        id: format!("{}{now_ms}", crate::tools::requests::NOTCHLING_DRAFT_PREFIX),
+        id: format!(
+            "{}{now_ms}-{}",
+            crate::tools::requests::NOTCHLING_DRAFT_PREFIX,
+            DRAFTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ),
         name: t::chat::sheet_draft_name(host),
         project,
         cwd: folder.to_owned(),

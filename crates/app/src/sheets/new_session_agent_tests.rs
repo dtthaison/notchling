@@ -260,7 +260,7 @@ fn the_footer_names_the_pick() {
 #[test]
 fn the_draft_row_is_a_notchling_draft() {
     let draft = draft("/h/work/api", 77);
-    assert_eq!(draft.agent.id, "notchling-new:77");
+    assert!(draft.agent.id.starts_with("notchling-new:77"));
     assert_eq!(draft.tool, crate::chat::data::Tool::Notchling);
     assert!(crate::chat::used::is_draft(&draft.agent.id));
 }
@@ -288,4 +288,104 @@ fn the_real_row_replaces_the_draft_when_the_session_id_arrives() {
         pending.after_load(&[draft, real], 2),
         Pending::Found("notchling:abc".to_owned())
     );
+}
+
+fn starting(defaults: &AgentDefaults) -> NewSession {
+    let mut sheet = trusted_sheet(defaults);
+    sheet.pick_folder(0);
+    assert!(sheet.start_agent().is_some());
+    assert_eq!(sheet.stage, Stage::Starting);
+    sheet
+}
+
+fn nothing_moved(sheet: &mut NewSession, stage: Stage) {
+    let before = (
+        sheet.account,
+        sheet.folder,
+        sheet.folders.clone(),
+        sheet.agent.clone(),
+        sheet.target.clone(),
+        sheet.chrome,
+    );
+    sheet.pick_account(0);
+    sheet.pick_folder(1);
+    sheet.add_folder("/h/other");
+    sheet.pick_model(1);
+    sheet.set_mode(AgentMode::Edits);
+    sheet.toggle_network();
+    sheet.toggle_chrome();
+    sheet.pick_remote(crate::sheets::run_on::Remote::Codex);
+    sheet.pick_code(crate::sheets::run_on::Code::Folder);
+    assert_eq!(
+        before,
+        (
+            sheet.account,
+            sheet.folder,
+            sheet.folders.clone(),
+            sheet.agent.clone(),
+            sheet.target.clone(),
+            sheet.chrome
+        )
+    );
+    assert_eq!(sheet.stage, stage);
+    assert!(sheet.agent_selected());
+}
+
+#[test]
+fn no_pick_changes_while_the_agent_session_is_starting() {
+    let mut sheet = starting(&picked("local"));
+    nothing_moved(&mut sheet, Stage::Starting);
+}
+
+#[test]
+fn no_pick_changes_while_the_folder_is_being_trusted() {
+    let mut sheet = sheet(&picked("local"));
+    sheet.pick_folder(0);
+    assert!(sheet.trust_agent().is_some());
+    nothing_moved(&mut sheet, Stage::Trusting);
+}
+
+#[test]
+fn a_node_pick_is_ignored_while_starting_and_clears_the_full_confirmation() {
+    use crate::cluster::model::ClusterModel;
+    use crate::cluster::renders::{status, ME, STANDBY};
+    let run_on =
+        crate::sheets::run_on::RunOn::from_cluster(&ClusterModel::from_status(&status(), ME));
+    let mut sheet = trusted_sheet(&picked("local")).with_run_on(run_on);
+    sheet.pick_folder(0);
+    sheet.set_mode(AgentMode::Full);
+    assert!(sheet.start_agent().is_none());
+    assert!(matches!(sheet.stage, Stage::Confirm { .. }));
+    sheet.pick_node(STANDBY);
+    assert_eq!(sheet.target.node.as_deref(), Some(STANDBY));
+    assert_eq!(sheet.stage, Stage::Choosing);
+    sheet.pick_node(ME);
+    sheet.stage = Stage::Starting;
+    sheet.pick_node(STANDBY);
+    assert_eq!(sheet.target.node, None);
+    assert_eq!(sheet.stage, Stage::Starting);
+}
+
+#[test]
+fn an_endpoint_name_with_capitals_still_matches_the_default_and_the_pick() {
+    let mut list = endpoints();
+    list[1].name = "Work".to_owned();
+    let make = |defaults: &AgentDefaults| {
+        NewSession::new(accounts(&[], &[], &[]), vec!["/h/a".to_owned()], "/h")
+            .with_agent(&list, defaults, None)
+    };
+    let sheet = make(&AgentDefaults {
+        endpoint: Some("WORK".to_owned()),
+        ..AgentDefaults::default()
+    });
+    assert_eq!(sheet.accounts[sheet.account.unwrap()].title, "Work");
+    let row = sheet.accounts.iter().find(|a| a.title == "Work").unwrap();
+    assert_eq!(row.detail, t::chat::sheet_agent_default());
+    let sheet = make(&picked("work"));
+    assert_eq!(sheet.accounts[sheet.account.unwrap()].title, "Work");
+}
+
+#[test]
+fn two_drafts_in_the_same_millisecond_have_different_ids() {
+    assert_ne!(draft("/h/a", 5).agent.id, draft("/h/a", 5).agent.id);
 }

@@ -303,6 +303,9 @@ impl NewSession {
     }
 
     pub fn toggle_chrome(&mut self) {
+        if self.busy() {
+            return;
+        }
         self.chrome = !self.chrome;
         self.reset();
     }
@@ -316,6 +319,9 @@ impl NewSession {
     }
 
     pub fn pick_account(&mut self, i: usize) {
+        if self.busy() {
+            return;
+        }
         if i < self.accounts.len() {
             self.account = Some(i);
             if !self.on_worker() {
@@ -327,6 +333,9 @@ impl NewSession {
     }
 
     pub fn pick_folder(&mut self, i: usize) {
+        if self.busy() {
+            return;
+        }
         if i < self.folders.len() {
             self.folder = Some(i);
             self.reset();
@@ -334,6 +343,9 @@ impl NewSession {
     }
 
     pub fn add_folder(&mut self, path: &str) {
+        if self.busy() {
+            return;
+        }
         self.folders.retain(|f| f != path);
         self.folders.insert(0, path.to_owned());
         self.folders.truncate(MAX_FOLDERS);

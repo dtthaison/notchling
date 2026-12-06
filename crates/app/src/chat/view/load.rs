@@ -1,7 +1,14 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
+use crate::tools::requests::NOTCHLING_DRAFT_PREFIX;
 
 impl ChatView {
+    fn settle_agent_drafts(&mut self, all: &mut Vec<Session>) {
+        let draft = |s: &Session| s.agent.id.starts_with(NOTCHLING_DRAFT_PREFIX);
+        self.new_drafts.retain(|d| !draft(d));
+        all.retain(|s| !draft(s));
+    }
+
     pub(super) fn show_started_job(&mut self, job: &str, cx: &mut Context<Self>) {
         match crate::chat::sidebar::row_for_job(&self.sessions, job) {
             Some(id) => {
@@ -91,7 +98,11 @@ impl ChatView {
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;
         let (selected, starting) = (self.selected.clone(), &self.tools.starting);
+        let settling = self.pending_session.is_some();
         self.new_drafts.retain(|d| {
+            if d.agent.id.starts_with(NOTCHLING_DRAFT_PREFIX) {
+                return settling;
+            }
             selected.as_deref() == Some(d.agent.id.as_str()) || starting.contains_key(&d.agent.id)
         });
         all.extend(self.new_drafts.iter().cloned());
@@ -103,13 +114,17 @@ impl ChatView {
             match pending.after_load(&all, now_ms()) {
                 Pending::Found(id) => {
                     self.pending_session = None;
+                    self.settle_agent_drafts(&mut all);
                     self.reopen_row(&id);
                     self.sessions = self.open_rows(all);
                     self.select(&id, cx);
                     return;
                 }
                 Pending::Waiting => {}
-                Pending::GaveUp => self.pending_session = None,
+                Pending::GaveUp => {
+                    self.pending_session = None;
+                    self.settle_agent_drafts(&mut all);
+                }
             }
         }
         if let Some(pending) = self.pending_job.clone() {
