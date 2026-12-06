@@ -136,7 +136,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
         .and_then(|path| path.to_str())
         .and_then(|path| Some((path, agent::meta(path)?)))
     {
-        let kept = agent_state::in_force(path, &meta);
+        let kept = agent_state::in_force(path, &meta, Some(&view.conversation.facts));
         let runs_in = view
             .notchling_host()
             .and_then(|host| match (host.terminal, host.open) {

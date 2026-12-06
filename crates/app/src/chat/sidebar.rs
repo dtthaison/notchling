@@ -96,7 +96,7 @@ fn agent_account(session: &Session) -> Option<String> {
     }
     let path = session.agent.transcript_path.as_deref()?;
     let mut meta = notchling_engine::transcript::agent::meta(path)?;
-    if let Some(model) = crate::tools::agent_state::in_force(path, &meta).model {
+    if let Some(model) = crate::tools::agent_state::in_force(path, &meta, None).model {
         meta.model = model;
     }
     notchling_engine::tools::notchling_agent::list::account_of(&meta)

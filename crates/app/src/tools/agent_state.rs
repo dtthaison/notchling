@@ -20,16 +20,29 @@ pub struct Kept {
     pub effort: Option<String>,
 }
 
-pub fn in_force(path: &str, meta: &notchling_engine::transcript::agent::Meta) -> Kept {
+pub fn in_force(
+    path: &str,
+    meta: &notchling_engine::transcript::agent::Meta,
+    window: Option<&notchling_engine::transcript::model::SessionFacts>,
+) -> Kept {
     let tail = notchling_engine::transcript::agent::tail(path);
-    let word = |last: Option<String>, first: &str| {
-        last.filter(|word| !word.is_empty())
-            .or_else(|| Some(first.to_owned()).filter(|word| !word.is_empty()))
+    let word = |last: Option<String>, lately: Option<&String>, first: &str| {
+        let kept = |word: &String| !word.is_empty();
+        last.filter(kept)
+            .or_else(|| lately.filter(|w| kept(w)).cloned())
+            .or_else(|| Some(first.to_owned()).filter(kept))
     };
     Kept {
-        model: word(tail.model, &meta.model),
-        mode: word(tail.mode, &meta.mode),
-        effort: tail.effort.filter(|word| !word.is_empty()),
+        model: word(
+            tail.model,
+            window.and_then(|w| w.model.as_ref()),
+            &meta.model,
+        ),
+        mode: word(tail.mode, window.and_then(|w| w.mode.as_ref()), &meta.mode),
+        effort: tail
+            .effort
+            .or_else(|| window.and_then(|w| w.effort.clone()))
+            .filter(|word| !word.is_empty()),
     }
 }
 
@@ -62,50 +75,73 @@ fn effort_name(effort: &str) -> &'static str {
 pub const POLLS: u8 = 8;
 
 #[derive(Debug, Default)]
+struct Row {
+    seen: Option<(i64, bool)>,
+    seq: u64,
+    polls: u8,
+    closing: bool,
+}
+
+#[derive(Debug, Default)]
 pub struct Track {
-    pub seen: Option<(String, i64, bool)>,
-    pub seq: u64,
-    pub polls: u8,
-    pub closing: bool,
+    next: u64,
+    rows: std::collections::HashMap<String, Row>,
     pub rows_open: std::collections::HashMap<String, bool>,
 }
 
 impl Track {
-    pub fn forget(&mut self) {
-        let seq = self.seq + 1;
-        let rows_open = std::mem::take(&mut self.rows_open);
-        *self = Track {
-            seq,
-            rows_open,
-            ..Track::default()
-        };
+    pub fn forget(&mut self, id: &str) {
+        self.next += 1;
+        let row = self.rows.entry(id.to_owned()).or_default();
+        row.seq = self.next;
+        row.seen = None;
+        row.polls = 0;
     }
 
-    pub fn start(&mut self, key: (String, i64, bool)) -> Option<u64> {
-        if self.seen.as_ref() == Some(&key) {
+    pub fn reset(&mut self, id: &str) {
+        self.rows.remove(id);
+    }
+
+    pub fn closing(&mut self, id: &str) {
+        self.rows.entry(id.to_owned()).or_default().closing = true;
+    }
+
+    pub fn start(&mut self, id: &str, key: (i64, bool)) -> Option<u64> {
+        let row = self.rows.entry(id.to_owned()).or_default();
+        if row.seen == Some(key) {
             return None;
         }
-        self.seen = Some(key);
-        self.seq += 1;
-        Some(self.seq)
+        row.seen = Some(key);
+        self.next += 1;
+        row.seq = self.next;
+        Some(self.next)
     }
 
-    pub fn current(&self, seq: u64) -> bool {
-        self.seq == seq
+    pub fn current(&self, id: &str, seq: u64) -> bool {
+        self.rows.get(id).is_some_and(|row| row.seq == seq)
     }
 
-    pub fn wants_another(&mut self, host: &HostState) -> bool {
-        let settling = (host.open && host.options.is_empty()) || (self.closing && host.open);
+    pub fn again(&mut self, id: &str) {
+        if let Some(row) = self.rows.get_mut(id) {
+            row.seen = None;
+        }
+    }
+
+    pub fn wants_another(&mut self, id: &str, host: &HostState) -> bool {
+        let Some(row) = self.rows.get_mut(id) else {
+            return false;
+        };
+        let settling = (host.open && host.options.is_empty()) || (row.closing && host.open);
         if !settling {
-            self.closing = false;
-            self.polls = 0;
+            row.closing = false;
+            row.polls = 0;
             return false;
         }
-        if self.polls >= POLLS {
-            self.closing = false;
+        if row.polls >= POLLS {
+            row.closing = false;
             return false;
         }
-        self.polls += 1;
+        row.polls += 1;
         true
     }
 }
@@ -277,36 +313,76 @@ mod tests {
     #[test]
     fn a_track_ignores_the_same_key_and_drops_older_answers() {
         let mut track = Track::default();
-        let key = ("notchling:a1".to_owned(), 5, false);
-        let first = track.start(key.clone()).unwrap();
-        assert!(track.start(key).is_none());
-        let second = track.start(("notchling:a1".to_owned(), 5, true)).unwrap();
-        assert!(!track.current(first));
-        assert!(track.current(second));
-        track.forget();
-        assert!(!track.current(second));
-        assert!(track.seen.is_none());
+        let first = track.start("a", (5, false)).unwrap();
+        assert!(track.start("a", (5, false)).is_none());
+        let second = track.start("a", (5, true)).unwrap();
+        assert!(!track.current("a", first));
+        assert!(track.current("a", second));
+        track.forget("a");
+        assert!(!track.current("a", second));
+        assert!(track.start("a", (5, true)).is_some());
+    }
+
+    #[test]
+    fn a_track_keeps_each_session_apart() {
+        let mut track = Track::default();
+        let a = track.start("a", (1, false)).unwrap();
+        let b = track.start("b", (1, false)).unwrap();
+        track.forget("b");
+        track.closing("b");
+        assert!(track.current("a", a));
+        assert!(!track.current("b", b));
+        assert!(track.start("a", (1, false)).is_none());
+        let open = HostState {
+            open: true,
+            ..parse(&hosted(), false)
+        };
+        assert!(!track.wants_another("a", &open));
+        assert!(track.wants_another("b", &open));
+        track.reset("a");
+        assert!(!track.current("a", a));
     }
 
     #[test]
     fn a_track_asks_again_while_a_host_opens_or_closes_and_gives_up() {
         let mut track = Track::default();
+        track.start("a", (0, false));
         let opening = HostState {
             open: true,
             ..HostState::default()
         };
-        assert!(track.wants_another(&opening));
+        assert!(track.wants_another("a", &opening));
         let ready = parse(&hosted(), false);
-        assert!(!track.wants_another(&ready));
-        track.closing = true;
-        assert!(track.wants_another(&ready));
+        assert!(!track.wants_another("a", &ready));
+        track.closing("a");
+        assert!(track.wants_another("a", &ready));
         let closed = HostState::default();
-        assert!(!track.wants_another(&closed));
-        assert!(!track.closing);
-        track.closing = true;
+        assert!(!track.wants_another("a", &closed));
+        track.closing("a");
         for _ in 0..POLLS {
-            assert!(track.wants_another(&ready));
+            assert!(track.wants_another("a", &ready));
         }
-        assert!(!track.wants_another(&ready));
+        assert!(!track.wants_another("a", &ready));
+    }
+
+    #[test]
+    fn what_is_in_force_falls_back_from_the_tail_to_the_window_to_the_start() {
+        let dir = crate::testutil::Scratch::new("in-force-chain");
+        let meta_line = r#"{"v":1,"t":"meta","id":"a1","cwd":"/w","endpoint":"p","model":"m-0","mode":"plan","ts":1}"#;
+        let path = dir.write("a.jsonl", &format!("{meta_line}\n"));
+        let path = path.to_string_lossy().into_owned();
+        let meta = notchling_engine::transcript::agent::meta(&path).unwrap();
+        let window = notchling_engine::transcript::model::SessionFacts {
+            model: Some("m-2".into()),
+            effort: Some("low".into()),
+            ..Default::default()
+        };
+        let kept = in_force(&path, &meta, Some(&window));
+        assert_eq!(kept.model.as_deref(), Some("m-2"));
+        assert_eq!(kept.mode.as_deref(), Some("plan"));
+        assert_eq!(kept.effort.as_deref(), Some("low"));
+        let bare = in_force(&path, &meta, None);
+        assert_eq!(bare.model.as_deref(), Some("m-0"));
+        assert_eq!(bare.effort, None);
     }
 }

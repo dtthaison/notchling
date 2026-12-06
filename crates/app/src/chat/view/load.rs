@@ -287,7 +287,7 @@ impl ChatView {
         self.tools.agy_config.clear();
         self.tools.agy_app = false;
         self.tools.notchling = None;
-        self.tools.notchling_track.forget();
+        self.tools.notchling_track.reset(id);
         self.show_draft(cx);
         self.start_load(cx);
         self.branches_switched(before, cx);

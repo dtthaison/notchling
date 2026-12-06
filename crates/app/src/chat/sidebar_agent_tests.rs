@@ -81,7 +81,7 @@ fn the_sidebar_and_the_details_panel_read_the_model_from_one_place() {
         let dir = long_transcript(&format!("one-place-{config_first}"), config_first);
         let path = dir.path().join("a.jsonl").to_string_lossy().into_owned();
         let meta = notchling_engine::transcript::agent::meta(&path).unwrap();
-        let kept = crate::tools::agent_state::in_force(&path, &meta);
+        let kept = crate::tools::agent_state::in_force(&path, &meta, None);
         let mut agent = session("notchling:a1", AgentGroup::Completed, None, Tool::Notchling);
         agent.agent.transcript_path = Some(path);
         let shown = account_of(&[agent]).remove(0).unwrap();

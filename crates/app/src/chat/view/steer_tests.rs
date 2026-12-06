@@ -19,11 +19,13 @@ use crate::session_source::SessionSource;
 
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 type Hosting = Arc<Mutex<Option<Value>>>;
+type Others = Arc<Mutex<std::collections::HashMap<String, Value>>>;
 
 struct Recording {
     calls: Calls,
     fail: Option<(&'static str, &'static str)>,
     hosting: Hosting,
+    others: Others,
 }
 
 impl Transport for Recording {
@@ -34,8 +36,15 @@ impl Transport for Recording {
         if op == "session.chrome" {
             return Ok(json!({}));
         }
-        self.calls.lock().unwrap().push((op.to_owned(), args));
+        self.calls
+            .lock()
+            .unwrap()
+            .push((op.to_owned(), args.clone()));
         if op == "agent.state" {
+            let id = args["id"].as_str().unwrap_or_default().to_owned();
+            if let Some(state) = self.others.lock().unwrap().get(&id) {
+                return Ok(state.clone());
+            }
             return match self.hosting.lock().unwrap().clone() {
                 Some(state) => Ok(state),
                 None => Err(ClientError::Api(ApiError::new(
@@ -68,12 +77,35 @@ fn open_hosting(
     fail: Option<(&'static str, &'static str)>,
     state: Option<Value>,
 ) -> (Entity<ChatView>, VisualTestContext, Calls, Hosting) {
+    let (chat, window, calls, hosting, _) = open_all(cx, root, fail, state);
+    (chat, window, calls, hosting)
+}
+
+fn open_all(
+    cx: &mut TestAppContext,
+    root: Option<&Path>,
+    fail: Option<(&'static str, &'static str)>,
+    state: Option<Value>,
+) -> (Entity<ChatView>, VisualTestContext, Calls, Hosting, Others) {
+    let source = Arc::new(SessionSource::attached());
+    open_with(cx, root, fail, state, source)
+}
+
+fn open_with(
+    cx: &mut TestAppContext,
+    root: Option<&Path>,
+    fail: Option<(&'static str, &'static str)>,
+    state: Option<Value>,
+    source: Arc<SessionSource>,
+) -> (Entity<ChatView>, VisualTestContext, Calls, Hosting, Others) {
     let calls: Calls = Arc::default();
     let hosting: Hosting = Arc::new(Mutex::new(state));
+    let others: Others = Arc::default();
     let actions = Arc::new(Actions::over(Box::new(Recording {
         calls: calls.clone(),
         fail,
         hosting: hosting.clone(),
+        others: others.clone(),
     })));
     actions.refresh();
     cx.update(|cx| cx.set_global(AppActions(actions)));
@@ -83,7 +115,7 @@ fn open_hosting(
             let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/chat");
             ChatView::with_source(
                 DataRoot::fixture(root.unwrap_or(&fixture)),
-                Arc::new(SessionSource::attached()),
+                source,
                 window,
                 cx,
             )
@@ -92,7 +124,7 @@ fn open_hosting(
     let mut window = window.clone();
     settle(&mut window);
     calls.lock().unwrap().clear();
-    (chat, window, calls, hosting)
+    (chat, window, calls, hosting, others)
 }
 
 fn settle(window: &mut VisualTestContext) {
@@ -371,5 +403,168 @@ fn the_row_menu_knows_whether_a_row_that_is_not_selected_is_open(cx: &mut TestAp
         })
     });
     settle(&mut window);
+    window.update(|_, cx| assert!(chat.read(cx).notchling_row_open("notchling:other")));
+}
+
+fn reads_of(calls: &Calls, id: &str) -> usize {
+    calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(op, args)| op == "agent.state" && args["id"] == id)
+        .count()
+}
+
+#[gpui::test]
+fn stopping_a_row_that_is_not_selected_follows_that_row_and_leaves_the_selected_one_alone(
+    cx: &mut TestAppContext,
+) {
+    let (chat, mut window, calls, _, others) = open_all(cx, None, None, Some(hosted(true)));
+    others
+        .lock()
+        .unwrap()
+        .insert("notchling:other".into(), hosted(true));
+    select_agent(&chat, &mut window);
+    refresh(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.peek_notchling_row("notchling:other", cx)
+        })
+    });
+    settle(&mut window);
+    window
+        .update(|_, cx| chat.update(cx, |view, cx| view.stop_host_session("notchling:other", cx)));
+    settle(&mut window);
+    settle(&mut window);
+    window.update(|_, cx| assert!(chat.read(cx).notchling_row_open("notchling:other")));
+    others
+        .lock()
+        .unwrap()
+        .insert("notchling:other".into(), hosted(false));
+    for _ in 0..4 {
+        settle(&mut window);
+    }
+    window.update(|_, cx| assert!(!chat.read(cx).notchling_row_open("notchling:other")));
+    assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
+    calls.lock().unwrap().clear();
+    window.update(|_, cx| chat.update(cx, |view, cx| view.fetch_notchling("notchling:s1", 0, cx)));
+    for _ in 0..4 {
+        settle(&mut window);
+    }
+    assert_eq!(reads_of(&calls, "notchling:s1"), 0);
+}
+
+fn long_agent_root(tag: &str) -> crate::testutil::Scratch {
+    let root = crate::testutil::Scratch::new(tag);
+    let meta = r#"{"v":1,"t":"meta","id":"cc77aa11","cwd":"/tmp/work","endpoint":"proxy","model":"m-0","mode":"plan","ts":1796420001000}"#;
+    let config =
+        r#"{"v":1,"t":"config","ts":1796420002000,"model":"m-2","mode":"edits","effort":"high"}"#;
+    let turn = r#"{"v":1,"t":"turn_start","ts":1796420003000,"turn":1}"#;
+    let padding = r#"{"v":1,"t":"tool_result","ts":1796420004000,"call":"c1","text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}"#;
+    let mut text = format!("{meta}\n{config}\n{turn}\n");
+    for _ in 0..4_000 {
+        text.push_str(padding);
+        text.push('\n');
+    }
+    text.push_str("{\"v\":1,\"t\":\"turn_end\",\"ts\":1796420005000,\"reason\":\"done\"}\n");
+    root.write("notchling/agent/sessions/2026/12/05/cc77aa11.jsonl", &text);
+    root
+}
+
+#[gpui::test]
+fn details_and_pickers_show_a_config_older_than_the_tail_window(cx: &mut TestAppContext) {
+    let root = long_agent_root("steer-long");
+    let (chat, mut window, _calls, _) = open_hosting(cx, Some(root.path()), None, None);
+    window.update(|_, cx| chat.update(cx, |view, cx| view.select("notchling:cc77aa11", cx)));
+    for _ in 0..200 {
+        settle(&mut window);
+        let loaded = window.update(|_, cx| chat.read(cx).conversation.facts.model.is_some());
+        if loaded {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        let shown: Vec<String> = super::super::inspector::model(view, cx)
+            .i
+            .facts
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        for word in [
+            t::chat::fact_model("m-2"),
+            t::chat::fact_mode("edits"),
+            t::chat::fact_effort("high"),
+        ] {
+            assert!(shown.contains(&word), "{word} not in {shown:?}");
+        }
+    });
+}
+
+#[gpui::test]
+fn edit_does_not_start_while_a_steer_is_in_flight(cx: &mut TestAppContext) {
+    let source = Arc::new(SessionSource::attached());
+    let (chat, mut window, _calls, _, _) =
+        open_with(cx, None, None, Some(json!({})), source.clone());
+    let row = selected(&chat, &mut window);
+    let key = window.update(|_, cx| {
+        chat.read(cx)
+            .selected_session()
+            .map(|s| (s.agent.outbox_key(), s.tool.name()))
+            .unwrap()
+    });
+    source.seed_outbox(&[json!({
+        "id": "o2", "session": key.0, "tool": "claude", "kind": "prompt",
+        "text": "other", "state": "sending", "position": 2,
+        "queuedMs": 10_000, "updatedMs": 10_000, "via": "chat",
+    })]);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.steer_text("o1", "n1", &row, "go left".to_owned(), cx);
+            view.outbox_press("o2", crate::chat::outbox::Button::Edit, cx);
+            assert!(view.tools.editing.is_none());
+        })
+    });
+    settle(&mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.outbox_press("o2", crate::chat::outbox::Button::Edit, cx);
+            assert!(view.tools.editing.is_some());
+        })
+    });
+}
+
+#[gpui::test]
+fn coming_back_to_the_window_reads_the_host_again(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, hosting) = open_hosting(cx, None, None, Some(hosted(true)));
+    select_agent(&chat, &mut window);
+    refresh(&chat, &mut window);
+    assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
+    *hosting.lock().unwrap() = Some(hosted(false));
+    calls.lock().unwrap().clear();
+    window.update(|_, cx| chat.update(cx, |view, cx| view.notchling_activated(cx)));
+    settle(&mut window);
+    assert_eq!(state_reads(&calls), 1);
+    assert_eq!(host_of(&chat, &mut window), Some((false, false, false)));
+}
+
+#[gpui::test]
+fn another_row_never_cancels_the_selected_rows_answer(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, _, others) = open_all(cx, None, None, Some(hosted(true)));
+    others
+        .lock()
+        .unwrap()
+        .insert("notchling:other".into(), hosted(true));
+    select_agent(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.refresh_notchling("notchling:s1", cx);
+            view.refresh_notchling("notchling:other", cx);
+        })
+    });
+    settle(&mut window);
+    assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
+    assert_eq!(reads_of(&calls, "notchling:s1"), 1);
     window.update(|_, cx| assert!(chat.read(cx).notchling_row_open("notchling:other")));
 }

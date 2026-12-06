@@ -320,6 +320,13 @@ impl SessionSource {
         SessionSource::with_link(Link::Daemon)
     }
 
+    #[cfg(test)]
+    pub fn seed_outbox(&self, rows: &[Value]) {
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.outbox.seed(rows);
+        state.generation += 1;
+    }
+
     fn with_link(link: Link) -> SessionSource {
         SessionSource {
             shared: Arc::new(Shared {

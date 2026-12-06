@@ -50,11 +50,25 @@ impl ChatView {
     }
 
     pub(super) fn refresh_notchling(&mut self, id: &str, cx: &mut Context<Self>) {
-        let closing = self.tools.notchling_track.closing;
-        self.tools.notchling_track.forget();
-        self.tools.notchling_track.closing = closing;
-        let since = self.selected_session().map_or(0, |s| s.agent.since_ms);
+        self.tools.notchling_track.forget(id);
+        let since = self.since_of(id);
         self.fetch_notchling(id, since, cx);
+    }
+
+    fn since_of(&self, id: &str) -> i64 {
+        self.sessions
+            .iter()
+            .find(|s| s.agent.id == id)
+            .map_or(0, |s| s.agent.since_ms)
+    }
+
+    pub(super) fn notchling_activated(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected.clone() else {
+            return;
+        };
+        if crate::chat::notchling_list::is_row(&id) {
+            self.refresh_notchling(&id, cx);
+        }
     }
 
     pub(super) fn stop_host_session(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -68,7 +82,7 @@ impl ChatView {
             Request::stop(&id),
             move |view, result, cx| {
                 match result {
-                    Ok(_) => view.tools.notchling_track.closing = true,
+                    Ok(_) => view.tools.notchling_track.closing(&id),
                     Err(message) => view.tools.error = Some(message),
                 }
                 view.tools.notchling_track.rows_open.remove(&id);
@@ -85,11 +99,7 @@ impl ChatView {
     pub(super) fn fetch_notchling(&mut self, id: &str, changed: i64, cx: &mut Context<Self>) {
         let bare = id.strip_prefix(NOTCHLING_PREFIX).unwrap_or(id);
         let held = !is_remote(id) && lease::held_by_lock(&self.agent_home(), bare, &pid_alive);
-        let Some(seq) = self
-            .tools
-            .notchling_track
-            .start((id.to_owned(), changed, held))
-        else {
+        let Some(seq) = self.tools.notchling_track.start(id, (changed, held)) else {
             return;
         };
         let actions = self.acts(cx).actions;
@@ -110,17 +120,20 @@ impl ChatView {
             let state = agent_state::resolve(read.as_ref(), held);
             let again = this
                 .update(cx, |view, cx| {
-                    if !view.tools.notchling_track.current(seq)
-                        || view.selected.as_deref() != Some(asked.as_str())
-                    {
+                    let track = &mut view.tools.notchling_track;
+                    if !track.current(&asked, seq) {
                         return false;
                     }
-                    let again = view.tools.notchling_track.wants_another(&state);
-                    view.tools
-                        .notchling_track
-                        .rows_open
-                        .insert(asked.clone(), state.open);
-                    view.tools.notchling = Some((asked.clone(), state));
+                    let again = track.wants_another(&asked, &state);
+                    let selected = view.selected.as_deref() == Some(asked.as_str());
+                    if state.unavailable && !selected {
+                        track.rows_open.remove(&asked);
+                    } else {
+                        track.rows_open.insert(asked.clone(), state.open);
+                    }
+                    if selected {
+                        view.tools.notchling = Some((asked.clone(), state));
+                    }
                     cx.notify();
                     again
                 })
@@ -130,9 +143,9 @@ impl ChatView {
                     .timer(Duration::from_millis(POLL_MS))
                     .await;
                 this.update(cx, |view, cx| {
-                    if view.tools.notchling_track.current(seq) {
-                        view.tools.notchling_track.seen = None;
-                        view.fetch_notchling_again(&asked, cx);
+                    if view.tools.notchling_track.current(&asked, seq) {
+                        view.tools.notchling_track.again(&asked);
+                        view.fetch_notchling(&asked, changed, cx);
                     }
                 })
                 .ok();
@@ -141,47 +154,11 @@ impl ChatView {
         .detach();
     }
 
-    fn fetch_notchling_again(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.selected.as_deref() != Some(id) {
-            return;
-        }
-        let since = self.selected_session().map_or(0, |s| s.agent.since_ms);
-        self.fetch_notchling(id, since, cx);
-    }
-
     pub(super) fn peek_notchling_row(&mut self, id: &str, cx: &mut Context<Self>) {
         if is_remote(id) {
             return;
         }
-        if self.selected.as_deref() == Some(id) {
-            self.refresh_notchling(id, cx);
-            return;
-        }
-        let actions = self.acts(cx).actions;
-        let asked = id.to_owned();
-        cx.spawn(async move |this, cx| {
-            let open = cx
-                .background_executor()
-                .spawn({
-                    let asked = asked.clone();
-                    async move {
-                        actions
-                            .read(&agent_state(&asked))
-                            .ok()
-                            .map(|state| agent_state::parse(&state, false).open)
-                    }
-                })
-                .await;
-            this.update(cx, |view, cx| {
-                match open {
-                    Some(open) => view.tools.notchling_track.rows_open.insert(asked, open),
-                    None => view.tools.notchling_track.rows_open.remove(&asked),
-                };
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.refresh_notchling(id, cx);
     }
 
     pub(super) fn notchling_row_open(&self, id: &str) -> bool {

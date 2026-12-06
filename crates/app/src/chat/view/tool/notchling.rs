@@ -42,7 +42,7 @@ impl ChatTool for Notchling {
             .as_deref()
             .and_then(|path| path.to_str())
             .and_then(|path| Some((path, agent::meta(path)?)))
-            .map(|(path, meta)| agent_state::in_force(path, &meta))
+            .map(|(path, meta)| agent_state::in_force(path, &meta, Some(&view.conversation.facts)))
             .unwrap_or_default();
         pickers::notchling(view.notchling_host(), &kept)
     }

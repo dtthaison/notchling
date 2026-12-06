@@ -243,6 +243,7 @@ pub struct ChatView {
     slash_preview: Option<String>,
     _appearance_changes: Subscription,
     _parts_escape: Subscription,
+    _activation: Subscription,
 }
 
 fn now_ms() -> i64 {
@@ -414,6 +415,11 @@ impl ChatView {
             .ok();
         });
         let watch = Watcher::start(root.watch_folders(), watch_config()).ok();
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.notchling_activated(cx);
+            }
+        });
         let parts_escape = cx.observe_keystrokes(|this, event, window, cx| {
             let keys = &event.keystroke;
             if keys.key == "s"
@@ -577,6 +583,7 @@ impl ChatView {
             tasks_seen: std::collections::HashMap::new(),
             _appearance_changes: changes,
             _parts_escape: parts_escape,
+            _activation: activation,
         };
         view.restore_panels(window);
         cx.on_app_quit(|this, _| {

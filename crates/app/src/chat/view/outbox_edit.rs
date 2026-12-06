@@ -138,6 +138,9 @@ impl ChatView {
     }
 
     fn begin_edit(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.tools.sending {
+            return;
+        }
         let Some(session) = self.selected_session().map(|s| s.agent.clone()) else {
             return;
         };
