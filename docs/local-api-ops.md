@@ -53,6 +53,7 @@ hook's request. Built and switched off: while [`Acting`] is off every acting op 
 | `session.answer` | app | `{id, answers: [[n...] or "text"], question?: {items}}` | `{"answered": "hook" or "terminal", "promptId"?}` |
 | `session.permission` | app | `{id, decision: "allow"/"deny"/"always", message?}` | `{"decided": decision, "promptId"}` |
 | `session.permission` (no hook) | app | `{id: <row id>, decision, expect: {tool, summary}}` | `{"decided": decision, "answered": "terminal"}` |
+| `agent.permission` | app | `{id: "notchling:<id>", rpcId?, optionId?, reason?}` | `{outcome, promptId}`; answers a Notchling Agent permission prompt with one of its options (`allow_once`, `allow_session`, `allow_always` or `reject_once`); no `optionId` cancels. `rpcId` defaults to the session's one pending prompt; a second answer is `bad_request` "Already answered" |
 | `session.interrupt` | app | `{id}` | `{"sent": true}`; for a Notchling Agent row (`notchling:<id>`) the daemon sends `session/cancel` to its host and answers `bad_request` reason `usage` when the session isn't hosted or isn't working |
 | `session.take_back` | app | `{id}` | `{"taken": bool}` |
 | `session.stop`, `.remove`, `.new`, `.move`, `.command`, `folder.trust` | app | see [`crate::control_ops`] | |
@@ -76,6 +77,8 @@ else they type into the row's dialog), never found from a row: a prompt is the o
 A typing failure (a dialog open, the question gone) is code `failed`.
 
 `session.permission` with a row id and `expect` answers a background job's permission dialog
+
+A Notchling Agent (`notchling:<id>`) permission request is a `prompt.pending` with `tool: "notchling"`, `id: "notchling-perm:notchling:<id>:<rpcId>"`, `rpcId`, `title`, `detail`, `diff` and `options: [{optionId, name, kind}]`, and ends with `prompt.resolved {id, outcome, by}` (`by` is `user` or `timeout`; a timeout rejects). `session.permission` takes its prompt id or the row id, with `decision` `allow`, `deny` or `always` mapped to the host's `allow_once`, `reject_once` or `allow_always` option; `session.question`, `session.answer` and the agent-tier `session.choose` read and answer a host's `_notchling/ask` through its Ask card (an Ask row whose session is the Notchling row, asker `main`; answering calls the host, and the row is `gone` when the turn ends). `prompts.list` lists these prompts; the phone bridge and the cluster forward do not carry them, so the phone shows the row view-only.
 that no hook holds (the app read it from the job's state, "approve Bash: ls"): it attaches,
 reads the dialog off the screen and types nothing unless it is a permission dialog asking about
 `expect` (the same tool, the summary's text in it, compared without whitespace and with an
