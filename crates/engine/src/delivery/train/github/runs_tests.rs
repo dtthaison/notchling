@@ -181,28 +181,25 @@ fn rerun_names_what_fails_only_outside_actions_and_then_asks_for_nothing() {
 }
 
 #[test]
-fn rerun_of_a_name_that_was_already_rerun_is_started_and_asks_again_only_for_a_failure() {
-    for (conclusion, status, want) in [
-        (Value::Null, "in_progress", vec![]),
-        (json!("success"), "completed", vec![]),
-        (
-            json!("failure"),
-            "completed",
-            vec!["/actions/runs/10/rerun-failed-jobs".to_string()],
-        ),
+fn rerun_of_a_name_that_was_already_rerun_is_started_and_asks_for_nothing() {
+    for (conclusion, status) in [
+        (Value::Null, "in_progress"),
+        (json!("success"), "completed"),
+        (json!("failure"), "completed"),
     ] {
         let script = Script::new();
         runs_route(
             &script,
             vec![
                 run(1, "build", "completed", json!("failure"), 10),
-                run(2, "build", status, conclusion, 10),
+                run(2, "build", "completed", json!("failure"), 11),
+                run(3, "build", status, conclusion, 10),
             ],
         );
         script.on("POST", "/actions/runs/", 201, json!({}));
         let got = host(&script).rerun(&repo(), C, &["build".into()]).unwrap();
         assert_eq!(got, Reran::Started, "{status}");
-        assert_eq!(posts(&script), want, "{status}");
+        assert!(posts(&script).is_empty(), "{status}");
     }
 }
 

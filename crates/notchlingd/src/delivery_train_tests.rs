@@ -327,3 +327,23 @@ fn a_batch_with_nothing_to_rerun_is_searched_for_the_breaking_pull() {
     landed.sort();
     assert_eq!(landed, vec![1, 3]);
 }
+
+#[test]
+fn a_rerun_that_failed_before_a_lost_save_sends_the_pull_back_without_a_third_run() {
+    let rig = rig("lost-save-failed", vec![pull(1)], 3);
+    rig.host.with(|s| {
+        s.culprits.insert(1);
+    });
+    rig.tick();
+    rig.host.with(|s| {
+        s.attempts.insert("cand1".to_string(), 2);
+    });
+    let report = rig.tick();
+    assert_eq!(report.error, None);
+    assert!(rig.host.with(|s| s.reruns.is_empty()), "{report:?}");
+    let ejected = rig.host.with(|s| s.ejected.clone());
+    assert_eq!(ejected.len(), 1);
+    assert_eq!(ejected[0].number, 1);
+    assert!(rig.host.with(|s| s.quarantined.is_empty()));
+    assert_eq!(rig.main(), MAIN);
+}

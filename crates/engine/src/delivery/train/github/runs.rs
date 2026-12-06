@@ -179,13 +179,15 @@ pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<Reran,
                 *seen = (check_state(row), seen.1 + 1);
             }
         }
+        if latest.values().any(|(_, rows)| *rows > 1) {
+            continue;
+        }
         let failed: Vec<u64> = latest
             .iter()
             .filter(|(_, (state, _))| failing(*state))
             .map(|(id, _)| *id)
             .collect();
-        let reran = latest.values().any(|(_, rows)| *rows > 1);
-        if failed.is_empty() && !reran {
+        if failed.is_empty() {
             nothing.push(name.clone());
         }
         ids.extend(failed);

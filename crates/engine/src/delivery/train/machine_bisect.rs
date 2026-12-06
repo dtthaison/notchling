@@ -60,6 +60,9 @@ impl State {
             (Probe::Testing { run, len }, Observation::Checks { result, .. }) => {
                 self.probe_checked(bisect, run, len, result)
             }
+            (Probe::Testing { run, len }, Observation::Retried { names, result }) => {
+                self.probe_checked(bisect, super::machine::retried(run, names), len, result)
+            }
             _ => {
                 self.phase = Phase::Bisecting(bisect);
                 vec![Command::Wait]

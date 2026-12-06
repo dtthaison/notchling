@@ -82,6 +82,10 @@ pub enum Observation {
         result: Checks,
         now: u64,
     },
+    Retried {
+        names: Vec<String>,
+        result: Checks,
+    },
     Diagnosed {
         flaky: Vec<Flaky>,
     },
@@ -141,6 +145,12 @@ pub(super) fn judge_run(run: &mut Run, result: Checks) -> Judged {
         }
         Checks::TimedOut(names) => Judged::TimedOut(names),
     }
+}
+
+pub(super) fn retried(mut run: Run, names: Vec<String>) -> Run {
+    run.rerun = true;
+    run.retried = names;
+    run
 }
 
 pub(super) fn idle(why: &str) -> Vec<Command> {
@@ -226,6 +236,9 @@ impl State {
             }
             (Phase::Testing(run), Observation::Checks { result, .. }) => {
                 self.on_testing(run, result)
+            }
+            (Phase::Testing(run), Observation::Retried { names, result }) => {
+                self.on_testing(retried(run, names), result)
             }
             (Phase::Diagnosing(_), Observation::Diagnosed { flaky }) => self.on_diagnosed(flaky),
             (Phase::Bisecting(bisect), obs) => self.on_bisect(bisect, obs),

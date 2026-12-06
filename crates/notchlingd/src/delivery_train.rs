@@ -355,19 +355,21 @@ impl Train {
             .filter(|c| c.attempt > 1)
             .map(|c| c.name.clone())
             .collect();
-        if !run.rerun && run.retried.is_empty() && !rerun_seen.is_empty() {
-            return Ok(Observation::Checks {
-                result: Checks::Failed(rerun_seen),
-                now,
-            });
-        }
+        let lost = !run.rerun && run.retried.is_empty() && !rerun_seen.is_empty();
+        let retried = if lost { &rerun_seen } else { &run.retried };
         let result = judge(
             &config.checks.train,
             &seen,
             now.saturating_sub(run.pushed_at),
             config.train.timeout_minutes,
-            &run.retried,
+            retried,
         );
+        if lost {
+            return Ok(Observation::Retried {
+                names: rerun_seen,
+                result,
+            });
+        }
         Ok(Observation::Checks { result, now })
     }
 }
