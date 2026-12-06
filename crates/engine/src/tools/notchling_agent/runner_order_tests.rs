@@ -312,7 +312,10 @@ fn a_host_whose_pipe_stays_blocked_is_stopped_by_the_next_writer() {
         assert!(host.killed());
         assert!(!rig.runner.is_open(&id));
         open.send(()).unwrap();
-        assert!(matches!(prompting.join().unwrap(), Err(RunError::Refused(_))));
+        assert!(matches!(
+            prompting.join().unwrap(),
+            Err(RunError::Refused(_))
+        ));
     });
     assert!(host.requests("session/cancel").is_empty());
     assert_eq!(

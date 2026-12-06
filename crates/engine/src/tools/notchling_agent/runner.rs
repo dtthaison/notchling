@@ -215,11 +215,11 @@ mod lifecycle_tests;
 #[path = "runner_order_tests.rs"]
 mod order_tests;
 #[cfg(test)]
-#[path = "runner_reply_tests.rs"]
-mod reply_tests;
-#[cfg(test)]
 #[path = "runner_race_tests.rs"]
 mod race_tests;
+#[cfg(test)]
+#[path = "runner_reply_tests.rs"]
+mod reply_tests;
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod tests;

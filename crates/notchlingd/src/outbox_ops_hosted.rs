@@ -17,10 +17,12 @@ impl Drop for HostedHold<'_> {
 
 impl OutboxOps {
     pub(crate) fn hold_hosted(&self, id: &str) -> Option<HostedHold<'_>> {
-        lock(&self.hosting).insert(id.to_string()).then(|| HostedHold {
-            ops: self,
-            id: id.to_string(),
-        })
+        lock(&self.hosting)
+            .insert(id.to_string())
+            .then(|| HostedHold {
+                ops: self,
+                id: id.to_string(),
+            })
     }
 
     pub(super) fn take_back_hosted(&self, row: &Row) -> Result<Value, ApiError> {

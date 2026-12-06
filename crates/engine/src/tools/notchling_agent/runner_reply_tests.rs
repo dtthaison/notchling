@@ -27,7 +27,10 @@ fn a_queue_the_host_refuses_is_an_error_not_a_route() {
     let sent = rig
         .runner
         .prompt(&id, "/work", "later", "o2", Delivery::Queue);
-    assert_eq!(sent, Err(RunError::Refused("The session is closing.".into())));
+    assert_eq!(
+        sent,
+        Err(RunError::Refused("The session is closing.".into()))
+    );
 }
 
 #[test]
@@ -51,7 +54,10 @@ fn a_prompt_the_host_refuses_at_once_is_an_error() {
     let sent = rig
         .runner
         .prompt(&id, "/work", "hello", "o1", Delivery::Queue);
-    assert_eq!(sent, Err(RunError::Refused("The session is closing.".into())));
+    assert_eq!(
+        sent,
+        Err(RunError::Refused("The session is closing.".into()))
+    );
     until("idle", || !rig.runner.is_working(&id));
 }
 
@@ -61,9 +67,7 @@ fn a_session_that_will_not_load_is_an_error_for_the_prompt() {
         "session/load",
         "The session old is open somewhere else.",
     ));
-    let sent = rig
-        .runner
-        .prompt("old", "/w", "x", "o1", Delivery::Queue);
+    let sent = rig.runner.prompt("old", "/w", "x", "o1", Delivery::Queue);
     assert_eq!(
         sent,
         Err(RunError::Refused(
@@ -89,9 +93,9 @@ fn a_queued_turn_the_host_starts_by_itself_keeps_the_session_working() {
         json!({"sessionId": id, "stopReason": "end_turn", "error": null}),
     );
     until("idle at the end", || !rig.runner.is_working(&id));
-    let ended = rig
-        .events
-        .count(|c| matches!(c, Change::TurnEnded { stop: Some(s), error: None } if s == "end_turn"));
+    let ended = rig.events.count(
+        |c| matches!(c, Change::TurnEnded { stop: Some(s), error: None } if s == "end_turn"),
+    );
     assert_eq!(ended, 2);
 }
 
@@ -109,7 +113,8 @@ fn a_queued_turn_that_fails_reports_the_error() {
         json!({"sessionId": id, "stopReason": "error", "error": "boom"}),
     );
     until("idle", || !rig.runner.is_working(&id));
-    rig.events.wait("the error", |c| {
-        matches!(c, Change::TurnEnded { error: Some(e), .. } if e == "boom")
-    });
+    rig.events.wait(
+        "the error",
+        |c| matches!(c, Change::TurnEnded { error: Some(e), .. } if e == "boom"),
+    );
 }

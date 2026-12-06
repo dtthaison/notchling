@@ -363,7 +363,9 @@ impl Inner {
                 match st.phase() {
                     Phase::Starting | Phase::Loading => {}
                     Phase::Gone => {
-                        let why = st.why().map_or_else(|| format!("{NAME} stopped."), String::from);
+                        let why = st
+                            .why()
+                            .map_or_else(|| format!("{NAME} stopped."), String::from);
                         return Err(RunError::Refused(why));
                     }
                     _ => return Ok(()),

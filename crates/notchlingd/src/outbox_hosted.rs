@@ -4,8 +4,8 @@ use crate::outbox_runners::Hosted;
 use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, VERIFY_LOOK_MS};
 use notchling_engine::transcript::agent::landed::Landed;
 use notchling_engine::transcript::sent::Seen;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

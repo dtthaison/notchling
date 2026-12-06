@@ -71,7 +71,10 @@ pub(crate) fn responder() -> Responder {
             return;
         };
         if method == "session/prompt" {
-            if let Some(outbox) = message["params"]["_meta"].get("outbox").filter(|o| o.is_string()) {
+            if let Some(outbox) = message["params"]["_meta"]
+                .get("outbox")
+                .filter(|o| o.is_string())
+            {
                 host.push(&json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
                     "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}));
             }

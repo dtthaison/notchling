@@ -25,9 +25,15 @@ fn a_closed_host_with_no_line_is_not_taken_back_as_if_delivered() {
 fn a_closed_host_answers_from_the_transcript() {
     let r = rig(true, true);
     write(&r, &[META, QUEUED]);
-    assert!(r.hosts.take_back(A, "ob-1").unwrap(), "queued can never run");
+    assert!(
+        r.hosts.take_back(A, "ob-1").unwrap(),
+        "queued can never run"
+    );
     write(&r, &[META, QUEUED, DROPPED]);
     assert!(r.hosts.take_back(A, "ob-1").unwrap());
     write(&r, &[META, QUEUED, USER]);
-    assert!(!r.hosts.take_back(A, "ob-1").unwrap(), "taken stays delivered");
+    assert!(
+        !r.hosts.take_back(A, "ob-1").unwrap(),
+        "taken stays delivered"
+    );
 }

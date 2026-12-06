@@ -45,8 +45,10 @@ fn responder() -> Responder {
         };
         if method == "session/prompt" {
             if let Some(outbox) = message["params"]["_meta"]["outbox"].as_str() {
-                host.push(&serde_json::json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
-                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}));
+                host.push(
+                    &serde_json::json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
+                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}),
+                );
             }
             return;
         }
