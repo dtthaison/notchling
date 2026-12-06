@@ -4,7 +4,8 @@ if [ "$#" -eq 0 ]; then
     echo "usage: tools/check-tmp-clean.sh <command> [args...]" >&2
     exit 2
 fi
-root=$(mktemp -d "${TMPDIR:-/tmp}/nl-tmpcheck.XXXXXX") || exit 2
+root=$(mktemp -d "${NL_TMP_BASE:-/tmp}/nl-tc.XXXXXX") || exit 2
+root=$(cd "$root" && pwd -P) || exit 2
 trap 'rm -rf "$root"' EXIT INT TERM
 TMPDIR="$root" "$@"
 status=$?
