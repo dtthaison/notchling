@@ -5,7 +5,7 @@ use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::snapshot::{question, PendingQuestion, QuestionItem};
 use serde_json::{Map, Value};
 
-use crate::tools::agy_permission::AgyPermission;
+use crate::tools::acp_permission::AcpPermission;
 
 pub const STALE_SECS: f64 = 300.0;
 
@@ -25,7 +25,7 @@ pub struct HookRequest {
     pub summary: String,
     pub description: String,
     pub can_always_allow: bool,
-    pub agy: Option<AgyPermission>,
+    pub agy: Option<AcpPermission>,
 }
 
 impl HookRequest {
@@ -142,7 +142,7 @@ impl HookRequest {
                 .get("canAlwaysAllow")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            agy: AgyPermission::from_prompt(p),
+            agy: AcpPermission::from_prompt(p),
             id,
             session_id,
             kind,
