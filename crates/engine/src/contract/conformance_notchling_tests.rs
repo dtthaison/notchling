@@ -43,6 +43,7 @@ fn the_surface_cells_are_checked_by_the_app_and_daemon_tests_not_here() {
         Capability::SessionRowAccount,
         Capability::SessionNewApp,
         Capability::SessionNewAgent,
+        Capability::PhoneReply,
     ] {
         assert_eq!(
             check(Tool::Notchling, c, &root()),

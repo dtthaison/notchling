@@ -49,10 +49,10 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(self.reasons(base, {"changes/codex.md": fragment(
             "Codex is a provider with its own accounts.")}), [])
 
-    def test_a_fragment_that_does_not_say_provider_passes(self):
+    def test_a_fragment_that_does_not_name_the_tool_passes(self):
         base = {GAPS: gaps("notchling session.new")}
         self.assertEqual(self.reasons(base, {"changes/agent.md": fragment(
-            "Notchling Agent sessions show their endpoint on the row.")}), [])
+            "Sessions show their endpoint on the row.")}), [])
 
     def test_the_readme_and_other_files_are_not_fragments(self):
         base = {GAPS: gaps("notchling session.new")}
@@ -82,55 +82,67 @@ class PreviewTests(unittest.TestCase):
         body = "---\nkind: %s\n---\n%s\n" % (kind, text)
         return preview.offenders(body, set(tools))
 
-    def test_ordinary_sentences_are_not_flagged(self):
-        for text in (
-            "Fixed a crash when switching provider accounts in Antigravity.",
-            "Antigravity support is listed in notchling providers.",
-            "Antigravity shows up in `notchling providers --json`.",
-            "Claude Code is now a provider with lanes; Antigravity sessions refresh faster.",
-            "Antigravity sessions are listed under provider accounts.",
-            "Notchling now supports Codex as a provider.",
-            "Notchling Agent sessions show their endpoint on the row.",
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(self.offending(text), [])
-
-    def test_claims_are_flagged_in_their_usual_forms(self):
+    def test_a_feature_naming_a_preview_tool_without_the_word_is_flagged(self):
         for text, tool in (
             ("Antigravity is a provider.", "antigravity"),
-            ("Notchling Agent is now a provider like Claude Code, Codex and Antigravity.", "notchling"),
-            ("Claude Code, Codex and Notchling Agent are providers.", "notchling"),
-            ("Added Notchling Agent as a full provider.", "notchling"),
-            ("Notchling's agent is a provider.", "notchling"),
-            ("Notchling is a provider like Codex.", "notchling"),
-            ("Notchling Agent is now first-class.", "notchling"),
-            ("Notchling Agent is now a full provider (no longer a preview).", "notchling"),
-            ("HTML preview in Notchling Agent, now a full provider.", "notchling"),
+            ("Notchling Agent is now\na provider.", "notchling"),
+            ("Notchling\nAgent is now a provider.", "notchling"),
+            ("`Notchling Agent` is now a provider.", "notchling"),
+            ("Antigravity is now a `provider`.", "antigravity"),
+            ("Notchling Agent is now a provider across macOS and iOS.", "notchling"),
+            ("Made Notchling Agent a full provider.", "notchling"),
+            ("Promoted Antigravity to a provider.", "antigravity"),
+            ("Antigravity is now fully supported on Apple Silicon.", "antigravity"),
+            ("NOTCHLING'S OWN AGENT is ready.", "notchling"),
+            ("Added legacy-agy support.", "antigravity"),
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.offending(text), [tool])
 
-    def test_preview_only_counts_in_the_same_sentence(self):
+    def test_every_named_preview_tool_is_reported(self):
         self.assertEqual(self.offending(
-            "Notchling Agent is a provider. Its sessions have a preview pane."), ["notchling"])
-        self.assertEqual(self.offending(
-            "Notchling Agent is a provider in preview."), [])
-        self.assertEqual(self.offending(
-            "Notchling Agent is still in preview as a provider."), [])
+            "Notchling Agent is now a provider like Claude Code, Codex and Antigravity."),
+            ["antigravity", "notchling"])
 
-    def test_an_internal_fragment_is_skipped(self):
-        self.assertEqual(self.offending("Notchling Agent is a provider.", kind="internal"), [])
-        self.assertEqual(self.offending("Notchling Agent is a provider.", kind="'Internal'"), [])
+    def test_the_word_preview_anywhere_in_the_fragment_passes(self):
+        for text in (
+            "Notchling Agent is a provider in preview.",
+            "Notchling Agent is now a provider.\nIt is a Preview.",
+            "Notchling Agent is now a PREVIEW provider.",
+            "Antigravity sessions are in preview.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), [])
+
+    def test_a_fragment_that_names_no_preview_tool_passes(self):
+        for text in (
+            "Fixed a crash when switching provider accounts.",
+            "Claude Code is now a provider with lanes.",
+            "Notchling now supports Codex as a provider.",
+            "Notchling shows endpoints on the row.",
+            "The legacy_agy helper was removed.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), [])
+
+    def test_fix_and_internal_fragments_are_skipped(self):
+        for kind in ("fix", "internal", "'Internal'", '"Fix"'):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.offending("Notchling Agent is a provider.", kind=kind), [])
 
     def test_a_fragment_without_front_matter_is_still_read(self):
         self.assertEqual(preview.offenders("Notchling Agent is a provider.", {"notchling"}), ["notchling"])
 
-    def test_the_gate_skips_an_internal_fragment_and_a_plain_sentence(self):
+    def test_the_gate_flags_a_feature_and_skips_a_fix(self):
         base = {GAPS: gaps("antigravity session.remove")}
-        self.assertEqual(self.reasons(base, {
+        reasons = self.reasons(base, {
             "changes/a.md": "---\nkind: internal\n---\nAntigravity is a provider.\n",
-            "changes/b.md": fragment("Fixed a crash switching provider accounts in Antigravity."),
-        }), [])
+            "changes/b.md": "---\nkind: fix\n---\nFixed a crash in Antigravity.\n",
+            "changes/c.md": fragment("Antigravity sessions refresh faster."),
+            "changes/d.md": fragment("Antigravity is listed in preview."),
+        })
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("changes/c.md", reasons[0])
 
 
 if __name__ == "__main__":

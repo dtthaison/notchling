@@ -1,6 +1,6 @@
 use notchling_engine::contract::{Capability, Kind, Registry, Tool};
 
-use super::new_session::{accounts, Section};
+use super::new_session::{accounts, Pick, Section};
 use crate::accounts::renders::{snapshot, Shown};
 
 #[test]
@@ -27,5 +27,25 @@ fn every_section_of_the_sheet_is_a_tool_the_contract_knows() {
             "{}",
             section.title()
         );
+    }
+}
+
+#[test]
+fn each_login_tool_choice_starts_that_tool_with_one_of_its_own_logins() {
+    let snap = snapshot(Shown::Claude);
+    let choices = accounts(&[], &[], &snap.providers.providers);
+    for (section, provider, email) in [
+        (Section::Codex, "codex", "me@example.com"),
+        (Section::Antigravity, "antigravity", "me@gmail.example"),
+    ] {
+        let mine: Vec<_> = choices.iter().filter(|c| c.section == section).collect();
+        assert!(!mine.is_empty(), "{provider}");
+        assert!(mine.iter().any(|c| c.title == email), "{provider}");
+        for c in mine {
+            match &c.pick {
+                Pick::Tool { provider: p, .. } => assert_eq!(p, provider),
+                other => panic!("{provider}: {other:?}"),
+            }
+        }
     }
 }

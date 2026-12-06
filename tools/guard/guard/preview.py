@@ -15,18 +15,10 @@ NAMES: Dict[str, List[str]] = {
     "antigravity": ["Antigravity", "agy"],
     "notchling": ["Notchling Agent", "Notchling's agent", "Notchling's own agent"],
 }
-BARE = {"notchling": "Notchling"}
 FRAGMENT = re.compile(r"^changes/[^/]+\.md$")
 FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 KIND = re.compile(r"^kind:\s*(\S+)", re.MULTILINE)
-CODE = re.compile(r"`[^`\n]*`")
-COMMAND = re.compile(r"\bnotchling\s+providers\b", re.IGNORECASE)
-CLAUSES = re.compile(r"(?<=[.!?])\s+|[;\n]+")
-COPULA = r"(?:is|are|now|becomes?|became|remains?|as|joins?)"
-ROLE = (r"\bproviders?\b(?=\s*(?:$|[.,;:()!?]|\s(?:like|such|with|alongside|and|or|in|for|that|which|on|of|as|next|too|now)\b))"
-        r"|\b(?:first-class|full-fledged|fully supported)\b")
-PREVIEW = re.compile(r"\b(?:in|still|only|as)\s+(?:a\s+)?preview\b|\ba\s+preview\b", re.IGNORECASE)
-NEGATED = re.compile(r"\b(?:no longer|not|never|out of|isn't|is no|no more|beyond|past|left)\b[^.]{0,24}\bpreview\b", re.IGNORECASE)
+WORD = re.compile(r"preview", re.IGNORECASE)
 
 
 def _show(repo: Path, sha: str, path: str) -> Optional[str]:
@@ -46,43 +38,31 @@ def preview_tools(gaps_text: Optional[str]) -> Set[str]:
     return tools
 
 
-def body_of(text: str) -> Optional[str]:
+def kind_of(text: str) -> Optional[str]:
     match = FRONT.match(text)
     if match is None:
-        return text
-    kind = KIND.search(match.group(1))
-    if kind is not None and kind.group(1).strip("\"'").lower() == "internal":
         return None
-    return text[match.end():]
+    kind = KIND.search(match.group(1))
+    return kind.group(1).strip("\"'").lower() if kind is not None else None
 
 
-def clauses(text: str) -> List[str]:
-    plain = COMMAND.sub(" ", CODE.sub(" ", text))
-    return [c.strip() for c in CLAUSES.split(plain) if c.strip()]
+def body_of(text: str) -> str:
+    match = FRONT.match(text)
+    return text if match is None else text[match.end():]
 
 
-def subject(tool: str) -> "re.Pattern[str]":
-    loose = "|".join(re.escape(n) for n in NAMES.get(tool, [tool]))
-    parts = [r"(?:%s)(?:\W+\w+){0,4}?\W+%s\b" % (loose, COPULA)]
-    if tool in BARE:
-        parts.append(r"%s\s+(?:is|are|becomes?)\b" % re.escape(BARE[tool]))
-    return re.compile("(?:%s)[^.;]*?(?:%s)" % ("|".join(parts), ROLE), re.IGNORECASE)
-
-
-def previewed(clause: str) -> bool:
-    return PREVIEW.search(clause) is not None and NEGATED.search(clause) is None
+def names(tool: str) -> "re.Pattern[str]":
+    loose = "|".join(r"\s+".join(re.escape(w) for w in n.split()) for n in NAMES.get(tool, [tool]))
+    return re.compile(r"(?<!\w)(?:%s)(?!\w)" % loose, re.IGNORECASE)
 
 
 def offenders(text: str, tools: Set[str]) -> List[str]:
-    body = body_of(text)
-    if body is None:
+    if kind_of(text) in ("fix", "internal"):
         return []
-    found: Set[str] = set()
-    for clause in clauses(body):
-        for tool in tools:
-            if subject(tool).search(clause) and not previewed(clause):
-                found.add(tool)
-    return sorted(found)
+    body = body_of(text)
+    if WORD.search(body) is not None:
+        return []
+    return sorted(t for t in tools if names(t).search(body))
 
 
 def fragments(repo: Path, base: str, head: str) -> List[str]:
@@ -96,7 +76,7 @@ def scan(texts: Dict[str, str], tools: Set[str]) -> List[str]:
     reasons: List[str] = []
     for path, text in sorted(texts.items()):
         for tool in offenders(text, tools):
-            reasons.append(f"{RULE}: {path} calls {tool} a provider while it is in preview; "
+            reasons.append(f"{RULE}: {path} names {tool}, which is in preview, without the word preview; "
                            f"say it is a preview, or close its gaps in {GAPS}")
     return reasons
 

@@ -55,8 +55,27 @@ fn a_login_row_shows_the_active_email_of_its_own_tool() {
         row_account(Contract::Claude).as_deref(),
         Some("me@example.com")
     );
-    for tool in [Contract::Codex, Contract::Antigravity] {
-        let text = row_account(tool).unwrap_or_else(|| panic!("{}", tool.name()));
-        assert!(text.contains('@'), "{}: {text}", tool.name());
+    assert_eq!(
+        row_account(Contract::Codex).as_deref(),
+        Some("me@example.com")
+    );
+    assert_eq!(
+        row_account(Contract::Antigravity).as_deref(),
+        Some("me@gmail.example")
+    );
+}
+
+#[test]
+fn a_remote_row_hides_the_account_of_a_login_tool_but_not_the_node_row_of_claude() {
+    let node = "0123456789abcdef";
+    for (id, own, hidden) in [
+        ("codex:1", Tool::Codex, true),
+        ("antigravity:1", Tool::Antigravity, true),
+        ("job-1", Tool::Claude, false),
+    ] {
+        let qualified = format!("{node}/{id}");
+        let one = session(&qualified, AgentGroup::Working, None, own);
+        let model = sidebar_model(&[one], NOW, None, &snapshot(Shown::Claude), None);
+        assert_eq!(model.accounts[0].is_none(), hidden, "{qualified}");
     }
 }

@@ -71,4 +71,5 @@ fn antigravity_is_native_through_the_acp_channel_and_its_app_and_remote_channels
     };
     assert_eq!(phone("acp"), Some(true));
     assert_eq!(phone("app"), Some(false));
+    assert_eq!(phone("remote"), Some(false));
 }
