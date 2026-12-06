@@ -84,6 +84,7 @@ class PlanTests(unittest.TestCase):
             "vendor/gpui/src/lib.rs",
             "tools/ci/scope.py",
             "crates/app/Cargo.toml",
+            "tools/foo/Cargo.toml",
             "crates/AGENTS.md",
             "crates/newcrate/src/lib.rs",
         ):

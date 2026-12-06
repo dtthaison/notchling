@@ -114,7 +114,8 @@ jobs:
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate --jq '.jobs[] | select(.name | startswith("rust-matrix (")) | "\(.name)\t\(.conclusion)"')
           echo "$jobs"
           test "$(echo "$jobs" | grep -c 'macos-latest).*cancelled$')" = 1
-          test "$(echo "$jobs" | grep -v 'macos-latest' | grep -vc 'success$')" = 0
+          test "$(echo "$jobs" | grep -c 'ubuntu-latest).*success$')" = 1
+          test "$(echo "$jobs" | grep -c 'windows-latest).*success$')" = 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

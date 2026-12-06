@@ -54,7 +54,7 @@ def owners_of(path):
 
 
 def affects_rust(path):
-    if path in EXACT_FULL or path.startswith(PREFIX_FULL):
+    if path in EXACT_FULL or path.startswith(PREFIX_FULL) or os.path.basename(path) == "Cargo.toml":
         return True
     if path.startswith("crates/") or owners_of(path) is not None:
         return True
