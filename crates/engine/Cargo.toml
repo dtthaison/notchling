@@ -42,6 +42,7 @@ default = []
 static-embed = ["dep:kitoken", "dep:memmap2"]
 
 [dev-dependencies]
+libc = "0.2"
 # Test certificates only, and an independent WebSocket client to talk to the bridge.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "crypto"] }
 tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
