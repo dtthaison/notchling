@@ -16,7 +16,6 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -85,7 +84,18 @@ struct HostSpawner {
 
 impl Spawner for HostSpawner {
     fn spawn(&self, program: &str, args: &[String], folder: &str) -> Result<Spawned, String> {
-        if !self.acting.is_on() {
+        self.spawn_while(program, args, folder, &|| true)
+    }
+
+    fn spawn_while(
+        &self,
+        program: &str,
+        args: &[String],
+        folder: &str,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Spawned, String> {
+        let stopped = || !self.acting.is_on() || !wanted();
+        if stopped() {
             return Err(ACTING_OFF.to_string());
         }
         let mut env: Vec<(String, String)> = Vec::new();
@@ -94,16 +104,28 @@ impl Spawner for HostSpawner {
         if let Some(endpoint) = endpoint {
             match self.keys.release(&endpoint, folder) {
                 Ok(Some(key)) => {
+                    if stopped() {
+                        self.keys.unstarted(&endpoint, &key, folder);
+                        return Err(ACTING_OFF.to_string());
+                    }
                     if !self.keys.record(&endpoint, &key, folder) {
                         return Err("The use of the key could not be recorded.".to_string());
                     }
-                    env.push((KEY_VAR.to_string(), key.value.to_string()));
-                    env.push((KEY_ENTRY_VAR.to_string(), key.entry.clone()));
                     released = Some((endpoint, key));
                 }
                 Ok(None) => {}
                 Err(e) => return Err(e.message),
             }
+        }
+        if stopped() {
+            if let Some((endpoint, key)) = &released {
+                self.keys.unstarted(endpoint, key, folder);
+            }
+            return Err(ACTING_OFF.to_string());
+        }
+        if let Some((_, key)) = &released {
+            env.push((KEY_VAR.to_string(), key.value.to_string()));
+            env.push((KEY_ENTRY_VAR.to_string(), key.entry.clone()));
         }
         let spawned = self.inner.spawn_with_env(program, args, folder, &env);
         for (_, value) in env.iter_mut() {
@@ -128,7 +150,6 @@ pub struct AgentHosts {
     acting: Arc<Acting>,
     setup: HostSetup,
     gate: RwLock<()>,
-    epoch: AtomicU64,
     sessions: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
@@ -194,7 +215,6 @@ impl AgentHosts {
             acting,
             setup,
             gate: RwLock::new(()),
-            epoch: AtomicU64::new(0),
             sessions: Mutex::new(HashMap::new()),
         })
     }
@@ -236,14 +256,14 @@ impl AgentHosts {
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
-        Ok(self.epoch.load(Ordering::SeqCst))
+        Ok(self.runner.epoch())
     }
 
-    fn unchanged(&self, epoch: u64) -> Result<(), ApiError> {
-        if self.epoch.load(Ordering::SeqCst) == epoch && self.acting.is_on() {
-            return Ok(());
+    fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
+        if self.runner.epoch() != epoch || !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
         }
-        Err(switch_off("acting", ACTING_OFF))
+        made.map_err(run_error)
     }
 
     pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
@@ -254,15 +274,10 @@ impl AgentHosts {
             mode: Some(pick.mode.clone()),
             ..HostPick::default()
         };
-        let id = endpoint_scope(Some(pick.endpoint.clone()), || {
-            self.runner.start(folder, &host)
-        })
-        .map_err(run_error)?;
-        if let Err(off) = self.unchanged(epoch) {
-            self.runner.close(&id);
-            return Err(off);
-        }
-        Ok(id)
+        let made = endpoint_scope(Some(pick.endpoint.clone()), || {
+            self.runner.start_at(epoch, folder, &host)
+        });
+        self.settled(epoch, made)
     }
 
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
@@ -275,12 +290,8 @@ impl AgentHosts {
         let meta = agent_transcript::meta(&path.to_string_lossy())
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
-        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)?;
-        if let Err(off) = self.unchanged(epoch) {
-            self.runner.close(id);
-            return Err(off);
-        }
-        Ok(())
+        let made = endpoint_scope(endpoint, || self.runner.open_at(epoch, id, &meta.cwd));
+        self.settled(epoch, made)
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -399,7 +410,6 @@ impl AgentHosts {
 
     pub fn acting_off(&self) {
         let _gate = self.gate.write().unwrap_or_else(PoisonError::into_inner);
-        self.epoch.fetch_add(1, Ordering::SeqCst);
         self.runner.close_all();
     }
 

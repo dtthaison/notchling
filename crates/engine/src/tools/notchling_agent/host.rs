@@ -1,11 +1,11 @@
-use super::state::{Reply, St};
+use super::state::{Held, Phase, Reply, St, NAME};
 use crate::tools::acp::{Connection, Done, Handler, METHOD_NOT_FOUND};
 use serde_json::Value;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 pub(super) struct Live {
-    conn: Connection,
+    conn: OnceLock<Connection>,
     st: Mutex<St>,
     writing: Mutex<bool>,
     written: Condvar,
@@ -14,9 +14,9 @@ pub(super) struct Live {
 pub(super) struct Wired(Arc<Live>);
 
 impl Live {
-    pub(super) fn born(conn: Connection, st: St) -> (Arc<Live>, Wired) {
+    pub(super) fn seat(st: St) -> (Arc<Live>, Wired) {
         let live = Arc::new(Live {
-            conn,
+            conn: OnceLock::new(),
             st: Mutex::new(st),
             writing: Mutex::new(true),
             written: Condvar::new(),
@@ -27,6 +27,26 @@ impl Live {
 
     pub(super) fn lock(&self) -> MutexGuard<'_, St> {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn attach(&self, conn: Connection, first: &mut Option<Held>) -> bool {
+        let mut st = self.lock();
+        if st.phase() == Phase::Gone {
+            drop(st);
+            conn.close();
+            return false;
+        }
+        if self.conn.set(conn).is_err() {
+            return false;
+        }
+        if let Some(held) = first.take() {
+            st.hold(held);
+        }
+        true
+    }
+
+    pub(super) fn unborn(&self) -> bool {
+        self.conn.get().is_none()
     }
 
     fn writing(&self) -> MutexGuard<'_, bool> {
@@ -52,15 +72,19 @@ impl Live {
     }
 
     pub(super) fn listen(&self, handler: Arc<dyn Handler>) {
-        self.conn.start(handler);
+        if let Some(conn) = self.conn.get() {
+            conn.start(handler);
+        }
     }
 
     pub(super) fn is_closed(&self) -> bool {
-        self.conn.is_closed()
+        self.conn.get().is_some_and(Connection::is_closed)
     }
 
     pub(super) fn kill(&self) {
-        self.conn.close();
+        if let Some(conn) = self.conn.get() {
+            conn.close();
+        }
     }
 }
 
@@ -72,27 +96,43 @@ impl Drop for Wired {
 }
 
 impl Wired {
+    fn conn(&self) -> Option<&Connection> {
+        self.0.conn.get()
+    }
+
     pub(super) fn request(&self, method: &str, params: Value, done: Done) {
-        self.0.conn.request(method, params, done);
+        match self.conn() {
+            Some(conn) => {
+                conn.request(method, params, done);
+            }
+            None => done(Err(format!("{NAME} isn't running."))),
+        }
     }
 
     pub(super) fn notify(&self, method: &str, params: Value) {
-        self.0.conn.notify(method, params);
+        if let Some(conn) = self.conn() {
+            conn.notify(method, params);
+        }
     }
 
     pub(super) fn reply(&self, replies: Vec<Reply>) {
+        let Some(conn) = self.conn() else {
+            return;
+        };
         for (id, result) in replies {
-            self.0.conn.respond(&id, result);
+            conn.respond(&id, result);
         }
     }
 
     pub(super) fn refuse(&self, id: &Value) {
-        self.0
-            .conn
-            .respond_error(id, METHOD_NOT_FOUND, "Not supported");
+        if let Some(conn) = self.conn() {
+            conn.respond_error(id, METHOD_NOT_FOUND, "Not supported");
+        }
     }
 
     pub(super) fn close_input(&self) {
-        self.0.conn.close_input();
+        if let Some(conn) = self.conn() {
+            conn.close_input();
+        }
     }
 }

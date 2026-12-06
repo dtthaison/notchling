@@ -101,13 +101,31 @@ pub(crate) struct Rig {
     pub dir: Dir,
 }
 
+impl Drop for Rig {
+    fn drop(&mut self) {
+        shut(&self.hosts, &self.spawner);
+    }
+}
+
+pub(crate) fn shut(hosts: &AgentHosts, spawner: &FakeSpawner) {
+    hosts.close();
+    for host in spawner.spawned() {
+        host.die(None);
+    }
+}
+
+pub(crate) fn home() -> Dir {
+    let dir = Dir::new("hosts");
+    dir.write(&format!("agent/sessions/2026/12/05/{A}.jsonl"), A_TEXT);
+    dir
+}
+
 pub(crate) fn rig(on: bool, give: bool) -> Rig {
     rig_with(Arc::new(Acting::in_memory(on)), give)
 }
 
 pub(crate) fn rig_with(acting: Arc<Acting>, give: bool) -> Rig {
-    let dir = Dir::new("hosts");
-    dir.write(&format!("agent/sessions/2026/12/05/{A}.jsonl"), A_TEXT);
+    let dir = home();
     let room = Arc::new(FakeRoom::default());
     let spawner = Arc::new(FakeSpawner::with_responder(responder()));
     let keys = Arc::new(Keys {
@@ -470,4 +488,5 @@ fn the_use_of_a_key_is_recorded_before_the_child_gets_it_and_a_failed_spawn_is_n
         failed.load(Ordering::SeqCst),
         "the failed spawn was not noted"
     );
+    shut(&hosts, &spawner.inner);
 }
