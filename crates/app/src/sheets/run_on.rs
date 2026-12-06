@@ -21,7 +21,7 @@ impl Remote {
 
     pub fn of_section(section: Section) -> Remote {
         match section {
-            Section::Claude => Remote::Claude,
+            Section::Claude | Section::Notchling => Remote::Claude,
             Section::Codex => Remote::Codex,
             Section::Antigravity => Remote::Agy,
         }

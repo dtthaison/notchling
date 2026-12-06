@@ -57,6 +57,7 @@ hook's request. Built and switched off: while [`Acting`] is off every acting op 
 | `session.take_back` | app | `{id}` | `{"taken": bool}` |
 | `session.stop`, `.remove`, `.new`, `.move`, `.command`, `folder.trust` | app | see [`crate::control_ops`] | |
 | `agent.state` | app (quiet) | `{id: "notchling:<id>"}` | `{id, open, working, options}`: whether the daemon hosts the session, whether a turn runs, and the host's config options (`[{id, name, type, currentValue, options}]`); not hosted gives `open: false`, `working: false` and no options. Anything but a `notchling:` row is `bad_request`. |
+| `agent.trust` | app | `{folder}` | `{folder, trusted: true, already}`: puts the folder on Notchling Agent's trusted list (`agent-trusted-folders.json` in the agent home), so its instructions, skills, MCP servers and saved rules load. The New Session sheet's Trust Folder button calls it. An agent is refused (`app_only`); a relative path, a missing folder or the root is `bad_request`. |
 | `settings.set_acting` | app | `{on: bool}` | `{"acting": bool}` |
 | `prompts.list` | app | `{}` | `[prompt...]` |
 | `settings.get_acting` | agent | `{}` | `{"acting": bool}` |

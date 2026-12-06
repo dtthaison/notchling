@@ -802,6 +802,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("embed.fetch", "app_ui"),
     internal("embed.fetch.cancel", "app_ui"),
     internal("agent.state", "app_ui"),
+    internal("agent.trust", "app_ui"),
     internal("agent.endpoint.save", "app_ui"),
     internal("agent.endpoint.remove", "app_ui"),
     internal("agy.set_option", "app_ui"),

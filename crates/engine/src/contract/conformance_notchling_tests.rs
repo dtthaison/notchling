@@ -14,6 +14,7 @@ fn each_wired_cell_passes_over_the_fixture() {
         Capability::ConversationFollow,
         Capability::ConversationContext,
         Capability::UsageCost,
+        Capability::CatalogModels,
         Capability::SearchText,
     ] {
         assert_eq!(

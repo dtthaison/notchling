@@ -1,0 +1,270 @@
+use super::*;
+use crate::accounts::agent::{Endpoint, Probe};
+use crate::sheets::new_session::{accounts, NewSession};
+use serde_json::json;
+
+fn endpoint(name: &str, models: &[&str], probed: Option<&str>) -> Endpoint {
+    Endpoint {
+        name: name.to_owned(),
+        preset: "custom".to_owned(),
+        url: format!("http://{name}.test/v1"),
+        host: format!("{name}.test"),
+        keyless: true,
+        entry: None,
+        owned: false,
+        models: models.iter().map(|m| (*m).to_owned()).collect(),
+        probe: probed.map(|m| Probe {
+            ok: true,
+            reachable: true,
+            model: Some(m.to_owned()),
+            tools: None,
+            context: None,
+            error: None,
+            at: 1,
+        }),
+        updated: 1,
+    }
+}
+
+fn endpoints() -> Vec<Endpoint> {
+    vec![
+        endpoint("local", &["qwen", "llama"], Some("llama")),
+        endpoint("work", &["gpt"], None),
+        endpoint("empty", &[], None),
+    ]
+}
+
+fn sheet(defaults: &AgentDefaults) -> NewSession {
+    NewSession::new(
+        accounts(&[], &[], &[]),
+        vec!["/h/work/api".to_owned(), "/h/work/web".to_owned()],
+        "/h",
+    )
+    .with_agent(&endpoints(), defaults, None)
+}
+
+fn trusted_sheet(defaults: &AgentDefaults) -> NewSession {
+    let mut sheet = sheet(defaults);
+    sheet.agent.trusted.insert("/h/work/api".to_owned());
+    sheet
+}
+
+fn picked(name: &str) -> AgentDefaults {
+    AgentDefaults {
+        picked: Some(name.to_owned()),
+        ..AgentDefaults::default()
+    }
+}
+
+#[test]
+fn every_endpoint_is_a_row_in_its_own_section_after_the_other_tools() {
+    let sheet = sheet(&AgentDefaults::default());
+    let rows: Vec<_> = sheet
+        .accounts
+        .iter()
+        .filter(|a| a.section == Section::Notchling)
+        .map(|a| (a.title.as_str(), a.detail.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("local", "local.test"),
+            ("work", "work.test"),
+            ("empty", "empty.test")
+        ]
+    );
+    assert_eq!(sheet.accounts[0].section, Section::Claude);
+    assert_eq!(sheet.account, Some(0));
+    assert!(!sheet.agent_selected());
+}
+
+#[test]
+fn the_defaults_are_preselected() {
+    let sheet = sheet(&AgentDefaults {
+        endpoint: Some("Work".to_owned()),
+        mode: Some("edits".to_owned()),
+        picked: None,
+    });
+    assert!(sheet.agent_selected());
+    assert_eq!(sheet.accounts[sheet.account.unwrap()].title, "work");
+    assert_eq!(sheet.agent_model(), Some("gpt"));
+    assert_eq!(sheet.agent.mode, AgentMode::Edits);
+    assert!(!sheet.agent.network);
+}
+
+#[test]
+fn the_endpoint_asked_for_wins_over_the_default_and_its_probed_model_is_the_model() {
+    let sheet = sheet(&AgentDefaults {
+        endpoint: Some("work".to_owned()),
+        mode: None,
+        picked: Some("local".to_owned()),
+    });
+    assert_eq!(sheet.accounts[sheet.account.unwrap()].title, "local");
+    assert_eq!(sheet.agent_model(), Some("llama"));
+    assert_eq!(sheet.agent.mode, AgentMode::Ask);
+}
+
+#[test]
+fn full_is_never_a_default_and_an_unknown_endpoint_is_ignored() {
+    let sheet = sheet(&AgentDefaults {
+        endpoint: Some("gone".to_owned()),
+        mode: Some("full".to_owned()),
+        picked: None,
+    });
+    assert!(!sheet.agent_selected());
+    assert_eq!(sheet.agent.mode, AgentMode::Ask);
+}
+
+#[test]
+fn changing_the_endpoint_resets_the_model() {
+    let mut sheet = sheet(&picked("local"));
+    sheet.pick_model(0);
+    assert_eq!(sheet.agent_model(), Some("qwen"));
+    let work = sheet.accounts.iter().position(|a| a.title == "work");
+    sheet.pick_account(work.unwrap());
+    assert_eq!(sheet.agent_model(), Some("gpt"));
+    sheet.pick_account(0);
+    assert_eq!(sheet.agent_model(), None);
+    assert!(sheet.agent_ready());
+}
+
+#[test]
+fn an_endpoint_with_no_models_cannot_start() {
+    let sheet = sheet(&picked("empty"));
+    assert!(!sheet.agent_ready());
+    assert_eq!(sheet.footer(), t::chat::sheet_agent_no_models());
+    assert!(
+        !sheet
+            .start_control(crate::acting::Acting::On)
+            .enabled
+    );
+}
+
+#[test]
+fn start_sends_the_pick_to_session_new() {
+    let mut sheet = trusted_sheet(&picked("local"));
+    sheet.set_mode(AgentMode::Edits);
+    sheet.toggle_network();
+    let request = sheet.start().expect("a request");
+    assert_eq!(request.op, "session.new");
+    assert_eq!(
+        request.args,
+        json!({
+            "folder": "/h/work/api", "tool": "notchling", "endpoint": "local",
+            "model": "llama", "mode": "edits", "network": true,
+        })
+    );
+    assert_eq!(sheet.stage, Stage::Starting);
+}
+
+#[test]
+fn network_is_left_out_unless_it_is_on() {
+    let mut sheet = trusted_sheet(&picked("work"));
+    let request = sheet.start().expect("a request");
+    assert!(request.args.get("network").is_none());
+    assert_eq!(request.args["mode"], "ask");
+}
+
+#[test]
+fn full_needs_a_second_press() {
+    let mut sheet = trusted_sheet(&picked("work"));
+    sheet.set_mode(AgentMode::Full);
+    assert_eq!(
+        sheet.full_warning(),
+        Some(t::chat::sheet_agent_full_warning())
+    );
+    assert!(sheet.plan().is_none());
+    assert!(sheet.confirming());
+    assert_eq!(sheet.footer(), t::chat::sheet_agent_full_confirm());
+    let Some(Plan::Request(request)) = sheet.plan() else {
+        panic!("the second press starts it");
+    };
+    assert_eq!(request.args["mode"], "full");
+}
+
+#[test]
+fn changing_an_option_takes_back_the_full_confirm() {
+    let mut sheet = trusted_sheet(&picked("work"));
+    sheet.set_mode(AgentMode::Full);
+    assert!(sheet.start().is_none());
+    sheet.toggle_network();
+    assert!(!sheet.confirming());
+    assert!(sheet.start().is_none());
+    assert!(sheet.confirming());
+}
+
+#[test]
+fn an_untrusted_folder_asks_before_anything_is_sent() {
+    let mut sheet = sheet(&picked("work"));
+    assert!(sheet.start().is_none());
+    assert_eq!(sheet.stage, Stage::Untrusted);
+    assert_eq!(sheet.untrusted_folder(), Some("/h/work/api"));
+    assert_eq!(sheet.footer(), t::chat::sheet_agent_untrusted());
+    assert_eq!(
+        sheet.trust_note("/h/work/api"),
+        t::chat::sheet_agent_trust_text("/h/work/api")
+    );
+}
+
+#[test]
+fn trusting_sends_agent_trust_and_then_starts() {
+    let mut sheet = sheet(&picked("work"));
+    sheet.start();
+    let request = sheet.trust().expect("a trust request");
+    assert_eq!(request.op, "agent.trust");
+    assert_eq!(request.args, json!({"folder": "/h/work/api"}));
+    assert_eq!(sheet.stage, Stage::Trusting);
+    let start = sheet.trusted(Ok(())).expect("then it starts");
+    assert_eq!(start.op, "session.new");
+    assert_eq!(sheet.stage, Stage::Starting);
+}
+
+#[test]
+fn a_failed_trust_says_so_and_cancel_goes_back() {
+    let mut sheet = sheet(&picked("work"));
+    sheet.start();
+    sheet.trust();
+    assert!(sheet.trusted(Err("no".into())).is_none());
+    assert_eq!(sheet.stage, Stage::Failed("no".into()));
+    let mut sheet = self::sheet(&picked("work"));
+    sheet.start();
+    sheet.cancel_trust();
+    assert_eq!(sheet.stage, Stage::Choosing);
+}
+
+#[test]
+fn a_folder_in_the_trust_file_is_trusted() {
+    let scratch = crate::testutil::Scratch::new("new-session-agent-trust");
+    let folder = scratch.dir("project");
+    let home = scratch.dir("agent-home");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let make = |home: &std::path::Path| {
+        NewSession::new(accounts(&[], &[], &[]), vec![folder_text.clone()], "/h").with_agent(
+            &endpoints(),
+            &picked("work"),
+            Some(home.to_path_buf()),
+        )
+    };
+    assert!(!make(&home).agent_trusted(&folder_text));
+    notchling_agent::trust::trust(&home, &folder).expect("trust it");
+    let mut sheet = make(&home);
+    assert!(sheet.agent_trusted(&folder_text));
+    assert!(sheet.start().is_some());
+}
+
+#[test]
+fn the_footer_names_the_pick() {
+    let sheet = sheet(&picked("local"));
+    assert_eq!(
+        sheet.footer(),
+        t::chat::sheet_agent_chosen("local", "llama", "api")
+    );
+}
+
+#[test]
+fn the_draft_row_is_a_notchling_draft() {
+    let draft = draft("/h/work/api", 77);
+    assert_eq!(draft.agent.id, "notchling-new:77");
+    assert_eq!(draft.tool, crate::chat::data::Tool::Notchling);
+    assert!(crate::chat::used::is_draft(&draft.agent.id));
+}

@@ -35,6 +35,9 @@ pub mod models_rows;
 #[cfg(test)]
 mod models_rows_tests;
 pub mod new_session;
+pub mod new_session_agent;
+#[cfg(target_os = "macos")]
+pub mod new_session_agent_view;
 #[cfg(test)]
 mod new_session_chrome_tests;
 #[cfg(test)]

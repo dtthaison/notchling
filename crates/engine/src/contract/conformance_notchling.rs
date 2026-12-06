@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::conformance::Checked;
 use super::{Capability, Tool};
+use crate::catalog::{Catalog, LiveModel};
 use crate::cost::other::notchling;
 use crate::search::{notchling_line, SessionRole, TranscriptLine};
 use crate::sessions::AgentGroup;
@@ -138,6 +139,20 @@ fn search(root: &Path) -> bool {
         && lines.contains(&TranscriptLine::AiTitle("Fix the parser test".to_string()))
 }
 
+fn catalog(root: &Path) -> bool {
+    let live = [LiveModel {
+        id: "qwen3.5-9b".to_string(),
+        name: None,
+        context_window: Some(32_768),
+        efforts: Vec::new(),
+        default_effort: None,
+    }];
+    let models = Catalog::load(&root.join("no-catalog-override.json")).models(Tool::Notchling, &live);
+    models.len() == 1
+        && models[0].id == "qwen3.5-9b"
+        && models[0].context_window == Some(32_768)
+}
+
 pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
     if tool != Tool::Notchling {
         return Checked::NotWritten;
@@ -150,6 +165,7 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
         Capability::ConversationFollow => follow(root),
         Capability::ConversationContext => context(root),
         Capability::UsageCost => cost(root),
+        Capability::CatalogModels => catalog(root),
         Capability::SearchText => search(root),
         _ => return Checked::NotWritten,
     };

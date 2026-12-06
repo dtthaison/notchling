@@ -386,6 +386,30 @@ impl Request {
         Request::new(ops::FOLDER_TRUST, args)
     }
 
+    pub fn agent_session(
+        folder: &str,
+        endpoint: &str,
+        model: &str,
+        mode: &str,
+        network: bool,
+    ) -> Request {
+        let mut args = json!({
+            "folder": folder,
+            "tool": "notchling",
+            "endpoint": endpoint,
+            "model": model,
+            "mode": mode,
+        });
+        if network {
+            args["network"] = json!(true);
+        }
+        Request::new(ops::SESSION_NEW, args)
+    }
+
+    pub fn agent_trust(folder: &str) -> Request {
+        Request::new(api_ops::AGENT_TRUST, json!({ "folder": folder }))
+    }
+
     pub fn move_session(id: &str, to_config_dir: &str) -> Request {
         Request::new(
             ops::SESSION_MOVE,

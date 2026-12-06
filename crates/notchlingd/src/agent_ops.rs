@@ -24,6 +24,21 @@ impl ActingOps {
         }
         Ok(self.hosts()?.state(id))
     }
+
+    pub(crate) fn agent_trust(&self, args: &Value) -> Result<Value, ApiError> {
+        let folder = args
+            .get("folder")
+            .and_then(Value::as_str)
+            .filter(|f| f.starts_with('/') && !f.contains('\0'))
+            .ok_or_else(|| bad("agent.trust takes {\"folder\": \"/path\"}"))?;
+        let (home, _) = self
+            .agent_home
+            .as_ref()
+            .ok_or_else(|| ApiError::new(ErrorCode::Failed, NO_HOSTS))?;
+        let done = notchling_agent::trust::trust(home, std::path::Path::new(folder))
+            .map_err(|e| bad(e).with_reason("bad_value"))?;
+        Ok(done.to_json())
+    }
 }
 
 #[cfg(test)]

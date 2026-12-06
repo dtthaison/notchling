@@ -18,7 +18,7 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::header::{close_button, sheet_header};
-use super::new_session::{folder_title, parent_line, trust_text, NewSession, Plan, Section, Stage};
+use super::new_session::{folder_title, parent_line, NewSession, Plan, Section, Stage};
 use super::run_on_view::{code_column, run_on_column, tool_column};
 use super::settings_view::switch;
 use crate::accounts::store::Accounts;
@@ -38,6 +38,13 @@ pub struct StartDraft {
 pub struct StartedJob {
     pub job: String,
 }
+
+pub struct StartedAgent {
+    pub session: String,
+    pub folder: String,
+}
+
+pub struct OpenAccountsAgent;
 
 #[derive(Clone)]
 pub struct AccountsHandle {
@@ -111,6 +118,7 @@ fn section_title(section: Section, a: Appearance) -> Div {
         Section::Claude => ToolMark::Claude,
         Section::Codex => ToolMark::Codex,
         Section::Antigravity => ToolMark::Antigravity,
+        Section::Notchling => ToolMark::Notchling,
     };
     div()
         .px(px(8.0))
@@ -136,6 +144,8 @@ pub struct NewSessionView {
 impl EventEmitter<Dismiss> for NewSessionView {}
 impl EventEmitter<StartDraft> for NewSessionView {}
 impl EventEmitter<StartedJob> for NewSessionView {}
+impl EventEmitter<StartedAgent> for NewSessionView {}
+impl EventEmitter<OpenAccountsAgent> for NewSessionView {}
 
 impl NewSessionView {
     pub fn new(
@@ -203,6 +213,15 @@ impl NewSessionView {
             this.update(cx, |view, cx| {
                 if let Some(job) = job {
                     cx.emit(StartedJob { job });
+                }
+                if let (true, Some(reply)) = (view.model.agent_selected(), &reply) {
+                    if let Some(session) = reply.get("session").and_then(|s| s.as_str()) {
+                        let folder = reply.get("folder").and_then(|f| f.as_str());
+                        cx.emit(StartedAgent {
+                            session: session.to_owned(),
+                            folder: folder.unwrap_or_default().to_owned(),
+                        });
+                    }
                 }
                 if let (true, Some(reply)) = (view.model.on_worker(), &reply) {
                     view.model.dispatched(reply);
@@ -387,6 +406,26 @@ impl NewSessionView {
             }));
             rows.push(row.into_any_element());
         }
+        if self.model.agent.offered {
+            if section != Some(Section::Notchling) {
+                rows.push(section_title(Section::Notchling, a).into_any_element());
+            }
+            rows.push(
+                choice_row(
+                    "add-endpoint",
+                    t::chat::sheet_agent_add_endpoint(),
+                    if self.model.endpoints_missing() {
+                        t::chat::sheet_agent_no_endpoints()
+                    } else {
+                        t::chat::sheet_agent_add_detail()
+                    },
+                    false,
+                    a,
+                )
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenAccountsAgent)))
+                .into_any_element(),
+            );
+        }
         div()
             .id("accounts")
             .w(px(230.0))
@@ -463,6 +502,7 @@ impl NewSessionView {
             .flex()
             .flex_col()
             .gap(px(4.0))
+            .children(super::new_session_agent_view::options(&self.model, a, cx))
             .child(column_title(t::chat::sheet_folder(), a))
             .children(rows)
     }
@@ -603,7 +643,7 @@ impl NewSessionView {
                                 .child(close),
                         )
                         .child(label(
-                            &trust_text(&folder),
+                            &self.model.trust_note(&folder),
                             TypeRole::Body,
                             Ink::TextMuted,
                             a,
