@@ -16,7 +16,14 @@ extern "C" fn sweep_all() {
 
 fn remove(path: &Path) {
     if std::fs::remove_dir_all(path).is_err() {
-        let _ = std::fs::remove_file(path);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+        }
+        if std::fs::remove_dir_all(path).is_err() {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

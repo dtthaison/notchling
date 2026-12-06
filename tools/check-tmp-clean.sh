@@ -6,7 +6,9 @@ if [ "$#" -eq 0 ]; then
 fi
 root=$(mktemp -d "${NL_TMP_BASE:-/tmp}/nl-tc.XXXXXX") || exit 2
 root=$(cd "$root" && pwd -P) || exit 2
-trap 'rm -rf "$root"' EXIT INT TERM
+trap 'rm -rf "$root"' EXIT
+trap 'trap - INT; kill -INT $$' INT
+trap 'trap - TERM; kill -TERM $$' TERM
 TMPDIR="$root" "$@"
 status=$?
 left=$(ls -A "$root")
