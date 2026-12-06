@@ -1,4 +1,4 @@
-use super::super::host::HostError;
+use super::super::host::{HostError, GONE};
 use super::{sha_ok, Api};
 use crate::delivery::config::Config;
 use crate::github::{timestamp, Error};
@@ -60,17 +60,23 @@ impl<'a> Rules<'a> {
         self.main
     }
 
-    fn fresh(&mut self, api: &Api<'_>, judged: &str) -> Result<bool, HostError> {
+    fn stale(&mut self, api: &Api<'_>, judged: &str) -> Result<Option<Why>, HostError> {
         if judged == self.main {
-            return Ok(true);
+            return Ok(None);
         }
         let at_main = match self.at_main.take() {
             Some(found) => found,
-            None => fingerprint(api, self.main)?,
+            None => {
+                fingerprint(api, self.main)?.ok_or_else(|| HostError::Unavailable(GONE.into()))?
+            }
         };
-        let same = fingerprint(api, judged)? == at_main;
-        self.at_main = Some(at_main);
-        Ok(same)
+        let at_judged = fingerprint(api, judged);
+        let at_main = self.at_main.insert(at_main);
+        Ok(match at_judged? {
+            None => Some(Why::Unreadable),
+            Some(rules) if rules == *at_main => None,
+            Some(_) => Some(Why::Stale),
+        })
     }
 }
 
@@ -78,8 +84,17 @@ fn text<'a>(row: &'a Value, key: &str) -> &'a str {
     row.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn fingerprint(api: &Api<'_>, commit: &str) -> Result<Fingerprint, HostError> {
+fn exists(api: &Api<'_>, commit: &str) -> Result<bool, HostError> {
+    match api.get(&format!("/git/commits/{commit}")) {
+        Ok(found) => Ok(text(&found, "sha") == commit),
+        Err(Error::NotFound) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn fingerprint(api: &Api<'_>, commit: &str) -> Result<Option<Fingerprint>, HostError> {
     let mut listed: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+    let mut known = false;
     let mut out = Vec::new();
     for (folder, name) in RULES {
         if !listed.contains_key(folder) {
@@ -90,9 +105,15 @@ fn fingerprint(api: &Api<'_>, commit: &str) -> Result<Fingerprint, HostError> {
                         "GitHub's folder listing is unreadable".into(),
                     ))
                 }
-                Err(Error::NotFound) => Vec::new(),
+                Err(Error::NotFound) => {
+                    if !known && !exists(api, commit)? {
+                        return Ok(None);
+                    }
+                    Vec::new()
+                }
                 Err(error) => return Err(error.into()),
             };
+            known = true;
             listed.insert(folder, rows);
         }
         let row = listed
@@ -109,7 +130,7 @@ fn fingerprint(api: &Api<'_>, commit: &str) -> Result<Fingerprint, HostError> {
         };
         out.push(sha);
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
 fn gate_app(config: &Config) -> Option<String> {
@@ -127,11 +148,23 @@ fn bound(external_id: &str) -> Option<(u64, &str, &str)> {
     ok.then_some((number, rules, branch))
 }
 
-fn latest<'v>(rows: &'v [Value], app: &str) -> Result<Option<&'v Value>, Why> {
+fn latest<'v>(
+    rows: &'v [Value],
+    app: &str,
+    number: u64,
+    branch: &str,
+) -> Result<(Option<&'v Value>, bool), Why> {
     let mut top: Option<(u64, &Value)> = None;
+    let mut others = false;
     for row in rows {
         let ours = text(row, "name") == GATE && text(&row["app"], "slug").eq_ignore_ascii_case(app);
         if !ours {
+            continue;
+        }
+        let other = bound(text(row, "external_id"))
+            .is_some_and(|(judged, _, base)| judged != number || base != branch);
+        if other {
+            others = true;
             continue;
         }
         let id = row["id"].as_u64().ok_or(Why::Unreadable)?;
@@ -139,7 +172,7 @@ fn latest<'v>(rows: &'v [Value], app: &str) -> Result<Option<&'v Value>, Why> {
             top = Some((id, row));
         }
     }
-    Ok(top.map(|(_, row)| row))
+    Ok((top.map(|(_, row)| row), others))
 }
 
 pub(super) fn gate(
@@ -154,9 +187,10 @@ pub(super) fn gate(
     };
     let tail = format!("/commits/{head}/check-runs?check_name={GATE}&filter=all");
     let rows = api.pages_all(&tail, Some("check_runs"), GATE_PAGES)?;
-    let row = match latest(&rows, &app) {
-        Ok(Some(row)) => row,
-        Ok(None) => return Ok(Err(Why::NoVerdict)),
+    let row = match latest(&rows, &app, number, &config.branch) {
+        Ok((Some(row), _)) => row,
+        Ok((None, true)) => return Ok(Err(Why::OtherPull)),
+        Ok((None, false)) => return Ok(Err(Why::NoVerdict)),
         Err(why) => return Ok(Err(why)),
     };
     if text(row, "status") != "completed" {
@@ -177,8 +211,8 @@ pub(super) fn gate(
     if judged != number || judged_base != config.branch {
         return Ok(Err(Why::OtherPull));
     }
-    if !rules.fresh(api, judged_rules)? {
-        return Ok(Err(Why::Stale));
+    if let Some(why) = rules.stale(api, judged_rules)? {
+        return Ok(Err(why));
     }
     Ok(Ok(Gate {
         t0: text(&row["output"], "title").starts_with("T0"),

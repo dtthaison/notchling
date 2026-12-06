@@ -343,9 +343,160 @@ fn a_stale_verdict_says_the_rules_changed_after_reading_both_folders_on_main() {
     assert_eq!(reads, 2);
 }
 
+fn commit_at(script: &Script, commit: &str) {
+    script.on(
+        "GET",
+        &format!("/git/commits/{commit}"),
+        200,
+        json!({"sha": commit}),
+    );
+}
+
+fn no_rules_at(script: &Script, commit: &str) {
+    for folder in [".notchling", "tools/guard"] {
+        script.on(
+            "GET",
+            &format!("/contents/{folder}?ref={commit}"),
+            404,
+            json!({"message": "Not Found"}),
+        );
+    }
+}
+
+#[test]
+fn a_verdict_judged_at_a_commit_github_does_not_have_never_matches_a_main_without_rule_files() {
+    let script = world();
+    no_rules_at(&script, A);
+    commit_at(&script, A);
+    gate_route(
+        &script,
+        B,
+        vec![gate_check(7, "success", "T1", &bound_to(5, D))],
+    );
+    assert_eq!(
+        why(&script, &config()),
+        (false, Some("gate_verdict_unreadable".into()))
+    );
+    assert!(script
+        .repo_calls()
+        .contains(&("GET".to_string(), format!("/git/commits/{D}"))));
+}
+
+#[test]
+fn rule_files_missing_at_both_commits_github_has_are_the_same_rules() {
+    let script = world();
+    no_rules_at(&script, A);
+    commit_at(&script, A);
+    commit_at(&script, D);
+    gate_route(
+        &script,
+        B,
+        vec![gate_check(7, "success", "T1", &bound_to(5, D))],
+    );
+    assert!(judged(&script, &config()).gate_ok);
+}
+
+#[test]
+fn a_commit_answer_naming_another_commit_is_not_proof_the_judged_one_exists() {
+    let script = world();
+    no_rules_at(&script, A);
+    commit_at(&script, A);
+    script.on("GET", &format!("/git/commits/{D}"), 200, json!({"sha": A}));
+    gate_route(
+        &script,
+        B,
+        vec![gate_check(7, "success", "T1", &bound_to(5, D))],
+    );
+    assert_eq!(
+        why(&script, &config()),
+        (false, Some("gate_verdict_unreadable".into()))
+    );
+}
+
+#[test]
+fn a_main_commit_github_no_longer_has_judges_no_pull_ready() {
+    let script = world();
+    no_rules_at(&script, A);
+    commit_at(&script, D);
+    gate_route(
+        &script,
+        B,
+        vec![gate_check(7, "success", "T1", &bound_to(5, D))],
+    );
+    let got = judged(&script, &config());
+    assert!(!got.gate_ok && !got.approved_at_head);
+}
+
+#[test]
+fn another_pulls_newer_verdict_on_the_same_head_does_not_hide_this_pulls_pass() {
+    let mut running = gate_check(8, "success", "T1", &bound_to(6, A));
+    running["status"] = json!("in_progress");
+    let mut no_id = gate_check(8, "success", "T1", &bound_to(6, A));
+    no_id["id"] = Value::Null;
+    for newer in [
+        gate_check(8, "success", "T1", &format!("6:{A}:release")),
+        gate_check(8, "success", "T1", &format!("5:{A}:release")),
+        gate_check(8, "failure", "T1", &bound_to(6, A)),
+        running,
+        no_id,
+    ] {
+        let script = world();
+        gate_route(
+            &script,
+            B,
+            vec![
+                gate_check(7, "success", "T1: approved", &bound_to(5, A)),
+                newer.clone(),
+            ],
+        );
+        assert_eq!(why(&script, &config()), (true, None), "{newer}");
+    }
+}
+
+#[test]
+fn another_pulls_pass_never_stands_in_for_this_pulls_own_newest_verdict() {
+    let mut other_head = gate_check(8, "success", "T1", &bound_to(5, A));
+    other_head["head_sha"] = json!(A);
+    let mut no_id = gate_check(8, "success", "T1", "");
+    no_id["id"] = Value::Null;
+    let pass = gate_check(7, "success", "T1", &bound_to(5, A));
+    let cases = [
+        (
+            vec![
+                gate_check(7, "failure", "T1", &bound_to(5, A)),
+                gate_check(8, "success", "T1", &bound_to(6, A)),
+            ],
+            "gate_verdict_not_passed",
+        ),
+        (
+            vec![pass.clone(), gate_check(8, "success", "T1", "")],
+            "gate_verdict_unreadable",
+        ),
+        (
+            vec![
+                pass.clone(),
+                gate_check(8, "success", "T1", "5:nothex:main"),
+            ],
+            "gate_verdict_unreadable",
+        ),
+        (vec![pass.clone(), other_head], "gate_verdict_unreadable"),
+        (vec![pass, no_id], "gate_verdict_unreadable"),
+    ];
+    for (rows, want) in cases {
+        let script = world();
+        gate_route(&script, B, rows);
+        assert_eq!(
+            why(&script, &config()),
+            (false, Some(want.to_string())),
+            "{want}"
+        );
+    }
+}
+
 #[test]
 fn rules_missing_at_the_judged_commit_are_not_the_rules_on_main() {
     let script = world();
+    commit_at(&script, D);
     gate_route(
         &script,
         B,

@@ -48,7 +48,7 @@ fn status_state(row: &Value) -> CheckState {
     }
 }
 
-fn done_at(row: &Value, key: &str) -> u64 {
+fn time(row: &Value, key: &str) -> u64 {
     timestamp(text(row, key)).unwrap_or(0)
 }
 
@@ -60,25 +60,80 @@ pub(super) fn check_rows(api: &Api<'_>, sha: &str) -> Result<Vec<Value>, HostErr
     Ok(rows)
 }
 
-pub(super) fn per_name(seen: &[(String, Option<u64>, CheckState)]) -> Vec<CheckRun> {
-    let mut sources: BTreeMap<(&str, Option<u64>), (CheckState, u32)> = BTreeMap::new();
-    for (name, source, state) in seen {
-        let entry = sources.entry((name, *source)).or_insert((*state, 0));
-        *entry = (*state, entry.1 + 1);
+pub(super) struct Sighting {
+    pub name: String,
+    pub source: Option<u64>,
+    pub state: CheckState,
+    pub started: u64,
+    pub done: u64,
+}
+
+struct Source {
+    actions: bool,
+    state: CheckState,
+    rows: u32,
+    rerun_at: u64,
+    done: u64,
+}
+
+fn failing(state: CheckState) -> bool {
+    rank(state) == 0
+}
+
+fn merged(name: &str, sources: &[Source]) -> CheckRun {
+    let reruns = || sources.iter().filter(|s| s.actions && s.rows > 1);
+    let attempt = reruns().map(|s| s.rows).max().unwrap_or(1);
+    let since = reruns().map(|s| s.rerun_at).filter(|at| *at > 0).min();
+    let last_word = |s: &Source| match (s.actions, since) {
+        (false, _) => attempt > 1,
+        (true, _) if s.rows > 1 => true,
+        (true, Some(at)) => s.done > at,
+        (true, None) => false,
+    };
+    let state = sources
+        .iter()
+        .map(|s| s.state)
+        .min_by_key(|state| rank(*state))
+        .unwrap_or(CheckState::Queued);
+    let waits = failing(state) && !sources.iter().any(|s| failing(s.state) && last_word(s));
+    CheckRun {
+        name: name.to_string(),
+        state,
+        attempt: if waits { 1 } else { attempt },
     }
-    let mut by_name: BTreeMap<&str, CheckRun> = BTreeMap::new();
-    for ((name, _), (state, attempt)) in sources {
-        let run = by_name.entry(name).or_insert_with(|| CheckRun {
-            name: name.to_string(),
-            state,
-            attempt,
-        });
-        if rank(state) < rank(run.state) {
-            run.state = state;
+}
+
+pub(super) fn per_name(seen: &[Sighting]) -> Vec<CheckRun> {
+    let mut sources: BTreeMap<(&str, Option<u64>), Source> = BTreeMap::new();
+    for row in seen {
+        let source = sources
+            .entry((row.name.as_str(), row.source))
+            .or_insert(Source {
+                actions: row.source.is_some_and(|id| id != 0),
+                state: row.state,
+                rows: 0,
+                rerun_at: 0,
+                done: 0,
+            });
+        source.state = row.state;
+        source.done = row.done;
+        source.rows += 1;
+        if source.rows == 2 {
+            source.rerun_at = if row.started > 0 {
+                row.started
+            } else {
+                row.done
+            };
         }
-        run.attempt = run.attempt.max(attempt);
     }
-    by_name.into_values().collect()
+    let mut names: BTreeMap<&str, Vec<Source>> = BTreeMap::new();
+    for ((name, _), source) in sources {
+        names.entry(name).or_default().push(source);
+    }
+    names
+        .iter()
+        .map(|(name, sources)| merged(name, sources))
+        .collect()
 }
 
 pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
@@ -86,12 +141,15 @@ pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
     let mut all = Vec::new();
     let mut last_done = 0;
     for row in &rows {
-        last_done = last_done.max(done_at(row, "completed_at"));
-        all.push((
-            text(row, "name").to_string(),
-            Some(run_id(text(row, "details_url"))),
-            check_state(row),
-        ));
+        let done = time(row, "completed_at");
+        last_done = last_done.max(done);
+        all.push(Sighting {
+            name: text(row, "name").to_string(),
+            source: Some(run_id(text(row, "details_url"))),
+            state: check_state(row),
+            started: time(row, "started_at"),
+            done,
+        });
     }
     let statuses = api.pages_all(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)?;
     let mut named = BTreeSet::new();
@@ -100,8 +158,15 @@ pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
         if !named.insert(name.clone()) {
             continue;
         }
-        last_done = last_done.max(done_at(row, "updated_at"));
-        all.push((name, None, status_state(row)));
+        let done = time(row, "updated_at");
+        last_done = last_done.max(done);
+        all.push(Sighting {
+            name,
+            source: None,
+            state: status_state(row),
+            started: done,
+            done,
+        });
     }
     Ok(Seen {
         runs: per_name(&all),
