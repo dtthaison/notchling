@@ -2,15 +2,23 @@ use super::wire::kind_of;
 use crate::permission::{Answer, Asking, Prompter};
 use crate::secrets::Masker;
 use crate::tools::Class;
-use notchling_engine::tools::acp::{clip, Connection};
-use serde_json::{json, Value};
+use notchling_engine::tools::acp::Connection;
+use serde_json::{json, Map, Value};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub(super) const WAIT: Duration = Duration::from_secs(600);
+pub(super) const WAIT_MAX: Duration = Duration::from_secs(86_400);
 const POLL: Duration = Duration::from_millis(25);
-const MAX_TEXT: usize = 128 * 1024;
+const DIFF_BYTES: usize = 48 * 1024;
+const FIELD_BYTES: usize = 4 * 1024;
+const RAW_STRING_BYTES: usize = 2 * 1024;
+const RAW_ITEMS: usize = 40;
+const RAW_DEPTH: usize = 6;
+const MAX_OPTIONS: usize = 20;
+const LINE_BUDGET: usize = 900 * 1024;
 const SETUP_CALL: &str = "setup";
 
 pub(super) type Gone = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -22,6 +30,8 @@ pub(super) struct AcpPrompter {
     gone: Gone,
     wait: Duration,
     call: Mutex<String>,
+    setup_seq: AtomicU64,
+    setup_over: AtomicBool,
 }
 
 enum Reply {
@@ -29,6 +39,18 @@ enum Reply {
     Cancelled,
     TimedOut,
     Closed,
+    Failed,
+}
+
+fn clip_bytes(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut at = max;
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    format!("{}…", &text[..at])
 }
 
 impl AcpPrompter {
@@ -44,21 +66,26 @@ impl AcpPrompter {
             session: session.to_string(),
             masker: masker.clone(),
             gone,
-            wait,
+            wait: wait.min(WAIT_MAX),
             call: Mutex::new(String::new()),
+            setup_seq: AtomicU64::new(0),
+            setup_over: AtomicBool::new(false),
         }
     }
 
-    fn call_id(&self) -> String {
+    fn call_id(&self) -> Option<String> {
         let call = self.call.lock().unwrap_or_else(|e| e.into_inner());
-        if call.is_empty() {
-            SETUP_CALL.to_string()
-        } else {
-            call.clone()
-        }
+        (!call.is_empty()).then(|| call.clone())
+    }
+
+    fn bounded(&self, text: &str, max: usize) -> String {
+        clip_bytes(&self.masker.mask(text), max)
     }
 
     fn exchange(&self, method: &str, params: Value) -> Reply {
+        if (self.gone)() {
+            return Reply::Cancelled;
+        }
         let (tx, rx) = channel();
         let sent = self.conn.request(
             method,
@@ -70,16 +97,29 @@ impl AcpPrompter {
         if !sent {
             return Reply::Closed;
         }
-        let until = Instant::now() + self.wait;
+        let until = Instant::now().checked_add(self.wait);
         loop {
             match rx.recv_timeout(POLL) {
-                Ok(Ok(value)) => return Reply::Answer(value),
-                Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => return Reply::Closed,
+                Ok(Ok(value)) => {
+                    return if (self.gone)() {
+                        Reply::Cancelled
+                    } else {
+                        Reply::Answer(value)
+                    };
+                }
+                Ok(Err(_)) => {
+                    return if self.conn.is_closed() {
+                        Reply::Closed
+                    } else {
+                        Reply::Failed
+                    };
+                }
+                Err(RecvTimeoutError::Disconnected) => return Reply::Closed,
                 Err(RecvTimeoutError::Timeout) => {
                     if (self.gone)() {
                         return Reply::Cancelled;
                     }
-                    if Instant::now() >= until {
+                    if until.is_some_and(|until| Instant::now() >= until) {
                         return Reply::TimedOut;
                     }
                 }
@@ -92,7 +132,7 @@ impl AcpPrompter {
             Reply::Cancelled => "cancelled",
             Reply::TimedOut => "timeout",
             Reply::Closed => "closed",
-            Reply::Answer(_) => return,
+            Reply::Answer(_) | Reply::Failed => return,
         };
         self.conn.notify(
             "_notchling/prompt_withdrawn",
@@ -100,43 +140,79 @@ impl AcpPrompter {
         );
     }
 
-    fn content(&self, class: Class, tool: &str, detail: &str, input: &Value) -> Vec<Value> {
+    fn raw(&self, value: &Value, depth: usize) -> Value {
+        match value {
+            Value::String(text) => Value::String(self.bounded(text, RAW_STRING_BYTES)),
+            Value::Array(items) if depth < RAW_DEPTH => Value::Array(
+                items
+                    .iter()
+                    .take(RAW_ITEMS)
+                    .map(|v| self.raw(v, depth + 1))
+                    .collect(),
+            ),
+            Value::Object(map) if depth < RAW_DEPTH => Value::Object(
+                map.iter()
+                    .take(RAW_ITEMS)
+                    .map(|(k, v)| (self.bounded(k, FIELD_BYTES), self.raw(v, depth + 1)))
+                    .collect::<Map<_, _>>(),
+            ),
+            Value::Array(_) | Value::Object(_) => Value::Null,
+            other => other.clone(),
+        }
+    }
+
+    fn diff(&self, class: Class, tool: &str, input: &Value) -> Option<Value> {
+        if class != Class::Edit {
+            return None;
+        }
         let text = |key: &str| {
             input
                 .get(key)
                 .and_then(Value::as_str)
-                .map(|t| self.masker.mask(&clip(t, MAX_TEXT)))
+                .map(|t| self.bounded(t, DIFF_BYTES))
         };
-        let path = input.get("file_path").and_then(Value::as_str);
-        if class == Class::Edit {
-            let change = match tool {
-                "Edit" => text("old_string")
-                    .zip(text("new_string"))
-                    .map(|(o, n)| (Some(o), n)),
-                "Write" => text("content").map(|n| (None, n)),
-                _ => None,
-            };
-            if let (Some(path), Some((old, new))) = (path, change) {
-                return vec![json!({
-                    "type": "diff",
-                    "path": self.masker.mask(path),
-                    "oldText": old,
-                    "newText": new,
-                })];
-            }
-        }
-        vec![json!({"type": "content", "content": {"type": "text", "text": detail}})]
+        let (old, new) = match tool {
+            "Edit" => (Some(text("old_string")?), text("new_string")?),
+            "Write" => (None, text("content")?),
+            _ => return None,
+        };
+        let path = input.get("file_path").and_then(Value::as_str)?;
+        Some(json!({
+            "type": "diff",
+            "path": self.bounded(path, FIELD_BYTES),
+            "oldText": old,
+            "newText": new,
+        }))
     }
 
-    fn request(
+    fn call_json(
         &self,
+        id: &str,
         tool: &str,
         detail: &str,
-        content: Vec<Value>,
-        session: bool,
-        always: bool,
-    ) -> Answer {
-        let call = self.call_id();
+        raw: Value,
+        diff: Option<Value>,
+    ) -> Value {
+        let mut call = json!({
+            "toolCallId": id,
+            "name": tool,
+            "title": tool,
+            "kind": kind_of(tool),
+            "status": "in_progress",
+            "rawInput": raw,
+            "_meta": {"notchling": {"detail": detail}},
+        });
+        if let Some(path) = raw_path(&call["rawInput"]) {
+            call["locations"] = json!([{"path": path}]);
+        }
+        if let Some(diff) = diff {
+            call["content"] = json!([diff]);
+        }
+        call
+    }
+
+    fn request(&self, id: &str, call: Value, session: bool, always: bool) -> (Answer, bool) {
+        let tool = call["name"].as_str().unwrap_or_default().to_string();
         let mut options =
             vec![json!({"optionId": "allow_once", "name": "Allow Once", "kind": "allow_once"})];
         if session {
@@ -152,28 +228,24 @@ impl AcpPrompter {
             .iter()
             .filter_map(|o| o["optionId"].as_str().map(str::to_string))
             .collect();
-        let params = json!({
-            "sessionId": self.session,
-            "toolCall": {
-                "toolCallId": call,
-                "title": tool,
-                "kind": kind_of(tool),
-                "status": "pending",
-                "content": content,
-                "_meta": {"notchling": {"detail": detail}},
-            },
-            "options": options,
-        });
+        let mut params = json!({"sessionId": self.session, "toolCall": call, "options": options});
+        if params.to_string().len() > LINE_BUDGET {
+            if let Some(call) = params["toolCall"].as_object_mut() {
+                call.remove("content");
+                call.insert("rawInput".into(), json!({"tool": tool}));
+            }
+        }
         let reply = self.exchange("session/request_permission", params);
-        self.withdrawn("permission", &call, &reply);
+        self.withdrawn("permission", id, &reply);
+        let lost = matches!(reply, Reply::Cancelled | Reply::TimedOut | Reply::Closed);
         let Reply::Answer(value) = reply else {
-            return Answer::No;
+            return (Answer::No, lost);
         };
         let outcome = &value["outcome"];
         if outcome["outcome"] != "selected" {
-            return Answer::No;
+            return (Answer::No, false);
         }
-        match outcome["optionId"]
+        let answer = match outcome["optionId"]
             .as_str()
             .filter(|o| offered.iter().any(|x| x == o))
         {
@@ -181,8 +253,24 @@ impl AcpPrompter {
             Some("allow_session") => Answer::Session,
             Some("allow_always") => Answer::Always,
             _ => Answer::No,
-        }
+        };
+        (answer, false)
     }
+
+    fn setup_id(&self) -> Option<String> {
+        if self.setup_over.load(Ordering::SeqCst) {
+            return None;
+        }
+        let n = self.setup_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        Some(format!("{SETUP_CALL}-{n}"))
+    }
+}
+
+fn raw_path(raw: &Value) -> Option<String> {
+    ["file_path", "path"]
+        .iter()
+        .find_map(|k| raw.get(*k).and_then(Value::as_str))
+        .map(str::to_string)
 }
 
 impl Prompter for AcpPrompter {
@@ -191,9 +279,20 @@ impl Prompter for AcpPrompter {
     }
 
     fn confirm_with_always(&self, tool: &str, detail: &str, always: bool) -> Answer {
-        let detail = self.masker.mask(detail);
-        let content = vec![json!({"type": "content", "content": {"type": "text", "text": detail}})];
-        self.request(tool, &detail, content, true, always)
+        let (id, setup) = match self.call_id() {
+            Some(id) => (id, false),
+            None => match self.setup_id() {
+                Some(id) => (id, true),
+                None => return Answer::No,
+            },
+        };
+        let detail = self.bounded(detail, FIELD_BYTES);
+        let call = self.call_json(&id, tool, &detail, json!({"detail": detail}), None);
+        let (answer, lost) = self.request(&id, call, true, always);
+        if setup && lost {
+            self.setup_over.store(true, Ordering::SeqCst);
+        }
+        answer
     }
 
     fn at_call(&self, call: &str) {
@@ -201,18 +300,25 @@ impl Prompter for AcpPrompter {
     }
 
     fn confirm_call(&self, asking: &Asking) -> Answer {
-        let detail = self.masker.mask(asking.detail);
-        let content = self.content(asking.class, asking.tool, &detail, asking.input);
-        self.request(asking.tool, &detail, content, asking.session, asking.always)
+        let id = self.call_id().unwrap_or_else(|| SETUP_CALL.to_string());
+        let detail = self.bounded(asking.detail, FIELD_BYTES);
+        let diff = self.diff(asking.class, asking.tool, asking.input);
+        let raw = self.raw(asking.input, 0);
+        let call = self.call_json(&id, asking.tool, &detail, raw, diff);
+        self.request(&id, call, asking.session, asking.always).0
     }
 
     fn ask(&self, question: &str, options: &[String]) -> Option<String> {
-        let call = self.call_id();
+        let call = self.call_id().unwrap_or_else(|| SETUP_CALL.to_string());
         let params = json!({
             "sessionId": self.session,
             "toolCallId": call,
-            "question": self.masker.mask(question),
-            "options": options.iter().map(|o| self.masker.mask(o)).collect::<Vec<_>>(),
+            "question": self.bounded(question, FIELD_BYTES),
+            "options": options
+                .iter()
+                .take(MAX_OPTIONS)
+                .map(|o| self.bounded(o, FIELD_BYTES / 4))
+                .collect::<Vec<_>>(),
         });
         let reply = self.exchange("_notchling/ask", params);
         self.withdrawn("ask", &call, &reply);

@@ -9,8 +9,9 @@ use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
 use notchling_engine::tools::acp::pipe;
 use notchling_engine::tools::acp::{Connection, Handler};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -23,6 +24,8 @@ struct Client {
     seen: Mutex<Vec<(String, Value)>>,
     notes: Mutex<Vec<(String, Value)>>,
     arrived: Mutex<Sender<(Value, String)>>,
+    cancel_first: AtomicBool,
+    failing: Mutex<HashSet<String>>,
 }
 
 impl Handler for Client {
@@ -38,6 +41,20 @@ impl Handler for Client {
             .lock()
             .unwrap()
             .push((method.to_string(), params.clone()));
+        if self.failing.lock().unwrap().contains(method) {
+            self.conn
+                .get()
+                .unwrap()
+                .respond_error(id, -32601, "Not supported");
+            return;
+        }
+        if self.cancel_first.load(Ordering::SeqCst) {
+            let session = params["sessionId"].clone();
+            self.conn
+                .get()
+                .unwrap()
+                .notify("session/cancel", json!({"sessionId": session}));
+        }
         let next = self
             .scripted
             .lock()
@@ -127,6 +144,8 @@ fn start(env: &[(&str, &str)], mcp: bool) -> Rig {
         seen: Mutex::new(Vec::new()),
         notes: Mutex::new(Vec::new()),
         arrived: Mutex::new(tx),
+        cancel_first: AtomicBool::new(false),
+        failing: Mutex::new(HashSet::new()),
     });
     let conn = Connection::over(client_end.reader, client_end.writer, "agent");
     client.conn.set(conn.clone()).ok();
@@ -176,7 +195,7 @@ impl Rig {
             .ask(
                 "session/new",
                 json!({"cwd": self.folder.canonicalize().unwrap().display().to_string(), "mcpServers": [],
-                    "_meta": {"model": "q", "context": 100000, "mode": mode}}),
+                    "_meta": {"model": "q", "context": 5000000, "mode": mode}}),
             )
             .unwrap();
         made["sessionId"].as_str().unwrap().to_string()
@@ -271,6 +290,18 @@ fn write_call(rig: &Rig, call: &str, name: &str, content: &str) {
         "Write",
         &json!({"file_path": target.display().to_string(), "content": content}).to_string(),
     )));
+}
+
+fn big_tool_answer(id: &str, name: &str, args: &str) -> ScriptedAnswer {
+    let mut chunks = vec![call_chunk(0, Some(id), Some(name), "")];
+    let chars: Vec<char> = args.chars().collect();
+    for piece in chars.chunks(8192) {
+        let text: String = piece.iter().collect();
+        chunks.push(call_chunk(0, None, None, &text));
+    }
+    chunks.push(finish_chunk("tool_calls"));
+    chunks.push(usage_chunk(20, 5));
+    ScriptedAnswer::split(200, &sse(&chunks), 1 << 16)
 }
 
 fn option_ids(request: &Value) -> Vec<String> {
@@ -586,4 +617,188 @@ fn an_mcp_server_is_asked_before_it_starts() {
         .iter()
         .any(|n| n["text"].as_str().unwrap().contains("was not approved")));
     rig.finish();
+}
+
+#[test]
+fn an_answer_that_arrives_with_a_cancel_never_runs_the_tool() {
+    let rig = start(&[], false);
+    write_call(&rig, "c1", "a.txt", "1");
+    rig.fake.push(Ok(text_answer("never")));
+    rig.script("session/request_permission", &[selected("allow_once")]);
+    rig.client.cancel_first.store(true, Ordering::SeqCst);
+    let id = rig.begin("ask");
+    let done = rig
+        .prompt(&id, "write")
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    assert_eq!(done["stopReason"], "cancelled");
+    assert!(!rig.folder.join("a.txt").exists());
+    assert_eq!(rig.finish(), 0);
+}
+
+#[test]
+fn a_secret_across_the_clip_is_masked_and_a_huge_edit_still_arrives() {
+    let mut env = vec![
+        ("OPENROUTER_TOKEN", KEY),
+        ("OPENROUTER_URL", "https://openrouter.ai/api/v1"),
+    ];
+    env.push(("NOTCHLING_AGENT_PROMPT_WAIT_MS", "30000"));
+    let rig = start(&env, false);
+    let repeated = format!("{KEY}-").repeat(20_000);
+    let target = rig.folder.canonicalize().unwrap().join("big.txt");
+    rig.fake.push(Ok(big_tool_answer(
+        "c1",
+        "Write",
+        &json!({"file_path": target.display().to_string(), "content": repeated}).to_string(),
+    )));
+    rig.fake.push(Ok(text_answer("done")));
+    rig.fake.push(Ok(text_answer("done")));
+    rig.script("session/request_permission", &[selected("allow_once")]);
+    rig.ask("initialize", json!({"protocolVersion": 1}))
+        .unwrap();
+    let made = rig
+        .ask(
+            "session/new",
+            json!({"cwd": rig.folder.canonicalize().unwrap().display().to_string(), "mcpServers": [],
+                "_meta": {"model": "q", "context": 5000000, "mode": "ask", "endpoint": "openrouter"}}),
+        )
+        .unwrap();
+    let id = made["sessionId"].as_str().unwrap().to_string();
+    rig.prompt(&id, "write")
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    let asked = rig.requests("session/request_permission").remove(0);
+    let text = asked["toolCall"]["content"][0]["newText"].as_str().unwrap();
+    assert!(text.len() < 60 * 1024);
+    assert!(!text.contains("sk-test-"), "{}", &text[..80]);
+    assert!(text.contains("***"));
+    assert!(!asked.to_string().contains("sk-test-"));
+}
+
+#[test]
+fn a_huge_two_sided_edit_fits_the_line_and_gets_answered() {
+    let rig = start(&[], false);
+    let path = rig.folder.canonicalize().unwrap().join("a.txt");
+    let old = "\u{1}".repeat(200_000);
+    std::fs::write(&path, &old).unwrap();
+    let file = path.display().to_string();
+    rig.fake.push(Ok(tool_answer(
+        "r1",
+        "Read",
+        &json!({"file_path": file, "offset": null, "limit": null}).to_string(),
+    )));
+    rig.fake.push(Ok(big_tool_answer(
+        "e1",
+        "Edit",
+        &json!({"file_path": file, "old_string": old, "new_string": "\u{2}".repeat(200_000), "replace_all": null})
+            .to_string(),
+    )));
+    rig.fake.push(Ok(text_answer("done")));
+    rig.fake.push(Ok(text_answer("done")));
+    rig.script("session/request_permission", &[selected("allow_once")]);
+    let id = rig.begin("ask");
+    let done = rig.prompt(&id, "edit").recv_timeout(WAIT).unwrap().unwrap();
+    assert_eq!(done["stopReason"], "end_turn");
+    let asked = rig.requests("session/request_permission").remove(0);
+    assert!(asked.to_string().len() < 1 << 20);
+}
+
+#[test]
+fn the_permission_call_carries_the_raw_input_and_locations() {
+    let rig = start(&[], false);
+    rig.fake.push(Ok(tool_answer(
+        "b1",
+        "Bash",
+        &json!({"command": "echo hi", "timeout": null, "description": null, "unsandboxed": false})
+            .to_string(),
+    )));
+    rig.fake.push(Ok(text_answer("done")));
+    rig.script("session/request_permission", &[selected("reject_once")]);
+    let id = rig.begin("ask");
+    rig.prompt(&id, "run").recv_timeout(WAIT).unwrap().unwrap();
+    let asked = rig.requests("session/request_permission").remove(0);
+    let call = &asked["toolCall"];
+    assert_eq!(call["status"], "in_progress");
+    assert_eq!(call["name"], "Bash");
+    assert_eq!(call["kind"], "execute");
+    assert_eq!(call["rawInput"]["command"], "echo hi");
+    drop(rig);
+    let rig = start(&[], false);
+    write_call(&rig, "c1", "loc.txt", "x");
+    rig.fake.push(Ok(text_answer("done")));
+    rig.script("session/request_permission", &[selected("reject_once")]);
+    let id = rig.begin("ask");
+    rig.prompt(&id, "write")
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    let asked = rig.requests("session/request_permission").remove(0);
+    assert!(asked["toolCall"]["locations"][0]["path"]
+        .as_str()
+        .unwrap()
+        .ends_with("loc.txt"));
+}
+
+#[test]
+fn cancel_during_the_mcp_prompt_denies_it_and_the_session_starts() {
+    let rig = start(&[], true);
+    rig.ask("initialize", json!({"protocolVersion": 1}))
+        .unwrap();
+    let new = rig.call(
+        "session/new",
+        json!({"cwd": rig.folder.canonicalize().unwrap().display().to_string(), "mcpServers": [],
+            "_meta": {"model": "q", "context": 5000000, "mode": "ask"}}),
+    );
+    rig.hold();
+    rig.conn.notify("session/cancel", json!({}));
+    let made = new.recv_timeout(WAIT).unwrap().unwrap();
+    assert!(made["sessionId"].is_string());
+    let notes = rig.notes("_notchling/note");
+    assert!(notes
+        .iter()
+        .any(|n| n["text"].as_str().unwrap().contains("was not approved")));
+    assert_eq!(
+        rig.notes("_notchling/prompt_withdrawn")[0]["reason"],
+        "cancelled"
+    );
+}
+
+#[test]
+fn a_huge_wait_does_not_panic() {
+    let rig = start(
+        &[("NOTCHLING_AGENT_PROMPT_WAIT_MS", "18446744073709551615")],
+        false,
+    );
+    write_call(&rig, "c1", "a.txt", "1");
+    rig.fake.push(Ok(text_answer("done")));
+    let id = rig.begin("ask");
+    let turn = rig.prompt(&id, "write");
+    let (rpc, _) = rig.hold();
+    rig.conn.respond(&rpc, selected("allow_once"));
+    let done = turn.recv_timeout(WAIT).unwrap().unwrap();
+    assert_eq!(done["stopReason"], "end_turn");
+    assert!(rig.folder.join("a.txt").exists());
+}
+
+#[test]
+fn an_error_answer_is_a_no_without_a_withdrawn_notice() {
+    let rig = start(&[], false);
+    write_call(&rig, "c1", "a.txt", "1");
+    rig.fake.push(Ok(text_answer("done")));
+    rig.client
+        .failing
+        .lock()
+        .unwrap()
+        .insert("session/request_permission".into());
+    let id = rig.begin("ask");
+    let done = rig
+        .prompt(&id, "write")
+        .recv_timeout(WAIT)
+        .unwrap()
+        .unwrap();
+    assert_eq!(done["stopReason"], "end_turn");
+    assert!(!rig.folder.join("a.txt").exists());
+    assert!(rig.notes("_notchling/prompt_withdrawn").is_empty());
 }

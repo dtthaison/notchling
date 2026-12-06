@@ -158,6 +158,8 @@ struct Ran {
     read: Option<ReadReceipt>,
 }
 
+pub(crate) const CANCELLED_BEFORE_RUN: &str = "The turn was cancelled before this ran.";
+
 impl Ran {
     fn failed(content: String) -> Ran {
         Ran {
@@ -829,6 +831,9 @@ impl<'a> Session<'a> {
                 bad: false,
                 read: None,
             };
+        }
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ran::failed(CANCELLED_BEFORE_RUN.to_string());
         }
         let started = Instant::now();
         let result = tool.run(&input, &ctx);
