@@ -279,3 +279,51 @@ fn a_broken_kept_state_stops_the_cycle_and_is_left_alone() {
     assert!(report.error.expect("error").contains("can't be read"));
     assert_eq!(rig.host.with(|s| s.calls), 0);
 }
+
+#[test]
+fn a_rerun_with_nothing_to_rerun_sends_the_pull_back_and_saves_the_state() {
+    let rig = rig("norerun", vec![pull(1)], 3);
+    rig.host.with(|s| {
+        s.culprits.insert(1);
+        s.nothing_to_rerun = true;
+    });
+    rig.tick();
+    let report = rig.tick();
+    assert_eq!(report.error, None);
+    let ejected = rig.host.with(|s| s.ejected.clone());
+    assert_eq!(ejected.len(), 1, "{report:?}");
+    assert_eq!(ejected[0].number, 1);
+    assert!(rig.host.with(|s| s.reruns.is_empty()));
+    let kept = store::load(rig.tmp.path(), "octo/hello")
+        .expect("load")
+        .expect("state");
+    assert!(matches!(kept.phase, Phase::Idle), "{:?}", kept.phase);
+    assert!(kept.ejected.contains_key(&1));
+    let again = rig.tick();
+    assert_eq!(again.error, None);
+    assert_eq!(rig.host.with(|s| s.ejected.len()), 1);
+    assert_eq!(rig.main(), MAIN);
+}
+
+#[test]
+fn a_batch_with_nothing_to_rerun_is_searched_for_the_breaking_pull() {
+    let rig = rig("norerun-batch", (1..=3).map(pull).collect(), 3);
+    rig.host.with(|s| {
+        s.culprits.insert(2);
+        s.nothing_to_rerun = true;
+    });
+    let rounds = rig.settle(40);
+    assert!(rounds < 40);
+    let ejected = rig.host.with(|s| s.ejected.clone());
+    assert_eq!(ejected.len(), 1);
+    assert_eq!(ejected[0].number, 2);
+    assert!(rig.host.with(|s| s.reruns.is_empty()));
+    let mut landed: Vec<u64> = rig.host.with(|s| {
+        s.landed
+            .iter()
+            .flat_map(|(_, sha)| s.built[sha].clone())
+            .collect()
+    });
+    landed.sort();
+    assert_eq!(landed, vec![1, 3]);
+}

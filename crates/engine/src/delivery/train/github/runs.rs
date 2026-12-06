@@ -1,5 +1,5 @@
 use super::super::checks::{rank, CheckRun, CheckState};
-use super::super::host::HostError;
+use super::super::host::{HostError, Reran};
 use super::super::types::Flaky;
 use super::{sha_ok, Api};
 use crate::github::timestamp;
@@ -83,13 +83,9 @@ fn failing(state: CheckState) -> bool {
 fn merged(name: &str, sources: &[Source]) -> CheckRun {
     let reruns = || sources.iter().filter(|s| s.actions && s.rows > 1);
     let attempt = reruns().map(|s| s.rows).max().unwrap_or(1);
-    let since = reruns().map(|s| s.rerun_at).filter(|at| *at > 0).min();
-    let last_word = |s: &Source| match (s.actions, since) {
-        (false, _) => attempt > 1,
-        (true, _) if s.rows > 1 => true,
-        (true, Some(at)) => s.done > at,
-        (true, None) => false,
-    };
+    let since = reruns().map(|s| s.rerun_at).min().unwrap_or(0);
+    let over = reruns().all(|s| rank(s.state) != 1);
+    let last_word = |s: &Source| !s.actions || s.rows > 1 || over || s.done == 0 || s.done >= since;
     let state = sources
         .iter()
         .map(|s| s.state)
@@ -119,11 +115,7 @@ pub(super) fn per_name(seen: &[Sighting]) -> Vec<CheckRun> {
         source.done = row.done;
         source.rows += 1;
         if source.rows == 2 {
-            source.rerun_at = if row.started > 0 {
-                row.started
-            } else {
-                row.done
-            };
+            source.rerun_at = row.started;
         }
     }
     let mut names: BTreeMap<&str, Vec<Source>> = BTreeMap::new();
@@ -174,25 +166,32 @@ pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
     })
 }
 
-pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<(), HostError> {
+pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<Reran, HostError> {
     let rows = check_rows(api, sha)?;
     let mut ids = BTreeSet::new();
+    let mut nothing = Vec::new();
     for name in names {
-        let mut latest: BTreeMap<u64, &Value> = BTreeMap::new();
+        let mut latest: BTreeMap<u64, (CheckState, u32)> = BTreeMap::new();
         for row in rows.iter().filter(|row| text(row, "name") == name) {
-            latest.insert(run_id(text(row, "details_url")), row);
+            let id = run_id(text(row, "details_url"));
+            if id != 0 {
+                let seen = latest.entry(id).or_insert((CheckState::Queued, 0));
+                *seen = (check_state(row), seen.1 + 1);
+            }
         }
         let failed: Vec<u64> = latest
             .iter()
-            .filter(|(id, row)| **id != 0 && check_state(row) == CheckState::Failure)
+            .filter(|(_, (state, _))| failing(*state))
             .map(|(id, _)| *id)
             .collect();
-        if failed.is_empty() {
-            return Err(HostError::Refused(format!(
-                "no failed GitHub Actions run to re-run for {name}"
-            )));
+        let reran = latest.values().any(|(_, rows)| *rows > 1);
+        if failed.is_empty() && !reran {
+            nothing.push(name.clone());
         }
         ids.extend(failed);
+    }
+    if !nothing.is_empty() {
+        return Ok(Reran::Nothing(nothing));
     }
     for id in ids {
         api.call(
@@ -201,7 +200,7 @@ pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<(), Ho
             None,
         )?;
     }
-    Ok(())
+    Ok(Reran::Started)
 }
 
 fn https(url: &str) -> Option<String> {

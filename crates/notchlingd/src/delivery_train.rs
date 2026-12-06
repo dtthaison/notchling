@@ -4,14 +4,14 @@ use crate::switches::SwitchFlag;
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{judge, Checks};
-use notchling_engine::delivery::train::host::{Built, Host, Moved};
+use notchling_engine::delivery::train::host::{Built, Host, Moved, Reran};
 use notchling_engine::delivery::train::machine::{
     Command, Observation, Phase, Probe, State as TrainState,
 };
 use notchling_engine::delivery::train::store;
 use notchling_engine::github::Repo;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -192,17 +192,27 @@ impl Train {
             }
             let now = (self.now)();
             let observed = self.observe(repo, &config, &state, now)?;
-            let commands = state.advance(&config.train, observed);
-            report.steps.push(names(&commands));
+            let first = state.advance(&config.train, observed);
+            report.steps.push(names(&first));
+            let mut commands = VecDeque::from(first);
             let mut stop = false;
-            for command in commands {
+            while let Some(command) = commands.pop_front() {
                 match command {
                     Command::Wait | Command::Idle { .. } => stop = true,
                     Command::Build { .. } | Command::Land { .. } | Command::Diagnose { .. } => {}
-                    Command::Rerun { sha, names } => self
-                        .host
-                        .rerun(repo, &sha, &names)
-                        .map_err(|e| format!("the diagnostic re-run was not started: {e}"))?,
+                    Command::Rerun { sha, names: asked } => {
+                        let reran = self
+                            .host
+                            .rerun(repo, &sha, &asked)
+                            .map_err(|e| format!("the diagnostic re-run was not started: {e}"))?;
+                        if let Reran::Nothing(failed) = reran {
+                            let result = Checks::Failed(failed);
+                            let next =
+                                state.advance(&config.train, Observation::Checks { result, now });
+                            report.steps.push(names(&next));
+                            commands.extend(next);
+                        }
+                    }
                     Command::Eject(eject) => {
                         if let Err(error) = self.host.eject(repo, &eject) {
                             report

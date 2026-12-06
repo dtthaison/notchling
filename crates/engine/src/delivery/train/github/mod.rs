@@ -18,7 +18,7 @@ mod refs_tests;
 mod runs_tests;
 
 use super::checks::CheckRun;
-use super::host::{Built, Host, HostError, Moved};
+use super::host::{Built, Host, HostError, Moved, Reran};
 use super::types::{Eject, Flaky, Member, ReadyPull};
 use crate::delivery::config::Config;
 use crate::github::write::{repo_path, AppClient, Token, WriteTransport};
@@ -188,7 +188,7 @@ impl Host for GithubHost {
         Ok(runs::seen(&self.api(repo)?, sha)?.runs)
     }
 
-    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<(), HostError> {
+    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
         runs::rerun(&self.api(repo)?, sha, names)
     }
 

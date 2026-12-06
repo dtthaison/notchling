@@ -3,7 +3,7 @@ use notchling_engine::delivery::config::{self, State};
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::CheckRun;
 use notchling_engine::delivery::train::github::{GithubHost, Jwt};
-use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved};
+use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
 use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
 use notchling_engine::github::write::{AppClient, WriteTransport};
 use notchling_engine::github::Repo;
@@ -213,7 +213,7 @@ impl Host for ConfiguredHost {
         self.pick(repo)?.checks(repo, sha)
     }
 
-    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<(), HostError> {
+    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
         self.pick(repo)?.rerun(repo, sha, names)
     }
 

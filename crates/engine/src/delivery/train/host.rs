@@ -56,6 +56,12 @@ pub enum Built {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reran {
+    Started,
+    Nothing(Vec<String>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Moved {
     Landed,
     MainMoved,
@@ -77,7 +83,7 @@ pub trait Host: Send + Sync {
 
     fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError>;
 
-    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<(), HostError>;
+    fn rerun(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError>;
 
     fn diagnose(&self, repo: &Repo, sha: &str, names: &[String]) -> Result<Vec<Flaky>, HostError>;
 
@@ -122,7 +128,7 @@ impl Host for NotSetUp {
         Err(HostError::NotSetUp(WHY.into()))
     }
 
-    fn rerun(&self, _: &Repo, _: &str, _: &[String]) -> Result<(), HostError> {
+    fn rerun(&self, _: &Repo, _: &str, _: &[String]) -> Result<Reran, HostError> {
         Err(HostError::NotSetUp(WHY.into()))
     }
 

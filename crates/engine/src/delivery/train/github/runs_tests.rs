@@ -1,6 +1,6 @@
 use super::fake::{host, repo, Script, C};
 use crate::delivery::train::checks::{CheckRun, CheckState};
-use crate::delivery::train::host::{Host, HostError};
+use crate::delivery::train::host::{Host, HostError, Reran};
 use serde_json::{json, Value};
 
 fn run(id: u64, name: &str, status: &str, conclusion: Value, run_id: u64) -> Value {
@@ -140,18 +140,96 @@ fn rerun_asks_for_the_failed_jobs_once_per_run() {
     );
 }
 
+fn posts(script: &Script) -> Vec<String> {
+    script
+        .repo_calls()
+        .into_iter()
+        .filter(|(m, _)| m == "POST")
+        .map(|(_, tail)| tail)
+        .collect()
+}
+
 #[test]
-fn rerun_without_a_failed_run_to_ask_for_is_refused_and_asks_for_nothing() {
+fn rerun_without_a_failed_run_to_ask_for_says_so_and_asks_for_nothing() {
     let script = Script::new();
     runs_route(
         &script,
         vec![run(1, "rust-test", "completed", json!("success"), 10)],
     );
-    let err = host(&script)
+    let got = host(&script)
         .rerun(&repo(), C, &["rust-test".into()])
-        .unwrap_err();
-    assert!(matches!(err, HostError::Refused(_)));
-    assert!(!script.repo_calls().iter().any(|(m, _)| m == "POST"));
+        .unwrap();
+    assert_eq!(got, Reran::Nothing(vec!["rust-test".into()]));
+    assert!(posts(&script).is_empty());
+}
+
+#[test]
+fn rerun_names_what_fails_only_outside_actions_and_then_asks_for_nothing() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "rust-test", "completed", json!("failure"), 10),
+            outside_actions(2, "preview", "failure"),
+        ],
+    );
+    script.on("POST", "/actions/runs/", 201, json!({}));
+    let names = ["rust-test".into(), "preview".into(), "legacy".into()];
+    let got = host(&script).rerun(&repo(), C, &names).unwrap();
+    assert_eq!(got, Reran::Nothing(vec!["preview".into(), "legacy".into()]));
+    assert!(posts(&script).is_empty());
+}
+
+#[test]
+fn rerun_of_a_name_that_was_already_rerun_is_started_and_asks_again_only_for_a_failure() {
+    for (conclusion, status, want) in [
+        (Value::Null, "in_progress", vec![]),
+        (json!("success"), "completed", vec![]),
+        (
+            json!("failure"),
+            "completed",
+            vec!["/actions/runs/10/rerun-failed-jobs".to_string()],
+        ),
+    ] {
+        let script = Script::new();
+        runs_route(
+            &script,
+            vec![
+                run(1, "build", "completed", json!("failure"), 10),
+                run(2, "build", status, conclusion, 10),
+            ],
+        );
+        script.on("POST", "/actions/runs/", 201, json!({}));
+        let got = host(&script).rerun(&repo(), C, &["build".into()]).unwrap();
+        assert_eq!(got, Reran::Started, "{status}");
+        assert_eq!(posts(&script), want, "{status}");
+    }
+}
+
+#[test]
+fn rerun_also_asks_for_a_run_whose_row_was_cancelled() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("cancelled"), 11),
+            run(3, "lint", "completed", json!("cancelled"), 12),
+        ],
+    );
+    script.on("POST", "/actions/runs/", 201, json!({}));
+    let got = host(&script)
+        .rerun(&repo(), C, &["build".into(), "lint".into()])
+        .unwrap();
+    assert_eq!(got, Reran::Started);
+    assert_eq!(
+        posts(&script),
+        vec![
+            "/actions/runs/10/rerun-failed-jobs",
+            "/actions/runs/11/rerun-failed-jobs",
+            "/actions/runs/12/rerun-failed-jobs",
+        ]
+    );
 }
 
 #[test]
@@ -386,7 +464,6 @@ fn a_rerun_workflow_that_has_no_second_row_yet_keeps_the_shared_check_name_pendi
     for first in [
         second(3, "queued", Value::Null, 10),
         second(3, "in_progress", Value::Null, 10),
-        second(3, "completed", json!("success"), 10),
     ] {
         let got = judged(both_failed_first(vec![first.clone()]), &retried);
         assert_eq!(got, Checks::Pending, "{first}");
@@ -412,17 +489,78 @@ fn a_rerun_workflow_that_has_no_second_row_yet_keeps_the_shared_check_name_pendi
 }
 
 #[test]
-fn a_first_attempt_failure_with_no_times_to_place_it_waits_rather_than_fails() {
+fn a_run_the_rerun_left_out_is_final_once_the_rerun_has_finished() {
+    use crate::delivery::train::checks::Checks;
+    let retried = ["build".to_string()];
+    let failed = Checks::Failed(vec!["build".into()]);
+    let over = both_failed_first(vec![second(3, "completed", json!("success"), 10)]);
+    assert_eq!(judged(over, &retried), failed);
+    let cancelled = |more: Value| {
+        vec![
+            timed(
+                run(1, "build", "completed", json!("failure"), 10),
+                "2026-12-06T10:00:00Z",
+                json!("2026-12-06T10:02:00Z"),
+            ),
+            timed(
+                run(2, "build", "completed", json!("cancelled"), 11),
+                "2026-12-06T10:00:00Z",
+                json!("2026-12-06T10:02:30Z"),
+            ),
+            more,
+        ]
+    };
+    let running = cancelled(second(3, "in_progress", Value::Null, 10));
+    assert_eq!(judged(running, &retried), Checks::Pending);
+    let done = cancelled(second(3, "completed", json!("success"), 10));
+    assert_eq!(judged(done, &retried), failed);
+}
+
+#[test]
+fn a_failure_in_the_same_second_the_rerun_started_is_final() {
     use crate::delivery::train::checks::Checks;
     let got = judged(
         vec![
-            run(1, "build", "completed", json!("failure"), 10),
-            run(2, "build", "completed", json!("failure"), 11),
-            run(3, "build", "completed", json!("success"), 10),
+            timed(
+                run(1, "build", "completed", json!("failure"), 10),
+                "2026-12-06T10:00:00Z",
+                json!("2026-12-06T10:02:00Z"),
+            ),
+            timed(
+                run(2, "build", "completed", json!("failure"), 11),
+                "2026-12-06T10:00:00Z",
+                json!("2026-12-06T10:03:00Z"),
+            ),
+            second(3, "in_progress", Value::Null, 10),
         ],
         &["build".to_string()],
     );
-    assert_eq!(got, Checks::Pending);
+    assert_eq!(got, Checks::Failed(vec!["build".into()]));
+}
+
+#[test]
+fn a_row_without_a_time_to_place_it_is_a_failure_not_a_wait() {
+    use crate::delivery::train::checks::Checks;
+    let retried = ["build".to_string()];
+    let failed = Checks::Failed(vec!["build".into()]);
+    let mut started_unknown = run(3, "build", "in_progress", Value::Null, 10);
+    started_unknown["completed_at"] = Value::Null;
+    let got = judged(both_failed_first(vec![started_unknown]), &retried);
+    assert_eq!(got, failed);
+    let finished_unknown = vec![
+        timed(
+            run(1, "build", "completed", json!("failure"), 10),
+            "2026-12-06T10:00:00Z",
+            json!("2026-12-06T10:02:00Z"),
+        ),
+        timed(
+            run(2, "build", "completed", json!("failure"), 11),
+            "2026-12-06T10:00:00Z",
+            Value::Null,
+        ),
+        second(3, "in_progress", Value::Null, 10),
+    ];
+    assert_eq!(judged(finished_unknown, &retried), failed);
 }
 
 fn outside_actions(id: u64, name: &str, conclusion: &str) -> Value {
