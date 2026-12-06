@@ -234,7 +234,9 @@ fn interrupt_records_session_control() {
 }
 
 fn controlled() -> (Setup, Arc<MemorySink>, Arc<FakeLauncher>) {
-    let dir = std::env::temp_dir().join(format!("nl-acting-events-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-acting-events-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("lanes.json"),

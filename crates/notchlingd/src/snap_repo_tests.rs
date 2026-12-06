@@ -25,6 +25,10 @@ impl Scratch {
         &self.0
     }
 
+    pub(crate) fn clean(&self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+
     pub(super) fn path(&self, rel: &str) -> PathBuf {
         self.0.join(rel)
     }

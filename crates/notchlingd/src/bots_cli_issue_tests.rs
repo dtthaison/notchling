@@ -10,7 +10,9 @@ fn plan_of(args: &[&str]) -> Result<Plan, String> {
 }
 
 fn file(tag: &str, text: &str) -> String {
-    let path = std::env::temp_dir().join(format!("nl-issue-cli-{tag}-{}", std::process::id()));
+    let path = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-issue-cli-{tag}-{}", std::process::id())),
+    );
     std::fs::write(&path, text).unwrap();
     path.to_string_lossy().into_owned()
 }

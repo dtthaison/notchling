@@ -7,7 +7,9 @@ use serde_json::json;
 use std::path::PathBuf;
 
 fn roots(name: &str) -> Roots {
-    let home = std::env::temp_dir().join(format!("nl-plugin-{name}-{}", std::process::id()));
+    let home = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-plugin-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&home);
     let roots = Roots::under(&home);
     std::fs::create_dir_all(roots.config.join("plugins")).unwrap();
@@ -102,7 +104,9 @@ fn a_link_in_the_way_is_refused() {
 
 #[test]
 fn nothing_is_written_while_antigravity_has_no_config_folder() {
-    let home = std::env::temp_dir().join(format!("nl-plugin-nocfg-{}", std::process::id()));
+    let home = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-plugin-nocfg-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&home);
     let r = Roots::under(&home);
     assert!(install(&r, &bin(), 1).is_err());

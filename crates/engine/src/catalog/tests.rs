@@ -2,7 +2,9 @@ use super::*;
 use std::path::PathBuf;
 
 fn temp_file(tag: &str, body: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-catalog-{tag}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-catalog-{tag}-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("catalog.json");
     std::fs::write(&path, body).unwrap();

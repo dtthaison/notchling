@@ -64,7 +64,7 @@ fn a_home_item_that_becomes_a_local_mirror_is_not_removed() {
     let (standby, worker) = (fabric.machine(&node(2)), fabric.machine(&node(9)));
     let wire = Arc::new(Wire {
         me: node(2),
-        fabric: fabric.clone(),
+        fabric: Arc::downgrade(&fabric),
     });
     let follow = Follow::new(
         standby.rig.ops.clone(),
@@ -96,7 +96,7 @@ fn a_failed_home_list_keeps_what_was_shown() {
     let (home, standby) = (fabric.machine(&node(5)), fabric.machine(&node(2)));
     let wire = Arc::new(Wire {
         me: node(2),
-        fabric: fabric.clone(),
+        fabric: Arc::downgrade(&fabric),
     });
     let follow = Follow::new(
         standby.rig.ops.clone(),

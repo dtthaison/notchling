@@ -36,6 +36,8 @@ pub mod settings;
 pub mod store;
 pub mod store_class;
 pub mod terminal;
+#[cfg(test)]
+mod test_tmp;
 pub mod tools;
 pub mod transcript;
 pub mod vault;

@@ -725,6 +725,8 @@ mod snap_restore_tests;
 #[cfg(all(test, unix))]
 mod snap_testkit;
 #[cfg(test)]
+mod test_tmp;
+#[cfg(test)]
 mod vault_ops_lock_tests;
 #[cfg(test)]
 mod versions_check_tests;
