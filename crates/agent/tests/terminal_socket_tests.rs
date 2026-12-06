@@ -103,7 +103,14 @@ struct Chat {
 
 impl Chat {
     fn attach(home: &Path, id: &str) -> Chat {
-        let stream = connect(home, id).expect("the socket did not take us");
+        let until = Instant::now() + WAIT;
+        let stream = loop {
+            if let Some(stream) = connect(home, id) {
+                break stream;
+            }
+            assert!(Instant::now() < until, "the socket did not take us");
+            std::thread::sleep(Duration::from_millis(10));
+        };
         let source = SockSource::new(&stream).unwrap();
         let conn = Connection::over(source, stream, "chat");
         let (tx, held) = channel();
