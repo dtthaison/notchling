@@ -159,6 +159,24 @@ pub fn raw(which: Shown) -> Raw {
                  "total": 0, "feedback": null, "findings": []}],
                 "precision": {"useful": 5, "notUseful": 2}}),
         )],
+        verdicts: vec![(
+            "notchling".into(),
+            json!({"project": "notchling", "verdicts": [
+                {"project": "notchling", "repo": "acme/notchling", "number": 431, "class": "bug",
+                 "outcome": "reproduced", "detail": "The Inbox count stays at 2 after an answer.",
+                 "duplicateOf": null, "missing": [], "test": "inbox::count_drops_after_answer",
+                 "createdMs": NOW_MS - 3 * HOUR, "trust": "model"},
+                {"project": "notchling", "repo": "acme/notchling", "number": 428, "class": "bug",
+                 "outcome": "duplicate", "detail": "", "duplicateOf": 402, "missing": [],
+                 "test": null, "createdMs": NOW_MS - 5 * HOUR, "trust": "model"},
+                {"project": "notchling", "repo": "acme/notchling", "number": 425, "class": "bug",
+                 "outcome": "needs_details", "detail": "No steps are given.", "duplicateOf": null,
+                 "missing": ["version", "steps"], "test": null,
+                 "createdMs": NOW_MS - 8 * HOUR, "trust": "model"},
+                {"project": "notchling", "repo": "acme/notchling", "number": 420, "class": "feature",
+                 "outcome": "fits", "detail": "It follows the agents-first goal.", "duplicateOf": null,
+                 "missing": [], "test": null, "createdMs": NOW_MS - DAY, "trust": "model"}]}),
+        )],
         work: None,
     }
 }
