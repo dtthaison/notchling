@@ -336,3 +336,105 @@ fn without_json_a_remote_failure_line_is_not_printed_twice() {
         assert_eq!(got.out, "");
     }
 }
+
+#[test]
+fn check_takes_a_followup_with_a_folder_and_refuses_what_a_delegate_refuses() {
+    let ok = strings(&["followup", "s-1", "--folder", "/srv", "--", "more"]);
+    assert_eq!(check(&ok).unwrap().options.folder, "/srv");
+    let tool = strings(&[
+        "followup", "s-1", "--tool", "agy", "--folder", "/srv", "--", "x",
+    ]);
+    assert!(check(&tool).is_ok());
+    let cases: [&[&str]; 8] = [
+        &["followup", "s-1", "--write", "--folder", "/srv", "--", "x"],
+        &[
+            "followup", "s-1", "--folder", "/srv", "--file", "/tmp/log", "--", "x",
+        ],
+        &[
+            "followup", "s-1", "--tool", "codex", "--folder", "/srv", "--", "x",
+        ],
+        &[
+            "followup",
+            "s-1",
+            "--folder",
+            "/srv",
+            "--timeout",
+            "2101",
+            "--",
+            "x",
+        ],
+        &["followup", "s-1", "--", "x"],
+        &["followup", "--folder", "/srv", "--", "x"],
+        &["followup", "s-1", "--folder", "/srv"],
+        &["followup", "s-1", "--folder", "/srv", "--bogus", "--", "x"],
+    ];
+    for case in cases {
+        let got = check(&strings(case));
+        assert_eq!(got.unwrap_err().code, ErrorCode::BadRequest, "{case:?}");
+    }
+}
+
+#[test]
+fn a_followup_goes_to_the_node_as_given_with_the_log_inlined_and_the_folder_absolute() {
+    let dir = std::env::temp_dir().join(format!("nl-followup-remote-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("build.log");
+    std::fs::write(&log, "error: it broke\n").unwrap();
+    let reply = json!({"exit": 0, "out": "ok\n", "err": ""});
+    let got = run(
+        &[
+            "followup",
+            "s-1",
+            "--tool",
+            "agy",
+            "--folder",
+            "srv",
+            "--file",
+            log.to_str().unwrap(),
+            "--json",
+            "--",
+            "fix it",
+        ],
+        "worker",
+        Ok(reply),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(got.code, 0, "{}", got.err);
+    assert_eq!(got.out, "ok\n");
+    assert_eq!(
+        got.calls[1].1["delegate"],
+        json!([
+            "followup",
+            "s-1",
+            "--tool",
+            "agy",
+            "--folder",
+            "/work/srv",
+            "--",
+            "fix it\n\nLog:\nerror: it broke"
+        ])
+    );
+}
+
+#[test]
+fn a_bad_followup_on_another_machine_is_exit_two_before_any_call() {
+    for rest in [
+        &["followup", "s-1", "--folder", "/srv", "--write", "--", "x"][..],
+        &["followup", "s-1", "--", "x"],
+        &[
+            "followup",
+            "s-1",
+            "--folder",
+            "/srv",
+            "--file",
+            "/nope/log",
+            "--",
+            "x",
+        ],
+        &["followup"],
+    ] {
+        let got = run(rest, "worker", Ok(json!({})));
+        assert_eq!(got.code, 2, "{rest:?}: {}", got.err);
+        assert!(got.calls.is_empty(), "{rest:?}");
+    }
+}

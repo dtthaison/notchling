@@ -149,6 +149,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::JOBS_STOP,
     ops::DELEGATE_BEGIN,
     ops::DELEGATE_END,
+    ops::DELEGATE_FOLLOWUP,
     ops::DELEGATE_QUOTA,
     ops::DELEGATE_CLAUDE_ACCOUNT,
     ops::DELEGATE_CLAUDE_DONE,

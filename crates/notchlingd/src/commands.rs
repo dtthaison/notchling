@@ -203,6 +203,16 @@ pub const BASE: &[Row] = &[
         "notchling-delegate",
     ),
     row(
+        "delegate followup",
+        "notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|email|auto> --json] -- <text>",
+        "send a follow-up to a delegated job's session, with a trimmed error log if you give one; on another machine it needs --folder and --tool",
+        &[acts("delegate.followup")],
+        "none",
+        true,
+        &[0, 1, 2, 3, 4, 124],
+        "notchling-delegate",
+    ),
+    row(
         "delegate-models",
         "notchling delegate-models [codex|agy|claude] [--for <role>] [--json]",
         "the models and efforts each tool offers, and the pick for a role",

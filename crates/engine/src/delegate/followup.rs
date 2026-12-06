@@ -119,11 +119,24 @@ fn value<'a>(args: &'a [String], i: usize, flag: &str) -> Result<&'a str, String
         .ok_or_else(|| format!("{flag} needs a value."))
 }
 
-pub fn rewrite(
-    args: &[String],
-    records: &[Delegation],
-    read: &dyn Fn(&str) -> Option<String>,
-) -> Result<Vec<String>, String> {
+pub fn with_log(mut prompt: String, log: &str) -> String {
+    let log = trim_log(log);
+    if !log.is_empty() {
+        prompt.push_str("\n\nLog:\n");
+        prompt.push_str(&log);
+    }
+    prompt
+}
+
+pub struct Scan<'a> {
+    pub job: &'a str,
+    pub file: Option<&'a str>,
+    pub tool: Option<&'a str>,
+    pub passed: Vec<String>,
+    pub text: String,
+}
+
+pub fn scan(args: &[String]) -> Result<Scan<'_>, String> {
     let mut job: Option<&str> = None;
     let mut file: Option<&str> = None;
     let mut tool_flag: Option<&str> = None;
@@ -166,6 +179,27 @@ pub fn rewrite(
     if text.is_empty() {
         return Err("followup needs the text to send after --.".into());
     }
+    Ok(Scan {
+        job,
+        file,
+        tool: tool_flag,
+        passed,
+        text,
+    })
+}
+
+pub fn rewrite(
+    args: &[String],
+    records: &[Delegation],
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<String>, String> {
+    let Scan {
+        job,
+        file,
+        tool: tool_flag,
+        passed,
+        text,
+    } = scan(args)?;
     let has = |flag: &str| passed.iter().any(|p| p == flag);
     let record = find(records, job);
     let mut out: Vec<String> = Vec::new();
@@ -222,11 +256,7 @@ pub fn rewrite(
     let mut prompt = text;
     if let Some(path) = file {
         let log = read(path).ok_or_else(|| format!("Couldn't read {path}."))?;
-        let log = trim_log(&log);
-        if !log.is_empty() {
-            prompt.push_str("\n\nLog:\n");
-            prompt.push_str(&log);
-        }
+        prompt = with_log(prompt, &log);
     }
     out.extend(passed);
     out.push("--".into());

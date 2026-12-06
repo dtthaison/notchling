@@ -1,5 +1,5 @@
 use crate::acting_ops::bad;
-use crate::cluster_dispatch_delegate::{args_of, check, cut, DelegateRunner};
+use crate::cluster_dispatch_delegate::{args_of, check, cut, resolve, DelegateRunner};
 use crate::cluster_node::{ClusterNode, LocalCalls, DELEGATE_WAIT, LOCAL_WAIT};
 use crate::cluster_workspace_send::{code_mode, Code, CodeSender};
 use crate::op_group::OpGroup;
@@ -408,6 +408,8 @@ impl DispatchCalls {
             ));
         }
         let list = args_of(args.get("args").unwrap_or(&Value::Null))?;
+        check(&list)?;
+        let list = resolve(&list, &self.runner.records())?;
         check(&list)?;
         let (exit, out, err) = self.runner.run(&list);
         Ok(json!({

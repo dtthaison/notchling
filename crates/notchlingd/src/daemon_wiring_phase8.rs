@@ -6,5 +6,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let ops = crate::daemon_wiring_machines::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_install::wire(ops, wired, layout);
     let ops = crate::daemon_wiring_updates::wire(ops, wired, layout);
-    crate::daemon_wiring_bots::wire(ops, wired, layout)
+    let ops = crate::daemon_wiring_bots::wire(ops, wired, layout);
+    ops.with_group(std::sync::Arc::new(
+        crate::delegate_followup_ops::DelegateFollowup::for_daemon(layout),
+    ))
 }

@@ -9,6 +9,7 @@ use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
 use notchling_engine::delegate::switches;
 use notchling_engine::settings::Settings;
+use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -104,22 +105,62 @@ pub(crate) fn off_refusal(args: &[String], settings: &Path) -> Option<Failure> {
     Some(failure)
 }
 
+fn followup_args(args: &[String], layout: Option<&Layout>) -> Result<Vec<String>, Failure> {
+    let scanned = followup::scan(args).map_err(Failure::usage)?;
+    let local = || {
+        let found = layout
+            .map(|layout| record::read_all(&layout.data_dir.join(record::FOLDER)))
+            .unwrap_or_default();
+        followup::rewrite(args, &found, &|path| std::fs::read_to_string(path).ok())
+            .map_err(Failure::usage)
+    };
+    let mut body = serde_json::Map::new();
+    body.insert("job".into(), json!(scanned.job));
+    body.insert("flags".into(), json!(scanned.passed));
+    body.insert("dryRun".into(), json!(true));
+    if let Some(tool) = scanned.tool {
+        body.insert("tool".into(), json!(tool));
+    }
+    let mut text = scanned.text.clone();
+    if let Some(path) = scanned.file {
+        let log = std::fs::read_to_string(path)
+            .map_err(|_| Failure::usage(format!("Couldn't read {path}.")))?;
+        text = followup::with_log(text, &log);
+    }
+    body.insert("text".into(), json!(text));
+    let Ok(mut client) = contract::connect(None) else {
+        return local();
+    };
+    client.set_timeout(Duration::from_secs(5));
+    match contract::call(&mut client, ops::DELEGATE_FOLLOWUP, Value::Object(body)) {
+        Ok(reply) => reply["args"]
+            .as_array()
+            .and_then(|list| {
+                list.iter()
+                    .map(|v| v.as_str().map(str::to_string))
+                    .collect::<Option<Vec<String>>>()
+            })
+            .ok_or_else(|| Failure::failed("Notchling sent something unexpected.")),
+        Err(failure) if failure.exit == contract::NOT_RUNNING => local(),
+        Err(failure) => Err(failure),
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let layout = Layout::from_env(None);
     let rewritten: Vec<String>;
     let args = if followup::wants(args) {
-        let found = layout
-            .as_ref()
-            .map(|layout| record::read_all(&layout.data_dir.join(record::FOLDER)))
-            .unwrap_or_default();
-        match followup::rewrite(args, &found, &|path| std::fs::read_to_string(path).ok()) {
+        if args.iter().any(|a| a == "--machine") {
+            if let Some(code) = crate::cluster_dispatch_delegate::run_machine(args) {
+                return code;
+            }
+        }
+        match followup_args(args, layout.as_ref()) {
             Ok(list) => {
                 rewritten = list;
                 &rewritten[..]
             }
-            Err(message) => {
-                return Failure::usage(&message).report(contract::wants_json(args));
-            }
+            Err(failure) => return failure.report(contract::wants_json(args)),
         }
     } else {
         args

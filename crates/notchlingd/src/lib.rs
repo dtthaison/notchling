@@ -233,6 +233,7 @@ mod delegate_claude_cli;
 mod delegate_claude_ops;
 mod delegate_claude_pids;
 pub mod delegate_cli;
+pub mod delegate_followup_ops;
 mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
