@@ -3,14 +3,16 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, Context, Div, Entity, SharedString, Stateful, Subscription, Window,
+    div, prelude::*, px, Context, Div, Entity, KeyDownEvent, SharedString, Stateful, Subscription,
+    Window,
 };
 use notchling_kit::metric::SIDE_PADDING;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button, card, editor_field, hsla, label, scrollable, KitStyled, TextEditor, TextEditorEvent,
+    button, card, editor_field, hsla, icon_button, label, scrollable, KitStyled, TextEditor,
+    TextEditorEvent,
 };
-use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::agent::{
@@ -87,6 +89,7 @@ fn dot(status: Status, a: Appearance) -> Div {
 
 fn endpoint_card(
     row: &EndpointRow,
+    any_testing: bool,
     a: Appearance,
     cx: &mut Context<AccountsView>,
     on: &Handler<AccountsView, AgentEvent>,
@@ -146,7 +149,7 @@ fn endpoint_card(
                             "test",
                             t::accounts::agent_test(),
                             ButtonKind::Secondary,
-                            row.testing,
+                            any_testing,
                             AgentEvent::Test(name.clone()),
                             cx,
                         ))
@@ -154,7 +157,7 @@ fn endpoint_card(
                             "edit",
                             t::accounts::agent_edit(),
                             ButtonKind::Ghost,
-                            false,
+                            row.testing,
                             AgentEvent::Edit(name.clone()),
                             cx,
                         ))
@@ -162,7 +165,7 @@ fn endpoint_card(
                             "remove",
                             t::accounts::agent_remove(),
                             ButtonKind::Ghost,
-                            false,
+                            row.testing,
                             AgentEvent::Remove(name),
                             cx,
                         )),
@@ -258,9 +261,54 @@ impl AccountsView {
     }
 
     fn agent_close(&mut self, cx: &mut Context<Self>) {
+        if self.agent.saving {
+            return;
+        }
         self.agent.form = None;
         self.agent.editors = None;
         self.agent.saving = false;
+        cx.notify();
+    }
+
+    pub(super) fn agent_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.agent.form.is_none() {
+            return;
+        }
+        let k = &event.keystroke;
+        if k.key == "escape" {
+            self.agent_close(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if k.key != "tab" || k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+            return;
+        }
+        let (Some(form), Some(editors)) = (self.agent.form.as_mut(), self.agent.editors.as_ref())
+        else {
+            return;
+        };
+        if form.result.is_some() {
+            return;
+        }
+        for field in Field::ALL {
+            if let Some((editor, _)) = editors.map.get(&field) {
+                if editor.read(cx).is_focused(window) {
+                    form.focus = field;
+                }
+            }
+        }
+        if k.modifiers.shift {
+            form.focus_previous();
+        } else {
+            form.focus_next();
+        }
+        editors.want.set(Some(form.focus));
+        cx.stop_propagation();
         cx.notify();
     }
 
@@ -454,7 +502,7 @@ impl AccountsView {
             );
         }
         for row in &shown {
-            list = list.child(endpoint_card(row, a, cx, &on));
+            list = list.child(endpoint_card(row, self.agent.testing.is_some(), a, cx, &on));
         }
         if let Some(note) = &self.agent.note {
             list = list.child(label(note, TypeRole::Meta, Ink::Needs, a));
@@ -499,9 +547,8 @@ impl AccountsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let (form, editors) = (self.agent.form.as_ref()?, self.agent.editors.as_ref()?);
-        let editor = &editors.map.get(&field)?.0;
-        let focused = editor.read(cx).is_focused(window) || form.focus == field;
+        let editor = &self.agent.editors.as_ref()?.map.get(&field)?.0;
+        let focused = editor.read(cx).is_focused(window);
         let element = editor_field(editor, focused, a).w_full();
         Some(
             div()
@@ -653,14 +700,27 @@ impl AccountsView {
             Ink::Needs
         };
         let hint = footer_text.filter(|_| form.result.is_none());
-        let close = close_button("endpoint-close", a, cx, |this: &mut Self, _, cx| {
-            this.agent_event(AgentEvent::Close, cx)
-        });
+        let close = if self.agent.saving {
+            icon_button(
+                "endpoint-close",
+                Icon::Close,
+                ButtonKind::Ghost,
+                PartState::Disabled,
+                a,
+            )
+        } else {
+            close_button("endpoint-close", a, cx, |this: &mut Self, _, cx| {
+                this.agent_event(AgentEvent::Close, cx)
+            })
+        };
         Some(
             div()
                 .absolute()
                 .size_full()
                 .occlude()
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    this.agent_key(event, window, cx)
+                }))
                 .flex()
                 .items_center()
                 .justify_center()

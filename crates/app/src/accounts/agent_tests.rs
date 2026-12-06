@@ -345,6 +345,21 @@ fn only_the_fields_in_use_are_shown_and_tab_walks_them() {
     assert_eq!(form.focus, Field::Key);
     form.focus_next();
     assert_eq!(form.focus, Field::Name);
+    form.focus_previous();
+    assert_eq!(form.focus, Field::Key);
+    form.focus_previous();
+    assert_eq!(form.focus, Field::Url);
+}
+
+#[test]
+fn leaving_the_key_source_wipes_the_typed_key() {
+    let mut form = filled();
+    form.set_source(Source::Key);
+    form.set_text(Field::Key, "sk-typed");
+    assert!(form.set_source(Source::Entry));
+    assert!(form.key.is_empty());
+    assert!(form.set_source(Source::Key));
+    assert!(form.key.is_empty());
 }
 
 #[test]

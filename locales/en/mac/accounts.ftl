@@ -12,7 +12,7 @@ accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Sign i
 ## Notchling Agent endpoints
 
 # Title of the tab in the Accounts window that lists the model endpoints Notchling Agent runs on. Notchling Agent is a product name.
-accounts-agent-tab = Notchling Agent
+accounts-agent-tab = Agent
 
 # Shown on the Notchling Agent tab when no endpoint is saved. An endpoint is a model server's address.
 accounts-agent-empty = No endpoints yet. Add one so Notchling Agent has a model to run on.
@@ -40,6 +40,9 @@ accounts-agent-untested = Not tested yet
 
 # Shown on an endpoint's card; $name is the name of the Vault entry that holds its key.
 accounts-agent-vault-entry = Vault entry { $name }
+
+# Shown in the Add Endpoint form when the daemon saved the endpoint but its reply could not be read.
+accounts-agent-bad-reply = The daemon's reply had no endpoint.
 
 # Shown on an endpoint's card that needs no key.
 accounts-agent-no-key = No key

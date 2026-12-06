@@ -457,6 +457,9 @@ impl Form {
             return false;
         }
         self.source = source;
+        if source != Source::Key {
+            self.wipe_key();
+        }
         self.focus = match source {
             Source::Key => Field::Key,
             Source::Entry => Field::Entry,
@@ -477,6 +480,12 @@ impl Form {
 
     pub fn visible(&self) -> Vec<Field> {
         Field::ALL.into_iter().filter(|f| self.shows(*f)).collect()
+    }
+
+    pub fn focus_previous(&mut self) {
+        let list = self.visible();
+        let at = list.iter().position(|f| *f == self.focus).unwrap_or(0);
+        self.focus = list[(at + list.len() - 1) % list.len()];
     }
 
     pub fn focus_next(&mut self) {

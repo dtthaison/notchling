@@ -159,6 +159,7 @@ impl AccountsView {
     pub fn show_provider(&mut self, provider: &str, cx: &mut Context<Self>) {
         self.tab = Tab::Accounts;
         self.provider = provider.to_owned();
+        self.refresh(cx);
         cx.notify();
     }
 
@@ -482,14 +483,7 @@ impl AccountsView {
             .pt(px(12.0))
             .flex()
             .justify_center()
-            .child(segmented(
-                "provider-tab",
-                &options,
-                &self.provider,
-                a,
-                cx,
-                pick,
-            ));
+            .child(segmented("provider-tab", &options, &self.provider, a, cx, pick).flex_wrap());
         if self.provider == AGENT {
             return self.agent_page(s, bar, a, cx);
         }

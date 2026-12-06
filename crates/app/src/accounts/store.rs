@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::providers::usage::Standing;
 use notchling_local_api::{ClientError, SOCKET_NAME};
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 use super::agent::{parse_endpoints, parse_saved, Endpoint, Saved};
@@ -409,7 +410,7 @@ impl Accounts {
 
     pub fn save_endpoint(&self, args: Value) -> Result<Saved, String> {
         let reply = self.endpoint_call(&Call::agent_endpoint_save(args))?;
-        parse_saved(&reply).ok_or_else(|| "The daemon's reply had no endpoint.".to_owned())
+        parse_saved(&reply).ok_or_else(|| t::accounts::agent_bad_reply().to_owned())
     }
 
     pub fn remove_endpoint(&self, name: &str) -> Result<(), String> {

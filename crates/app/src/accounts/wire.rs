@@ -5,10 +5,23 @@ use notchling_engine::limits::report::UsageReport;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Call {
     pub op: &'static str,
     pub args: Value,
+}
+
+impl std::fmt::Debug for Call {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut args = self.args.clone();
+        if let Some(key) = args.get_mut("key") {
+            *key = Value::String("***".to_owned());
+        }
+        f.debug_struct("Call")
+            .field("op", &self.op)
+            .field("args", &args)
+            .finish()
+    }
 }
 
 impl Call {

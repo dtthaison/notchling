@@ -30,6 +30,7 @@ pub const PROMOTE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TAILSCALE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
 pub const MODELS_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub const ENDPOINT_PROBE_CALL_TIMEOUT: Duration = Duration::from_secs(150);
 pub const COST_PLAN_CALL_TIMEOUT: Duration =
     Duration::from_secs(CALL_TIMEOUT.as_secs() + probe::PLAN_WAIT.as_secs());
 pub const COST_APPLY_CALL_TIMEOUT: Duration =
@@ -68,6 +69,8 @@ pub fn call_timeout(op: &str) -> Duration {
         TAILSCALE_CALL_TIMEOUT
     } else if op == api_ops::MODELS_UPDATE || op == api_ops::MODELS_CHECK {
         MODELS_CALL_TIMEOUT
+    } else if op == api_ops::AGENT_ENDPOINT_TEST || op == api_ops::AGENT_ENDPOINT_SAVE {
+        ENDPOINT_PROBE_CALL_TIMEOUT
     } else if op == api_ops::COST_SETUP_PLAN {
         COST_PLAN_CALL_TIMEOUT
     } else if op == api_ops::COST_SETUP_APPLY || op == api_ops::COST_SETUP_CHECK {
@@ -428,6 +431,10 @@ mod tests {
             assert_eq!(call_timeout(op), SESSION_CALL_TIMEOUT, "{op}");
         }
         assert_eq!(call_timeout(api_ops::CLUSTER_PROMOTE), PROMOTE_CALL_TIMEOUT);
+        for op in [api_ops::AGENT_ENDPOINT_TEST, api_ops::AGENT_ENDPOINT_SAVE] {
+            assert_eq!(call_timeout(op), ENDPOINT_PROBE_CALL_TIMEOUT, "{op}");
+        }
+        assert_eq!(call_timeout(api_ops::AGENT_ENDPOINTS), CALL_TIMEOUT);
         assert!(PROMOTE_CALL_TIMEOUT > Duration::from_secs(60));
         for op in [
             ops::SESSION_SEND,

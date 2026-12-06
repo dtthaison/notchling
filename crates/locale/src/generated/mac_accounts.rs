@@ -11,291 +11,297 @@ pub mod words {
             AGENT_ADD.get()
         }
 
+        pub const AGENT_BAD_REPLY: Text = Text(37848, 1);
+
+        pub fn agent_bad_reply() -> &'static str {
+            AGENT_BAD_REPLY.get()
+        }
+
         pub fn agent_checked_with(model: &str) -> String {
-            crate::format(Text(37848, 1), &[Arg::Str(model)])
+            crate::format(Text(37848, 2), &[Arg::Str(model)])
         }
 
         pub fn agent_context(size: &str) -> String {
-            crate::format(Text(37848, 2), &[Arg::Str(size)])
+            crate::format(Text(37848, 3), &[Arg::Str(size)])
         }
 
-        pub const AGENT_DONE: Text = Text(37848, 3);
+        pub const AGENT_DONE: Text = Text(37848, 4);
 
         pub fn agent_done() -> &'static str {
             AGENT_DONE.get()
         }
 
-        pub const AGENT_EDIT: Text = Text(37848, 4);
+        pub const AGENT_EDIT: Text = Text(37848, 5);
 
         pub fn agent_edit() -> &'static str {
             AGENT_EDIT.get()
         }
 
-        pub const AGENT_EMPTY: Text = Text(37848, 5);
+        pub const AGENT_EMPTY: Text = Text(37848, 6);
 
         pub fn agent_empty() -> &'static str {
             AGENT_EMPTY.get()
         }
 
-        pub const AGENT_ENTRY_PLACEHOLDER: Text = Text(37848, 6);
+        pub const AGENT_ENTRY_PLACEHOLDER: Text = Text(37848, 7);
 
         pub fn agent_entry_placeholder() -> &'static str {
             AGENT_ENTRY_PLACEHOLDER.get()
         }
 
-        pub const AGENT_FAILED: Text = Text(37848, 7);
+        pub const AGENT_FAILED: Text = Text(37848, 8);
 
         pub fn agent_failed() -> &'static str {
             AGENT_FAILED.get()
         }
 
-        pub const AGENT_FIELD_KEY: Text = Text(37848, 8);
+        pub const AGENT_FIELD_KEY: Text = Text(37848, 9);
 
         pub fn agent_field_key() -> &'static str {
             AGENT_FIELD_KEY.get()
         }
 
-        pub const AGENT_FIELD_NAME: Text = Text(37848, 9);
+        pub const AGENT_FIELD_NAME: Text = Text(37848, 10);
 
         pub fn agent_field_name() -> &'static str {
             AGENT_FIELD_NAME.get()
         }
 
-        pub const AGENT_FIELD_PRESET: Text = Text(37848, 10);
+        pub const AGENT_FIELD_PRESET: Text = Text(37848, 11);
 
         pub fn agent_field_preset() -> &'static str {
             AGENT_FIELD_PRESET.get()
         }
 
-        pub const AGENT_FIELD_URL: Text = Text(37848, 11);
+        pub const AGENT_FIELD_URL: Text = Text(37848, 12);
 
         pub fn agent_field_url() -> &'static str {
             AGENT_FIELD_URL.get()
         }
 
-        pub const AGENT_FORM_ADD: Text = Text(37848, 12);
+        pub const AGENT_FORM_ADD: Text = Text(37848, 13);
 
         pub fn agent_form_add() -> &'static str {
             AGENT_FORM_ADD.get()
         }
 
-        pub const AGENT_FORM_EDIT: Text = Text(37848, 13);
+        pub const AGENT_FORM_EDIT: Text = Text(37848, 14);
 
         pub fn agent_form_edit() -> &'static str {
             AGENT_FORM_EDIT.get()
         }
 
-        pub const AGENT_KEY_PLACEHOLDER: Text = Text(37848, 14);
+        pub const AGENT_KEY_PLACEHOLDER: Text = Text(37848, 15);
 
         pub fn agent_key_placeholder() -> &'static str {
             AGENT_KEY_PLACEHOLDER.get()
         }
 
         pub fn agent_models(list: &str) -> String {
-            crate::format(Text(37848, 15), &[Arg::Str(list)])
+            crate::format(Text(37848, 16), &[Arg::Str(list)])
         }
 
         pub fn agent_models_more(list: &str, more: &str) -> String {
-            crate::format(Text(37848, 16), &[Arg::Str(list), Arg::Str(more)])
+            crate::format(Text(37848, 17), &[Arg::Str(list), Arg::Str(more)])
         }
 
-        pub const AGENT_NAME_CHARS: Text = Text(37848, 17);
+        pub const AGENT_NAME_CHARS: Text = Text(37848, 18);
 
         pub fn agent_name_chars() -> &'static str {
             AGENT_NAME_CHARS.get()
         }
 
         pub fn agent_name_long(max: &str) -> String {
-            crate::format(Text(37848, 18), &[Arg::Str(max)])
+            crate::format(Text(37848, 19), &[Arg::Str(max)])
         }
 
-        pub const AGENT_NAME_PLACEHOLDER: Text = Text(37848, 19);
+        pub const AGENT_NAME_PLACEHOLDER: Text = Text(37848, 20);
 
         pub fn agent_name_placeholder() -> &'static str {
             AGENT_NAME_PLACEHOLDER.get()
         }
 
-        pub const AGENT_NAME_RESERVED: Text = Text(37848, 20);
+        pub const AGENT_NAME_RESERVED: Text = Text(37848, 21);
 
         pub fn agent_name_reserved() -> &'static str {
             AGENT_NAME_RESERVED.get()
         }
 
-        pub const AGENT_NAME_TAKEN: Text = Text(37848, 21);
+        pub const AGENT_NAME_TAKEN: Text = Text(37848, 22);
 
         pub fn agent_name_taken() -> &'static str {
             AGENT_NAME_TAKEN.get()
         }
 
-        pub const AGENT_NEED_ENTRY: Text = Text(37848, 22);
+        pub const AGENT_NEED_ENTRY: Text = Text(37848, 23);
 
         pub fn agent_need_entry() -> &'static str {
             AGENT_NEED_ENTRY.get()
         }
 
-        pub const AGENT_NEED_KEY: Text = Text(37848, 23);
+        pub const AGENT_NEED_KEY: Text = Text(37848, 24);
 
         pub fn agent_need_key() -> &'static str {
             AGENT_NEED_KEY.get()
         }
 
-        pub const AGENT_NEED_NAME: Text = Text(37848, 24);
+        pub const AGENT_NEED_NAME: Text = Text(37848, 25);
 
         pub fn agent_need_name() -> &'static str {
             AGENT_NEED_NAME.get()
         }
 
-        pub const AGENT_NEED_URL: Text = Text(37848, 25);
+        pub const AGENT_NEED_URL: Text = Text(37848, 26);
 
         pub fn agent_need_url() -> &'static str {
             AGENT_NEED_URL.get()
         }
 
-        pub const AGENT_NO_KEY: Text = Text(37848, 26);
+        pub const AGENT_NO_KEY: Text = Text(37848, 27);
 
         pub fn agent_no_key() -> &'static str {
             AGENT_NO_KEY.get()
         }
 
-        pub const AGENT_NO_MODELS: Text = Text(37848, 27);
+        pub const AGENT_NO_MODELS: Text = Text(37848, 28);
 
         pub fn agent_no_models() -> &'static str {
             AGENT_NO_MODELS.get()
         }
 
-        pub const AGENT_NOTE: Text = Text(37848, 28);
+        pub const AGENT_NOTE: Text = Text(37848, 29);
 
         pub fn agent_note() -> &'static str {
             AGENT_NOTE.get()
         }
 
-        pub const AGENT_OK: Text = Text(37848, 29);
+        pub const AGENT_OK: Text = Text(37848, 30);
 
         pub fn agent_ok() -> &'static str {
             AGENT_OK.get()
         }
 
-        pub const AGENT_PRESET_CUSTOM: Text = Text(37848, 30);
+        pub const AGENT_PRESET_CUSTOM: Text = Text(37848, 31);
 
         pub fn agent_preset_custom() -> &'static str {
             AGENT_PRESET_CUSTOM.get()
         }
 
-        pub const AGENT_REMOVE: Text = Text(37848, 31);
+        pub const AGENT_REMOVE: Text = Text(37848, 32);
 
         pub fn agent_remove() -> &'static str {
             AGENT_REMOVE.get()
         }
 
-        pub const AGENT_REMOVE_CONFIRM: Text = Text(37848, 32);
+        pub const AGENT_REMOVE_CONFIRM: Text = Text(37848, 33);
 
         pub fn agent_remove_confirm() -> &'static str {
             AGENT_REMOVE_CONFIRM.get()
         }
 
-        pub const AGENT_REMOVE_MESSAGE: Text = Text(37848, 33);
+        pub const AGENT_REMOVE_MESSAGE: Text = Text(37848, 34);
 
         pub fn agent_remove_message() -> &'static str {
             AGENT_REMOVE_MESSAGE.get()
         }
 
         pub fn agent_remove_title(name: &str) -> String {
-            crate::format(Text(37848, 34), &[Arg::Str(name)])
+            crate::format(Text(37848, 35), &[Arg::Str(name)])
         }
 
-        pub const AGENT_SAVE: Text = Text(37848, 35);
+        pub const AGENT_SAVE: Text = Text(37848, 36);
 
         pub fn agent_save() -> &'static str {
             AGENT_SAVE.get()
         }
 
-        pub const AGENT_SAVED: Text = Text(37848, 36);
+        pub const AGENT_SAVED: Text = Text(37848, 37);
 
         pub fn agent_saved() -> &'static str {
             AGENT_SAVED.get()
         }
 
-        pub const AGENT_SAVING: Text = Text(37848, 37);
+        pub const AGENT_SAVING: Text = Text(37848, 38);
 
         pub fn agent_saving() -> &'static str {
             AGENT_SAVING.get()
         }
 
-        pub const AGENT_SOURCE_ENTRY: Text = Text(37848, 38);
+        pub const AGENT_SOURCE_ENTRY: Text = Text(37848, 39);
 
         pub fn agent_source_entry() -> &'static str {
             AGENT_SOURCE_ENTRY.get()
         }
 
-        pub const AGENT_SOURCE_KEEP: Text = Text(37848, 39);
+        pub const AGENT_SOURCE_KEEP: Text = Text(37848, 40);
 
         pub fn agent_source_keep() -> &'static str {
             AGENT_SOURCE_KEEP.get()
         }
 
-        pub const AGENT_SOURCE_KEY: Text = Text(37848, 40);
+        pub const AGENT_SOURCE_KEY: Text = Text(37848, 41);
 
         pub fn agent_source_key() -> &'static str {
             AGENT_SOURCE_KEY.get()
         }
 
-        pub const AGENT_SOURCE_NONE: Text = Text(37848, 41);
+        pub const AGENT_SOURCE_NONE: Text = Text(37848, 42);
 
         pub fn agent_source_none() -> &'static str {
             AGENT_SOURCE_NONE.get()
         }
 
-        pub const AGENT_TAB: Text = Text(37848, 42);
+        pub const AGENT_TAB: Text = Text(37848, 43);
 
         pub fn agent_tab() -> &'static str {
             AGENT_TAB.get()
         }
 
-        pub const AGENT_TEST: Text = Text(37848, 43);
+        pub const AGENT_TEST: Text = Text(37848, 44);
 
         pub fn agent_test() -> &'static str {
             AGENT_TEST.get()
         }
 
-        pub const AGENT_TESTING: Text = Text(37848, 44);
+        pub const AGENT_TESTING: Text = Text(37848, 45);
 
         pub fn agent_testing() -> &'static str {
             AGENT_TESTING.get()
         }
 
         pub fn agent_tools(mode: &str) -> String {
-            crate::format(Text(37848, 45), &[Arg::Str(mode)])
+            crate::format(Text(37848, 46), &[Arg::Str(mode)])
         }
 
-        pub const AGENT_UNTESTED: Text = Text(37848, 46);
+        pub const AGENT_UNTESTED: Text = Text(37848, 47);
 
         pub fn agent_untested() -> &'static str {
             AGENT_UNTESTED.get()
         }
 
-        pub const AGENT_URL_BAD: Text = Text(37848, 47);
+        pub const AGENT_URL_BAD: Text = Text(37848, 48);
 
         pub fn agent_url_bad() -> &'static str {
             AGENT_URL_BAD.get()
         }
 
-        pub const AGENT_URL_PLACEHOLDER: Text = Text(37848, 48);
+        pub const AGENT_URL_PLACEHOLDER: Text = Text(37848, 49);
 
         pub fn agent_url_placeholder() -> &'static str {
             AGENT_URL_PLACEHOLDER.get()
         }
 
         pub fn agent_vault_entry(name: &str) -> String {
-            crate::format(Text(37848, 49), &[Arg::Str(name)])
+            crate::format(Text(37848, 50), &[Arg::Str(name)])
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 50);
+        pub const RENEW_FAILED: Text = Text(37848, 51);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 51);
+        pub const RENEWING: Text = Text(37848, 52);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
@@ -307,6 +313,7 @@ pub(super) const MODULE: Module = Module {
     id: 37848,
     keys: &[
         "accounts-agent-add",
+        "accounts-agent-bad-reply",
         "accounts-agent-checked-with",
         "accounts-agent-context",
         "accounts-agent-done",
@@ -362,6 +369,7 @@ pub(super) const MODULE: Module = Module {
     tables: &[
         Table::Full(&[
             Body::Plain("Add Endpoint"),
+            Body::Plain("The daemon's reply had no endpoint."),
             Body::Parts(&[Part::Lit("Model "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Context "), Part::Str(0)]),
             Body::Plain("Done"),
@@ -403,7 +411,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Keep Key"),
             Body::Plain("New Key"),
             Body::Plain("No Key"),
-            Body::Plain("Notchling Agent"),
+            Body::Plain("Agent"),
             Body::Plain("Test"),
             Body::Plain("Testing…"),
             Body::Parts(&[Part::Lit("Tools "), Part::Str(0)]),

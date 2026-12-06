@@ -19,7 +19,7 @@ fn the_tabs_are_claude_code_then_the_daemons_providers_in_order() {
             "Claude Desktop",
             "Codex",
             "Antigravity",
-            "Notchling Agent"
+            "Agent"
         ]
     );
     let alone = tabs(&Snapshot::default());

@@ -153,3 +153,13 @@ fn nothing_is_sent_without_a_daemon() {
     assert!(store.save_endpoint(json!({"name": "a"})).is_err());
     assert!(store.remove_endpoint("a").is_err());
 }
+
+#[test]
+fn a_call_holding_a_key_never_prints_it() {
+    let call = crate::accounts::wire::Call::agent_endpoint_save(
+        serde_json::json!({"name": "lab", "key": "sk-printed"}),
+    );
+    let shown = format!("{call:?}");
+    assert!(!shown.contains("sk-printed"));
+    assert!(shown.contains("lab"));
+}
