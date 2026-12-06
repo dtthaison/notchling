@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 38 | 2 | 1 | 4 | 35 |
 | Codex | 26 | 1 | 7 | 11 | 22 |
 | Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 19 | 0 | 15 | 11 | 7 |
+| Notchling Agent | 21 | 0 | 15 | 9 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -55,7 +55,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | --- | --- | --- | --- | --- |
 | `signal.turn_finished` | N: Job state goes from Working to Completed · unwired | N: task_complete and turn_aborted in the rollout · unwired | N: ACP stopReason; log PLANNER_RESPONSE DONE · unwired | N: Its turn_end transcript line |
 | `signal.subagent_finished` | N: task-notification in the parent transcript · unwired | GAP: phase 2: the child's task_complete | GAP: phase 2: the child goes idle after send_message | NA: No subagents in v1 |
-| `signal.needs_you` | N: Hook, transcript and screen · unwired | NA: codex exec never asks | N: ACP request_permission · unwired | N: A permission waiting, or a turn that ended to ask · unwired |
+| `signal.needs_you` | N: Hook, transcript and screen · unwired | NA: codex exec never asks | N: ACP request_permission · unwired | N: A permission waiting, or a turn that ended to ask |
 
 ## Turns
 
@@ -66,8 +66,8 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | GAP: phase 5: a dropped line |
 | `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
 | `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | GAP: phase 5: model, mode and effort |
-| `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | GAP: phase 5: the Ask tool |
-| `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | GAP: phase 5: permission cards |
+| `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | N: The _notchling/ask request, as an Ask card |
+| `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | N: ACP request_permission, as a permission card |
 | `command.slash` | N: slash.rs lists and runs them · unwired | GAP: phase 5: Codex's slash commands in Chat | GAP: phase 5: available_commands_update in Chat | GAP: v2: slash commands |
 
 ## Accounts and usage
