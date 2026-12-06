@@ -21,8 +21,8 @@ use super::{repo_section, worktrees_ask, ChatView};
 use crate::chat::data::Tool;
 use crate::chat::format::short_path;
 use crate::chat::inspector::{
-    agent_facts, fact_icon, fact_text, inspector_with_fan, Inspector, Mark, ShellRow, SubagentRow,
-    TaskRow,
+    agent_facts, fact_icon, fact_text, inspector_with_fan, AgentWords, Inspector, Mark, RunsIn,
+    ShellRow, SubagentRow, TaskRow,
 };
 use crate::chat::paging::Counts;
 use crate::chat::remote_control::Action;
@@ -135,7 +135,26 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
         .and_then(|path| path.to_str())
         .and_then(agent::meta)
     {
-        let mut facts = agent_facts(&meta.model, &meta.endpoint, &meta.mode);
+        let last = &view.conversation.facts;
+        let pick = |kept: &Option<String>, first: &str| {
+            kept.clone()
+                .filter(|word| !word.is_empty())
+                .unwrap_or_else(|| first.to_owned())
+        };
+        let runs_in = view
+            .notchling_host()
+            .and_then(|host| match (host.terminal, host.open) {
+                (true, _) => Some(RunsIn::Terminal),
+                (false, true) => Some(RunsIn::Notchling),
+                _ => None,
+            });
+        let mut facts = agent_facts(&AgentWords {
+            model: &pick(&last.model, &meta.model),
+            endpoint: &meta.endpoint,
+            mode: &pick(&last.mode, &meta.mode),
+            effort: last.effort.as_deref().unwrap_or(""),
+            runs_in,
+        });
         facts.append(&mut model.i.facts);
         model.i.facts = facts;
     }

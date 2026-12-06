@@ -134,6 +134,8 @@ pub fn button_label(button: Button) -> &'static str {
         Button::ShowTerminal => t::chat::outbox_show_terminal(),
         Button::CopyAttach => t::chat::outbox_copy_attach(),
         Button::Dismiss => t::chat::dialog_dismiss(),
+        Button::Steer => t::chat::outbox_steer(),
+        Button::TakeBack => t::chat::outbox_take_back(),
     }
 }
 
@@ -148,6 +150,8 @@ pub fn button_id(button: Button) -> &'static str {
         Button::ShowTerminal => "outbox-show-terminal",
         Button::CopyAttach => "outbox-copy-attach",
         Button::Dismiss => "outbox-dismiss",
+        Button::Steer => "outbox-steer",
+        Button::TakeBack => "outbox-take-back",
     }
 }
 

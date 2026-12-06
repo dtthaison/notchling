@@ -32,6 +32,7 @@ use crate::chat::remote_control::Action;
 use crate::chat::rows::{tail_rows, Row};
 use crate::chat::run_command::RunHow;
 use crate::phone::bridge::now_ms;
+use crate::tools::agent_state::HostState;
 use crate::tools::agy_options::{parse_app, parse_config};
 use crate::tools::agy_permission::{held_prompt, HeldPrompt};
 use crate::tools::codex_picker::CodexPicker;
@@ -89,6 +90,9 @@ pub struct ChatTools {
     pub fetches: FetchGate,
     pub agy_config: Vec<ConfigOption>,
     pub agy_app: bool,
+    pub notchling: Option<(String, HostState)>,
+    pub notchling_seen: Option<(String, i64)>,
+    pub full_asked: Option<String>,
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
@@ -139,6 +143,9 @@ impl ChatTools {
             fetches: FetchGate::default(),
             agy_config: Vec::new(),
             agy_app: false,
+            notchling: None,
+            notchling_seen: None,
+            full_asked: None,
             opens: OpenGate::default(),
             queued: HashMap::new(),
             outgoing: HashMap::new(),
@@ -867,6 +874,10 @@ impl ChatView {
         }
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
+        }
+        if session.tool == Tool::Notchling {
+            self.fetch_notchling(&id, session.agent.since_ms, cx);
+            return;
         }
         if session.tool != Tool::Antigravity || is_draft(&id) {
             return;

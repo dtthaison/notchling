@@ -3,6 +3,7 @@ use notchling_engine::tools::agy::ConfigOption;
 use notchling_locale as t;
 
 use super::claude_picker;
+use crate::tools::agent_state::{HostState, Kept};
 use crate::tools::codex_picker::{CodexPicker, DEFAULT_TITLE, NOTE as CODEX_NOTE, NO_MODELS};
 
 pub const MODEL: &str = "model";
@@ -210,10 +211,28 @@ pub fn antigravity(options: &[ConfigOption], started: bool, loading: bool, app: 
     } else {
         None
     };
+    acp(options, why, crate::tools::agy_options::NOTE)
+}
+
+fn off(id: &str, glyph: Glyph, label: &str, why: &str) -> Menu {
+    Menu {
+        id: id.into(),
+        glyph,
+        label: label.into(),
+        tip: why.into(),
+        rows: Vec::new(),
+        more: Vec::new(),
+        note: None,
+        empty: None,
+        enabled: false,
+    }
+}
+
+pub fn acp(options: &[ConfigOption], why: Option<&str>, note: &str) -> Vec<Menu> {
     let menu = |o: &ConfigOption| {
         let (id, glyph) = match o.id.as_str() {
             "model" => (MODEL.to_owned(), Glyph::Model),
-            "thought_level" => (EFFORT.to_owned(), Glyph::Effort),
+            "thought_level" | "effort" => (EFFORT.to_owned(), Glyph::Effort),
             other => (other.to_owned(), Glyph::Other),
         };
         Menu {
@@ -232,26 +251,15 @@ pub fn antigravity(options: &[ConfigOption], started: bool, loading: bool, app: 
                 })
                 .collect(),
             more: Vec::new(),
-            note: Some(crate::tools::agy_options::NOTE.into()),
+            note: Some(note.to_owned()),
             empty: None,
             enabled: true,
         }
     };
     if let Some(why) = why {
-        let off = |id: &str, glyph, label: &str| Menu {
-            id: id.into(),
-            glyph,
-            label: label.into(),
-            tip: why.into(),
-            rows: Vec::new(),
-            more: Vec::new(),
-            note: None,
-            empty: None,
-            enabled: false,
-        };
         return vec![
-            off(MODEL, Glyph::Model, t::chat::model_placeholder()),
-            off(EFFORT, Glyph::Effort, t::chat::effort_placeholder()),
+            off(MODEL, Glyph::Model, t::chat::model_placeholder(), why),
+            off(EFFORT, Glyph::Effort, t::chat::effort_placeholder(), why),
         ];
     }
     let mut menus: Vec<Menu> = options.iter().map(menu).collect();
@@ -260,6 +268,50 @@ pub fn antigravity(options: &[ConfigOption], started: bool, loading: bool, app: 
         Glyph::Effort => 1,
         Glyph::Other => 2,
     });
+    menus
+}
+
+pub const FULL: &str = "full";
+pub const MODE: &str = "mode";
+
+pub fn notchling(host: Option<&HostState>, kept: &Kept, full_asked: bool) -> Vec<Menu> {
+    let Some(host) = host else {
+        return acp(&[], Some(t::chat::notchling_opening()), "");
+    };
+    if host.terminal {
+        return acp(&[], Some(t::chat::notchling_in_terminal()), "");
+    }
+    let mut menus = if host.open {
+        if host.options.is_empty() {
+            return acp(&[], Some(t::chat::notchling_opening()), "");
+        }
+        acp(&host.options, None, t::chat::notchling_option_note())
+    } else {
+        let mut menus = vec![off(
+            MODEL,
+            Glyph::Model,
+            kept.model
+                .as_deref()
+                .unwrap_or(t::chat::model_placeholder()),
+            t::chat::notchling_model_after_open(),
+        )];
+        menus.extend(acp(
+            &crate::tools::agent_state::closed_options(kept),
+            None,
+            t::chat::notchling_saved_note(),
+        ));
+        menus
+    };
+    if full_asked {
+        for row in menus
+            .iter_mut()
+            .filter(|m| m.id == MODE)
+            .flat_map(|m| m.rows.iter_mut())
+            .filter(|r| r.value == FULL)
+        {
+            row.detail = t::chat::notchling_full_confirm().to_owned();
+        }
+    }
     menus
 }
 

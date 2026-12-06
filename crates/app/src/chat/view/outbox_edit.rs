@@ -29,6 +29,10 @@ impl ChatView {
         let Some(session) = self.selected_session().map(|s| s.agent.outbox_key()) else {
             return;
         };
+        if button == Button::Steer {
+            self.steer_queued(id, &session, cx);
+            return;
+        }
         let Some(request) = button.request(id, &session) else {
             return;
         };
@@ -40,7 +44,10 @@ impl ChatView {
         {
             self.cancel_edit(cx);
         }
-        if matches!(button, Button::Remove | Button::MarkAsSent) {
+        if matches!(
+            button,
+            Button::Remove | Button::MarkAsSent | Button::TakeBack
+        ) {
             self.tools.forget_outbox(id);
         }
         self.spawn_send(
@@ -49,6 +56,42 @@ impl ChatView {
                 if let Err(message) = result {
                     view.tools.error = Some(message);
                 }
+            },
+            cx,
+        );
+    }
+
+    fn steer_queued(&mut self, id: &str, session: &str, cx: &mut Context<Self>) {
+        let Some(agent) = self.selected_session().map(|s| s.agent.clone()) else {
+            return;
+        };
+        let Some(row) = self
+            .source
+            .outbox_rows(&agent)
+            .into_iter()
+            .find(|row| row.id == id)
+        else {
+            return;
+        };
+        let text = row.text;
+        let chat_row = agent.id.clone();
+        self.tools.forget_outbox(id);
+        self.spawn_send(
+            Request::outbox_remove(id, session),
+            move |view, result, cx| match result {
+                Ok(_) => {
+                    let steer = Request::send(&chat_row, &text).with_delivery("steer");
+                    view.spawn_send(
+                        steer,
+                        |view, result, _| {
+                            if let Err(message) = result {
+                                view.tools.error = Some(message);
+                            }
+                        },
+                        cx,
+                    );
+                }
+                Err(message) => view.tools.error = Some(message),
             },
             cx,
         );

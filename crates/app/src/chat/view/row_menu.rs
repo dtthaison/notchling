@@ -133,6 +133,19 @@ pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
             held_item("row-chrome", t::chat::chrome_use(), control, a)
         });
     }
+    if tool == Some(Tool::Notchling)
+        && view.selected.as_deref() == Some(menu.row_id.as_str())
+        && view.notchling_host().is_some_and(|host| host.open)
+    {
+        let row = menu.row_id.clone();
+        let control = view.acting_control(cx);
+        items = items.child(if control.enabled && !view.tools.sending {
+            menu_item("row-stop-session", t::chat::stop_session(), a)
+                .on_click(cx.listener(move |this, _, _, cx| this.stop_host_session(&row, cx)))
+        } else {
+            held_item("row-stop-session", t::chat::stop_session(), control, a)
+        });
+    }
     if resumable {
         let row = menu.row_id.clone();
         let control = view.acting_control(cx);

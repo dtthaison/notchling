@@ -212,6 +212,13 @@ impl Request {
         self
     }
 
+    pub fn with_delivery(mut self, delivery: &str) -> Request {
+        if self.op == ops::SESSION_SEND {
+            self.args["delivery"] = json!(delivery);
+        }
+        self
+    }
+
     pub fn outbox_edit(id: &str, session: &str, text: &str, from: &str) -> Request {
         Request::new(
             ops::OUTBOX_EDIT,

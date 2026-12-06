@@ -132,6 +132,20 @@ pub fn agy_set_option(id: &str, option: &str, value: &str) -> Request {
     }
 }
 
+pub fn agent_state(id: &str) -> Request {
+    Request {
+        op: ops::AGENT_STATE,
+        args: json!({ "id": id }),
+    }
+}
+
+pub fn agent_set_option(id: &str, config: &str, value: &str) -> Request {
+    Request {
+        op: ops::AGENT_SET_OPTION,
+        args: json!({ "id": id, "config": config, "value": value }),
+    }
+}
+
 pub fn agy_permission(id: &str, rpc_id: &str, option_id: Option<&str>) -> Request {
     let mut args = json!({ "id": id, "rpc_id": rpc_id });
     if let Some(option) = option_id {

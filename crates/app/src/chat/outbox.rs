@@ -111,13 +111,19 @@ pub enum Button {
     ShowTerminal,
     CopyAttach,
     Dismiss,
+    Steer,
+    TakeBack,
 }
 
 impl Button {
     pub fn request(self, id: &str, session: &str) -> Option<Request> {
         match self {
-            Button::Edit | Button::ShowTerminal | Button::CopyAttach | Button::Dismiss => None,
-            Button::Remove => Some(Request::outbox_remove(id, session)),
+            Button::Edit
+            | Button::ShowTerminal
+            | Button::CopyAttach
+            | Button::Dismiss
+            | Button::Steer => None,
+            Button::Remove | Button::TakeBack => Some(Request::outbox_remove(id, session)),
             Button::MarkAsSent => Some(Request::outbox_mark_sent(id, session)),
             Button::Retry => Some(Request::outbox_resend(id, session, false, false)),
             Button::ClearBoxAndSend => Some(Request::outbox_resend(id, session, true, false)),
@@ -172,6 +178,10 @@ pub fn bubble(row: &OutboxRow) -> Bubble {
             (status, vec![Button::Edit, Button::Remove])
         }
         State::Sending => (Status::Sending, Vec::new()),
+        State::InQueue if row.tool == Tool::Notchling => (
+            Status::QueuedInSession(row.tool),
+            vec![Button::Steer, Button::TakeBack],
+        ),
         State::InQueue => (Status::QueuedInSession(row.tool), Vec::new()),
         State::Unsure if row.why == Some(Why::Answer) => (
             Status::AnswerUnseen,

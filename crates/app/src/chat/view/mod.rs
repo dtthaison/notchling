@@ -37,6 +37,7 @@ mod login_banner_tests;
 mod markdown;
 mod message_actions;
 mod native_spin;
+mod notchling_state;
 mod occlusion;
 mod opinions;
 mod outbox_edit;

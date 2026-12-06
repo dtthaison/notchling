@@ -99,6 +99,23 @@ chat-message-notchling-placeholder = Message { -brand-notchling } Agent…
 chat-fact-model = Model: { $name }
 chat-fact-endpoint = Endpoint: { $name }
 chat-fact-mode = Mode: { $name }
+# How hard the model thinks on a Notchling Agent session. $name is the level, such as high.
+chat-fact-effort = Effort: { $name }
+# Where a Notchling Agent session runs. $place is Notchling or a terminal.
+chat-fact-runs-in = Runs in: { $place }
+chat-runs-in-notchling = { -brand-notchling }
+chat-runs-in-terminal = A terminal
+# The reply box refuses a message while a terminal holds the session.
+chat-notchling-in-terminal = This session runs in a terminal. Reply there.
+# The model picker's tip when the session is closed: a model is picked once the session is open.
+chat-notchling-model-after-open = Send a message to open the session, then pick its model here.
+chat-notchling-opening = { -brand-notchling } Agent is still opening this session.
+chat-notchling-option-note = Applies from the next model call.
+chat-notchling-saved-note = Saved for the next time the session opens.
+# The mode picker's Full row, once it was picked and waits for a second pick.
+chat-notchling-full-confirm = Full runs commands without asking. Pick Full again to confirm.
+# The row menu item that closes a Notchling Agent session the daemon hosts; its transcript stays.
+chat-stop-session = Stop Session
 
 ## Conversation
 
@@ -388,6 +405,9 @@ chat-outbox-gone = Session not found
 # The buttons on those messages.
 chat-outbox-edit = Edit
 chat-outbox-remove = Remove
+# The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it.
+chat-outbox-steer = Steer
+chat-outbox-take-back = Take Back
 chat-outbox-retry-send = Retry
 chat-outbox-mark-sent = Mark as Sent
 # The button that deletes the text in the session's terminal box, then sends the message.
