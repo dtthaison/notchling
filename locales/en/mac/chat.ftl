@@ -1030,3 +1030,8 @@ chat-whats-new-none = No notes yet.
 
 # Button at the foot of the What's New sheet: opens the full list of changes on GitHub. Title Case.
 chat-whats-new-changelog = Full Changelog
+
+## Notchling Agent sessions
+
+# Shown when a new Notchling Agent session can't start because the most it keeps open at once are all working. { $count } is that number.
+chat-agent-sessions-running = { $count } sessions are running
