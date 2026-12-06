@@ -7,7 +7,8 @@ use notchling_locale as t;
 use serde_json::Value;
 
 use super::model::{
-    DeliveryModel, Load, Saved, BATCH, MAX_JOBS, REVIEWER, SIZE_KEYS, T0, T0_NEW_ONLY, T2,
+    DeliveryModel, Load, Saved, APPROVERS, BATCH, MAX_JOBS, REVIEWER, SIZE_KEYS, T0, T0_NEW_ONLY,
+    T2,
 };
 use super::renders::{model as fixture, shown};
 use super::wire;
@@ -17,7 +18,7 @@ use crate::sheets::agents::Page;
 use crate::sheets::settings_view::SettingsView;
 use crate::sheets::view::Acts;
 
-pub const PATH_LISTS: [&str; 3] = [T0, T0_NEW_ONLY, T2];
+pub const PATH_LISTS: [&str; 4] = [T0, T0_NEW_ONLY, T2, APPROVERS];
 pub const NUMBER_KEYS: [&str; 6] = [
     SIZE_KEYS[0],
     SIZE_KEYS[1],
@@ -58,9 +59,12 @@ impl DeliveryView {
         let mut events = Vec::new();
         let mut adds = Vec::new();
         for key in PATH_LISTS {
-            let editor = cx.new(|cx| {
-                TextEditor::new(t::settings::delivery_path_placeholder(), 1, cx).single_line()
-            });
+            let placeholder = if key == APPROVERS {
+                t::settings::delivery_approver_placeholder()
+            } else {
+                t::settings::delivery_path_placeholder()
+            };
+            let editor = cx.new(|cx| TextEditor::new(placeholder, 1, cx).single_line());
             events.push(
                 cx.subscribe(&editor, move |this, _, event: &TextEditorEvent, cx| {
                     if *event == TextEditorEvent::Submit {
@@ -136,12 +140,16 @@ impl DeliveryView {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.ask(wire::projects(), cx, |view, reply, cx| {
-            if let Ok(reply) = reply {
-                view.model.set_projects(&reply);
+            match reply {
+                Ok(reply) => view.model.set_projects(&reply),
+                Err(failure) => {
+                    view.model.projects_failed(&failure.message);
+                    return;
+                }
             }
             let first = view.model.projects.first().map(|p| p.1.clone());
             match (view.model.project.clone(), first) {
-                (Some(repo), _) => view.reload(&repo, cx),
+                (Some(_), _) => view.reload(cx),
                 (None, Some(repo)) => view.choose(&repo, cx),
                 _ => {}
             }
@@ -154,62 +162,84 @@ impl DeliveryView {
         }
         self.model.choose(repo);
         self.sync(cx);
-        self.reload(repo, cx);
+        self.reload(cx);
         cx.notify();
     }
 
-    fn reload(&mut self, repo: &str, cx: &mut Context<Self>) {
-        let repo = repo.to_owned();
-        self.ask(wire::config(&repo), cx, move |view, reply, cx| {
-            if view.model.project.as_deref() != Some(repo.as_str()) {
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        let Some(ask) = self.model.begin_load() else {
+            return;
+        };
+        self.ask(wire::config(&ask.project), cx, move |view, reply, cx| {
+            if ask.id != view.model.load_id() {
                 return;
             }
-            view.model.finish(reply.map_err(|f| f.message));
+            view.model.finish(ask.id, reply.map_err(|f| f.message));
             view.sync(cx);
+            if !view.model.changes().is_empty() {
+                view.changed(cx);
+            }
             view.read_status(cx);
             view.read_train(cx);
         });
     }
 
     fn read_status(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.model.begin_health() else {
+        let Some(ask) = self.model.begin_health() else {
             return;
         };
-        self.ask(wire::status(&project), cx, move |view, reply, _| {
+        self.ask(wire::status(&ask.project), cx, move |view, reply, _| {
             let reply = reply.map_err(|f| f.message);
-            view.model.finish_health(&project, reply, false);
+            view.model.finish_health(&ask, reply, false);
         });
     }
 
     pub(super) fn measure(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.model.begin_health() else {
+        if !self.model.can_measure() {
+            return;
+        }
+        let Some(ask) = self.model.begin_health() else {
             return;
         };
         cx.notify();
-        self.ask(wire::metrics(&project), cx, move |view, reply, _| {
+        self.ask(wire::metrics(&ask.project), cx, move |view, reply, _| {
             let reply = reply.map_err(|f| f.message);
-            view.model.finish_health(&project, reply, true);
+            view.model.finish_health(&ask, reply, true);
         });
     }
 
     fn read_train(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.model.project.clone() else {
+        let Some(ask) = self.model.begin_train() else {
             return;
         };
-        self.ask(wire::train_status(&project), cx, move |view, reply, _| {
-            let reply = reply.map_err(|f| f.message);
-            view.model.finish_train(&project, reply);
-        });
+        self.ask(
+            wire::train_status(&ask.project),
+            cx,
+            move |view, reply, _| {
+                let reply = reply.map_err(|f| f.message);
+                view.model.finish_train(&ask, reply);
+            },
+        );
     }
 
     pub(super) fn toggle_train(&mut self, cx: &mut Context<Self>) {
-        let (Some(project), Some(train)) = (self.model.project.clone(), self.model.train.clone())
-        else {
+        let Some(train) = self.model.train.clone() else {
             return;
         };
-        self.ask(wire::train_run(&project, train.on), cx, |view, _, cx| {
-            view.read_train(cx)
-        });
+        let Some(ask) = self.model.begin_train() else {
+            return;
+        };
+        self.ask(
+            wire::train_run(&ask.project, train.on),
+            cx,
+            move |view, reply, cx| {
+                let reply = reply.map_err(|f| f.message);
+                view.model.train_toggled(&ask, reply);
+                if view.model.project.as_deref() == Some(ask.project.as_str()) {
+                    view.read_train(cx);
+                }
+            },
+        );
     }
 
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
@@ -269,29 +299,24 @@ impl DeliveryView {
     }
 
     pub(super) fn propose(&mut self, adopt: bool, cx: &mut Context<Self>) {
-        let Some(project) = self.model.project.clone() else {
+        let Some(job) = self.model.begin_propose(adopt) else {
             return;
         };
-        let changes = if adopt {
-            if !self.model.can_adopt() {
-                return;
-            }
-            self.model.adopt_changes()
-        } else {
-            if !self.model.can_save() {
-                return;
-            }
-            self.model.changes()
-        };
-        self.ask(wire::propose(&project, &changes), cx, |view, reply, cx| {
-            match reply {
-                Ok(reply) => view.model.landed(Ok(reply)),
-                Err(failure) => view
-                    .model
-                    .landed_failure(&failure.message, failure.data.as_ref()),
-            }
-            view.sync(cx);
-        });
+        cx.notify();
+        self.ask(
+            wire::propose(&job.project, &job.changes),
+            cx,
+            move |view, reply, cx| {
+                match reply {
+                    Ok(reply) => view.model.landed(job.id, Ok(reply)),
+                    Err(failure) => {
+                        view.model
+                            .landed_failure(job.id, &failure.message, failure.data.as_ref())
+                    }
+                }
+                view.sync(cx);
+            },
+        );
     }
 
     pub(super) fn open_pull(&self, cx: &mut Context<Self>) {
@@ -312,12 +337,14 @@ impl Render for DeliveryView {
         ));
         if self.model.projects.is_empty() {
             let text = if self.detached() {
-                t::settings::delivery_detached()
+                t::settings::delivery_detached().to_owned()
+            } else if let Load::Failed(why) = &self.model.load {
+                t::settings::delivery_read_failed(why)
             } else {
-                t::settings::delivery_no_projects()
+                t::settings::delivery_no_projects().to_owned()
             };
             return page
-                .child(label(text, TypeRole::Label, Ink::TextMuted, a))
+                .child(label(&text, TypeRole::Label, Ink::TextMuted, a))
                 .part("Delivery Page", a, cx);
         }
         page = page.child(self.picker(a, cx));

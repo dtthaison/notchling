@@ -14,6 +14,10 @@ pub enum Page {
     Activity,
 }
 
+pub const PAGE_TAB_PADDING: f32 = notchling_kit::metric::BUTTON_PADDING_COMPACT;
+pub const PAGE_TAB_GAP: f32 = 2.0;
+pub const PAGE_TAB_FRAME: f32 = 2.0;
+
 impl Page {
     pub const ALL: [Page; 7] = [
         Page::General,

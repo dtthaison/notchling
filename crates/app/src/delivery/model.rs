@@ -16,6 +16,7 @@ pub const REVIEWER: &str = "reviewerApp";
 pub const BATCH: &str = "train.batch";
 pub const MAX_JOBS: &str = "runners.maxJobs";
 pub const ADOPT_KEY: &str = "size.t0Lines";
+pub const APPROVERS: &str = "approvers";
 const ALREADY: &str = "already_proposed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +61,19 @@ pub enum Preview {
     Checking,
     Ready(Vec<Line>),
     Failed(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct Ask {
+    pub id: u64,
+    pub project: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Proposal {
+    pub id: u64,
+    pub project: String,
+    pub changes: Vec<Change>,
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +122,13 @@ pub struct DeliveryModel {
     pub saved: Saved,
     pub preview: Preview,
     preview_id: u64,
+    load_id: u64,
+    health_id: u64,
+    train_id: u64,
+    propose_id: u64,
+    proposing: bool,
+    submitted: Vec<Change>,
+    pub train_failed: Option<String>,
     pub health: Health,
     pub train: Option<Train>,
     bad: BTreeSet<String>,
@@ -125,6 +146,13 @@ impl Default for DeliveryModel {
             saved: Saved::No,
             preview: Preview::Idle,
             preview_id: 0,
+            load_id: 0,
+            health_id: 0,
+            train_id: 0,
+            propose_id: 0,
+            proposing: false,
+            submitted: Vec::new(),
+            train_failed: None,
             health: Health::Idle,
             train: None,
             bad: BTreeSet::new(),
@@ -175,6 +203,9 @@ impl DeliveryModel {
             .collect();
         self.projects.sort();
         self.projects.dedup_by(|a, b| a.1 == b.1);
+        if self.project.is_none() && matches!(self.load, Load::Failed(_)) {
+            self.load = Load::Idle;
+        }
     }
 
     pub fn choose(&mut self, repo: &str) {
@@ -190,9 +221,37 @@ impl DeliveryModel {
         self.preview = Preview::Idle;
         self.health = Health::Idle;
         self.train = None;
+        self.train_failed = None;
+        self.load_id += 1;
+        self.health_id += 1;
+        self.train_id += 1;
+        self.propose_id += 1;
+        self.proposing = false;
+        self.submitted.clear();
     }
 
-    pub fn finish(&mut self, reply: Result<Value, String>) {
+    pub fn projects_failed(&mut self, message: &str) {
+        self.projects.clear();
+        self.load = Load::Failed(message.to_string());
+    }
+
+    pub fn load_id(&self) -> u64 {
+        self.load_id
+    }
+
+    pub fn begin_load(&mut self) -> Option<Ask> {
+        let project = self.project.clone()?;
+        self.load_id += 1;
+        Some(Ask {
+            id: self.load_id,
+            project,
+        })
+    }
+
+    pub fn finish(&mut self, id: u64, reply: Result<Value, String>) {
+        if id != self.load_id {
+            return;
+        }
         match reply {
             Err(message) => self.load = Load::Failed(message),
             Ok(reply) => {
@@ -208,9 +267,13 @@ impl DeliveryModel {
                     _ => Base::Missing,
                 };
                 self.config = reply.get("config").cloned().unwrap_or(Value::Null);
-                self.draft.clear();
-                self.bad.clear();
-                self.preview = Preview::Idle;
+                let config = self.config.clone();
+                self.draft
+                    .retain(|key, value| lookup(&config, key) != value);
+                if self.draft.is_empty() {
+                    self.bad.clear();
+                    self.preview = Preview::Idle;
+                }
                 self.load = Load::Ready;
             }
         }
@@ -320,9 +383,11 @@ impl DeliveryModel {
 
     pub fn can_save(&self) -> bool {
         self.load == Load::Ready
+            && !self.adopting()
             && self.project.is_some()
             && !self.draft.is_empty()
             && self.bad.is_empty()
+            && !self.proposing
             && !matches!(self.preview, Preview::Failed(_))
     }
 
@@ -379,14 +444,22 @@ impl DeliveryModel {
         };
     }
 
-    pub fn begin_health(&mut self) -> Option<String> {
+    pub fn begin_health(&mut self) -> Option<Ask> {
         let project = self.project.clone()?;
         self.health = Health::Loading;
-        Some(project)
+        self.health_id += 1;
+        Some(Ask {
+            id: self.health_id,
+            project,
+        })
     }
 
-    pub fn finish_health(&mut self, project: &str, reply: Result<Value, String>, fresh: bool) {
-        if self.project.as_deref() != Some(project) {
+    pub fn can_measure(&self) -> bool {
+        self.project.is_some() && self.load == Load::Ready && self.health != Health::Loading
+    }
+
+    pub fn finish_health(&mut self, ask: &Ask, reply: Result<Value, String>, fresh: bool) {
+        if ask.id != self.health_id || self.project.as_deref() != Some(ask.project.as_str()) {
             return;
         }
         self.health = match reply {
@@ -405,8 +478,24 @@ impl DeliveryModel {
         };
     }
 
-    pub fn finish_train(&mut self, project: &str, reply: Result<Value, String>) {
-        if self.project.as_deref() != Some(project) {
+    pub fn begin_train(&mut self) -> Option<Ask> {
+        let project = self.project.clone()?;
+        self.train_id += 1;
+        Some(Ask {
+            id: self.train_id,
+            project,
+        })
+    }
+
+    pub fn train_toggled(&mut self, ask: &Ask, reply: Result<Value, String>) {
+        if self.project.as_deref() != Some(ask.project.as_str()) {
+            return;
+        }
+        self.train_failed = reply.err();
+    }
+
+    pub fn finish_train(&mut self, ask: &Ask, reply: Result<Value, String>) {
+        if ask.id != self.train_id || self.project.as_deref() != Some(ask.project.as_str()) {
             return;
         }
         self.train = reply.ok().map(|reply| {
@@ -429,7 +518,42 @@ impl DeliveryModel {
     }
 
     pub fn can_adopt(&self) -> bool {
-        self.adopting() && self.project.is_some()
+        self.adopting()
+            && self.project.is_some()
+            && self.bad.is_empty()
+            && !self.proposing
+            && !self.paths(APPROVERS).is_empty()
+            && !matches!(self.saved, Saved::Opened { .. } | Saved::Already)
+    }
+
+    pub fn proposing(&self) -> bool {
+        self.proposing
+    }
+
+    pub fn begin_propose(&mut self, adopt: bool) -> Option<Proposal> {
+        let allowed = if adopt {
+            self.can_adopt()
+        } else {
+            self.can_save()
+        };
+        if !allowed {
+            return None;
+        }
+        let project = self.project.clone()?;
+        let changes = if adopt {
+            self.adopt_changes()
+        } else {
+            self.changes()
+        };
+        self.propose_id += 1;
+        self.proposing = true;
+        self.saved = Saved::No;
+        self.submitted = changes.clone();
+        Some(Proposal {
+            id: self.propose_id,
+            project,
+            changes,
+        })
     }
 
     pub fn discard(&mut self) {
@@ -439,7 +563,11 @@ impl DeliveryModel {
         self.preview = Preview::Idle;
     }
 
-    pub fn landed_failure(&mut self, message: &str, data: Option<&Value>) {
+    pub fn landed_failure(&mut self, id: u64, message: &str, data: Option<&Value>) {
+        if id != self.propose_id {
+            return;
+        }
+        self.proposing = false;
         let reason = data
             .and_then(|data| data.get("reason"))
             .and_then(Value::as_str);
@@ -450,7 +578,11 @@ impl DeliveryModel {
         };
     }
 
-    pub fn landed(&mut self, reply: Result<Value, String>) {
+    pub fn landed(&mut self, id: u64, reply: Result<Value, String>) {
+        if id != self.propose_id {
+            return;
+        }
+        self.proposing = false;
         self.saved = match reply {
             Ok(reply) => Saved::Opened {
                 number: reply
@@ -466,7 +598,12 @@ impl DeliveryModel {
             Err(message) => Saved::Failed(message),
         };
         if matches!(self.saved, Saved::Opened { .. }) {
-            self.draft.clear();
+            let sent = std::mem::take(&mut self.submitted);
+            for change in sent {
+                if self.draft.get(&change.key) == Some(&change.value) {
+                    self.draft.remove(&change.key);
+                }
+            }
         }
     }
 }

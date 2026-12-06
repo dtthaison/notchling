@@ -17,7 +17,7 @@ use notchling_kit::{sentence, Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 use serde_json::{Map, Value};
 
-use super::agents::{Page, Tool};
+use super::agents::{Page, Tool, PAGE_TAB_FRAME, PAGE_TAB_GAP, PAGE_TAB_PADDING};
 use super::agents_view::{agents_page, OwnSections};
 use super::banner::Banners;
 use super::client_model::{self, ClientPart};
@@ -458,9 +458,8 @@ impl SettingsView {
     fn page_tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
-            .flex_wrap()
-            .p(px(2.0))
-            .gap(px(2.0))
+            .p(px(PAGE_TAB_FRAME))
+            .gap(px(PAGE_TAB_GAP))
             .rounded(px(RADIUS_SM))
             .fill(Ink::Raised, a)
             .part("Settings Pages", a, cx)
@@ -478,6 +477,7 @@ impl SettingsView {
                     a,
                 )
                 .flex_1()
+                .px(px(PAGE_TAB_PADDING))
                 .on_click(cx.listener(move |this, _, _, cx| this.show_page(page, cx)))
             }))
     }

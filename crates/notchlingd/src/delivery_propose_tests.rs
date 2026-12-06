@@ -188,3 +188,19 @@ fn the_unset_proposer_says_so() {
         Err(Failure::Github("not_set_up"))
     );
 }
+
+#[test]
+fn a_bad_key_or_token_is_told_apart_from_a_failed_write() {
+    let fallback = {
+        let (group, _) = group(Err(Failure::Github("github_write")), None);
+        group.propose(&args()).expect_err("failure").message
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for reason_text in ["github_auth", "key_invalid", "key_unavailable"] {
+        let (group, _) = group(Err(Failure::Github(reason_text)), None);
+        let error = group.propose(&args()).expect_err("failure");
+        assert_eq!(reason(&error), reason_text);
+        assert_ne!(error.message, fallback, "{reason_text}");
+        assert!(seen.insert(error.message), "{reason_text}");
+    }
+}

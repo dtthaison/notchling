@@ -9,7 +9,8 @@ use notchling_locale as t;
 use serde_json::Value;
 
 use super::model::{
-    show, Base, Health, Numbers, Preview, Saved, BATCH, OSES, SIZE_KEYS, T0, T0_NEW_ONLY, T2,
+    show, Base, Health, Numbers, Preview, Saved, APPROVERS, BATCH, OSES, SIZE_KEYS, T0,
+    T0_NEW_ONLY, T2,
 };
 use super::view::{DeliveryView, NUMBER_KEYS};
 use crate::accounts::view_rows::{segmented_full, Handler};
@@ -48,8 +49,22 @@ fn action(
     button(id.into(), text, kind, state, a)
 }
 
+fn gated(
+    button: Stateful<Div>,
+    enabled: bool,
+    cx: &mut Context<DeliveryView>,
+    f: impl Fn(&mut DeliveryView, &mut Context<DeliveryView>) + 'static,
+) -> Stateful<Div> {
+    if enabled {
+        button.on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
+    } else {
+        button
+    }
+}
+
 fn path_title(key: &str) -> &'static str {
     match key {
+        APPROVERS => t::settings::delivery_approvers(),
         T0 => t::settings::delivery_t0(),
         T0_NEW_ONLY => t::settings::delivery_t0_new(),
         _ => t::settings::delivery_t2(),
@@ -146,6 +161,7 @@ impl DeliveryView {
 
     pub(super) fn body(&self, page: Div, a: Appearance, cx: &mut Context<Self>) -> Div {
         page.child(self.state_block(a, cx))
+            .child(self.approvers_card(a, cx))
             .child(self.tiers_card(a, cx))
             .child(self.size_card(a))
             .child(self.train_card(a, cx))
@@ -179,16 +195,18 @@ impl DeliveryView {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        .child(
+                        .child(gated(
                             action(
                                 "delivery-adopt",
                                 t::settings::delivery_adopt(),
                                 ButtonKind::Primary,
                                 self.model.can_adopt() && open,
                                 a,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.propose(true, cx))),
-                        )
+                            ),
+                            self.model.can_adopt() && open,
+                            cx,
+                            |this, cx| this.propose(true, cx),
+                        ))
                         .child(
                             label(
                                 t::settings::delivery_adopt_note(),
@@ -215,7 +233,11 @@ impl DeliveryView {
         let mut list = div().flex().flex_col().gap(px(4.0));
         if paths.is_empty() {
             list = list.child(label(
-                t::settings::delivery_no_paths(),
+                if key == APPROVERS {
+                    t::settings::delivery_no_approvers()
+                } else {
+                    t::settings::delivery_no_paths()
+                },
                 TypeRole::Meta,
                 Ink::TextFaint,
                 a,
@@ -270,6 +292,21 @@ impl DeliveryView {
                         .on_click(cx.listener(move |this, _, _, cx| this.add_path(key, cx))),
                     ),
             )
+    }
+
+    fn approvers_card(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        card(a)
+            .p(px(SPACE[2]))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.path_list(APPROVERS, 3, a, cx))
+            .child(label(
+                t::settings::delivery_approvers_note(),
+                TypeRole::Meta,
+                Ink::TextFaint,
+                a,
+            ))
     }
 
     fn tiers_card(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
@@ -357,6 +394,14 @@ impl DeliveryView {
                     Ink::TextFaint,
                     a,
                 ));
+        }
+        if let Some(why) = &self.model.train_failed {
+            card = card.child(label(
+                &t::settings::delivery_train_failed(why),
+                TypeRole::Meta,
+                Ink::Needs,
+                a,
+            ));
         }
         card.child(self.number_row(NUMBER_KEYS.len() - 2, a))
     }
@@ -513,26 +558,30 @@ impl DeliveryView {
                     div()
                         .flex()
                         .gap(px(8.0))
-                        .child(
+                        .child(gated(
                             action(
                                 "delivery-save",
                                 t::settings::delivery_save(),
                                 ButtonKind::Primary,
                                 self.model.can_save(),
                                 a,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.propose(false, cx))),
-                        )
-                        .child(
+                            ),
+                            self.model.can_save(),
+                            cx,
+                            |this, cx| this.propose(false, cx),
+                        ))
+                        .child(gated(
                             action(
                                 "delivery-discard",
                                 t::settings::delivery_discard(),
                                 ButtonKind::Secondary,
                                 !self.model.changes().is_empty(),
                                 a,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
-                        ),
+                            ),
+                            !self.model.changes().is_empty(),
+                            cx,
+                            |this, cx| this.discard(cx),
+                        )),
                 )
                 .children(self.saved_block(a, cx));
         }
@@ -597,17 +646,17 @@ impl DeliveryView {
             Health::Failed(why) => div().child(label(why, TypeRole::Label, Ink::Needs, a)),
             Health::Ready(numbers) => self.numbers_lines(numbers, a),
         };
-        card.child(body).child(
-            div().flex().child(
-                action(
-                    "delivery-measure",
-                    t::settings::delivery_measure(),
-                    ButtonKind::Secondary,
-                    self.model.health != Health::Loading,
-                    a,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.measure(cx))),
+        card.child(body).child(div().flex().child(gated(
+            action(
+                "delivery-measure",
+                t::settings::delivery_measure(),
+                ButtonKind::Secondary,
+                self.model.can_measure(),
+                a,
             ),
-        )
+            self.model.can_measure(),
+            cx,
+            |this, cx| this.measure(cx),
+        )))
     }
 }

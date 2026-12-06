@@ -15,7 +15,10 @@ fn config() -> Value {
 fn ready() -> DeliveryModel {
     let mut m = DeliveryModel::default();
     m.choose("octo/hello");
-    m.finish(Ok(json!({"state": "valid", "config": config()})));
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "valid", "config": config()})),
+    );
     m
 }
 
@@ -39,12 +42,15 @@ fn choosing_a_project_loads_and_a_reply_fills_the_fields() {
     m.choose("octo/hello");
     assert_eq!(m.load, Load::Loading);
     assert!(!m.can_save());
-    m.finish(Ok(json!({"state": "valid", "config": config()})));
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "valid", "config": config()})),
+    );
     assert_eq!(m.load, Load::Ready);
     assert_eq!(m.paths(T2), vec!["**".to_string()]);
     assert_eq!(m.value("size.t0Lines"), json!(300));
     assert!(!m.adopting());
-    m.finish(Err("no daemon".into()));
+    m.finish(m.load_id(), Err("no daemon".into()));
     assert_eq!(m.load, Load::Failed("no daemon".into()));
 }
 
@@ -52,11 +58,16 @@ fn choosing_a_project_loads_and_a_reply_fills_the_fields() {
 fn a_project_without_the_file_offers_adopting_and_a_broken_one_says_why() {
     let mut m = DeliveryModel::default();
     m.choose("octo/hello");
-    m.finish(Ok(json!({"state": "missing", "config": config()})));
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "missing", "config": config()})),
+    );
+    m.add_path(APPROVERS, "octocat");
     assert!(m.can_adopt());
-    m.finish(Ok(
-        json!({"state": "broken", "problem": "bad", "config": config()}),
-    ));
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "broken", "problem": "bad", "config": config()})),
+    );
     assert_eq!(m.base, Base::Broken("bad".into()));
     assert!(!m.can_adopt());
 }
@@ -120,12 +131,16 @@ fn a_lane_is_github_hosted_or_its_own_labels() {
 fn saving_opens_a_pull_request_and_clears_the_draft_but_a_failure_keeps_it() {
     let mut m = ready();
     m.add_path(T0, "docs/**");
-    m.landed(Err("not set up".into()));
+    let job = m.begin_propose(false).expect("job");
+    assert_eq!(job.project, "octo/hello");
+    m.landed(job.id, Err("not set up".into()));
     assert_eq!(m.saved, Saved::Failed("not set up".into()));
     assert!(m.can_save());
-    m.landed(Ok(
-        json!({"pull": {"number": 9, "url": "https://github.com/octo/hello/pull/9"}}),
-    ));
+    let job = m.begin_propose(false).expect("job");
+    m.landed(
+        job.id,
+        Ok(json!({"pull": {"number": 9, "url": "https://github.com/octo/hello/pull/9"}})),
+    );
     assert_eq!(
         m.saved,
         Saved::Opened {
@@ -211,7 +226,10 @@ fn a_refused_preview_blocks_saving() {
 fn adopting_sends_the_draft_or_one_default_so_the_file_gets_made() {
     let mut m = DeliveryModel::default();
     m.choose("octo/hello");
-    m.finish(Ok(json!({"state": "missing", "config": config()})));
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "missing", "config": config()})),
+    );
     let changes = m.adopt_changes();
     assert_eq!(
         changes,
@@ -228,12 +246,15 @@ fn adopting_sends_the_draft_or_one_default_so_the_file_gets_made() {
 fn an_already_proposed_change_is_said_so_and_other_failures_keep_their_words() {
     let mut m = ready();
     m.add_path(T0, "docs/**");
-    m.landed_failure("proposed", Some(&json!({"reason": "already_proposed"})));
+    let id = m.begin_propose(false).expect("job").id;
+    m.landed_failure(id, "proposed", Some(&json!({"reason": "already_proposed"})));
     assert_eq!(m.saved, Saved::Already);
     assert!(m.can_save());
-    m.landed_failure("no key", Some(&json!({"reason": "vault_off"})));
+    let id = m.begin_propose(false).expect("job").id;
+    m.landed_failure(id, "no key", Some(&json!({"reason": "vault_off"})));
     assert_eq!(m.saved, Saved::Failed("no key".into()));
-    m.landed_failure("down", None);
+    let id = m.begin_propose(false).expect("job").id;
+    m.landed_failure(id, "down", None);
     assert_eq!(m.saved, Saved::Failed("down".into()));
 }
 
@@ -268,15 +289,20 @@ fn status_and_metrics_replies_give_the_same_numbers_and_none_is_empty() {
     assert_eq!(m.health, Health::Empty);
     m.finish_health(&project, Err("down".into()), false);
     assert_eq!(m.health, Health::Failed("down".into()));
-    m.finish_health("octo/other", Err("late".into()), false);
+    let late = Ask {
+        id: project.id,
+        project: "octo/other".into(),
+    };
+    m.finish_health(&late, Err("late".into()), false);
     assert_eq!(m.health, Health::Failed("down".into()));
 }
 
 #[test]
 fn the_train_row_counts_what_is_held_and_ejected() {
     let mut m = ready();
+    let ask = m.begin_train().expect("project");
     m.finish_train(
-        "octo/hello",
+        &ask,
         Ok(json!({"on": true, "projects": [{
             "landed": 4,
             "held": {"project": false, "prs": [{"pr": 1, "reason": "x"}]},
@@ -292,8 +318,190 @@ fn the_train_row_counts_what_is_held_and_ejected() {
             ejected: 2
         })
     );
-    m.finish_train("octo/hello", Ok(json!({"on": false, "projects": []})));
+    m.finish_train(&ask, Ok(json!({"on": false, "projects": []})));
     assert_eq!(m.train, Some(Train::default()));
-    m.finish_train("octo/hello", Err("down".into()));
+    m.finish_train(&ask, Err("down".into()));
     assert_eq!(m.train, None);
+}
+
+fn adopting() -> DeliveryModel {
+    let mut m = DeliveryModel::default();
+    m.choose("octo/hello");
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "missing", "config": config()})),
+    );
+    m
+}
+
+#[test]
+fn a_reload_keeps_the_unsaved_draft_and_drops_what_the_file_now_says() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    m.add_path(T2, "x/**");
+    let load = m.begin_load().expect("project");
+    let mut now = config();
+    now["tiers"]["t2"] = json!(["**", "x/**"]);
+    m.finish(load.id, Ok(json!({"state": "valid", "config": now})));
+    assert_eq!(m.paths(T0), vec!["docs/**".to_string()]);
+    assert_eq!(m.changes().len(), 1);
+    assert_eq!(m.changes()[0].key, T0);
+}
+
+#[test]
+fn an_older_load_reply_is_dropped_even_after_going_away_and_back() {
+    let mut m = ready();
+    m.choose("octo/other");
+    let first = m.load_id();
+    m.choose("octo/hello");
+    let second = m.load_id();
+    assert_ne!(first, second);
+    m.finish(first, Ok(json!({"state": "valid", "config": config()})));
+    assert_eq!(m.load, Load::Loading);
+    m.finish(second, Err("down".into()));
+    assert_eq!(m.load, Load::Failed("down".into()));
+}
+
+#[test]
+fn adopting_needs_an_approver_and_whole_numbers() {
+    let mut m = adopting();
+    assert!(!m.can_adopt());
+    assert!(m.begin_propose(true).is_none());
+    m.add_path(APPROVERS, "octocat");
+    assert!(m.can_adopt());
+    m.set_number("size.t1Files", "x");
+    assert!(!m.can_adopt());
+    assert!(m.begin_propose(true).is_none());
+    m.set_number("size.t1Files", "20");
+    assert!(m.can_adopt());
+    let job = m.begin_propose(true).expect("job");
+    assert_eq!(job.changes[0].key, APPROVERS);
+    assert_eq!(job.changes[0].value, json!(["octocat"]));
+    assert!(!m.can_adopt());
+    assert!(m.begin_propose(true).is_none());
+}
+
+#[test]
+fn adopting_is_closed_once_a_pull_request_is_open_or_already_proposed() {
+    let mut m = adopting();
+    m.add_path(APPROVERS, "octocat");
+    let id = m.begin_propose(true).expect("job").id;
+    m.landed_failure(id, "x", Some(&json!({"reason": "already_proposed"})));
+    assert_eq!(m.saved, Saved::Already);
+    assert!(!m.can_adopt());
+    assert!(m.begin_propose(true).is_none());
+}
+
+#[test]
+fn a_second_proposal_waits_for_the_first() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_propose(false).expect("job");
+    assert!(m.proposing());
+    assert!(!m.can_save());
+    assert!(m.begin_propose(false).is_none());
+    m.landed(job.id, Err("down".into()));
+    assert!(!m.proposing());
+    assert!(m.begin_propose(false).is_some());
+}
+
+#[test]
+fn a_late_proposal_reply_does_not_touch_another_project() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_propose(false).expect("job");
+    m.choose("octo/other");
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "valid", "config": config()})),
+    );
+    m.add_path(T2, "x/**");
+    m.landed(
+        job.id,
+        Ok(json!({"pull": {"number": 9, "url": "https://github.com/octo/hello/pull/9"}})),
+    );
+    assert_eq!(m.saved, Saved::No);
+    assert!(!m.proposing());
+    assert_eq!(m.paths(T2), vec!["**".to_string(), "x/**".to_string()]);
+    m.landed_failure(job.id, "late", None);
+    assert_eq!(m.saved, Saved::No);
+}
+
+#[test]
+fn an_edit_made_while_proposing_survives_the_reply() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_propose(false).expect("job");
+    m.add_path(T2, "later/**");
+    m.add_path(T0, "more/**");
+    m.landed(
+        job.id,
+        Ok(json!({"pull": {"number": 9, "url": "https://github.com/octo/hello/pull/9"}})),
+    );
+    let keys: Vec<String> = m.changes().into_iter().map(|c| c.key).collect();
+    assert_eq!(keys, vec![T0.to_string(), T2.to_string()]);
+    assert_eq!(
+        m.paths(T0),
+        vec!["docs/**".to_string(), "more/**".to_string()]
+    );
+}
+
+#[test]
+fn an_older_status_or_train_reply_is_dropped_after_a_newer_ask() {
+    let mut m = ready();
+    let old = m.begin_health().expect("project");
+    let new = m.begin_health().expect("project");
+    m.finish_health(&new, Err("fresh".into()), true);
+    m.finish_health(&old, Err("stale".into()), false);
+    assert_eq!(m.health, Health::Failed("fresh".into()));
+    let old = m.begin_train().expect("project");
+    let new = m.begin_train().expect("project");
+    m.finish_train(&new, Ok(json!({"on": true, "projects": []})));
+    m.finish_train(&old, Err("stale".into()));
+    assert_eq!(
+        m.train,
+        Some(Train {
+            on: true,
+            ..Train::default()
+        })
+    );
+}
+
+#[test]
+fn measuring_waits_while_a_reading_is_under_way() {
+    let mut m = ready();
+    assert!(m.can_measure());
+    let ask = m.begin_health().expect("project");
+    assert!(!m.can_measure());
+    m.finish_health(&ask, Err("down".into()), false);
+    assert!(m.can_measure());
+    let mut idle = DeliveryModel::default();
+    assert!(!idle.can_measure());
+    idle.choose("octo/hello");
+    assert!(!idle.can_measure());
+}
+
+#[test]
+fn a_failed_train_switch_is_kept_for_its_project_only() {
+    let mut m = ready();
+    let ask = m.begin_train().expect("project");
+    m.train_toggled(&ask, Err("no daemon".into()));
+    assert_eq!(m.train_failed.as_deref(), Some("no daemon"));
+    m.train_toggled(&ask, Ok(json!({})));
+    assert_eq!(m.train_failed, None);
+    m.train_toggled(&ask, Err("again".into()));
+    m.choose("octo/other");
+    assert_eq!(m.train_failed, None);
+    m.train_toggled(&ask, Err("late".into()));
+    assert_eq!(m.train_failed, None);
+}
+
+#[test]
+fn a_failed_project_list_is_kept_as_the_reason_and_cleared_by_a_good_one() {
+    let mut m = DeliveryModel::default();
+    m.projects_failed("The daemon isn't running");
+    assert_eq!(m.load, Load::Failed("The daemon isn't running".into()));
+    assert!(m.projects.is_empty());
+    m.set_projects(&json!({"projects": []}));
+    assert_eq!(m.load, Load::Idle);
 }

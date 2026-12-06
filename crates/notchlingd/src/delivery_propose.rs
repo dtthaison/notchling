@@ -138,6 +138,9 @@ fn refused(failure: &Failure) -> ApiError {
         "vault_off" => "Turn the Vault switch on to release the bot's key.",
         "key_denied" | "key_not_released" => "The bot's key was not released.",
         "no_app_id" => "The project has no GitHub App id set for its bot.",
+        "github_auth" => "GitHub did not accept the bot's key. Check the App id and the key.",
+        "key_invalid" => "The bot's key is not a valid GitHub App key.",
+        "key_unavailable" => "The bot's key could not be read from the Vault.",
         "github_forbidden" => {
             "GitHub refused the bot. Check that the App is installed on the project."
         }

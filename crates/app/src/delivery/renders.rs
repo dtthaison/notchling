@@ -61,7 +61,8 @@ fn base(state: &str) -> DeliveryModel {
         {"name": "Hello", "repo": "octo/hello"},
     ]}));
     model.choose("octo/hello");
-    model.finish(Ok(json!({"state": state, "config": config()})));
+    let id = model.load_id();
+    model.finish(id, Ok(json!({"state": state, "config": config()})));
     model
 }
 
@@ -128,14 +129,17 @@ pub fn model(which: Shown) -> DeliveryModel {
         }
         Shown::Adopt => {
             let mut model = base("missing");
+            model.add_path("approvers", "octocat");
             model.train = Some(Train::default());
             model
         }
         Shown::Opened => {
             let mut model = healthy(edited(base("valid")));
-            model.landed(Ok(
-                json!({"pull": {"number": 214, "url": "https://github.com/octo/hello/pull/214"}}),
-            ));
+            let id = model.begin_propose(false).map_or(0, |job| job.id);
+            model.landed(
+                id,
+                Ok(json!({"pull": {"number": 214, "url": "https://github.com/octo/hello/pull/214"}})),
+            );
             model
         }
         Shown::Refused => {

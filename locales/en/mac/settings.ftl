@@ -1061,6 +1061,18 @@ settings-delivery-t1-note = Everything else is for an agent to approve (T1).
 # Shown in a path list with no paths.
 settings-delivery-no-paths = No paths
 
+# Title of the list of the people who can approve a change that waits for the maintainer.
+settings-delivery-approvers = Approvers
+
+# Shown in the approvers list when it is empty.
+settings-delivery-no-approvers = No approvers
+
+# Placeholder of the field that adds an approver.
+settings-delivery-approver-placeholder = A GitHub login
+
+# Note under the approvers list.
+settings-delivery-approvers-note = A new rules file needs at least one approver, a GitHub login that can approve a change to the tiers.
+
 # Placeholder of the field that adds a path to a list.
 settings-delivery-path-placeholder = A path such as docs/**
 
@@ -1098,6 +1110,9 @@ settings-delivery-train-off = The train is off.
 # Buttons that turn the merge train on or off. Title Case.
 settings-delivery-train-turn-on = Turn On
 settings-delivery-train-turn-off = Turn Off
+
+# Shown under the train row when turning it on or off failed. { $why } is the reason.
+settings-delivery-train-failed = The train couldn't be changed: { $why }
 
 # Field title: how many changes the train tests and lands together.
 settings-delivery-batch = Batch size

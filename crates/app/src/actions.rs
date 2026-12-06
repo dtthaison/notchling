@@ -30,6 +30,7 @@ pub const PROMOTE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TAILSCALE_CALL_TIMEOUT: Duration = Duration::from_secs(90);
 pub const MACHINES_APPLY_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
 pub const MODELS_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub const DELIVERY_CALL_TIMEOUT: Duration = Duration::from_secs(150);
 pub const COST_PLAN_CALL_TIMEOUT: Duration =
     Duration::from_secs(CALL_TIMEOUT.as_secs() + probe::PLAN_WAIT.as_secs());
 pub const COST_APPLY_CALL_TIMEOUT: Duration =
@@ -68,6 +69,13 @@ pub fn call_timeout(op: &str) -> Duration {
         TAILSCALE_CALL_TIMEOUT
     } else if op == api_ops::MODELS_UPDATE || op == api_ops::MODELS_CHECK {
         MODELS_CALL_TIMEOUT
+    } else if op == api_ops::DELIVERY_METRICS
+        || op == api_ops::DELIVERY_CONFIG_GET
+        || op == api_ops::DELIVERY_CONFIG_SET
+        || op == api_ops::DELIVERY_CONFIG_PROPOSE
+        || op == api_ops::DELIVERY_TRAIN_RUN
+    {
+        DELIVERY_CALL_TIMEOUT
     } else if op == api_ops::COST_SETUP_PLAN {
         COST_PLAN_CALL_TIMEOUT
     } else if op == api_ops::COST_SETUP_APPLY || op == api_ops::COST_SETUP_CHECK {
@@ -377,6 +385,21 @@ mod tests {
             call_timeout_for(api_ops::CLUSTER_DISPATCH, &remote),
             CODE_CALL_TIMEOUT
         );
+    }
+
+    #[test]
+    fn the_delivery_calls_that_reach_github_or_wait_for_consent_get_the_command_lines_wait() {
+        for op in [
+            api_ops::DELIVERY_METRICS,
+            api_ops::DELIVERY_CONFIG_GET,
+            api_ops::DELIVERY_CONFIG_SET,
+            api_ops::DELIVERY_CONFIG_PROPOSE,
+            api_ops::DELIVERY_TRAIN_RUN,
+        ] {
+            assert_eq!(call_timeout(op), DELIVERY_CALL_TIMEOUT, "{op}");
+        }
+        assert!(DELIVERY_CALL_TIMEOUT >= Duration::from_secs(150));
+        assert_eq!(call_timeout(api_ops::DELIVERY_STATUS), CALL_TIMEOUT);
     }
 
     #[test]
