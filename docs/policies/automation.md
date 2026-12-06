@@ -26,7 +26,9 @@ What exists and runs now:
   `main`. It fails when the pull request touches anything outside the auto-merge zone, uses a
   capability, weakens a test or adds a path that differs from a protected one only by case, until the
   maintainer approves its current head commit. It runs `main`'s code and never checks out the pull
-  request's.
+  request's. It starts after the `Pull request signal` or `Review signal` workflow finishes
+  (`workflow_run`), not on `pull_request_target`, which GitHub blocks by default on public
+  repositories.
 - **CODEOWNERS** (`.github/CODEOWNERS`), generated from `tools/guard/zones.json`: the maintainer owns
   everything except the auto-merge zone and the test folders.
 - **Rulesets as code** (`.github/rulesets/`: `main`, `agent-branches`, `release-tags`) and the script

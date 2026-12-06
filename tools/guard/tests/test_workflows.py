@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -24,6 +25,7 @@ def jobs(text):
 
 
 GATE = ".github/workflows/maintainer-gate.yml"
+PR_SIGNAL = ".github/workflows/pr-signal.yml"
 DEFAULT_BRANCH_REF = "${{ github.event.repository.default_branch }}"
 
 
@@ -43,7 +45,7 @@ def run_script(step):
 class WorkflowTests(unittest.TestCase):
     def test_gate_workflow_checks_out_base_only(self):
         text = read(GATE)
-        self.assertIn("pull_request_target", text)
+        self.assertNotIn("pull_request_target", text)
         self.assertIn("workflow_run", text)
         self.assertNotIn("github.event.pull_request.head", text)
         refs = re.findall(r"(?m)^\s*(?:-\s*)?ref:\s*(.*?)\s*$", text)
@@ -62,13 +64,46 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("ref: ${{ github.event.pull_request.head", text)
         self.assertNotIn("github.event.pull_request.head", text)
 
-    def test_gate_judges_only_prs_into_main_and_reruns_on_retarget(self):
+    def test_no_workflow_uses_pull_request_target(self):
+        for f in sorted(WORKFLOWS.glob("*.yml")):
+            self.assertNotIn("pull_request_target", read(f".github/workflows/{f.name}"), f.name)
+
+    def test_gate_starts_after_both_signals(self):
         text = read(GATE)
-        block = text.split("pull_request_target:", 1)[1].split("workflow_run:", 1)[0]
+        on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  ([a-z_]+):", on), ["workflow_run"])
+        names = re.search(r"workflows: \[(.*?)\]", on).group(1)
+        self.assertEqual({n.strip().strip('"') for n in names.split(",")}, {"Review signal", "Pull request signal"})
+        self.assertRegex(on, r"types: \[completed\]")
+        self.assertNotRegex(on, r"(?m)^\s+branches:")
+        self.assertIn("name: Pull request signal", read(PR_SIGNAL))
+        self.assertIn("name: Review signal", read(".github/workflows/review-signal.yml"))
+
+    def test_gate_judges_only_prs_into_main_and_reruns_on_retarget(self):
+        text = read(PR_SIGNAL)
+        block = text.split("\n  pull_request:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertRegex(block, r"(?m)^\s+branches: \[main\]\s*$")
         types = re.search(r"types: \[(.*?)\]", block).group(1).replace(" ", "").split(",")
         self.assertIn("edited", types)
         self.assertLessEqual({"opened", "synchronize", "reopened", "ready_for_review"}, set(types))
+
+    def test_pr_signal_has_no_permissions_and_runs_nothing(self):
+        text = read(PR_SIGNAL)
+        self.assertRegex(text, r"(?m)^permissions:\s*\{\}\s*$")
+        self.assertRegex(text, r"(?m)^  pull_request:\s*$")
+        self.assertNotIn("uses:", text)
+        self.assertNotIn("secrets.", text)
+        self.assertNotIn("github.token", text)
+        self.assertNotIn("GITHUB_TOKEN", text)
+        self.assertNotIn("if:", text)
+        for run in re.findall(r"run: (.*)", text):
+            self.assertNotIn("${{", run)
+
+    def test_gate_concurrency_is_per_head_commit(self):
+        text = read(GATE)
+        group = re.search(r"(?m)^  group: (.*)$", text).group(1)
+        self.assertEqual(group, "maintainer-gate-${{ github.event.workflow_run.head_sha }}")
+        self.assertNotIn("github.event.pull_request", text)
 
     def test_gate_merge_base_is_against_the_default_branch(self):
         text = read(GATE)
@@ -91,18 +126,21 @@ class WorkflowTests(unittest.TestCase):
         script = run_script(step_named(read(GATE), "Find the pull request"))
         sha = "0123456789abcdef0123456789abcdef01234567"
         cases = [
-            ("7", "null", "main", True),
-            ("7", "null", "agent/feature-x", False),
-            ("7", "null", "release/1.0", False),
-            ("", '[{"number": 7}]', "main", True),
-            ("", '[{"number": 7}]', "feature-b", False),
+            ('[{"number": 7}]', "main", True),
+            ('[{"number": 7}]', "agent/feature-x", False),
+            ('[{"number": 7}]', "release/1.0", False),
+            ("[]", "main", True),
+            ("null", "main", True),
+            ("[]", "feature-b", False),
         ]
-        for event_pr, run_prs, base, posts in cases:
-            with self.subTest(event_pr=event_pr, base=base):
+        for run_prs, base, posts in cases:
+            with self.subTest(run_prs=run_prs, base=base):
                 tmp = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, tmp, True)
                 gh = tmp / "bin" / "gh"
                 gh.parent.mkdir()
                 gh.write_text('#!/bin/sh\ncase "$*" in\n'
+                              '  *"commits/' + sha + '/pulls"*) echo 7 ;;\n'
                               '  *.head.sha*) echo ' + sha + ' ;;\n'
                               '  *.base.ref*) echo "$FAKE_BASE" ;;\n'
                               '  *) echo "unexpected gh call: $*" >&2; exit 98 ;;\nesac\n')
@@ -111,7 +149,7 @@ class WorkflowTests(unittest.TestCase):
                 out = tmp / "out"
                 out.write_text("")
                 env = dict(os.environ, PATH=str(gh.parent) + os.pathsep + os.environ["PATH"], GH_REPO="o/r",
-                           EVENT_PR=event_pr, RUN_PRS=run_prs, RUN_HEAD=sha, DEFAULT_BRANCH="main",
+                           RUN_PRS=run_prs, RUN_HEAD=sha, DEFAULT_BRANCH="main",
                            FAKE_BASE=base, GITHUB_OUTPUT=str(out))
                 r = subprocess.run(["bash", str(tmp / "find.sh")], env=env, capture_output=True, text=True,
                                    timeout=60, stdin=subprocess.DEVNULL)
