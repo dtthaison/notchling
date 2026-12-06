@@ -19,7 +19,9 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::SystemTime;
 
 struct World {
     ops: ActingOps,
@@ -87,6 +89,7 @@ impl World {
         )
     }
 
+    #[cfg(unix)]
     fn start(&self) -> String {
         let folder = self.rig.dir.0.join("work");
         let started = self
@@ -147,6 +150,7 @@ impl World {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hosted_session_gets_session_set_config_option_and_shows_the_new_value() {
     let w = world(true);
@@ -163,6 +167,7 @@ fn a_hosted_session_gets_session_set_config_option_and_shows_the_new_value() {
     assert_eq!(state["options"][0]["current"], "b");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_model_the_host_does_not_list_is_refused_and_nothing_is_sent() {
     let w = world(true);
@@ -173,6 +178,7 @@ fn a_model_the_host_does_not_list_is_refused_and_nothing_is_sent() {
     assert!(w.sent().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn full_is_never_set_by_this_op_and_nothing_is_sent() {
     let w = world(true);
@@ -187,6 +193,7 @@ fn full_is_never_set_by_this_op_and_nothing_is_sent() {
     assert!(w.configs().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn an_option_set_with_no_host_is_saved_for_the_next_open() {
     let w = world(true);
@@ -267,6 +274,7 @@ fn acting_off_and_bad_arguments_change_nothing() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lease_held_with_no_readable_holder_is_not_written_to() {
     let w = world(true);
@@ -290,6 +298,7 @@ fn a_lease_held_with_no_readable_holder_is_not_written_to() {
     assert_eq!(w.configs().len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_save_leaves_no_lease_behind_for_the_next_open() {
     let w = world(true);
@@ -299,6 +308,7 @@ fn a_save_leaves_no_lease_behind_for_the_next_open() {
     assert!(notchling_agent::lease::Lease::acquire(&home, A).is_some());
 }
 
+#[cfg(unix)]
 #[test]
 fn an_endpoint_with_no_listed_models_refuses_a_saved_model() {
     let w = world(true);
@@ -395,6 +405,7 @@ fn a_session_lock_on_one_session_does_not_hold_up_another() {
     opener.join().unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_transcript_written_a_moment_ago_with_no_holder_is_saved_and_its_time_moves() {
     let w = world(true);
@@ -416,6 +427,7 @@ fn a_transcript_written_a_moment_ago_with_no_holder_is_saved_and_its_time_moves(
     assert!(after > recent);
 }
 
+#[cfg(unix)]
 #[test]
 fn an_option_set_on_a_host_that_is_closing_is_saved_once_it_is_gone() {
     let w = world(true);
@@ -430,6 +442,7 @@ fn an_option_set_on_a_host_that_is_closing_is_saved_once_it_is_gone() {
 
 const LONG: Duration = Duration::from_secs(10);
 
+#[cfg(unix)]
 fn me() -> lease::Holder {
     let pid = std::process::id();
     lease::Holder {
@@ -526,6 +539,7 @@ fn an_option_goes_to_the_host_that_opened_while_the_old_one_was_closing() {
     assert!(w.configs().is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn an_option_waits_for_the_lease_its_own_closed_host_still_holds() {
     let w = world_of(true, quiet_on("session/load"), 0.05);
@@ -558,6 +572,7 @@ fn an_option_waits_for_the_lease_its_own_closed_host_still_holds() {
     assert_eq!(w.configs().len(), 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_held_elsewhere_is_refused_at_once_when_no_host_was_open() {
     let w = world(true);
@@ -685,6 +700,7 @@ fn a_save_that_meets_a_remove_in_flight_says_there_is_no_such_session() {
     drop(held);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_save_whose_transcript_went_while_it_waited_says_no_such_session_and_holds_no_lock() {
     let w = world_of(true, quiet_on("session/load"), 0.05);
