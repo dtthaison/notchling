@@ -167,7 +167,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "agent",
-        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]",
+        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]",
         "run Notchling's own agent over a model endpoint you added: a terminal session, or one prompt with -p (probe checks an endpoint's tools, sessions lists this folder's, skills lists the skills it would load)",
         &[],
         "none",
@@ -177,7 +177,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "agent skills",
-        "notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--json]",
+        "notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]",
         "the skills Notchling's agent would load for a folder, with where each comes from",
         &[],
         "none",

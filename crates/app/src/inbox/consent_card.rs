@@ -243,6 +243,7 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
             text(args, "host").unwrap_or(""),
         )),
         "consent-session-mode" => Some(t::consent::card_fact_session_mode(text(args, "mode")?)),
+        "consent-session-untrusted" => Some(t::consent::card_fact_session_untrusted().to_owned()),
         "consent-session-trusts" => Some(t::consent::card_fact_session_trusts().to_owned()),
         "consent-session-child" => Some(t::consent::card_fact_session_child().to_owned()),
         "consent-job-dispatch" => Some(t::consent::card_fact_job_dispatch(

@@ -5,7 +5,7 @@ use super::{Capability, Tool};
 use crate::cost::other::notchling;
 use crate::search::{notchling_line, SessionRole, TranscriptLine};
 use crate::sessions::AgentGroup;
-use crate::tools::notchling_agent::list;
+use crate::tools::notchling_agent::{list, trust};
 use crate::transcript::agent::{self, Parser};
 use crate::transcript::model::ItemKind;
 
@@ -40,6 +40,16 @@ fn status(root: &Path) -> bool {
     idle.is_some_and(|a| a.group == AgentGroup::Completed && a.label == "Idle")
         && stopped.is_some_and(|a| a.group == AgentGroup::Completed && a.label == "Stopped")
         && agent::state(&tail, true) == agent::State::NeedsYou
+}
+
+fn folder_trust(root: &Path) -> bool {
+    let Ok(Some(folders)) = trust::read(root) else {
+        return false;
+    };
+    folders == ["/work/demo"]
+        && trust::listed(root, Path::new("/work/demo"))
+        && !trust::listed(root, Path::new("/work/other"))
+        && !trust::listed(root, Path::new("/work"))
 }
 
 fn read(root: &Path) -> bool {
@@ -135,6 +145,7 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
     let passed = match c {
         Capability::SessionList => listed(root),
         Capability::SessionStatus => status(root),
+        Capability::FolderTrust => folder_trust(root),
         Capability::ConversationRead => read(root),
         Capability::ConversationFollow => follow(root),
         Capability::ConversationContext => context(root),
