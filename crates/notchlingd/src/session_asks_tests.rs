@@ -542,8 +542,23 @@ fn another_organization_is_refused_before_any_card() {
     assert!(r.ops_run().is_empty());
 }
 
+fn notchling_target(r: &Rig, id: &str) {
+    r.dir.sessions.lock().unwrap().insert(
+        id.to_string(),
+        Target {
+            id: id.to_string(),
+            tool: "notchling",
+            folder: "/work/a".to_string(),
+            name: "agent session".to_string(),
+            remote: false,
+            state: TargetState::Running,
+            also: Vec::new(),
+        },
+    );
+}
+
 #[test]
-fn a_notchling_agent_session_takes_no_reply_and_a_remote_one_nothing() {
+fn a_remote_notchling_agent_session_takes_nothing() {
     let r = rig("notchling-agent");
     let remote = "00000000000000a1/notchling:5a1b0001";
     for (op, args) in [
@@ -556,16 +571,55 @@ fn a_notchling_agent_session_takes_no_reply_and_a_remote_one_nothing() {
         assert_eq!(e.code, ErrorCode::BadRequest, "{op}");
         assert_eq!(reason(&e), "not_yet", "{op}");
     }
-    let say = r
-        .call(
-            ops::SESSION_SAY,
-            json!({"id": "notchling:5a1b0001", "text": TEXT}),
-        )
-        .unwrap_err();
-    assert_eq!(reason(&say), "not_yet");
     assert_eq!(tool_of_id("notchling:5a1b0001"), "notchling");
     assert_eq!(r.cards(), 0);
     assert!(r.ops_run().is_empty());
+}
+
+#[test]
+fn a_reply_to_a_notchling_agent_session_is_a_card_and_carries_its_delivery() {
+    let r = rig("notchling-agent-say");
+    let id = "notchling:5a1b0009";
+    notchling_target(&r, id);
+    let said = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": id, "text": TEXT, "delivery": "steer"}),
+        )
+        .unwrap();
+    let card = r.card_of(&said);
+    assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
+    assert_eq!(r.ops_run(), [ops::SESSION_SEND]);
+    let sent = r.calls.lock().unwrap()[0].1.clone();
+    assert_eq!(sent["id"], id);
+    assert_eq!(sent["text"], TEXT);
+    assert_eq!(sent["delivery"], "steer");
+    assert_eq!(sent["by"], "parent", "the verified caller owns the message");
+}
+
+#[test]
+fn a_reply_to_a_notchling_agent_session_takes_queue_steer_or_nothing_else() {
+    let r = rig("notchling-agent-delivery");
+    let id = "notchling:5a1b0009";
+    notchling_target(&r, id);
+    let e = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": id, "text": TEXT, "delivery": "now"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let said = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": id, "text": TEXT, "by": "forged"}),
+        )
+        .unwrap();
+    let card = r.card_of(&said);
+    r.allow(&card, "mac");
+    let sent = r.calls.lock().unwrap()[0].1.clone();
+    assert_eq!(sent.get("delivery"), None);
+    assert_eq!(sent["by"], "parent", "a caller cannot name another owner");
 }
 
 #[test]

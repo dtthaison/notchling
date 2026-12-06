@@ -31,6 +31,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::SESSION_COMMAND, Home::Kind("session.control")),
     (ops::SESSION_HELD_DISCARD, Home::Called),
     (ops::SESSION_SEND, Home::Kind("session.outbox")),
+    (ops::SESSION_UNSAY, Home::Kind("session.outbox")),
     (ops::OUTBOX_LIST, Home::Called),
     (ops::OUTBOX_EDIT, Home::Kind("session.outbox")),
     (ops::OUTBOX_REMOVE, Home::Kind("session.outbox")),

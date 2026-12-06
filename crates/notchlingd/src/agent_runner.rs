@@ -9,8 +9,11 @@ use notchling_agent::endpoints::{Registry, FILE};
 use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
-use notchling_engine::tools::notchling_agent::{Pick as HostPick, RunError, Runner, Timing};
+use notchling_engine::tools::notchling_agent::{
+    Delivery, Pick as HostPick, Route, RunError, Runner, Timing,
+};
 use notchling_engine::transcript::agent as agent_transcript;
+use notchling_engine::transcript::agent::landed::{landed, Landed};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -201,17 +204,58 @@ impl AgentHosts {
         .map_err(run_error)
     }
 
+    fn meta_of(&self, id: &str) -> Result<(PathBuf, agent_transcript::Meta), ApiError> {
+        let path = agent_list::find(&self.setup.home, id)
+            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())
+            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        Ok((path, meta))
+    }
+
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
         let id = bare(id);
-        let path = agent_list::find(&self.setup.home, id)
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
-        let meta = agent_transcript::meta(&path.to_string_lossy())
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let (_, meta) = self.meta_of(id)?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
         endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)
+    }
+
+    pub fn known(&self, id: &str) -> bool {
+        agent_list::find(&self.setup.home, bare(id)).is_some()
+    }
+
+    pub fn prompt(
+        &self,
+        id: &str,
+        text: &str,
+        outbox: &str,
+        delivery: Delivery,
+    ) -> Result<Route, ApiError> {
+        if !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
+        }
+        let id = bare(id);
+        let (_, meta) = self.meta_of(id)?;
+        let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
+        endpoint_scope(endpoint, || {
+            self.runner.prompt(id, &meta.cwd, text, outbox, delivery)
+        })
+        .map_err(run_error)
+    }
+
+    pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
+        let id = bare(id);
+        if !self.runner.is_open(id) {
+            return Ok(false);
+        }
+        self.runner.take_back(id, outbox).map_err(run_error)
+    }
+
+    pub fn landed(&self, id: &str, outbox: &str) -> Landed {
+        agent_list::find(&self.setup.home, bare(id))
+            .map_or(Landed::No, |path| landed(&path.to_string_lossy(), outbox))
     }
 
     pub fn is_open(&self, id: &str) -> bool {

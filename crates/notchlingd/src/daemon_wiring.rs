@@ -494,7 +494,15 @@ impl Wired {
             &launches,
         ));
         acting.attach_agy(agy.clone());
-        let postmen = postmen_for(&outbox, &acting, layout, &codex, &agy);
+        let hosted = Arc::new(crate::outbox_runners::HostedSlot::default());
+        let postmen = postmen_for(
+            &outbox,
+            &acting,
+            layout,
+            &codex,
+            &agy,
+            &(hosted.clone() as Arc<_>),
+        );
         let outbox_notice = OutboxNotice::new(outbox.clone(), inbox.clone());
         let shells_watch = shells_watch(layout, &inbox, &acting, &sessions);
         let every = Arc::new(EverySession::new(layout));
@@ -628,6 +636,7 @@ impl Wired {
             vault.clone(),
         );
         acting.attach_agents(hosts.clone());
+        hosted.set(hosts.clone());
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,

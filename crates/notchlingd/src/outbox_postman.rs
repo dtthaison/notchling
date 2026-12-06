@@ -49,6 +49,7 @@ pub struct Couriers {
     pub claude: Arc<dyn Courier>,
     pub codex: Arc<dyn Courier>,
     pub antigravity: Arc<dyn Courier>,
+    pub notchling: Arc<dyn Courier>,
 }
 
 impl Couriers {
@@ -57,6 +58,7 @@ impl Couriers {
             claude,
             codex: Arc::new(Refuse),
             antigravity: Arc::new(Refuse),
+            notchling: Arc::new(Refuse),
         }
     }
 
@@ -65,6 +67,7 @@ impl Couriers {
             Tool::Claude => &self.claude,
             Tool::Codex => &self.codex,
             Tool::Antigravity => &self.antigravity,
+            Tool::Notchling => &self.notchling,
         }
     }
 }

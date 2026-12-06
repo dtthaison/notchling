@@ -466,6 +466,16 @@ const BASE_REST: &[Row] = &[
         "notchling",
     ),
     row(
+        "session unsay",
+        "notchling session unsay <id> <outbox> [--json] [--socket <path>]",
+        "take back a message you sent to a Notchling Agent session, while it still waits in its queue",
+        &[acts("session.unsay")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling-sessions",
+    ),
+    row(
         "shells stop",
         "notchling shells stop <id> [--json] [--socket <path>]",
         "end the processes writing one of this session's background shells (SIGTERM, then SIGKILL after 3 s)",
@@ -497,8 +507,8 @@ const BASE_REST: &[Row] = &[
     )),
     waits(row(
         "session reply",
-        "notchling session reply <id> <text> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "send a message to a session; free to one you started (30 an hour), a card for any other",
+        "notchling session reply <id> <text> [--steer] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "send a message to a session; free to one you started (30 an hour), a card for any other; --steer hands it to a working Notchling Agent turn at once, not after the turn",
         &[with_switch(acts("session.say"), "acting")],
         "own_free",
         true,
