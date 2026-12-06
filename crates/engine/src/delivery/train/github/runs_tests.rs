@@ -174,3 +174,65 @@ fn diagnose_names_a_check_that_failed_then_passed_with_both_links() {
         ]
     );
 }
+
+#[test]
+fn a_failing_run_is_not_hidden_by_another_runs_higher_attempt() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("failure"), 11),
+            run(3, "build", "completed", json!("success"), 10),
+        ],
+    );
+    statuses_route(&script, json!([]));
+    let seen = host(&script).checks(&repo(), C).unwrap();
+    let top = seen.iter().max_by_key(|r| r.attempt).unwrap();
+    assert_eq!(top.state, CheckState::Failure);
+}
+
+#[test]
+fn rerun_picks_the_failed_run_when_another_run_with_the_same_check_name_passed() {
+    let script = Script::new();
+    runs_route(
+        &script,
+        vec![
+            run(1, "build", "completed", json!("failure"), 10),
+            run(2, "build", "completed", json!("success"), 11),
+        ],
+    );
+    script.on(
+        "POST",
+        "/actions/runs/10/rerun-failed-jobs",
+        201,
+        Value::Null,
+    );
+    host(&script)
+        .rerun(&repo(), C, &["build".to_string()])
+        .unwrap();
+    let posts: Vec<String> = script
+        .repo_calls()
+        .into_iter()
+        .filter(|(m, _)| m == "POST")
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(
+        posts,
+        vec!["/actions/runs/10/rerun-failed-jobs".to_string()]
+    );
+}
+
+#[test]
+fn more_check_runs_than_are_read_is_unavailable_not_silently_cut() {
+    let script = Script::new();
+    let rows: Vec<Value> = (1..=100)
+        .map(|i| run(i, "guard", "completed", json!("success"), 10))
+        .collect();
+    runs_route(&script, rows);
+    statuses_route(&script, json!([]));
+    assert!(matches!(
+        host(&script).checks(&repo(), C),
+        Err(HostError::Unavailable(_))
+    ));
+}

@@ -27,6 +27,7 @@ use zeroize::Zeroizing;
 
 const KEEP_FOR: Duration = Duration::from_secs(60);
 const PER_PAGE: u32 = 100;
+pub(super) const TOO_MANY: &str = "GitHub has more entries here than the train reads safely";
 
 pub trait Jwt: Send + Sync {
     fn jwt(&self, repo: &Repo) -> Result<Zeroizing<String>, HostError>;
@@ -58,14 +59,10 @@ impl Api<'_> {
         self.call("GET", tail, None)
     }
 
-    pub(super) fn pages(
-        &self,
-        tail: &str,
-        key: Option<&str>,
-        max: u32,
-    ) -> Result<Vec<Value>, Error> {
+    fn fetch(&self, tail: &str, key: Option<&str>, max: u32) -> Result<(Vec<Value>, bool), Error> {
         let joint = if tail.contains('?') { '&' } else { '?' };
         let mut rows = Vec::new();
+        let mut more = false;
         for page in 1..=max {
             let answer = self.get(&format!("{tail}{joint}per_page={PER_PAGE}&page={page}"))?;
             let list = match key {
@@ -77,9 +74,32 @@ impl Api<'_> {
             };
             let full = items.len() >= PER_PAGE as usize;
             rows.extend(items);
+            more = full;
             if !full {
                 break;
             }
+        }
+        Ok((rows, more))
+    }
+
+    pub(super) fn pages(
+        &self,
+        tail: &str,
+        key: Option<&str>,
+        max: u32,
+    ) -> Result<Vec<Value>, Error> {
+        Ok(self.fetch(tail, key, max)?.0)
+    }
+
+    pub(super) fn pages_all(
+        &self,
+        tail: &str,
+        key: Option<&str>,
+        max: u32,
+    ) -> Result<Vec<Value>, HostError> {
+        let (rows, more) = self.fetch(tail, key, max)?;
+        if more {
+            return Err(HostError::Unavailable(TOO_MANY.into()));
         }
         Ok(rows)
     }

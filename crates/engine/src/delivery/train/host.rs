@@ -23,6 +23,8 @@ impl fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
+pub const GONE: &str = "GitHub no longer has it, or no longer accepts it";
+
 impl From<crate::github::Error> for HostError {
     fn from(error: crate::github::Error) -> HostError {
         use crate::github::Error;
@@ -34,6 +36,10 @@ impl From<crate::github::Error> for HostError {
             Error::Status(401) => {
                 HostError::Unavailable("GitHub refused the delivery App's token".into())
             }
+            Error::RateLimited(_) => {
+                HostError::Unavailable("GitHub is rate limiting the delivery App: waiting".into())
+            }
+            Error::NotFound | Error::Status(410 | 422) => HostError::Unavailable(GONE.into()),
             other => HostError::Unavailable(other.to_string()),
         }
     }

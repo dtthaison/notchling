@@ -1,8 +1,9 @@
-use super::{ConfiguredHost, Keys};
+use super::{denied, ConfiguredHost, Keys};
 use crate::delivery_train::rig_tests::{config_text, FakeSource};
 use notchling_engine::delivery::train::host::{Host, HostError};
 use notchling_engine::github::write::{WriteResponse, WriteTransport};
 use notchling_engine::github::{Error, Repo};
+use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -97,9 +98,9 @@ fn a_config_that_names_the_app_asks_the_vault_for_that_entry_only() {
 }
 
 #[test]
-fn the_config_is_read_again_only_after_the_wait() {
+fn the_config_is_kept_within_the_wait() {
     let (host, _, source) = host(Some(config_text(3)));
-    let host = host.looking_again_every(Duration::from_millis(40));
+    let host = host.looking_again_every(Duration::from_secs(3600));
     assert!(matches!(
         host.main_tip(&repo(), "main"),
         Err(HostError::NotSetUp(_))
@@ -109,9 +110,27 @@ fn the_config_is_read_again_only_after_the_wait() {
         host.main_tip(&repo(), "main"),
         Err(HostError::NotSetUp(_))
     ));
-    std::thread::sleep(Duration::from_millis(60));
+}
+
+#[test]
+fn the_config_is_read_again_when_the_wait_is_over() {
+    let (host, _, source) = host(Some(config_text(3)));
+    let host = host.looking_again_every(Duration::ZERO);
+    assert!(matches!(
+        host.main_tip(&repo(), "main"),
+        Err(HostError::NotSetUp(_))
+    ));
+    *source.config.lock().expect("lock") = Some(named_config());
     assert!(matches!(
         host.main_tip(&repo(), "main"),
         Err(HostError::Refused(_))
     ));
+}
+
+#[test]
+fn a_key_entry_that_is_not_in_the_vault_is_not_set_up() {
+    let missing = ApiError::new(ErrorCode::Failed, "No secret named x. Saved: none.");
+    assert!(matches!(denied(&missing), HostError::NotSetUp(_)));
+    let other = ApiError::new(ErrorCode::Failed, "the vault could not be read");
+    assert!(matches!(denied(&other), HostError::Unavailable(_)));
 }

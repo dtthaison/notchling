@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 pub const LANDED_CONTEXT: &str = "delivery-landed";
 const CONFLICT: &str = "conflicts with main or with the pull requests ahead of it: rebase";
 const GONE: &str = "its head commit is no longer on GitHub: push it again";
+const REFUSED: &str = "GitHub cannot merge it into the train branch: rebase";
 
 fn sha_of(value: &Value, path: &[&str]) -> Result<String, HostError> {
     let found = path
@@ -14,6 +15,11 @@ fn sha_of(value: &Value, path: &[&str]) -> Result<String, HostError> {
         .try_fold(value, |node, key| node.get(*key))
         .and_then(Value::as_str)
         .unwrap_or_default();
+    if found.is_empty() {
+        return Err(HostError::Unavailable(
+            "GitHub's answer had no commit id".into(),
+        ));
+    }
     sha_ok(found)?;
     Ok(found.to_string())
 }
@@ -81,6 +87,7 @@ pub(super) fn build(
             }
             Err(Error::Status(409)) => ejected.push(eject(member, CONFLICT)),
             Err(Error::NotFound) => ejected.push(eject(member, GONE)),
+            Err(Error::Status(422)) => ejected.push(eject(member, REFUSED)),
             Err(error) => return Err(error.into()),
         }
     }
@@ -136,7 +143,7 @@ pub(super) fn fast_forward(
                 ))
             }
         }
-        Err(Error::Status(422)) => {
+        Err(Error::Status(409 | 422)) => {
             let after = tip(api, branch)?;
             if after == tested {
                 Ok(Moved::Landed)

@@ -271,3 +271,85 @@ fn fast_forward_422_after_a_lost_answer_finds_main_already_there() {
     let moved = host(&script).fast_forward(&repo(), "main", A, C).unwrap();
     assert_eq!(moved, Moved::Landed);
 }
+
+#[test]
+fn fast_forward_409_with_main_moved_is_main_moved_and_not_a_stuck_error() {
+    let script = Script::new();
+    script.then(
+        "GET",
+        "/git/ref/heads/main",
+        vec![(200, ref_body(A)), (200, ref_body(B))],
+    );
+    script.on("POST", &format!("/statuses/{C}"), 201, json!({}));
+    script.on("PATCH", "/git/refs/heads/main", 409, json!({}));
+    let moved = host(&script).fast_forward(&repo(), "main", A, C).unwrap();
+    assert_eq!(moved, Moved::MainMoved);
+}
+
+#[test]
+fn an_answer_without_a_commit_id_is_unavailable_not_a_refusal() {
+    let script = Script::new();
+    landing(&script);
+    script.on(
+        "PATCH",
+        "/git/refs/heads/main",
+        200,
+        serde_json::Value::Null,
+    );
+    let err = host(&script)
+        .fast_forward(&repo(), "main", A, C)
+        .unwrap_err();
+    assert!(matches!(err, HostError::Unavailable(_)));
+    let script = Script::new();
+    script.on("GET", "/git/ref/heads/main", 200, json!({}));
+    let err = host(&script).main_tip(&repo(), "main").unwrap_err();
+    assert!(matches!(err, HostError::Unavailable(_)));
+}
+
+#[test]
+fn build_ejects_a_head_that_github_will_not_merge_422_and_goes_on() {
+    let script = Script::new();
+    script.on("POST", "/git/refs", 201, json!({}));
+    script.then(
+        "POST",
+        "/merges",
+        vec![(422, json!({})), (201, json!({"sha": C}))],
+    );
+    let built = host(&script)
+        .build(&repo(), "main", 1, A, &[member(1, B), member(2, D)])
+        .unwrap();
+    let Built::Done {
+        sha,
+        included,
+        ejected,
+    } = built
+    else {
+        panic!("not done");
+    };
+    assert_eq!((sha.as_str(), included), (C, vec![2]));
+    assert_eq!(ejected.len(), 1);
+    assert_eq!(ejected[0].number, 1);
+}
+
+#[test]
+fn a_410_is_a_gone_answer_and_a_rate_limited_403_is_a_wait_not_a_refusal() {
+    let script = Script::new();
+    script.on("GET", "/git/ref/heads/main", 410, json!({}));
+    let err = host(&script).main_tip(&repo(), "main").unwrap_err();
+    assert!(matches!(err, HostError::Unavailable(t) if t == crate::delivery::train::host::GONE));
+    let script = Script::new();
+    script.on(
+        "GET",
+        "/git/ref/heads/main",
+        403,
+        json!({"message": "API rate limit exceeded for installation"}),
+    );
+    let err = host(&script).main_tip(&repo(), "main").unwrap_err();
+    assert!(matches!(&err, HostError::Unavailable(t) if t.contains("rate limiting")));
+    let script = Script::new();
+    script.on("GET", "/git/ref/heads/main", 429, json!({}));
+    assert!(matches!(
+        host(&script).main_tip(&repo(), "main"),
+        Err(HostError::Unavailable(_))
+    ));
+}

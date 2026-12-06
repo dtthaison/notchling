@@ -55,29 +55,57 @@ fn done_at(row: &Value, key: &str) -> u64 {
 pub(super) fn check_rows(api: &Api<'_>, sha: &str) -> Result<Vec<Value>, HostError> {
     sha_ok(sha)?;
     let tail = format!("/commits/{sha}/check-runs?filter=all");
-    let mut rows = api.pages(&tail, Some("check_runs"), MAX_PAGES)?;
+    let mut rows = api.pages_all(&tail, Some("check_runs"), MAX_PAGES)?;
     rows.sort_by_key(|row| row.get("id").and_then(Value::as_u64).unwrap_or(0));
     Ok(rows)
+}
+
+fn surface_open_runs(runs: &mut [CheckRun], owners: &[(String, u64)]) {
+    let mut latest: BTreeMap<(&str, u64), usize> = BTreeMap::new();
+    for (index, (name, id)) in owners.iter().enumerate() {
+        latest.insert((name.as_str(), *id), index);
+    }
+    let mut by_name: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for ((name, _), index) in &latest {
+        by_name.entry(*name).or_default().push(*index);
+    }
+    for indexes in by_name.values().filter(|i| i.len() > 1) {
+        let top = indexes.iter().map(|i| runs[*i].attempt).max().unwrap_or(0);
+        let worst = indexes
+            .iter()
+            .copied()
+            .min_by_key(|i| match runs[*i].state {
+                CheckState::Failure | CheckState::Cancelled => 0,
+                CheckState::Queued | CheckState::Running => 1,
+                CheckState::Success => 2,
+            });
+        if let Some(worst) = worst.filter(|w| runs[*w].state != CheckState::Success) {
+            runs[worst].attempt = top + 1;
+        }
+    }
 }
 
 pub(super) fn seen(api: &Api<'_>, sha: &str) -> Result<Seen, HostError> {
     let rows = check_rows(api, sha)?;
     let mut attempts: BTreeMap<(String, u64), u32> = BTreeMap::new();
     let mut runs = Vec::new();
+    let mut owners = Vec::new();
     let mut last_done = 0;
     for row in &rows {
         let name = text(row, "name").to_string();
-        let key = (name.clone(), run_id(text(row, "details_url")));
-        let attempt = attempts.entry(key).or_insert(0);
+        let id = run_id(text(row, "details_url"));
+        let attempt = attempts.entry((name.clone(), id)).or_insert(0);
         *attempt += 1;
         last_done = last_done.max(done_at(row, "completed_at"));
+        owners.push((name.clone(), id));
         runs.push(CheckRun {
             name,
             state: check_state(row),
             attempt: *attempt,
         });
     }
-    let statuses = api.pages(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)?;
+    surface_open_runs(&mut runs, &owners);
+    let statuses = api.pages_all(&format!("/commits/{sha}/statuses"), None, MAX_PAGES)?;
     let mut named = BTreeSet::new();
     for row in &statuses {
         let name = text(row, "context").to_string();
@@ -98,21 +126,21 @@ pub(super) fn rerun(api: &Api<'_>, sha: &str, names: &[String]) -> Result<(), Ho
     let rows = check_rows(api, sha)?;
     let mut ids = BTreeSet::new();
     for name in names {
-        let latest = rows.iter().rev().find(|row| text(row, "name") == name);
-        let id = latest
-            .filter(|row| check_state(row) == CheckState::Failure)
-            .map(|row| run_id(text(row, "details_url")))
-            .filter(|id| *id != 0);
-        match id {
-            Some(id) => {
-                ids.insert(id);
-            }
-            None => {
-                return Err(HostError::Refused(format!(
-                    "no failed GitHub Actions run to re-run for {name}"
-                )))
-            }
+        let mut latest: BTreeMap<u64, &Value> = BTreeMap::new();
+        for row in rows.iter().filter(|row| text(row, "name") == name) {
+            latest.insert(run_id(text(row, "details_url")), row);
         }
+        let failed: Vec<u64> = latest
+            .iter()
+            .filter(|(id, row)| **id != 0 && check_state(row) == CheckState::Failure)
+            .map(|(id, _)| *id)
+            .collect();
+        if failed.is_empty() {
+            return Err(HostError::Refused(format!(
+                "no failed GitHub Actions run to re-run for {name}"
+            )));
+        }
+        ids.extend(failed);
     }
     for id in ids {
         api.call(

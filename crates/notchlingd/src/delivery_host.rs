@@ -35,6 +35,12 @@ fn denied(error: &ApiError) -> HostError {
     if was_denied(error) {
         return HostError::Refused("the user did not release the delivery App's key".into());
     }
+    if error.message.starts_with("No secret") {
+        return HostError::NotSetUp(
+            "the delivery App's key is not in the Secret Vault: save it under the name in deliveryAppKey"
+                .into(),
+        );
+    }
     match error
         .data
         .as_ref()

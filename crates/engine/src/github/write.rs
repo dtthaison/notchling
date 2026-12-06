@@ -4,6 +4,7 @@ use super::{
     http::JSON,
     timestamp,
     types::{Error, Repo},
+    Backoff,
 };
 use crate::providers::{
     http::{HttpClient, HttpRequest, Trust},
@@ -134,9 +135,17 @@ fn answer(response: WriteResponse) -> Result<Value, Error> {
         200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(Value::Null),
         200..=299 => serde_json::from_slice(&response.body)
             .map_err(|_| Error::Unreadable("GitHub write response")),
-        404 => Err(Error::NotFound),
+        404 | 410 => Err(Error::NotFound),
+        429 => Err(Error::RateLimited(Backoff::NONE)),
+        403 if limited(&response.body) => Err(Error::RateLimited(Backoff::NONE)),
         status => Err(Error::Status(status)),
     }
+}
+
+fn limited(body: &[u8]) -> bool {
+    String::from_utf8_lossy(body)
+        .to_lowercase()
+        .contains("rate limit")
 }
 
 impl AppClient {

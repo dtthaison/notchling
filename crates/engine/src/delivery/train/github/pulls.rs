@@ -1,7 +1,7 @@
 use super::super::checks::{judge, Checks};
-use super::super::host::HostError;
+use super::super::host::{HostError, GONE};
 use super::super::types::ReadyPull;
-use super::{branch_checked, refs, runs, sha_ok, Api};
+use super::{branch_checked, refs, runs, sha_ok, Api, TOO_MANY};
 use crate::delivery::config::Config;
 use crate::github::{timestamp, Error};
 use serde_json::Value;
@@ -35,7 +35,9 @@ struct Verdict {
     at: u64,
 }
 
-fn from_gate_run(api: &Api<'_>, url: &str, branch: &str) -> Result<bool, HostError> {
+const GATE_CREATOR: &str = "github-actions[bot]";
+
+fn from_gate_run(api: &Api<'_>, url: &str, head: &str) -> Result<bool, HostError> {
     let prefix = format!("https://github.com/{}/actions/runs/", api.repo()).to_lowercase();
     let lower = url.to_lowercase();
     let Some(rest) = lower.strip_prefix(&prefix) else {
@@ -59,16 +61,27 @@ fn from_gate_run(api: &Api<'_>, url: &str, branch: &str) -> Result<bool, HostErr
     let file = path.rsplit('/').next().unwrap_or_default();
     Ok(path.starts_with(".github/workflows/")
         && GATE_FILES.contains(&file)
-        && text(&run, "head_branch") == branch
+        && text(&run, "head_sha") == head
+        && text(&run, "status") == "completed"
+        && text(&run, "conclusion") == "success"
         && GATE_EVENTS.contains(&text(&run, "event")))
 }
 
-fn gate(api: &Api<'_>, head: &str, branch: &str) -> Result<Option<Gate>, HostError> {
-    let rows = api.pages(&format!("/commits/{head}/statuses"), None, 2)?;
+fn gate(api: &Api<'_>, config: &Config, head: &str) -> Result<Option<Gate>, HostError> {
+    let rows = api.pages_all(&format!("/commits/{head}/statuses"), None, 2)?;
     let Some(row) = rows.iter().find(|row| text(row, "context") == GATE) else {
         return Ok(None);
     };
-    if text(row, "state") != "success" || !from_gate_run(api, text(row, "target_url"), branch)? {
+    let creator = row["creator"]["login"].as_str().unwrap_or_default();
+    let trusted = creator.eq_ignore_ascii_case(GATE_CREATOR)
+        || config
+            .reviewer_app
+            .as_deref()
+            .is_some_and(|app| app.eq_ignore_ascii_case(creator));
+    if text(row, "state") != "success"
+        || !trusted
+        || !from_gate_run(api, text(row, "target_url"), head)?
+    {
         return Ok(None);
     }
     Ok(Some(Gate {
@@ -78,7 +91,8 @@ fn gate(api: &Api<'_>, head: &str, branch: &str) -> Result<Option<Gate>, HostErr
 }
 
 fn verdict(api: &Api<'_>, config: &Config, number: u64, head: &str) -> Result<Verdict, HostError> {
-    let rows = api.pages(&format!("/pulls/{number}/reviews"), None, SMALL_PAGES)?;
+    let mut rows = api.pages_all(&format!("/pulls/{number}/reviews"), None, SMALL_PAGES)?;
+    rows.sort_by_key(|row| at(row, "submitted_at"));
     let mut latest: BTreeMap<String, &Value> = BTreeMap::new();
     for row in &rows {
         if matches!(
@@ -121,7 +135,7 @@ fn base_resolvable(api: &Api<'_>, main: &str, head: &str) -> Result<bool, HostEr
 }
 
 fn first_in_line(api: &Api<'_>, config: &Config, number: u64) -> Result<bool, HostError> {
-    let rows = api.pages(&format!("/issues/{number}/events"), None, SMALL_PAGES)?;
+    let rows = api.pages_all(&format!("/issues/{number}/events"), None, SMALL_PAGES)?;
     let mut by_maintainer = false;
     for row in &rows {
         if row["label"]["name"].as_str() != Some(PRIORITY_LABEL) {
@@ -220,7 +234,7 @@ fn judged(
     if pull.draft {
         return Ok(pull);
     }
-    let gate = gate(api, &pull.head, &config.branch)?;
+    let gate = gate(api, config, &pull.head)?;
     let review = verdict(api, config, pull.number, &pull.head)?;
     let t0 = gate.as_ref().is_some_and(|g| g.t0);
     pull.approved_at_head = !review.vetoed && (review.approved || t0);
@@ -252,7 +266,13 @@ pub(super) fn ready(api: &Api<'_>, config: &Config) -> Result<Vec<ReadyPull>, Ho
     let mut out = Vec::new();
     for row in &rows {
         if let Some((pull, has_priority)) = candidate(api, row, branch) {
-            out.push(judged(api, config, &main, pull, has_priority)?);
+            match judged(api, config, &main, pull.clone(), has_priority) {
+                Ok(judged) => out.push(judged),
+                Err(HostError::Unavailable(why)) if why == GONE || why == TOO_MANY => {
+                    out.push(pull)
+                }
+                Err(error) => return Err(error),
+            }
         }
     }
     Ok(out)
