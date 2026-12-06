@@ -84,6 +84,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling semantic [--json] [--socket <path>]` | `embed.status` (agent) | none | 0 1 2 3 4 |
 | `notchling semantic download <model> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `embed.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling agent endpoint add|update|remove <name> [--preset <preset>] [--url <url>] [--vault-entry <entry>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `agent.endpoint.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling agent mcp request set|remove <name> [--url <url>] [--env <KEY>=${vault:<entry>}] [--header <Name>=${vault:<entry>}] [--replace] [--allow-http] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [-- <command> [args]]` | `agent.mcp.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling agent mcp servers [--json] [--socket <path>]` | `agent.mcp.list` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint list [--json] [--socket <path>]` | `agent.endpoints` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]` | `agent.endpoint.test` (agent, acts) | none | 0 1 2 3 4 5 7 124 |
 | `notchling agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]` | none | none | 0 1 2 |
@@ -242,6 +244,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `embed.fetch.cancel` | app_ui |
 | `agent.endpoint.save` | app_ui |
 | `agent.endpoint.remove` | app_ui |
+| `agent.mcp.set` | app_ui |
+| `agent.mcp.remove` | app_ui |
 | `agy.set_option` | app_ui |
 | `folder.trust` | app_ui |
 | `session.reply` | app_ui |

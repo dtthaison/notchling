@@ -52,6 +52,7 @@ pub const WORK_STEER: &str = "work_steer";
 pub const PLAN: &str = "plan";
 pub const OUTPUT_CHANGE: &str = "output_change";
 pub const ENDPOINT: &str = "endpoint";
+pub const AGENT_MCP: &str = "agent_mcp";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -387,6 +388,18 @@ pub const KINDS: &[KindSpec] = &[
     KindSpec {
         name: ENDPOINT,
         title: "Change a Notchling Agent endpoint",
+        answer_on: AnswerOn::Mac,
+        applied_by: AppliedBy::App,
+        result: Outcome::Stored,
+        item: ItemKind::Consent,
+        default_expiry_ms: DEFAULT_EXPIRY_MS,
+        max_expiry_ms: MAX_EXPIRY_MS,
+        parts: false,
+        opener: Opener::Anyone,
+    },
+    KindSpec {
+        name: AGENT_MCP,
+        title: "Change a Notchling Agent MCP server",
         answer_on: AnswerOn::Mac,
         applied_by: AppliedBy::App,
         result: Outcome::Stored,

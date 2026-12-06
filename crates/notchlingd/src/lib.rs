@@ -18,6 +18,8 @@ pub mod agent_endpoint_asks;
 pub mod agent_endpoint_cli;
 pub mod agent_endpoints;
 pub mod agent_launch;
+pub mod agent_mcp_cli;
+pub mod agent_mcp_ops;
 pub mod agent_named;
 pub mod agent_skills;
 pub mod agent_vault;

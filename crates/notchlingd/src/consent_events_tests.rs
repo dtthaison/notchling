@@ -4,7 +4,7 @@ use crate::consent_ops::Opening;
 use crate::consent_testkit::{agent_caller, consent};
 use crate::inbox_ops::InboxOps;
 use crate::limits_ops_tests::TempDir;
-use notchling_engine::consent::{COST_PROFILE, INSTALL, MACHINE, MODEL, UPDATE};
+use notchling_engine::consent::{AGENT_MCP, COST_PROFILE, INSTALL, MACHINE, MODEL, UPDATE};
 use notchling_events::field::FieldValue;
 use notchling_events::MemorySink;
 use serde_json::json;
@@ -176,4 +176,21 @@ fn bots_consent_logs_the_registered_builder_actions() {
             Some(logged)
         );
     }
+}
+
+#[test]
+fn an_mcp_server_request_names_set_or_remove_and_nothing_else() {
+    let base = row_of("agent-mcp");
+    for (action, want) in [
+        ("set", Some("agent_mcp_set")),
+        ("remove", Some("agent_mcp_remove")),
+        ("sideways", None),
+    ] {
+        assert_eq!(
+            action_of(&with(&base, AGENT_MCP, Some(action))),
+            want,
+            "{action}"
+        );
+    }
+    assert_eq!(action_of(&with(&base, AGENT_MCP, None)), None);
 }

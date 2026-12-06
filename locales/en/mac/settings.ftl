@@ -1046,3 +1046,42 @@ settings-stepper-percent = { NUMBER($value) }%
 
 # Number shown on a stepper that counts minutes. $value is the number.
 settings-stepper-minutes = { NUMBER($value) } min
+
+# Section title on the Notchling Agent tab: the MCP servers the agent can use.
+settings-mcp-section = MCP Servers
+
+# Shown in the MCP Servers section when none is added yet.
+settings-mcp-none = No MCP servers yet.
+
+# Shown under the MCP Servers list: how to type a server to add. The text vault:entry is typed as written and names a Secret Vault entry.
+settings-mcp-note = Type a name and a command, or a name and an address. A secret stays in the Vault: write KEY=vault:entry, never the value.
+
+# Placeholder of the field where a new MCP server is typed.
+settings-mcp-placeholder = docs npx -y docs-server
+
+# Button that adds the MCP server typed in the field.
+settings-mcp-add = Add
+
+# Button that removes one MCP server from the list.
+settings-mcp-remove = Remove
+
+# Button that copies the MCP servers set up in Claude Code into the list.
+settings-mcp-import = Import from Claude Code
+
+# Shown on an MCP server's row: the Secret Vault entries it uses. $entries is a comma list of entry names, never a secret.
+settings-mcp-vault = Vault: { $entries }
+
+# Shown after importing MCP servers from Claude Code. $added is how many were added, $kept how many were there already, $needs how many secrets are still to be saved in the Secret Vault.
+settings-mcp-imported = { $added } added, { $kept } already there, { $needs } secrets to save in the Vault.
+
+# Shown after importing MCP servers when some were left out because a secret sits in their command or address. $names is a comma list of server names.
+settings-mcp-import-skipped = Left out, a secret is in the command or address: { $names }.
+
+# Shown when importing finds no MCP server in Claude Code.
+settings-mcp-import-none = No MCP servers found in Claude Code.
+
+# Shown when the text typed for a new MCP server is not a name with a command or an address.
+settings-mcp-bad-text = Type a name, then a command or an address.
+
+# Shown when the text typed for a new MCP server holds what looks like a secret, or a vault:entry that can't be read. The text vault:entry is typed as written and names a Secret Vault entry.
+settings-mcp-secret = A secret never goes here. Save it in the Vault and write KEY=vault:entry.

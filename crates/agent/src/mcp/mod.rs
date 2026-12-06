@@ -5,6 +5,7 @@ pub mod client;
 pub mod commands;
 pub mod config;
 pub mod convert;
+pub mod gate;
 pub mod host;
 pub mod http;
 pub mod import;
@@ -20,6 +21,8 @@ pub mod vault_refs;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_gate;
 #[cfg(test)]
 mod tests_mask;
 #[cfg(test)]
