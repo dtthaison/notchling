@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -40,9 +41,11 @@ pub struct Key {
 pub trait KeySource: Send + Sync {
     fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError>;
 
-    fn settle(&self, _endpoint: &str, _key: &Key, _folder: &str, _started: bool) -> bool {
+    fn record(&self, _endpoint: &str, _key: &Key, _folder: &str) -> bool {
         true
     }
+
+    fn unstarted(&self, _endpoint: &str, _key: &Key, _folder: &str) {}
 }
 
 pub struct VaultKeys {
@@ -62,10 +65,15 @@ impl KeySource for VaultKeys {
         Ok(Some(Key { entry, value }))
     }
 
-    fn settle(&self, endpoint: &str, key: &Key, folder: &str, started: bool) -> bool {
+    fn record(&self, endpoint: &str, key: &Key, folder: &str) -> bool {
+        let command = format!("{KEY_COMMAND} {endpoint}");
+        self.vault.note_host_key(&key.entry, folder, &command, true)
+    }
+
+    fn unstarted(&self, endpoint: &str, key: &Key, folder: &str) {
         let command = format!("{KEY_COMMAND} {endpoint}");
         self.vault
-            .note_host_key(&key.entry, folder, &command, started)
+            .note_host_key(&key.entry, folder, &command, false);
     }
 }
 
@@ -86,6 +94,9 @@ impl Spawner for HostSpawner {
         if let Some(endpoint) = endpoint {
             match self.keys.release(&endpoint, folder) {
                 Ok(Some(key)) => {
+                    if !self.keys.record(&endpoint, &key, folder) {
+                        return Err("The use of the key could not be recorded.".to_string());
+                    }
                     env.push((KEY_VAR.to_string(), key.value.to_string()));
                     env.push((KEY_ENTRY_VAR.to_string(), key.entry.clone()));
                     released = Some((endpoint, key));
@@ -98,18 +109,10 @@ impl Spawner for HostSpawner {
         for (_, value) in env.iter_mut() {
             zeroize::Zeroize::zeroize(value);
         }
-        let Some((endpoint, key)) = released else {
-            return spawned;
-        };
-        let started = spawned.is_ok();
-        let recorded = self.keys.settle(&endpoint, &key, folder, started);
-        match spawned {
-            Ok(spawned) if !recorded => {
-                spawned.process.killer().kill();
-                Err("The use of the key could not be recorded.".to_string())
-            }
-            other => other,
+        if let (Err(_), Some((endpoint, key))) = (&spawned, &released) {
+            self.keys.unstarted(endpoint, key, folder);
         }
+        spawned
     }
 }
 
@@ -125,6 +128,7 @@ pub struct AgentHosts {
     acting: Arc<Acting>,
     setup: HostSetup,
     gate: RwLock<()>,
+    epoch: AtomicU64,
     sessions: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
@@ -190,6 +194,7 @@ impl AgentHosts {
             acting,
             setup,
             gate: RwLock::new(()),
+            epoch: AtomicU64::new(0),
             sessions: Mutex::new(HashMap::new()),
         })
     }
@@ -226,28 +231,42 @@ impl AgentHosts {
         map.entry(id.to_string()).or_default().clone()
     }
 
-    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+    fn admit(&self) -> Result<u64, ApiError> {
         let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
+        Ok(self.epoch.load(Ordering::SeqCst))
+    }
+
+    fn unchanged(&self, epoch: u64) -> Result<(), ApiError> {
+        if self.epoch.load(Ordering::SeqCst) == epoch && self.acting.is_on() {
+            return Ok(());
+        }
+        Err(switch_off("acting", ACTING_OFF))
+    }
+
+    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+        let epoch = self.admit()?;
         let host = HostPick {
             endpoint: pick.endpoint.clone(),
             model: Some(pick.model.clone()),
             mode: Some(pick.mode.clone()),
             ..HostPick::default()
         };
-        endpoint_scope(Some(pick.endpoint.clone()), || {
+        let id = endpoint_scope(Some(pick.endpoint.clone()), || {
             self.runner.start(folder, &host)
         })
-        .map_err(run_error)
+        .map_err(run_error)?;
+        if let Err(off) = self.unchanged(epoch) {
+            self.runner.close(&id);
+            return Err(off);
+        }
+        Ok(id)
     }
 
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
-        let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
-        if !self.acting.is_on() {
-            return Err(switch_off("acting", ACTING_OFF));
-        }
+        let epoch = self.admit()?;
         let id = bare(id);
         let lock = self.session_lock(id);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -256,7 +275,12 @@ impl AgentHosts {
         let meta = agent_transcript::meta(&path.to_string_lossy())
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
-        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)
+        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)?;
+        if let Err(off) = self.unchanged(epoch) {
+            self.runner.close(id);
+            return Err(off);
+        }
+        Ok(())
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -303,10 +327,10 @@ impl AgentHosts {
     fn close_idle_and_wait(&self, id: &str) -> Result<(), ApiError> {
         match self.runner.close_unless_working(id) {
             None => return Ok(()),
-            Some(false) if self.runner.is_working(id) => {
+            Some(false) => {
                 return Err(bad("That session is still running.").with_reason("usage"));
             }
-            Some(_) => {}
+            Some(true) => {}
         }
         let end = Instant::now() + CLOSE_WAIT;
         while self.runner.is_open(id) {
@@ -343,6 +367,7 @@ impl AgentHosts {
 
     pub fn acting_off(&self) {
         let _gate = self.gate.write().unwrap_or_else(PoisonError::into_inner);
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         self.runner.close_all();
     }
 

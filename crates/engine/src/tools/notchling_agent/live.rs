@@ -163,16 +163,19 @@ impl Inner {
 
     pub(super) fn begin_close_unless_working(self: &Arc<Self>, live: &Arc<Live>) -> bool {
         let Ok(wire) = self.wired(live) else {
-            return false;
+            return true;
         };
-        let replies = live.lock().close_unless_turn();
-        match replies {
-            Some(replies) => {
-                self.shutdown(live, wire, replies);
-                true
+        let replies = {
+            let mut st = live.lock();
+            if st.phase().turn() {
+                return false;
             }
-            None => false,
+            st.close()
+        };
+        if let Some(replies) = replies {
+            self.shutdown(live, wire, replies);
         }
+        true
     }
 
     pub(super) fn shutdown(self: &Arc<Self>, live: &Arc<Live>, wire: Wired, replies: Vec<Reply>) {
