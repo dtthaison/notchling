@@ -155,16 +155,23 @@ fn one_write_reads_back_over_several_small_reads_and_empty_ones_are_nothing() {
     a.writer.write_all(b"ij").unwrap();
     drop(a.writer);
     assert_eq!(b.reader.read(&mut []).unwrap(), 0);
-    let mut got = Vec::new();
-    let mut buf = [0u8; 3];
-    loop {
-        let n = b.reader.read(&mut buf).unwrap();
-        if n == 0 {
-            break;
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let mut got = Vec::new();
+        let mut buf = [0u8; 3];
+        loop {
+            let n = b.reader.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            got.extend_from_slice(&buf[..n]);
         }
-        got.extend_from_slice(&buf[..n]);
-    }
-    assert_eq!(got, b"abcdefghij");
+        let _ = tx.send(got);
+    });
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+        b"abcdefghij"
+    );
 }
 
 #[test]
@@ -236,4 +243,17 @@ fn closing_a_reader_wakes_the_read_that_waits_and_breaks_the_peers_pipe() {
     assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), Ok(0));
     let err = b.writer.write_all(b"x").unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn after_the_closers_kill_a_read_returns_nothing_even_with_bytes_left_over() {
+    use std::io::{Read, Write};
+    let (mut a, mut b) = pair();
+    let closer = b.reader.closer();
+    a.writer.write_all(b"abcdef").unwrap();
+    let mut buf = [0u8; 2];
+    assert_eq!(b.reader.read(&mut buf).unwrap(), 2);
+    assert_eq!(&buf, b"ab");
+    closer.kill();
+    assert_eq!(b.reader.read(&mut buf).unwrap(), 0);
 }

@@ -173,13 +173,17 @@ fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'st
     rx.recv_timeout(limit).ok()
 }
 
+fn joined<T: Send + 'static>(handle: std::thread::JoinHandle<T>) -> Option<bool> {
+    within(WAIT, move || handle.join().is_ok())
+}
+
 #[test]
 fn a_connection_dropped_before_start_frees_the_pipe_while_the_peer_stays_silent() {
     let (a, b) = pair();
     let (tx, rx) = channel();
     let client = Connection::over(watch(a.reader, &tx), Told(a.writer, tx), "Client");
     assert_eq!(next(&rx), "reading");
-    drop(client);
+    assert_eq!(within(SOON, move || drop(client)), Some(()), "drop hung");
     assert_eq!(both(&rx), ["reader dropped", "writer dropped"]);
     drop(b);
 }
@@ -191,7 +195,8 @@ fn closing_a_started_connection_frees_the_pipe_while_the_peer_stays_silent() {
     let client = Connection::over(watch(a.reader, &tx), Told(a.writer, tx), "Client");
     let _heard = start(&client, false);
     assert_eq!(next(&rx), "reading");
-    client.close();
+    let closer = client.clone();
+    assert_eq!(within(SOON, move || closer.close()), Some(()), "close hung");
     assert_eq!(both(&rx), ["reader dropped", "writer dropped"]);
     drop(b);
 }
@@ -213,10 +218,10 @@ fn closing_while_another_thread_writes_still_closes_the_pipe() {
         })
         .collect();
     std::thread::sleep(Duration::from_millis(5));
-    client.close();
-    for w in writers {
-        w.join().unwrap();
-    }
+    let closer = client.clone();
+    assert_eq!(within(WAIT, move || closer.close()), Some(()), "close hung");
+    let finished = within(WAIT, move || writers.into_iter().all(|w| w.join().is_ok()));
+    assert_eq!(finished, Some(true), "a writer never came back");
     drop(heard);
     let ended = within(WAIT, move || {
         let mut sink = Vec::new();
@@ -250,7 +255,7 @@ fn closing_does_not_wait_on_a_stuck_write_which_drops_the_writer_when_it_returns
     assert_eq!(next(&rx), "reader dropped");
     assert_eq!(rx.try_recv().ok(), None, "the writer went under its write");
     gate_tx.send(()).unwrap();
-    writer.join().unwrap();
+    assert_eq!(joined(writer), Some(true), "the stuck write never returned");
     assert_eq!(next(&rx), "writer dropped");
     assert!(client.is_closed());
 }
@@ -266,7 +271,7 @@ fn a_write_that_panics_drops_the_writer_and_ends_the_connection() {
         let c = client.clone();
         std::thread::spawn(move || c.notify("n", json!({})))
     };
-    assert!(writer.join().is_err());
+    assert_eq!(joined(writer), Some(false), "the write did not panic");
     assert_eq!(next(&rx), "writer dropped");
     assert_eq!(next(&rx), "reader dropped");
     assert_eq!(heard.recv_timeout(WAIT), Ok(Heard::Exit(None)));
@@ -339,7 +344,7 @@ fn a_writer_slow_to_drop_holds_up_neither_a_write_nor_another_kill() {
     let written = within(SOON, move || process.write_line("{}").map_err(|e| e.kind()));
     assert_eq!(written, Some(Err(io::ErrorKind::BrokenPipe)));
     gate_tx.send(()).unwrap();
-    first.join().unwrap();
+    assert_eq!(joined(first), Some(true), "the first kill never returned");
 }
 
 #[test]
@@ -365,4 +370,85 @@ fn a_reader_only_the_peer_can_close_ends_at_the_peers_next_line_and_delivers_not
         heard.recv_timeout(WAIT),
         Err(RecvTimeoutError::Disconnected)
     );
+}
+
+#[test]
+fn a_write_that_panics_still_ends_the_connection_while_the_peer_stays_silent() {
+    let (tx, rx) = channel();
+    let (a, b) = pair();
+    let client = Connection::over(
+        UntilPeerCloses(watch(a.reader, &tx)),
+        Told(Bomb, tx),
+        "Client",
+    );
+    let heard = start(&client, false);
+    assert_eq!(next(&rx), "reading");
+    let (done, answer) = channel();
+    let writer = {
+        let c = client.clone();
+        std::thread::spawn(move || {
+            c.request(
+                "slow",
+                json!({}),
+                Box::new(move |r| {
+                    let _ = done.send(r);
+                }),
+            )
+        })
+    };
+    assert_eq!(joined(writer), Some(false), "the write did not panic");
+    assert_eq!(
+        answer.recv_timeout(WAIT),
+        Ok(Err("Client stopped.".to_string()))
+    );
+    assert_eq!(heard.recv_timeout(WAIT), Ok(Heard::Exit(None)));
+    assert!(client.is_closed());
+    assert_eq!(next(&rx), "writer dropped");
+    drop(b);
+}
+
+struct Doomed {
+    exited: Mutex<Sender<&'static str>>,
+}
+
+impl Handler for Doomed {
+    fn notification(&self, _method: &str, _params: &Value) {
+        resume_unwind(Box::new("the handler broke"));
+    }
+    fn request(&self, _id: &Value, _method: &str, _params: &Value) {}
+    fn exit(&self, _message: Option<String>) {
+        let _ = self.exited.lock().unwrap().send("exit called");
+        resume_unwind(Box::new("exit broke too"));
+    }
+}
+
+#[test]
+fn a_handler_that_panics_and_whose_exit_panics_too_ends_the_connection_without_aborting() {
+    let (tx, rx) = channel();
+    let (a, mut b) = pair();
+    let client = Connection::over(watch(a.reader, &tx), Told(a.writer, tx), "Client");
+    let (exited, exits) = channel();
+    client.start(Arc::new(Doomed {
+        exited: Mutex::new(exited),
+    }));
+    assert_eq!(next(&rx), "reading");
+    let (done, answer) = channel();
+    assert!(client.request(
+        "slow",
+        json!({}),
+        Box::new(move |r| {
+            let _ = done.send(r);
+        }),
+    ));
+    b.writer
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n")
+        .unwrap();
+    assert_eq!(exits.recv_timeout(WAIT), Ok("exit called"));
+    assert_eq!(both(&rx), ["reader dropped", "writer dropped"]);
+    assert_eq!(
+        answer.recv_timeout(WAIT),
+        Ok(Err("Client stopped.".to_string()))
+    );
+    assert!(client.is_closed());
+    drop(b);
 }

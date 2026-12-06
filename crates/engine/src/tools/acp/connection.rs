@@ -160,7 +160,14 @@ impl Inner {
         let Some(mut process) = self.writer() else {
             return false;
         };
-        process.write_line(&line).is_ok()
+        match catch_unwind(AssertUnwindSafe(|| process.write_line(&line))) {
+            Ok(result) => result.is_ok(),
+            Err(panic) => {
+                drop(process);
+                self.ended(None);
+                resume_unwind(panic)
+            }
+        }
     }
 
     fn writer(&self) -> Option<MutexGuard<'_, Box<dyn ToolProcess>>> {

@@ -99,6 +99,10 @@ impl Lane {
         }
     }
 
+    fn reader_gone(&self) -> bool {
+        self.lock().no_reader
+    }
+
     fn end_writing(&self) {
         self.lock().no_writer = true;
         self.changed.notify_all();
@@ -117,7 +121,7 @@ impl Lane {
 
 impl Read for PipeReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() {
+        if buf.is_empty() || self.lane.reader_gone() {
             return Ok(0);
         }
         while self.at >= self.pending.len() {
