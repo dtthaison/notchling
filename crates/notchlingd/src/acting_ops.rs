@@ -34,7 +34,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 14] = [
+pub const ACTING_OPS: [&str; 15] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -44,6 +44,7 @@ pub const ACTING_OPS: [&str; 14] = [
     ops::SESSION_TAKE_BACK,
     ops::SESSION_NEW,
     ops::FOLDER_TRUST,
+    ops::AGENT_TRUST,
     ops::SESSION_MOVE,
     ops::SESSION_COMMAND,
     ops::SESSION_HELD_DISCARD,

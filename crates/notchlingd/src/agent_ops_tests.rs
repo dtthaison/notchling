@@ -222,3 +222,20 @@ fn an_agent_caller_is_refused_agent_trust_with_the_app_only_reason() {
         Some(notchling_local_api::OpSpec::APP)
     );
 }
+
+#[test]
+fn agent_trust_with_acting_off_is_refused_and_writes_nothing() {
+    let w = world(false);
+    let folder = w.rig.dir.0.join("work");
+    let e = w
+        .call(
+            ops::AGENT_TRUST,
+            json!({"folder": folder.to_str().unwrap()}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let home = w.rig.dir.0.join("agent");
+    assert!(!notchling_engine::tools::notchling_agent::trust::listed(
+        &home, &folder
+    ));
+}
