@@ -9,6 +9,10 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("endpoint") {
         return crate::agent_endpoint_cli::run(&args[1..]);
     }
+    if matches!(args, [first, second, ..] if first == "mcp" && matches!(second.as_str(), "request" | "servers"))
+    {
+        return crate::agent_mcp_cli::run(&args[1..]);
+    }
     let layout = Layout::from_env(None);
     let default_home = layout.as_ref().map_or_else(
         || std::env::temp_dir().join("notchling-agent"),

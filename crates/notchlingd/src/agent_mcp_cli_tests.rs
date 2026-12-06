@@ -1,0 +1,85 @@
+use super::*;
+use crate::jobs_cli::scan_with_flags;
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+fn body(action: &str, list: &[&str], command: &[&str]) -> Result<Value, String> {
+    let own: &[&str] = &["--url", "--env", "--header"];
+    let s = scan_with_flags(&words(list), USAGE, own, &["--replace", "--allow-http"])?;
+    request_body(action, &s, &words(command))
+}
+
+#[test]
+fn a_command_server_carries_its_env_as_vault_references() {
+    let b = body(
+        "set",
+        &[
+            "docs",
+            "--env",
+            "DOCS_TOKEN=${vault:docs-token}",
+            "--replace",
+        ],
+        &["npx", "-y", "docs-server"],
+    )
+    .unwrap();
+    assert_eq!(b["action"], "set");
+    assert_eq!(b["server"]["command"], "npx");
+    assert_eq!(b["server"]["args"], json!(["-y", "docs-server"]));
+    assert_eq!(b["server"]["env"]["DOCS_TOKEN"], "${vault:docs-token}");
+    assert_eq!(b["replace"], true);
+}
+
+#[test]
+fn a_url_server_carries_headers_and_the_card_options() {
+    let b = body(
+        "set",
+        &[
+            "web",
+            "--url",
+            "https://example.com/mcp",
+            "--header",
+            "Authorization=Bearer ${vault:web}",
+            "--reason",
+            "docs",
+            "--dry-run",
+        ],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(b["server"]["type"], "http");
+    assert_eq!(
+        b["server"]["headers"]["Authorization"],
+        "Bearer ${vault:web}"
+    );
+    assert_eq!(b["consent"]["reason"], "docs");
+    assert_eq!(b["dryRun"], true);
+}
+
+#[test]
+fn remove_takes_only_a_name_and_set_needs_a_command_or_url() {
+    let b = body("remove", &["docs"], &[]).unwrap();
+    assert_eq!(
+        b,
+        json!({"action": "remove", "name": "docs", "consent": {}})
+    );
+    assert!(body("set", &["docs"], &[]).is_err());
+    assert!(body("set", &["docs", "--url", "https://x.dev"], &["npx"]).is_err());
+    assert!(body(
+        "set",
+        &["docs", "--env", "A=${vault:a}", "--url", "https://x.dev"],
+        &[]
+    )
+    .is_err());
+    assert!(body("set", &["docs", "--env", "NOEQUALS"], &["npx"]).is_err());
+}
+
+#[test]
+fn a_server_row_names_its_vault_entries_and_nothing_else() {
+    let line = row_line(
+        &json!({"name": "docs", "kind": "stdio", "summary": "npx -y docs",
+        "secrets": ["docs-token"]}),
+    );
+    assert_eq!(line, "docs  stdio  npx -y docs  Vault: docs-token");
+}
