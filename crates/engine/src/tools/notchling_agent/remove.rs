@@ -32,6 +32,56 @@ fn bare(id: &str) -> &str {
     id.strip_prefix(list::ROW_PREFIX).unwrap_or(id)
 }
 
+pub fn is_running(
+    home: &Path,
+    id: &str,
+    now_ms: i64,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<bool> {
+    let id = bare(id);
+    let transcript = list::find(home, id)?;
+    Some(lease::held(
+        home,
+        id,
+        modified_ms(&transcript),
+        now_ms,
+        is_alive,
+    ))
+}
+
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+pub fn move_into(from: &Path, to: &Path) -> Result<(), String> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    if let Err(e) = copy_tree(from, to) {
+        let _ = if to.is_dir() {
+            std::fs::remove_dir_all(to)
+        } else {
+            std::fs::remove_file(to)
+        };
+        return Err(e.to_string());
+    }
+    let gone = if from.is_dir() {
+        std::fs::remove_dir_all(from)
+    } else {
+        std::fs::remove_file(from)
+    };
+    gone.map_err(|e| e.to_string())
+}
+
 pub fn remove(
     home: &Path,
     trash: &Path,
@@ -40,23 +90,27 @@ pub fn remove(
     is_alive: &dyn Fn(u32) -> bool,
 ) -> Result<(), Refusal> {
     let id = bare(id);
-    let transcript = list::find(home, id).ok_or(Refusal::NoSession)?;
-    if lease::held(home, id, modified_ms(&transcript), now_ms, is_alive) {
+    if is_running(home, id, now_ms, is_alive).ok_or(Refusal::NoSession)? {
         return Err(Refusal::Running);
     }
+    let transcript = list::find(home, id).ok_or(Refusal::NoSession)?;
     std::fs::create_dir_all(trash).map_err(|e| Refusal::Failed(e.to_string()))?;
-    let mut parts = vec![transcript.clone()];
+    let mut parts = vec![(transcript.clone(), None)];
     let sibling = transcript.with_extension("");
     if sibling.is_dir() {
-        parts.push(sibling);
+        parts.push((sibling, None));
     }
-    for part in parts {
-        let name = part
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        std::fs::rename(&part, free_name(trash, &name))
-            .map_err(|e| Refusal::Failed(e.to_string()))?;
+    let pictures = home.join("attachments").join(id);
+    if pictures.is_dir() {
+        parts.push((pictures, Some(format!("{id} attachments"))));
+    }
+    for (part, named) in parts {
+        let name = named.unwrap_or_else(|| {
+            part.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+        move_into(&part, &free_name(trash, &name)).map_err(Refusal::Failed)?;
     }
     let _ = std::fs::remove_file(lease::lock_path(home, id));
     Ok(())

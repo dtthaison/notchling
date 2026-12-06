@@ -145,3 +145,46 @@ fn the_account_line_of_a_fixture_transcript_names_its_endpoint_and_model() {
         Some("local-qwen \u{b7} qwen3.5-9b")
     );
 }
+
+#[test]
+fn the_attachments_folder_goes_to_the_trash_with_the_session() {
+    let (dir, home, trash) = world();
+    dir.write(&format!("agent/attachments/{A}/pic.png"), "png");
+    dir.write("agent/attachments/other/pic.png", "keep");
+    remove(&home, &trash, A, LATER, &dead).unwrap();
+    assert!(trash
+        .join(format!("{A} attachments"))
+        .join("pic.png")
+        .is_file());
+    assert!(!home.join("attachments").join(A).exists());
+    assert!(home.join("attachments/other/pic.png").is_file());
+}
+
+#[test]
+fn moving_by_copy_keeps_a_whole_folder_and_removes_the_source() {
+    let dir = TempDir::new("agent-move");
+    dir.write("from/a.txt", "a");
+    dir.write("from/sub/b.txt", "b");
+    let from = dir.root().join("from");
+    let to = dir.root().join("to");
+    assert_eq!(move_into(&from, &to), Ok(()));
+    assert!(!from.exists());
+    assert_eq!(std::fs::read_to_string(to.join("sub/b.txt")).unwrap(), "b");
+}
+
+#[test]
+fn a_session_that_ended_asking_with_no_lock_is_not_running() {
+    let dir = TempDir::new("agent-asked");
+    let id = "5a1b0002-0000-4000-8000-000000000002";
+    dir.write(
+        &format!("agent/sessions/2026/12/05/{id}.jsonl"),
+        include_str!(
+            "../../../tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0002-0000-4000-8000-000000000002.jsonl"
+        ),
+    );
+    let home = dir.root().join("agent");
+    assert_eq!(is_running(&home, id, LATER, &dead), Some(false));
+    assert_eq!(is_running(&home, "nosuch", LATER, &dead), None);
+    let trash = dir.root().join("trash");
+    assert_eq!(remove(&home, &trash, id, LATER, &dead), Ok(()));
+}

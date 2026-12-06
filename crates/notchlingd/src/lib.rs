@@ -703,6 +703,8 @@ mod reply_screen_tests;
 #[cfg(test)]
 mod reply_screens_kept_tests;
 #[cfg(test)]
+mod session_live_agent_tests;
+#[cfg(test)]
 mod session_of_tests;
 #[cfg(test)]
 mod setup_guard_card_tests;

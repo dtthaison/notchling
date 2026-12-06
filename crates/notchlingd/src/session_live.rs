@@ -9,7 +9,9 @@ use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Runner, Target, TargetState};
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::history::{self, History};
-use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget, Roots};
+use notchling_engine::sessions::{Agent, AgentTarget, Roots};
+use notchling_engine::tools::notchling_agent::{list as agent_list, remove as agent_remove};
+use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::Value;
 use std::path::Path;
@@ -58,10 +60,7 @@ impl LiveDirectory {
 }
 
 fn target_of(agent: Agent) -> Target {
-    let busy_agent = tool_of(&agent.id) == "notchling" && agent.group != AgentGroup::Completed;
-    let state = if busy_agent {
-        TargetState::Running
-    } else if agent.can_resume() {
+    let state = if agent.can_resume() {
         TargetState::Resumable
     } else if !agent.headless
         && agent.node.is_none()
@@ -99,9 +98,60 @@ fn target_of(agent: Agent) -> Target {
     }
 }
 
+pub(crate) fn agent_target(
+    home: &Path,
+    id: &str,
+    now_ms: i64,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<Target> {
+    let running = agent_remove::is_running(home, id, now_ms, is_alive)?;
+    let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+    let path = agent_list::find(home, bare)?.to_string_lossy().into_owned();
+    let meta = agent_transcript::meta(&path)?;
+    let name = agent_transcript::tail(&path)
+        .title
+        .or(meta.first_prompt.clone())
+        .unwrap_or_else(|| {
+            format!(
+                "{} {}",
+                agent_list::HOST,
+                bare.chars().take(8).collect::<String>()
+            )
+        });
+    Some(Target {
+        id: format!("{}{}", agent_list::ROW_PREFIX, meta.id),
+        tool: "notchling",
+        folder: meta.cwd,
+        name,
+        remote: false,
+        state: if running {
+            TargetState::Running
+        } else {
+            TargetState::Ended
+        },
+        also: Vec::new(),
+    })
+}
+
 impl Directory for LiveDirectory {
     fn find(&self, id: &str) -> Option<Target> {
         self.agent(id).map(target_of)
+    }
+
+    fn find_removable(&self, id: &str) -> Option<Target> {
+        if tool_of(id) != "notchling" {
+            return self.find(id);
+        }
+        let home = self.every.agent_home();
+        if home.as_os_str().is_empty() {
+            return None;
+        }
+        agent_target(
+            home,
+            id,
+            now_ms(),
+            &notchling_engine::delegate::record::pid_alive,
+        )
     }
 
     fn organization(&self, folder: &str) -> String {

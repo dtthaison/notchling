@@ -148,6 +148,9 @@ pub struct Target {
 
 pub trait Directory: Send + Sync {
     fn find(&self, id: &str) -> Option<Target>;
+    fn find_removable(&self, id: &str) -> Option<Target> {
+        self.find(id)
+    }
     fn organization(&self, folder: &str) -> String;
     fn trusted(&self, tool: &str, folder: &str) -> bool;
     fn folder_exists(&self, folder: &str) -> bool;
@@ -319,10 +322,12 @@ impl SessionAsks {
             };
             return Err(bad(&message).with_reason("not_yet"));
         }
-        let target = self
-            .dir
-            .find(id)
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let found = if action == Some(Action::Remove) {
+            self.dir.find_removable(id)
+        } else {
+            self.dir.find(id)
+        };
+        let target = found.ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         if target.remote {
             return Err(bad("That session runs on another machine.").with_reason("not_yet"));
         }
