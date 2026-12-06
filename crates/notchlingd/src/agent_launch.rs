@@ -86,7 +86,7 @@ pub fn check_pick(
     } else if !AGENT_MODES.contains(&mode.as_str()) {
         return Err(bad(USAGE).with_reason("bad_value"));
     }
-    Mode::parse(&mode).map_err(|e| bad(e))?;
+    Mode::parse(&mode).map_err(bad)?;
     let Some(endpoint) = lookup(&name) else {
         return Err(bad(format!("There is no endpoint named {name}."))
             .with_reason("bad_value")
