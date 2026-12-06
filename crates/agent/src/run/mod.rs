@@ -756,6 +756,7 @@ impl<'a> Session<'a> {
     ) -> Ran {
         let args = call.arguments();
         let shown = args.clone().unwrap_or(Value::Null);
+        self.permissions.note_call(&call.id);
         on(Event::ToolUse {
             id: &call.id,
             name: &call.name,
