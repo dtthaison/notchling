@@ -6,7 +6,9 @@ use notchling_engine::sessions::AgentGroup;
 use super::data::Tool;
 use super::sidebar::sidebar_model;
 use super::sidebar::tests::session;
+use crate::accounts::model::CODEX;
 use crate::accounts::renders::{snapshot, Shown};
+use crate::accounts::store::Snapshot;
 
 const NOW: i64 = 1_000_000_000_000;
 
@@ -18,17 +20,21 @@ fn fixture() -> String {
 }
 
 fn row_account(tool: Contract) -> Option<String> {
+    row_account_in(tool, &snapshot(Shown::Claude))
+}
+
+fn row_account_in(tool: Contract, snap: &Snapshot) -> Option<String> {
     let (id, own) = match tool {
         Contract::Claude => ("job-1", Tool::Claude),
         Contract::Codex => ("codex:1", Tool::Codex),
-        Contract::Antigravity => ("antigravity:1", Tool::Antigravity),
+        Contract::Antigravity => ("agy:1", Tool::Antigravity),
         Contract::Notchling => ("notchling:1", Tool::Notchling),
     };
     let mut one = session(id, AgentGroup::Working, None, own);
     if tool == Contract::Notchling {
         one.agent.transcript_path = Some(fixture());
     }
-    let model = sidebar_model(&[one], NOW, None, &snapshot(Shown::Claude), None);
+    let model = sidebar_model(&[one], NOW, None, snap, None);
     model.accounts[0].as_ref().map(|a| a.text.clone())
 }
 
@@ -55,9 +61,21 @@ fn a_login_row_shows_the_active_email_of_its_own_tool() {
         row_account(Contract::Claude).as_deref(),
         Some("me@example.com")
     );
+    let mut snap = snapshot(Shown::Claude);
+    let codex = snap
+        .providers
+        .providers
+        .iter_mut()
+        .find(|p| p.id == CODEX)
+        .expect("codex");
+    codex.active_id = Some("u2:o2".into());
     assert_eq!(
-        row_account(Contract::Codex).as_deref(),
+        row_account_in(Contract::Claude, &snap).as_deref(),
         Some("me@example.com")
+    );
+    assert_eq!(
+        row_account_in(Contract::Codex, &snap).as_deref(),
+        Some("work@example.com")
     );
     assert_eq!(
         row_account(Contract::Antigravity).as_deref(),
@@ -70,7 +88,7 @@ fn a_remote_row_hides_the_account_of_a_login_tool_but_not_the_node_row_of_claude
     let node = "0123456789abcdef";
     for (id, own, hidden) in [
         ("codex:1", Tool::Codex, true),
-        ("antigravity:1", Tool::Antigravity, true),
+        ("agy:1", Tool::Antigravity, true),
         ("job-1", Tool::Claude, false),
     ] {
         let qualified = format!("{node}/{id}");

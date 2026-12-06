@@ -126,9 +126,48 @@ class PreviewTests(unittest.TestCase):
                 self.assertEqual(self.offending(text), [])
 
     def test_fix_and_internal_fragments_are_skipped(self):
-        for kind in ("fix", "internal", "'Internal'", '"Fix"'):
+        for kind in ("fix", "internal"):
             with self.subTest(kind=kind):
                 self.assertEqual(self.offending("Notchling Agent is a provider.", kind=kind), [])
+
+    def test_breaking_and_unknown_kinds_are_checked(self):
+        for kind in ("breaking", "feature", "Fix", "'internal'"):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.offending("Notchling Agent is a provider.", kind=kind), ["notchling"])
+
+    def test_only_the_whole_word_preview_counts(self):
+        for text in (
+            "Antigravity is a full provider (see earlier previews).",
+            "Antigravity provider mode was previewed in Beta 1.",
+            "Antigravity is a provider; set preview_mode to off.",
+            "Antigravity is a provider, unlike the old nonpreview build.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), ["antigravity"])
+        for text in ("Antigravity is a preview-only provider.", "Antigravity (Preview) is a provider."):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), [])
+
+    def test_front_matter_is_read_as_the_release_tool_reads_it(self):
+        for text in (
+            "--- \nkind: fix\n---\nAntigravity is a provider.\n",
+            "---\n  kind: internal\n--- \nAntigravity is a provider.\n",
+            "---\r\nkind: fix\r\n---\r\nAntigravity is a provider.\r\n",
+            "---\n\nkind:   fix\n\n---\nAntigravity is a provider.\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(preview.offenders(text, {"antigravity"}), [])
+        for text in (
+            "---\n---\nAntigravity is a provider.\n",
+            "--- \nkind: feature\n---\nAntigravity is a provider.\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(preview.offenders(text, {"antigravity"}), ["antigravity"])
+
+    def test_a_typographic_apostrophe_still_names_the_agent(self):
+        for text in ("Notchling\u2019s agent is a provider.", "Notchling\u2019s own agent is ready."):
+            with self.subTest(text=text):
+                self.assertEqual(self.offending(text), ["notchling"])
 
     def test_a_fragment_without_front_matter_is_still_read(self):
         self.assertEqual(preview.offenders("Notchling Agent is a provider.", {"notchling"}), ["notchling"])

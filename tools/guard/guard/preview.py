@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 RULE = "GUARD-PREVIEW"
 GAPS = Path("crates/engine/src/contract/gaps.json")
@@ -16,9 +17,19 @@ NAMES: Dict[str, List[str]] = {
     "notchling": ["Notchling Agent", "Notchling's agent", "Notchling's own agent"],
 }
 FRAGMENT = re.compile(r"^changes/[^/]+\.md$")
-FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
-KIND = re.compile(r"^kind:\s*(\S+)", re.MULTILINE)
-WORD = re.compile(r"preview", re.IGNORECASE)
+WORD = re.compile(r"(?<!\w)preview(?!\w)", re.IGNORECASE)
+APOSTROPHE = re.compile("['\u2019]")
+RELEASE = Path(__file__).resolve().parents[2] / "release" / "fragments.py"
+
+
+def _release():
+    spec = importlib.util.spec_from_file_location("notchling_release_fragments", RELEASE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_fragments = _release()
 
 
 def _show(repo: Path, sha: str, path: str) -> Optional[str]:
@@ -38,28 +49,25 @@ def preview_tools(gaps_text: Optional[str]) -> Set[str]:
     return tools
 
 
-def kind_of(text: str) -> Optional[str]:
-    match = FRONT.match(text)
-    if match is None:
-        return None
-    kind = KIND.search(match.group(1))
-    return kind.group(1).strip("\"'").lower() if kind is not None else None
-
-
-def body_of(text: str) -> str:
-    match = FRONT.match(text)
-    return text if match is None else text[match.end():]
+def read(text: str) -> Tuple[Optional[str], str]:
+    try:
+        fragment = _fragments.parse("fragment", text)
+    except _fragments.FragmentError:
+        return None, text
+    return fragment.kind, fragment.text
 
 
 def names(tool: str) -> "re.Pattern[str]":
-    loose = "|".join(r"\s+".join(re.escape(w) for w in n.split()) for n in NAMES.get(tool, [tool]))
+    def word(w: str) -> str:
+        return "['\u2019]".join(re.escape(part) for part in APOSTROPHE.split(w))
+    loose = "|".join(r"\s+".join(word(w) for w in n.split()) for n in NAMES.get(tool, [tool]))
     return re.compile(r"(?<!\w)(?:%s)(?!\w)" % loose, re.IGNORECASE)
 
 
 def offenders(text: str, tools: Set[str]) -> List[str]:
-    if kind_of(text) in ("fix", "internal"):
+    kind, body = read(text)
+    if kind in ("fix", "internal"):
         return []
-    body = body_of(text)
     if WORD.search(body) is not None:
         return []
     return sorted(t for t in tools if names(t).search(body))
