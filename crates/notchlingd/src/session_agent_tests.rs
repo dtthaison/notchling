@@ -198,13 +198,20 @@ fn a_start_without_an_endpoint_or_mode_uses_the_defaults() {
 #[test]
 fn what_the_caller_names_wins_over_the_defaults() {
     let r = rig("agent-defaults-win");
-    *r.dir.defaults.lock().unwrap() = defaults(Some("gpu"), Some("edits"));
+    *r.dir.defaults.lock().unwrap() = defaults(Some("other"), Some("edits"));
     let reply = start(
         &r,
         json!({"endpoint": "gpu", "model": "llama", "mode": "plan"}),
     )
     .unwrap();
-    assert_eq!(reply["request"]["facts"][3]["args"]["mode"], "plan");
+    let facts = &reply["request"]["facts"];
+    assert_eq!(facts[1]["args"]["endpoint"], "gpu");
+    assert_eq!(facts[3]["args"]["mode"], "plan");
+    let id = r.card_of(&reply);
+    r.allow(&id, "mac");
+    let calls = r.calls.lock().unwrap().clone();
+    assert_eq!(calls[0].1["endpoint"], "gpu");
+    assert_eq!(calls[0].1["mode"], "plan");
 }
 
 #[test]

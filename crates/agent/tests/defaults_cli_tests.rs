@@ -7,6 +7,7 @@ use notchling_agent::defaults::{ENDPOINT_KEY, MODE_KEY};
 use notchling_agent::endpoints::{Registry, Saved, FILE};
 use notchling_agent::secrets::MapEnv;
 use notchling_agent::transcript::{self, Line};
+use notchling_engine::providers::http_stream::ScriptedAnswer;
 use notchling_engine::settings::Settings;
 use serde_json::json;
 use std::path::Path;
@@ -134,12 +135,13 @@ fn a_stale_default_endpoint_gives_a_plain_error() {
     assert_eq!(code, 0, "{err}");
 }
 
-fn probe(rig: &Rig, extra: &[&str]) -> (i32, String) {
+fn probe(rig: &Rig, extra: &[&str]) -> (i32, String, Vec<String>) {
     let http = fake();
-    http.push(Ok(text_answer("Done.")));
+    http.push(Ok(ScriptedAnswer::new(200, r#"{"data":[]}"#)));
+    http.push(Ok(tool_answer("p", "probe_ping", r#"{"value":1}"#)));
     let mut deps = Deps {
         env: Box::new(MapEnv::default()),
-        http,
+        http: http.clone(),
         cancel: cancel(),
         default_home: rig.home.to_path_buf(),
         retry: Some(vec![Duration::ZERO]),
@@ -162,24 +164,37 @@ fn probe(rig: &Rig, extra: &[&str]) -> (i32, String) {
         &mut err,
         Some((&rig.data, &socket)),
     );
-    (code, String::from_utf8_lossy(&err).into_owned())
+    let urls = http.requests().into_iter().map(|r| r.url).collect();
+    (code, String::from_utf8_lossy(&err).into_owned(), urls)
 }
 
 #[test]
 fn probe_uses_the_default_endpoint_and_a_stale_one_is_a_plain_error() {
     let rig = rig();
-    let (code, err) = probe(&rig, &[]);
+    let (code, err, urls) = probe(&rig, &[]);
     assert_eq!(code, 2);
     assert!(err.contains("Name an endpoint"), "{err}");
+    assert!(urls.is_empty());
     set(&rig.data, ENDPOINT_KEY, json!("gpu"));
-    let (_, err) = probe(&rig, &[]);
-    assert!(!err.contains("Name an endpoint"), "{err}");
-    assert!(!err.contains("not saved"), "{err}");
+    let (code, err, urls) = probe(&rig, &[]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!urls.is_empty());
+    assert!(
+        urls.iter().all(|u| u.starts_with("http://127.0.0.1:8000/")),
+        "{urls:?}"
+    );
+    let (code, _, urls) = probe(&rig, &["--endpoint", "alt"]);
+    assert_eq!(code, 0);
+    assert!(
+        urls.iter().all(|u| u.starts_with("http://127.0.0.1:8001/")),
+        "{urls:?}"
+    );
     set(&rig.data, ENDPOINT_KEY, json!("gone"));
-    let (code, err) = probe(&rig, &[]);
+    let (code, err, urls) = probe(&rig, &[]);
     assert_eq!(code, 2);
     assert!(
         err.contains("The default endpoint gone is not saved"),
         "{err}"
     );
+    assert!(urls.is_empty());
 }
