@@ -359,6 +359,17 @@ impl Parser {
                     .or_else(|| self.turn_start.zip(date).map(|(start, end)| end - start))
                     .unwrap_or(0.0);
                 let model = self.model.clone();
+                if let Some(message) = p
+                    .get("error")
+                    .and_then(|e| str_of(e, "message"))
+                    .filter(|m| !m.is_empty())
+                {
+                    self.items.push(ChatItem {
+                        id: format!("turn-error-{ordinal}"),
+                        kind: ItemKind::notice(message, "exclamationmark.triangle"),
+                        date,
+                    });
+                }
                 self.items.push(ChatItem {
                     id: format!("end-{ordinal}"),
                     kind: ItemKind::TurnEnd { seconds, model },
