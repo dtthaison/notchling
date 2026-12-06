@@ -1074,6 +1074,9 @@ settings-mcp-vault = Vault: { $entries }
 # Shown after importing MCP servers from Claude Code. $added is how many were added, $kept how many were there already, $needs how many secrets are still to be saved in the Secret Vault.
 settings-mcp-imported = { $added } added, { $kept } already there, { $needs } secrets to save in the Vault.
 
+# Shown after importing MCP servers when some were left out because a secret sits in their command or address. $names is a comma list of server names.
+settings-mcp-import-skipped = Left out, a secret is in the command or address: { $names }.
+
 # Shown when importing finds no MCP server in Claude Code.
 settings-mcp-import-none = No MCP servers found in Claude Code.
 

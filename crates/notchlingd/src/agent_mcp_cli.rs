@@ -99,11 +99,11 @@ pub fn row_line(row: &Value) -> String {
 }
 
 fn card(action: &'static str, args: &[String]) -> i32 {
-    let json = contract::wants_json(args);
     let (head, command) = match args.iter().position(|a| a == "--") {
         Some(at) => (&args[..at], args[at + 1..].to_vec()),
         None => (args, Vec::new()),
     };
+    let json = contract::wants_json(head);
     let own: &[&str] = if action == "set" {
         &["--url", "--env", "--header"]
     } else {
@@ -162,8 +162,21 @@ fn servers(args: &[String]) -> i32 {
     }
 }
 
+fn asks_for_help(args: &[String]) -> bool {
+    let head: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .take_while(|a| *a != "--")
+        .collect();
+    head.first() == Some(&"help") || head.iter().any(|a| matches!(*a, "--help" | "-h"))
+}
+
 pub fn run(args: &[String]) -> i32 {
     let json = contract::wants_json(args);
+    if asks_for_help(args) {
+        println!("{USAGE}");
+        return contract::OK;
+    }
     match args.split_first() {
         Some((verb, [action, rest @ ..])) if verb == "request" => match action.as_str() {
             "set" => card("set", rest),

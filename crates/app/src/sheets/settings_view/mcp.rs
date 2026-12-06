@@ -13,6 +13,28 @@ pub struct McpUi {
     editor: Option<Entity<TextEditor>>,
     result: Option<(String, bool)>,
     busy: bool,
+    clear_editor: bool,
+}
+
+impl McpUi {
+    fn finish(&mut self, outcome: Result<String, String>) -> bool {
+        self.busy = false;
+        let clear = std::mem::take(&mut self.clear_editor) && outcome.is_ok();
+        self.result = match outcome {
+            Ok(text) if text.is_empty() => None,
+            Ok(text) => Some((text, false)),
+            Err(text) => Some((text, true)),
+        };
+        clear
+    }
+
+    fn button_state(&self) -> PartState {
+        if self.busy {
+            PartState::Disabled
+        } else {
+            PartState::Rest
+        }
+    }
 }
 
 impl SettingsView {
@@ -35,11 +57,11 @@ impl SettingsView {
     }
 
     fn mcp_done(&mut self, outcome: Result<String, String>, cx: &mut Context<Self>) {
-        self.mcp.busy = false;
-        self.mcp.result = Some(match outcome {
-            Ok(text) => (text, false),
-            Err(text) => (text, true),
-        });
+        if self.mcp.finish(outcome) {
+            if let Some(editor) = self.mcp.editor.clone() {
+                editor.update(cx, |e, cx| e.set_text("", cx));
+            }
+        }
         self.ask_mcp(cx);
         cx.notify();
     }
@@ -67,13 +89,16 @@ impl SettingsView {
     }
 
     fn add_mcp(&mut self, cx: &mut Context<Self>) {
+        if self.mcp.busy {
+            return;
+        }
         let Some(editor) = self.mcp.editor.clone() else {
             return;
         };
         let text = editor.read(cx).text().to_owned();
         match mcp::parse_add(&text) {
             Ok(args) => {
-                editor.update(cx, |e, cx| e.set_text("", cx));
+                self.mcp.clear_editor = true;
                 self.mcp_run(move |a| mcp::set(a, args).map(|_| String::new()), cx);
             }
             Err(e) => {
@@ -110,11 +135,12 @@ impl SettingsView {
 
     fn mcp_line(&self, k: usize, line: &Line, a: Appearance, cx: &mut Context<Self>) -> Div {
         let name = line.name.clone();
+        let state = self.mcp.button_state();
         let remove = button(
             SharedString::from(format!("mcp-remove-{k}")),
             t::settings::mcp_remove(),
             ButtonKind::Ghost,
-            PartState::Rest,
+            state,
             a,
         )
         .on_click(cx.listener(move |this, _, _, cx| this.remove_mcp(name.clone(), cx)));
@@ -150,11 +176,7 @@ impl SettingsView {
             .enumerate()
             .map(|(k, line)| self.mcp_line(k, line, a, cx))
             .collect();
-        let state = if self.mcp.busy {
-            PartState::Disabled
-        } else {
-            PartState::Rest
-        };
+        let state = self.mcp.button_state();
         let mut body = div()
             .px(px(14.0))
             .py(px(8.0))
@@ -220,3 +242,7 @@ impl SettingsView {
             ))
     }
 }
+
+#[cfg(test)]
+#[path = "mcp_tests.rs"]
+mod tests;

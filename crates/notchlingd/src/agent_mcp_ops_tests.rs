@@ -227,3 +227,186 @@ fn an_agent_request_needs_a_session_and_a_known_action() {
         .unwrap_err();
     assert!(err.message.contains("no MCP server"), "{err:?}");
 }
+
+const TOKEN: &str = "ghp_0123456789abcdefghijkl";
+
+fn leaks(err: &ApiError) -> bool {
+    let text = format!("{err:?}");
+    text.contains(SECRET) || text.contains(TOKEN)
+}
+
+fn secret_bodies() -> Vec<Value> {
+    let stdio = |env: Value| json!({"name": "docs", "server": {"command": "npx", "env": env}});
+    let http = |headers: Value| {
+        json!({"name": "web", "server": {"type": "http", "url": "https://example.com/mcp",
+            "headers": headers}})
+    };
+    vec![
+        stdio(json!({"MY_VAR": SECRET})),
+        stdio(json!({"DOCS_TOKEN": format!("${{vault:docs-token}} {SECRET}")})),
+        stdio(json!({"MY_VAR": format!("{SECRET} ${{vault:docs-token}}")})),
+        stdio(json!({"MY_VAR": format!("${{vault:docs-token {SECRET}")})),
+        http(json!({"X-Custom": format!("Bearer {TOKEN}")})),
+        http(json!({"Authorization": format!("Bearer ${{vault:web}} {TOKEN}")})),
+    ]
+}
+
+#[test]
+fn a_plain_secret_under_any_key_or_beside_a_reference_is_refused_and_never_echoed() {
+    let r = rig("plain-anywhere");
+    for body in secret_bodies() {
+        let mut asked = body.clone();
+        asked["action"] = json!("set");
+        let err = r
+            .call(&app_caller(), ops::AGENT_MCP_SET, body.clone())
+            .unwrap_err();
+        assert!(!leaks(&err), "{err:?}");
+        let err = r
+            .call(&agent_caller(), ops::AGENT_MCP_REQUEST, asked.clone())
+            .unwrap_err();
+        assert!(!leaks(&err), "{err:?}");
+        asked["dryRun"] = json!(true);
+        let err = r
+            .call(&agent_caller(), ops::AGENT_MCP_REQUEST, asked)
+            .unwrap_err();
+        assert!(!leaks(&err), "{err:?}");
+        let refused = server_of(&body).unwrap_err();
+        assert!(refused.data.is_some() || !refused.message.is_empty());
+    }
+    assert!(r.names().is_empty());
+    let file = std::fs::read_to_string(config::config_path(&r.mcp.home)).unwrap_or_default();
+    assert!(!file.contains(SECRET) && !file.contains(TOKEN));
+}
+
+#[test]
+fn a_plain_secret_is_refused_with_the_secret_reason() {
+    for body in secret_bodies()
+        .into_iter()
+        .take(3)
+        .chain(secret_bodies().into_iter().skip(4))
+    {
+        let err = server_of(&body).unwrap_err();
+        assert_eq!(err.data.as_ref().unwrap()["reason"], "secret", "{body}");
+    }
+}
+
+#[test]
+fn plain_words_beside_references_and_plain_settings_are_accepted() {
+    let body = json!({"name": "web", "server": {"type": "http", "url": "https://example.com/mcp",
+        "headers": {"Authorization": "Bearer ${vault:web}", "Accept": "application/json"}}});
+    server_of(&body).unwrap();
+    let body = json!({"name": "docs", "server": {"command": "npx",
+        "env": {"NODE_ENV": "production", "PATH": "/usr/local/bin:/usr/bin",
+        "DOCS_TOKEN": "${vault:docs-token:password}"}}});
+    server_of(&body).unwrap();
+}
+
+#[test]
+fn a_dry_run_opens_no_card_and_shows_only_references() {
+    let r = rig("dry");
+    let mut body = stdio("docs");
+    body["action"] = json!("set");
+    body["dryRun"] = json!(true);
+    let reply = r
+        .call(&agent_caller(), ops::AGENT_MCP_REQUEST, body)
+        .unwrap();
+    assert_eq!(reply["dryRun"], true);
+    assert_eq!(reply["would"], "ask");
+    let shown = reply.to_string();
+    assert!(shown.contains("${vault:docs-token}"), "{shown}");
+    assert!(!shown.contains(SECRET) && !shown.contains(TOKEN));
+    assert!(r.names().is_empty());
+}
+
+#[test]
+fn a_key_replays_the_same_request_and_refuses_a_different_one() {
+    let r = rig("key");
+    let with_key = |name: &str| {
+        let mut body = stdio(name);
+        body["action"] = json!("set");
+        body["consent"] = json!({"key": "k1"});
+        body
+    };
+    let first = r
+        .call(&agent_caller(), ops::AGENT_MCP_REQUEST, with_key("docs"))
+        .unwrap();
+    let again = r
+        .call(&agent_caller(), ops::AGENT_MCP_REQUEST, with_key("docs"))
+        .unwrap();
+    assert_eq!(first["request"]["id"], again["request"]["id"]);
+    let err = r
+        .call(&agent_caller(), ops::AGENT_MCP_REQUEST, with_key("other"))
+        .unwrap_err();
+    assert_eq!(err.data.as_ref().unwrap()["reason"], "key_reused");
+}
+
+#[test]
+fn an_http_server_is_saved_through_a_card_with_its_header_references() {
+    let r = rig("http");
+    let body = json!({"action": "set", "name": "web", "server": {"type": "http",
+        "url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${vault:web}"}}});
+    let id = r.card(body);
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.facts[0]["args"]["kind"], "http");
+    assert_eq!(row.facts[0]["args"]["secrets"], "web");
+    r.apply(&id).unwrap();
+    let list = r
+        .call(&app_caller(), ops::AGENT_MCP_LIST, json!({}))
+        .unwrap();
+    assert_eq!(list["servers"][0]["kind"], "http");
+    assert_eq!(list["servers"][0]["secrets"], json!(["web"]));
+}
+
+#[test]
+fn an_agent_cannot_apply_a_card_or_set_through_the_cited_path() {
+    let r = rig("agent-apply");
+    let mut body = stdio("docs");
+    body["action"] = json!("set");
+    let id = r.card(body);
+    let row = r.consent.get_row(&id).unwrap();
+    let mut args = row.change["apply"]["args"].clone();
+    args["consentId"] = json!(id);
+    for op in [ops::AGENT_MCP_SET, ops::AGENT_MCP_REMOVE] {
+        let me = r.mcp.clone();
+        let err = Cited::apply(&*r.mcp, &agent_caller(), op, &args, &move |given| {
+            me.call(&app_caller(), op, given)
+        })
+        .unwrap_err();
+        assert_eq!(err.data.as_ref().unwrap()["reason"], "app_only");
+    }
+    assert!(r.names().is_empty());
+}
+
+#[test]
+fn a_set_card_no_longer_fits_when_the_server_appeared_or_changed() {
+    let r = rig("recheck");
+    let mut body = stdio("docs");
+    body["action"] = json!("set");
+    let id = r.card(body);
+    let row = r.consent.get_row(&id).unwrap();
+    let handler = Apply(Arc::downgrade(&r.mcp));
+    assert!(handler.recheck(&row).is_ok());
+    r.call(&app_caller(), ops::AGENT_MCP_SET, stdio("docs"))
+        .unwrap();
+    let why = handler.recheck(&row).unwrap_err();
+    assert!(why.contains("docs"), "{why}");
+    let err = r.apply(&id).unwrap_err();
+    assert_eq!(err.data.as_ref().unwrap()["reason"], "stale");
+}
+
+#[test]
+fn a_removal_card_no_longer_fits_when_the_server_is_gone() {
+    let r = rig("recheck-remove");
+    r.call(&app_caller(), ops::AGENT_MCP_SET, stdio("docs"))
+        .unwrap();
+    let id = r.card(json!({"action": "remove", "name": "docs"}));
+    let row = r.consent.get_row(&id).unwrap();
+    r.call(
+        &app_caller(),
+        ops::AGENT_MCP_REMOVE,
+        json!({"name": "docs"}),
+    )
+    .unwrap();
+    let handler = Apply(Arc::downgrade(&r.mcp));
+    assert!(handler.recheck(&row).unwrap_err().contains("gone"));
+}

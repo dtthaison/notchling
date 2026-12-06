@@ -27,7 +27,7 @@ pub fn parse(text: &str) -> Result<Vec<Part>, String> {
         let after = &rest[at + OPEN.len()..];
         let end = after
             .find('}')
-            .ok_or_else(|| format!("{text} has an unclosed ${{vault:...}} reference"))?;
+            .ok_or_else(|| "a value has an unclosed ${vault:...} reference".to_string())?;
         let (entry, field) = match after[..end].split_once(':') {
             Some((entry, "token")) => (entry, Field::Token),
             Some((entry, "password")) => (entry, Field::Password),

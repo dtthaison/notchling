@@ -83,3 +83,34 @@ fn a_server_row_names_its_vault_entries_and_nothing_else() {
     );
     assert_eq!(line, "docs  stdio  npx -y docs  Vault: docs-token");
 }
+
+#[test]
+fn json_after_the_double_dash_belongs_to_the_command() {
+    let before = words(&["docs", "--json"]);
+    assert!(contract::wants_json(&before));
+    let after = words(&["docs", "--", "npx", "--json"]);
+    let head = &after[..2];
+    assert!(!contract::wants_json(head));
+    assert!(!contract::wants_json(&after));
+}
+
+#[test]
+fn help_before_the_double_dash_prints_the_usage_and_succeeds() {
+    for args in [
+        words(&["--help"]),
+        words(&["-h"]),
+        words(&["help"]),
+        words(&["request", "set", "docs", "--help"]),
+        words(&["servers", "-h"]),
+    ] {
+        assert!(asks_for_help(&args), "{args:?}");
+        assert_eq!(run(&args), contract::OK, "{args:?}");
+    }
+    for args in [
+        words(&["request", "set", "docs", "--", "npx", "--help"]),
+        words(&["request", "set", "help", "--", "npx"]),
+        words(&["servers"]),
+    ] {
+        assert!(!asks_for_help(&args), "{args:?}");
+    }
+}

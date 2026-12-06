@@ -56,18 +56,62 @@ fn pair(word: &str) -> Option<(String, String)> {
     named.then(|| (key.to_owned(), as_reference(value)))
 }
 
+fn words_of(text: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut open = false;
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                open = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if open {
+                    words.push(std::mem::take(&mut word));
+                    open = false;
+                }
+            }
+            c => {
+                word.push(c);
+                open = true;
+            }
+        }
+    }
+    if quoted {
+        return None;
+    }
+    if open {
+        words.push(word);
+    }
+    Some(words)
+}
+
+fn headers_of(rest: &[String]) -> Option<Map<String, Value>> {
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for word in rest {
+        match pair(word) {
+            Some(found) => headers.push(found),
+            None => {
+                let (_, value) = headers.last_mut()?;
+                value.push(' ');
+                value.push_str(&as_reference(word));
+            }
+        }
+    }
+    Some(headers.into_iter().map(|(k, v)| (k, json!(v))).collect())
+}
+
 pub fn parse_add(text: &str) -> Result<Value, String> {
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let bad = || t::settings::mcp_bad_text().to_owned();
+    let words = words_of(text).ok_or_else(bad)?;
     let [name, first, rest @ ..] = words.as_slice() else {
-        return Err(t::settings::mcp_bad_text().to_owned());
+        return Err(bad());
     };
     let mut server = Map::new();
     if first.starts_with("http://") || first.starts_with("https://") {
-        let headers: Map<String, Value> = rest
-            .iter()
-            .filter_map(|w| pair(w))
-            .map(|(k, v)| (k, json!(v)))
-            .collect();
+        let headers = headers_of(rest).ok_or_else(bad)?;
         server.insert("type".into(), json!("http"));
         server.insert("url".into(), json!(first));
         if !headers.is_empty() {
@@ -77,7 +121,7 @@ pub fn parse_add(text: &str) -> Result<Value, String> {
             server.insert("allowHttp".into(), json!(true));
         }
     } else {
-        let all: Vec<&str> = std::iter::once(first).chain(rest.iter()).copied().collect();
+        let all: Vec<&String> = std::iter::once(first).chain(rest.iter()).collect();
         let mut env = Map::new();
         let mut at = 0;
         while let Some((key, value)) = all.get(at).and_then(|w| pair(w)) {
@@ -85,7 +129,7 @@ pub fn parse_add(text: &str) -> Result<Value, String> {
             at += 1;
         }
         let Some((command, args)) = all[at..].split_first() else {
-            return Err(t::settings::mcp_bad_text().to_owned());
+            return Err(bad());
         };
         server.insert("command".into(), json!(command));
         if !args.is_empty() {
@@ -99,11 +143,11 @@ pub fn parse_add(text: &str) -> Result<Value, String> {
 }
 
 pub fn import_calls(found: &Import) -> Vec<Value> {
-    found
-        .found
-        .iter()
-        .map(|f| json!({"name": f.server.name, "server": f.server.to_json()}))
-        .collect()
+    found.found.iter().map(call_of).collect()
+}
+
+fn call_of(found: &import::Found) -> Value {
+    json!({"name": found.server.name, "server": found.server.to_json()})
 }
 
 pub fn import_needs(found: &Import) -> usize {
@@ -133,24 +177,45 @@ pub fn remove(actions: &Actions, name: &str) -> Result<Value, String> {
     })
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Imported {
+    pub added: usize,
+    pub kept: usize,
+    pub needs: usize,
+    pub skipped: Vec<String>,
+}
+
+pub fn import_found(actions: &Actions, found: &Import) -> Imported {
+    let mut done = Imported::default();
+    for one in &found.found {
+        match set(actions, call_of(one)) {
+            Ok(_) => {
+                done.added += 1;
+                done.needs += one.needs.len();
+            }
+            Err(e) if e.contains(config::EXISTS) => done.kept += 1,
+            Err(_) => done.skipped.push(one.server.name.clone()),
+        }
+    }
+    done
+}
+
 pub fn import_claude(actions: &Actions, user_home: &Path) -> Result<String, String> {
     let found = import::read(Source::Claude, user_home, None);
     if found.found.is_empty() {
         return Ok(t::settings::mcp_import_none().to_owned());
     }
-    let (mut added, mut kept) = (0, 0);
-    for args in import_calls(&found) {
-        match set(actions, args) {
-            Ok(_) => added += 1,
-            Err(e) if e.contains(config::EXISTS) => kept += 1,
-            Err(e) => return Err(e),
-        }
+    let done = import_found(actions, &found);
+    let mut text = t::settings::mcp_imported(
+        &done.added.to_string(),
+        &done.kept.to_string(),
+        &done.needs.to_string(),
+    );
+    if !done.skipped.is_empty() {
+        text.push(' ');
+        text.push_str(&t::settings::mcp_import_skipped(&done.skipped.join(", ")));
     }
-    Ok(t::settings::mcp_imported(
-        &added.to_string(),
-        &kept.to_string(),
-        &import_needs(&found).to_string(),
-    ))
+    Ok(text)
 }
 
 #[cfg(test)]

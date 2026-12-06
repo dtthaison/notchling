@@ -11,6 +11,16 @@ use std::path::{Path, PathBuf};
 
 pub const EXISTS: &str = "already exists";
 
+fn literal_secret(value: &str) -> bool {
+    match vault_refs::parse(value) {
+        Ok(parts) => parts.iter().any(|part| match part {
+            vault_refs::Part::Text(text) => mask::text(text) != *text,
+            vault_refs::Part::Secret { .. } => false,
+        }),
+        Err(_) => mask::text(value) != value,
+    }
+}
+
 pub const START_SECS: u64 = 30;
 pub const CALL_SECS: u64 = 120;
 const MAX_SECS: u64 = 3600;
@@ -146,7 +156,9 @@ impl Server {
     pub fn credential_warning(&self) -> Option<String> {
         let plain_secret = |map: &BTreeMap<String, String>| {
             map.iter().any(|(key, value)| {
-                mask::name_is_credential(key) && !value.is_empty() && !vault_refs::has_refs(value)
+                !value.is_empty()
+                    && ((mask::name_is_credential(key) && !vault_refs::has_refs(value))
+                        || literal_secret(value))
             })
         };
         let exposed = match &self.wire {
