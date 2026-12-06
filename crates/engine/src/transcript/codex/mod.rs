@@ -414,11 +414,11 @@ impl Parser {
                 }
             }
             Some("error") => {
-                let text = str_of(p, "message").unwrap_or(ERROR_FALLBACK);
-                self.turn_error = Some(text.trim().to_string());
+                let text = clean_error(str_of(p, "message").unwrap_or(""));
+                self.turn_error = Some(text.clone());
                 self.items.push(ChatItem {
                     id: format!("error-{ordinal}"),
-                    kind: ItemKind::notice(text, "exclamationmark.triangle"),
+                    kind: ItemKind::notice(&text, "exclamationmark.triangle"),
                     date,
                 });
             }
@@ -485,16 +485,19 @@ pub fn read(path: &str) -> Conversation {
 
 const ERROR_FALLBACK: &str = "Codex hit an error.";
 
-fn turn_error_text(p: &Value) -> Option<String> {
-    let error = p.get("error").filter(|e| !e.is_null())?;
-    let text = match error {
-        Value::String(s) => s.as_str(),
-        other => str_of(other, "message").unwrap_or(""),
-    }
-    .trim();
-    Some(if text.is_empty() {
+fn clean_error(text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() {
         ERROR_FALLBACK.to_string()
     } else {
         text.to_string()
-    })
+    }
+}
+
+fn turn_error_text(p: &Value) -> Option<String> {
+    let error = p.get("error").filter(|e| !e.is_null())?;
+    Some(clean_error(match error {
+        Value::String(s) => s.as_str(),
+        other => str_of(other, "message").unwrap_or(""),
+    }))
 }

@@ -41,6 +41,11 @@ fn a_turn_that_ends_with_an_error_shows_codexs_message_before_its_end() {
     assert_eq!(symbol, "exclamationmark.triangle");
 }
 
+fn error_event(message: &str) -> String {
+    r#"{"timestamp":"2026-11-05T08:44:18.100Z","ordinal":3,"type":"event_msg","payload":{"type":"error","message":"__M__"}}"#
+        .replace("__M__", message)
+}
+
 fn notices(c: &Conversation) -> Vec<String> {
     c.items
         .iter()
@@ -80,9 +85,7 @@ fn an_error_without_a_usable_message_says_codex_hit_an_error() {
 fn an_error_event_and_the_same_task_complete_error_show_one_notice() {
     let scratch = Scratch::new("codex-245-dup");
     let mut all = lines(&format!(r#","error":{{"message":" {FLAGGED} "}}"#));
-    let error = r#"{"timestamp":"2026-11-05T08:44:18.100Z","ordinal":3,"type":"event_msg","payload":{"type":"error","message":"__M__"}}"#
-        .replace("__M__", FLAGGED);
-    all.insert(3, error);
+    all.insert(3, error_event(FLAGGED));
     let path = s(&scratch.write(
         "rollout-2026-11-05T15-44-11-01a1aae1-432d.jsonl",
         &(all.join("\n") + "\n"),
@@ -91,14 +94,28 @@ fn an_error_event_and_the_same_task_complete_error_show_one_notice() {
 }
 
 #[test]
-fn the_next_turn_shows_its_own_error_even_when_it_matches_the_last() {
+fn the_next_turn_shows_its_own_error_even_when_it_matches_an_unfinished_one() {
     let scratch = Scratch::new("codex-245-next");
     let mut all = lines(&format!(r#","error":{{"message":"{FLAGGED}"}}"#));
-    let again = all[1..].to_vec();
+    all.pop();
+    all.push(error_event(FLAGGED));
+    let again = lines(&format!(r#","error":{{"message":"{FLAGGED}"}}"#))[1..].to_vec();
     all.extend(again);
     let path = s(&scratch.write(
         "rollout-2026-11-05T15-44-11-01a1aae1-432d.jsonl",
         &(all.join("\n") + "\n"),
     ));
     assert_eq!(notices(&codex::read(&path)), [FLAGGED, FLAGGED]);
+}
+
+#[test]
+fn an_error_event_with_a_blank_message_says_codex_hit_an_error() {
+    let scratch = Scratch::new("codex-245-blank");
+    let mut all = lines("");
+    all.insert(3, error_event("  "));
+    let path = s(&scratch.write(
+        "rollout-2026-11-05T15-44-11-01a1aae1-432d.jsonl",
+        &(all.join("\n") + "\n"),
+    ));
+    assert_eq!(notices(&codex::read(&path)), ["Codex hit an error."]);
 }
