@@ -62,6 +62,15 @@ pub fn id_held_by(home: &Path, holder: Holder) -> Option<String> {
     found.next().is_none().then_some(only)
 }
 
+pub fn held_by_lock(home: &Path, id: &str, is_alive: &dyn Fn(u32) -> bool) -> bool {
+    match read_holder(&lock_path(home, id)) {
+        Some(holder) => {
+            is_alive(holder.pid) && start_of(holder.pid).is_none_or(|start| start == holder.start)
+        }
+        None => false,
+    }
+}
+
 pub fn held(
     home: &Path,
     id: &str,

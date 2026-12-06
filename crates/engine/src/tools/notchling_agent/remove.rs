@@ -49,6 +49,12 @@ pub fn is_running(
     ))
 }
 
+pub fn is_running_by_lock(home: &Path, id: &str, is_alive: &dyn Fn(u32) -> bool) -> Option<bool> {
+    let id = bare(id);
+    list::find(home, id)?;
+    Some(lease::held_by_lock(home, id, is_alive))
+}
+
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     if from.is_dir() {
         std::fs::create_dir_all(to)?;
@@ -89,8 +95,23 @@ pub fn remove(
     now_ms: i64,
     is_alive: &dyn Fn(u32) -> bool,
 ) -> Result<(), Refusal> {
+    let running = is_running(home, id, now_ms, is_alive).ok_or(Refusal::NoSession)?;
+    remove_when(home, trash, id, running)
+}
+
+pub fn remove_by_lock(
+    home: &Path,
+    trash: &Path,
+    id: &str,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Result<(), Refusal> {
+    let running = is_running_by_lock(home, id, is_alive).ok_or(Refusal::NoSession)?;
+    remove_when(home, trash, id, running)
+}
+
+fn remove_when(home: &Path, trash: &Path, id: &str, running: bool) -> Result<(), Refusal> {
     let id = bare(id);
-    if is_running(home, id, now_ms, is_alive).ok_or(Refusal::NoSession)? {
+    if running {
         return Err(Refusal::Running);
     }
     let transcript = list::find(home, id).ok_or(Refusal::NoSession)?;

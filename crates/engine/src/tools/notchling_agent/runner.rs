@@ -142,6 +142,11 @@ impl Runner {
         }
     }
 
+    pub fn close_unless_working(&self, id: &str) -> Option<bool> {
+        let live = self.inner.host(id)?;
+        Some(self.inner.begin_close_unless_working(&live))
+    }
+
     pub fn close_all(&self) {
         for live in self.all() {
             self.inner.begin_close(&live);

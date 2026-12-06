@@ -19,7 +19,7 @@ impl ActingOps {
 
     pub(crate) fn agent_state(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?;
-        if !crate::outbox_ops::is_notchling_row(id) {
+        if !crate::outbox_ops::is_hosted_row(id) {
             return Err(bad("agent.state takes {\"id\": \"notchling:<id>\"}"));
         }
         Ok(self.hosts()?.state(id))

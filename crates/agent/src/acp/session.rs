@@ -281,7 +281,7 @@ pub(super) fn prepare(
             rules: &rules,
             prompter: None,
             secret_program: None,
-            vault: deps.vault.clone(),
+            vault: crate::mcp::vault::for_mcp(&deps.vault),
             trusted,
         });
         notes.extend(opened_notes.iter().map(|n| masker.mask(n)));

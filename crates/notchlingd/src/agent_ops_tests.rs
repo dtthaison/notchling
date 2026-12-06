@@ -137,6 +137,13 @@ fn agent_state_takes_a_notchling_row_only() {
         .call(ops::AGENT_STATE, json!({"id": "notchling:nope"}))
         .unwrap();
     assert_eq!(gone["open"], false);
+    let remote = w
+        .call(
+            ops::AGENT_STATE,
+            json!({"id": "00000000000000a1/notchling:s0"}),
+        )
+        .unwrap_err();
+    assert_eq!(remote.code, ErrorCode::BadRequest);
     assert_eq!(
         w.ops.spec(ops::AGENT_STATE),
         Some(notchling_local_api::OpSpec::APP)
@@ -156,17 +163,6 @@ fn remove_closes_an_idle_host_then_trashes_and_refuses_a_working_one() {
     w.rig.hosts.interrupt(&id).unwrap();
     w.rig.hosts.stop(&id).unwrap();
     crate::agent_runner::tests::until("the host to close", || !w.rig.hosts.is_open(A));
-    let transcript = w
-        .rig
-        .dir
-        .0
-        .join(format!("agent/sessions/2026/12/05/{A}.jsonl"));
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(transcript)
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH)
-        .unwrap();
     let removed = w.call(ops::SESSION_REMOVE, json!({"id": id}));
     assert_eq!(removed.unwrap(), json!({"removed": true}));
     assert!(w
