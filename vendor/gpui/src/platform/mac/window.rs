@@ -71,6 +71,8 @@ const NSTrackingMouseEnteredAndExited: NSUInteger = 0x01;
 #[allow(non_upper_case_globals)]
 const NSTrackingMouseMoved: NSUInteger = 0x02;
 #[allow(non_upper_case_globals)]
+const NSTrackingCursorUpdate: NSUInteger = 0x04;
+#[allow(non_upper_case_globals)]
 const NSTrackingActiveAlways: NSUInteger = 0x80;
 #[allow(non_upper_case_globals)]
 const NSTrackingInVisibleRect: NSUInteger = 0x200;
@@ -243,6 +245,11 @@ unsafe fn build_classes() {
                 decl.add_method(
                     sel!(acceptsFirstMouse:),
                     accepts_first_mouse as extern "C" fn(&Object, Sel, id) -> BOOL,
+                );
+
+                decl.add_method(
+                    sel!(cursorUpdate:),
+                    cursor_update as extern "C" fn(&Object, Sel, id),
                 );
 
                 decl.add_method(
@@ -795,7 +802,7 @@ impl MacWindow {
                     let _: () = msg_send![
                         tracking_area,
                         initWithRect: NSRect::new(NSPoint::new(0., 0.), NSSize::new(0., 0.))
-                        options: NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                        options: NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingCursorUpdate | NSTrackingActiveAlways | NSTrackingInVisibleRect
                         owner: native_view
                         userInfo: nil
                     ];
@@ -1901,6 +1908,13 @@ extern "C" fn handle_view_event(this: &Object, _: Sel, native_event: id) {
             callback(event);
             window_state.lock().event_callback = Some(callback);
         }
+    }
+}
+
+extern "C" fn cursor_update(_: &Object, _: Sel, _: id) {
+    unsafe {
+        let cursor: id = msg_send![class!(NSCursor), currentCursor];
+        let _: () = msg_send![cursor, set];
     }
 }
 

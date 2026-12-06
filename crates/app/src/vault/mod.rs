@@ -1,6 +1,7 @@
 pub mod approval;
 #[cfg(target_os = "macos")]
 pub mod approval_view;
+pub mod browse;
 #[cfg(target_os = "macos")]
 pub mod clip;
 pub mod closing;
@@ -32,9 +33,13 @@ pub mod twins;
 #[cfg(target_os = "macos")]
 pub mod view;
 #[cfg(target_os = "macos")]
+mod view_details;
+#[cfg(target_os = "macos")]
 pub mod view_list;
 #[cfg(target_os = "macos")]
 mod view_render;
 #[cfg(target_os = "macos")]
 mod view_reveal;
+#[cfg(target_os = "macos")]
+mod view_side;
 pub mod wire;

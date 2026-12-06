@@ -17,6 +17,7 @@ mod mac_cluster;
 mod mac_consent_bots;
 mod mac_consent_card;
 mod mac_consent_cost;
+mod mac_consent_endpoint;
 mod mac_consent_grant;
 mod mac_consent_install;
 mod mac_consent_machine;
@@ -37,6 +38,7 @@ mod mac_tray;
 mod mac_units;
 mod mac_update;
 mod mac_usage;
+mod mac_vault;
 mod shared;
 
 pub mod words {
@@ -60,6 +62,7 @@ pub mod words {
         pub use super::super::mac_consent_bots::words::consent::*;
         pub use super::super::mac_consent_card::words::consent::*;
         pub use super::super::mac_consent_cost::words::consent::*;
+        pub use super::super::mac_consent_endpoint::words::consent::*;
         pub use super::super::mac_consent_grant::words::consent::*;
         pub use super::super::mac_consent_install::words::consent::*;
         pub use super::super::mac_consent_machine::words::consent::*;
@@ -81,6 +84,7 @@ pub mod words {
     pub use super::mac_units::words::units;
     pub use super::mac_update::words::update;
     pub use super::mac_usage::words::usage;
+    pub use super::mac_vault::words::vault;
 }
 
 pub(crate) const CATALOG: Catalog = Catalog {
@@ -102,6 +106,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_consent_bots::MODULE,
         mac_consent_card::MODULE,
         mac_consent_cost::MODULE,
+        mac_consent_endpoint::MODULE,
         mac_consent_grant::MODULE,
         mac_consent_install::MODULE,
         mac_consent_machine::MODULE,
@@ -122,6 +127,7 @@ pub(crate) const CATALOG: Catalog = Catalog {
         mac_units::MODULE,
         mac_update::MODULE,
         mac_usage::MODULE,
+        mac_vault::MODULE,
         shared::MODULE,
     ],
 };

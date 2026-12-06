@@ -724,10 +724,16 @@ impl Parser {
 
     fn merged_kind(&mut self, kind: ItemKind, raw: &str) -> ItemKind {
         match kind {
-            ItemKind::User { text, images, .. } => ItemKind::User {
+            ItemKind::User {
+                text,
+                images,
+                pastes,
+                ..
+            } => ItemKind::User {
                 text,
                 images,
                 merged: self.queue.merged(raw),
+                pastes,
             },
             other => other,
         }

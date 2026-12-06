@@ -338,7 +338,7 @@ impl DataRoot {
         (*self.conversation_shared(session)).clone()
     }
 
-    pub fn delegations(&self) -> Vec<Delegation> {
+    pub fn delegations(&self) -> Arc<Vec<Delegation>> {
         super::delegated::read(&self.data_dir)
     }
 

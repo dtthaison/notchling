@@ -509,6 +509,7 @@ pub fn message(n: usize, text: &str, role: wire::ChatRole) -> ChatMessage {
         kind: None,
         steps: None,
         output: None,
+        pastes: None,
     }
 }
 

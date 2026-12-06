@@ -283,6 +283,8 @@ fn probe_script(m: &Machine) -> String {
     )
 }
 
+pub(super) const NOT_ANSWERING: &str = "the service is loaded, but the daemon doesn't answer";
+
 fn parse_service(out: &RemoteOutput, ctx: &StepContext) -> CheckResult {
     if value_of(&out.text, "plist=") != Some("yes") {
         return CheckResult::fail("no service file there; the daemon wouldn't start by itself");
@@ -320,7 +322,7 @@ fn parse_service(out: &RemoteOutput, ctx: &StepContext) -> CheckResult {
     if value_of(&out.text, "status_code=") == Some("0") && !line.is_empty() {
         return CheckResult::pass(line);
     }
-    CheckResult::fail("the service is loaded, but the daemon doesn't answer")
+    CheckResult::fail(NOT_ANSWERING)
 }
 
 fn display(m: &Machine) -> String {

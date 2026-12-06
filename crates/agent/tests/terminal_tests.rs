@@ -164,6 +164,153 @@ fn the_terminal_asks_before_a_write_and_obeys_y_and_n_then_exits() {
     assert!(transcript.contains(r#""state":"deny""#));
 }
 
+fn transcripts_text(home: &Path) -> String {
+    files_named(home, "jsonl")
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect()
+}
+
+fn last_body(f: &Arc<ScriptedStream>) -> String {
+    String::from_utf8(f.requests().last().unwrap().body.clone().unwrap()).unwrap()
+}
+
+#[test]
+fn a_bang_line_runs_in_the_folder_prints_the_output_and_the_next_turn_sees_it() {
+    let f = fake();
+    let (home, folder) = (temp("bang-home"), temp("bang-folder"));
+    f.push(Ok(models()));
+    f.push(Ok(text_answer("It printed it.")));
+    let r = terminal(
+        &f,
+        &home,
+        &folder,
+        typed("!echo bang-out\nwhat did it print\n/exit\n"),
+        &["--no-sandbox"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.screen.contains("bang-out"), "{}", r.screen);
+    assert!(r.screen.contains("It printed it."));
+    assert_eq!(f.requests().len(), 2);
+    let sent = last_body(&f);
+    assert!(sent.contains("!echo bang-out"), "{sent}");
+    assert!(sent.contains("bang-out"));
+    assert!(sent.contains("what did it print"));
+    let transcript = transcripts_text(&home);
+    assert!(transcript.contains("!echo bang-out"));
+    assert!(transcript.contains("bang-out"));
+    assert!(transcript.contains(r#""id":"s1""#));
+    assert!(transcript.contains(r#""id":"u1""#));
+    assert!(!transcript.contains(r#""state":"waiting""#));
+}
+
+#[test]
+fn a_bang_line_runs_in_the_session_folder() {
+    let f = fake();
+    let (home, folder) = (temp("bang-pwd-home"), temp("bang-pwd-folder"));
+    f.push(Ok(models()));
+    let r = terminal(
+        &f,
+        &home,
+        &folder,
+        typed("!pwd\n/exit\n"),
+        &["--no-sandbox"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    let name = folder.file_name().unwrap().to_str().unwrap();
+    assert!(r.screen.contains(name), "{}", r.screen);
+}
+
+#[test]
+fn a_bang_line_obeys_deny_rules_and_plan_mode() {
+    let f = fake();
+    let (home, folder) = (temp("bang-plan-home"), temp("bang-plan-folder"));
+    f.push(Ok(models()));
+    let r = terminal(
+        &f,
+        &home,
+        &folder,
+        typed("!echo x\n/exit\n"),
+        &["--mode", "plan", "--no-sandbox"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.screen.contains("Plan mode"), "{}", r.screen);
+    let transcript = transcripts_text(&home);
+    assert!(!transcript.contains(r#""id":"s1""#));
+    assert!(transcript.contains(r#""state":"deny""#));
+
+    let f = fake();
+    let (home, folder) = (temp("bang-deny-home"), temp("bang-deny-folder"));
+    f.push(Ok(models()));
+    let r = terminal(
+        &f,
+        &home,
+        &folder,
+        typed("!echo x\n/exit\n"),
+        &["--no-sandbox", "--deny", "Bash"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.screen.contains("A rule denies this"), "{}", r.screen);
+    assert!(!transcripts_text(&home).contains(r#""id":"s1""#));
+}
+
+#[test]
+fn a_bare_bang_asks_for_a_command() {
+    let f = fake();
+    let (home, folder) = (temp("bang-bare-home"), temp("bang-bare-folder"));
+    f.push(Ok(models()));
+    let r = terminal(&f, &home, &folder, typed("!\n/exit\n"), &["--no-sandbox"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.screen.contains("Type a command after !"), "{}", r.screen);
+    assert!(!transcripts_text(&home).contains(r#""id":"s1""#));
+    assert_eq!(f.requests().len(), 1);
+}
+
+#[test]
+fn help_lists_the_bang_command() {
+    let f = fake();
+    let (home, folder) = (temp("bang-help-home"), temp("bang-help-folder"));
+    f.push(Ok(models()));
+    let r = terminal(&f, &home, &folder, typed("/help\n/exit\n"), &[]);
+    assert!(r.screen.contains("!command"), "{}", r.screen);
+}
+
+#[test]
+fn a_bang_line_comes_back_on_resume_and_the_next_one_gets_the_next_id() {
+    let f = fake();
+    let (home, folder) = (temp("bang-resume-home"), temp("bang-resume-folder"));
+    f.push(Ok(models()));
+    f.push(Ok(text_answer("Hello.")));
+    let r = terminal(
+        &f,
+        &home,
+        &folder,
+        typed("hello\n!echo again-out\n/exit\n"),
+        &["--no-sandbox"],
+    );
+    let id = session_id(&r.err);
+    assert!(transcripts_text(&home).contains(r#""id":"s1""#));
+
+    f.push(Ok(models()));
+    f.push(Ok(text_answer("Seen.")));
+    let r = terminal(
+        &f,
+        &home,
+        &folder,
+        typed("!echo more\nnext question\n/exit\n"),
+        &["--no-sandbox", "--resume", &id[..8]],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.screen.contains("more"), "{}", r.screen);
+    let sent = last_body(&f);
+    assert!(sent.contains("again-out"), "{sent}");
+    assert!(sent.contains("!echo more"));
+    assert!(sent.contains("next question"));
+    let transcript = transcripts_text(&home);
+    assert!(transcript.contains(r#""id":"s1""#));
+    assert!(transcript.contains(r#""id":"s2""#));
+}
+
 #[test]
 fn end_of_input_leaves_and_the_session_id_is_printed_for_resume() {
     let f = fake();

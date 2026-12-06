@@ -215,7 +215,7 @@ fn details_column(view: &ChatView, width: f32, a: Appearance, cx: &mut Context<C
                 .fill(Ink::Sidebar, a)
                 .border_l(px(1.0))
                 .border_color(hsla(Ink::Hairline.color(a)))
-                .child(header::version_label(a))
+                .child(header::version_label(a, cx))
                 .child(header::parts_toggle(a, cx))
                 .window_region(a, cx)
                 .part_at("Details Footer", Corner::TopLeading, a, cx),

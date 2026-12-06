@@ -412,7 +412,7 @@
         },
         "tool": {
           "type": "string",
-          "description": "claude, codex or agy. Additive: an older Mac sends none, an older phone ignores it.",
+          "description": "claude, codex, agy or notchling (a Notchling Agent session: the phone lists and reads it, and it is view only until the Mac can answer it). Additive: an older Mac sends none, an older phone ignores it.",
           "default": "claude"
         },
         "node": {
@@ -541,6 +541,13 @@
         "output": {
           "type": "string",
           "description": "On shell messages: what the command printed."
+        },
+        "pastes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit."
         }
       },
       "required": [

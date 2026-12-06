@@ -398,7 +398,10 @@ fn says(view: &Value) -> Option<Untrusted> {
     text(view, "reason").map(|reason| Untrusted {
         label: t::consent::card_untrusted_label().to_owned(),
         note: Some(t::consent::card_untrusted_note().to_owned()),
-        text: if matches!(Family::of(view), Some(Family::Bots | Family::Work)) {
+        text: if matches!(
+            Family::of(view),
+            Some(Family::Bots | Family::Work | Family::Endpoint)
+        ) {
             consent_family::capped(reason)
         } else {
             reason.to_owned()

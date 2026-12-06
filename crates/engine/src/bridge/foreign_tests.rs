@@ -15,6 +15,7 @@ fn row(id: &str, since_ms: f64) -> ForeignRow {
         cwd: "/tmp/proj".into(),
         since_ms,
         working: false,
+        needs_input: false,
         transcript_path: id
             .starts_with("codex:")
             .then(|| "/tmp/rollout-x.jsonl".into()),
@@ -45,12 +46,31 @@ fn diff(kind: DiffKind, text: &str) -> DiffLine {
 fn parse_row_ids() {
     assert_eq!(parse("codex:abc"), Some((Tool::Codex, "abc".to_string())));
     assert_eq!(parse("agy:123-4"), Some((Tool::Agy, "123-4".to_string())));
+    assert_eq!(
+        parse("notchling:5a1b0001"),
+        Some((Tool::Notchling, "5a1b0001".to_string()))
+    );
+    assert_eq!(parse("notchling-new:u1"), None);
     assert_eq!(parse("agy:"), None);
     assert_eq!(
         parse("3f2a9c1e-1111-2222-3333-444444444444"),
         None,
         "a Claude Code session is not foreign"
     );
+}
+
+#[test]
+fn a_notchling_agent_row_is_view_only() {
+    let done = session(&row("notchling:abc", SINCE), false, None).expect("notchling");
+    assert_eq!(done.tool, "notchling");
+    assert_eq!(done.control, Control::ViewOnly);
+    assert_eq!(done.state, SessionState::Done);
+    assert_eq!(done.entrypoint, "notchling");
+    let mut waiting_row = row("notchling:abc", SINCE);
+    waiting_row.needs_input = true;
+    let waiting = session(&waiting_row, false, None).expect("notchling");
+    assert_eq!(waiting.state, SessionState::NeedsInput);
+    assert!(waiting.pending.is_none());
 }
 
 #[test]

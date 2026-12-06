@@ -250,6 +250,7 @@ fn chunk_item(kind: &str, text: String) -> ItemKind {
             text,
             images: 0,
             merged: false,
+            pastes: Vec::new(),
         },
         "agent_thought_chunk" => ItemKind::Thinking { seconds: 0.0, text },
         _ => ItemKind::Assistant { text },

@@ -1,0 +1,50 @@
+### Secret Vault sheet: the search box, the quick filters in its Sidebar and the Details Panel of the secret picked in the list.
+### A secret is a saved login or token. Its value never shows here unless the person asks for it.
+
+## Search
+
+# Placeholder in the search box at the top of the list of secrets.
+vault-search-placeholder = Search secrets
+
+# Count beside the search box while nothing is typed and the filter is All. $total is how many secrets are saved.
+vault-count-total = { $total ->
+    [one] 1 secret
+   *[other] { NUMBER($total) } secrets
+}
+
+# Count beside the search box while a word is typed or a filter is picked. $shown is how many secrets match and $total how many are saved.
+vault-count-of = { NUMBER($shown) } of { NUMBER($total) }
+
+# Shown in the list when the search or filter matches no secret.
+vault-no-match = No secrets match.
+
+## Sidebar
+
+# Quick filter in the Sidebar of the Secret Vault: every secret.
+vault-filter-all = All
+
+# Quick filter in the Sidebar of the Secret Vault: secrets that are logins (a username and a password).
+vault-filter-logins = Logins
+
+# Quick filter in the Sidebar of the Secret Vault: secrets that are tokens (one value).
+vault-filter-tokens = Tokens
+
+# Quick filter in the Sidebar of the Secret Vault: secrets that have expired or expire within a week.
+vault-filter-renew-soon = Renew Soon
+
+# Quick filter in the Sidebar of the Secret Vault: secrets that ask the person before an agent may use them.
+vault-filter-asks = Asks Each Time
+
+# Small heading in the Sidebar of the Secret Vault above the filters that pick one organization.
+vault-filter-organizations = Organizations
+
+## Details Panel
+
+# Label above the text that says how to get a new value for the secret.
+vault-detail-how-to = How to renew
+
+# Line in the Details Panel with the day the secret was last saved. $date is that day, like 2026-11-01.
+vault-detail-updated = Updated { $date }
+
+# Shown in the Details Panel while no secret is picked in the list.
+vault-detail-pick-one = Select a secret to see its details.

@@ -3,7 +3,7 @@ use std::path::Path;
 use notchling_engine::transcript::model::ToolKind;
 use notchling_kit::Icon;
 
-use super::blocks::{markdown_blocks, plain_blocks, Shown};
+use super::blocks::{closed_paste_blocks, markdown_blocks, plain_blocks, Shown};
 use super::markdown::Span;
 use super::markdown_cache::{Inline, Item, Part};
 use super::rows::{Output, Row, ToolRow};
@@ -30,6 +30,7 @@ fn user(text: &str) -> Row {
         sending: false,
         outbox: None,
         merged: false,
+        pastes: Vec::new(),
     }
 }
 
@@ -250,4 +251,68 @@ fn thinking_turn_ends_and_notices_have_none() {
     for row in &rows {
         assert!(blocks_of(row, "x", &["x"], true).is_empty());
     }
+}
+
+fn pasted(text: &str, pastes: &[&str]) -> Row {
+    Row::User {
+        text: text.into(),
+        images: 0,
+        queued: false,
+        sending: false,
+        outbox: None,
+        merged: false,
+        pastes: pastes.iter().map(|p| p.to_string()).collect(),
+    }
+}
+
+#[test]
+fn a_pasted_text_is_a_block_of_its_own_between_the_words() {
+    let row = pasted(
+        "see [Pasted text +2 lines] and [Pasted text] ok",
+        &["a\nb", "one"],
+    );
+    assert_eq!(
+        blocks_of(&row, "u1", &[], false),
+        vec!["see", "a\nb", "and", "one", "ok"]
+    );
+}
+
+#[test]
+fn a_message_without_a_matching_placeholder_stays_one_block() {
+    let row = pasted("plain words", &["a\nb"]);
+    assert_eq!(blocks_of(&row, "u1", &[], false), vec!["plain words"]);
+}
+
+#[test]
+fn only_the_closed_pastes_are_left_undrawn() {
+    let row = pasted(
+        "see [Pasted text +2 lines] and [Pasted text] ok",
+        &["a\nb", "one"],
+    );
+    let none = |_: &str| false;
+    let first = |key: &str| key == "u1-paste-0";
+    let is_file = |_: &Path| true;
+    let closed = |is_open: &dyn Fn(&str) -> bool| {
+        closed_paste_blocks(
+            &row,
+            "u1",
+            &Shown {
+                is_open,
+                live: false,
+                is_file: &is_file,
+            },
+        )
+    };
+    assert_eq!(closed(&none), vec![1, 3]);
+    assert_eq!(closed(&first), vec![3]);
+    assert!(closed_paste_blocks(
+        &user("hi"),
+        "u1",
+        &Shown {
+            is_open: &none,
+            live: false,
+            is_file: &is_file
+        }
+    )
+    .is_empty());
 }

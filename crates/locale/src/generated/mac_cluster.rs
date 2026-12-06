@@ -2419,315 +2419,319 @@ pub mod words {
             crate::format(Text(63727, 459), &[Arg::Str(names)])
         }
 
-        pub const UPDATE_NO_RUN: Text = Text(63727, 460);
+        pub fn update_no_notchling(name: &str) -> String {
+            crate::format(Text(63727, 460), &[Arg::Str(name)])
+        }
+
+        pub const UPDATE_NO_RUN: Text = Text(63727, 461);
 
         pub fn update_no_run() -> &'static str {
             UPDATE_NO_RUN.get()
         }
 
         pub fn update_not_in_machines(name: &str) -> String {
-            crate::format(Text(63727, 461), &[Arg::Str(name)])
+            crate::format(Text(63727, 462), &[Arg::Str(name)])
         }
 
-        pub const UPDATE_NOT_NOW: Text = Text(63727, 462);
+        pub const UPDATE_NOT_NOW: Text = Text(63727, 463);
 
         pub fn update_not_now() -> &'static str {
             UPDATE_NOT_NOW.get()
         }
 
-        pub const UPDATE_NOTHING: Text = Text(63727, 463);
+        pub const UPDATE_NOTHING: Text = Text(63727, 464);
 
         pub fn update_nothing() -> &'static str {
             UPDATE_NOTHING.get()
         }
 
         pub fn update_notice_done(machine: &str) -> String {
-            crate::format(Text(63727, 464), &[Arg::Str(machine)])
+            crate::format(Text(63727, 465), &[Arg::Str(machine)])
         }
 
         pub fn update_notice_failed(machine: &str, reason: &str) -> String {
-            crate::format(Text(63727, 465), &[Arg::Str(machine), Arg::Str(reason)])
+            crate::format(Text(63727, 466), &[Arg::Str(machine), Arg::Str(reason)])
         }
 
-        pub const UPDATE_NOTICE_TITLE: Text = Text(63727, 466);
+        pub const UPDATE_NOTICE_TITLE: Text = Text(63727, 467);
 
         pub fn update_notice_title() -> &'static str {
             UPDATE_NOTICE_TITLE.get()
         }
 
         pub fn update_password_for(machine: &str) -> String {
-            crate::format(Text(63727, 467), &[Arg::Str(machine)])
+            crate::format(Text(63727, 468), &[Arg::Str(machine)])
         }
 
-        pub const UPDATE_PASSWORD_PLACEHOLDER: Text = Text(63727, 468);
+        pub const UPDATE_PASSWORD_PLACEHOLDER: Text = Text(63727, 469);
 
         pub fn update_password_placeholder() -> &'static str {
             UPDATE_PASSWORD_PLACEHOLDER.get()
         }
 
-        pub const UPDATE_PASSWORD_REQUIRED: Text = Text(63727, 469);
+        pub const UPDATE_PASSWORD_REQUIRED: Text = Text(63727, 470);
 
         pub fn update_password_required() -> &'static str {
             UPDATE_PASSWORD_REQUIRED.get()
         }
 
-        pub const UPDATE_PICK_ONE: Text = Text(63727, 470);
+        pub const UPDATE_PICK_ONE: Text = Text(63727, 471);
 
         pub fn update_pick_one() -> &'static str {
             UPDATE_PICK_ONE.get()
         }
 
-        pub const UPDATE_PLAN_READING: Text = Text(63727, 471);
+        pub const UPDATE_PLAN_READING: Text = Text(63727, 472);
 
         pub fn update_plan_reading() -> &'static str {
             UPDATE_PLAN_READING.get()
         }
 
-        pub const UPDATE_PROGRESS_DONE: Text = Text(63727, 472);
+        pub const UPDATE_PROGRESS_DONE: Text = Text(63727, 473);
 
         pub fn update_progress_done() -> &'static str {
             UPDATE_PROGRESS_DONE.get()
         }
 
         pub fn update_progress_failed(reason: &str) -> String {
-            crate::format(Text(63727, 473), &[Arg::Str(reason)])
+            crate::format(Text(63727, 474), &[Arg::Str(reason)])
         }
 
-        pub const UPDATE_PROGRESS_OPEN: Text = Text(63727, 474);
+        pub const UPDATE_PROGRESS_OPEN: Text = Text(63727, 475);
 
         pub fn update_progress_open() -> &'static str {
             UPDATE_PROGRESS_OPEN.get()
         }
 
-        pub const UPDATE_PROGRESS_WAITING: Text = Text(63727, 475);
+        pub const UPDATE_PROGRESS_WAITING: Text = Text(63727, 476);
 
         pub fn update_progress_waiting() -> &'static str {
             UPDATE_PROGRESS_WAITING.get()
         }
 
-        pub const UPDATE_READING: Text = Text(63727, 476);
+        pub const UPDATE_READING: Text = Text(63727, 477);
 
         pub fn update_reading() -> &'static str {
             UPDATE_READING.get()
         }
 
-        pub const UPDATE_READY: Text = Text(63727, 477);
+        pub const UPDATE_READY: Text = Text(63727, 478);
 
         pub fn update_ready() -> &'static str {
             UPDATE_READY.get()
         }
 
-        pub const UPDATE_RUN_FAILED: Text = Text(63727, 478);
+        pub const UPDATE_RUN_FAILED: Text = Text(63727, 479);
 
         pub fn update_run_failed() -> &'static str {
             UPDATE_RUN_FAILED.get()
         }
 
-        pub const UPDATE_RUNNING: Text = Text(63727, 479);
+        pub const UPDATE_RUNNING: Text = Text(63727, 480);
 
         pub fn update_running() -> &'static str {
             UPDATE_RUNNING.get()
         }
 
         pub fn update_save_failed(error: &str) -> String {
-            crate::format(Text(63727, 480), &[Arg::Str(error)])
+            crate::format(Text(63727, 481), &[Arg::Str(error)])
         }
 
         pub fn update_saved_in(name: &str) -> String {
-            crate::format(Text(63727, 481), &[Arg::Str(name)])
+            crate::format(Text(63727, 482), &[Arg::Str(name)])
         }
 
-        pub const UPDATE_STATUS_TIMEOUT: Text = Text(63727, 482);
+        pub const UPDATE_STATUS_TIMEOUT: Text = Text(63727, 483);
 
         pub fn update_status_timeout() -> &'static str {
             UPDATE_STATUS_TIMEOUT.get()
         }
 
-        pub const UPDATE_STEP_TIMEOUT: Text = Text(63727, 483);
+        pub const UPDATE_STEP_TIMEOUT: Text = Text(63727, 484);
 
         pub fn update_step_timeout() -> &'static str {
             UPDATE_STEP_TIMEOUT.get()
         }
 
-        pub const UPDATE_THIS_MAC: Text = Text(63727, 484);
+        pub const UPDATE_THIS_MAC: Text = Text(63727, 485);
 
         pub fn update_this_mac() -> &'static str {
             UPDATE_THIS_MAC.get()
         }
 
-        pub const UPDATE_TITLE: Text = Text(63727, 485);
+        pub const UPDATE_TITLE: Text = Text(63727, 486);
 
         pub fn update_title() -> &'static str {
             UPDATE_TITLE.get()
         }
 
-        pub const UPDATE_TOOLS: Text = Text(63727, 486);
+        pub const UPDATE_TOOLS: Text = Text(63727, 487);
 
         pub fn update_tools() -> &'static str {
             UPDATE_TOOLS.get()
         }
 
-        pub const UPDATE_UP_TO_DATE: Text = Text(63727, 487);
+        pub const UPDATE_UP_TO_DATE: Text = Text(63727, 488);
 
         pub fn update_up_to_date() -> &'static str {
             UPDATE_UP_TO_DATE.get()
         }
 
-        pub const UPDATE_VAULT_OFF: Text = Text(63727, 488);
+        pub const UPDATE_VAULT_OFF: Text = Text(63727, 489);
 
         pub fn update_vault_off() -> &'static str {
             UPDATE_VAULT_OFF.get()
         }
 
         pub fn update_will_save(name: &str) -> String {
-            crate::format(Text(63727, 489), &[Arg::Str(name)])
+            crate::format(Text(63727, 490), &[Arg::Str(name)])
         }
 
         pub fn uses_login(node: &str) -> String {
-            crate::format(Text(63727, 490), &[Arg::Str(node)])
+            crate::format(Text(63727, 491), &[Arg::Str(node)])
         }
 
-        pub const VAULT_APPROVE_NOTE: Text = Text(63727, 491);
+        pub const VAULT_APPROVE_NOTE: Text = Text(63727, 492);
 
         pub fn vault_approve_note() -> &'static str {
             VAULT_APPROVE_NOTE.get()
         }
 
         pub fn vault_approve_title(names: &str, machine: &str) -> String {
-            crate::format(Text(63727, 492), &[Arg::Str(names), Arg::Str(machine)])
+            crate::format(Text(63727, 493), &[Arg::Str(names), Arg::Str(machine)])
         }
 
-        pub const VAULT_EMPTY: Text = Text(63727, 493);
+        pub const VAULT_EMPTY: Text = Text(63727, 494);
 
         pub fn vault_empty() -> &'static str {
             VAULT_EMPTY.get()
         }
 
-        pub const VAULT_GONE: Text = Text(63727, 494);
+        pub const VAULT_GONE: Text = Text(63727, 495);
 
         pub fn vault_gone() -> &'static str {
             VAULT_GONE.get()
         }
 
-        pub const VAULT_KIND_LOGIN: Text = Text(63727, 495);
+        pub const VAULT_KIND_LOGIN: Text = Text(63727, 496);
 
         pub fn vault_kind_login() -> &'static str {
             VAULT_KIND_LOGIN.get()
         }
 
-        pub const VAULT_KIND_TOKEN: Text = Text(63727, 496);
+        pub const VAULT_KIND_TOKEN: Text = Text(63727, 497);
 
         pub fn vault_kind_token() -> &'static str {
             VAULT_KIND_TOKEN.get()
         }
 
-        pub const VAULT_MOVED: Text = Text(63727, 497);
+        pub const VAULT_MOVED: Text = Text(63727, 498);
 
         pub fn vault_moved() -> &'static str {
             VAULT_MOVED.get()
         }
 
-        pub const VAULT_NEW: Text = Text(63727, 498);
+        pub const VAULT_NEW: Text = Text(63727, 499);
 
         pub fn vault_new() -> &'static str {
             VAULT_NEW.get()
         }
 
-        pub const VAULT_OFF: Text = Text(63727, 499);
+        pub const VAULT_OFF: Text = Text(63727, 500);
 
         pub fn vault_off() -> &'static str {
             VAULT_OFF.get()
         }
 
         pub fn vault_offline(name: &str) -> String {
-            crate::format(Text(63727, 500), &[Arg::Str(name)])
+            crate::format(Text(63727, 501), &[Arg::Str(name)])
         }
 
         pub fn vault_read_failed(error: &str) -> String {
-            crate::format(Text(63727, 501), &[Arg::Str(error)])
+            crate::format(Text(63727, 502), &[Arg::Str(error)])
         }
 
-        pub const VAULT_READING: Text = Text(63727, 502);
+        pub const VAULT_READING: Text = Text(63727, 503);
 
         pub fn vault_reading() -> &'static str {
             VAULT_READING.get()
         }
 
         pub fn vault_save_failed(error: &str) -> String {
-            crate::format(Text(63727, 503), &[Arg::Str(error)])
+            crate::format(Text(63727, 504), &[Arg::Str(error)])
         }
 
-        pub const VAULT_STOP: Text = Text(63727, 504);
+        pub const VAULT_STOP: Text = Text(63727, 505);
 
         pub fn vault_stop() -> &'static str {
             VAULT_STOP.get()
         }
 
-        pub const VAULT_TAB_LOCAL: Text = Text(63727, 505);
+        pub const VAULT_TAB_LOCAL: Text = Text(63727, 506);
 
         pub fn vault_tab_local() -> &'static str {
             VAULT_TAB_LOCAL.get()
         }
 
         pub fn vault_tab_remote(name: &str) -> String {
-            crate::format(Text(63727, 506), &[Arg::Str(name)])
+            crate::format(Text(63727, 507), &[Arg::Str(name)])
         }
 
-        pub const VAULT_TAB_UNKNOWN: Text = Text(63727, 507);
+        pub const VAULT_TAB_UNKNOWN: Text = Text(63727, 508);
 
         pub fn vault_tab_unknown() -> &'static str {
             VAULT_TAB_UNKNOWN.get()
         }
 
-        pub const VAULT_UNKNOWN: Text = Text(63727, 508);
+        pub const VAULT_UNKNOWN: Text = Text(63727, 509);
 
         pub fn vault_unknown() -> &'static str {
             VAULT_UNKNOWN.get()
         }
 
-        pub const VAULT_UNREACHABLE: Text = Text(63727, 509);
+        pub const VAULT_UNREACHABLE: Text = Text(63727, 510);
 
         pub fn vault_unreachable() -> &'static str {
             VAULT_UNREACHABLE.get()
         }
 
-        pub const VAULT_USE: Text = Text(63727, 510);
+        pub const VAULT_USE: Text = Text(63727, 511);
 
         pub fn vault_use() -> &'static str {
             VAULT_USE.get()
         }
 
         pub fn vault_using(name: &str) -> String {
-            crate::format(Text(63727, 511), &[Arg::Str(name)])
+            crate::format(Text(63727, 512), &[Arg::Str(name)])
         }
 
-        pub const WAIT: Text = Text(63727, 512);
+        pub const WAIT: Text = Text(63727, 513);
 
         pub fn wait() -> &'static str {
             WAIT.get()
         }
 
-        pub const WAITING_TITLE: Text = Text(63727, 513);
+        pub const WAITING_TITLE: Text = Text(63727, 514);
 
         pub fn waiting_title() -> &'static str {
             WAITING_TITLE.get()
         }
 
         pub fn waits(title: &str, machine: &str) -> String {
-            crate::format(Text(63727, 514), &[Arg::Str(title), Arg::Str(machine)])
+            crate::format(Text(63727, 515), &[Arg::Str(title), Arg::Str(machine)])
         }
 
         pub fn worker_login(state: &str) -> String {
-            crate::format(Text(63727, 515), &[Arg::Str(state)])
+            crate::format(Text(63727, 516), &[Arg::Str(state)])
         }
 
-        pub const WORKER_LOGIN_OFF: Text = Text(63727, 516);
+        pub const WORKER_LOGIN_OFF: Text = Text(63727, 517);
 
         pub fn worker_login_off() -> &'static str {
             WORKER_LOGIN_OFF.get()
         }
 
-        pub const WORKER_LOGIN_ON: Text = Text(63727, 517);
+        pub const WORKER_LOGIN_ON: Text = Text(63727, 518);
 
         pub fn worker_login_on() -> &'static str {
             WORKER_LOGIN_ON.get()
@@ -3198,6 +3202,7 @@ pub(super) const MODULE: Module = Module {
         "cluster-update-key-reused",
         "cluster-update-link-gone",
         "cluster-update-needs-password",
+        "cluster-update-no-notchling",
         "cluster-update-no-run",
         "cluster-update-not-in-machines",
         "cluster-update-not-now",
@@ -3719,6 +3724,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("That key was used for a different request. Use a new key."),
             Body::Parts(&[Part::Lit("The Vault item "), Part::Str(0), Part::Lit(" is gone. Type the password again.")]),
             Body::Parts(&[Part::Lit("Type the admin password for "), Part::Str(0), Part::Lit(" to update.")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(" doesn't run Notchling, so there is nothing to update there. Update its Claude Code from Tool Versions in Machines, or add it to the cluster to run Notchling on it.")]),
             Body::Plain("No such machine update run."),
             Body::Parts(&[Part::Str(0), Part::Lit(" isn't in Machines, so it can't be updated from here.")]),
             Body::Plain("Not Now"),

@@ -6,6 +6,7 @@ mod parts;
 mod resize;
 mod scrollbar;
 mod scrollbar_track;
+mod sheet_layout;
 mod spin_layer;
 mod spin_native;
 mod text_editor;
@@ -22,6 +23,7 @@ pub use menu::{
 pub use parts::{parts_button, parts_on, parts_tip, set_parts, toggle_parts, KitPart, RegionScope};
 pub use resize::{panel_edge, resize_edges, TopBorder};
 pub use scrollbar::{scrollable, scrollable_list, PinScrollbars, Scrollable, ThumbAt, ThumbRecord};
+pub use sheet_layout::{list_row, sheet_columns, sidebar_item, SheetPart};
 pub use spin_layer::{drop_spinner_host, host_spinners, spin_host, SpinLayer, SpinSlot, SpinSlots};
 pub use spin_native::{
     diff as spin_diff, spin_period, spin_phase, Diff as SpinDiff, SpinGate, SpinSink,

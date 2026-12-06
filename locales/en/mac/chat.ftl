@@ -1006,3 +1006,27 @@ chat-session-menu-tip = Session Menu
 chat-blocked-strip = Waiting for your answer: { $title }. Replies here go to the agent, not the card.
 # Button on that strip: opens the card in the Inbox.
 chat-blocked-open = Open Card
+
+## What's New
+
+# The title of the What's New sheet, and the tooltip of the version number beside the ? button that opens it. Title Case.
+chat-whats-new-title = What's New
+chat-whats-new-tip = What's New
+
+# The titles of the groups of notes in the What's New sheet: what was added, what got better, what was fixed, taken away, marked for removal, and made safer. More holds notes with no group.
+chat-whats-new-new = New
+chat-whats-new-improved = Improved
+chat-whats-new-fixed = Fixed
+chat-whats-new-removed = Removed
+chat-whats-new-deprecated = Deprecated
+chat-whats-new-security = Security
+chat-whats-new-more = More
+
+# Title above the folded list of earlier versions in the What's New sheet. Title Case.
+chat-whats-new-older = Older Versions
+
+# Shown in the What's New sheet when the app has no notes at all.
+chat-whats-new-none = No notes yet.
+
+# Button at the foot of the What's New sheet: opens the full list of changes on GitHub. Title Case.
+chat-whats-new-changelog = Full Changelog

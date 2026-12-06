@@ -50,6 +50,31 @@ fn no_planted_text_reaches_any_file_under_the_data_root() {
         json!({"entry": {"name": CANARY, "kind": "token"}, "value": {"secret": CANARY}}),
     );
 
+    let _ = app.call(
+        ops::AGENT_ENDPOINT_SAVE,
+        json!({"name": "canary-endpoint", "url": "https://example.invalid/v1",
+               "key": CANARY, "probe": false}),
+    );
+    let _ = app.call(
+        ops::AGENT_ENDPOINT_SAVE,
+        json!({"name": "canary-endpoint-two", "url": "http://example.invalid/v1",
+               "key": CANARY, "probe": false}),
+    );
+    let _ = notchling(
+        &root,
+        &home,
+        &[
+            "agent",
+            "endpoint",
+            "add",
+            "canary-three",
+            "--url",
+            "https://example.invalid/v1",
+            "--api-key",
+            CANARY,
+        ],
+    );
+
     let command = format!("echo {CANARY}");
     let _ = notchling(&root, &home, &["secret", "gh", "--", &command]);
     let _ = notchling(&root, &home, &["secret", CANARY, "--", &command]);
