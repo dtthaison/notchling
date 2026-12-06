@@ -184,6 +184,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | --- | --- | --- |
 | `session.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
 | `agy.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
+| `agent.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
 | `install.remove` | Remove hooks and skills | An agent would remove the check on itself. |
 | `log.audit.delete` | Delete the Audit | An agent would erase its own trail. |
 | `log.chain.start` | Start a new log chain | An agent would erase its own trail. |

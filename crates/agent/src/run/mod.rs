@@ -61,6 +61,7 @@ pub struct Config {
     pub context: String,
 }
 
+#[derive(Clone, Copy)]
 pub enum Event<'a> {
     Text(&'a str),
     Reasoning(&'a str),
@@ -157,6 +158,8 @@ struct Ran {
     bad: bool,
     read: Option<ReadReceipt>,
 }
+
+pub(crate) const CANCELLED_BEFORE_RUN: &str = "The turn was cancelled before this ran.";
 
 impl Ran {
     fn failed(content: String) -> Ran {
@@ -756,6 +759,7 @@ impl<'a> Session<'a> {
     ) -> Ran {
         let args = call.arguments();
         let shown = args.clone().unwrap_or(Value::Null);
+        self.permissions.note_call(&call.id);
         on(Event::ToolUse {
             id: &call.id,
             name: &call.name,
@@ -828,6 +832,9 @@ impl<'a> Session<'a> {
                 bad: false,
                 read: None,
             };
+        }
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ran::failed(CANCELLED_BEFORE_RUN.to_string());
         }
         let started = Instant::now();
         let result = tool.run(&input, &ctx);

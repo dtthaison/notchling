@@ -13,7 +13,7 @@ pub(super) fn initialize() -> Value {
         "agentCapabilities": {
             "loadSession": true,
             "promptCapabilities": {"image": false, "audio": false, "embeddedContext": false},
-            "_meta": {"notchling": {"queue": true, "steer": true, "takeBack": true}},
+            "_meta": {"notchling": {"queue": true, "steer": true, "takeBack": true, "ask": true}},
         },
         "agentInfo": {
             "name": "notchling-agent",
@@ -169,7 +169,7 @@ pub(super) fn replay(records: &[Record]) -> Vec<Value> {
     updates
 }
 
-fn kind_of(tool: &str) -> &'static str {
+pub(super) fn kind_of(tool: &str) -> &'static str {
     match tool {
         "Read" => "read",
         "Write" | "Edit" => "edit",
