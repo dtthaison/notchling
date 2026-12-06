@@ -89,10 +89,6 @@ fn late() -> String {
     format!("{NAME} didn't answer in time.")
 }
 
-fn seconds(wait: f64) -> Duration {
-    Duration::try_from_secs_f64(wait).unwrap_or_default()
-}
-
 impl Inner {
     pub(super) fn lock_live(&self) -> MutexGuard<'_, HashMap<Key, Arc<Live>>> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
@@ -250,9 +246,10 @@ impl Inner {
             wire.close_input();
         }));
         let (runner, l) = (self.clone(), live.clone());
-        let end = Instant::now() + seconds(self.timing.kill_after);
+        let wait = self.timing.kill_wait();
+        let started = Instant::now();
         std::thread::spawn(move || {
-            while !l.is_closed() && Instant::now() < end {
+            while !l.is_closed() && started.elapsed() < wait {
                 std::thread::sleep(Duration::from_millis(10));
             }
             runner.finish(&l, None);
@@ -418,7 +415,7 @@ impl Inner {
         });
         let (live, _) = self.launch(folder, key, ready, &mut None, epoch)?;
         let late = |_| Err(RunError::Start(format!("{NAME} didn't start in time.")));
-        let made = rx.recv_timeout(seconds(self.timing.load));
+        let made = rx.recv_timeout(self.timing.load_wait());
         self.conclude(&live, made.unwrap_or_else(late))
     }
 
@@ -476,7 +473,7 @@ impl Inner {
         let Some(loaded) = waiting else {
             return Ok(());
         };
-        let wait = self.load_wait.min(seconds(self.timing.load));
+        let wait = self.load_wait.min(self.timing.load_wait());
         let told = loaded.recv_timeout(wait);
         told.unwrap_or_else(|_| Err(RunError::Refused(late())))
     }

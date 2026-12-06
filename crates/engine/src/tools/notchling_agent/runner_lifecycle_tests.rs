@@ -1,5 +1,5 @@
 use super::race_tests::{ignoring, long_close};
-use super::tests::{pick, responder, rig, rig_timed, say, started, until, Events, Rig};
+use super::tests::{options, pick, responder, rig, rig_timed, say, started, until, Events, Rig};
 use super::*;
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
 use crate::tools::acp::{Killer, Spawned, Spawner, ToolProcess};
@@ -451,4 +451,197 @@ fn a_timing_that_is_not_a_time_does_not_panic() {
     rig.runner.close(&id);
     rig.events.wait("Closed", |c| *c == Change::Closed);
     assert!(host.killed());
+}
+
+#[test]
+fn set_option_on_a_host_still_loading_waits_for_the_load_then_applies() {
+    let rig = rig_timed(ignoring("session/load"), long_close());
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while host.requests("session/load").is_empty() {
+        assert!(std::time::Instant::now() < end, "no session/load");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let load = host.requests("session/load").remove(0);
+    let late = host.clone();
+    let id = load["id"].clone();
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        late.push(&json!({"jsonrpc": "2.0", "id": id, "result":
+            {"configOptions": options("a")}}));
+    });
+    let set = rig.runner.set_option("old", "model", "b");
+    pusher.join().unwrap();
+    assert_eq!(set, Ok(()), "{set:?}");
+    assert_eq!(host.requests("session/set_config_option").len(), 1);
+    host.die(None);
+}
+
+#[test]
+fn set_option_with_an_enormous_load_wait_does_not_panic() {
+    let huge = Timing {
+        load: 1.0e19,
+        ..Timing::default()
+    };
+    let rig = rig_timed(FakeSpawner::with_responder(responder()), huge);
+    let (id, _host) = started(&rig);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        rig.runner.set_option(&id, "model", "b")
+    }));
+    assert!(outcome.is_ok(), "set_option panicked");
+}
+
+#[test]
+fn closing_reports_a_host_that_is_closing_and_nothing_else() {
+    let rig = rig_timed(ignoring("session/cancel"), long_close());
+    let (id, host) = started(&rig);
+    assert!(!rig.runner.closing(&id));
+    rig.runner.close(&id);
+    assert!(rig.runner.closing(&id));
+    host.die(None);
+    until("gone", || !rig.runner.is_open(&id));
+    assert!(!rig.runner.closing(&id));
+}
+
+#[test]
+fn a_host_with_an_enormous_kill_wait_closes_without_a_panic() {
+    let huge = Timing {
+        kill_after: 1.0e19,
+        ..Timing::default()
+    };
+    let rig = rig_timed(FakeSpawner::with_responder(responder()), huge);
+    let (id, host) = started(&rig);
+    let outcome = catch_unwind(AssertUnwindSafe(|| rig.runner.close(&id)));
+    assert!(outcome.is_ok(), "close panicked");
+    host.die(None);
+    until("gone", || !rig.runner.is_open(&id));
+}
+
+#[test]
+fn set_option_with_an_enormous_load_wait_still_waits_for_a_loading_host() {
+    let huge = Timing {
+        load: 1.0e19,
+        ..long_close()
+    };
+    let rig = rig_timed(ignoring("session/load"), huge);
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let load = host.requests("session/load").remove(0);
+    let (late, id) = (host.clone(), load["id"].clone());
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        late.push(&json!({"jsonrpc": "2.0", "id": id, "result":
+            {"configOptions": options("a")}}));
+    });
+    let set = rig.runner.set_option("old", "model", "b");
+    pusher.join().unwrap();
+    assert_eq!(set, Ok(()), "{set:?}");
+    host.die(None);
+}
+
+#[test]
+fn set_option_on_a_session_with_no_host_says_it_is_closing() {
+    let rig = rig();
+    assert_eq!(
+        rig.runner.set_option("nope", "model", "b"),
+        Err(RunError::Closing)
+    );
+}
+
+#[test]
+fn a_wait_that_is_not_a_number_is_the_default_and_a_huge_one_is_an_hour() {
+    let odd = |wait: f64| Timing {
+        load: wait,
+        kill_after: wait,
+        ..Timing::default()
+    };
+    assert_eq!(odd(f64::NAN).load_wait(), Duration::from_secs(60));
+    assert_eq!(odd(f64::INFINITY).load_wait(), Duration::from_secs(60));
+    assert_eq!(odd(f64::NAN).kill_wait(), Duration::from_secs(5));
+    assert_eq!(odd(1.0e19).load_wait(), Duration::from_secs(3_600));
+    assert_eq!(odd(1.9e19).kill_wait(), Duration::from_secs(3_600));
+    assert_eq!(odd(-1.0).load_wait(), Duration::ZERO);
+    assert_eq!(odd(0.25).kill_wait(), Duration::from_millis(250));
+}
+
+#[test]
+fn set_option_with_a_load_wait_that_is_not_a_number_still_waits_for_a_loading_host() {
+    let odd = Timing {
+        load: f64::NAN,
+        ..long_close()
+    };
+    let rig = rig_timed(ignoring("session/load"), odd);
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let load = host.requests("session/load").remove(0);
+    let (late, id) = (host.clone(), load["id"].clone());
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        late.push(&json!({"jsonrpc": "2.0", "id": id, "result":
+            {"configOptions": options("a")}}));
+    });
+    let set = rig.runner.set_option("old", "model", "b");
+    pusher.join().unwrap();
+    assert_eq!(set, Ok(()), "{set:?}");
+    host.die(None);
+}
+
+#[test]
+fn the_options_follow_the_answers_in_order_whoever_reads_its_answer_first() {
+    let rig = rig_timed(ignoring("session/set_config_option"), Timing::default());
+    let (id, host) = started(&rig);
+    let first = rig.runner.ask_option(&id, "model", "b", LONG).unwrap();
+    let second = rig.runner.ask_option(&id, "model", "a", LONG).unwrap();
+    let asked = host.requests("session/set_config_option");
+    assert_eq!(asked.len(), 2);
+    for (request, current) in asked.iter().zip(["b", "a"]) {
+        host.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result":
+            {"configOptions": options(current)}}));
+    }
+    assert_eq!(second.wait(LONG), Ok(()));
+    assert_eq!(first.wait(LONG), Ok(()));
+    assert_eq!(rig.runner.config(&id)[0].current, "a");
+    host.die(None);
+}
+
+fn late() -> Result<(), RunError> {
+    Err(RunError::Refused(
+        "Notchling Agent didn't answer in time.".into(),
+    ))
+}
+
+fn set_within(rig: &Rig, id: &str, within: Duration) -> Receiver<Result<(), RunError>> {
+    let (told, heard) = channel();
+    let (runner, id) = (rig.runner.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let _ = told.send(runner.set_option_within(&id, "model", "b", within));
+    });
+    heard
+}
+
+#[test]
+fn set_option_gives_up_on_a_loading_host_when_the_time_it_was_given_ends() {
+    let rig = rig_timed(ignoring("session/load"), long_close());
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let heard = set_within(&rig, "old", Duration::from_millis(200));
+    assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(late()));
+    assert!(host.requests("session/set_config_option").is_empty());
+    assert!(rig.runner.is_open("old"));
+    host.die(None);
+}
+
+#[test]
+fn set_option_stops_waiting_for_the_answer_when_the_time_it_was_given_ends() {
+    let rig = rig_timed(ignoring("session/set_config_option"), long_close());
+    let (id, host) = started(&rig);
+    let heard = set_within(&rig, &id, Duration::from_millis(200));
+    assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(late()));
+    assert_eq!(host.requests("session/set_config_option").len(), 1);
+    assert!(rig.runner.is_open(&id));
+    host.die(None);
 }

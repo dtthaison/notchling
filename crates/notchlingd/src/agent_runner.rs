@@ -3,6 +3,7 @@ use crate::acting_ops::{bad, switch_off, Room};
 use crate::agent_launch::Pick;
 use crate::agent_sink::AgentSink;
 use crate::layout::Layout;
+use crate::session_directory::Offered;
 use crate::vault_ops::VaultOps;
 use notchling_agent::defaults::IDLE_KEY;
 use notchling_agent::endpoints::{Registry, FILE};
@@ -10,7 +11,7 @@ use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
 use notchling_engine::tools::notchling_agent::{
-    Delivery, Pick as HostPick, Route, RunError, Runner, Timing,
+    Delivery, Pick as HostPick, Route, RunError, Runner, Stage, Timing,
 };
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_engine::transcript::agent::landed::{landed, Landed};
@@ -28,6 +29,9 @@ pub const KEY_ENTRY_VAR: &str = "NOTCHLING_AGENT_HOST_KEY_ENTRY";
 pub const IDLE_DEFAULT_MINUTES: i64 = 10;
 const IDLE_MAX_MINUTES: i64 = 120;
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
+const CLOSE_GRACE: Duration = Duration::from_secs(3);
+const SET_TRIES: usize = 2;
+const CLOSING: &str = "That session is closing. Try again in a moment.";
 const NOT_HOSTED: &str = "That session isn't running in Notchling.";
 const KEY_COMMAND: &str = "notchling agent acp --endpoint";
 
@@ -141,6 +145,19 @@ impl Spawner for HostSpawner {
     }
 }
 
+pub(crate) type Check<'a> = &'a dyn Fn() -> Result<(), ApiError>;
+
+pub(crate) fn close_wait(timing: &Timing) -> Duration {
+    timing
+        .kill_wait()
+        .saturating_add(CLOSE_GRACE)
+        .max(CLOSE_WAIT)
+}
+
+pub(crate) fn option_wait(timing: &Timing) -> Duration {
+    timing.load_wait().saturating_add(close_wait(timing))
+}
+
 pub struct HostSetup {
     pub home: PathBuf,
     pub trash: PathBuf,
@@ -248,7 +265,7 @@ impl AgentHosts {
         )
     }
 
-    fn session_lock(&self, id: &str) -> Arc<Mutex<()>> {
+    pub(crate) fn session_lock(&self, id: &str) -> Arc<Mutex<()>> {
         let mut map = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         map.retain(|_, lock| Arc::strong_count(lock) > 1);
         map.entry(id.to_string()).or_default().clone()
@@ -375,6 +392,8 @@ impl AgentHosts {
 
     pub fn stop(&self, id: &str) -> Result<Value, ApiError> {
         let id = bare(id);
+        let lock = self.session_lock(id);
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         if !self.runner.is_open(id) {
             return Err(bad(NOT_HOSTED).with_reason("usage"));
         }
@@ -429,6 +448,68 @@ impl AgentHosts {
             "working": self.runner.is_working(bare),
             "options": options,
         })
+    }
+
+    fn gave_up(&self, epoch: u64) -> ApiError {
+        match self.settled(epoch, Ok::<(), RunError>(())) {
+            Err(off) => off,
+            Ok(()) => ApiError::new(ErrorCode::Failed, CLOSING),
+        }
+    }
+
+    pub(crate) fn set_or_save(
+        &self,
+        id: &str,
+        option: &str,
+        value: &str,
+        save: &dyn Fn(Check, bool) -> Result<(), ApiError>,
+    ) -> Result<bool, ApiError> {
+        let epoch = self.admit()?;
+        let id = bare(id);
+        let on = || self.settled(epoch, Ok::<(), RunError>(()));
+        let limit = option_wait(&self.setup.timing);
+        let started = Instant::now();
+        let (mut tries, mut hosted) = (0, false);
+        loop {
+            let ready = {
+                let lock = self.session_lock(id);
+                let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                match self.runner.stage(id) {
+                    None => {
+                        on()?;
+                        save(&on, hosted)?;
+                        return Ok(false);
+                    }
+                    Some(stage) => !matches!(stage, Stage::Closing),
+                }
+            };
+            hosted = true;
+            if started.elapsed() >= limit || (ready && tries == SET_TRIES) {
+                return Err(self.gave_up(epoch));
+            }
+            if !ready {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            tries += 1;
+            let left = limit.saturating_sub(started.elapsed());
+            match self.runner.set_option_within(id, option, value, left) {
+                Err(RunError::Closing) => {}
+                made => return self.settled(epoch, made).map(|()| true),
+            }
+        }
+    }
+
+    pub fn models(&self, id: &str) -> Offered {
+        match self.runner.stage(bare(id)) {
+            None | Some(Stage::Closing) => Offered::Closed,
+            Some(Stage::Loading) => Offered::Loading,
+            Some(Stage::Ready(options)) => {
+                let model = options.iter().find(|o| o.id == "model");
+                let values = model.map(|m| m.values.iter().map(|v| v.value.clone()).collect());
+                Offered::Live(values.unwrap_or_default())
+            }
+        }
     }
 
     pub fn hosts(&self) -> Vec<String> {

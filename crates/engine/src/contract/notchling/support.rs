@@ -35,7 +35,7 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnHold => Support::native("Queued lines in the agent, steer or queue"),
         Capability::TurnTakeBack => Support::native("A dropped line, taken back through the host"),
         Capability::TurnInterrupt => Support::native("ACP session/cancel on the host"),
-        Capability::TurnOptions => Support::gap("phase 5: model, mode and effort"),
+        Capability::TurnOptions => Support::native("ACP set_config_option: model, mode, effort"),
         Capability::PromptQuestion => Support::gap("phase 5: the Ask tool"),
         Capability::PromptPermission => Support::gap("phase 5: permission cards"),
         Capability::CommandSlash => Support::gap("v2: slash commands"),

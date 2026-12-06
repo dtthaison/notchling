@@ -578,7 +578,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session options",
         "notchling session options <id> <option> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "set an option of an Antigravity session; the user says yes on a card",
+        "set an option of an Antigravity session, or the model, mode or effort of a Notchling Agent one (--model, --mode or --effort in place of <option> <value>); the user says yes on a card",
         &[with_switch(acts("session.tune"), "acting")],
         "request",
         true,
@@ -802,6 +802,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("embed.fetch", "app_ui"),
     internal("embed.fetch.cancel", "app_ui"),
     internal("agent.state", "app_ui"),
+    internal("agent.set_option", "app_ui"),
     internal("agent.endpoint.save", "app_ui"),
     internal("agent.endpoint.remove", "app_ui"),
     internal("agy.set_option", "app_ui"),

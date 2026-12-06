@@ -30,7 +30,6 @@
   "notchling delegate.target",
   "notchling folder.trust",
   "notchling prompt.permission",
-  "notchling prompt.question",
-  "notchling turn.options"
+  "notchling prompt.question"
  ]
 }

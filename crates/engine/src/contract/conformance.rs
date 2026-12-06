@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use super::{conformance_notchling, conformance_notchling_drive, conformance_subagents};
+use super::{
+    conformance_notchling, conformance_notchling_drive, conformance_notchling_options,
+    conformance_subagents,
+};
 use super::{Capability, Registry, Tool};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::TurnSend
         | Capability::TurnHold
         | Capability::TurnTakeBack => conformance_notchling_drive::check(tool, c, root),
+        Capability::TurnOptions => conformance_notchling_options::check(tool, c, root),
         _ => Checked::NotWritten,
     }
 }

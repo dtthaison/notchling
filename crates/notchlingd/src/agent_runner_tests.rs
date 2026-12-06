@@ -134,10 +134,39 @@ pub(crate) fn rig(on: bool, give: bool) -> Rig {
     rig_with(Arc::new(Acting::in_memory(on)), give)
 }
 
+pub(crate) type Quiet = Arc<Mutex<Vec<&'static str>>>;
+
+pub(crate) fn responder_unless(quiet: Quiet) -> Responder {
+    let good = responder();
+    Arc::new(move |message: &Value, host: &FakeHandle| {
+        let method = message["method"].as_str().unwrap_or_default();
+        if !quiet.lock().unwrap().contains(&method) {
+            good(message, host);
+        }
+    })
+}
+
+pub(crate) fn open_unlocked(r: &Rig, id: &str) {
+    r.hosts.runner.open(id, "/work/demo").unwrap();
+}
+
+pub(crate) fn close_unlocked(r: &Rig, id: &str) {
+    r.hosts.runner.close(id);
+}
+
 pub(crate) fn rig_with(acting: Arc<Acting>, give: bool) -> Rig {
+    rig_answering(acting, give, responder(), 0.05)
+}
+
+pub(crate) fn rig_answering(
+    acting: Arc<Acting>,
+    give: bool,
+    responder: Responder,
+    kill_after: f64,
+) -> Rig {
     let dir = home();
     let room = Arc::new(FakeRoom::default());
-    let spawner = Arc::new(FakeSpawner::with_responder(responder()));
+    let spawner = Arc::new(FakeSpawner::with_responder(responder));
     let keys = Arc::new(Keys {
         calls: Mutex::new(Vec::new()),
         give,
@@ -152,7 +181,7 @@ pub(crate) fn rig_with(acting: Arc<Acting>, give: bool) -> Rig {
             trash: dir.0.join("trash"),
             binary: Some("/fake/notchling".into()),
             timing: Timing {
-                kill_after: 0.05,
+                kill_after,
                 ..Timing::default()
             },
         },
@@ -499,4 +528,15 @@ fn the_use_of_a_key_is_recorded_before_the_child_gets_it_and_a_failed_spawn_is_n
         "the failed spawn was not noted"
     );
     shut(&hosts, &spawner.inner);
+}
+
+#[test]
+fn a_wait_that_gives_up_says_acting_is_off_once_it_is() {
+    let r = rig(true, false);
+    let epoch = r.hosts.admit().unwrap();
+    assert_eq!(r.hosts.gave_up(epoch).code, ErrorCode::Failed);
+    r.acting.set(false);
+    let off = r.hosts.gave_up(epoch);
+    assert_eq!(off.code, ErrorCode::Forbidden, "{}", off.message);
+    assert_eq!(off.message, ACTING_OFF);
 }

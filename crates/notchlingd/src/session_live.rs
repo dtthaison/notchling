@@ -8,7 +8,7 @@ use crate::every_session::{tool_of, EverySession};
 use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
 use crate::reads_ops::ReadsOps;
-use crate::session_asks::{Directory, Runner, Target, TargetState};
+use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::history::{self, History};
@@ -244,6 +244,20 @@ impl Directory for LiveDirectory {
 
     fn endpoint(&self, name: &str) -> Option<Listed> {
         crate::agent_launch::listed(self.endpoints.as_deref()?, name)
+    }
+
+    fn session_endpoint(&self, id: &str) -> Option<String> {
+        let home = self.every.agent_home();
+        let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+        let path = agent_list::find(home, bare)?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())?;
+        Some(meta.endpoint).filter(|e| !e.is_empty())
+    }
+
+    fn session_models(&self, id: &str) -> Offered {
+        self.hosts
+            .as_deref()
+            .map_or(Offered::Closed, |hosts| hosts.models(id))
     }
 
     fn agent_defaults(&self) -> Defaults {

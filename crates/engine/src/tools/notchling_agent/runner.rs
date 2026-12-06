@@ -6,9 +6,28 @@ use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+pub enum Stage {
+    Loading,
+    Ready(Vec<ConfigOption>),
+    Closing,
+}
+
+pub(super) struct Asked(Receiver<Result<(), String>>);
+
+fn late() -> RunError {
+    RunError::Refused(format!("{NAME} didn't answer in time."))
+}
+
+impl Asked {
+    pub(super) fn wait(self, within: Duration) -> Result<(), RunError> {
+        let answer = self.0.recv_timeout(REPLY_WAIT.min(within));
+        answer.map_err(|_| late())?.map_err(RunError::Refused)
+    }
+}
 
 #[derive(Clone)]
 pub struct Runner {
@@ -147,15 +166,64 @@ impl Runner {
     }
 
     pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {
-        let live = self.host(id)?;
+        self.set_option_within(id, option, value, Duration::MAX)
+    }
+
+    pub fn set_option_within(
+        &self,
+        id: &str,
+        option: &str,
+        value: &str,
+        within: Duration,
+    ) -> Result<(), RunError> {
+        let started = Instant::now();
+        let asked = self.ask_option(id, option, value, within)?;
+        asked.wait(within.saturating_sub(started.elapsed()))
+    }
+
+    pub(super) fn ask_option(
+        &self,
+        id: &str,
+        option: &str,
+        value: &str,
+        within: Duration,
+    ) -> Result<Asked, RunError> {
+        let started = Instant::now();
+        let live = self.inner.host(id).ok_or(RunError::Closing)?;
+        self.settled(&live, within)?;
         let params = json!({"sessionId": id, "configId": option, "value": value});
-        let result = self
-            .inner
-            .call(&live, "session/set_config_option", params, |st| {
-                st.check_option(option, value)
-            })?;
-        let fresh = ConfigOption::parse(result.get("configOptions"));
-        live.lock().option_set(option, value, fresh);
+        let (tx, answer) = channel();
+        let left = within.saturating_sub(started.elapsed());
+        let wire = if left < self.inner.wire_wait {
+            live.wired(left).ok_or_else(late)?
+        } else {
+            self.inner.wired(&live)?
+        };
+        live.lock().check_option(option, value)?;
+        let (host, option, value) = (live.clone(), option.to_string(), value.to_string());
+        wire.request(
+            "session/set_config_option",
+            params,
+            Box::new(move |result| {
+                if let Ok(result) = &result {
+                    let fresh = ConfigOption::parse(result.get("configOptions"));
+                    host.lock().option_set(&option, &value, fresh);
+                }
+                let _ = tx.send(result.map(|_| ()));
+            }),
+        );
+        Ok(Asked(answer))
+    }
+
+    fn settled(&self, live: &Arc<Live>, within: Duration) -> Result<(), RunError> {
+        let wait = self.inner.timing.load_wait().min(within);
+        let started = Instant::now();
+        while live.lock().loading() {
+            if started.elapsed() >= wait {
+                return Err(late());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         Ok(())
     }
 
@@ -237,6 +305,24 @@ impl Runner {
 
     pub fn is_open(&self, id: &str) -> bool {
         self.inner.host(id).is_some()
+    }
+
+    pub fn closing(&self, id: &str) -> bool {
+        self.inner
+            .host(id)
+            .is_some_and(|l| !l.lock().phase().open())
+    }
+
+    pub fn stage(&self, id: &str) -> Option<Stage> {
+        let live = self.inner.host(id)?;
+        let st = live.lock();
+        Some(if !st.phase().open() {
+            Stage::Closing
+        } else if st.loading() {
+            Stage::Loading
+        } else {
+            Stage::Ready(st.config().to_vec())
+        })
     }
 
     pub fn is_working(&self, id: &str) -> bool {
