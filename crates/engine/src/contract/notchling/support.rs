@@ -36,8 +36,10 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnTakeBack => Support::native("A dropped line, taken back through the host"),
         Capability::TurnInterrupt => Support::native("ACP session/cancel on the host"),
         Capability::TurnOptions => Support::gap("phase 5: model, mode and effort"),
-        Capability::PromptQuestion => Support::gap("phase 5: the Ask tool"),
-        Capability::PromptPermission => Support::gap("phase 5: permission cards"),
+        Capability::PromptQuestion => Support::native("The _notchling/ask request, as an Ask card"),
+        Capability::PromptPermission => {
+            Support::native("ACP request_permission, as a permission card")
+        }
         Capability::CommandSlash => Support::gap("v2: slash commands"),
         Capability::AccountSwitch => Support::not_applicable("Endpoints, not accounts"),
         Capability::AccountLanes => Support::not_applicable("Endpoints, not accounts"),

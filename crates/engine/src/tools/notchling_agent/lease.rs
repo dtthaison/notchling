@@ -14,6 +14,46 @@ pub fn lock_path(home: &Path, id: &str) -> PathBuf {
     home.join("run").join(format!("{id}.lock"))
 }
 
+pub const NEST_ROOM: usize = 16;
+
+#[cfg(unix)]
+pub fn sock_max() -> usize {
+    let whole = std::mem::size_of::<libc::sockaddr_un>();
+    whole - std::mem::offset_of!(libc::sockaddr_un, sun_path) - 1
+}
+
+#[cfg(not(unix))]
+pub fn sock_max() -> usize {
+    103
+}
+
+fn sock_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+fn fnv(id: &str) -> u64 {
+    id.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+pub fn sock_path(home: &Path, id: &str) -> Option<PathBuf> {
+    if !sock_id(id) {
+        return None;
+    }
+    let run = home.join("run");
+    let max = sock_max();
+    if run.as_os_str().len() + NEST_ROOM > max {
+        return None;
+    }
+    let full = run.join(format!("{id}.sock"));
+    if full.as_os_str().len() <= max {
+        return Some(full);
+    }
+    let short = run.join(format!("h{:016x}.sock", fnv(id)));
+    (short.as_os_str().len() <= max).then_some(short)
+}
+
 pub fn start_of(pid: u32) -> Option<u64> {
     crate::tools::codex::process::start_of(pid)
 }

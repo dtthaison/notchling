@@ -34,7 +34,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 14] = [
+pub const ACTING_OPS: [&str; 15] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -49,6 +49,7 @@ pub const ACTING_OPS: [&str; 14] = [
     ops::SESSION_HELD_DISCARD,
     ops::SESSION_DIALOG_PICK,
     ops::SESSION_DIALOG_DISMISS,
+    ops::AGENT_PERMISSION,
 ];
 
 pub const CONTROL_OPS: [&str; 6] = [
@@ -396,10 +397,14 @@ impl ActingOps {
                 if let Some(agy) = self.agy.get() {
                     list.extend(agy.prompts());
                 }
+                if let Some(agents) = self.agents.get() {
+                    list.extend(agents.prompts());
+                }
                 Ok(Value::Array(fit_list(list)))
             }
             ops::PROMPTS_MINE => Ok(self.prompts_mine()),
             ops::AGENT_STATE => self.agent_state(args),
+            ops::AGENT_PERMISSION => self.agent_permission(caller, args),
             ops::SESSION_QUESTION => self.question(caller, args),
             ops::SESSION_SHELL_OUTPUT => self.shell_output(caller, args),
             ops::SESSION_DIALOG => self.dialog(caller, args),

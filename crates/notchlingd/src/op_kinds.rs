@@ -217,6 +217,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::VERSIONS_REQUEST, Home::Kind("agent.consent")),
     (ops::EMBED_REQUEST, Home::Kind("agent.consent")),
     (ops::AGENT_STATE, Home::Quiet),
+    (ops::AGENT_PERMISSION, Home::Called),
     (ops::AGENT_ENDPOINTS, Home::Called),
     (ops::AGENT_ENDPOINT_TEST, Home::Called),
     (ops::AGENT_ENDPOINT_REQUEST, Home::Kind("agent.consent")),

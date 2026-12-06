@@ -379,7 +379,7 @@ fn initialize_new_and_prompt_stream_to_end_turn() {
 }
 
 #[test]
-fn a_tool_call_is_streamed_and_a_write_is_softly_denied() {
+fn a_tool_call_is_streamed_and_a_write_in_plan_mode_is_refused() {
     let rig = rig();
     let target = rig.folder.join("made.txt");
     rig.fake.push(Ok(tool_answer(
@@ -388,7 +388,7 @@ fn a_tool_call_is_streamed_and_a_write_is_softly_denied() {
         &json!({"file_path": target.display().to_string(), "content": "x"}).to_string(),
     )));
     rig.fake.push(Ok(text_answer("could not")));
-    let id = rig.begin(json!({"mode": "ask"}));
+    let id = rig.begin(json!({"mode": "plan"}));
     let done = rig.prompt(&id, "write it", None).unwrap();
     assert_eq!(done["stopReason"], "end_turn");
     let calls = rig.updates("tool_call");
