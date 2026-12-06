@@ -66,6 +66,8 @@ pub struct Config {
     pub quarantine: Quarantine,
     #[serde(default)]
     pub sampling: Sampling,
+    #[serde(default)]
+    pub runners: Runners,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -205,6 +207,49 @@ impl Default for Sampling {
     }
 }
 
+pub const GITHUB: &str = "github";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Runners {
+    pub linux: Vec<String>,
+    pub windows: Vec<String>,
+    pub macos: Vec<String>,
+    pub max_jobs: u32,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+impl Default for Runners {
+    fn default() -> Runners {
+        Runners::hosted()
+    }
+}
+
+impl Runners {
+    pub fn hosted() -> Runners {
+        let hosted = || vec![GITHUB.to_string()];
+        Runners {
+            linux: hosted(),
+            windows: hosted(),
+            macos: hosted(),
+            max_jobs: 2,
+            extra: BTreeMap::new(),
+        }
+    }
+
+    pub fn suggested(private: bool) -> Runners {
+        let mut runners = Runners::hosted();
+        let own = |os: &str| vec!["self-hosted".to_string(), os.to_string()];
+        runners.macos = own("macos");
+        if private {
+            runners.linux = own("linux");
+            runners.windows = own("windows");
+        }
+        runners
+    }
+}
+
 fn default_branch() -> String {
     "main".into()
 }
@@ -230,6 +275,7 @@ impl Config {
             train: Train::default(),
             quarantine: Quarantine::default(),
             sampling: Sampling::default(),
+            runners: Runners::default(),
             extra: BTreeMap::new(),
         }
     }
@@ -245,6 +291,7 @@ impl Config {
             ("train", &self.train.extra),
             ("quarantine", &self.quarantine.extra),
             ("sampling", &self.sampling.extra),
+            ("runners", &self.runners.extra),
         ];
         for (name, extra) in sections {
             keys.extend(extra.keys().map(|key| format!("{name}.{key}")));
@@ -299,7 +346,8 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
     checks(&config.checks)?;
     train(&config.train)?;
     quarantine(&config.quarantine)?;
-    sampling(&config.sampling)
+    sampling(&config.sampling)?;
+    runners(&config.runners)
 }
 
 fn identity(config: &Config) -> Result<(), Problem> {
@@ -442,6 +490,40 @@ fn sampling(sampling: &Sampling) -> Result<(), Problem> {
         90,
         "sampling.pauseIfUnsampledDays",
     )
+}
+
+fn runners(runners: &Runners) -> Result<(), Problem> {
+    let lanes = [
+        ("runners.linux", &runners.linux),
+        ("runners.windows", &runners.windows),
+        ("runners.macos", &runners.macos),
+    ];
+    for (field, lane) in lanes {
+        ensure((1..=8).contains(&lane.len()), field, "needs 1 to 8 labels")?;
+        ensure(
+            lane.iter().all(|label| runner_label_ok(label)),
+            field,
+            "has a label that is not valid",
+        )?;
+        ensure(
+            all_unique(lane.iter().cloned()),
+            field,
+            "lists a label twice",
+        )?;
+        ensure(
+            lane.len() == 1 || !lane.iter().any(|label| label == GITHUB),
+            field,
+            "mixes github with self-hosted labels",
+        )?;
+    }
+    within(runners.max_jobs, 1, 64, "runners.maxJobs")
+}
+
+fn runner_label_ok(text: &str) -> bool {
+    (1..=50).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
 
 fn ensure(ok: bool, field: &'static str, why: &'static str) -> Result<(), Problem> {
