@@ -41,15 +41,64 @@ fn a_turn_that_ends_with_an_error_shows_codexs_message_before_its_end() {
     assert_eq!(symbol, "exclamationmark.triangle");
 }
 
+fn notices(c: &Conversation) -> Vec<String> {
+    c.items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            ItemKind::Notice { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn a_turn_that_ends_without_an_error_has_no_notice() {
-    for tail in ["", r#","error":null"#, r#","error":{"message":""}"#] {
-        let c = read(tail);
-        assert!(
-            !c.items
-                .iter()
-                .any(|i| matches!(i.kind, ItemKind::Notice { .. })),
-            "{tail}"
-        );
+    for tail in ["", r#","error":null"#] {
+        assert!(notices(&read(tail)).is_empty(), "{tail}");
     }
+}
+
+#[test]
+fn a_string_error_is_shown_trimmed() {
+    assert_eq!(notices(&read(r#","error":"  boom  ""#)), ["boom"]);
+}
+
+#[test]
+fn an_error_without_a_usable_message_says_codex_hit_an_error() {
+    for tail in [
+        r#","error":{"codex_error_info":"x"}"#,
+        r#","error":{"message":""}"#,
+        r#","error":{"message":"  \n "}"#,
+        r##","error":"""##,
+        r##","error":"   ""##,
+    ] {
+        assert_eq!(notices(&read(tail)), ["Codex hit an error."], "{tail}");
+    }
+}
+
+#[test]
+fn an_error_event_and_the_same_task_complete_error_show_one_notice() {
+    let scratch = Scratch::new("codex-245-dup");
+    let mut all = lines(&format!(r#","error":{{"message":" {FLAGGED} "}}"#));
+    let error = r#"{"timestamp":"2026-11-05T08:44:18.100Z","ordinal":3,"type":"event_msg","payload":{"type":"error","message":"__M__"}}"#
+        .replace("__M__", FLAGGED);
+    all.insert(3, error);
+    let path = s(&scratch.write(
+        "rollout-2026-11-05T15-44-11-01a1aae1-432d.jsonl",
+        &(all.join("\n") + "\n"),
+    ));
+    assert_eq!(notices(&codex::read(&path)), [FLAGGED]);
+}
+
+#[test]
+fn the_next_turn_shows_its_own_error_even_when_it_matches_the_last() {
+    let scratch = Scratch::new("codex-245-next");
+    let mut all = lines(&format!(r#","error":{{"message":"{FLAGGED}"}}"#));
+    let again = all[1..].to_vec();
+    all.extend(again);
+    let path = s(&scratch.write(
+        "rollout-2026-11-05T15-44-11-01a1aae1-432d.jsonl",
+        &(all.join("\n") + "\n"),
+    ));
+    assert_eq!(notices(&codex::read(&path)), [FLAGGED, FLAGGED]);
 }

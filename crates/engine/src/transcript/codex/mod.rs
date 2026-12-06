@@ -185,6 +185,7 @@ pub struct Parser {
     items: Vec<ChatItem>,
     facts: SessionFacts,
     turn_start: Option<Timestamp>,
+    turn_error: Option<String>,
     model: Option<String>,
     open_calls: HashMap<String, (usize, usize)>,
     files: BTreeSet<String>,
@@ -350,7 +351,10 @@ impl Parser {
 
     fn event(&mut self, p: &Value, date: Option<Timestamp>, ordinal: &str) {
         match str_of(p, "type") {
-            Some("task_started") => self.turn_start = Some(date.unwrap_or_else(now_secs)),
+            Some("task_started") => {
+                self.turn_start = Some(date.unwrap_or_else(now_secs));
+                self.turn_error = None;
+            }
             Some("task_complete") => {
                 let seconds = p
                     .get("duration_ms")
@@ -359,16 +363,15 @@ impl Parser {
                     .or_else(|| self.turn_start.zip(date).map(|(start, end)| end - start))
                     .unwrap_or(0.0);
                 let model = self.model.clone();
-                if let Some(message) = p
-                    .get("error")
-                    .and_then(|e| str_of(e, "message"))
-                    .filter(|m| !m.is_empty())
-                {
-                    self.items.push(ChatItem {
-                        id: format!("turn-error-{ordinal}"),
-                        kind: ItemKind::notice(message, "exclamationmark.triangle"),
-                        date,
-                    });
+                let shown = self.turn_error.take();
+                if let Some(message) = turn_error_text(p) {
+                    if shown.as_deref() != Some(message.as_str()) {
+                        self.items.push(ChatItem {
+                            id: format!("turn-error-{ordinal}"),
+                            kind: ItemKind::notice(&message, "exclamationmark.triangle"),
+                            date,
+                        });
+                    }
                 }
                 self.items.push(ChatItem {
                     id: format!("end-{ordinal}"),
@@ -386,6 +389,7 @@ impl Parser {
                     date,
                 });
                 self.turn_start = None;
+                self.turn_error = None;
                 self.open_calls.clear();
             }
             Some("token_count") => {
@@ -410,7 +414,8 @@ impl Parser {
                 }
             }
             Some("error") => {
-                let text = str_of(p, "message").unwrap_or("Codex hit an error.");
+                let text = str_of(p, "message").unwrap_or(ERROR_FALLBACK);
+                self.turn_error = Some(text.trim().to_string());
                 self.items.push(ChatItem {
                     id: format!("error-{ordinal}"),
                     kind: ItemKind::notice(text, "exclamationmark.triangle"),
@@ -476,4 +481,20 @@ pub fn read_shared(path: &str) -> Arc<Conversation> {
 
 pub fn read(path: &str) -> Conversation {
     (*read_shared(path)).clone()
+}
+
+const ERROR_FALLBACK: &str = "Codex hit an error.";
+
+fn turn_error_text(p: &Value) -> Option<String> {
+    let error = p.get("error").filter(|e| !e.is_null())?;
+    let text = match error {
+        Value::String(s) => s.as_str(),
+        other => str_of(other, "message").unwrap_or(""),
+    }
+    .trim();
+    Some(if text.is_empty() {
+        ERROR_FALLBACK.to_string()
+    } else {
+        text.to_string()
+    })
 }
