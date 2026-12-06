@@ -177,6 +177,15 @@ impl Approval {
     }
 }
 
+fn plan_refusal(req: &Request, note: &mut dyn FnMut(&str, &str, Option<&str>)) -> Verdict {
+    let reason = format!(
+        "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
+        req.tool
+    );
+    note("deny", "mode", Some(&reason));
+    Verdict::Refused(reason)
+}
+
 pub struct Request<'a> {
     pub class: Class,
     pub tool: &'a str,
@@ -271,19 +280,41 @@ impl Permissions {
                 }
                 Verdict::Run
             }
-            Gate::DenyPlan => {
-                let reason = format!(
-                    "Plan mode: {} isn't allowed. Describe the change in text, or ask the user to leave plan mode.",
-                    req.tool
-                );
-                note("deny", "mode", Some(&reason));
-                Verdict::Refused(reason)
-            }
+            Gate::DenyPlan => plan_refusal(req, note),
             _ => {
                 let grant = prompt_grant(&req.grant, &gate);
                 self.gated(req, &grant, note, forced, always)
             }
         }
+    }
+
+    pub(crate) fn decide_typed(
+        &mut self,
+        req: &Request,
+        access: &Access,
+        input: &Value,
+        masker: &Masker,
+        note: &mut dyn FnMut(&str, &str, Option<&str>),
+    ) -> Verdict {
+        match access.gate(self.mode, req.class) {
+            Gate::DenyPath => {
+                note("deny", "mode", Some(DENIED_PATH));
+                return Verdict::Refused(DENIED_PATH.into());
+            }
+            Gate::DenyPlan => return plan_refusal(req, note),
+            _ => {}
+        }
+        let sandboxed = matches!(access, Access::Shell { sandboxed: true });
+        if let Some(rules) = &self.rules {
+            let check = rules.check(req.tool, input, sandboxed, masker);
+            if matches!(check.decision, Decision::Deny(_)) {
+                if let Some(verdict) = check.verdict(note) {
+                    return verdict;
+                }
+            }
+        }
+        note("allow", "terminal", Some("typed by the user"));
+        Verdict::Run
     }
 
     fn gated(

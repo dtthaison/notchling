@@ -198,6 +198,7 @@ pub fn messages(
             kind: None,
             steps: None,
             output: None,
+            pastes: None,
         };
         match &item.kind {
             ItemKind::User { text, .. } => out.push(message(wire::ChatRole::User, text)),

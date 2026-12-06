@@ -7,7 +7,7 @@ use super::conversation::live_group_of;
 use super::conversation_view::{ConversationInput, ConversationState};
 use super::row_select::key_of;
 use super::ChatView;
-use crate::chat::blocks::{plain_blocks, Shown};
+use crate::chat::blocks::{closed_paste_blocks, plain_blocks, Shown};
 use crate::chat::markdown_cache::Cache;
 use crate::chat::rows::{row_of, Row};
 
@@ -47,6 +47,33 @@ pub(super) fn rows_blocks(
         .collect()
 }
 
+fn closed_pastes(
+    input: &ConversationInput,
+    s: &ConversationState,
+) -> std::collections::HashSet<(SharedString, u16)> {
+    let is_file = |path: &std::path::Path| s.markdown.borrow().is_file(path);
+    let is_open = |key: &str| s.is_open(key);
+    let on_show = Shown {
+        is_open: &is_open,
+        live: false,
+        is_file: &is_file,
+    };
+    let mut out = std::collections::HashSet::new();
+    let rows = input
+        .shown
+        .items
+        .iter()
+        .map(row_of)
+        .chain(input.tail.iter().cloned());
+    for (i, row) in rows.enumerate() {
+        let key = key_of(&input.shown.items, i, &row);
+        for block in closed_paste_blocks(&row, &key, &on_show) {
+            out.insert((key.clone(), block));
+        }
+    }
+    out
+}
+
 pub(super) fn input_blocks(
     input: &ConversationInput,
     s: &ConversationState,
@@ -69,6 +96,7 @@ impl ChatView {
         let drawn = view.s.sel.borrow().noted();
         let on_screen: std::collections::HashSet<&SharedString> =
             drawn.iter().map(|(row, ..)| row).collect();
+        let closed = closed_pastes(&input, &view.s);
         let model: Vec<(SharedString, u16, String)> = input_blocks(&input, &view.s)
             .into_iter()
             .filter(|(row, _)| on_screen.contains(row))
@@ -78,6 +106,7 @@ impl ChatView {
                     .enumerate()
                     .map(move |(b, text)| (row.clone(), b as u16, text))
             })
+            .filter(|(row, block, _)| !closed.contains(&(row.clone(), *block)))
             .collect();
         for i in 0..drawn.len().max(model.len()) {
             match (drawn.get(i), model.get(i)) {

@@ -19,6 +19,7 @@ pub enum Row {
         sending: bool,
         outbox: Option<Bubble>,
         merged: bool,
+        pastes: Vec<String>,
     },
     Assistant {
         text: String,
@@ -200,6 +201,7 @@ pub fn row_of(item: &ChatItem) -> Row {
             text,
             images,
             merged,
+            pastes,
         } => Row::User {
             text: text.clone(),
             images: *images,
@@ -207,6 +209,7 @@ pub fn row_of(item: &ChatItem) -> Row {
             sending: false,
             outbox: None,
             merged: *merged,
+            pastes: pastes.clone(),
         },
         ItemKind::Assistant { text } => Row::Assistant { text: text.clone() },
         ItemKind::Thinking { seconds, text } => Row::Thinking {
@@ -243,6 +246,7 @@ pub fn rows(conversation: &Conversation) -> Vec<Row> {
         sending: false,
         outbox: None,
         merged: false,
+        pastes: Vec::new(),
     }));
     out
 }
@@ -255,6 +259,7 @@ fn queued_user(text: &str, sending: bool, outbox: Option<Bubble>) -> Row {
         sending,
         outbox,
         merged: false,
+        pastes: Vec::new(),
     }
 }
 
@@ -309,6 +314,7 @@ mod tests {
             text: "ok\nok".into(),
             images: 0,
             merged,
+            pastes: Vec::new(),
         };
         let merged = |row: Row| matches!(row, Row::User { merged: true, .. });
         assert!(merged(row_of(&item(kind(true)))));
@@ -360,6 +366,7 @@ mod tests {
                 sending: false,
                 outbox: None,
                 merged: false,
+                pastes: Vec::new(),
             }
         );
         assert_eq!(
@@ -405,6 +412,7 @@ mod tests {
                 sending: false,
                 outbox: None,
                 merged: false,
+                pastes: Vec::new(),
             }
         );
     }
@@ -423,6 +431,7 @@ mod tests {
                 sending: true,
                 outbox: None,
                 merged: false,
+                pastes: Vec::new(),
             }
         );
     }

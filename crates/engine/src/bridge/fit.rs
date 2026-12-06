@@ -20,6 +20,9 @@ fn shorten(message: &mut ChatMessage, room: usize) {
         if over == 0 {
             return;
         }
+        if message.pastes.take().is_some() {
+            continue;
+        }
         if !message.text.is_empty() {
             let characters = message.text.chars().count();
             let keep = characters.saturating_sub(over * characters / total + CUT_SLACK);

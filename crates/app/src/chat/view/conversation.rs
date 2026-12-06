@@ -2,12 +2,12 @@ use notchling_locale as t;
 use std::cell::Cell;
 
 use gpui::{
-    div, point, prelude::*, px, relative, AnyElement, App, BoxShadow, Context, Div, MouseButton,
+    div, point, prelude::*, px, relative, AnyElement, BoxShadow, Context, Div, MouseButton,
     SharedString, Stateful, WeakEntity,
 };
 use notchling_kit::labels::Corner;
 use notchling_kit::metric::SPINNER_MINI;
-use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING};
+use notchling_kit::metric::{RADIUS_CARD, RADIUS_MD, SIDE_PADDING};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
     brand_mark, button, button_with, hsla, icon, label, spinner as kit_spinner, KitPart, KitStyled,
@@ -21,6 +21,7 @@ use super::steps_view::{hairline, step_group, thinking};
 use super::{message_actions, opinions, outbox_rows, ChatView};
 use crate::chat::activity::Activity;
 use crate::chat::outbox::Bubble as OutboxBubble;
+use crate::chat::pastes::Part as PastePart;
 use crate::chat::rows::Row;
 
 pub(super) const ROW_GAP: f32 = 14.0;
@@ -194,13 +195,16 @@ fn outbox_status(bubble: &OutboxBubble, chat: &WeakEntity<ChatView>, a: Appearan
         .children(buttons)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn user_row(
+    s: &ConversationState,
     sel: &Sel,
     split: (String, Vec<std::path::PathBuf>),
+    pastes: &[String],
     images: usize,
     look: Look,
     a: Appearance,
-    cx: &App,
+    cx: &mut Context<ConversationView>,
 ) -> Div {
     let Look {
         queued,
@@ -259,12 +263,7 @@ fn user_row(
                     .kit_type(TypeRole::Body)
                     .ink(Ink::Text, a)
                     .when(queued, |d| d.opacity(0.6))
-                    .child(super::markdown::plain(
-                        &format!("{id}-mine"),
-                        sel,
-                        &words,
-                        a,
-                    ))
+                    .child(bubble_body(s, sel, id, &words, pastes, a, cx))
                     .part_at(name, Corner::TopTrailing, a, cx),
             )
         })
@@ -280,6 +279,115 @@ fn user_row(
             d.child(label(t::chat::merged(), TypeRole::Meta, Ink::TextFaint, a))
         })
         .children(status)
+}
+
+const PASTE_MAX_HEIGHT: f32 = 260.0;
+
+fn bubble_body(
+    s: &ConversationState,
+    sel: &Sel,
+    id: &str,
+    words: &str,
+    pastes: &[String],
+    a: Appearance,
+    cx: &mut Context<ConversationView>,
+) -> AnyElement {
+    if !crate::chat::pastes::has_pastes(words, pastes) {
+        return markdown::plain(&format!("{id}-mine"), sel, words, a);
+    }
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(6.0))
+        .children(
+            crate::chat::pastes::parts(words, pastes)
+                .into_iter()
+                .enumerate()
+                .map(|(n, part)| match part {
+                    PastePart::Words(text) => {
+                        markdown::plain(&format!("{id}-mine-{n}"), sel, text, a)
+                    }
+                    PastePart::Paste { index, label } => {
+                        pasted(s, sel, id, index, label, &pastes[index], a, cx)
+                    }
+                }),
+        )
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pasted(
+    s: &ConversationState,
+    sel: &Sel,
+    id: &str,
+    index: usize,
+    label_text: &str,
+    body: &str,
+    a: Appearance,
+    cx: &mut Context<ConversationView>,
+) -> AnyElement {
+    let key = crate::chat::pastes::key(id, index);
+    let open = s.is_open(&key);
+    let toggle = key.clone();
+    let chip = div()
+        .id(SharedString::from(format!("paste-chip-{key}")))
+        .h(px(22.0))
+        .px(px(8.0))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(5.0))
+        .rounded(px(RADIUS_CARD))
+        .fill(Ink::Raised, a)
+        .border(px(1.0))
+        .border_color(hsla(Ink::Hairline.color(a)))
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, _, cx| this.toggle(&toggle, cx)))
+        .child(icon(Icon::File, 10.0, Ink::TextMuted, a))
+        .child(label(label_text, TypeRole::Meta, Ink::Text, a))
+        .child(chevron(open, 8.0, a));
+    if !open {
+        sel.skip();
+        return chip.into_any_element();
+    }
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(chip)
+                .child(div().flex_1())
+                .child(markdown::copy_button(&key, body, a)),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("paste-body-{key}")))
+                .w_full()
+                .max_h(px(PASTE_MAX_HEIGHT))
+                .overflow_y_scroll()
+                .rounded(px(RADIUS_MD))
+                .fill(Ink::Raised, a)
+                .border(px(1.0))
+                .border_color(hsla(Ink::Hairline.color(a)))
+                .px(px(10.0))
+                .py(px(8.0))
+                .kit_type(TypeRole::Mono)
+                .ink(Ink::Text, a)
+                .child(markdown::plain_clipped(
+                    &format!("{key}-text"),
+                    sel,
+                    body,
+                    a,
+                )),
+        )
+        .into_any_element()
 }
 
 const SENT_PICTURE: f32 = 120.0;
@@ -328,6 +436,7 @@ fn row_element(
             sending,
             outbox,
             merged,
+            pastes,
         } => {
             let split = crate::chat::drops::split_images(text, |p| s.markdown.borrow().is_file(p));
             let look = Look {
@@ -337,7 +446,7 @@ fn row_element(
                 merged: *merged,
                 chat: &input.chat,
             };
-            user_row(sel, split, *images, look, a, cx)
+            user_row(s, sel, split, pastes, *images, look, a, cx)
         }
         Row::Assistant { text } => {
             let folder = input.session.as_ref().map_or("", |s| s.cwd.as_str());
