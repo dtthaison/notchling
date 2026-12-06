@@ -1,0 +1,26 @@
+name: Pull request signal
+
+# A pull request event can't start maintainer-gate.yml directly: that needs `pull_request_target`,
+# which GitHub blocks by default on public repositories since 2026-12-02 (the run ends in
+# startup_failure). This workflow does nothing but finish; maintainer-gate.yml listens for it
+# (workflow_run) and decides with main's code. It runs on the PR's version of this file, so it runs
+# no repository code and has no permissions; a PR that changes it can only stop its own status from
+# being posted, and a missing status blocks the merge.
+#
+# Only pull requests into `main` get a status. `edited` is in the types because retargeting a PR is
+# an edit.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          PR: ${{ github.event.pull_request.number }}
+        run: echo "$PR"
