@@ -875,6 +875,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
+        .chain(crate::commands_delivery::ROWS.iter())
 }
 
 pub fn all_ops() -> Vec<&'static str> {

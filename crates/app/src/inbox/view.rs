@@ -305,7 +305,7 @@ impl InboxPanelView {
         .detach();
     }
 
-    fn bring_up(&mut self, _id: &str, open: Option<&Value>, cx: &mut Context<Self>) {
+    fn bring_up(&mut self, id: &str, open: Option<&Value>, cx: &mut Context<Self>) {
         match open.and_then(target) {
             Some(Target::Approval(ticket)) | Some(Target::Request(ticket)) => {
                 crate::mac::vault_prompts::raise(&ticket);
@@ -314,7 +314,8 @@ impl InboxPanelView {
                 cx.defer(crate::mac::shell::open_chat_settings_agents);
             }
             Some(Target::Machines(_)) => {
-                cx.defer(crate::mac::shell::open_chat_machines);
+                self.fail(id, t::inbox::machines_hint().to_owned());
+                cx.notify();
             }
             Some(Target::Ask { id, session }) => {
                 cx.defer(move |cx| crate::mac::shell::open_chat_ask(cx, &session, &id));
