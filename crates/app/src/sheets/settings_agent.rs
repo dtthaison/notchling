@@ -30,7 +30,7 @@ fn interned(name: &str) -> &'static str {
 
 fn endpoint_row(read: &dyn Fn(&str) -> Option<Value>, endpoints: &[String]) -> Row {
     let selected = value(read, ENDPOINT_KEY)
-        .and_then(|v| v.as_str().map(str::to_lowercase))
+        .and_then(|v| v.as_str().map(|s| s.trim().to_lowercase()))
         .unwrap_or_default();
     let mut names: Vec<&str> = endpoints.iter().map(String::as_str).collect();
     if !selected.is_empty() && !names.contains(&selected.as_str()) {

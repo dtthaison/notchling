@@ -133,3 +133,53 @@ fn a_stale_default_endpoint_gives_a_plain_error() {
     let (code, err) = run(&rig, &["--endpoint", "gpu"]);
     assert_eq!(code, 0, "{err}");
 }
+
+fn probe(rig: &Rig, extra: &[&str]) -> (i32, String) {
+    let http = fake();
+    http.push(Ok(text_answer("Done.")));
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http,
+        cancel: cancel(),
+        default_home: rig.home.to_path_buf(),
+        retry: Some(vec![Duration::ZERO]),
+        interactive: false,
+        vault: None,
+        terminal: None,
+    };
+    let mut args: Vec<String> = ["probe", "--model", "m"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    args.extend(extra.iter().map(|s| s.to_string()));
+    let socket = rig.data.join("notchlingd.sock");
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let code = cli::run_with_paths(
+        &args,
+        &mut deps,
+        &mut out,
+        &mut err,
+        Some((&rig.data, &socket)),
+    );
+    (code, String::from_utf8_lossy(&err).into_owned())
+}
+
+#[test]
+fn probe_uses_the_default_endpoint_and_a_stale_one_is_a_plain_error() {
+    let rig = rig();
+    let (code, err) = probe(&rig, &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("Name an endpoint"), "{err}");
+    set(&rig.data, ENDPOINT_KEY, json!("gpu"));
+    let (_, err) = probe(&rig, &[]);
+    assert!(!err.contains("Name an endpoint"), "{err}");
+    assert!(!err.contains("not saved"), "{err}");
+    set(&rig.data, ENDPOINT_KEY, json!("gone"));
+    let (code, err) = probe(&rig, &[]);
+    assert_eq!(code, 2);
+    assert!(
+        err.contains("The default endpoint gone is not saved"),
+        "{err}"
+    );
+}

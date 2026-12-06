@@ -137,12 +137,15 @@ impl Directory for LiveDirectory {
     }
 
     fn agent_defaults(&self) -> Defaults {
-        self.endpoints
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Defaults::read)
-            .unwrap_or_default()
+        defaults_beside(self.endpoints.as_deref())
     }
+}
+
+pub(crate) fn defaults_beside(endpoints: Option<&Path>) -> Defaults {
+    endpoints
+        .and_then(Path::parent)
+        .map(Defaults::read)
+        .unwrap_or_default()
 }
 
 fn the_app() -> Caller {
@@ -174,3 +177,7 @@ pub fn runner(
         }
     })
 }
+
+#[cfg(test)]
+#[path = "session_live_tests.rs"]
+mod tests;

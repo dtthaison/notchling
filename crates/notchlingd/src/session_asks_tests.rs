@@ -22,9 +22,13 @@ struct FakeDir {
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
     endpoint_now: Mutex<Option<Option<Listed>>>,
+    defaults: Mutex<Defaults>,
 }
 
 impl Directory for FakeDir {
+    fn agent_defaults(&self) -> Defaults {
+        self.defaults.lock().unwrap().clone()
+    }
     fn find(&self, id: &str) -> Option<Target> {
         self.sessions.lock().unwrap().get(id).cloned()
     }

@@ -172,3 +172,58 @@ fn an_agent_start_still_runs_when_its_endpoint_is_unchanged() {
     *r.dir.endpoint_now.lock().unwrap() = Some(listed("gpu.example", &["qwen3", "other"]));
     assert_eq!(r.allow(&id, "mac").state.as_str(), "applied");
 }
+
+fn defaults(endpoint: Option<&str>, mode: Option<&str>) -> Defaults {
+    Defaults::of(endpoint, mode)
+}
+
+#[test]
+fn a_start_without_an_endpoint_or_mode_uses_the_defaults() {
+    let r = rig("agent-defaults");
+    *r.dir.defaults.lock().unwrap() = defaults(Some("gpu"), Some("edits"));
+    let reply = start(&r, json!({"model": "qwen3"})).unwrap();
+    let id = r.card_of(&reply);
+    let facts = &reply["request"]["facts"];
+    assert_eq!(facts[1]["args"]["endpoint"], "gpu");
+    assert_eq!(facts[3]["args"]["mode"], "edits");
+    r.allow(&id, "mac");
+    let calls = r.calls.lock().unwrap().clone();
+    assert_eq!(
+        calls[0].1,
+        json!({"folder": "/work/a", "tool": "notchling", "endpoint": "gpu",
+            "model": "qwen3", "mode": "edits"})
+    );
+}
+
+#[test]
+fn what_the_caller_names_wins_over_the_defaults() {
+    let r = rig("agent-defaults-win");
+    *r.dir.defaults.lock().unwrap() = defaults(Some("gpu"), Some("edits"));
+    let reply = start(
+        &r,
+        json!({"endpoint": "gpu", "model": "llama", "mode": "plan"}),
+    )
+    .unwrap();
+    assert_eq!(reply["request"]["facts"][3]["args"]["mode"], "plan");
+}
+
+#[test]
+fn a_default_endpoint_that_is_not_saved_is_a_plain_error() {
+    let r = rig("agent-defaults-stale");
+    *r.dir.defaults.lock().unwrap() = defaults(Some("gone"), None);
+    let e = start(&r, json!({"model": "qwen3"})).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert_eq!(reason(&e), "bad_value");
+    assert!(e.message.contains("The default endpoint gone is not saved"));
+    assert_eq!(r.cards(), 0);
+    let named = start(&r, json!({"endpoint": "gone", "model": "qwen3"})).unwrap_err();
+    assert!(named.message.contains("There is no endpoint named gone"));
+}
+
+#[test]
+fn full_is_never_a_default_mode() {
+    let r = rig("agent-defaults-full");
+    *r.dir.defaults.lock().unwrap() = defaults(Some("gpu"), Some("full"));
+    let reply = start(&r, json!({"model": "qwen3"})).unwrap();
+    assert_eq!(reply["request"]["facts"][3]["args"]["mode"], "ask");
+}

@@ -60,6 +60,16 @@ fn each_tab_shows_only_its_providers_rows() {
         keys(tool_sections(Tool::Antigravity, &read)),
         ["antigravityChannel", "antigravityRemoteIn"]
     );
+    assert_eq!(
+        keys(tool_sections(Tool::NotchlingAgent, &read)),
+        [
+            "agentDefaultEndpoint",
+            "",
+            "agentDefaultMode",
+            "agentIdleMinutes",
+            "agentShareClaudeSkills"
+        ]
+    );
 }
 
 #[test]
