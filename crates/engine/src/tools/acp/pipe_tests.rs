@@ -220,16 +220,95 @@ fn closing_while_another_thread_writes_still_closes_the_pipe() {
         .expect("the peer sees the end of the stream");
 }
 
-#[test]
-fn a_connection_dropped_before_start_stops_reading() {
-    use std::io::Write;
-    let (a, mut b) = pair();
-    let client = Connection::over(a.reader, a.writer, "Client");
-    drop(client);
-    let until = std::time::Instant::now() + Duration::from_secs(10);
-    let line = b"{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n";
-    while b.writer.write_all(line).is_ok() {
-        assert!(std::time::Instant::now() < until, "the reader stopped");
-        std::thread::sleep(Duration::from_millis(10));
+struct Watch<T>(T, Sender<&'static str>, &'static str);
+
+impl<T> Drop for Watch<T> {
+    fn drop(&mut self) {
+        let _ = self.1.send(self.2);
     }
+}
+
+impl<T: std::io::Read> std::io::Read for Watch<T> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+struct Stuck {
+    gate: Receiver<()>,
+    seen: Sender<&'static str>,
+}
+
+impl std::io::Write for Stuck {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let _ = self.seen.send("writing");
+        let _ = self.gate.recv_timeout(Duration::from_secs(10));
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        let _ = self.seen.send("writer dropped");
+    }
+}
+
+fn next(rx: &Receiver<&'static str>) -> &'static str {
+    rx.recv_timeout(Duration::from_secs(10)).expect("an event")
+}
+
+#[test]
+fn a_connection_dropped_before_start_frees_its_reader_while_the_peer_stays_silent() {
+    let (a, b) = pair();
+    let (tx, rx) = channel();
+    let client = Connection::over(Watch(a.reader, tx, "reader dropped"), a.writer, "Client");
+    drop(client);
+    assert_eq!(next(&rx), "reader dropped");
+    drop(b);
+}
+
+#[test]
+fn closing_a_started_connection_frees_its_reader_while_the_peer_stays_silent() {
+    let (a, b) = pair();
+    let (tx, rx) = channel();
+    let client = Connection::over(Watch(a.reader, tx, "reader dropped"), a.writer, "Client");
+    let (htx, _hrx) = channel();
+    client.start(Arc::new(Recorder(Mutex::new(htx))));
+    client.close();
+    assert_eq!(next(&rx), "reader dropped");
+    drop(b);
+}
+
+#[test]
+fn dropping_a_connection_closes_its_writer() {
+    let (tx, rx) = channel();
+    let (gate_tx, gate) = channel();
+    let (a, b) = pair();
+    let client = Connection::over(a.reader, Stuck { gate, seen: tx }, "Client");
+    drop(gate_tx);
+    drop(b);
+    drop(client);
+    assert_eq!(next(&rx), "writer dropped");
+}
+
+#[test]
+fn closing_while_a_write_is_in_flight_drops_the_writer_when_the_write_returns() {
+    let (tx, rx) = channel();
+    let (gate_tx, gate) = channel();
+    let (a, _b) = pair();
+    let client = Connection::over(a.reader, Stuck { gate, seen: tx }, "Client");
+    let writer = {
+        let c = client.clone();
+        std::thread::spawn(move || c.notify("n", json!({})))
+    };
+    assert_eq!(next(&rx), "writing");
+    client.close();
+    gate_tx.send(()).unwrap();
+    writer.join().unwrap();
+    assert_eq!(next(&rx), "writer dropped");
+    assert!(client.is_closed());
 }

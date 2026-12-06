@@ -55,7 +55,9 @@ impl Read for PipeReader {
                     self.pending = chunk;
                     self.at = 0;
                 }
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(io::Error::from(io::ErrorKind::Interrupted));
+                }
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
             }
         }

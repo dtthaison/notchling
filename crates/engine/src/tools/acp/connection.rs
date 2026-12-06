@@ -75,7 +75,7 @@ impl Connection {
         std::thread::spawn(move || {
             read_lines(reader, MAX_LINE, |out| {
                 if tx.send(out).is_err() {
-                    listener.killed.store(true, Ordering::SeqCst);
+                    listener.kill();
                 }
             });
             let _ = tx.send(Output::Closed(None));
@@ -290,14 +290,45 @@ struct Stoppable<R> {
 
 impl<R: Read> Read for Stoppable<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.shared.killed.load(Ordering::SeqCst) {
+        if self.shared.is_killed() {
             return Ok(0);
         }
         let n = self.inner.read(buf)?;
-        if self.shared.killed.load(Ordering::SeqCst) {
+        if self.shared.is_killed() {
             return Ok(0);
         }
         Ok(n)
+    }
+}
+
+impl PipeShared {
+    fn is_killed(&self) -> bool {
+        self.killed.load(Ordering::SeqCst)
+    }
+
+    fn lock_writer(&self) -> MutexGuard<'_, Option<Box<dyn Write + Send>>> {
+        self.writer.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn kill(&self) {
+        self.killed.store(true, Ordering::SeqCst);
+        match self.writer.try_lock() {
+            Ok(mut guard) => *guard = None,
+            Err(TryLockError::Poisoned(e)) => *e.into_inner() = None,
+            Err(TryLockError::WouldBlock) => {}
+        }
+    }
+
+    fn send(&self, line: &str) -> io::Result<()> {
+        let mut guard = self.lock_writer();
+        let writer = match guard.as_mut() {
+            Some(writer) if !self.is_killed() => writer,
+            _ => return Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed")),
+        };
+        let mut data = Vec::with_capacity(line.len() + 1);
+        data.extend_from_slice(line.as_bytes());
+        data.push(b'\n');
+        writer.write_all(&data).and_then(|()| writer.flush())
     }
 }
 
@@ -309,24 +340,11 @@ struct PipeKiller(Arc<PipeShared>);
 
 impl ToolProcess for PipeProcess {
     fn write_line(&mut self, line: &str) -> io::Result<()> {
-        let broken = || io::Error::new(io::ErrorKind::BrokenPipe, "closed");
-        if self.shared.killed.load(Ordering::SeqCst) {
-            return Err(broken());
+        let result = self.shared.send(line);
+        if self.shared.is_killed() {
+            *self.shared.lock_writer() = None;
         }
-        let mut guard = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
-        if self.shared.killed.load(Ordering::SeqCst) {
-            *guard = None;
-            return Err(broken());
-        }
-        let writer = guard.as_mut().ok_or_else(broken)?;
-        let mut data = Vec::with_capacity(line.len() + 1);
-        data.extend_from_slice(line.as_bytes());
-        data.push(b'\n');
-        let written = writer.write_all(&data).and_then(|()| writer.flush());
-        if self.shared.killed.load(Ordering::SeqCst) {
-            *guard = None;
-        }
-        written
+        result
     }
 
     fn killer(&self) -> Arc<dyn Killer> {
@@ -336,16 +354,13 @@ impl ToolProcess for PipeProcess {
 
 impl Killer for PipeKiller {
     fn kill(&self) {
-        self.0.killed.store(true, Ordering::SeqCst);
-        if let Ok(mut guard) = self.0.writer.try_lock() {
-            *guard = None;
-        }
+        self.0.kill();
     }
 }
 
 impl Drop for PipeProcess {
     fn drop(&mut self) {
-        PipeKiller(self.shared.clone()).kill();
+        self.shared.kill();
     }
 }
 
