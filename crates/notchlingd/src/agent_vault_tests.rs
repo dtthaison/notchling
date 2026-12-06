@@ -96,6 +96,7 @@ fn a_held_key_needs_both_the_value_and_the_entry() {
     assert!(HeldKey::take(None).is_none());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_held_key_is_never_sent_to_an_mcp_server_even_when_its_config_names_the_entry() {
     use super::HeldKey;
