@@ -1,9 +1,9 @@
-use super::process::{read_lines, Killer, Output, Spawned, ToolProcess, MAX_LINE};
+use super::process::{Killer, Output, Spawned, ToolProcess};
+use super::stream::{self, Source};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::io::{self, Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
+use std::io::Write;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
@@ -59,34 +59,10 @@ impl Connection {
 
     pub fn over<R, W>(reader: R, writer: W, name: &str) -> Connection
     where
-        R: Read + Send + 'static,
+        R: Source,
         W: Write + Send + 'static,
     {
-        let shared = Arc::new(PipeShared {
-            writer: Mutex::new(Some(Box::new(writer))),
-            killed: AtomicBool::new(false),
-        });
-        let (tx, rx) = channel();
-        let reader = Stoppable {
-            inner: reader,
-            shared: shared.clone(),
-        };
-        let listener = shared.clone();
-        std::thread::spawn(move || {
-            read_lines(reader, MAX_LINE, |out| {
-                if tx.send(out).is_err() {
-                    listener.kill();
-                }
-            });
-            let _ = tx.send(Output::Closed(None));
-        });
-        Connection::new(
-            Spawned {
-                process: Box::new(PipeProcess { shared }),
-                output: rx,
-            },
-            name,
-        )
+        Connection::new(stream::spawned(reader, writer), name)
     }
 
     pub fn start(&self, handler: Arc<dyn Handler>) {
@@ -101,19 +77,15 @@ impl Connection {
         };
         let _ = self.inner.handler.set(handler);
         let inner = self.inner.clone();
-        std::thread::spawn(move || {
-            for out in rx {
-                match out {
-                    Output::Line(line) => inner.handle(&line),
-                    Output::Oversize => {}
-                    Output::Closed(message) => {
-                        inner.ended(message);
-                        return;
-                    }
+        std::thread::spawn(
+            move || match catch_unwind(AssertUnwindSafe(|| inner.pump(rx))) {
+                Ok(message) => inner.ended(message),
+                Err(panic) => {
+                    inner.ended(None);
+                    resume_unwind(panic);
                 }
-            }
-            inner.ended(None);
-        });
+            },
+        );
     }
 
     pub fn is_closed(&self) -> bool {
@@ -211,6 +183,17 @@ impl Inner {
         self.killer.kill();
     }
 
+    fn pump(&self, rx: Receiver<Output>) -> Option<String> {
+        for out in rx {
+            match out {
+                Output::Line(line) => self.handle(&line),
+                Output::Oversize => {}
+                Output::Closed(message) => return message,
+            }
+        }
+        None
+    }
+
     fn handle(&self, line: &str) {
         let Ok(Value::Object(message)) = serde_json::from_str::<Value>(line) else {
             return;
@@ -275,92 +258,6 @@ impl Inner {
         for (_, done) in ordered {
             done(Err(message.to_string()));
         }
-    }
-}
-
-struct PipeShared {
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
-    killed: AtomicBool,
-}
-
-struct Stoppable<R> {
-    inner: R,
-    shared: Arc<PipeShared>,
-}
-
-impl<R: Read> Read for Stoppable<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.shared.is_killed() {
-            return Ok(0);
-        }
-        let n = self.inner.read(buf)?;
-        if self.shared.is_killed() {
-            return Ok(0);
-        }
-        Ok(n)
-    }
-}
-
-impl PipeShared {
-    fn is_killed(&self) -> bool {
-        self.killed.load(Ordering::SeqCst)
-    }
-
-    fn lock_writer(&self) -> MutexGuard<'_, Option<Box<dyn Write + Send>>> {
-        self.writer.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn kill(&self) {
-        self.killed.store(true, Ordering::SeqCst);
-        match self.writer.try_lock() {
-            Ok(mut guard) => *guard = None,
-            Err(TryLockError::Poisoned(e)) => *e.into_inner() = None,
-            Err(TryLockError::WouldBlock) => {}
-        }
-    }
-
-    fn send(&self, line: &str) -> io::Result<()> {
-        let mut guard = self.lock_writer();
-        let writer = match guard.as_mut() {
-            Some(writer) if !self.is_killed() => writer,
-            _ => return Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed")),
-        };
-        let mut data = Vec::with_capacity(line.len() + 1);
-        data.extend_from_slice(line.as_bytes());
-        data.push(b'\n');
-        writer.write_all(&data).and_then(|()| writer.flush())
-    }
-}
-
-struct PipeProcess {
-    shared: Arc<PipeShared>,
-}
-
-struct PipeKiller(Arc<PipeShared>);
-
-impl ToolProcess for PipeProcess {
-    fn write_line(&mut self, line: &str) -> io::Result<()> {
-        let result = self.shared.send(line);
-        if self.shared.is_killed() {
-            *self.shared.lock_writer() = None;
-        }
-        result
-    }
-
-    fn killer(&self) -> Arc<dyn Killer> {
-        Arc::new(PipeKiller(self.shared.clone()))
-    }
-}
-
-impl Killer for PipeKiller {
-    fn kill(&self) {
-        self.0.kill();
-    }
-}
-
-impl Drop for PipeProcess {
-    fn drop(&mut self) {
-        self.shared.kill();
     }
 }
 

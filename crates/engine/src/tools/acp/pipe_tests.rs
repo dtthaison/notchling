@@ -1,9 +1,9 @@
 use super::*;
 use crate::tools::acp::{Connection, Handler};
 use serde_json::{json, Value};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+
+const IDLE: Duration = LOOK_AGAIN.saturating_mul(3);
 
 #[derive(Debug, Clone, PartialEq)]
 enum Heard {
@@ -187,128 +187,53 @@ fn a_write_that_fails_ends_the_connection_with_exit() {
 }
 
 #[test]
-fn closing_while_another_thread_writes_still_closes_the_pipe() {
-    use std::io::Read;
-    let (a, b) = pair();
-    let mut peer = b;
-    let client = Connection::over(a.reader, a.writer, "Client");
+fn a_read_waits_through_a_long_silence_for_the_next_write() {
+    use std::io::{Read, Write};
+    let (a, mut b) = pair();
     let (tx, rx) = channel();
-    client.start(Arc::new(Recorder(Mutex::new(tx))));
-    let writers: Vec<_> = (0..4)
-        .map(|_| {
-            let c = client.clone();
-            std::thread::spawn(move || {
-                for _ in 0..500 {
-                    c.notify("n", json!({"pad": "x".repeat(64)}));
-                }
-            })
-        })
-        .collect();
-    std::thread::sleep(Duration::from_millis(5));
-    client.close();
-    for w in writers {
-        w.join().unwrap();
-    }
-    drop(rx);
-    let (done_tx, done) = channel();
     std::thread::spawn(move || {
-        let mut sink = Vec::new();
-        let _ = peer.reader.read_to_end(&mut sink);
-        let _ = done_tx.send(());
+        let mut reader = a.reader;
+        let mut buf = [0u8; 8];
+        let got = reader.read(&mut buf).map(|n| buf[..n].to_vec());
+        let _ = tx.send(got.map_err(|e| e.kind()));
     });
-    done.recv_timeout(Duration::from_secs(10))
-        .expect("the peer sees the end of the stream");
-}
-
-struct Watch<T>(T, Sender<&'static str>, &'static str);
-
-impl<T> Drop for Watch<T> {
-    fn drop(&mut self) {
-        let _ = self.1.send(self.2);
-    }
-}
-
-impl<T: std::io::Read> std::io::Read for Watch<T> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.0.read(buf)
-    }
-}
-
-struct Stuck {
-    gate: Receiver<()>,
-    seen: Sender<&'static str>,
-}
-
-impl std::io::Write for Stuck {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        let _ = self.seen.send("writing");
-        let _ = self.gate.recv_timeout(Duration::from_secs(10));
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Drop for Stuck {
-    fn drop(&mut self) {
-        let _ = self.seen.send("writer dropped");
-    }
-}
-
-fn next(rx: &Receiver<&'static str>) -> &'static str {
-    rx.recv_timeout(Duration::from_secs(10)).expect("an event")
+    assert_eq!(rx.recv_timeout(IDLE), Err(RecvTimeoutError::Timeout));
+    b.writer.write_all(b"hi").unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+        Ok(b"hi".to_vec())
+    );
 }
 
 #[test]
-fn a_connection_dropped_before_start_frees_its_reader_while_the_peer_stays_silent() {
-    let (a, b) = pair();
-    let (tx, rx) = channel();
-    let client = Connection::over(Watch(a.reader, tx, "reader dropped"), a.writer, "Client");
-    drop(client);
-    assert_eq!(next(&rx), "reader dropped");
-    drop(b);
+fn a_line_sent_after_a_long_idle_pause_still_arrives() {
+    let (client, client_rx, server, _server_rx) = rig();
+    assert_eq!(client_rx.recv_timeout(IDLE), Err(RecvTimeoutError::Timeout));
+    assert!(!client.is_closed());
+    server.notify("late", json!({"n": 1}));
+    assert_eq!(
+        heard(&client_rx),
+        Heard::Note("late".into(), json!({"n": 1}))
+    );
 }
 
 #[test]
-fn closing_a_started_connection_frees_its_reader_while_the_peer_stays_silent() {
-    let (a, b) = pair();
+fn closing_a_reader_wakes_the_read_that_waits_and_breaks_the_peers_pipe() {
+    use std::io::{Read, Write};
+    let (a, mut b) = pair();
+    let closer = a.reader.closer();
     let (tx, rx) = channel();
-    let client = Connection::over(Watch(a.reader, tx, "reader dropped"), a.writer, "Client");
-    let (htx, _hrx) = channel();
-    client.start(Arc::new(Recorder(Mutex::new(htx))));
-    client.close();
-    assert_eq!(next(&rx), "reader dropped");
-    drop(b);
-}
-
-#[test]
-fn dropping_a_connection_closes_its_writer() {
-    let (tx, rx) = channel();
-    let (gate_tx, gate) = channel();
-    let (a, b) = pair();
-    let client = Connection::over(a.reader, Stuck { gate, seen: tx }, "Client");
-    drop(gate_tx);
-    drop(b);
-    drop(client);
-    assert_eq!(next(&rx), "writer dropped");
-}
-
-#[test]
-fn closing_while_a_write_is_in_flight_drops_the_writer_when_the_write_returns() {
-    let (tx, rx) = channel();
-    let (gate_tx, gate) = channel();
-    let (a, _b) = pair();
-    let client = Connection::over(a.reader, Stuck { gate, seen: tx }, "Client");
-    let writer = {
-        let c = client.clone();
-        std::thread::spawn(move || c.notify("n", json!({})))
-    };
-    assert_eq!(next(&rx), "writing");
-    client.close();
-    gate_tx.send(()).unwrap();
-    writer.join().unwrap();
-    assert_eq!(next(&rx), "writer dropped");
-    assert!(client.is_closed());
+    std::thread::spawn(move || {
+        let mut reader = a.reader;
+        let mut buf = [0u8; 8];
+        let _ = tx.send(reader.read(&mut buf).map_err(|e| e.kind()));
+    });
+    assert_eq!(
+        rx.recv_timeout(Duration::from_millis(100)),
+        Err(RecvTimeoutError::Timeout)
+    );
+    closer.kill();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), Ok(0));
+    let err = b.writer.write_all(b"x").unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
 }
