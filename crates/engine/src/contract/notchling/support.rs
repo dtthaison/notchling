@@ -54,5 +54,16 @@ pub fn support(c: Capability) -> Support {
         Capability::VersionDetect => Support::not_applicable("It is the notchling binary"),
         Capability::VersionUpdate => Support::not_applicable("It updates with the app"),
         Capability::SearchText => Support::native("Text from its transcripts"),
+        Capability::AccountManage => {
+            Support::native("Accounts > Agent tab; notchling agent endpoint add|test|remove")
+        }
+        Capability::SessionRowAccount => Support::native(
+            "Mac Sidebar row: its endpoint and model; the phone row has no endpoint field",
+        ),
+        Capability::SessionNewApp => {
+            Support::gap("phase 5: a section in the New Session sheet (#213)")
+        }
+        Capability::SessionNewAgent => Support::native("session.start with tool agent"),
+        Capability::PhoneReply => Support::gap("phase 5: needs turn.send; no phone channel yet"),
     }
 }

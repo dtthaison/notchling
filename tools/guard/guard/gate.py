@@ -131,9 +131,15 @@ def agent_path_reasons(repo: Path, base: str, head: str) -> List[str]:
     return agentpaths.growth_reasons(repo, base, head)
 
 
+def preview_reasons(repo: Path, base: str, head: str) -> List[str]:
+    from guard import preview
+
+    return preview.reasons(repo, base, head)
+
+
 def checkin_reasons(repo: Path, base: str, head: str) -> List[str]:
     return (baseline_reasons(repo, base, head) + provider_gap_reasons(repo, base, head)
-            + agent_path_reasons(repo, base, head))
+            + agent_path_reasons(repo, base, head) + preview_reasons(repo, base, head))
 
 
 def tier_guard_reasons(repo: Path, base: str, head: str, changes: List[Change]) -> List[str]:

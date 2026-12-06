@@ -4,6 +4,7 @@
   "antigravity command.slash",
   "antigravity delegate.caller",
   "antigravity search.text",
+  "antigravity session.new.agent",
   "antigravity session.remove",
   "antigravity setup.hooks",
   "antigravity setup.rules",
@@ -20,6 +21,7 @@
   "codex command.slash",
   "codex delegate.caller",
   "codex session.move",
+  "codex session.new.agent",
   "codex setup.hooks",
   "codex setup.rules",
   "codex signal.subagent_finished",
@@ -29,6 +31,8 @@
   "notchling command.slash",
   "notchling delegate.target",
   "notchling folder.trust",
+  "notchling phone.reply",
+  "notchling session.new.app",
   "notchling turn.options"
  ]
 }
