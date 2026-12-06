@@ -27,7 +27,7 @@ use notchling_events::spec::Outcome;
 use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
@@ -80,6 +80,7 @@ pub struct OutboxOps {
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     notchling: OnceLock<Arc<dyn Hosted>>,
+    hosting: Mutex<HashSet<String>>,
     saving: bool,
     clock: Clock,
     settle: Settle,
@@ -190,6 +191,7 @@ impl OutboxOps {
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             notchling: OnceLock::new(),
+            hosting: Mutex::new(HashSet::new()),
             saving: true,
             clock: Arc::new(now_ms),
             settle: Settle::default(),
@@ -789,12 +791,12 @@ impl OutboxOps {
 
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let row = self.row(args)?;
-        if row.tool == Tool::Notchling && row.state == State::InQueue {
-            return self.take_back_hosted(&row);
-        }
         let marked = flag(args, "sent");
         if marked && row.state != State::Unsure {
             return Err(bad(NOT_UNSURE));
+        }
+        if row.tool == Tool::Notchling && row.state == State::InQueue {
+            return self.take_back_hosted(&row);
         }
         let only = marked.then_some(State::Unsure);
         match self

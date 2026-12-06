@@ -70,6 +70,13 @@ pub(crate) fn responder() -> Responder {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             return;
         };
+        if method == "session/prompt" {
+            if let Some(outbox) = message["params"].get("outbox").filter(|o| o.is_string()) {
+                host.push(&json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
+                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}));
+            }
+            return;
+        }
         let result = match method {
             "initialize" => json!({}),
             "session/new" => json!({

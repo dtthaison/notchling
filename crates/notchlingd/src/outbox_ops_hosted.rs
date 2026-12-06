@@ -1,14 +1,42 @@
 use super::*;
 
 const NOT_YOURS: &str = "That isn't your message.";
+const MAY_BE_IN: &str = "That message may already be in the session.";
 const UNSAY_USAGE: &str = "session.unsay takes {\"id\": text, \"outbox\": text}";
 
+pub(crate) struct HostedHold<'a> {
+    ops: &'a OutboxOps,
+    id: String,
+}
+
+impl Drop for HostedHold<'_> {
+    fn drop(&mut self) {
+        lock(&self.ops.hosting).remove(&self.id);
+    }
+}
+
 impl OutboxOps {
+    pub(crate) fn hold_hosted(&self, id: &str) -> Option<HostedHold<'_>> {
+        lock(&self.hosting).insert(id.to_string()).then(|| HostedHold {
+            ops: self,
+            id: id.to_string(),
+        })
+    }
+
     pub(super) fn take_back_hosted(&self, row: &Row) -> Result<Value, ApiError> {
         let host = self
             .notchling
             .get()
             .ok_or_else(|| failed("Notchling Agent can't run here."))?;
+        let Some(_hold) = self.hold_hosted(&row.id) else {
+            return Err(self.busy_refusal(&row.id));
+        };
+        let row = match self.store.get(&row.id).map_err(|_| save_failed())? {
+            Some(now) if now.state == State::InQueue => now,
+            Some(_) => return Err(failed(CHANGED)),
+            None => return Err(failed(DELIVERED)),
+        };
+        let row = &row;
         let id = row
             .session
             .strip_prefix("notchling:")
@@ -45,6 +73,9 @@ impl OutboxOps {
             .and_then(Value::as_str);
         if own != Some(me.as_str()) {
             return Err(forbidden(NOT_YOURS));
+        }
+        if row.state == State::Unsure {
+            return Err(failed(MAY_BE_IN));
         }
         self.remove(&json!({"id": row.id}))?;
         Ok(json!({"unsaid": true}))

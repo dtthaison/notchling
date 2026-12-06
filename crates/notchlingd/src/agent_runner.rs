@@ -248,7 +248,14 @@ impl AgentHosts {
     pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
         let id = bare(id);
         if !self.runner.is_open(id) {
-            return Ok(false);
+            return match self.landed(id, outbox) {
+                Landed::Dropped | Landed::Queued => Ok(true),
+                Landed::Taken => Ok(false),
+                Landed::No => Err(ApiError::new(
+                    ErrorCode::Failed,
+                    "Notchling Agent isn't running that session.",
+                )),
+            };
         }
         self.runner.take_back(id, outbox).map_err(run_error)
     }
@@ -345,3 +352,7 @@ impl AgentHosts {
 #[cfg(test)]
 #[path = "agent_runner_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_runner_takeback_tests.rs"]
+mod takeback_tests;

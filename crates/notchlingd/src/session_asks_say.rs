@@ -24,16 +24,16 @@ impl SessionAsks {
             return Ok(clean);
         };
         object.remove("by");
-        if target.tool != "notchling" || action != Action::Say {
-            object.remove("delivery");
-            return Ok(clean);
-        }
         match object.get("delivery") {
             None | Some(Value::Null) => {
                 object.remove("delivery");
             }
             Some(Value::String(word)) if word == "queue" || word == "steer" => {}
             Some(_) => return Err(bad("delivery is queue or steer")),
+        }
+        if target.tool != "notchling" || action != Action::Say {
+            object.remove("delivery");
+            return Ok(clean);
         }
         if let Some(by) = by {
             object.insert("by".to_string(), json!(by));

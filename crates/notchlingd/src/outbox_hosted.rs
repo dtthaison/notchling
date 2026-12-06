@@ -5,7 +5,8 @@ use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, VERIFY_LOOK_MS};
 use notchling_engine::transcript::agent::landed::Landed;
 use notchling_engine::transcript::sent::Seen;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const POLL_MS: i64 = 50;
@@ -17,6 +18,7 @@ pub struct HostedVerifier {
     clock: Clock,
     nap: Nap,
     closed: AtomicBool,
+    absent: Mutex<HashMap<String, i64>>,
 }
 
 impl HostedVerifier {
@@ -31,6 +33,7 @@ impl HostedVerifier {
             clock,
             nap,
             closed: AtomicBool::new(false),
+            absent: Mutex::new(HashMap::new()),
         }
     }
 
@@ -66,16 +69,34 @@ impl Verifier for HostedVerifier {
         }
     }
 
-    fn watch(&self, row: &Row, _before: Seen, _now_ms: i64) -> QueuedVerdict {
-        match self.landed(row) {
+    fn watch(&self, row: &Row, _before: Seen, now_ms: i64) -> QueuedVerdict {
+        let line = self.landed(row);
+        let mut absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
+        if line != Landed::No {
+            absent.remove(&row.id);
+        }
+        match line {
             Landed::Taken => QueuedVerdict::Sent,
             Landed::Dropped => QueuedVerdict::Unsure,
-            Landed::Queued | Landed::No => QueuedVerdict::Stay,
+            Landed::Queued => QueuedVerdict::Stay,
+            Landed::No => {
+                let since = *absent.entry(row.id.clone()).or_insert(now_ms);
+                match now_ms - since >= VERIFY_LOOK_MS {
+                    true => QueuedVerdict::Unsure,
+                    false => QueuedVerdict::Stay,
+                }
+            }
         }
     }
 
-    fn next_look_ms(&self, _row: &Row) -> Option<i64> {
-        None
+    fn next_look_ms(&self, row: &Row) -> Option<i64> {
+        let absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
+        absent.get(&row.id).map(|since| since + VERIFY_LOOK_MS)
+    }
+
+    fn forget(&self, id: &str) {
+        let mut absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
+        absent.remove(id);
     }
 
     fn looks_again(&self) -> bool {

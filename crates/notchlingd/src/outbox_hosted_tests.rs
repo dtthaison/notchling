@@ -33,6 +33,7 @@ struct FakeHost {
     prompts: Mutex<Vec<(String, String, String, Handoff)>>,
     lines: Mutex<HashMap<String, Landed>>,
     taken_back: Mutex<Vec<String>>,
+    inside_take_back: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl FakeHost {
@@ -89,6 +90,10 @@ impl Hosted for FakeHost {
     }
 
     fn take_back(&self, _id: &str, outbox: &str) -> Result<bool, ApiError> {
+        let hook = self.inside_take_back.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
         if self.is(outbox) != Landed::Queued {
             return Ok(false);
         }
@@ -102,6 +107,7 @@ impl Hosted for FakeHost {
     }
 }
 
+#[derive(Clone)]
 struct Bench {
     outbox: Arc<OutboxOps>,
     host: Arc<FakeHost>,
@@ -397,3 +403,6 @@ fn delivery_is_queue_or_steer_and_an_unknown_session_is_refused() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::BadRequest);
 }
+
+#[path = "outbox_hosted_more_tests.rs"]
+mod more;

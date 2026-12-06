@@ -8,7 +8,7 @@ use notchling_engine::contract::channel::Ability;
 use notchling_engine::outbox::{Facts, Job, Row, Tried, TryEnd, TURN_SETTLE_MS};
 use notchling_engine::tools::notchling_agent::{Delivery as Handoff, Route};
 use notchling_engine::transcript::agent::landed::Landed;
-use notchling_local_api::ApiError;
+use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -191,7 +191,8 @@ impl Hosted for HostedSlot {
     }
 
     fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
-        self.with(Ok(false), |h| h.take_back(id, outbox))
+        let absent = ApiError::new(ErrorCode::Failed, "Notchling Agent can't run here.");
+        self.with(Err(absent), |h| h.take_back(id, outbox))
     }
 
     fn landed(&self, id: &str, outbox: &str) -> Landed {

@@ -124,3 +124,37 @@ fn a_notchling_agent_session_is_stopped_interrupted_and_resumed_through_a_card()
     );
     assert_eq!(r.calls.lock().unwrap()[2].1, json!({"id": id}));
 }
+
+#[test]
+fn a_bad_delivery_is_refused_for_every_tool_and_a_good_one_is_dropped_for_others() {
+    let r = rig("delivery-other-tools");
+    let id = "5a1b0010";
+    r.dir.sessions.lock().unwrap().insert(
+        id.to_string(),
+        Target {
+            id: id.to_string(),
+            tool: "claude",
+            folder: "/work/a".to_string(),
+            name: "claude session".to_string(),
+            remote: false,
+            state: TargetState::Running,
+            also: Vec::new(),
+        },
+    );
+    let e = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": id, "text": TEXT, "delivery": "now"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let said = r
+        .call(
+            ops::SESSION_SAY,
+            json!({"id": id, "text": TEXT, "delivery": "steer"}),
+        )
+        .unwrap();
+    let card = r.card_of(&said);
+    r.allow(&card, "mac");
+    assert_eq!(r.calls.lock().unwrap()[0].1.get("delivery"), None);
+}
