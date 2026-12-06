@@ -3,11 +3,13 @@ use crate::delegate_claude_cli as claude_delegate;
 use crate::delegate_quota_cli::SocketQuota;
 use crate::layout::Layout;
 use notchling_engine::delegate::command::{self, Context, RecordTo};
+use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{Tool, DEPTH_VARIABLE};
 use notchling_engine::delegate::real::{self, Folders};
 use notchling_engine::delegate::record;
 use notchling_engine::delegate::switches;
 use notchling_engine::settings::Settings;
+use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -103,8 +105,67 @@ pub(crate) fn off_refusal(args: &[String], settings: &Path) -> Option<Failure> {
     Some(failure)
 }
 
+fn followup_args(args: &[String], layout: Option<&Layout>) -> Result<Vec<String>, Failure> {
+    let scanned = followup::scan(args).map_err(Failure::usage)?;
+    let local = || {
+        let found = layout
+            .map(|layout| record::read_all(&layout.data_dir.join(record::FOLDER)))
+            .unwrap_or_default();
+        followup::rewrite(args, &found, &|path| std::fs::read_to_string(path).ok())
+            .map_err(Failure::usage)
+    };
+    let mut body = serde_json::Map::new();
+    body.insert("job".into(), json!(scanned.job));
+    body.insert("flags".into(), json!(scanned.passed));
+    body.insert("dryRun".into(), json!(true));
+    if let Some(tool) = scanned.tool {
+        body.insert("tool".into(), json!(tool));
+    }
+    body.insert("text".into(), json!(scanned.text));
+    if let Some(path) = scanned.file {
+        let log = std::fs::read_to_string(path)
+            .map_err(|_| Failure::usage(format!("Couldn't read {path}.")))?;
+        body.insert("log".into(), json!(log));
+    }
+    let Ok(mut client) = contract::connect(None) else {
+        return local();
+    };
+    client.set_timeout(Duration::from_secs(5));
+    match contract::call(&mut client, ops::DELEGATE_FOLLOWUP, Value::Object(body)) {
+        Ok(reply) => reply["args"]
+            .as_array()
+            .and_then(|list| {
+                list.iter()
+                    .map(|v| v.as_str().map(str::to_string))
+                    .collect::<Option<Vec<String>>>()
+            })
+            .ok_or_else(|| Failure::failed("Notchling sent something unexpected.")),
+        Err(failure) if failure.exit == contract::NOT_RUNNING => local(),
+        Err(failure) => Err(failure),
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
-    if let Some(refused) = Layout::from_env(None)
+    let layout = Layout::from_env(None);
+    let rewritten: Vec<String>;
+    let args = if followup::wants(args) {
+        if args.iter().any(|a| a == "--machine") {
+            if let Some(code) = crate::cluster_dispatch_delegate::run_machine(args) {
+                return code;
+            }
+        }
+        match followup_args(args, layout.as_ref()) {
+            Ok(list) => {
+                rewritten = list;
+                &rewritten[..]
+            }
+            Err(failure) => return failure.report(contract::wants_json(args)),
+        }
+    } else {
+        args
+    };
+    if let Some(refused) = layout
+        .as_ref()
         .and_then(|layout| off_refusal(args, &layout.data_dir.join("settings.json")))
     {
         return refused.report(contract::wants_json(args));

@@ -10,6 +10,12 @@ delegate-quota-invalid = The delegate quota report is invalid.
 # Printed in the result of a delegated job that ended on its own after Notchling asked it to wrap up before its time limit. The reply that follows it is the job's handoff.
 delegate-wrapped-up = It ended near its deadline; the reply below is its handoff.
 
+# Printed in the result of a delegated job that has a session: the command that sends it more text. { $command } is a command, keep it as it is.
+delegate-followup = Follow up with: { $command }
+
+# Printed on stderr when a delegated job was given a task map. { $path } is the file the map was saved to.
+delegate-map-saved = Task map saved to { $path }.
+
 # Name of Codex in the delegation messages.
 delegate-tool-codex = { -brand-codex }
 

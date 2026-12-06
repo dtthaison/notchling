@@ -241,7 +241,11 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         return o;
     };
     let mut options = options.clone();
-    options.prompt = handoff::brief(&options.prompt, options.timeout, SystemTime::now());
+    options.prompt = handoff::brief(
+        &handoff::with_rules(&options.prompt, options.write, false),
+        options.timeout,
+        SystemTime::now(),
+    );
     let options = &options;
     let spawned = match deps.agy.spawn_with_env(
         binary,

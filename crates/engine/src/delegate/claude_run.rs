@@ -366,7 +366,11 @@ pub fn run(options: &Options, deps: &Deps) -> Outcome {
         return o;
     }
     let mut options = options.clone();
-    options.prompt = handoff::brief(&options.prompt, options.timeout, SystemTime::now());
+    options.prompt = handoff::brief(
+        &handoff::with_rules(&options.prompt, options.write, false),
+        options.timeout,
+        SystemTime::now(),
+    );
     let options = &options;
     let turn = spec(options, deps, claude.clone());
     let process = match deps.claude.spawn(&turn) {

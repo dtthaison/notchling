@@ -88,7 +88,7 @@ fn a_codex_job_runs_read_only_prints_the_reply_and_copies_its_images() {
     let stdout = text(&out.stdout);
     assert!(stdout.starts_with("Codex (m1): done in "), "{stdout}");
     assert!(
-        stdout.contains("Session: 019e-s1\nGenerated:\n  "),
+        stdout.contains("Session: 019e-s1\nFollow up with: notchling delegate followup 019e-s1 --tool codex -- \"<text>\"\nGenerated:\n  "),
         "{stdout}"
     );
     assert!(
@@ -275,4 +275,118 @@ fn a_stop_signal_stops_the_tool_and_reports_it() {
     assert_eq!(v["result"]["session"], "019e-s1");
     assert!(v["result"].get("timedOut").is_none());
     assert!(begin.elapsed() < Duration::from_secs(25));
+}
+
+fn codex_says_ok(home: &Path) {
+    fake_codex(
+        home,
+        &format!("echo \"$@\" > \"$HOME/seen.txt\"\necho '{THREAD}'\necho '{MESSAGE}'"),
+    );
+}
+
+#[test]
+fn a_followup_without_a_record_needs_a_tool_and_says_so_as_one_usage_error() {
+    let dir = scratch("followup-usage");
+    for args in [
+        &["delegate", "followup", "019e-s1", "--json", "--", "more"][..],
+        &["delegate", "followup", "--json", "--", "more"],
+        &["delegate", "followup", "019e-s1", "--json"],
+        &[
+            "delegate", "followup", "019e-s1", "--bogus", "--json", "--", "x",
+        ],
+    ] {
+        let out = run(&dir.0, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(text(&out.stderr), "", "{args:?}");
+        let v = only_json(&out);
+        assert_eq!(v["error"]["exit"], 2, "{args:?}: {v}");
+        assert_eq!(v["error"]["reason"], "usage");
+    }
+}
+
+#[test]
+fn a_followup_with_a_tool_continues_the_session_and_prints_the_outcome_as_json() {
+    let dir = scratch("followup-json");
+    codex_says_ok(&dir.0);
+    let out = run(
+        &dir.0,
+        &[
+            "delegate",
+            "followup",
+            "019e-s1",
+            "--tool",
+            "codex",
+            "--json",
+            "--",
+            "now fix it",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let v = only_json(&out);
+    assert_eq!(v["tool"], "codex", "{v}");
+    assert_eq!(v["session"], "019e-s1");
+    assert_eq!(v["ok"], true);
+    let seen = std::fs::read_to_string(dir.0.join("seen.txt")).unwrap();
+    assert!(seen.contains("resume"), "{seen}");
+    assert!(seen.contains("019e-s1"), "{seen}");
+    assert!(seen.contains("now fix it"), "{seen}");
+}
+
+#[test]
+fn a_followup_asks_the_daemon_to_resolve_the_job_record() {
+    use notchling_engine::delegate::options::{Options, Tool};
+    use notchling_engine::delegate::record::{self, Delegation};
+    let dir = scratch("followup-daemon");
+    let home = &dir.0;
+    codex_says_ok(home);
+    let root = home.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let _daemon = common::Daemon::start(&root, home);
+    let options = Options {
+        tool: Tool::Codex,
+        prompt: "Review".into(),
+        model: Some("m-record".into()),
+        effort: None,
+        folder: home.join("work").to_string_lossy().into_owned(),
+        out: None,
+        write: false,
+        map: false,
+        session: None,
+        timeout: Duration::from_secs(60),
+        commands: Vec::new(),
+    };
+    let mut saved = Delegation::new("parent", &options.folder, &options, 1.0, 7);
+    saved.session = Some("019e-s1".into());
+    let folder = root.join("notchling").join(record::FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    record::write(&folder, &saved).unwrap();
+    let mut client = common::connect(&root, notchling_local_api::ClientKind::Cli);
+    let resolved = client
+        .call(
+            "delegate.followup",
+            serde_json::json!({"job": "019e-s1", "text": "again", "dryRun": true}),
+        )
+        .unwrap();
+    assert_eq!(resolved["would"], "run", "{resolved}");
+    assert_eq!(resolved["args"][0], "codex", "{resolved}");
+    assert_eq!(resolved["args"][3], "--model", "{resolved}");
+    let refused = client
+        .call(
+            "delegate.followup",
+            serde_json::json!({"job": "nope", "text": "x"}),
+        )
+        .unwrap_err();
+    assert!(refused.to_string().contains("--tool"), "{refused}");
+    let out = run(
+        home,
+        &["delegate", "followup", "019e-s1", "--json", "--", "again"],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let v = only_json(&out);
+    assert_eq!(v["session"], "019e-s1", "{v}");
+    let seen = std::fs::read_to_string(home.join("seen.txt")).unwrap();
+    assert!(
+        seen.contains("m-record"),
+        "the record's model was used: {seen}"
+    );
 }

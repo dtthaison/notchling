@@ -15,6 +15,7 @@ fn options(tool: Tool, prompt: &str) -> Options {
         session: None,
         timeout: Duration::from_secs(30),
         commands: Vec::new(),
+        map: false,
     }
 }
 
@@ -204,6 +205,184 @@ fn prune_removes_old_finished_records_and_keeps_running_and_recent_ones() {
         .filter_map(Delegation::row_id)
         .collect();
     assert_eq!(left, vec!["codex:recent-done"]);
+}
+
+#[test]
+fn a_new_record_keeps_what_a_followup_needs() {
+    let mut o = options(Tool::Claude, "Build it");
+    o.write = true;
+    o.commands = vec!["cargo test".into()];
+    o.session = Some("abc-1".into());
+    let r = Delegation::new("p", "/w", &o, 1.0, 7);
+    assert_eq!(r.folder.as_deref(), Some("/work"));
+    assert!(r.write);
+    assert_eq!(r.commands, vec!["cargo test"]);
+    assert_eq!(r.followup_of.as_deref(), Some("abc-1"));
+    assert_eq!(r.followups, 0);
+    o.session = Some("../x".into());
+    assert_eq!(Delegation::new("p", "/w", &o, 1.0, 7).followup_of, None);
+}
+
+#[test]
+fn a_record_from_before_followups_still_reads() {
+    let old = r#"{"version":1,"parentSession":"p","parentCwd":"/w","tool":"codex","session":"s","model":null,"effort":null,"description":"d","started":1.0,"ended":null,"outcome":null,"pid":3}"#;
+    let r: Delegation = serde_json::from_str(old).unwrap();
+    assert_eq!(r.folder, None);
+    assert!(!r.write);
+    assert!(r.commands.is_empty());
+    assert_eq!(r.followup_of, None);
+    assert_eq!(r.followups, 0);
+    let again = serde_json::to_string(&r).unwrap();
+    assert!(!again.contains("followups"));
+    assert!(!again.contains("commands"));
+    assert!(!again.contains("write"));
+}
+
+#[test]
+fn starting_over_an_existing_record_keeps_one_entry_and_counts_the_followup() {
+    let dir = scratch("rec-followup");
+    let mut first = started(Tool::Codex, 50.0, 1);
+    first.session = Some("s1".into());
+    first.description = "The first job".into();
+    first.followups = 2;
+    write(&dir, &first).unwrap();
+
+    let mut o = options(Tool::Codex, "Fix the test");
+    o.session = Some("s1".into());
+    let rec = Recorder::start(&dir, Delegation::new("p", "/w", &o, 100.0, 2), 100.0);
+    let all = read_all(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].description, "The first job");
+    assert_eq!(all[0].started, 50.0);
+    assert_eq!(all[0].followups, 3);
+    assert_eq!(all[0].pid, 2);
+    drop(rec);
+
+    let fresh = scratch("rec-followup-none");
+    let mut o = options(Tool::Codex, "Fix the test");
+    o.session = Some("s9".into());
+    Recorder::start(&fresh, Delegation::new("p", "/w", &o, 100.0, 2), 100.0);
+    let all = read_all(&fresh);
+    assert_eq!(all[0].description, "Fix the test");
+    assert_eq!(all[0].started, 100.0);
+    assert_eq!(all[0].followups, 0);
+}
+
+#[test]
+fn a_resume_under_a_new_session_folds_into_the_first_job() {
+    let mut first = started(Tool::Claude, 1.0, 1);
+    first.session = Some("a".into());
+    first.description = "First".into();
+    first.ended = Some(2.0);
+    first.outcome = Some(End::Ok);
+
+    let mut resume = started(Tool::Claude, 5.0, 2);
+    resume.session = Some("b".into());
+    resume.followup_of = Some("a".into());
+    resume.description = "Resume".into();
+    resume.ended = Some(8.0);
+    resume.outcome = Some(End::Failed);
+    resume.model = Some("m2".into());
+    resume.effort = None;
+
+    let mut other = started(Tool::Codex, 6.0, 3);
+    other.session = Some("c".into());
+    other.description = "Other".into();
+
+    let mut again = started(Tool::Claude, 9.0, 4);
+    again.session = Some("d".into());
+    again.followup_of = Some("b".into());
+    again.followups = 1;
+    again.description = "Again".into();
+
+    let mut stray = started(Tool::Codex, 10.0, 5);
+    stray.session = Some("e".into());
+    stray.followup_of = Some("never-seen".into());
+
+    let folded = fold_followups(&[first, resume, other.clone(), again, stray.clone()]);
+    assert_eq!(folded.len(), 3);
+    let root = &folded[0];
+    assert_eq!(root.description, "First");
+    assert_eq!(root.started, 1.0);
+    assert_eq!(root.parent_session, "parent-1");
+    assert_eq!(root.session.as_deref(), Some("d"));
+    assert_eq!(root.pid, 4);
+    assert_eq!(root.model.as_deref(), Some("gpt-5.5"));
+    assert_eq!(root.effort.as_deref(), Some("high"));
+    assert_eq!(root.followups, 3);
+    assert_eq!(folded[1], other);
+    assert_eq!(folded[2], stray);
+}
+
+#[test]
+fn a_followup_takes_the_latest_status_and_model() {
+    let mut first = started(Tool::Claude, 1.0, 1);
+    first.session = Some("a".into());
+    first.ended = Some(2.0);
+    first.outcome = Some(End::Ok);
+    let mut resume = started(Tool::Claude, 5.0, 2);
+    resume.session = Some("b".into());
+    resume.followup_of = Some("a".into());
+    resume.model = Some("m2".into());
+    let folded = fold_followups(&[first, resume]);
+    assert_eq!(folded.len(), 1);
+    assert_eq!(folded[0].model.as_deref(), Some("m2"));
+    assert_eq!(folded[0].ended, None);
+    assert_eq!(folded[0].outcome, None);
+    assert_eq!(folded[0].followups, 1);
+}
+
+#[test]
+fn a_running_followup_to_an_old_job_is_not_stale_and_is_not_pruned() {
+    let dir = scratch("rec-followup-old");
+    let mut first = started(Tool::Codex, 1_000.0, 1);
+    first.session = Some("s1".into());
+    first.ended = Some(1_060.0);
+    first.outcome = Some(End::Ok);
+    write(&dir, &first).unwrap();
+
+    let now = 1_000.0 + 13.99 * 86_400.0;
+    let mut o = options(Tool::Codex, "Again");
+    o.session = Some("s1".into());
+    Recorder::start(&dir, Delegation::new("p", "/w", &o, now, 42), now);
+    let all = read_all(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].started, 1_000.0);
+    assert_eq!(all[0].state(now + 0.02 * 86_400.0, &alive), State::Running);
+    prune(&dir, now + 0.02 * 86_400.0, &alive);
+    assert_eq!(read_all(&dir).len(), 1);
+}
+
+#[test]
+fn a_pending_record_of_a_reused_pid_is_not_taken_for_a_followup() {
+    let dir = scratch("rec-pending-reuse");
+    let mut old = started(Tool::Codex, 100.0, 500);
+    old.description = "Old crashed job".into();
+    write(&dir, &old).unwrap();
+    let o = options(Tool::Codex, "New job");
+    Recorder::start(&dir, Delegation::new("p", "/w", &o, 200.0, 500), 200.0);
+    let all = read_all(&dir);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].description, "New job");
+    assert_eq!(all[0].started, 200.0);
+    assert_eq!(all[0].followups, 0);
+}
+
+#[test]
+fn a_resume_brings_its_own_account_and_folder_into_the_fold() {
+    let mut first = started(Tool::Claude, 1.0, 1);
+    first.session = Some("a".into());
+    first.account = Some("a@b.c".into());
+    first.parent_cwd = "/repo-a".into();
+    let mut resume = started(Tool::Claude, 5.0, 2);
+    resume.session = Some("b".into());
+    resume.followup_of = Some("a".into());
+    resume.account = Some("other@b.c".into());
+    resume.parent_cwd = "/repo-b".into();
+    let folded = fold_followups(&[first, resume]);
+    assert_eq!(folded[0].account.as_deref(), Some("other@b.c"));
+    assert_eq!(folded[0].parent_cwd, "/repo-b");
+    assert_eq!(folded[0].began(), 5.0);
 }
 
 #[cfg(unix)]

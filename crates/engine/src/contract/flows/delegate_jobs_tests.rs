@@ -23,6 +23,7 @@ fn job(
         session: None,
         timeout: Duration::from_secs(30),
         commands: Vec::new(),
+        map: false,
     };
     let mut d = Delegation::new(parent, "/work", &options, started, pid);
     d.session = session.map(str::to_owned);
@@ -87,6 +88,30 @@ fn only_the_jobs_a_session_handed_over_are_its_subagents() {
         .iter()
         .all(|a| a.id.starts_with("job:") && a.parent == "mine"));
     assert!(subagents(&records, &parent("nobody"), &roots(&dir), 130.0, &alive).is_empty());
+}
+
+#[test]
+fn a_job_and_its_followups_are_one_subagent_with_the_first_description_and_the_latest_status() {
+    let dir = TempDir::new("jobs-chain");
+    let mut first = finished(
+        job(DelegateTool::Codex, "mine", Some("c1"), 100.0, 1),
+        End::Ok,
+    );
+    first.description = "The first job".into();
+    let mut again = finished(
+        job(DelegateTool::Codex, "mine", Some("c2"), 120.0, 2),
+        End::Failed,
+    );
+    again.description = "Fix the test".into();
+    again.followup_of = Some("c1".into());
+    let other = job(DelegateTool::Agy, "mine", Some("a1"), 125.0, 3);
+    let records = vec![first, again, other];
+    let list = subagents(&records, &parent("mine"), &roots(&dir), 130.0, &alive);
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].description, "The first job");
+    assert_eq!(list[0].started, 100.0);
+    assert_eq!(list[0].status, Status::Failed);
+    assert_eq!(list[1].origin, Origin::delegated(Tool::Antigravity));
 }
 
 #[cfg(unix)]
