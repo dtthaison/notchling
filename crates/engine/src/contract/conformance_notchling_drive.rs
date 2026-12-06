@@ -43,6 +43,13 @@ fn responder() -> Responder {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             return;
         };
+        if method == "session/prompt" {
+            if let Some(outbox) = message["params"]["_meta"]["outbox"].as_str() {
+                host.push(&serde_json::json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
+                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}));
+            }
+            return;
+        }
         let result = match method {
             "initialize" => serde_json::json!({}),
             "session/new" => serde_json::json!({
@@ -50,6 +57,7 @@ fn responder() -> Responder {
                 "configOptions": [],
             }),
             "_notchling/take_back" => serde_json::json!({"taken": true}),
+            "_notchling/queue" | "_notchling/steer" => serde_json::json!({}),
             _ => return,
         };
         host.push(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
