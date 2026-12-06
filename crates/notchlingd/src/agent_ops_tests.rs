@@ -179,6 +179,7 @@ fn remove_closes_an_idle_host_then_trashes_and_refuses_a_working_one() {
         .is_file());
 }
 
+#[cfg(unix)]
 #[test]
 fn agent_trust_is_the_apps_alone_and_writes_the_trusted_list() {
     let w = world(true);
