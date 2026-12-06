@@ -853,6 +853,7 @@ fn run_prompt(
         masker.clone(),
     )
     .with_sandbox(sandbox)
+    .with_full_without_sandbox(a.no_sandbox && deps.interactive)
     .with_id(&id)
     .with_input(a.effort, profile, a.images, home, &deps.default_home)
     .with_skills(&skill_set.active);
