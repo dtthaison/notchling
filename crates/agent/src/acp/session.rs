@@ -4,7 +4,7 @@ use crate::instructions;
 use crate::lease::Lease;
 use crate::mcp;
 use crate::model_options::Effort;
-use crate::permission::Mode;
+use crate::permission::{Mode, Prompter};
 use crate::provider::openai::OpenAi;
 use crate::provider::Provider;
 use crate::rules::{self, Rules};
@@ -48,6 +48,7 @@ pub(super) struct Prepared {
     pub models: Option<Vec<String>>,
     pub host: Option<Arc<mcp::host::Host>>,
     pub notes: Vec<String>,
+    pub prompter: Arc<dyn Prompter>,
     pub default_home: PathBuf,
     pub home: PathBuf,
     pub _lease: Lease,
@@ -92,12 +93,15 @@ fn from_saved_name(endpoint: &str) -> Option<String> {
         .then(|| endpoint.to_string())
 }
 
+pub(super) type Asker<'a> = &'a dyn Fn(&str, &Masker) -> Arc<dyn Prompter>;
+
 pub(super) fn prepare(
     deps: &mut Deps,
     args: &Args,
     home: &Path,
     location: Option<(&Path, &Path)>,
     start: &Start,
+    asker: Asker,
 ) -> Result<Prepared, String> {
     let mut a = args.clone();
     let found = match &start.load {
@@ -182,6 +186,7 @@ pub(super) fn prepare(
     }
     let provider = cli::open(&a, deps, location)?;
     let masker = Masker::of(&provider.endpoint().secrets());
+    let prompter = asker(&id, &masker);
     let rules = Rules::load(
         home,
         &cwd,
@@ -276,7 +281,7 @@ pub(super) fn prepare(
             env: deps.env.as_ref(),
             flag: a.mcp_config.as_deref(),
             rules: &rules,
-            prompter: None,
+            prompter: Some(prompter.as_ref()),
             secret_program: None,
             vault: crate::mcp::vault::for_mcp(&deps.vault),
         });
@@ -322,6 +327,7 @@ pub(super) fn prepare(
         models: listed.map(|list| list.into_iter().map(|m| m.id).collect()),
         host,
         notes,
+        prompter,
         default_home: deps.default_home.clone(),
         home: home.to_path_buf(),
         _lease: lease,

@@ -60,6 +60,9 @@ fn clean_question(value: &Value) -> Option<Value> {
 
 pub fn clean_pending(node: &NodeId, raw: &Value, find: Finder) -> Option<Value> {
     let fields = raw.as_object()?;
+    if fields.contains_key("tool") {
+        return None;
+    }
     let id = bare(fields.get("id"), false)?;
     let session = bare(fields.get("sessionId"), true)?;
     let kind = match fields.get("kind").and_then(Value::as_str)? {

@@ -55,6 +55,7 @@ struct Inner {
     paused: Option<Vec<Change>>,
     mirrors: Mirrors,
     tap: Option<Tap>,
+    kept_home: HashSet<String>,
 }
 
 impl Inner {
@@ -74,9 +75,7 @@ impl Inner {
             paused.extend(changes);
             return;
         }
-        if let Some(tap) = &self.tap {
-            tap(changes.clone());
-        }
+        self.tap_peers(&changes);
         if let Some(writes) = &self.writes {
             let _ = writes.send(Msg::Changes(changes));
         }
@@ -322,6 +321,7 @@ impl InboxOps {
             paused: None,
             mirrors: Mirrors::default(),
             tap: None,
+            kept_home: HashSet::new(),
         };
         let ops = InboxOps {
             clock,
@@ -418,6 +418,7 @@ impl InboxOps {
             .collect();
         let mut inner = lock(&self.inner);
         inner.book = saved;
+        inner.reseat_home();
         inner.responders.clear();
         inner.note(&withdrawn);
         inner.send(withdrawn);
@@ -494,9 +495,7 @@ impl InboxOps {
             .into_iter()
             .collect();
         if inner.paused.is_none() {
-            if let Some(tap) = &inner.tap {
-                tap(shown.clone());
-            }
+            inner.tap_peers(&shown);
         }
         inner.publish_own(shown);
         true
@@ -648,6 +647,7 @@ impl InboxOps {
             .collect();
         inner.responders.retain(|id, _| open.contains(id));
         inner.book = Book::from_items(items);
+        inner.reseat_home();
         inner.note(&shown);
         inner.publish_own(shown);
         inner.send(writes);
@@ -746,14 +746,7 @@ impl InboxOps {
         action: ActionId,
         by: &str,
     ) -> Result<InboxOutcome, ApiError> {
-        if self
-            .view(false)
-            .iter()
-            .any(|item| item.id == id && item.stays_on_node())
-        {
-            return Err(ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM));
-        }
-        self.decide(id, action, by)
+        self.decide_from(id, action, by, None, false)
     }
 
     pub fn own_items(&self) -> Vec<Item> {
@@ -798,19 +791,33 @@ impl InboxOps {
         by: &str,
         note: Option<&str>,
     ) -> Result<InboxOutcome, ApiError> {
+        self.decide_from(id, action, by, note, true)
+    }
+
+    fn decide_from(
+        &self,
+        id: &str,
+        action: ActionId,
+        by: &str,
+        note: Option<&str>,
+        on_this_mac: bool,
+    ) -> Result<InboxOutcome, ApiError> {
         if note.is_some() && action != ActionId::Deny {
             return Err(bad("A note goes with a no only."));
         }
         let me = lock(&self.link).as_ref().and_then(|link| link.me());
         let parsed = Qualified::parse(id);
         if let Some(owner) = parsed.clone().filter(|q| Some(&q.node) != me.as_ref()) {
+            if !on_this_mac && !self.shown_from_peer(id, me.as_ref()) {
+                return Err(ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM));
+            }
             return self.forward(owner, id, (action, by, note));
         }
         let id = match parsed {
             Some(own) => own.id,
             None => id.to_string(),
         };
-        self.decide_own(&id, action, by, note)
+        self.decide_own(&id, action, by, note, on_this_mac)
     }
 
     fn decide_own(
@@ -819,6 +826,7 @@ impl InboxOps {
         action: ActionId,
         by: &str,
         note: Option<&str>,
+        on_this_mac: bool,
     ) -> Result<InboxOutcome, ApiError> {
         let now = (self.clock)();
         let mut inner = lock(&self.inner);
@@ -828,6 +836,9 @@ impl InboxOps {
             .into_iter()
             .find(|item| item.id == id)
             .ok_or_else(|| ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM))?;
+        if !on_this_mac && current.stays_on_node() {
+            return Err(ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM));
+        }
         if current.state != State::Open {
             return Ok(refused(&current));
         }
@@ -887,7 +898,7 @@ impl InboxOps {
             ),
             Some(_) => return Err(bad("The note is text.")),
         };
-        let outcome = self.decide_noted(id, action, by, note.as_deref())?;
+        let outcome = self.decide_from(id, action, by, note.as_deref(), !from_node)?;
         Ok(json!({
             "answered": outcome.answered,
             "state": state_name(outcome.state),

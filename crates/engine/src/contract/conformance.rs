@@ -24,7 +24,10 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SessionStop
         | Capability::SessionRemove
         | Capability::TurnInterrupt
-        | Capability::SignalTurnFinished => conformance_notchling_drive::check(tool, c, root),
+        | Capability::SignalTurnFinished
+        | Capability::PromptPermission
+        | Capability::PromptQuestion
+        | Capability::SignalNeedsYou => conformance_notchling_drive::check(tool, c, root),
         _ => Checked::NotWritten,
     }
 }

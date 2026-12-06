@@ -71,7 +71,6 @@
   "codex usage.limits",
   "notchling catalog.models",
   "notchling delegate.caller",
-  "notchling setup.skills",
-  "notchling signal.needs_you"
+  "notchling setup.skills"
  ]
 }

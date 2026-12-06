@@ -1,10 +1,11 @@
 use crate::acting_ops::Room;
+use crate::agent_cards::{prompt_json, resolved_json, AskDesk, Folders};
 use notchling_engine::tools::notchling_agent::list::ROW_PREFIX;
 use notchling_engine::tools::notchling_agent::{Change, Sink};
 use notchling_local_api::topics;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 const CHUNK_EVERY: Duration = Duration::from_millis(250);
@@ -12,6 +13,8 @@ const CHUNK_EVERY: Duration = Duration::from_millis(250);
 pub struct AgentSink {
     room: Arc<dyn Room>,
     last_chunk: Mutex<HashMap<String, Instant>>,
+    desk: OnceLock<Weak<dyn AskDesk>>,
+    folders: OnceLock<Folders>,
 }
 
 impl AgentSink {
@@ -19,6 +22,54 @@ impl AgentSink {
         AgentSink {
             room,
             last_chunk: Mutex::new(HashMap::new()),
+            desk: OnceLock::new(),
+            folders: OnceLock::new(),
+        }
+    }
+
+    pub fn attach(&self, desk: Arc<dyn AskDesk>, folders: Folders) {
+        let _ = self.desk.set(Arc::downgrade(&desk));
+        let _ = self.folders.set(folders);
+    }
+
+    pub fn desk(&self) -> Option<Arc<dyn AskDesk>> {
+        self.desk.get().and_then(Weak::upgrade)
+    }
+
+    fn folder(&self, session: &str) -> String {
+        self.folders.get().map(|f| f(session)).unwrap_or_default()
+    }
+
+    fn card(&self, session: &str, change: &Change) {
+        match change {
+            Change::Permission(p) => {
+                let data = prompt_json(session, &self.folder(session), p);
+                self.room
+                    .publish(topics::PROMPTS, topics::PROMPT_PENDING, &data);
+            }
+            Change::PermissionGone { rpc_id, outcome } => {
+                let data = resolved_json(session, rpc_id, outcome);
+                self.room
+                    .publish(topics::PROMPTS, topics::PROMPT_RESOLVED, &data);
+            }
+            Change::Ask {
+                rpc_id,
+                question,
+                options,
+            } => {
+                if let Some(desk) = self.desk() {
+                    desk.raise(session, rpc_id, question, options, &self.folder(session));
+                }
+            }
+            Change::AskGone {
+                rpc_id,
+                answered: false,
+            } => {
+                if let Some(desk) = self.desk() {
+                    desk.withdraw(session, rpc_id);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -80,6 +131,7 @@ impl Sink for AgentSink {
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(session);
         }
+        self.card(session, &change);
         self.room.publish(
             topics::TOOLS,
             topics::SESSION_CHANGED,

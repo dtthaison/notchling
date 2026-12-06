@@ -140,6 +140,9 @@ fn notchling_reads_natively_and_drives_in_phase_five() {
         Capability::SessionRemove,
         Capability::TurnInterrupt,
         Capability::SignalTurnFinished,
+        Capability::SignalNeedsYou,
+        Capability::PromptPermission,
+        Capability::PromptQuestion,
     ] {
         assert_eq!(p.support(c).kind(), Kind::Native, "{}", c.id());
         assert!(NotchlingProvider::WIRED.contains(&c), "{}", c.id());
