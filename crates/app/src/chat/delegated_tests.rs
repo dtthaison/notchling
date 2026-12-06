@@ -16,6 +16,8 @@ fn job(tool: Tool, parent: &str, session: Option<&str>, started: f64, pid: u32) 
         folder: "/work".into(),
         out: None,
         write: false,
+        commands: Vec::new(),
+        map: false,
         session: None,
         timeout: Duration::from_secs(30),
     };

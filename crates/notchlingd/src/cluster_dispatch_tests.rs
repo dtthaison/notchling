@@ -268,6 +268,38 @@ fn agent_dispatch_needs_accepts_delegation() {
 }
 
 #[test]
+fn an_agent_can_send_a_followup_to_a_node_and_the_node_gets_it_unchanged() {
+    let net = MemNet::new();
+    let (a, b) = pair(&net, home_opts(&BOTH), worker_opts("macos", &BOTH));
+    let (ops, _dir) = ops_of(&a);
+    let _rig = asked(&ops, &b, "followup");
+    a.node
+        .local(LocalCmd::SetMember {
+            node: b.id(),
+            can_be_master: None,
+            client: None,
+            reference: None,
+            accepts_delegation: Some(true),
+            headless: None,
+            desired: None,
+        })
+        .unwrap();
+    let list = [
+        "followup", "s-1", "--tool", "agy", "--folder", "/srv", "--", "more",
+    ];
+    let delegate = json!({"node": b.id(), "delegate": list, "key": "f1"});
+    let reply = dispatch(&ops, &agent(), delegate).unwrap();
+    assert!(reply["job"].as_str().is_some(), "{reply}");
+    let calls = b.calls.calls.lock().unwrap();
+    assert_eq!(calls[0].0, "delegate.run");
+    assert_eq!(calls[0].1["args"], json!(list));
+    let bad = json!({"node": b.id(), "delegate": ["followup", "s-1", "--", "x"], "key": "f2"});
+    drop(calls);
+    let err = dispatch(&ops, &agent(), bad).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+}
+
+#[test]
 fn an_agent_cannot_start_a_session_or_a_shell_job() {
     let net = MemNet::new();
     let (a, b) = pair(&net, home_opts(&BOTH), worker_opts("macos", &BOTH));
@@ -473,6 +505,116 @@ fn worker_calls(takes: bool) -> (DispatchCalls, Arc<Runs>, Arc<FakeCalls>, Dir) 
     let inner = Arc::new(FakeCalls::default());
     let calls = DispatchCalls::new(inner.clone(), shells, runs.clone(), Arc::new(move || takes));
     (calls, runs, inner, dir)
+}
+
+struct Remembers {
+    runs: Mutex<Vec<Vec<String>>>,
+    records: Vec<notchling_engine::delegate::record::Delegation>,
+}
+
+impl DelegateRunner for Remembers {
+    fn run(&self, args: &[String]) -> (i32, String, String) {
+        self.runs.lock().unwrap().push(args.to_vec());
+        (0, "done\n".to_string(), String::new())
+    }
+
+    fn records(&self) -> Vec<notchling_engine::delegate::record::Delegation> {
+        self.records.clone()
+    }
+}
+
+fn node_with(
+    records: Vec<notchling_engine::delegate::record::Delegation>,
+) -> (DispatchCalls, Arc<Remembers>, Dir) {
+    let dir = Dir::new("followup-calls");
+    let shells = ShellJobs::new(dir.path().to_path_buf(), Arc::new(NodeReporter::default()));
+    let runs = Arc::new(Remembers {
+        runs: Mutex::new(Vec::new()),
+        records,
+    });
+    let calls = DispatchCalls::new(
+        Arc::new(FakeCalls::default()),
+        shells,
+        runs.clone(),
+        Arc::new(|| true),
+    );
+    (calls, runs, dir)
+}
+
+fn agy_record(session: &str) -> notchling_engine::delegate::record::Delegation {
+    let options = notchling_engine::delegate::options::Options {
+        tool: notchling_engine::delegate::options::Tool::Agy,
+        prompt: "Review".into(),
+        model: Some("m1".into()),
+        effort: None,
+        folder: "/work".into(),
+        out: None,
+        write: false,
+        map: false,
+        session: None,
+        timeout: std::time::Duration::from_secs(60),
+        commands: Vec::new(),
+    };
+    let mut record =
+        notchling_engine::delegate::record::Delegation::new("parent", "/work", &options, 1.0, 7);
+    record.session = Some(session.into());
+    record
+}
+
+#[test]
+fn delegate_run_resolves_a_followup_from_this_nodes_records() {
+    let (calls, runs, _dir) = node_with(vec![agy_record("s-1")]);
+    let args = json!({"args": ["followup", "s-1", "--folder", "/srv", "--", "more"], "job": "j-2"});
+    let out = calls.call("delegate.run", &args, &from_home()).unwrap();
+    assert_eq!(out["exit"], 0);
+    assert_eq!(
+        runs.runs.lock().unwrap()[0],
+        [
+            "agy",
+            "--session",
+            "s-1",
+            "--model",
+            "m1",
+            "--folder",
+            "/srv",
+            "--",
+            "more"
+        ]
+    );
+}
+
+#[test]
+fn delegate_run_takes_a_followup_with_a_tool_when_this_node_has_no_record() {
+    let (calls, runs, _dir) = node_with(Vec::new());
+    let args =
+        json!({"args": ["followup", "x-9", "--tool", "agy", "--folder", "/srv", "--", "more"]});
+    calls.call("delegate.run", &args, &from_home()).unwrap();
+    assert_eq!(
+        runs.runs.lock().unwrap()[0],
+        ["agy", "--session", "x-9", "--folder", "/srv", "--", "more"]
+    );
+}
+
+#[test]
+fn delegate_run_refuses_a_followup_it_cannot_resolve_or_must_not_run() {
+    let (calls, runs, _dir) = node_with(Vec::new());
+    for args in [
+        json!({"args": ["followup", "x-9", "--folder", "/srv", "--", "more"]}),
+        json!({"args": ["followup", "x-9", "--tool", "codex", "--folder", "/srv", "--", "more"]}),
+        json!({"args": ["followup", "x-9", "--tool", "agy", "--folder", "/srv", "--file", "/etc/hosts", "--", "more"]}),
+        json!({"args": ["followup", "x-9", "--tool", "agy", "--write", "--folder", "/srv", "--", "more"]}),
+    ] {
+        let got = calls.call("delegate.run", &args, &from_home());
+        assert_eq!(got.unwrap_err().code, ErrorCode::BadRequest, "{args}");
+    }
+    let mut written = agy_record("w-1");
+    written.write = true;
+    let (calls, runs2, _dir) = node_with(vec![written]);
+    let args = json!({"args": ["followup", "w-1", "--folder", "/srv", "--", "more"]});
+    let got = calls.call("delegate.run", &args, &from_home());
+    assert_eq!(got.unwrap_err().code, ErrorCode::BadRequest);
+    assert!(runs.runs.lock().unwrap().is_empty());
+    assert!(runs2.runs.lock().unwrap().is_empty());
 }
 
 pub(super) fn from_home() -> Origin {

@@ -5,14 +5,16 @@ use crate::delegate_cli;
 use crate::layout::Layout;
 use notchling_engine::cluster::shell_job::CODEX_DELEGATE;
 use notchling_engine::delegate::command::{self, Context};
+use notchling_engine::delegate::followup;
 use notchling_engine::delegate::options::{
     self, take_machine, to_args, Parsed, Tool, MAX_REMOTE_TIMEOUT_SECS,
 };
 use notchling_engine::delegate::real::{self, Folders};
+use notchling_engine::delegate::record::{self, Delegation};
 use notchling_local_api::{ops, ApiError, Client, ClientError, ClientKind};
 use serde_json::{json, Value};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,9 +24,14 @@ const NESTED_DEPTH: &str = "1";
 
 pub trait DelegateRunner: Send + Sync {
     fn run(&self, args: &[String]) -> (i32, String, String);
+
+    fn records(&self) -> Vec<Delegation> {
+        Vec::new()
+    }
 }
 
 pub struct RealDelegate {
+    records: PathBuf,
     folders: Folders,
     stop: Arc<AtomicBool>,
     quota: Arc<crate::delegate_quota_cli::SocketQuota>,
@@ -41,6 +48,7 @@ impl RealDelegate {
             std::env::var_os("CODEX_HOME").as_deref(),
         );
         RealDelegate {
+            records: layout.data_dir.join(record::FOLDER),
             quota: delegate_cli::quota_switch(layout, &folders),
             folders,
             stop: Arc::new(AtomicBool::new(false)),
@@ -68,6 +76,10 @@ pub fn cut(text: String) -> String {
 }
 
 impl DelegateRunner for RealDelegate {
+    fn records(&self) -> Vec<Delegation> {
+        record::read_all(&self.records)
+    }
+
     fn run(&self, args: &[String]) -> (i32, String, String) {
         let mut deps = real::deps(&self.folders, self.stop.clone());
         deps.quota_switch = Some(self.quota.clone());
@@ -84,7 +96,49 @@ impl DelegateRunner for RealDelegate {
     }
 }
 
+const CLAUDE_REMOTE: &str =
+    "Claude jobs run on an account that notchling delegate claude picks, so a Claude follow-up can't go to another machine";
+
+fn check_followup(args: &[String]) -> Result<Parsed, ApiError> {
+    let scanned = followup::scan(args).map_err(bad)?;
+    if scanned.file.is_some() {
+        return Err(bad("--file isn't allowed for a job on another machine"));
+    }
+    if let Some(name) = scanned.tool {
+        match Tool::from_name(name) {
+            Some(Tool::Codex) => return Err(bad(CODEX_DELEGATE)),
+            Some(Tool::Claude) => return Err(bad(CLAUDE_REMOTE)),
+            Some(Tool::Agy) => {}
+            None => {
+                return Err(bad(format!(
+                    "Unknown tool {name}. Use codex, agy or claude."
+                )))
+            }
+        }
+    }
+    let mut pseudo = vec![Tool::Agy.raw().to_string()];
+    pseudo.extend(scanned.passed);
+    pseudo.push("--".to_string());
+    pseudo.push(scanned.text);
+    check(&pseudo)
+}
+
+pub fn resolve(args: &[String], records: &[Delegation]) -> Result<Vec<String>, ApiError> {
+    if !followup::wants(args) {
+        return Ok(args.to_vec());
+    }
+    check_followup(args)?;
+    let resolved = followup::rewrite(args, records, &|_| None).map_err(bad)?;
+    if resolved.first().and_then(|t| Tool::from_name(t)) == Some(Tool::Claude) {
+        return Err(bad(CLAUDE_REMOTE));
+    }
+    Ok(resolved)
+}
+
 pub fn check(args: &[String]) -> Result<Parsed, ApiError> {
+    if followup::wants(args) {
+        return check_followup(args);
+    }
     let head: Vec<&str> = args
         .iter()
         .map(String::as_str)
@@ -140,6 +194,37 @@ fn find_node(status: &Value, wanted: &str) -> Option<String> {
         .and_then(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
 }
 
+fn followup_list(rest: &[String], cwd: &Path, home: Option<&Path>) -> Result<Vec<String>, String> {
+    let scanned = followup::scan(rest)?;
+    let mut list = vec!["followup".to_string(), scanned.job.to_string()];
+    if let Some(tool) = scanned.tool {
+        list.extend(["--tool".to_string(), tool.to_string()]);
+    }
+    let mut passed = scanned.passed.iter();
+    while let Some(flag) = passed.next() {
+        list.push(flag.clone());
+        if matches!(flag.as_str(), "--write" | "--map" | "--json") {
+            continue;
+        }
+        if let Some(value) = passed.next() {
+            let value = if flag == "--folder" {
+                options::absolute(value, cwd, home)
+            } else {
+                value.clone()
+            };
+            list.push(value);
+        }
+    }
+    let mut prompt = scanned.text.clone();
+    if let Some(path) = scanned.file {
+        let log = std::fs::read_to_string(path).map_err(|_| format!("Couldn't read {path}."))?;
+        prompt = followup::with_log(prompt, &log);
+    }
+    list.push("--".to_string());
+    list.push(prompt);
+    Ok(list)
+}
+
 pub fn run_remote(
     machine: &str,
     rest: &[String],
@@ -148,11 +233,17 @@ pub fn run_remote(
     (out, err): (&mut dyn Write, &mut dyn Write),
 ) -> i32 {
     let json = contract::wants_json(rest);
-    let parsed = match options::parse(rest, cwd, home) {
-        Ok(p) => p,
-        Err(e) => return Failure::usage(e.message).emit(json, out, err),
+    let list = if followup::wants(rest) {
+        match followup_list(rest, cwd, home) {
+            Ok(list) => list,
+            Err(message) => return Failure::usage(message).emit(json, out, err),
+        }
+    } else {
+        match options::parse(rest, cwd, home) {
+            Ok(parsed) => to_args(&parsed),
+            Err(e) => return Failure::usage(e.message).emit(json, out, err),
+        }
     };
-    let list = to_args(&parsed);
     if let Err(e) = check(&list) {
         return Failure::usage(e.message).emit(json, out, err);
     }

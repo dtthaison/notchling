@@ -49,8 +49,10 @@ impl Rig {
             folder: self.folder.to_string_lossy().into_owned(),
             out: None,
             write: false,
+            map: false,
             session: None,
             timeout: Duration::from_secs(30),
+            commands: Vec::new(),
         }
     }
 }
