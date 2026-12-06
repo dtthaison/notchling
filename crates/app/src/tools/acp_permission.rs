@@ -6,8 +6,15 @@ use serde_json::Value;
 
 pub const PREVIEW_LINES: usize = 8;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcpTool {
+    Agy,
+    Notchling,
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct AgyPermission {
+pub struct AcpPermission {
+    pub tool: AcpTool,
     pub rpc_id: String,
     pub title: String,
     pub tool_name: String,
@@ -23,11 +30,13 @@ fn text(v: &Value, key: &str) -> String {
         .to_owned()
 }
 
-impl AgyPermission {
-    pub fn from_prompt(p: &Value) -> Option<AgyPermission> {
-        if p.get("tool").and_then(Value::as_str) != Some("agy") {
-            return None;
-        }
+impl AcpPermission {
+    pub fn from_prompt(p: &Value) -> Option<AcpPermission> {
+        let tool = match p.get("tool").and_then(Value::as_str) {
+            Some("agy") => AcpTool::Agy,
+            Some("notchling") => AcpTool::Notchling,
+            _ => return None,
+        };
         let rpc_id = p.get("rpcId")?.as_str()?.to_owned();
         let options: Vec<PermissionOption> = p
             .get("options")?
@@ -70,7 +79,8 @@ impl AgyPermission {
             .unwrap_or_default();
         let tool_name = text(p, "toolName");
         let summary = text(p, "summary");
-        Some(AgyPermission {
+        Some(AcpPermission {
+            tool,
             rpc_id,
             title: if summary.is_empty() {
                 tool_name.clone()
@@ -95,7 +105,7 @@ impl AgyPermission {
         };
         let mut indexed: Vec<(usize, &PermissionOption)> =
             self.options.iter().enumerate().collect();
-        indexed.sort_by_key(|(i, o)| (rank(o), *i));
+        indexed.sort_by_key(|(i, o)| (rank(o), o.id != "allow_session", *i));
         indexed.into_iter().map(|(_, o)| o).collect()
     }
 
@@ -130,7 +140,7 @@ impl AgyPermission {
 pub struct HeldPrompt {
     pub prompt_id: String,
     pub session_id: String,
-    pub permission: AgyPermission,
+    pub permission: AcpPermission,
 }
 
 pub fn held_prompt(prompts: &[Value], row: &str, answered: &HashSet<String>) -> Option<HeldPrompt> {
@@ -146,7 +156,7 @@ pub fn held_prompt(prompts: &[Value], row: &str, answered: &HashSet<String>) -> 
         Some(HeldPrompt {
             prompt_id: prompt_id.to_owned(),
             session_id: session_id.to_owned(),
-            permission: AgyPermission::from_prompt(p)?,
+            permission: AcpPermission::from_prompt(p)?,
         })
     })
 }
@@ -173,7 +183,7 @@ mod tests {
 
     #[test]
     fn it_reads_the_daemons_prompt_and_orders_the_options() {
-        let p = AgyPermission::from_prompt(&prompt()).unwrap();
+        let p = AcpPermission::from_prompt(&prompt()).unwrap();
         assert_eq!(
             (p.rpc_id.as_str(), p.title.as_str()),
             ("1", "File hello.txt")
@@ -195,13 +205,62 @@ mod tests {
         );
     }
 
+    fn notchling_prompt() -> Value {
+        json!({
+            "id": "notchling-perm:notchling:n1:4", "sessionId": "notchling:n1",
+            "tool": "notchling", "kind": "permission", "toolName": "edit_file",
+            "summary": "Edit a.txt", "title": "Edit a.txt", "input": "a.txt",
+            "canAlwaysAllow": true, "rpcId": "4",
+            "options": [
+                {"id": "reject_once", "name": "Deny", "kind": "reject_once"},
+                {"id": "allow_always", "name": "Always Allow", "kind": "allow_always"},
+                {"id": "allow_session", "name": "Allow for Session", "kind": "allow_always"},
+                {"id": "allow_once", "name": "Allow Once", "kind": "allow_once"}
+            ],
+            "diff": [{"kind": "remove", "text": "a"}, {"kind": "add", "text": "b"}]
+        })
+    }
+
+    #[test]
+    fn a_notchling_prompt_reads_as_one_and_maps_to_its_four_buttons() {
+        let p = AcpPermission::from_prompt(&notchling_prompt()).unwrap();
+        assert_eq!(p.tool, AcpTool::Notchling);
+        assert_eq!(p.rpc_id, "4");
+        let names: Vec<&str> = p
+            .ordered_options()
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            ["Allow Once", "Allow for Session", "Always Allow", "Deny"]
+        );
+        assert_eq!(p.diff.len(), 2);
+        assert_eq!(
+            AcpPermission::from_prompt(&prompt()).unwrap().tool,
+            AcpTool::Agy
+        );
+    }
+
+    #[test]
+    fn chat_holds_a_notchling_prompt_under_its_own_row() {
+        let prompts = vec![notchling_prompt()];
+        let none = HashSet::new();
+        let held = held_prompt(&prompts, "notchling:n1", &none).expect("n1's prompt");
+        assert_eq!(held.session_id, "notchling:n1");
+        assert_eq!(held.permission.tool, AcpTool::Notchling);
+        assert_eq!(held_prompt(&prompts, "agy:n1", &none), None);
+        let hook = crate::notch::requests::HookRequest::from_prompt(&prompts[0]).unwrap();
+        assert_eq!(hook.agy.map(|p| p.rpc_id), Some("4".to_owned()));
+    }
+
     #[test]
     fn a_command_previews_its_input_and_other_prompts_are_not_antigravitys() {
         let mut p = prompt();
         p["diff"] = json!([]);
         p["input"] = json!("rm -rf build\nls");
         p["summary"] = json!("");
-        let p = AgyPermission::from_prompt(&p).unwrap();
+        let p = AcpPermission::from_prompt(&p).unwrap();
         assert_eq!(p.title, "edit_file", "no summary: the tool's name");
         assert_eq!(
             p.preview(1),
@@ -209,10 +268,10 @@ mod tests {
         );
         let mut claude = prompt();
         claude["tool"] = json!("claude");
-        assert_eq!(AgyPermission::from_prompt(&claude), None);
+        assert_eq!(AcpPermission::from_prompt(&claude), None);
         let mut no_options = prompt();
         no_options["options"] = json!([]);
-        assert_eq!(AgyPermission::from_prompt(&no_options), None);
+        assert_eq!(AcpPermission::from_prompt(&no_options), None);
     }
 
     #[test]
