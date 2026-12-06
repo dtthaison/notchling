@@ -1,3 +1,4 @@
+use super::out::Out;
 use super::session::{self, Prepared};
 use super::wire;
 use crate::cli::{Args, Deps, OK};
@@ -20,6 +21,7 @@ const INVALID_PARAMS: i64 = -32602;
 const FAILED: i64 = -32603;
 const LOST: &str = "host_gone";
 const NO_SESSION: &str = "No session is open: send session/new first.";
+const CLOSING: &str = "The session is closing.";
 
 enum Msg {
     Request {
@@ -94,12 +96,15 @@ impl State {
         starts
     }
 
-    fn queue<T>(&self, put: impl FnOnce() -> T, told: impl FnOnce(&T, bool)) -> T {
+    fn queue<T>(&self, put: impl FnOnce() -> T, told: impl FnOnce(&T, bool)) -> Option<T> {
         let mut gate = self.gate();
+        if gate.closed || self.signal.load(Ordering::SeqCst) {
+            return None;
+        }
         let queued = put();
         let starts = self.next(&mut gate, true);
         told(&queued, starts);
-        queued
+        Some(queued)
     }
 
     fn begin_queued(&self) -> Option<Arc<AtomicBool>> {
@@ -163,7 +168,7 @@ fn duplicate(known: &str) -> Value {
 }
 
 struct Front {
-    conn: Connection,
+    out: Out,
     tx: Mutex<Sender<Msg>>,
     state: Arc<State>,
     signal: Arc<AtomicBool>,
@@ -175,7 +180,7 @@ impl Front {
     }
 
     fn refuse(&self, id: &Value, message: &str) {
-        self.conn.respond_error(id, INVALID_PARAMS, message);
+        self.out.respond_error(id, INVALID_PARAMS, message);
     }
 
     fn matching<'a>(
@@ -189,7 +194,7 @@ impl Front {
             return None;
         };
         if self.state.is_closed() {
-            self.refuse(id, "The session is closing.");
+            self.refuse(id, CLOSING);
             return None;
         }
         match params.get("sessionId").and_then(Value::as_str) {
@@ -238,7 +243,7 @@ impl Front {
                     &live.mailbox.models().unwrap_or_default(),
                 );
                 drop(guard);
-                self.conn.respond(id, json!({"configOptions": options}));
+                self.out.respond(id, json!({"configOptions": options}));
             }
             Err(message) => {
                 drop(guard);
@@ -264,7 +269,7 @@ impl Front {
         let outbox = field_outbox(params);
         if let Some(known) = outbox.and_then(|o| live.seen.get(o)).cloned() {
             drop(guard);
-            self.conn.respond(id, duplicate(&known));
+            self.out.respond(id, duplicate(&known));
             return;
         }
         let source = params
@@ -280,12 +285,16 @@ impl Front {
             },
             |queued, starts| {
                 if starts {
-                    start(&self.conn, &session);
+                    start(&self.out, &session);
                 }
-                self.conn
+                self.out
                     .respond(id, json!({"id": queued, "duplicate": false}));
             },
         );
+        let Some(queued) = queued else {
+            self.refuse(id, CLOSING);
+            return;
+        };
         if let (Some(outbox), Some(live)) = (outbox, self.state.live().as_mut()) {
             live.seen.insert(outbox.to_string(), queued);
         }
@@ -310,7 +319,7 @@ impl Front {
         };
         let Some(named) = named else {
             drop(guard);
-            self.conn.respond(id, json!({"taken": false}));
+            self.out.respond(id, json!({"taken": false}));
             return;
         };
         let taken = live.mailbox.take_back(&named);
@@ -318,7 +327,7 @@ impl Front {
             live.seen.retain(|_, queued| *queued != named);
         }
         drop(guard);
-        self.conn.respond(id, json!({"taken": taken}));
+        self.out.respond(id, json!({"taken": taken}));
     }
 
     fn prompt(&self, id: &Value, params: &Value) {
@@ -329,7 +338,7 @@ impl Front {
         let outbox = wire::outbox_of(params);
         if let Some(known) = outbox.and_then(|o| live.seen.get(o)).cloned() {
             drop(guard);
-            self.conn.respond(
+            self.out.respond(
                 id,
                 json!({"stopReason": "end_turn", "_meta": duplicate(&known)}),
             );
@@ -349,7 +358,7 @@ impl Front {
         let session = live.id.clone();
         drop(guard);
         if let Some(outbox) = outbox {
-            self.conn.notify(
+            self.out.notify(
                 "_notchling/accepted",
                 json!({"sessionId": session, "outbox": outbox}),
             );
@@ -384,7 +393,7 @@ impl Handler for Front {
             "_notchling/steer" => self.put(id, params, true),
             "_notchling/take_back" => self.take_back(id, params),
             _ => self
-                .conn
+                .out
                 .respond_error(id, METHOD_NOT_FOUND, "Not supported"),
         }
     }
@@ -409,6 +418,7 @@ where
 {
     let home = crate::cli::resolve_home(args, deps.env.as_ref(), &deps.default_home);
     let conn = Connection::over(reader, writer, "The ACP client");
+    let out = Out::over(&conn);
     let (tx, rx) = channel();
     let signal = deps.cancel.clone();
     let state = Arc::new(State {
@@ -421,9 +431,10 @@ where
         stop: stop.clone(),
         watcher: Some(watch(&signal, &stop, &state, tx.clone())),
         conn: conn.clone(),
+        out: out.clone(),
     };
     conn.start(Arc::new(Front {
-        conn: conn.clone(),
+        out: out.clone(),
         tx: Mutex::new(tx),
         state: state.clone(),
         signal,
@@ -440,12 +451,12 @@ where
             continue;
         };
         match method.as_str() {
-            "initialize" => conn.respond(&id, wire::initialize()),
+            "initialize" => out.respond(&id, wire::initialize()),
             "session/new" | "session/load" => {
                 let start = match wire::start_of(&method, &params) {
                     Ok(start) => start,
                     Err(message) => {
-                        conn.respond_error(&id, INVALID_PARAMS, &message);
+                        out.respond_error(&id, INVALID_PARAMS, &message);
                         continue;
                     }
                 };
@@ -453,7 +464,7 @@ where
                     Ok(_) if state.is_closed() => break,
                     Ok(prepared) => {
                         let hosted = catch_unwind(AssertUnwindSafe(|| {
-                            host(prepared, &conn, &state, &rx, &id, &method)
+                            host(prepared, &out, &state, &rx, &id, &method)
                         }));
                         if hosted.is_err() {
                             code = 1;
@@ -461,10 +472,10 @@ where
                         break;
                     }
                     Err(_) if state.is_closed() => break,
-                    Err(message) => conn.respond_error(&id, FAILED, &message),
+                    Err(message) => out.respond_error(&id, FAILED, &message),
                 }
             }
-            _ => conn.respond_error(&id, INVALID_PARAMS, NO_SESSION),
+            _ => out.respond_error(&id, INVALID_PARAMS, NO_SESSION),
         }
     }
     drop(teardown);
@@ -476,6 +487,7 @@ struct Teardown {
     stop: Arc<AtomicBool>,
     watcher: Option<std::thread::JoinHandle<()>>,
     conn: Connection,
+    out: Out,
 }
 
 impl Drop for Teardown {
@@ -489,6 +501,7 @@ impl Drop for Teardown {
         if let Some(watcher) = self.watcher.take() {
             let _ = watcher.join();
         }
+        self.out.finish();
         self.conn.close();
     }
 }
@@ -514,7 +527,7 @@ fn watch(
 
 fn host(
     prepared: Prepared,
-    conn: &Connection,
+    out: &Out,
     state: &Arc<State>,
     rx: &Receiver<Msg>,
     request: &Value,
@@ -542,7 +555,7 @@ fn host(
     .with_skills(&prepared.skills)
     .with_permissions(Permissions::headless(prepared.mode).with_rules(prepared.rules));
     for note in &prepared.notes {
-        conn.notify(
+        out.notify(
             "_notchling/note",
             json!({"sessionId": id, "kind": "mcp", "text": note}),
         );
@@ -579,11 +592,11 @@ fn host(
     }
     if let Some(records) = records {
         for update in wire::replay(records) {
-            conn.notify("session/update", json!({"sessionId": id, "update": update}));
+            out.notify("session/update", json!({"sessionId": id, "update": update}));
         }
     }
-    conn.respond(request, result);
-    let show = |event: Event| wire::event(conn, &id, window, event);
+    out.respond(request, result);
+    let show = |event: Event| wire::event(out, &id, window, event);
     while let Ok(msg) = rx.recv() {
         match msg {
             Msg::Exit => break,
@@ -610,14 +623,14 @@ fn host(
                         || mailbox.has_pending(),
                         |starts| {
                             if starts {
-                                start(conn, &id);
+                                start(out, &id);
                             }
-                            answer(conn, &rpc, &outcome);
+                            answer(out, &rpc, &outcome);
                         },
                     );
                 }
-                ("initialize", _) => conn.respond(&rpc, wire::initialize()),
-                _ => conn.respond_error(
+                ("initialize", _) => out.respond(&rpc, wire::initialize()),
+                _ => out.respond_error(
                     &rpc,
                     INVALID_PARAMS,
                     "One session runs in this process: it is already open.",
@@ -639,9 +652,9 @@ fn host(
                 || mailbox.has_pending(),
                 |starts| {
                     if starts {
-                        start(conn, &id);
+                        start(out, &id);
                     }
-                    conn.notify("_notchling/turn_end", ended);
+                    out.notify("_notchling/turn_end", ended);
                 },
             );
         }
@@ -654,14 +667,14 @@ fn host(
     }
 }
 
-fn answer(conn: &Connection, rpc: &Value, outcome: &Outcome) {
+fn answer(out: &Out, rpc: &Value, outcome: &Outcome) {
     match outcome.stop {
-        crate::run::Stop::Error => conn.respond_error(
+        crate::run::Stop::Error => out.respond_error(
             rpc,
             FAILED,
             outcome.error.as_deref().unwrap_or("The turn failed."),
         ),
-        _ => conn.respond(
+        _ => out.respond(
             rpc,
             json!({
                 "stopReason": wire::stop_reason(outcome.stop),
@@ -671,8 +684,8 @@ fn answer(conn: &Connection, rpc: &Value, outcome: &Outcome) {
     }
 }
 
-fn start(conn: &Connection, session: &str) {
-    conn.notify("_notchling/turn_start", json!({"sessionId": session}));
+fn start(out: &Out, session: &str) {
+    out.notify("_notchling/turn_start", json!({"sessionId": session}));
 }
 
 fn seen_outboxes(records: &[Record]) -> (HashMap<String, String>, Vec<String>) {

@@ -799,29 +799,7 @@ impl OutboxOps {
         if marked && row.state != State::Unsure {
             return Err(bad(NOT_UNSURE));
         }
-        if row.tool == Tool::Notchling && row.state == State::InQueue {
-            return self.take_back_hosted(&row);
-        }
-        let only = marked.then_some(State::Unsure);
-        match self
-            .store
-            .remove_when(&row.id, only)
-            .map_err(|_| save_failed())?
-        {
-            (Change::Done, _) => {}
-            (Change::Busy, _) => return Err(self.busy_refusal(&row.id)),
-            (Change::Missing, _) => return Err(bad(NO_MESSAGE)),
-            (Change::Stale, _) => return Err(failed(CHANGED)),
-        }
-        if marked {
-            self.publish_removed(&row.id, &row.session, "sent");
-            self.emit_then(&row, OutboxThen::MarkedSent);
-        } else {
-            self.publish_removed(&row.id, &row.session, "removed");
-            self.emit_then(&row, OutboxThen::Removed);
-        }
-        self.wake_session(&row.session);
-        Ok(json!({"removed": true}))
+        self.remove_row(&row, marked.then_some(State::Unsure), marked)
     }
 
     fn resend(&self, args: &Value) -> Result<Value, ApiError> {

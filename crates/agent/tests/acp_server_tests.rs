@@ -152,6 +152,15 @@ fn models() -> ScriptedAnswer {
 }
 
 fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
+    start_over(fake, home, folder, |writer| writer)
+}
+
+fn start_over<W: std::io::Write + Send + 'static>(
+    fake: Arc<ScriptedStream>,
+    home: Temp,
+    folder: Temp,
+    wrap: impl FnOnce(pipe::PipeWriter) -> W + Send + 'static,
+) -> Rig {
     let (entered_tx, entered) = channel();
     let gate = Arc::new(Gate {
         inner: fake.clone(),
@@ -179,7 +188,7 @@ fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
         };
         let parsed = cli::parse(&args(&path, &[])).unwrap();
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            acp::serve(&mut deps, &parsed, None, server.reader, server.writer)
+            acp::serve(&mut deps, &parsed, None, server.reader, wrap(server.writer))
         }));
         let _ = done_tx.send(ran.unwrap_or(101));
     });
@@ -807,3 +816,6 @@ fn lease_freed(home: &Path, id: &str) -> bool {
 
 #[path = "acp_server/more.rs"]
 mod more;
+
+#[path = "acp_server/jam.rs"]
+mod jam;

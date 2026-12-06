@@ -1,7 +1,7 @@
 use crate::outbox_courier::{real_clock, Clock};
 use crate::outbox_postman::{Baseline, Verifier};
 use crate::outbox_runners::Hosted;
-use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, VERIFY_LOOK_MS};
+use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, Why, VERIFY_LOOK_MS};
 use notchling_engine::transcript::agent::landed::Landed;
 use notchling_engine::transcript::sent::Seen;
 use std::collections::HashMap;
@@ -108,6 +108,17 @@ impl Verifier for HostedVerifier {
         self.landed(row) == Landed::Taken
     }
 
+    fn queued_late(&self, row: &Row) -> bool {
+        self.landed(row) == Landed::Queued
+    }
+
+    fn unsure_why(&self, row: &Row) -> Why {
+        match self.landed(row) {
+            Landed::Dropped => Why::Dropped,
+            _ => Why::NotFound,
+        }
+    }
+
     fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
     }
@@ -150,6 +161,14 @@ impl Verifier for Routed {
 
     fn found_late(&self, row: &Row, before: Seen) -> bool {
         self.of(row).found_late(row, before)
+    }
+
+    fn queued_late(&self, row: &Row) -> bool {
+        self.of(row).queued_late(row)
+    }
+
+    fn unsure_why(&self, row: &Row) -> Why {
+        self.of(row).unsure_why(row)
     }
 
     fn forget(&self, id: &str) {

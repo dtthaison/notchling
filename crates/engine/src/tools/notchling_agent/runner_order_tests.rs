@@ -320,12 +320,8 @@ fn a_host_whose_pipe_stays_blocked_is_stopped_by_the_next_writer() {
     assert!(host.requests("session/cancel").is_empty());
     assert_eq!(
         settled(&rig),
-        [
-            Change::Started,
-            Change::Working,
-            failed("Notchling Agent didn't answer in time."),
-            Change::Closed
-        ]
+        [Change::Started, Change::Closed],
+        "a prompt the host never took shows no turn"
     );
 }
 

@@ -46,7 +46,39 @@ impl OutboxOps {
         if !host.take_back(id, &row.id)? {
             return Err(failed(DELIVERED));
         }
-        if let Ok(true) = self.store.delete(&row.id) {
+        let deleted = self.store.delete(&row.id);
+        if let Ok(true) = deleted {
+            self.publish_removed(&row.id, &row.session, "removed");
+            self.emit_then(row, OutboxThen::Removed);
+        }
+        self.wake_session(&row.session);
+        deleted.map_err(|_| save_failed())?;
+        Ok(json!({"removed": true}))
+    }
+
+    pub(super) fn remove_row(
+        &self,
+        row: &Row,
+        only: Option<State>,
+        marked: bool,
+    ) -> Result<Value, ApiError> {
+        if row.tool == Tool::Notchling && row.state == State::InQueue {
+            return self.take_back_hosted(row);
+        }
+        match self
+            .store
+            .remove_when(&row.id, only)
+            .map_err(|_| save_failed())?
+        {
+            (Change::Done, _) => {}
+            (Change::Busy, _) => return Err(self.busy_refusal(&row.id)),
+            (Change::Missing, _) => return Err(bad(NO_MESSAGE)),
+            (Change::Stale, _) => return Err(failed(CHANGED)),
+        }
+        if marked {
+            self.publish_removed(&row.id, &row.session, "sent");
+            self.emit_then(row, OutboxThen::MarkedSent);
+        } else {
             self.publish_removed(&row.id, &row.session, "removed");
             self.emit_then(row, OutboxThen::Removed);
         }
@@ -66,7 +98,7 @@ impl OutboxOps {
             .store
             .get(outbox)
             .map_err(|_| save_failed())?
-            .filter(|row| row.session == self.key_of(id))
+            .filter(|row| row.session == self.key_of(id) && row.tool == Tool::Notchling)
             .ok_or_else(|| bad(NO_MESSAGE))?;
         let own = row
             .options
@@ -76,10 +108,14 @@ impl OutboxOps {
         if own != Some(me.as_str()) {
             return Err(forbidden(NOT_YOURS));
         }
+        self.unsay_row(&row)
+    }
+
+    pub(crate) fn unsay_row(&self, row: &Row) -> Result<Value, ApiError> {
         if row.state == State::Unsure {
             return Err(failed(MAY_BE_IN));
         }
-        self.remove(&json!({"id": row.id}))?;
+        self.remove_row(row, Some(row.state), false)?;
         Ok(json!({"unsaid": true}))
     }
 }

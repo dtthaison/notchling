@@ -501,6 +501,7 @@ impl OutboxStore {
             || head.awaited
             || typed_as_command(head.tool, &head.text)
             || spoken_by(&head)
+            || (head.tool == Tool::Notchling && head.tries > 1)
         {
             return Ok(Vec::new());
         }

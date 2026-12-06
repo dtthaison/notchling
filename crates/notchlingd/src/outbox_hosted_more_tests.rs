@@ -134,6 +134,12 @@ fn a_queued_line_that_never_shows_in_the_transcript_becomes_unsure() {
     assert_eq!(b.state(&row.id), Some(State::InQueue));
     p.pass(b.at(T0 + 2 * TICK_MS + VERIFY_LOOK_MS));
     assert_eq!(b.state(&row.id), Some(State::Unsure));
+    let why = b.row(&row.id).unwrap().why;
+    assert_eq!(
+        why,
+        Some(Why::NotFound),
+        "no line came: nothing was dropped"
+    );
 }
 
 #[test]
@@ -201,6 +207,7 @@ fn a_steer_the_host_dropped_behind_the_queue_goes_unsure() {
     b.host.set(&now.id, Landed::Dropped);
     p.pass(b.at(T0 + 2 * TICK_MS));
     assert_eq!(b.state(&now.id), Some(State::Unsure));
+    assert_eq!(b.row(&now.id).unwrap().why, Some(Why::Dropped));
     assert_eq!(b.state(&later.id), Some(State::InQueue));
 }
 
@@ -257,4 +264,107 @@ fn a_line_that_never_came_gets_a_fresh_wait_when_the_message_goes_again() {
         matches!(again, QueuedVerdict::Stay),
         "a new wait, not the old one"
     );
+}
+
+#[test]
+fn a_retry_of_a_message_the_host_already_queued_takes_no_row_with_it() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.late.store(true, Ordering::SeqCst);
+    let first = b.send("first", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&first.id), Some(State::Waiting));
+    b.host.late.store(false, Ordering::SeqCst);
+    let second = b.send("second", None);
+    let retry = b.row(&first.id).unwrap().next_ms.unwrap();
+    p.pass(b.at(retry));
+    assert_eq!(texts(&b), ["first"], "the host already has it");
+    assert_eq!(b.state(&first.id), Some(State::InQueue));
+    let kept = b.row(&second.id).map(|row| row.text);
+    assert_eq!(kept.as_deref(), Some("second"));
+    b.host.set(&first.id, Landed::Taken);
+    p.pass(b.at(retry + TICK_MS));
+    p.pass(b.at(retry + 2 * TICK_MS));
+    assert_eq!(b.row(&first.id), None);
+    assert_eq!(texts(&b), ["first", "second"]);
+}
+
+#[test]
+fn a_retry_the_host_never_queued_goes_alone_under_its_own_id() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.late.store(true, Ordering::SeqCst);
+    let first = b.send("first", None);
+    p.pass(b.at(T0));
+    b.host.set(&first.id, Landed::No);
+    b.host.late.store(false, Ordering::SeqCst);
+    let second = b.send("second", None);
+    let retry = b.row(&first.id).unwrap().next_ms.unwrap();
+    p.pass(b.at(retry));
+    assert_eq!(texts(&b), ["first", "first"], "its text never changes");
+    assert!(b.row(&second.id).is_some());
+}
+
+#[test]
+fn a_steer_behind_a_message_that_went_unsure_is_still_watched() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.steer_queues.store(true, Ordering::SeqCst);
+    let later = b.send("later", None);
+    p.pass(b.at(T0));
+    let now = b.send("now", steer());
+    p.pass(b.at(T0 + TICK_MS));
+    assert_eq!(b.state(&now.id), Some(State::InQueue));
+    b.host.set(&later.id, Landed::Dropped);
+    let next = p.pass(b.at(T0 + 2 * TICK_MS));
+    assert_eq!(b.state(&later.id), Some(State::Unsure));
+    assert!(
+        matches!(next, Next::At(at) if at <= T0 + 3 * TICK_MS),
+        "the steer behind it is looked at on the next tick"
+    );
+    b.host.set(&now.id, Landed::Taken);
+    p.pass(b.at(T0 + 3 * TICK_MS));
+    assert_eq!(b.row(&now.id), None, "the steer landed in the turn");
+    assert_eq!(b.state(&later.id), Some(State::Unsure));
+}
+
+#[test]
+fn unsay_leaves_a_message_that_turned_unsure_after_it_was_read() {
+    let (b, _p) = bench();
+    let row = said(&b, ME);
+    let seen = b.row(&row.id).unwrap();
+    let store = b.outbox.store();
+    let moved = store.set_state_of(
+        &seen,
+        &[State::InQueue],
+        State::Unsure,
+        Some(Why::Dropped),
+        None,
+        T0,
+    );
+    assert_eq!(moved, Ok(true));
+    let e = b.outbox.unsay_row(&seen).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Failed);
+    assert_eq!(b.state(&row.id), Some(State::Unsure));
+}
+
+#[test]
+fn unsay_is_only_for_a_message_said_to_a_notchling_agent() {
+    use notchling_engine::outbox::{New, Tool};
+    let (b, _p) = bench();
+    let new = New {
+        session: SESSION.to_string(),
+        tool: Tool::Codex,
+        text: "x".to_string(),
+        options: Some(json!({"by": ME})),
+        via: Via::Chat,
+        clear_box: false,
+    };
+    let row = b.outbox.store().insert(&new, T0).unwrap();
+    let _who = bind_identity(Some(verified(ME)));
+    let e = b
+        .agent_call(ops::SESSION_UNSAY, json!({"id": SESSION, "outbox": row.id}))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(b.row(&row.id).is_some());
 }

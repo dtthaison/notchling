@@ -65,6 +65,7 @@ fn host(phase: Phase) -> (St, Receiver<Event>) {
     }
     if phase.turn() {
         st.prompt(100.0, "go", "o", Delivery::Queue).unwrap();
+        st.accepted("o");
     }
     if !phase.open() {
         st.close();
@@ -155,7 +156,9 @@ fn prompts_held_while_loading_are_routed_in_order_once_loaded() {
         ]
     );
     assert_eq!(st.phase(), Phase::Working);
-    assert_eq!(said(&rx), [Change::Started, Change::Working]);
+    assert_eq!(said(&rx), [Change::Started]);
+    st.accepted("o1");
+    assert_eq!(said(&rx), [Change::Working], "shown once the host took it");
     assert_eq!(st.loaded(105.0, &json!({})), []);
 }
 
@@ -171,7 +174,7 @@ fn only_a_loading_host_holds_a_prompt_from_birth() {
         let held = phase == Phase::Loading;
         assert_eq!(st.loaded(101.0, &json!({})).len(), usize::from(held));
         let expected = match held {
-            true => vec![Change::Started, Change::Working],
+            true => vec![Change::Started],
             false => Vec::new(),
         };
         assert_eq!(said(&rx), expected, "{phase:?}");
@@ -202,7 +205,36 @@ fn a_prompt_starts_a_turn_when_idle_and_queues_or_steers_while_working() {
         st.prompt(112.0, "c", "o3", Delivery::Steer),
         Ok(Route::Steer)
     );
+    assert_eq!(said(&rx), [], "not shown before the host takes it");
+    st.accepted("o1");
+    st.accepted("o1");
     assert_eq!(said(&rx), [Change::Working]);
+}
+
+#[test]
+fn a_prompt_the_host_never_took_ends_without_a_turn_being_shown() {
+    for answer in [
+        Err("A turn is running.".to_string()),
+        Ok(json!({"stopReason": "end_turn", "_meta": {"duplicate": true}})),
+    ] {
+        let (mut st, rx) = host(Phase::Idle);
+        st.prompt(110.0, "a", "o1", Delivery::Queue).unwrap();
+        st.turn_ended(111.0, answer);
+        assert_eq!(st.phase(), Phase::Idle);
+        assert_eq!(said(&rx), []);
+    }
+    let (mut st, rx) = host(Phase::Idle);
+    st.prompt(110.0, "a", "o1", Delivery::Queue).unwrap();
+    st.turn_ended(111.0, Ok(json!({"stopReason": "end_turn"})));
+    let ended = Change::TurnEnded {
+        stop: Some("end_turn".into()),
+        error: None,
+    };
+    assert_eq!(
+        said(&rx),
+        [Change::Working, ended],
+        "a turn that ran is shown"
+    );
 }
 
 #[test]
@@ -549,7 +581,29 @@ fn only_an_idle_host_with_nothing_waiting_can_be_evicted() {
 }
 
 #[test]
-fn only_a_host_that_has_not_loaded_can_be_overdue() {
+fn a_working_host_is_overdue_only_while_the_host_owes_an_answer() {
+    let (mut st, _rx) = host(Phase::Idle);
+    st.prompt(100.0, "a", "o1", Delivery::Queue).unwrap();
+    assert!(!st.overdue(160.0, 60.0));
+    assert!(st.overdue(160.5, 60.0), "the prompt was never taken");
+    st.accepted("o1");
+    assert!(!st.overdue(1_000.0, 60.0), "a turn it took may run long");
+    st.prompt(200.0, "b", "o2", Delivery::Queue).unwrap();
+    st.prompt(230.0, "b", "o2", Delivery::Queue).unwrap();
+    assert!(!st.overdue(260.0, 60.0));
+    assert!(
+        st.overdue(260.5, 60.0),
+        "the message was never acknowledged"
+    );
+    st.posted(261.0, "o2");
+    assert!(!st.overdue(290.0, 60.0), "the second try has its own time");
+    assert!(st.overdue(290.5, 60.0));
+    st.posted(291.0, "o2");
+    assert!(!st.overdue(1_000.0, 60.0));
+}
+
+#[test]
+fn a_host_that_loaded_and_owes_no_answer_is_never_overdue() {
     for phase in PHASES {
         let (st, _rx) = host(phase);
         let unloaded = matches!(phase, Phase::Starting | Phase::Loading);

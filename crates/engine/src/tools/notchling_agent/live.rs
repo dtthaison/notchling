@@ -512,12 +512,7 @@ impl Inner {
         match rx.recv_timeout(wait) {
             Ok(Ok(())) => Ok(route),
             Ok(Err(e)) => Err(RunError::Refused(e)),
-            Err(RecvTimeoutError::Timeout) => {
-                if route != Route::Prompt {
-                    live.lock().posted((self.now)(), outbox);
-                }
-                Err(RunError::Refused(late()))
-            }
+            Err(RecvTimeoutError::Timeout) => Err(RunError::Refused(late())),
             Err(RecvTimeoutError::Disconnected) => Err(RunError::Refused(closed())),
         }
     }

@@ -3,6 +3,12 @@ use notchling_engine::outbox::{Row, State, Tool};
 use notchling_events::kinds::agents::OutboxThen;
 use std::time::Duration;
 
+pub(super) enum Behind {
+    Clear,
+    Moved,
+    Wait(i64),
+}
+
 enum Steered {
     None,
     Moved,
@@ -22,9 +28,21 @@ impl Postman {
     pub(super) fn hosted_queue(&mut self, now: i64) -> Option<i64> {
         let listed = self.inner.ops.store().list(Some(&self.session));
         let rows = listed.unwrap_or_default();
+        let (timer, moved) = self.watch_hosted(&rows, now);
+        if moved {
+            return None;
+        }
+        match self.steer_past(&rows, now) {
+            Steered::Moved => None,
+            Steered::Wait(at) => earliest(timer, Some(at)),
+            Steered::None => timer.or(Some(now + TICK_MS)),
+        }
+    }
+
+    fn watch_hosted(&mut self, rows: &[Row], now: i64) -> (Option<i64>, bool) {
         let mut timer = None;
         let mut moved = false;
-        for row in &rows {
+        for row in rows {
             if row.tool != Tool::Notchling || row.state != State::InQueue {
                 continue;
             }
@@ -33,13 +51,18 @@ impl Postman {
                 None => moved = true,
             }
         }
-        if moved {
-            return None;
+        (timer, moved)
+    }
+
+    pub(super) fn hosted_behind(&mut self, head: &Row, now: i64) -> Behind {
+        if head.tool != Tool::Notchling || head.state == State::InQueue {
+            return Behind::Clear;
         }
-        match self.steer_past(&rows, now) {
-            Steered::Moved => None,
-            Steered::Wait(at) => earliest(timer, Some(at)),
-            Steered::None => timer.or(Some(now + TICK_MS)),
+        let listed = self.inner.ops.store().list(Some(&self.session));
+        match self.watch_hosted(&listed.unwrap_or_default(), now) {
+            (_, true) => Behind::Moved,
+            (Some(at), false) => Behind::Wait(at),
+            (None, false) => Behind::Clear,
         }
     }
 

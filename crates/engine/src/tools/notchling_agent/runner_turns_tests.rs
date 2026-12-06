@@ -3,6 +3,7 @@ use super::*;
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner};
 use crate::tools::notchling_agent::Change;
 use serde_json::json;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -45,6 +46,25 @@ fn ended(rig: &Rig) -> usize {
     rig.events.count(|c| matches!(c, Change::TurnEnded { .. }))
 }
 
+fn working(rig: &Rig) -> usize {
+    rig.events.count(|c| matches!(c, Change::Working))
+}
+
+fn drained(rig: &Rig, host: &FakeHandle) -> Vec<&'static str> {
+    host.die(None);
+    rig.events.wait("closed", |c| *c == Change::Closed);
+    let all = rig.events.all();
+    all.iter()
+        .filter_map(|c| match c {
+            Change::Working => Some("working"),
+            Change::TurnEnded { .. } => Some("ended"),
+            _ => None,
+        })
+        .collect()
+}
+
+const NONE: [&str; 0] = [];
+
 #[test]
 fn a_prompt_refused_while_a_queued_turn_runs_does_not_end_that_turn() {
     let rig = rig_with(quiet("session/prompt", "o3"));
@@ -65,7 +85,10 @@ fn a_prompt_refused_while_a_queued_turn_runs_does_not_end_that_turn() {
     assert_eq!(rig.runner.close_unless_working(&id), Some(false));
     note(&host, "_notchling/turn_end", &id);
     until("idle at the end", || !rig.runner.is_working(&id));
-    until("both ends", || ended(&rig) == 2);
+    assert_eq!(
+        drained(&rig, &host),
+        ["working", "ended", "working", "ended"]
+    );
     let failed = rig
         .events
         .count(|c| matches!(c, Change::TurnEnded { error: Some(_), .. }));
@@ -88,8 +111,10 @@ fn a_duplicate_prompt_answer_does_not_end_a_running_turn() {
     assert!(rig.runner.is_working(&id), "the queued turn still runs");
     note(&host, "_notchling/turn_end", &id);
     until("idle at the end", || !rig.runner.is_working(&id));
-    until("both ends", || ended(&rig) >= 2);
-    assert_eq!(ended(&rig), 2);
+    assert_eq!(
+        drained(&rig, &host),
+        ["working", "ended", "working", "ended"]
+    );
 }
 
 #[test]
@@ -102,6 +127,23 @@ fn a_duplicate_prompt_answer_with_no_turn_goes_back_to_idle() {
         "result": {"stopReason": "end_turn", "_meta": {"duplicate": true}}}));
     assert_eq!(sent.recv_timeout(WAIT).unwrap(), Ok(Route::Prompt));
     until("idle", || !rig.runner.is_working(&id));
+    assert_eq!(drained(&rig, &host), NONE, "no turn ran, so none is shown");
+}
+
+#[test]
+fn a_prompt_the_host_refuses_before_taking_it_shows_no_turn() {
+    let rig = rig_with(quiet("session/prompt", "o1"));
+    let (id, host) = started(&rig);
+    let sent = later(&rig, &id, "o1", Delivery::Queue);
+    let prompt = asked(&host, "session/prompt", 1);
+    host.push(&json!({"jsonrpc": "2.0", "id": prompt["id"],
+        "error": {"code": -32602, "message": "A turn is running."}}));
+    assert_eq!(
+        sent.recv_timeout(WAIT).unwrap(),
+        Err(RunError::Refused("A turn is running.".into()))
+    );
+    until("idle", || !rig.runner.is_working(&id));
+    assert_eq!(drained(&rig, &host), NONE);
 }
 
 #[test]
@@ -115,13 +157,13 @@ fn a_queued_turn_announced_before_the_answer_leaves_no_idle_gap() {
     until("the first end", || ended(&rig) == 1);
     assert!(rig.runner.is_working(&id), "the queued turn is running");
     assert_eq!(rig.runner.close_unless_working(&id), Some(false));
-    rig.events
-        .wait("working again", |c| matches!(c, Change::Working));
+    until("working again", || working(&rig) == 2);
     note(&host, "_notchling/turn_end", &id);
     until("idle at the end", || !rig.runner.is_working(&id));
-    assert_eq!(ended(&rig), 2);
-    let working = rig.events.count(|c| matches!(c, Change::Working));
-    assert_eq!(working, 2);
+    assert_eq!(
+        drained(&rig, &host),
+        ["working", "ended", "working", "ended"]
+    );
 }
 
 #[test]
@@ -137,7 +179,8 @@ fn two_queued_turns_back_to_back_stay_working_between_them() {
     assert!(rig.runner.is_working(&id), "the second queued turn runs");
     note(&host, "_notchling/turn_end", &id);
     until("idle at the end", || !rig.runner.is_working(&id));
-    assert_eq!(ended(&rig), 3);
+    let turn = ["working", "ended"];
+    assert_eq!(drained(&rig, &host), [turn, turn, turn].concat());
 }
 
 #[test]
@@ -172,7 +215,7 @@ fn a_steer_answer_with_no_turn_behind_it_goes_back_to_idle() {
     host.push(&json!({"jsonrpc": "2.0", "id": steer["id"], "result": {}}));
     assert_eq!(sent.recv_timeout(WAIT).unwrap(), Ok(Route::Steer));
     until("idle", || !rig.runner.is_working(&id));
-    assert_eq!(ended(&rig), 1);
+    assert_eq!(drained(&rig, &host), ["working", "ended"]);
 }
 
 const SHORT: Duration = Duration::from_millis(500);
@@ -222,19 +265,80 @@ fn a_prompt_the_host_never_takes_is_an_error_and_the_retry_is_heard() {
     until("idle at the end", || !rig.runner.is_working(&id));
 }
 
+fn late_queue(rig: &Rig, id: &str) {
+    let late = rig
+        .runner
+        .prompt(id, "/work", "more", "o2", Delivery::Queue);
+    assert_eq!(late, Err(RunError::Refused(LATE.into())));
+}
+
 #[test]
-fn a_queue_the_host_never_answers_is_an_error_and_stops_counting() {
+fn a_queue_the_host_answers_late_keeps_counting_until_the_answer() {
     let rig = hurried(rig_with(silent("_notchling/queue")), SHORT, WAIT);
     let (id, host) = started(&rig);
     say(&rig, &id, "first", "o1", Delivery::Queue);
-    let sent = later(&rig, &id, "o2", Delivery::Queue);
-    asked(&host, "_notchling/queue", 1);
+    late_queue(&rig, &id);
     end_turn(&host);
     until("the first end", || ended(&rig) == 1);
-    assert!(rig.runner.is_working(&id), "a message is on its way");
-    let late = sent.recv_timeout(Duration::from_secs(20)).unwrap();
-    assert_eq!(late, Err(RunError::Refused(LATE.into())));
+    assert!(rig.runner.is_working(&id), "it may still be on its way");
+    assert_eq!(rig.runner.close_unless_working(&id), Some(false));
+    let queue = asked(&host, "_notchling/queue", 1);
+    host.push(&json!({"jsonrpc": "2.0", "id": queue["id"], "result": {}}));
     until("idle", || !rig.runner.is_working(&id));
+    rig.clock.fetch_add(61, Ordering::SeqCst);
+    rig.runner.reap();
+    assert_eq!(rig.runner.hosts(), [id], "an answered host is not stuck");
+}
+
+#[test]
+fn a_late_answer_to_the_first_try_does_not_uncount_the_retry() {
+    let rig = hurried(rig_with(silent("_notchling/queue")), SHORT, WAIT);
+    let (id, host) = started(&rig);
+    say(&rig, &id, "first", "o1", Delivery::Queue);
+    late_queue(&rig, &id);
+    let again = later(&rig, &id, "o2", Delivery::Queue);
+    until("both tries", || {
+        host.requests("_notchling/queue").len() == 2
+    });
+    let tries = host.requests("_notchling/queue");
+    host.push(&json!({"jsonrpc": "2.0", "id": tries[0]["id"], "result": {}}));
+    end_turn(&host);
+    until("the first end", || ended(&rig) == 1);
+    assert!(rig.runner.is_working(&id), "the retry is still on its way");
+    host.push(&json!({"jsonrpc": "2.0", "id": tries[1]["id"], "result": {}}));
+    again.recv_timeout(WAIT).expect("the retry never returned");
+    until("idle", || !rig.runner.is_working(&id));
+}
+
+#[test]
+fn a_host_that_never_answers_a_prompt_is_closed_as_stuck() {
+    let rig = hurried(rig_with(silent("session/prompt")), SHORT, WAIT);
+    let (id, _host) = started(&rig);
+    let first = rig
+        .runner
+        .prompt(&id, "/work", "hello", "o1", Delivery::Queue);
+    assert_eq!(first, Err(RunError::Refused(LATE.into())));
+    assert!(rig.runner.is_working(&id), "the host may still take it");
+    rig.clock.fetch_add(30, Ordering::SeqCst);
+    rig.runner.reap();
+    assert_eq!(rig.runner.hosts(), [id.clone()], "not before the bound");
+    rig.clock.fetch_add(31, Ordering::SeqCst);
+    rig.runner.reap();
+    assert!(rig.runner.hosts().is_empty(), "the stuck host is closed");
+    assert!(!rig.runner.is_working(&id));
+}
+
+#[test]
+fn a_host_that_never_answers_a_queued_message_is_closed_as_stuck() {
+    let rig = hurried(rig_with(silent("_notchling/queue")), SHORT, WAIT);
+    let (id, host) = started(&rig);
+    say(&rig, &id, "first", "o1", Delivery::Queue);
+    late_queue(&rig, &id);
+    end_turn(&host);
+    until("the first end", || ended(&rig) == 1);
+    rig.clock.fetch_add(61, Ordering::SeqCst);
+    rig.runner.reap();
+    assert!(rig.runner.hosts().is_empty(), "the stuck host is closed");
 }
 
 #[test]

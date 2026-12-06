@@ -322,7 +322,7 @@ fn a_panic_outside_the_session_still_closes_the_connection() {
     }
 }
 
-fn wait_notes(rig: &Rig, method: &str, count: usize) -> Vec<Value> {
+pub(super) fn wait_notes(rig: &Rig, method: &str, count: usize) -> Vec<Value> {
     let until = Instant::now() + WAIT;
     loop {
         let heard = rig.notes(method);
@@ -376,7 +376,7 @@ fn starts(heard: &Heard) -> usize {
         .count()
 }
 
-fn turns(rig: &Rig) -> Vec<String> {
+pub(super) fn turns(rig: &Rig) -> Vec<String> {
     let notes = rig.heard.notes.lock().unwrap();
     notes
         .iter()

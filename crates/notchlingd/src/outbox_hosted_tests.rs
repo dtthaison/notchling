@@ -31,6 +31,7 @@ struct FakeHost {
     working: AtomicBool,
     fail: AtomicBool,
     steer_queues: AtomicBool,
+    late: AtomicBool,
     prompts: Mutex<Vec<(String, String, String, Handoff)>>,
     lines: Mutex<HashMap<String, Landed>>,
     taken_back: Mutex<Vec<String>>,
@@ -90,6 +91,12 @@ impl Hosted for FakeHost {
             (true, Handoff::Steer) => (Route::Steer, Landed::Taken),
         };
         self.set(outbox, line);
+        if self.late.load(Ordering::SeqCst) {
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                "It didn't answer in time.",
+            ));
+        }
         Ok(route)
     }
 

@@ -149,12 +149,22 @@ fn mail_put_while_idle_starts_its_turn_and_mail_put_during_a_turn_waits() {
     let state = State::default();
     let mut starts = Vec::new();
     let id = state.queue(|| "q1", |id, s| starts.push((*id, s)));
-    assert_eq!(id, "q1");
+    assert_eq!(id, Some("q1"));
     state.queue(|| "q2", |id, s| starts.push((*id, s)));
     assert_eq!(starts, [("q1", true), ("q2", false)]);
     assert!(state.claim().is_none());
     assert!(state.begin_queued().is_some());
     assert!(state.begin_queued().is_none());
+}
+
+#[test]
+fn mail_put_after_the_state_closed_is_not_taken() {
+    let state = State::default();
+    state.close();
+    let (mut put, mut told) = (false, false);
+    let _ = state.queue(|| put = true, |_, _| told = true);
+    assert!(!put, "nothing is queued once the session is closing");
+    assert!(!told, "and nothing is acknowledged");
 }
 
 #[test]
@@ -168,8 +178,9 @@ fn a_cancel_reaches_a_queued_turn_and_mail_put_after_close_starts_none() {
     assert!(flag.load(Ordering::SeqCst));
     release(&state);
     state.close();
-    state.queue(|| (), |_, s| started = s);
-    assert!(!started);
+    let taken = state.queue(|| (), |_, s| started = s);
+    assert!(taken.is_none());
+    assert!(state.begin_queued().is_none());
 }
 
 #[test]

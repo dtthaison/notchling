@@ -55,6 +55,12 @@ struct Asked {
     outbox: String,
     accepted: bool,
     tell: Option<Accept>,
+    at: f64,
+}
+
+struct Post {
+    outbox: String,
+    at: f64,
 }
 
 struct Waiting {
@@ -79,7 +85,7 @@ pub(super) struct St {
     held: Vec<Held>,
     asked: Option<Asked>,
     turns: usize,
-    posts: Vec<String>,
+    posts: Vec<Post>,
     shown: bool,
     loads: Vec<Sender<Result<(), RunError>>>,
     why: Option<String>,
@@ -158,13 +164,19 @@ impl St {
             return;
         };
         asked.accepted = true;
-        if let Some(tell) = asked.tell.take() {
+        let tell = asked.tell.take();
+        self.sync();
+        if let Some(tell) = tell {
             let _ = tell.send(Ok(()));
         }
     }
 
     fn in_turn(&self) -> bool {
         self.asked.is_some() || self.turns > 0
+    }
+
+    fn running(&self) -> bool {
+        self.turns > 0 || self.asked.as_ref().is_some_and(|a| a.accepted)
     }
 
     fn busy(&self) -> bool {
@@ -179,7 +191,7 @@ impl St {
             Phase::Closing { .. } => Phase::Closing { turn: busy },
             other => other,
         };
-        if self.phase == Phase::Working && self.in_turn() && !self.shown {
+        if self.phase == Phase::Working && self.running() && !self.shown {
             self.shown = true;
             self.say(Change::Working);
         }
@@ -203,7 +215,7 @@ impl St {
     }
 
     pub(super) fn posted(&mut self, now: f64, outbox: &str) {
-        if let Some(at) = self.posts.iter().position(|o| o == outbox) {
+        if let Some(at) = self.posts.iter().position(|p| p.outbox == outbox) {
             self.posts.remove(at);
             self.last_used = now;
             self.sync();
@@ -242,7 +254,16 @@ impl St {
     }
 
     pub(super) fn overdue(&self, now: f64, load: f64) -> bool {
-        matches!(self.phase, Phase::Starting | Phase::Loading) && now - self.opened_at > load
+        let late = |since: f64| now - since > load;
+        match self.phase {
+            Phase::Starting | Phase::Loading => late(self.opened_at),
+            Phase::Working => {
+                let asked = self.asked.as_ref();
+                asked.is_some_and(|a| !a.accepted && late(a.at))
+                    || self.posts.iter().any(|p| late(p.at))
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn usable(&self) -> Result<(), RunError> {
@@ -293,7 +314,7 @@ impl St {
         self.started(now, result);
         let held = std::mem::take(&mut self.held);
         held.into_iter()
-            .map(|h| (self.turn(&h.outbox, h.delivery), h))
+            .map(|h| (self.turn(now, &h.outbox, h.delivery), h))
             .collect()
     }
 
@@ -305,9 +326,12 @@ impl St {
         self.tell_loads(|| Ok(()));
     }
 
-    fn turn(&mut self, outbox: &str, delivery: Delivery) -> Route {
+    fn turn(&mut self, now: f64, outbox: &str, delivery: Delivery) -> Route {
         if self.busy() {
-            self.posts.push(outbox.to_string());
+            self.posts.push(Post {
+                outbox: outbox.to_string(),
+                at: now,
+            });
             return match delivery {
                 Delivery::Queue => Route::Queue,
                 Delivery::Steer => Route::Steer,
@@ -317,6 +341,7 @@ impl St {
             outbox: outbox.to_string(),
             accepted: false,
             tell: None,
+            at: now,
         });
         self.sync();
         Route::Prompt
@@ -332,7 +357,7 @@ impl St {
         self.usable()?;
         self.last_used = now;
         if self.phase.ready() {
-            return Ok(self.turn(outbox, delivery));
+            return Ok(self.turn(now, outbox, delivery));
         }
         self.held.push(Held {
             text: text.to_string(),
@@ -353,6 +378,10 @@ impl St {
             Ok(answer) => !duplicate(answer),
             Err(_) => asked.accepted,
         };
+        if own && !self.shown {
+            self.shown = true;
+            self.say(Change::Working);
+        }
         if own || self.turns == 0 {
             self.end(now, result);
         } else {

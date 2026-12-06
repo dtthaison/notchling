@@ -1,3 +1,4 @@
+use self::land::Behind;
 use self::retry::ignored_command;
 use crate::acting::Acting;
 use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
@@ -40,6 +41,12 @@ pub trait Verifier: Send + Sync {
     }
     fn found_late(&self, _row: &Row, _before: Seen) -> bool {
         false
+    }
+    fn queued_late(&self, _row: &Row) -> bool {
+        false
+    }
+    fn unsure_why(&self, _row: &Row) -> Why {
+        Why::Dropped
     }
     fn forget(&self, _id: &str) {}
     fn close(&self) {}
@@ -418,6 +425,14 @@ impl Postman {
                 self.idle_since = None;
             }
             self.courier = Some(self.inner.couriers.of(row.tool).clone());
+            match self.hosted_behind(&row, now) {
+                Behind::Moved => {
+                    self.idle_since = None;
+                    continue;
+                }
+                Behind::Wait(at) => self.aside_timer = earliest(self.aside_timer, Some(at)),
+                Behind::Clear => {}
+            }
             let timer = match row.state {
                 State::Sending if self.cut_short.as_deref() != Some(row.id.as_str()) => {
                     self.orphan(&row, now)
@@ -682,14 +697,9 @@ impl Postman {
                 None
             }
             QueuedVerdict::Unsure => {
-                self.moved(
-                    row,
-                    State::InQueue,
-                    State::Unsure,
-                    Some(Why::Dropped),
-                    None,
-                    Some(OutboxThen::Unsure),
-                );
+                let why = Some(verifier.unsure_why(row));
+                let then = Some(OutboxThen::Unsure);
+                self.moved(row, State::InQueue, State::Unsure, why, None, then);
                 None
             }
             QueuedVerdict::Stay => {
