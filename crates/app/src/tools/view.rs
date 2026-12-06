@@ -10,9 +10,10 @@ use notchling_kit::ui::{
     window_appearance, KitStyled, MenuItem,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale as t;
 
+use super::acp_permission::{AcpPermission, AcpTool, PREVIEW_LINES};
 use super::agy_options::NOTE as AGY_NOTE;
-use super::agy_permission::{AgyPermission, PREVIEW_LINES};
 use super::codex_picker::{CodexPicker, DEFAULT_TITLE, NOTE as CODEX_NOTE, NO_MODELS};
 use super::renders::{self, Shown};
 use crate::acting::{Acting, Control};
@@ -22,6 +23,17 @@ use crate::sheets::second_opinion_view::SecondOpinionView;
 use crate::sheets::view::Acts;
 
 pub const PERMISSION_TITLE: &str = "Permission needed";
+
+pub fn notchling_option_detail(id: &str, kind: &str) -> String {
+    match (id, kind) {
+        ("allow_session", _) => t::chat::agent_allow_session_note(),
+        (_, "allow_once") => t::chat::allow_this_time(),
+        (_, "allow_always") => t::chat::allow_always_note(),
+        (_, "reject_once") => t::chat::agent_deny_note(),
+        _ => "",
+    }
+    .to_owned()
+}
 
 pub fn option_detail(kind: &str) -> &'static str {
     match kind {
@@ -45,7 +57,7 @@ fn preview_line(text: &str, kind: DiffKind, a: Appearance) -> Div {
 }
 
 pub fn agy_card<V: 'static>(
-    agy: &AgyPermission,
+    agy: &AcpPermission,
     agent: Option<&str>,
     gate: Control,
     a: Appearance,
@@ -93,7 +105,10 @@ pub fn agy_card<V: 'static>(
                 SharedString::from(format!("agy-option-{i}")),
                 i + 1,
                 &option.name,
-                option_detail(&option.kind),
+                &match agy.tool {
+                    AcpTool::Agy => option_detail(&option.kind).to_owned(),
+                    AcpTool::Notchling => notchling_option_detail(&option.id, &option.kind),
+                },
                 false,
                 gate::state(gate),
                 a,
@@ -112,7 +127,10 @@ pub fn agy_card<V: 'static>(
         .child(header)
         .child(
             label(
-                &format!("Antigravity wants to {}", agy.title),
+                &match agy.tool {
+                    AcpTool::Agy => format!("Antigravity wants to {}", agy.title),
+                    AcpTool::Notchling => t::chat::agent_wants_to(&agy.title),
+                },
                 TypeRole::Heading,
                 Ink::Text,
                 a,
@@ -292,7 +310,7 @@ impl Render for CodexPickerRender {
 
 pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
     Some(match renders::shown(name)? {
-        Shown::AgyPermission => {
+        Shown::AcpPermission => {
             crate::notch::backdrop::build_scene(renders::agy_permission_scene(), cx)
         }
         Shown::CodexPicker => cx
