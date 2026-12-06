@@ -168,29 +168,108 @@ fn connect_fork_exec_never_gets_the_app_tier() {
 }
 
 #[cfg(target_os = "macos")]
+struct Reaped(libc::pid_t);
+
+#[cfg(target_os = "macos")]
+impl Reaped {
+    fn reap_within(&mut self, within: Duration) {
+        let deadline = Instant::now() + within;
+        while self.0 > 0 && Instant::now() < deadline {
+            // SAFETY: our own child.
+            if unsafe { libc::waitpid(self.0, std::ptr::null_mut(), libc::WNOHANG) } != 0 {
+                self.0 = 0;
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        if self.0 > 0 {
+            // SAFETY: our own child.
+            unsafe {
+                libc::kill(self.0, libc::SIGKILL);
+                libc::waitpid(self.0, std::ptr::null_mut(), 0);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn cloexec_pipe() -> (std::os::fd::OwnedFd, std::os::fd::OwnedFd) {
+    let mut fds = [0 as RawFd; 2];
+    // SAFETY: a fresh pipe; both ends are ours and owned from here on.
+    unsafe {
+        assert_eq!(libc::pipe(fds.as_mut_ptr()), 0);
+        for fd in fds {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+        (
+            std::os::fd::OwnedFd::from_raw_fd(fds[0]),
+            std::os::fd::OwnedFd::from_raw_fd(fds[1]),
+        )
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn read_pipe_to_eof(fd: RawFd, within: Duration) -> Vec<u8> {
+    let deadline = Instant::now() + within;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let mut p = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid pollfd.
+        let ready = unsafe { libc::poll(&mut p, 1, left.as_millis() as libc::c_int) };
+        if ready < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        assert!(ready > 0, "the child never finished");
+        // SAFETY: the buffer is writable for its length.
+        let n = unsafe { libc::read(fd, chunk.as_mut_ptr().cast(), chunk.len()) };
+        if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        if n <= 0 {
+            return out;
+        }
+        out.extend_from_slice(&chunk[..n as usize]);
+    }
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn an_app_tier_request_from_another_process_is_refused() {
+    use std::os::fd::AsRawFd;
     let run = start_with(Allowlist::new([me()]), fast());
     let (mut s, mut r) = raw(&run.socket);
     send(&mut s, HELLO);
     assert_eq!(reply(&mut r)["ok"]["tier"], "app");
     let line = b"{\"id\":2,\"op\":\"settings.set\",\"args\":{}}\n";
-    let fd = std::os::fd::AsRawFd::as_raw_fd(&s);
-    let mut out = [0i32; 2];
-    // SAFETY: a fresh pipe for this test.
-    assert_eq!(unsafe { libc::pipe(out.as_mut_ptr()) }, 0);
-    let mut answer = [0u8; 512];
+    let fd = s.as_raw_fd();
+    let (out_r, out_w) = cloexec_pipe();
+    let out_fd = out_w.as_raw_fd();
+    let mut answer = vec![0u8; crate::framing::MAX_LINE];
     // SAFETY: the child only writes, reads, passes what it read on and exits.
     let pid = unsafe { libc::fork() };
     assert!(pid >= 0);
     if pid == 0 {
         // SAFETY: as above.
         unsafe {
-            libc::close(out[0]);
             libc::write(fd, line.as_ptr().cast(), line.len());
             let mut got = 0usize;
             while got < answer.len() {
                 let n = libc::read(fd, answer[got..].as_mut_ptr().cast(), answer.len() - got);
+                if n < 0 && *libc::__error() == libc::EINTR {
+                    continue;
+                }
                 if n <= 0 {
                     break;
                 }
@@ -199,33 +278,25 @@ fn an_app_tier_request_from_another_process_is_refused() {
                     break;
                 }
             }
-            libc::write(out[1], answer.as_ptr().cast(), got);
+            let mut sent = 0usize;
+            while sent < got {
+                let n = libc::write(out_fd, answer[sent..].as_ptr().cast(), got - sent);
+                if n < 0 && *libc::__error() == libc::EINTR {
+                    continue;
+                }
+                if n <= 0 {
+                    break;
+                }
+                sent += n as usize;
+            }
             libc::_exit(0);
         }
     }
-    // SAFETY: our end of the pipe.
-    unsafe { libc::close(out[1]) };
-    let mut got = 0usize;
-    loop {
-        // SAFETY: the buffer is writable for the length given.
-        let n = unsafe {
-            libc::read(
-                out[0],
-                answer[got..].as_mut_ptr().cast(),
-                answer.len() - got,
-            )
-        };
-        if n <= 0 {
-            break;
-        }
-        got += n as usize;
-    }
-    // SAFETY: our own pipe and child.
-    unsafe {
-        libc::close(out[0]);
-        libc::waitpid(pid, std::ptr::null_mut(), 0);
-    }
-    let v: Value = serde_json::from_slice(&answer[..got]).expect("the child got no reply");
+    let mut child = Reaped(pid);
+    drop(out_w);
+    let bytes = read_pipe_to_eof(out_r.as_raw_fd(), Duration::from_secs(10));
+    child.reap_within(Duration::from_secs(5));
+    let v: Value = serde_json::from_slice(&bytes).expect("the child got no reply");
     assert_eq!(v["err"]["code"], "forbidden", "{v}");
     send(&mut s, r#"{"id":3,"op":"settings.set","args":{}}"#);
     assert_eq!(reply(&mut r)["ok"], "done");
