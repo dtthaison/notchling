@@ -161,6 +161,20 @@ impl Inner {
         }
     }
 
+    pub(super) fn begin_close_unless_working(self: &Arc<Self>, live: &Arc<Live>) -> bool {
+        let Ok(wire) = self.wired(live) else {
+            return false;
+        };
+        let replies = live.lock().close_unless_turn();
+        match replies {
+            Some(replies) => {
+                self.shutdown(live, wire, replies);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub(super) fn shutdown(self: &Arc<Self>, live: &Arc<Live>, wire: Wired, replies: Vec<Reply>) {
         let told = catch_unwind(AssertUnwindSafe(move || {
             wire.reply(replies);

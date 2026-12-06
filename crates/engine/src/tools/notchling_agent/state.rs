@@ -437,6 +437,13 @@ impl St {
         Some(replies)
     }
 
+    pub(super) fn close_unless_turn(&mut self) -> Option<Vec<Reply>> {
+        if self.phase.turn() {
+            return None;
+        }
+        self.close()
+    }
+
     pub(super) fn close_idle(&mut self) -> bool {
         if !self.idle() {
             return false;
