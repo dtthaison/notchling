@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AnyView, AppContext};
 
+use super::browse::Filter;
 use super::copy_name;
 use super::form::Form;
 use super::renders::{self, Shown};
@@ -21,8 +22,25 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
     let cluster = Arc::new(ClusterFeed::none());
     Some(match which {
         Shown::List => cx
-            .new(|cx| VaultSheetView::fixed(vault, feed, cluster, None, renders::TODAY, cx))
+            .new(|cx| {
+                let mut sheet =
+                    VaultSheetView::fixed(vault, feed, cluster, None, renders::TODAY, cx);
+                sheet.selected = Some("github".into());
+                sheet
+            })
             .into(),
+        Shown::Search => {
+            let vault = Arc::new(Vault::fixed(renders::many_entries()));
+            cx.new(|cx| {
+                let mut sheet =
+                    VaultSheetView::fixed(vault, feed, cluster, None, renders::TODAY, cx);
+                sheet.filter = Filter::Tokens;
+                sheet.selected = Some("github".into());
+                sheet.with_search("git", cx);
+                sheet
+            })
+            .into()
+        }
         Shown::Fields | Shown::Revealed => {
             let vault = Arc::new(
                 Vault::fixed(renders::entries()).with_reader(Arc::new(renders::FakeReader)),
@@ -42,6 +60,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
                     "registry".into(),
                     (revision("registry"), Some(renders::FAKE_USER.into())),
                 );
+                sheet.selected = Some(if revealed { "github" } else { "registry" }.into());
                 if revealed {
                     sheet.revealed.show(
                         "github",
@@ -76,6 +95,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
                 let mut sheet =
                     VaultSheetView::fixed(vault, feed, cluster, None, renders::TODAY, cx);
                 sheet.remote_tab = true;
+                sheet.selected = Some("github".into());
                 sheet
             })
             .into()

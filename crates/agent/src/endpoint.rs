@@ -85,6 +85,25 @@ impl Endpoint {
         Ok(endpoint)
     }
 
+    pub fn saved(name: &str, url: &str, key: Option<Secret>) -> Result<Endpoint, String> {
+        let mut endpoint = Endpoint {
+            name: name.to_string(),
+            base: String::new(),
+            key,
+            key_host: None,
+            allow_http: true,
+        };
+        endpoint.set_base(url)?;
+        endpoint.key_host = Some(Url::parse(&endpoint.base)?.host);
+        endpoint.check_policy()?;
+        Ok(endpoint)
+    }
+
+    pub fn normalized(url: &str, keyed: bool) -> Result<String, String> {
+        let key = keyed.then(|| Secret::new("x".into()));
+        Endpoint::saved("check", url, key).map(|e| e.base)
+    }
+
     pub fn host(&self) -> String {
         Url::parse(&self.base).map(|u| u.host).unwrap_or_default()
     }
@@ -232,6 +251,38 @@ mod tests {
         assert!(Endpoint::keyless("http://192.168.1.5:8000/v1").is_ok());
         assert!(Endpoint::keyless("http://example.com/v1").is_err());
         assert!(Endpoint::keyless("https://example.com/v1").is_ok());
+    }
+
+    #[test]
+    fn a_saved_endpoint_follows_the_same_policy_without_the_flag() {
+        let key = || Some(Secret::new("sk-abc".into()));
+        assert!(Endpoint::saved("a", "https://api.example.com/v1/", key()).is_ok());
+        assert!(Endpoint::saved("a", "http://localhost:11434/v1", key()).is_ok());
+        assert!(Endpoint::saved("a", "http://gpu.tail1234.ts.net:8000/v1", key()).is_ok());
+        assert!(Endpoint::saved("a", "http://192.168.1.5:8000/v1", key()).is_err());
+        assert!(Endpoint::saved("a", "http://192.168.1.5:8000/v1", None).is_ok());
+        assert!(Endpoint::saved("a", "http://example.com/v1", None).is_err());
+        assert!(Endpoint::saved("a", "not a url", None).is_err());
+        let ep = Endpoint::saved("a", "https://api.example.com/v1/", key()).unwrap();
+        assert_eq!(ep.base, "https://api.example.com/v1");
+        assert_eq!(ep.name, "a");
+        assert_eq!(
+            ep.auth_for("https://api.example.com/v1/models").unwrap()[0].1,
+            "Bearer sk-abc"
+        );
+        assert!(ep.auth_for("https://evil.example/v1").is_err());
+        assert!(format!("{ep:?}").contains("Secret(..)"));
+        assert!(!format!("{ep:?}").contains("sk-abc"));
+    }
+
+    #[test]
+    fn a_normalized_address_counts_a_vault_key_as_a_key() {
+        assert_eq!(
+            Endpoint::normalized("https://api.example.com/v1/", true).unwrap(),
+            "https://api.example.com/v1"
+        );
+        assert!(Endpoint::normalized("http://192.168.1.5:8000/v1", false).is_ok());
+        assert!(Endpoint::normalized("http://192.168.1.5:8000/v1", true).is_err());
     }
 
     #[test]

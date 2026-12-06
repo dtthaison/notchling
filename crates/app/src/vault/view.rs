@@ -1,25 +1,29 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, Context, Div, EventEmitter, FocusHandle, Focusable,
-    KeyDownEvent, Render, Stateful, Subscription, Window,
+    div, prelude::*, px, relative, AnyElement, App, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, KeyDownEvent, Render, Subscription, Window,
 };
 use notchling_engine::vault::entry::VaultEntry;
 use notchling_engine::vault::expiry::today_local;
 use notchling_engine::vault::url::renew_url;
-use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING};
+use notchling_kit::metric::RADIUS_CARD;
 use notchling_kit::part::ButtonKind;
-use notchling_kit::ui::{button, label, scrollable, window_appearance, KitPart, KitStyled};
-use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_kit::ui::{
+    button, scrollable, window_appearance, KitPart, KitStyled, TextEditor, TextEditorEvent,
+};
+use notchling_kit::{Icon, Ink};
 use notchling_locale as t;
 
+use super::browse::{self, Filter};
 use super::copy_name::{self, Copied};
 use super::form::{copyable, Enter, Form};
 use super::form_view::{form_body, form_footer, Editing, FormEditors, FormEvent};
-use super::list::{list, remove_alert, List, TITLE};
+use super::list::{list, remove_alert, TITLE};
 use super::lock_watch;
 use super::reads::Reads;
 use super::reveal::{FormShown, Revealed, Seen};
@@ -34,11 +38,13 @@ use crate::cluster::secrets::{store_for, target, Target};
 use crate::cluster::secrets_view::vault_tabs;
 use crate::mac::gate;
 use crate::sheets::header::sheet_header_closing;
+use crate::sheets::layout;
 use crate::sheets::view::Dismiss;
 use crate::switches::feed::SwitchFeed;
 use crate::switches::{Switch, Switches};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
+const FORM_WIDTH: f32 = 540.0;
 
 pub struct VaultSheetView {
     vault: Arc<Vault>,
@@ -62,6 +68,11 @@ pub struct VaultSheetView {
     pub(super) reads: Reads,
     pub(super) seen_lock: Seen,
     _lock: Option<Subscription>,
+    pub(super) search: Entity<TextEditor>,
+    _search_events: Subscription,
+    pub(super) filter: Filter,
+    pub(super) selected: Option<String>,
+    focus_search: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -105,6 +116,7 @@ impl VaultSheetView {
             view.sweep_reveals(cx);
             cx.notify();
         });
+        let (search, search_events) = Self::search_editor(cx);
         let view = VaultSheetView {
             seen_vault: feed.changes().vault,
             vault,
@@ -127,6 +139,11 @@ impl VaultSheetView {
             reads: Reads::default(),
             seen_lock: lock_watch::seen(),
             _lock: Some(lock),
+            search,
+            _search_events: search_events,
+            filter: Filter::All,
+            selected: None,
+            focus_search: Cell::new(true),
         };
         view.refresh(cx);
         cx.spawn(async move |this, cx| {
@@ -173,7 +190,13 @@ impl VaultSheetView {
             f
         });
         let editors = form.as_ref().map(|f| Self::editors_for(f, cx));
+        let (search, search_events) = Self::search_editor(cx);
         VaultSheetView {
+            search,
+            _search_events: search_events,
+            filter: Filter::All,
+            selected: None,
+            focus_search: Cell::new(true),
             seen_vault: 0,
             fixed: Some((today, feed.switches())),
             copied: None,
@@ -198,6 +221,60 @@ impl VaultSheetView {
         }
     }
 
+    fn search_editor(cx: &mut Context<Self>) -> (Entity<TextEditor>, Subscription) {
+        let search =
+            cx.new(|cx| TextEditor::new(t::vault::search_placeholder(), 1, cx).single_line());
+        let events = cx.subscribe(&search, |this, _, event: &TextEditorEvent, cx| {
+            if *event == TextEditorEvent::Changed {
+                this.keep_selection(cx);
+                cx.notify();
+            }
+        });
+        (search, events)
+    }
+
+    pub fn with_search(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |editor, cx| editor.set_text(text, cx));
+    }
+
+    pub(super) fn select(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.selected.as_deref() == Some(name) {
+            return;
+        }
+        self.selected = Some(name.to_owned());
+        self.revealed.hide_all();
+        self.drop_pending();
+        cx.notify();
+    }
+
+    pub(super) fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.keep_selection(cx);
+        cx.notify();
+    }
+
+    fn keep_selection(&mut self, cx: &App) {
+        let snapshot = self.store().map(|s| s.snapshot()).unwrap_or_default();
+        let query = self.search.read(cx).text().to_owned();
+        let shown = browse::visible(&snapshot.entries, &self.filter, &query, self.today());
+        self.forget_unseen(&snapshot.entries, &shown);
+    }
+
+    fn forget_unseen(&mut self, entries: &[VaultEntry], shown: &[usize]) {
+        let Some(name) = self.selected.as_deref() else {
+            return;
+        };
+        let kept = shown
+            .iter()
+            .any(|index| entries.get(*index).is_some_and(|e| e.name == name));
+        if !kept {
+            self.selected = None;
+            self.revealed.hide_all();
+            self.drop_pending();
+        }
+    }
+
     fn editors_for(form: &Form, cx: &mut Context<Self>) -> FormEditors {
         FormEditors::new(
             form,
@@ -217,6 +294,9 @@ impl VaultSheetView {
         self.form_shown = FormShown::hidden();
         self.drop_pending();
         self.editors = form.as_ref().map(|f| Self::editors_for(f, cx));
+        if form.is_none() {
+            self.focus_search.set(true);
+        }
         self.form = form;
     }
 
@@ -277,6 +357,8 @@ impl VaultSheetView {
         self.set_form(None, cx);
         self.removing = None;
         self.note = None;
+        self.selected = None;
+        self.filter = Filter::All;
         self.refresh(cx);
         cx.notify();
     }
@@ -301,7 +383,7 @@ impl VaultSheetView {
         }
     }
 
-    fn today(&self) -> i64 {
+    pub(super) fn today(&self) -> i64 {
         self.fixed
             .map(|(t, _)| t)
             .unwrap_or_else(|| today_local(now_secs()))
@@ -449,8 +531,16 @@ impl VaultSheetView {
     fn key(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
         if k.key == "escape" {
-            if self.form.is_some() {
+            if self.removing.is_some() {
+                if !self.busy {
+                    self.removing = None;
+                    cx.notify();
+                }
+            } else if self.form.is_some() {
                 self.set_form(None, cx);
+                cx.notify();
+            } else if !self.search.read(cx).text().is_empty() {
+                self.search.update(cx, |editor, cx| editor.set_text("", cx));
                 cx.notify();
             } else {
                 self.hide_everything();
@@ -476,51 +566,6 @@ impl VaultSheetView {
             cx.notify();
         }
     }
-
-    fn list_body(&self, l: &List, a: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut body = div()
-            .id("vault-list")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
-            .p(px(SIDE_PADDING))
-            .flex()
-            .flex_col()
-            .gap(px(8.0));
-        if let Some(off) = l.off {
-            body = body.child(label(off, TypeRole::Meta, Ink::TextMuted, a));
-        }
-        if let Some((empty, add)) = &l.empty {
-            let b = button(
-                "add-secret",
-                "Add Secret",
-                ButtonKind::Primary,
-                gate::state(*add),
-                a,
-            );
-            let b = gate::tip(b, *add, a).when(add.enabled, |b| {
-                b.on_click(
-                    cx.listener(|this, _, window, cx| this.open_form(Form::add(), window, cx)),
-                )
-            });
-            body = body
-                .child(label(empty, TypeRole::Body, Ink::Text, a).pt(px(20.0)))
-                .child(label(l.usage, TypeRole::Meta, Ink::TextMuted, a))
-                .child(div().flex().child(b));
-        }
-        for row in &l.rows {
-            let copied = copy_name::shows(&self.copied, &row.name);
-            let lines = self.field_lines(row);
-            body = body.child(super::view_list::list_row(row, copied, &lines, a, cx));
-        }
-        if !l.rows.is_empty() {
-            body = body.child(label(l.usage, TypeRole::Meta, Ink::TextFaint, a).pt(px(6.0)));
-        }
-        if let Some(e) = l.error.as_deref().or(self.note.as_deref()) {
-            body = body.child(label(e, TypeRole::Meta, Ink::Needs, a));
-        }
-        body
-    }
 }
 
 impl Focusable for VaultSheetView {
@@ -535,8 +580,12 @@ impl Render for VaultSheetView {
         let switches = self.switches();
         let snapshot = self.store().map(|s| s.snapshot()).unwrap_or_default();
         let today = self.today();
+        let query = self.search.read(cx).text().to_owned();
+        let shown = browse::visible(&snapshot.entries, &self.filter, &query, today);
+        self.forget_unseen(&snapshot.entries, &shown);
         self.sweep_reveals(cx);
-        self.guard_reveals(&snapshot.entries, cx);
+        let selected = self.selected.clone();
+        self.guard_reveals(&snapshot.entries, selected.as_deref(), cx);
         let remote = self.remote();
         let unreachable = self.target() == Target::Unreachable;
         let mut tabs = None;
@@ -555,59 +604,77 @@ impl Render for VaultSheetView {
             editors.push(form, cx);
             editors.show_secret(secret_shown, cx);
         }
-        let (title, body, footer): (&str, AnyElement, Option<Div>) =
-            match (&self.form, &self.editors) {
-                (Some(form), Some(editors)) => {
-                    let on: Handler<Self, FormEvent> =
-                        Rc::new(|this, event, cx| this.pending_form_event(event, cx));
-                    let footer_on = on.clone();
-                    (
-                        form.title(),
-                        scrollable(form_body(
-                            form,
-                            Editing {
-                                editors,
-                                window,
-                                copied_name: copy_name::shows(&self.copied, form.name.trim()),
-                                secret_shown,
-                            },
-                            today,
-                            a,
-                            cx,
-                            on,
-                        ))
+        let search_shown = self.form.is_none()
+            && !snapshot.entries.is_empty()
+            && !unreachable
+            && remote
+                .as_ref()
+                .is_none_or(|n| n.online && snapshot.attached);
+        if search_shown && self.focus_search.replace(false) {
+            self.search.read(cx).focus(window);
+        }
+        let (title, body): (&str, AnyElement) = match (&self.form, &self.editors) {
+            (Some(form), Some(editors)) => {
+                let on: Handler<Self, FormEvent> =
+                    Rc::new(|this, event, cx| this.pending_form_event(event, cx));
+                let footer_on = on.clone();
+                let column = div()
+                    .w(px(FORM_WIDTH))
+                    .max_w(relative(1.0))
+                    .flex()
+                    .flex_col()
+                    .child(scrollable(form_body(
+                        form,
+                        Editing {
+                            editors,
+                            window,
+                            copied_name: copy_name::shows(&self.copied, form.name.trim()),
+                            secret_shown,
+                        },
+                        today,
+                        a,
+                        cx,
+                        on,
+                    )))
+                    .child(form_footer(
+                        form,
+                        self.busy,
+                        switches.message(Switch::Vault),
+                        a,
+                        cx,
+                        footer_on,
+                    ));
+                (
+                    form.title(),
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .flex()
+                        .justify_center()
+                        .child(column)
                         .into_any_element(),
-                        Some(form_footer(
-                            form,
-                            self.busy,
-                            switches.message(Switch::Vault),
-                            a,
-                            cx,
-                            footer_on,
-                        )),
-                    )
-                }
-                (None, _) if unreachable || remote.as_ref().is_some_and(|n| !n.online) => {
-                    let text = match &remote {
-                        Some(node) => t::cluster::vault_offline(&node.name),
-                        None => t::cluster::vault_unreachable().to_owned(),
-                    };
-                    (TITLE, notice(&text, Ink::Needs, a), None)
-                }
-                (None, _) if remote.is_some() && !snapshot.attached => (
+                )
+            }
+            (None, _) if unreachable || remote.as_ref().is_some_and(|n| !n.online) => {
+                let text = match &remote {
+                    Some(node) => t::cluster::vault_offline(&node.name),
+                    None => t::cluster::vault_unreachable().to_owned(),
+                };
+                (TITLE, notice(&text, Ink::Needs, a))
+            }
+            (None, _) if remote.is_some() && !snapshot.attached => (
+                TITLE,
+                notice(t::cluster::secrets_reading(), Ink::TextMuted, a),
+            ),
+            _ => {
+                let l = list(&snapshot.entries, &switches, today, snapshot.error.clone());
+                let width = f32::from(window.viewport_size().width).min(layout::THREE_PART.0);
+                (
                     TITLE,
-                    notice(t::cluster::secrets_reading(), Ink::TextMuted, a),
-                    None,
-                ),
-                _ => {
-                    let l = list(&snapshot.entries, &switches, today, snapshot.error.clone());
-                    (
-                        TITLE,
-                        scrollable(self.list_body(&l, a, cx)).into_any_element(),
-                        None,
-                    )
-                }
-            };
+                    self.list_view(&l, &snapshot.entries, width, a, window, cx),
+                )
+            }
+        };
         let l = list(&snapshot.entries, &switches, today, None);
         let mut end: Vec<AnyElement> = Vec::new();
         if self.form.is_none() {
@@ -684,7 +751,6 @@ impl Render for VaultSheetView {
             ))
             .children(tabs.filter(|_| self.form.is_none()))
             .child(body)
-            .children(footer)
             .children(alert);
         if self.remote_tab {
             sheet = sheet.part("Remote Vault", a, cx);

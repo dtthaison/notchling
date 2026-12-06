@@ -10,6 +10,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling sessions [--json] [--socket <path>]` | `sessions.list` (agent) | none | 0 1 2 3 4 |
 | `notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `sessions.history` (agent) | none | 0 1 2 3 4 |
 | `notchling providers [--json]` | none | none | 0 1 2 |
+| `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
 | `notchling page <link|id|words> [--json] [--socket <path>]` | `pages.find` (agent) | none | 0 1 2 3 4 |
 | `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]` | none | none | 0 1 2 5 7 124 |
@@ -81,6 +82,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling facets <sessions|pages> <tool|project|account|section|owner|kind|state> [--prefix <text>] [--limit <n>] [--json] [--socket <path>]` | `search.facets` (agent) | none | 0 1 2 3 4 |
 | `notchling semantic [--json] [--socket <path>]` | `embed.status` (agent) | none | 0 1 2 3 4 |
 | `notchling semantic download <model> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `embed.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling agent endpoint add|update|remove <name> [--preset <preset>] [--url <url>] [--vault-entry <entry>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `agent.endpoint.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling agent endpoint list [--json] [--socket <path>]` | `agent.endpoints` (agent) | none | 0 1 2 3 4 |
+| `notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]` | `agent.endpoint.test` (agent, acts) | none | 0 1 2 3 4 5 7 124 |
 | `notchling machines list [--json] [--socket <path>]` | `machines.list` (agent) | none | 0 1 2 3 4 |
 | `notchling machines check [<machine>] [--json] [--socket <path>]` | `machines.check` (agent) | none | 0 1 2 3 4 |
 | `notchling machines plan <machine> [<step>] [--json] [--socket <path>]` | `machines.plan` (agent) | none | 0 1 2 3 4 |
@@ -232,6 +236,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `embed.remove` | app_ui |
 | `embed.fetch` | app_ui |
 | `embed.fetch.cancel` | app_ui |
+| `agent.endpoint.save` | app_ui |
+| `agent.endpoint.remove` | app_ui |
 | `agy.set_option` | app_ui |
 | `folder.trust` | app_ui |
 | `session.reply` | app_ui |

@@ -3,13 +3,14 @@ mod common;
 use common::*;
 use notchling_engine::transcript::conversation::{self, model_id_in_confirmation};
 use notchling_engine::transcript::model::*;
-use notchling_engine::transcript::text::collapse_pastes;
+use notchling_engine::transcript::text::{collapse_pastes, split_pastes};
 
 fn user(text: &str) -> ItemKind {
     ItemKind::User {
         text: text.into(),
         images: 0,
         merged: false,
+        pastes: Vec::new(),
     }
 }
 
@@ -18,6 +19,7 @@ fn merged_user(text: &str) -> ItemKind {
         text: text.into(),
         images: 0,
         merged: true,
+        pastes: Vec::new(),
     }
 }
 
@@ -303,7 +305,15 @@ fn message_starting_with_a_paste_shows() {
         r#"{"type":"user","message":{"role":"user","content":"<pasted_content id=\"a1\">x\ny</pasted_content> fix this"},"timestamp":"2026-11-04T04:00:00.000Z"}"#,
     ]);
     let kinds: Vec<ItemKind> = c.items.into_iter().map(|i| i.kind).collect();
-    assert_eq!(kinds, [user("[Pasted text +2 lines] fix this")]);
+    assert_eq!(
+        kinds,
+        [ItemKind::User {
+            text: "[Pasted text +2 lines] fix this".into(),
+            images: 0,
+            merged: false,
+            pastes: vec!["x\ny".into()],
+        }]
+    );
 }
 
 #[test]
@@ -613,4 +623,31 @@ fn two_dequeues_with_another_line_are_not_merged() {
         r#"{"type":"user","message":{"role":"user","content":"something else"},"timestamp":"2026-11-15T10:00:12.600Z"}"#,
     ]);
     assert_eq!(users(&c), [user("something else")]);
+}
+
+#[test]
+fn split_pastes_keeps_each_body_in_order() {
+    let (text, bodies) = split_pastes(
+        "a <pasted_content id=\"1\">\nx\ny\n</pasted_content id=\"1\"> b <pasted_content id=\"2\">one</pasted_content> c",
+    );
+    assert_eq!(text, "a [Pasted text +2 lines] b [Pasted text] c");
+    assert_eq!(bodies, ["x\ny", "one"]);
+    assert_eq!(split_pastes("plain"), ("plain".to_string(), Vec::new()));
+}
+
+#[test]
+fn a_message_with_two_pastes_keeps_both_bodies() {
+    let c = read_lines_as_file(&[
+        r#"{"type":"user","message":{"role":"user","content":"look <pasted_content id=\"a1\">\nrow a\nrow b\n</pasted_content> then <pasted_content id=\"a2\">\nq\nr\ns\n</pasted_content> thanks"},"timestamp":"2026-11-04T04:00:00.000Z"}"#,
+    ]);
+    let kinds: Vec<ItemKind> = c.items.into_iter().map(|i| i.kind).collect();
+    assert_eq!(
+        kinds,
+        [ItemKind::User {
+            text: "look [Pasted text +2 lines] then [Pasted text +3 lines] thanks".into(),
+            images: 0,
+            merged: false,
+            pastes: vec!["row a\nrow b".into(), "q\nr\ns".into()],
+        }]
+    );
 }

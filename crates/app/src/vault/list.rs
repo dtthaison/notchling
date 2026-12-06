@@ -1,6 +1,7 @@
 use notchling_engine::vault::entry::{Kind, VaultEntry};
 use notchling_engine::vault::expiry::{self, Status};
 
+use super::browse::subtitle;
 use super::reveal::{slots, Slot};
 use crate::acting::Control;
 use crate::switches::{Switch, Switches};
@@ -50,6 +51,11 @@ pub struct Row {
     pub edit: Control,
     pub remove: Control,
     pub remove_tip: String,
+    pub host: Option<String>,
+    pub how_to: Option<String>,
+    pub updated: Option<String>,
+    pub organization: Option<String>,
+    pub subtitle: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +104,17 @@ pub fn list(
             edit: control,
             remove: control,
             remove_tip: format!("Remove {}", e.name),
+            host: e.host(),
+            how_to: e
+                .how_to
+                .as_deref()
+                .map(str::trim)
+                .filter(|h| !h.is_empty())
+                .map(str::to_owned),
+            updated: Some(e.updated.chars().take(10).collect::<String>())
+                .filter(|day| !day.is_empty()),
+            organization: e.organization.clone(),
+            subtitle: subtitle(e),
         })
         .collect::<Vec<_>>();
     List {
@@ -155,9 +172,12 @@ mod tests {
         github.note = "GitHub API for my repos".into();
         github.expires = Some("2026-12-08".into());
         github.ask = Some(true);
+        github.updated = "2026-11-01T09:00:00Z".into();
+        github.organization = Some("workflow".into());
         let mut npm = VaultEntry::new("npm", Kind::Login);
-        npm.how_to = Some("npmjs.com > Access Tokens".into());
-        let plain = VaultEntry::new("plain", Kind::Token);
+        npm.how_to = Some("  npmjs.com > Access Tokens \n".into());
+        let mut plain = VaultEntry::new("plain", Kind::Token);
+        plain.how_to = Some("   ".into());
         let l = list(&[github, npm, plain], &Switches::all_on(), TODAY, None);
         assert_eq!(l.rows.len(), 3);
         let g = &l.rows[0];
@@ -170,7 +190,17 @@ mod tests {
         );
         assert!(g.renew.is_some_and(|c| c.enabled));
         assert_eq!(g.remove_tip, "Remove github");
+        assert_eq!(g.host.as_deref(), Some("api.github.com"));
+        assert_eq!(g.subtitle, "api.github.com");
+        assert_eq!(g.updated.as_deref(), Some("2026-11-01"));
+        assert_eq!(g.organization.as_deref(), Some("workflow"));
+        assert!(g.how_to.is_none());
         let n = &l.rows[1];
+        assert_eq!(n.how_to.as_deref(), Some("npmjs.com > Access Tokens"));
+        assert_eq!((n.subtitle.as_str(), n.host.as_ref()), ("Login", None));
+        assert!(n.updated.is_none() && n.organization.is_none());
+        assert!(l.rows[2].how_to.is_none());
+        assert_eq!(l.rows[2].subtitle, "Token");
         assert_eq!(
             (n.kind, n.vars.as_str()),
             ("Login", "$NPM_USERNAME  $NPM_PASSWORD")

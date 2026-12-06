@@ -7,12 +7,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from guard import capability, lint, schema, weakening
+from guard import capability, lint, schema, tier, weakening
 from guard.changes import Change
 from guard.zones import Zones, case_shadowed, fold, protected_paths
 
 MAINTAINERS = frozenset({"dtthaison"})
 STATUS_CONTEXT = "maintainer-gate"
+TIER_CONTEXT = "delivery-tier"
 SUMMARY_MAX = 140
 PROVIDER_FILES = (
     "crates/engine/src/contract/gaps.json",
@@ -130,6 +131,16 @@ def agent_path_reasons(repo: Path, base: str, head: str) -> List[str]:
     return agentpaths.growth_reasons(repo, base, head)
 
 
+def checkin_reasons(repo: Path, base: str, head: str) -> List[str]:
+    return (baseline_reasons(repo, base, head) + provider_gap_reasons(repo, base, head)
+            + agent_path_reasons(repo, base, head))
+
+
+def tier_guard_reasons(repo: Path, base: str, head: str, changes: List[Change]) -> List[str]:
+    return (collision_reasons(repo, base, head, changes) + schema.scan(changes)
+            + checkin_reasons(repo, base, head))
+
+
 def approved_head(reviews: List[Dict], head_sha: str, maintainers: frozenset) -> bool:
     latest: Dict[str, Dict] = {}
     for r in sorted(reviews, key=lambda r: r.get("submitted_at") or ""):
@@ -156,17 +167,33 @@ def decide(reasons: List[str], reviews: List[Dict], head_sha: str) -> Decision:
     return Decision(False, f"Needs the maintainer: {first}{more}", list(reasons))
 
 
-def post_status(head_sha: str, decision: Decision, target_url: Optional[str] = None) -> None:
+def decorate(decision: Decision, verdict: tier.Verdict) -> Decision:
+    suffix = tier.summary_suffix(verdict)
+    room = SUMMARY_MAX - len(suffix)
+    summary = decision.summary
+    if len(summary) > room:
+        summary = summary[:room - 1] + "…"
+    return Decision(decision.passed, summary + suffix, list(decision.details))
+
+
+def _post(head_sha: str, state: str, context: str, description: str, target_url: Optional[str]) -> None:
     args = ["gh", "api", "--method", "POST", f"repos/{{owner}}/{{repo}}/statuses/{head_sha}",
-            "-f", f"state={'success' if decision.passed else 'failure'}",
-            "-f", f"context={STATUS_CONTEXT}", "-f", f"description={decision.summary}"]
+            "-f", f"state={state}", "-f", f"context={context}", "-f", f"description={description}"]
     if target_url:
         args += ["-f", f"target_url={target_url}"]
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
 
 
+def post_status(head_sha: str, decision: Decision, target_url: Optional[str] = None) -> None:
+    _post(head_sha, "success" if decision.passed else "failure", STATUS_CONTEXT, decision.summary, target_url)
+
+
+def post_tier_status(head_sha: str, verdict: tier.Verdict, target_url: Optional[str] = None) -> None:
+    _post(head_sha, "success", TIER_CONTEXT, tier.status_description(verdict), target_url)
+
+
 def main(repo: Path, base: str, head: str, reviews_file: Optional[Path], post: bool,
-         target_url: Optional[str] = None) -> int:
+         target_url: Optional[str] = None, rules_ref: Optional[str] = None) -> int:
     from guard.changes import diff
     from guard.zones import load
 
@@ -176,14 +203,29 @@ def main(repo: Path, base: str, head: str, reviews_file: Optional[Path], post: b
                               capture_output=True, text=True).stdout.strip()
     changes = diff(Path(repo), base, head)
     reasons = needs_maintainer(changes, zones) + collision_reasons(Path(repo), base, head, changes)
-    reasons += baseline_reasons(Path(repo), base, head)
-    reasons += provider_gap_reasons(Path(repo), base, head)
-    reasons += agent_path_reasons(Path(repo), base, head)
+    reasons += checkin_reasons(Path(repo), base, head)
     decision = decide(reasons, reviews, head_sha)
+    verdict: Optional[tier.Verdict] = None
+    shown = decision
+    try:
+        verdict = tier.assess(Path(repo), base, head, tier.load_rules(Path(repo), rules_ref), changes)
+        shadow_lines = [f"TIER {verdict.tier} (shadow)"] + [f"  {r}" for r in verdict.reasons]
+        shown = decorate(decision, verdict)
+    except Exception as e:
+        verdict = None
+        shown = decision
+        shadow_lines = [f"TIER unknown (shadow error: {e.__class__.__name__})"]
     for line in decision.details:
         print(line)
-    print(("PASS " if decision.passed else "FAIL ") + decision.summary)
+    for line in shadow_lines:
+        print(line)
+    print(("PASS " if shown.passed else "FAIL ") + shown.summary)
     if post:
-        post_status(head_sha, decision, target_url)
+        post_status(head_sha, shown, target_url)
+        if verdict is not None:
+            try:
+                post_tier_status(head_sha, verdict, target_url)
+            except Exception as e:
+                print(f"warning: the delivery-tier status was not posted ({e.__class__.__name__})")
         return 0
     return 0 if decision.passed else 1

@@ -205,6 +205,7 @@ fn foreign_row(agent: &Agent) -> ForeignRow {
         cwd: agent.cwd.clone(),
         since_ms: agent.since_ms as f64,
         working: agent.group == AgentGroup::Working,
+        needs_input: agent.group == AgentGroup::NeedsInput,
         transcript_path: agent.transcript_path.clone(),
     }
 }

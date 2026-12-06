@@ -595,6 +595,8 @@ cluster-update-anyway-chosen = { $why }. It will update anyway.
 # Under a member that isn't in Machines; $name is its name.
 cluster-update-not-in-machines = { $name } isn't in Machines, so it can't be updated from here.
 cluster-update-nothing = No machine can be updated now.
+# $name is a machine that runs no Notchling daemon, such as a worker; its Claude Code updates from Tool Versions.
+cluster-update-no-notchling = { $name } doesn't run Notchling, so there is nothing to update there. Update its Claude Code from Tool Versions in Machines, or add it to the cluster to run Notchling on it.
 cluster-update-running = Updating…
 # Dimmed line for a machine that already runs this Mac's build.
 cluster-update-up-to-date = Already up to date.

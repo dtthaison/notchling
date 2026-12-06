@@ -269,7 +269,7 @@ pub struct Session {
     pub facts: Option<Facts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message: Option<LastMessage>,
-    /// claude, codex or agy. Additive: an older Mac sends none, an older phone ignores it.
+    /// claude, codex, agy or notchling (a Notchling Agent session: the phone lists and reads it, and it is view only until the Mac can answer it). Additive: an older Mac sends none, an older phone ignores it.
     #[serde(default = "default_session_tool")]
     pub tool: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -335,6 +335,9 @@ pub struct ChatMessage {
     /// On shell messages: what the command printed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pastes: Option<Vec<String>>,
 }
 
 /// A slash command a session can run.

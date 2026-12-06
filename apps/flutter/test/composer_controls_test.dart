@@ -73,6 +73,22 @@ void main() {
     expect(older.facts!.effort, isNull);
   });
 
+  test('a Notchling Agent session is listed as its own tool and cannot be messaged yet', () {
+    final Session session = Session.fromJson(<String, Object?>{
+      'id': 'notchling:5a1b0001',
+      'name': 'Fix the failing test',
+      'project': 'demo',
+      'cwd': '/work/demo',
+      'entrypoint': 'notchling',
+      'state': 'done',
+      'control': 'viewOnly',
+      'lastActivity': 1000.0,
+      'tool': 'notchling',
+    });
+    expect(session.tool, 'notchling');
+    expect(session.canMessage, isFalse);
+  });
+
   testWidgets('picking a model sends /model with the full id and the chip shows its name', (WidgetTester tester) async {
     final List<String> sent = await pumpControls(tester);
     expect(find.text('Opus 5.5'), findsOneWidget);

@@ -222,7 +222,9 @@ impl Setup {
             }),
             offers_replace: Arc::new(|r| r.is_some_and(|r| r.state.is_pass())),
         };
-        let engine = SetupEngine::new(deps, catalog).with_router(router.clone());
+        let engine = SetupEngine::new(deps, catalog)
+            .with_router(router.clone())
+            .with_service_wait(std::time::Duration::ZERO);
         let engine = if self.agent_limits {
             engine.with_agent_limits()
         } else {

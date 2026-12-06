@@ -136,6 +136,16 @@ pub const BASE: &[Row] = &[
         "notchling",
     ),
     row(
+        "whats-new",
+        "notchling whats-new [<version>] [--all] [--json]",
+        "the release notes of this version, or of a version you name, from the changelog built into the app",
+        &[],
+        "none",
+        true,
+        LOCAL_EXITS,
+        "notchling",
+    ),
+    row(
         "pages",
         "notchling pages [words] [--json] [--socket <path>]",
         "the saved Artifact pages of this session's organization (id, title, account), newest first",
@@ -781,6 +791,8 @@ pub const INTERNAL: &[Internal] = &[
     internal("embed.remove", "app_ui"),
     internal("embed.fetch", "app_ui"),
     internal("embed.fetch.cancel", "app_ui"),
+    internal("agent.endpoint.save", "app_ui"),
+    internal("agent.endpoint.remove", "app_ui"),
     internal("agy.set_option", "app_ui"),
     internal("folder.trust", "app_ui"),
     internal("session.reply", "app_ui"),
@@ -859,6 +871,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_cluster::ROWS.iter())
         .chain(crate::commands_accounts::ROWS.iter())
         .chain(crate::commands_search::ROWS.iter())
+        .chain(crate::commands_agent::ROWS.iter())
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())

@@ -3567,43 +3567,115 @@ pub mod words {
             crate::format(Text(22912, 649), &[Arg::Str(tool), Arg::Str(description)])
         }
 
-        pub const WINDOW_HIDE_DETAILS: Text = Text(22912, 650);
+        pub const WHATS_NEW_CHANGELOG: Text = Text(22912, 650);
+
+        pub fn whats_new_changelog() -> &'static str {
+            WHATS_NEW_CHANGELOG.get()
+        }
+
+        pub const WHATS_NEW_DEPRECATED: Text = Text(22912, 651);
+
+        pub fn whats_new_deprecated() -> &'static str {
+            WHATS_NEW_DEPRECATED.get()
+        }
+
+        pub const WHATS_NEW_FIXED: Text = Text(22912, 652);
+
+        pub fn whats_new_fixed() -> &'static str {
+            WHATS_NEW_FIXED.get()
+        }
+
+        pub const WHATS_NEW_IMPROVED: Text = Text(22912, 653);
+
+        pub fn whats_new_improved() -> &'static str {
+            WHATS_NEW_IMPROVED.get()
+        }
+
+        pub const WHATS_NEW_MORE: Text = Text(22912, 654);
+
+        pub fn whats_new_more() -> &'static str {
+            WHATS_NEW_MORE.get()
+        }
+
+        pub const WHATS_NEW_NEW: Text = Text(22912, 655);
+
+        pub fn whats_new_new() -> &'static str {
+            WHATS_NEW_NEW.get()
+        }
+
+        pub const WHATS_NEW_NONE: Text = Text(22912, 656);
+
+        pub fn whats_new_none() -> &'static str {
+            WHATS_NEW_NONE.get()
+        }
+
+        pub const WHATS_NEW_OLDER: Text = Text(22912, 657);
+
+        pub fn whats_new_older() -> &'static str {
+            WHATS_NEW_OLDER.get()
+        }
+
+        pub const WHATS_NEW_REMOVED: Text = Text(22912, 658);
+
+        pub fn whats_new_removed() -> &'static str {
+            WHATS_NEW_REMOVED.get()
+        }
+
+        pub const WHATS_NEW_SECURITY: Text = Text(22912, 659);
+
+        pub fn whats_new_security() -> &'static str {
+            WHATS_NEW_SECURITY.get()
+        }
+
+        pub const WHATS_NEW_TIP: Text = Text(22912, 660);
+
+        pub fn whats_new_tip() -> &'static str {
+            WHATS_NEW_TIP.get()
+        }
+
+        pub const WHATS_NEW_TITLE: Text = Text(22912, 661);
+
+        pub fn whats_new_title() -> &'static str {
+            WHATS_NEW_TITLE.get()
+        }
+
+        pub const WINDOW_HIDE_DETAILS: Text = Text(22912, 662);
 
         pub fn window_hide_details() -> &'static str {
             WINDOW_HIDE_DETAILS.get()
         }
 
         pub fn window_model_note(model: &str) -> String {
-            crate::format(Text(22912, 651), &[Arg::Str(model)])
+            crate::format(Text(22912, 663), &[Arg::Str(model)])
         }
 
-        pub const WINDOW_NO_SESSION: Text = Text(22912, 652);
+        pub const WINDOW_NO_SESSION: Text = Text(22912, 664);
 
         pub fn window_no_session() -> &'static str {
             WINDOW_NO_SESSION.get()
         }
 
-        pub const WINDOW_SHOW_DETAILS: Text = Text(22912, 653);
+        pub const WINDOW_SHOW_DETAILS: Text = Text(22912, 665);
 
         pub fn window_show_details() -> &'static str {
             WINDOW_SHOW_DETAILS.get()
         }
 
         pub fn worked_for(duration: &str) -> String {
-            crate::format(Text(22912, 654), &[Arg::Str(duration)])
+            crate::format(Text(22912, 666), &[Arg::Str(duration)])
         }
 
         pub fn worked_for_model(duration: &str, model: &str) -> String {
-            crate::format(Text(22912, 655), &[Arg::Str(duration), Arg::Str(model)])
+            crate::format(Text(22912, 667), &[Arg::Str(duration), Arg::Str(model)])
         }
 
-        pub const WORKING: Text = Text(22912, 656);
+        pub const WORKING: Text = Text(22912, 668);
 
         pub fn working() -> &'static str {
             WORKING.get()
         }
 
-        pub const WRITING: Text = Text(22912, 657);
+        pub const WRITING: Text = Text(22912, 669);
 
         pub fn writing() -> &'static str {
             WRITING.get()
@@ -4264,6 +4336,18 @@ pub(super) const MODULE: Module = Module {
         "chat-wants-to-run",
         "chat-wants-to-use",
         "chat-wants-to-use-for",
+        "chat-whats-new-changelog",
+        "chat-whats-new-deprecated",
+        "chat-whats-new-fixed",
+        "chat-whats-new-improved",
+        "chat-whats-new-more",
+        "chat-whats-new-new",
+        "chat-whats-new-none",
+        "chat-whats-new-older",
+        "chat-whats-new-removed",
+        "chat-whats-new-security",
+        "chat-whats-new-tip",
+        "chat-whats-new-title",
         "chat-window-hide-details",
         "chat-window-model-note",
         "chat-window-no-session",
@@ -4925,6 +5009,18 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Claude wants to run: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Claude wants to use "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Claude wants to use "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Plain("Full Changelog"),
+            Body::Plain("Deprecated"),
+            Body::Plain("Fixed"),
+            Body::Plain("Improved"),
+            Body::Plain("More"),
+            Body::Plain("New"),
+            Body::Plain("No notes yet."),
+            Body::Plain("Older Versions"),
+            Body::Plain("Removed"),
+            Body::Plain("Security"),
+            Body::Plain("What's New"),
+            Body::Plain("What's New"),
             Body::Plain("Hide the session details"),
             Body::Parts(&[Part::Lit("Window as "), Part::Str(0), Part::Lit(" until Notchling knows this model")]),
             Body::Plain("No session selected"),

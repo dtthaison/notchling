@@ -62,6 +62,9 @@ pub enum Command {
     Models {
         args: Vec<String>,
     },
+    WhatsNew {
+        args: Vec<String>,
+    },
     Cost {
         args: Vec<String>,
     },
@@ -275,6 +278,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "models" => {
             return Ok(Command::Models {
+                args: args.collect(),
+            })
+        }
+        "whats-new" => {
+            return Ok(Command::WhatsNew {
                 args: args.collect(),
             })
         }
@@ -769,6 +777,13 @@ mod tests {
                 args: vec!["update".into(), "--json".into()]
             })
         );
+        assert_eq!(
+            p(&["whats-new", "v2.4.0", "--all", "--json"]),
+            Ok(Command::WhatsNew {
+                args: ["v2.4.0", "--all", "--json"].map(String::from).to_vec()
+            })
+        );
+        assert_eq!(p(&["whats-new"]), Ok(Command::WhatsNew { args: vec![] }));
         assert_eq!(
             p(&["cost", "setup", "--apply"]),
             Ok(Command::Cost {

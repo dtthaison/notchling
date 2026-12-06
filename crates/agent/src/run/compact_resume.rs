@@ -143,6 +143,9 @@ impl Session<'_> {
                     if let Some(turn) = id.strip_prefix('u').and_then(|n| n.parse().ok()) {
                         self.turn = self.turn.max(turn);
                     }
+                    if let Some(n) = id.strip_prefix('s').and_then(|n| n.parse::<u32>().ok()) {
+                        self.shells = self.shells.max(n);
+                    }
                 }
                 Line::Assistant { turn, blocks, .. } => {
                     self.turn = self.turn.max(*turn);

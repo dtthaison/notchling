@@ -305,6 +305,24 @@ fn queries(run: &mut Run) {
         Some("SessionsListResponse.node"),
     );
     phone.rig.backend.with(|s| s.sessions[1].node = None);
+    phone.rig.backend.with(|s| {
+        let row = &mut s.sessions[3];
+        row.id = "notchling:5a1b0001-0000-4000-8000-000000000001".into();
+        row.name = "Fix the failing test".into();
+        row.control = super::model::Control::ViewOnly;
+        row.entrypoint = "notchling".into();
+        row.tool = "notchling".into();
+    });
+    run.round_trip(
+        &phone,
+        "SessionsListRequest",
+        none(),
+        Some("SessionsListResponse.notchling"),
+    );
+    phone.rig.backend.with(|s| {
+        let fresh = super::fixtures_data::sessions();
+        s.sessions[3] = fresh[3].clone();
+    });
     run.round_trip(&phone, "ChatGetRequest", none(), Some("ChatGetResponse"));
     run.round_trip(
         &phone,
