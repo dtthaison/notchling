@@ -63,10 +63,10 @@ fn replacing(args: &Value) -> bool {
 
 fn row_of(server: &Server, approvals: &Approvals) -> Value {
     json!({
-        "name": server.name,
+        "name": server.shown_name(),
         "kind": server.kind(),
         "summary": server.summary(),
-        "secrets": server.vault_entries(),
+        "secrets": server.shown_entries(),
         "approved": approvals.contains(&server.hash()),
     })
 }

@@ -105,16 +105,61 @@ fn json_after_the_double_dash_belongs_to_the_command() {
 
 #[test]
 fn agent_mcp_help_from_the_top_prints_both_usages_and_succeeds() {
-    let text = help();
-    assert!(text.contains("notchling agent mcp add"), "{text}");
-    assert!(text.contains("notchling agent mcp request set"), "{text}");
-    for flag in ["--help", "-h", "help"] {
-        assert_eq!(
-            crate::agent_cli::run(&words(&["mcp", flag])),
-            contract::OK,
-            "{flag}"
+    for args in [
+        words(&["mcp", "--help"]),
+        words(&["mcp", "-h"]),
+        words(&["mcp", "help"]),
+        words(&["mcp", "add", "--help"]),
+        words(&["mcp", "remove", "-h"]),
+        words(&["mcp", "import", "--help"]),
+        words(&["mcp", "list", "--help"]),
+        words(&["mcp", "request", "set", "docs", "--help"]),
+        words(&["mcp", "servers", "-h"]),
+    ] {
+        assert!(crate::agent_cli::daemon_mcp(&args), "{args:?}");
+        let mut out = Vec::new();
+        assert_eq!(run_to(&args[1..], &mut out), contract::OK, "{args:?}");
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(text, format!("{}\n", help()), "{args:?}");
+        assert!(text.contains("notchling agent mcp add"), "{text}");
+        assert!(text.contains("notchling agent mcp import"), "{text}");
+        assert!(text.contains("notchling agent mcp request set"), "{text}");
+    }
+    for args in [
+        words(&["mcp", "add", "docs", "--", "npx", "--help"]),
+        words(&["mcp", "list"]),
+        words(&["endpoint", "--help"]),
+        words(&["--help"]),
+    ] {
+        assert!(!crate::agent_cli::daemon_mcp(&args), "{args:?}");
+    }
+}
+
+#[test]
+fn an_unknown_option_names_only_its_flag_and_hides_any_value() {
+    let quiet = "Zq7quietCanaryWord";
+    for (arg, shown) in [
+        (format!("--env={quiet}"), "--env=***"),
+        (format!("--nope={quiet}=x"), "--nope=***"),
+        ("--nope".to_string(), "--nope"),
+    ] {
+        let err = scan(&words(&["docs", &arg]), &["--env"], &[]).unwrap_err();
+        assert!(!err.contains(quiet), "{err}");
+        assert!(
+            err.starts_with(&format!("Unknown option {shown}.")),
+            "{err}"
         );
     }
+    let err = scan(
+        &words(&["docs", "--sk-live-0123456789abcdef0123"]),
+        &[],
+        &[],
+    )
+    .unwrap_err();
+    assert!(!err.contains("0123456789abcdef"), "{err}");
+    let other =
+        crate::jobs_cli::scan_with_flags(&words(&["--tool=shell"]), "u", &[], &[]).unwrap_err();
+    assert!(other.starts_with("Unknown option --tool=shell."), "{other}");
 }
 
 #[test]

@@ -1,7 +1,9 @@
 use crate::contract::{self, Failure};
 use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
+use notchling_agent::mcp::mask;
 use notchling_local_api::ops;
 use serde_json::{json, Map, Value};
+use std::io::Write;
 use std::time::Duration;
 
 pub const USAGE: &str = "Usage: notchling agent mcp request set <name> [--replace] [--allow-http] [--env <KEY>=${vault:<entry>}]... [card options] -- <command> [args]\n       notchling agent mcp request set <name> --url <url> [--replace] [--allow-http] [--header <Name>=${vault:<entry>}]... [card options]\n       notchling agent mcp request remove <name> [card options]\n       notchling agent mcp servers [--json] [--socket <path>]\n  card options: [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]\n  A secret is never a value: save it in the Vault and write ${vault:<entry>}.";
@@ -98,6 +100,24 @@ pub fn row_line(row: &Value) -> String {
     )
 }
 
+pub(crate) fn quiet_scan(message: String) -> String {
+    let flag = message
+        .strip_prefix("Unknown option ")
+        .and_then(|rest| rest.strip_suffix(&format!(".\n{USAGE}")));
+    let Some(flag) = flag else {
+        return message;
+    };
+    let shown = match flag.split_once('=') {
+        Some((name, _)) => format!("{}={}", mask::text(name), mask::HIDDEN),
+        None => mask::text(flag),
+    };
+    format!("Unknown option {shown}.\n{USAGE}")
+}
+
+pub(crate) fn scan(args: &[String], own: &[&str], flags: &[&str]) -> Result<Scanned, String> {
+    scan_with_flags(args, USAGE, own, flags).map_err(quiet_scan)
+}
+
 pub(crate) fn split_command(args: &[String]) -> (&[String], Vec<String>) {
     match args.iter().position(|a| a == "--") {
         Some(at) => (&args[..at], args[at + 1..].to_vec()),
@@ -113,7 +133,7 @@ fn card(action: &'static str, args: &[String]) -> i32 {
     } else {
         &[]
     };
-    let scanned = match scan_with_flags(head, USAGE, own, &["--replace", "--allow-http"]) {
+    let scanned = match scan(head, own, &["--replace", "--allow-http"]) {
         Ok(s) => s,
         Err(m) => return Failure::usage(m).report(json),
     };
@@ -135,7 +155,7 @@ fn card(action: &'static str, args: &[String]) -> i32 {
 
 fn servers(args: &[String]) -> i32 {
     let json = contract::wants_json(args);
-    let scanned = match scan_with_flags(args, USAGE, &[], &[]) {
+    let scanned = match scan(args, &[], &[]) {
         Ok(s) if s.words.is_empty() => s,
         Ok(_) => return Failure::usage(USAGE.to_string()).report(json),
         Err(m) => return Failure::usage(m).report(json),
@@ -180,9 +200,13 @@ pub fn help() -> String {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    run_to(args, &mut std::io::stdout())
+}
+
+pub(crate) fn run_to(args: &[String], out: &mut dyn Write) -> i32 {
     let json = contract::wants_json(split_command(args).0);
     if asks_for_help(args) {
-        println!("{}", help());
+        let _ = writeln!(out, "{}", help());
         return contract::OK;
     }
     match args.split_first() {

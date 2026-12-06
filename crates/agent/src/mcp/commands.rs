@@ -76,8 +76,11 @@ fn parse(rest: &[String]) -> Result<Opts, String> {
             "--env" => o.env.push(pair(value("KEY=${vault:<entry>}")?)?),
             "--header" => o.headers.push(pair(value("Name=${vault:<entry>}")?)?),
             flag if flag.starts_with("--") => {
-                let flag = mask::text(flag.split('=').next().unwrap_or(flag));
-                return Err(format!("Unknown option {flag}."));
+                let shown = match flag.split_once('=') {
+                    Some((name, _)) => format!("{}={}", mask::text(name), mask::HIDDEN),
+                    None => mask::text(flag),
+                };
+                return Err(format!("Unknown option {shown}."));
             }
             word => o.words.push(word.to_string()),
         }
@@ -163,12 +166,12 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
             .iter()
             .map(|s| {
                 json!({
-                    "name": s.name,
+                    "name": s.shown_name(),
                     "kind": s.kind(),
                     "origin": s.origin.name(),
                     "summary": s.summary(),
                     "approved": approvals.contains(&s.hash()),
-                    "secrets": s.vault_entries(),
+                    "secrets": s.shown_entries(),
                     "tools": cache::read(cx.home, &s.hash()).map(|t| t.len()),
                 })
             })
@@ -191,7 +194,7 @@ fn list(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
         let _ = writeln!(
             out,
             "{}\t{}\t{}\t{}\t{}",
-            plain(&s.name),
+            plain(&s.shown_name()),
             s.kind(),
             s.origin.name(),
             state,
@@ -282,9 +285,9 @@ fn remove(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure>
         cache::remove(cx.home, &hash);
     }
     if opts.json {
-        show(out, &json!({"removed": name}));
+        show(out, &json!({"removed": mask::text(name)}));
     } else {
-        let _ = writeln!(out, "Removed MCP server {}.", plain(name));
+        let _ = writeln!(out, "Removed MCP server {}.", plain(&mask::text(name)));
     }
     Ok(())
 }

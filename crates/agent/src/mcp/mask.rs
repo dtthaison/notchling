@@ -139,6 +139,10 @@ fn token_start(run: &str) -> Option<usize> {
     })
 }
 
+pub fn has_token(text: &str) -> bool {
+    tokens(text) != text
+}
+
 fn tokens(text: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
@@ -216,9 +220,24 @@ fn userinfo(text: &str) -> String {
     let (authority, tail) = rest.split_at(end);
     let tail = path(tail);
     match authority.rsplit_once('@') {
-        Some((_, host)) => format!("{scheme}://{HIDDEN}@{host}{tail}"),
+        Some((user, host)) => {
+            let kept =
+                user == HIDDEN || user.split_once(':').is_some_and(|(_, pass)| pass == HIDDEN);
+            let user = if kept { user } else { HIDDEN };
+            format!("{scheme}://{user}@{host}{tail}")
+        }
         None => format!("{scheme}://{authority}{tail}"),
     }
+}
+
+fn pairs(text: &str) -> String {
+    text.split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _)) if credential_query_key(key) => format!("{key}={HIDDEN}"),
+            _ => pair.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 pub fn url(text: &str) -> String {
@@ -233,26 +252,39 @@ pub fn url(text: &str) -> String {
     let mut out = userinfo(base);
     if let Some(query) = query {
         out.push('?');
-        let pairs: Vec<String> = query
-            .split('&')
-            .map(|pair| match pair.split_once('=') {
-                Some((key, _)) if credential_query_key(key) => format!("{key}={HIDDEN}"),
-                _ => pair.to_string(),
-            })
-            .collect();
-        out.push_str(&pairs.join("&"));
+        out.push_str(&pairs(query));
     }
     if let Some(fragment) = fragment {
         out.push('#');
-        out.push_str(fragment);
+        out.push_str(&pairs(fragment));
     }
     tokens(&out)
 }
 
+fn scheme_word(word: &str) -> bool {
+    matches!(
+        word.to_ascii_lowercase().as_str(),
+        "bearer" | "basic" | "token"
+    )
+}
+
 fn header(text: &str) -> String {
     match text.split_once(':') {
-        Some((name, _)) if credential_name(name) => format!("{name}: {HIDDEN}"),
-        _ => tokens(text),
+        Some((name, value)) if credential_name(name) => {
+            let words: Vec<&str> = value.split_whitespace().collect();
+            let kept = match words.as_slice() {
+                [only] => *only == HIDDEN,
+                [first, last] => scheme_word(first) && *last == HIDDEN,
+                _ => false,
+            };
+            if kept {
+                text.to_string()
+            } else {
+                format!("{name}: {HIDDEN}")
+            }
+        }
+        Some((name, value)) => format!("{name}:{}", self::text(value)),
+        None => self::text(text),
     }
 }
 
@@ -288,6 +320,9 @@ impl Scrub {
             return user_pass(word);
         }
         if self.hide_line {
+            if scheme_word(word) {
+                return word.to_string();
+            }
             return HIDDEN.to_string();
         }
         if word.contains("\":") || word.contains("\" :") {
@@ -341,7 +376,8 @@ impl Scrub {
             return format!("-u{}", user_pass(value));
         }
         if let Some((name, value)) = bare.split_once('=') {
-            if identifier(name) && credential_name(name) && !value.is_empty() {
+            let plain = name.strip_prefix('-').unwrap_or(name);
+            if identifier(plain) && credential_name(plain) && !value.is_empty() {
                 return format!("{name}={HIDDEN}");
             }
         }

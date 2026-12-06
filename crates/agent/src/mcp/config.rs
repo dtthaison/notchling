@@ -127,7 +127,7 @@ impl Server {
             }
             _ => {}
         }
-        let entries: Vec<String> = self.vault_entries().into_iter().collect();
+        let entries = self.shown_entries();
         if !entries.is_empty() {
             text.push_str(&format!("\nVault entries: {}", entries.join(", ")));
         }
@@ -145,9 +145,20 @@ impl Server {
         (!gate::server_passes(self)).then(|| {
             format!(
                 "MCP server {} has what looks like a credential in its settings. Keep it in the Vault: use ${{vault:<entry>}} in {place}.",
-                mask::text(&self.name)
+                self.shown_name()
             )
         })
+    }
+
+    pub fn shown_name(&self) -> String {
+        mask::text(&self.name)
+    }
+
+    pub fn shown_entries(&self) -> Vec<String> {
+        self.vault_entries()
+            .iter()
+            .map(|entry| mask::text(entry))
+            .collect()
     }
 
     pub fn vault_entries(&self) -> BTreeSet<String> {
@@ -470,7 +481,7 @@ pub fn load(home: &Path, folder: Option<&Path>, flag: Option<&Path>) -> Loaded {
                 Some(at) if origin == Origin::Flag => all.servers[at] = server,
                 Some(_) => all.warnings.push(format!(
                     "{label}: MCP server {} is already set up in another place; ignored.",
-                    server.name
+                    server.shown_name()
                 )),
                 None => all.servers.push(server),
             }

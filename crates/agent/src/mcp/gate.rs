@@ -50,24 +50,27 @@ pub fn passes(slot: Slot, text: &str) -> bool {
     };
     let url = slot == Slot::Url;
     let mut plain = String::new();
+    let mut shown = String::new();
     let mut refs = 0;
     for part in &parts {
         match part {
             Part::Text(piece) => {
-                if shows_secret(piece, url) {
+                if mask::has_token(piece) {
                     return false;
                 }
                 plain.push_str(piece);
+                shown.push_str(piece);
             }
             Part::Secret { entry, .. } => {
                 if shows_secret(entry, false) {
                     return false;
                 }
+                shown.push_str(mask::HIDDEN);
                 refs += 1;
             }
         }
     }
-    if shows_secret(&plain, url) {
+    if mask::has_token(&plain) || shows_secret(&shown, url) {
         return false;
     }
     match slot {
@@ -75,7 +78,7 @@ pub fn passes(slot: Slot, text: &str) -> bool {
         Slot::Env(key) | Slot::Header(key) => {
             refs > 0 || text.is_empty() || !mask::name_is_credential(key)
         }
-        Slot::Arg(before) => plain.is_empty() || !masked_after(before, &plain),
+        Slot::Arg(before) => !masked_after(before, &shown),
         Slot::Url => true,
     }
 }

@@ -54,7 +54,7 @@ pub struct Import {
 impl Found {
     pub fn to_json(&self) -> Value {
         json!({
-            "name": mask::text(&self.server.name),
+            "name": self.server.shown_name(),
             "kind": self.server.kind(),
             "from": self.from,
             "summary": self.server.summary(),
@@ -91,11 +91,16 @@ fn request_line(entry: &str, server: &Server, key: &str) -> String {
         Wire::Stdio { .. } => String::new(),
     };
     format!(
-        "notchling secret-request {entry} --kind token{url} --note {} --reason {}",
-        quote(&format!("{key} for the MCP server {}", server.name)),
+        "notchling secret-request {} --kind token{url} --note {} --reason {}",
+        mask::text(entry),
+        quote(&format!(
+            "{} for the MCP server {}",
+            mask::text(key),
+            server.shown_name()
+        )),
         quote(&format!(
             "the MCP server {} needs it; Notchling Agent was set up from another tool's list",
-            server.name
+            server.shown_name()
         ))
     )
 }

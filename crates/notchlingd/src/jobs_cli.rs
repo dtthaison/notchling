@@ -95,9 +95,7 @@ pub(crate) fn scan_with_flags(
                 out.values.push((name, value(other)?));
             }
             other if other.starts_with("--") => {
-                let flag =
-                    notchling_agent::mcp::mask::text(other.split('=').next().unwrap_or(other));
-                return Err(format!("Unknown option {flag}.\n{usage}"));
+                return Err(format!("Unknown option {other}.\n{usage}"))
             }
             _ => out.words.push(arg.clone()),
         }

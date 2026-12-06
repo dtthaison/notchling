@@ -1,10 +1,9 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
-use crate::agent_mcp_cli::{request_body, USAGE as USAGE_CLI};
+use crate::agent_mcp_cli::{request_body, scan, split_command};
 use crate::consent_testkit::{agent_caller, app_caller, consent};
 use crate::contract::{self, Failure};
 use crate::inbox_ops::InboxOps;
-use crate::jobs_cli::scan_with_flags;
 use crate::limits_ops_tests::TempDir;
 use notchling_agent::mcp::{commands, import};
 use notchling_events::MemorySink;
@@ -455,12 +454,16 @@ fn canary_bodies() -> Vec<Value> {
         args(json!([format!("--token={QUIET}")])),
         args(json!([CANARY])),
         args(json!([format!("${{vault:a {QUIET}")])),
+        args(json!([format!("-token={QUIET}")])),
+        args(json!(["--header", format!("X-Custom: Bearer {QUIET}")])),
+        args(json!([format!("--header=X-Custom: Bearer {QUIET}")])),
         json!({"name": "docs", "server": {"command": CANARY}}),
         json!({"name": "docs", "server": {"command": "npx", "allowTools": [CANARY]}}),
         json!({"name": "docs", "server": {"type": CANARY, "command": "npx"}}),
         http(format!("{site}?api_key={QUIET}"), json!({})),
         http(format!("https://me:{QUIET}@example.com/mcp"), json!({})),
         http(format!("{site}/{CANARY}"), json!({})),
+        http(format!("{site}#access_token={QUIET}"), json!({})),
         http(site.into(), json!({"X-Custom": format!("Bearer {QUIET}")})),
         http(
             site.into(),
@@ -475,46 +478,43 @@ fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
-fn daemon_cli_forms() -> Vec<(Vec<String>, Vec<String>)> {
+fn daemon_cli_forms() -> Vec<Vec<String>> {
     let site = "https://example.com/mcp";
-    let npx = strings(&["npx"]);
     vec![
-        (
-            strings(&["docs", "--env", &format!("MY_VAR={CANARY}")]),
-            npx.clone(),
-        ),
-        (
-            strings(&["docs", "--env", &format!("DOCS_TOKEN={QUIET}")]),
-            npx.clone(),
-        ),
-        (
-            strings(&["docs", "--env", &format!("MY_VAR=${{vault:a {QUIET}")]),
-            npx.clone(),
-        ),
-        (
-            strings(&["docs", "--env", &format!("{CANARY}=x")]),
-            npx.clone(),
-        ),
-        (strings(&["docs"]), strings(&["npx", "--token", QUIET])),
-        (strings(&["docs"]), strings(&[CANARY])),
-        (
-            strings(&["docs", "--url", &format!("{site}?api_key={QUIET}")]),
-            vec![],
-        ),
-        (
-            strings(&[
-                "docs",
-                "--url",
-                site,
-                "--header",
-                &format!("X-Custom=Bearer {QUIET}"),
-            ]),
-            vec![],
-        ),
-        (strings(&[CANARY]), npx.clone()),
-        (strings(&["docs", &format!("--env={QUIET}")]), npx.clone()),
-        (strings(&["docs", &format!("--{CANARY}")]), npx.clone()),
-        (strings(&["docs", "--env", QUIET]), npx),
+        strings(&["docs", "--env", &format!("MY_VAR={CANARY}"), "--", "npx"]),
+        strings(&["docs", "--env", &format!("DOCS_TOKEN={QUIET}"), "--", "npx"]),
+        strings(&[
+            "docs",
+            "--env",
+            &format!("MY_VAR=${{vault:a {QUIET}"),
+            "--",
+            "npx",
+        ]),
+        strings(&["docs", "--env", &format!("{CANARY}=x"), "--", "npx"]),
+        strings(&["docs", "--", "npx", "--token", QUIET]),
+        strings(&["docs", "--", "npx", &format!("-token={QUIET}")]),
+        strings(&[
+            "docs",
+            "--",
+            "npx",
+            "--header",
+            &format!("X-Custom: Bearer {QUIET}"),
+        ]),
+        strings(&["docs", "--", CANARY]),
+        strings(&["docs", "--url", &format!("{site}?api_key={QUIET}")]),
+        strings(&["docs", "--url", &format!("{site}#access_token={QUIET}")]),
+        strings(&[
+            "docs",
+            "--url",
+            site,
+            "--header",
+            &format!("X-Custom=Bearer {QUIET}"),
+        ]),
+        strings(&[CANARY, "--", "npx"]),
+        strings(&["docs", &format!("--env={QUIET}"), "--", "npx"]),
+        strings(&["docs", &format!("--nope={QUIET}"), "--", "npx"]),
+        strings(&["docs", &format!("--{CANARY}"), "--", "npx"]),
+        strings(&["docs", "--env", QUIET, "--", "npx"]),
     ]
 }
 
@@ -541,6 +541,15 @@ fn local_cli_forms() -> Vec<Vec<String>> {
         add(&["docs", "--", "npx", "--token", QUIET]),
         add(&["docs", "--", "npx", &format!("--token={QUIET}")]),
         add(&["docs", "--", CANARY]),
+        add(&["docs", "--", "npx", &format!("-token={QUIET}")]),
+        add(&[
+            "docs",
+            "--",
+            "npx",
+            "--header",
+            &format!("X-Custom: Bearer {QUIET}"),
+        ]),
+        add(&["docs", "--url", &format!("{site}#access_token={QUIET}")]),
         add(&["docs", "--url", &format!("{site}?api_key={QUIET}")]),
         add(&[
             "docs",
@@ -563,6 +572,7 @@ fn local_cli_forms() -> Vec<Vec<String>> {
         ]),
         add(&[CANARY, "--", "npx"]),
         add(&["docs", &format!("--env=K={QUIET}"), "--", "npx"]),
+        strings(&["remove", CANARY]),
         add(&["docs", &format!("--{CANARY}"), "--", "npx"]),
     ]
 }
@@ -633,9 +643,24 @@ fn a_canary_secret_reaches_no_reply_output_file_card_or_event_through_any_entry_
         asked["dryRun"] = json!(true);
         refused_quietly(&r, &agent_caller(), ops::AGENT_MCP_REQUEST, asked);
     }
+    for name in [CANARY.to_string(), format!("{QUIET}${{vault:b}}")] {
+        refused_quietly(
+            &r,
+            &app_caller(),
+            ops::AGENT_MCP_REMOVE,
+            json!({"name": name}),
+        );
+        refused_quietly(
+            &r,
+            &agent_caller(),
+            ops::AGENT_MCP_REQUEST,
+            json!({"action": "remove", "name": name}),
+        );
+    }
     let own: &[&str] = &["--url", "--env", "--header"];
-    for (head, command) in daemon_cli_forms() {
-        let body = scan_with_flags(&head, USAGE_CLI, own, &["--replace", "--allow-http"])
+    for raw in daemon_cli_forms() {
+        let (head, command) = split_command(&raw);
+        let body = scan(head, own, &["--replace", "--allow-http"])
             .and_then(|scanned| request_body("set", &scanned, &command));
         match body {
             Ok(body) => {
@@ -672,6 +697,33 @@ fn a_canary_secret_reaches_no_reply_output_file_card_or_event_through_any_entry_
         );
         assert!(quiet(&shown), "{shown}");
     }
+    let (head, tail) = CANARY.split_at(12);
+    let hand = json!({"mcpServers": {
+        CANARY: {"command": "npx"},
+        "split": {"command": "npx", "args": [format!("{head}${{vault:a}}{tail}")]},
+        "frag": {"type": "http", "url": format!("https://example.com/mcp#access_token={QUIET}")},
+    }})
+    .to_string();
+    std::fs::write(cx.folder.join(".mcp.json"), &hand).unwrap();
+    std::fs::write(config::config_path(&local), &hand).unwrap();
+    for args in [
+        strings(&["list"]),
+        strings(&["list", "--json"]),
+        strings(&["remove", CANARY]),
+        strings(&["remove", "split", "--json"]),
+        strings(&["remove", "frag"]),
+    ] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = commands::run(&args, &cx, &mut out, &mut err);
+        assert_eq!(code, notchling_agent::cli::OK, "{args:?}");
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
+        );
+        assert!(quiet(&shown), "{shown}");
+    }
+    std::fs::remove_file(cx.folder.join(".mcp.json")).unwrap();
     std::fs::write(user.join(".claude.json"), claude_with_canaries()).unwrap();
     for json in [false, true] {
         let mut args = strings(&["import", "--from", "claude"]);
@@ -716,4 +768,10 @@ fn a_canary_secret_reaches_no_reply_output_file_card_or_event_through_any_entry_
     assert!(quiet(&format!("{:?}", r.sink.events())));
     let cards = r.consent.store().all().unwrap();
     assert!(cards.is_empty(), "{cards:?}");
+    std::fs::write(config::config_path(&r.mcp.home), &hand).unwrap();
+    let list = r
+        .call(&app_caller(), ops::AGENT_MCP_LIST, json!({}))
+        .unwrap();
+    assert_eq!(list["servers"].as_array().map(Vec::len), Some(3));
+    assert!(quiet(&list.to_string()), "{list}");
 }

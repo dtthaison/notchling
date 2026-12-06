@@ -200,3 +200,98 @@ fn a_summary_and_a_shown_server_keep_only_what_passes_the_gate() {
     assert_eq!(shown["DOCS_TOKEN"], "${vault:docs}");
     assert!(!format!("{shown:?}").contains(tail), "{shown:?}");
 }
+
+#[test]
+fn a_reference_fills_a_credential_slot_in_an_address_a_pair_or_after_a_flag() {
+    for text in [
+        "postgres://app:${vault:db:password}@db.internal:5432/prod",
+        "https://hooks.test/run?api_key=${vault:hook}",
+        "https://hooks.test/cb#access_token=${vault:hook}",
+        "{\"api_key\":\"${vault:k}\"}",
+        "Bearer ${vault:tok} extra",
+        "--token ${vault:tok} --verbose",
+        "-token=${vault:tok}",
+        "Authorization: Bearer ${vault:tok}",
+        "${vault:tok}",
+    ] {
+        for slot in [
+            Slot::Env("MY_VAR"),
+            Slot::Env("DOCS_TOKEN"),
+            Slot::Header("X-Custom"),
+            Slot::Header("Authorization"),
+            Slot::Arg(None),
+        ] {
+            assert!(gate::passes(slot, text), "{slot:?} {text}");
+        }
+    }
+    assert!(gate::passes(
+        Slot::Url,
+        "https://hooks.test/run?api_key=${vault:hook}"
+    ));
+    assert!(gate::passes(
+        Slot::Url,
+        "https://app:${vault:db}@h.test/mcp"
+    ));
+    assert!(gate::passes(
+        Slot::Arg(Some("-H")),
+        "Authorization: Bearer ${vault:tok}"
+    ));
+    assert!(gate::passes(
+        Slot::Arg(Some("--header")),
+        "X-Custom: Bearer ${vault:tok}"
+    ));
+    let stdio = json!({"command": "npx", "args": ["--token", "${vault:tok}", "--verbose"],
+        "env": {"DATABASE_URL": "postgres://app:${vault:db:password}@db.internal:5432/prod",
+        "CFG": "{\"api_key\":\"${vault:k}\"}", "OPTS": "--token ${vault:tok} --verbose"}});
+    body(stdio).unwrap();
+    let http = json!({"type": "http", "url": "https://hooks.test/run?api_key=${vault:hook}",
+        "headers": {"Authorization": "Bearer ${vault:tok} extra"}});
+    gate::checked("web", &http).unwrap();
+}
+
+#[test]
+fn a_single_dash_pair_a_header_argument_and_a_fragment_are_read_too() {
+    assert!(refused(Slot::Arg(None), &format!("-token={PLAIN}")));
+    assert!(refused(Slot::Arg(None), &format!("-api_key={PLAIN}")));
+    assert!(refused(
+        Slot::Arg(Some("--header")),
+        &format!("X-Custom: Bearer {PLAIN}")
+    ));
+    assert!(refused(
+        Slot::Arg(None),
+        &format!("--header=X-Custom: Bearer {PLAIN}")
+    ));
+    assert!(refused(
+        Slot::Url,
+        &format!("https://m.test/mcp#access_token={PLAIN}")
+    ));
+    for args in [
+        json!([format!("-token={PLAIN}")]),
+        json!(["--header", format!("X-Custom: Bearer {PLAIN}")]),
+    ] {
+        let server = json!({"command": "npx", "args": args});
+        assert_eq!(
+            body(server.clone()).unwrap_err(),
+            Refused::Secret,
+            "{server}"
+        );
+    }
+    let http = json!({"type": "http", "url": format!("https://m.test/mcp#access_token={PLAIN}")});
+    assert_eq!(body(http).unwrap_err(), Refused::Secret);
+    let shown = config::Server::stdio(
+        "s",
+        "npx",
+        &["--header".into(), format!("X-Custom: Bearer {PLAIN}")],
+    )
+    .summary();
+    assert!(!shown.contains(PLAIN), "{shown}");
+    for list in [
+        vec!["--header".to_string(), format!("X-Custom: Bearer {PLAIN}")],
+        vec![format!("--header=X-Custom: Bearer {PLAIN}")],
+        vec!["-H".to_string(), format!("X-Custom: Bearer {PLAIN}")],
+    ] {
+        let masked = super::mask::args(&list).join(" ");
+        assert!(!masked.contains(PLAIN), "{masked}");
+        assert!(masked.contains("X-Custom: Bearer ***"), "{masked}");
+    }
+}

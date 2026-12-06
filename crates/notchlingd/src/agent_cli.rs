@@ -5,18 +5,24 @@ use notchling_engine::providers::http_stream::TlsStream;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+pub(crate) fn daemon_mcp(args: &[String]) -> bool {
+    match args.split_first() {
+        Some((first, rest)) if first == "mcp" => {
+            matches!(
+                rest.first().map(String::as_str),
+                Some("request" | "servers")
+            ) || crate::agent_mcp_cli::asks_for_help(rest)
+        }
+        _ => false,
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("endpoint") {
         return crate::agent_endpoint_cli::run(&args[1..]);
     }
-    if let Some((first, rest)) = args.split_first() {
-        let ours = matches!(
-            rest.first().map(String::as_str),
-            Some("request" | "servers")
-        );
-        if first == "mcp" && (ours || crate::agent_mcp_cli::asks_for_help(rest)) {
-            return crate::agent_mcp_cli::run(rest);
-        }
+    if daemon_mcp(args) {
+        return crate::agent_mcp_cli::run(&args[1..]);
     }
     let layout = Layout::from_env(None);
     let default_home = layout.as_ref().map_or_else(
