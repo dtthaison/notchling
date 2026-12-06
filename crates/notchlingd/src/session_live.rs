@@ -8,6 +8,7 @@ use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
 use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Runner, Target, TargetState};
+use notchling_agent::defaults::Defaults;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::history::{self, History};
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
@@ -134,6 +135,17 @@ impl Directory for LiveDirectory {
     fn endpoint(&self, name: &str) -> Option<Listed> {
         crate::agent_launch::listed(self.endpoints.as_deref()?, name)
     }
+
+    fn agent_defaults(&self) -> Defaults {
+        defaults_beside(self.endpoints.as_deref())
+    }
+}
+
+pub(crate) fn defaults_beside(endpoints: Option<&Path>) -> Defaults {
+    endpoints
+        .and_then(Path::parent)
+        .map(Defaults::read)
+        .unwrap_or_default()
 }
 
 fn the_app() -> Caller {
@@ -165,3 +177,7 @@ pub fn runner(
         }
     })
 }
+
+#[cfg(test)]
+#[path = "session_live_tests.rs"]
+mod tests;

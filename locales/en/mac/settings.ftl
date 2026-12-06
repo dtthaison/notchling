@@ -1004,3 +1004,45 @@ settings-skill-updated = Skill updated.
 settings-skill-loading-changes = Checking for changes…
 settings-skill-changed-since-plan = This skill changed since it was checked. Review it again before updating.
 settings-skill-preview-unavailable = Couldn’t show the changes to this skill.
+
+# Name of the Notchling Agent tab on the Agents page.
+settings-tool-notchling-agent = { -brand-notchling } Agent
+
+# Section title on the Notchling Agent tab of the Agents page.
+settings-section-notchling-agent = { -brand-notchling } Agent
+
+# Note under the Notchling Agent section.
+settings-footer-notchling-agent = A session uses these when it is started without an endpoint or a mode. Full is never a default: you choose it for one session.
+
+# Row in the Notchling Agent section: the saved endpoint a session uses when none is named. A list of saved endpoints follows.
+settings-agent-default-endpoint = Default Endpoint
+
+# Choice in the Default Endpoint list: no default, so a session must name an endpoint.
+settings-agent-endpoint-none = None
+
+# Row in the Notchling Agent section with a button that opens the Notchling Agent tab of Accounts, where endpoints are added.
+settings-agent-endpoints = Endpoints
+
+# Button on the Endpoints row that opens Accounts on its Notchling Agent tab.
+settings-agent-manage-in-accounts = Manage in Accounts
+
+# Row in the Notchling Agent section: the mode a session starts in when none is named.
+settings-agent-default-mode = Default Mode
+
+# Choice for the default mode: the agent reads and plans but changes nothing.
+settings-agent-default-mode-plan = Plan
+
+# Choice for the default mode: the agent asks before it changes files or runs commands.
+settings-agent-default-mode-ask = Ask
+
+# Choice for the default mode: the agent edits files without asking and still asks before commands.
+settings-agent-default-mode-edits = Edits
+
+# Row in the Notchling Agent section: how long an idle session stays open before it closes. A stepper shows minutes.
+settings-agent-idle-minutes = Keep Idle Sessions For
+
+# Number shown on a stepper that counts percent. $value is the number.
+settings-stepper-percent = { NUMBER($value) }%
+
+# Number shown on a stepper that counts minutes. $value is the number.
+settings-stepper-minutes = { NUMBER($value) } min

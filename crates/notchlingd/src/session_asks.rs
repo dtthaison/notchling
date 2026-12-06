@@ -4,6 +4,7 @@ use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::session_children::{Child, Children};
+use notchling_agent::defaults::Defaults;
 use notchling_engine::consent::{Consent, SESSION, SESSION_STOP};
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{
@@ -153,6 +154,9 @@ pub trait Directory: Send + Sync {
     fn trusted(&self, tool: &str, folder: &str) -> bool;
     fn folder_exists(&self, folder: &str) -> bool;
     fn endpoint(&self, name: &str) -> Option<Listed>;
+    fn agent_defaults(&self) -> Defaults {
+        Defaults::default()
+    }
 }
 
 pub type Runner = Arc<dyn Fn(&str, &Value) -> Result<Value, ApiError> + Send + Sync>;
@@ -469,7 +473,9 @@ impl SessionAsks {
                 .with_reason("usage"));
             }
         }
-        let pick = check_pick(args, false, |name| self.dir.endpoint(name))?;
+        let pick = check_pick(args, false, &self.dir.agent_defaults(), |name| {
+            self.dir.endpoint(name)
+        })?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, folder)?;
         if !self.dir.folder_exists(folder) {
@@ -799,8 +805,10 @@ impl SessionAsks {
     }
 
     fn agent_still_fits(&self, change: &Value) -> Result<(), String> {
-        let pick =
-            check_pick(change, true, |name| self.dir.endpoint(name)).map_err(|e| e.message)?;
+        let pick = check_pick(change, true, &Defaults::default(), |name| {
+            self.dir.endpoint(name)
+        })
+        .map_err(|e| e.message)?;
         let shown = change["host"].as_str().unwrap_or_default();
         let now = self
             .dir

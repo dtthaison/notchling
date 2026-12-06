@@ -1,4 +1,5 @@
 use crate::catalog::{probe, window_of, ToolsMode, DEFAULT_CONTEXT};
+use crate::defaults::{self, Defaults};
 use crate::endpoint::Endpoint;
 use crate::instructions;
 use crate::mcp;
@@ -68,6 +69,7 @@ pub struct Args {
     pub images: Option<bool>,
     pub context: Option<u64>,
     pub mode: Mode,
+    pub mode_set: bool,
     pub network: bool,
     pub add_dirs: Vec<PathBuf>,
     pub no_sandbox: bool,
@@ -115,6 +117,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         images: None,
         context: None,
         mode: Mode::Ask,
+        mode_set: false,
         network: false,
         add_dirs: Vec::new(),
         no_sandbox: false,
@@ -246,7 +249,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--no-mcp" => a.mcp = Some(false),
             "--mcp-config" => a.mcp_config = Some(PathBuf::from(value("--mcp-config")?)),
-            "--mode" => a.mode = Mode::parse(&value("--mode")?)?,
+            "--mode" => {
+                a.mode = Mode::parse(&value("--mode")?)?;
+                a.mode_set = true;
+            }
             "--network" => a.network = true,
             "--add-dir" => a.add_dirs.push(PathBuf::from(value("--add-dir")?)),
             "--no-sandbox" => a.no_sandbox = true,
@@ -409,6 +415,27 @@ fn open(a: &Args, deps: &mut Deps, location: Option<(&Path, &Path)>) -> Result<O
     Ok(provider)
 }
 
+fn fill_defaults(a: &mut Args, location: Option<(&Path, &Path)>) -> Result<(), String> {
+    let Some((data, _)) = location else {
+        return Ok(());
+    };
+    let defaults = Defaults::read(data);
+    if a.endpoint.is_none() && a.base_url.is_none() {
+        if let Some(name) = defaults.endpoint {
+            if !defaults::saved(data, &name) {
+                return Err(defaults::stale(&name));
+            }
+            a.endpoint = Some(name);
+        }
+    }
+    if !a.mode_set {
+        if let Some(mode) = defaults.mode.as_deref().and_then(|m| Mode::parse(m).ok()) {
+            a.mode = mode;
+        }
+    }
+    Ok(())
+}
+
 fn run_probe(
     a: &Args,
     deps: &mut Deps,
@@ -416,6 +443,12 @@ fn run_probe(
     err: &mut dyn Write,
     location: Option<(&Path, &Path)>,
 ) -> i32 {
+    let mut a = a.clone();
+    if let Err(m) = fill_defaults(&mut a, location) {
+        let _ = writeln!(err, "{m}");
+        return BAD_REQUEST;
+    }
+    let a = &a;
     let Some(model) = a.model.clone() else {
         let _ = writeln!(err, "--model is required.\n{USAGE}");
         return BAD_REQUEST;
@@ -578,6 +611,10 @@ fn run_prompt(
             return BAD_REQUEST;
         }
     };
+    if let Err(m) = fill_defaults(&mut a, location) {
+        let _ = writeln!(err, "{m}");
+        return BAD_REQUEST;
+    }
     let a = &a;
     let Some(model) = a.model.clone() else {
         let _ = writeln!(err, "--model is required.\n{USAGE}");

@@ -877,3 +877,49 @@ fn keep_finished_sessions_is_free_and_wakes_the_session_scanner() {
         .unwrap_err();
     assert_eq!(bad.code, ErrorCode::BadRequest);
 }
+
+#[test]
+fn the_agent_defaults_ask_but_the_idle_minutes_apply_at_once() {
+    let r = rig("agent-defaults");
+    r.app_follows_the_inbox();
+    for (key, value) in [
+        ("agentDefaultEndpoint", "gpu"),
+        ("agentDefaultMode", "edits"),
+    ] {
+        let id = ask(&r, key, json!(value));
+        assert_eq!(r.item(&id)["kind"], "setting_change", "{key}");
+        assert!(r.stored(key).is_none(), "{key} waits for the user");
+    }
+    let applied = r
+        .call(
+            &agent(),
+            ops::SETTINGS_SET,
+            json!({"key": "agentIdleMinutes", "value": 30}),
+        )
+        .unwrap();
+    assert_eq!(applied["state"], "applied");
+    assert_eq!(r.stored("agentIdleMinutes"), Some(json!(30)));
+}
+
+#[test]
+fn the_agent_defaults_refuse_full_and_minutes_out_of_range() {
+    let r = rig("agent-defaults-bad");
+    r.app_follows_the_inbox();
+    for (key, value) in [
+        ("agentDefaultMode", json!("full")),
+        ("agentIdleMinutes", json!(0)),
+        ("agentIdleMinutes", json!(121)),
+    ] {
+        let e = r
+            .call(
+                &agent(),
+                ops::SETTINGS_SET,
+                json!({"key": key, "value": value}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest, "{key} {value}");
+    }
+    assert!(r.inbox.items().is_empty(), "a bad value is never asked");
+    assert!(r.stored("agentDefaultMode").is_none());
+    assert!(r.stored("agentIdleMinutes").is_none());
+}

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use super::agents::Tool;
 use super::search_rows;
 use super::semantic::{self, SemanticModel};
+use super::settings_agent;
 use crate::acting::Acting;
 use crate::appearance;
 use crate::chat::{history, keep_finished};
@@ -33,6 +34,8 @@ pub enum Field {
         value: i64,
         min: i64,
         max: i64,
+        step: i64,
+        unit: Unit,
     },
     ReadOnly {
         value: String,
@@ -53,6 +56,13 @@ pub enum Field {
 pub enum Press {
     PlaySound,
     OpenNotificationSettings,
+    ManageEndpoints,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Percent,
+    Minutes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,7 +220,6 @@ pub(super) fn skills_auto_update_row(read: &dyn Fn(&str) -> Option<Value>) -> Ro
     )
 }
 
-#[cfg(any(target_os = "macos", test))]
 pub(super) fn agent_share_skills_row(read: &dyn Fn(&str) -> Option<Value>) -> Row {
     toggle(
         read,
@@ -318,6 +327,8 @@ fn limit_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
                     .clamp(min, max),
                 min,
                 max,
+                step: 1,
+                unit: Unit::Percent,
             },
         });
     }
@@ -333,7 +344,16 @@ pub fn shared_agent_sections(read: &dyn Fn(&str) -> Option<Value>) -> Vec<Sectio
 }
 
 pub fn tool_sections(tool: Tool, read: &dyn Fn(&str) -> Option<Value>) -> Vec<Section> {
+    tool_sections_with(tool, read, &[])
+}
+
+pub fn tool_sections_with(
+    tool: Tool,
+    read: &dyn Fn(&str) -> Option<Value>,
+    endpoints: &[String],
+) -> Vec<Section> {
     match tool {
+        Tool::NotchlingAgent => vec![settings_agent::section(read, endpoints)],
         Tool::ClaudeCode => vec![Section {
             title: t::settings::section_claude_code(),
             rows: vec![
@@ -507,10 +527,16 @@ pub fn change(row: &Row, option: &str) -> Option<(&'static str, Value)> {
             .iter()
             .find(|(v, _)| *v == option)
             .map(|(v, _)| (row.key, json!(v))),
-        Field::Stepper { value, min, max } => {
+        Field::Stepper {
+            value,
+            min,
+            max,
+            step,
+            ..
+        } => {
             let step = match option {
-                "+1" => 1,
-                "-1" => -1,
+                "+1" => *step,
+                "-1" => -*step,
                 _ => return None,
             };
             Some((row.key, json!((value + step).clamp(*min, *max))))
@@ -650,7 +676,9 @@ mod tests {
             Field::Stepper {
                 value: 95,
                 min: 80,
-                max: 99
+                max: 99,
+                step: 1,
+                unit: Unit::Percent
             }
         );
         for r in rows.iter().filter(|r| !r.key.is_empty()) {
@@ -919,6 +947,8 @@ mod tests {
                 value: 99,
                 min: 80,
                 max: 99,
+                step: 1,
+                unit: Unit::Percent,
             },
             ..step
         };

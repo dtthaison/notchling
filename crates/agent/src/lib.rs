@@ -1,5 +1,6 @@
 pub mod catalog;
 pub mod cli;
+pub mod defaults;
 pub mod display;
 pub mod endpoint;
 pub mod endpoint_open;
