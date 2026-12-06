@@ -1,8 +1,8 @@
 use super::tests::{responder, rig, until, Rig};
 use super::*;
 use crate::tools::acp::fake::FakeSpawner;
-use crate::tools::acp::{Spawned, Spawner};
-use crate::tools::notchling_agent::live::Dial;
+use crate::tools::acp::Spawner;
+use crate::tools::notchling_agent::live::{Dial, Dialed};
 use std::sync::Mutex;
 
 struct Terminal {
@@ -12,12 +12,18 @@ struct Terminal {
 }
 
 impl Dial for Terminal {
-    fn dial(&self, id: &str) -> Option<Spawned> {
+    fn dial(&self, id: &str) -> Dialed {
         self.asked.lock().unwrap().push(id.to_string());
-        if !self.open.iter().any(|open| open == id) {
-            return None;
+        if id.starts_with("busy") {
+            return Dialed::Busy;
         }
-        self.spawner.spawn("socket", &[], "/").ok()
+        if !self.open.iter().any(|open| open == id) {
+            return Dialed::Absent;
+        }
+        match self.spawner.spawn("socket", &[], "/") {
+            Ok(spawned) => Dialed::Attached(spawned),
+            Err(_) => Dialed::Absent,
+        }
     }
 }
 
@@ -78,4 +84,20 @@ fn a_new_session_never_dials() {
     assert_eq!(id, "s0");
     assert!(dial.asked.lock().unwrap().is_empty());
     assert_eq!(rig.spawner.calls().len(), 1);
+}
+
+#[test]
+fn a_session_whose_terminal_already_has_a_chat_is_refused_and_never_spawned() {
+    let (rig, dial) = dialing(&[]);
+    let refused = rig.runner.open("busy-1", "/work");
+    assert_eq!(
+        refused.err(),
+        Some(RunError::Start(
+            "The session busy-1 is open somewhere else.".into()
+        ))
+    );
+    assert_eq!(*dial.asked.lock().unwrap(), ["busy-1"]);
+    assert!(rig.spawner.calls().is_empty());
+    assert!(dial.spawner.spawned().is_empty());
+    assert!(!rig.runner.is_open("busy-1"));
 }

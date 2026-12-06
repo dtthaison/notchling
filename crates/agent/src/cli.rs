@@ -1,4 +1,4 @@
-use crate::catalog::{probe, window_of, ToolsMode, DEFAULT_CONTEXT};
+use crate::catalog::{probe, window_in, ToolsMode, DEFAULT_CONTEXT};
 use crate::defaults::{self, Defaults};
 use crate::endpoint::Endpoint;
 use crate::instructions;
@@ -707,6 +707,7 @@ fn run_prompt(
     let endpoint_host = provider.endpoint().host();
     let mut tools = a.tools;
     let mut context = a.context;
+    let mut names: Option<Vec<String>> = None;
     let mut printer = Printer::new(a.format, out, err);
     if a.probe {
         match probe(&provider, &model, &deps.cancel) {
@@ -728,7 +729,12 @@ fn run_prompt(
     } else if context.is_none()
         && (a.prompt.is_none() || (a.profile.is_none() && tools != ToolsMode::Off))
     {
-        context = window_of(&provider, &model, &deps.cancel).map(|w| w.0);
+        let listed = crate::provider::Provider::models(&provider, &deps.cancel).ok();
+        context = listed
+            .as_deref()
+            .and_then(|list| window_in(list, &provider, &model, &deps.cancel))
+            .map(|w| w.0);
+        names = listed.map(|list| list.into_iter().map(|m| m.id).collect());
     }
     let context = context.filter(|n| *n > 0);
     let window = context.unwrap_or(DEFAULT_CONTEXT);
@@ -878,6 +884,9 @@ fn run_prompt(
             return BAD_REQUEST;
         };
         let prompter: Arc<dyn Prompter> = prompter;
+        if let Some(names) = names {
+            session.mailbox().set_models(names);
+        }
         #[cfg(unix)]
         let (attach, prompter) = {
             let note_out = screen.clone();
@@ -891,6 +900,7 @@ fn run_prompt(
                         records: resumed.as_ref().map(|(_, records)| records.as_slice()),
                         mode: a.mode,
                         cancel: deps.cancel.clone(),
+                        halt: lines.halt(),
                         terminal: prompter.clone(),
                         hush: lines.hush(),
                         note: Box::new(move |text| {

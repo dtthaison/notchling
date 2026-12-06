@@ -115,3 +115,24 @@ fn no_scratch_folder_is_left_behind() {
     drop(listening);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn every_home_that_gets_a_socket_path_can_bind_it() {
+    for pad in 60..=100 {
+        let home = PathBuf::from(format!(
+            "/tmp/nlsl-{}-{}",
+            std::process::id(),
+            "h".repeat(pad)
+        ));
+        std::fs::create_dir_all(home.join("run")).unwrap();
+        let named = sock_path(&home, "s1").is_some();
+        let bound = Listening::bind(&home, "s1", |_| {}).is_some();
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(
+            named,
+            bound,
+            "a run folder of {} bytes",
+            home.join("run").as_os_str().len()
+        );
+    }
+}

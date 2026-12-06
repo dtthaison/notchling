@@ -9,7 +9,7 @@ pub mod sink;
 pub mod socket;
 mod state;
 
-pub use live::Dial;
+pub use live::{Dial, Dialed};
 pub use runner::Runner;
 pub use sink::{Change, Clock, Delivery, Pick, Route, RunError, Sink, Timing, MAX_HOSTS};
 

@@ -15,8 +15,14 @@ pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
 pub(super) const ACCEPT_WAIT: Duration = Duration::from_secs(5);
 pub(super) const LOAD_WAIT: Duration = Duration::from_secs(20);
 
+pub enum Dialed {
+    Attached(Spawned),
+    Busy,
+    Absent,
+}
+
 pub trait Dial: Send + Sync {
-    fn dial(&self, id: &str) -> Option<Spawned>;
+    fn dial(&self, id: &str) -> Dialed;
 }
 
 pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
@@ -297,13 +303,24 @@ impl Inner {
         first: &mut Option<Held>,
     ) -> Result<(), RunError> {
         let _unborn = Unborn { inner: self, live };
-        let dialed = attach.and_then(|id| self.dial.as_ref()?.dial(id));
-        if let Some(spawned) = dialed {
-            return if live.attach(Connection::new(spawned, NAME), first) {
-                Ok(())
-            } else {
-                Err(RunError::Start(closed()))
-            };
+        let dialed = match (attach, self.dial.as_ref()) {
+            (Some(id), Some(dial)) => dial.dial(id),
+            _ => Dialed::Absent,
+        };
+        match dialed {
+            Dialed::Attached(spawned) => {
+                return if live.attach(Connection::new(spawned, NAME), first) {
+                    Ok(())
+                } else {
+                    Err(RunError::Start(closed()))
+                };
+            }
+            Dialed::Busy => {
+                let id = attach.unwrap_or_default();
+                let taken = format!("The session {id} is open somewhere else.");
+                return Err(RunError::Start(taken));
+            }
+            Dialed::Absent => {}
         }
         let wanted = || live.lock().phase() != Phase::Gone;
         let args = ["agent".to_string(), "acp".to_string()];

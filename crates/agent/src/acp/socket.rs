@@ -27,22 +27,23 @@ fn clear_stale(path: &Path) -> Option<()> {
     }
 }
 
-fn bind_private(path: &Path) -> Option<UnixListener> {
+fn bind_private(path: &Path) -> Option<(UnixListener, u64)> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let run = path.parent()?;
-    let nest = run.join(format!(
-        ".b{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::DirBuilder::new().mode(0o700).create(&nest).ok()?;
+    let nest = (0..8).find_map(|_| {
+        let turn = NEXT.fetch_add(1, Ordering::SeqCst) & 0xffff;
+        let nest = run.join(format!(".{:08x}{turn:04x}", std::process::id()));
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&nest);
+        made.ok().map(|()| nest)
+    })?;
     let inner = nest.join("s");
     let bound = (|| {
         let listener = UnixListener::bind(&inner)?;
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
+        let ino = std::fs::symlink_metadata(&inner)?.ino();
         std::fs::rename(&inner, path)?;
-        Ok::<_, std::io::Error>(listener)
+        Ok::<_, std::io::Error>((listener, ino))
     })();
     let _ = std::fs::remove_file(&inner);
     let _ = std::fs::remove_dir(&nest);
@@ -69,15 +70,11 @@ impl Listening {
     ) -> Option<Listening> {
         let path = sock_path(home, id)?;
         clear_stale(&path)?;
-        let listener = bind_private(&path)?;
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            return None;
-        };
-        let ino = meta.ino();
+        let (listener, ino) = bind_private(&path)?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let mine = current_uid();
-        let thread = std::thread::spawn(move || {
+        let thread = std::thread::Builder::new().spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
@@ -92,6 +89,12 @@ impl Listening {
                 }
             }
         });
+        let Ok(thread) = thread else {
+            if ours(&path, ino) {
+                let _ = std::fs::remove_file(&path);
+            }
+            return None;
+        };
         Some(Listening {
             path,
             ino,

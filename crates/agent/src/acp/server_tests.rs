@@ -12,7 +12,7 @@ fn claim_when(state: &State, ready: impl FnOnce() -> bool) -> Option<Arc<AtomicB
 }
 
 fn release(state: &State) {
-    state.finish(|| false, |_| {});
+    state.finish(|| false, Value::Null, || {});
 }
 
 #[test]
@@ -130,8 +130,7 @@ fn a_turn_that_ends_with_mail_waiting_starts_the_next_without_going_idle() {
     let state = State::default();
     state.claim().unwrap();
     state.begin();
-    let mut told = None;
-    state.finish(|| true, |starts| told = Some(starts));
+    let mut told = Some(state.finish(|| true, Value::Null, || {}));
     assert_eq!(told, Some(true));
     assert!(!is_idle(&state));
     assert!(
@@ -139,7 +138,7 @@ fn a_turn_that_ends_with_mail_waiting_starts_the_next_without_going_idle() {
         "no prompt slips in between the turns"
     );
     assert!(state.begin_queued().is_some());
-    state.finish(|| false, |starts| told = Some(starts));
+    told = Some(state.finish(|| false, Value::Null, || {}));
     assert_eq!(told, Some(false));
     assert!(is_idle(&state));
 }
@@ -148,9 +147,9 @@ fn a_turn_that_ends_with_mail_waiting_starts_the_next_without_going_idle() {
 fn mail_put_while_idle_starts_its_turn_and_mail_put_during_a_turn_waits() {
     let state = State::default();
     let mut starts = Vec::new();
-    let id = state.queue(|| "q1", |id, s| starts.push((*id, s)));
+    let id = state.queue(|| "q1", |_| {}, |id, s| starts.push((*id, s)));
     assert_eq!(id, Some("q1"));
-    state.queue(|| "q2", |id, s| starts.push((*id, s)));
+    state.queue(|| "q2", |_| {}, |id, s| starts.push((*id, s)));
     assert_eq!(starts, [("q1", true), ("q2", false)]);
     assert!(state.claim().is_none());
     assert!(state.begin_queued().is_some());
@@ -162,7 +161,7 @@ fn mail_put_after_the_state_closed_is_not_taken() {
     let state = State::default();
     state.close();
     let (mut put, mut told) = (false, false);
-    let _ = state.queue(|| put = true, |_, _| told = true);
+    let _ = state.queue(|| put = true, |_| {}, |_, _| told = true);
     assert!(!put, "nothing is queued once the session is closing");
     assert!(!told, "and nothing is acknowledged");
 }
@@ -171,14 +170,14 @@ fn mail_put_after_the_state_closed_is_not_taken() {
 fn a_cancel_reaches_a_queued_turn_and_mail_put_after_close_starts_none() {
     let state = State::default();
     let mut started = false;
-    state.queue(|| (), |_, s| started = s);
+    state.queue(|| (), |_| {}, |_, s| started = s);
     assert!(started);
     state.cancel();
     let flag = state.begin_queued().unwrap();
     assert!(flag.load(Ordering::SeqCst));
     release(&state);
     state.close();
-    let taken = state.queue(|| (), |_, s| started = s);
+    let taken = state.queue(|| (), |_| {}, |_, s| started = s);
     assert!(taken.is_none());
     assert!(state.begin_queued().is_none());
 }
@@ -266,4 +265,236 @@ fn a_stale_ctrl_c_does_not_cancel_the_next_turn() {
     let state = State::bound(Arc::new(AtomicBool::new(false)), turn.clone());
     let flag = state.claim().unwrap();
     assert!(!flag.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+fn bound(ctrl: &Arc<AtomicBool>) -> State {
+    State::bound(ctrl.clone(), Arc::new(AtomicBool::new(false)))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cancel_from_chat_never_looks_like_ctrl_c() {
+    let ctrl = Arc::new(AtomicBool::new(false));
+    let state = bound(&ctrl);
+    let flag = state.claim().unwrap();
+    state.cancel();
+    assert!(flag.load(Ordering::SeqCst));
+    assert!(!ctrl.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_turn_from_chat_leaves_a_ctrl_c_meant_for_the_shell() {
+    let ctrl = Arc::new(AtomicBool::new(true));
+    let state = bound(&ctrl);
+    let flag = state.claim().unwrap();
+    assert!(ctrl.load(Ordering::SeqCst));
+    assert!(!flag.load(Ordering::SeqCst));
+}
+
+#[test]
+fn the_gate_is_free_while_a_message_is_being_stored() {
+    let state = Arc::new(State::default());
+    let probe = state.clone();
+    let stored = state.queue(
+        move || {
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                probe.cancel();
+                let _ = tx.send(());
+            });
+            rx.recv_timeout(Duration::from_secs(2)).is_ok()
+        },
+        |_| {},
+        |_, _| {},
+    );
+    assert_eq!(stored, Some(true));
+}
+
+struct Heard(Mutex<Sender<String>>);
+
+impl Handler for Heard {
+    fn notification(&self, method: &str, _params: &Value) {
+        let _ = self.0.lock().unwrap().send(method.to_string());
+    }
+
+    fn request(&self, _id: &Value, _method: &str, _params: &Value) {}
+
+    fn exit(&self, _message: Option<String>) {}
+}
+
+struct Ear {
+    out: Out,
+    heard: Receiver<String>,
+    ends: (Connection, Connection),
+}
+
+impl Ear {
+    fn new() -> Ear {
+        let (near, far) = notchling_engine::tools::acp::pipe::pair();
+        let server = Connection::over(near.reader, near.writer, "server");
+        let client = Connection::over(far.reader, far.writer, "client");
+        let (tx, heard) = channel();
+        client.start(Arc::new(Heard(Mutex::new(tx))));
+        Ear {
+            out: Out::over(&server),
+            heard,
+            ends: (server, client),
+        }
+    }
+
+    fn say(&self, word: &str) {
+        self.out.notify(word, json!({}));
+    }
+
+    fn all(self) -> Vec<String> {
+        self.say("end");
+        let mut got = Vec::new();
+        loop {
+            let line = self
+                .heard
+                .recv_timeout(Duration::from_secs(10))
+                .expect("a line never came");
+            if line == "end" {
+                break;
+            }
+            got.push(line);
+        }
+        self.out.finish();
+        self.ends.0.close();
+        self.ends.1.close();
+        got
+    }
+}
+
+const START: &str = "_notchling/turn_start";
+const END: &str = "_notchling/turn_end";
+
+#[test]
+fn a_client_that_loads_while_a_turn_runs_is_told_of_it_once() {
+    let state = State::default();
+    let ear = Ear::new();
+    state.claim().unwrap();
+    state.watch(&ear.out, || ear.say("loaded"));
+    state.watch(&ear.out, || ear.say("loaded"));
+    release(&state);
+    assert_eq!(ear.all(), ["loaded", START, "loaded", END]);
+}
+
+#[test]
+fn a_turn_that_starts_after_the_load_is_announced_once() {
+    let state = State::default();
+    let ear = Ear::new();
+    state.watch(&ear.out, || ear.say("loaded"));
+    state.claim().unwrap();
+    state.watch(&ear.out, || ear.say("loaded"));
+    release(&state);
+    assert_eq!(ear.all(), ["loaded", START, "loaded", END]);
+}
+
+#[test]
+fn a_client_that_has_not_loaded_hears_no_turn() {
+    let state = State::default();
+    let ear = Ear::new();
+    state.claim().unwrap();
+    release(&state);
+    state.watch(&ear.out, || ear.say("loaded"));
+    assert_eq!(ear.all(), ["loaded"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_turn_end_goes_to_whoever_listens_when_the_turn_ends() {
+    let state = State::default();
+    let (first, second) = (Ear::new(), Ear::new());
+    state.watch(&first.out, || {});
+    state.claim().unwrap();
+    state.leave(&first.out);
+    state.watch(&second.out, || second.say("loaded"));
+    release(&state);
+    assert_eq!(first.all(), [START]);
+    assert_eq!(second.all(), ["loaded", START, END]);
+}
+
+#[test]
+fn the_asker_hears_the_next_turn_start_before_its_answer_and_no_turn_end() {
+    let state = State::default();
+    let ear = Ear::new();
+    state.heard_by(&ear.out);
+    state.claim_for(&ear.out).unwrap();
+    state.begin();
+    assert!(state.finish(|| true, Value::Null, || ear.say("answer")));
+    state.begin_queued().unwrap();
+    release(&state);
+    assert_eq!(ear.all(), [START, "answer", END]);
+}
+
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_only_a_turn_that_is_running() {
+    let ctrl = Arc::new(AtomicBool::new(true));
+    let state = bound(&ctrl);
+    let flag = state.claim().unwrap();
+    state.relay();
+    assert!(!flag.load(Ordering::SeqCst));
+    state.begin();
+    state.relay();
+    assert!(flag.load(Ordering::SeqCst));
+    assert!(ctrl.load(Ordering::SeqCst));
+    release(&state);
+    assert!(!ctrl.load(Ordering::SeqCst));
+    assert!(!flag.load(Ordering::SeqCst));
+    state.relay();
+    assert!(!flag.load(Ordering::SeqCst));
+}
+
+fn storing(
+    state: &Arc<State>,
+) -> (
+    Receiver<()>,
+    Sender<()>,
+    std::thread::JoinHandle<(bool, bool)>,
+) {
+    let (entered_tx, entered) = channel();
+    let (go, go_rx) = channel::<()>();
+    let state = state.clone();
+    let stored = std::thread::spawn(move || {
+        let (mut undone, mut started) = (false, false);
+        state.queue(
+            || {
+                let _ = entered_tx.send(());
+                let _ = go_rx.recv_timeout(Duration::from_secs(10));
+            },
+            |()| undone = true,
+            |(), starts| started = starts,
+        );
+        (undone, started)
+    });
+    (entered, go, stored)
+}
+
+#[test]
+fn a_turn_that_ends_while_a_message_is_stored_leaves_the_start_to_it() {
+    let state = Arc::new(State::default());
+    state.claim().unwrap();
+    state.begin();
+    let (entered, go, stored) = storing(&state);
+    entered.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(!state.finish(|| true, Value::Null, || {}));
+    assert!(is_idle(&state));
+    go.send(()).unwrap();
+    assert_eq!(stored.join().unwrap(), (false, true));
+    assert!(state.begin_queued().is_some());
+}
+
+#[test]
+fn a_message_stored_while_the_session_closes_is_taken_back() {
+    let state = Arc::new(State::default());
+    let (entered, go, stored) = storing(&state);
+    entered.recv_timeout(Duration::from_secs(10)).unwrap();
+    state.close();
+    go.send(()).unwrap();
+    assert_eq!(stored.join().unwrap(), (true, false));
+    assert!(state.begin_queued().is_none());
 }

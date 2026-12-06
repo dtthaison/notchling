@@ -50,7 +50,7 @@ impl Out {
         let _ = tx.send(line);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(super) fn draining(&self) -> bool {
         self.live.load(std::sync::atomic::Ordering::SeqCst)
     }

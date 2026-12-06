@@ -176,6 +176,11 @@ impl Chat {
         }
     }
 
+    fn count(&self, method: &str) -> usize {
+        let notes = self.client.notes.lock().unwrap();
+        notes.iter().filter(|(m, _)| m == method).count()
+    }
+
     fn said(&self, text: &str) -> bool {
         self.client
             .notes
@@ -229,7 +234,7 @@ impl Term {
         let fake = fake();
         fake.push(Ok(ScriptedAnswer::new(
             200,
-            r#"{"data":[{"id":"q","max_model_len":8192}]}"#,
+            r#"{"data":[{"id":"q","max_model_len":8192},{"id":"q2","max_model_len":8192}]}"#,
         )));
         let (home, folder) = (short_home(), temp("sock-folder"));
         let (keys, rx) = channel();
@@ -646,5 +651,86 @@ fn a_mode_changed_at_the_terminal_reaches_chat() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(chat.said("\"currentValue\":\"plan\""));
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn a_chat_that_loads_after_the_turn_began_hears_one_turn_start() {
+    let term = Term::start();
+    write_call(&term, "c1", "made.txt");
+    term.fake.push(Ok(text_answer("done")));
+    let id = term.id();
+    let chat = Chat::attach(&term.home, &id);
+    term.type_in("write it\n");
+    assert!(term.screen_has("Write"), "{}", term.screen.text());
+    chat.open(&id);
+    term.type_in("y\n");
+    let ended = chat.note("_notchling/turn_end");
+    assert_eq!(ended["stopReason"], "end_turn");
+    assert_eq!(chat.count("_notchling/turn_start"), 1);
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn a_chat_turn_that_shows_nothing_leaves_one_prompt() {
+    let term = Term::start();
+    term.fake.push(Ok(ScriptedAnswer::new(
+        400,
+        r#"{"error":{"message":"no"}}"#,
+    )));
+    let (id, chat) = term.chat();
+    let done = chat.ask(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": [{"type": "text", "text": "hello"}]}),
+    );
+    assert!(done.is_err(), "{done:?}");
+    term.type_in("/todos\n");
+    assert!(term.screen_has("No todos."), "{}", term.screen.text());
+    assert!(
+        !term.screen.text().contains("> > "),
+        "{:?}",
+        term.screen.text()
+    );
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn chat_is_offered_the_endpoints_models_and_no_other() {
+    let term = Term::start();
+    let id = term.id();
+    let chat = Chat::attach(&term.home, &id);
+    chat.ask("initialize", json!({"protocolVersion": 1}))
+        .unwrap();
+    let loaded = chat
+        .ask(
+            "session/load",
+            json!({"sessionId": id, "cwd": "/", "mcpServers": []}),
+        )
+        .unwrap();
+    assert!(loaded.to_string().contains("\"q2\""), "{loaded}");
+    let pick = |value: &str| {
+        chat.ask(
+            "session/set_config_option",
+            json!({"sessionId": id, "configId": "model", "value": value}),
+        )
+    };
+    assert!(pick("nope").is_err());
+    assert!(pick("q2").is_ok());
+    assert_eq!(term.leave(), 0);
+}
+
+#[test]
+fn a_cancel_from_chat_stops_a_terminal_turn_that_waits_for_an_answer() {
+    let term = Term::start();
+    write_call(&term, "c1", "made.txt");
+    term.fake.push(Ok(text_answer("done")));
+    let (id, chat) = term.chat();
+    term.type_in("write it\n");
+    let (_, method, _) = chat.hold();
+    assert_eq!(method, "session/request_permission");
+    chat.conn.notify("session/cancel", json!({"sessionId": id}));
+    assert!(term.screen_has("Interrupted."), "{}", term.screen.text());
+    assert!(!term.screen.text().contains("Press Ctrl-C again"));
+    assert!(!term.folder.join("made.txt").exists());
     assert_eq!(term.leave(), 0);
 }

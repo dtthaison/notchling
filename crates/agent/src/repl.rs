@@ -79,7 +79,7 @@ fn retune(session: &mut Session, retune: Retune, cancel: &Arc<AtomicBool>) -> St
 
 pub trait Remote {
     fn pump(&self, session: &mut Session, echo: &dyn Fn(Event<'_>)) -> bool;
-    fn begin_turn(&self) -> bool;
+    fn begin_turn(&self) -> Option<Arc<AtomicBool>>;
     fn queue(&self, session: &mut Session, text: &str) -> bool;
     fn retuned(&self, session: &mut Session);
     fn show(&self, event: Event<'_>);
@@ -99,6 +99,7 @@ pub struct Lines {
     rx: Arc<Mutex<Receiver<String>>>,
     cancel: Arc<AtomicBool>,
     abort: Arc<AtomicBool>,
+    halt: Arc<AtomicBool>,
     buf: Vec<u8>,
     pos: usize,
     interactive: bool,
@@ -123,6 +124,7 @@ impl Lines {
             rx: Arc::new(Mutex::new(rx)),
             cancel,
             abort: Arc::new(AtomicBool::new(false)),
+            halt: Arc::new(AtomicBool::new(false)),
             buf: Vec::new(),
             pos: 0,
             interactive: false,
@@ -132,6 +134,10 @@ impl Lines {
     pub fn hush(&self) -> Box<dyn Fn(bool) + Send + Sync> {
         let abort = self.abort.clone();
         Box::new(move |on| abort.store(on, Ordering::SeqCst))
+    }
+
+    pub fn halt(&self) -> Arc<AtomicBool> {
+        self.halt.clone()
     }
 
     pub fn interactive(mut self, on: bool) -> Lines {
@@ -144,6 +150,7 @@ impl Lines {
             rx: self.rx.clone(),
             cancel: self.cancel.clone(),
             abort: self.abort.clone(),
+            halt: self.halt.clone(),
             buf: Vec::new(),
             pos: 0,
             interactive: self.interactive,
@@ -204,7 +211,8 @@ impl BufRead for Lines {
             self.buf.clear();
             self.pos = 0;
             loop {
-                if self.cancel.load(Ordering::SeqCst) || self.abort.load(Ordering::SeqCst) {
+                let stopped = [&self.cancel, &self.abort, &self.halt];
+                if stopped.iter().any(|flag| flag.load(Ordering::SeqCst)) {
                     break;
                 }
                 let Ok(rx) = self.rx.lock() else {
@@ -312,7 +320,7 @@ pub fn run(
         prompting.set(true);
         let next = match remote {
             Some(remote) => lines.read_next_while(&mut || {
-                if remote.pump(session, &echo) {
+                if remote.pump(session, &echo) && !prompting.get() {
                     echoing.borrow_mut().fresh();
                     screen.say("> ");
                     prompting.set(true);
@@ -390,25 +398,27 @@ pub fn run(
                     other if other.starts_with('/') => {
                         screen.line("That isn't a command here. /help lists them.");
                     }
-                    prompt if remote.is_some_and(|remote| !remote.begin_turn()) => {
-                        let queued = remote.is_some_and(|remote| remote.queue(session, prompt));
-                        screen.line(match queued {
-                            true => "Queued: it runs after the turn from Chat.",
-                            false => "The session is closing.",
-                        });
-                    }
-                    prompt => {
-                        lines.drain_typeahead();
-                        turn(
-                            session,
-                            registry,
-                            prompt,
-                            cancel,
-                            &mut screen,
-                            lines.interactive,
-                            remote.map(|remote| (remote, &echo as &dyn Fn(Event<'_>))),
-                        )
-                    }
+                    prompt => match remote.map(|remote| (remote, remote.begin_turn())) {
+                        Some((remote, None)) => {
+                            screen.line(match remote.queue(session, prompt) {
+                                true => "Queued: it runs after the turn from Chat.",
+                                false => "The session is closing.",
+                            });
+                        }
+                        begun => {
+                            lines.drain_typeahead();
+                            let stop = begun.and_then(|(_, flag)| flag);
+                            turn(
+                                session,
+                                registry,
+                                prompt,
+                                (stop.as_ref().unwrap_or(cancel), cancel),
+                                &mut screen,
+                                lines.interactive,
+                                remote.map(|remote| (remote, &echo as &dyn Fn(Event<'_>))),
+                            )
+                        }
+                    },
                 }
             }
         }
@@ -422,13 +432,13 @@ fn turn(
     session: &mut Session,
     registry: &Registry,
     prompt: &str,
-    cancel: &Arc<AtomicBool>,
+    (stop, cancel): (&Arc<AtomicBool>, &Arc<AtomicBool>),
     screen: &mut Screen,
     interactive: bool,
     remote: Option<Tied<'_>>,
 ) {
     let tracked = remote.is_some();
-    let outcome = session.run(prompt, cancel, &mut |event| {
+    let outcome = session.run(prompt, stop, &mut |event| {
         if let (true, Some((remote, _))) = (tracked, remote) {
             remote.show(event);
         }

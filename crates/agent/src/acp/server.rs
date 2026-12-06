@@ -16,7 +16,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 const INVALID_PARAMS: i64 = -32602;
@@ -60,6 +60,10 @@ struct Gate {
     phase: Phase,
     closed: bool,
     setup: Option<Arc<AtomicBool>>,
+    audience: Option<Out>,
+    owed: Option<Out>,
+    asker: Option<Out>,
+    putting: usize,
 }
 
 #[derive(Default)]
@@ -68,16 +72,26 @@ pub(super) struct State {
     gate: Mutex<Gate>,
     pub(super) signal: Arc<AtomicBool>,
     turn: Option<Arc<AtomicBool>>,
+    ctrl: Option<Arc<AtomicBool>>,
+    id: OnceLock<String>,
 }
 
 impl State {
     #[cfg(unix)]
-    pub(super) fn bound(signal: Arc<AtomicBool>, turn: Arc<AtomicBool>) -> State {
+    pub(super) fn bound(ctrl: Arc<AtomicBool>, turn: Arc<AtomicBool>) -> State {
         State {
-            signal,
             turn: Some(turn),
+            ctrl: Some(ctrl),
             ..State::default()
         }
+    }
+
+    pub(super) fn named(&self, id: &str) {
+        let _ = self.id.set(id.to_string());
+    }
+
+    pub(super) fn heard_by(&self, out: &Out) {
+        self.gate().audience = Some(out.clone());
     }
 
     fn fresh(&self) -> Arc<AtomicBool> {
@@ -102,20 +116,58 @@ impl State {
         !gate.closed && !self.signal.load(Ordering::SeqCst) && matches!(gate.phase, Phase::Idle)
     }
 
-    pub(super) fn claim(&self) -> Option<Arc<AtomicBool>> {
+    fn start(&self, out: &Out) {
+        let session = self.id.get().map_or("", String::as_str);
+        out.notify("_notchling/turn_start", json!({"sessionId": session}));
+    }
+
+    fn announce(&self, gate: &mut Gate) {
+        let asker = gate.asker.as_ref();
+        let told = gate
+            .audience
+            .clone()
+            .filter(|audience| !asker.is_some_and(|asker| asker.same(audience)));
+        if let Some(out) = &told {
+            self.start(out);
+        }
+        gate.owed = told;
+    }
+
+    fn open(&self, asker: Option<&Out>, running: bool) -> Option<Arc<AtomicBool>> {
         let mut gate = self.gate();
         if !self.free(&gate) {
             return None;
         }
         let flag = self.fresh();
-        gate.phase = Phase::Claimed(flag.clone());
+        gate.phase = match running {
+            true => Phase::Running(flag.clone()),
+            false => Phase::Claimed(flag.clone()),
+        };
+        gate.asker = asker.cloned();
+        self.announce(&mut gate);
         Some(flag)
+    }
+
+    #[cfg(test)]
+    pub(super) fn claim(&self) -> Option<Arc<AtomicBool>> {
+        self.open(None, false)
+    }
+
+    pub(super) fn claim_for(&self, asker: &Out) -> Option<Arc<AtomicBool>> {
+        self.open(Some(asker), false)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn take(&self) -> Option<Arc<AtomicBool>> {
+        self.open(None, true)
     }
 
     fn next(&self, gate: &mut Gate, pending: bool) -> bool {
         let starts = pending && self.free(gate);
         if starts {
             gate.phase = Phase::Queued(self.fresh());
+            gate.asker = None;
+            self.announce(gate);
         }
         starts
     }
@@ -123,13 +175,24 @@ impl State {
     pub(super) fn queue<T>(
         &self,
         put: impl FnOnce() -> T,
+        undo: impl FnOnce(&T),
         told: impl FnOnce(&T, bool),
     ) -> Option<T> {
-        let mut gate = self.gate();
-        if gate.closed || self.signal.load(Ordering::SeqCst) {
-            return None;
+        {
+            let mut gate = self.gate();
+            if gate.closed || self.signal.load(Ordering::SeqCst) {
+                return None;
+            }
+            gate.putting += 1;
         }
         let queued = put();
+        let mut gate = self.gate();
+        gate.putting -= 1;
+        if gate.closed || self.signal.load(Ordering::SeqCst) {
+            drop(gate);
+            undo(&queued);
+            return None;
+        }
         let starts = self.next(&mut gate, true);
         told(&queued, starts);
         Some(queued)
@@ -144,20 +207,65 @@ impl State {
         Some(flag)
     }
 
-    pub(super) fn finish(&self, pending: impl FnOnce() -> bool, told: impl FnOnce(bool)) {
+    pub(super) fn finish(
+        &self,
+        pending: impl FnOnce() -> bool,
+        ended: Value,
+        answer: impl FnOnce(),
+    ) -> bool {
         let mut gate = self.gate();
         gate.phase = Phase::Idle;
-        if let Some(turn) = &self.turn {
-            turn.store(false, Ordering::SeqCst);
+        gate.asker = None;
+        for flag in [&self.turn, &self.ctrl].into_iter().flatten() {
+            flag.store(false, Ordering::SeqCst);
         }
-        let starts = self.next(&mut gate, pending());
-        told(starts);
+        let owed = gate.owed.take();
+        let more = gate.putting == 0 && pending();
+        let starts = self.next(&mut gate, more);
+        answer();
+        if let Some(out) = owed {
+            out.notify("_notchling/turn_end", ended);
+        }
+        starts
     }
 
-    fn if_busy(&self, then: impl FnOnce()) {
+    pub(super) fn watch(&self, out: &Out, loaded: impl FnOnce()) {
+        let mut gate = self.gate();
+        loaded();
+        gate.audience = Some(out.clone());
+        let knows = [&gate.owed, &gate.asker]
+            .into_iter()
+            .flatten()
+            .any(|known| known.same(out));
+        if !matches!(gate.phase, Phase::Idle) && !knows {
+            self.start(out);
+            gate.owed = Some(out.clone());
+        }
+    }
+
+    #[cfg(unix)]
+    pub(super) fn leave(&self, out: &Out) {
+        let mut gate = self.gate();
+        let gate = &mut *gate;
+        for held in [&mut gate.audience, &mut gate.owed] {
+            if held.as_ref().is_some_and(|known| known.same(out)) {
+                *held = None;
+            }
+        }
+    }
+
+    pub(super) fn listener(&self) -> Option<Out> {
         let gate = self.gate();
-        if !matches!(gate.phase, Phase::Idle) {
-            then();
+        gate.audience.clone().or_else(|| gate.asker.clone())
+    }
+
+    #[cfg(unix)]
+    pub(super) fn relay(&self) {
+        if !self.ctrl.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return;
+        }
+        if let Phase::Running(flag) = &self.gate().phase {
+            flag.store(true, Ordering::SeqCst);
         }
     }
 
@@ -337,17 +445,17 @@ impl Front {
             .get("source")
             .and_then(Value::as_str)
             .unwrap_or("acp");
-        let (mailbox, session) = (live.mailbox.clone(), live.id.clone());
+        let mailbox = live.mailbox.clone();
         drop(guard);
         let queued = self.state.queue(
             || match steer {
                 true => mailbox.steer(text, source, outbox),
                 false => mailbox.queue(text, source, outbox),
             },
-            |queued, starts| {
-                if starts {
-                    start(&self.out, &session);
-                }
+            |queued| {
+                mailbox.take_back(queued);
+            },
+            |queued, _| {
                 self.out
                     .respond(id, json!({"id": queued, "duplicate": false}));
             },
@@ -402,10 +510,10 @@ impl Front {
             live.effort,
             &live.mailbox.models().unwrap_or_default(),
         );
-        let session = live.id.clone();
         drop(guard);
-        self.out.respond(id, json!({"configOptions": options}));
-        self.state.if_busy(|| start(&self.out, &session));
+        self.state.watch(&self.out, || {
+            self.out.respond(id, json!({"configOptions": options}))
+        });
     }
 
     fn prompt(&self, id: &Value, params: &Value) {
@@ -422,7 +530,7 @@ impl Front {
             );
             return;
         }
-        let Some(flag) = self.state.claim() else {
+        let Some(flag) = self.state.claim_for(&self.out) else {
             drop(guard);
             self.refuse(
                 id,
@@ -515,6 +623,7 @@ where
         signal: signal.clone(),
         ..State::default()
     });
+    state.heard_by(&out);
     let stop = Arc::new(AtomicBool::new(false));
     let teardown = Teardown {
         state: state.clone(),
@@ -678,6 +787,7 @@ fn host(
             json!({"sessionId": id, "kind": "mcp", "text": note}),
         );
     }
+    state.named(&id);
     let mailbox = session.mailbox();
     if let Some(models) = &prepared.models {
         mailbox.set_models(models.clone());
@@ -720,7 +830,7 @@ fn host(
         mailbox: &mailbox,
         window,
         echo: &|_| {},
-        current: None,
+        roaming: false,
     };
     while let Ok(msg) = rx.recv() {
         if !turns.handle(&mut session, msg) {
@@ -742,7 +852,7 @@ pub(super) struct Turns<'a> {
     pub(super) mailbox: &'a Mailbox,
     pub(super) window: u64,
     pub(super) echo: &'a dyn Fn(Event<'_>),
-    pub(super) current: Option<&'a dyn Fn() -> Out>,
+    pub(super) roaming: bool,
 }
 
 impl Turns<'_> {
@@ -774,16 +884,8 @@ impl Turns<'_> {
                 });
                 self.state.finish(
                     || self.mailbox.has_pending(),
-                    |starts| {
-                        let here = self.here(&out);
-                        if starts {
-                            start(&here, self.id);
-                        }
-                        answer(&out, &rpc, &outcome);
-                        if !here.same(&out) {
-                            here.notify("_notchling/turn_end", self.ended_note(Some(&outcome)));
-                        }
-                    },
+                    self.ended_note(Some(&outcome)),
+                    || answer(&out, &rpc, &outcome),
                 );
             }
             ("initialize", _) => out.respond(&rpc, wire::initialize()),
@@ -804,14 +906,16 @@ impl Turns<'_> {
                 (self.echo)(e);
                 wire::event(&self.here(out), self.id, self.window, e)
             });
-            self.ended(&self.here(out), outcome.as_ref());
+            self.ended(outcome.as_ref());
         }
         ran
     }
 
     fn here(&self, out: &Out) -> Out {
-        self.current
-            .map_or_else(|| out.clone(), |current| current())
+        match self.roaming {
+            true => self.state.listener().unwrap_or_else(Out::silent),
+            false => out.clone(),
+        }
     }
 
     fn ended_note(&self, outcome: Option<&Outcome>) -> Value {
@@ -826,16 +930,11 @@ impl Turns<'_> {
         }
     }
 
-    pub(super) fn ended(&self, out: &Out, outcome: Option<&Outcome>) {
-        let ended = self.ended_note(outcome);
+    pub(super) fn ended(&self, outcome: Option<&Outcome>) {
         self.state.finish(
             || self.mailbox.has_pending(),
-            |starts| {
-                if starts {
-                    start(out, self.id);
-                }
-                out.notify("_notchling/turn_end", ended);
-            },
+            self.ended_note(outcome),
+            || {},
         );
     }
 }
@@ -855,10 +954,6 @@ fn answer(out: &Out, rpc: &Value, outcome: &Outcome) {
             }),
         ),
     }
-}
-
-pub(super) fn start(out: &Out, session: &str) {
-    out.notify("_notchling/turn_start", json!({"sessionId": session}));
 }
 
 pub(super) fn seen_outboxes(records: &[Record]) -> (HashMap<String, String>, Vec<String>) {

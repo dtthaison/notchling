@@ -14,7 +14,18 @@ pub fn lock_path(home: &Path, id: &str) -> PathBuf {
     home.join("run").join(format!("{id}.lock"))
 }
 
-const SOCK_MAX: usize = 100;
+pub const NEST_ROOM: usize = 16;
+
+#[cfg(unix)]
+pub fn sock_max() -> usize {
+    let whole = std::mem::size_of::<libc::sockaddr_un>();
+    whole - std::mem::offset_of!(libc::sockaddr_un, sun_path) - 1
+}
+
+#[cfg(not(unix))]
+pub fn sock_max() -> usize {
+    103
+}
 
 fn sock_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
@@ -31,12 +42,16 @@ pub fn sock_path(home: &Path, id: &str) -> Option<PathBuf> {
         return None;
     }
     let run = home.join("run");
+    let max = sock_max();
+    if run.as_os_str().len() + NEST_ROOM > max {
+        return None;
+    }
     let full = run.join(format!("{id}.sock"));
-    if full.as_os_str().len() <= SOCK_MAX {
+    if full.as_os_str().len() <= max {
         return Some(full);
     }
     let short = run.join(format!("h{:016x}.sock", fnv(id)));
-    (short.as_os_str().len() <= SOCK_MAX).then_some(short)
+    (short.as_os_str().len() <= max).then_some(short)
 }
 
 pub fn start_of(pid: u32) -> Option<u64> {

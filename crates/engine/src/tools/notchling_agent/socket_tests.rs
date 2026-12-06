@@ -1,5 +1,5 @@
 use super::*;
-use crate::tools::acp::Output;
+use crate::tools::acp::{Output, Spawned};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::time::Duration;
@@ -43,11 +43,12 @@ fn the_peer_of_a_pair_is_this_user() {
 fn nothing_answers_when_there_is_no_socket() {
     let home = temp("none");
     assert!(connect(&home, "abc").is_none());
-    assert!(SocketDial::new(&home).dial("abc").is_none());
+    assert!(matches!(SocketDial::new(&home).dial("abc"), Dialed::Absent));
     let stale = home.join("run").join("abc.sock");
     drop(UnixListener::bind(&stale).unwrap());
     assert!(stale.exists());
     assert!(connect(&home, "abc").is_none());
+    assert!(matches!(reach(&home, "abc"), Reach::Absent));
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -73,10 +74,13 @@ fn a_dialed_socket_carries_lines_both_ways() {
         writer.write_all(format!("echo {line}").as_bytes()).unwrap();
         line
     });
-    let Spawned {
+    let Dialed::Attached(Spawned {
         mut process,
         output,
-    } = SocketDial::new(&home).dial("abc").unwrap();
+    }) = SocketDial::new(&home).dial("abc")
+    else {
+        panic!("the socket did not take us");
+    };
     process.write_line("hello").unwrap();
     let got = output.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(got, Output::Line("echo hello".to_string()));
@@ -86,7 +90,7 @@ fn a_dialed_socket_carries_lines_both_ways() {
 }
 
 #[test]
-fn a_busy_socket_is_not_handed_over() {
+fn a_busy_socket_says_so_and_is_not_handed_over() {
     let home = temp("busy");
     let path = sock_path(&home, "abc").unwrap();
     let listener = UnixListener::bind(&path).unwrap();
@@ -97,18 +101,19 @@ fn a_busy_socket_is_not_handed_over() {
         let _ = (&stream)
             .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/busy\",\"params\":{}}\n");
     });
-    assert!(SocketDial::new(&home).dial("abc").is_none());
+    assert!(matches!(SocketDial::new(&home).dial("abc"), Dialed::Busy));
     server.join().unwrap();
     let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
 fn long_ids_in_a_deep_home_do_not_share_a_socket() {
-    let home = std::path::PathBuf::from(format!("/tmp/{}", "d".repeat(50)));
+    let home = std::path::PathBuf::from(format!("/tmp/{}", "d".repeat(61)));
     let a = sock_path(&home, "0123456789ab-first-session-id-000000").unwrap();
     let b = sock_path(&home, "0123456789ab-other-session-id-000000").unwrap();
     assert_ne!(a, b);
-    assert!(a.as_os_str().len() <= 100);
+    assert!(a.as_os_str().len() <= super::super::lease::sock_max());
+    assert_eq!(a.file_name().map(|name| name.len()), Some(22));
 }
 
 #[test]
@@ -118,4 +123,56 @@ fn an_id_that_could_leave_the_folder_has_no_socket() {
     assert!(sock_path(&home, "a/b").is_none());
     assert!(sock_path(&home, "").is_none());
     assert!(sock_path(&home, "abc-123").is_some());
+}
+
+const ATTACHED: &[u8] = b"{\"method\":\"_notchling/attached\"}\n";
+
+#[test]
+fn an_interrupted_read_of_the_hello_is_tried_again() {
+    let mut bytes = ATTACHED.iter();
+    let mut interrupted = false;
+    let read = |_: Duration| {
+        if !std::mem::replace(&mut interrupted, true) {
+            return Err(ErrorKind::Interrupted.into());
+        }
+        Ok(bytes.next().copied())
+    };
+    assert!(greeted(read, Duration::from_secs(10)));
+}
+
+#[test]
+fn the_hello_has_one_deadline_for_the_whole_line() {
+    let wait = Duration::from_millis(30);
+    let mut longest = Duration::ZERO;
+    let read = |left: Duration| {
+        longest = longest.max(left);
+        Err(ErrorKind::Interrupted.into())
+    };
+    assert!(!greeted(read, wait));
+    assert!(longest <= wait);
+}
+
+#[test]
+fn a_hello_that_is_not_ours_or_never_ends_is_refused() {
+    let mut other = b"{\"method\":\"_notchling/busy\"}\n".iter();
+    assert!(!greeted(
+        |_| Ok(other.next().copied()),
+        Duration::from_secs(10)
+    ));
+    assert!(!greeted(|_| Ok(Some(b'x')), Duration::from_secs(10)));
+    assert!(!greeted(|_| Ok(None), Duration::from_secs(10)));
+}
+
+#[test]
+fn a_socket_path_always_leaves_room_to_bind_it() {
+    use super::super::lease::{sock_max, NEST_ROOM};
+    for pad in 40..=110 {
+        let home = std::path::PathBuf::from(format!("/tmp/{}", "d".repeat(pad)));
+        let run = home.join("run").as_os_str().len();
+        let named = sock_path(&home, "s1");
+        assert_eq!(named.is_some(), run + NEST_ROOM <= sock_max(), "{run}");
+        let long = sock_path(&home, "0123456789ab-first-session-id-000000");
+        assert!(long.is_none_or(|path| path.as_os_str().len() <= sock_max()));
+    }
+    assert!(sock_max() >= 91);
 }

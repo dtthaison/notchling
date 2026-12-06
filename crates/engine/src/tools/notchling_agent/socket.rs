@@ -1,13 +1,13 @@
 use super::lease::sock_path;
-use super::live::Dial;
-use crate::tools::acp::{spawned_over, Killer, Source, Spawned};
-use std::io::Read;
+use super::live::{Dial, Dialed};
+use crate::tools::acp::{spawned_over, Killer, Source};
+use std::io::{ErrorKind, Read};
 use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub fn same_user(peer: u32, mine: u32) -> bool {
     peer == mine
@@ -107,35 +107,68 @@ impl Source for SockSource {
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 const HELLO_MAX: usize = 256;
 
-fn hello(mut stream: &UnixStream) -> bool {
-    if stream.set_read_timeout(Some(HELLO_WAIT)).is_err() {
-        return false;
-    }
+fn greeted(mut next: impl FnMut(Duration) -> std::io::Result<Option<u8>>, wait: Duration) -> bool {
+    let until = Instant::now() + wait;
     let mut line = Vec::new();
-    let mut byte = [0u8; 1];
     while line.len() < HELLO_MAX {
-        match stream.read(&mut byte) {
-            Ok(1) if byte[0] == b'\n' => break,
-            Ok(1) => line.push(byte[0]),
-            _ => return false,
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        match next(left) {
+            Ok(Some(b'\n')) => {
+                let said: Option<serde_json::Value> = serde_json::from_slice(&line).ok();
+                let method = said.as_ref().and_then(|v| v.get("method"));
+                return method.and_then(serde_json::Value::as_str) == Some("_notchling/attached");
+            }
+            Ok(Some(byte)) => line.push(byte),
+            Ok(None) => return false,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return false,
         }
     }
-    let said: Option<serde_json::Value> = serde_json::from_slice(&line).ok();
-    let attached = said
-        .as_ref()
-        .and_then(|v| v.get("method"))
-        .and_then(serde_json::Value::as_str)
-        == Some("_notchling/attached");
-    attached && stream.set_read_timeout(None).is_ok()
+    false
+}
+
+fn hello(mut stream: &UnixStream) -> bool {
+    let read = |left: Duration| {
+        stream.set_read_timeout(Some(left))?;
+        let mut byte = [0u8; 1];
+        Ok(match stream.read(&mut byte)? {
+            0 => None,
+            _ => Some(byte[0]),
+        })
+    };
+    greeted(read, HELLO_WAIT) && stream.set_read_timeout(None).is_ok()
+}
+
+pub enum Reach {
+    Attached(UnixStream),
+    Busy,
+    Absent,
+}
+
+pub fn reach(home: &Path, id: &str) -> Reach {
+    let Some(path) = sock_path(home, id) else {
+        return Reach::Absent;
+    };
+    let Ok(stream) = UnixStream::connect(path) else {
+        return Reach::Absent;
+    };
+    if !peer_uid(&stream).is_some_and(|peer| same_user(peer, current_uid())) {
+        return Reach::Absent;
+    }
+    match hello(&stream) {
+        true => Reach::Attached(stream),
+        false => Reach::Busy,
+    }
 }
 
 pub fn connect(home: &Path, id: &str) -> Option<UnixStream> {
-    let path = sock_path(home, id)?;
-    let stream = UnixStream::connect(path).ok()?;
-    if !same_user(peer_uid(&stream)?, current_uid()) {
-        return None;
+    match reach(home, id) {
+        Reach::Attached(stream) => Some(stream),
+        Reach::Busy | Reach::Absent => None,
     }
-    hello(&stream).then_some(stream)
 }
 
 pub struct SocketDial {
@@ -151,10 +184,16 @@ impl SocketDial {
 }
 
 impl Dial for SocketDial {
-    fn dial(&self, id: &str) -> Option<Spawned> {
-        let stream = connect(&self.home, id)?;
-        let source = SockSource::new(&stream).ok()?;
-        Some(spawned_over(source, stream))
+    fn dial(&self, id: &str) -> Dialed {
+        let stream = match reach(&self.home, id) {
+            Reach::Attached(stream) => stream,
+            Reach::Busy => return Dialed::Busy,
+            Reach::Absent => return Dialed::Absent,
+        };
+        match SockSource::new(&stream) {
+            Ok(source) => Dialed::Attached(spawned_over(source, stream)),
+            Err(_) => Dialed::Busy,
+        }
     }
 }
 

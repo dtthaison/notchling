@@ -1,7 +1,7 @@
 use super::joint::{Far, Joint, Slot};
 use super::out::Out;
 use super::prompter::{AcpPrompter, Gone, WAIT};
-use super::server::{seen_outboxes, start, Front, Live, Msg, State, Turns};
+use super::server::{seen_outboxes, Front, Live, Msg, State, Turns};
 use super::socket::Listening;
 use super::wire;
 use crate::permission::Mode;
@@ -13,15 +13,19 @@ use crate::transcript::Record;
 use notchling_engine::tools::acp::Connection;
 use notchling_engine::tools::notchling_agent::socket::SockSource;
 use serde_json::json;
+use std::cell::Cell;
 use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 const REJOIN: Duration = Duration::from_secs(2);
-const ATTACHED: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/attached\",\"params\":{}}\n";
+const REFUSE_WAIT: Duration = Duration::from_millis(250);
+const RELAY: Duration = Duration::from_millis(25);
 const BUSY: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/busy\",\"params\":{}}\n";
 
 struct Client {
@@ -29,11 +33,25 @@ struct Client {
     out: Out,
 }
 
+#[derive(Default)]
+struct Door {
+    client: Option<Client>,
+    closed: bool,
+    waiting: bool,
+    waiter: Option<JoinHandle<()>>,
+}
+
 struct Shared {
-    client: Mutex<Option<Client>>,
+    door: Mutex<Door>,
     freed: Condvar,
     slot: Slot,
     count: AtomicU64,
+    state: Arc<State>,
+    tx: Mutex<Sender<Msg>>,
+    id: String,
+    masker: Masker,
+    settled: Arc<AtomicBool>,
+    rejoin: Duration,
 }
 
 pub struct Attach {
@@ -42,7 +60,9 @@ pub struct Attach {
     shared: Arc<Shared>,
     id: String,
     window: u64,
+    listed: Cell<bool>,
     listening: Option<Listening>,
+    relay: Option<(Arc<AtomicBool>, JoinHandle<()>)>,
 }
 
 pub struct Wiring<'a> {
@@ -53,33 +73,42 @@ pub struct Wiring<'a> {
     pub records: Option<&'a [Record]>,
     pub mode: Mode,
     pub cancel: Arc<AtomicBool>,
+    pub halt: Arc<AtomicBool>,
     pub terminal: Arc<dyn Prompter>,
     pub hush: Box<dyn Fn(bool) + Send + Sync>,
     pub note: Box<dyn Fn(&str) + Send + Sync>,
 }
 
 impl Shared {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Client>> {
-        self.client.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock(&self) -> MutexGuard<'_, Door> {
+        self.door.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn release(&self, number: u64) {
-        let client = self.lock();
-        if client.as_ref().is_some_and(|c| c.number == number) {
-            self.end(client);
+        let mut door = self.lock();
+        if door.client.as_ref().is_some_and(|c| c.number == number) {
+            let gone = door.client.take();
+            self.end(door, gone);
         }
     }
 
     fn close_all(&self) {
-        self.end(self.lock());
+        let mut door = self.lock();
+        door.closed = true;
+        let gone = door.client.take();
+        let waiter = door.waiter.take();
+        self.end(door, gone);
+        if let Some(waiter) = waiter {
+            let _ = waiter.join();
+        }
     }
 
-    fn end(&self, mut client: std::sync::MutexGuard<'_, Option<Client>>) {
-        let gone = client.take();
+    fn end(&self, door: MutexGuard<'_, Door>, gone: Option<Client>) {
         let far = self.slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         self.freed.notify_all();
-        drop(client);
+        drop(door);
         if let Some(gone) = gone {
+            self.state.leave(&gone.out);
             gone.out.finish();
         }
         if let Some(far) = far {
@@ -88,45 +117,32 @@ impl Shared {
     }
 }
 
-fn join(
-    stream: std::os::unix::net::UnixStream,
-    shared: &Arc<Shared>,
-    state: &Arc<State>,
-    tx: &std::sync::mpsc::Sender<Msg>,
-    session: (&str, &Masker),
-    settled: &Arc<AtomicBool>,
-) {
-    let client = shared.lock();
-    let (mut client, _) = shared
-        .freed
-        .wait_timeout_while(client, REJOIN, |c| c.is_some())
-        .unwrap_or_else(|e| e.into_inner());
-    if client.is_some() {
-        let _ = (&stream).write_all(BUSY.as_bytes());
-        return;
-    }
-    if (&stream).write_all(ATTACHED.as_bytes()).is_err() {
-        return;
-    }
+fn refuse(mut stream: &UnixStream) {
+    let _ = stream.set_write_timeout(Some(REFUSE_WAIT));
+    let _ = stream.write_all(BUSY.as_bytes());
+}
+
+fn admit(stream: UnixStream, shared: &Arc<Shared>, mut door: MutexGuard<'_, Door>) {
     let Ok(source) = SockSource::new(&stream) else {
         return;
     };
     let conn = Connection::over(source, stream, "The Chat client");
     let out = Out::over(&conn);
+    out.notify("_notchling/attached", json!({}));
     let number = shared.count.fetch_add(1, Ordering::SeqCst);
     let gone: Gone = {
-        let (state, settled) = (state.clone(), settled.clone());
+        let (state, settled) = (shared.state.clone(), shared.settled.clone());
         Arc::new(move || state.interrupted() || settled.load(Ordering::SeqCst))
     };
     let prompter = Arc::new(AcpPrompter::new(
         conn.clone(),
         out.clone(),
-        session.0,
-        session.1,
+        &shared.id,
+        &shared.masker,
         gone,
         WAIT,
     ));
-    *client = Some(Client {
+    door.client = Some(Client {
         number,
         out: out.clone(),
     });
@@ -134,14 +150,49 @@ fn join(
         prompter,
         conn: conn.clone(),
     });
+    drop(door);
+    let tx = shared.tx.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let leaving = shared.clone();
     conn.start(Arc::new(Front {
         out,
-        tx: Mutex::new(tx.clone()),
-        state: state.clone(),
-        signal: state.signal.clone(),
+        tx: Mutex::new(tx),
+        state: shared.state.clone(),
+        signal: shared.state.signal.clone(),
         detach: Some(Box::new(move || leaving.release(number))),
     }));
+}
+
+fn join(stream: UnixStream, shared: &Arc<Shared>) {
+    let mut door = shared.lock();
+    if door.closed {
+        return;
+    }
+    if door.client.is_none() {
+        return admit(stream, shared, door);
+    }
+    if door.waiting {
+        drop(door);
+        return refuse(&stream);
+    }
+    let host = shared.clone();
+    let waiter = std::thread::Builder::new().spawn(move || {
+        let door = host.lock();
+        let (mut door, _) = host
+            .freed
+            .wait_timeout_while(door, host.rejoin, |d| d.client.is_some() && !d.closed)
+            .unwrap_or_else(|e| e.into_inner());
+        door.waiting = false;
+        if door.closed || door.client.is_some() {
+            drop(door);
+            refuse(&stream);
+        } else {
+            admit(stream, &host, door);
+        }
+    });
+    if let Ok(waiter) = waiter {
+        door.waiting = true;
+        door.waiter = Some(waiter);
+    }
 }
 
 impl Attach {
@@ -154,14 +205,17 @@ impl Attach {
             records,
             mode,
             cancel,
+            halt,
             terminal,
             hush,
             note,
         } = wiring;
-        let state = Arc::new(State::bound(Arc::new(AtomicBool::new(false)), cancel));
+        let state = Arc::new(State::bound(cancel, halt));
+        state.named(id);
         let mailbox = session.mailbox();
         let (seen, lost) = records.map(seen_outboxes).unwrap_or_default();
         mailbox.forget(&lost, "host_gone");
+        let listed = mailbox.has_models();
         *state.live() = Some(Live {
             id: id.to_string(),
             mailbox,
@@ -171,29 +225,36 @@ impl Attach {
             seen,
         });
         let (tx, rx) = channel();
+        let settled = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Shared {
-            client: Mutex::new(None),
+            door: Mutex::default(),
             freed: Condvar::new(),
             slot: Slot::default(),
             count: AtomicU64::new(0),
+            state: state.clone(),
+            tx: Mutex::new(tx),
+            id: id.to_string(),
+            masker: masker.clone(),
+            settled: settled.clone(),
+            rejoin: REJOIN,
         });
-        let settled = Arc::new(AtomicBool::new(false));
         let joint = Arc::new(Joint::new(
             terminal,
             shared.slot.clone(),
-            settled.clone(),
+            settled,
             hush,
             note,
         ));
-        let (st, sh, name, mask) = (
-            state.clone(),
-            shared.clone(),
-            id.to_string(),
-            masker.clone(),
-        );
-        let listening = Listening::bind(home, id, move |stream| {
-            join(stream, &sh, &st, &tx, (&name, &mask), &settled)
-        })?;
+        let host = shared.clone();
+        let listening = Listening::bind(home, id, move |stream| join(stream, &host))?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopped, watched) = (stop.clone(), state.clone());
+        let relay = std::thread::spawn(move || {
+            while !stopped.load(Ordering::SeqCst) {
+                watched.relay();
+                std::thread::sleep(RELAY);
+            }
+        });
         let prompter: Arc<dyn Prompter> = joint;
         Some((
             Attach {
@@ -202,7 +263,9 @@ impl Attach {
                 shared,
                 id: id.to_string(),
                 window,
+                listed: Cell::new(listed),
                 listening: Some(listening),
+                relay: Some((stop, relay)),
             },
             prompter,
         ))
@@ -213,40 +276,47 @@ impl Attach {
     }
 
     fn out(&self) -> Out {
-        self.shared
-            .lock()
-            .as_ref()
-            .map_or_else(Out::silent, |c| c.out.clone())
+        self.state.listener().unwrap_or_else(Out::silent)
     }
 
-    fn sync(&self, session: &mut Session) -> bool {
+    fn sync(&self, session: &mut Session) {
+        let mut guard = self.state.live();
         session.apply_pending();
-        let mut live = self.state.live();
-        let Some(live) = live.as_mut() else {
-            return false;
+        let Some(live) = guard.as_mut() else {
+            return;
         };
-        let changed = live.model != session.model()
-            || live.mode != session.mode()
-            || live.effort != session.effort();
+        let models = live.mailbox.models();
+        let listed = models.is_some();
+        let same = listed == self.listed.replace(listed)
+            && live.model == session.model()
+            && live.mode == session.mode()
+            && live.effort == session.effort();
         live.model = session.model().to_string();
         live.mode = session.mode();
         live.effort = session.effort();
-        changed
+        if same {
+            return;
+        }
+        let options = wire::options(
+            &live.model,
+            live.mode,
+            live.effort,
+            &models.unwrap_or_default(),
+        );
+        self.out().notify(
+            "session/update",
+            json!({"sessionId": self.id, "update": {"sessionUpdate": "config_option_update", "configOptions": options}}),
+        );
     }
 
-    fn turns<'a>(
-        &'a self,
-        mailbox: &'a Mailbox,
-        echo: &'a dyn Fn(Event<'_>),
-        current: &'a dyn Fn() -> Out,
-    ) -> Turns<'a> {
+    fn turns<'a>(&'a self, mailbox: &'a Mailbox, echo: &'a dyn Fn(Event<'_>)) -> Turns<'a> {
         Turns {
             state: &self.state,
             id: &self.id,
             mailbox,
             window: self.window,
             echo,
-            current: Some(current),
+            roaming: true,
         }
     }
 }
@@ -255,52 +325,37 @@ impl Remote for Attach {
     fn pump(&self, session: &mut Session, echo: &dyn Fn(Event<'_>)) -> bool {
         self.sync(session);
         let mailbox = session.mailbox();
-        let current = || self.out();
-        let turns = self.turns(&mailbox, echo, &current);
+        let turns = self.turns(&mailbox, echo);
+        let nobody = Out::silent();
         let mut ran = false;
         while let Ok(msg) = self.rx.try_recv() {
             ran |= matches!(&msg, Msg::Request { method, .. } if method == "session/prompt");
             turns.handle(session, msg);
-            ran |= turns.drain(session, &self.out());
+            ran |= turns.drain(session, &nobody);
         }
-        ran |= turns.drain(session, &self.out());
+        ran |= turns.drain(session, &nobody);
         ran
     }
 
-    fn begin_turn(&self) -> bool {
-        if self.state.claim().is_none() {
-            return false;
-        }
-        self.state.begin();
-        start(&self.out(), &self.id);
-        true
+    fn begin_turn(&self) -> Option<Arc<AtomicBool>> {
+        self.state.take()
     }
 
     fn queue(&self, session: &mut Session, text: &str) -> bool {
         let mailbox = session.mailbox();
-        let out = self.out();
         self.state
             .queue(
                 || mailbox.queue(text, "terminal", None),
-                |_, starts| {
-                    if starts {
-                        start(&out, &self.id);
-                    }
+                |queued| {
+                    mailbox.take_back(queued);
                 },
+                |_, _| {},
             )
             .is_some()
     }
 
     fn retuned(&self, session: &mut Session) {
-        if !self.sync(session) {
-            return;
-        }
-        let models = session.mailbox().models().unwrap_or_default();
-        let options = wire::options(session.model(), session.mode(), session.effort(), &models);
-        self.out().notify(
-            "session/update",
-            json!({"sessionId": self.id, "update": {"sessionUpdate": "config_option_update", "configOptions": options}}),
-        );
+        self.sync(session);
     }
 
     fn show(&self, event: Event<'_>) {
@@ -309,19 +364,21 @@ impl Remote for Attach {
 
     fn end_turn(&self, session: &mut Session, outcome: &Outcome, echo: &dyn Fn(Event<'_>)) {
         let mailbox = session.mailbox();
-        let current = || self.out();
-        let turns = self.turns(&mailbox, echo, &current);
-        let out = self.out();
-        turns.ended(&out, Some(outcome));
-        turns.drain(session, &out);
+        let turns = self.turns(&mailbox, echo);
+        turns.ended(Some(outcome));
+        turns.drain(session, &Out::silent());
     }
 }
 
 impl Drop for Attach {
     fn drop(&mut self) {
         self.state.close();
-        drop(self.listening.take());
         self.shared.close_all();
+        drop(self.listening.take());
+        if let Some((stop, relay)) = self.relay.take() {
+            stop.store(true, Ordering::SeqCst);
+            let _ = relay.join();
+        }
         if let Some(live) = self.state.live().take() {
             live.mailbox.drop_all("session_closed");
         }
