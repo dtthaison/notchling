@@ -466,16 +466,6 @@ const BASE_REST: &[Row] = &[
         "notchling",
     ),
     row(
-        "session unsay",
-        "notchling session unsay <id> <outbox> [--json] [--socket <path>]",
-        "take back a message you sent to a Notchling Agent session, while it still waits in its queue",
-        &[acts("session.unsay")],
-        "none",
-        true,
-        READ_EXITS,
-        "notchling-sessions",
-    ),
-    row(
         "shells stop",
         "notchling shells stop <id> [--json] [--socket <path>]",
         "end the processes writing one of this session's background shells (SIGTERM, then SIGKILL after 3 s)",

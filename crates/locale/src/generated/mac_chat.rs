@@ -1963,252 +1963,252 @@ pub mod words {
             NOT_ANSWERED.get()
         }
 
-        pub const NOTCHLING_REPLY_LATER: Text = Text(22912, 357);
-
-        pub fn notchling_reply_later() -> &'static str {
-            NOTCHLING_REPLY_LATER.get()
-        }
-
-        pub const OPEN: Text = Text(22912, 358);
+        pub const OPEN: Text = Text(22912, 357);
 
         pub fn open() -> &'static str {
             OPEN.get()
         }
 
         pub fn opinion_cancelled(tool: &str, subject: &str) -> String {
-            crate::format(Text(22912, 359), &[Arg::Str(tool), Arg::Str(subject)])
+            crate::format(Text(22912, 358), &[Arg::Str(tool), Arg::Str(subject)])
         }
 
-        pub const OPINION_CANCELLED_EARLY: Text = Text(22912, 360);
+        pub const OPINION_CANCELLED_EARLY: Text = Text(22912, 359);
 
         pub fn opinion_cancelled_early() -> &'static str {
             OPINION_CANCELLED_EARLY.get()
         }
 
         pub fn opinion_done(tool: &str, subject: &str) -> String {
-            crate::format(Text(22912, 361), &[Arg::Str(tool), Arg::Str(subject)])
+            crate::format(Text(22912, 360), &[Arg::Str(tool), Arg::Str(subject)])
         }
 
         pub fn opinion_failed(tool: &str, subject: &str) -> String {
-            crate::format(Text(22912, 362), &[Arg::Str(tool), Arg::Str(subject)])
+            crate::format(Text(22912, 361), &[Arg::Str(tool), Arg::Str(subject)])
         }
 
         pub fn opinion_running(tool: &str, subject: &str) -> String {
-            crate::format(Text(22912, 363), &[Arg::Str(tool), Arg::Str(subject)])
+            crate::format(Text(22912, 362), &[Arg::Str(tool), Arg::Str(subject)])
         }
 
-        pub const OUTBOX_ALREADY_SENT: Text = Text(22912, 364);
+        pub const OUTBOX_ALREADY_SENT: Text = Text(22912, 363);
 
         pub fn outbox_already_sent() -> &'static str {
             OUTBOX_ALREADY_SENT.get()
         }
 
-        pub const OUTBOX_ANSWER: Text = Text(22912, 365);
+        pub const OUTBOX_ANSWER: Text = Text(22912, 364);
 
         pub fn outbox_answer() -> &'static str {
             OUTBOX_ANSWER.get()
         }
 
-        pub const OUTBOX_ANSWER_UNSEEN: Text = Text(22912, 366);
+        pub const OUTBOX_ANSWER_UNSEEN: Text = Text(22912, 365);
 
         pub fn outbox_answer_unseen() -> &'static str {
             OUTBOX_ANSWER_UNSEEN.get()
         }
 
         pub fn outbox_box(text: &str) -> String {
-            crate::format(Text(22912, 367), &[Arg::Str(text)])
+            crate::format(Text(22912, 366), &[Arg::Str(text)])
         }
 
-        pub const OUTBOX_BOX_SAME: Text = Text(22912, 368);
+        pub const OUTBOX_BOX_SAME: Text = Text(22912, 367);
 
         pub fn outbox_box_same() -> &'static str {
             OUTBOX_BOX_SAME.get()
         }
 
         pub fn outbox_busy_commands(count: impl Into<Num>) -> String {
-            crate::format(Text(22912, 369), &[Arg::Num(count.into())])
+            crate::format(Text(22912, 368), &[Arg::Num(count.into())])
         }
 
-        pub const OUTBOX_BUSY_REPLYING: Text = Text(22912, 370);
+        pub const OUTBOX_BUSY_REPLYING: Text = Text(22912, 369);
 
         pub fn outbox_busy_replying() -> &'static str {
             OUTBOX_BUSY_REPLYING.get()
         }
 
         pub fn outbox_busy_tasks(count: impl Into<Num>) -> String {
-            crate::format(Text(22912, 371), &[Arg::Num(count.into())])
+            crate::format(Text(22912, 370), &[Arg::Num(count.into())])
         }
 
-        pub const OUTBOX_BUSY_UNCONFIRMED: Text = Text(22912, 372);
+        pub const OUTBOX_BUSY_UNCONFIRMED: Text = Text(22912, 371);
 
         pub fn outbox_busy_unconfirmed() -> &'static str {
             OUTBOX_BUSY_UNCONFIRMED.get()
         }
 
-        pub const OUTBOX_CHANGED: Text = Text(22912, 373);
+        pub const OUTBOX_CHANGED: Text = Text(22912, 372);
 
         pub fn outbox_changed() -> &'static str {
             OUTBOX_CHANGED.get()
         }
 
-        pub const OUTBOX_CHANGED_SHOWN: Text = Text(22912, 374);
+        pub const OUTBOX_CHANGED_SHOWN: Text = Text(22912, 373);
 
         pub fn outbox_changed_shown() -> &'static str {
             OUTBOX_CHANGED_SHOWN.get()
         }
 
-        pub const OUTBOX_CHECKING: Text = Text(22912, 375);
+        pub const OUTBOX_CHECKING: Text = Text(22912, 374);
 
         pub fn outbox_checking() -> &'static str {
             OUTBOX_CHECKING.get()
         }
 
-        pub const OUTBOX_CLEAR_SEND: Text = Text(22912, 376);
+        pub const OUTBOX_CLEAR_SEND: Text = Text(22912, 375);
 
         pub fn outbox_clear_send() -> &'static str {
             OUTBOX_CLEAR_SEND.get()
         }
 
-        pub const OUTBOX_COPY_ATTACH: Text = Text(22912, 377);
+        pub const OUTBOX_COPY_ATTACH: Text = Text(22912, 376);
 
         pub fn outbox_copy_attach() -> &'static str {
             OUTBOX_COPY_ATTACH.get()
         }
 
-        pub const OUTBOX_DIALOG: Text = Text(22912, 378);
+        pub const OUTBOX_DIALOG: Text = Text(22912, 377);
 
         pub fn outbox_dialog() -> &'static str {
             OUTBOX_DIALOG.get()
         }
 
-        pub const OUTBOX_EDIT: Text = Text(22912, 379);
+        pub const OUTBOX_EDIT: Text = Text(22912, 378);
 
         pub fn outbox_edit() -> &'static str {
             OUTBOX_EDIT.get()
         }
 
-        pub const OUTBOX_EDITING: Text = Text(22912, 380);
+        pub const OUTBOX_EDITING: Text = Text(22912, 379);
 
         pub fn outbox_editing() -> &'static str {
             OUTBOX_EDITING.get()
         }
 
-        pub const OUTBOX_EDITING_ROW: Text = Text(22912, 381);
+        pub const OUTBOX_EDITING_ROW: Text = Text(22912, 380);
 
         pub fn outbox_editing_row() -> &'static str {
             OUTBOX_EDITING_ROW.get()
         }
 
-        pub const OUTBOX_GONE: Text = Text(22912, 382);
+        pub const OUTBOX_GONE: Text = Text(22912, 381);
 
         pub fn outbox_gone() -> &'static str {
             OUTBOX_GONE.get()
         }
 
         pub fn outbox_hold_left(time: &str) -> String {
-            crate::format(Text(22912, 383), &[Arg::Str(time)])
+            crate::format(Text(22912, 382), &[Arg::Str(time)])
         }
 
         pub fn outbox_in_queue(tool: &str) -> String {
-            crate::format(Text(22912, 384), &[Arg::Str(tool)])
+            crate::format(Text(22912, 383), &[Arg::Str(tool)])
         }
 
         pub fn outbox_joined(count: impl Into<Num>) -> String {
-            crate::format(Text(22912, 385), &[Arg::Num(count.into())])
+            crate::format(Text(22912, 384), &[Arg::Num(count.into())])
         }
 
-        pub const OUTBOX_LOGIN_NEEDED: Text = Text(22912, 386);
+        pub const OUTBOX_LOGIN_NEEDED: Text = Text(22912, 385);
 
         pub fn outbox_login_needed() -> &'static str {
             OUTBOX_LOGIN_NEEDED.get()
         }
 
-        pub const OUTBOX_MARK_SENT: Text = Text(22912, 387);
+        pub const OUTBOX_MARK_SENT: Text = Text(22912, 386);
 
         pub fn outbox_mark_sent() -> &'static str {
             OUTBOX_MARK_SENT.get()
         }
 
-        pub const OUTBOX_MAYBE: Text = Text(22912, 388);
+        pub const OUTBOX_MAYBE: Text = Text(22912, 387);
 
         pub fn outbox_maybe() -> &'static str {
             OUTBOX_MAYBE.get()
         }
 
-        pub const OUTBOX_QUEUED: Text = Text(22912, 389);
+        pub const OUTBOX_QUEUED: Text = Text(22912, 388);
 
         pub fn outbox_queued() -> &'static str {
             OUTBOX_QUEUED.get()
         }
 
-        pub const OUTBOX_REMOVE: Text = Text(22912, 390);
+        pub const OUTBOX_REMOVE: Text = Text(22912, 389);
 
         pub fn outbox_remove() -> &'static str {
             OUTBOX_REMOVE.get()
         }
 
-        pub const OUTBOX_RESUME_SEND: Text = Text(22912, 391);
+        pub const OUTBOX_RESUME_SEND: Text = Text(22912, 390);
 
         pub fn outbox_resume_send() -> &'static str {
             OUTBOX_RESUME_SEND.get()
         }
 
-        pub const OUTBOX_RETRY: Text = Text(22912, 392);
+        pub const OUTBOX_RETRY: Text = Text(22912, 391);
 
         pub fn outbox_retry() -> &'static str {
             OUTBOX_RETRY.get()
         }
 
-        pub const OUTBOX_RETRY_SEND: Text = Text(22912, 393);
+        pub const OUTBOX_RETRY_SEND: Text = Text(22912, 392);
 
         pub fn outbox_retry_send() -> &'static str {
             OUTBOX_RETRY_SEND.get()
         }
 
-        pub const OUTBOX_SENDING: Text = Text(22912, 394);
+        pub const OUTBOX_SENDING: Text = Text(22912, 393);
 
         pub fn outbox_sending() -> &'static str {
             OUTBOX_SENDING.get()
         }
 
-        pub const OUTBOX_SENT: Text = Text(22912, 395);
+        pub const OUTBOX_SENT: Text = Text(22912, 394);
 
         pub fn outbox_sent() -> &'static str {
             OUTBOX_SENT.get()
         }
 
-        pub const OUTBOX_SHOW_TERMINAL: Text = Text(22912, 396);
+        pub const OUTBOX_SHOW_TERMINAL: Text = Text(22912, 395);
 
         pub fn outbox_show_terminal() -> &'static str {
             OUTBOX_SHOW_TERMINAL.get()
         }
 
         pub fn outbox_startup(what: &str) -> String {
-            crate::format(Text(22912, 397), &[Arg::Str(what)])
+            crate::format(Text(22912, 396), &[Arg::Str(what)])
         }
 
-        pub const OUTBOX_STOPPED: Text = Text(22912, 398);
+        pub const OUTBOX_STOPPED: Text = Text(22912, 397);
 
         pub fn outbox_stopped() -> &'static str {
             OUTBOX_STOPPED.get()
         }
 
-        pub const OUTBOX_TOOL_ANTIGRAVITY: Text = Text(22912, 399);
+        pub const OUTBOX_TOOL_ANTIGRAVITY: Text = Text(22912, 398);
 
         pub fn outbox_tool_antigravity() -> &'static str {
             OUTBOX_TOOL_ANTIGRAVITY.get()
         }
 
-        pub const OUTBOX_TOOL_CLAUDE: Text = Text(22912, 400);
+        pub const OUTBOX_TOOL_CLAUDE: Text = Text(22912, 399);
 
         pub fn outbox_tool_claude() -> &'static str {
             OUTBOX_TOOL_CLAUDE.get()
         }
 
-        pub const OUTBOX_TOOL_CODEX: Text = Text(22912, 401);
+        pub const OUTBOX_TOOL_CODEX: Text = Text(22912, 400);
 
         pub fn outbox_tool_codex() -> &'static str {
             OUTBOX_TOOL_CODEX.get()
+        }
+
+        pub const OUTBOX_TOOL_NOTCHLING: Text = Text(22912, 401);
+
+        pub fn outbox_tool_notchling() -> &'static str {
+            OUTBOX_TOOL_NOTCHLING.get()
         }
 
         pub const OUTBOX_TURN: Text = Text(22912, 402);
@@ -4047,7 +4047,6 @@ pub(super) const MODULE: Module = Module {
         "chat-no-transcript",
         "chat-no-transcript-subagent",
         "chat-not-answered",
-        "chat-notchling-reply-later",
         "chat-open",
         "chat-opinion-cancelled",
         "chat-opinion-cancelled-early",
@@ -4092,6 +4091,7 @@ pub(super) const MODULE: Module = Module {
         "chat-outbox-tool-antigravity",
         "chat-outbox-tool-claude",
         "chat-outbox-tool-codex",
+        "chat-outbox-tool-notchling",
         "chat-outbox-turn",
         "chat-outbox-unreadable",
         "chat-outbox-wait-queue",
@@ -4703,7 +4703,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Sent together with another message"),
             Body::Plain("Message Antigravity…"),
             Body::Plain("Message Codex…"),
-            Body::Plain("Read only for now"),
+            Body::Plain("Message Notchling Agent…"),
             Body::Plural(0, &[(Cat::One, &[Part::Int(0), Part::Lit(" message waits for this turn to end.")]), (Cat::Other, &[Part::Int(0), Part::Lit(" messages wait for this turn to end.")])]),
             Body::Plain("Model"),
             Body::Plain("The model this session uses. Pick another to switch it (like /model in the terminal)."),
@@ -4721,7 +4721,6 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("No transcript yet for this session"),
             Body::Plain("No transcript yet for this subagent"),
             Body::Plain("Not answered"),
-            Body::Plain("Replying to Notchling Agent sessions comes in a later version"),
             Body::Plain("Open"),
             Body::Parts(&[Part::Str(0), Part::Lit(" on "), Part::Str(1), Part::Lit(", cancelled")]),
             Body::Plain("Cancelled before it answered."),
@@ -4766,6 +4765,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Antigravity"),
             Body::Plain("Claude Code"),
             Body::Plain("Codex"),
+            Body::Plain("Notchling Agent"),
             Body::Plain("Waiting for the turn to end"),
             Body::Plain("Can't read the session's status"),
             Body::Parts(&[Part::Lit("Waiting for "), Part::Str(0), Part::Lit(" to read the message before")]),

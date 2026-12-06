@@ -311,3 +311,36 @@ fn the_usage_names_terminal_and_the_notchling_word() {
     assert!(USAGE.contains("--tool claude|agent|notchling"));
     assert!(USAGE.contains("[--terminal]"));
 }
+
+#[test]
+fn reply_steer_sets_the_delivery_and_only_goes_with_reply() {
+    let steer = parse(&words(&["reply", "notchling:abc", "stop now", "--steer"])).unwrap();
+    assert_eq!(steer.verb.op(), ops::SESSION_SAY);
+    assert_eq!(
+        request_body(&steer),
+        json!({"id": "notchling:abc", "text": "stop now", "delivery": "steer", "consent": {}})
+    );
+    let plain = parse(&words(&["reply", "notchling:abc", "later"])).unwrap();
+    assert!(request_body(&plain).get("delivery").is_none());
+    assert!(parse(&words(&["stop", "abc", "--steer"])).is_err());
+    assert!(parse(&words(&["new", "/work/app", "--steer"])).is_err());
+}
+
+#[test]
+fn unsay_names_a_session_and_an_outbox_message() {
+    let unsay = parse(&words(&["unsay", "notchling:abc", "ob-1", "--json"])).unwrap();
+    assert_eq!(unsay.verb, Verb::Unsay);
+    assert_eq!(unsay.verb.op(), ops::SESSION_UNSAY);
+    assert!(unsay.json);
+    assert_eq!(
+        request_body(&unsay),
+        json!({"id": "notchling:abc", "outbox": "ob-1"})
+    );
+    assert!(parse(&words(&["unsay", "notchling:abc"])).is_err());
+}
+
+#[test]
+fn the_usage_names_steer_and_unsay() {
+    assert!(USAGE.contains("session reply <id> <text> [--steer]"));
+    assert!(USAGE.contains("session unsay <id> <outbox>"));
+}
