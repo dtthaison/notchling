@@ -260,12 +260,10 @@ impl AgentHosts {
     }
 
     fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
-        let same = self.runner.epoch() == epoch;
-        match made {
-            Ok(made) if same => Ok(made),
-            Err(e) if same && self.acting.is_on() => Err(run_error(e)),
-            _ => Err(switch_off("acting", ACTING_OFF)),
+        if self.runner.epoch() != epoch || !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
         }
+        made.map_err(run_error)
     }
 
     pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {

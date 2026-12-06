@@ -318,6 +318,36 @@ fn a_child_spawned_across_acting_off_is_killed_unheard_and_the_open_is_refused()
     off_during_the_spawn(&b, || b.hosts.open(A));
 }
 
+fn off_before_the_close<T: Debug + Send>(
+    b: &Bench,
+    call: impl FnOnce() -> Result<T, ApiError> + Send,
+) {
+    b.at_spawn.arm();
+    let refused = std::thread::scope(|s| {
+        let calling = s.spawn(call);
+        b.at_spawn.wait();
+        b.acting.set(false);
+        b.at_spawn.go();
+        calling.join().unwrap().unwrap_err()
+    });
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    b.hosts.acting_off();
+    until("no host open", || b.hosts.hosts().is_empty());
+    assert!(b.last().input_closed());
+}
+
+#[test]
+fn a_start_that_ends_after_acting_went_off_and_before_the_hosts_are_closed_is_refused() {
+    let b = answering();
+    off_before_the_close(&b, || b.hosts.start("/work", &pick()));
+}
+
+#[test]
+fn an_open_that_ends_after_acting_went_off_and_before_the_hosts_are_closed_is_refused() {
+    let b = answering();
+    off_before_the_close(&b, || b.hosts.open(A));
+}
+
 #[test]
 fn acting_going_off_wakes_a_start_that_waits_for_its_child() {
     let b = bench(FakeSpawner::new(), brief());

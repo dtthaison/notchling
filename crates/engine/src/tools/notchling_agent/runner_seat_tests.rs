@@ -4,6 +4,7 @@ use super::tests::{pick, responder, rig, say, started, until};
 use super::*;
 use crate::tools::acp::fake::FakeSpawner;
 use crate::tools::acp::{Spawned, Spawner};
+use crate::tools::notchling_agent::state::Key;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -193,6 +194,47 @@ fn a_start_or_open_from_before_the_last_close_of_every_host_is_refused_and_touch
     for host in rig.spawner.spawned() {
         host.die(None);
     }
+}
+
+fn full(rig: &super::tests::Rig) -> Vec<String> {
+    let start = |_| rig.runner.start("/work", &pick()).unwrap();
+    (0..8).map(start).collect()
+}
+
+fn untouched(rig: &super::tests::Rig, ids: &[String]) {
+    assert!(ids.iter().all(|id| rig.runner.is_open(id)));
+    let hosts = rig.spawner.spawned();
+    assert_eq!(hosts.len(), 8);
+    assert!(hosts.iter().all(|h| !h.input_closed() && !h.killed()));
+    rig.runner.close_all();
+    for host in hosts {
+        host.die(None);
+    }
+}
+
+#[test]
+fn a_start_or_open_from_before_the_last_close_makes_no_room_for_itself_at_the_host_limit() {
+    let rig = rig();
+    let before = rig.runner.epoch();
+    rig.runner.close_all();
+    let ids = full(&rig);
+    assert!(rig.runner.start_at(before, "/work", &pick()).is_err());
+    assert!(rig.runner.open_at(before, "old", "/work").is_err());
+    untouched(&rig, &ids);
+}
+
+#[test]
+fn a_launch_for_a_session_that_is_already_hosted_makes_no_room_at_the_host_limit() {
+    let rig = rig();
+    let ids = full(&rig);
+    let ready: super::super::live::Ready = Box::new(|_, _, _| {});
+    let key = Key::Session(ids[0].clone());
+    let launched = rig
+        .runner
+        .inner
+        .launch("/work", key, ready, &mut None, None);
+    assert!(launched.is_ok_and(|(_, created)| !created));
+    untouched(&rig, &ids);
 }
 
 #[test]

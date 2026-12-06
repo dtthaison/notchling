@@ -43,6 +43,11 @@ impl Drop for Slot {
     }
 }
 
+enum Place {
+    Free(Slot),
+    Taken(Arc<Live>),
+}
+
 struct Leave<'a> {
     inner: &'a Inner,
     live: &'a Arc<Live>,
@@ -155,9 +160,13 @@ impl Inner {
         true
     }
 
-    fn reserve(self: &Arc<Self>) -> Result<Slot, RunError> {
+    fn reserve(self: &Arc<Self>, key: &Key, epoch: Option<u64>) -> Result<Place, RunError> {
         let (slot, victim) = {
             let map = self.lock_live();
+            self.current(epoch)?;
+            if let Some(existing) = map.get(key) {
+                return Ok(Place::Taken(existing.clone()));
+            }
             let mut open: Vec<(f64, &Arc<Live>)> = map
                 .values()
                 .filter_map(|l| {
@@ -180,7 +189,7 @@ impl Inner {
                 self.shutdown(&victim, wire, Vec::new());
             }
         }
-        Ok(slot)
+        Ok(Place::Free(slot))
     }
 
     fn drop_unstarted(&self, live: &Arc<Live>) -> bool {
@@ -305,7 +314,10 @@ impl Inner {
         epoch: Option<u64>,
     ) -> Result<(Arc<Live>, bool), RunError> {
         let binary = self.binary.clone().ok_or(RunError::NoBinary)?;
-        let slot = self.reserve()?;
+        let slot = match self.reserve(&key, epoch)? {
+            Place::Free(slot) => slot,
+            Place::Taken(existing) => return Ok((existing, false)),
+        };
         let st = St::new(key.clone(), (self.now)(), self.out.clone());
         let (live, wire) = Live::seat(st);
         {
