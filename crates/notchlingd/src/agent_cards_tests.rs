@@ -45,15 +45,22 @@ impl World {
     }
 
     pub fn permission(&self, rpc: i64) {
+        self.permission_with(
+            rpc,
+            json!([
+                {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+                {"optionId": "always", "name": "Always", "kind": "allow_always"},
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]),
+        );
+    }
+
+    pub fn permission_with(&self, rpc: i64, options: Value) {
         let before = self.rig.room.named(topics::PROMPT_PENDING).len();
         self.host().push(
             &json!({"jsonrpc": "2.0", "id": rpc, "method": "session/request_permission",
             "params": {"toolCall": {"toolCallId": "t1", "title": "Edit a.rs", "kind": "edit",
                     "rawInput": {"path": "a.rs"}},
-                "options": [
-                    {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
-                    {"optionId": "always", "name": "Always", "kind": "allow_always"},
-                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+                "options": options}}),
         );
         until("prompt.pending", || {
             self.rig.room.named(topics::PROMPT_PENDING).len() > before
@@ -306,4 +313,86 @@ fn agent_permission_is_an_app_op_and_an_agent_cannot_call_it() {
     assert!(crate::commands::USER_ONLY
         .iter()
         .any(|u| u.op == "agent.permission"));
+}
+
+#[test]
+fn agent_permission_is_refused_while_acting_is_off() {
+    let w = world();
+    w.permission(7);
+    w.ops.acting_switch().set(false);
+    let e = w
+        .call(
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "rpcId": "7", "optionId": "yes"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert!(crate::acting_ops::ACTING_OPS.contains(&ops::AGENT_PERMISSION));
+}
+
+#[test]
+fn a_stale_prompt_id_says_already_answered_even_when_the_new_prompt_lacks_the_choice() {
+    let w = world();
+    w.permission(7);
+    let stale = w.rig.room.named(topics::PROMPT_PENDING)[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    w.call(
+        ops::SESSION_PERMISSION,
+        json!({"id": stale, "decision": "allow"}),
+    )
+    .unwrap();
+    w.permission_with(
+        9,
+        json!([{"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+               {"optionId": "no", "name": "Reject", "kind": "reject_once"}]),
+    );
+    let e = w
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": stale, "decision": "always"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.message, ALREADY);
+    assert!(w.reply_to(9).is_empty());
+}
+
+#[test]
+fn allow_picks_allow_session_when_the_host_offers_no_allow_once() {
+    let w = world();
+    w.permission_with(
+        7,
+        json!([{"optionId": "sess", "name": "For this session", "kind": "allow_session"},
+               {"optionId": "no", "name": "Reject", "kind": "reject_once"}]),
+    );
+    let out = w
+        .call(
+            ops::SESSION_PERMISSION,
+            json!({"id": w.id, "decision": "allow"}),
+        )
+        .unwrap();
+    assert_eq!(out["kind"], "allow_session");
+    until("the host's answer", || !w.reply_to(7).is_empty());
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"]["optionId"],
+        json!("sess")
+    );
+}
+
+#[test]
+fn a_decision_without_an_rpc_id_is_pinned_to_the_prompt_it_read() {
+    let w = world();
+    w.permission(7);
+    let waiting = w
+        .rig
+        .hosts
+        .runner
+        .permission(w.id.trim_start_matches("notchling:"))
+        .unwrap();
+    let (rpc, option) = pick(&waiting, None, "allow").unwrap();
+    assert_eq!(rpc, "7");
+    assert_eq!(option.as_deref(), Some("yes"));
+    let e = pick(&waiting, Some("6"), "allow").unwrap_err();
+    assert_eq!(e.message, ALREADY);
 }

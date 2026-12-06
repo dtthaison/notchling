@@ -7,12 +7,25 @@ use notchling_engine::ask::{
 };
 use notchling_events::kinds::choices::AskThen;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 pub(crate) const KEY: &str = "notchling-ask:";
 
-fn key_of(rpc: &str) -> String {
-    format!("{KEY}{rpc}")
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn key_of(session: &str, rpc: &str) -> String {
+    format!(
+        "{KEY}{session}:{}:{rpc}",
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+fn rpc_of(key: &str) -> Option<&str> {
+    let mut parts = key.strip_prefix(KEY)?.splitn(3, ':');
+    parts.next()?;
+    parts.next()?;
+    parts.next().filter(|rpc| !rpc.is_empty())
 }
 
 fn choices_of(options: &[String]) -> Option<Vec<String>> {
@@ -28,17 +41,17 @@ impl AskOps {
         let _ = self.agents.set(Arc::downgrade(hosts));
     }
 
-    fn agent_row(&self, session: &str, rpc: &str) -> Option<Row> {
+    fn agent_row(&self, session: &str, rpc: &str, states: &[AskState]) -> Option<Row> {
         self.store
-            .by_key(&key_of(rpc), std::process::id())
-            .ok()
-            .flatten()
-            .filter(|row| row.session == row_id(session))
+            .list(Some(&row_id(session)))
+            .ok()?
+            .into_iter()
+            .find(|row| states.contains(&row.state) && rpc_of(&row.key) == Some(rpc))
     }
 
     pub(crate) fn hand_to_agent(&self, row: &Row) {
         let (Some(rpc), Some(session)) = (
-            row.key.strip_prefix(KEY),
+            rpc_of(&row.key),
             row.session
                 .strip_prefix(notchling_engine::tools::notchling_agent::list::ROW_PREFIX),
         ) else {
@@ -63,10 +76,13 @@ impl AskOps {
 impl AskDesk for AskOps {
     fn raise(&self, session: &str, rpc: &str, question: &str, options: &[String], folder: &str) {
         let pid = std::process::id();
-        let key = key_of(rpc);
-        if matches!(self.store.by_key(&key, pid), Ok(Some(_))) {
+        if self
+            .agent_row(session, rpc, &[AskState::Open, AskState::Answered])
+            .is_some()
+        {
             return;
         }
+        let key = key_of(session, rpc);
         let question: String = question.chars().take(MAX_QUESTION_CHARS).collect();
         let mut choices = choices_of(options);
         if check_new(&question, choices.as_deref(), false).is_err() {
@@ -113,7 +129,7 @@ impl AskDesk for AskOps {
     }
 
     fn withdraw(&self, session: &str, rpc: &str) {
-        if let Some(row) = self.agent_row(session, rpc) {
+        if let Some(row) = self.agent_row(session, rpc, &[AskState::Open]) {
             self.end_row(
                 &row.id,
                 &[AskState::Open],

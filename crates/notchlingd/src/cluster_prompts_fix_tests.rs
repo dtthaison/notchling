@@ -292,3 +292,11 @@ fn remote_prompt_carries_row_id_of_its_session() {
     );
     assert!(u.room.named("prompt.resolved")[1].get("rowId").is_none());
 }
+
+#[test]
+fn a_notchling_prompt_from_a_peer_is_dropped() {
+    let find = |_: &NodeId, _: &str, _: &str| Found::default();
+    let mut notchling = prompt("p1");
+    notchling["tool"] = json!("notchling");
+    assert!(clean_pending(&node(1), &notchling, &find).is_none());
+}

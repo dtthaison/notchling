@@ -34,7 +34,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 14] = [
+pub const ACTING_OPS: [&str; 15] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -49,6 +49,7 @@ pub const ACTING_OPS: [&str; 14] = [
     ops::SESSION_HELD_DISCARD,
     ops::SESSION_DIALOG_PICK,
     ops::SESSION_DIALOG_DISMISS,
+    ops::AGENT_PERMISSION,
 ];
 
 pub const CONTROL_OPS: [&str; 6] = [
@@ -368,7 +369,6 @@ impl ActingOps {
         match op {
             ops::SETTINGS_SET_ACTING | ops::PROMPTS_LIST => Some(OpSpec::APP),
             ops::AGENT_STATE => Some(OpSpec::APP),
-            ops::AGENT_PERMISSION => Some(OpSpec::APP),
             ops::SETTINGS_GET_ACTING | ops::PROMPTS_MINE => Some(OpSpec::AGENT_READ),
             ops::SESSION_QUESTION | ops::SESSION_RELOAD => Some(OpSpec::AGENT_ACTS),
             ops::HOOK_REQUEST => Some(OpSpec::AGENT_HOOK),

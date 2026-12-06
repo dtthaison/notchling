@@ -113,3 +113,97 @@ fn a_repeated_ask_with_the_same_rpc_id_makes_one_row() {
     );
     assert_eq!(w.ask.store.list(None).unwrap().len(), 1);
 }
+
+fn desk(w: &World) -> &dyn crate::agent_cards::AskDesk {
+    &*w.ask.ops
+}
+
+fn states(w: &World) -> Vec<(String, AskState)> {
+    w.ask
+        .store
+        .list(None)
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.session, row.state))
+        .collect()
+}
+
+#[test]
+fn two_sessions_using_the_same_rpc_id_each_get_a_row_and_withdraw_their_own() {
+    let w = world();
+    desk(&w).raise("a", "1", "Which file?", &[], "");
+    desk(&w).raise("b", "1", "Which dir?", &[], "");
+    assert_eq!(w.ask.store.list(None).unwrap().len(), 2);
+    desk(&w).withdraw("b", "1");
+    let rows = w.ask.store.list(None).unwrap();
+    let of = |s: &str| rows.iter().find(|r| r.session == format!("notchling:{s}"));
+    assert_eq!(of("a").unwrap().state, AskState::Open);
+    assert_eq!(of("b").unwrap().state, AskState::Gone);
+}
+
+#[test]
+fn a_session_reusing_an_rpc_id_after_its_row_closed_gets_a_new_row() {
+    let w = world();
+    desk(&w).raise("a", "1", "First?", &[], "");
+    desk(&w).withdraw("a", "1");
+    desk(&w).raise("a", "1", "Second?", &[], "");
+    let rows = w.ask.store.list(None).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].state, AskState::Gone);
+    assert_eq!(rows[1].state, AskState::Open);
+    assert_eq!(rows[1].question, "Second?");
+    desk(&w).withdraw("a", "1");
+    assert_eq!(states(&w)[1].1, AskState::Gone);
+}
+
+#[test]
+fn an_answer_reaches_the_right_host_when_rpc_ids_collide() {
+    let w = world();
+    desk(&w).raise("other", "q1", "Elsewhere?", &[], "");
+    ask_second(&w, "q1");
+    let mine = w
+        .ask
+        .store
+        .list(Some(&w.id))
+        .unwrap()
+        .pop()
+        .expect("the row of the hosted session");
+    person(
+        &w.ask,
+        ops::ASK_ANSWER,
+        json!({"id": mine.id, "text": "x.rs"}),
+    )
+    .unwrap();
+    until("the host's answer", || !reply(&w, "q1").is_empty());
+    assert_eq!(reply(&w, "q1")[0]["result"], json!({"answer": "x.rs"}));
+}
+
+fn ask_second(w: &World, rpc: &str) {
+    w.host().push(
+        &json!({"jsonrpc": "2.0", "id": rpc, "method": "_notchling/ask",
+        "params": {"question": "Which file?", "options": []}}),
+    );
+    until("both rows", || w.ask.store.list(None).unwrap().len() == 2);
+}
+
+#[test]
+fn a_notchling_ask_card_stays_on_this_mac() {
+    let w = world();
+    ask(&w, "q1", json!(["a.rs", "b.rs"]));
+    let row = w.ask.store.list(None).unwrap().remove(0);
+    let item = crate::ask_testkit::item_of(&w.ask, &row.id);
+    assert_eq!(item.source.session.as_deref(), Some(w.id.as_str()));
+    assert!(item.stays_on_node());
+    assert!(w.ask.inbox.phone_items().iter().all(|i| i.id != item.id));
+    assert!(w.ask.inbox.items().iter().any(|i| i.id == item.id));
+    let refused = w.ask.inbox.decide_for_phone(
+        &item.id,
+        notchling_engine::inbox::ActionId::Choice1,
+        "phone",
+    );
+    assert!(refused.is_err());
+    assert_eq!(
+        w.ask.store.get(&row.id).unwrap().unwrap().state,
+        AskState::Open
+    );
+}

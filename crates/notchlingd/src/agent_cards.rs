@@ -198,6 +198,34 @@ pub(crate) fn is_agent_prompt(id: &str) -> bool {
     id.starts_with(PROMPT_PREFIX) || crate::outbox_ops::is_notchling_row(id)
 }
 
+pub(crate) fn pick(
+    waiting: &Permission,
+    rpc: Option<&str>,
+    decision: &str,
+) -> Result<(String, Option<String>), ApiError> {
+    let wanted: &[&str] = match decision {
+        "allow" => &["allow_once", "allow_session"],
+        "always" => &["allow_always"],
+        "deny" => &["reject_once"],
+        _ => return Err(bad("decision is allow, deny or always")),
+    };
+    let current = waiting.rpc_text();
+    if rpc.is_some_and(|rpc| rpc != current) {
+        return Err(already());
+    }
+    let option = wanted.iter().find_map(|kind| {
+        waiting
+            .options
+            .iter()
+            .find(|o| o.kind == *kind)
+            .map(|o| o.id.clone())
+    });
+    if option.is_none() && decision != "deny" {
+        return Err(bad("That prompt has no such choice."));
+    }
+    Ok((current, option))
+}
+
 impl ActingOps {
     pub(crate) fn agent_permission(
         &self,
@@ -241,21 +269,8 @@ impl ActingOps {
             .runner
             .permission(crate::agent_runner::bare(&row))
             .ok_or_else(already)?;
-        let wanted = match decision {
-            "allow" => "allow_once",
-            "always" => "allow_always",
-            "deny" => "reject_once",
-            _ => return Err(bad("decision is allow, deny or always")),
-        };
-        let option = waiting
-            .options
-            .iter()
-            .find(|o| o.kind == wanted)
-            .map(|o| o.id.clone());
-        if option.is_none() && decision != "deny" {
-            return Err(bad("That prompt has no such choice."));
-        }
-        let out = hosts.permission_answer(&row, rpc.as_deref(), option.as_deref())?;
+        let (rpc, option) = pick(&waiting, rpc.as_deref(), decision)?;
+        let out = hosts.permission_answer(&row, Some(&rpc), option.as_deref())?;
         self.note_agent_prompt(&row, &out, &who(caller, args));
         Ok(out)
     }
