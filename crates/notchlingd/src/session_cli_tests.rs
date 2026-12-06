@@ -311,3 +311,37 @@ fn the_usage_names_terminal_and_the_notchling_word() {
     assert!(USAGE.contains("--tool claude|agent|notchling"));
     assert!(USAGE.contains("[--terminal]"));
 }
+
+#[test]
+fn options_take_one_of_model_mode_or_effort_as_a_flag() {
+    for (flag, option, value) in [
+        ("--model", "model", "qwen3"),
+        ("--mode", "mode", "plan"),
+        ("--effort", "effort", "high"),
+    ] {
+        let a = parse(&words(&["options", "notchling:abc", flag, value, "--json"])).unwrap();
+        assert_eq!(a.verb.op(), ops::SESSION_TUNE);
+        assert_eq!(
+            request_body(&a),
+            json!({"id": "notchling:abc", "option": option, "value": value, "consent": {}})
+        );
+    }
+    let positional = parse(&words(&["options", "notchling:abc", "model", "qwen3"])).unwrap();
+    assert_eq!(request_body(&positional)["option"], "model");
+}
+
+#[test]
+fn options_refuse_two_options_a_flag_with_words_and_flags_on_other_verbs() {
+    for bad in [
+        &["options", "abc", "--model", "m", "--mode", "plan"][..],
+        &["options", "abc", "--model", "m", "mode", "plan"][..],
+        &["options", "abc"][..],
+        &["options", "abc", "--effort"][..],
+        &["stop", "abc", "--effort", "high"][..],
+        &[
+            "new", "/w", "--tool", "agent", "--model", "m", "--effort", "high",
+        ][..],
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad:?}");
+    }
+}
