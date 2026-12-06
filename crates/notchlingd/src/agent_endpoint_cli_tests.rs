@@ -174,3 +174,19 @@ fn the_done_line_names_the_endpoint_and_the_action() {
     assert!(done_line("update", &request).contains("is updated"));
     assert!(done_line("remove", &request).contains("is removed"));
 }
+
+#[test]
+fn the_contract_says_notchling_manages_its_endpoints_from_here() {
+    use notchling_engine::contract::{Capability, Kind, Registry, Tool};
+    let native = Registry::standard()
+        .support(Tool::Notchling, Capability::AccountManage)
+        .kind()
+        == Kind::Native;
+    let add = scanned("add", &["work", "--preset", "openrouter"]).unwrap();
+    let test = scanned("test", &["work"]).unwrap();
+    let remove = scanned("remove", &["work"]).unwrap();
+    let all = request("add", &add).is_ok()
+        && request("test", &test).is_ok()
+        && request("remove", &remove).is_ok();
+    assert_eq!(native, all);
+}
