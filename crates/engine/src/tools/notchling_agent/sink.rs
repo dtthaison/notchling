@@ -29,6 +29,23 @@ impl Default for Timing {
     }
 }
 
+const MAX_WAIT: f64 = 3_600.0;
+
+fn span(wait: f64, default: f64) -> std::time::Duration {
+    let wait = if wait.is_finite() { wait } else { default };
+    std::time::Duration::from_secs_f64(wait.clamp(0.0, MAX_WAIT))
+}
+
+impl Timing {
+    pub fn load_wait(&self) -> std::time::Duration {
+        span(self.load, Timing::default().load)
+    }
+
+    pub fn kill_wait(&self) -> std::time::Duration {
+        span(self.kill_after, Timing::default().kill_after)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
     Started,
