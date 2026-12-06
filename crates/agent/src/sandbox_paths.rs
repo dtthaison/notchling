@@ -50,6 +50,7 @@ pub(crate) struct FilePolicy {
 pub(crate) struct Sandbox {
     pub files: Arc<FilePolicy>,
     pub profile: Option<Arc<str>>,
+    pub read_only_profile: Option<Arc<str>>,
 }
 
 pub(crate) struct Settings<'a> {
@@ -207,6 +208,7 @@ impl Sandbox {
         let mut ready = Self {
             files: Arc::new(files),
             profile: None,
+            read_only_profile: None,
         };
         if settings.disabled || !sandbox::available() {
             return Ok(ready);
@@ -228,22 +230,34 @@ impl Sandbox {
         if let Some(temp) = env_path(env, "TMPDIR") {
             writable.push(paths::resolve(Path::new("."), &temp)?);
         }
-        let profile = sandbox::profile(&Policy {
-            cwd: cwd.clone(),
-            writable,
-            protected,
-            denied: ready.files.denied.clone(),
-            socket: location.and_then(|(_, socket)| paths::resolve(Path::new("."), socket).ok()),
-            network: settings.network,
-            read_only: settings.mode == Mode::Plan,
-        })?;
+        let build = |read_only: bool| {
+            sandbox::profile(&Policy {
+                cwd: cwd.clone(),
+                writable: writable.clone(),
+                protected: protected.clone(),
+                denied: ready.files.denied.clone(),
+                socket: location
+                    .and_then(|(_, socket)| paths::resolve(Path::new("."), socket).ok()),
+                network: settings.network,
+                read_only,
+            })
+        };
+        let profile = build(settings.mode == Mode::Plan)?;
+        let other = build(settings.mode != Mode::Plan)?;
         let profile = Arc::<str>::from(profile);
         let mut ctx = ToolContext::new(cwd, Arc::new(AtomicBool::new(false)));
         ctx.shell_profile = Some(profile.clone());
         let probe =
             Bash::with_env(Vec::new()).run(&json!({"command": "exit 0", "timeout": 2000}), &ctx);
         if !probe.is_error {
-            ready.profile = Some(profile);
+            let other = Arc::<str>::from(other);
+            let (open, read_only) = if settings.mode == Mode::Plan {
+                (other, profile)
+            } else {
+                (profile, other)
+            };
+            ready.profile = Some(open);
+            ready.read_only_profile = Some(read_only);
         }
         Ok(ready)
     }

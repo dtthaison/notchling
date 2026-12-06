@@ -68,7 +68,11 @@ impl ToolContext {
         self.roots.extend(sandbox.files.added.iter().cloned());
         self.file_policy = sandbox.files.clone();
         self.mode = mode;
-        self.shell_profile = sandbox.profile.clone();
+        self.shell_profile = if mode == Mode::Plan {
+            sandbox.read_only_profile.clone()
+        } else {
+            sandbox.profile.clone()
+        };
     }
 
     pub(crate) fn prepare(

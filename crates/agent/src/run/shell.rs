@@ -59,9 +59,9 @@ impl Session<'_> {
             grant: ctx.grant(&*tool, "Bash", &input),
         };
         let masker = self.masker.clone();
-        let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
+        let (writer, failed) = (&self.writer, &mut self.transcript_failed);
         let mut note = |state: &str, by: &str, reason: Option<&str>| {
-            if let Some(w) = writer.as_mut() {
+            if let Some(w) = writer.as_ref() {
                 let line = Line::Permission {
                     call: id.clone(),
                     tool: "Bash".to_string(),

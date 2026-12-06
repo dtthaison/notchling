@@ -311,3 +311,22 @@ fn read_opens_the_session_spill_under_a_denied_agent_home_but_nothing_else_there
         );
     }
 }
+
+#[test]
+fn plan_gets_the_read_only_shell_profile_and_other_modes_the_open_one() {
+    let sandbox = Sandbox {
+        profile: Some(Arc::from("open")),
+        read_only_profile: Some(Arc::from("read-only")),
+        ..Sandbox::default()
+    };
+    for (mode, expected) in [
+        (Mode::Plan, "read-only"),
+        (Mode::Ask, "open"),
+        (Mode::Edits, "open"),
+        (Mode::Full, "open"),
+    ] {
+        let mut ctx = ToolContext::new(PathBuf::from("/x"), Arc::new(AtomicBool::new(false)));
+        ctx.set_sandbox(&sandbox, mode, PathBuf::from("/x/spill"));
+        assert_eq!(ctx.shell_profile.as_deref(), Some(expected), "{mode:?}");
+    }
+}
