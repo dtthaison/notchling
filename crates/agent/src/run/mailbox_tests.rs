@@ -21,6 +21,19 @@ fn ids_count_up_and_arrival_order_is_kept() {
 }
 
 #[test]
+fn has_pending_follows_the_queue() {
+    let m = mailbox();
+    assert!(!m.has_pending());
+    let id = m.queue("a", "t", None);
+    assert!(m.has_pending());
+    assert!(m.take_back(&id));
+    assert!(!m.has_pending());
+    m.queue("b", "t", None);
+    m.drop_all("x");
+    assert!(!m.has_pending());
+}
+
+#[test]
 fn seeding_keeps_a_resumed_session_from_reusing_an_id() {
     let m = mailbox();
     m.seed(4);
