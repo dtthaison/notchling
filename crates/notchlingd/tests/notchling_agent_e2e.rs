@@ -9,12 +9,17 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(40);
 const GATE_CAP: Duration = Duration::from_secs(30);
+const IO_CAP: Duration = Duration::from_secs(30);
+const DEADLINE: Duration = Duration::from_secs(280);
+
+static DAEMON_PID: AtomicU32 = AtomicU32::new(0);
+static SCRATCH: OnceLock<PathBuf> = OnceLock::new();
 
 fn text_chunk(text: &str) -> Value {
     json!({"choices": [{"index": 0, "delta": {"content": text}}]})
@@ -109,6 +114,45 @@ impl Fake {
         })
     }
 
+    fn shape(&self) -> String {
+        self.requests()
+            .iter()
+            .map(|body| {
+                let messages = body["messages"].as_array().cloned().unwrap_or_default();
+                let tail: Vec<String> = messages
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .map(|m| {
+                        format!(
+                            "{}:{}",
+                            m["role"],
+                            m["content"]
+                                .to_string()
+                                .chars()
+                                .take(40)
+                                .collect::<String>()
+                        )
+                    })
+                    .collect();
+                tail.join(" | ")
+            })
+            .collect::<Vec<_>>()
+            .join(" // ")
+    }
+
+    fn steered_after_tool(&self, needle: &str) -> bool {
+        self.requests().iter().any(|body| {
+            let Some(messages) = body["messages"].as_array() else {
+                return false;
+            };
+            let [.., before, last] = messages.as_slice() else {
+                return false;
+            };
+            before["role"] == "tool" && last["role"] == "user" && last.to_string().contains(needle)
+        })
+    }
+
     fn tool_results(&self) -> Vec<String> {
         self.requests()
             .iter()
@@ -119,6 +163,8 @@ impl Fake {
     }
 
     fn serve(&self, stream: TcpStream, folder: &Path) {
+        let _ = stream.set_read_timeout(Some(IO_CAP));
+        let _ = stream.set_write_timeout(Some(IO_CAP));
         let Ok(mut writer) = stream.try_clone() else {
             return;
         };
@@ -190,6 +236,14 @@ impl Fake {
             self.hold();
             tail.push(text_chunk(" and done"));
             tail.push(finish_chunk("stop"));
+        } else if text.contains("HOLDTOOL") {
+            if !send(&mut writer, &text_chunk("working")) {
+                return;
+            }
+            self.hold();
+            let args = json!({"file_path": folder.join("seed.txt").to_string_lossy()});
+            tail.push(call_chunk("Read", &args.to_string()));
+            tail.push(finish_chunk("tool_calls"));
         } else if text.contains("WRITEFILE") {
             let args = json!({
                 "file_path": folder.join("out.txt").to_string_lossy(),
@@ -396,13 +450,23 @@ fn queued(env: &mut Env) -> Result<String, String> {
 }
 
 fn steer(env: &mut Env) -> Result<String, String> {
-    env.send("HOLDME base", None)?;
+    env.send("HOLDTOOL base", None)?;
     env.working_on_hold()?;
     let sent = env.send("steer three", Some("steer"))?;
+    let outbox = sent["outboxId"].as_str().unwrap_or("").to_string();
+    let handed = until("the steer to be handed to the running host", || {
+        env.queue_rows()
+            .iter()
+            .any(|r| r["id"] == json!(outbox) && r["state"] == "in_queue")
+            .then_some(())
+    });
     env.fake.release();
-    until("the steer to reach the endpoint", || {
-        env.fake.saw("steer three").then_some(())
-    })?;
+    handed?;
+    until(
+        "the steer to join the running turn after its tool result",
+        || env.fake.steered_after_tool("steer three").then_some(()),
+    )
+    .map_err(|e| format!("{e}; requests {}", env.fake.shape()))?;
     env.said("steer three")?;
     env.idle()?;
     Ok(format!("steer row {}", sent["state"]))
@@ -416,16 +480,11 @@ fn take_back(env: &mut Env) -> Result<String, String> {
     until("the message to wait in the queue", || {
         env.queue_rows()
             .iter()
-            .any(|r| r["id"] == json!(outbox) && r["state"] == "queued")
+            .any(|r| r["id"] == json!(outbox) && r["state"] == "in_queue")
             .then_some(())
     })?;
     let id = env.id.clone();
-    let direct = until("session.take_back to find the queued message", || match env
-        .call("session.take_back", json!({"id": id}))
-    {
-        Err(e) if e.contains("being sent") => None,
-        other => Some(other),
-    })?;
+    let direct = env.call("session.take_back", json!({"id": id}));
     let rows = env.queue_rows();
     let still = rows.iter().any(|r| r["id"] == json!(outbox));
     env.fake.release();
@@ -613,8 +672,15 @@ fn remove(env: &mut Env) -> Result<String, String> {
 #[test]
 fn a_notchling_agent_session_walks_every_journey() {
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(280));
+        std::thread::sleep(DEADLINE);
         eprintln!("notchling_agent_e2e ran past its deadline");
+        let pid = DAEMON_PID.load(Ordering::SeqCst);
+        if pid != 0 {
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+        }
+        if let Some(dir) = SCRATCH.get() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         std::process::exit(3);
     });
     let dir = scratch("agent-e2e");
@@ -622,6 +688,7 @@ fn a_notchling_agent_session_walks_every_journey() {
     let home = common::home(&dir.0);
     let folder = dir.0.join("project");
     std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("seed.txt"), "seed\n").unwrap();
     std::fs::create_dir_all(root.join("notchling")).unwrap();
     let fake = Fake::start(&folder);
     let mut endpoints = Registry::default();
@@ -629,7 +696,9 @@ fn a_notchling_agent_session_walks_every_journey() {
     saved.models = vec!["fake-a".into(), "fake-b".into()];
     endpoints.upsert(saved);
     endpoints.save(&root.join("notchling").join(FILE)).unwrap();
+    let _ = SCRATCH.set(dir.0.clone());
     let _daemon = Daemon::start_for_app(&root, &home);
+    DAEMON_PID.store(_daemon.pid().unwrap_or(0), Ordering::SeqCst);
     let mut app = connect(&root, ClientKind::App);
     app.set_timeout(Duration::from_secs(30));
     app.call("settings.set_acting", json!({"on": true}))

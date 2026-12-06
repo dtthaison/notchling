@@ -679,7 +679,7 @@ impl Postman {
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
         let _hold = match row.tool {
-            Tool::Notchling => match ops.hold_hosted(&row.id) {
+            Tool::Notchling => match ops.hold_watch(&row.id) {
                 Some(hold) => Some(hold),
                 None => return Some(now + TICK_MS),
             },

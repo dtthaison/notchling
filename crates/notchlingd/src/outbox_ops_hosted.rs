@@ -1,5 +1,7 @@
 use super::*;
+use std::time::{Duration, Instant};
 
+const WATCH_WAIT: Duration = Duration::from_millis(500);
 const NOT_YOURS: &str = "That isn't your message.";
 const MAY_BE_IN: &str = "That message may already be in the session.";
 const UNSAY_USAGE: &str = "session.unsay takes {\"id\": text, \"outbox\": text}";
@@ -16,13 +18,34 @@ impl Drop for HostedHold<'_> {
 }
 
 impl OutboxOps {
-    pub(crate) fn hold_hosted(&self, id: &str) -> Option<HostedHold<'_>> {
-        lock(&self.hosting)
-            .insert(id.to_string())
-            .then(|| HostedHold {
-                ops: self,
-                id: id.to_string(),
-            })
+    fn hold_row(&self, id: &str, watching: bool) -> Option<HostedHold<'_>> {
+        let mut held = lock(&self.hosting);
+        if held.contains_key(id) {
+            return None;
+        }
+        held.insert(id.to_string(), watching);
+        Some(HostedHold {
+            ops: self,
+            id: id.to_string(),
+        })
+    }
+
+    pub(crate) fn hold_watch(&self, id: &str) -> Option<HostedHold<'_>> {
+        self.hold_row(id, true)
+    }
+
+    fn hold_to_take_back(&self, id: &str) -> Option<HostedHold<'_>> {
+        let deadline = Instant::now() + WATCH_WAIT;
+        loop {
+            if let Some(hold) = self.hold_row(id, false) {
+                return Some(hold);
+            }
+            let watching = lock(&self.hosting).get(id).copied().unwrap_or(false);
+            if !watching || Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     pub(super) fn take_back_hosted(&self, row: &Row) -> Result<Value, ApiError> {
@@ -30,7 +53,7 @@ impl OutboxOps {
             .notchling
             .get()
             .ok_or_else(|| failed("Notchling Agent can't run here."))?;
-        let Some(_hold) = self.hold_hosted(&row.id) else {
+        let Some(_hold) = self.hold_to_take_back(&row.id) else {
             return Err(self.busy_refusal(&row.id));
         };
         let row = match self.store.get(&row.id).map_err(|_| save_failed())? {
@@ -64,12 +87,12 @@ impl OutboxOps {
             .map_err(|_| save_failed())?
             .into_iter()
             .rev()
-            .find(|row| row.tool == Tool::Notchling && row.state != State::Unsure)
+            .find(|row| {
+                row.tool == Tool::Notchling
+                    && matches!(row.state, State::Queued | State::Waiting | State::InQueue)
+            })
             .ok_or_else(|| bad("nothing is queued"))?;
-        if latest.state != State::InQueue {
-            return Err(self.busy_refusal(&latest.id));
-        }
-        self.take_back_hosted(&latest)?;
+        self.remove_row(&latest, Some(latest.state), false)?;
         Ok(json!({"taken": true}))
     }
 

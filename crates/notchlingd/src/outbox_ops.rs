@@ -27,7 +27,7 @@ use notchling_events::spec::Outcome;
 use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
@@ -80,7 +80,7 @@ pub struct OutboxOps {
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     notchling: OnceLock<Arc<dyn Hosted>>,
-    hosting: Mutex<HashSet<String>>,
+    hosting: Mutex<HashMap<String, bool>>,
     saving: bool,
     clock: Clock,
     settle: Settle,
@@ -195,7 +195,7 @@ impl OutboxOps {
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             notchling: OnceLock::new(),
-            hosting: Mutex::new(HashSet::new()),
+            hosting: Mutex::new(HashMap::new()),
             saving: true,
             clock: Arc::new(now_ms),
             settle: Settle::default(),

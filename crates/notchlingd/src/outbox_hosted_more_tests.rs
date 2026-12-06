@@ -368,3 +368,72 @@ fn unsay_is_only_for_a_message_said_to_a_notchling_agent() {
     assert_eq!(e.code, ErrorCode::BadRequest);
     assert!(b.row(&row.id).is_some());
 }
+
+fn two_waiting(b: &Bench, p: &mut Postman) -> (Row, Row) {
+    b.host.working.store(true, Ordering::SeqCst);
+    let first = b.send("first", None);
+    p.pass(b.at(T0));
+    let second = b.send("second", None);
+    p.pass(b.at(T0 + TICK_MS));
+    (first, second)
+}
+
+#[test]
+fn a_take_back_takes_the_newest_message_that_can_go() {
+    let (b, mut p) = bench();
+    let (first, second) = two_waiting(&b, &mut p);
+    assert_eq!(b.state(&second.id), Some(State::Queued));
+    assert_eq!(
+        b.outbox.take_back_latest(SESSION).unwrap(),
+        json!({"taken": true})
+    );
+    assert_eq!(b.row(&second.id), None);
+    assert_eq!(b.state(&first.id), Some(State::InQueue));
+    assert!(b.host.taken_back.lock().unwrap().is_empty());
+    b.outbox.take_back_latest(SESSION).unwrap();
+    assert_eq!(b.row(&first.id), None);
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![first.id.clone()]);
+    let e = b.outbox.take_back_latest(SESSION).unwrap_err();
+    assert_eq!(e.message, "nothing is queued");
+}
+
+#[test]
+fn a_take_back_passes_over_a_row_that_is_being_sent() {
+    let (b, mut p) = bench();
+    let (first, second) = two_waiting(&b, &mut p);
+    assert!(b
+        .outbox
+        .store()
+        .set_state(&second.id, &[State::Queued], State::Sending, None, None, T0)
+        .unwrap());
+    b.outbox.take_back_latest(SESSION).unwrap();
+    assert_eq!(b.row(&first.id), None);
+    assert_eq!(b.state(&second.id), Some(State::Sending));
+}
+
+#[test]
+fn a_take_back_waits_for_the_watch_over_its_row() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let row = b.send("only", None);
+    p.pass(b.at(T0));
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let ops = b.outbox.clone();
+        let id = row.id.clone();
+        scope.spawn(move || {
+            let hold = ops.hold_watch(&id).expect("the watch holds the row");
+            ready_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(hold);
+        });
+        ready_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(
+            b.outbox.take_back_latest(SESSION).unwrap(),
+            json!({"taken": true})
+        );
+    });
+    assert_eq!(b.row(&row.id), None);
+}

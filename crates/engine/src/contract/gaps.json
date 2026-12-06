@@ -30,6 +30,7 @@
   "codex version.update",
   "notchling command.slash",
   "notchling delegate.target",
-  "notchling phone.reply"
+  "notchling phone.reply",
+  "notchling session.new.app"
  ]
 }

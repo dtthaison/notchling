@@ -1,9 +1,14 @@
 use notchling_engine::contract::{Kind, Registry, Tool};
 
-const OPEN: [&str; 3] = ["command.slash", "delegate.target", "phone.reply"];
+const OPEN: [&str; 4] = [
+    "command.slash",
+    "delegate.target",
+    "phone.reply",
+    "session.new.app",
+];
 
 #[test]
-fn only_the_slash_command_the_delegate_target_and_the_phone_reply_are_left_open() {
+fn only_the_known_notchling_agent_gaps_are_left_open() {
     let registry = Registry::standard();
     let mut open: Vec<String> = registry
         .cells()

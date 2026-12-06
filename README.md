@@ -52,11 +52,11 @@ Notchling never renews the token of the account in use, because the session hold
 
 ### Notchling Agent
 
-Notchling Agent is Notchling's own coding agent. It talks to a model endpoint you add yourself (a local server or a hosted API with your key), so its sessions need no Claude, Codex or Antigravity login. Add endpoints in **Accounts** on the **Notchling Agent** tab, or with `notchling agent endpoint add`.
+Notchling Agent is Notchling's own coding agent. It talks to a model endpoint you add yourself (a local server or a hosted API with your key), so its sessions need no Claude, Codex or Antigravity login. Add endpoints in **Accounts** on the **Agent** tab, or with `notchling agent endpoint add`.
 
 - **Start.** **New Session** has a Notchling Agent section: folder, endpoint, model and mode (Plan, Ask or Edits; Full asks first). It runs in the daemon, so the session needs **Act on Sessions** on. The same start works from the command line (`notchling session new --tool notchling`) and for an agent through a consent card. `notchling agent [folder]` runs it in your own terminal instead.
 - **Reply.** Send from Chat or with `notchling session reply`. A reply during a turn is queued and goes in after it; **Steer** puts it in at once; **Take Back** pulls a queued message out.
-- **Permissions and questions.** A tool that needs your OK shows as a card in Chat and the notch (Allow Once, Allow for Session, Always Allow, Deny), and its questions arrive as Ask cards. Both can be answered from the command line too.
+- **Permissions and questions.** A tool that needs your OK shows as a card in Chat and the notch (Allow Once, Allow for Session, Always Allow, Deny), and its questions arrive as Ask cards. Only you can answer a permission card; an Ask card can also be answered with `notchling ask answer`.
 - **Change it while it runs.** The model, mode and effort pickers and `notchling session options` change the next turn. **Stop** ends the turn; **Stop Session** closes the agent. A later reply starts it again with its history.
 - **Remove, cost and search.** Remove moves the session to the Trash. Its tokens show under **Notchling Agent** in the cost view, and search finds its text.
 - **Settings.** **Notchling Agent** in Settings holds the default endpoint and mode, and **Keep Idle Sessions For**.
