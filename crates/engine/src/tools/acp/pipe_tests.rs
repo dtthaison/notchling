@@ -145,3 +145,91 @@ fn a_line_split_over_writes_still_arrives_whole() {
     b.writer.write_all(b"\"params\":{\"k\":1}}\n").unwrap();
     assert_eq!(heard(&client_rx), Heard::Note("x".into(), json!({"k": 1})));
 }
+
+#[test]
+fn one_write_reads_back_over_several_small_reads_and_empty_ones_are_nothing() {
+    use std::io::{Read, Write};
+    let (mut a, mut b) = pair();
+    assert_eq!(a.writer.write(b"").unwrap(), 0);
+    a.writer.write_all(b"abcdefgh").unwrap();
+    a.writer.write_all(b"ij").unwrap();
+    drop(a.writer);
+    assert_eq!(b.reader.read(&mut []).unwrap(), 0);
+    let mut got = Vec::new();
+    let mut buf = [0u8; 3];
+    loop {
+        let n = b.reader.read(&mut buf).unwrap();
+        if n == 0 {
+            break;
+        }
+        got.extend_from_slice(&buf[..n]);
+    }
+    assert_eq!(got, b"abcdefghij");
+}
+
+#[test]
+fn writing_to_a_dropped_reader_is_a_broken_pipe() {
+    use std::io::Write;
+    let (mut a, b) = pair();
+    drop(b.reader);
+    let err = a.writer.write_all(b"x").unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn a_write_that_fails_ends_the_connection_with_exit() {
+    let (a, b) = pair();
+    let (client, client_rx) = connect(a, "Client");
+    drop(b.reader);
+    assert!(!client.request("x", json!({}), Box::new(|_| {})));
+    assert_eq!(heard(&client_rx), Heard::Exit(None));
+    assert!(client.is_closed());
+}
+
+#[test]
+fn closing_while_another_thread_writes_still_closes_the_pipe() {
+    use std::io::Read;
+    let (a, b) = pair();
+    let mut peer = b;
+    let client = Connection::over(a.reader, a.writer, "Client");
+    let (tx, rx) = channel();
+    client.start(Arc::new(Recorder(Mutex::new(tx))));
+    let writers: Vec<_> = (0..4)
+        .map(|_| {
+            let c = client.clone();
+            std::thread::spawn(move || {
+                for _ in 0..500 {
+                    c.notify("n", json!({"pad": "x".repeat(64)}));
+                }
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(5));
+    client.close();
+    for w in writers {
+        w.join().unwrap();
+    }
+    drop(rx);
+    let (done_tx, done) = channel();
+    std::thread::spawn(move || {
+        let mut sink = Vec::new();
+        let _ = peer.reader.read_to_end(&mut sink);
+        let _ = done_tx.send(());
+    });
+    done.recv_timeout(Duration::from_secs(10))
+        .expect("the peer sees the end of the stream");
+}
+
+#[test]
+fn a_connection_dropped_before_start_stops_reading() {
+    use std::io::Write;
+    let (a, mut b) = pair();
+    let client = Connection::over(a.reader, a.writer, "Client");
+    drop(client);
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    let line = b"{\"jsonrpc\":\"2.0\",\"method\":\"x\"}\n";
+    while b.writer.write_all(line).is_ok() {
+        assert!(std::time::Instant::now() < until, "the reader stopped");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

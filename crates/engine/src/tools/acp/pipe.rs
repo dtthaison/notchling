@@ -1,5 +1,8 @@
 use std::io::{self, Read, Write};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::time::Duration;
+
+const POLL: Duration = Duration::from_secs(1);
 
 pub struct PipeReader {
     rx: Receiver<Vec<u8>>,
@@ -47,12 +50,13 @@ impl Read for PipeReader {
             return Ok(0);
         }
         while self.at >= self.pending.len() {
-            match self.rx.recv() {
+            match self.rx.recv_timeout(POLL) {
                 Ok(chunk) => {
                     self.pending = chunk;
                     self.at = 0;
                 }
-                Err(_) => return Ok(0),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
             }
         }
         let n = buf.len().min(self.pending.len() - self.at);

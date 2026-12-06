@@ -62,16 +62,23 @@ impl Connection {
         R: Read + Send + 'static,
         W: Write + Send + 'static,
     {
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            read_lines(reader, MAX_LINE, |out| {
-                let _ = tx.send(out);
-            });
-            let _ = tx.send(Output::Closed(None));
-        });
         let shared = Arc::new(PipeShared {
             writer: Mutex::new(Some(Box::new(writer))),
             killed: AtomicBool::new(false),
+        });
+        let (tx, rx) = channel();
+        let reader = Stoppable {
+            inner: reader,
+            shared: shared.clone(),
+        };
+        let listener = shared.clone();
+        std::thread::spawn(move || {
+            read_lines(reader, MAX_LINE, |out| {
+                if tx.send(out).is_err() {
+                    listener.killed.store(true, Ordering::SeqCst);
+                }
+            });
+            let _ = tx.send(Output::Closed(None));
         });
         Connection::new(
             Spawned {
@@ -276,6 +283,24 @@ struct PipeShared {
     killed: AtomicBool,
 }
 
+struct Stoppable<R> {
+    inner: R,
+    shared: Arc<PipeShared>,
+}
+
+impl<R: Read> Read for Stoppable<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.shared.killed.load(Ordering::SeqCst) {
+            return Ok(0);
+        }
+        let n = self.inner.read(buf)?;
+        if self.shared.killed.load(Ordering::SeqCst) {
+            return Ok(0);
+        }
+        Ok(n)
+    }
+}
+
 struct PipeProcess {
     shared: Arc<PipeShared>,
 }
@@ -289,12 +314,19 @@ impl ToolProcess for PipeProcess {
             return Err(broken());
         }
         let mut guard = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
+        if self.shared.killed.load(Ordering::SeqCst) {
+            *guard = None;
+            return Err(broken());
+        }
         let writer = guard.as_mut().ok_or_else(broken)?;
         let mut data = Vec::with_capacity(line.len() + 1);
         data.extend_from_slice(line.as_bytes());
         data.push(b'\n');
-        writer.write_all(&data)?;
-        writer.flush()
+        let written = writer.write_all(&data).and_then(|()| writer.flush());
+        if self.shared.killed.load(Ordering::SeqCst) {
+            *guard = None;
+        }
+        written
     }
 
     fn killer(&self) -> Arc<dyn Killer> {
