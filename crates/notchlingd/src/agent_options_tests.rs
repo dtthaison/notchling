@@ -217,3 +217,108 @@ fn acting_off_and_bad_arguments_change_nothing() {
         Some(notchling_local_api::OpSpec::APP)
     );
 }
+
+#[test]
+fn a_lease_held_with_no_readable_holder_is_not_written_to() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    let home = w.rig.dir.0.join("agent");
+    let path = lease::lock_path(&home, A);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .unwrap();
+    file.try_lock().unwrap();
+    let e = w.set(&id, "model", "qwen3").unwrap_err();
+    assert!(e.message.contains("somewhere else"), "{}", e.message);
+    assert!(w.configs().is_empty());
+    drop(file);
+    w.set(&id, "model", "qwen3").unwrap();
+    assert_eq!(w.configs().len(), 1);
+}
+
+#[test]
+fn a_save_leaves_no_lease_behind_for_the_next_open() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    w.set(&id, "mode", "plan").unwrap();
+    let home = w.rig.dir.0.join("agent");
+    assert!(notchling_agent::lease::Lease::acquire(&home, A).is_some());
+}
+
+#[test]
+fn an_endpoint_with_no_listed_models_refuses_a_saved_model() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    let mut registry = Registry::load(&w.rig.dir.0.join(FILE)).unwrap();
+    let mut row = Saved::new("local-qwen", "custom", "http://100.64.0.9:8001/v1");
+    row.models = Vec::new();
+    registry.upsert(row);
+    registry.save(&w.rig.dir.0.join(FILE)).unwrap();
+    let e = w.set(&id, "model", "anything-goes").unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(e.message.contains("no listed models"), "{}", e.message);
+    assert!(w.configs().is_empty());
+    w.set(&id, "mode", "plan").unwrap();
+    assert_eq!(w.configs().len(), 1);
+}
+
+#[test]
+fn a_saved_model_is_refused_when_the_daemon_has_no_endpoint_data() {
+    let launcher = Arc::new(FakeLauncher::default());
+    let tmp =
+        std::env::temp_dir().join(format!("notchlingd-options-nodata-{}", std::process::id()));
+    let roots = Roots {
+        main_dir: tmp.join("claude"),
+        lanes_file: tmp.join("lanes.json"),
+    };
+    let ops = setup_in(true, &[], json!([]), roots, Some(launcher)).ops;
+    let rig = rig_with(ops.acting_switch(), false);
+    let ops = ops.with_agent_home(rig.dir.0.join("agent"), rig.dir.0.join("trash"));
+    let id = format!("notchling:{A}");
+    let e = ops
+        .call(
+            &app(),
+            ops::AGENT_SET_OPTION,
+            &json!({"id": id, "config": "model", "value": "qwen3"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let path = list::find(&rig.dir.0.join("agent"), A).unwrap();
+    let configs = transcript::read(&path)
+        .unwrap()
+        .into_iter()
+        .filter(|r| matches!(r.line, Line::Config { .. }))
+        .count();
+    assert_eq!(configs, 0);
+}
+
+#[test]
+fn an_open_waits_while_an_option_save_holds_the_gate() {
+    let w = world(true);
+    let hosts = w.rig.hosts.clone();
+    let guard = hosts.exclusive();
+    let (told, heard) = std::sync::mpsc::channel();
+    let opener = {
+        let hosts = hosts.clone();
+        std::thread::spawn(move || {
+            let opened = hosts.open(A);
+            let _ = told.send(opened.is_ok());
+        })
+    };
+    assert!(heard
+        .recv_timeout(std::time::Duration::from_millis(200))
+        .is_err());
+    assert!(w.rig.spawner.spawned().is_empty());
+    drop(guard);
+    assert_eq!(
+        heard.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(true)
+    );
+    opener.join().unwrap();
+    assert_eq!(w.rig.spawner.spawned().len(), 1);
+}

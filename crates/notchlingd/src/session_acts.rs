@@ -330,9 +330,21 @@ impl SessionAsks {
             if option == "mode" && value.eq_ignore_ascii_case("full") {
                 return Err(forbidden(NEVER_FULL, "never"));
             }
+            crate::agent_options::shaped_value(&option, &value)?;
         }
         self.gate(args)?;
         let aimed = self.aimed(caller, args, TUNE_USAGE, tool)?;
+        if tool == "notchling" && option == "model" {
+            let id = text_of(args, "id", TUNE_USAGE)?;
+            let listed = self
+                .dir
+                .session_endpoint(id)
+                .and_then(|name| self.dir.endpoint(&name))
+                .ok_or_else(|| {
+                    bad("That session's endpoint isn't saved.").with_reason("bad_value")
+                })?;
+            crate::agent_options::model_listed(&listed, &value)?;
+        }
         self.raise(
             caller,
             args,

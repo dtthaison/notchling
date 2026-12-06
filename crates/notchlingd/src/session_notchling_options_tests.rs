@@ -88,3 +88,46 @@ fn only_model_mode_and_effort_are_options_of_a_notchling_agent_session() {
     assert_eq!(r.cards(), 0);
     assert!(r.ops_run().is_empty());
 }
+
+#[test]
+fn a_value_the_session_cannot_take_is_refused_before_any_card() {
+    let r = rig("notchling-tune-values");
+    let id = "notchling:5a1b0013";
+    hosted(&r, id, TargetState::Running);
+    for (option, value) in [
+        ("model", "nonexistent"),
+        ("mode", "bogus"),
+        ("effort", "bogus"),
+        ("effort", "default"),
+    ] {
+        let e = r
+            .call(
+                ops::SESSION_TUNE,
+                json!({"id": id, "option": option, "value": value}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest, "{option} {value}");
+    }
+    assert_eq!(r.cards(), 0);
+    assert!(r.ops_run().is_empty());
+}
+
+#[test]
+fn an_endpoint_with_no_listed_models_takes_no_model_card() {
+    let r = rig("notchling-tune-nomodels");
+    let id = "notchling:5a1b0014";
+    hosted(&r, id, TargetState::Running);
+    *r.dir.endpoint_now.lock().unwrap() = Some(Some(Listed {
+        name: "gpu".to_string(),
+        host: "gpu.example".to_string(),
+        models: Vec::new(),
+    }));
+    let e = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "model", "value": "qwen3"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert_eq!(r.cards(), 0);
+}

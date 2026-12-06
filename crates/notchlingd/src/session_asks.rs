@@ -158,6 +158,9 @@ pub trait Directory: Send + Sync {
     fn trusted(&self, tool: &str, folder: &str) -> bool;
     fn folder_exists(&self, folder: &str) -> bool;
     fn endpoint(&self, name: &str) -> Option<Listed>;
+    fn session_endpoint(&self, _id: &str) -> Option<String> {
+        None
+    }
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
     }

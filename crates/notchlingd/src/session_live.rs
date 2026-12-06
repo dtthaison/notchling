@@ -221,6 +221,14 @@ impl Directory for LiveDirectory {
         crate::agent_launch::listed(self.endpoints.as_deref()?, name)
     }
 
+    fn session_endpoint(&self, id: &str) -> Option<String> {
+        let home = self.every.agent_home();
+        let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+        let path = agent_list::find(home, bare)?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())?;
+        Some(meta.endpoint).filter(|e| !e.is_empty())
+    }
+
     fn agent_defaults(&self) -> Defaults {
         defaults_beside(self.endpoints.as_deref())
     }

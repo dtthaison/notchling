@@ -1,5 +1,5 @@
 use super::race_tests::{ignoring, long_close};
-use super::tests::{pick, responder, rig, rig_timed, say, started, until, Events, Rig};
+use super::tests::{options, pick, responder, rig, rig_timed, say, started, until, Events, Rig};
 use super::*;
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
 use crate::tools::acp::{Killer, Spawned, Spawner, ToolProcess};
@@ -454,4 +454,29 @@ fn a_timing_that_is_not_a_time_does_not_panic() {
     rig.runner.close(&id);
     rig.events.wait("Closed", |c| *c == Change::Closed);
     assert!(host.killed());
+}
+
+#[test]
+fn set_option_on_a_host_still_loading_waits_for_the_load_then_applies() {
+    let rig = rig_timed(ignoring("session/load"), long_close());
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while host.requests("session/load").is_empty() {
+        assert!(std::time::Instant::now() < end, "no session/load");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let load = host.requests("session/load").remove(0);
+    let late = host.clone();
+    let id = load["id"].clone();
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        late.push(&json!({"jsonrpc": "2.0", "id": id, "result":
+            {"configOptions": options("a")}}));
+    });
+    let set = rig.runner.set_option("old", "model", "b");
+    pusher.join().unwrap();
+    assert_eq!(set, Ok(()), "{set:?}");
+    assert_eq!(host.requests("session/set_config_option").len(), 1);
+    host.die(None);
 }

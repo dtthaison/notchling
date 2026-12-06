@@ -1,7 +1,8 @@
 use crate::acting::ACTING_OFF;
 use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps};
-use crate::agent_launch::{listed, AGENT_MODES};
+use crate::agent_launch::{listed, Listed, AGENT_MODES};
 use notchling_agent::endpoints::FILE;
+use notchling_agent::lease::Lease;
 use notchling_agent::model_options::Effort;
 use notchling_agent::secrets::Masker;
 use notchling_agent::transcript::{Line, Writer};
@@ -32,6 +33,14 @@ fn shaped(config: &str, value: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+pub(crate) fn shaped_value(config: &str, value: &str) -> Result<(), ApiError> {
+    shaped(config, value)?;
+    if config == "effort" {
+        Effort::parse(value).map_err(|why| bad(why).with_reason("bad_value"))?;
+    }
+    Ok(())
+}
+
 impl ActingOps {
     pub(crate) fn agent_set_option(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?;
@@ -48,11 +57,16 @@ impl ActingOps {
             json!({"id": id, "config": config, "value": value,
                 "applied": applied, "saved": !applied})
         };
-        if let Some(hosts) = self.agents.get().filter(|h| h.is_open(id)) {
+        let hosts = self.agents.get();
+        let gate = hosts.map(|h| h.exclusive());
+        if let Some(hosts) = hosts.filter(|h| h.is_open(id)) {
+            drop(gate);
             hosts.set_option(id, config, value)?;
             return Ok(reply(true));
         }
-        self.save_option(id, config, value)?;
+        let saved = self.save_option(id, config, value);
+        drop(gate);
+        saved?;
         Ok(reply(false))
     }
 
@@ -64,9 +78,11 @@ impl ActingOps {
         let bare = id.strip_prefix(ROW_PREFIX).unwrap_or(id);
         let path = agent_list::find(home, bare).ok_or_else(no_session)?;
         let meta = agent_transcript::meta(&path.to_string_lossy()).ok_or_else(no_session)?;
+        let elsewhere = || bad(RUNNING_ELSEWHERE).with_reason("usage");
         if lease::held(home, bare, 0, now_ms(), &pid_alive) {
-            return Err(bad(RUNNING_ELSEWHERE).with_reason("usage"));
+            return Err(elsewhere());
         }
+        let _lease = Lease::acquire(home, bare).ok_or_else(elsewhere)?;
         let (mut model, mut mode, mut effort) = (None, None, None);
         match config {
             "model" => {
@@ -96,24 +112,41 @@ impl ActingOps {
 
     fn check_model(&self, endpoint: &str, model: &str) -> Result<(), ApiError> {
         let Some(data) = &self.agent_data else {
-            return Ok(());
+            return Err(
+                bad("The endpoints aren't available, so the model can't be checked.")
+                    .with_reason("bad_value")
+                    .with_field("field", json!("model")),
+            );
         };
         let Some(row) = listed(&data.join(FILE), endpoint) else {
             return Err(bad(format!("There is no endpoint named {endpoint}."))
                 .with_reason("bad_value")
                 .with_field("field", json!("endpoint")));
         };
-        if !row.models.is_empty() && !row.models.iter().any(|m| m == model) {
-            return Err(bad(format!(
-                "{} doesn't list the model {model}: {}.",
-                row.name,
-                row.models.join(", ")
-            ))
-            .with_reason("bad_value")
-            .with_field("field", json!("model")));
-        }
-        Ok(())
+        model_listed(&row, model)
     }
+}
+
+pub(crate) fn model_listed(row: &Listed, model: &str) -> Result<(), ApiError> {
+    let field = || json!("model");
+    if row.models.is_empty() {
+        return Err(bad(format!(
+            "{} has no listed models yet. Test the endpoint first.",
+            row.name
+        ))
+        .with_reason("bad_value")
+        .with_field("field", field()));
+    }
+    if !row.models.iter().any(|m| m == model) {
+        return Err(bad(format!(
+            "{} doesn't list the model {model}: {}.",
+            row.name,
+            row.models.join(", ")
+        ))
+        .with_reason("bad_value")
+        .with_field("field", field()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone)]
 pub struct Runner {
@@ -104,6 +104,7 @@ impl Runner {
 
     pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {
         let live = self.host(id)?;
+        self.settled(&live)?;
         let params = json!({"sessionId": id, "configId": option, "value": value});
         let result = self
             .inner
@@ -112,6 +113,18 @@ impl Runner {
             })?;
         let fresh = ConfigOption::parse(result.get("configOptions"));
         live.lock().option_set(option, value, fresh);
+        Ok(())
+    }
+
+    fn settled(&self, live: &Arc<Live>) -> Result<(), RunError> {
+        let until = Instant::now()
+            + Duration::try_from_secs_f64(self.inner.timing.load).unwrap_or_default();
+        while live.lock().loading() {
+            if Instant::now() >= until {
+                return Err(RunError::Refused(format!("{NAME} didn't answer in time.")));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         Ok(())
     }
 

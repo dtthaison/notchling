@@ -46,6 +46,9 @@ impl Directory for FakeDir {
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
     }
+    fn session_endpoint(&self, id: &str) -> Option<String> {
+        id.starts_with("notchling:").then(|| "gpu".to_string())
+    }
     fn endpoint(&self, name: &str) -> Option<Listed> {
         if let Some(now) = self.endpoint_now.lock().unwrap().clone() {
             return now.filter(|e| e.name == name);

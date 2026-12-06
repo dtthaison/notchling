@@ -15,7 +15,7 @@ use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -100,6 +100,7 @@ pub struct AgentHosts {
     runner: Runner,
     acting: Arc<Acting>,
     setup: HostSetup,
+    gate: Mutex<()>,
 }
 
 fn run_error(e: RunError) -> ApiError {
@@ -156,6 +157,7 @@ impl AgentHosts {
             runner,
             acting,
             setup,
+            gate: Mutex::new(()),
         })
     }
 
@@ -185,10 +187,15 @@ impl AgentHosts {
         )
     }
 
+    pub(crate) fn exclusive(&self) -> MutexGuard<'_, ()> {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
+        let _gate = self.exclusive();
         let host = HostPick {
             endpoint: pick.endpoint.clone(),
             model: Some(pick.model.clone()),
@@ -206,6 +213,7 @@ impl AgentHosts {
             return Err(switch_off("acting", ACTING_OFF));
         }
         let id = bare(id);
+        let _gate = self.exclusive();
         let path = agent_list::find(&self.setup.home, id)
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         let meta = agent_transcript::meta(&path.to_string_lossy())
