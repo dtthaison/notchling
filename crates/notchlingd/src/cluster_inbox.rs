@@ -354,7 +354,6 @@ struct Queue {
     held_off: BTreeMap<NodeId, i64>,
     fails: BTreeMap<NodeId, u32>,
     last_targets: Vec<NodeId>,
-    at_home: BTreeSet<String>,
     stop: bool,
 }
 
@@ -453,21 +452,11 @@ impl Outbox {
     }
 
     pub fn push(&self, changes: Vec<Change>) {
-        let mut queue = lock(&self.queue);
-        let changes: Vec<Change> = changes
-            .into_iter()
-            .filter(|change| match change {
-                Change::Raised(item) | Change::Updated(item) if item.stays_on_node() => {
-                    queue.at_home.insert(item.id.clone());
-                    false
-                }
-                Change::Removed(id) if queue.at_home.remove(id) => false,
-                other => for_peers(other),
-            })
-            .collect();
+        let changes: Vec<Change> = changes.into_iter().filter(for_peers).collect();
         if changes.is_empty() {
             return;
         }
+        let mut queue = lock(&self.queue);
         if queue.changes.len() + changes.len() > QUEUE_MAX {
             queue.changes.clear();
             queue.overflow = true;

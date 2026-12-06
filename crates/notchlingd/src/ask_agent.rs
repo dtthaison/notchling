@@ -12,11 +12,28 @@ use std::sync::{Arc, LazyLock, Weak};
 
 pub(crate) const KEY: &str = "notchling-ask:";
 
-static SEQ: LazyLock<AtomicU64> =
-    LazyLock::new(|| AtomicU64::new(crate::acting_ops::now_ms().max(0) as u64));
+struct AskKeys(AtomicU64);
+
+impl AskKeys {
+    fn starting(seq: u64) -> AskKeys {
+        AskKeys(AtomicU64::new(seq))
+    }
+
+    fn next(&self, rpc: &str) -> String {
+        format!("{KEY}{}:{rpc}", self.0.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+fn boot_seq() -> u64 {
+    notchling_engine::vault::random_id("")
+        .and_then(|hex| u64::from_str_radix(hex.get(..15)?, 16).ok())
+        .unwrap_or_else(|| crate::acting_ops::now_ms().max(0) as u64)
+}
+
+static KEYS: LazyLock<AskKeys> = LazyLock::new(|| AskKeys::starting(boot_seq()));
 
 fn key_of(rpc: &str) -> String {
-    format!("{KEY}{}:{rpc}", SEQ.fetch_add(1, Ordering::Relaxed))
+    KEYS.next(rpc)
 }
 
 fn rpc_of(key: &str) -> Option<&str> {

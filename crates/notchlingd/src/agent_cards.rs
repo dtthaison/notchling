@@ -131,6 +131,7 @@ impl AgentHosts {
         rpc: Option<&str>,
         option: Option<&str>,
     ) -> Result<Value, ApiError> {
+        let epoch = self.admit()?;
         let session = crate::agent_runner::bare(id);
         let waiting = self.runner.permission(session).ok_or_else(already)?;
         let rpc = rpc.map_or_else(|| waiting.rpc_text(), String::from);
@@ -143,7 +144,9 @@ impl AgentHosts {
         if option.is_some() && kind.is_none() {
             return Err(bad("That isn't one of the prompt's choices."));
         }
-        match self.runner.answer_permission(session, &rpc, option) {
+        let made = self.runner.answer_permission(session, &rpc, option);
+        self.settled(epoch, Ok(()))?;
+        match made {
             Ok(outcome) => Ok(
                 json!({"outcome": outcome, "promptId": prompt_id(session, &rpc),
                 "kind": kind, "tool": waiting.call.name}),

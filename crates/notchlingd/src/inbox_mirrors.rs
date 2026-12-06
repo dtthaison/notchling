@@ -261,7 +261,11 @@ impl Mirrors {
     ) -> Result<Vec<Change>, Refusal> {
         let shown = display_named(owner, item, machine_name)?;
         if shown.stays_on_node() {
-            return Ok(Vec::new());
+            let gone = self
+                .items
+                .remove(&shown.id)
+                .map(|_| Change::Removed(shown.id));
+            return Ok(gone.into_iter().collect());
         }
         let mut changes = Vec::new();
         if !self.items.contains_key(&shown.id) && self.count(owner) >= MAX_PER_NODE {
@@ -291,9 +295,12 @@ impl Mirrors {
         machine_name: Option<String>,
     ) -> Result<Vec<Change>, Refusal> {
         let mut shown = Vec::new();
+        let mut dropped = Vec::new();
         for item in open.into_iter().filter(|item| item.state == State::Open) {
             let item = display_named(owner, item, machine_name.clone())?;
-            if !item.stays_on_node() {
+            if item.stays_on_node() {
+                dropped.push(item.id);
+            } else {
                 shown.push(item);
             }
         }
@@ -303,7 +310,8 @@ impl Mirrors {
         let stale: Vec<String> = self
             .items
             .values()
-            .filter(|item| item.id.starts_with(&prefix) && item.state == State::Open)
+            .filter(|item| item.id.starts_with(&prefix))
+            .filter(|item| item.state == State::Open || dropped.contains(&item.id))
             .filter(|item| !shown.iter().any(|new| new.id == item.id))
             .map(|item| item.id.clone())
             .collect();

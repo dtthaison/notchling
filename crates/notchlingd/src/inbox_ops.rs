@@ -55,6 +55,7 @@ struct Inner {
     paused: Option<Vec<Change>>,
     mirrors: Mirrors,
     tap: Option<Tap>,
+    kept_home: HashSet<String>,
 }
 
 impl Inner {
@@ -74,9 +75,7 @@ impl Inner {
             paused.extend(changes);
             return;
         }
-        if let Some(tap) = &self.tap {
-            tap(changes.clone());
-        }
+        self.tap_peers(&changes);
         if let Some(writes) = &self.writes {
             let _ = writes.send(Msg::Changes(changes));
         }
@@ -322,6 +321,7 @@ impl InboxOps {
             paused: None,
             mirrors: Mirrors::default(),
             tap: None,
+            kept_home: HashSet::new(),
         };
         let ops = InboxOps {
             clock,
@@ -418,6 +418,7 @@ impl InboxOps {
             .collect();
         let mut inner = lock(&self.inner);
         inner.book = saved;
+        inner.reseat_home();
         inner.responders.clear();
         inner.note(&withdrawn);
         inner.send(withdrawn);
@@ -494,9 +495,7 @@ impl InboxOps {
             .into_iter()
             .collect();
         if inner.paused.is_none() {
-            if let Some(tap) = &inner.tap {
-                tap(shown.clone());
-            }
+            inner.tap_peers(&shown);
         }
         inner.publish_own(shown);
         true
@@ -648,6 +647,7 @@ impl InboxOps {
             .collect();
         inner.responders.retain(|id, _| open.contains(id));
         inner.book = Book::from_items(items);
+        inner.reseat_home();
         inner.note(&shown);
         inner.publish_own(shown);
         inner.send(writes);
@@ -808,6 +808,9 @@ impl InboxOps {
         let me = lock(&self.link).as_ref().and_then(|link| link.me());
         let parsed = Qualified::parse(id);
         if let Some(owner) = parsed.clone().filter(|q| Some(&q.node) != me.as_ref()) {
+            if !on_this_mac && !self.shown_from_peer(id, me.as_ref()) {
+                return Err(ApiError::new(ErrorCode::Failed, NO_SUCH_ITEM));
+            }
             return self.forward(owner, id, (action, by, note));
         }
         let id = match parsed {

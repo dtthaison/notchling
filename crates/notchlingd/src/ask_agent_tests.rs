@@ -229,15 +229,24 @@ fn an_empty_rpc_id_dedupes_and_withdraws_like_any_other() {
 }
 
 #[test]
-fn an_ask_key_starts_from_the_clock_so_a_restart_cannot_reuse_one() {
+fn an_ask_key_is_a_number_then_the_rpc_id_and_names_no_session() {
     let w = world();
     desk(&w).raise("a", "1", "Which file?", &[], "");
     let key = w.ask.store.list(None).unwrap().remove(0).key;
-    let seq: i64 = key
+    let (seq, rpc) = key
         .strip_prefix(super::KEY)
-        .and_then(|rest| rest.split(':').next())
-        .and_then(|seq| seq.parse().ok())
-        .expect("a numeric sequence");
-    assert!(seq >= crate::acting_ops::now_ms() - 60_000);
+        .and_then(|rest| rest.split_once(':'))
+        .expect("a sequence and an rpc id");
+    assert!(seq.parse::<u64>().is_ok());
+    assert_eq!(rpc, "1");
+    assert_eq!(super::rpc_of(&key), Some("1"));
     assert!(!key.contains("notchling:a"));
+}
+
+#[test]
+fn two_daemon_runs_started_in_the_same_moment_never_share_an_ask_key() {
+    let first = super::AskKeys::starting(super::boot_seq());
+    let second = super::AskKeys::starting(super::boot_seq());
+    let taken: std::collections::HashSet<String> = (0..1000).map(|_| first.next("1")).collect();
+    assert!((0..1000).all(|_| !taken.contains(&second.next("1"))));
 }

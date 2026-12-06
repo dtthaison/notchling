@@ -254,7 +254,7 @@ impl AgentHosts {
         map.entry(id.to_string()).or_default().clone()
     }
 
-    fn admit(&self) -> Result<u64, ApiError> {
+    pub(crate) fn admit(&self) -> Result<u64, ApiError> {
         let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
@@ -262,7 +262,7 @@ impl AgentHosts {
         Ok(self.runner.epoch())
     }
 
-    fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
+    pub(crate) fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
         if self.runner.epoch() != epoch || !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }

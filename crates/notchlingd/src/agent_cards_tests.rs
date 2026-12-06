@@ -1,29 +1,46 @@
 use super::*;
 use crate::acting_ops::ActingOps;
 use crate::acting_ops_tests::{app, setup_in};
-use crate::agent_runner::tests::{rig_with, until, work, Rig};
+use crate::agent_runner::tests::{home, responder, until, work, Dir, Keys, Rig};
+use crate::agent_runner::{AgentHosts, HostSetup};
 use crate::ask_testkit::{rig as ask_rig, Rig as AskRig};
 use notchling_engine::sessions::Roots;
-use notchling_engine::tools::acp::fake::FakeHandle;
+use notchling_engine::tools::acp::fake::{FakeHandle, FakeSpawner};
+use notchling_engine::tools::notchling_agent::Timing;
 use notchling_local_api::{ops, topics, OpSpec};
 
 pub(crate) struct World {
-    pub tmp: crate::agent_runner::tests::Dir,
     pub ops: ActingOps,
     pub rig: Rig,
     pub ask: AskRig,
     pub id: String,
+    pub tmp: Dir,
 }
 
 pub(crate) fn world() -> World {
-    let guard = crate::agent_runner::tests::Dir::new("cards");
+    world_with(Timing {
+        kill_after: 0.05,
+        ..Timing::default()
+    })
+}
+
+fn world_with_timeout() -> World {
+    world_with(Timing {
+        permission: 0.05,
+        kill_after: 0.05,
+        ..Timing::default()
+    })
+}
+
+fn world_with(timing: Timing) -> World {
+    let guard = Dir::new("cards");
     let tmp = guard.0.clone();
     let roots = Roots {
         main_dir: tmp.join("claude"),
         lanes_file: tmp.join("lanes.json"),
     };
     let ops = setup_in(true, &[], json!([]), roots, None).ops;
-    let rig = rig_with(ops.acting_switch(), false);
+    let rig = timed_rig(ops.acting_switch(), timing);
     ops.attach_agents(rig.hosts.clone());
     let ask = ask_rig();
     ask.ops.attach_agents(&rig.hosts);
@@ -33,13 +50,42 @@ pub(crate) fn world() -> World {
         .start("/work", &crate::agent_runner::tests::pick())
         .unwrap();
     work(&rig, &id);
-    let id = format!("notchling:{id}");
     World {
-        tmp: guard,
         ops,
         rig,
         ask,
-        id,
+        id: format!("notchling:{id}"),
+        tmp: guard,
+    }
+}
+
+fn timed_rig(acting: Arc<crate::acting::Acting>, timing: Timing) -> Rig {
+    let dir = home();
+    let room = Arc::new(crate::acting_ops_tests::FakeRoom::default());
+    let spawner = Arc::new(FakeSpawner::with_responder(responder()));
+    let keys = Arc::new(Keys {
+        calls: std::sync::Mutex::new(Vec::new()),
+        give: false,
+    });
+    let hosts = AgentHosts::new(
+        acting.clone(),
+        room.clone(),
+        spawner.clone(),
+        keys.clone(),
+        HostSetup {
+            home: dir.0.join("agent"),
+            trash: dir.0.join("trash"),
+            binary: Some("/fake/notchling".into()),
+            timing,
+        },
+    );
+    Rig {
+        hosts,
+        acting,
+        spawner,
+        keys,
+        room,
+        dir,
     }
 }
 
@@ -248,58 +294,6 @@ fn a_permission_that_times_out_is_denied_and_resolved() {
     );
 }
 
-fn world_with_timeout() -> World {
-    let w = world();
-    let rig = {
-        use crate::agent_runner::{AgentHosts, HostSetup};
-        let acting = w.ops.acting_switch();
-        let dir = crate::agent_runner::tests::Dir::new("cards-timeout");
-        let spawner = Arc::new(
-            notchling_engine::tools::acp::fake::FakeSpawner::with_responder(
-                crate::agent_runner::tests::responder(),
-            ),
-        );
-        let room = Arc::new(crate::acting_ops_tests::FakeRoom::default());
-        let hosts = AgentHosts::new(
-            acting.clone(),
-            room.clone(),
-            spawner.clone(),
-            Arc::new(crate::agent_runner::tests::Keys {
-                calls: std::sync::Mutex::new(Vec::new()),
-                give: false,
-            }),
-            HostSetup {
-                home: dir.0.join("agent"),
-                trash: dir.0.join("trash"),
-                binary: Some("/fake/notchling".into()),
-                timing: notchling_engine::tools::notchling_agent::Timing {
-                    permission: 0.05,
-                    kill_after: 0.05,
-                    ..Default::default()
-                },
-            },
-        );
-        Rig {
-            hosts,
-            acting,
-            spawner,
-            keys: Arc::new(crate::agent_runner::tests::Keys {
-                calls: std::sync::Mutex::new(Vec::new()),
-                give: false,
-            }),
-            room,
-            dir,
-        }
-    };
-    let id = rig
-        .hosts
-        .start("/work", &crate::agent_runner::tests::pick())
-        .unwrap();
-    work(&rig, &id);
-    let id = format!("notchling:{id}");
-    World { rig, id, ..w }
-}
-
 #[test]
 fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_does_not() {
     let w = world();
@@ -406,15 +400,56 @@ fn a_decision_without_an_rpc_id_is_pinned_to_the_prompt_it_read() {
 }
 
 #[test]
-fn the_world_removes_its_temp_dir_when_it_is_dropped() {
-    let w = world();
-    let dir = w.tmp.0.clone();
-    assert!(dir.is_dir());
-    drop(w);
-    assert!(!dir.exists());
+fn the_world_removes_its_temp_dirs_when_it_is_dropped() {
+    for w in [world(), world_with_timeout()] {
+        let dirs = [w.tmp.0.clone(), w.rig.dir.0.clone()];
+        assert!(dirs.iter().all(|d| d.is_dir()));
+        drop(w);
+        assert!(dirs.iter().all(|d| !d.exists()));
+    }
+}
+
+#[test]
+fn a_world_with_a_short_timeout_wires_its_own_hosts() {
     let w = world_with_timeout();
-    let dir = w.tmp.0.clone();
-    assert!(dir.is_dir());
-    drop(w);
-    assert!(!dir.exists());
+    let hosts = w.ops.agents.get().expect("the hosts");
+    assert!(Arc::ptr_eq(hosts, &w.rig.hosts));
+    let asked = w
+        .ask
+        .ops
+        .agents
+        .get()
+        .and_then(std::sync::Weak::upgrade)
+        .expect("the ask desk's hosts");
+    assert!(Arc::ptr_eq(&asked, &w.rig.hosts));
+}
+
+#[test]
+fn an_answer_once_acting_is_off_is_refused_and_never_reaches_the_host() {
+    let w = world();
+    w.permission(7);
+    w.rig.acting.set(false);
+    let e = w
+        .rig
+        .hosts
+        .permission_answer(&w.id, Some("7"), Some("yes"))
+        .unwrap_err();
+    assert_eq!(e.message, crate::acting::ACTING_OFF);
+    assert_eq!(e.data.as_ref().unwrap()["reason"], "switch_off");
+    assert!(w.reply_to(7).is_empty());
+    let gate = w
+        .call(
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "rpcId": "7", "optionId": "yes"}),
+        )
+        .unwrap_err();
+    assert_eq!(gate.message, e.message);
+    assert_eq!(gate.code, e.code);
+    w.rig.acting.set(true);
+    let out = w
+        .rig
+        .hosts
+        .permission_answer(&w.id, Some("7"), Some("yes"))
+        .unwrap();
+    assert_eq!(out["outcome"], "allow_once");
 }
