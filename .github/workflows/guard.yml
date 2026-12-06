@@ -35,6 +35,8 @@ jobs:
         run: python3 -m unittest discover -s tools/agents/tests -t tools/agents
       - name: Release tests
         run: python3 -m unittest discover -s tools/release/tests -t tools/release
+      - name: CI scope tests
+        run: python3 -m unittest discover -s tools/ci/tests -t tools/ci
       - name: Architecture lint
         run: python3 -m guard lint
       - name: Actions pinned
