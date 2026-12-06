@@ -291,7 +291,7 @@ fn collect(dir: &Path, id: &str, found: &mut Vec<Value>) {
 }
 
 fn write_call(rig: &Rig, call: &str, name: &str, content: &str) {
-    let target = rig.folder.join(name);
+    let target = rig.folder.canonicalize().unwrap().join(name);
     rig.fake.push(Ok(tool_answer(
         call,
         "Write",
@@ -341,7 +341,7 @@ fn ask_mode_asks_before_an_edit_and_allow_once_runs_it() {
     assert!(diff["path"].as_str().unwrap().ends_with("made.txt"));
     assert_eq!(
         option_ids(&asked),
-        ["allow_once", "allow_session", "reject_once"]
+        ["allow_once", "allow_session", "allow_always", "reject_once"]
     );
     assert!(!rig.folder.join("made.txt").exists());
     rig.conn.respond(&rpc, selected("allow_once"));
