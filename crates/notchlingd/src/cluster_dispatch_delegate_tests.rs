@@ -27,6 +27,10 @@ struct Run {
 }
 
 fn run(rest: &[&str], machine: &str, reply: Result<Value, ClientError>) -> Run {
+    run_in(Path::new("/work"), rest, machine, reply)
+}
+
+fn run_in(cwd: &Path, rest: &[&str], machine: &str, reply: Result<Value, ClientError>) -> Run {
     let mut calls: Vec<(String, Value)> = Vec::new();
     let mut reply = Some(reply);
     let mut call = |op: &str, args: Value| -> Result<Value, ClientError> {
@@ -40,7 +44,7 @@ fn run(rest: &[&str], machine: &str, reply: Result<Value, ClientError>) -> Run {
     let code = run_remote(
         machine,
         &strings(rest),
-        (Path::new("/work"), None),
+        (cwd, None),
         &mut call,
         (&mut out, &mut err),
     );
@@ -339,8 +343,9 @@ fn without_json_a_remote_failure_line_is_not_printed_twice() {
 
 #[test]
 fn check_takes_a_followup_with_a_folder_and_refuses_what_a_delegate_refuses() {
-    let ok = strings(&["followup", "s-1", "--folder", "/srv", "--", "more"]);
-    assert_eq!(check(&ok).unwrap().options.folder, "/srv");
+    let srv = if cfg!(windows) { r"C:\srv" } else { "/srv" };
+    let ok = strings(&["followup", "s-1", "--folder", srv, "--", "more"]);
+    assert_eq!(check(&ok).unwrap().options.folder, srv);
     let tool = strings(&[
         "followup", "s-1", "--tool", "agy", "--folder", "/srv", "--", "x",
     ]);
@@ -388,7 +393,8 @@ fn a_followup_goes_to_the_node_as_given_with_the_log_inlined_and_the_folder_abso
     let log = dir.join("build.log");
     std::fs::write(&log, "error: it broke\n").unwrap();
     let reply = json!({"exit": 0, "out": "ok\n", "err": ""});
-    let got = run(
+    let got = run_in(
+        &dir,
         &[
             "followup",
             "s-1",
@@ -406,6 +412,7 @@ fn a_followup_goes_to_the_node_as_given_with_the_log_inlined_and_the_folder_abso
         Ok(reply),
     );
     let _ = std::fs::remove_dir_all(&dir);
+    let expected_folder = dir.join("srv").to_string_lossy().into_owned();
     assert_eq!(got.code, 0, "{}", got.err);
     assert_eq!(got.out, "ok\n");
     assert_eq!(
@@ -416,7 +423,7 @@ fn a_followup_goes_to_the_node_as_given_with_the_log_inlined_and_the_folder_abso
             "--tool",
             "agy",
             "--folder",
-            "/work/srv",
+            expected_folder.as_str(),
             "--json",
             "--",
             "fix it\n\nLog:\nerror: it broke"
