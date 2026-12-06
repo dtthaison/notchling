@@ -83,6 +83,14 @@ fn body(changes: &[Change], adopt: bool) -> String {
     text
 }
 
+fn ref_path(branch: &str) -> String {
+    branch
+        .split('/')
+        .map(component)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 fn decode(file: &Value) -> Option<String> {
     let raw: String = file["content"].as_str()?.split_whitespace().collect();
     String::from_utf8(STANDARD.decode(raw).ok()?).ok()
@@ -105,7 +113,7 @@ pub fn open(
     let head = rest
         .request(
             "GET",
-            &repo_path(repo, &format!("/git/ref/heads/{base}")),
+            &repo_path(repo, &format!("/git/ref/heads/{}", ref_path(&base))),
             None,
         )
         .map_err(failed)?;
@@ -136,21 +144,13 @@ pub fn open(
         &repo_path(repo, "/git/refs"),
         Some(&json!({"ref": format!("refs/heads/{branch}"), "sha": sha})),
     );
-    let mut made = false;
-    let mut on_branch = None;
     match created {
-        Ok(_) => made = true,
-        Err(Error::Status(422)) => {
-            on_branch = Some(taken(rest, repo, &branch)?);
-        }
+        Ok(_) => {}
+        Err(Error::Status(422)) => reuse(rest, repo, &branch, &sha)?,
         Err(error) => return Err(failed(error)),
     }
     let adopt = existing.is_none();
     let message = if adopt { ADOPT_TITLE } else { TITLE };
-    let (blob, current) = match on_branch {
-        Some((blob, current)) => (blob, current),
-        None => (existing, None),
-    };
     let result = finish(
         rest,
         repo,
@@ -161,25 +161,20 @@ pub fn open(
             content,
             changes,
             adopt,
-            blob,
-            current,
+            blob: existing,
         },
     );
-    if made && matches!(&result, Err(Failure::Github(_))) {
+    if matches!(&result, Err(Failure::Github(_))) {
         let _ = rest.request(
             "DELETE",
-            &repo_path(repo, &format!("/git/refs/heads/{branch}")),
+            &repo_path(repo, &format!("/git/refs/heads/{}", ref_path(&branch))),
             None,
         );
     }
     result
 }
 
-fn taken(
-    rest: &dyn Rest,
-    repo: &Repo,
-    branch: &str,
-) -> Result<(Option<String>, Option<String>), Failure> {
+fn has_open_pull(rest: &dyn Rest, repo: &Repo, branch: &str) -> Result<bool, Failure> {
     let head = format!("{}:{branch}", repo.owner());
     let listed = rest
         .request(
@@ -191,21 +186,33 @@ fn taken(
             None,
         )
         .map_err(failed)?;
-    if listed.as_array().is_some_and(|open| !open.is_empty()) {
+    listed
+        .as_array()
+        .map(|open| !open.is_empty())
+        .ok_or(Failure::Github("github_response"))
+}
+
+fn reuse(rest: &dyn Rest, repo: &Repo, branch: &str, sha: &str) -> Result<(), Failure> {
+    if has_open_pull(rest, repo, branch)? {
         return Err(Failure::Exists(branch.to_string()));
     }
+    let name = ref_path(branch);
     rest.request(
         "GET",
-        &repo_path(repo, &format!("/git/ref/heads/{branch}")),
+        &repo_path(repo, &format!("/git/ref/heads/{name}")),
         None,
     )
-    .map_err(|_| Failure::Github("github_write"))?;
-    let path = repo_path(repo, &format!("/contents/{FILE}?ref={}", component(branch)));
-    match rest.request("GET", &path, None) {
-        Ok(file) => Ok((file["sha"].as_str().map(str::to_string), decode(&file))),
-        Err(Error::NotFound | Error::Status(404)) => Ok((None, None)),
-        Err(error) => Err(failed(error)),
-    }
+    .map_err(|error| match error {
+        Error::NotFound | Error::Status(404) => Failure::Github("github_write"),
+        other => failed(other),
+    })?;
+    rest.request(
+        "PATCH",
+        &repo_path(repo, &format!("/git/refs/heads/{name}")),
+        Some(&json!({"sha": sha, "force": true})),
+    )
+    .map_err(failed)?;
+    Ok(())
 }
 
 struct Push<'a> {
@@ -216,7 +223,6 @@ struct Push<'a> {
     changes: &'a [Change],
     adopt: bool,
     blob: Option<String>,
-    current: Option<String>,
 }
 
 fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
@@ -228,24 +234,21 @@ fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
         changes,
         adopt,
         blob,
-        current,
     } = send;
-    if current.as_deref() != Some(content) {
-        let mut put = json!({
-            "message": message,
-            "content": STANDARD.encode(content.as_bytes()),
-            "branch": branch,
-        });
-        if let (Some(blob), Some(map)) = (blob, put.as_object_mut()) {
-            map.insert("sha".into(), Value::String(blob));
-        }
-        rest.request(
-            "PUT",
-            &repo_path(repo, &format!("/contents/{FILE}")),
-            Some(&put),
-        )
-        .map_err(failed)?;
+    let mut put = json!({
+        "message": message,
+        "content": STANDARD.encode(content.as_bytes()),
+        "branch": branch,
+    });
+    if let (Some(blob), Some(map)) = (blob, put.as_object_mut()) {
+        map.insert("sha".into(), Value::String(blob));
     }
+    rest.request(
+        "PUT",
+        &repo_path(repo, &format!("/contents/{FILE}")),
+        Some(&put),
+    )
+    .map_err(failed)?;
     let pull = rest
         .request(
             "POST",
@@ -258,7 +261,11 @@ fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
             })),
         )
         .map_err(|error| match error {
-            Error::Status(422) => Failure::Exists(branch.to_string()),
+            Error::Status(422) => match has_open_pull(rest, repo, branch) {
+                Ok(true) => Failure::Exists(branch.to_string()),
+                Ok(false) => Failure::Github("github_write"),
+                Err(failure) => failure,
+            },
             other => failed(other),
         })?;
     let number = pull["number"]

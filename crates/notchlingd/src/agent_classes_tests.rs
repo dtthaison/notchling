@@ -130,6 +130,7 @@ const READS: &[&str] = &[
 const ACTS: &[&str] = &[
     ops::PROJECTS_SET,
     ops::DELIVERY_TRAIN_HOLD,
+    ops::DELIVERY_CONFIG_PROPOSE,
     ops::BOTS_MARK_SET,
     ops::BOTS_GRANT_REQUEST,
     ops::BOTS_REPLAY,

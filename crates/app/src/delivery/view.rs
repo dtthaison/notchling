@@ -161,6 +161,7 @@ impl DeliveryView {
             return;
         }
         self.model.choose(repo);
+        self.clear_adds(cx);
         self.sync(cx);
         self.reload(cx);
         cx.notify();
@@ -175,6 +176,9 @@ impl DeliveryView {
                 return;
             }
             view.model.finish(ask.id, reply.map_err(|f| f.message));
+            if view.model.load != Load::Ready {
+                return;
+            }
             view.sync(cx);
             if !view.model.changes().is_empty() {
                 view.changed(cx);
@@ -234,19 +238,27 @@ impl DeliveryView {
             cx,
             move |view, reply, cx| {
                 let reply = reply.map_err(|f| f.message);
-                view.model.train_toggled(&ask, reply);
-                if view.model.project.as_deref() == Some(ask.project.as_str()) {
+                if view.model.train_toggled(&ask, reply) {
                     view.read_train(cx);
                 }
             },
         );
     }
 
+    fn clear_adds(&mut self, cx: &mut Context<Self>) {
+        self.syncing = true;
+        for editor in &self.adds {
+            editor.update(cx, |e, cx| e.set_text("", cx));
+        }
+        self.syncing = false;
+    }
+
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
         self.syncing = true;
         for (editor, key) in self.numbers.iter().zip(NUMBER_KEYS) {
-            let text = self.model.text(key);
-            editor.update(cx, |e, cx| e.set_text(&text, cx));
+            if let Some(text) = self.model.editable_text(key) {
+                editor.update(cx, |e, cx| e.set_text(&text, cx));
+            }
         }
         let reviewer = self.model.text(REVIEWER);
         self.reviewer.update(cx, |e, cx| e.set_text(&reviewer, cx));
@@ -294,6 +306,7 @@ impl DeliveryView {
 
     pub(super) fn discard(&mut self, cx: &mut Context<Self>) {
         self.model.discard();
+        self.clear_adds(cx);
         self.sync(cx);
         cx.notify();
     }
@@ -307,6 +320,7 @@ impl DeliveryView {
             wire::propose(&job.project, &job.changes),
             cx,
             move |view, reply, cx| {
+                let current = view.model.propose_current(job.id);
                 match reply {
                     Ok(reply) => view.model.landed(job.id, Ok(reply)),
                     Err(failure) => {
@@ -314,7 +328,9 @@ impl DeliveryView {
                             .landed_failure(job.id, &failure.message, failure.data.as_ref())
                     }
                 }
-                view.sync(cx);
+                if current {
+                    view.sync(cx);
+                }
             },
         );
     }

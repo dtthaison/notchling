@@ -11,6 +11,15 @@ pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/rep
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
+pub const PROPOSE_WAIT: Duration = Duration::from_secs(360);
+
+pub fn wait_for(action: &Action) -> Duration {
+    match action {
+        Action::ConfigPropose { .. } => PROPOSE_WAIT,
+        _ => WAIT,
+    }
+}
+
 pub const OWN: [&str; 2] = ["--project", "--days"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,7 +218,7 @@ pub fn run(args: &[String]) -> i32 {
         Ok(c) => c,
         Err(failure) => return failure.report(json),
     };
-    client.set_timeout(WAIT);
+    client.set_timeout(wait_for(&parsed.action));
     let (op, body) = request(&parsed);
     match contract::call(&mut client, op, body) {
         Ok(reply) => {

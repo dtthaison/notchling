@@ -1,5 +1,7 @@
 use crate::delivery_cli::delivery_text::{self, NOT_WRITTEN};
-use crate::delivery_cli::{parse, request, shown, Action, Args, USAGE};
+use crate::delivery_cli::{
+    parse, request, shown, wait_for, Action, Args, PROPOSE_WAIT, USAGE, WAIT,
+};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -567,4 +569,25 @@ fn train_commands_refuse_what_they_cannot_take() {
     assert!(refused("train hold zero --project octo/hello --reason wait").contains("<pr>"));
     assert!(refused("status --off").contains("--off"));
     assert!(refused("status --reason wait").contains("--reason"));
+}
+
+#[test]
+fn proposing_waits_past_the_vault_approval_and_the_other_commands_keep_their_wait() {
+    let propose = Action::ConfigPropose {
+        pairs: vec![("size.t0Lines".to_string(), "250".to_string())],
+    };
+    assert_eq!(wait_for(&propose), PROPOSE_WAIT);
+    assert!(PROPOSE_WAIT >= crate::vault_ops::APPROVAL_WAIT + std::time::Duration::from_secs(60));
+    for action in [
+        Action::Status,
+        Action::Metrics { days: None },
+        Action::ConfigGet { key: None },
+        Action::ConfigSet {
+            key: "a".to_string(),
+            value: "b".to_string(),
+        },
+        Action::TrainRun { off: false },
+    ] {
+        assert_eq!(wait_for(&action), WAIT, "{action:?}");
+    }
 }

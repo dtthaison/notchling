@@ -219,6 +219,7 @@ impl DeliveryModel {
         self.bad.clear();
         self.saved = Saved::No;
         self.preview = Preview::Idle;
+        self.preview_id += 1;
         self.health = Health::Idle;
         self.train = None;
         self.train_failed = None;
@@ -306,7 +307,14 @@ impl DeliveryModel {
     pub fn add_path(&mut self, key: &str, path: &str) -> bool {
         let path = path.trim();
         let mut paths = self.paths(key);
-        if path.is_empty() || paths.iter().any(|p| p == path) {
+        let same = |p: &String| {
+            if key == APPROVERS {
+                p.eq_ignore_ascii_case(path)
+            } else {
+                p == path
+            }
+        };
+        if path.is_empty() || paths.iter().any(same) {
             return false;
         }
         paths.push(path.to_string());
@@ -340,6 +348,14 @@ impl DeliveryModel {
 
     pub fn text(&self, key: &str) -> String {
         show(&self.value(key))
+    }
+
+    pub fn editable_text(&self, key: &str) -> Option<String> {
+        if self.bad.contains(key) {
+            None
+        } else {
+            Some(self.text(key))
+        }
     }
 
     pub fn set_reviewer(&mut self, text: &str) {
@@ -391,6 +407,10 @@ impl DeliveryModel {
             && !matches!(self.preview, Preview::Failed(_))
     }
 
+    pub fn can_discard(&self) -> bool {
+        !self.draft.is_empty() && !self.proposing
+    }
+
     pub fn adopt_changes(&self) -> Vec<Change> {
         let changes = self.changes();
         if !changes.is_empty() {
@@ -406,7 +426,8 @@ impl DeliveryModel {
         self.preview_id += 1;
         let project = self.project.clone()?;
         let changes = self.changes();
-        if changes.is_empty() || !self.bad.is_empty() {
+        let unfinished = self.adopting() && self.paths(APPROVERS).is_empty();
+        if changes.is_empty() || !self.bad.is_empty() || unfinished {
             self.preview = Preview::Idle;
             return None;
         }
@@ -487,11 +508,12 @@ impl DeliveryModel {
         })
     }
 
-    pub fn train_toggled(&mut self, ask: &Ask, reply: Result<Value, String>) {
-        if self.project.as_deref() != Some(ask.project.as_str()) {
-            return;
+    pub fn train_toggled(&mut self, ask: &Ask, reply: Result<Value, String>) -> bool {
+        if ask.id != self.train_id || self.project.as_deref() != Some(ask.project.as_str()) {
+            return false;
         }
         self.train_failed = reply.err();
+        true
     }
 
     pub fn finish_train(&mut self, ask: &Ask, reply: Result<Value, String>) {
@@ -523,11 +545,16 @@ impl DeliveryModel {
             && self.bad.is_empty()
             && !self.proposing
             && !self.paths(APPROVERS).is_empty()
+            && !matches!(self.preview, Preview::Checking | Preview::Failed(_))
             && !matches!(self.saved, Saved::Opened { .. } | Saved::Already)
     }
 
     pub fn proposing(&self) -> bool {
         self.proposing
+    }
+
+    pub fn propose_current(&self, id: u64) -> bool {
+        id == self.propose_id
     }
 
     pub fn begin_propose(&mut self, adopt: bool) -> Option<Proposal> {
@@ -603,6 +630,10 @@ impl DeliveryModel {
                 if self.draft.get(&change.key) == Some(&change.value) {
                     self.draft.remove(&change.key);
                 }
+            }
+            if self.draft.is_empty() {
+                self.preview_id += 1;
+                self.preview = Preview::Idle;
             }
         }
     }

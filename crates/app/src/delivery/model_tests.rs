@@ -505,3 +505,106 @@ fn a_failed_project_list_is_kept_as_the_reason_and_cleared_by_a_good_one() {
     m.set_projects(&json!({"projects": []}));
     assert_eq!(m.load, Load::Idle);
 }
+
+#[test]
+fn an_older_train_switch_reply_is_dropped_after_a_newer_one() {
+    let mut m = ready();
+    let older = m.begin_train().expect("project");
+    let newer = m.begin_train().expect("project");
+    m.train_toggled(&newer, Ok(json!({})));
+    assert_eq!(m.train_failed, None);
+    m.train_toggled(&older, Err("old failure".into()));
+    assert_eq!(m.train_failed, None);
+}
+
+#[test]
+fn a_preview_reply_for_the_project_left_is_dropped() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_preview().expect("job");
+    m.choose("octo/other");
+    m.finish(
+        m.load_id(),
+        Ok(json!({"state": "valid", "config": config()})),
+    );
+    m.finish_preview(job.id, Err("belongs to the first project".into()));
+    assert_eq!(m.preview, Preview::Idle);
+}
+
+#[test]
+fn a_number_being_retyped_keeps_the_editors_own_text() {
+    let mut m = ready();
+    assert_eq!(m.editable_text("size.t0Lines"), Some("300".to_string()));
+    m.set_number("size.t0Lines", "");
+    assert_eq!(m.editable_text("size.t0Lines"), None);
+    m.set_number("size.t0Lines", "250");
+    assert_eq!(m.editable_text("size.t0Lines"), Some("250".to_string()));
+}
+
+#[test]
+fn adopting_waits_for_a_failed_or_running_check() {
+    let mut m = adopting();
+    m.add_path(APPROVERS, "octocat");
+    assert!(m.can_adopt());
+    let job = m.begin_preview().expect("job");
+    assert_eq!(m.preview, Preview::Checking);
+    assert!(!m.can_adopt());
+    m.finish_preview(job.id, Err("approvers: bad login".into()));
+    assert!(!m.can_adopt());
+    assert!(m.begin_propose(true).is_none());
+    m.finish_preview(job.id, Ok(json!({"changes": []})));
+    assert!(m.can_adopt());
+}
+
+#[test]
+fn editing_a_project_without_the_file_checks_nothing_until_it_has_an_approver() {
+    let mut m = adopting();
+    m.set_number("size.t0Lines", "250");
+    assert!(m.begin_preview().is_none());
+    assert_eq!(m.preview, Preview::Idle);
+    m.add_path(APPROVERS, "octocat");
+    let job = m.begin_preview().expect("job");
+    assert!(job.changes.iter().any(|c| c.key == APPROVERS));
+}
+
+#[test]
+fn approvers_are_one_per_login_whatever_the_case() {
+    let mut m = adopting();
+    assert!(m.add_path(APPROVERS, "octocat"));
+    assert!(!m.add_path(APPROVERS, "Octocat"));
+    assert_eq!(m.paths(APPROVERS), vec!["octocat".to_string()]);
+    let mut paths = ready();
+    assert!(paths.add_path(T0, "docs/**"));
+    assert!(paths.add_path(T0, "Docs/**"));
+}
+
+#[test]
+fn an_opened_pull_request_clears_the_old_preview_and_discard_waits_for_it() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    assert!(m.can_discard());
+    let job = m.begin_preview().expect("job");
+    m.finish_preview(
+        job.id,
+        Ok(json!({"changes": [{"key": T0, "from": [], "to": ["docs/**"]}]})),
+    );
+    let proposal = m.begin_propose(false).expect("job");
+    assert!(!m.can_discard());
+    m.landed(
+        proposal.id,
+        Ok(json!({"pull": {"number": 4, "url": "https://github.com/octo/hello/pull/4"}})),
+    );
+    assert!(m.changes().is_empty());
+    assert_eq!(m.preview, Preview::Idle);
+    assert!(!m.can_discard());
+}
+
+#[test]
+fn a_proposal_reply_for_a_project_left_is_not_current() {
+    let mut m = ready();
+    m.add_path(T0, "docs/**");
+    let job = m.begin_propose(false).expect("job");
+    assert!(m.propose_current(job.id));
+    m.choose("octo/other");
+    assert!(!m.propose_current(job.id));
+}

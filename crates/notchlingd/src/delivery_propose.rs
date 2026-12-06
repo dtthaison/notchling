@@ -9,6 +9,7 @@ use notchling_engine::github::write::{AppClient, Token};
 use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
 use serde_json::{json, Value};
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,6 +58,8 @@ impl BotProposer {
 struct Call<'a> {
     app: &'a AppClient,
     token: Arc<Token>,
+    gate: &'a dyn Fn() -> Result<(), KeyFailure>,
+    stopped: Cell<Option<&'static str>>,
 }
 
 impl Rest for Call<'_> {
@@ -66,6 +69,10 @@ impl Rest for Call<'_> {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Error> {
+        if let Err(failure) = (self.gate)() {
+            self.stopped.set(Some(failure.reason()));
+            return Err(Error::Forbidden);
+        }
         self.app.request(&self.token, method, path, body)
     }
 }
@@ -82,11 +89,18 @@ impl Proposer for BotProposer {
                 || self.gate(),
             )
             .map_err(|failure| Failure::Github(failure.reason()))?;
+        let gate = || self.gate();
         let call = Call {
             app: &self.app,
             token,
+            gate: &gate,
+            stopped: Cell::new(None),
         };
-        pull::open(&call, repo, &edit.content, &edit.changes)
+        let result = pull::open(&call, repo, &edit.content, &edit.changes);
+        match call.stopped.get() {
+            Some(reason) => Err(Failure::Github(reason)),
+            None => result,
+        }
     }
 }
 

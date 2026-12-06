@@ -1,9 +1,12 @@
 use super::*;
 use crate::delivery_ops::DeliveryOps;
 use notchling_engine::delivery::source::Source;
+use notchling_engine::github::write::{WriteResponse, WriteTransport};
+use notchling_engine::github::write_fake::{FAKE_JWT, FAKE_TOKEN};
 use notchling_engine::github::{FakeGitHub, FakeTransport};
 use notchling_local_api::{ClientKind, Tier};
 use std::sync::Mutex;
+use zeroize::Zeroizing;
 
 const REPO: &str = include_str!("../../engine/tests/fixtures/github/delivery_repo.json");
 const CONFIG: &str = include_str!("../../engine/tests/fixtures/github/delivery_config.json");
@@ -54,16 +57,17 @@ fn group(
         ),
     };
     let source: Arc<dyn Source> = gh;
-    let dir = std::env::temp_dir().join(format!("nl-delivery-propose-{}", std::process::id()));
+    let dir = Temp::new();
     let ops = Arc::new(DeliveryOps::build(
         source,
-        dir,
+        dir.path().to_path_buf(),
         Arc::new(|| vec![("hello-app".to_string(), "octo/hello".to_string())]),
     ));
     let records = Arc::new(Records {
         seen: Mutex::new(Vec::new()),
         answer,
     });
+    drop(dir);
     (DeliveryPropose::new(ops, records.clone()), records)
 }
 
@@ -203,4 +207,192 @@ fn a_bad_key_or_token_is_told_apart_from_a_failed_write() {
         assert_ne!(error.message, fallback, "{reason_text}");
         assert!(seen.insert(error.message), "{reason_text}");
     }
+}
+
+struct Temp(std::path::PathBuf);
+
+impl Temp {
+    fn new() -> Temp {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let path =
+            std::env::temp_dir().join(format!("nl-delivery-propose-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Temp(path)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Keyed;
+
+impl Keys for Keyed {
+    fn jwt(&self, _: &str, _: &str, _: &str, _: &str) -> Result<Zeroizing<String>, KeyFailure> {
+        Ok(Zeroizing::new(FAKE_JWT.to_string()))
+    }
+}
+
+struct Github {
+    calls: Mutex<Vec<(String, String)>>,
+    flip_after: usize,
+    flip: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Github {
+    fn repo_calls(&self) -> Vec<(String, String)> {
+        self.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, path)| path.starts_with("/repos/octo/hello"))
+            .cloned()
+            .collect()
+    }
+}
+
+fn answer(status: u16, body: Value) -> Result<WriteResponse, Error> {
+    Ok(WriteResponse {
+        status,
+        body: body.to_string().into_bytes(),
+    })
+}
+
+impl WriteTransport for Github {
+    fn send(
+        &self,
+        method: &'static str,
+        path: &str,
+        _: Option<&Value>,
+        bearer: &str,
+    ) -> Result<WriteResponse, Error> {
+        if path == "/repos/octo/hello/installation" {
+            assert_eq!(bearer, FAKE_JWT);
+            return answer(200, json!({"id": 42}));
+        }
+        if path == "/app/installations/42/access_tokens" {
+            return answer(
+                201,
+                json!({"token": FAKE_TOKEN, "expires_at": "2099-01-01T00:00:00Z"}),
+            );
+        }
+        assert_eq!(bearer, FAKE_TOKEN);
+        let seen = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push((method.to_string(), path.to_string()));
+            calls
+                .iter()
+                .filter(|(_, p)| p.starts_with("/repos/octo/hello"))
+                .count()
+        };
+        if seen == self.flip_after {
+            (self.flip)();
+        }
+        match (method, path) {
+            ("GET", "/repos/octo/hello") => answer(200, json!({"default_branch": "main"})),
+            ("GET", "/repos/octo/hello/git/ref/heads/main") => answer(
+                200,
+                json!({"object": {"sha": "0123456789abcdef0123456789abcdef01234567"}}),
+            ),
+            ("GET", p) if p.contains("/contents/") => answer(404, json!({})),
+            ("POST", "/repos/octo/hello/git/refs") => answer(201, json!({})),
+            ("PUT", p) if p.contains("/contents/") => answer(200, json!({})),
+            ("POST", "/repos/octo/hello/pulls") => answer(201, json!({"number": 12})),
+            _ => answer(418, json!({})),
+        }
+    }
+}
+
+struct Bot {
+    proposer: BotProposer,
+    github: Arc<Github>,
+    bots: Arc<SwitchFlag>,
+    vault: Arc<SwitchFlag>,
+}
+
+fn bot(flip_after: usize, which: &'static str) -> Bot {
+    let bots = SwitchFlag::in_memory("bots", "Bots are off.", true);
+    let vault = SwitchFlag::in_memory("vault", "The vault is off.", true);
+    let target = if which == "bots" {
+        bots.clone()
+    } else {
+        vault.clone()
+    };
+    let github = Arc::new(Github {
+        calls: Mutex::new(Vec::new()),
+        flip_after,
+        flip: Box::new(move || {
+            target.set(false);
+        }),
+    });
+    let transport: Arc<dyn WriteTransport> = github.clone();
+    Bot {
+        proposer: BotProposer::new(
+            AppClient::new(transport),
+            Arc::new(Keyed),
+            [bots.clone(), vault.clone()],
+        ),
+        github,
+        bots,
+        vault,
+    }
+}
+
+fn new_edit() -> Edit {
+    notchling_engine::delivery::edit::apply(
+        Some(include_str!("../../../.notchling/delivery.json")),
+        &[("size.t0Lines", "250")],
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_bot_opens_a_pull_request_with_both_switches_on() {
+    let b = bot(usize::MAX, "bots");
+    let repo = Repo::parse("octo/hello").unwrap();
+    let opened = b
+        .proposer
+        .open(Some("hello-app"), &repo, &new_edit())
+        .expect("opened");
+    assert_eq!(opened.number, 12);
+    assert!(b.bots.is_on() && b.vault.is_on());
+}
+
+#[test]
+fn a_switch_turned_off_mid_proposal_stops_the_next_github_call() {
+    for (which, reason) in [("bots", "switch_off"), ("vault", "vault_off")] {
+        let b = bot(3, which);
+        let repo = Repo::parse("octo/hello").unwrap();
+        let failure = b
+            .proposer
+            .open(Some("hello-app"), &repo, &new_edit())
+            .expect_err(which);
+        assert_eq!(failure, Failure::Github(reason), "{which}");
+        let writes: Vec<_> = b
+            .github
+            .repo_calls()
+            .into_iter()
+            .filter(|(method, _)| method != "GET")
+            .collect();
+        assert!(writes.is_empty(), "{which}: {writes:?}");
+    }
+}
+
+#[test]
+fn with_a_switch_off_from_the_start_nothing_reaches_github() {
+    let b = bot(usize::MAX, "bots");
+    b.vault.set(false);
+    let repo = Repo::parse("octo/hello").unwrap();
+    assert_eq!(
+        b.proposer.open(Some("hello-app"), &repo, &new_edit()),
+        Err(Failure::Github("vault_off"))
+    );
+    assert!(b.github.repo_calls().is_empty());
 }

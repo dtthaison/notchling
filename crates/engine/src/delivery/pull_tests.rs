@@ -12,7 +12,8 @@ struct Fake {
     file: Option<String>,
     ref_taken: bool,
     open_pr: bool,
-    branch_file: Option<String>,
+    ref_error: Option<Error>,
+    pulls_body: Option<Value>,
     branch_exists: bool,
     fail_pull: bool,
     fail_put: bool,
@@ -28,7 +29,8 @@ impl Fake {
             file: file.map(str::to_string),
             ref_taken: false,
             open_pr: false,
-            branch_file: None,
+            ref_error: None,
+            pulls_body: None,
             branch_exists: true,
             fail_pull: false,
             fail_put: false,
@@ -78,14 +80,18 @@ impl Rest for Fake {
             ("GET", p) if p.starts_with("/repos/acme/app/pulls?") => {
                 assert!(p.contains("head=acme%3Aagent%2Fdelivery-config-"));
                 assert!(p.contains("state=open"));
-                if self.open_pr {
+                if let Some(body) = &self.pulls_body {
+                    Ok(body.clone())
+                } else if self.open_pr {
                     Ok(json!([{"number": 3}]))
                 } else {
                     Ok(json!([]))
                 }
             }
             ("GET", p) if p.starts_with("/repos/acme/app/git/ref/heads/agent/") => {
-                if self.branch_exists {
+                if let Some(error) = &self.ref_error {
+                    Err(error.clone())
+                } else if self.branch_exists {
                     Ok(json!({"object": {"sha": SHA}}))
                 } else {
                     Err(Error::NotFound)
@@ -94,17 +100,7 @@ impl Rest for Fake {
             ("DELETE", p) if p.starts_with("/repos/acme/app/git/refs/heads/agent/") => {
                 Ok(Value::Null)
             }
-            ("GET", p)
-                if p.starts_with("/repos/acme/app/contents/") && p.contains("ref=agent%2F") =>
-            {
-                match &self.branch_file {
-                    Some(text) => Ok(json!({
-                        "sha": "branchsha",
-                        "content": format!("{}\n", STANDARD.encode(text)),
-                    })),
-                    None => Err(Error::NotFound),
-                }
-            }
+            ("PATCH", p) if p.starts_with("/repos/acme/app/git/refs/heads/agent/") => Ok(json!({})),
             ("GET", p)
                 if p.starts_with("/repos/acme/app/contents/") && self.contents_error.is_some() =>
             {
@@ -242,29 +238,38 @@ fn a_failed_write_after_the_branch_was_made_removes_the_branch() {
 }
 
 #[test]
-fn a_branch_left_without_a_pull_request_is_reused() {
+fn a_branch_left_without_a_pull_request_is_reset_to_the_default_branch_and_reused() {
     let (content, changes) = edit(Some(COMMITTED));
     let mut orphan = Fake::new(Some(COMMITTED));
     orphan.ref_taken = true;
     let opened = open(&orphan, &repo(), &content, &changes).unwrap();
     assert_eq!(opened.number, 12);
     assert_eq!(opened.branch, branch_for(&content));
+    let reset = orphan.body_of("PATCH", &opened.branch);
+    assert_eq!(reset, json!({"sha": SHA, "force": true}));
     let put = orphan.body_of("PUT", "delivery.json");
-    assert!(put["sha"].is_null());
+    assert_eq!(put["sha"], "blobsha");
+    let order: Vec<String> = orphan.made().into_iter().map(|(m, _)| m).collect();
+    let at = |method: &str| order.iter().position(|m| m == method).unwrap();
+    assert!(at("PATCH") < at("PUT"));
     assert!(deleted(&orphan).is_empty());
-    let mut with_file = Fake::new(Some(COMMITTED));
-    with_file.ref_taken = true;
-    with_file.branch_file = Some("{}".into());
-    open(&with_file, &repo(), &content, &changes).unwrap();
+    let mut missing = Fake::new(None);
+    missing.ref_taken = true;
+    open(&missing, &repo(), &content, &changes).unwrap();
+    assert!(missing.body_of("PUT", "delivery.json").get("sha").is_none());
+}
+
+#[test]
+fn a_reused_branch_that_then_fails_is_removed_too() {
+    let (content, changes) = edit(Some(COMMITTED));
+    let mut fake = Fake::new(Some(COMMITTED));
+    fake.ref_taken = true;
+    fake.fail_put = true;
     assert_eq!(
-        with_file.body_of("PUT", "delivery.json")["sha"],
-        "branchsha"
+        open(&fake, &repo(), &content, &changes),
+        Err(Failure::Github("github_write"))
     );
-    let mut same = Fake::new(Some(COMMITTED));
-    same.ref_taken = true;
-    same.branch_file = Some(content.clone());
-    open(&same, &repo(), &content, &changes).unwrap();
-    assert!(!same.made().iter().any(|(m, _)| m == "PUT"));
+    assert_eq!(deleted(&fake).len(), 1);
 }
 
 #[test]
@@ -285,11 +290,60 @@ fn a_pull_request_that_already_exists_is_named_and_the_branch_stays() {
     let (content, changes) = edit(Some(COMMITTED));
     let mut fake = Fake::new(Some(COMMITTED));
     fake.pull_taken = true;
+    fake.open_pr = true;
     assert_eq!(
         open(&fake, &repo(), &content, &changes),
         Err(Failure::Exists(branch_for(&content)))
     );
     assert!(deleted(&fake).is_empty());
+}
+
+#[test]
+fn a_refused_pull_request_with_none_open_is_a_write_failure_and_removes_the_new_branch() {
+    let (content, changes) = edit(Some(COMMITTED));
+    let mut fake = Fake::new(Some(COMMITTED));
+    fake.pull_taken = true;
+    assert_eq!(
+        open(&fake, &repo(), &content, &changes),
+        Err(Failure::Github("github_write"))
+    );
+    assert_eq!(deleted(&fake).len(), 1);
+}
+
+#[test]
+fn a_failed_look_at_the_branch_keeps_its_reason() {
+    let (content, changes) = edit(Some(COMMITTED));
+    for (error, reason) in [
+        (Error::Status(401), "github_auth"),
+        (Error::Forbidden, "github_forbidden"),
+        (Error::Status(429), "github_rate"),
+        (Error::Unreadable("x"), "github_response"),
+        (Error::NotFound, "github_write"),
+        (Error::Status(404), "github_write"),
+    ] {
+        let mut fake = Fake::new(Some(COMMITTED));
+        fake.ref_taken = true;
+        fake.ref_error = Some(error);
+        assert_eq!(
+            open(&fake, &repo(), &content, &changes),
+            Err(Failure::Github(reason)),
+            "{reason}"
+        );
+        assert!(!fake.made().iter().any(|(m, _)| m == "PUT"));
+    }
+}
+
+#[test]
+fn a_pull_list_that_is_not_a_list_is_a_bad_response_not_no_pull_request() {
+    let (content, changes) = edit(Some(COMMITTED));
+    let mut fake = Fake::new(Some(COMMITTED));
+    fake.ref_taken = true;
+    fake.pulls_body = Some(json!({"message": "odd"}));
+    assert_eq!(
+        open(&fake, &repo(), &content, &changes),
+        Err(Failure::Github("github_response"))
+    );
+    assert!(!fake.made().iter().any(|(m, _)| m == "PUT"));
 }
 
 #[test]
