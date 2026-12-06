@@ -37,7 +37,9 @@ fn stored(home: &Path) -> Result<Option<Vec<String>>, String> {
 fn from_sessions(home: &Path) -> Vec<String> {
     let mut folders: Vec<String> = store::list(home, None)
         .iter()
+        .filter(|info| !info.meta.cwd.is_empty())
         .map(|info| canonical(Path::new(&info.meta.cwd)))
+        .filter(|folder| Path::new(folder).parent().is_some())
         .collect();
     folders.sort();
     folders.dedup();
@@ -112,7 +114,7 @@ pub fn question_detail(folder: &Path) -> String {
     )
 }
 
-pub fn has_project_files(cwd: &Path) -> bool {
+pub fn has_project_files(cwd: &Path, home: &Path) -> bool {
     let root = cwd
         .ancestors()
         .find(|dir| dir.join(".git").exists())
@@ -124,6 +126,7 @@ pub fn has_project_files(cwd: &Path) -> bool {
             .any(|name| dir.join(name).exists())
     });
     named
+        || crate::rules::Rules::has_saved(home, cwd)
         || [
             ".mcp.json",
             ".notchling/skills",

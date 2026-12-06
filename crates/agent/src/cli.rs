@@ -616,7 +616,8 @@ fn resolve_resume(
         a.model = Some(info.meta.model.clone());
     }
     if a.folder.is_none() {
-        a.folder = Some(PathBuf::from(&info.meta.cwd));
+        let saved = PathBuf::from(&info.meta.cwd);
+        a.folder = Some(saved.canonicalize().unwrap_or(saved));
     }
     let named = &info.meta.endpoint;
     if a.endpoint.is_none()
@@ -638,6 +639,10 @@ fn run_prompt(
     err: &mut dyn Write,
     location: Option<(&Path, &Path)>,
 ) -> i32 {
+    if a.trust && in_session(deps.env.as_ref()) {
+        let _ = writeln!(err, "{SESSION_TRUST}");
+        return DENIED;
+    }
     let mut a = a.clone();
     let resumed = match resolve_resume(&mut a, home) {
         Ok(r) => r,
@@ -721,14 +726,14 @@ fn run_prompt(
             terminal = Some((lines, screen));
         }
     }
-    if a.trust && in_session(deps.env.as_ref()) {
-        let _ = writeln!(err, "{SESSION_TRUST}");
-        return DENIED;
+    if let Err(m) = trust::settle(home) {
+        let _ = writeln!(err, "{m}");
+        return FAILED;
     }
-    let _ = trust::settle(home);
     let mut trusted = a.trust || trust::is_trusted(home, &cwd);
-    let has_project_files = trust::has_project_files(&cwd);
-    if !trusted && has_project_files {
+    let has_project_files = trust::has_project_files(&cwd, home);
+    let may_ask = deps.interactive && !in_session(deps.env.as_ref());
+    if !trusted && has_project_files && may_ask {
         if let Some(prompter) = prompter.as_deref() {
             match prompter.confirm_with_always(
                 trust::QUESTION_TOOL,
@@ -739,7 +744,6 @@ fn run_prompt(
                     Ok(_) => trusted = true,
                     Err(m) => {
                         let _ = writeln!(err, "{m}");
-                        trusted = true;
                     }
                 },
                 Answer::Yes | Answer::Session => trusted = true,

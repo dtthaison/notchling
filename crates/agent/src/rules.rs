@@ -178,6 +178,18 @@ impl Rules {
         Ok(rules)
     }
 
+    pub fn has_saved(agent_home: &Path, folder: &Path) -> bool {
+        let folder = folder
+            .canonicalize()
+            .unwrap_or_else(|_| folder.to_path_buf());
+        store::folder_file(agent_home, &folder)
+            .and_then(|path| Settings::read(&path).ok())
+            .is_some_and(|saved| {
+                let lists = &saved.permissions;
+                !(lists.allow.is_empty() && lists.ask.is_empty() && lists.deny.is_empty())
+            })
+    }
+
     fn read(&mut self, file: Option<PathBuf>, folder: bool, flags: &Lists) -> Result<(), String> {
         let permissions = match &file {
             Some(path) => Settings::read(path)?.permissions,

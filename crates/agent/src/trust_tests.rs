@@ -89,6 +89,15 @@ fn folders_with_sessions_count_as_trusted_until_the_list_is_settled() {
 }
 
 #[test]
+fn a_session_in_the_root_folder_never_makes_it_trusted() {
+    let rig = Rig::new();
+    rig.session("11111111-0000-4000-8000-000000000004", Path::new("/"));
+    rig.session("11111111-0000-4000-8000-000000000005", &rig.folder);
+    settle(&rig.home).unwrap();
+    assert_eq!(list(&rig.home).unwrap(), [canonical(&rig.folder)]);
+}
+
+#[test]
 fn an_empty_home_settles_with_no_trusted_folders_so_new_sessions_never_trust() {
     let rig = Rig::new();
     settle(&rig.home).unwrap();
@@ -139,13 +148,13 @@ fn a_trust_file_that_is_a_link_is_refused() {
 #[test]
 fn project_files_are_found_in_the_folder_and_up_to_the_repository_root() {
     let rig = Rig::new();
-    assert!(!has_project_files(&rig.folder));
+    assert!(!has_project_files(&rig.folder, &rig.home));
     fs::create_dir(rig.folder.join(".git")).unwrap();
     let deep = rig.folder.join("a/b");
     fs::create_dir_all(&deep).unwrap();
-    assert!(!has_project_files(&deep));
+    assert!(!has_project_files(&deep, &rig.home));
     fs::write(rig.folder.join("CLAUDE.md"), "x").unwrap();
-    assert!(has_project_files(&deep));
+    assert!(has_project_files(&deep, &rig.home));
 }
 
 #[test]
@@ -242,4 +251,21 @@ fn an_untrusted_folder_starts_no_project_mcp_servers() {
     let trusted_notes = open(true);
     assert!(trusted_notes.iter().any(|n| n.contains("proj")));
     assert!(open(false).is_empty());
+}
+
+#[test]
+fn saved_folder_rules_count_as_project_files() {
+    let rig = Rig::new();
+    assert!(!has_project_files(&rig.folder, &rig.home));
+    let saved = rig.home.join("folders").join(format!(
+        "{}.json",
+        notchling_engine::bridge::net::crypto::sha256_hex(
+            rig.folder.as_os_str().as_encoded_bytes()
+        )
+    ));
+    fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    fs::write(&saved, r#"{"permissions":{}}"#).unwrap();
+    assert!(!has_project_files(&rig.folder, &rig.home));
+    fs::write(&saved, r#"{"permissions":{"allow":["Read"]}}"#).unwrap();
+    assert!(has_project_files(&rig.folder, &rig.home));
 }

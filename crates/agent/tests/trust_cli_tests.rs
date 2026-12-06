@@ -7,7 +7,7 @@ use notchling_agent::secrets::MapEnv;
 use notchling_agent::trust;
 use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
 use serde_json::Value;
-use std::io::{Cursor, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,6 +23,35 @@ impl Write for Shared {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+struct Typed {
+    head: Cursor<Vec<u8>>,
+    rest: Cursor<Vec<u8>>,
+}
+
+impl Typed {
+    fn new(text: &str) -> Typed {
+        let (head, rest) = text.split_once('\n').unwrap_or((text, ""));
+        Typed {
+            head: Cursor::new(format!("{head}\n").into_bytes()),
+            rest: Cursor::new(rest.as_bytes().to_vec()),
+        }
+    }
+}
+
+impl Read for Typed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.head.position() == 0 {
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        let n = self.head.read(buf)?;
+        if n > 0 {
+            return Ok(n);
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        self.rest.read(buf)
     }
 }
 
@@ -106,6 +135,10 @@ impl Rig {
     }
 
     fn repl(&self, typed: &str) -> Ran {
+        self.repl_on(typed, true, &[])
+    }
+
+    fn repl_on(&self, typed: &str, terminal: bool, env: &[(&str, &str)]) -> Ran {
         let f = fake();
         f.push(Ok(ScriptedAnswer::new(
             200,
@@ -113,9 +146,10 @@ impl Rig {
         )));
         f.push(Ok(text_answer("ok")));
         let screen = Shared::default();
-        let mut deps = self.deps(&f, &[]);
+        let mut deps = self.deps(&f, env);
+        deps.interactive = terminal;
         deps.terminal = Some((
-            Box::new(Cursor::new(typed.as_bytes().to_vec())),
+            Box::new(std::io::BufReader::new(Typed::new(typed))),
             Box::new(screen.clone()),
         ));
         let args: Vec<String> = [
@@ -307,4 +341,62 @@ fn the_terminal_does_not_ask_in_a_folder_with_nothing_to_load() {
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert!(!ran.screen.contains("Folder trust"));
     assert!(ran.out.is_empty() || !ran.out.contains("trust"));
+}
+
+#[test]
+fn typed_answers_through_a_pipe_never_trust_a_folder() {
+    let rig = Rig::new("r-piped");
+    for typed in ["a\nhi\n", "y\nhi\n"] {
+        let ran = rig.repl_on(typed, false, &[]);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert!(!ran.screen.contains("Folder trust"), "{}", ran.screen);
+        assert!(!has_project(&ran));
+        assert!(ran.err.contains("isn't trusted"), "{}", ran.err);
+        assert!(!rig.trusted());
+    }
+}
+
+#[test]
+fn a_session_is_never_asked_to_trust_a_folder() {
+    let rig = Rig::new("r-session");
+    let ran = rig.repl_on("a\nhi\n", true, &[("NOTCHLING_AGENT_SESSION", "abc")]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(!ran.screen.contains("Folder trust"), "{}", ran.screen);
+    assert!(!has_project(&ran));
+    assert!(!rig.trusted());
+}
+
+#[test]
+fn saved_folder_rules_alone_make_the_terminal_ask_and_a_prompt_run_say_so() {
+    let rig = Rig::new("r-saved");
+    std::fs::remove_file(rig.folder.join("AGENTS.md")).unwrap();
+    let saved = rig.home.join("folders").join(format!(
+        "{}.json",
+        notchling_engine::bridge::net::crypto::sha256_hex(
+            rig.folder
+                .canonicalize()
+                .unwrap()
+                .as_os_str()
+                .as_encoded_bytes()
+        )
+    ));
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, r#"{"permissions":{"allow":["Read"]}}"#).unwrap();
+    let said = rig.run(&[], &[]);
+    assert!(
+        said.out.contains("\"kind\":\"untrusted_folder\""),
+        "{}",
+        said.out
+    );
+    let asked = rig.repl("n\nhi\n");
+    assert!(asked.screen.contains("Folder trust"), "{}", asked.screen);
+}
+
+#[test]
+fn a_session_cannot_pass_trust_to_a_prompt_run_before_anything_starts() {
+    let rig = Rig::new("p-early");
+    let ran = rig.run(&["--trust"], &[("NOTCHLING_AGENT_SESSION", "abc")]);
+    assert_eq!(ran.code, cli::DENIED);
+    assert!(ran.err.contains("A session can't trust a folder"));
+    assert!(ran.out.is_empty(), "{}", ran.out);
 }
