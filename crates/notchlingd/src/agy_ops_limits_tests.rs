@@ -211,15 +211,16 @@ fn a_draft_that_loses_the_race_with_acting_off_spawns_nothing_more() {
             inner(m, p);
         });
     let spawner = Arc::new(FakeSpawner::with_responder(responder));
-    let folder = scratch("work");
+    let sweep = Sweep::default();
+    let folder = sweep.keep(scratch("work"));
     let agy = AgyOps::new(
         acting,
         setup.room.clone(),
         spawner.clone(),
         AgySetup {
-            root: antigravity_root(&folder),
-            copy_dir: scratch("copy"),
-            home: scratch("home"),
+            root: sweep.keep(antigravity_root(&folder)),
+            copy_dir: sweep.keep(scratch("copy")),
+            home: sweep.keep(scratch("home")),
             binary: Some("/fake/agy".into()),
             start_wait: Duration::from_secs(10),
             dispatch_wait: Duration::from_secs(10),
@@ -245,15 +246,16 @@ fn a_draft_that_loses_the_race_with_acting_off_spawns_nothing_more() {
 #[test]
 fn turning_acting_off_closes_every_session_and_cancels_what_waited() {
     let setup = setup(true, &[], json!([]));
-    let folder = scratch("work");
+    let sweep = Sweep::default();
+    let folder = sweep.keep(scratch("work"));
     let agy = Arc::new(AgyOps::new(
         setup.ops.acting_switch(),
         setup.room.clone(),
         Arc::new(FakeSpawner::replaying(RECORDING)),
         AgySetup {
-            root: antigravity_root(&folder),
-            copy_dir: scratch("copy"),
-            home: scratch("home"),
+            root: sweep.keep(antigravity_root(&folder)),
+            copy_dir: sweep.keep(scratch("copy")),
+            home: sweep.keep(scratch("home")),
             binary: Some("/fake/agy".into()),
             start_wait: Duration::from_secs(10),
             dispatch_wait: Duration::from_secs(10),

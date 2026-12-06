@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 fn system() -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::test_tmp::sweep_at_exit(std::env::temp_dir().join(format!(
         "nl-delegate-progress-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
-    ));
+    )));
     let _ = fs::remove_dir_all(&root);
     let system = root.join(".system_generated");
     for sub in ["subagents", "messages", "logs"] {

@@ -390,6 +390,9 @@ impl Sweep for TrainSweep {
     }
 }
 
+#[path = "delivery_train_ops.rs"]
+pub mod ops;
+
 #[cfg(test)]
 #[path = "delivery_train_rig_tests.rs"]
 pub(crate) mod rig_tests;

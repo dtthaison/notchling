@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 const CONFIG: &str = "{\n  \"plugins\": {\n    \"superpowers\": {\"installedFrom\": {\"version\": \"7.0.2\"}}\n  },\n  \"sidecars\": {\n    \"swarm/swarm_board\": {\n      \"projectId\": \"8bd34639\",\n      \"schemaVersion\": 1\n    }\n  },\n  \"userSettings\": {\"autoExecutionPolicy\": \"EAGER\", \"big\": 12345678901234567890, \"ratio\": 1.50}\n}\n";
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-config-{name}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-config-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

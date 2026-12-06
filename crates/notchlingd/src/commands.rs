@@ -197,7 +197,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "delegate",
-        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --session --timeout --account <id|email|auto> --json] -- <prompt>",
+        "notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --json] -- <prompt>",
         "hand a job to another tool and retry once after a quota switch (read-only unless --write); claude runs on a Claude account turned on in Settings, Delegation",
         &[
             acts("delegate.begin"),
@@ -207,6 +207,16 @@ pub const BASE: &[Row] = &[
             acts("delegate.claude_done"),
             acts("delegate.claude_started"),
         ],
+        "none",
+        true,
+        &[0, 1, 2, 3, 4, 124],
+        "notchling-delegate",
+    ),
+    row(
+        "delegate followup",
+        "notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|email|auto> --json] -- <text>",
+        "send a follow-up to a delegated job's session, with a trimmed error log if you give one; on another machine it needs --folder and --tool",
+        &[acts("delegate.followup")],
         "none",
         true,
         &[0, 1, 2, 3, 4, 124],
@@ -875,7 +885,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
-        .chain(crate::commands_delivery::ROWS.iter())
+        .chain(crate::delivery_cli::commands::ROWS.iter())
 }
 
 pub fn all_ops() -> Vec<&'static str> {

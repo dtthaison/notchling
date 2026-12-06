@@ -1,0 +1,145 @@
+use crate::bots_ops::{bad, refuse, store_error, text_of, BotsOps};
+use crate::bots_reviews::shown;
+use crate::bots_verify::{Refusal, Verifier};
+use crate::op_group::OpGroup;
+use notchling_engine::bots::verdict_state::VerdictRow;
+use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+const VERIFY_USAGE: &str = "bots.verify takes {\"number\": number, \"project\": text?}";
+const VERDICTS_USAGE: &str = "bots.verdicts takes {\"project\": text?, \"limit\": number?}";
+const LIMIT_DEFAULT: u64 = 10;
+const LIMIT_MAX: u64 = 50;
+const DETAIL_SHOWN: usize = 300;
+const MISSING_SHOWN: usize = 60;
+const TEST_SHOWN: usize = 120;
+
+pub struct VerifyOps {
+    verifier: Arc<Verifier>,
+    bots: Arc<BotsOps>,
+}
+
+impl VerifyOps {
+    pub fn new(verifier: Arc<Verifier>, bots: Arc<BotsOps>) -> Arc<VerifyOps> {
+        Arc::new(VerifyOps { verifier, bots })
+    }
+
+    fn verify(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.bots.gate()?;
+        let number = args
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+            .ok_or_else(|| bad(VERIFY_USAGE))?;
+        let project = text_of(args, "project");
+        if let Some(project) = project {
+            self.bots.visible(caller, project)?;
+        }
+        let target = self.verifier.pick(project).map_err(refusal)?;
+        self.bots.visible(caller, &target.project)?;
+        self.verifier.start(&target, number).map_err(refusal)?;
+        Ok(json!({"project": target.project, "number": number, "state": "working"}))
+    }
+
+    fn verdicts(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let limit = match args.get("limit") {
+            None | Some(Value::Null) => LIMIT_DEFAULT,
+            Some(found) => found
+                .as_u64()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| bad(VERDICTS_USAGE))?
+                .min(LIMIT_MAX),
+        };
+        let limit = u32::try_from(limit).unwrap_or(LIMIT_MAX as u32);
+        let project = text_of(args, "project");
+        let store = &self.bots.store;
+        let rows = match project {
+            Some(project) => {
+                self.bots.visible(caller, project)?;
+                store.latest_verdicts(project, limit).map_err(store_error)?
+            }
+            None => {
+                let names: BTreeSet<String> = store
+                    .list_instances(None, None)
+                    .map_err(store_error)?
+                    .into_iter()
+                    .map(|instance| instance.project)
+                    .collect();
+                let mut all = Vec::new();
+                for name in names {
+                    if self.bots.sees(caller, &name)? {
+                        all.extend(store.latest_verdicts(&name, limit).map_err(store_error)?);
+                    }
+                }
+                all.sort_by(|a, b| {
+                    b.created_ms
+                        .cmp(&a.created_ms)
+                        .then(b.number.cmp(&a.number))
+                });
+                all.truncate(limit as usize);
+                all
+            }
+        };
+        Ok(json!({
+            "project": project,
+            "verdicts": rows.iter().map(row_json).collect::<Vec<_>>(),
+        }))
+    }
+}
+
+fn row_json(row: &VerdictRow) -> Value {
+    json!({
+        "project": row.project,
+        "repo": row.repo,
+        "number": row.number,
+        "class": row.class,
+        "outcome": row.outcome,
+        "detail": shown(&row.detail, DETAIL_SHOWN),
+        "duplicateOf": row.duplicate_of,
+        "missing": row
+            .missing
+            .iter()
+            .map(|item| shown(item, MISSING_SHOWN))
+            .collect::<Vec<_>>(),
+        "test": row.test.as_deref().map(|test| shown(test, TEST_SHOWN)),
+        "createdMs": row.created_ms,
+        "trust": "model",
+    })
+}
+
+fn refusal(why: Refusal) -> ApiError {
+    match why {
+        Refusal::NoProject => bad("There is no such project, or no repository is set up for it.")
+            .with_reason("no_project"),
+        Refusal::WhichProject => {
+            bad("Say which project: more than one is set up.").with_reason("which_project")
+        }
+        Refusal::NotOpen => refuse("That issue is not open.", "not_open"),
+        Refusal::Busy => refuse("That issue is being checked now.", "busy"),
+        Refusal::Github => refuse("GitHub did not answer.", "github"),
+    }
+}
+
+impl OpGroup for VerifyOps {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::BOTS_VERIFY => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_VERDICTS => Some(OpSpec::AGENT_READ),
+            _ => None,
+        }
+    }
+
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::BOTS_VERIFY => self.verify(caller, args),
+            ops::BOTS_VERDICTS => self.verdicts(caller, args),
+            _ => Err(ApiError::bad_request("Unknown op.")),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_verify_ops_tests.rs"]
+mod tests;

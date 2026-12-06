@@ -104,6 +104,70 @@ fn labeled_issues_skip_pull_requests() {
 }
 
 #[test]
+fn open_issues_are_newest_first_and_skip_pull_requests() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(
+        "repos/octo/hello/issues?state=open&sort=created&direction=desc&per_page=100",
+        LABELED,
+        Some("W/\"o1\""),
+    );
+    let page = gh.open_issues(&repo(), None).unwrap();
+    assert_eq!(page.etag().map(Etag::as_str), Some("W/\"o1\""));
+    let issues = page.fresh().unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].number, 7);
+    let sent = gh.transport().requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].path, "repos/octo/hello/issues");
+    assert!(sent[0].query.iter().all(|(k, _)| k != "labels"));
+}
+
+#[test]
+fn closed_issues_are_the_latest_updated_and_skip_pull_requests() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(
+        "repos/octo/hello/issues?state=closed&sort=updated&direction=desc&per_page=100",
+        LABELED,
+        None,
+    );
+    let issues = gh.closed_issues(&repo(), None).unwrap().fresh().unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].number, 7);
+    let sent = gh.transport().requests();
+    assert_eq!(sent[0].path, "repos/octo/hello/issues");
+    assert!(sent[0].query.iter().all(|(k, _)| k != "labels"));
+}
+
+#[test]
+fn a_matching_etag_makes_the_issue_lists_not_modified() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(
+        "repos/octo/hello/issues?state=open",
+        LABELED,
+        Some("W/\"o1\""),
+    );
+    gh.transport().ok(
+        "repos/octo/hello/issues?state=closed",
+        LABELED,
+        Some("W/\"c1\""),
+    );
+    let open = Etag::new("W/\"o1\"").unwrap();
+    let closed = Etag::new("W/\"c1\"").unwrap();
+    assert!(gh
+        .open_issues(&repo(), Some(&open))
+        .unwrap()
+        .is_not_modified());
+    assert!(gh
+        .closed_issues(&repo(), Some(&closed))
+        .unwrap()
+        .is_not_modified());
+    assert!(!gh
+        .open_issues(&repo(), Some(&closed))
+        .unwrap()
+        .is_not_modified());
+}
+
+#[test]
 fn diff_is_capped_on_a_character_boundary() {
     let gh = FakeGitHub::fake();
     gh.transport().ok("repos/octo/hello/pulls/3", DIFF, None);

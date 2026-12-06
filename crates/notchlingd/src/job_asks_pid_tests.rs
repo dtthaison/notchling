@@ -131,7 +131,9 @@ fn a_delegate_with_no_process_still_ends_as_lost_after_a_day() {
 
 #[test]
 fn a_book_saved_without_start_times_checks_only_that_the_process_exists() {
-    let dir = std::env::temp_dir().join(format!("nl-book-nostart-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-book-nostart-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("jobs.json");

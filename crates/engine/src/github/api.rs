@@ -25,6 +25,8 @@ pub trait GitHub: Send + Sync {
         label: &str,
         etag: Option<&Etag>,
     ) -> Result<Page<Vec<Issue>>, Error>;
+    fn open_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error>;
+    fn closed_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error>;
     fn issue_timeline(
         &self,
         repo: &Repo,
@@ -203,6 +205,26 @@ impl<T: Transport> GitHub for Api<T> {
         let request = Request::new(repo.path("issues"), JSON)
             .query("labels", label)
             .query("state", "open")
+            .query("sort", "updated")
+            .query("direction", "desc")
+            .query("per_page", PER_PAGE)
+            .etag(etag);
+        self.fetch(request, |r| wire::issues(&r.body))
+    }
+
+    fn open_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error> {
+        let request = Request::new(repo.path("issues"), JSON)
+            .query("state", "open")
+            .query("sort", "created")
+            .query("direction", "desc")
+            .query("per_page", PER_PAGE)
+            .etag(etag);
+        self.fetch(request, |r| wire::issues(&r.body))
+    }
+
+    fn closed_issues(&self, repo: &Repo, etag: Option<&Etag>) -> Result<Page<Vec<Issue>>, Error> {
+        let request = Request::new(repo.path("issues"), JSON)
+            .query("state", "closed")
             .query("sort", "updated")
             .query("direction", "desc")
             .query("per_page", PER_PAGE)

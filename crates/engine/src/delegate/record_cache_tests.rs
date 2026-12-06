@@ -15,6 +15,8 @@ fn job(n: usize) -> Delegation {
         write: false,
         session: None,
         timeout: Duration::from_secs(30),
+        commands: Vec::new(),
+        map: false,
     };
     let mut record = Delegation::new("parent", "/w", &options, 1_000.0 + n as f64, 1);
     record.session = Some(format!("s{n:05}"));

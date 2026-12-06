@@ -265,7 +265,9 @@ mod tests {
 
     #[test]
     fn the_real_deps_find_nothing_in_an_empty_home() {
-        let home = std::env::temp_dir().join(format!("nl-delegate-real-{}", std::process::id()));
+        let home = crate::test_tmp::sweep_at_exit(
+            std::env::temp_dir().join(format!("nl-delegate-real-{}", std::process::id())),
+        );
         let folders = Folders {
             home: home.clone(),
             codex_home: home.join(".codex"),

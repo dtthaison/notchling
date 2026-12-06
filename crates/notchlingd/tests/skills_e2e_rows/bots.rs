@@ -79,6 +79,14 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--project <p>]", "")
             .setup(Setup::SwitchOn("bots"))
             .parse_only("it reads the project's open pull requests on GitHub"),
+        ex(GENERAL, "bot verify <issue> [--project <p>] [--json] [--socket <path>]")
+            .sub("<issue>", "1")
+            .sub("[--project <p>]", "")
+            .setup(Setup::SwitchOn("bots"))
+            .parse_only("it reads the project's open issues on GitHub"),
+        ex(GENERAL, "bot verdicts [--project <p>] [--limit <n>] [--json] [--socket <path>]")
+            .sub("[--project <p>]", "")
+            .sub("[--limit <n>]", "--limit 5"),
         ex(GENERAL, "bot issue open --title <text> --body-file <file> [--small] [--repro <file>] [--project <p>] [--json] [--socket <path>]")
             .sub("<text>", "t")
             .sub("<file>", "/nowhere")
