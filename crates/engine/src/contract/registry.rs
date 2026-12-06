@@ -8,7 +8,7 @@ use super::codex::CodexProvider;
 use super::flows::delegate_jobs;
 use super::notchling::NotchlingProvider;
 use super::subagents::{Glance, Roots, SessionRef};
-use super::{Capability, Provider, Support, Tool};
+use super::{Capability, Kind, Provider, Support, Tool};
 use crate::delegate::record;
 use crate::tools::codex::children::{ChildSource, DayFolders};
 use crate::transcript::model::{Conversation, Timestamp};
@@ -64,6 +64,13 @@ impl Registry {
 
     pub fn is_wired(&self, tool: Tool, c: Capability) -> bool {
         self.of(tool).wired().contains(&c)
+    }
+
+    pub fn preview(&self, tool: Tool) -> Vec<Capability> {
+        Capability::PREVIEW_GATE
+            .into_iter()
+            .filter(|c| self.support(tool, *c).kind() == Kind::Gap)
+            .collect()
     }
 
     pub fn cells(&self) -> Vec<Cell> {

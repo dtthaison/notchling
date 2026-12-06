@@ -158,6 +158,8 @@ pub mod sidebar_node;
 #[cfg(test)]
 mod sidebar_node_tests;
 #[cfg(test)]
+mod sidebar_surface_tests;
+#[cfg(test)]
 mod sidebar_words_tests;
 pub mod simulator;
 pub mod slash_menu;

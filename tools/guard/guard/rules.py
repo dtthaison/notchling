@@ -168,6 +168,17 @@ def _guard_provider_gaps() -> bool:
     return any(r.startswith("GUARD-PROVIDER-GAPS:") for r in grew)
 
 
+def _guard_preview() -> bool:
+    gaps = "crates/engine/src/contract/gaps.json"
+    with _tmp() as root:
+        base = _repo(root, {gaps: json.dumps({"entries": ["notchling session.new"]})})
+        write(root, {"changes/agent.md": "---\nkind: feature\n---\nNotchling Agent is a provider like Codex.\n"})
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "fragment")
+        found = gate.preview_reasons(root, base, _git(root, "rev-parse", "HEAD"))
+    return any(r.startswith("GUARD-PREVIEW:") for r in found)
+
+
 def _guard_agent_path() -> bool:
     wire = "pub mod ops {\n    pub const A: &str = \"a.one\";\n    pub const B: &str = \"a.two\";\n}\n"
     row = {"command": "a", "usage": "notchling a", "consent": "none", "exits": [0],
@@ -300,6 +311,7 @@ REGISTRY.update({
     "GUARD-RULESETS": _guard_rulesets,
     "GUARD-BASELINE": _guard_baseline,
     "GUARD-PROVIDER-GAPS": _guard_provider_gaps,
+    "GUARD-PREVIEW": _guard_preview,
     "GUARD-AGENT-PATH": _guard_agent_path,
     "GUARD-CLAUDE-MD": _guard_claude_md,
     "GUARD-FEATURE-MAP": _guard_feature_map,

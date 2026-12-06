@@ -12,6 +12,7 @@ mod conformance_notchling;
 mod conformance_notchling_drive;
 mod conformance_notchling_options;
 mod conformance_subagents;
+mod conformance_surfaces;
 pub mod flows;
 pub mod matrix;
 pub mod notchling;

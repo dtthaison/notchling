@@ -67,5 +67,14 @@ pub fn support(c: Capability) -> Support {
         Capability::VersionDetect => Support::gap("design: version-sync"),
         Capability::VersionUpdate => Support::gap("design: version-sync"),
         Capability::SearchText => Support::native("Rollout text in Search's sessions corpus"),
+        Capability::AccountManage => Support::native("Accounts tab; notchling accounts"),
+        Capability::SessionRowAccount => Support::native(
+            "Mac Sidebar row: the active login's email; the phone row has no account field",
+        ),
+        Capability::SessionNewApp => Support::native("New Session sheet, Codex section"),
+        Capability::SessionNewAgent => {
+            Support::gap("v2: session.start with tool codex; it answers not_yet")
+        }
+        Capability::PhoneReply => Support::native("The exec channel takes phone replies"),
     }
 }

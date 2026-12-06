@@ -8,6 +8,7 @@ use notchling_local_api::{ops, ErrorCode};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[cfg_attr(not(unix), allow(dead_code))]
 struct World {
     ops: ActingOps,
     rig: Rig,
@@ -41,6 +42,7 @@ impl World {
         self.ops.call(&app(), op, &args)
     }
 
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn start(&self) -> Value {
         let folder = self.rig.dir.0.join("work");
         self.call(
@@ -52,6 +54,7 @@ impl World {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn session_new_starts_the_session_in_the_daemon_and_opens_no_terminal() {
     let w = world(true);
@@ -64,6 +67,7 @@ fn session_new_starts_the_session_in_the_daemon_and_opens_no_terminal() {
     assert!(w.rig.hosts.is_open("notchling:s0"));
 }
 
+#[cfg(unix)]
 #[test]
 fn session_new_with_acting_off_is_refused_and_spawns_nothing() {
     let w = world(false);
@@ -106,6 +110,7 @@ fn terminal_writes_the_command_script_and_never_runs_it() {
     assert!(text.contains("'--endpoint' 'gpu' '--model' 'qwen3' '--mode' 'ask'"));
 }
 
+#[cfg(unix)]
 #[test]
 fn interrupt_stop_and_state_reach_the_hosted_session() {
     let w = world(true);

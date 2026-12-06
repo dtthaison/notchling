@@ -12,6 +12,7 @@ impl ClaudeProvider {
         Capability::SubagentStatus,
         Capability::SubagentGlance,
         Capability::SubagentOpen,
+        Capability::PhoneReply,
     ];
 }
 
