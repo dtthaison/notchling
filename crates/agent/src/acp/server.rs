@@ -18,6 +18,7 @@ use std::time::Duration;
 
 const INVALID_PARAMS: i64 = -32602;
 const FAILED: i64 = -32603;
+const LOST: &str = "host_gone";
 const NO_SESSION: &str = "No session is open: send session/new first.";
 
 enum Msg {
@@ -45,6 +46,7 @@ enum Phase {
     #[default]
     Idle,
     Claimed(Arc<AtomicBool>),
+    Queued(Arc<AtomicBool>),
     Running(Arc<AtomicBool>),
 }
 
@@ -70,17 +72,13 @@ impl State {
         self.gate.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn claim(&self) -> Option<Arc<AtomicBool>> {
-        self.claim_when(|| true)
+    fn free(&self, gate: &Gate) -> bool {
+        !gate.closed && !self.signal.load(Ordering::SeqCst) && matches!(gate.phase, Phase::Idle)
     }
 
-    fn claim_when(&self, ready: impl FnOnce() -> bool) -> Option<Arc<AtomicBool>> {
+    fn claim(&self) -> Option<Arc<AtomicBool>> {
         let mut gate = self.gate();
-        if gate.closed
-            || self.signal.load(Ordering::SeqCst)
-            || !matches!(gate.phase, Phase::Idle)
-            || !ready()
-        {
+        if !self.free(&gate) {
             return None;
         }
         let flag = Arc::new(AtomicBool::new(false));
@@ -88,15 +86,43 @@ impl State {
         Some(flag)
     }
 
+    fn next(&self, gate: &mut Gate, pending: bool) -> bool {
+        let starts = pending && self.free(gate);
+        if starts {
+            gate.phase = Phase::Queued(Arc::new(AtomicBool::new(false)));
+        }
+        starts
+    }
+
+    fn queue<T>(&self, put: impl FnOnce() -> T, told: impl FnOnce(&T, bool)) -> T {
+        let mut gate = self.gate();
+        let queued = put();
+        let starts = self.next(&mut gate, true);
+        told(&queued, starts);
+        queued
+    }
+
+    fn begin_queued(&self) -> Option<Arc<AtomicBool>> {
+        let mut gate = self.gate();
+        let Phase::Queued(flag) = gate.phase.clone() else {
+            return None;
+        };
+        gate.phase = Phase::Running(flag.clone());
+        Some(flag)
+    }
+
+    fn finish(&self, pending: impl FnOnce() -> bool, told: impl FnOnce(bool)) {
+        let mut gate = self.gate();
+        gate.phase = Phase::Idle;
+        let starts = self.next(&mut gate, pending());
+        told(starts);
+    }
+
     fn begin(&self) {
         let mut gate = self.gate();
         if let Phase::Claimed(flag) = gate.phase.clone() {
             gate.phase = Phase::Running(flag);
         }
-    }
-
-    fn release(&self) {
-        self.gate().phase = Phase::Idle;
     }
 
     fn cancel(&self) {
@@ -115,7 +141,7 @@ impl State {
     }
 
     fn trip(gate: &Gate) {
-        if let Phase::Claimed(flag) | Phase::Running(flag) = &gate.phase {
+        if let Phase::Claimed(flag) | Phase::Queued(flag) | Phase::Running(flag) = &gate.phase {
             flag.store(true, Ordering::SeqCst);
         }
     }
@@ -245,17 +271,24 @@ impl Front {
             .get("source")
             .and_then(Value::as_str)
             .unwrap_or("acp");
-        let queued = if steer {
-            live.mailbox.steer(text, source, outbox)
-        } else {
-            live.mailbox.queue(text, source, outbox)
-        };
-        if let Some(outbox) = outbox {
-            live.seen.insert(outbox.to_string(), queued.clone());
-        }
+        let (mailbox, session) = (live.mailbox.clone(), live.id.clone());
         drop(guard);
-        self.conn
-            .respond(id, json!({"id": queued, "duplicate": false}));
+        let queued = self.state.queue(
+            || match steer {
+                true => mailbox.steer(text, source, outbox),
+                false => mailbox.queue(text, source, outbox),
+            },
+            |queued, starts| {
+                if starts {
+                    start(&self.conn, &session);
+                }
+                self.conn
+                    .respond(id, json!({"id": queued, "duplicate": false}));
+            },
+        );
+        if let (Some(outbox), Some(live)) = (outbox, self.state.live().as_mut()) {
+            live.seen.insert(outbox.to_string(), queued);
+        }
         self.send(Msg::Wake);
     }
 
@@ -522,13 +555,15 @@ fn host(
     if let Some(records) = records {
         session.resume(records);
     }
+    let (seen, lost) = records.map(seen_outboxes).unwrap_or_default();
+    mailbox.forget(&lost, LOST);
     *state.live() = Some(Live {
         id: id.clone(),
         mailbox: mailbox.clone(),
         model: prepared.config.model.clone(),
         mode: prepared.mode,
         effort: prepared.effort,
-        seen: records.map(seen_outboxes).unwrap_or_default(),
+        seen,
     });
     let mut result = json!({
         "sessionId": id,
@@ -571,8 +606,15 @@ fn host(
                     }
                     let outcome =
                         session.run_with_outbox(&text, outbox.as_deref(), &flag, &mut |e| show(e));
-                    state.release();
-                    answer(conn, &rpc, &outcome);
+                    state.finish(
+                        || mailbox.has_pending(),
+                        |starts| {
+                            if starts {
+                                start(conn, &id);
+                            }
+                            answer(conn, &rpc, &outcome);
+                        },
+                    );
                 }
                 ("initialize", _) => conn.respond(&rpc, wire::initialize()),
                 _ => conn.respond_error(
@@ -582,29 +624,26 @@ fn host(
                 ),
             },
         }
-        while let Some(flag) = state.claim_when(|| mailbox.has_pending()) {
-            state.begin();
-            conn.notify("_notchling/turn_start", json!({"sessionId": id}));
+        while let Some(flag) = state.begin_queued() {
             let outcome = session.run_next(&flag, &mut |e| show(e));
-            state.release();
-            match outcome {
-                Some(outcome) => conn.notify(
-                    "_notchling/turn_end",
-                    json!({
-                        "sessionId": id,
-                        "stopReason": wire::stop_reason(outcome.stop),
-                        "error": outcome.error,
-                        "usage": wire::usage(&outcome),
-                    }),
-                ),
-                None => {
-                    conn.notify(
-                        "_notchling/turn_end",
-                        json!({"sessionId": id, "stopReason": "cancelled", "error": null}),
-                    );
-                    break;
-                }
-            }
+            let ended = match &outcome {
+                Some(outcome) => json!({
+                    "sessionId": id,
+                    "stopReason": wire::stop_reason(outcome.stop),
+                    "error": outcome.error,
+                    "usage": wire::usage(outcome),
+                }),
+                None => json!({"sessionId": id, "stopReason": "cancelled", "error": null}),
+            };
+            state.finish(
+                || mailbox.has_pending(),
+                |starts| {
+                    if starts {
+                        start(conn, &id);
+                    }
+                    conn.notify("_notchling/turn_end", ended);
+                },
+            );
         }
     }
     let closing = state.live().take();
@@ -632,27 +671,40 @@ fn answer(conn: &Connection, rpc: &Value, outcome: &Outcome) {
     }
 }
 
-fn seen_outboxes(records: &[Record]) -> HashMap<String, String> {
+fn start(conn: &Connection, session: &str) {
+    conn.notify("_notchling/turn_start", json!({"sessionId": session}));
+}
+
+fn seen_outboxes(records: &[Record]) -> (HashMap<String, String>, Vec<String>) {
     let mut seen: HashMap<String, String> = HashMap::new();
+    let mut waiting: Vec<(String, Option<String>)> = Vec::new();
     for record in records {
         match &record.line {
-            Line::User {
-                id,
-                outbox: Some(outbox),
-                ..
+            Line::Queued { id, outbox, .. } => {
+                waiting.push((id.clone(), outbox.clone()));
+                if let Some(outbox) = outbox {
+                    seen.insert(outbox.clone(), id.clone());
+                }
             }
-            | Line::Queued {
-                id,
-                outbox: Some(outbox),
-                ..
-            } => {
-                seen.insert(outbox.clone(), id.clone());
+            Line::User { id, outbox, .. } => {
+                waiting.retain(|(queued, _)| queued != id);
+                if let Some(outbox) = outbox {
+                    seen.insert(outbox.clone(), id.clone());
+                }
             }
-            Line::Dropped { id, .. } => seen.retain(|_, known| known != id),
+            Line::Dropped { id, .. } => {
+                waiting.retain(|(queued, _)| queued != id);
+                seen.retain(|_, known| known != id);
+            }
             _ => {}
         }
     }
-    seen
+    for (_, outbox) in &waiting {
+        if let Some(outbox) = outbox {
+            seen.remove(outbox);
+        }
+    }
+    (seen, waiting.into_iter().map(|(id, _)| id).collect())
 }
 
 #[cfg(test)]

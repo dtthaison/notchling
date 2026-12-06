@@ -1,6 +1,6 @@
 use super::host::{Live, Wired};
 use super::sink::{Clock, Delivery, Event, Pick, Route, RunError, Timing, MAX_HOSTS};
-use super::state::{Held, Key, Phase, Reply, St, NAME};
+use super::state::{Accept, Held, Key, Phase, Reply, St, NAME};
 use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -10,9 +10,10 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-const REPLY_WAIT: Duration = Duration::from_secs(10);
+pub(super) const REPLY_WAIT: Duration = Duration::from_secs(10);
 pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
 pub(super) const ACCEPT_WAIT: Duration = Duration::from_secs(5);
+pub(super) const LOAD_WAIT: Duration = Duration::from_secs(20);
 
 pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
 
@@ -23,6 +24,8 @@ pub(super) struct Inner {
     pub(super) timing: Timing,
     pub(super) wire_wait: Duration,
     pub(super) accept_wait: Duration,
+    pub(super) load_wait: Duration,
+    pub(super) reply_wait: Duration,
     pub(super) live: Mutex<HashMap<Key, Arc<Live>>>,
     pub(super) seq: AtomicUsize,
     pub(super) reserved: AtomicUsize,
@@ -145,7 +148,7 @@ impl Inner {
                 }),
             );
         }
-        match rx.recv_timeout(REPLY_WAIT) {
+        match rx.recv_timeout(self.reply_wait) {
             Ok(result) => result.map_err(RunError::Refused),
             Err(_) => Err(RunError::Refused(late())),
         }
@@ -469,26 +472,13 @@ impl Inner {
     }
 
     pub(super) fn until_loaded(&self, live: &Arc<Live>) -> Result<(), RunError> {
-        let end = Instant::now() + seconds(self.timing.load);
-        loop {
-            {
-                let st = live.lock();
-                match st.phase() {
-                    Phase::Starting | Phase::Loading => {}
-                    Phase::Gone => {
-                        let why = st
-                            .why()
-                            .map_or_else(|| format!("{NAME} stopped."), String::from);
-                        return Err(RunError::Refused(why));
-                    }
-                    _ => return Ok(()),
-                }
-            }
-            if Instant::now() >= end {
-                return Err(RunError::Refused(late()));
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let waiting = live.lock().when_loaded()?;
+        let Some(loaded) = waiting else {
+            return Ok(());
+        };
+        let wait = self.load_wait.min(seconds(self.timing.load));
+        let told = loaded.recv_timeout(wait);
+        told.unwrap_or_else(|_| Err(RunError::Refused(late())))
     }
 
     pub(super) fn prompt(
@@ -512,34 +502,45 @@ impl Inner {
         let Some((method, params)) = request_of(route, &session, text, outbox) else {
             return Ok(route);
         };
-        let done: Done = if route == Route::Prompt {
-            let (runner, l) = (self.clone(), live.clone());
-            Box::new(move |result| {
-                let told = result.clone().map(|_| ());
-                runner.turn_done(&l, result);
-                let _ = tx.send(told);
-            })
-        } else {
-            Box::new(move |result| {
-                let _ = tx.send(result.map(|_| ()));
-            })
-        };
-        wire.request(method, params, done);
+        wire.request(method, params, self.done(live, route, outbox, Some(tx)));
         drop(wire);
         let wait = if route == Route::Prompt {
             self.accept_wait
         } else {
-            REPLY_WAIT
+            self.reply_wait
         };
         match rx.recv_timeout(wait) {
             Ok(Ok(())) => Ok(route),
             Ok(Err(e)) => Err(RunError::Refused(e)),
-            Err(RecvTimeoutError::Timeout) if route == Route::Prompt => Ok(route),
-            Err(RecvTimeoutError::Timeout) => Err(RunError::Refused(late())),
-            Err(RecvTimeoutError::Disconnected) => {
-                Err(RunError::Refused(format!("{NAME} was closed.")))
+            Err(RecvTimeoutError::Timeout) => {
+                if route != Route::Prompt {
+                    live.lock().posted((self.now)(), outbox);
+                }
+                Err(RunError::Refused(late()))
             }
+            Err(RecvTimeoutError::Disconnected) => Err(RunError::Refused(closed())),
         }
+    }
+
+    fn done(
+        self: &Arc<Self>,
+        live: &Arc<Live>,
+        route: Route,
+        outbox: &str,
+        tell: Option<Accept>,
+    ) -> Done {
+        let (runner, l, outbox) = (self.clone(), live.clone(), outbox.to_string());
+        Box::new(move |result| {
+            let now = (runner.now)();
+            if route == Route::Prompt {
+                l.lock().turn_ended(now, result);
+                return;
+            }
+            l.lock().posted(now, &outbox);
+            if let Some(tell) = tell {
+                let _ = tell.send(result.map(|_| ()));
+            }
+        })
     }
 
     fn send(
@@ -554,18 +555,7 @@ impl Inner {
         let Some((method, params)) = request_of(route, session, text, outbox) else {
             return;
         };
-        let done: Done = if route == Route::Prompt {
-            let (runner, l) = (self.clone(), live.clone());
-            Box::new(move |result| runner.turn_done(&l, result))
-        } else {
-            Box::new(|_| {})
-        };
-        wire.request(method, params, done);
-    }
-
-    fn turn_done(&self, live: &Live, result: Result<Value, String>) {
-        let now = (self.now)();
-        live.lock().turn_ended(now, result);
+        wire.request(method, params, self.done(live, route, outbox, None));
     }
 }
 
@@ -657,13 +647,13 @@ impl Handler for Wire {
                     live.lock().accepted(outbox);
                 }
             }
-            "_notchling/turn_start" => live.lock().turn_started(now),
+            "_notchling/turn_start" => live.lock().queued_started(now),
             "_notchling/turn_end" => {
                 let result = match params.get("error").and_then(Value::as_str) {
                     Some(error) => Err(error.to_string()),
                     None => Ok(params.clone()),
                 };
-                live.lock().turn_ended(now, result);
+                live.lock().queued_ended(now, result);
             }
             _ => {}
         }

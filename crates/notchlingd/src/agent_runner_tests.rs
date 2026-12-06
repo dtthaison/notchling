@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub(crate) const A: &str = "5a1b0001-0000-4000-8000-000000000001";
-const A_TEXT: &str = include_str!(
+pub(crate) const A_TEXT: &str = include_str!(
     "../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
 );
 const LATER: i64 = 4_000_000_000_000;

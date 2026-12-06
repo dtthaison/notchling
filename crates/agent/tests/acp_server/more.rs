@@ -367,3 +367,132 @@ fn a_prompt_with_an_outbox_is_accepted_and_each_queued_turn_announces_its_start(
     assert_eq!(starts.len(), 1);
     assert_eq!(starts[0]["sessionId"], id);
 }
+
+fn starts(heard: &Heard) -> usize {
+    let notes = heard.notes.lock().unwrap();
+    notes
+        .iter()
+        .filter(|(m, _)| m == "_notchling/turn_start")
+        .count()
+}
+
+fn turns(rig: &Rig) -> Vec<String> {
+    let notes = rig.heard.notes.lock().unwrap();
+    notes
+        .iter()
+        .filter(|(m, _)| m == "_notchling/turn_start" || m == "_notchling/turn_end")
+        .map(|(m, _)| m.trim_start_matches("_notchling/").to_string())
+        .collect()
+}
+
+fn queue(rig: &Rig, id: &str, text: &str, outbox: &str) -> Value {
+    rig.ask(
+        "_notchling/queue",
+        json!({"sessionId": id, "text": text, "outbox": outbox}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_queued_turn_is_announced_before_the_prompt_is_answered() {
+    let rig = rig();
+    rig.hold();
+    let id = rig.begin(json!({}));
+    let (tx, rx) = channel();
+    let heard = rig.heard.clone();
+    rig.client.request(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": [{"type": "text", "text": "first"}]}),
+        Box::new(move |r| {
+            let _ = tx.send((r, starts(&heard)));
+        }),
+    );
+    rig.wait_inside();
+    queue(&rig, &id, "second", "ob-2");
+    queue(&rig, &id, "third", "ob-3");
+    rig.fake.push(Ok(text_answer("one")));
+    rig.fake.push(Ok(text_answer("two")));
+    rig.fake.push(Ok(text_answer("three")));
+    rig.release();
+    let (answer, announced) = rx.recv_timeout(WAIT).unwrap();
+    assert_eq!(answer.unwrap()["stopReason"], "end_turn");
+    assert_eq!(announced, 1, "turn_start comes before the answer");
+    wait_notes(&rig, "_notchling/turn_end", 2);
+    assert_eq!(
+        turns(&rig),
+        ["turn_start", "turn_start", "turn_end", "turn_end"],
+        "the next turn starts before the last one is reported over"
+    );
+}
+
+#[test]
+fn a_message_queued_to_an_idle_session_is_announced_before_its_ack() {
+    let rig = rig();
+    let id = rig.begin(json!({}));
+    rig.fake.push(Ok(text_answer("two")));
+    let (tx, rx) = channel();
+    let heard = rig.heard.clone();
+    rig.client.request(
+        "_notchling/queue",
+        json!({"sessionId": id, "text": "second", "outbox": "ob-2"}),
+        Box::new(move |r| {
+            let _ = tx.send((r, starts(&heard)));
+        }),
+    );
+    let (ack, announced) = rx.recv_timeout(WAIT).unwrap();
+    assert_eq!(ack.unwrap()["duplicate"], false);
+    assert_eq!(announced, 1, "turn_start comes before the ack");
+    wait_notes(&rig, "_notchling/turn_end", 1);
+    assert_eq!(turns(&rig), ["turn_start", "turn_end"]);
+    let user = rig.lines(&id).into_iter().find(|l| l["t"] == "user");
+    assert_eq!(user.unwrap()["outbox"], "ob-2");
+}
+
+#[test]
+fn a_load_drops_the_messages_the_last_host_left_queued() {
+    let rig = rig();
+    rig.fake.push(Ok(text_answer("first answer")));
+    let id = rig.begin(json!({}));
+    rig.prompt(&id, "remember me", Some("ob-1")).unwrap();
+    let (code, home, folder, _) = rig.close();
+    assert_eq!(code, 0);
+    let path = transcript_of(&home.join("sessions"), &id).unwrap();
+    let lost = r#"{"v":1,"t":"queued","ts":1,"id":"q9","text":"lost","delivery":"queue","source":"chat","outbox":"ob-9"}"#;
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(lost);
+    text.push('\n');
+    std::fs::write(&path, text).unwrap();
+    let fake = fake();
+    fake.push(Ok(models()));
+    let rig = start(fake, home, folder);
+    rig.ask("initialize", json!({})).unwrap();
+    rig.ask(
+        "session/load",
+        json!({"sessionId": id, "cwd": rig.folder.display().to_string(), "mcpServers": []}),
+    )
+    .unwrap();
+    let dropped: Vec<Value> = rig
+        .lines(&id)
+        .into_iter()
+        .filter(|l| l["t"] == "dropped")
+        .collect();
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0]["id"], "q9");
+    assert_eq!(dropped[0]["reason"], "host_gone");
+    let taken = rig
+        .ask(
+            "_notchling/take_back",
+            json!({"sessionId": id, "outbox": "ob-9"}),
+        )
+        .unwrap();
+    assert_eq!(taken["taken"], false);
+    let kept = rig.prompt(&id, "remember me", Some("ob-1")).unwrap();
+    assert_eq!(kept["_meta"]["duplicate"], true);
+    rig.fake.push(Ok(text_answer("again")));
+    let again = queue(&rig, &id, "lost", "ob-9");
+    assert_eq!(
+        again["duplicate"], false,
+        "a dropped message can be sent again"
+    );
+    wait_notes(&rig, "_notchling/turn_end", 1);
+}

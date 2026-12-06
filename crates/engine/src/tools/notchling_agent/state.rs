@@ -1,9 +1,10 @@
 use super::sink::{Change, Delivery, Event, Route, RunError, Timing};
 use crate::tools::acp::{rpc_text, ConfigOption, Permission};
 use serde_json::{json, Value};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 pub(super) type Accept = Sender<Result<(), String>>;
+pub(super) type Loaded = Receiver<Result<(), RunError>>;
 
 pub(super) const NAME: &str = "Notchling Agent";
 
@@ -50,6 +51,12 @@ pub(super) struct Held {
     pub(super) delivery: Delivery,
 }
 
+struct Asked {
+    outbox: String,
+    accepted: bool,
+    tell: Option<Accept>,
+}
+
 struct Waiting {
     rpc_id: Value,
     since: f64,
@@ -70,9 +77,24 @@ pub(super) struct St {
     opened_at: f64,
     last_used: f64,
     held: Vec<Held>,
-    accepts: Vec<(String, Accept)>,
+    asked: Option<Asked>,
+    turns: usize,
+    posts: Vec<String>,
+    shown: bool,
+    loads: Vec<Sender<Result<(), RunError>>>,
     why: Option<String>,
     out: Sender<Event>,
+}
+
+fn stopped() -> String {
+    format!("{NAME} stopped.")
+}
+
+fn duplicate(answer: &Value) -> bool {
+    let meta = answer.get("_meta");
+    meta.and_then(|m| m.get("duplicate"))
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 pub(super) fn cancelled() -> Value {
@@ -93,34 +115,99 @@ impl St {
             opened_at: now,
             last_used: now,
             held: Vec::new(),
-            accepts: Vec::new(),
+            asked: None,
+            turns: 0,
+            posts: Vec::new(),
+            shown: false,
+            loads: Vec::new(),
             why: None,
             out,
         }
     }
 
-    pub(super) fn why(&self) -> Option<&str> {
-        self.why.as_deref()
+    pub(super) fn when_loaded(&mut self) -> Result<Option<Loaded>, RunError> {
+        match self.phase {
+            Phase::Starting | Phase::Loading => {
+                let (tell, loaded) = channel();
+                self.loads.push(tell);
+                Ok(Some(loaded))
+            }
+            Phase::Idle | Phase::Working => Ok(None),
+            Phase::Closing { .. } => Err(RunError::Closing),
+            Phase::Gone => {
+                let why = self.why.clone();
+                Err(RunError::Refused(why.unwrap_or_else(stopped)))
+            }
+        }
+    }
+
+    fn tell_loads(&mut self, loaded: impl Fn() -> Result<(), RunError>) {
+        for tell in std::mem::take(&mut self.loads) {
+            let _ = tell.send(loaded());
+        }
     }
 
     pub(super) fn expect_accept(&mut self, outbox: &str, tell: Accept) {
-        self.accepts.push((outbox.to_string(), tell));
+        if let Some(asked) = self.asked.as_mut().filter(|a| a.outbox == outbox) {
+            asked.tell = Some(tell);
+        }
     }
 
     pub(super) fn accepted(&mut self, outbox: &str) {
-        if let Some(at) = self.accepts.iter().position(|(o, _)| o == outbox) {
-            let (_, tell) = self.accepts.remove(at);
+        let Some(asked) = self.asked.as_mut().filter(|a| a.outbox == outbox) else {
+            return;
+        };
+        asked.accepted = true;
+        if let Some(tell) = asked.tell.take() {
             let _ = tell.send(Ok(()));
         }
     }
 
-    pub(super) fn turn_started(&mut self, now: f64) {
-        if self.phase != Phase::Idle {
+    fn in_turn(&self) -> bool {
+        self.asked.is_some() || self.turns > 0
+    }
+
+    fn busy(&self) -> bool {
+        self.in_turn() || !self.posts.is_empty()
+    }
+
+    fn sync(&mut self) {
+        let busy = self.busy();
+        self.phase = match self.phase {
+            Phase::Idle if busy => Phase::Working,
+            Phase::Working if !busy => Phase::Idle,
+            Phase::Closing { .. } => Phase::Closing { turn: busy },
+            other => other,
+        };
+        if self.phase == Phase::Working && self.in_turn() && !self.shown {
+            self.shown = true;
+            self.say(Change::Working);
+        }
+    }
+
+    pub(super) fn queued_started(&mut self, now: f64) {
+        if matches!(self.phase, Phase::Starting | Phase::Loading | Phase::Gone) {
             return;
         }
-        self.phase = Phase::Working;
+        self.turns += 1;
         self.last_used = now;
-        self.say(Change::Working);
+        self.sync();
+    }
+
+    pub(super) fn queued_ended(&mut self, now: f64, result: Result<Value, String>) {
+        if self.turns == 0 {
+            return;
+        }
+        self.turns -= 1;
+        self.end(now, result);
+    }
+
+    pub(super) fn posted(&mut self, now: f64, outbox: &str) {
+        if let Some(at) = self.posts.iter().position(|o| o == outbox) {
+            self.posts.remove(at);
+            self.last_used = now;
+            self.sync();
+        }
     }
 
     pub(super) fn phase(&self) -> Phase {
@@ -206,7 +293,7 @@ impl St {
         self.started(now, result);
         let held = std::mem::take(&mut self.held);
         held.into_iter()
-            .map(|h| (self.turn(h.delivery), h))
+            .map(|h| (self.turn(&h.outbox, h.delivery), h))
             .collect()
     }
 
@@ -215,17 +302,23 @@ impl St {
         self.last_used = now;
         self.config = ConfigOption::parse(result.get("configOptions"));
         self.say(Change::Started);
+        self.tell_loads(|| Ok(()));
     }
 
-    fn turn(&mut self, delivery: Delivery) -> Route {
-        if self.phase == Phase::Working {
+    fn turn(&mut self, outbox: &str, delivery: Delivery) -> Route {
+        if self.busy() {
+            self.posts.push(outbox.to_string());
             return match delivery {
                 Delivery::Queue => Route::Queue,
                 Delivery::Steer => Route::Steer,
             };
         }
-        self.phase = Phase::Working;
-        self.say(Change::Working);
+        self.asked = Some(Asked {
+            outbox: outbox.to_string(),
+            accepted: false,
+            tell: None,
+        });
+        self.sync();
         Route::Prompt
     }
 
@@ -239,7 +332,7 @@ impl St {
         self.usable()?;
         self.last_used = now;
         if self.phase.ready() {
-            return Ok(self.turn(delivery));
+            return Ok(self.turn(outbox, delivery));
         }
         self.held.push(Held {
             text: text.to_string(),
@@ -250,11 +343,24 @@ impl St {
     }
 
     pub(super) fn turn_ended(&mut self, now: f64, result: Result<Value, String>) {
-        self.phase = match self.phase {
-            Phase::Working => Phase::Idle,
-            Phase::Closing { turn: true } => Phase::Closing { turn: false },
-            _ => return,
+        let Some(asked) = self.asked.take() else {
+            return;
         };
+        if let Some(tell) = asked.tell {
+            let _ = tell.send(result.clone().map(|_| ()));
+        }
+        let own = match &result {
+            Ok(answer) => !duplicate(answer),
+            Err(_) => asked.accepted,
+        };
+        if own || self.turns == 0 {
+            self.end(now, result);
+        } else {
+            self.sync();
+        }
+    }
+
+    fn end(&mut self, now: f64, result: Result<Value, String>) {
         self.last_used = now;
         self.settle();
         let (stop, error) = match result {
@@ -266,7 +372,11 @@ impl St {
             ),
             Err(e) => (None, Some(e)),
         };
-        self.say(Change::TurnEnded { stop, error });
+        if self.shown {
+            self.shown = false;
+            self.say(Change::TurnEnded { stop, error });
+        }
+        self.sync();
     }
 
     pub(super) fn permission_asked(&mut self, permission: Permission, now: f64) -> Vec<Reply> {
@@ -461,9 +571,8 @@ impl St {
         }
         let replies = self.settle();
         self.fail_held(&RunError::Closing.to_string());
-        self.phase = Phase::Closing {
-            turn: self.phase == Phase::Working,
-        };
+        self.tell_loads(|| Err(RunError::Closing));
+        self.phase = Phase::Closing { turn: self.busy() };
         Some(replies)
     }
 
@@ -488,12 +597,15 @@ impl St {
         if self.phase == Phase::Gone {
             return false;
         }
-        let why = why.unwrap_or_else(|| format!("{NAME} stopped."));
+        let why = why.unwrap_or_else(stopped);
         self.why = Some(why.clone());
-        self.accepts.clear();
+        self.asked = None;
+        self.turns = 0;
+        self.posts.clear();
+        self.tell_loads(|| Err(RunError::Refused(why.clone())));
         self.settle();
         self.fail_held(&why);
-        if self.phase.turn() {
+        if std::mem::take(&mut self.shown) {
             self.say(Change::TurnEnded {
                 stop: None,
                 error: Some(why),

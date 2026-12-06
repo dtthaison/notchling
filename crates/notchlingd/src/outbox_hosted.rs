@@ -81,10 +81,11 @@ impl Verifier for HostedVerifier {
             Landed::Queued => QueuedVerdict::Stay,
             Landed::No => {
                 let since = *absent.entry(row.id.clone()).or_insert(now_ms);
-                match now_ms - since >= VERIFY_LOOK_MS {
-                    true => QueuedVerdict::Unsure,
-                    false => QueuedVerdict::Stay,
+                if now_ms - since < VERIFY_LOOK_MS {
+                    return QueuedVerdict::Stay;
                 }
+                absent.remove(&row.id);
+                QueuedVerdict::Unsure
             }
         }
     }

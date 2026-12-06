@@ -1,5 +1,5 @@
 use super::host::Live;
-use super::live::{Inner, ACCEPT_WAIT, WIRE_WAIT};
+use super::live::{Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
 use super::state::{Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
@@ -44,6 +44,8 @@ impl Runner {
                 timing,
                 wire_wait,
                 accept_wait: ACCEPT_WAIT,
+                load_wait: LOAD_WAIT,
+                reply_wait: REPLY_WAIT,
                 live: Mutex::new(HashMap::new()),
                 seq: AtomicUsize::new(0),
                 reserved: AtomicUsize::new(0),
@@ -51,6 +53,16 @@ impl Runner {
                 out,
             }),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn waits(mut self, accept: Duration, load: Duration) -> Runner {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.accept_wait = accept;
+            inner.reply_wait = accept;
+            inner.load_wait = load;
+        }
+        self
     }
 
     pub fn epoch(&self) -> u64 {
@@ -272,3 +284,6 @@ mod seat_tests;
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "runner_turns_tests.rs"]
+mod turns_tests;

@@ -328,17 +328,24 @@ impl AgentHosts {
 
     pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
         let id = bare(id);
-        if !self.runner.is_open(id) {
-            return match self.landed(id, outbox) {
-                Landed::Dropped | Landed::Queued => Ok(true),
-                Landed::Taken => Ok(false),
-                Landed::No => Err(ApiError::new(
-                    ErrorCode::Failed,
-                    "Notchling Agent isn't running that session.",
-                )),
-            };
+        let asked = match self.runner.is_open(id) {
+            true => Some(self.runner.take_back(id, outbox)),
+            false => None,
+        };
+        let held = match asked {
+            Some(Ok(true)) => return Ok(true),
+            Some(Err(e)) if self.runner.is_open(id) => return Err(run_error(e)),
+            Some(Ok(false)) => true,
+            Some(Err(_)) | None => false,
+        };
+        match (self.landed(id, outbox), held) {
+            (Landed::Dropped, _) | (Landed::Queued, false) => Ok(true),
+            (Landed::Queued, true) | (Landed::Taken, _) | (Landed::No, true) => Ok(false),
+            (Landed::No, false) => Err(ApiError::new(
+                ErrorCode::Failed,
+                "Notchling Agent isn't running that session.",
+            )),
         }
-        self.runner.take_back(id, outbox).map_err(run_error)
     }
 
     pub fn landed(&self, id: &str, outbox: &str) -> Landed {

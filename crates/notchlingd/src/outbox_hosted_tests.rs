@@ -30,6 +30,7 @@ const OTHER: &str = "s-other";
 struct FakeHost {
     working: AtomicBool,
     fail: AtomicBool,
+    steer_queues: AtomicBool,
     prompts: Mutex<Vec<(String, String, String, Handoff)>>,
     lines: Mutex<HashMap<String, Landed>>,
     taken_back: Mutex<Vec<String>>,
@@ -83,6 +84,9 @@ impl Hosted for FakeHost {
         let (route, line) = match (self.working(id), delivery) {
             (false, _) => (Route::Prompt, Landed::Taken),
             (true, Handoff::Queue) => (Route::Queue, Landed::Queued),
+            (true, Handoff::Steer) if self.steer_queues.load(Ordering::SeqCst) => {
+                (Route::Steer, Landed::Queued)
+            }
             (true, Handoff::Steer) => (Route::Steer, Landed::Taken),
         };
         self.set(outbox, line);

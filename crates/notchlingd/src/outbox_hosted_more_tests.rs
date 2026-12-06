@@ -169,3 +169,92 @@ fn plain_messages_still_join() {
     p.pass(b.at(T0));
     assert_eq!(texts(&b), vec!["one\n\ntwo".to_string()]);
 }
+
+#[test]
+fn a_steer_that_waits_in_the_host_is_watched_behind_the_queue() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.steer_queues.store(true, Ordering::SeqCst);
+    let later = b.send("later", None);
+    p.pass(b.at(T0));
+    let now = b.send("now", steer());
+    p.pass(b.at(T0 + TICK_MS));
+    assert_eq!(b.state(&now.id), Some(State::InQueue));
+    b.host.set(&now.id, Landed::Taken);
+    p.pass(b.at(T0 + 2 * TICK_MS));
+    assert_eq!(b.row(&now.id), None, "the steer landed in the turn");
+    assert_eq!(b.state(&later.id), Some(State::InQueue));
+    b.host.set(&later.id, Landed::Taken);
+    p.pass(b.at(T0 + 3 * TICK_MS));
+    assert_eq!(b.row(&later.id), None);
+}
+
+#[test]
+fn a_steer_the_host_dropped_behind_the_queue_goes_unsure() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.steer_queues.store(true, Ordering::SeqCst);
+    let later = b.send("later", None);
+    p.pass(b.at(T0));
+    let now = b.send("now", steer());
+    p.pass(b.at(T0 + TICK_MS));
+    b.host.set(&now.id, Landed::Dropped);
+    p.pass(b.at(T0 + 2 * TICK_MS));
+    assert_eq!(b.state(&now.id), Some(State::Unsure));
+    assert_eq!(b.state(&later.id), Some(State::InQueue));
+}
+
+fn steer_by_me() -> Option<Value> {
+    Some(json!({"delivery": "steer", "by": ME}))
+}
+
+#[test]
+fn every_steer_behind_the_queue_goes_in_one_pass() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let later = b.send("later", None);
+    p.pass(b.at(T0));
+    let one = b.send("one", steer_by_me());
+    let two = b.send("two", steer_by_me());
+    p.pass(b.at(T0 + TICK_MS));
+    assert_eq!(texts(&b), ["later", "one", "two"]);
+    assert_eq!(b.row(&one.id), None);
+    assert_eq!(b.row(&two.id), None);
+    assert_eq!(b.state(&later.id), Some(State::InQueue));
+}
+
+#[test]
+fn steers_that_wait_in_the_host_all_go_in_one_pass() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.steer_queues.store(true, Ordering::SeqCst);
+    b.send("later", None);
+    p.pass(b.at(T0));
+    let one = b.send("one", steer_by_me());
+    let two = b.send("two", steer_by_me());
+    p.pass(b.at(T0 + TICK_MS));
+    assert_eq!(texts(&b), ["later", "one", "two"]);
+    assert_eq!(b.state(&one.id), Some(State::InQueue));
+    assert_eq!(b.state(&two.id), Some(State::InQueue));
+}
+
+#[test]
+fn a_line_that_never_came_gets_a_fresh_wait_when_the_message_goes_again() {
+    use crate::outbox_postman::Verifier;
+    use notchling_engine::outbox::QueuedVerdict;
+    use notchling_engine::transcript::sent::Seen;
+    let (b, _p) = bench();
+    let row = b.send("x", None);
+    let host: Arc<dyn Hosted> = b.host.clone();
+    let nap: Nap = Arc::new(|_| {});
+    let verifier = HostedVerifier::with_parts(host, Arc::new(|| T0), nap);
+    let first = verifier.watch(&row, Seen::default(), T0);
+    assert!(matches!(first, QueuedVerdict::Stay));
+    let late = verifier.watch(&row, Seen::default(), T0 + VERIFY_LOOK_MS);
+    assert!(matches!(late, QueuedVerdict::Unsure));
+    let again = verifier.watch(&row, Seen::default(), T0 + VERIFY_LOOK_MS + 1);
+    assert!(
+        matches!(again, QueuedVerdict::Stay),
+        "a new wait, not the old one"
+    );
+}

@@ -451,11 +451,9 @@ impl Postman {
                 }
                 State::Box | State::Stopped | State::Sending => return self.rest(now, None),
                 State::Gone => self.recheck_gone(&row, now),
-                State::InQueue => match self.watch(&row, now) {
-                    Some(at) if row.tool == Tool::Notchling => {
-                        Some(self.steer_past(now).map_or(at, |steer| at.min(steer)))
-                    }
-                    other => other,
+                State::InQueue => match row.tool {
+                    Tool::Notchling => self.hosted_queue(now),
+                    _ => self.watch(&row, now),
                 },
                 State::Queued | State::Waiting => match row.hold_ms.filter(|until| *until > now) {
                     Some(until) => return self.rest(now, Some(until)),
@@ -661,22 +659,6 @@ impl Postman {
         self.gone_checked = None;
         self.publish(&row.id);
         None
-    }
-
-    fn steer_past(&mut self, now: i64) -> Option<i64> {
-        let rows = self.inner.ops.store().list(Some(&self.session)).ok()?;
-        let steer = rows.into_iter().find(|row| {
-            row.tool == Tool::Notchling
-                && matches!(row.state, State::Queued | State::Waiting)
-                && row.hold_ms.is_none_or(|until| until <= now)
-                && row
-                    .options
-                    .as_ref()
-                    .and_then(|options| options.get("delivery"))
-                    .and_then(|delivery| delivery.as_str())
-                    == Some("steer")
-        })?;
-        self.gate(&steer, now)
     }
 
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
