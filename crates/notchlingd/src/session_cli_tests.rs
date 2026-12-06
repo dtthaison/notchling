@@ -274,3 +274,40 @@ fn the_agent_tool_leaves_the_endpoint_and_mode_to_the_defaults() {
     assert_eq!(body["model"], "m");
     assert!(body.get("endpoint").is_none() && body.get("mode").is_none());
 }
+
+#[test]
+fn the_notchling_tool_word_and_terminal_go_with_session_new() {
+    let a = parse(&words(&[
+        "new",
+        "/w",
+        "--tool",
+        "notchling",
+        "--model",
+        "m",
+        "--terminal",
+        "--dry-run",
+    ]))
+    .unwrap();
+    let body = request_body(&a);
+    assert_eq!(body["tool"], "notchling");
+    assert_eq!(body["terminal"], true);
+    let hosted = parse(&words(&["new", "/w", "--tool", "agent", "--model", "m"])).unwrap();
+    assert!(request_body(&hosted).get("terminal").is_none());
+}
+
+#[test]
+fn terminal_needs_the_agent_tool_and_session_new() {
+    for bad in [
+        &["new", "/w", "--terminal"][..],
+        &["new", "/w", "--tool", "claude", "--terminal"][..],
+        &["stop", "abc", "--terminal"][..],
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn the_usage_names_terminal_and_the_notchling_word() {
+    assert!(USAGE.contains("--tool claude|agent|notchling"));
+    assert!(USAGE.contains("[--terminal]"));
+}

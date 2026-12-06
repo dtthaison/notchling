@@ -146,7 +146,7 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
             .ops
             .with_agent_data(dir.clone());
     let reply = ops
-        .new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
+        .new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent", "terminal": true,
             "endpoint": "gpu", "model": "qwen3", "mode": "full"}))
         .unwrap();
     assert_eq!(reply["started"], true);
@@ -163,7 +163,7 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
     assert!(text.contains("'--endpoint' 'gpu' '--model' 'qwen3' '--mode' 'full'"));
     assert!(!text.contains("no-sandbox"));
     for _ in 0..3 {
-        ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
+        ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent", "terminal": true,
             "endpoint": "gpu", "model": "qwen3"}))
             .unwrap();
     }
@@ -173,10 +173,10 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
         .map(|c| c.argv[1].clone())
         .collect();
     assert_eq!(names.len(), 4, "every start gets its own script");
-    let nowhere = ops.new_agent_session(&json!({"folder": "/nowhere/at/all", "tool": "agent",
+    let nowhere = ops.new_agent_session(&json!({"folder": "/nowhere/at/all", "tool": "agent", "terminal": true,
         "endpoint": "gpu", "model": "qwen3"}));
     assert!(nowhere.is_err());
-    let unknown = ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
+    let unknown = ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent", "terminal": true,
         "endpoint": "nope", "model": "qwen3"}));
     assert_eq!(unknown.unwrap_err().code, ErrorCode::BadRequest);
     assert_eq!(launcher.commands().len(), 4);

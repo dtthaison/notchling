@@ -1,0 +1,305 @@
+use crate::acting::{Acting, ACTING_OFF};
+use crate::acting_ops::{bad, switch_off, Room};
+use crate::agent_launch::Pick;
+use crate::agent_sink::AgentSink;
+use crate::layout::Layout;
+use crate::vault_ops::VaultOps;
+use notchling_agent::defaults::IDLE_KEY;
+use notchling_agent::endpoints::{Registry, FILE};
+use notchling_engine::settings::Settings;
+use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
+use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
+use notchling_engine::tools::notchling_agent::{Pick as HostPick, RunError, Runner, Timing};
+use notchling_engine::transcript::agent as agent_transcript;
+use notchling_local_api::{ApiError, ErrorCode};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+pub const KEY_VAR: &str = "NOTCHLING_AGENT_HOST_KEY";
+pub const KEY_ENTRY_VAR: &str = "NOTCHLING_AGENT_HOST_KEY_ENTRY";
+pub const IDLE_DEFAULT_MINUTES: i64 = 10;
+const IDLE_MAX_MINUTES: i64 = 120;
+const CLOSE_WAIT: Duration = Duration::from_secs(10);
+const NOT_HOSTED: &str = "That session isn't running in Notchling.";
+const KEY_COMMAND: &str = "notchling agent acp --endpoint";
+
+thread_local! {
+    static ENDPOINT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+pub struct Key {
+    pub entry: String,
+    pub value: Zeroizing<String>,
+}
+
+pub trait KeySource: Send + Sync {
+    fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError>;
+}
+
+pub struct VaultKeys {
+    pub vault: Arc<VaultOps>,
+    pub endpoints: PathBuf,
+}
+
+impl KeySource for VaultKeys {
+    fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError> {
+        let registry = Registry::load(&self.endpoints)
+            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))?;
+        let Some(entry) = registry.get(endpoint).and_then(|row| row.entry.clone()) else {
+            return Ok(None);
+        };
+        let command = format!("{KEY_COMMAND} {endpoint}");
+        let value = self.vault.release_host_key(&entry, folder, &command)?;
+        Ok(Some(Key { entry, value }))
+    }
+}
+
+struct HostSpawner {
+    inner: Arc<dyn Spawner>,
+    keys: Arc<dyn KeySource>,
+    acting: Arc<Acting>,
+}
+
+impl Spawner for HostSpawner {
+    fn spawn(&self, program: &str, args: &[String], folder: &str) -> Result<Spawned, String> {
+        if !self.acting.is_on() {
+            return Err(ACTING_OFF.to_string());
+        }
+        let mut env: Vec<(String, String)> = Vec::new();
+        let endpoint = ENDPOINT.with(|e| e.borrow().clone());
+        if let Some(endpoint) = endpoint {
+            match self.keys.release(&endpoint, folder) {
+                Ok(Some(key)) => {
+                    env.push((KEY_VAR.to_string(), key.value.to_string()));
+                    env.push((KEY_ENTRY_VAR.to_string(), key.entry));
+                }
+                Ok(None) => {}
+                Err(e) => return Err(e.message),
+            }
+        }
+        let spawned = self.inner.spawn_with_env(program, args, folder, &env);
+        for (_, value) in env.iter_mut() {
+            zeroize::Zeroize::zeroize(value);
+        }
+        spawned
+    }
+}
+
+pub struct HostSetup {
+    pub home: PathBuf,
+    pub trash: PathBuf,
+    pub binary: Option<String>,
+    pub timing: Timing,
+}
+
+pub struct AgentHosts {
+    runner: Runner,
+    acting: Arc<Acting>,
+    setup: HostSetup,
+}
+
+fn run_error(e: RunError) -> ApiError {
+    match e {
+        RunError::Refused(why) | RunError::Start(why) => ApiError::new(ErrorCode::Failed, why),
+        other => ApiError::new(ErrorCode::Failed, other.to_string()),
+    }
+}
+
+fn bare(id: &str) -> &str {
+    id.strip_prefix(ROW_PREFIX).unwrap_or(id)
+}
+
+fn endpoint_scope<R>(endpoint: Option<String>, then: impl FnOnce() -> R) -> R {
+    ENDPOINT.with(|e| *e.borrow_mut() = endpoint);
+    let result = then();
+    ENDPOINT.with(|e| *e.borrow_mut() = None);
+    result
+}
+
+pub fn idle_timing(data_dir: &Path) -> Timing {
+    let minutes = Settings::open(&data_dir.join("settings.json"))
+        .ok()
+        .and_then(|s| s.get_i64(IDLE_KEY))
+        .unwrap_or(IDLE_DEFAULT_MINUTES)
+        .clamp(1, IDLE_MAX_MINUTES);
+    Timing {
+        idle: minutes as f64 * 60.0,
+        ..Timing::default()
+    }
+}
+
+impl AgentHosts {
+    pub fn new(
+        acting: Arc<Acting>,
+        room: Arc<dyn Room>,
+        spawner: Arc<dyn Spawner>,
+        keys: Arc<dyn KeySource>,
+        setup: HostSetup,
+    ) -> Arc<AgentHosts> {
+        let spawner = Arc::new(HostSpawner {
+            inner: spawner,
+            keys,
+            acting: acting.clone(),
+        });
+        let runner = Runner::new(
+            spawner,
+            setup.binary.clone(),
+            Arc::new(AgentSink::new(room)),
+            Arc::new(crate::agy_sink::now_secs),
+            setup.timing,
+        );
+        Arc::new(AgentHosts {
+            runner,
+            acting,
+            setup,
+        })
+    }
+
+    pub fn for_daemon(
+        layout: &Layout,
+        acting: Arc<Acting>,
+        room: Arc<dyn Room>,
+        vault: Arc<VaultOps>,
+    ) -> Arc<AgentHosts> {
+        let binary = std::env::current_exe()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned());
+        AgentHosts::new(
+            acting,
+            room,
+            Arc::new(RealSpawner::new(&layout.home())),
+            Arc::new(VaultKeys {
+                vault,
+                endpoints: layout.data_dir.join(FILE),
+            }),
+            HostSetup {
+                home: layout.agent_dir(),
+                trash: layout.home().join(".Trash"),
+                binary,
+                timing: idle_timing(&layout.data_dir),
+            },
+        )
+    }
+
+    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+        if !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
+        }
+        let host = HostPick {
+            endpoint: pick.endpoint.clone(),
+            model: Some(pick.model.clone()),
+            mode: Some(pick.mode.clone()),
+            ..HostPick::default()
+        };
+        endpoint_scope(Some(pick.endpoint.clone()), || {
+            self.runner.start(folder, &host)
+        })
+        .map_err(run_error)
+    }
+
+    pub fn open(&self, id: &str) -> Result<(), ApiError> {
+        if !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
+        }
+        let id = bare(id);
+        let path = agent_list::find(&self.setup.home, id)
+            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())
+            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
+        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)
+    }
+
+    pub fn is_open(&self, id: &str) -> bool {
+        self.runner.is_open(bare(id))
+    }
+
+    pub fn is_working(&self, id: &str) -> bool {
+        self.runner.is_working(bare(id))
+    }
+
+    pub fn interrupt(&self, id: &str) -> Result<Value, ApiError> {
+        let id = bare(id);
+        if !self.runner.is_open(id) {
+            return Err(bad(NOT_HOSTED).with_reason("usage"));
+        }
+        if !self.runner.is_working(id) {
+            return Err(bad(
+                "the session isn't working, so there's nothing to stop",
+            ));
+        }
+        self.runner.cancel(id);
+        Ok(json!({"sent": true}))
+    }
+
+    pub fn stop(&self, id: &str) -> Result<Value, ApiError> {
+        let id = bare(id);
+        if !self.runner.is_open(id) {
+            return Err(bad(NOT_HOSTED).with_reason("usage"));
+        }
+        self.runner.close(id);
+        Ok(json!({"stopped": true}))
+    }
+
+    pub fn close_for_remove(&self, id: &str) -> Result<(), ApiError> {
+        let id = bare(id);
+        if self.runner.is_working(id) {
+            return Err(bad("That session is still running.").with_reason("usage"));
+        }
+        if !self.runner.is_open(id) {
+            return Ok(());
+        }
+        self.runner.close(id);
+        let end = Instant::now() + CLOSE_WAIT;
+        while self.runner.is_open(id) {
+            if Instant::now() >= end {
+                return Err(ApiError::new(
+                    ErrorCode::Failed,
+                    "That session didn't close in time.",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+
+    pub fn state(&self, id: &str) -> Value {
+        let bare = bare(id);
+        let options: Vec<Value> = self
+            .runner
+            .config(bare)
+            .iter()
+            .map(|o| o.to_json())
+            .collect();
+        json!({
+            "id": format!("{ROW_PREFIX}{bare}"),
+            "open": self.runner.is_open(bare),
+            "working": self.runner.is_working(bare),
+            "options": options,
+        })
+    }
+
+    pub fn hosts(&self) -> Vec<String> {
+        self.runner.hosts()
+    }
+
+    pub fn acting_off(&self) {
+        self.runner.close_all();
+    }
+
+    pub fn reap(&self) {
+        self.runner.reap();
+    }
+
+    pub fn close(&self) {
+        self.runner.close_all();
+    }
+}
+
+#[cfg(test)]
+#[path = "agent_runner_tests.rs"]
+pub(crate) mod tests;

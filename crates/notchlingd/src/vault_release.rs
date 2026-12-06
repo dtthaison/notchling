@@ -30,6 +30,7 @@ pub(super) enum Who<'a> {
     Caller(&'a Caller),
     Grant(&'a ReleaseFor),
     Machine(&'a str),
+    Host,
 }
 
 pub struct Released {
@@ -67,7 +68,11 @@ impl VaultOps {
         }
         trail.names = picked.iter().map(|e| e.name.clone()).collect();
         let fail = |e: ApiError| (e, SecretResult::Failed);
-        let asking: Vec<VaultEntry> = picked.iter().filter(|e| e.asks()).cloned().collect();
+        let asking: Vec<VaultEntry> = if matches!(who, Who::Host) {
+            Vec::new()
+        } else {
+            picked.iter().filter(|e| e.asks()).cloned().collect()
+        };
         if !asking.is_empty() {
             let asked = self
                 .approve(who, &asking, command, folder)
@@ -187,13 +192,38 @@ impl VaultOps {
         name: &str,
         still: &Still<'_>,
     ) -> Result<zeroize::Zeroizing<String>, ApiError> {
+        self.release_one(&Who::Grant(who), who, name, still)
+    }
+
+    pub fn release_host_key(
+        &self,
+        name: &str,
+        folder: &str,
+        command: &str,
+    ) -> Result<zeroize::Zeroizing<String>, ApiError> {
+        let who = ReleaseFor {
+            node_name: String::new(),
+            job: String::new(),
+            command: command.to_string(),
+            folder: folder.to_string(),
+        };
+        self.release_one(&Who::Host, &who, name, &|| Ok(()))
+    }
+
+    fn release_one(
+        &self,
+        by: &Who<'_>,
+        who: &ReleaseFor,
+        name: &str,
+        still: &Still<'_>,
+    ) -> Result<zeroize::Zeroizing<String>, ApiError> {
         if !self.switch.is_on() {
             self.off_hook().run();
             return Err(self.switch.refusal());
         }
         let mut trail = Trail::new(who.folder.clone(), who.command.clone());
         let got = self.release_picked(
-            &Who::Grant(who),
+            by,
             &[name.to_string()],
             (&who.folder, &who.command),
             (&mut trail, still),
@@ -273,7 +303,7 @@ fn missing(who: &Who<'_>, name: &str, all: &[VaultEntry]) -> ApiError {
         "No secret by that name.".to_string()
     };
     match who {
-        Who::Grant(_) | Who::Machine(_) => failed(which),
+        Who::Grant(_) | Who::Machine(_) | Who::Host => failed(which),
         Who::Caller(_) => {
             let saved = if all.is_empty() {
                 "none".to_string()

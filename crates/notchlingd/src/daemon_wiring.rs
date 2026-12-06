@@ -371,6 +371,7 @@ pub struct Wired {
     pub outbox_notice: Arc<OutboxNotice>,
     pub shells_watch: Arc<ShellsWatch>,
     pub vault: Arc<VaultOps>,
+    pub hosts: Arc<crate::agent_runner::AgentHosts>,
     pub consent: Arc<ConsentOps>,
     pub switch_asks: Arc<crate::switch_asks::SwitchAsks>,
     pub install: Arc<InstallOps>,
@@ -620,6 +621,13 @@ impl Wired {
             inbox.clone(),
             events.clone(),
         ));
+        let hosts = crate::agent_runner::AgentHosts::for_daemon(
+            layout,
+            acting.acting_switch(),
+            room.clone(),
+            vault.clone(),
+        );
+        acting.attach_agents(hosts.clone());
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,
@@ -773,6 +781,7 @@ impl Wired {
             outbox_notice,
             shells_watch,
             vault,
+            hosts,
             consent,
             switch_asks,
             install,
@@ -954,6 +963,7 @@ impl Wired {
         self.acting.close();
         self.codex.close();
         self.agy.close();
+        self.hosts.close();
         self.providers.close();
         self.vault.close();
         self.bridge.close();

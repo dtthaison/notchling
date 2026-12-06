@@ -153,6 +153,7 @@ pub struct ActingOps {
     pub(crate) refused: Mutex<HashMap<PathBuf, Instant>>,
     agy: OnceLock<Arc<AgyOps>>,
     codex: OnceLock<Arc<CodexOps>>,
+    pub(crate) agents: OnceLock<Arc<crate::agent_runner::AgentHosts>>,
     catalog: OnceLock<Arc<CatalogService>>,
     outbox: OnceLock<Arc<OutboxOps>>,
     chrome: OnceLock<Arc<crate::chrome_ops::ChromeOps>>,
@@ -192,6 +193,7 @@ impl ActingOps {
             refused: Mutex::new(HashMap::new()),
             agy: OnceLock::new(),
             codex: OnceLock::new(),
+            agents: OnceLock::new(),
             catalog: OnceLock::new(),
             outbox: OnceLock::new(),
             chrome: OnceLock::new(),
@@ -365,6 +367,7 @@ impl ActingOps {
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
             ops::SETTINGS_SET_ACTING | ops::PROMPTS_LIST => Some(OpSpec::APP),
+            ops::AGENT_STATE => Some(OpSpec::APP),
             ops::SETTINGS_GET_ACTING | ops::PROMPTS_MINE => Some(OpSpec::AGENT_READ),
             ops::SESSION_QUESTION | ops::SESSION_RELOAD => Some(OpSpec::AGENT_ACTS),
             ops::HOOK_REQUEST => Some(OpSpec::AGENT_HOOK),
@@ -396,6 +399,7 @@ impl ActingOps {
                 Ok(Value::Array(fit_list(list)))
             }
             ops::PROMPTS_MINE => Ok(self.prompts_mine()),
+            ops::AGENT_STATE => self.agent_state(args),
             ops::SESSION_QUESTION => self.question(caller, args),
             ops::SESSION_SHELL_OUTPUT => self.shell_output(caller, args),
             ops::SESSION_DIALOG => self.dialog(caller, args),
@@ -437,6 +441,9 @@ impl ActingOps {
             }
             if let Some(codex) = self.codex.get() {
                 codex.acting_off();
+            }
+            if let Some(agents) = self.agents.get() {
+                agents.acting_off();
             }
         }
         let data = json!({"acting": on});
@@ -657,6 +664,9 @@ impl ActingOps {
 
     fn interrupt(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?.to_string();
+        if crate::outbox_ops::is_notchling_row(&id) {
+            return self.hosts()?.interrupt(&id);
+        }
         let first = self.agent(args)?;
         self.locked(&first, |agent| {
             let working = agent.group == AgentGroup::Working;

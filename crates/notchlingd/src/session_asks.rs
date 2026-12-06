@@ -321,7 +321,7 @@ impl SessionAsks {
 
     fn target_of(&self, id: &str, action: Option<Action>) -> Result<Target, ApiError> {
         if crate::outbox_ops::is_notchling_row(id)
-            && (action != Some(Action::Remove) || id.contains('/'))
+            && (matches!(action, Some(Action::Say) | None) || id.contains('/'))
         {
             let message = match action {
                 Some(Action::Say) => notchling_locale::chat::notchling_reply_later().to_string(),
@@ -438,6 +438,9 @@ impl SessionAsks {
         if tool == "notchling" {
             return self.start_agent(caller, args, folder);
         }
+        if !matches!(args.get("terminal"), None | Some(Value::Null)) {
+            return Err(bad("Only a Notchling Agent session takes terminal.").with_reason("usage"));
+        }
         if tool != "claude" {
             return Err(
                 bad("Starting a Codex or Antigravity session isn't built yet.")
@@ -484,6 +487,11 @@ impl SessionAsks {
                 .with_reason("usage"));
             }
         }
+        let terminal = match args.get("terminal") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(on)) => *on,
+            _ => return Err(bad(START_USAGE)),
+        };
         let pick = check_pick(args, false, &self.dir.agent_defaults(), |name| {
             self.dir.endpoint(name)
         })?;
@@ -505,6 +513,9 @@ impl SessionAsks {
             .map(|e| e.host)
             .unwrap_or_default();
         change["host"] = json!(host);
+        if terminal {
+            change["terminal"] = json!(true);
+        }
         self.open(caller, args, Action::Start, folder, change, false)
     }
 
@@ -626,6 +637,12 @@ impl SessionAsks {
     }
 
     fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
+        if target.tool == "notchling" {
+            if own || target.state == TargetState::Running {
+                return Err(bad("That session is still running.").with_reason("usage"));
+            }
+            return Ok(());
+        }
         if target.tool != "claude" {
             return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
         }
@@ -698,6 +715,9 @@ impl SessionAsks {
             ("claude", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("codex", Action::Remove) => (ops::CODEX_DELETE.into(), json!({"id": id})),
             ("notchling", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
+            ("notchling", Action::Stop) => (ops::SESSION_STOP.into(), json!({"id": id})),
+            ("notchling", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
+            ("notchling", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),
             ("claude", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),
             _ => {
                 return Err(
@@ -757,8 +777,12 @@ impl SessionAsks {
             for key in ["endpoint", "model", "mode"] {
                 args[key] = change[key].clone();
             }
-            (self.run)(ops::SESSION_NEW, &args).map_err(|e| e.message)?;
-            return Ok(json!({"session": null, "started": true, "messageQueued": true}));
+            if change["terminal"] == json!(true) {
+                args["terminal"] = json!(true);
+            }
+            let started = (self.run)(ops::SESSION_NEW, &args).map_err(|e| e.message)?;
+            return Ok(json!({"session": started.get("session").cloned().unwrap_or(Value::Null),
+                "started": true, "messageQueued": true}));
         }
         if let Some(model) = change["model"].as_str() {
             args["flags"] = json!(["--model", model]);

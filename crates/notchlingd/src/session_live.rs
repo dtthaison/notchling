@@ -1,5 +1,6 @@
 use crate::acting_ops::{now_ms, ActingOps};
 use crate::agent_launch::Listed;
+use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::control_ops::agent_from_history;
@@ -26,6 +27,7 @@ pub struct LiveDirectory {
     roots: Roots,
     history: History,
     endpoints: Option<std::path::PathBuf>,
+    hosts: Option<Arc<AgentHosts>>,
 }
 
 impl LiveDirectory {
@@ -42,12 +44,39 @@ impl LiveDirectory {
             roots,
             history: History::new(),
             endpoints: None,
+            hosts: None,
         }
     }
 
     pub fn with_endpoints(mut self, file: std::path::PathBuf) -> LiveDirectory {
         self.endpoints = Some(file);
         self
+    }
+
+    pub fn with_hosts(mut self, hosts: Arc<AgentHosts>) -> LiveDirectory {
+        self.hosts = Some(hosts);
+        self
+    }
+
+    fn hosted_target(&self, id: &str, removing: bool) -> Option<Target> {
+        let home = self.every.agent_home();
+        if home.as_os_str().is_empty() {
+            return None;
+        }
+        let mut target = agent_target(
+            home,
+            id,
+            now_ms(),
+            &notchling_engine::delegate::record::pid_alive,
+        )?;
+        if let Some(hosts) = self.hosts.as_ref().filter(|h| h.is_open(id)) {
+            target.state = if removing && !hosts.is_working(id) {
+                TargetState::Ended
+            } else {
+                TargetState::Running
+            };
+        }
+        Some(target)
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
@@ -144,6 +173,9 @@ pub(crate) fn agent_target(
 
 impl Directory for LiveDirectory {
     fn find(&self, id: &str) -> Option<Target> {
+        if tool_of(id) == "notchling" {
+            return self.hosted_target(id, false);
+        }
         self.agent(id).map(target_of)
     }
 
@@ -151,16 +183,7 @@ impl Directory for LiveDirectory {
         if tool_of(id) != "notchling" {
             return self.find(id);
         }
-        let home = self.every.agent_home();
-        if home.as_os_str().is_empty() {
-            return None;
-        }
-        agent_target(
-            home,
-            id,
-            now_ms(),
-            &notchling_engine::delegate::record::pid_alive,
-        )
+        self.hosted_target(id, true)
     }
 
     fn organization(&self, folder: &str) -> String {

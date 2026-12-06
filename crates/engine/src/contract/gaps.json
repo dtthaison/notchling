@@ -31,11 +31,7 @@
   "notchling folder.trust",
   "notchling prompt.permission",
   "notchling prompt.question",
-  "notchling session.new",
-  "notchling session.remove",
-  "notchling session.stop",
   "notchling turn.hold",
-  "notchling turn.interrupt",
   "notchling turn.options",
   "notchling turn.send",
   "notchling turn.take_back"

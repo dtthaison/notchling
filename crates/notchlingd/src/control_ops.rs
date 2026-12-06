@@ -119,6 +119,10 @@ impl ActingOps {
             return Err(switch_off("acting", ACTING_OFF));
         }
         let id = text_arg(args, "id")?;
+        if crate::outbox_ops::is_notchling_row(id) {
+            self.hosts()?.open(id)?;
+            return Ok(json!({"resumed": true, "id": id}));
+        }
         let agent = match self.agent(args) {
             Ok(agent) => agent,
             Err(_) => {
@@ -154,6 +158,9 @@ impl ActingOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
+            ops::SESSION_STOP if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) => {
+                self.hosts()?.stop(text_arg(args, "id")?)
+            }
             ops::SESSION_STOP => {
                 let plan = plan_stop(&self.agent(args)?, &self.roots).map_err(refused)?;
                 self.run(&plan)?;
@@ -206,6 +213,9 @@ impl ActingOps {
     }
 
     fn remove_agent_session(&self, id: &str) -> Result<Value, ApiError> {
+        if let Some(hosts) = self.agents.get() {
+            hosts.close_for_remove(id)?;
+        }
         let Some((home, trash)) = &self.agent_home else {
             return Err(bad(NO_SESSION).with_reason("no_session"));
         };
