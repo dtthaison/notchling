@@ -41,6 +41,7 @@ pub mod transcript;
 pub mod vault;
 pub mod versions;
 pub mod viz;
+pub mod whatsnew;
 
 pub fn crate_name() -> &'static str {
     "engine"

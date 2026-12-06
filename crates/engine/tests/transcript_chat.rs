@@ -396,3 +396,17 @@ fn a_message_taken_from_the_queue_is_shown_once_and_a_waiting_one_is_marked() {
     assert!(messages[1].queued);
     assert_eq!(messages[1].text, "later");
 }
+
+#[test]
+fn a_user_message_keeps_the_bodies_of_its_pastes_in_order() {
+    let scratch = Scratch::new("chat-pastes");
+    let line = r#"{"type":"user","uuid":"p1","message":{"role":"user","content":"look <pasted_content id=\"a1\">\nrow a\nrow b\n</pasted_content> then <pasted_content id=\"a2\">\nq\nr\ns\n</pasted_content> thanks"}}"#;
+    let path = write_lines(&scratch, &[line.to_string()], "pastes.jsonl");
+    let result = chat::read(&path, true, chat::DEFAULT_LIMIT);
+    let user = &result.messages[0];
+    assert_eq!(
+        user.text,
+        "look [Pasted text +2 lines] then [Pasted text +3 lines] thanks"
+    );
+    assert_eq!(user.pastes, ["row a\nrow b", "q\nr\ns"]);
+}

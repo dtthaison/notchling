@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import List, Optional
@@ -38,7 +39,29 @@ def cmd_gate(args: argparse.Namespace) -> int:
     from guard import gate
 
     return gate.main(Path(args.repo), args.base, args.head, Path(args.reviews) if args.reviews else None,
-                     args.post, args.target_url)
+                     args.post, args.target_url, args.rules_ref)
+
+
+def cmd_tier(args: argparse.Namespace) -> int:
+    from guard import tier
+
+    repo = Path(args.repo)
+    verdict = tier.assess(repo, args.base, args.head, tier.load_rules(repo, args.rules_ref))
+    if args.json:
+        print(json.dumps(tier.to_json(verdict)))
+        return 0
+    print(verdict.tier)
+    for reason in verdict.reasons:
+        print(f"  {reason}")
+    print(f"lines {verdict.lines}, files {verdict.files}, commits {verdict.commits}")
+    return 0
+
+
+def cmd_tier_replay(args: argparse.Namespace) -> int:
+    from guard import tierreplay
+
+    return tierreplay.main(Path(args.repo), args.ref, args.count, args.since, args.rules_ref,
+                           args.json, args.list)
 
 
 def cmd_pins(args: argparse.Namespace) -> int:
@@ -101,7 +124,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--reviews", help="the PR's reviews as GitHub's list-reviews JSON")
     p.add_argument("--post", action="store_true", help="post the maintainer-gate commit status (workflow only)")
     p.add_argument("--target-url")
+    p.add_argument("--rules-ref", default=None, help="read .notchling/delivery.json from this ref for the shadow tier")
     p.set_defaults(func=cmd_gate)
+    p = sub.add_parser("tier", help="the shadow delivery tier of a change; reports only, never gates")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--base", required=True)
+    p.add_argument("--head", required=True)
+    p.add_argument("--rules-ref", default=None)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_tier)
+    p = sub.add_parser("tier-replay", help="the shadow tier of each first-parent commit of a branch")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--ref", default="origin/main")
+    window = p.add_mutually_exclusive_group()
+    window.add_argument("--count", type=int, help="the newest N commits (default 100)")
+    window.add_argument("--since", help="commits since this date, YYYY-MM-DD")
+    p.add_argument("--rules-ref", default=None)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--list", action="store_true", help="one line per commit")
+    p.set_defaults(func=cmd_tier_replay)
     p = sub.add_parser("lint", help="the architecture lint against its baseline")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--write-baseline", action="store_true", help="first run only: record what exists")

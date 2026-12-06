@@ -14,6 +14,9 @@ pub mod acting_ops;
 mod acting_permission;
 pub mod activity_ops;
 pub mod agent_cli;
+pub mod agent_endpoint_asks;
+pub mod agent_endpoint_cli;
+pub mod agent_endpoints;
 pub mod agent_named;
 pub mod agent_skills;
 pub mod agent_vault;
@@ -189,6 +192,7 @@ pub mod codex_fence;
 pub mod codex_ops;
 pub mod commands;
 pub mod commands_accounts;
+pub mod commands_agent;
 pub mod commands_bots;
 pub mod commands_cluster;
 mod commands_inbox;
@@ -224,6 +228,7 @@ pub mod daemon;
 pub mod daemon_wiring;
 pub mod daemon_wiring_bots;
 pub(crate) mod daemon_wiring_embed;
+pub mod daemon_wiring_endpoints;
 pub mod daemon_wiring_install;
 pub mod daemon_wiring_machines;
 pub mod daemon_wiring_phase8;
@@ -402,6 +407,7 @@ pub mod versions_ops;
 pub mod versions_update;
 pub mod wake_loop;
 pub mod watch_cli;
+pub mod whats_new_cli;
 pub mod work_acts;
 pub mod work_cli;
 pub mod work_ops;
@@ -739,6 +745,8 @@ mod wake_loop_tests;
 #[cfg(test)]
 mod watch_cli_tests;
 #[cfg(test)]
+mod whats_new_cli_tests;
+#[cfg(test)]
 mod work_acts_retry_tests;
 
 use cli::{Command, ServiceAction};
@@ -786,6 +794,7 @@ pub fn run(command: Command) -> i32 {
         Command::Delegate { args } => delegate_cli::run(&args),
         Command::DelegateModels { args } => delegate_cli::models(&args),
         Command::Models { args } => models_cli::run(&args),
+        Command::WhatsNew { args } => whats_new_cli::run(&args, &mut std::io::stdout()),
         Command::Cost { args } => match args.first().map(String::as_str) {
             Some("profile") => install_cli::cost_profile(&args[1..]),
             Some("report") => cost_report_cli::run(&args),

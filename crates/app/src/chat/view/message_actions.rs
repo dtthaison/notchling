@@ -154,8 +154,17 @@ pub fn with_actions(
     a: Appearance,
     cx: &mut Context<ConversationView>,
 ) -> AnyElement {
+    let whole;
     let (role, text, queued) = match row {
-        Row::User { text, queued, .. } => (Role::User, text, *queued),
+        Row::User {
+            text,
+            queued,
+            pastes,
+            ..
+        } => {
+            whole = crate::chat::pastes::full_text(text, pastes);
+            (Role::User, &whole, *queued)
+        }
         Row::Assistant { text } => (Role::Assistant, text, false),
         _ => return hover_only(s, item, element, trailing, cx),
     };

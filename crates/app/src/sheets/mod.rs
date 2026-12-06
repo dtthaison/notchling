@@ -29,6 +29,7 @@ mod header_tests;
 pub mod hook_rows;
 #[cfg(test)]
 mod hook_rows_tests;
+pub mod layout;
 pub mod models_refresh;
 pub mod models_rows;
 #[cfg(test)]
@@ -77,3 +78,8 @@ pub mod skills_rows;
 mod skills_rows_tests;
 #[cfg(target_os = "macos")]
 pub mod view;
+pub mod whats_new;
+#[cfg(test)]
+mod whats_new_tests;
+#[cfg(target_os = "macos")]
+pub mod whats_new_view;

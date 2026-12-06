@@ -137,8 +137,15 @@ pub(super) fn parts_toggle(a: Appearance, cx: &mut Context<ChatView>) -> impl In
         .part_at("Parts Button", Corner::BottomTrailing, a, cx)
 }
 
-pub(super) fn version_label(a: Appearance) -> impl IntoElement {
-    label(env!("CARGO_PKG_VERSION"), TypeRole::Meta, Ink::TextMuted, a)
+pub(super) fn version_label(a: Appearance, cx: &mut Context<ChatView>) -> impl IntoElement {
+    gate::tip_text(
+        label(env!("CARGO_PKG_VERSION"), TypeRole::Meta, Ink::TextMuted, a)
+            .id("version")
+            .cursor_pointer(),
+        t::chat::whats_new_tip().into(),
+        a,
+    )
+    .on_click(cx.listener(|this, _, _, cx| this.open_whats_new(cx)))
 }
 
 fn header_parts_toggle(
@@ -151,7 +158,7 @@ fn header_parts_toggle(
             .flex()
             .items_center()
             .gap(px(SPACE[1]))
-            .child(version_label(a))
+            .child(version_label(a, cx))
             .child(parts_toggle(a, cx))
     })
 }

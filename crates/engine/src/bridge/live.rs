@@ -542,6 +542,7 @@ pub fn chat_message(message: &chat::ChatMessage) -> ChatMessage {
         },
         steps: (!steps.is_empty()).then_some(steps),
         output: message.output.clone(),
+        pastes: (!message.pastes.is_empty()).then(|| message.pastes.clone()),
     }
 }
 

@@ -43,6 +43,12 @@ impl Sel<'_> {
             Sel::File => "",
         }
     }
+
+    pub fn skip(&self) {
+        if let Sel::Row { next, .. } = self {
+            next.set(next.get().saturating_add(1));
+        }
+    }
 }
 
 fn selectable(
@@ -54,15 +60,34 @@ fn selectable(
     a: Appearance,
     links: Vec<(std::ops::Range<usize>, String)>,
 ) -> AnyElement {
+    selectable_in(sel, key, text, layout, child, a, links, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn selectable_in(
+    sel: &Sel,
+    key: String,
+    text: String,
+    layout: TextLayout,
+    child: AnyElement,
+    a: Appearance,
+    links: Vec<(std::ops::Range<usize>, String)>,
+    clipped: bool,
+) -> AnyElement {
     match sel {
         Sel::Row {
             row, next, state, ..
         } => {
             let block = next.get();
             next.set(block.saturating_add(1));
-            row_select::selectable((*row).clone(), block, text, layout, child, a, state)
-                .links(links)
-                .into_any_element()
+            let selectable =
+                row_select::selectable((*row).clone(), block, text, layout, child, a, state)
+                    .links(links);
+            if clipped {
+                selectable.clipped().into_any_element()
+            } else {
+                selectable.into_any_element()
+            }
         }
         Sel::File => super::select::selectable(key, text, layout, child, a)
             .links(links)
@@ -357,6 +382,21 @@ pub fn colored(
         styled.into_any_element(),
         a,
         Vec::new(),
+    )
+}
+
+pub fn plain_clipped(key: &str, sel: &Sel, text: &str, a: Appearance) -> AnyElement {
+    let styled = StyledText::new(SharedString::from(text.to_owned()));
+    let layout = styled.layout().clone();
+    selectable_in(
+        sel,
+        key.to_owned(),
+        text.to_owned(),
+        layout,
+        styled.into_any_element(),
+        a,
+        Vec::new(),
+        true,
     )
 }
 

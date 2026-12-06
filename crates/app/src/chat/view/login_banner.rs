@@ -65,6 +65,7 @@ pub(super) fn banner(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
                     )),
             )
             .child(open)
+            .debug_selector(|| "chat-login-banner".to_owned())
             .part_at("Login Needed", Corner::TopTrailing, a, cx),
     )
 }

@@ -235,6 +235,14 @@ impl VaultOps {
         self.switch.is_on()
     }
 
+    pub fn store(&self) -> &Arc<VaultStore> {
+        &self.store
+    }
+
+    pub fn off_refusal(&self) -> ApiError {
+        self.switch.refusal()
+    }
+
     pub fn skill_names(&self) -> Vec<String> {
         if !self.switch.is_on() {
             return Vec::new();

@@ -11,21 +11,26 @@ use crate::views::ViewSpec;
 pub const NOW: f64 = 1_794_096_000.0;
 pub const TODAY: i64 = 20_765;
 
-pub const VIEWS: [ViewSpec; 9] = [
+pub const VIEWS: [ViewSpec; 10] = [
     ViewSpec {
         name: "vault-sheet",
-        size: (540.0, 560.0),
-        about: "the Secret Vault sheet: three saved secrets, no values (made-up data)",
+        size: (960.0, 560.0),
+        about: "the Secret Vault sheet: three saved secrets as compact rows, the filters in the Sidebar and one secret's details on the right, no values (made-up data)",
     },
     ViewSpec {
         name: "vault-sheet-fields",
-        size: (540.0, 560.0),
-        about: "the Secret Vault sheet with each value line: the username plain, the password and tokens masked, each with its eye and copy buttons (made-up data)",
+        size: (960.0, 560.0),
+        about: "the Secret Vault sheet with a login picked: in the Details Panel the username plain, the password masked, each with its eye and copy buttons (made-up data)",
     },
     ViewSpec {
         name: "vault-sheet-revealed",
-        size: (540.0, 560.0),
-        about: "the Secret Vault sheet with one token shown (eye-slash) and the others masked (made-up data)",
+        size: (960.0, 560.0),
+        about: "the Secret Vault sheet with a token picked and shown (eye-slash) in the Details Panel (made-up data)",
+    },
+    ViewSpec {
+        name: "vault-sheet-search",
+        size: (960.0, 560.0),
+        about: "the Secret Vault sheet with a search typed (git), the Tokens filter, many made-up secrets",
     },
     ViewSpec {
         name: "vault-form",
@@ -54,7 +59,7 @@ pub const VIEWS: [ViewSpec; 9] = [
     },
     ViewSpec {
         name: "vault-remote",
-        size: (540.0, 560.0),
+        size: (960.0, 560.0),
         about: "the Secret Vault sheet on a Mac that isn't the vault's machine: the Vault on mac-mini tab (made-up data)",
     },
 ];
@@ -64,6 +69,7 @@ pub enum Shown {
     List,
     Fields,
     Revealed,
+    Search,
     Form,
     FormLines,
     Approval,
@@ -77,6 +83,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         "vault-sheet" => Shown::List,
         "vault-sheet-fields" => Shown::Fields,
         "vault-sheet-revealed" => Shown::Revealed,
+        "vault-sheet-search" => Shown::Search,
         "vault-form" => Shown::Form,
         "vault-form-lines" => Shown::FormLines,
         "vault-approval" => Shown::Approval,
@@ -122,6 +129,37 @@ pub fn entries() -> Vec<VaultEntry> {
     let mut weather = VaultEntry::new("weather-api", Kind::Token);
     weather.note = "Open weather data, read only".into();
     vec![github, registry, weather]
+}
+
+pub fn many_entries() -> Vec<VaultEntry> {
+    let mut all = entries();
+    all[0].organization = Some("workflow".into());
+    all[1].organization = Some("personal".into());
+    let mut gitlab = VaultEntry::new("gitlab-ci", Kind::Token);
+    gitlab.url = Some("https://gitlab.example.com".into());
+    gitlab.note = "Token for the build pipelines".into();
+    gitlab.organization = Some("workflow".into());
+    gitlab.updated = "2026-10-20T08:00:00Z".into();
+    let mut deploy = VaultEntry::new("deploy-key", Kind::Token);
+    deploy.note = "Deploy key for the staging box".into();
+    deploy.ask = Some(true);
+    deploy.organization = Some("workflow".into());
+    let mut mail = VaultEntry::new("mail-relay", Kind::Login);
+    mail.url = Some("https://smtp.example.com".into());
+    mail.organization = Some("personal".into());
+    let mut analytics = VaultEntry::new("analytics", Kind::Token);
+    analytics.url = Some("https://analytics.example.com/api".into());
+    analytics.expires = Some("2026-11-12".into());
+    let mut dns = VaultEntry::new("dns-admin", Kind::Login);
+    dns.url = Some("https://dns.example.com".into());
+    dns.ask = Some(true);
+    let mut backup = VaultEntry::new("backup-bucket", Kind::Token);
+    backup.url = Some("https://storage.example.com".into());
+    backup.note = "Backups, write only".into();
+    backup.organization = Some("personal".into());
+    backup.expires = Some("2027-02-01".into());
+    all.extend([gitlab, deploy, mail, analytics, dns, backup]);
+    all
 }
 
 pub fn approvals() -> Vec<Value> {
@@ -177,6 +215,7 @@ mod tests {
     use super::*;
     use crate::switches::Switches;
     use crate::vault::approval::{pending, Prompt, FOLDER_WARNING};
+    use crate::vault::browse::{self, Filter};
     use crate::vault::form::Form;
     use crate::vault::list::list;
 
@@ -190,6 +229,11 @@ mod tests {
         let l = list(&entries(), &Switches::all_on(), TODAY, None);
         assert_eq!(l.rows.len(), 3);
         assert!(l.rows[1].expiry.as_ref().is_some_and(|e| e.expired));
+        let many = list(&many_entries(), &Switches::all_on(), TODAY, None);
+        assert_eq!(many.rows.len(), 9);
+        let tokens = browse::visible(&many_entries(), &Filter::Tokens, "git", TODAY);
+        assert_eq!(tokens.len(), 2);
+        assert!(browse::organizations(&many_entries()).len() >= 2);
         let p = Prompt::new(&pending(&approvals())[0]);
         assert_eq!(p.warning, Some(FOLDER_WARNING));
         assert!(p.command.contains('⏎'), "{}", p.command);

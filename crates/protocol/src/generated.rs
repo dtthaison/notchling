@@ -335,6 +335,9 @@ pub struct ChatMessage {
     /// On shell messages: what the command printed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pastes: Option<Vec<String>>,
 }
 
 /// A slash command a session can run.

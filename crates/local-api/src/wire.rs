@@ -77,6 +77,12 @@ pub mod ops {
     pub const EMBED_FETCH_CANCEL: &str = "embed.fetch.cancel";
     pub const EMBED_REQUEST: &str = "embed.request";
 
+    pub const AGENT_ENDPOINTS: &str = "agent.endpoints";
+    pub const AGENT_ENDPOINT_TEST: &str = "agent.endpoint.test";
+    pub const AGENT_ENDPOINT_REQUEST: &str = "agent.endpoint.request";
+    pub const AGENT_ENDPOINT_SAVE: &str = "agent.endpoint.save";
+    pub const AGENT_ENDPOINT_REMOVE: &str = "agent.endpoint.remove";
+
     pub const INSTALL_PLAN: &str = "install.plan";
     pub const INSTALL_APPLY: &str = "install.apply";
     pub const INSTALL_REMOVE: &str = "install.remove";
@@ -781,6 +787,11 @@ mod tests {
             (ops::COST_REQUEST, "cost.request"),
             (ops::VERSIONS_REQUEST, "versions.request"),
             (ops::EMBED_REQUEST, "embed.request"),
+            (ops::AGENT_ENDPOINTS, "agent.endpoints"),
+            (ops::AGENT_ENDPOINT_TEST, "agent.endpoint.test"),
+            (ops::AGENT_ENDPOINT_REQUEST, "agent.endpoint.request"),
+            (ops::AGENT_ENDPOINT_SAVE, "agent.endpoint.save"),
+            (ops::AGENT_ENDPOINT_REMOVE, "agent.endpoint.remove"),
             (topics::MACHINES, "machines"),
             (topics::MACHINES_CHANGED, "machines.changed"),
         ] {
