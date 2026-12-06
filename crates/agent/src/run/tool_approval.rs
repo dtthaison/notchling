@@ -79,6 +79,9 @@ impl Session<'_> {
                 };
             }
         };
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ran::failed(super::CANCELLED_BEFORE_RUN.to_string());
+        }
         let started = Instant::now();
         let result = tool.run_with_approval(&input, &ctx, approval, &mut approve);
         Ran {

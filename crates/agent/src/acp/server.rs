@@ -1,9 +1,11 @@
+use super::prompter::{AcpPrompter, Gone, WAIT, WAIT_MAX};
 use super::session::{self, Prepared};
 use super::wire;
 use crate::cli::{Args, Deps, OK};
 use crate::model_options::Effort;
-use crate::permission::{Mode, Permissions};
+use crate::permission::{Mode, Permissions, Prompter};
 use crate::run::{Event, Mailbox, Outcome, Session};
+use crate::secrets::{Env, Masker};
 use crate::transcript::{Line, Record};
 use notchling_engine::tools::acp::{Connection, Handler, Source, METHOD_NOT_FOUND};
 use serde_json::{json, Value};
@@ -52,6 +54,7 @@ enum Phase {
 struct Gate {
     phase: Phase,
     closed: bool,
+    setup: Option<Arc<AtomicBool>>,
 }
 
 #[derive(Default)]
@@ -110,11 +113,33 @@ impl State {
         Self::trip(&gate);
     }
 
+    fn begin_setup(&self) {
+        self.gate().setup = Some(Arc::new(AtomicBool::new(false)));
+    }
+
+    fn end_setup(&self) {
+        self.gate().setup = None;
+    }
+
     fn is_closed(&self) -> bool {
         self.signal.load(Ordering::SeqCst) || self.gate().closed
     }
 
+    fn interrupted(&self) -> bool {
+        let gate = self.gate();
+        gate.closed
+            || self.signal.load(Ordering::SeqCst)
+            || gate
+                .setup
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::SeqCst))
+            || matches!(&gate.phase, Phase::Claimed(flag) | Phase::Running(flag) if flag.load(Ordering::SeqCst))
+    }
+
     fn trip(gate: &Gate) {
+        if let Some(flag) = &gate.setup {
+            flag.store(true, Ordering::SeqCst);
+        }
         if let Phase::Claimed(flag) | Phase::Running(flag) = &gate.phase {
             flag.store(true, Ordering::SeqCst);
         }
@@ -388,6 +413,20 @@ where
         state: state.clone(),
         signal,
     }));
+    let wait = prompt_wait(deps.env.as_ref());
+    let gone: Gone = {
+        let state = state.clone();
+        Arc::new(move || state.interrupted())
+    };
+    let asker = |id: &str, masker: &Masker| -> Arc<dyn Prompter> {
+        Arc::new(AcpPrompter::new(
+            conn.clone(),
+            id,
+            masker,
+            gone.clone(),
+            wait,
+        ))
+    };
     let mut code = OK;
     while let Ok(msg) = rx.recv() {
         let Msg::Request {
@@ -409,7 +448,10 @@ where
                         continue;
                     }
                 };
-                match session::prepare(deps, args, &home, location, &start) {
+                state.begin_setup();
+                let prepared = session::prepare(deps, args, &home, location, &start, &asker);
+                state.end_setup();
+                match prepared {
                     Ok(_) if state.is_closed() => break,
                     Ok(prepared) => {
                         let hosted = catch_unwind(AssertUnwindSafe(|| {
@@ -429,6 +471,13 @@ where
     }
     drop(teardown);
     code
+}
+
+fn prompt_wait(env: &dyn Env) -> Duration {
+    env.get("NOTCHLING_AGENT_PROMPT_WAIT_MS")
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(WAIT, |ms| Duration::from_millis(ms).min(WAIT_MAX))
 }
 
 struct Teardown {
@@ -500,7 +549,9 @@ fn host(
         &prepared.default_home,
     )
     .with_skills(&prepared.skills)
-    .with_permissions(Permissions::headless(prepared.mode).with_rules(prepared.rules));
+    .with_permissions(
+        Permissions::new(prepared.mode, Some(prepared.prompter.clone())).with_rules(prepared.rules),
+    );
     for note in &prepared.notes {
         conn.notify(
             "_notchling/note",
