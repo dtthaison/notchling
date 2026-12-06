@@ -394,6 +394,9 @@ impl Sweep for TrainSweep {
 pub mod ops;
 
 #[cfg(test)]
+#[path = "delivery_train_git_tests.rs"]
+mod git_tests;
+#[cfg(test)]
 #[path = "delivery_train_rig_tests.rs"]
 pub(crate) mod rig_tests;
 #[cfg(test)]
