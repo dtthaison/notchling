@@ -54,6 +54,22 @@ pub fn markdown(registry: &Registry) -> String {
             unwired
         ));
     }
+    out.push_str("\nPreview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.\n\n");
+    out.push_str("| Tool | Preview | Gaps behind it |\n| --- | --- | --- |\n");
+    for tool in Tool::PROVIDERS {
+        let gaps = registry.preview(tool);
+        let named: Vec<&str> = gaps.iter().map(|c| c.id()).collect();
+        out.push_str(&format!(
+            "| {} | {} | {} |\n",
+            tool.title(),
+            if gaps.is_empty() { "no" } else { "yes" },
+            if named.is_empty() {
+                "none".to_string()
+            } else {
+                named.join(", ")
+            }
+        ));
+    }
     for group in Group::ALL {
         out.push_str(&format!("\n## {}\n\n", group.title()));
         out.push_str("| Capability |");
@@ -92,8 +108,20 @@ pub fn json(registry: &Registry) -> Value {
             })
         })
         .collect();
+    let preview: Vec<Value> = Tool::PROVIDERS
+        .iter()
+        .map(|t| {
+            let gaps = registry.preview(*t);
+            json!({
+                "tool": t.name(),
+                "preview": !gaps.is_empty(),
+                "gaps": gaps.iter().map(|c| c.id()).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
     json!({
         "tools": Tool::PROVIDERS.iter().map(|t| t.name()).collect::<Vec<_>>(),
         "cells": cells,
+        "preview": preview,
     })
 }

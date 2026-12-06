@@ -30,6 +30,16 @@ pub enum Section {
 }
 
 impl Section {
+    pub const ALL: [Section; 3] = [Section::Claude, Section::Codex, Section::Antigravity];
+
+    pub fn contract(self) -> notchling_engine::contract::Tool {
+        match self {
+            Section::Claude => notchling_engine::contract::Tool::Claude,
+            Section::Codex => notchling_engine::contract::Tool::Codex,
+            Section::Antigravity => notchling_engine::contract::Tool::Antigravity,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Section::Claude => t::chat::tool_claude_code(),

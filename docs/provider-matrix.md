@@ -4,10 +4,19 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 33 | 2 | 1 | 4 | 31 |
-| Codex | 22 | 1 | 7 | 10 | 19 |
-| Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 18 | 0 | 15 | 7 | 3 |
+| Claude Code | 38 | 2 | 1 | 4 | 35 |
+| Codex | 26 | 1 | 7 | 11 | 22 |
+| Antigravity | 27 | 0 | 5 | 13 | 22 |
+| Notchling Agent | 19 | 0 | 15 | 11 | 7 |
+
+Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
+
+| Tool | Preview | Gaps behind it |
+| --- | --- | --- |
+| Claude Code | no | none |
+| Codex | no | none |
+| Antigravity | yes | session.remove |
+| Notchling Agent | yes | turn.send |
 
 ## Sessions
 
@@ -46,7 +55,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | --- | --- | --- | --- | --- |
 | `signal.turn_finished` | N: Job state goes from Working to Completed · unwired | N: task_complete and turn_aborted in the rollout · unwired | N: ACP stopReason; log PLANNER_RESPONSE DONE · unwired | N: Its turn_end transcript line |
 | `signal.subagent_finished` | N: task-notification in the parent transcript · unwired | GAP: phase 2: the child's task_complete | GAP: phase 2: the child goes idle after send_message | NA: No subagents in v1 |
-| `signal.needs_you` | N: Hook, transcript and screen · unwired | NA: codex exec never asks | N: ACP request_permission · unwired | N: A permission waiting, or a turn that ended to ask |
+| `signal.needs_you` | N: Hook, transcript and screen · unwired | NA: codex exec never asks | N: ACP request_permission · unwired | N: A permission waiting, or a turn that ended to ask · unwired |
 
 ## Turns
 
@@ -57,8 +66,8 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | GAP: phase 5: a dropped line |
 | `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
 | `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | GAP: phase 5: model, mode and effort |
-| `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | N: The _notchling/ask request, as an Ask card |
-| `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | N: ACP request_permission, as a permission card |
+| `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | GAP: phase 5: the Ask tool |
+| `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | GAP: phase 5: permission cards |
 | `command.slash` | N: slash.rs lists and runs them · unwired | GAP: phase 5: Codex's slash commands in Chat | GAP: phase 5: available_commands_update in Chat | GAP: v2: slash commands |
 
 ## Accounts and usage
@@ -98,3 +107,13 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
 | `search.text` | N: Transcript text in Search's sessions corpus · unwired | N: Rollout text in Search's sessions corpus · unwired | GAP: phase 5: text from its logs (meanwhile title-index) | N: Text from its transcripts |
+
+## Surfaces
+
+| Capability | Claude Code | Codex | Antigravity | Notchling Agent |
+| --- | --- | --- | --- | --- |
+| `account.manage` | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts > Agent tab; notchling agent endpoint add\|test\|remove · unwired |
+| `session.row_account` | N: Mac Sidebar row: the login or lane's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: its endpoint and model; the phone row has no endpoint field · unwired |
+| `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: a section in the New Session sheet (#213) |
+| `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent · unwired |
+| `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | GAP: phase 5: needs turn.send; no phone channel yet |
