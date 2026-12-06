@@ -21,6 +21,7 @@ struct FakeDir {
     orgs: Mutex<HashMap<String, String>>,
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
+    endpoint_now: Mutex<Option<Option<Listed>>>,
 }
 
 impl Directory for FakeDir {
@@ -40,6 +41,16 @@ impl Directory for FakeDir {
     }
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
+    }
+    fn endpoint(&self, name: &str) -> Option<Listed> {
+        if let Some(now) = self.endpoint_now.lock().unwrap().clone() {
+            return now.filter(|e| e.name == name);
+        }
+        (name == "gpu").then(|| Listed {
+            name: "gpu".to_string(),
+            host: "gpu.example".to_string(),
+            models: vec!["qwen3".to_string(), "llama".to_string()],
+        })
     }
 }
 
@@ -740,6 +751,9 @@ fn the_inbox_item_offers_only_the_existing_actions_and_a_mirror_keeps_allow_and_
 
 #[path = "session_acts_tests.rs"]
 mod acts;
+
+#[path = "session_agent_tests.rs"]
+mod agent_tests;
 
 #[path = "session_dry_tests.rs"]
 mod dry;

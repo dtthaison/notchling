@@ -18,7 +18,7 @@ struct Run {
     code: i32,
     out: String,
     err: String,
-    home: PathBuf,
+    home: Temp,
 }
 
 fn deps(fake: &Arc<ScriptedStream>, env: MapEnv, home: &std::path::Path) -> Deps {
@@ -512,7 +512,7 @@ fn the_real_client_streams_from_a_loopback_server_with_a_deadline() {
         env: Box::new(MapEnv::default()),
         http: Arc::new(TlsStream),
         cancel: cancel(),
-        default_home: home,
+        default_home: home.to_path_buf(),
         retry: Some(vec![]),
         interactive: false,
         vault: None,

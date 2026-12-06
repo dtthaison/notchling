@@ -468,6 +468,7 @@ impl Wired {
                 Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude.clone()))),
                 Box::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
             )
+            .with_agent_data(layout.data_dir.clone())
             .with_agent_home(layout.agent_dir(), layout.home().join(".Trash"))
             .with_screen_file(layout.state_dir().join("permission-screen.txt"))
             .with_reply_screen_file(layout.state_dir().join("reply-screen.txt"))

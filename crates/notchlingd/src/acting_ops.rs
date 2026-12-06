@@ -158,6 +158,7 @@ pub struct ActingOps {
     chrome: OnceLock<Arc<crate::chrome_ops::ChromeOps>>,
     reload: OnceLock<Arc<crate::reload_ops::ReloadOps>>,
     pub(crate) login: OnceLock<Arc<dyn crate::cluster_logins::LoginEnv>>,
+    pub(crate) agent_data: Option<PathBuf>,
     screen_file: Option<PathBuf>,
     pub(crate) agent_home: Option<(PathBuf, PathBuf)>,
     pub(crate) reply_screen_file: Option<PathBuf>,
@@ -196,6 +197,7 @@ impl ActingOps {
             chrome: OnceLock::new(),
             reload: OnceLock::new(),
             login: OnceLock::new(),
+            agent_data: None,
             screen_file: None,
             agent_home: None,
             reply_screen_file: None,
@@ -310,6 +312,11 @@ impl ActingOps {
     pub fn with_launcher(mut self, launcher: Arc<dyn Launcher>, pause: Pause) -> ActingOps {
         self.launcher = launcher;
         self.pause = pause;
+        self
+    }
+
+    pub fn with_agent_data(mut self, data_dir: PathBuf) -> ActingOps {
+        self.agent_data = Some(data_dir);
         self
     }
 

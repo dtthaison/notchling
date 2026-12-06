@@ -4431,6 +4431,8 @@ version = "2.5.0"
 dependencies = [
  "block2",
  "gpui",
+ "libc",
+ "notchling-agent",
  "notchling-engine",
  "notchling-kit",
  "notchling-local-api",

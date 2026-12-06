@@ -20,11 +20,12 @@ fn json_answer(body: Value) -> ScriptedAnswer {
 }
 
 fn run_scripted(f: &Arc<ScriptedStream>, args: &str) -> (i32, String, String) {
+    let home = temp("ollama-home");
     let mut d = Deps {
         env: Box::new(MapEnv::default()),
         http: f.clone(),
         cancel: cancel(),
-        default_home: temp("ollama-home"),
+        default_home: home.to_path_buf(),
         retry: Some(vec![]),
         interactive: false,
         vault: None,
@@ -32,8 +33,12 @@ fn run_scripted(f: &Arc<ScriptedStream>, args: &str) -> (i32, String, String) {
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let mut all = words(args);
-    if all.first().is_some_and(|w| w == "-p") {
-        all.insert(0, temp("ollama-folder").display().to_string());
+    let folder = all
+        .first()
+        .is_some_and(|w| w == "-p")
+        .then(|| temp("ollama-folder"));
+    if let Some(folder) = &folder {
+        all.insert(0, folder.display().to_string());
         all.push("--no-instructions".into());
     }
     let code = cli::run(&all, &mut d, &mut out, &mut err);
@@ -267,11 +272,12 @@ fn a_loopback_ollama_gateway_reports_its_real_window() {
         ),
         ("POST", "/v1/chat/completions", chat),
     ]);
+    let home = temp("ollama-loop-home");
     let mut d = Deps {
         env: Box::new(MapEnv::default()),
         http: Arc::new(TlsStream),
         cancel: cancel(),
-        default_home: temp("ollama-loop-home"),
+        default_home: home.to_path_buf(),
         retry: Some(vec![]),
         interactive: false,
         vault: None,

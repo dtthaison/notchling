@@ -514,6 +514,7 @@ impl Drop for Pair {
     fn drop(&mut self) {
         self.from.inbox.close();
         self.to.inbox.close();
+        self.w.rig.t.clean();
     }
 }
 

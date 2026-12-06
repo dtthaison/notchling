@@ -10,7 +10,9 @@ const ROWS: usize = 10;
 const WIDE: usize = 1024;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nl-convert-{name}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-convert-{name}-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("0_StaticEmbedding")).expect("scratch dir");
     dir

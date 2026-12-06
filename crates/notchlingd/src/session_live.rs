@@ -1,4 +1,5 @@
 use crate::acting_ops::{now_ms, ActingOps};
+use crate::agent_launch::Listed;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::control_ops::agent_from_history;
@@ -23,6 +24,7 @@ pub struct LiveDirectory {
     reads: Arc<ReadsOps>,
     roots: Roots,
     history: History,
+    endpoints: Option<std::path::PathBuf>,
 }
 
 impl LiveDirectory {
@@ -38,7 +40,13 @@ impl LiveDirectory {
             reads,
             roots,
             history: History::new(),
+            endpoints: None,
         }
+    }
+
+    pub fn with_endpoints(mut self, file: std::path::PathBuf) -> LiveDirectory {
+        self.endpoints = Some(file);
+        self
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
@@ -174,6 +182,10 @@ impl Directory for LiveDirectory {
 
     fn folder_exists(&self, folder: &str) -> bool {
         Path::new(folder).is_dir()
+    }
+
+    fn endpoint(&self, name: &str) -> Option<Listed> {
+        crate::agent_launch::listed(self.endpoints.as_deref()?, name)
     }
 }
 

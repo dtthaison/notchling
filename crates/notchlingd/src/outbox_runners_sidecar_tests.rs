@@ -17,6 +17,7 @@ fn choose(a: &AgyBench, channel: &str) {
         a.rig.folder.file_name().unwrap().to_string_lossy()
     ));
     std::fs::create_dir_all(&dir).unwrap();
+    a.rig.sweep.keep(dir.clone());
     let path = dir.join("settings.json");
     Settings::open(&path)
         .unwrap()

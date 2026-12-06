@@ -265,6 +265,12 @@ impl ActingOps {
     }
 
     fn new_session(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if matches!(
+            args.get("tool").and_then(Value::as_str),
+            Some("agent" | "notchling")
+        ) {
+            return self.new_agent_session(args);
+        }
         let folder = folder_arg(args)?;
         let dir = self.config_dir_arg(args, "config_dir")?;
         self.onboard_lane(dir.as_deref());

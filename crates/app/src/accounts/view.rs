@@ -14,10 +14,13 @@ use super::flows::{
     move_all_alert, move_all_banner, remove_alert, sign_in_page, Alert, Banner, NOT_A_SIGN_IN_PAGE,
 };
 use super::limits::Zone;
-use super::model::{page, tabs, Page, Tab, CLAUDE_CODE};
+use super::model::{page, tabs, Page, Tab, AGENT, CLAUDE_CODE};
 use super::store::{Accounts, Snapshot};
+use super::view_agent::AgentUi;
 use super::view_rows::{account_row, add_panel, alert_overlay, segmented, AddEvent, RowEvent};
 use super::wire::{parse_move_result, Outcome};
+use notchling_locale as t;
+
 use crate::sheets::view::Dismiss;
 use crate::switches::feed::{Changes, SwitchFeed};
 use crate::switches::Switches;
@@ -31,6 +34,7 @@ enum Pending {
     SwitchProvider(String, String),
     AddProvider(String),
     MoveAll(Option<String>),
+    RemoveEndpoint(String),
 }
 
 enum Done {
@@ -56,6 +60,7 @@ pub struct AccountsView {
     pub(super) in_sheet: bool,
     fixed: Option<(f64, Switches)>,
     seen: Changes,
+    pub(super) agent: AgentUi,
 }
 
 impl EventEmitter<Dismiss> for AccountsView {}
@@ -89,6 +94,7 @@ impl AccountsView {
             account: String::new(),
             in_sheet,
             fixed: None,
+            agent: AgentUi::default(),
         };
         view.refresh(cx);
         cx.spawn(async move |this, cx| {
@@ -142,6 +148,7 @@ impl AccountsView {
             range: Range::Days30,
             account: String::new(),
             in_sheet: false,
+            agent: AgentUi::default(),
         }
     }
 
@@ -152,6 +159,7 @@ impl AccountsView {
     pub fn show_provider(&mut self, provider: &str, cx: &mut Context<Self>) {
         self.tab = Tab::Accounts;
         self.provider = provider.to_owned();
+        self.refresh(cx);
         cx.notify();
     }
 
@@ -179,9 +187,13 @@ impl AccountsView {
             return;
         }
         let (store, switches, range) = (self.store.clone(), self.switches(), self.range);
+        let endpoints = self.tab == Tab::Accounts && self.provider == AGENT;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .spawn(async move {
+                    if endpoints {
+                        store.refresh_endpoints();
+                    }
                     if force {
                         store.refresh_all(&switches);
                     } else {
@@ -401,6 +413,7 @@ impl AccountsView {
                 },
                 cx,
             ),
+            Pending::RemoveEndpoint(name) => self.remove_endpoint_now(name, cx),
             Pending::MoveAll(target) => self.run(
                 move |s, sw| {
                     s.move_all_now(sw, target.as_deref())
@@ -409,6 +422,17 @@ impl AccountsView {
                 cx,
             ),
         }
+    }
+
+    pub(super) fn ask_remove_endpoint(&mut self, name: String, cx: &mut Context<Self>) {
+        let alert = Alert {
+            title: t::accounts::agent_remove_title(&name),
+            message: t::accounts::agent_remove_message().to_owned(),
+            button: t::accounts::agent_remove_confirm().to_owned(),
+            destructive: true,
+        };
+        self.alert = Some((alert, Pending::RemoveEndpoint(name)));
+        cx.notify();
     }
 
     fn move_ended(&mut self, cx: &mut Context<Self>) {
@@ -446,10 +470,23 @@ impl AccountsView {
             .map(|t| (t.id.clone(), t.title.clone()))
             .collect();
         let pick: super::view_rows::Handler<Self, String> = Rc::new(|this, key: String, cx| {
+            let agent = key == AGENT;
             this.provider = key;
             this.menu_open = None;
+            if agent {
+                this.refresh(cx);
+            }
             cx.notify();
         });
+        let bar = div()
+            .px(px(SIDE_PADDING))
+            .pt(px(12.0))
+            .flex()
+            .justify_center()
+            .child(segmented("provider-tab", &options, &self.provider, a, cx, pick).flex_wrap());
+        if self.provider == AGENT {
+            return self.agent_page(s, bar, a, cx);
+        }
         let page: Page = page(
             &self.provider,
             s,
@@ -508,21 +545,7 @@ impl AccountsView {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .px(px(SIDE_PADDING))
-                    .pt(px(12.0))
-                    .flex()
-                    .justify_center()
-                    .child(segmented(
-                        "provider-tab",
-                        &options,
-                        &self.provider,
-                        a,
-                        cx,
-                        pick,
-                    )),
-            )
+            .child(bar)
             .child(scrollable(list))
             .child(add_panel(&page.add, a, cx, on_add))
             .into_any_element()
@@ -532,6 +555,7 @@ impl AccountsView {
 impl Render for AccountsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let a = window_appearance(window);
+        self.agent_prepare(window, cx);
         let s = self.store.snapshot();
         let body = match self.tab {
             Tab::Accounts => self.accounts_page(&s, a, cx),
@@ -542,6 +566,9 @@ impl Render for AccountsView {
                 Rc::new(|this, yes, cx| this.alert_answered(yes, cx));
             alert_overlay(alert, self.busy, a, cx, on)
         });
+        let endpoint_form = (self.tab == Tab::Accounts && self.provider == AGENT)
+            .then(|| self.endpoint_overlay(window, a, cx))
+            .flatten();
         let edges = (!self.in_sheet).then(|| resize_edges(window, TopBorder::InContent));
         div()
             .id(SharedString::from("accounts-view"))
@@ -554,6 +581,7 @@ impl Render for AccountsView {
             .fill(Ink::Window, a)
             .child(self.header(a, cx))
             .child(body)
+            .children(endpoint_form)
             .children(alert)
             .children(edges)
     }

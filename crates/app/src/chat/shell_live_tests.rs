@@ -11,7 +11,9 @@ use super::shell_live::{
 };
 
 fn transcript(tag: &str, lines: &[&str]) -> String {
-    let dir = std::env::temp_dir().join(format!("nl-shell-live-{tag}-{}", std::process::id()));
+    let dir = crate::test_tmp::sweep_at_exit(
+        std::env::temp_dir().join(format!("nl-shell-live-{tag}-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.jsonl");
     std::fs::write(&path, lines.join("\n") + "\n").unwrap();

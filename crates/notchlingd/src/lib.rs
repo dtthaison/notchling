@@ -17,6 +17,7 @@ pub mod agent_cli;
 pub mod agent_endpoint_asks;
 pub mod agent_endpoint_cli;
 pub mod agent_endpoints;
+pub mod agent_launch;
 pub mod agent_named;
 pub mod agent_skills;
 pub mod agent_vault;
@@ -240,6 +241,7 @@ mod delegate_claude_cli;
 mod delegate_claude_ops;
 mod delegate_claude_pids;
 pub mod delegate_cli;
+pub mod delegate_followup_ops;
 mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
@@ -730,6 +732,8 @@ mod snap_restore_testkit;
 mod snap_restore_tests;
 #[cfg(all(test, unix))]
 mod snap_testkit;
+#[cfg(test)]
+mod test_tmp;
 #[cfg(test)]
 mod vault_ops_lock_tests;
 #[cfg(test)]
