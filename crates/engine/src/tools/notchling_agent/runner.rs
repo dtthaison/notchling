@@ -1,0 +1,228 @@
+use super::host::Live;
+use super::live::{Inner, WIRE_WAIT};
+use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
+use super::state::{Held, Phase, St, NAME};
+use crate::tools::acp::{ConfigOption, Permission, Spawner};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::AtomicUsize;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone)]
+pub struct Runner {
+    inner: Arc<Inner>,
+}
+
+impl Runner {
+    pub fn new(
+        spawner: Arc<dyn Spawner>,
+        binary: Option<String>,
+        sink: Arc<dyn Sink>,
+        now: Clock,
+        timing: Timing,
+    ) -> Runner {
+        Runner::build(spawner, binary, sink, now, timing, WIRE_WAIT)
+    }
+
+    fn build(
+        spawner: Arc<dyn Spawner>,
+        binary: Option<String>,
+        sink: Arc<dyn Sink>,
+        now: Clock,
+        timing: Timing,
+        wire_wait: Duration,
+    ) -> Runner {
+        let (out, events) = channel();
+        std::thread::spawn(move || deliver(&events, sink.as_ref()));
+        Runner {
+            inner: Arc::new(Inner {
+                spawner,
+                binary,
+                now,
+                timing,
+                wire_wait,
+                live: Mutex::new(HashMap::new()),
+                seq: AtomicUsize::new(0),
+                reserved: AtomicUsize::new(0),
+                out,
+            }),
+        }
+    }
+
+    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, RunError> {
+        self.inner.start(folder, pick)
+    }
+
+    pub fn open(&self, id: &str, folder: &str) -> Result<(), RunError> {
+        self.inner.open(id, folder, &mut None).map(|_| ())
+    }
+
+    pub fn prompt(
+        &self,
+        id: &str,
+        folder: &str,
+        text: &str,
+        outbox: &str,
+        delivery: Delivery,
+    ) -> Result<Route, RunError> {
+        let mut first = Some(Held {
+            text: text.to_string(),
+            outbox: outbox.to_string(),
+            delivery,
+        });
+        let live = self.inner.open(id, folder, &mut first)?;
+        if first.is_none() {
+            return Ok(Route::Loading);
+        }
+        self.inner.prompt(&live, text, outbox, delivery)
+    }
+
+    pub fn cancel(&self, id: &str) {
+        let Some(live) = self.inner.host(id) else {
+            return;
+        };
+        let Ok(wire) = self.inner.wired(&live) else {
+            return;
+        };
+        let (replies, working) = live.lock().cancel();
+        wire.reply(replies);
+        if working {
+            wire.notify("session/cancel", json!({"sessionId": id}));
+        }
+    }
+
+    pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, RunError> {
+        let live = self.host(id)?;
+        let params = json!({"sessionId": id, "outbox": outbox});
+        let result = self
+            .inner
+            .call(&live, "_notchling/take_back", params, St::usable)?;
+        Ok(result.get("taken").and_then(Value::as_bool) == Some(true))
+    }
+
+    pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {
+        let live = self.host(id)?;
+        let params = json!({"sessionId": id, "configId": option, "value": value});
+        let result = self
+            .inner
+            .call(&live, "session/set_config_option", params, |st| {
+                st.check_option(option, value)
+            })?;
+        let fresh = ConfigOption::parse(result.get("configOptions"));
+        live.lock().option_set(option, value, fresh);
+        Ok(())
+    }
+
+    pub fn answer_permission(
+        &self,
+        id: &str,
+        rpc_id: &str,
+        option: Option<&str>,
+    ) -> Result<String, RunError> {
+        let live = self.host(id)?;
+        let wire = self.inner.wired(&live)?;
+        let (outcome, reply) = live.lock().answer_permission(rpc_id, option)?;
+        wire.reply(vec![reply]);
+        Ok(outcome)
+    }
+
+    pub fn answer_ask(&self, id: &str, rpc_id: &str, answer: Option<&str>) -> Result<(), RunError> {
+        let live = self.host(id)?;
+        let wire = self.inner.wired(&live)?;
+        let reply = live.lock().answer_ask(rpc_id, answer)?;
+        wire.reply(vec![reply]);
+        Ok(())
+    }
+
+    pub fn close(&self, id: &str) {
+        if let Some(live) = self.inner.host(id) {
+            self.inner.begin_close(&live);
+        }
+    }
+
+    pub fn close_all(&self) {
+        for live in self.all() {
+            self.inner.begin_close(&live);
+        }
+    }
+
+    pub fn reap(&self) {
+        let inner = &self.inner;
+        let now = (inner.now)();
+        let timing = inner.timing;
+        for live in self.all() {
+            let late = format!("{NAME} didn't answer in time.");
+            if inner.finish_if(&live, Some(late), |st| st.overdue(now, timing.load)) {
+                continue;
+            }
+            if live.is_closed() {
+                inner.finish(&live, None);
+                continue;
+            }
+            let Ok(wire) = inner.wired(&live) else {
+                continue;
+            };
+            let reaped = live.lock().expire(now, &timing);
+            if reaped.close {
+                inner.shutdown(&live, wire, reaped.replies);
+            } else {
+                wire.reply(reaped.replies);
+            }
+        }
+    }
+
+    fn all(&self) -> Vec<Arc<Live>> {
+        self.inner.lock_live().values().cloned().collect()
+    }
+
+    fn host(&self, id: &str) -> Result<Arc<Live>, RunError> {
+        self.inner
+            .host(id)
+            .ok_or_else(|| RunError::Refused(format!("{NAME} session isn't open")))
+    }
+
+    pub fn is_open(&self, id: &str) -> bool {
+        self.inner.host(id).is_some()
+    }
+
+    pub fn is_working(&self, id: &str) -> bool {
+        self.inner.host(id).is_some_and(|l| l.lock().phase().turn())
+    }
+
+    pub fn hosts(&self) -> Vec<String> {
+        let session = |l: &Arc<Live>| {
+            let st = l.lock();
+            let here = st.phase() != Phase::Gone;
+            st.session().filter(|_| here).map(String::from)
+        };
+        self.all().iter().filter_map(session).collect()
+    }
+
+    pub fn permission(&self, id: &str) -> Option<Permission> {
+        self.inner
+            .host(id)
+            .and_then(|l| l.lock().permission().cloned())
+    }
+
+    pub fn config(&self, id: &str) -> Vec<ConfigOption> {
+        self.inner
+            .host(id)
+            .map(|l| l.lock().config().to_vec())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+#[path = "runner_lifecycle_tests.rs"]
+mod lifecycle_tests;
+#[cfg(test)]
+#[path = "runner_order_tests.rs"]
+mod order_tests;
+#[cfg(test)]
+#[path = "runner_race_tests.rs"]
+mod race_tests;
+#[cfg(test)]
+#[path = "runner_tests.rs"]
+mod tests;

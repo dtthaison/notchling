@@ -23,6 +23,7 @@ pub trait Killer: Send + Sync {
 pub trait ToolProcess: Send {
     fn write_line(&mut self, line: &str) -> io::Result<()>;
     fn killer(&self) -> Arc<dyn Killer>;
+    fn close_input(&mut self) {}
     fn pid(&self) -> Option<u32> {
         None
     }
@@ -222,6 +223,10 @@ impl ToolProcess for RealProcess {
 
     fn killer(&self) -> Arc<dyn Killer> {
         Arc::new(ChildKiller(self.child.clone()))
+    }
+
+    fn close_input(&mut self) {
+        self.stdin = None;
     }
 
     fn pid(&self) -> Option<u32> {
