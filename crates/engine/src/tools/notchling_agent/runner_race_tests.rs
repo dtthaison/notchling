@@ -4,6 +4,7 @@ use super::tests::{
 use super::*;
 use crate::tools::acp::fake::{FakeSpawner, Responder};
 use crate::tools::acp::{Spawned, Spawner};
+use crate::tools::notchling_agent::Change;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -43,11 +44,11 @@ fn live_count(runner: &Runner) -> usize {
         .inner
         .lock_live()
         .values()
-        .filter(|l| !l.lock().closing)
+        .filter(|l| l.lock().phase().open())
         .count()
 }
 
-fn ignoring(method: &'static str) -> FakeSpawner {
+pub(super) fn ignoring(method: &'static str) -> FakeSpawner {
     let good = responder();
     let wrapped: Responder = Arc::new(move |m, host| {
         if m["method"] != method {
@@ -57,14 +58,25 @@ fn ignoring(method: &'static str) -> FakeSpawner {
     FakeSpawner::with_responder(wrapped)
 }
 
-fn long_close() -> Timing {
+pub(super) fn long_close() -> Timing {
     Timing {
         kill_after: 30.0,
         ..Timing::default()
     }
 }
 
-fn position(events: &Events, wanted: impl Fn(&Change) -> bool) -> usize {
+pub(super) fn until(what: &str, done: impl Fn() -> bool) {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(
+            std::time::Instant::now() < end,
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+pub(super) fn position(events: &Events, wanted: impl Fn(&Change) -> bool) -> usize {
     events.all().iter().position(wanted).unwrap()
 }
 
@@ -273,6 +285,7 @@ fn a_new_permission_replaces_the_old_one_in_order() {
         |c| matches!(c, Change::Permission(p) if p.rpc_text() == "8"),
     );
     assert!(first < gone && gone < second);
+    until("the reply", || !responses(&host, 7).is_empty());
     assert_eq!(
         responses(&host, 7)[0]["result"],
         json!({"outcome": {"outcome": "cancelled"}})

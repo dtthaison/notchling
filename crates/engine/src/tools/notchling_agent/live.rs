@@ -1,71 +1,40 @@
-use super::sink::{Change, Clock, Delivery, Pick, Route, RunError, Sink, Timing, MAX_HOSTS};
-use crate::tools::acp::{
-    rpc_text, ConfigOption, Connection, Handler, Permission, Spawner, METHOD_NOT_FOUND,
-};
+use super::host::{Live, Wired};
+use super::sink::{Clock, Delivery, Event, Pick, Route, RunError, Timing, MAX_HOSTS};
+use super::state::{Held, Key, Phase, Reply, St, NAME};
+use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::channel;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-const NAME: &str = "Notchling Agent";
 const REPLY_WAIT: Duration = Duration::from_secs(10);
+pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
 
-pub(super) type Job = Box<dyn FnOnce(Option<String>) + Send>;
-
-pub(super) struct Live {
-    pub(super) conn: Connection,
-    pub(super) st: Mutex<St>,
-}
-
-pub(super) struct Waiting {
-    pub(super) rpc_id: Value,
-    pub(super) since: f64,
-}
-
-#[derive(Default)]
-pub(super) struct St {
-    pub(super) session_id: Option<String>,
-    pub(super) loaded: bool,
-    pub(super) working: bool,
-    pub(super) closing: bool,
-    pub(super) config: Vec<ConfigOption>,
-    pub(super) permission: Option<(Permission, f64)>,
-    pub(super) ask: Option<Waiting>,
-    pub(super) opened_at: f64,
-    pub(super) last_used: f64,
-    pub(super) when_loaded: Vec<Job>,
-}
-
-impl St {
-    pub(super) fn idle(&self) -> bool {
-        self.loaded
-            && !self.working
-            && !self.closing
-            && self.permission.is_none()
-            && self.ask.is_none()
-    }
-}
-
-impl Live {
-    pub(super) fn lock(&self) -> MutexGuard<'_, St> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
+pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
 
 pub(super) struct Inner {
     pub(super) spawner: Arc<dyn Spawner>,
     pub(super) binary: Option<String>,
-    pub(super) sink: Arc<dyn Sink>,
     pub(super) now: Clock,
     pub(super) timing: Timing,
-    pub(super) live: Mutex<HashMap<String, Arc<Live>>>,
+    pub(super) wire_wait: Duration,
+    pub(super) live: Mutex<HashMap<Key, Arc<Live>>>,
     pub(super) seq: AtomicUsize,
     pub(super) reserved: AtomicUsize,
+    pub(super) out: Sender<Event>,
 }
 
 struct Slot(Arc<Inner>);
+
+impl Slot {
+    fn take(inner: &Arc<Inner>) -> Slot {
+        inner.reserved.fetch_add(1, Ordering::SeqCst);
+        Slot(inner.clone())
+    }
+}
 
 impl Drop for Slot {
     fn drop(&mut self) {
@@ -73,168 +42,170 @@ impl Drop for Slot {
     }
 }
 
-pub(super) fn cancelled() -> Value {
-    json!({"outcome": {"outcome": "cancelled"}})
+struct Leave<'a> {
+    inner: &'a Inner,
+    live: &'a Arc<Live>,
+}
+
+impl Drop for Leave<'_> {
+    fn drop(&mut self) {
+        let mut map = self.inner.lock_live();
+        let st = self.live.lock();
+        if map.get(st.key()).is_some_and(|l| Arc::ptr_eq(l, self.live)) {
+            map.remove(st.key());
+        }
+        st.left();
+    }
+}
+
+fn late() -> String {
+    format!("{NAME} didn't answer in time.")
+}
+
+fn seconds(wait: f64) -> Duration {
+    Duration::try_from_secs_f64(wait).unwrap_or_default()
 }
 
 impl Inner {
-    pub(super) fn lock_live(&self) -> MutexGuard<'_, HashMap<String, Arc<Live>>> {
+    pub(super) fn lock_live(&self) -> MutexGuard<'_, HashMap<Key, Arc<Live>>> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(super) fn get(&self, id: &str) -> Option<Arc<Live>> {
-        self.lock_live().get(id).cloned()
+    fn get(&self, id: &str) -> Option<Arc<Live>> {
+        self.lock_live().get(&Key::Session(id.to_string())).cloned()
     }
 
-    pub(super) fn emit(&self, live: &Live, change: Change) {
-        let id = live.lock().session_id.clone();
-        if let Some(id) = id {
-            self.sink.changed(&id, change);
+    pub(super) fn host(&self, id: &str) -> Option<Arc<Live>> {
+        self.get(id).filter(|l| l.lock().phase() != Phase::Gone)
+    }
+
+    pub(super) fn wired(&self, live: &Arc<Live>) -> Result<Wired, RunError> {
+        if let Some(wire) = live.wired(self.wire_wait) {
+            return Ok(wire);
         }
+        self.finish(live, Some(late()));
+        Err(RunError::Refused(late()))
     }
 
-    pub(super) fn call(&self, live: &Live, method: &str, params: Value) -> Result<Value, RunError> {
+    pub(super) fn call(
+        &self,
+        live: &Arc<Live>,
+        method: &str,
+        params: Value,
+        check: impl FnOnce(&St) -> Result<(), RunError>,
+    ) -> Result<Value, RunError> {
         let (tx, rx) = channel();
-        live.conn.request(
-            method,
-            params,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        {
+            let wire = self.wired(live)?;
+            check(&live.lock())?;
+            wire.request(
+                method,
+                params,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        }
         match rx.recv_timeout(REPLY_WAIT) {
             Ok(result) => result.map_err(RunError::Refused),
-            Err(_) => Err(RunError::Refused(format!("{NAME} didn't answer in time."))),
+            Err(_) => Err(RunError::Refused(late())),
         }
+    }
+
+    fn ask(&self, live: &Arc<Live>, method: &str, params: Value, done: Done) -> bool {
+        let Ok(wire) = self.wired(live) else {
+            return false;
+        };
+        if live.lock().usable().is_err() {
+            return false;
+        }
+        wire.request(method, params, done);
+        true
     }
 
     fn reserve(self: &Arc<Self>) -> Result<Slot, RunError> {
-        let victim = {
+        let (slot, victim) = {
             let map = self.lock_live();
-            let open: Vec<&Arc<Live>> = map.values().filter(|l| !l.lock().closing).collect();
+            let mut open: Vec<(f64, &Arc<Live>)> = map
+                .values()
+                .filter_map(|l| {
+                    let st = l.lock();
+                    st.phase().open().then(|| (st.last_used(), l))
+                })
+                .collect();
             let victim = if open.len() + self.reserved.load(Ordering::SeqCst) < MAX_HOSTS {
                 None
             } else {
-                let found = open
-                    .into_iter()
-                    .filter_map(|l| {
-                        let st = l.lock();
-                        st.idle().then(|| (st.last_used, l.clone()))
-                    })
-                    .min_by(|a, b| a.0.total_cmp(&b.0))
-                    .map(|(_, l)| l);
-                let found = found.ok_or(RunError::Full(MAX_HOSTS))?;
-                found.lock().closing = true;
-                Some(found)
+                open.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let oldest = open.into_iter().find(|(_, l)| l.lock().close_idle());
+                let (_, found) = oldest.ok_or(RunError::Full(MAX_HOSTS))?;
+                Some(found.clone())
             };
-            self.reserved.fetch_add(1, Ordering::SeqCst);
-            victim
+            (Slot::take(self), victim)
         };
         if let Some(victim) = victim {
-            self.shutdown(&victim);
+            if let Ok(wire) = self.wired(&victim) {
+                self.shutdown(&victim, wire, Vec::new());
+            }
         }
-        Ok(Slot(self.clone()))
+        Ok(slot)
     }
 
     pub(super) fn begin_close(self: &Arc<Self>, live: &Arc<Live>) {
-        {
-            let mut st = live.lock();
-            if st.closing {
-                return;
-            }
-            st.closing = true;
+        let Ok(wire) = self.wired(live) else {
+            return;
+        };
+        let replies = live.lock().close();
+        if let Some(replies) = replies {
+            self.shutdown(live, wire, replies);
         }
-        self.shutdown(live);
     }
 
-    fn shutdown(self: &Arc<Self>, live: &Arc<Live>) {
-        self.settle(live);
-        live.conn.close_input();
+    pub(super) fn shutdown(self: &Arc<Self>, live: &Arc<Live>, wire: Wired, replies: Vec<Reply>) {
+        let told = catch_unwind(AssertUnwindSafe(move || {
+            wire.reply(replies);
+            wire.close_input();
+        }));
         let (runner, l) = (self.clone(), live.clone());
-        let end = Instant::now() + Duration::from_secs_f64(self.timing.kill_after);
+        let end = Instant::now() + seconds(self.timing.kill_after);
         std::thread::spawn(move || {
-            while !l.conn.is_closed() && Instant::now() < end {
+            while !l.is_closed() && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(10));
             }
             runner.finish(&l, None);
         });
+        if let Err(panic) = told {
+            resume_unwind(panic);
+        }
     }
 
-    fn settle(&self, live: &Arc<Live>) {
-        let (permission, ask) = {
+    pub(super) fn finish(&self, live: &Arc<Live>, why: Option<String>) -> bool {
+        self.finish_if(live, why, |_| true)
+    }
+
+    pub(super) fn finish_if(
+        &self,
+        live: &Arc<Live>,
+        why: Option<String>,
+        only: impl FnOnce(&St) -> bool,
+    ) -> bool {
+        {
             let mut st = live.lock();
-            (st.permission.take(), st.ask.take())
-        };
-        if let Some((p, _)) = permission {
-            self.gone_permission(live, &p, "cancelled");
-            live.conn.respond(&p.rpc_id, cancelled());
+            if !only(&st) || !st.gone(why) {
+                return false;
+            }
         }
-        if let Some(a) = ask {
-            self.gone_ask(live, &a.rpc_id, false);
-            live.conn.respond(&a.rpc_id, json!({}));
-        }
+        let _leave = Leave { inner: self, live };
+        live.kill();
+        true
     }
 
-    pub(super) fn gone_permission(&self, live: &Live, p: &Permission, outcome: &str) {
-        self.emit(
-            live,
-            Change::PermissionGone {
-                rpc_id: p.rpc_text(),
-                outcome: outcome.into(),
-            },
-        );
-    }
-
-    pub(super) fn gone_ask(&self, live: &Live, rpc_id: &Value, answered: bool) {
-        self.emit(
-            live,
-            Change::AskGone {
-                rpc_id: rpc_text(rpc_id),
-                answered,
-            },
-        );
-    }
-
-    pub(super) fn finish(&self, live: &Arc<Live>, why: Option<String>) {
-        let removed = {
-            let mut map = self.lock_live();
-            let key = map
-                .iter()
-                .find(|(_, l)| Arc::ptr_eq(l, live))
-                .map(|(k, _)| k.clone());
-            key.and_then(|k| map.remove(&k))
-        };
-        if removed.is_none() {
-            return;
-        }
-        let (jobs, permission, ask) = {
-            let mut st = live.lock();
-            st.working = false;
-            (
-                std::mem::take(&mut st.when_loaded),
-                st.permission.take(),
-                st.ask.take(),
-            )
-        };
-        live.conn.close();
-        if let Some((p, _)) = permission {
-            self.gone_permission(live, &p, "cancelled");
-        }
-        if let Some(a) = ask {
-            self.gone_ask(live, &a.rpc_id, false);
-        }
-        let why = why.unwrap_or_else(|| format!("{NAME} stopped."));
-        for job in jobs {
-            job(Some(why.clone()));
-        }
-        self.emit(live, Change::Closed);
-    }
-
-    fn launch(
+    pub(super) fn launch(
         self: &Arc<Self>,
         folder: &str,
-        key: String,
-        session_id: Option<String>,
+        key: Key,
+        ready: Ready,
+        first: &mut Option<Held>,
     ) -> Result<(Arc<Live>, bool), RunError> {
         let binary = self.binary.clone().ok_or(RunError::NoBinary)?;
         let slot = self.reserve()?;
@@ -242,272 +213,227 @@ impl Inner {
             .spawner
             .spawn(&binary, &["agent".to_string(), "acp".to_string()], folder)
             .map_err(|e| RunError::Start(format!("Couldn't start {NAME}: {e}")))?;
-        let conn = Connection::new(spawned, NAME);
         let now = (self.now)();
-        let live = Arc::new(Live {
-            conn: conn.clone(),
-            st: Mutex::new(St {
-                session_id,
-                opened_at: now,
-                last_used: now,
-                ..St::default()
-            }),
-        });
+        let st = St::new(key.clone(), now, self.out.clone());
+        let (live, wire) = Live::born(Connection::new(spawned, NAME), st);
         {
             let mut map = self.lock_live();
             if let Some(existing) = map.get(&key).cloned() {
                 drop(map);
-                conn.close();
+                live.kill();
                 return Ok((existing, false));
+            }
+            if let Some(held) = first.take() {
+                live.lock().hold(held);
             }
             map.insert(key, live.clone());
             drop(slot);
         }
-        conn.start(Arc::new(Wire {
+        live.listen(Arc::new(Wire {
             live: Arc::downgrade(&live),
             runner: Arc::downgrade(self),
         }));
-        Ok((live, true))
-    }
-
-    fn initialize(
-        self: &Arc<Self>,
-        live: &Arc<Live>,
-        then: Box<dyn FnOnce(Result<(), String>) + Send>,
-    ) {
         let params = json!({
             "protocolVersion": 1,
             "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
             "clientInfo": {"name": "Notchling", "version": "1"},
         });
-        live.conn
-            .request("initialize", params, Box::new(move |r| then(r.map(|_| ()))));
+        let (runner, l) = (self.clone(), live.clone());
+        wire.request(
+            "initialize",
+            params,
+            Box::new(move |r| ready(&runner, &l, r.map(|_| ()))),
+        );
+        Ok((live, true))
     }
 
-    pub(super) fn open(self: &Arc<Self>, id: &str, folder: &str) -> Result<Arc<Live>, RunError> {
+    pub(super) fn open(
+        self: &Arc<Self>,
+        id: &str,
+        folder: &str,
+        first: &mut Option<Held>,
+    ) -> Result<Arc<Live>, RunError> {
+        let now = (self.now)();
         if let Some(live) = self.get(id) {
-            let mut st = live.lock();
-            if st.closing {
-                return Err(RunError::Closing);
-            }
-            st.last_used = (self.now)();
-            drop(st);
+            live.lock().touch(now)?;
             return Ok(live);
         }
-        let (live, created) = self.launch(folder, id.to_string(), Some(id.to_string()))?;
-        if !created {
-            let closing = live.lock().closing;
-            return if closing {
-                Err(RunError::Closing)
-            } else {
-                Ok(live)
-            };
-        }
-        let (runner, l, session, cwd) = (
-            self.clone(),
-            live.clone(),
-            id.to_string(),
-            folder.to_string(),
-        );
-        self.initialize(
-            &live,
-            Box::new(move |ready| match ready {
-                Err(e) => runner.finish(&l, Some(e)),
-                Ok(()) => {
-                    let params = json!({"sessionId": session, "cwd": cwd, "mcpServers": []});
-                    let (runner2, l2) = (runner.clone(), l.clone());
-                    l.conn.request(
-                        "session/load",
-                        params,
-                        Box::new(move |result| match result {
-                            Ok(r) => runner2.loaded(&l2, &r),
-                            Err(e) => runner2.finish(&l2, Some(e)),
-                        }),
-                    );
+        let params = json!({"sessionId": id, "cwd": folder, "mcpServers": []});
+        let ready: Ready = Box::new(move |runner, live, ready| {
+            if let Err(e) = ready {
+                runner.finish(live, Some(e));
+                return;
+            }
+            let (runner2, l2) = (runner.clone(), live.clone());
+            let done: Done = Box::new(move |result| match result {
+                Ok(r) => runner2.loaded(&l2, &r),
+                Err(e) => {
+                    runner2.finish(&l2, Some(e));
                 }
-            }),
-        );
+            });
+            runner.ask(live, "session/load", params, done);
+        });
+        let (live, created) = self.launch(folder, Key::Session(id.to_string()), ready, first)?;
+        if !created {
+            live.lock().touch(now)?;
+        }
         Ok(live)
     }
 
     pub(super) fn start(self: &Arc<Self>, folder: &str, pick: &Pick) -> Result<String, RunError> {
-        let key = format!("starting-{}", self.seq.fetch_add(1, Ordering::SeqCst));
-        let (live, _) = self.launch(folder, key, None)?;
+        let key = Key::Starting(self.seq.fetch_add(1, Ordering::SeqCst));
         let (tx, rx) = channel();
-        let claimed = Arc::new(AtomicBool::new(false));
-        let late = claimed.clone();
-        let (runner, l, cwd, meta) = (
-            self.clone(),
-            live.clone(),
-            folder.to_string(),
-            pick.to_meta(),
-        );
-        self.initialize(
-            &live,
-            Box::new(move |ready| match ready {
-                Err(e) => {
-                    let _ = tx.send(Err(RunError::Start(e)));
-                }
-                Ok(()) => {
-                    let params = json!({"cwd": cwd, "mcpServers": [], "_meta": meta});
-                    let (runner2, l2) = (runner.clone(), l.clone());
-                    l.conn.request(
-                        "session/new",
-                        params,
-                        Box::new(move |result| {
-                            let made = result.and_then(|r| {
-                                let id = r.get("sessionId").and_then(Value::as_str);
-                                id.map(|id| (id.to_string(), r.clone()))
-                                    .ok_or_else(|| format!("{NAME} didn't start a session."))
-                            });
-                            let _ = tx.send(match made {
-                                Ok(_) if late.swap(true, Ordering::SeqCst) => {
-                                    l2.conn.close();
-                                    Err(RunError::Start(format!("{NAME} didn't start in time.")))
-                                }
-                                Ok((id, r)) if runner2.rekey(&l2, &id) => {
-                                    runner2.loaded(&l2, &r);
-                                    Ok(id)
-                                }
-                                Ok(_) => Err(RunError::Start(format!("{NAME} was closed."))),
-                                Err(e) => Err(RunError::Start(e)),
-                            });
-                        }),
-                    );
-                }
-            }),
-        );
-        let wait = Duration::from_secs_f64(self.timing.load);
-        match rx.recv_timeout(wait) {
-            Ok(Ok(id)) => Ok(id),
-            Ok(Err(e)) => {
-                self.finish(&live, Some(e.to_string()));
-                Err(e)
+        let params = json!({"cwd": folder, "mcpServers": [], "_meta": pick.to_meta()});
+        let ready: Ready = Box::new(move |runner, live, ready| {
+            if let Err(e) = ready {
+                let _ = tx.send(Err(RunError::Start(e)));
+                return;
             }
-            Err(_) if claimed.swap(true, Ordering::SeqCst) => match rx.recv_timeout(REPLY_WAIT) {
-                Ok(result) => result,
-                Err(_) => Err(RunError::Start(format!("{NAME} didn't start in time."))),
-            },
-            Err(_) => {
-                self.finish(&live, None);
-                Err(RunError::Start(format!("{NAME} didn't start in time.")))
+            let (runner2, l2, told) = (runner.clone(), live.clone(), tx.clone());
+            let done: Done = Box::new(move |result| {
+                let made = result.map_err(RunError::Start);
+                let _ = told.send(made.and_then(|r| runner2.adopt(&l2, &r)));
+            });
+            if !runner.ask(live, "session/new", params, done) {
+                let _ = tx.send(Err(RunError::Start(format!("{NAME} was closed."))));
             }
-        }
+        });
+        let (live, _) = self.launch(folder, key, ready, &mut None)?;
+        let late = |_| Err(RunError::Start(format!("{NAME} didn't start in time.")));
+        let made = rx.recv_timeout(seconds(self.timing.load));
+        self.conclude(&live, made.unwrap_or_else(late))
     }
 
-    fn rekey(&self, live: &Arc<Live>, id: &str) -> bool {
+    pub(super) fn conclude(
+        &self,
+        live: &Arc<Live>,
+        made: Result<String, RunError>,
+    ) -> Result<String, RunError> {
+        let error = match made {
+            Ok(id) => return Ok(id),
+            Err(error) => error,
+        };
+        if self.finish_if(live, Some(error.to_string()), |st| st.session().is_none()) {
+            return Err(error);
+        }
+        let adopted = live.lock().session().map(String::from);
+        adopted.ok_or(error)
+    }
+
+    pub(super) fn adopt(&self, live: &Arc<Live>, result: &Value) -> Result<String, RunError> {
+        let id = result
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| RunError::Start(format!("{NAME} didn't start a session.")))?;
+        let now = (self.now)();
+        let key = Key::Session(id.to_string());
         let mut map = self.lock_live();
-        let key = map
-            .iter()
-            .find(|(_, l)| Arc::ptr_eq(l, live))
-            .map(|(k, _)| k.clone());
-        let Some(key) = key else {
-            return false;
-        };
-        if map.contains_key(id) {
-            return false;
+        let mut st = live.lock();
+        let old = st.key().clone();
+        if map.contains_key(&key) || !st.adopt(id, now, result) {
+            return Err(RunError::Start(format!("{NAME} was closed.")));
         }
-        map.remove(&key);
-        live.lock().session_id = Some(id.to_string());
-        map.insert(id.to_string(), live.clone());
-        true
+        map.remove(&old);
+        map.insert(key, live.clone());
+        Ok(id.to_string())
     }
 
-    fn loaded(&self, live: &Arc<Live>, result: &Value) {
-        let (jobs, closing) = {
-            let mut st = live.lock();
-            let closing = st.closing;
-            if !closing {
-                st.loaded = true;
-                st.last_used = (self.now)();
-                st.config = ConfigOption::parse(result.get("configOptions"));
-            }
-            (std::mem::take(&mut st.when_loaded), closing)
-        };
-        if closing {
-            for job in jobs {
-                job(Some(RunError::Closing.to_string()));
-            }
+    fn loaded(self: &Arc<Self>, live: &Arc<Live>, result: &Value) {
+        let now = (self.now)();
+        let Ok(wire) = self.wired(live) else {
             return;
-        }
-        self.emit(live, Change::Started);
-        for job in jobs {
-            job(None);
+        };
+        let (session, held) = {
+            let mut st = live.lock();
+            let held = st.loaded(now, result);
+            (st.session().unwrap_or_default().to_string(), held)
+        };
+        for (route, h) in held {
+            self.send(&wire, live, &session, route, &h.text, &h.outbox);
         }
     }
 
-    pub(super) fn send_prompt(
+    pub(super) fn prompt(
         self: &Arc<Self>,
         live: &Arc<Live>,
         text: &str,
         outbox: &str,
         delivery: Delivery,
     ) -> Result<Route, RunError> {
-        let route = {
+        let now = (self.now)();
+        let wire = self.wired(live)?;
+        let (route, session) = {
             let mut st = live.lock();
-            if st.closing {
-                return Err(RunError::Closing);
-            }
-            st.last_used = (self.now)();
-            if st.working {
-                match delivery {
-                    Delivery::Queue => Route::Queue,
-                    Delivery::Steer => Route::Steer,
-                }
-            } else {
-                st.working = true;
-                Route::Prompt
-            }
+            let route = st.prompt(now, text, outbox, delivery)?;
+            (route, st.session().unwrap_or_default().to_string())
         };
-        let id = live.lock().session_id.clone().unwrap_or_default();
-        match route {
-            Route::Prompt => {
-                self.emit(live, Change::Working);
-                let (runner, l) = (self.clone(), live.clone());
-                live.conn.request(
-                    "session/prompt",
-                    json!({"sessionId": id, "prompt": [{"type": "text", "text": text}], "_meta": {"outbox": outbox}}),
-                    Box::new(move |result| runner.turn_done(&l, result)),
-                );
-            }
-            _ => {
-                let method = match route {
-                    Route::Steer => "_notchling/steer",
-                    _ => "_notchling/queue",
-                };
-                live.conn.request(
-                    method,
-                    json!({"sessionId": id, "text": text, "outbox": outbox}),
-                    Box::new(|_| {}),
-                );
-            }
-        }
+        self.send(&wire, live, &session, route, text, outbox);
         Ok(route)
     }
 
-    fn turn_done(&self, live: &Arc<Live>, result: Result<Value, String>) {
-        let (permission, ask) = {
-            let mut st = live.lock();
-            st.working = false;
-            st.last_used = (self.now)();
-            (st.permission.take(), st.ask.take())
+    fn send(
+        self: &Arc<Self>,
+        wire: &Wired,
+        live: &Arc<Live>,
+        session: &str,
+        route: Route,
+        text: &str,
+        outbox: &str,
+    ) {
+        let method = match route {
+            Route::Loading => return,
+            Route::Prompt => {
+                let (runner, l) = (self.clone(), live.clone());
+                wire.request(
+                    "session/prompt",
+                    json!({"sessionId": session, "prompt": [{"type": "text", "text": text}], "_meta": {"outbox": outbox}}),
+                    Box::new(move |result| runner.turn_done(&l, result)),
+                );
+                return;
+            }
+            Route::Steer => "_notchling/steer",
+            Route::Queue => "_notchling/queue",
         };
-        if let Some((p, _)) = permission {
-            self.gone_permission(live, &p, "cancelled");
+        wire.request(
+            method,
+            json!({"sessionId": session, "text": text, "outbox": outbox}),
+            Box::new(|_| {}),
+        );
+    }
+
+    fn turn_done(&self, live: &Live, result: Result<Value, String>) {
+        let now = (self.now)();
+        live.lock().turn_ended(now, result);
+    }
+}
+
+enum Asked {
+    Permission(Box<Permission>),
+    Question(String, Vec<String>),
+}
+
+fn asked(id: &Value, method: &str, params: &Value) -> Option<Asked> {
+    match method {
+        "session/request_permission" => {
+            Permission::parse(id, params).map(|p| Asked::Permission(Box::new(p)))
         }
-        if let Some(a) = ask {
-            self.gone_ask(live, &a.rpc_id, false);
+        "_notchling/ask" => {
+            let question = params
+                .get("question")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let options = params
+                .get("options")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|o| o.as_str().map(String::from))
+                .collect();
+            Some(Asked::Question(question, options))
         }
-        let (stop, error) = match result {
-            Ok(r) => (
-                r.get("stopReason")
-                    .and_then(Value::as_str)
-                    .map(String::from),
-                None,
-            ),
-            Err(e) => (None, Some(e)),
-        };
-        self.emit(live, Change::TurnEnded { stop, error });
+        _ => None,
     }
 }
 
@@ -533,25 +459,13 @@ impl Handler for Wire {
         if method != "session/update" {
             return;
         }
-        let change = {
-            let mut st = live.lock();
-            match update.get("sessionUpdate").and_then(Value::as_str) {
-                Some("config_option_update") => {
-                    let fresh = ConfigOption::parse(update.get("configOptions"));
-                    (!fresh.is_empty()).then(|| {
-                        st.config = fresh;
-                        Change::Config
-                    })
-                }
-                _ if st.loaded => {
-                    st.last_used = (runner.now)();
-                    Some(Change::Chunk)
-                }
-                _ => None,
+        let now = (runner.now)();
+        match update.get("sessionUpdate").and_then(Value::as_str) {
+            Some("config_option_update") => {
+                let fresh = ConfigOption::parse(update.get("configOptions"));
+                live.lock().config_changed(fresh);
             }
-        };
-        if let Some(change) = change {
-            runner.emit(&live, change);
+            _ => live.lock().chunk(now),
         }
     }
 
@@ -560,72 +474,24 @@ impl Handler for Wire {
             return;
         };
         let now = (runner.now)();
-        if live.lock().closing || live.conn.is_closed() {
+        let asked = asked(id, method, params);
+        let Ok(wire) = runner.wired(&live) else {
             return;
-        }
-        match method {
-            "session/request_permission" => {
-                let Some(permission) = Permission::parse(id, params) else {
-                    live.conn
-                        .respond_error(id, METHOD_NOT_FOUND, "Not supported");
+        };
+        let replies = {
+            let mut st = live.lock();
+            match asked {
+                _ if st.usable().is_err() => return,
+                Some(Asked::Permission(permission)) => st.permission_asked(*permission, now),
+                Some(Asked::Question(question, options)) => st.asked(id, question, options, now),
+                None => {
+                    drop(st);
+                    wire.refuse(id);
                     return;
-                };
-                let old = live.lock().permission.take();
-                if let Some((old, _)) = old {
-                    runner.gone_permission(&live, &old, "cancelled");
-                    live.conn.respond(&old.rpc_id, cancelled());
                 }
-                {
-                    let mut st = live.lock();
-                    if st.closing || live.conn.is_closed() {
-                        return;
-                    }
-                    st.permission = Some((permission.clone(), now));
-                }
-                runner.emit(&live, Change::Permission(Box::new(permission)));
             }
-            "_notchling/ask" => {
-                let question = params
-                    .get("question")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let options = params
-                    .get("options")
-                    .and_then(Value::as_array)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter_map(|o| o.as_str().map(String::from))
-                    .collect();
-                let old = live.lock().ask.take();
-                if let Some(old) = old {
-                    runner.gone_ask(&live, &old.rpc_id, false);
-                    live.conn.respond(&old.rpc_id, json!({}));
-                }
-                {
-                    let mut st = live.lock();
-                    if st.closing || live.conn.is_closed() {
-                        return;
-                    }
-                    st.ask = Some(Waiting {
-                        rpc_id: id.clone(),
-                        since: now,
-                    });
-                }
-                runner.emit(
-                    &live,
-                    Change::Ask {
-                        rpc_id: rpc_text(id),
-                        question,
-                        options,
-                    },
-                );
-            }
-            _ => live
-                .conn
-                .respond_error(id, METHOD_NOT_FOUND, "Not supported"),
-        }
+        };
+        wire.reply(replies);
     }
 
     fn exit(&self, message: Option<String>) {

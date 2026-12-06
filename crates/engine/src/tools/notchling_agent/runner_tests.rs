@@ -1,11 +1,13 @@
+pub(super) use super::race_tests::until;
 use super::*;
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner};
+use crate::tools::notchling_agent::Change;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
-pub(super) struct Events(Mutex<Vec<(String, Change)>>);
+pub(super) struct Events(pub(super) Mutex<Vec<(String, Change)>>);
 
 impl Sink for Events {
     fn changed(&self, session: &str, change: Change) {
@@ -258,6 +260,7 @@ fn a_prompt_with_no_host_spawns_loads_then_prompts() {
     assert!(matches!(route, Route::Loading | Route::Prompt));
     rig.events.wait("Working", |c| *c == Change::Working);
     let host = rig.spawner.spawned().remove(0);
+    until("session/prompt", || methods(&host).len() == 3);
     assert_eq!(
         methods(&host),
         ["initialize", "session/load", "session/prompt"]

@@ -1,7 +1,10 @@
 use crate::tools::acp::Permission;
 use serde_json::{json, Value};
 use std::fmt;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const MAX_HOSTS: usize = 8;
 
@@ -55,6 +58,22 @@ pub enum Change {
 
 pub trait Sink: Send + Sync {
     fn changed(&self, session: &str, change: Change);
+}
+
+pub(super) type Event = (String, Change);
+
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+
+pub(super) fn deliver(events: &Receiver<Event>, sink: &dyn Sink) {
+    loop {
+        match events.recv_timeout(LOOK_AGAIN) {
+            Ok((session, change)) => {
+                let _ = catch_unwind(AssertUnwindSafe(|| sink.changed(&session, change)));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
