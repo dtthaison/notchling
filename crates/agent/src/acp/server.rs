@@ -313,7 +313,14 @@ impl Front {
         if let Some(outbox) = outbox {
             live.seen.insert(outbox.to_string(), String::new());
         }
+        let session = live.id.clone();
         drop(guard);
+        if let Some(outbox) = outbox {
+            self.conn.notify(
+                "_notchling/accepted",
+                json!({"sessionId": session, "outbox": outbox}),
+            );
+        }
         self.send(Msg::Request {
             id: id.clone(),
             method: "session/prompt".into(),
@@ -577,6 +584,7 @@ fn host(
         }
         while let Some(flag) = state.claim_when(|| mailbox.has_pending()) {
             state.begin();
+            conn.notify("_notchling/turn_start", json!({"sessionId": id}));
             let outcome = session.run_next(&flag, &mut |e| show(e));
             state.release();
             match outcome {
@@ -589,7 +597,13 @@ fn host(
                         "usage": wire::usage(&outcome),
                     }),
                 ),
-                None => break,
+                None => {
+                    conn.notify(
+                        "_notchling/turn_end",
+                        json!({"sessionId": id, "stopReason": "cancelled", "error": null}),
+                    );
+                    break;
+                }
             }
         }
     }

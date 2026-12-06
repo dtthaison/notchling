@@ -30,6 +30,7 @@ pub fn landed(path: &str, outbox: &str) -> Landed {
             Some("user") if named => return Landed::Taken,
             Some("queued") if named => {
                 queued = value.get("id").and_then(Value::as_str).map(String::from);
+                dropped = false;
             }
             Some("dropped") if queued.is_some() => {
                 let id = value.get("id").and_then(Value::as_str);

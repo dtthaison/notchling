@@ -1,7 +1,7 @@
 use super::host::Live;
-use super::live::{Inner, WIRE_WAIT};
+use super::live::{Inner, ACCEPT_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
-use super::state::{Held, Phase, St, NAME};
+use super::state::{Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -43,6 +43,7 @@ impl Runner {
                 now,
                 timing,
                 wire_wait,
+                accept_wait: ACCEPT_WAIT,
                 live: Mutex::new(HashMap::new()),
                 seq: AtomicUsize::new(0),
                 reserved: AtomicUsize::new(0),
@@ -67,15 +68,8 @@ impl Runner {
         outbox: &str,
         delivery: Delivery,
     ) -> Result<Route, RunError> {
-        let mut first = Some(Held {
-            text: text.to_string(),
-            outbox: outbox.to_string(),
-            delivery,
-        });
-        let live = self.inner.open(id, folder, &mut first)?;
-        if first.is_none() {
-            return Ok(Route::Loading);
-        }
+        let live = self.inner.open(id, folder, &mut None)?;
+        self.inner.until_loaded(&live)?;
         self.inner.prompt(&live, text, outbox, delivery)
     }
 
@@ -220,6 +214,9 @@ mod lifecycle_tests;
 #[cfg(test)]
 #[path = "runner_order_tests.rs"]
 mod order_tests;
+#[cfg(test)]
+#[path = "runner_reply_tests.rs"]
+mod reply_tests;
 #[cfg(test)]
 #[path = "runner_race_tests.rs"]
 mod race_tests;

@@ -63,6 +63,13 @@ pub(super) fn responder() -> crate::tools::acp::fake::Responder {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             return;
         };
+        if method == "session/prompt" {
+            if let Some(outbox) = message["params"]["_meta"]["outbox"].as_str() {
+                host.push(&json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
+                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}));
+            }
+            return;
+        }
         let result = match method {
             "initialize" => json!({}),
             "session/new" => json!({
@@ -257,7 +264,7 @@ fn a_prompt_with_no_host_spawns_loads_then_prompts() {
         .runner
         .prompt("old", "/w", "hello", "o1", Delivery::Queue)
         .unwrap();
-    assert!(matches!(route, Route::Loading | Route::Prompt));
+    assert_eq!(route, Route::Prompt);
     rig.events.wait("Working", |c| *c == Change::Working);
     let host = rig.spawner.spawned().remove(0);
     until("session/prompt", || methods(&host).len() == 3);
@@ -276,7 +283,7 @@ fn a_prompt_with_no_host_spawns_loads_then_prompts() {
 }
 
 #[test]
-fn a_host_that_fails_to_load_ends_the_waiting_prompt_and_closes() {
+fn a_host_that_fails_to_load_refuses_the_prompt_and_closes() {
     let good = responder();
     let rig = rig_with(FakeSpawner::with_responder(Arc::new(move |m, host| {
         if m["method"] == "session/load" {
@@ -285,18 +292,9 @@ fn a_host_that_fails_to_load_ends_the_waiting_prompt_and_closes() {
             good(m, host);
         }
     })));
-    rig.runner
-        .prompt("old", "/w", "x", "o", Delivery::Queue)
-        .unwrap();
-    let ended = rig
-        .events
-        .wait("TurnEnded", |c| matches!(c, Change::TurnEnded { .. }));
     assert_eq!(
-        ended,
-        Change::TurnEnded {
-            stop: None,
-            error: Some("no such session".into())
-        }
+        rig.runner.prompt("old", "/w", "x", "o", Delivery::Queue),
+        Err(RunError::Refused("no such session".into()))
     );
     rig.events.wait("Closed", |c| *c == Change::Closed);
     assert!(rig.runner.hosts().is_empty());

@@ -321,3 +321,49 @@ fn a_panic_outside_the_session_still_closes_the_connection() {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+fn wait_notes(rig: &Rig, method: &str, count: usize) -> Vec<Value> {
+    let until = Instant::now() + WAIT;
+    loop {
+        let heard = rig.notes(method);
+        if heard.len() >= count {
+            return heard;
+        }
+        assert!(Instant::now() < until, "never heard {method}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_prompt_with_an_outbox_is_accepted_and_each_queued_turn_announces_its_start() {
+    let rig = rig();
+    rig.hold();
+    let id = rig.begin(json!({}));
+    let (tx, rx) = channel();
+    rig.client.request(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": [{"type": "text", "text": "first"}], "_meta": {"outbox": "ob-1"}}),
+        Box::new(move |r| {
+            let _ = tx.send(r);
+        }),
+    );
+    rig.wait_inside();
+    let accepted = wait_notes(&rig, "_notchling/accepted", 1);
+    assert_eq!(accepted[0]["outbox"], "ob-1");
+    assert_eq!(accepted[0]["sessionId"], id);
+    assert!(rig.notes("_notchling/turn_start").is_empty());
+    rig.ask(
+        "_notchling/queue",
+        json!({"sessionId": id, "text": "second", "outbox": "ob-2"}),
+    )
+    .unwrap();
+    rig.fake.push(Ok(text_answer("one")));
+    rig.fake.push(Ok(text_answer("two")));
+    rig.release();
+    rx.recv_timeout(WAIT).unwrap().unwrap();
+    let ends = wait_notes(&rig, "_notchling/turn_end", 1);
+    assert_eq!(ends[0]["sessionId"], id);
+    let starts = rig.notes("_notchling/turn_start");
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0]["sessionId"], id);
+}

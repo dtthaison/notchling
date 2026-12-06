@@ -161,20 +161,19 @@ fn a_start_that_gets_no_session_times_out_and_never_announces_it() {
 #[test]
 fn a_host_that_never_loads_is_reaped_and_its_prompt_fails() {
     let rig = rig_timed(ignoring("session/load"), long_close());
-    rig.runner
-        .prompt("old", "/w", "x", "o", Delivery::Queue)
-        .unwrap();
-    rig.clock.fetch_add(60, Ordering::SeqCst);
-    rig.runner.reap();
-    assert_eq!(rig.runner.hosts().len(), 1);
-    rig.clock.fetch_add(1, Ordering::SeqCst);
-    rig.runner.reap();
-    let ended = rig
-        .events
-        .wait("TurnEnded", |c| matches!(c, Change::TurnEnded { .. }));
-    assert!(matches!(ended, Change::TurnEnded { error: Some(e), .. } if e.contains("in time")));
-    rig.events.wait("Closed", |c| *c == Change::Closed);
-    assert!(rig.runner.hosts().is_empty());
+    std::thread::scope(|s| {
+        let prompting = s.spawn(|| rig.runner.prompt("old", "/w", "x", "o", Delivery::Queue));
+        until("a host", || rig.runner.hosts().len() == 1);
+        rig.clock.fetch_add(60, Ordering::SeqCst);
+        rig.runner.reap();
+        assert_eq!(rig.runner.hosts().len(), 1);
+        rig.clock.fetch_add(1, Ordering::SeqCst);
+        rig.runner.reap();
+        let refused = prompting.join().unwrap().unwrap_err();
+        assert!(refused.to_string().contains("in time"));
+        rig.events.wait("Closed", |c| *c == Change::Closed);
+        assert!(rig.runner.hosts().is_empty());
+    });
 }
 
 #[test]
@@ -328,31 +327,19 @@ fn the_gone_event_comes_before_the_reply_that_breaks_the_pipe() {
 #[test]
 fn a_load_that_finishes_after_close_fails_the_prompt_and_never_announces() {
     let rig = rig_timed(ignoring("session/load"), long_close());
-    rig.runner
-        .prompt("old", "/w", "x", "o", Delivery::Queue)
-        .unwrap();
-    let host = rig.spawner.spawned().remove(0);
-    let end = std::time::Instant::now() + Duration::from_secs(10);
-    while host.requests("session/load").is_empty() {
-        assert!(std::time::Instant::now() < end, "no session/load");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    rig.runner.close("old");
-    let load = host.requests("session/load").remove(0);
-    host.push(&json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
-    let ended = rig
-        .events
-        .wait("TurnEnded", |c| matches!(c, Change::TurnEnded { .. }));
-    assert_eq!(
-        ended,
-        Change::TurnEnded {
-            stop: None,
-            error: Some("the session is closing".into())
-        }
-    );
-    assert_eq!(rig.events.count(|c| *c == Change::Started), 0);
-    assert!(host.requests("session/prompt").is_empty());
-    host.die(None);
+    std::thread::scope(|s| {
+        let prompting = s.spawn(|| rig.runner.prompt("old", "/w", "x", "o", Delivery::Queue));
+        until("a host", || !rig.spawner.spawned().is_empty());
+        let host = rig.spawner.spawned().remove(0);
+        until("session/load", || !host.requests("session/load").is_empty());
+        rig.runner.close("old");
+        let load = host.requests("session/load").remove(0);
+        host.push(&json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
+        assert_eq!(prompting.join().unwrap(), Err(RunError::Closing));
+        assert_eq!(rig.events.count(|c| *c == Change::Started), 0);
+        assert!(host.requests("session/prompt").is_empty());
+        host.die(None);
+    });
 }
 
 #[test]

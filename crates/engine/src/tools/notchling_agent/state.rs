@@ -3,6 +3,8 @@ use crate::tools::acp::{rpc_text, ConfigOption, Permission};
 use serde_json::{json, Value};
 use std::sync::mpsc::Sender;
 
+pub(super) type Accept = Sender<Result<(), String>>;
+
 pub(super) const NAME: &str = "Notchling Agent";
 
 pub(super) type Reply = (Value, Value);
@@ -68,6 +70,8 @@ pub(super) struct St {
     opened_at: f64,
     last_used: f64,
     held: Vec<Held>,
+    accepts: Vec<(String, Accept)>,
+    why: Option<String>,
     out: Sender<Event>,
 }
 
@@ -89,8 +93,34 @@ impl St {
             opened_at: now,
             last_used: now,
             held: Vec::new(),
+            accepts: Vec::new(),
+            why: None,
             out,
         }
+    }
+
+    pub(super) fn why(&self) -> Option<&str> {
+        self.why.as_deref()
+    }
+
+    pub(super) fn expect_accept(&mut self, outbox: &str, tell: Accept) {
+        self.accepts.push((outbox.to_string(), tell));
+    }
+
+    pub(super) fn accepted(&mut self, outbox: &str) {
+        if let Some(at) = self.accepts.iter().position(|(o, _)| o == outbox) {
+            let (_, tell) = self.accepts.remove(at);
+            let _ = tell.send(Ok(()));
+        }
+    }
+
+    pub(super) fn turn_started(&mut self, now: f64) {
+        if self.phase != Phase::Idle {
+            return;
+        }
+        self.phase = Phase::Working;
+        self.last_used = now;
+        self.say(Change::Working);
     }
 
     pub(super) fn phase(&self) -> Phase {
@@ -459,6 +489,8 @@ impl St {
             return false;
         }
         let why = why.unwrap_or_else(|| format!("{NAME} stopped."));
+        self.why = Some(why.clone());
+        self.accepts.clear();
         self.settle();
         self.fail_held(&why);
         if self.phase.turn() {

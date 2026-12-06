@@ -61,21 +61,20 @@ fn a_permission_asked_before_the_session_loaded_is_cancelled_and_not_shown() {
 #[test]
 fn a_load_answered_after_close_announces_nothing() {
     let rig = rig_timed(ignoring("session/load"), long_close());
-    rig.runner
-        .prompt("old", "/w", "x", "o", Delivery::Queue)
-        .unwrap();
-    let host = rig.spawner.spawned().remove(0);
-    until("session/load", || !host.requests("session/load").is_empty());
-    rig.runner.close("old");
-    let load = host.requests("session/load").remove(0);
-    host.push(&json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
-    host.die(None);
-    rig.events.wait("Closed", |c| *c == Change::Closed);
-    assert_eq!(
-        settled(&rig),
-        [failed("the session is closing"), Change::Closed]
-    );
-    assert!(host.requests("session/prompt").is_empty());
+    std::thread::scope(|s| {
+        let prompting = s.spawn(|| rig.runner.prompt("old", "/w", "x", "o", Delivery::Queue));
+        until("a host", || !rig.spawner.spawned().is_empty());
+        let host = rig.spawner.spawned().remove(0);
+        until("session/load", || !host.requests("session/load").is_empty());
+        rig.runner.close("old");
+        let load = host.requests("session/load").remove(0);
+        host.push(&json!({"jsonrpc": "2.0", "id": load["id"], "result": {}}));
+        host.die(None);
+        rig.events.wait("Closed", |c| *c == Change::Closed);
+        assert!(prompting.join().unwrap().is_err());
+        assert_eq!(settled(&rig), [Change::Closed]);
+        assert!(host.requests("session/prompt").is_empty());
+    });
 }
 
 #[test]
@@ -313,7 +312,7 @@ fn a_host_whose_pipe_stays_blocked_is_stopped_by_the_next_writer() {
         assert!(host.killed());
         assert!(!rig.runner.is_open(&id));
         open.send(()).unwrap();
-        assert_eq!(prompting.join().unwrap(), Ok(Route::Prompt));
+        assert!(matches!(prompting.join().unwrap(), Err(RunError::Refused(_))));
     });
     assert!(host.requests("session/cancel").is_empty());
     assert_eq!(

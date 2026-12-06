@@ -40,3 +40,16 @@ fn a_dropped_queued_line_is_dropped() {
     assert_eq!(landed(&path, "ob-1"), Landed::Dropped);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_resent_outbox_id_after_a_drop_is_queued_again() {
+    let resent =
+        r#"{"t":"queued","id":"q2","text":"hi","delivery":"queue","source":"chat","outbox":"ob-1"}"#;
+    let (dir, path) = file("resent", &[META, QUEUED, DROPPED, resent]);
+    assert_eq!(landed(&path, "ob-1"), Landed::Queued);
+    std::fs::remove_dir_all(dir).unwrap();
+    let dropped_again = r#"{"t":"dropped","id":"q2","reason":"taken back"}"#;
+    let (dir, path) = file("resent-dropped", &[META, QUEUED, DROPPED, resent, dropped_again]);
+    assert_eq!(landed(&path, "ob-1"), Landed::Dropped);
+    std::fs::remove_dir_all(dir).unwrap();
+}

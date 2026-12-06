@@ -6,12 +6,13 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 const REPLY_WAIT: Duration = Duration::from_secs(10);
 pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
+pub(super) const ACCEPT_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
 
@@ -21,6 +22,7 @@ pub(super) struct Inner {
     pub(super) now: Clock,
     pub(super) timing: Timing,
     pub(super) wire_wait: Duration,
+    pub(super) accept_wait: Duration,
     pub(super) live: Mutex<HashMap<Key, Arc<Live>>>,
     pub(super) seq: AtomicUsize,
     pub(super) reserved: AtomicUsize,
@@ -353,6 +355,27 @@ impl Inner {
         }
     }
 
+    pub(super) fn until_loaded(&self, live: &Arc<Live>) -> Result<(), RunError> {
+        let end = Instant::now() + seconds(self.timing.load);
+        loop {
+            {
+                let st = live.lock();
+                match st.phase() {
+                    Phase::Starting | Phase::Loading => {}
+                    Phase::Gone => {
+                        let why = st.why().map_or_else(|| format!("{NAME} stopped."), String::from);
+                        return Err(RunError::Refused(why));
+                    }
+                    _ => return Ok(()),
+                }
+            }
+            if Instant::now() >= end {
+                return Err(RunError::Refused(late()));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     pub(super) fn prompt(
         self: &Arc<Self>,
         live: &Arc<Live>,
@@ -362,13 +385,46 @@ impl Inner {
     ) -> Result<Route, RunError> {
         let now = (self.now)();
         let wire = self.wired(live)?;
+        let (tx, rx) = channel();
         let (route, session) = {
             let mut st = live.lock();
             let route = st.prompt(now, text, outbox, delivery)?;
+            if route == Route::Prompt {
+                st.expect_accept(outbox, tx.clone());
+            }
             (route, st.session().unwrap_or_default().to_string())
         };
-        self.send(&wire, live, &session, route, text, outbox);
-        Ok(route)
+        let Some((method, params)) = request_of(route, &session, text, outbox) else {
+            return Ok(route);
+        };
+        let done: Done = if route == Route::Prompt {
+            let (runner, l) = (self.clone(), live.clone());
+            Box::new(move |result| {
+                let told = result.clone().map(|_| ());
+                runner.turn_done(&l, result);
+                let _ = tx.send(told);
+            })
+        } else {
+            Box::new(move |result| {
+                let _ = tx.send(result.map(|_| ()));
+            })
+        };
+        wire.request(method, params, done);
+        drop(wire);
+        let wait = if route == Route::Prompt {
+            self.accept_wait
+        } else {
+            REPLY_WAIT
+        };
+        match rx.recv_timeout(wait) {
+            Ok(Ok(())) => Ok(route),
+            Ok(Err(e)) => Err(RunError::Refused(e)),
+            Err(RecvTimeoutError::Timeout) if route == Route::Prompt => Ok(route),
+            Err(RecvTimeoutError::Timeout) => Err(RunError::Refused(late())),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(RunError::Refused(format!("{NAME} was closed.")))
+            }
+        }
     }
 
     fn send(
@@ -380,30 +436,44 @@ impl Inner {
         text: &str,
         outbox: &str,
     ) {
-        let method = match route {
-            Route::Loading => return,
-            Route::Prompt => {
-                let (runner, l) = (self.clone(), live.clone());
-                wire.request(
-                    "session/prompt",
-                    json!({"sessionId": session, "prompt": [{"type": "text", "text": text}], "_meta": {"outbox": outbox}}),
-                    Box::new(move |result| runner.turn_done(&l, result)),
-                );
-                return;
-            }
-            Route::Steer => "_notchling/steer",
-            Route::Queue => "_notchling/queue",
+        let Some((method, params)) = request_of(route, session, text, outbox) else {
+            return;
         };
-        wire.request(
-            method,
-            json!({"sessionId": session, "text": text, "outbox": outbox}),
-            Box::new(|_| {}),
-        );
+        let done: Done = if route == Route::Prompt {
+            let (runner, l) = (self.clone(), live.clone());
+            Box::new(move |result| runner.turn_done(&l, result))
+        } else {
+            Box::new(|_| {})
+        };
+        wire.request(method, params, done);
     }
 
     fn turn_done(&self, live: &Live, result: Result<Value, String>) {
         let now = (self.now)();
         live.lock().turn_ended(now, result);
+    }
+}
+
+fn request_of(
+    route: Route,
+    session: &str,
+    text: &str,
+    outbox: &str,
+) -> Option<(&'static str, Value)> {
+    match route {
+        Route::Loading => None,
+        Route::Prompt => Some((
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": text}], "_meta": {"outbox": outbox}}),
+        )),
+        Route::Steer => Some((
+            "_notchling/steer",
+            json!({"sessionId": session, "text": text, "outbox": outbox}),
+        )),
+        Route::Queue => Some((
+            "_notchling/queue",
+            json!({"sessionId": session, "text": text, "outbox": outbox}),
+        )),
     }
 }
 
@@ -453,19 +523,34 @@ impl Handler for Wire {
         let Some((live, runner)) = self.both() else {
             return;
         };
-        let Some(update) = params.get("update").filter(|u| u.is_object()) else {
-            return;
-        };
-        if method != "session/update" {
-            return;
-        }
         let now = (runner.now)();
-        match update.get("sessionUpdate").and_then(Value::as_str) {
-            Some("config_option_update") => {
-                let fresh = ConfigOption::parse(update.get("configOptions"));
-                live.lock().config_changed(fresh);
+        match method {
+            "session/update" => {
+                let Some(update) = params.get("update").filter(|u| u.is_object()) else {
+                    return;
+                };
+                match update.get("sessionUpdate").and_then(Value::as_str) {
+                    Some("config_option_update") => {
+                        let fresh = ConfigOption::parse(update.get("configOptions"));
+                        live.lock().config_changed(fresh);
+                    }
+                    _ => live.lock().chunk(now),
+                }
             }
-            _ => live.lock().chunk(now),
+            "_notchling/accepted" => {
+                if let Some(outbox) = params.get("outbox").and_then(Value::as_str) {
+                    live.lock().accepted(outbox);
+                }
+            }
+            "_notchling/turn_start" => live.lock().turn_started(now),
+            "_notchling/turn_end" => {
+                let result = match params.get("error").and_then(Value::as_str) {
+                    Some(error) => Err(error.to_string()),
+                    None => Ok(params.clone()),
+                };
+                live.lock().turn_ended(now, result);
+            }
+            _ => {}
         }
     }
 
