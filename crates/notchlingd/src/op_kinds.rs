@@ -247,6 +247,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::DELIVERY_STATUS, Home::Quiet),
     (ops::DELIVERY_CONFIG_GET, Home::Quiet),
     (ops::DELIVERY_CONFIG_SET, Home::Called),
+    (ops::DELIVERY_CONFIG_PROPOSE, Home::Called),
     (ops::DELIVERY_TRAIN_STATUS, Home::Quiet),
     (ops::DELIVERY_TRAIN_RUN, Home::Called),
     (ops::DELIVERY_TRAIN_HOLD, Home::Called),

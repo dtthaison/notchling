@@ -39,6 +39,13 @@
       "moved": true
     },
     {
+      "name": "delivery",
+      "paths": [
+        "crates/app/src/delivery/**"
+      ],
+      "moved": true
+    },
+    {
       "name": "chat-sidebar",
       "paths": [
         "crates/app/src/chat/sidebar.rs",

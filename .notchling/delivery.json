@@ -26,5 +26,11 @@
   },
   "train": { "batch": 1, "maxBatch": 1, "timeoutMinutes": 90, "afterLand": null },
   "quarantine": { "file": ".notchling/quarantine.json", "max": 15, "days": 14 },
-  "sampling": { "perDay": 5, "pauseIfUnsampledDays": 3 }
+  "sampling": { "perDay": 5, "pauseIfUnsampledDays": 3 },
+  "runners": {
+    "linux": ["github"],
+    "windows": ["github"],
+    "macos": ["self-hosted", "macos"],
+    "maxJobs": 2
+  }
 }

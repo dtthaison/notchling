@@ -270,6 +270,7 @@ pub mod ops {
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
     pub const DELIVERY_CONFIG_SET: &str = "delivery.config.set";
+    pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";
     pub const DELIVERY_TRAIN_STATUS: &str = "delivery.train.status";
     pub const DELIVERY_TRAIN_RUN: &str = "delivery.train.run";
     pub const DELIVERY_TRAIN_HOLD: &str = "delivery.train.hold";

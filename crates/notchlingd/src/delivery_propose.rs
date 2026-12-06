@@ -1,0 +1,191 @@
+use crate::bots_publish::Keys;
+use crate::delivery_ops::{DeliveryOps, Planned};
+use crate::op_group::OpGroup;
+use crate::switches::SwitchFlag;
+use notchling_engine::bots::publish::Failure as KeyFailure;
+use notchling_engine::delivery::edit::Edit;
+use notchling_engine::delivery::pull::{self, Failure, Opened, Rest};
+use notchling_engine::github::write::{AppClient, Token};
+use notchling_engine::github::{Error, Repo};
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
+use serde_json::{json, Value};
+use std::cell::Cell;
+use std::sync::Arc;
+use std::time::Duration;
+
+const ITEM: &str = "delivery-config";
+const TOKEN_LIFE: Duration = Duration::ZERO;
+
+pub trait Proposer: Send + Sync {
+    fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure>;
+}
+
+pub struct NotSetUp;
+
+impl Proposer for NotSetUp {
+    fn open(&self, _: Option<&str>, _: &Repo, _: &Edit) -> Result<Opened, Failure> {
+        Err(Failure::Github("not_set_up"))
+    }
+}
+
+pub struct BotProposer {
+    app: AppClient,
+    keys: Arc<dyn Keys>,
+    switches: [Arc<SwitchFlag>; 2],
+}
+
+impl BotProposer {
+    pub fn new(app: AppClient, keys: Arc<dyn Keys>, switches: [Arc<SwitchFlag>; 2]) -> Self {
+        BotProposer {
+            app,
+            keys,
+            switches,
+        }
+    }
+
+    fn gate(&self) -> Result<(), KeyFailure> {
+        let [bots, vault] = &self.switches;
+        if !bots.is_on() {
+            return Err(KeyFailure::Refused("switch_off"));
+        }
+        if !vault.is_on() {
+            return Err(KeyFailure::Refused("vault_off"));
+        }
+        Ok(())
+    }
+}
+
+struct Call<'a> {
+    app: &'a AppClient,
+    token: Arc<Token>,
+    gate: &'a dyn Fn() -> Result<(), KeyFailure>,
+    stopped: Cell<Option<&'static str>>,
+}
+
+impl Rest for Call<'_> {
+    fn request(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Error> {
+        if let Err(failure) = (self.gate)() {
+            self.stopped.set(Some(failure.reason()));
+            return Err(Error::Forbidden);
+        }
+        self.app.request(&self.token, method, path, body)
+    }
+}
+
+impl Proposer for BotProposer {
+    fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure> {
+        let project = project.ok_or(Failure::Github("no_bot_project"))?;
+        let token = self
+            .app
+            .token::<KeyFailure>(
+                repo,
+                TOKEN_LIFE,
+                || self.keys.jwt(project, ITEM, &repo.full(), "propose"),
+                || self.gate(),
+            )
+            .map_err(|failure| Failure::Github(failure.reason()))?;
+        let gate = || self.gate();
+        let call = Call {
+            app: &self.app,
+            token,
+            gate: &gate,
+            stopped: Cell::new(None),
+        };
+        let result = pull::open(&call, repo, &edit.content, &edit.changes);
+        match call.stopped.get() {
+            Some(reason) => Err(Failure::Github(reason)),
+            None => result,
+        }
+    }
+}
+
+pub struct DeliveryPropose {
+    ops: Arc<DeliveryOps>,
+    proposer: Arc<dyn Proposer>,
+}
+
+impl DeliveryPropose {
+    pub fn new(ops: Arc<DeliveryOps>, proposer: Arc<dyn Proposer>) -> Arc<DeliveryPropose> {
+        Arc::new(DeliveryPropose { ops, proposer })
+    }
+
+    pub fn propose(&self, args: &Value) -> Result<Value, ApiError> {
+        let Planned {
+            repo, state, edit, ..
+        } = self.ops.planned(args)?;
+        let project = self.ops.project_name(&repo);
+        let opened = self
+            .proposer
+            .open(project.as_deref(), &repo, &edit)
+            .map_err(|failure| refused(&failure))?;
+        Ok(json!({
+            "project": repo.full(),
+            "pull": {
+                "number": opened.number,
+                "url": opened.url,
+                "branch": opened.branch,
+                "base": opened.base,
+            },
+            "adopt": opened.adopt,
+            "base": {"state": state},
+            "changes": edit.changes,
+            "unknown": edit.unknown,
+        }))
+    }
+}
+
+fn refused(failure: &Failure) -> ApiError {
+    let reason = failure.reason();
+    let message = match reason {
+        "unchanged" => "The file on the default branch already says this.",
+        "already_proposed" => "This change is already proposed on a branch of the project.",
+        "not_set_up" => "Opening pull requests is not set up on this Mac yet.",
+        "no_bot_project" => {
+            "The project has no bot in Notchling, so there is no key to open the pull request with."
+        }
+        "switch_off" => "Turn the Bots switch on to open the pull request.",
+        "vault_off" => "Turn the Vault switch on to release the bot's key.",
+        "key_denied" | "key_not_released" => "The bot's key was not released.",
+        "no_app_id" => "The project has no GitHub App id set for its bot.",
+        "github_auth" => "GitHub did not accept the bot's key. Check the App id and the key.",
+        "key_invalid" => "The bot's key is not a valid GitHub App key.",
+        "key_unavailable" => "The bot's key could not be read from the Vault.",
+        "github_forbidden" => {
+            "GitHub refused the bot. Check that the App is installed on the project."
+        }
+        "github_not_found" => "GitHub has no such repository, or the bot can't see it.",
+        "github_rate" => "GitHub is limiting requests. Try again later.",
+        _ => "GitHub did not take the pull request.",
+    };
+    let error = if reason == "unchanged" {
+        ApiError::bad_request(message)
+    } else {
+        ApiError::new(ErrorCode::Failed, message)
+    };
+    error.with_reason(reason)
+}
+
+impl OpGroup for DeliveryPropose {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::DELIVERY_CONFIG_PROPOSE => Some(OpSpec::AGENT_ACTS),
+            _ => None,
+        }
+    }
+
+    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::DELIVERY_CONFIG_PROPOSE => self.propose(args),
+            other => Err(ApiError::internal(format!("{other} has no handler"))),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "delivery_propose_tests.rs"]
+mod delivery_propose_tests;

@@ -39,6 +39,7 @@ use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
 use crate::delivery_ops::{DeliveryOps, Projects};
+use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::{Train, TrainSweep};
 use crate::late_emit::Events;
@@ -240,6 +241,19 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
     Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
+fn bot_proposer(store: &Arc<BotStore>, wired: &Wired) -> Arc<dyn Proposer> {
+    let lookup = store.clone();
+    let app_ids: AppIds = Arc::new(move |project| {
+        let row = lookup.project_repo(project).ok().flatten()?;
+        bots_publish_config::app_id(Path::new(&row.root), &row.repo)
+    });
+    Arc::new(BotProposer::new(
+        AppClient::new(Arc::new(Https)),
+        Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
+        [wired.switches.bots.clone(), wired.switches.vault.clone()],
+    ))
+}
+
 fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option<Arc<RealPublish>> {
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
@@ -331,11 +345,9 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let store = Arc::new(store);
     let gh = Arc::new(GhCli::gh());
     let projects = bot_project_repos(&store);
-    let ops = ops.with_group(DeliveryOps::new(
-        gh.clone(),
-        layout.data_dir.clone(),
-        projects.clone(),
-    ));
+    let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
+    let ops = ops.with_group(delivery.clone());
+    let ops = ops.with_group(DeliveryPropose::new(delivery, bot_proposer(&store, wired)));
     let host = Arc::new(crate::delivery_host::ConfiguredHost::new(
         gh.clone(),
         Arc::new(crate::delivery_host::VaultKeys::new(wired.vault.clone())),
