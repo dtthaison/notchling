@@ -100,5 +100,31 @@ fn the_registry_answers_for_each_tool_in_order() {
     let cells = registry.cells();
     assert_eq!(cells.len(), Tool::PROVIDERS.len() * Capability::ALL.len());
     assert_eq!(cells[0].entry(), "claude session.list");
-    assert_eq!(cells[40].entry(), "codex session.list");
+    assert_eq!(cells[Capability::ALL.len()].entry(), "codex session.list");
+}
+
+#[test]
+fn a_tool_is_in_preview_when_a_gate_capability_is_a_gap() {
+    let registry = Registry::standard();
+    assert_eq!(registry.preview(Tool::Claude), []);
+    assert_eq!(registry.preview(Tool::Codex), []);
+    assert_eq!(
+        registry.preview(Tool::Antigravity),
+        [Capability::SessionRemove]
+    );
+    assert_eq!(registry.preview(Tool::Notchling), [Capability::TurnSend]);
+}
+
+#[test]
+fn the_preview_gate_names_the_four_capabilities_the_user_meets_first() {
+    let ids: Vec<&str> = Capability::PREVIEW_GATE.iter().map(|c| c.id()).collect();
+    assert_eq!(
+        ids,
+        [
+            "session.new",
+            "turn.send",
+            "session.remove",
+            "account.manage"
+        ]
+    );
 }

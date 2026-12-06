@@ -42,6 +42,8 @@ pub mod new_session_agent_view;
 mod new_session_chrome_tests;
 #[cfg(test)]
 mod new_session_run_on_tests;
+#[cfg(test)]
+mod new_session_surface_tests;
 #[cfg(target_os = "macos")]
 pub mod reload_view;
 pub mod renders;
