@@ -549,7 +549,6 @@ fn a_notchling_agent_session_is_refused_as_not_yet_for_every_action() {
         for (op, args) in [
             (ops::SESSION_SAY, json!({"id": id, "text": TEXT})),
             (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
-            (ops::SESSION_DISCARD, json!({"id": id})),
             (ops::SESSION_RESUME, json!({"id": id})),
         ] {
             let e = r.call(op, args).unwrap_err();
@@ -944,3 +943,6 @@ fn an_allowed_remove_that_claude_keeps_stores_why_on_the_card() {
         .unwrap()
         .contains("uncommitted changes"));
 }
+
+#[path = "session_notchling_tests.rs"]
+mod notchling_agent;

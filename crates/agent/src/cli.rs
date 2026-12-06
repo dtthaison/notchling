@@ -36,7 +36,7 @@ pub const TIMED_OUT: i32 = 124;
 
 pub const SYSTEM_PROMPT: &str = "You are Notchling Agent, a coding assistant that runs in the user's terminal. Answer briefly and plainly, and say when you are unsure.";
 
-pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent home [--home <folder>]";
+pub const USAGE: &str = "usage:\n  notchling agent [<folder>] -p <prompt> (--endpoint <name> | --base-url <url>) --model <model>\n      [--allow-http] [--output-format text|json|stream-json] [--json] [--max-turns <n>]\n      [--max-budget-tokens <n>] [--timeout <seconds>] [--fail-on-deny] [--tools auto|native|off] [--tools full|small]\n      [--effort low|medium|high|off] [--images on|off] [--context <tokens>]\n      [--probe] [--mode plan|ask|edits|full] [--home <folder>] [--price-input <usd per million>] [--price-output <usd per million>]\n      [--resume <session> | --continue] [--no-instructions] [--network] [--add-dir <folder>] [--no-sandbox]\n      [--allow <rule>] [--deny <rule>] [--mcp on|off] [--no-mcp] [--mcp-config <file>]\n  notchling agent [<folder>] (--endpoint <name> | --base-url <url>) --model <model>   (the terminal session: /help, /exit)\n  notchling agent sessions [<folder>] [--json] [--home <folder>]\n  notchling agent rules [<folder>] [--json] [--home <folder>] [--allow <rule>] [--deny <rule>]\n  notchling agent skills [<folder>] [--json] [--home <folder>] [--tools full|small] [--no-shared-skills]\n  notchling agent probe (--endpoint <name> | --base-url <url>) --model <model> [--allow-http] [--context <tokens>] [--json]\n  notchling agent endpoint add|update|remove|list|test ...   (see: notchling agent endpoint)\n  notchling agent mcp list|add|remove|import ...   (see: notchling agent mcp)\n  notchling agent acp [--home <folder>] [--endpoint <name> | --base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]   (the Agent Client Protocol on stdin and stdout, for Notchling)\n  notchling agent home [--home <folder>]";
 
 pub struct Deps {
     pub env: Box<dyn Env>,
@@ -95,6 +95,7 @@ pub enum Command {
     Rules,
     Skills,
     Mcp,
+    Acp,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
@@ -153,6 +154,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         }
         Some("skills") => {
             a.command = Command::Skills;
+            it.next();
+        }
+        Some("acp") => {
+            a.command = Command::Acp;
             it.next();
         }
         Some("mcp") => {
@@ -340,11 +345,12 @@ pub fn run_with_paths(
             };
             mcp::commands::run(&parsed.rest, &cx, out, err)
         }
+        Command::Acp => crate::acp::serve_stdio(&parsed, deps, location),
         Command::Prompt => run_prompt(&parsed, &home, deps, out, err, location),
     }
 }
 
-fn resolve_home(a: &Args, env: &dyn Env, default_home: &Path) -> PathBuf {
+pub(crate) fn resolve_home(a: &Args, env: &dyn Env, default_home: &Path) -> PathBuf {
     env.get("NOTCHLING_AGENT_HOME")
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
@@ -354,11 +360,18 @@ fn resolve_home(a: &Args, env: &dyn Env, default_home: &Path) -> PathBuf {
 
 pub fn skills_home(args: &[String], env: &dyn Env, default_home: &Path) -> Option<PathBuf> {
     let parsed = parse(args).ok()?;
-    matches!(parsed.command, Command::Prompt | Command::Skills)
-        .then(|| resolve_home(&parsed, env, default_home))
+    matches!(
+        parsed.command,
+        Command::Prompt | Command::Skills | Command::Acp
+    )
+    .then(|| resolve_home(&parsed, env, default_home))
 }
 
-fn open(a: &Args, deps: &mut Deps, location: Option<(&Path, &Path)>) -> Result<OpenAi, String> {
+pub(crate) fn open(
+    a: &Args,
+    deps: &mut Deps,
+    location: Option<(&Path, &Path)>,
+) -> Result<OpenAi, String> {
     let endpoint = match (&a.endpoint, &a.base_url) {
         (Some(_), Some(_)) => return Err("Use --endpoint or --base-url, not both.".into()),
         (Some(name), None) => {
@@ -853,6 +866,7 @@ fn run_prompt(
         masker.clone(),
     )
     .with_sandbox(sandbox)
+    .with_full_without_sandbox(a.no_sandbox && deps.interactive)
     .with_id(&id)
     .with_input(a.effort, profile, a.images, home, &deps.default_home)
     .with_skills(&skill_set.active);

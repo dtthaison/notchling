@@ -169,6 +169,9 @@ fn facts(own: &SessionFacts, earlier: &[Arc<Conversation>]) -> SessionFacts {
         if facts.effort.is_none() {
             facts.effort.clone_from(&f.effort);
         }
+        if facts.mode.is_none() {
+            facts.mode.clone_from(&f.mode);
+        }
         if facts.branch.is_none() {
             facts.branch.clone_from(&f.branch);
         }

@@ -88,6 +88,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling agent mcp servers [--json] [--socket <path>]` | `agent.mcp.list` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint list [--json] [--socket <path>]` | `agent.endpoints` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]` | `agent.endpoint.test` (agent, acts) | none | 0 1 2 3 4 5 7 124 |
+| `notchling agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]` | none | none | 0 1 2 |
 | `notchling machines list [--json] [--socket <path>]` | `machines.list` (agent) | none | 0 1 2 3 4 |
 | `notchling machines check [<machine>] [--json] [--socket <path>]` | `machines.check` (agent) | none | 0 1 2 3 4 |
 | `notchling machines plan <machine> [<step>] [--json] [--socket <path>]` | `machines.plan` (agent) | none | 0 1 2 3 4 |

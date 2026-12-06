@@ -11,6 +11,7 @@ pub(super) struct Input {
     pub(super) effort: Option<Effort>,
     pub(super) profile: ToolProfile,
     pub(super) images: bool,
+    pub(super) images_set: Option<bool>,
     pub(super) skills: bool,
     pub(super) skill_roots: Vec<PathBuf>,
     home: Option<PathBuf>,
@@ -23,6 +24,7 @@ impl Input {
             effort: None,
             profile: ToolProfile::Full,
             images: supports_images(model),
+            images_set: None,
             skills: false,
             skill_roots: Vec::new(),
             home: None,
@@ -42,6 +44,7 @@ impl<'a> Session<'a> {
     ) -> Self {
         self.input.effort = effort;
         self.input.profile = profile;
+        self.input.images_set = images;
         self.input.images = images.unwrap_or(self.input.images);
         self.input.home = home.canonicalize().ok();
         let data = if default_home.file_name().is_some_and(|name| name == "agent") {

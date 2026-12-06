@@ -240,3 +240,30 @@ fn a_title_is_the_first_line_cut_to_eighty_characters() {
     assert_eq!(title.chars().count(), 80);
     assert!(title.ends_with('…'));
 }
+
+#[test]
+fn mailbox_lines_read_as_queued_steered_dropped_and_retuned() {
+    let lines = [
+        r#"{"v":1,"t":"meta","ts":1,"id":"s","cwd":"/w","endpoint":"e","api":"openai","model":"m1","mode":"ask","network":false,"sandbox":"none","toolCalls":"auto","profile":"full","agent":"1"}"#,
+        r#"{"v":1,"t":"user","ts":2,"id":"u1","text":"start","source":"notchling","outbox":"o1"}"#,
+        r#"{"v":1,"t":"turn_start","ts":3,"turn":1,"model":"m1"}"#,
+        r#"{"v":1,"t":"queued","ts":4,"id":"q1","text":"later","delivery":"queue","source":"notchling","outbox":"o2"}"#,
+        r#"{"v":1,"t":"queued","ts":5,"id":"q2","text":"now","delivery":"steer","source":"notchling","outbox":"o3"}"#,
+        r#"{"v":1,"t":"queued","ts":6,"id":"q3","text":"oops","delivery":"queue","source":"notchling"}"#,
+        r#"{"v":1,"t":"dropped","ts":7,"id":"q3","reason":"taken_back"}"#,
+        r#"{"v":1,"t":"config","ts":8,"model":"m2","mode":"plan","effort":"low"}"#,
+    ];
+    let c = parse(&format!("{}\n", lines.join("\n")));
+    assert_eq!(c.queued, ["later", "now"]);
+    assert_eq!(c.facts.model.as_deref(), Some("m2"));
+    assert_eq!(c.facts.mode.as_deref(), Some("plan"));
+    assert_eq!(c.facts.effort.as_deref(), Some("low"));
+    let steer =
+        r#"{"v":1,"t":"user","ts":9,"id":"q2","text":"now","source":"notchling","outbox":"o3"}"#;
+    let c = parse(&format!("{}\n{steer}\n", lines.join("\n")));
+    assert_eq!(c.queued, ["later"]);
+    assert!(matches!(
+        &c.items.last().map(|i| &i.kind),
+        Some(ItemKind::User { text, .. }) if text == "now"
+    ));
+}

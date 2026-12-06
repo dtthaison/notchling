@@ -43,7 +43,7 @@ impl Session<'_> {
                     if Approval::from_decision(state, by, reason) == Approval::Rule {
                         approval = Approval::Rule;
                     }
-                    if let Some(writer) = self.writer.as_mut() {
+                    if let Some(writer) = self.writer.as_ref() {
                         let line = Line::Permission {
                             call: call.id.clone(),
                             tool: request.tool.into(),

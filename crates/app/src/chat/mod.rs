@@ -150,6 +150,8 @@ pub mod shell_live;
 mod shell_live_tests;
 pub mod shell_rows;
 pub mod sidebar;
+#[cfg(test)]
+mod sidebar_agent_tests;
 pub mod sidebar_ask;
 pub mod sidebar_completed;
 pub mod sidebar_node;

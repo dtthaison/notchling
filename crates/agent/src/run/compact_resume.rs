@@ -139,7 +139,11 @@ impl Session<'_> {
                     replay_turn = *turn;
                     self.turn = self.turn.max(*turn);
                 }
+                Line::Queued { id, .. } => {
+                    self.seed_mailbox(id);
+                }
                 Line::User { id, .. } => {
+                    self.seed_mailbox(id);
                     if let Some(turn) = id.strip_prefix('u').and_then(|n| n.parse().ok()) {
                         self.turn = self.turn.max(turn);
                     }
@@ -229,6 +233,12 @@ impl Session<'_> {
             if let Some((path, hash)) = matching_read(&self.cwd, &roots, receipt) {
                 self.files.record_hash(&path, hash);
             }
+        }
+    }
+
+    fn seed_mailbox(&self, id: &str) {
+        if let Some(n) = id.strip_prefix('q').and_then(|n| n.parse::<u64>().ok()) {
+            self.mailbox.seed(n);
         }
     }
 

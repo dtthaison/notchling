@@ -140,7 +140,7 @@ pub fn window_of(
     }
 }
 
-fn served_window(
+pub(crate) fn served_window(
     provider: &dyn Provider,
     model: &str,
     cancel: &Arc<AtomicBool>,
