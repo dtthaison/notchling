@@ -218,6 +218,17 @@ impl PendingSession {
             Pending::Waiting
         }
     }
+
+    pub fn after_timed(&self, sessions: &[Session], now_ms: i64) -> Pending {
+        if let Some(id) = row_for(sessions, &self.target) {
+            return Pending::Found(id);
+        }
+        if now_ms >= self.expires_ms {
+            Pending::GaveUp
+        } else {
+            Pending::Waiting
+        }
+    }
 }
 
 pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {

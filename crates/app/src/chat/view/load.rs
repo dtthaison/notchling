@@ -2,11 +2,46 @@ use super::*;
 use crate::chat::branches_state::selection_moved;
 use crate::tools::requests::NOTCHLING_DRAFT_PREFIX;
 
+pub(super) struct PendingAgent {
+    pub(super) draft: String,
+    pub(super) pending: PendingSession,
+}
+
 impl ChatView {
-    fn settle_agent_drafts(&mut self, all: &mut Vec<Session>) {
-        let draft = |s: &Session| s.agent.id.starts_with(NOTCHLING_DRAFT_PREFIX);
-        self.new_drafts.retain(|d| !draft(d));
-        all.retain(|s| !draft(s));
+    pub(super) fn track_agent_draft(&mut self, draft: &str, target: SessionRef) {
+        self.pending_agents.push(PendingAgent {
+            draft: draft.to_owned(),
+            pending: PendingSession::new(target, now_ms()),
+        });
+    }
+
+    fn settle_agent_drafts(&mut self, all: &mut Vec<Session>) -> Option<(String, Option<String>)> {
+        let mut settled = Vec::new();
+        let mut agents = std::mem::take(&mut self.pending_agents);
+        agents.retain(|agent| match agent.pending.after_timed(all, now_ms()) {
+            Pending::Found(id) => {
+                settled.push((agent.draft.clone(), Some(id)));
+                false
+            }
+            Pending::Waiting => true,
+            Pending::GaveUp => {
+                settled.push((agent.draft.clone(), None));
+                false
+            }
+        });
+        self.pending_agents = agents;
+        let mut select = None;
+        for (draft, real) in settled {
+            self.new_drafts.retain(|d| d.agent.id != draft);
+            all.retain(|s| s.agent.id != draft);
+            if let Some(id) = &real {
+                self.reopen_row(id);
+            }
+            if self.selected.as_deref() == Some(draft.as_str()) {
+                select = Some((draft, real));
+            }
+        }
+        select
     }
 
     pub(super) fn show_started_job(&mut self, job: &str, cx: &mut Context<Self>) {
@@ -98,33 +133,49 @@ impl ChatView {
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;
         let (selected, starting) = (self.selected.clone(), &self.tools.starting);
-        let settling = self.pending_session.is_some();
+        let waiting: Vec<_> = self
+            .pending_agents
+            .iter()
+            .map(|p| p.draft.clone())
+            .collect();
         self.new_drafts.retain(|d| {
             if d.agent.id.starts_with(NOTCHLING_DRAFT_PREFIX) {
-                return settling;
+                return waiting.contains(&d.agent.id);
             }
             selected.as_deref() == Some(d.agent.id.as_str()) || starting.contains_key(&d.agent.id)
         });
         all.extend(self.new_drafts.iter().cloned());
-        let draft_asked = asked
+        let mut draft_asked = asked
             .as_deref()
             .is_some_and(|id| self.new_drafts.iter().any(|d| d.agent.id == id));
         self.prompt.files = loaded.requests;
+        let mut asked = asked;
+        if let Some((draft, real)) = self.settle_agent_drafts(&mut all) {
+            match real {
+                Some(id) => {
+                    self.sessions = self.open_rows(all);
+                    self.select(&id, cx);
+                    return;
+                }
+                None => {
+                    if asked.as_deref() != Some(draft.as_str()) {
+                        asked = self.selected.clone();
+                        draft_asked = false;
+                    }
+                }
+            }
+        }
         if let Some(pending) = self.pending_session.as_mut() {
             match pending.after_load(&all, now_ms()) {
                 Pending::Found(id) => {
                     self.pending_session = None;
-                    self.settle_agent_drafts(&mut all);
                     self.reopen_row(&id);
                     self.sessions = self.open_rows(all);
                     self.select(&id, cx);
                     return;
                 }
                 Pending::Waiting => {}
-                Pending::GaveUp => {
-                    self.pending_session = None;
-                    self.settle_agent_drafts(&mut all);
-                }
+                Pending::GaveUp => self.pending_session = None,
             }
         }
         if let Some(pending) = self.pending_job.clone() {

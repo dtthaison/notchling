@@ -173,8 +173,7 @@ impl ChatView {
     ) {
         self.new_session_seq += 1;
         let closing = cx.subscribe(&entity, |this, _, _: &Dismiss, cx| {
-            this.new_session_seq += 1;
-            this.sheet = None;
+            this.close_sheet();
             cx.notify();
         });
         self.sheet = Some(Sheet {
@@ -184,6 +183,11 @@ impl ChatView {
             _closing: closing,
         });
         cx.notify();
+    }
+
+    pub(super) fn close_sheet(&mut self) {
+        self.new_session_seq += 1;
+        self.sheet = None;
     }
 
     pub(super) fn open_new_session(&mut self, cx: &mut Context<Self>) {
@@ -307,14 +311,25 @@ impl ChatView {
         self.new_drafts.push(draft.clone());
         self.sessions.insert(0, draft);
         let bare = session.strip_prefix(NOTCHLING_PREFIX).unwrap_or(session);
-        self.pending_session = Some(PendingSession::new(
+        self.track_agent_draft(
+            &id,
             SessionRef {
                 tool: SessionTool::Notchling,
                 session_id: bare.to_owned(),
             },
-            super::now_ms(),
-        ));
+        );
         self.select(&id, cx);
+        let wake = std::time::Duration::from_millis(PendingSession::WAIT_MS as u64 + 200);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wake).await;
+            this.update(cx, |view, cx| {
+                if !view.pending_agents.is_empty() {
+                    view.reload_now(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn open_draft(&mut self, provider: &str, folder: &str, cx: &mut Context<Self>) {

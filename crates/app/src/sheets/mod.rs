@@ -82,6 +82,8 @@ pub mod skills_rows;
 mod skills_rows_tests;
 #[cfg(target_os = "macos")]
 pub mod view;
+#[cfg(all(test, target_os = "macos"))]
+mod view_busy_tests;
 pub mod whats_new;
 #[cfg(test)]
 mod whats_new_tests;

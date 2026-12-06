@@ -263,11 +263,17 @@ impl NewSession {
     }
 
     pub fn set_path(&mut self, path: &str) {
+        if self.busy() {
+            return;
+        }
         self.target.path = path.to_owned();
         self.clear_failure();
     }
 
     pub fn set_text(&mut self, text: &str) {
+        if self.busy() {
+            return;
+        }
         self.target.text = text.to_owned();
         self.clear_failure();
     }

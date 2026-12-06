@@ -316,6 +316,8 @@ fn nothing_moved(sheet: &mut NewSession, stage: Stage) {
     sheet.toggle_chrome();
     sheet.pick_remote(crate::sheets::run_on::Remote::Codex);
     sheet.pick_code(crate::sheets::run_on::Code::Folder);
+    sheet.set_path("/typed");
+    sheet.set_text("typed");
     assert_eq!(
         before,
         (

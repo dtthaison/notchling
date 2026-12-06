@@ -297,7 +297,7 @@ impl ChatView {
         self.vault.raised = Some(raised);
         self.inbox_panel = None;
         self.phone = None;
-        self.sheet = None;
+        self.close_sheet();
         self.terminal.expanded = false;
         if self.open_subagent.is_some() {
             self.close_subagent(cx);

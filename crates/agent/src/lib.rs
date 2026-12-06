@@ -1,6 +1,7 @@
 pub mod acp;
 pub mod catalog;
 pub mod cli;
+mod cli_run;
 pub mod defaults;
 pub mod display;
 pub mod endpoint;

@@ -206,6 +206,7 @@ pub struct ChatView {
     inbox_panel: Option<Entity<InboxPanelView>>,
     seen_inbox: u64,
     pending_session: Option<PendingSession>,
+    pending_agents: Vec<load::PendingAgent>,
     pending_child: Option<PendingChild>,
     pending_job: Option<PendingJob>,
     pending_ask: Option<crate::chat::pending_ask::PendingAsk>,
@@ -462,7 +463,7 @@ impl ChatView {
                     cx.notify();
                 }
                 Escape::ClosePopup => {
-                    this.sheet = None;
+                    this.close_sheet();
                     this.phone = None;
                     this.inbox_panel = None;
                     this.account_menu = false;
@@ -568,6 +569,7 @@ impl ChatView {
             inbox_panel: None,
             seen_inbox: 0,
             pending_session: None,
+            pending_agents: Vec::new(),
             pending_child: None,
             pending_job: None,
             pending_ask: None,

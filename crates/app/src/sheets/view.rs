@@ -161,6 +161,13 @@ impl NewSessionView {
         let path_events = cx.subscribe(&path, |this, editor, event: &TextEditorEvent, cx| {
             if *event == TextEditorEvent::Changed {
                 let typed = editor.read(cx).text().to_owned();
+                if this.model.busy() {
+                    if typed != this.model.target.path {
+                        let kept = this.model.target.path.clone();
+                        editor.update(cx, |editor, cx| editor.set_text(&kept, cx));
+                    }
+                    return;
+                }
                 this.model.set_path(&typed);
                 cx.notify();
             }
@@ -173,6 +180,13 @@ impl NewSessionView {
                 |this, editor, event: &TextEditorEvent, cx| match event {
                     TextEditorEvent::Changed => {
                         let typed = editor.read(cx).text().to_owned();
+                        if this.model.busy() {
+                            if typed != this.model.target.text {
+                                let kept = this.model.target.text.clone();
+                                editor.update(cx, |editor, cx| editor.set_text(&kept, cx));
+                            }
+                            return;
+                        }
                         this.model.set_text(&typed);
                         cx.notify();
                     }
@@ -363,7 +377,16 @@ impl NewSessionView {
         }
     }
 
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn add_endpoint(&mut self, cx: &mut Context<Self>) {
+        if !self.model.busy() {
+            cx.emit(OpenAccountsAgent);
+        }
+    }
+
+    pub(super) fn choose_folder(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.model.busy() {
+            return false;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -384,6 +407,7 @@ impl NewSessionView {
             }
         })
         .detach();
+        true
     }
 
     fn accounts(&self, a: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -423,7 +447,7 @@ impl NewSessionView {
                     false,
                     a,
                 )
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenAccountsAgent)))
+                .on_click(cx.listener(|this, _, _, cx| this.add_endpoint(cx)))
                 .into_any_element(),
             );
         }
@@ -482,7 +506,9 @@ impl NewSessionView {
                     Ink::AccentText,
                     a,
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.choose_folder(cx);
+                }))
                 .into_any_element(),
         );
         rows

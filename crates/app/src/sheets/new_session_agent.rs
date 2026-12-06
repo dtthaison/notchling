@@ -111,7 +111,7 @@ impl NewSession {
         defaults: &AgentDefaults,
         home: Option<PathBuf>,
     ) -> NewSession {
-        let default = defaults.endpoint.as_deref().map(str::to_lowercase);
+        let default = defaults.endpoint.as_deref().map(str::to_owned);
         self.accounts
             .extend(endpoint_choices(endpoints, default.as_deref()));
         self.agent.home = home;
@@ -124,11 +124,7 @@ impl NewSession {
         {
             self.agent.mode = mode;
         }
-        let wanted = defaults
-            .picked
-            .as_deref()
-            .map(str::to_lowercase)
-            .or(default);
+        let wanted = defaults.picked.as_deref().map(str::to_owned).or(default);
         if let Some(name) = wanted {
             let found = self
                 .accounts
