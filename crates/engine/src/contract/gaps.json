@@ -32,7 +32,6 @@
   "notchling prompt.permission",
   "notchling prompt.question",
   "notchling turn.hold",
-  "notchling turn.options",
   "notchling turn.send",
   "notchling turn.take_back"
  ]

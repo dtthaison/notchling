@@ -281,6 +281,12 @@ impl AgentHosts {
         })
     }
 
+    pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), ApiError> {
+        self.runner
+            .set_option(bare(id), option, value)
+            .map_err(run_error)
+    }
+
     pub fn hosts(&self) -> Vec<String> {
         self.runner.hosts()
     }

@@ -1,0 +1,90 @@
+use super::*;
+
+fn hosted(r: &Rig, id: &str, state: TargetState) {
+    r.dir.sessions.lock().unwrap().insert(
+        id.to_string(),
+        Target {
+            id: id.to_string(),
+            tool: "notchling",
+            folder: "/work/a".to_string(),
+            name: "agent session".to_string(),
+            remote: false,
+            state,
+            also: Vec::new(),
+        },
+    );
+}
+
+#[test]
+fn a_model_mode_or_effort_of_a_notchling_agent_session_is_changed_through_a_card() {
+    let r = rig("notchling-tune");
+    let id = "notchling:5a1b0010";
+    hosted(&r, id, TargetState::Running);
+    for (done, (option, value)) in [("model", "qwen3"), ("mode", "plan"), ("effort", "high")]
+        .into_iter()
+        .enumerate()
+    {
+        let said = r
+            .call(
+                ops::SESSION_TUNE,
+                json!({"id": id, "option": option, "value": value}),
+            )
+            .unwrap();
+        let card = r.card_of(&said);
+        let before = r
+            .ops_run()
+            .iter()
+            .filter(|op| *op == ops::AGENT_SET_OPTION)
+            .count();
+        assert_eq!(before, done);
+        assert_eq!(r.allow(&card, "mac").state.as_str(), "applied", "{option}");
+        let calls = r.calls.lock().unwrap();
+        let last = calls.last().unwrap();
+        assert_eq!(last.0, ops::AGENT_SET_OPTION);
+        assert_eq!(last.1, json!({"id": id, "config": option, "value": value}));
+    }
+}
+
+#[test]
+fn full_is_refused_before_any_card_with_the_words_for_the_user() {
+    let r = rig("notchling-tune-full");
+    let id = "notchling:5a1b0011";
+    hosted(&r, id, TargetState::Running);
+    for value in ["full", "Full"] {
+        let e = r
+            .call(
+                ops::SESSION_TUNE,
+                json!({"id": id, "option": "mode", "value": value}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(reason(&e), "never");
+        assert_eq!(e.message, "Only you can turn on Full.");
+    }
+    assert_eq!(r.cards(), 0);
+    assert!(r.ops_run().is_empty());
+}
+
+#[test]
+fn only_model_mode_and_effort_are_options_of_a_notchling_agent_session() {
+    let r = rig("notchling-tune-other");
+    let id = "notchling:5a1b0012";
+    hosted(&r, id, TargetState::Running);
+    let e = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "network", "value": "on"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let remote = "00000000000000a1/notchling:5a1b0012";
+    let e = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": remote, "option": "model", "value": "qwen3"}),
+        )
+        .unwrap_err();
+    assert_eq!(reason(&e), "not_yet");
+    assert_eq!(r.cards(), 0);
+    assert!(r.ops_run().is_empty());
+}

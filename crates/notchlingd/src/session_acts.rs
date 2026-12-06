@@ -169,7 +169,8 @@ impl SessionAsks {
         tool: &str,
     ) -> Result<(Target, String), ApiError> {
         let id = text_of(args, "id", usage)?;
-        let target = self.target_of(id, None)?;
+        let action = (tool == "notchling").then_some(Action::Tune);
+        let target = self.target_of(id, action)?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         if target.tool != tool {
@@ -318,8 +319,20 @@ impl SessionAsks {
         if loosens_option(&option) || loosens_option(&value) {
             return Err(never());
         }
+        let tool = match args.get("id").and_then(Value::as_str) {
+            Some(id) if crate::outbox_ops::is_notchling_row(id) => "notchling",
+            _ => "antigravity",
+        };
+        if tool == "notchling" {
+            if !crate::agent_options::OPTIONS.contains(&option.as_str()) {
+                return Err(bad(TUNE_USAGE).with_reason("bad_value"));
+            }
+            if option == "mode" && value.eq_ignore_ascii_case("full") {
+                return Err(forbidden(NEVER_FULL, "never"));
+            }
+        }
         self.gate(args)?;
-        let aimed = self.aimed(caller, args, TUNE_USAGE, "antigravity")?;
+        let aimed = self.aimed(caller, args, TUNE_USAGE, tool)?;
         self.raise(
             caller,
             args,
@@ -356,6 +369,10 @@ impl SessionAsks {
                 ops::SESSION_ANSWER,
                 &json!({"id": id, "answers": change["question"]["answers"],
                     "question": {"items": change["question"]["items"]}}),
+            ),
+            Action::Tune if change["tool"] == json!("notchling") => (self.run)(
+                ops::AGENT_SET_OPTION,
+                &json!({"id": id, "config": change["option"], "value": change["value"]}),
             ),
             Action::Tune => (self.run)(
                 ops::AGY_SET_OPTION,
