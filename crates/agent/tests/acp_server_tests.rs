@@ -25,6 +25,7 @@ struct Gate {
     held: AtomicBool,
     hold_models: AtomicBool,
     panic_chat: AtomicBool,
+    panic_models: AtomicBool,
     entered: Mutex<Sender<()>>,
 }
 
@@ -50,6 +51,9 @@ impl HttpStream for Gate {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
+        }
+        if models && self.panic_models.load(Ordering::SeqCst) {
+            panic!("the test made the model list panic");
         }
         if chat && self.panic_chat.load(Ordering::SeqCst) {
             panic!("the test made the model request panic");
@@ -154,6 +158,7 @@ fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
         held: AtomicBool::new(false),
         hold_models: AtomicBool::new(false),
         panic_chat: AtomicBool::new(false),
+        panic_models: AtomicBool::new(false),
         entered: Mutex::new(entered_tx),
     });
     let (server, client_end) = pipe::pair();

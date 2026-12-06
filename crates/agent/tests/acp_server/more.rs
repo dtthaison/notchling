@@ -259,3 +259,65 @@ fn the_default_effort_is_only_listed_while_it_is_current_and_can_be_chosen_then(
     assert!(!values_of(&effort).contains(&"default".to_string()));
     assert!(set("default").is_err());
 }
+
+#[test]
+fn nothing_is_acknowledged_once_the_process_is_told_to_stop() {
+    let mut rig = rig();
+    rig.hold();
+    let id = rig.begin(json!({}));
+    let _ = pending_prompt(&rig, &id, "long", None);
+    rig.wait_inside();
+    rig.signal.store(true, Ordering::SeqCst);
+    for method in ["_notchling/queue", "_notchling/steer"] {
+        let sent = rig.ask(method, json!({"sessionId": id, "text": "late"}));
+        assert!(sent.is_err(), "{method} was acknowledged: {sent:?}");
+    }
+    assert!(rig
+        .ask(
+            "session/set_config_option",
+            json!({"sessionId": id, "configId": "effort", "value": "high"}),
+        )
+        .is_err());
+    assert_eq!(rig.server.wait(), 0);
+    let lines = rig.lines(&id);
+    assert!(lines.iter().all(|l| l["t"] != "queued"), "{lines:?}");
+}
+
+#[test]
+fn a_signal_during_setup_ends_the_server_without_answering_the_request() {
+    let mut rig = rig();
+    rig.gate.hold_models.store(true, Ordering::SeqCst);
+    rig.ask("initialize", json!({})).unwrap();
+    let (tx, rx) = channel();
+    rig.client.request(
+        "session/new",
+        json!({"cwd": rig.folder.display().to_string(), "mcpServers": [], "_meta": {"model": "q"}}),
+        Box::new(move |r| {
+            let _ = tx.send(r);
+        }),
+    );
+    rig.wait_inside();
+    rig.signal.store(true, Ordering::SeqCst);
+    assert_eq!(rig.server.wait(), 0);
+    let answer = rx.recv_timeout(WAIT).unwrap();
+    let message = answer.unwrap_err();
+    assert!(!message.contains("went away"), "{message}");
+}
+
+#[test]
+fn a_panic_outside_the_session_still_closes_the_connection() {
+    let mut rig = rig();
+    rig.gate.panic_models.store(true, Ordering::SeqCst);
+    rig.ask("initialize", json!({})).unwrap();
+    rig.client.request(
+        "session/new",
+        json!({"cwd": rig.folder.display().to_string(), "mcpServers": [], "_meta": {"model": "q"}}),
+        Box::new(|_| {}),
+    );
+    assert_eq!(rig.server.wait(), 101);
+    let until = Instant::now() + WAIT;
+    while !rig.heard.ended.load(Ordering::SeqCst) {
+        assert!(Instant::now() < until, "the connection was never closed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

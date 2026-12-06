@@ -58,6 +58,7 @@ struct Gate {
 struct State {
     live: Mutex<Option<Live>>,
     gate: Mutex<Gate>,
+    signal: Arc<AtomicBool>,
 }
 
 impl State {
@@ -75,7 +76,11 @@ impl State {
 
     fn claim_when(&self, ready: impl FnOnce() -> bool) -> Option<Arc<AtomicBool>> {
         let mut gate = self.gate();
-        if gate.closed || !matches!(gate.phase, Phase::Idle) || !ready() {
+        if gate.closed
+            || self.signal.load(Ordering::SeqCst)
+            || !matches!(gate.phase, Phase::Idle)
+            || !ready()
+        {
             return None;
         }
         let flag = Arc::new(AtomicBool::new(false));
@@ -106,7 +111,7 @@ impl State {
     }
 
     fn is_closed(&self) -> bool {
-        self.gate().closed
+        self.signal.load(Ordering::SeqCst) || self.gate().closed
     }
 
     fn trip(gate: &Gate) {
@@ -157,6 +162,10 @@ impl Front {
             self.refuse(id, NO_SESSION);
             return None;
         };
+        if self.state.is_closed() {
+            self.refuse(id, "The session is closing.");
+            return None;
+        }
         match params.get("sessionId").and_then(Value::as_str) {
             Some(named) if named != open.id => {
                 self.refuse(id, "That is not this session.");
@@ -361,10 +370,18 @@ where
     let home = crate::cli::resolve_home(args, deps.env.as_ref(), &deps.default_home);
     let conn = Connection::over(reader, writer, "The ACP client");
     let (tx, rx) = channel();
-    let state = Arc::new(State::default());
     let signal = deps.cancel.clone();
+    let state = Arc::new(State {
+        signal: signal.clone(),
+        ..State::default()
+    });
     let stop = Arc::new(AtomicBool::new(false));
-    let watcher = watch(&signal, &stop, &state, tx.clone());
+    let teardown = Teardown {
+        state: state.clone(),
+        stop: stop.clone(),
+        watcher: Some(watch(&signal, &stop, &state, tx.clone())),
+        conn: conn.clone(),
+    };
     conn.start(Arc::new(Front {
         conn: conn.clone(),
         tx: Mutex::new(tx),
@@ -410,14 +427,30 @@ where
             _ => conn.respond_error(&id, INVALID_PARAMS, NO_SESSION),
         }
     }
-    state.close();
-    if let Some(live) = state.live().take() {
-        live.mailbox.drop_all("session_closed");
-    }
-    stop.store(true, Ordering::SeqCst);
-    let _ = watcher.join();
-    conn.close();
+    drop(teardown);
     code
+}
+
+struct Teardown {
+    state: Arc<State>,
+    stop: Arc<AtomicBool>,
+    watcher: Option<std::thread::JoinHandle<()>>,
+    conn: Connection,
+}
+
+impl Drop for Teardown {
+    fn drop(&mut self) {
+        self.state.close();
+        let closing = self.state.live().take();
+        if let Some(live) = &closing {
+            live.mailbox.drop_all("session_closed");
+        }
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(watcher) = self.watcher.take() {
+            let _ = watcher.join();
+        }
+        self.conn.close();
+    }
 }
 
 fn watch(
@@ -542,7 +575,7 @@ fn host(
                 ),
             },
         }
-        while let Some(flag) = state.claim_when(|| !mailbox.pending().is_empty()) {
+        while let Some(flag) = state.claim_when(|| mailbox.has_pending()) {
             state.begin();
             let outcome = session.run_next(&flag, &mut |e| show(e));
             state.release();
@@ -560,11 +593,12 @@ fn host(
             }
         }
     }
+    let closing = state.live().take();
     mailbox.drop_all("session_closed");
+    drop(closing);
     if let Some(host) = &prepared.host {
         host.shutdown();
     }
-    *state.live() = None;
 }
 
 fn answer(conn: &Connection, rpc: &Value, outcome: &Outcome) {

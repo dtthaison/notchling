@@ -100,3 +100,17 @@ fn a_duplicate_names_its_id_only_once_it_has_one() {
     assert_eq!(duplicate("u3"), json!({"duplicate": true, "id": "u3"}));
     assert_eq!(duplicate(""), json!({"duplicate": true}));
 }
+
+#[test]
+fn a_process_signal_closes_the_state_at_once() {
+    let signal = Arc::new(AtomicBool::new(false));
+    let state = State {
+        signal: signal.clone(),
+        ..State::default()
+    };
+    assert!(!state.is_closed());
+    signal.store(true, Ordering::SeqCst);
+    assert!(state.is_closed());
+    assert!(state.claim().is_none());
+    assert!(state.claim_when(|| true).is_none());
+}
