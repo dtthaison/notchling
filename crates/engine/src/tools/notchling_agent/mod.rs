@@ -12,6 +12,7 @@ mod state;
 pub use live::{Dial, Dialed};
 pub use runner::{Runner, Stage};
 pub use sink::{Change, Clock, Delivery, Pick, Route, RunError, Sink, Timing, MAX_HOSTS};
+pub mod trust;
 
 #[cfg(test)]
 mod lease_tests;

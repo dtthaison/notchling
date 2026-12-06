@@ -1,0 +1,37 @@
+@@ -573,23 +574,28 @@
+     OK
+ }
+ 
+-fn resolve_resume(
+-    a: &mut Args,
+-    home: &std::path::Path,
+-) -> Result<Option<(store::Info, Vec<transcript::Record>)>, String> {
+-    let info = if let Some(id) = &a.resume {
+-        store::find(home, id)?
++const HELD: &str = "That session is running somewhere else, so it can't be used here.";
++
++type Resumed = (store::Info, Vec<transcript::Record>, Lease);
++
++fn resolve_resume(a: &mut Args, home: &std::path::Path) -> Result<Option<Resumed>, (i32, String)> {
++    let bad = |m: String| (BAD_REQUEST, m);
++    let found = if let Some(id) = &a.resume {
++        store::find(home, id).map_err(bad)?
+     } else if a.continue_last {
+         let folder = match &a.folder {
+             Some(f) => f.clone(),
+             None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+         };
+-        store::latest(home, &folder)?
++        store::latest(home, &folder).map_err(bad)?
+     } else {
+         return Ok(None);
+     };
++    let again = || store::find(home, &found.id);
++    let held = Lease::acquire_for(home, &found.id, again).ok_or((FAILED, HELD.to_string()))?;
++    let (lease, info) = held.map_err(bad)?;
+     let records = transcript::read(&info.path)
+-        .map_err(|e| format!("The session {} can't be read: {e}", info.id))?;
++        .map_err(|e| bad(format!("The session {} can't be read: {e}", info.id)))?;
+     if a.model.is_none() {
+         a.model = Some(info.meta.model.clone());
+     }

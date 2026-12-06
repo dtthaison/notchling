@@ -637,3 +637,22 @@ fn an_agent_start_names_the_endpoint_its_host_the_model_and_the_mode() {
     assert!(card.facts[0].contains("Notchling Agent"));
     assert!(card.facts[1].contains("gpu.example"));
 }
+
+#[test]
+fn an_agent_start_in_an_untrusted_folder_says_it_runs_without_the_folders_files() {
+    let mut view = session_say();
+    view["change"]["action"] = json!("start");
+    view["facts"] = json!([
+        {"line": "consent-session-mode", "args": {"mode": "plan"}},
+        {"line": "consent-session-untrusted", "args": {}},
+    ]);
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(
+        card.facts,
+        vec![
+            t::consent::card_fact_session_mode("plan"),
+            t::consent::card_fact_session_untrusted().to_owned(),
+        ]
+    );
+    assert!(card.facts[1].contains("isn't trusted"));
+}

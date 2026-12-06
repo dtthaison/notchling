@@ -144,6 +144,8 @@ consent-card-fact-session-model = Uses the model { $model }
 consent-card-fact-session-endpoint = Sends to the endpoint { $endpoint } ({ $host })
 # Said on a Notchling Agent start request. $mode is the permission mode: plan, ask or edits.
 consent-card-fact-session-mode = Starts in { $mode } mode
+# Said on a Notchling Agent start request in a folder it does not trust yet: it still starts, without the folder's own files.
+consent-card-fact-session-untrusted = The folder isn't trusted yet, so it starts without the folder's instructions, skills, MCP servers and saved rules.
 # Said when the session would start in a folder Claude Code does not trust yet.
 consent-card-fact-session-trusts = Trusts this folder
 # Said on a start request: what the agent may do with the session it starts.

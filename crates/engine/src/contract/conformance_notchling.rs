@@ -2,10 +2,11 @@ use std::path::{Path, PathBuf};
 
 use super::conformance::Checked;
 use super::{Capability, Tool};
+use crate::catalog::{Catalog, LiveModel};
 use crate::cost::other::notchling;
 use crate::search::{notchling_line, SessionRole, TranscriptLine};
 use crate::sessions::AgentGroup;
-use crate::tools::notchling_agent::list;
+use crate::tools::notchling_agent::{list, trust};
 use crate::transcript::agent::{self, Parser};
 use crate::transcript::model::ItemKind;
 
@@ -40,6 +41,16 @@ fn status(root: &Path) -> bool {
     idle.is_some_and(|a| a.group == AgentGroup::Completed && a.label == "Idle")
         && stopped.is_some_and(|a| a.group == AgentGroup::Completed && a.label == "Stopped")
         && agent::state(&tail, true) == agent::State::NeedsYou
+}
+
+fn folder_trust(root: &Path) -> bool {
+    let Ok(Some(folders)) = trust::read(root) else {
+        return false;
+    };
+    folders == ["/work/demo"]
+        && trust::listed(root, Path::new("/work/demo"))
+        && !trust::listed(root, Path::new("/work/other"))
+        && !trust::listed(root, Path::new("/work"))
 }
 
 fn read(root: &Path) -> bool {
@@ -128,6 +139,19 @@ fn search(root: &Path) -> bool {
         && lines.contains(&TranscriptLine::AiTitle("Fix the parser test".to_string()))
 }
 
+fn catalog(root: &Path) -> bool {
+    let live = [LiveModel {
+        id: "qwen3.5-9b".to_string(),
+        name: None,
+        context_window: Some(32_768),
+        efforts: Vec::new(),
+        default_effort: None,
+    }];
+    let models =
+        Catalog::load(&root.join("no-catalog-override.json")).models(Tool::Notchling, &live);
+    models.len() == 1 && models[0].id == "qwen3.5-9b" && models[0].context_window == Some(32_768)
+}
+
 pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
     if tool != Tool::Notchling {
         return Checked::NotWritten;
@@ -135,10 +159,12 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
     let passed = match c {
         Capability::SessionList => listed(root),
         Capability::SessionStatus => status(root),
+        Capability::FolderTrust => folder_trust(root),
         Capability::ConversationRead => read(root),
         Capability::ConversationFollow => follow(root),
         Capability::ConversationContext => context(root),
         Capability::UsageCost => cost(root),
+        Capability::CatalogModels => catalog(root),
         Capability::SearchText => search(root),
         _ => return Checked::NotWritten,
     };

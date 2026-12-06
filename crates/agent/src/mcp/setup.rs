@@ -15,6 +15,7 @@ use std::sync::Arc;
 pub(crate) struct Setup<'a> {
     pub home: &'a Path,
     pub cwd: &'a Path,
+    pub trusted: bool,
     pub add_dirs: &'a [PathBuf],
     pub http: Arc<dyn HttpStream>,
     pub cancel: Arc<AtomicBool>,
@@ -27,7 +28,7 @@ pub(crate) struct Setup<'a> {
 }
 
 pub(crate) fn open(setup: Setup) -> (Option<Arc<Host>>, Vec<String>) {
-    let loaded = config::load(setup.home, Some(setup.cwd), setup.flag);
+    let loaded = config::load(setup.home, setup.trusted.then_some(setup.cwd), setup.flag);
     let mut notes = loaded.warnings;
     if loaded.servers.is_empty() {
         return (None, notes);
