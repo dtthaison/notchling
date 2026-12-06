@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use notchling_engine::tools::notchling_agent::lease;
 use notchling_local_api::{ApiError, ClientError, ErrorCode};
+use notchling_locale as t;
 use serde_json::{json, Value};
 
 use super::super::ChatView;
@@ -16,10 +18,12 @@ use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
 
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+type Hosting = Arc<Mutex<Option<Value>>>;
 
 struct Recording {
     calls: Calls,
     fail: Option<(&'static str, &'static str)>,
+    hosting: Hosting,
 }
 
 impl Transport for Recording {
@@ -31,6 +35,15 @@ impl Transport for Recording {
             return Ok(json!({}));
         }
         self.calls.lock().unwrap().push((op.to_owned(), args));
+        if op == "agent.state" {
+            return match self.hosting.lock().unwrap().clone() {
+                Some(state) => Ok(state),
+                None => Err(ClientError::Api(ApiError::new(
+                    ErrorCode::Failed,
+                    "No answer.".to_owned(),
+                ))),
+            };
+        }
         match self.fail {
             Some((failing, message)) if failing == op => Err(ClientError::Api(ApiError::new(
                 ErrorCode::Failed,
@@ -45,10 +58,22 @@ fn open(
     cx: &mut TestAppContext,
     fail: Option<(&'static str, &'static str)>,
 ) -> (Entity<ChatView>, VisualTestContext, Calls) {
+    let (chat, window, calls, _) = open_hosting(cx, None, fail, Some(json!({})));
+    (chat, window, calls)
+}
+
+fn open_hosting(
+    cx: &mut TestAppContext,
+    root: Option<&Path>,
+    fail: Option<(&'static str, &'static str)>,
+    state: Option<Value>,
+) -> (Entity<ChatView>, VisualTestContext, Calls, Hosting) {
     let calls: Calls = Arc::default();
+    let hosting: Hosting = Arc::new(Mutex::new(state));
     let actions = Arc::new(Actions::over(Box::new(Recording {
         calls: calls.clone(),
         fail,
+        hosting: hosting.clone(),
     })));
     actions.refresh();
     cx.update(|cx| cx.set_global(AppActions(actions)));
@@ -57,7 +82,7 @@ fn open(
         cx.new(|cx| {
             let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/chat");
             ChatView::with_source(
-                DataRoot::fixture(&fixture),
+                DataRoot::fixture(root.unwrap_or(&fixture)),
                 Arc::new(SessionSource::attached()),
                 window,
                 cx,
@@ -67,7 +92,7 @@ fn open(
     let mut window = window.clone();
     settle(&mut window);
     calls.lock().unwrap().clear();
-    (chat, window, calls)
+    (chat, window, calls, hosting)
 }
 
 fn settle(window: &mut VisualTestContext) {
@@ -168,4 +193,183 @@ fn stop_session_shows_why_when_it_fails(cx: &mut TestAppContext) {
             Some("No such session.")
         );
     });
+}
+
+fn hosted(open: bool) -> Value {
+    json!({"id": "notchling:s1", "open": open, "working": false, "options": [
+        {"id": "mode", "name": "Mode", "current": "ask", "values": [
+            {"value": "plan", "name": "Plan"}, {"value": "ask", "name": "Ask"}]}
+    ]})
+}
+
+fn select_agent(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    window.update(|_, cx| chat.update(cx, |view, _| view.selected = Some("notchling:s1".into())));
+}
+
+fn host_of(chat: &Entity<ChatView>, window: &mut VisualTestContext) -> Option<(bool, bool, bool)> {
+    window.update(|_, cx| {
+        chat.read(cx)
+            .notchling_host()
+            .map(|host| (host.open, host.unavailable, host.terminal))
+    })
+}
+
+fn refresh(chat: &Entity<ChatView>, window: &mut VisualTestContext) {
+    window.update(|_, cx| chat.update(cx, |view, cx| view.refresh_notchling("notchling:s1", cx)));
+    settle(window);
+}
+
+fn state_reads(calls: &Calls) -> usize {
+    ops(calls).iter().filter(|op| *op == "agent.state").count()
+}
+
+#[gpui::test]
+fn two_steer_clicks_before_the_first_ends_send_one_take_back(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx, None);
+    let row = selected(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.steer_text("o1", "n1", &row, "go left".to_owned(), cx);
+            view.steer_text("o1", "n1", &row, "go left".to_owned(), cx);
+        })
+    });
+    settle(&mut window);
+    assert_eq!(
+        ops(&calls),
+        vec!["outbox.remove".to_owned(), "session.send".to_owned()]
+    );
+}
+
+#[gpui::test]
+fn steer_while_a_queued_message_is_open_for_editing_is_refused_and_loses_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (chat, mut window, calls) = open(cx, Some(("session.send", "The session is stopped.")));
+    let row = selected(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.tools.editing = Some(crate::chat::view::outbox_rows::Editing {
+                chat_row: row.clone(),
+                outbox_id: "o2".into(),
+                session: "n1".into(),
+                before: "kept".into(),
+                was: "other".into(),
+                round: 1,
+                sending: false,
+            });
+            view.put_draft(&row, "other edited".to_owned(), cx);
+        })
+    });
+    steer(&chat, &mut window, &row);
+    assert!(ops(&calls)
+        .iter()
+        .all(|op| op != "outbox.remove" && op != "session.send"));
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.tools.draft(&row), "other edited");
+        assert_eq!(
+            view.tools.error.as_deref(),
+            Some(t::chat::steer_while_editing())
+        );
+    });
+}
+
+#[gpui::test]
+fn picking_full_or_the_default_effort_sends_nothing(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx, None);
+    select_agent(&chat, &mut window);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.set_notchling_option("mode", "full", cx);
+            view.set_notchling_option("effort", "default", cx);
+        })
+    });
+    settle(&mut window);
+    assert!(ops(&calls).iter().all(|op| op != "agent.set_option"));
+    window.update(|_, cx| assert!(chat.read(cx).tools.picker.is_none()));
+}
+
+#[gpui::test]
+fn a_stop_that_is_still_closing_is_asked_again_until_the_host_is_gone(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, hosting) = open_hosting(cx, None, None, Some(hosted(true)));
+    select_agent(&chat, &mut window);
+    refresh(&chat, &mut window);
+    assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
+    window.update(|_, cx| chat.update(cx, |view, cx| view.stop_host_session("notchling:s1", cx)));
+    settle(&mut window);
+    assert_eq!(host_of(&chat, &mut window), Some((true, false, false)));
+    *hosting.lock().unwrap() = Some(hosted(false));
+    for _ in 0..3 {
+        settle(&mut window);
+    }
+    assert_eq!(host_of(&chat, &mut window), Some((false, false, false)));
+    let reads = state_reads(&calls);
+    for _ in 0..4 {
+        settle(&mut window);
+    }
+    assert_eq!(state_reads(&calls), reads);
+}
+
+#[gpui::test]
+fn a_host_that_never_closes_is_asked_a_few_times_and_no_more(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, _) = open_hosting(cx, None, None, Some(hosted(true)));
+    select_agent(&chat, &mut window);
+    refresh(&chat, &mut window);
+    window.update(|_, cx| chat.update(cx, |view, cx| view.stop_host_session("notchling:s1", cx)));
+    for _ in 0..30 {
+        settle(&mut window);
+    }
+    assert!(state_reads(&calls) <= 2 + usize::from(crate::tools::agent_state::POLLS));
+}
+
+#[gpui::test]
+fn a_state_that_cannot_be_read_is_unavailable_not_closed(cx: &mut TestAppContext) {
+    let (chat, mut window, _calls, _) = open_hosting(cx, None, None, None);
+    select_agent(&chat, &mut window);
+    refresh(&chat, &mut window);
+    assert_eq!(host_of(&chat, &mut window), Some((false, true, false)));
+}
+
+#[gpui::test]
+fn a_terminal_that_holds_the_session_is_seen_even_when_the_state_cannot_be_read(
+    cx: &mut TestAppContext,
+) {
+    let root = crate::testutil::Scratch::new("steer-lock");
+    let home = crate::chat::notchling_list::home(&root.path().join("notchling"), true);
+    let pid = std::process::id();
+    let holder = lease::Holder {
+        pid,
+        start: lease::start_of(pid).unwrap_or_default(),
+    };
+    std::fs::create_dir_all(home.join("run")).unwrap();
+    std::fs::write(lease::lock_path(&home, "s1"), lease::render(holder)).unwrap();
+    let (chat, mut window, _calls, _) = open_hosting(cx, Some(root.path()), None, None);
+    select_agent(&chat, &mut window);
+    refresh(&chat, &mut window);
+    assert_eq!(host_of(&chat, &mut window), Some((false, true, true)));
+}
+
+#[gpui::test]
+fn a_remote_session_is_unavailable_without_asking_this_mac(cx: &mut TestAppContext) {
+    let (chat, mut window, calls, _) = open_hosting(cx, None, None, Some(hosted(true)));
+    window
+        .update(|_, cx| chat.update(cx, |view, _| view.selected = Some("m1/notchling:s1".into())));
+    window
+        .update(|_, cx| chat.update(cx, |view, cx| view.refresh_notchling("m1/notchling:s1", cx)));
+    settle(&mut window);
+    assert_eq!(state_reads(&calls), 0);
+    assert_eq!(host_of(&chat, &mut window), Some((false, true, false)));
+}
+
+#[gpui::test]
+fn the_row_menu_knows_whether_a_row_that_is_not_selected_is_open(cx: &mut TestAppContext) {
+    let (chat, mut window, _calls, _) = open_hosting(cx, None, None, Some(hosted(true)));
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            assert!(!view.notchling_row_open("notchling:other"));
+            view.peek_notchling_row("notchling:other", cx);
+        })
+    });
+    settle(&mut window);
+    window.update(|_, cx| assert!(chat.read(cx).notchling_row_open("notchling:other")));
 }

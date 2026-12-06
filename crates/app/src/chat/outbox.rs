@@ -649,7 +649,6 @@ impl OutboxFeed {
             for (row, bubble) in shown.iter_mut().filter(|(row, _)| row.state == state) {
                 if take_entry(&conversation.queued, &mut taken, &row.text) {
                     bubble.status = Status::QueuedInSession(row.tool);
-                    bubble.buttons.clear();
                 }
             }
         }

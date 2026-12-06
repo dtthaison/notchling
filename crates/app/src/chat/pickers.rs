@@ -274,12 +274,15 @@ pub fn acp(options: &[ConfigOption], why: Option<&str>, note: &str) -> Vec<Menu>
 pub const FULL: &str = "full";
 pub const MODE: &str = "mode";
 
-pub fn notchling(host: Option<&HostState>, kept: &Kept, full_asked: bool) -> Vec<Menu> {
+pub fn notchling(host: Option<&HostState>, kept: &Kept) -> Vec<Menu> {
     let Some(host) = host else {
         return acp(&[], Some(t::chat::notchling_opening()), "");
     };
     if host.terminal {
         return acp(&[], Some(t::chat::notchling_in_terminal()), "");
+    }
+    if host.unavailable {
+        return acp(&[], Some(t::chat::notchling_unavailable()), "");
     }
     let mut menus = if host.open {
         if host.options.is_empty() {
@@ -302,15 +305,13 @@ pub fn notchling(host: Option<&HostState>, kept: &Kept, full_asked: bool) -> Vec
         ));
         menus
     };
-    if full_asked {
-        for row in menus
-            .iter_mut()
-            .filter(|m| m.id == MODE)
-            .flat_map(|m| m.rows.iter_mut())
-            .filter(|r| r.value == FULL)
-        {
-            row.detail = t::chat::notchling_full_confirm().to_owned();
-        }
+    for row in menus
+        .iter_mut()
+        .filter(|m| m.id == MODE)
+        .flat_map(|m| m.rows.iter_mut())
+        .filter(|r| r.value == FULL)
+    {
+        row.detail = t::chat::notchling_full_start_only().to_owned();
     }
     menus
 }
@@ -469,5 +470,52 @@ mod tests {
         }
         let opening = antigravity(&[], true, false, false);
         assert_eq!(opening[0].tip, t::chat::agy_opening());
+    }
+
+    fn host(open: bool, options: Vec<ConfigOption>) -> HostState {
+        HostState {
+            open,
+            options,
+            ..HostState::default()
+        }
+    }
+
+    #[test]
+    fn the_full_row_says_it_is_chosen_at_the_start_and_effort_shows_its_default() {
+        let kept = Kept {
+            mode: Some("full".into()),
+            ..Kept::default()
+        };
+        let menus = notchling(Some(&host(false, Vec::new())), &kept);
+        let mode = menus.iter().find(|m| m.id == MODE).unwrap();
+        let full = mode.rows.iter().find(|r| r.value == FULL).unwrap();
+        assert_eq!(full.detail, t::chat::notchling_full_start_only());
+        assert!(mode
+            .rows
+            .iter()
+            .filter(|r| r.value != FULL)
+            .all(|r| r.detail.is_empty()));
+        let effort = menus.iter().find(|m| m.id == EFFORT).unwrap();
+        assert_eq!(effort.label, t::chat::notchling_effort_default());
+    }
+
+    #[test]
+    fn a_state_that_could_not_be_read_is_not_shown_as_opening_or_closed() {
+        let lost = HostState {
+            unavailable: true,
+            ..HostState::default()
+        };
+        for menu in notchling(Some(&lost), &Kept::default()) {
+            assert!(!menu.enabled);
+            assert_eq!(menu.tip, t::chat::notchling_unavailable());
+        }
+        let held = HostState {
+            unavailable: true,
+            terminal: true,
+            ..HostState::default()
+        };
+        for menu in notchling(Some(&held), &Kept::default()) {
+            assert_eq!(menu.tip, t::chat::notchling_in_terminal());
+        }
     }
 }

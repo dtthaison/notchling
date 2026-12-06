@@ -84,6 +84,19 @@ impl ChatView {
         text: String,
         cx: &mut Context<Self>,
     ) {
+        if self.tools.sending {
+            return;
+        }
+        if self
+            .tools
+            .editing
+            .as_ref()
+            .is_some_and(|editing| editing.chat_row == chat_row)
+        {
+            self.tools.error = Some(t::chat::steer_while_editing().to_owned());
+            cx.notify();
+            return;
+        }
         let chat_row = chat_row.to_owned();
         self.tools.forget_outbox(id);
         self.spawn_send(

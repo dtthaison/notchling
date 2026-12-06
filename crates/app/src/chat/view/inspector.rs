@@ -29,6 +29,7 @@ use crate::chat::remote_control::Action;
 use crate::chat::shell_list::Listing;
 use crate::chat::shell_rows;
 use crate::chat::worktrees::GitSection;
+use crate::tools::agent_state;
 use notchling_engine::transcript::agent;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 
@@ -128,19 +129,14 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
         worktrees_ask::section_of(view),
     );
     model.reveal = !view.selected_refused(Action::Files);
-    if let Some(meta) = view
+    if let Some((path, meta)) = view
         .selected_session()
         .filter(|s| s.tool == Tool::Notchling)
         .and_then(|s| s.transcript.as_deref())
         .and_then(|path| path.to_str())
-        .and_then(agent::meta)
+        .and_then(|path| Some((path, agent::meta(path)?)))
     {
-        let last = &view.conversation.facts;
-        let pick = |kept: &Option<String>, first: &str| {
-            kept.clone()
-                .filter(|word| !word.is_empty())
-                .unwrap_or_else(|| first.to_owned())
-        };
+        let kept = agent_state::in_force(path, &meta);
         let runs_in = view
             .notchling_host()
             .and_then(|host| match (host.terminal, host.open) {
@@ -149,10 +145,10 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
                 _ => None,
             });
         let mut facts = agent_facts(&AgentWords {
-            model: &pick(&last.model, &meta.model),
+            model: kept.model.as_deref().unwrap_or(&meta.model),
             endpoint: &meta.endpoint,
-            mode: &pick(&last.mode, &meta.mode),
-            effort: last.effort.as_deref().unwrap_or(""),
+            mode: kept.mode.as_deref().unwrap_or(&meta.mode),
+            effort: kept.effort.as_deref().unwrap_or(""),
             runs_in,
         });
         facts.append(&mut model.i.facts);

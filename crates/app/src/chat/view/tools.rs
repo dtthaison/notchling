@@ -31,7 +31,7 @@ use crate::chat::remote_control::Action;
 use crate::chat::rows::{tail_rows, Row};
 use crate::chat::run_command::RunHow;
 use crate::phone::bridge::now_ms;
-use crate::tools::agent_state::HostState;
+use crate::tools::agent_state::{HostState, Track};
 use crate::tools::agy_permission::{held_prompt, HeldPrompt};
 use crate::tools::codex_picker::CodexPicker;
 use crate::tools::fetch_gate::FetchGate;
@@ -89,8 +89,7 @@ pub struct ChatTools {
     pub agy_config: Vec<ConfigOption>,
     pub agy_app: bool,
     pub notchling: Option<(String, HostState)>,
-    pub notchling_seen: Option<(String, i64)>,
-    pub full_asked: Option<String>,
+    pub notchling_track: Track,
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
@@ -142,8 +141,7 @@ impl ChatTools {
             agy_config: Vec::new(),
             agy_app: false,
             notchling: None,
-            notchling_seen: None,
-            full_asked: None,
+            notchling_track: Track::default(),
             opens: OpenGate::default(),
             queued: HashMap::new(),
             outgoing: HashMap::new(),
@@ -751,7 +749,7 @@ impl ChatView {
     pub(super) fn toggle_menu(&mut self, menu: &str, cx: &mut Context<Self>) {
         let open = self.tools.picker.as_ref().is_some_and(|p| p.menu == menu);
         if let Some(tool) = self.selected_session().filter(|_| !open).map(|s| s.tool) {
-            super::tool::of(tool).menu_opening(self);
+            super::tool::of(tool).menu_opening(self, cx);
         }
         self.tools.picker = (!open).then(|| Picker {
             menu: menu.to_owned(),

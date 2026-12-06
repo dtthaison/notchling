@@ -109,11 +109,29 @@ chat-runs-in-terminal = A terminal
 chat-notchling-in-terminal = This session runs in a terminal. Reply there.
 # The model picker's tip when the session is closed: a model is picked once the session is open.
 chat-notchling-model-after-open = Send a message to open the session, then pick its model here.
+# The pickers' tip when Notchling can't tell what the session is doing right now.
+chat-notchling-unavailable = { -brand-notchling } Agent isn't answering, so this session's state is unknown.
+# Shown when Steer is pressed while a queued message is open for editing.
+chat-steer-while-editing = Finish or cancel your edit first, then steer.
 chat-notchling-opening = { -brand-notchling } Agent is still opening this session.
 chat-notchling-option-note = Applies from the next model call.
 chat-notchling-saved-note = Saved for the next time the session opens.
-# The mode picker's Full row, once it was picked and waits for a second pick.
-chat-notchling-full-confirm = Full runs commands without asking. Pick Full again to confirm.
+# The mode picker's Full row: Full can only be chosen when a session starts.
+chat-notchling-full-start-only = Full is chosen when a session starts, not here.
+# The mode and effort pickers' names, and the modes a Notchling Agent session asks in.
+chat-notchling-option-mode = Mode
+chat-notchling-option-effort = Effort
+chat-notchling-mode-plan = Plan
+chat-notchling-mode-ask = Ask
+chat-notchling-mode-edits = Edits
+chat-notchling-mode-full = Full
+# The effort levels, from the least thinking to none at all.
+chat-notchling-effort-low = low
+chat-notchling-effort-medium = medium
+chat-notchling-effort-high = high
+chat-notchling-effort-off = off
+# The effort a closed session shows when none was ever saved.
+chat-notchling-effort-default = The model's own
 # The row menu item that closes a Notchling Agent session the daemon hosts; its transcript stays.
 chat-stop-session = Stop Session
 

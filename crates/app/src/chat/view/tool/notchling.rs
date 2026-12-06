@@ -8,8 +8,9 @@ use crate::chat::data::Session;
 use crate::chat::pickers::{self, Menu};
 use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
-use crate::tools::agent_state::Kept;
+use crate::tools::agent_state;
 use crate::tools::requests::is_draft;
+use notchling_engine::transcript::agent;
 
 pub(super) struct Notchling;
 
@@ -36,17 +37,20 @@ impl ChatTool for Notchling {
         if is_draft(&session.agent.id) {
             return Vec::new();
         }
-        let kept = Kept {
-            model: view.conversation.facts.model.clone(),
-            mode: view.conversation.facts.mode.clone(),
-            effort: view.conversation.facts.effort.clone(),
-        };
-        let asked = view.tools.full_asked.as_deref() == Some(session.agent.id.as_str());
-        pickers::notchling(view.notchling_host(), &kept, asked)
+        let kept = session
+            .transcript
+            .as_deref()
+            .and_then(|path| path.to_str())
+            .and_then(|path| Some((path, agent::meta(path)?)))
+            .map(|(path, meta)| agent_state::in_force(path, &meta))
+            .unwrap_or_default();
+        pickers::notchling(view.notchling_host(), &kept)
     }
 
-    fn menu_opening(&self, view: &mut ChatView) {
-        view.tools.notchling_seen = None;
+    fn menu_opening(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {
+        if let Some(id) = view.selected.clone() {
+            view.refresh_notchling(&id, cx);
+        }
     }
 
     fn pick(&self, view: &mut ChatView, menu: &str, value: &str, cx: &mut Context<ChatView>) {

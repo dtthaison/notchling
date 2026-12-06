@@ -654,3 +654,19 @@ fn take_back_removes_the_row_and_steer_is_done_by_the_view() {
     );
     assert!(Button::Steer.request("o1", "ab12").is_none());
 }
+
+#[test]
+fn a_notchling_row_keeps_steer_and_take_back_once_the_transcript_shows_it_queued() {
+    let mut feed = OutboxFeed::default();
+    let mut value = wire("a", "s1", "in_queue", None, "later");
+    value["tool"] = json!("notchling");
+    feed.apply(&changed(value), 0);
+    let conversation = Conversation {
+        queued: vec!["later".to_owned()],
+        ..Conversation::default()
+    };
+    let bubbles = feed.bubbles_in("s1", &conversation);
+    assert_eq!(bubbles.len(), 1);
+    assert_eq!(bubbles[0].status, Status::QueuedInSession(Tool::Notchling));
+    assert_eq!(bubbles[0].buttons, vec![Button::Steer, Button::TakeBack]);
+}

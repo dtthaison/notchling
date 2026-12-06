@@ -53,7 +53,7 @@ pub(super) trait ChatTool: Sync {
 
     fn menus(&self, view: &ChatView, session: &Session, cx: &App) -> Vec<Menu>;
 
-    fn menu_opening(&self, _view: &mut ChatView) {}
+    fn menu_opening(&self, _view: &mut ChatView, _cx: &mut Context<ChatView>) {}
 
     fn pick(&self, view: &mut ChatView, menu: &str, value: &str, cx: &mut Context<ChatView>);
 
