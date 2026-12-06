@@ -1,6 +1,7 @@
 use serde_json::Value;
 
-pub const NOT_WRITTEN: &str = "Nothing was written. Put this on a branch and open a pull request.";
+pub const NOT_WRITTEN: &str =
+    "Nothing was written. Use notchling delivery config propose to open a pull request.";
 
 const SHAS_SHOWN: usize = 5;
 
@@ -306,6 +307,29 @@ pub fn config_get(reply: &Value, key: Option<&str>) -> String {
             lines.push(serde_json::to_string_pretty(&whole).unwrap_or_else(|_| whole.to_string()));
         }
     }
+    lines.join("\n")
+}
+
+pub fn config_propose(reply: &Value) -> String {
+    let mut lines = Vec::new();
+    let what = if reply.get("adopt").and_then(Value::as_bool) == Some(true) {
+        "Opened the first delivery.json pull request"
+    } else {
+        "Opened a pull request for delivery.json"
+    };
+    lines.push(format!("{what}: {}", str_at(reply, "/pull/url")));
+    for change in array_at(reply, "/changes") {
+        lines.push(format!(
+            "  {}: {} -> {}",
+            str_at(change, "/key"),
+            compact(change.get("from").unwrap_or(&Value::Null)),
+            compact(change.get("to").unwrap_or(&Value::Null)),
+        ));
+    }
+    lines.push(format!(
+        "The default branch ({}) is unchanged. The change takes effect once the pull request lands.",
+        str_at(reply, "/pull/base")
+    ));
     lines.join("\n")
 }
 

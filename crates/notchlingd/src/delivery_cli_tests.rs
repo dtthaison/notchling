@@ -1,5 +1,7 @@
 use crate::delivery_cli::delivery_text::{self, NOT_WRITTEN};
-use crate::delivery_cli::{parse, request, shown, Action, Args, USAGE};
+use crate::delivery_cli::{
+    parse, request, shown, wait_for, Action, Args, PROPOSE_WAIT, USAGE, WAIT,
+};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -114,6 +116,49 @@ fn config_set_takes_a_key_and_a_value_and_needs_a_project() {
     );
     assert_eq!(refused("config set --project octo/hello"), USAGE);
     assert_eq!(refused("config set a b c --project octo/hello"), USAGE);
+}
+
+#[test]
+fn config_propose_takes_pairs_and_asks_the_propose_op() {
+    let got = parsed("config propose size.t0Lines 250 train.batch 2 --project octo/hello");
+    assert_eq!(
+        got.action,
+        Action::ConfigPropose {
+            pairs: vec![
+                ("size.t0Lines".to_string(), "250".to_string()),
+                ("train.batch".to_string(), "2".to_string()),
+            ]
+        }
+    );
+    let (op, body) = request(&got);
+    assert_eq!(op, ops::DELIVERY_CONFIG_PROPOSE);
+    assert_eq!(body["project"], "octo/hello");
+    assert_eq!(
+        body["changes"][1],
+        json!({"key": "train.batch", "value": "2"})
+    );
+    assert!(refused("config propose size.t0Lines 250").contains("--project is needed"));
+    assert_eq!(
+        refused("config propose size.t0Lines --project octo/hello"),
+        USAGE
+    );
+    assert_eq!(refused("config propose --project octo/hello"), USAGE);
+}
+
+#[test]
+fn config_propose_text_names_the_pull_request_and_that_the_default_branch_is_unchanged() {
+    let reply = json!({
+        "project": "octo/hello",
+        "adopt": false,
+        "pull": {"number": 7, "url": "https://github.com/octo/hello/pull/7", "base": "main"},
+        "changes": [{"key": "size.t0Lines", "from": 300, "to": 250}],
+    });
+    let text = delivery_text::config_propose(&reply);
+    assert!(text.starts_with(
+        "Opened a pull request for delivery.json: https://github.com/octo/hello/pull/7"
+    ));
+    assert!(text.contains("size.t0Lines: 300 -> 250"));
+    assert!(text.contains("The default branch (main) is unchanged."));
 }
 
 #[test]
@@ -524,4 +569,25 @@ fn train_commands_refuse_what_they_cannot_take() {
     assert!(refused("train hold zero --project octo/hello --reason wait").contains("<pr>"));
     assert!(refused("status --off").contains("--off"));
     assert!(refused("status --reason wait").contains("--reason"));
+}
+
+#[test]
+fn proposing_waits_past_the_vault_approval_and_the_other_commands_keep_their_wait() {
+    let propose = Action::ConfigPropose {
+        pairs: vec![("size.t0Lines".to_string(), "250".to_string())],
+    };
+    assert_eq!(wait_for(&propose), PROPOSE_WAIT);
+    assert!(PROPOSE_WAIT >= crate::vault_ops::APPROVAL_WAIT + std::time::Duration::from_secs(60));
+    for action in [
+        Action::Status,
+        Action::Metrics { days: None },
+        Action::ConfigGet { key: None },
+        Action::ConfigSet {
+            key: "a".to_string(),
+            value: "b".to_string(),
+        },
+        Action::TrainRun { off: false },
+    ] {
+        assert_eq!(wait_for(&action), WAIT, "{action:?}");
+    }
 }

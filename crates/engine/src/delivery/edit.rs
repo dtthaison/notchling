@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-pub(super) const TOP_KEYS: [&str; 14] = [
+pub(super) const TOP_KEYS: [&str; 15] = [
     "version",
     "branch",
     "main",
@@ -19,9 +19,10 @@ pub(super) const TOP_KEYS: [&str; 14] = [
     "train",
     "quarantine",
     "sampling",
+    "runners",
 ];
 
-pub(super) const SECTION_KEYS: [(&str, &[&str]); 8] = [
+pub(super) const SECTION_KEYS: [(&str, &[&str]); 9] = [
     ("tiers", &["t2", "t0", "t0NewOnly", "tests", "generated"]),
     ("capabilities", &["t2", "t1WithAck"]),
     ("size", &["t0Lines", "t1Lines", "t1Files", "t1Commits"]),
@@ -33,6 +34,7 @@ pub(super) const SECTION_KEYS: [(&str, &[&str]); 8] = [
     ),
     ("quarantine", &["file", "max", "days"]),
     ("sampling", &["perDay", "pauseIfUnsampledDays"]),
+    ("runners", &["linux", "windows", "macos", "maxJobs"]),
 ];
 
 const NO_ORDER: &[&str] = &[];

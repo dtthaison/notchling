@@ -225,7 +225,7 @@ impl AppClient {
         Ok(token)
     }
 
-    pub(crate) fn request(
+    pub fn request(
         &self,
         token: &Arc<Token>,
         method: &'static str,

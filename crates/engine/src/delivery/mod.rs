@@ -3,6 +3,7 @@ pub mod date;
 pub mod edit;
 pub mod metrics;
 pub mod model;
+pub mod pull;
 pub mod source;
 pub mod store;
 pub mod train;
@@ -16,6 +17,10 @@ mod date_tests;
 mod edit_tests;
 #[cfg(test)]
 mod metrics_tests;
+#[cfg(test)]
+mod pull_tests;
+#[cfg(test)]
+mod runners_tests;
 #[cfg(test)]
 mod source_tests;
 #[cfg(test)]
