@@ -5,10 +5,23 @@ use notchling_engine::limits::report::UsageReport;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Call {
     pub op: &'static str,
     pub args: Value,
+}
+
+impl std::fmt::Debug for Call {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut args = self.args.clone();
+        if let Some(key) = args.get_mut("key") {
+            *key = Value::String("***".to_owned());
+        }
+        f.debug_struct("Call")
+            .field("op", &self.op)
+            .field("args", &args)
+            .finish()
+    }
 }
 
 impl Call {
@@ -49,6 +62,22 @@ impl Call {
 
     pub fn accounts_result(ticket: u64) -> Call {
         Call::new(ops::ACCOUNTS_RESULT, json!({ "ticket": ticket }))
+    }
+
+    pub fn agent_endpoints() -> Call {
+        Call::new(ops::AGENT_ENDPOINTS, json!({}))
+    }
+
+    pub fn agent_endpoint_test(name: &str) -> Call {
+        Call::new(ops::AGENT_ENDPOINT_TEST, json!({ "name": name }))
+    }
+
+    pub fn agent_endpoint_save(args: Value) -> Call {
+        Call::new(ops::AGENT_ENDPOINT_SAVE, args)
+    }
+
+    pub fn agent_endpoint_remove(name: &str) -> Call {
+        Call::new(ops::AGENT_ENDPOINT_REMOVE, json!({ "name": name }))
     }
 
     pub fn lanes_list() -> Call {

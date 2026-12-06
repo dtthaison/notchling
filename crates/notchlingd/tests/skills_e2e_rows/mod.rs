@@ -156,7 +156,7 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
         ex(SESSIONS, r#"session new <folder> --message "<task in a few words>" --dry-run --json"#)
             .fill()
             .setup(Setup::SwitchOn("acting")),
-        ex(SESSIONS, r#"session new <folder> [--model <name>] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+        ex(SESSIONS, r#"session new <folder> [--tool claude|agent] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
             .fill()
             .run(r#"session new {work} --message hello --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting")),

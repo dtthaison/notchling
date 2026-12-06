@@ -81,3 +81,42 @@ fn keep_finished_sessions_has_three_choices_and_is_free_for_agents() {
     assert_eq!(key.access, Access::Free);
     assert!(!key.from_awake);
 }
+
+#[test]
+fn agent_default_endpoint_is_a_text_key_with_no_default_and_asks_the_user() {
+    let key = spec("agentDefaultEndpoint").expect("the agentDefaultEndpoint key");
+    assert_eq!(key.kind, Kind::String);
+    assert_eq!(key.default_value(), None);
+    assert!(key.accepts(&json!("gpu")));
+    assert!(key.accepts(&json!("")));
+    assert!(!key.accepts(&json!(3)));
+    assert_eq!(key.access, Access::Ask);
+    assert_eq!(key.title, "Default Endpoint");
+}
+
+#[test]
+fn agent_default_mode_takes_plan_ask_or_edits_never_full_and_asks_the_user() {
+    let key = spec("agentDefaultMode").expect("the agentDefaultMode key");
+    assert_eq!(key.default, Fallback::Str("ask"));
+    assert_eq!(key.allowed, ["plan", "ask", "edits"]);
+    for mode in ["plan", "ask", "edits"] {
+        assert!(key.accepts(&json!(mode)));
+    }
+    assert!(!key.accepts(&json!("full")));
+    assert_eq!(key.access, Access::Ask);
+    assert_eq!(key.title, "Default Mode");
+}
+
+#[test]
+fn agent_idle_minutes_runs_one_to_120_defaults_to_10_and_is_free_for_agents() {
+    let key = spec("agentIdleMinutes").expect("the agentIdleMinutes key");
+    assert_eq!(key.kind, Kind::Int);
+    assert_eq!(key.default_value(), Some(json!(10)));
+    assert_eq!(key.range, Some((1, 120)));
+    assert_eq!(key.normalize(json!(0)), json!(1));
+    assert_eq!(key.normalize(json!(500)), json!(120));
+    assert_eq!(key.normalize(json!(45)), json!(45));
+    assert!(!key.accepts(&json!("10")));
+    assert_eq!(key.access, Access::Free);
+    assert_eq!(key.title, "Keep Idle Sessions For");
+}

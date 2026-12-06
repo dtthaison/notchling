@@ -147,30 +147,6 @@ impl Ops {
         .with_topics()
     }
 
-    pub fn with_switch_asks(mut self, asks: Arc<crate::switch_asks::SwitchAsks>) -> Ops {
-        self.switch_asks = Some(asks.clone());
-        self.with_group(asks)
-    }
-
-    pub fn with_cluster_asks(mut self, asks: Arc<crate::cluster_asks::ClusterAsks>) -> Ops {
-        self.cluster_asks = Some(asks.clone());
-        self.with_group(asks)
-    }
-
-    pub fn with_session_asks(self, asks: Arc<crate::session_asks::SessionAsks>) -> Ops {
-        self.with_group(asks)
-    }
-
-    pub fn with_bridge(mut self, bridge: Arc<BridgeOps>) -> Ops {
-        self.bridge = Some(bridge);
-        self.with_topics()
-    }
-
-    pub fn with_codex(mut self, codex: Arc<CodexOps>) -> Ops {
-        self.codex = Some(codex);
-        self.with_topics()
-    }
-
     fn with_topics(mut self) -> Ops {
         let mut list = vec![topics::SESSIONS];
         if self.acting.is_some() {
@@ -468,6 +444,8 @@ impl Wired {
                 Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude.clone()))),
                 Box::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
             )
+            .with_agent_data(layout.data_dir.clone())
+            .with_agent_home(layout.agent_dir(), layout.home().join(".Trash"))
             .with_screen_file(layout.state_dir().join("permission-screen.txt"))
             .with_reply_screen_file(layout.state_dir().join("reply-screen.txt"))
             .with_events(events.clone()),
@@ -997,3 +975,6 @@ mod tests;
 
 #[path = "daemon_wiring_accounts.rs"]
 mod accounts;
+
+#[path = "daemon_wiring_with.rs"]
+mod with;

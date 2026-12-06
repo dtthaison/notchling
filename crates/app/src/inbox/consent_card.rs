@@ -109,6 +109,7 @@ pub(super) fn tool_name(tool: &str) -> &'static str {
         "claude" => t::consent::card_tool_claude(),
         "codex" => t::consent::card_tool_codex(),
         "antigravity" => t::consent::card_tool_antigravity(),
+        "notchling" => t::consent::card_tool_notchling(),
         _ => t::consent::card_tool_other(),
     }
 }
@@ -237,6 +238,11 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-session-browse-off" => named(args, t::consent::card_fact_session_browse_off),
         "consent-session-tune" => named(args, t::consent::card_fact_session_tune),
         "consent-session-model" => Some(t::consent::card_fact_session_model(text(args, "model")?)),
+        "consent-session-endpoint" => Some(t::consent::card_fact_session_endpoint(
+            text(args, "endpoint")?,
+            text(args, "host").unwrap_or(""),
+        )),
+        "consent-session-mode" => Some(t::consent::card_fact_session_mode(text(args, "mode")?)),
         "consent-session-trusts" => Some(t::consent::card_fact_session_trusts().to_owned()),
         "consent-session-child" => Some(t::consent::card_fact_session_child().to_owned()),
         "consent-job-dispatch" => Some(t::consent::card_fact_job_dispatch(

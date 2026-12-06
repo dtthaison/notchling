@@ -21,9 +21,14 @@ struct FakeDir {
     orgs: Mutex<HashMap<String, String>>,
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
+    endpoint_now: Mutex<Option<Option<Listed>>>,
+    defaults: Mutex<Defaults>,
 }
 
 impl Directory for FakeDir {
+    fn agent_defaults(&self) -> Defaults {
+        self.defaults.lock().unwrap().clone()
+    }
     fn find(&self, id: &str) -> Option<Target> {
         self.sessions.lock().unwrap().get(id).cloned()
     }
@@ -40,6 +45,16 @@ impl Directory for FakeDir {
     }
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
+    }
+    fn endpoint(&self, name: &str) -> Option<Listed> {
+        if let Some(now) = self.endpoint_now.lock().unwrap().clone() {
+            return now.filter(|e| e.name == name);
+        }
+        (name == "gpu").then(|| Listed {
+            name: "gpu".to_string(),
+            host: "gpu.example".to_string(),
+            models: vec!["qwen3".to_string(), "llama".to_string()],
+        })
     }
 }
 
@@ -534,7 +549,6 @@ fn a_notchling_agent_session_is_refused_as_not_yet_for_every_action() {
         for (op, args) in [
             (ops::SESSION_SAY, json!({"id": id, "text": TEXT})),
             (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
-            (ops::SESSION_DISCARD, json!({"id": id})),
             (ops::SESSION_RESUME, json!({"id": id})),
         ] {
             let e = r.call(op, args).unwrap_err();
@@ -742,6 +756,9 @@ fn the_inbox_item_offers_only_the_existing_actions_and_a_mirror_keeps_allow_and_
 #[path = "session_acts_tests.rs"]
 mod acts;
 
+#[path = "session_agent_tests.rs"]
+mod agent_tests;
+
 #[path = "session_dry_tests.rs"]
 mod dry;
 
@@ -926,3 +943,6 @@ fn an_allowed_remove_that_claude_keeps_stores_why_on_the_card() {
         .unwrap()
         .contains("uncommitted changes"));
 }
+
+#[path = "session_notchling_tests.rs"]
+mod notchling_agent;

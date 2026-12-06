@@ -35,6 +35,7 @@ pub struct Meta {
     pub id: String,
     pub cwd: String,
     pub endpoint: String,
+    pub host: String,
     pub model: String,
     pub mode: String,
     pub parent: Option<String>,
@@ -83,6 +84,7 @@ fn read_meta(path: &str) -> Option<Meta> {
                     id: text("id"),
                     cwd: text("cwd"),
                     endpoint: text("endpoint"),
+                    host: text("host"),
                     model: text("model"),
                     mode: text("mode"),
                     parent: str_of(&value, "parent")
