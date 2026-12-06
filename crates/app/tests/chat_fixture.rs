@@ -66,7 +66,8 @@ fn transcripts_in_the_fixture_are_read_relative_to_the_root() {
             queued: false,
             sending: false,
             outbox: None,
-            merged: false
+            merged: false,
+            pastes: Vec::new(),
         }
     );
     assert!(matches!(&rows[1], Row::Thinking { title, .. } if title == "Thought for 4s"));
@@ -110,7 +111,8 @@ fn transcripts_in_the_fixture_are_read_relative_to_the_root() {
             queued: true,
             sending: false,
             outbox: None,
-            merged: false
+            merged: false,
+            pastes: Vec::new(),
         })
     );
 }

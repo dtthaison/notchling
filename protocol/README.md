@@ -16,7 +16,7 @@ The protocol's name is `agentconsole.v1` because it began as the Agent Console a
 
 JSON text frames over a WebSocket, one message per frame, at most 256 KB each. The phone reaches the Mac either directly (TLS on port 47821, the certificate's fingerprint is in the pairing QR code) or through a Cloudflare tunnel. Nothing is served before `hello` or `pair`; a frame that is not JSON closes an unauthenticated connection, and five bad hellos lock the sender's address for a while.
 
-A `chat.get` answer and a `chat` event are kept under that limit too. A message's `text` is at most 100,000 characters and ends in `…` when it was cut. `chat.get` answers with the newest messages that fit one frame and sets `hasMore` when it left older ones out, and a `chat` event with too many messages for one frame is sent as several events, in order. A message too large for a frame by itself is cut the same way.
+A `chat.get` answer and a `chat` event are kept under that limit too. A message's `text` is at most 100,000 characters and ends in `…` when it was cut. `chat.get` answers with the newest messages that fit one frame and sets `hasMore` when it left older ones out, and a `chat` event with too many messages for one frame is sent as several events, in order. A message too large for a frame by itself is cut the same way. A user message that held pasted text (Claude Code's `[Pasted text +N lines]`) keeps the placeholder in `text` and, in the optional `pastes`, the full text of each pasted block in the order of its placeholders; a message cut to fit loses `pastes` first. An older Mac leaves `pastes` out and an older phone ignores it.
 
 Three kinds of frame, told apart by their keys:
 

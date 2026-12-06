@@ -51,6 +51,7 @@ fn transcript(copies: &[(&str, f64)]) -> Conversation {
                     text: (*text).to_owned(),
                     images: 0,
                     merged: false,
+                    pastes: Vec::new(),
                 },
                 date: Some(*at),
             })

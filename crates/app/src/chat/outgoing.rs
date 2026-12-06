@@ -167,6 +167,7 @@ mod tests {
                         text: (*t).to_owned(),
                         images: 0,
                         merged: false,
+                        pastes: Vec::new(),
                     },
                     date: None,
                 })

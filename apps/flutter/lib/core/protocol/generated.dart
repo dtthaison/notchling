@@ -699,6 +699,7 @@ class ChatMessage {
     this.kind,
     this.steps,
     this.output,
+    this.pastes,
   });
 
   factory ChatMessage.fromJson(JsonMap json) => ChatMessage(
@@ -712,6 +713,7 @@ class ChatMessage {
     kind: _maybe(json, 'kind', (Object? v) => ChatKind.parse(_asString(v))),
     steps: _maybe(json, 'steps', (Object? v) => _asList<ToolStep>(v, (Object? e) => ToolStep.fromJson(_asMap(e)))),
     output: _maybe(json, 'output', _asString),
+    pastes: _maybe(json, 'pastes', (Object? v) => _asList<String>(v, _asString)),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -725,6 +727,7 @@ class ChatMessage {
     if (kind != null) 'kind': kind!.wire,
     if (steps != null) 'steps': <Object?>[for (final ToolStep e in steps!) e.toJson()],
     if (output != null) 'output': output,
+    if (pastes != null) 'pastes': pastes,
   };
 
   final String id;
@@ -747,6 +750,9 @@ class ChatMessage {
 
   /// On shell messages: what the command printed.
   final String? output;
+
+  /// Additive. On user messages: the full text of each pasted block, in the order of the [Pasted text] placeholders in text. Absent when there are none or the message was cut to fit.
+  final List<String>? pastes;
 }
 
 /// A slash command a session can run.

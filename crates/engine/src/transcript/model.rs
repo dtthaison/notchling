@@ -21,6 +21,8 @@ pub enum ItemKind {
         images: usize,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         merged: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pastes: Vec<String>,
     },
     Assistant {
         text: String,
@@ -318,6 +320,7 @@ impl ItemKind {
             text: text.to_string(),
             images: 0,
             merged: false,
+            pastes: Vec::new(),
         }
     }
 
