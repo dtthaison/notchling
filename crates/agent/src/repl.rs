@@ -1,3 +1,5 @@
+use crate::model_options::Effort;
+use crate::permission::Mode;
 use crate::run::{Event, Session, Stop};
 use crate::store::shorten;
 use crate::tools::Registry;
@@ -8,7 +10,71 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const TICK: Duration = Duration::from_millis(40);
-const HELP: &str = "/help   this list\n/todos  the plan the model is following\n/compact [focus]  summarize earlier messages\n/exit   leave (Ctrl-C twice does too)\n!command  runs a shell command here\n@path  attaches a file to your message\nCtrl-C  stops the turn that is running";
+const HELP: &str = "/help   this list\n/todos  the plan the model is following\n/compact [focus]  summarize earlier messages\n/model [name]  show or change the model\n/mode [name]  show or change the mode\n/effort [level]  show or change the effort\n/exit   leave (Ctrl-C twice does too)\n!command  runs a shell command here\n@path  attaches a file to your message\nCtrl-C  stops the turn that is running";
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Retune {
+    ShowModel,
+    Model(String),
+    ShowMode,
+    Mode(Mode),
+    ShowEffort,
+    Effort(Effort),
+}
+
+pub(crate) fn parse_retune(text: &str) -> Option<Result<Retune, String>> {
+    let mut words = text.split_whitespace();
+    let command = words.next()?;
+    let rest = words.collect::<Vec<_>>().join(" ");
+    let value = (!rest.is_empty()).then_some(rest);
+    Some(match (command, value) {
+        ("/model", None) => Ok(Retune::ShowModel),
+        ("/model", Some(name)) => Ok(Retune::Model(name)),
+        ("/mode", None) => Ok(Retune::ShowMode),
+        ("/mode", Some(name)) => Mode::parse(&name)
+            .map(Retune::Mode)
+            .map_err(|_| "Modes are plan, ask, edits and full.".to_string()),
+        ("/effort", None) => Ok(Retune::ShowEffort),
+        ("/effort", Some(level)) => Effort::parse(&level)
+            .map(Retune::Effort)
+            .map_err(|_| "Efforts are low, medium, high and off.".to_string()),
+        _ => return None,
+    })
+}
+
+fn retune(session: &mut Session, retune: Retune, cancel: &Arc<AtomicBool>) -> String {
+    let mailbox = session.mailbox();
+    let said = match retune {
+        Retune::ShowModel => {
+            let models = session.load_models(cancel);
+            let mut text = format!("Model: {}.", session.model());
+            if !models.is_empty() {
+                text.push_str(&format!("\nThe endpoint has: {}.", models.join(", ")));
+            }
+            return text;
+        }
+        Retune::Model(name) => {
+            session.load_models(cancel);
+            mailbox.set_model(&name).map(|()| format!("Model: {name}."))
+        }
+        Retune::ShowMode => return format!("Mode: {}.", session.mode().name()),
+        Retune::Mode(mode) => mailbox
+            .set_mode(mode, true)
+            .map(|()| format!("Mode: {}.", mode.name())),
+        Retune::ShowEffort => {
+            return match session.effort() {
+                Some(effort) => format!("Effort: {}.", effort.name()),
+                None => "Effort: the model's own.".to_string(),
+            }
+        }
+        Retune::Effort(effort) => {
+            mailbox.set_effort(effort);
+            Ok(format!("Effort: {}.", effort.name()))
+        }
+    };
+    session.apply_pending();
+    said.unwrap_or_else(|error| error)
+}
 
 pub type Input = Box<dyn BufRead + Send>;
 pub type Output = Box<dyn Write + Send>;
@@ -231,6 +297,15 @@ pub fn run(
                             screen.line(&format!("[{}] {}", todo.status, todo.content));
                         }
                     }
+                    command if parse_retune(command).is_some() => {
+                        if let Some(parsed) = parse_retune(command) {
+                            let said = match parsed {
+                                Ok(parsed) => retune(session, parsed, cancel),
+                                Err(error) => error,
+                            };
+                            screen.line(&said);
+                        }
+                    }
                     command if command.split_whitespace().next() == Some("/compact") => {
                         let focus = command["/compact".len()..].trim();
                         let result = session.compact_requested(focus, cancel, &mut |event| {
@@ -319,5 +394,38 @@ fn turn(
     ));
     if interactive {
         screen.line(&format!("\x1b[2m{}\x1b[0m", outcome.context.label()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_retune_commands_parse() {
+        assert_eq!(parse_retune("/model"), Some(Ok(Retune::ShowModel)));
+        assert_eq!(
+            parse_retune("/model  qwen3 8b"),
+            Some(Ok(Retune::Model("qwen3 8b".into())))
+        );
+        assert_eq!(parse_retune("/mode"), Some(Ok(Retune::ShowMode)));
+        assert_eq!(
+            parse_retune("/mode plan"),
+            Some(Ok(Retune::Mode(Mode::Plan)))
+        );
+        assert_eq!(
+            parse_retune("/mode FULL"),
+            Some(Ok(Retune::Mode(Mode::Full)))
+        );
+        assert!(matches!(parse_retune("/mode loud"), Some(Err(_))));
+        assert_eq!(parse_retune("/effort"), Some(Ok(Retune::ShowEffort)));
+        assert_eq!(
+            parse_retune("/effort high"),
+            Some(Ok(Retune::Effort(Effort::High)))
+        );
+        assert!(matches!(parse_retune("/effort max"), Some(Err(_))));
+        assert_eq!(parse_retune("/modes"), None);
+        assert_eq!(parse_retune("hello /model"), None);
+        assert_eq!(parse_retune(""), None);
     }
 }

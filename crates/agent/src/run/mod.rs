@@ -7,6 +7,9 @@ mod tool_approval;
 pub use compact::ContextUsage;
 pub use shell::ShellRun;
 mod input;
+mod mailbox;
+
+pub use mailbox::{Delivery, Mailbox, Pending};
 
 use crate::catalog::ToolsMode;
 use crate::permission::{Mode, Permissions, Request, Verdict};
@@ -18,7 +21,7 @@ use crate::secrets::Masker;
 use crate::tools::ledger::Ledger;
 use crate::tools::spill::cap;
 use crate::tools::{Registry, Todo, ToolContext};
-use crate::transcript::{text_blocks, Block, Line, ReadReceipt, Writer};
+use crate::transcript::{text_blocks, Block, Line, ReadReceipt, Shared, Writer};
 use compact::Context;
 use guard::DoomLoop;
 use serde_json::Value;
@@ -120,7 +123,8 @@ pub struct Session<'a> {
     config: Config,
     input: input::Input,
     cwd: PathBuf,
-    writer: Option<Writer>,
+    writer: Option<Shared>,
+    mailbox: Mailbox,
     masker: Masker,
     history: Context,
     turn: u32,
@@ -135,6 +139,13 @@ pub struct Session<'a> {
     used_ids: HashSet<String>,
     spills: u32,
     shells: u32,
+}
+
+#[derive(Default)]
+struct Origin {
+    id: Option<String>,
+    source: Option<String>,
+    outbox: Option<String>,
 }
 
 struct Ran {
@@ -189,6 +200,8 @@ impl<'a> Session<'a> {
         masker: Masker,
     ) -> Session<'a> {
         let tools_off = config.tools == ToolsMode::Off;
+        let writer = writer.map(Shared::new);
+        let mailbox = Mailbox::new(writer.clone(), masker.clone());
         let mut history = Context::default();
         history.push(Message::new(Role::System, &config.system), None, 0);
         Session {
@@ -198,6 +211,7 @@ impl<'a> Session<'a> {
             config,
             cwd,
             writer,
+            mailbox,
             masker,
             history,
             turn: 0,
@@ -225,8 +239,45 @@ impl<'a> Session<'a> {
     }
 
     pub(crate) fn with_sandbox(mut self, sandbox: crate::sandbox_paths::Sandbox) -> Self {
+        self.mailbox.set_sandbox(sandbox.profile.is_some(), false);
         self.sandbox = sandbox;
         self
+    }
+
+    pub(crate) fn with_full_without_sandbox(self, allowed: bool) -> Self {
+        let working = self.sandbox.profile.is_some();
+        self.mailbox.set_sandbox(working, allowed);
+        self
+    }
+
+    pub fn mailbox(&self) -> Mailbox {
+        self.mailbox.clone()
+    }
+
+    pub fn transcript(&self) -> Option<Shared> {
+        self.writer.clone()
+    }
+
+    pub fn model(&self) -> &str {
+        &self.config.model
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.permissions.mode()
+    }
+
+    pub fn effort(&self) -> Option<crate::model_options::Effort> {
+        self.input.effort
+    }
+
+    pub fn load_models(&self, cancel: &Arc<AtomicBool>) -> Vec<String> {
+        if !self.mailbox.has_models() {
+            if let Ok(list) = self.provider.models(cancel) {
+                self.mailbox
+                    .set_models(list.into_iter().map(|m| m.id).collect());
+            }
+        }
+        self.mailbox.models().unwrap_or_default()
     }
 
     pub fn with_id(mut self, id: &str) -> Session<'a> {
@@ -253,7 +304,7 @@ impl<'a> Session<'a> {
     }
 
     pub fn transcript_failed(&self) -> bool {
-        self.transcript_failed
+        self.transcript_failed || self.mailbox.failed()
     }
 
     pub fn tools_off(&self) -> bool {
@@ -261,7 +312,7 @@ impl<'a> Session<'a> {
     }
 
     fn log(&mut self, line: Line) -> bool {
-        if let Some(writer) = self.writer.as_mut() {
+        if let Some(writer) = self.writer.as_ref() {
             if writer.append(now_ms(), line).is_err() {
                 self.transcript_failed = true;
                 return false;
@@ -300,19 +351,105 @@ impl<'a> Session<'a> {
         cancel: &Arc<AtomicBool>,
         on: &mut dyn FnMut(Event),
     ) -> Outcome {
-        self.turn += 1;
-        let turn = self.turn;
-        let id = format!("u{turn}");
-        let files = self.prompt_files(prompt);
-        let mut message = Self::user_message(prompt, &files.blocks);
+        self.run_turn(prompt, Origin::default(), cancel, on)
+    }
+
+    pub fn run_with_outbox(
+        &mut self,
+        prompt: &str,
+        outbox: Option<&str>,
+        cancel: &Arc<AtomicBool>,
+        on: &mut dyn FnMut(Event),
+    ) -> Outcome {
+        let origin = Origin {
+            outbox: outbox.map(str::to_string),
+            ..Origin::default()
+        };
+        self.run_turn(prompt, origin, cancel, on)
+    }
+
+    pub fn run_next(
+        &mut self,
+        cancel: &Arc<AtomicBool>,
+        on: &mut dyn FnMut(Event),
+    ) -> Option<Outcome> {
+        let pending = self.mailbox.take_next()?;
+        let origin = Origin {
+            id: Some(pending.id),
+            source: Some(pending.source),
+            outbox: pending.outbox,
+        };
+        Some(self.run_turn(&pending.text, origin, cancel, on))
+    }
+
+    fn run_turn(
+        &mut self,
+        prompt: &str,
+        origin: Origin,
+        cancel: &Arc<AtomicBool>,
+        on: &mut dyn FnMut(Event),
+    ) -> Outcome {
+        self.mailbox.set_busy(true);
+        let out = self.turn_loop(prompt, origin, cancel, on);
+        self.mailbox.set_busy(false);
+        out
+    }
+
+    fn accept(&mut self, id: &str, text: &str, source: &str, outbox: Option<String>) -> Message {
+        let files = self.prompt_files(text);
+        let mut message = Self::user_message(text, &files.blocks);
         message.images = files.images;
         self.log(Line::User {
-            id: id.clone(),
-            text: self.masker.mask(prompt),
+            id: id.to_string(),
+            text: self.masker.mask(text),
             attachments: files.blocks,
-            source: self.config.source.clone(),
-            outbox: None,
+            source: source.to_string(),
+            outbox,
         });
+        message
+    }
+
+    pub fn apply_pending(&mut self) {
+        self.apply_changes();
+    }
+
+    fn apply_changes(&mut self) {
+        let change = self.mailbox.take_change();
+        if let Some(model) = change.model {
+            self.input.images = self
+                .input
+                .images_set
+                .unwrap_or_else(|| crate::model_options::supports_images(&model));
+            self.config.model = model;
+        }
+        if let Some(mode) = change.mode {
+            self.permissions.set_mode(mode);
+        }
+        if let Some(effort) = change.effort {
+            self.input.effort = Some(effort);
+        }
+    }
+
+    fn deliver_steers(&mut self, turn: u32) {
+        for pending in self.mailbox.take_steers() {
+            let message = self.accept(&pending.id, &pending.text, &pending.source, pending.outbox);
+            self.history.push(message, Some(pending.id), turn);
+        }
+    }
+
+    fn turn_loop(
+        &mut self,
+        prompt: &str,
+        origin: Origin,
+        cancel: &Arc<AtomicBool>,
+        on: &mut dyn FnMut(Event),
+    ) -> Outcome {
+        self.apply_changes();
+        self.turn += 1;
+        let turn = self.turn;
+        let id = origin.id.unwrap_or_else(|| format!("u{turn}"));
+        let source = origin.source.unwrap_or_else(|| self.config.source.clone());
+        let mut message = self.accept(&id, prompt, &source, origin.outbox);
         self.log(Line::TurnStart {
             turn,
             model: self.config.model.clone(),
@@ -347,6 +484,8 @@ impl<'a> Session<'a> {
                 out.stop = Stop::Budget;
                 break;
             }
+            self.apply_changes();
+            self.deliver_steers(turn);
             let request = self.prepare_request(&mut out, cancel, on);
             if cancel.load(Ordering::SeqCst) {
                 out.stop = Stop::Interrupted;
@@ -653,9 +792,9 @@ impl<'a> Session<'a> {
         };
         let call_id = call.id.clone();
         let masker = self.masker.clone();
-        let (writer, failed) = (&mut self.writer, &mut self.transcript_failed);
+        let (writer, failed) = (&self.writer, &mut self.transcript_failed);
         let mut note = |state: &str, by: &str, reason: Option<&str>| {
-            if let Some(w) = writer.as_mut() {
+            if let Some(w) = writer.as_ref() {
                 let line = Line::Permission {
                     call: call_id.clone(),
                     tool: name.clone(),

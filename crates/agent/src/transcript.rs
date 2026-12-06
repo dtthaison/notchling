@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 pub const VERSION: u8 = 1;
 pub const SCHEMA: &str = "notchling-agent.v1";
@@ -255,6 +256,33 @@ impl Writer {
         text.push('\n');
         self.file.write_all(text.as_bytes())?;
         self.file.flush()
+    }
+}
+
+#[derive(Clone)]
+pub struct Shared(Arc<Mutex<Writer>>);
+
+impl Shared {
+    pub fn new(writer: Writer) -> Shared {
+        Shared(Arc::new(Mutex::new(writer)))
+    }
+
+    pub fn append(&self, ts: u64, line: Line) -> std::io::Result<()> {
+        self.0
+            .lock()
+            .map_err(|_| std::io::Error::other("the transcript lock is poisoned"))?
+            .append(ts, line)
+    }
+
+    pub fn path(&self) -> PathBuf {
+        self.0
+            .lock()
+            .map(|w| w.path().to_path_buf())
+            .unwrap_or_default()
+    }
+
+    pub fn folder(&self) -> PathBuf {
+        self.0.lock().map(|w| w.folder()).unwrap_or_default()
     }
 }
 
