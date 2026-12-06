@@ -81,6 +81,10 @@ impl Endpoint {
         Ok(endpoint)
     }
 
+    pub fn check_url(name: &str, url: &str, allow_http: bool) -> Result<(), String> {
+        Endpoint::from_entry(name, url, Secret::new("x".into()), allow_http).map(|_| ())
+    }
+
     pub fn keyless(url: &str) -> Result<Endpoint, String> {
         let mut endpoint = Endpoint {
             name: "local".into(),

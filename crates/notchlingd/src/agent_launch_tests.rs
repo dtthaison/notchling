@@ -155,12 +155,23 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("'--endpoint' 'gpu' '--model' 'qwen3' '--mode' 'full'"));
     assert!(!text.contains("no-sandbox"));
+    for _ in 0..3 {
+        ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
+            "endpoint": "gpu", "model": "qwen3"}))
+            .unwrap();
+    }
+    let names: std::collections::HashSet<String> = launcher
+        .commands()
+        .iter()
+        .map(|c| c.argv[1].clone())
+        .collect();
+    assert_eq!(names.len(), 4, "every start gets its own script");
     let nowhere = ops.new_agent_session(&json!({"folder": "/nowhere/at/all", "tool": "agent",
         "endpoint": "gpu", "model": "qwen3"}));
     assert!(nowhere.is_err());
     let unknown = ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
         "endpoint": "nope", "model": "qwen3"}));
     assert_eq!(unknown.unwrap_err().code, ErrorCode::BadRequest);
-    assert_eq!(launcher.commands().len(), 1);
+    assert_eq!(launcher.commands().len(), 4);
     let _ = std::fs::remove_dir_all(&dir);
 }

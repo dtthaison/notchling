@@ -334,11 +334,14 @@ impl SessionAsks {
             .as_str()
             .filter(|_| action == Action::Start)
         {
-            let host = self
-                .dir
-                .endpoint(endpoint)
-                .map(|e| e.host)
-                .unwrap_or_default();
+            let host = match change["host"].as_str() {
+                Some(host) => host.to_string(),
+                None => self
+                    .dir
+                    .endpoint(endpoint)
+                    .map(|e| e.host)
+                    .unwrap_or_default(),
+            };
             lines.push(json!({"line": "consent-session-endpoint",
                 "args": {"endpoint": endpoint, "host": host}}));
         }
@@ -479,6 +482,12 @@ impl SessionAsks {
         if let (Some(map), Some(extra)) = (change.as_object_mut(), pick.change().as_object()) {
             map.extend(extra.clone());
         }
+        let host = self
+            .dir
+            .endpoint(&pick.endpoint)
+            .map(|e| e.host)
+            .unwrap_or_default();
+        change["host"] = json!(host);
         self.open(caller, args, Action::Start, folder, change, false)
     }
 
@@ -789,6 +798,25 @@ impl SessionAsks {
         self.execute(&target, action, row.change["message"].as_str())
     }
 
+    fn agent_still_fits(&self, change: &Value) -> Result<(), String> {
+        let pick =
+            check_pick(change, true, |name| self.dir.endpoint(name)).map_err(|e| e.message)?;
+        let shown = change["host"].as_str().unwrap_or_default();
+        let now = self
+            .dir
+            .endpoint(&pick.endpoint)
+            .map(|e| e.host)
+            .unwrap_or_default();
+        if now == shown {
+            Ok(())
+        } else {
+            Err(format!(
+                "the endpoint {} changed its address",
+                pick.endpoint
+            ))
+        }
+    }
+
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
         if !(self.acting)() {
             return Err("Act on Sessions is off".to_string());
@@ -796,11 +824,13 @@ impl SessionAsks {
         match row.change["action"].as_str() {
             Some("start") => {
                 let folder = row.change["folder"].as_str().unwrap_or_default();
-                if self.dir.folder_exists(folder) {
-                    Ok(())
-                } else {
-                    Err("the folder is gone".to_string())
+                if !self.dir.folder_exists(folder) {
+                    return Err("the folder is gone".to_string());
                 }
+                if row.change["tool"] == json!("notchling") {
+                    return self.agent_still_fits(&row.change);
+                }
+                Ok(())
             }
             Some("resume") => {
                 let id = row.change["session"].as_str().unwrap_or_default();

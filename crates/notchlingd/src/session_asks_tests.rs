@@ -21,6 +21,7 @@ struct FakeDir {
     orgs: Mutex<HashMap<String, String>>,
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
+    endpoint_now: Mutex<Option<Option<Listed>>>,
 }
 
 impl Directory for FakeDir {
@@ -42,6 +43,9 @@ impl Directory for FakeDir {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
     }
     fn endpoint(&self, name: &str) -> Option<Listed> {
+        if let Some(now) = self.endpoint_now.lock().unwrap().clone() {
+            return now.filter(|e| e.name == name);
+        }
         (name == "gpu").then(|| Listed {
             name: "gpu".to_string(),
             host: "gpu.example".to_string(),

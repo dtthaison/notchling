@@ -5,6 +5,7 @@ use notchling_engine::control::plan::Command;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 pub const AGENT_MODES: [&str; 3] = ["plan", "ask", "edits"];
@@ -12,6 +13,7 @@ pub const DEFAULT_MODE: &str = "ask";
 const OPEN: &str = "/usr/bin/open";
 const OPEN_WAIT: Duration = Duration::from_secs(15);
 const DIR: &str = "agent-launch";
+static LAUNCHES: AtomicU64 = AtomicU64::new(0);
 
 pub const USAGE: &str = "A Notchling Agent session takes {\"tool\": \"agent\", \"folder\": \"/absolute/path\", \"endpoint\": a saved endpoint's name, \"model\": text, \"mode\": \"plan\"|\"ask\"|\"edits\"}";
 
@@ -182,9 +184,10 @@ impl ActingOps {
             .unwrap_or_else(|_| "notchling".to_string());
         let text = script(&argv(&exe, folder, &pick), folder);
         let name = format!(
-            "agent-{}-{}.command",
+            "agent-{}-{}-{}.command",
             std::process::id(),
-            crate::acting_ops::now_ms()
+            crate::acting_ops::now_ms(),
+            LAUNCHES.fetch_add(1, Ordering::Relaxed)
         );
         let dir = data.join(DIR);
         let path = write_script(&dir, &name, &text)

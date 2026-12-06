@@ -53,6 +53,7 @@ pub fn from_entry(
             "The Vault entry {name} has no URL: save the endpoint's base address (https://host/v1) in it"
         ));
     };
+    Endpoint::check_url(name, &url, allow_http)?;
     let token = key_of(name, &item.name, Some(vault), folder, cancel)?;
     Endpoint::from_entry(name, &url, Secret::new(token), allow_http).map(Some)
 }
@@ -112,6 +113,7 @@ mod tests {
         entries: Vec<VaultEntry>,
         env: BTreeMap<String, String>,
         refuse: bool,
+        reads: std::sync::atomic::AtomicUsize,
     }
 
     impl Vault for FakeVault {
@@ -132,6 +134,7 @@ mod tests {
             _limit: Duration,
             _cancel: &AtomicBool,
         ) -> Result<Used, String> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if self.refuse {
                 return Err("The request was refused.".into());
             }
@@ -160,6 +163,7 @@ mod tests {
                 entries: vec![entry],
                 env,
                 refuse: false,
+                reads: Default::default(),
             },
         )
     }
@@ -238,6 +242,7 @@ mod tests {
             entries: vec![entry],
             env,
             refuse: false,
+            reads: Default::default(),
         }
     }
 
@@ -274,6 +279,26 @@ mod tests {
         assert!(from_entry_of("workflow-gpu-qwen", Some(&vault), true)
             .unwrap()
             .is_some());
+    }
+
+    #[test]
+    fn a_refused_url_never_asks_the_vault_for_the_key() {
+        for (url, allow_http) in [
+            ("http://100.64.0.9:8000/v1", false),
+            ("http://example.com/v1", true),
+            ("not a url", false),
+        ] {
+            let vault = entry_fixture(Some(url));
+            assert!(from_entry_of("workflow-gpu-qwen", Some(&vault), allow_http).is_err());
+            assert_eq!(
+                vault.reads.load(std::sync::atomic::Ordering::SeqCst),
+                0,
+                "{url}"
+            );
+        }
+        let fine = entry_fixture(Some("https://gpu.example/v1"));
+        assert!(from_entry_of("workflow-gpu-qwen", Some(&fine), false).is_ok());
+        assert_eq!(fine.reads.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

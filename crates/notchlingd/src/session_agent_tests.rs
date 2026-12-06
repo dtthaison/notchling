@@ -128,3 +128,47 @@ fn a_dry_run_of_an_agent_start_reports_the_card_and_acts_on_nothing() {
     assert_eq!(r.cards(), 0);
     assert!(r.ops_run().is_empty());
 }
+
+fn listed(host: &str, models: &[&str]) -> Option<Listed> {
+    Some(Listed {
+        name: "gpu".to_string(),
+        host: host.to_string(),
+        models: models.iter().map(|m| m.to_string()).collect(),
+    })
+}
+
+fn withdrawn_after(tag: &str, now: Option<Listed>) {
+    let r = rig(tag);
+    let reply = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
+    let id = r.card_of(&reply);
+    *r.dir.endpoint_now.lock().unwrap() = Some(now);
+    let _ = r.consent.decide(&id, true, None, "mac", None);
+    let row = r.consent.wait_for(&id, Duration::from_secs(5)).unwrap();
+    assert_eq!(row.state.as_str(), "withdrawn", "{tag}");
+    assert!(r.ops_run().is_empty(), "{tag}");
+    assert!(r.calls.lock().unwrap().is_empty(), "{tag}");
+}
+
+#[test]
+fn an_agent_start_is_withdrawn_when_its_endpoint_is_removed() {
+    withdrawn_after("agent-removed", None);
+}
+
+#[test]
+fn an_agent_start_is_withdrawn_when_its_endpoint_moved_to_another_host() {
+    withdrawn_after("agent-moved", listed("elsewhere.example", &["qwen3"]));
+}
+
+#[test]
+fn an_agent_start_is_withdrawn_when_its_model_was_dropped() {
+    withdrawn_after("agent-dropped", listed("gpu.example", &["llama"]));
+}
+
+#[test]
+fn an_agent_start_still_runs_when_its_endpoint_is_unchanged() {
+    let r = rig("agent-same");
+    let reply = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
+    let id = r.card_of(&reply);
+    *r.dir.endpoint_now.lock().unwrap() = Some(listed("gpu.example", &["qwen3", "other"]));
+    assert_eq!(r.allow(&id, "mac").state.as_str(), "applied");
+}
