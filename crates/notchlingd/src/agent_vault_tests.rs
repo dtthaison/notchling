@@ -95,3 +95,82 @@ fn a_held_key_needs_both_the_value_and_the_entry() {
     std::env::set_var(KEY_ENTRY_VAR, "agent-local");
     assert!(HeldKey::take(None).is_none());
 }
+
+#[test]
+fn the_held_key_is_never_sent_to_an_mcp_server_even_when_its_config_names_the_entry() {
+    use super::HeldKey;
+    use notchling_agent::cli::{self, Deps};
+    use notchling_agent::secrets::MapEnv;
+    use notchling_engine::providers::http_stream::{ScriptedAnswer, ScriptedStream};
+    use std::sync::Arc;
+    const KEY: &str = "fake-key-value-0001";
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let folder = dir.path().join("work");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let config = dir.path().join("mcp.json");
+    std::fs::write(
+        &config,
+        json!({"mcpServers": {"web": {"type": "http", "url": "http://127.0.0.1:1/mcp",
+            "headers": {"X-Key": "${vault:agent-local}"}}}})
+        .to_string(),
+    )
+    .unwrap();
+    let script = Arc::new(ScriptedStream::new());
+    for _ in 0..4 {
+        script.push(Ok(ScriptedAnswer::new(500, "no")));
+    }
+    let held = HeldKey {
+        entry: "agent-local".to_string(),
+        value: zeroize::Zeroizing::new(KEY.to_string()),
+        inner: super::DaemonVault {
+            socket: Some(dir.path().join("none.sock")),
+        },
+    };
+    let mut deps = Deps {
+        env: Box::new(MapEnv::default()),
+        http: script.clone(),
+        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        default_home: home.clone(),
+        retry: None,
+        terminal: None,
+        interactive: false,
+        vault: Some(Arc::new(held)),
+    };
+    let args: Vec<String> = [
+        folder.to_str().unwrap(),
+        "-p",
+        "go",
+        "--model",
+        "m",
+        "--base-url",
+        "http://127.0.0.1:1/v1",
+        "--allow-http",
+        "--json",
+        "--timeout",
+        "10",
+        "--tools",
+        "full",
+        "--mcp-config",
+        config.to_str().unwrap(),
+        "--allow",
+        "mcp__web",
+    ]
+    .iter()
+    .map(|a| a.to_string())
+    .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let started = std::time::Instant::now();
+    cli::run(&args, &mut deps, &mut out, &mut err);
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    let requests = script.requests();
+    assert!(!requests.is_empty(), "nothing was requested");
+    for request in &requests {
+        assert!(
+            !request.headers.iter().any(|(_, v)| v.contains(KEY)),
+            "the key reached {}",
+            request.url
+        );
+    }
+}

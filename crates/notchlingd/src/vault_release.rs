@@ -207,7 +207,18 @@ impl VaultOps {
             command: command.to_string(),
             folder: folder.to_string(),
         };
-        self.release_one(&Who::Host, &who, name, &|| Ok(()))
+        self.release_one_with(&Who::Host, &who, name, &|| Ok(()), false)
+    }
+
+    pub fn note_host_key(&self, name: &str, folder: &str, command: &str, started: bool) -> bool {
+        let mut trail = Trail::new(folder.to_string(), command.to_string());
+        trail.names = vec![name.to_string()];
+        if started {
+            self.note_used(&trail, SecretResult::Given, true)
+        } else {
+            self.note_used(&trail, SecretResult::Failed, false);
+            true
+        }
     }
 
     fn release_one(
@@ -216,6 +227,17 @@ impl VaultOps {
         who: &ReleaseFor,
         name: &str,
         still: &Still<'_>,
+    ) -> Result<zeroize::Zeroizing<String>, ApiError> {
+        self.release_one_with(by, who, name, still, true)
+    }
+
+    fn release_one_with(
+        &self,
+        by: &Who<'_>,
+        who: &ReleaseFor,
+        name: &str,
+        still: &Still<'_>,
+        record: bool,
     ) -> Result<zeroize::Zeroizing<String>, ApiError> {
         if !self.switch.is_on() {
             self.off_hook().run();
@@ -231,7 +253,7 @@ impl VaultOps {
         match got {
             Ok(mut pairs) => match pairs.pop() {
                 Some((_, mut value)) => {
-                    if !self.note_used(&trail, SecretResult::Given, true) {
+                    if record && !self.note_used(&trail, SecretResult::Given, true) {
                         return Err(failed("The use could not be recorded.".to_string()));
                     }
                     Ok(zeroize::Zeroizing::new(std::mem::take(&mut value.secret)))

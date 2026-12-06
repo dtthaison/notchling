@@ -70,7 +70,7 @@ fn idle_launch(rig: &Rig, n: usize) -> (Arc<Live>, FakeHandle) {
     let inner = &rig.runner.inner;
     let ready: super::super::live::Ready = Box::new(|_, _, _| {});
     let key = Key::Starting(1_000 + n);
-    let (live, created) = inner.launch("/w", key, ready, &mut None).unwrap();
+    let (live, created) = inner.launch("/w", key, ready, &mut None, None).unwrap();
     assert!(created);
     (live, rig.spawner.spawned().pop().unwrap())
 }
@@ -112,7 +112,7 @@ pub(super) fn check_stream(all: &[Change]) {
 fn a_host_that_stopped_after_it_was_opened_takes_no_prompt_while_loading() {
     let rig = rig_timed(ignoring("session/load"), long_close());
     let inner = &rig.runner.inner;
-    let live = inner.open("old", "/w", &mut None).unwrap();
+    let live = inner.open("old", "/w", &mut None, None).unwrap();
     assert!(inner.finish(&live, None));
     assert_eq!(
         inner.prompt(&live, "x", "o", Delivery::Queue),
@@ -127,7 +127,7 @@ fn a_host_that_stopped_after_it_was_opened_starts_no_turn() {
     let rig = rig();
     let (id, host) = started(&rig);
     let inner = &rig.runner.inner;
-    let live = inner.open(&id, "/work", &mut None).unwrap();
+    let live = inner.open(&id, "/work", &mut None, None).unwrap();
     host.die(None);
     rig.events.wait("Closed", |c| *c == Change::Closed);
     assert_eq!(
@@ -322,7 +322,7 @@ fn a_start_closed_before_its_session_arrives_fails_and_announces_nothing() {
         until("session/new", || !host.requests("session/new").is_empty());
         assert!(rig.runner.hosts().is_empty());
         rig.runner.close_all();
-        assert!(host.input_closed());
+        assert!(host.killed());
         let new = host.requests("session/new").remove(0);
         host.push(&json!({"jsonrpc": "2.0", "id": new["id"], "result": {"sessionId": "s0"}}));
         (starting.join().unwrap(), host)

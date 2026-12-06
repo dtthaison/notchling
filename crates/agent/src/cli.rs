@@ -829,7 +829,7 @@ fn run_prompt(
             rules: &rules,
             prompter: prompter.as_deref().map(|p| p as &dyn Prompter),
             secret_program: None,
-            vault: deps.vault.clone(),
+            vault: crate::mcp::vault::for_mcp(&deps.vault),
         });
         for note in notes {
             printer.error(&masker.mask(&note));

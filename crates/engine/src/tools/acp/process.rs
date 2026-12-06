@@ -46,6 +46,16 @@ pub trait Spawner: Send + Sync {
     ) -> Result<Spawned, String> {
         self.spawn(program, args, folder)
     }
+
+    fn spawn_while(
+        &self,
+        program: &str,
+        args: &[String],
+        folder: &str,
+        _wanted: &dyn Fn() -> bool,
+    ) -> Result<Spawned, String> {
+        self.spawn(program, args, folder)
+    }
 }
 
 pub fn read_lines<R: Read>(mut reader: R, max: usize, mut emit: impl FnMut(Output)) {
