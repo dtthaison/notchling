@@ -73,8 +73,18 @@ impl ChatView {
         else {
             return;
         };
-        let text = row.text;
-        let chat_row = agent.id.clone();
+        self.steer_text(id, session, &agent.id, row.text, cx);
+    }
+
+    pub(super) fn steer_text(
+        &mut self,
+        id: &str,
+        session: &str,
+        chat_row: &str,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        let chat_row = chat_row.to_owned();
         self.tools.forget_outbox(id);
         self.spawn_send(
             Request::outbox_remove(id, session),
@@ -83,8 +93,15 @@ impl ChatView {
                     let steer = Request::send(&chat_row, &text).with_delivery("steer");
                     view.spawn_send(
                         steer,
-                        |view, result, _| {
+                        move |view, result, cx| {
                             if let Err(message) = result {
+                                let typed = view.tools.drafts.remove(&chat_row).unwrap_or_default();
+                                let back = if typed.is_empty() {
+                                    text
+                                } else {
+                                    format!("{text}\n\n{typed}")
+                                };
+                                view.put_draft(&chat_row, back, cx);
                                 view.tools.error = Some(message);
                             }
                         },

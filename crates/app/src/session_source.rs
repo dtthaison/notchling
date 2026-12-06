@@ -315,6 +315,11 @@ impl SessionSource {
         SessionSource::with_link(Link::Files)
     }
 
+    #[cfg(test)]
+    pub fn attached() -> SessionSource {
+        SessionSource::with_link(Link::Daemon)
+    }
+
     fn with_link(link: Link) -> SessionSource {
         SessionSource {
             shared: Arc::new(Shared {
