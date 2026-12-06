@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::ChatView;
 use crate::accounts::menu::targets;
 use crate::accounts::model::AGENT;
-use crate::accounts::view::AccountsView;
+use crate::accounts::view::{AccountsView, NewSessionFor};
 use crate::acting::Acting;
 use crate::actions::Actions;
 use crate::chat::data::Tool;
@@ -38,7 +38,7 @@ use crate::tools::second_opinion::SecondOpinionSheet;
 use crate::vault::store::Vault;
 use crate::vault::view::VaultSheetView;
 use crate::welcome::hooks::Hooks;
-use notchling_engine::search::meta::SessionTool;
+use notchling_engine::search::SessionTool;
 
 #[cfg(test)]
 #[path = "chat_issue_120_tests.rs"]
@@ -74,13 +74,18 @@ impl ChatView {
     ) -> Entity<AccountsView> {
         let (store, feed) = (self.accounts.clone(), self.switches.clone());
         let provider = provider.map(str::to_owned);
-        cx.new(|cx| {
+        let entity = cx.new(|cx| {
             let mut view = AccountsView::live(store, feed, true, cx);
             if let Some(p) = &provider {
                 view.show_provider(p, cx);
             }
             view
+        });
+        cx.subscribe(&entity, |this, _, e: &NewSessionFor, cx| {
+            this.open_new_session_for(Some(e.endpoint.clone()), cx)
         })
+        .detach();
+        entity
     }
 
     pub(super) fn open_accounts_sheet(&mut self, provider: Option<&str>, cx: &mut Context<Self>) {

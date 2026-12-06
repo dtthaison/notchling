@@ -735,7 +735,12 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
             let card = super::renders::reload_card(which)?;
             cx.new(|_| super::reload_view::ReloadView::new(card)).into()
         }
-        Shown::NewSession | Shown::NewSessionWorker | Shown::TrustFolder => cx
+        Shown::NewSession
+        | Shown::NewSessionWorker
+        | Shown::NewSessionAgent
+        | Shown::NewSessionAgentFull
+        | Shown::TrustFolderAgent
+        | Shown::TrustFolder => cx
             .new(|cx| NewSessionView::new(new_session(which), acts, None, cx))
             .into(),
         _ => cx

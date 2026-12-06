@@ -1,6 +1,6 @@
 use super::*;
 use crate::accounts::agent::{Endpoint, Probe};
-use crate::sheets::new_session::{accounts, NewSession};
+use crate::sheets::new_session::{accounts, NewSession, Plan};
 use serde_json::json;
 
 fn endpoint(name: &str, models: &[&str], probed: Option<&str>) -> Endpoint {
@@ -267,4 +267,29 @@ fn the_draft_row_is_a_notchling_draft() {
     assert_eq!(draft.agent.id, "notchling-new:77");
     assert_eq!(draft.tool, crate::chat::data::Tool::Notchling);
     assert!(crate::chat::used::is_draft(&draft.agent.id));
+}
+
+#[test]
+fn the_real_row_replaces_the_draft_when_the_session_id_arrives() {
+    use crate::chat::sidebar::{Pending, PendingSession};
+    use crate::search::wire::SessionRef;
+    use notchling_engine::search::SessionTool;
+    let draft = draft("/h/work/api", 77);
+    let mut real = draft.clone();
+    real.agent.id = "notchling:abc".to_owned();
+    let mut pending = PendingSession::new(
+        SessionRef {
+            tool: SessionTool::Notchling,
+            session_id: "abc".to_owned(),
+        },
+        0,
+    );
+    assert_eq!(
+        pending.after_load(std::slice::from_ref(&draft), 1),
+        Pending::Waiting
+    );
+    assert_eq!(
+        pending.after_load(&[draft, real], 2),
+        Pending::Found("notchling:abc".to_owned())
+    );
 }
