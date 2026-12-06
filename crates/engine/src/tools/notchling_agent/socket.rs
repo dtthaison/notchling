@@ -107,39 +107,56 @@ impl Source for SockSource {
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 const HELLO_MAX: usize = 256;
 
-fn greeted(mut next: impl FnMut(Duration) -> std::io::Result<Option<u8>>, wait: Duration) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+enum Hello {
+    Attached,
+    Busy,
+    Unknown,
+}
+
+fn greeted(mut next: impl FnMut(Duration) -> std::io::Result<Option<u8>>, wait: Duration) -> Hello {
     let until = Instant::now() + wait;
     let mut line = Vec::new();
     while line.len() < HELLO_MAX {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return false;
+            return Hello::Unknown;
         }
         match next(left) {
             Ok(Some(b'\n')) => {
                 let said: Option<serde_json::Value> = serde_json::from_slice(&line).ok();
                 let method = said.as_ref().and_then(|v| v.get("method"));
-                return method.and_then(serde_json::Value::as_str) == Some("_notchling/attached");
+                return match method.and_then(serde_json::Value::as_str) {
+                    Some("_notchling/attached") => Hello::Attached,
+                    Some("_notchling/busy") => Hello::Busy,
+                    _ => Hello::Unknown,
+                };
             }
             Ok(Some(byte)) => line.push(byte),
-            Ok(None) => return false,
+            Ok(None) => return Hello::Unknown,
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => return false,
+            Err(_) => return Hello::Unknown,
         }
     }
-    false
+    Hello::Unknown
 }
 
-fn hello(mut stream: &UnixStream) -> bool {
+fn hello(mut stream: &UnixStream) -> Hello {
     let read = |left: Duration| {
-        stream.set_read_timeout(Some(left))?;
+        match stream.set_read_timeout(Some(left)) {
+            Err(e) if e.kind() != ErrorKind::InvalidInput => return Err(e),
+            _ => {}
+        }
         let mut byte = [0u8; 1];
         Ok(match stream.read(&mut byte)? {
             0 => None,
             _ => Some(byte[0]),
         })
     };
-    greeted(read, HELLO_WAIT) && stream.set_read_timeout(None).is_ok()
+    match greeted(read, HELLO_WAIT) {
+        Hello::Attached if stream.set_read_timeout(None).is_err() => Hello::Unknown,
+        said => said,
+    }
 }
 
 pub enum Reach {
@@ -159,8 +176,9 @@ pub fn reach(home: &Path, id: &str) -> Reach {
         return Reach::Absent;
     }
     match hello(&stream) {
-        true => Reach::Attached(stream),
-        false => Reach::Busy,
+        Hello::Attached => Reach::Attached(stream),
+        Hello::Busy => Reach::Busy,
+        Hello::Unknown => Reach::Absent,
     }
 }
 
@@ -192,7 +210,7 @@ impl Dial for SocketDial {
         };
         match SockSource::new(&stream) {
             Ok(source) => Dialed::Attached(spawned_over(source, stream)),
-            Err(_) => Dialed::Busy,
+            Err(_) => Dialed::Absent,
         }
     }
 }

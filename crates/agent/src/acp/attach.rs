@@ -1,8 +1,9 @@
 use super::joint::{Far, Joint, Slot};
 use super::out::Out;
 use super::prompter::{AcpPrompter, Gone, WAIT};
-use super::server::{seen_outboxes, Front, Live, Msg, State, Turns};
+use super::server::{seen_outboxes, Front, Live, Msg, State};
 use super::socket::Listening;
+use super::turns::Turns;
 use super::wire;
 use crate::permission::Mode;
 use crate::permission::Prompter;
@@ -21,11 +22,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const REJOIN: Duration = Duration::from_secs(2);
 const REFUSE_WAIT: Duration = Duration::from_millis(250);
 const RELAY: Duration = Duration::from_millis(25);
+const LEAVE_FLUSH: Duration = Duration::from_millis(500);
 const BUSY: &str = "{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/busy\",\"params\":{}}\n";
 
 struct Client {
@@ -37,8 +39,9 @@ struct Client {
 struct Door {
     client: Option<Client>,
     closed: bool,
-    waiting: bool,
-    waiter: Option<JoinHandle<()>>,
+    parked: Option<UnixStream>,
+    until: Option<Instant>,
+    waiters: Vec<JoinHandle<()>>,
 }
 
 struct Shared {
@@ -96,9 +99,9 @@ impl Shared {
         let mut door = self.lock();
         door.closed = true;
         let gone = door.client.take();
-        let waiter = door.waiter.take();
+        let waiters = std::mem::take(&mut door.waiters);
         self.end(door, gone);
-        if let Some(waiter) = waiter {
+        for waiter in waiters {
             let _ = waiter.join();
         }
     }
@@ -109,7 +112,7 @@ impl Shared {
         drop(door);
         if let Some(gone) = gone {
             self.state.leave(&gone.out);
-            gone.out.finish();
+            gone.out.finish_within(LEAVE_FLUSH);
         }
         if let Some(far) = far {
             far.conn.close();
@@ -162,6 +165,29 @@ fn admit(stream: UnixStream, shared: &Arc<Shared>, mut door: MutexGuard<'_, Door
     }));
 }
 
+fn wait(shared: &Arc<Shared>) {
+    let mut door = shared.lock();
+    loop {
+        let now = Instant::now();
+        let left = door.until.map(|until| until.saturating_duration_since(now));
+        let left = left.unwrap_or_default();
+        if door.closed || door.client.is_none() || left.is_zero() {
+            break;
+        }
+        let woke = shared.freed.wait_timeout(door, left);
+        door = woke.unwrap_or_else(|e| e.into_inner()).0;
+    }
+    let Some(stream) = door.parked.take() else {
+        return;
+    };
+    if door.closed || door.client.is_some() {
+        drop(door);
+        refuse(&stream);
+    } else {
+        admit(stream, shared, door);
+    }
+}
+
 fn join(stream: UnixStream, shared: &Arc<Shared>) {
     let mut door = shared.lock();
     if door.closed {
@@ -170,28 +196,18 @@ fn join(stream: UnixStream, shared: &Arc<Shared>) {
     if door.client.is_none() {
         return admit(stream, shared, door);
     }
-    if door.waiting {
+    door.until = Some(Instant::now() + shared.rejoin);
+    if let Some(earlier) = door.parked.replace(stream) {
         drop(door);
-        return refuse(&stream);
+        return refuse(&earlier);
     }
     let host = shared.clone();
-    let waiter = std::thread::Builder::new().spawn(move || {
-        let door = host.lock();
-        let (mut door, _) = host
-            .freed
-            .wait_timeout_while(door, host.rejoin, |d| d.client.is_some() && !d.closed)
-            .unwrap_or_else(|e| e.into_inner());
-        door.waiting = false;
-        if door.closed || door.client.is_some() {
-            drop(door);
-            refuse(&stream);
-        } else {
-            admit(stream, &host, door);
+    match std::thread::Builder::new().spawn(move || wait(&host)) {
+        Ok(waiter) => {
+            door.waiters.retain(|known| !known.is_finished());
+            door.waiters.push(waiter);
         }
-    });
-    if let Ok(waiter) = waiter {
-        door.waiting = true;
-        door.waiter = Some(waiter);
+        Err(_) => door.parked = None,
     }
 }
 
@@ -245,16 +261,22 @@ impl Attach {
             hush,
             note,
         ));
-        let host = shared.clone();
-        let listening = Listening::bind(home, id, move |stream| join(stream, &host))?;
         let stop = Arc::new(AtomicBool::new(false));
         let (stopped, watched) = (stop.clone(), state.clone());
-        let relay = std::thread::spawn(move || {
+        let relay = std::thread::Builder::new().spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
                 watched.relay();
                 std::thread::sleep(RELAY);
             }
         });
+        let relay = relay.ok()?;
+        let host = shared.clone();
+        let bound = Listening::bind(home, id, move |stream| join(stream, &host));
+        let Some(listening) = bound else {
+            stop.store(true, Ordering::SeqCst);
+            let _ = relay.join();
+            return None;
+        };
         let prompter: Arc<dyn Prompter> = joint;
         Some((
             Attach {

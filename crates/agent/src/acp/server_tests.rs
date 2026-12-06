@@ -433,20 +433,63 @@ fn the_asker_hears_the_next_turn_start_before_its_answer_and_no_turn_end() {
 #[cfg(unix)]
 #[test]
 fn ctrl_c_stops_only_a_turn_that_is_running() {
-    let ctrl = Arc::new(AtomicBool::new(true));
+    let ctrl = Arc::new(AtomicBool::new(false));
     let state = bound(&ctrl);
     let flag = state.claim().unwrap();
-    state.relay();
-    assert!(!flag.load(Ordering::SeqCst));
     state.begin();
     state.relay();
+    assert!(!flag.load(Ordering::SeqCst));
+    ctrl.store(true, Ordering::SeqCst);
+    state.relay();
     assert!(flag.load(Ordering::SeqCst));
-    assert!(ctrl.load(Ordering::SeqCst));
     release(&state);
     assert!(!ctrl.load(Ordering::SeqCst));
     assert!(!flag.load(Ordering::SeqCst));
     state.relay();
     assert!(!flag.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ctrl_c_from_before_a_chat_turn_is_kept_for_the_prompt_and_leaves_the_turn() {
+    let ctrl = Arc::new(AtomicBool::new(true));
+    let state = bound(&ctrl);
+    let flag = state.claim().unwrap();
+    state.relay();
+    state.begin();
+    state.relay();
+    assert!(!flag.load(Ordering::SeqCst));
+    release(&state);
+    assert!(ctrl.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ctrl_c_during_a_chat_turn_stops_it_and_an_older_one_is_still_kept() {
+    let ctrl = Arc::new(AtomicBool::new(true));
+    let state = bound(&ctrl);
+    state.queue(|| (), |()| {}, |(), _| {});
+    let flag = state.begin_queued().unwrap();
+    state.relay();
+    assert!(!flag.load(Ordering::SeqCst));
+    ctrl.store(true, Ordering::SeqCst);
+    state.relay();
+    assert!(flag.load(Ordering::SeqCst));
+    release(&state);
+    assert!(ctrl.load(Ordering::SeqCst));
+    assert!(!flag.load(Ordering::SeqCst));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_ctrl_c_just_before_a_terminal_line_still_stops_its_turn() {
+    let ctrl = Arc::new(AtomicBool::new(true));
+    let state = bound(&ctrl);
+    let flag = state.take().unwrap();
+    state.relay();
+    assert!(flag.load(Ordering::SeqCst));
+    release(&state);
+    assert!(!ctrl.load(Ordering::SeqCst));
 }
 
 fn storing(

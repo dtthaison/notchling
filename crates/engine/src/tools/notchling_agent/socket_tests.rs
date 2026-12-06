@@ -137,7 +137,7 @@ fn an_interrupted_read_of_the_hello_is_tried_again() {
         }
         Ok(bytes.next().copied())
     };
-    assert!(greeted(read, Duration::from_secs(10)));
+    assert_eq!(greeted(read, Duration::from_secs(10)), Hello::Attached);
 }
 
 #[test]
@@ -148,19 +148,21 @@ fn the_hello_has_one_deadline_for_the_whole_line() {
         longest = longest.max(left);
         Err(ErrorKind::Interrupted.into())
     };
-    assert!(!greeted(read, wait));
+    assert_eq!(greeted(read, wait), Hello::Unknown);
     assert!(longest <= wait);
 }
 
 #[test]
-fn a_hello_that_is_not_ours_or_never_ends_is_refused() {
-    let mut other = b"{\"method\":\"_notchling/busy\"}\n".iter();
-    assert!(!greeted(
-        |_| Ok(other.next().copied()),
-        Duration::from_secs(10)
-    ));
-    assert!(!greeted(|_| Ok(Some(b'x')), Duration::from_secs(10)));
-    assert!(!greeted(|_| Ok(None), Duration::from_secs(10)));
+fn only_a_busy_line_means_busy() {
+    let long = Duration::from_secs(10);
+    let mut busy = b"{\"method\":\"_notchling/busy\"}\n".iter();
+    assert_eq!(greeted(|_| Ok(busy.next().copied()), long), Hello::Busy);
+    let mut other = b"{\"method\":\"session/update\"}\n".iter();
+    assert_eq!(greeted(|_| Ok(other.next().copied()), long), Hello::Unknown);
+    assert_eq!(greeted(|_| Ok(Some(b'x')), long), Hello::Unknown);
+    assert_eq!(greeted(|_| Ok(None), long), Hello::Unknown);
+    let broken = |_: Duration| Err(ErrorKind::ConnectionReset.into());
+    assert_eq!(greeted(broken, long), Hello::Unknown);
 }
 
 #[test]
@@ -175,4 +177,31 @@ fn a_socket_path_always_leaves_room_to_bind_it() {
         assert!(long.is_none_or(|path| path.as_os_str().len() <= sock_max()));
     }
     assert!(sock_max() >= 91);
+}
+
+#[test]
+fn a_socket_that_hangs_up_without_a_hello_is_absent_so_the_session_can_be_spawned() {
+    let home = temp("gone");
+    let path = sock_path(&home, "abc").unwrap();
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        drop(accept_within(&listener, Duration::from_secs(10)));
+    });
+    assert!(matches!(SocketDial::new(&home).dial("abc"), Dialed::Absent));
+    server.join().unwrap();
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_busy_line_is_still_read_after_the_terminal_hung_up() {
+    let (mut theirs, ours) = UnixStream::pair().unwrap();
+    theirs
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"_notchling/busy\",\"params\":{}}\n")
+        .unwrap();
+    drop(theirs);
+    assert_eq!(hello(&ours), Hello::Busy);
+    let (theirs, ours) = UnixStream::pair().unwrap();
+    drop(theirs);
+    assert_eq!(hello(&ours), Hello::Unknown);
 }

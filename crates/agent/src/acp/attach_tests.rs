@@ -86,17 +86,27 @@ fn closing_the_terminal_session_hangs_up_on_chat() {
 }
 
 #[test]
-fn a_second_client_waits_off_the_accept_thread_and_a_third_is_refused_at_once() {
+fn closing_the_session_refuses_the_client_that_waits() {
+    let rig = Rig::new();
+    let first = rig.join();
+    assert!(first_line(&first).contains("_notchling/attached"));
+    let second = rig.join();
+    assert!(rig.out().draining());
+    rig.shared.close_all();
+    assert!(first_line(&second).contains("_notchling/busy"));
+    drop(first);
+}
+
+#[test]
+fn the_latest_client_to_arrive_takes_the_waiting_place() {
     let rig = Rig::new();
     let first = rig.join();
     assert!(first_line(&first).contains("_notchling/attached"));
     let second = rig.join();
     let third = rig.join();
-    assert!(first_line(&third).contains("_notchling/busy"));
-    assert!(rig.out().draining());
-    rig.shared.close_all();
     assert!(first_line(&second).contains("_notchling/busy"));
     drop(first);
+    assert!(first_line(&third).contains("_notchling/attached"));
 }
 
 #[test]

@@ -1,11 +1,12 @@
 use super::out::Out;
 use super::prompter::{AcpPrompter, Gone, WAIT, WAIT_MAX};
 use super::session::{self, Prepared};
+use super::turns::Turns;
 use super::wire;
 use crate::cli::{Args, Deps, OK};
 use crate::model_options::Effort;
 use crate::permission::{Mode, Permissions, Prompter};
-use crate::run::{Event, Mailbox, Outcome, Session};
+use crate::run::{Mailbox, Session};
 use crate::secrets::{Env, Masker};
 use crate::transcript::{Line, Record};
 use notchling_engine::tools::acp::{Connection, Handler, Source, METHOD_NOT_FOUND};
@@ -19,8 +20,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-const INVALID_PARAMS: i64 = -32602;
-const FAILED: i64 = -32603;
+pub(super) const INVALID_PARAMS: i64 = -32602;
+pub(super) const FAILED: i64 = -32603;
 const LOST: &str = "host_gone";
 const NO_SESSION: &str = "No session is open: send session/new first.";
 const CLOSING: &str = "The session is closing.";
@@ -64,6 +65,7 @@ struct Gate {
     owed: Option<Out>,
     asker: Option<Out>,
     putting: usize,
+    parked: bool,
 }
 
 #[derive(Default)]
@@ -162,6 +164,11 @@ impl State {
         self.open(None, true)
     }
 
+    fn park(&self, gate: &mut Gate) {
+        let pressed = self.ctrl.as_ref();
+        gate.parked |= pressed.is_some_and(|c| c.swap(false, Ordering::SeqCst));
+    }
+
     fn next(&self, gate: &mut Gate, pending: bool) -> bool {
         let starts = pending && self.free(gate);
         if starts {
@@ -204,6 +211,7 @@ impl State {
             return None;
         };
         gate.phase = Phase::Running(flag.clone());
+        self.park(&mut gate);
         Some(flag)
     }
 
@@ -214,10 +222,15 @@ impl State {
         answer: impl FnOnce(),
     ) -> bool {
         let mut gate = self.gate();
+        let ran = matches!(gate.phase, Phase::Running(_));
         gate.phase = Phase::Idle;
         gate.asker = None;
-        for flag in [&self.turn, &self.ctrl].into_iter().flatten() {
-            flag.store(false, Ordering::SeqCst);
+        if let Some(turn) = &self.turn {
+            turn.store(false, Ordering::SeqCst);
+        }
+        let parked = std::mem::take(&mut gate.parked);
+        if let Some(ctrl) = self.ctrl.as_ref().filter(|_| ran) {
+            ctrl.store(parked, Ordering::SeqCst);
         }
         let owed = gate.owed.take();
         let more = gate.putting == 0 && pending();
@@ -273,6 +286,7 @@ impl State {
         let mut gate = self.gate();
         if let Phase::Claimed(flag) = gate.phase.clone() {
             gate.phase = Phase::Running(flag);
+            self.park(&mut gate);
         }
     }
 
@@ -843,116 +857,6 @@ fn host(
     drop(closing);
     if let Some(host) = &prepared.host {
         host.shutdown();
-    }
-}
-
-pub(super) struct Turns<'a> {
-    pub(super) state: &'a Arc<State>,
-    pub(super) id: &'a str,
-    pub(super) mailbox: &'a Mailbox,
-    pub(super) window: u64,
-    pub(super) echo: &'a dyn Fn(Event<'_>),
-    pub(super) roaming: bool,
-}
-
-impl Turns<'_> {
-    pub(super) fn handle(&self, session: &mut Session, msg: Msg) -> bool {
-        let Msg::Request {
-            id: rpc,
-            method,
-            params,
-            cancel,
-            out,
-        } = msg
-        else {
-            return !matches!(msg, Msg::Exit);
-        };
-        match (method.as_str(), cancel) {
-            ("session/prompt", Some(flag)) => {
-                self.state.begin();
-                let text = wire::prompt_text(&params);
-                let outbox = wire::outbox_of(&params).map(str::to_string);
-                if let Some(outbox) = &outbox {
-                    if let Some(live) = self.state.live().as_mut() {
-                        live.seen
-                            .insert(outbox.clone(), format!("u{}", session.turns() + 1));
-                    }
-                }
-                let outcome = session.run_with_outbox(&text, outbox.as_deref(), &flag, &mut |e| {
-                    (self.echo)(e);
-                    wire::event(&self.here(&out), self.id, self.window, e)
-                });
-                self.state.finish(
-                    || self.mailbox.has_pending(),
-                    self.ended_note(Some(&outcome)),
-                    || answer(&out, &rpc, &outcome),
-                );
-            }
-            ("initialize", _) => out.respond(&rpc, wire::initialize()),
-            _ => out.respond_error(
-                &rpc,
-                INVALID_PARAMS,
-                "One session runs in this process: it is already open.",
-            ),
-        }
-        true
-    }
-
-    pub(super) fn drain(&self, session: &mut Session, out: &Out) -> bool {
-        let mut ran = false;
-        while let Some(flag) = self.state.begin_queued() {
-            ran = true;
-            let outcome = session.run_next(&flag, &mut |e| {
-                (self.echo)(e);
-                wire::event(&self.here(out), self.id, self.window, e)
-            });
-            self.ended(outcome.as_ref());
-        }
-        ran
-    }
-
-    fn here(&self, out: &Out) -> Out {
-        match self.roaming {
-            true => self.state.listener().unwrap_or_else(Out::silent),
-            false => out.clone(),
-        }
-    }
-
-    fn ended_note(&self, outcome: Option<&Outcome>) -> Value {
-        match outcome {
-            Some(outcome) => json!({
-                "sessionId": self.id,
-                "stopReason": wire::stop_reason(outcome.stop),
-                "error": outcome.error,
-                "usage": wire::usage(outcome),
-            }),
-            None => json!({"sessionId": self.id, "stopReason": "cancelled", "error": null}),
-        }
-    }
-
-    pub(super) fn ended(&self, outcome: Option<&Outcome>) {
-        self.state.finish(
-            || self.mailbox.has_pending(),
-            self.ended_note(outcome),
-            || {},
-        );
-    }
-}
-
-fn answer(out: &Out, rpc: &Value, outcome: &Outcome) {
-    match outcome.stop {
-        crate::run::Stop::Error => out.respond_error(
-            rpc,
-            FAILED,
-            outcome.error.as_deref().unwrap_or("The turn failed."),
-        ),
-        _ => out.respond(
-            rpc,
-            json!({
-                "stopReason": wire::stop_reason(outcome.stop),
-                "usage": wire::usage(outcome),
-            }),
-        ),
     }
 }
 

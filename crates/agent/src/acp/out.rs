@@ -18,6 +18,7 @@ enum Line {
 pub(super) struct Out {
     tx: Arc<Mutex<Sender<Line>>>,
     live: Arc<std::sync::atomic::AtomicBool>,
+    drainer: std::thread::ThreadId,
 }
 
 impl Out {
@@ -26,7 +27,7 @@ impl Out {
         let conn = conn.clone();
         let live = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let ending = live.clone();
-        std::thread::spawn(move || {
+        let drainer = std::thread::spawn(move || {
             drain(&conn, rx);
             drop(conn);
             ending.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -34,6 +35,7 @@ impl Out {
         Out {
             tx: Arc::new(Mutex::new(tx)),
             live,
+            drainer: drainer.thread().id(),
         }
     }
 
@@ -42,6 +44,7 @@ impl Out {
         Out {
             tx: Arc::new(Mutex::new(tx)),
             live: Arc::default(),
+            drainer: std::thread::current().id(),
         }
     }
 
@@ -76,12 +79,18 @@ impl Out {
     }
 
     pub(super) fn finish(&self) {
+        self.finish_within(FLUSH_WAIT);
+    }
+
+    pub(super) fn finish_within(&self, wait: Duration) {
         if !self.live.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
         let (done, written) = channel();
         self.push(Line::Stop(done));
-        let _ = written.recv_timeout(FLUSH_WAIT);
+        if std::thread::current().id() != self.drainer {
+            let _ = written.recv_timeout(wait);
+        }
     }
 }
 
