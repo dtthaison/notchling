@@ -1,12 +1,13 @@
-use notchling_agent::mcp::config;
+use notchling_agent::mcp::gate::{self, Refused};
 use notchling_agent::mcp::import::{self, Import, Source};
+use notchling_agent::mcp::mask;
 use notchling_local_api::ops;
 use notchling_locale as t;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
 use crate::acting::Request;
-use crate::actions::Actions;
+use crate::actions::{Actions, SendFailure};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
@@ -41,10 +42,16 @@ pub fn vault_note(line: &Line) -> Option<String> {
 }
 
 fn as_reference(value: &str) -> String {
-    match value.strip_prefix("vault:") {
-        Some(entry) => format!("${{vault:{entry}}}"),
-        None => value.to_owned(),
-    }
+    value
+        .split_inclusive(char::is_whitespace)
+        .map(|piece| {
+            let word = piece.trim_end();
+            match word.strip_prefix("vault:") {
+                Some(entry) => format!("${{vault:{entry}}}{}", &piece[word.len()..]),
+                None => piece.to_owned(),
+            }
+        })
+        .collect()
 }
 
 fn pair(word: &str) -> Option<(String, String)> {
@@ -139,6 +146,10 @@ pub fn parse_add(text: &str) -> Result<Value, String> {
             server.insert("env".into(), Value::Object(env));
         }
     }
+    let server = Value::Object(server);
+    if let Err(Refused::Secret) = gate::checked(name, &server) {
+        return Err(t::settings::mcp_secret().to_owned());
+    }
     Ok(json!({"name": name, "server": server}))
 }
 
@@ -185,19 +196,34 @@ pub struct Imported {
     pub skipped: Vec<String>,
 }
 
-pub fn import_found(actions: &Actions, found: &Import) -> Imported {
+fn reason_of(failure: &SendFailure) -> Option<&str> {
+    failure.data.as_ref()?.get("reason")?.as_str()
+}
+
+pub fn import_found(actions: &Actions, found: &Import) -> Result<Imported, String> {
     let mut done = Imported::default();
     for one in &found.found {
-        match set(actions, call_of(one)) {
+        if !gate::server_passes(&one.server) {
+            done.skipped.push(mask::text(&one.server.name));
+            continue;
+        }
+        let sent = actions.send_full(&Request {
+            op: ops::AGENT_MCP_SET,
+            args: call_of(one),
+        });
+        match sent {
             Ok(_) => {
                 done.added += 1;
                 done.needs += one.needs.len();
             }
-            Err(e) if e.contains(config::EXISTS) => done.kept += 1,
-            Err(_) => done.skipped.push(one.server.name.clone()),
+            Err(e) => match reason_of(&e) {
+                Some("exists") => done.kept += 1,
+                Some("secret") => done.skipped.push(mask::text(&one.server.name)),
+                _ => return Err(e.message),
+            },
         }
     }
-    done
+    Ok(done)
 }
 
 pub fn import_claude(actions: &Actions, user_home: &Path) -> Result<String, String> {
@@ -205,7 +231,7 @@ pub fn import_claude(actions: &Actions, user_home: &Path) -> Result<String, Stri
     if found.found.is_empty() {
         return Ok(t::settings::mcp_import_none().to_owned());
     }
-    let done = import_found(actions, &found);
+    let done = import_found(actions, &found)?;
     let mut text = t::settings::mcp_imported(
         &done.added.to_string(),
         &done.kept.to_string(),

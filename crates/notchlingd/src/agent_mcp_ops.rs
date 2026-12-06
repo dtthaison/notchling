@@ -4,9 +4,10 @@ use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
 use notchling_agent::mcp::approvals::Approvals;
-use notchling_agent::mcp::config::{self, Origin, Server};
+use notchling_agent::mcp::cache;
+use notchling_agent::mcp::config::{self, Server};
+use notchling_agent::mcp::gate::{self, Refused, Slot};
 use notchling_agent::mcp::names::valid_server;
-use notchling_agent::mcp::{cache, vault_refs};
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{Consent, AGENT_MCP};
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
@@ -16,7 +17,6 @@ use std::sync::{Arc, Mutex, Weak};
 
 pub const USAGE: &str = "agent.mcp.request takes {\"action\": \"set\" | \"remove\", \"name\": the server, \"server\"?: {\"command\", \"args\"?, \"env\"?} or {\"type\": \"http\", \"url\", \"headers\"?}, \"replace\"?}";
 const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
-const PLAIN: &str = "A secret never goes in an MCP server's settings: keep it in the Vault and write ${vault:<entry>} in an env or header value.";
 
 pub struct McpOps {
     me: Weak<McpOps>,
@@ -29,21 +29,22 @@ pub fn cites(op: &str, args: &Value) -> bool {
     matches!(op, ops::AGENT_MCP_SET | ops::AGENT_MCP_REMOVE) && args.get("consentId").is_some()
 }
 
-fn name_of(args: &Value) -> Result<String, ApiError> {
-    let name = text(args, "name").ok_or_else(|| bad("name is the MCP server's name"))?;
-    if valid_server(&name) {
-        Ok(name)
-    } else {
-        Err(bad(format!(
-            "{name} isn't a usable server name: use letters, digits, - and _ (no double underscore), up to 32."
-        )))
+fn refused(why: Refused) -> ApiError {
+    match why {
+        Refused::Secret => bad(gate::SECRET).with_reason("secret"),
+        Refused::Bad(message) => bad(message),
     }
 }
 
-fn pairs_of(server: &Server) -> Vec<&String> {
-    match &server.wire {
-        config::Wire::Stdio { env, .. } => env.values().collect(),
-        config::Wire::Http { headers, .. } => headers.values().collect(),
+fn name_of(args: &Value) -> Result<String, ApiError> {
+    let name = text(args, "name").ok_or_else(|| bad("name is the MCP server's name"))?;
+    if !gate::passes(Slot::Name, &name) {
+        return Err(refused(Refused::Secret));
+    }
+    if valid_server(&name) {
+        Ok(name)
+    } else {
+        Err(bad(format!("That {}.", config::BAD_NAME)))
     }
 }
 
@@ -53,16 +54,7 @@ pub fn server_of(args: &Value) -> Result<Server, ApiError> {
         .get("server")
         .filter(|v| v.is_object())
         .ok_or_else(|| bad("server is the MCP server's settings: a command or a url."))?;
-    let server = config::parse_server(&name, body, Origin::Home).map_err(bad)?;
-    for value in pairs_of(&server) {
-        if vault_refs::has_refs(value) {
-            vault_refs::parse(value).map_err(bad)?;
-        }
-    }
-    if server.credential_warning().is_some() {
-        return Err(bad(PLAIN).with_reason("secret"));
-    }
-    Ok(server)
+    gate::checked(&name, body).map_err(refused)
 }
 
 fn replacing(args: &Value) -> bool {
@@ -114,7 +106,7 @@ impl McpOps {
         let _held = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let created = self.find(&server.name).is_none();
         config::save(&self.home, &server, replacing(args)).map_err(|m| {
-            if m.contains("already exists") {
+            if m.contains(config::EXISTS) {
                 bad(m).with_reason("exists")
             } else {
                 failed(m)

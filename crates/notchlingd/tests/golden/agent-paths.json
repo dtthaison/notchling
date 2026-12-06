@@ -286,6 +286,7 @@
   "reasons": [
     "usage",
     "bad_value",
+    "secret",
     "unknown_topic",
     "unknown_key",
     "key_reused",

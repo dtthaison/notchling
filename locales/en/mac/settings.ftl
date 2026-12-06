@@ -1082,3 +1082,6 @@ settings-mcp-import-none = No MCP servers found in Claude Code.
 
 # Shown when the text typed for a new MCP server is not a name with a command or an address.
 settings-mcp-bad-text = Type a name, then a command or an address.
+
+# Shown when the text typed for a new MCP server holds what looks like a secret, or a vault:entry that can't be read. The text vault:entry is typed as written and names a Secret Vault entry.
+settings-mcp-secret = A secret never goes here. Save it in the Vault and write KEY=vault:entry.

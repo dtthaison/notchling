@@ -1,4 +1,4 @@
-const HIDDEN: &str = "***";
+pub const HIDDEN: &str = "***";
 const WORDS: [&str; 14] = [
     "key",
     "apikey",
@@ -324,7 +324,7 @@ impl Scrub {
                     return format!("--{name}={}", header(value));
                 }
                 Some(("user", value)) => return format!("--user={}", user_pass(value)),
-                Some((name, _)) if credential_name(name) => {
+                Some((name, value)) if credential_name(name) && !value.is_empty() => {
                     return format!("--{name}={HIDDEN}");
                 }
                 None if credential_name(flag) => {
@@ -340,8 +340,8 @@ impl Scrub {
         {
             return format!("-u{}", user_pass(value));
         }
-        if let Some((name, _)) = bare.split_once('=') {
-            if identifier(name) && credential_name(name) {
+        if let Some((name, value)) = bare.split_once('=') {
+            if identifier(name) && credential_name(name) && !value.is_empty() {
                 return format!("{name}={HIDDEN}");
             }
         }

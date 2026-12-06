@@ -1,8 +1,12 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
+use crate::agent_mcp_cli::{request_body, USAGE as USAGE_CLI};
 use crate::consent_testkit::{agent_caller, app_caller, consent};
+use crate::contract::{self, Failure};
 use crate::inbox_ops::InboxOps;
+use crate::jobs_cli::scan_with_flags;
 use crate::limits_ops_tests::TempDir;
+use notchling_agent::mcp::{commands, import};
 use notchling_events::MemorySink;
 
 const SECRET: &str = "sk-live-0123456789abcdef0123";
@@ -10,7 +14,8 @@ const SECRET: &str = "sk-live-0123456789abcdef0123";
 struct Rig {
     consent: Arc<ConsentOps>,
     mcp: Arc<McpOps>,
-    _tmp: TempDir,
+    sink: Arc<MemorySink>,
+    tmp: TempDir,
 }
 
 impl Drop for Rig {
@@ -25,12 +30,14 @@ fn rig(tag: &str) -> Rig {
     std::fs::create_dir_all(&home).unwrap();
     let room = Arc::new(FakeRoom::default());
     let inbox = InboxOps::new(tmp.path("inbox"), room.clone());
-    let cards = consent(room, inbox, Arc::new(MemorySink::new()));
+    let sink = Arc::new(MemorySink::new());
+    let cards = consent(room, inbox, sink.clone());
     let mcp = McpOps::new(cards.clone(), home);
     Rig {
         consent: cards,
         mcp,
-        _tmp: tmp,
+        sink,
+        tmp,
     }
 }
 
@@ -246,6 +253,9 @@ fn secret_bodies() -> Vec<Value> {
         stdio(json!({"DOCS_TOKEN": format!("${{vault:docs-token}} {SECRET}")})),
         stdio(json!({"MY_VAR": format!("{SECRET} ${{vault:docs-token}}")})),
         stdio(json!({"MY_VAR": format!("${{vault:docs-token {SECRET}")})),
+        stdio(json!({"MY_VAR": format!("${{vault:a:{SECRET}}}")})),
+        stdio(json!({"MY_VAR": format!("${{vault:Bearer {SECRET}}}")})),
+        stdio(json!({"MY_VAR": format!("${{vault:{SECRET}}}")})),
         http(json!({"X-Custom": format!("Bearer {TOKEN}")})),
         http(json!({"Authorization": format!("Bearer ${{vault:web}} {TOKEN}")})),
     ]
@@ -280,13 +290,10 @@ fn a_plain_secret_under_any_key_or_beside_a_reference_is_refused_and_never_echoe
 
 #[test]
 fn a_plain_secret_is_refused_with_the_secret_reason() {
-    for body in secret_bodies()
-        .into_iter()
-        .take(3)
-        .chain(secret_bodies().into_iter().skip(4))
-    {
+    for body in secret_bodies() {
         let err = server_of(&body).unwrap_err();
         assert_eq!(err.data.as_ref().unwrap()["reason"], "secret", "{body}");
+        assert!(!leaks(&err), "{err:?}");
     }
 }
 
@@ -302,7 +309,7 @@ fn plain_words_beside_references_and_plain_settings_are_accepted() {
 }
 
 #[test]
-fn a_dry_run_opens_no_card_and_shows_only_references() {
+fn a_dry_run_opens_no_card_saves_nothing_and_shows_the_change_it_would_ask_for() {
     let r = rig("dry");
     let mut body = stdio("docs");
     body["action"] = json!("set");
@@ -312,10 +319,16 @@ fn a_dry_run_opens_no_card_and_shows_only_references() {
         .unwrap();
     assert_eq!(reply["dryRun"], true);
     assert_eq!(reply["would"], "ask");
-    let shown = reply.to_string();
-    assert!(shown.contains("${vault:docs-token}"), "{shown}");
-    assert!(!shown.contains(SECRET) && !shown.contains(TOKEN));
+    assert_eq!(reply["op"], ops::AGENT_MCP_REQUEST);
+    assert_eq!(reply["change"]["action"], "set");
+    assert_eq!(reply["change"]["apply"]["op"], ops::AGENT_MCP_SET);
+    assert_eq!(
+        reply["change"]["apply"]["args"]["server"]["env"]["DOCS_TOKEN"],
+        "${vault:docs-token}"
+    );
+    assert!(r.consent.store().all().unwrap().is_empty());
     assert!(r.names().is_empty());
+    assert!(!config::config_path(&r.mcp.home).exists());
 }
 
 #[test]
@@ -409,4 +422,298 @@ fn a_removal_card_no_longer_fits_when_the_server_is_gone() {
     .unwrap();
     let handler = Apply(Arc::downgrade(&r.mcp));
     assert!(handler.recheck(&row).unwrap_err().contains("gone"));
+}
+
+const CANARY: &str = "sk-live-CANARY0123456789abcdef";
+const QUIET: &str = "Zq7quietCanaryWord";
+
+fn quiet(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    !["canary0123", "ry0123456789", "quietcanary", "zq7quiet"]
+        .iter()
+        .any(|part| lower.contains(part))
+}
+
+fn canary_bodies() -> Vec<Value> {
+    let (head, tail) = CANARY.split_at(12);
+    let site = "https://example.com/mcp";
+    let env = |env: Value| json!({"name": "docs", "server": {"command": "npx", "env": env}});
+    let args = |args: Value| json!({"name": "docs", "server": {"command": "npx", "args": args}});
+    let http = |url: String, headers: Value| json!({"name": "web", "server": {"type": "http", "url": url, "headers": headers}});
+    vec![
+        env(json!({"MY_VAR": CANARY})),
+        env(json!({"MY_VAR": format!("${{vault:a}} {CANARY}")})),
+        env(json!({"MY_VAR": format!("{CANARY} ${{vault:a}}")})),
+        env(json!({"MY_VAR": format!("{head}${{vault:a}}{tail}")})),
+        env(json!({"MY_VAR": format!("${{vault:{CANARY}}}")})),
+        env(json!({"MY_VAR": format!("${{vault:a {QUIET}")})),
+        env(json!({"MY_VAR": format!("${{vault:a:{QUIET}}}")})),
+        env(json!({"MY_VAR": format!("${{vault:Bearer {QUIET}}}")})),
+        env(json!({"DOCS_TOKEN": QUIET})),
+        env(json!({CANARY: "x"})),
+        args(json!(["--token", QUIET])),
+        args(json!([format!("--token={QUIET}")])),
+        args(json!([CANARY])),
+        args(json!([format!("${{vault:a {QUIET}")])),
+        json!({"name": "docs", "server": {"command": CANARY}}),
+        json!({"name": "docs", "server": {"command": "npx", "allowTools": [CANARY]}}),
+        json!({"name": "docs", "server": {"type": CANARY, "command": "npx"}}),
+        http(format!("{site}?api_key={QUIET}"), json!({})),
+        http(format!("https://me:{QUIET}@example.com/mcp"), json!({})),
+        http(format!("{site}/{CANARY}"), json!({})),
+        http(site.into(), json!({"X-Custom": format!("Bearer {QUIET}")})),
+        http(
+            site.into(),
+            json!({"Authorization": format!("Bearer ${{vault:web}} {CANARY}")}),
+        ),
+        http(site.into(), json!({CANARY: "x"})),
+        json!({"name": CANARY, "server": {"command": "npx"}}),
+    ]
+}
+
+fn strings(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+fn daemon_cli_forms() -> Vec<(Vec<String>, Vec<String>)> {
+    let site = "https://example.com/mcp";
+    let npx = strings(&["npx"]);
+    vec![
+        (
+            strings(&["docs", "--env", &format!("MY_VAR={CANARY}")]),
+            npx.clone(),
+        ),
+        (
+            strings(&["docs", "--env", &format!("DOCS_TOKEN={QUIET}")]),
+            npx.clone(),
+        ),
+        (
+            strings(&["docs", "--env", &format!("MY_VAR=${{vault:a {QUIET}")]),
+            npx.clone(),
+        ),
+        (
+            strings(&["docs", "--env", &format!("{CANARY}=x")]),
+            npx.clone(),
+        ),
+        (strings(&["docs"]), strings(&["npx", "--token", QUIET])),
+        (strings(&["docs"]), strings(&[CANARY])),
+        (
+            strings(&["docs", "--url", &format!("{site}?api_key={QUIET}")]),
+            vec![],
+        ),
+        (
+            strings(&[
+                "docs",
+                "--url",
+                site,
+                "--header",
+                &format!("X-Custom=Bearer {QUIET}"),
+            ]),
+            vec![],
+        ),
+        (strings(&[CANARY]), npx.clone()),
+        (strings(&["docs", &format!("--env={QUIET}")]), npx.clone()),
+        (strings(&["docs", &format!("--{CANARY}")]), npx.clone()),
+        (strings(&["docs", "--env", QUIET]), npx),
+    ]
+}
+
+fn local_cli_forms() -> Vec<Vec<String>> {
+    let site = "https://example.com/mcp";
+    let add = |list: &[&str]| strings(&[&["add"], list].concat());
+    vec![
+        add(&["docs", "--env", &format!("MY_VAR={CANARY}"), "--", "npx"]),
+        add(&["docs", "--env", &format!("DOCS_TOKEN={QUIET}"), "--", "npx"]),
+        add(&[
+            "docs",
+            "--env",
+            &format!("MY_VAR=${{vault:a {QUIET}"),
+            "--",
+            "npx",
+        ]),
+        add(&[
+            "docs",
+            "--env",
+            &format!("MY_VAR=${{vault:a:{QUIET}}}"),
+            "--",
+            "npx",
+        ]),
+        add(&["docs", "--", "npx", "--token", QUIET]),
+        add(&["docs", "--", "npx", &format!("--token={QUIET}")]),
+        add(&["docs", "--", CANARY]),
+        add(&["docs", "--url", &format!("{site}?api_key={QUIET}")]),
+        add(&[
+            "docs",
+            "--url",
+            &format!("https://me:{QUIET}@example.com/mcp"),
+        ]),
+        add(&[
+            "docs",
+            "--url",
+            site,
+            "--header",
+            &format!("X-Custom=Bearer {QUIET}"),
+        ]),
+        add(&[
+            "docs",
+            "--url",
+            site,
+            "--header",
+            &format!("Authorization=Bearer ${{vault:web}} {CANARY}"),
+        ]),
+        add(&[CANARY, "--", "npx"]),
+        add(&["docs", &format!("--env=K={QUIET}"), "--", "npx"]),
+        add(&["docs", &format!("--{CANARY}"), "--", "npx"]),
+    ]
+}
+
+fn claude_with_canaries() -> String {
+    let (head, tail) = CANARY.split_at(12);
+    json!({"mcpServers": {
+        "envtok": {"command": "npx", "env": {"DOCS_TOKEN": CANARY, "MY_VAR": QUIET}},
+        "hdr": {"type": "http", "url": "https://example.com/mcp",
+            "headers": {"Authorization": format!("Bearer {CANARY}")}},
+        "argtok": {"command": "npx", "args": ["--token", QUIET]},
+        "split": {"command": "npx", "args": [format!("{head}${{vault:a}}{tail}")]},
+        "urlkey": {"type": "http", "url": format!("https://example.com/mcp?api_key={QUIET}")},
+        "cmd": {"command": CANARY},
+        CANARY: {"command": "npx"},
+        "keyed": {"command": "npx", "env": {CANARY: "x"}},
+    }})
+    .to_string()
+}
+
+fn refused_quietly(r: &Rig, caller: &Caller, op: &str, body: Value) {
+    let err = r.call(caller, op, body.clone()).unwrap_err();
+    assert_eq!(
+        err.data.as_ref().map(|d| d["reason"].clone()),
+        Some(json!("secret")),
+        "{op} {body} {err:?}"
+    );
+    assert!(quiet(&format!("{err:?}")), "{err:?}");
+    shown_quietly(Failure::from_api(Some(op), err), "secret");
+}
+
+fn shown_quietly(failure: Failure, reason: &str) {
+    assert_eq!(failure.reason, reason);
+    for json in [true, false] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(
+            failure.emit(json, &mut out, &mut err),
+            contract::BAD_REQUEST
+        );
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
+        );
+        assert!(quiet(&shown), "{shown}");
+    }
+}
+
+fn every_file(dir: &std::path::Path, list: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            every_file(&path, list);
+        } else {
+            list.push(path);
+        }
+    }
+}
+
+#[test]
+fn a_canary_secret_reaches_no_reply_output_file_card_or_event_through_any_entry_point() {
+    let r = rig("canary");
+    for body in canary_bodies() {
+        refused_quietly(&r, &app_caller(), ops::AGENT_MCP_SET, body.clone());
+        let mut asked = body;
+        asked["action"] = json!("set");
+        refused_quietly(&r, &agent_caller(), ops::AGENT_MCP_REQUEST, asked.clone());
+        asked["dryRun"] = json!(true);
+        refused_quietly(&r, &agent_caller(), ops::AGENT_MCP_REQUEST, asked);
+    }
+    let own: &[&str] = &["--url", "--env", "--header"];
+    for (head, command) in daemon_cli_forms() {
+        let body = scan_with_flags(&head, USAGE_CLI, own, &["--replace", "--allow-http"])
+            .and_then(|scanned| request_body("set", &scanned, &command));
+        match body {
+            Ok(body) => {
+                refused_quietly(&r, &agent_caller(), ops::AGENT_MCP_REQUEST, body.clone());
+                let mut dry = body;
+                dry["dryRun"] = json!(true);
+                refused_quietly(&r, &agent_caller(), ops::AGENT_MCP_REQUEST, dry);
+            }
+            Err(message) => {
+                assert!(quiet(&message), "{message}");
+                shown_quietly(Failure::usage(message), "usage");
+            }
+        }
+    }
+    let local = r.tmp.path("local");
+    let user = r.tmp.path("user");
+    let folder = r.tmp.path("folder");
+    for dir in [&local, &user, &folder] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let cx = commands::Context {
+        home: &local,
+        user_home: Some(user.clone()),
+        folder,
+    };
+    for args in local_cli_forms() {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = commands::run(&args, &cx, &mut out, &mut err);
+        assert_eq!(code, notchling_agent::cli::BAD_REQUEST, "{args:?}");
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
+        );
+        assert!(quiet(&shown), "{shown}");
+    }
+    std::fs::write(user.join(".claude.json"), claude_with_canaries()).unwrap();
+    for json in [false, true] {
+        let mut args = strings(&["import", "--from", "claude"]);
+        if json {
+            args.push("--json".into());
+        }
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = commands::run(&args, &cx, &mut out, &mut err);
+        assert_eq!(code, notchling_agent::cli::OK);
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out),
+            String::from_utf8_lossy(&err)
+        );
+        assert!(quiet(&shown), "{shown}");
+    }
+    let found = import::read(import::Source::Claude, &user, None);
+    assert!(quiet(&found.warnings.join("\n")), "{:?}", found.warnings);
+    let mut saved = Vec::new();
+    for item in &found.found {
+        let body = json!({"name": item.server.name, "server": item.server.to_json()});
+        if gate::server_passes(&item.server) {
+            r.call(&app_caller(), ops::AGENT_MCP_SET, body).unwrap();
+            saved.push(item.server.name.clone());
+        } else {
+            refused_quietly(&r, &app_caller(), ops::AGENT_MCP_SET, body);
+        }
+    }
+    assert_eq!(saved, ["envtok", "hdr"]);
+    assert_eq!(found.found.len(), 7);
+    let list = r
+        .call(&app_caller(), ops::AGENT_MCP_LIST, json!({}))
+        .unwrap();
+    assert!(quiet(&list.to_string()), "{list}");
+    let mut files = Vec::new();
+    every_file(r.tmp.root(), &mut files);
+    assert!(files.iter().any(|f| f.ends_with("config.json")));
+    for path in files.iter().filter(|f| !f.ends_with(".claude.json")) {
+        let text = String::from_utf8_lossy(&std::fs::read(path).unwrap()).to_string();
+        assert!(quiet(&text), "{}", path.display());
+    }
+    assert!(quiet(&format!("{:?}", r.sink.events())));
+    let cards = r.consent.store().all().unwrap();
+    assert!(cards.is_empty(), "{cards:?}");
 }

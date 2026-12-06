@@ -32,15 +32,16 @@ pub fn parse(text: &str) -> Result<Vec<Part>, String> {
             Some((entry, "token")) => (entry, Field::Token),
             Some((entry, "password")) => (entry, Field::Password),
             Some((entry, "username")) => (entry, Field::Username),
-            Some((_, other)) => {
-                return Err(format!(
-                    "the Vault field {other} isn't known: use token, password or username"
-                ))
+            Some(_) => {
+                return Err(
+                    "a ${vault:...} reference names a field that isn't known: use token, password or username"
+                        .to_string(),
+                )
             }
             None => (&after[..end], Field::Token),
         };
         if !valid_name(entry) {
-            return Err(format!("{entry} isn't a usable Vault entry name"));
+            return Err("a ${vault:...} reference doesn't name a usable Vault entry".to_string());
         }
         parts.push(Part::Secret {
             entry: entry.to_string(),

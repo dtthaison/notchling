@@ -9,9 +9,14 @@ pub fn run(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("endpoint") {
         return crate::agent_endpoint_cli::run(&args[1..]);
     }
-    if matches!(args, [first, second, ..] if first == "mcp" && matches!(second.as_str(), "request" | "servers"))
-    {
-        return crate::agent_mcp_cli::run(&args[1..]);
+    if let Some((first, rest)) = args.split_first() {
+        let ours = matches!(
+            rest.first().map(String::as_str),
+            Some("request" | "servers")
+        );
+        if first == "mcp" && (ours || crate::agent_mcp_cli::asks_for_help(rest)) {
+            return crate::agent_mcp_cli::run(rest);
+        }
     }
     let layout = Layout::from_env(None);
     let default_home = layout.as_ref().map_or_else(

@@ -86,12 +86,35 @@ fn a_server_row_names_its_vault_entries_and_nothing_else() {
 
 #[test]
 fn json_after_the_double_dash_belongs_to_the_command() {
-    let before = words(&["docs", "--json"]);
-    assert!(contract::wants_json(&before));
-    let after = words(&["docs", "--", "npx", "--json"]);
-    let head = &after[..2];
+    let args = words(&["docs", "--reason", "x", "--", "npx", "--json"]);
+    let (head, command) = split_command(&args);
+    assert_eq!(head, words(&["docs", "--reason", "x"]).as_slice());
+    assert_eq!(command, words(&["npx", "--json"]));
     assert!(!contract::wants_json(head));
-    assert!(!contract::wants_json(&after));
+    let own: &[&str] = &["--url", "--env", "--header"];
+    let scanned = scan_with_flags(head, USAGE, own, &[]).unwrap();
+    let b = request_body("set", &scanned, &command).unwrap();
+    assert_eq!(b["server"]["args"], json!(["--json"]));
+    let args = words(&["docs", "--json", "--", "npx"]);
+    let (head, command) = split_command(&args);
+    assert!(contract::wants_json(head));
+    assert_eq!(command, words(&["npx"]));
+    let args = words(&["docs", "--json"]);
+    assert_eq!(split_command(&args), (args.as_slice(), Vec::new()));
+}
+
+#[test]
+fn agent_mcp_help_from_the_top_prints_both_usages_and_succeeds() {
+    let text = help();
+    assert!(text.contains("notchling agent mcp add"), "{text}");
+    assert!(text.contains("notchling agent mcp request set"), "{text}");
+    for flag in ["--help", "-h", "help"] {
+        assert_eq!(
+            crate::agent_cli::run(&words(&["mcp", flag])),
+            contract::OK,
+            "{flag}"
+        );
+    }
 }
 
 #[test]

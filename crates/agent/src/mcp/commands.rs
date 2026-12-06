@@ -1,7 +1,9 @@
 use super::approvals::Approvals;
 use super::cache;
-use super::config::{self, Loaded, Origin, Server, Wire};
+use super::config::{self, Loaded, Server, Wire};
+use super::gate;
 use super::import::{self, Source};
+use super::mask;
 use super::names::valid_server;
 use super::vault_refs;
 use crate::cli::{BAD_REQUEST, FAILED, OK};
@@ -73,7 +75,10 @@ fn parse(rest: &[String]) -> Result<Opts, String> {
             "--from" => o.from = Some(value("claude, codex or antigravity")?),
             "--env" => o.env.push(pair(value("KEY=${vault:<entry>}")?)?),
             "--header" => o.headers.push(pair(value("Name=${vault:<entry>}")?)?),
-            flag if flag.starts_with("--") => return Err(format!("Unknown option {flag}.")),
+            flag if flag.starts_with("--") => {
+                let flag = mask::text(flag.split('=').next().unwrap_or(flag));
+                return Err(format!("Unknown option {flag}."));
+            }
             word => o.words.push(word.to_string()),
         }
     }
@@ -81,15 +86,12 @@ fn parse(rest: &[String]) -> Result<Opts, String> {
 }
 
 fn secret_only(label: &str, pairs: &[(String, String)]) -> Result<(), String> {
-    for (key, value) in pairs {
-        if !vault_refs::has_refs(value) {
-            return Err(format!(
-                "{label} {key} must use a Vault reference like ${{vault:<entry>}}; secrets never go in the config. Edit config.json by hand for a plain value."
-            ));
-        }
-        vault_refs::parse(value)?;
+    if pairs.iter().all(|(_, value)| vault_refs::has_refs(value)) {
+        return Ok(());
     }
-    Ok(())
+    Err(format!(
+        "Each {label} value must use a Vault reference like ${{vault:<entry>}}; secrets never go in the config. Edit config.json by hand for a plain value."
+    ))
 }
 
 pub fn run(rest: &[String], cx: &Context, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
@@ -109,7 +111,10 @@ pub fn run(rest: &[String], cx: &Context, out: &mut dyn Write, err: &mut dyn Wri
         "add" => add(&opts, cx, out),
         "remove" => remove(&opts, cx, out),
         "import" => import_from(&opts, cx, out),
-        _ => Err((BAD_REQUEST, format!("Unknown mcp command {verb}.\n{USAGE}"))),
+        _ => Err((
+            BAD_REQUEST,
+            format!("Unknown mcp command {}.\n{USAGE}", mask::text(verb)),
+        )),
     };
     match result {
         Ok(()) => OK,
@@ -204,10 +209,11 @@ fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
         .words
         .first()
         .ok_or_else(|| bad("mcp add needs a name."))?;
+    if !gate::passes(gate::Slot::Name, name) {
+        return Err(bad(gate::SECRET));
+    }
     if !valid_server(name) {
-        return Err(bad(format!(
-            "{name} isn't a usable server name: use letters, digits, - and _ (no double underscore), up to 32."
-        )));
+        return Err(bad(format!("That {}.", config::BAD_NAME)));
     }
     secret_only("--env", &opts.env).map_err(bad)?;
     secret_only("--header", &opts.headers).map_err(bad)?;
@@ -229,11 +235,6 @@ fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
             }
             let mut s = Server::stdio(name, command, args);
             if let Wire::Stdio { env, .. } = &mut s.wire {
-                for (key, _) in &opts.env {
-                    if !config::valid_env_name(key) {
-                        return Err(bad(format!("{key} isn't a usable variable name.")));
-                    }
-                }
                 env.extend(opts.env.iter().cloned());
             }
             s
@@ -241,8 +242,7 @@ fn add(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
         (None, None) => return Err(bad("mcp add needs -- <command> [args] or --url <url>.")),
     };
     server.allow_http = opts.allow_http;
-    let value = server.to_json();
-    config::parse_server(name, &value, Origin::Home).map_err(bad)?;
+    let server = gate::checked(name, &server.to_json()).map_err(|r| bad(r.message()))?;
     config::save(cx.home, &server, opts.replace).map_err(bad)?;
     Approvals::at(cx.home)
         .add(&server.hash(), name, now())
@@ -271,7 +271,10 @@ fn remove(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Failure>
     let server = loaded.servers.into_iter().find(|s| &s.name == name);
     let removed = config::remove(cx.home, name).map_err(failed)?;
     if !removed {
-        return Err(bad(format!("No MCP server {name} in the agent home.")));
+        return Err(bad(format!(
+            "No MCP server {} in the agent home.",
+            mask::text(name)
+        )));
     }
     if let Some(server) = server {
         let hash = server.hash();
@@ -308,20 +311,31 @@ fn import_from(opts: &Opts, cx: &Context, out: &mut dyn Write) -> Result<(), Fai
             .filter_map(|item| item.server.credential_warning()),
     );
     for item in &found.found {
-        let status = match config::save(cx.home, &item.server, opts.replace) {
-            Ok(()) => "added",
-            Err(m) if m.contains("already exists") => "exists",
-            Err(m) => return Err(failed(m)),
+        let refused = !gate::server_passes(&item.server);
+        let status = if refused {
+            "skipped"
+        } else {
+            match config::save(cx.home, &item.server, opts.replace) {
+                Ok(()) => "added",
+                Err(m) if m.contains(config::EXISTS) => "exists",
+                Err(m) => return Err(failed(m)),
+            }
         };
         let mut row = item.to_json();
         row["status"] = json!(status);
+        if refused {
+            row["secrets"] = json!([]);
+        }
         rows.push(row);
         lines.push(format!(
             "{}\t{}\t{}",
-            plain(&item.server.name),
+            plain(&mask::text(&item.server.name)),
             status,
             plain(&item.server.summary())
         ));
+        if refused {
+            continue;
+        }
         for need in &item.needs {
             lines.push(format!(
                 "  needs a Vault secret for {}: {}",
