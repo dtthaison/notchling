@@ -98,12 +98,6 @@ pub mod words {
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
         }
-
-        pub const WRAPPED_UP: Text = Text(60543, 17);
-
-        pub fn wrapped_up() -> &'static str {
-            WRAPPED_UP.get()
-        }
     }
 }
 
