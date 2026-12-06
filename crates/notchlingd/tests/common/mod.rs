@@ -4,6 +4,7 @@ pub mod audit;
 pub mod verified;
 
 use notchling_local_api::{Client, ClientKind};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -122,6 +123,7 @@ impl Daemon {
             );
         }
         let child = command
+            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

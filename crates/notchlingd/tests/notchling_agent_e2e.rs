@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(40);
-const GATE_CAP: Duration = Duration::from_secs(30);
+const GATE_CAP: Duration = Duration::from_secs(45);
 const IO_CAP: Duration = Duration::from_secs(30);
 const DEADLINE: Duration = Duration::from_secs(280);
 
@@ -475,31 +475,46 @@ fn steer(env: &mut Env) -> Result<String, String> {
 fn take_back(env: &mut Env) -> Result<String, String> {
     env.send("HOLDME hold", None)?;
     env.working_on_hold()?;
-    let sent = env.send("never four", None)?;
-    let outbox = sent["outboxId"].as_str().unwrap_or("").to_string();
-    until("the message to wait in the queue", || {
+    let four = env.send("never four", None)?;
+    let four = four["outboxId"].as_str().unwrap_or("").to_string();
+    until("the first message to wait in the host queue", || {
         env.queue_rows()
             .iter()
-            .any(|r| r["id"] == json!(outbox) && r["state"] == "in_queue")
+            .any(|r| r["id"] == json!(four) && r["state"] == "in_queue")
+            .then_some(())
+    })?;
+    let five = env.send("never five", None)?;
+    let five = five["outboxId"].as_str().unwrap_or("").to_string();
+    until("the second message to wait behind the first", || {
+        env.queue_rows()
+            .iter()
+            .any(|r| r["id"] == json!(five) && r["state"] == "queued")
             .then_some(())
     })?;
     let id = env.id.clone();
-    let direct = env.call("session.take_back", json!({"id": id}));
-    let rows = env.queue_rows();
-    let still = rows.iter().any(|r| r["id"] == json!(outbox));
+    let newest = env.call("session.take_back", json!({"id": id}));
+    let after_newest = env.queue_rows();
+    let oldest = env.call("session.take_back", json!({"id": id}));
+    let after_oldest = env.queue_rows();
     env.fake.release();
     env.idle()?;
-    let taken = direct.map_err(|e| format!("{e}; queue {}", json!(rows)))?;
-    if taken["taken"] != json!(true) {
-        return Err(format!("session.take_back answered {taken}"));
+    for (name, taken) in [("newest", newest), ("oldest", oldest)] {
+        let taken = taken.map_err(|e| format!("take back of the {name}: {e}"))?;
+        if taken["taken"] != json!(true) {
+            return Err(format!("take back of the {name} answered {taken}"));
+        }
     }
-    if still {
-        return Err("the message is still queued after take back".into());
+    let has = |rows: &[Value], id: &str| rows.iter().any(|r| r["id"] == json!(id));
+    if has(&after_newest, &five) || !has(&after_newest, &four) {
+        return Err(format!("the newest take back left {}", json!(after_newest)));
     }
-    if env.fake.saw("never four") {
+    if has(&after_oldest, &four) || has(&after_oldest, &five) {
+        return Err(format!("the oldest take back left {}", json!(after_oldest)));
+    }
+    if env.fake.saw("never four") || env.fake.saw("never five") {
         return Err("a message that was taken back reached the endpoint".into());
     }
-    Ok("session.take_back removed it".into())
+    Ok("session.take_back removed the queued one, then the one in the host".into())
 }
 
 fn permission(env: &mut Env) -> Result<String, String> {
@@ -676,7 +691,7 @@ fn a_notchling_agent_session_walks_every_journey() {
         eprintln!("notchling_agent_e2e ran past its deadline");
         let pid = DAEMON_PID.load(Ordering::SeqCst);
         if pid != 0 {
-            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
         }
         if let Some(dir) = SCRATCH.get() {
             let _ = std::fs::remove_dir_all(dir);

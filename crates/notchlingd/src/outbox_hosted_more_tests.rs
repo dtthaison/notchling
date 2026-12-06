@@ -418,22 +418,91 @@ fn a_take_back_waits_for_the_watch_over_its_row() {
     let row = b.send("only", None);
     p.pass(b.at(T0));
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
         let ops = b.outbox.clone();
         let id = row.id.clone();
         scope.spawn(move || {
             let hold = ops.hold_watch(&id).expect("the watch holds the row");
             ready_tx.send(()).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            release_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
             drop(hold);
         });
         ready_rx
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap();
-        assert_eq!(
-            b.outbox.take_back_latest(SESSION).unwrap(),
-            json!({"taken": true})
-        );
+        let taker = scope.spawn(|| {
+            started_tx.send(()).unwrap();
+            b.outbox.take_back_latest(SESSION)
+        });
+        started_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        release_tx.send(()).unwrap();
+        assert_eq!(taker.join().unwrap().unwrap(), json!({"taken": true}));
     });
+    assert_eq!(b.row(&row.id), None);
+}
+
+#[test]
+fn a_take_back_refuses_at_once_when_something_else_holds_the_row() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    let row = b.send("only", None);
+    p.pass(b.at(T0));
+    let _hold = b.outbox.hold_row(&row.id, false).expect("held");
+    let started = std::time::Instant::now();
+    let e = b.outbox.take_back_latest(SESSION).unwrap_err();
+    assert!(started.elapsed() < std::time::Duration::from_millis(200));
+    assert_eq!(e.message, "It's in the session's queue.");
+    assert!(b.row(&row.id).is_some());
+}
+
+#[test]
+fn a_waiting_row_the_host_already_queued_goes_through_the_host() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.late.store(true, Ordering::SeqCst);
+    let row = b.send("landed", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&row.id), Some(State::Waiting));
+    assert_eq!(b.host.is(&row.id), Landed::Queued);
+    assert_eq!(
+        b.outbox.take_back_latest(SESSION).unwrap(),
+        json!({"taken": true})
+    );
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![row.id.clone()]);
+    assert_eq!(b.row(&row.id), None);
+}
+
+#[test]
+fn a_waiting_row_the_host_already_took_is_refused_not_deleted() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.late.store(true, Ordering::SeqCst);
+    let row = b.send("landed", None);
+    p.pass(b.at(T0));
+    b.host.set(&row.id, Landed::Taken);
+    let e = b.outbox.take_back_latest(SESSION).unwrap_err();
+    assert_eq!(e.message, DELIVERED);
+    assert!(b.row(&row.id).is_some());
+}
+
+#[test]
+fn a_waiting_row_the_host_never_saw_is_removed_locally() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.fail.store(true, Ordering::SeqCst);
+    let row = b.send("never", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&row.id), Some(State::Waiting));
+    assert_eq!(
+        b.outbox.take_back_latest(SESSION).unwrap(),
+        json!({"taken": true})
+    );
+    assert!(b.host.taken_back.lock().unwrap().is_empty());
     assert_eq!(b.row(&row.id), None);
 }
