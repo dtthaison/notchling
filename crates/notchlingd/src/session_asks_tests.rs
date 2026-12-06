@@ -41,6 +41,13 @@ impl Directory for FakeDir {
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
     }
+    fn endpoint(&self, name: &str) -> Option<Listed> {
+        (name == "gpu").then(|| Listed {
+            name: "gpu".to_string(),
+            host: "gpu.example".to_string(),
+            models: vec!["qwen3".to_string(), "llama".to_string()],
+        })
+    }
 }
 
 struct Rig {
@@ -741,6 +748,9 @@ fn the_inbox_item_offers_only_the_existing_actions_and_a_mirror_keeps_allow_and_
 
 #[path = "session_acts_tests.rs"]
 mod acts;
+
+#[path = "session_agent_tests.rs"]
+mod agent_tests;
 
 #[path = "session_dry_tests.rs"]
 mod dry;

@@ -477,8 +477,8 @@ const BASE_REST: &[Row] = &[
     ),
     waits(row(
         "session new",
-        "notchling session new <folder> [--model <name>] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "start a Claude Code session in a folder; the user says yes on a card, and the session becomes yours",
+        "notchling session new <folder> [--tool claude|agent] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "start a Claude Code session in a folder, or with --tool agent a Notchling Agent session over a saved endpoint (--endpoint, --model, --mode; never Full); the user says yes on a card, and the session becomes yours",
         &[with_switch(acts("session.start"), "acting")],
         "request",
         true,
