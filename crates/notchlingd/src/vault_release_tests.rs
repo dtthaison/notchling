@@ -261,7 +261,7 @@ fn gpu() -> crate::agent_launch::Pick {
 }
 
 #[test]
-fn a_host_key_is_audited_as_given_only_once_the_host_has_started() {
+fn a_host_key_is_audited_as_given_once_before_the_host_is_spawned() {
     use notchling_engine::tools::acp::fake::FakeSpawner;
     let s = setup("rel-host-spawn-ok", true);
     seed(&s, true);
@@ -272,11 +272,11 @@ fn a_host_key_is_audited_as_given_only_once_the_host_has_started() {
     hosts.start("/w/app", &gpu()).unwrap();
     assert_eq!(results(&s.sink, "vault.secret_used"), ["given"]);
     assert_eq!(spawner.calls().len(), 1);
-    hosts.close();
+    crate::agent_runner::tests::shut(&hosts, &spawner);
 }
 
 #[test]
-fn a_host_key_is_not_audited_as_given_when_the_host_fails_to_start() {
+fn a_host_key_whose_host_fails_to_start_is_audited_as_given_then_failed() {
     use notchling_engine::tools::acp::fake::FakeSpawner;
     let s = setup("rel-host-spawn-fail", true);
     seed(&s, true);
@@ -285,8 +285,6 @@ fn a_host_key_is_not_audited_as_given_when_the_host_fails_to_start() {
     let (hosts, _) = hosts_over(&s, spawner);
     let e = hosts.start("/w/app", &gpu()).unwrap_err();
     assert!(e.message.contains("no such binary"), "{}", e.message);
-    let used = results(&s.sink, "vault.secret_used");
-    assert!(!used.iter().any(|r| r == "given"), "{used:?}");
-    assert_eq!(used, ["failed"]);
+    assert_eq!(results(&s.sink, "vault.secret_used"), ["given", "failed"]);
     assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
 }

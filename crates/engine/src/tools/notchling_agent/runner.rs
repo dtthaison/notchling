@@ -5,7 +5,7 @@ use super::state::{Held, Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -46,17 +46,31 @@ impl Runner {
                 live: Mutex::new(HashMap::new()),
                 seq: AtomicUsize::new(0),
                 reserved: AtomicUsize::new(0),
+                epoch: AtomicU64::new(0),
                 out,
             }),
         }
     }
 
+    pub fn epoch(&self) -> u64 {
+        self.inner.epoch.load(Ordering::SeqCst)
+    }
+
     pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, RunError> {
-        self.inner.start(folder, pick)
+        self.inner.start(folder, pick, None)
+    }
+
+    pub fn start_at(&self, epoch: u64, folder: &str, pick: &Pick) -> Result<String, RunError> {
+        self.inner.start(folder, pick, Some(epoch))
     }
 
     pub fn open(&self, id: &str, folder: &str) -> Result<(), RunError> {
-        self.inner.open(id, folder, &mut None).map(|_| ())
+        self.inner.open(id, folder, &mut None, None).map(|_| ())
+    }
+
+    pub fn open_at(&self, epoch: u64, id: &str, folder: &str) -> Result<(), RunError> {
+        let opened = self.inner.open(id, folder, &mut None, Some(epoch));
+        opened.map(|_| ())
     }
 
     pub fn prompt(
@@ -72,7 +86,7 @@ impl Runner {
             outbox: outbox.to_string(),
             delivery,
         });
-        let live = self.inner.open(id, folder, &mut first)?;
+        let live = self.inner.open(id, folder, &mut first, None)?;
         if first.is_none() {
             return Ok(Route::Loading);
         }
@@ -148,7 +162,7 @@ impl Runner {
     }
 
     pub fn close_all(&self) {
-        for live in self.all() {
+        for live in self.inner.close_round() {
             self.inner.begin_close(&live);
         }
     }
@@ -160,6 +174,9 @@ impl Runner {
         for live in self.all() {
             let late = format!("{NAME} didn't answer in time.");
             if inner.finish_if(&live, Some(late), |st| st.overdue(now, timing.load)) {
+                continue;
+            }
+            if live.unborn() {
                 continue;
             }
             if live.is_closed() {
@@ -228,6 +245,9 @@ mod order_tests;
 #[cfg(test)]
 #[path = "runner_race_tests.rs"]
 mod race_tests;
+#[cfg(test)]
+#[path = "runner_seat_tests.rs"]
+mod seat_tests;
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod tests;

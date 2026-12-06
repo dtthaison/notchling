@@ -40,9 +40,11 @@ pub struct Key {
 pub trait KeySource: Send + Sync {
     fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError>;
 
-    fn settle(&self, _endpoint: &str, _key: &Key, _folder: &str, _started: bool) -> bool {
+    fn record(&self, _endpoint: &str, _key: &Key, _folder: &str) -> bool {
         true
     }
+
+    fn unstarted(&self, _endpoint: &str, _key: &Key, _folder: &str) {}
 }
 
 pub struct VaultKeys {
@@ -62,10 +64,15 @@ impl KeySource for VaultKeys {
         Ok(Some(Key { entry, value }))
     }
 
-    fn settle(&self, endpoint: &str, key: &Key, folder: &str, started: bool) -> bool {
+    fn record(&self, endpoint: &str, key: &Key, folder: &str) -> bool {
+        let command = format!("{KEY_COMMAND} {endpoint}");
+        self.vault.note_host_key(&key.entry, folder, &command, true)
+    }
+
+    fn unstarted(&self, endpoint: &str, key: &Key, folder: &str) {
         let command = format!("{KEY_COMMAND} {endpoint}");
         self.vault
-            .note_host_key(&key.entry, folder, &command, started)
+            .note_host_key(&key.entry, folder, &command, false);
     }
 }
 
@@ -77,7 +84,18 @@ struct HostSpawner {
 
 impl Spawner for HostSpawner {
     fn spawn(&self, program: &str, args: &[String], folder: &str) -> Result<Spawned, String> {
-        if !self.acting.is_on() {
+        self.spawn_while(program, args, folder, &|| true)
+    }
+
+    fn spawn_while(
+        &self,
+        program: &str,
+        args: &[String],
+        folder: &str,
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Spawned, String> {
+        let stopped = || !self.acting.is_on() || !wanted();
+        if stopped() {
             return Err(ACTING_OFF.to_string());
         }
         let mut env: Vec<(String, String)> = Vec::new();
@@ -86,30 +104,37 @@ impl Spawner for HostSpawner {
         if let Some(endpoint) = endpoint {
             match self.keys.release(&endpoint, folder) {
                 Ok(Some(key)) => {
-                    env.push((KEY_VAR.to_string(), key.value.to_string()));
-                    env.push((KEY_ENTRY_VAR.to_string(), key.entry.clone()));
+                    if stopped() {
+                        self.keys.unstarted(&endpoint, &key, folder);
+                        return Err(ACTING_OFF.to_string());
+                    }
+                    if !self.keys.record(&endpoint, &key, folder) {
+                        return Err("The use of the key could not be recorded.".to_string());
+                    }
                     released = Some((endpoint, key));
                 }
                 Ok(None) => {}
                 Err(e) => return Err(e.message),
             }
         }
+        if stopped() {
+            if let Some((endpoint, key)) = &released {
+                self.keys.unstarted(endpoint, key, folder);
+            }
+            return Err(ACTING_OFF.to_string());
+        }
+        if let Some((_, key)) = &released {
+            env.push((KEY_VAR.to_string(), key.value.to_string()));
+            env.push((KEY_ENTRY_VAR.to_string(), key.entry.clone()));
+        }
         let spawned = self.inner.spawn_with_env(program, args, folder, &env);
         for (_, value) in env.iter_mut() {
             zeroize::Zeroize::zeroize(value);
         }
-        let Some((endpoint, key)) = released else {
-            return spawned;
-        };
-        let started = spawned.is_ok();
-        let recorded = self.keys.settle(&endpoint, &key, folder, started);
-        match spawned {
-            Ok(spawned) if !recorded => {
-                spawned.process.killer().kill();
-                Err("The use of the key could not be recorded.".to_string())
-            }
-            other => other,
+        if let (Err(_), Some((endpoint, key))) = (&spawned, &released) {
+            self.keys.unstarted(endpoint, key, folder);
         }
+        spawned
     }
 }
 
@@ -226,11 +251,23 @@ impl AgentHosts {
         map.entry(id.to_string()).or_default().clone()
     }
 
-    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+    fn admit(&self) -> Result<u64, ApiError> {
         let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
+        Ok(self.runner.epoch())
+    }
+
+    fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
+        if self.runner.epoch() != epoch || !self.acting.is_on() {
+            return Err(switch_off("acting", ACTING_OFF));
+        }
+        made.map_err(run_error)
+    }
+
+    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+        let epoch = self.admit()?;
         let host = HostPick {
             endpoint: pick.endpoint.clone(),
             model: Some(pick.model.clone()),
@@ -238,17 +275,14 @@ impl AgentHosts {
             network: pick.network,
             ..HostPick::default()
         };
-        endpoint_scope(Some(pick.endpoint.clone()), || {
-            self.runner.start(folder, &host)
-        })
-        .map_err(run_error)
+        let made = endpoint_scope(Some(pick.endpoint.clone()), || {
+            self.runner.start_at(epoch, folder, &host)
+        });
+        self.settled(epoch, made)
     }
 
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
-        let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
-        if !self.acting.is_on() {
-            return Err(switch_off("acting", ACTING_OFF));
-        }
+        let epoch = self.admit()?;
         let id = bare(id);
         let lock = self.session_lock(id);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -257,7 +291,8 @@ impl AgentHosts {
         let meta = agent_transcript::meta(&path.to_string_lossy())
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
-        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)
+        let made = endpoint_scope(endpoint, || self.runner.open_at(epoch, id, &meta.cwd));
+        self.settled(epoch, made)
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -304,10 +339,10 @@ impl AgentHosts {
     fn close_idle_and_wait(&self, id: &str) -> Result<(), ApiError> {
         match self.runner.close_unless_working(id) {
             None => return Ok(()),
-            Some(false) if self.runner.is_working(id) => {
+            Some(false) => {
                 return Err(bad("That session is still running.").with_reason("usage"));
             }
-            Some(_) => {}
+            Some(true) => {}
         }
         let end = Instant::now() + CLOSE_WAIT;
         while self.runner.is_open(id) {

@@ -3,7 +3,7 @@ use crate::acting_ops_tests::FakeRoom;
 use notchling_engine::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
 use notchling_engine::tools::notchling_agent::remove as agent_remove;
 use notchling_engine::tools::notchling_agent::Delivery;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub(crate) const A: &str = "5a1b0001-0000-4000-8000-000000000001";
@@ -102,13 +102,31 @@ pub(crate) struct Rig {
     pub dir: Dir,
 }
 
+impl Drop for Rig {
+    fn drop(&mut self) {
+        shut(&self.hosts, &self.spawner);
+    }
+}
+
+pub(crate) fn shut(hosts: &AgentHosts, spawner: &FakeSpawner) {
+    hosts.close();
+    for host in spawner.spawned() {
+        host.die(None);
+    }
+}
+
+pub(crate) fn home() -> Dir {
+    let dir = Dir::new("hosts");
+    dir.write(&format!("agent/sessions/2026/12/05/{A}.jsonl"), A_TEXT);
+    dir
+}
+
 pub(crate) fn rig(on: bool, give: bool) -> Rig {
     rig_with(Arc::new(Acting::in_memory(on)), give)
 }
 
 pub(crate) fn rig_with(acting: Arc<Acting>, give: bool) -> Rig {
-    let dir = Dir::new("hosts");
-    dir.write(&format!("agent/sessions/2026/12/05/{A}.jsonl"), A_TEXT);
+    let dir = home();
     let room = Arc::new(FakeRoom::default());
     let spawner = Arc::new(FakeSpawner::with_responder(responder()));
     let keys = Arc::new(Keys {
@@ -347,4 +365,129 @@ fn the_idle_minutes_come_from_the_settings_and_stay_in_range() {
             .unwrap();
         assert_eq!(idle_timing(&dir.0).idle, minutes * 60.0, "{setting}");
     }
+}
+
+struct Unrecorded(Keys);
+
+impl KeySource for Unrecorded {
+    fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError> {
+        self.0.release(endpoint, folder)
+    }
+
+    fn record(&self, _: &str, _: &Key, _: &str) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_key_whose_use_cannot_be_recorded_never_reaches_a_child() {
+    let dir = Dir::new("unrecorded");
+    let spawner = Arc::new(FakeSpawner::with_responder(responder()));
+    let hosts = AgentHosts::new(
+        Arc::new(Acting::in_memory(true)),
+        Arc::new(FakeRoom::default()),
+        spawner.clone(),
+        Arc::new(Unrecorded(Keys {
+            calls: Mutex::new(Vec::new()),
+            give: true,
+        })),
+        HostSetup {
+            home: dir.0.join("agent"),
+            trash: dir.0.join("trash"),
+            binary: Some("/fake/notchling".into()),
+            timing: Timing::default(),
+        },
+    );
+    assert!(hosts.start("/work", &pick()).is_err());
+    assert!(spawner.calls().is_empty(), "a child was spawned");
+    assert!(spawner.envs().is_empty());
+}
+
+struct Order {
+    keys: Keys,
+    recorded: Arc<AtomicBool>,
+    failed: Arc<AtomicBool>,
+}
+
+impl KeySource for Order {
+    fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError> {
+        self.keys.release(endpoint, folder)
+    }
+
+    fn record(&self, _: &str, _: &Key, _: &str) -> bool {
+        self.recorded.store(true, Ordering::SeqCst);
+        true
+    }
+
+    fn unstarted(&self, _: &str, _: &Key, _: &str) {
+        self.failed.store(true, Ordering::SeqCst);
+    }
+}
+
+struct Checking {
+    inner: FakeSpawner,
+    recorded: Arc<AtomicBool>,
+    seen: Arc<AtomicBool>,
+}
+
+impl Spawner for Checking {
+    fn spawn(&self, program: &str, args: &[String], folder: &str) -> Result<Spawned, String> {
+        self.spawn_with_env(program, args, folder, &[])
+    }
+
+    fn spawn_with_env(
+        &self,
+        program: &str,
+        args: &[String],
+        folder: &str,
+        env: &[(String, String)],
+    ) -> Result<Spawned, String> {
+        self.seen
+            .store(self.recorded.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.inner.spawn_with_env(program, args, folder, env)
+    }
+}
+
+#[test]
+fn the_use_of_a_key_is_recorded_before_the_child_gets_it_and_a_failed_spawn_is_noted() {
+    let dir = Dir::new("order");
+    let (recorded, failed, seen) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let spawner = Arc::new(Checking {
+        inner: FakeSpawner::with_responder(responder()),
+        recorded: recorded.clone(),
+        seen: seen.clone(),
+    });
+    let hosts = AgentHosts::new(
+        Arc::new(Acting::in_memory(true)),
+        Arc::new(FakeRoom::default()),
+        spawner.clone(),
+        Arc::new(Order {
+            keys: Keys {
+                calls: Mutex::new(Vec::new()),
+                give: true,
+            },
+            recorded: recorded.clone(),
+            failed: failed.clone(),
+        }),
+        HostSetup {
+            home: dir.0.join("agent"),
+            trash: dir.0.join("trash"),
+            binary: Some("/fake/notchling".into()),
+            timing: Timing::default(),
+        },
+    );
+    hosts.start("/work", &pick()).unwrap();
+    assert!(seen.load(Ordering::SeqCst), "spawned before the record");
+    assert!(!failed.load(Ordering::SeqCst));
+    spawner.inner.refuse_with("no such program");
+    assert!(hosts.start("/work", &pick()).is_err());
+    assert!(
+        failed.load(Ordering::SeqCst),
+        "the failed spawn was not noted"
+    );
+    shut(&hosts, &spawner.inner);
 }
