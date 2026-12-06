@@ -37,17 +37,17 @@ pub const VIEWS: [ViewSpec; 30] = [
     },
     ViewSpec {
         name: "new-session-agent",
-        size: (680.0, 520.0),
+        size: (680.0, 820.0),
         about: "the New Session sheet with a Notchling Agent endpoint picked: Model, Mode and Network under the folders (fixture data)",
     },
     ViewSpec {
         name: "new-session-agent-full",
-        size: (680.0, 520.0),
+        size: (680.0, 820.0),
         about: "the New Session sheet with Notchling Agent in Full mode: the warning line and the confirm before Start (fixture data)",
     },
     ViewSpec {
         name: "trust-folder-agent",
-        size: (680.0, 520.0),
+        size: (680.0, 820.0),
         about: "the Trust Folder pop-up over New Session for a Notchling Agent session: it names the agent trust list (fixture data)",
     },
     ViewSpec {

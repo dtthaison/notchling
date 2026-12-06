@@ -502,9 +502,9 @@ impl NewSessionView {
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .children(super::new_session_agent_view::options(&self.model, a, cx))
             .child(column_title(t::chat::sheet_folder(), a))
             .children(rows)
+            .children(super::new_session_agent_view::options(&self.model, a, cx))
     }
 
     fn footer(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
