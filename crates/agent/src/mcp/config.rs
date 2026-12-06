@@ -9,6 +9,8 @@ use std::fs;
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
+pub const EXISTS: &str = "already exists";
+
 pub const START_SECS: u64 = 30;
 pub const CALL_SECS: u64 = 120;
 const MAX_SECS: u64 = 3600;
@@ -530,7 +532,7 @@ pub fn save(home: &Path, server: &Server, replace: bool) -> Result<(), String> {
             .ok_or("mcpServers must be an object.")?;
         if map.contains_key(&server.name) && !replace {
             return Err(format!(
-                "MCP server {} already exists. Remove it first, or pass --replace.",
+                "MCP server {} {EXISTS}. Remove it first, or pass --replace.",
                 server.name
             ));
         }

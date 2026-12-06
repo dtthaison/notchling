@@ -1,3 +1,4 @@
+use notchling_agent::mcp::config;
 use notchling_agent::mcp::import::{self, Import, Source};
 use notchling_local_api::ops;
 use notchling_locale as t;
@@ -141,7 +142,7 @@ pub fn import_claude(actions: &Actions, user_home: &Path) -> Result<String, Stri
     for args in import_calls(&found) {
         match set(actions, args) {
             Ok(_) => added += 1,
-            Err(e) if e.contains("already exists") => kept += 1,
+            Err(e) if e.contains(config::EXISTS) => kept += 1,
             Err(e) => return Err(e),
         }
     }
