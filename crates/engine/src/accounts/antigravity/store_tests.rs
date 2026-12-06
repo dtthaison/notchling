@@ -335,6 +335,56 @@ fn add_account_saves_the_current_login_deletes_the_item_and_waits_for_the_next()
     assert_eq!(rig.store.poll_add(), AddProgress::Idle);
 }
 
+fn agy_procs() -> FakeProcs {
+    FakeProcs::new()
+        .answer(
+            "/usr/bin/pgrep -f bin/language_server --standalone",
+            "4242\n",
+        )
+        .answer("/bin/ps -o command= -p 4242", "x --csrf_token tok\n")
+        .answer(
+            "/usr/sbin/lsof -nP -a -p 4242 -iTCP -sTCP:LISTEN",
+            "l 4242 me 1u IPv4 0 0t0 TCP 127.0.0.1:5000 (LISTEN)\n",
+        )
+}
+
+#[test]
+fn a_new_login_of_a_saved_account_reads_the_plan_at_once_and_never_keeps_the_old_one() {
+    let rig = Rig::with_procs("relogin", agy_procs(), FakeApps::new());
+    rig.set_live(&fake_login("1", "a@example.com", "t1"));
+    rig.http.ok(
+        200,
+        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"}}}"#,
+    );
+    rig.http.ok(200, "{}");
+    rig.store.sync(false);
+    assert_eq!(
+        rig.store.state().accounts[0].plan.as_deref(),
+        Some("Starter")
+    );
+    rig.store.begin_add().unwrap();
+    rig.set_live(&fake_login("1", "a@example.com", "t2"));
+    rig.http.ok(
+        200,
+        r#"{"userStatus":{"email":"a@example.com","planInfo":{"planName":"Pro"}}}"#,
+    );
+    rig.http.ok(200, "{}");
+    assert_eq!(rig.store.poll_add(), AddProgress::Done);
+    let state = rig.store.state();
+    assert_eq!(state.accounts.len(), 1);
+    assert_eq!(state.accounts[0].plan.as_deref(), Some("Google AI Pro"));
+
+    rig.store.begin_add().unwrap();
+    rig.set_live(&fake_login("1", "a@example.com", "t3"));
+    assert_eq!(rig.store.poll_add(), AddProgress::Done);
+    let state = rig.store.state();
+    assert_eq!(state.accounts.len(), 1);
+    assert_eq!(
+        state.accounts[0].plan, None,
+        "no plan shows until the fresh one is read"
+    );
+}
+
 #[test]
 fn add_account_refuses_when_the_current_login_cannot_be_kept() {
     let rig = Rig::new("addfail", FakeApps::new());

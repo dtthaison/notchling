@@ -103,6 +103,14 @@ impl AntigravityStore {
             ));
         }
         self.record(&mut inner, &account, login);
+        let mut stale = false;
+        if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == account.id) {
+            stale = a.plan.take().is_some();
+        }
+        if stale {
+            let accounts = inner.accounts.clone();
+            self.save_book(&accounts);
+        }
         inner.active = Some(account.id.clone());
         inner.added = Some(account.id.clone());
         drop(inner);
