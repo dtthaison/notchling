@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub(crate) const A: &str = "5a1b0001-0000-4000-8000-000000000001";
-const A_TEXT: &str = include_str!(
+pub(crate) const A_TEXT: &str = include_str!(
     "../../engine/tests/fixtures/conformance/notchling/sessions/2026/12/05/5a1b0001-0000-4000-8000-000000000001.jsonl"
 );
 const LATER: i64 = 4_000_000_000_000;
@@ -70,6 +70,16 @@ pub(crate) fn responder() -> Responder {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             return;
         };
+        if method == "session/prompt" {
+            if let Some(outbox) = message["params"]["_meta"]
+                .get("outbox")
+                .filter(|o| o.is_string())
+            {
+                host.push(&json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
+                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}));
+            }
+            return;
+        }
         let result = match method {
             "initialize" => json!({}),
             "session/new" => json!({

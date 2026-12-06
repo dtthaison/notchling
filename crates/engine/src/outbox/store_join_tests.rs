@@ -294,3 +294,41 @@ fn a_head_whose_last_try_was_left_unsent_takes_nothing_with_it() {
     assert_eq!(store.get(&made[0].id).unwrap().unwrap().text, "one");
     assert_eq!(store.list(Some("s")).unwrap().len(), 2);
 }
+
+fn hosted(text: &str) -> New {
+    New {
+        tool: Tool::Notchling,
+        ..new("s", text)
+    }
+}
+
+#[test]
+fn a_notchling_head_that_was_tried_before_takes_no_rows_with_it() {
+    let store = OutboxStore::in_memory_for_tests();
+    let head = store.insert(&hosted("one"), 10).unwrap();
+    store.insert(&hosted("two"), 11).unwrap();
+    let taken = store.take(&head.id, 100).unwrap().expect("taken");
+    let waits = store.set_state_of(
+        &taken,
+        &[State::Sending],
+        State::Waiting,
+        Some(Why::Retry),
+        Some(200),
+        150,
+    );
+    assert_eq!(waits, Ok(true));
+    store.take(&head.id, 300).unwrap().expect("taken again");
+    let gone = store.join_behind(&head.id, 300).unwrap();
+    assert!(gone.is_empty(), "the host knows this id by its first text");
+    assert_eq!(store.get(&head.id).unwrap().unwrap().text, "one");
+    assert_eq!(store.list(Some("s")).unwrap().len(), 2);
+}
+
+#[test]
+fn a_notchling_head_on_its_first_try_still_takes_the_rows_behind_it() {
+    let store = OutboxStore::in_memory_for_tests();
+    let head = store.insert(&hosted("one"), 10).unwrap();
+    store.insert(&hosted("two"), 11).unwrap();
+    store.take(&head.id, 100).unwrap().expect("taken");
+    assert_eq!(store.join_behind(&head.id, 100).unwrap().len(), 1);
+}

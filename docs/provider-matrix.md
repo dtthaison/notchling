@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 33 | 2 | 1 | 4 | 31 |
 | Codex | 22 | 1 | 7 | 10 | 19 |
 | Antigravity | 23 | 0 | 5 | 12 | 19 |
-| Notchling Agent | 16 | 0 | 15 | 9 | 4 |
+| Notchling Agent | 19 | 0 | 15 | 6 | 4 |
 
 ## Sessions
 
@@ -52,9 +52,9 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | GAP: phase 5: ACP session/prompt |
-| `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | GAP: phase 5: queued lines, steer or queue |
-| `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | GAP: phase 5: a dropped line |
+| `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | N: ACP session/prompt, through the Outbox |
+| `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | N: Queued lines in the agent, steer or queue |
+| `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | N: A dropped line, taken back through the host |
 | `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
 | `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | GAP: phase 5: model, mode and effort |
 | `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | GAP: phase 5: the Ask tool |

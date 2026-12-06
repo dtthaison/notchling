@@ -1,10 +1,16 @@
+use crate::acting_ops::bad;
+use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::outbox_courier::{Courier, NOTHING};
 use crate::outbox_ops::OutboxOps;
 use notchling_engine::contract::channel::Ability;
 use notchling_engine::outbox::{Facts, Job, Row, Tried, TryEnd, TURN_SETTLE_MS};
-use std::sync::Arc;
+use notchling_engine::tools::notchling_agent::{Delivery as Handoff, Route};
+use notchling_engine::transcript::agent::landed::Landed;
+use notchling_local_api::{ApiError, ErrorCode};
+use serde_json::{json, Value};
+use std::sync::{Arc, OnceLock, Weak};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Delivery {
@@ -101,6 +107,192 @@ impl Courier for AgyCourier {
     fn verifies(&self) -> bool {
         false
     }
+}
+
+pub trait Hosted: Send + Sync {
+    fn known(&self, id: &str) -> bool;
+    fn working(&self, id: &str) -> bool;
+    fn prompt(
+        &self,
+        id: &str,
+        text: &str,
+        outbox: &str,
+        delivery: Handoff,
+    ) -> Result<Route, ApiError>;
+    fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError>;
+    fn landed(&self, id: &str, outbox: &str) -> Landed;
+}
+
+impl Hosted for AgentHosts {
+    fn known(&self, id: &str) -> bool {
+        AgentHosts::known(self, id)
+    }
+
+    fn working(&self, id: &str) -> bool {
+        self.is_working(id)
+    }
+
+    fn prompt(
+        &self,
+        id: &str,
+        text: &str,
+        outbox: &str,
+        delivery: Handoff,
+    ) -> Result<Route, ApiError> {
+        AgentHosts::prompt(self, id, text, outbox, delivery)
+    }
+
+    fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
+        AgentHosts::take_back(self, id, outbox)
+    }
+
+    fn landed(&self, id: &str, outbox: &str) -> Landed {
+        AgentHosts::landed(self, id, outbox)
+    }
+}
+
+#[derive(Default)]
+pub struct HostedSlot {
+    host: OnceLock<Weak<dyn Hosted>>,
+}
+
+impl HostedSlot {
+    pub fn set(&self, host: Arc<dyn Hosted>) {
+        let _ = self.host.set(Arc::downgrade(&host));
+    }
+
+    fn with<R>(&self, absent: R, then: impl FnOnce(&Arc<dyn Hosted>) -> R) -> R {
+        match self.host.get().and_then(Weak::upgrade) {
+            Some(host) => then(&host),
+            None => absent,
+        }
+    }
+}
+
+impl Hosted for HostedSlot {
+    fn known(&self, id: &str) -> bool {
+        self.with(false, |h| h.known(id))
+    }
+
+    fn working(&self, id: &str) -> bool {
+        self.with(false, |h| h.working(id))
+    }
+
+    fn prompt(
+        &self,
+        id: &str,
+        text: &str,
+        outbox: &str,
+        delivery: Handoff,
+    ) -> Result<Route, ApiError> {
+        self.with(Err(bad("Notchling Agent can't run here.")), |h| {
+            h.prompt(id, text, outbox, delivery)
+        })
+    }
+
+    fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
+        let absent = ApiError::new(ErrorCode::Failed, "Notchling Agent can't run here.");
+        self.with(Err(absent), |h| h.take_back(id, outbox))
+    }
+
+    fn landed(&self, id: &str, outbox: &str) -> Landed {
+        self.with(Landed::No, |h| h.landed(id, outbox))
+    }
+}
+
+pub(crate) fn delivery_of(options: Option<&Value>) -> Handoff {
+    match options
+        .and_then(|o| o.get("delivery"))
+        .and_then(Value::as_str)
+    {
+        Some("steer") => Handoff::Steer,
+        _ => Handoff::Queue,
+    }
+}
+
+pub(crate) fn delivery_options(
+    args: &Value,
+    options: Option<Value>,
+) -> Result<Option<Value>, ApiError> {
+    let word = match args.get("delivery") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(word)) if word == "queue" || word == "steer" => Some(word.clone()),
+        Some(_) => return Err(bad("delivery is queue or steer")),
+    };
+    let by = args
+        .get("by")
+        .and_then(Value::as_str)
+        .filter(|b| !b.is_empty());
+    if word.is_none() && by.is_none() {
+        return Ok(options);
+    }
+    let mut options = options.unwrap_or_else(|| json!({}));
+    if let Some(word) = word {
+        options["delivery"] = json!(word);
+    }
+    if let Some(by) = by {
+        options["by"] = json!(by);
+    }
+    Ok(Some(options))
+}
+
+pub struct NotchlingCourier {
+    host: Arc<dyn Hosted>,
+}
+
+impl NotchlingCourier {
+    pub fn new(host: Arc<dyn Hosted>) -> NotchlingCourier {
+        NotchlingCourier { host }
+    }
+}
+
+impl Courier for NotchlingCourier {
+    fn facts(&self, row: &Row, now_ms: i64) -> Facts {
+        let id = bare(row, "notchling:");
+        let job = if !self.host.known(id) {
+            Job::Missing {
+                since_ms: row.queued_ms,
+            }
+        } else {
+            let status = if self.host.working(id) {
+                "working"
+            } else {
+                "idle"
+            };
+            Job::Live {
+                status: Some(status.to_string()),
+            }
+        };
+        Facts {
+            now_ms,
+            job,
+            dialog_on_screen: false,
+            queue_waiting: 0,
+            safe: false,
+            turn_over_since_ms: None,
+        }
+    }
+
+    fn deliver(&self, row: &Row, _guarded: bool) -> (TryEnd, Tried, Option<String>) {
+        let delivery = delivery_of(row.options.as_ref());
+        let sent = self
+            .host
+            .prompt(bare(row, "notchling:"), &row.text, &row.id, delivery);
+        match sent {
+            Ok(_) => (TryEnd::Ok, STARTED, None),
+            Err(e) => (TryEnd::AttachFailed, NOTHING, Some(e.message)),
+        }
+    }
+
+    fn close(&self, _session: &str) {}
+
+    fn verifies(&self) -> bool {
+        true
+    }
+}
+
+pub fn link_notchling(outbox: &Arc<OutboxOps>, host: &Arc<dyn Hosted>) {
+    outbox.set_notchling(host.clone());
 }
 
 pub fn link_codex(outbox: &Arc<OutboxOps>, codex: &Arc<CodexOps>) {

@@ -9,8 +9,11 @@ use notchling_agent::endpoints::{Registry, FILE};
 use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
-use notchling_engine::tools::notchling_agent::{Pick as HostPick, RunError, Runner, Timing};
+use notchling_engine::tools::notchling_agent::{
+    Delivery, Pick as HostPick, Route, RunError, Runner, Timing,
+};
 use notchling_engine::transcript::agent as agent_transcript;
+use notchling_engine::transcript::agent::landed::{landed, Landed};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -280,18 +283,74 @@ impl AgentHosts {
         self.settled(epoch, made)
     }
 
+    fn meta_of(&self, id: &str) -> Result<(PathBuf, agent_transcript::Meta), ApiError> {
+        let path = agent_list::find(&self.setup.home, id)
+            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())
+            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        Ok((path, meta))
+    }
+
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
         let epoch = self.admit()?;
         let id = bare(id);
         let lock = self.session_lock(id);
         let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let path = agent_list::find(&self.setup.home, id)
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
-        let meta = agent_transcript::meta(&path.to_string_lossy())
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let (_, meta) = self.meta_of(id)?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
         let made = endpoint_scope(endpoint, || self.runner.open_at(epoch, id, &meta.cwd));
         self.settled(epoch, made)
+    }
+
+    pub fn known(&self, id: &str) -> bool {
+        agent_list::find(&self.setup.home, bare(id)).is_some()
+    }
+
+    pub fn prompt(
+        &self,
+        id: &str,
+        text: &str,
+        outbox: &str,
+        delivery: Delivery,
+    ) -> Result<Route, ApiError> {
+        let epoch = self.admit()?;
+        let id = bare(id);
+        let lock = self.session_lock(id);
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let (_, meta) = self.meta_of(id)?;
+        let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
+        let made = endpoint_scope(endpoint, || {
+            self.runner
+                .prompt_at(epoch, id, &meta.cwd, text, outbox, delivery)
+        });
+        self.settled(epoch, made)
+    }
+
+    pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
+        let id = bare(id);
+        let asked = match self.runner.is_open(id) {
+            true => Some(self.runner.take_back(id, outbox)),
+            false => None,
+        };
+        let held = match asked {
+            Some(Ok(true)) => return Ok(true),
+            Some(Err(e)) if self.runner.is_open(id) => return Err(run_error(e)),
+            Some(Ok(false)) => true,
+            Some(Err(_)) | None => false,
+        };
+        match (self.landed(id, outbox), held) {
+            (Landed::Dropped, _) | (Landed::Queued, false) => Ok(true),
+            (Landed::Queued, true) | (Landed::Taken, _) | (Landed::No, true) => Ok(false),
+            (Landed::No, false) => Err(ApiError::new(
+                ErrorCode::Failed,
+                "Notchling Agent isn't running that session.",
+            )),
+        }
+    }
+
+    pub fn landed(&self, id: &str, outbox: &str) -> Landed {
+        agent_list::find(&self.setup.home, bare(id))
+            .map_or(Landed::No, |path| landed(&path.to_string_lossy(), outbox))
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -393,6 +452,10 @@ impl AgentHosts {
 #[cfg(test)]
 #[path = "agent_runner_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_runner_takeback_tests.rs"]
+mod takeback_tests;
 
 #[cfg(test)]
 #[path = "agent_runner_races_tests.rs"]

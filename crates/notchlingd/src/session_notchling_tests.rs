@@ -63,9 +63,10 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
         assert!(!e.message.contains("Replying"), "{op}: {}", e.message);
     }
     let said = r
-        .call(ops::SESSION_SAY, json!({"id": id, "text": TEXT}))
+        .call(ops::SESSION_SAY, json!({"id": remote, "text": TEXT}))
         .unwrap_err();
-    assert!(said.message.contains("Replying"), "{}", said.message);
+    assert_eq!(reason(&said), "not_yet");
+    assert!(!said.message.contains("Replying"), "{}", said.message);
 }
 
 #[test]

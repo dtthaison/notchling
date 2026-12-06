@@ -292,6 +292,7 @@ pub mod ops {
     pub const OUTPUTS_REMOVE: &str = "outputs.remove";
     pub const SESSION_START: &str = "session.start";
     pub const SESSION_SAY: &str = "session.say";
+    pub const SESSION_UNSAY: &str = "session.unsay";
     pub const SESSION_HALT: &str = "session.halt";
     pub const SESSION_DISCARD: &str = "session.discard";
     pub const SESSION_RESUME: &str = "session.resume";

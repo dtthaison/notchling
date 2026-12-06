@@ -1,17 +1,19 @@
 use super::host::{Live, Wired};
 use super::sink::{Clock, Delivery, Event, Pick, Route, RunError, Timing, MAX_HOSTS};
-use super::state::{Held, Key, Phase, Reply, St, NAME};
+use super::state::{Accept, Held, Key, Phase, Reply, St, NAME};
 use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-const REPLY_WAIT: Duration = Duration::from_secs(10);
+pub(super) const REPLY_WAIT: Duration = Duration::from_secs(10);
 pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
+pub(super) const ACCEPT_WAIT: Duration = Duration::from_secs(5);
+pub(super) const LOAD_WAIT: Duration = Duration::from_secs(20);
 
 pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
 
@@ -21,6 +23,9 @@ pub(super) struct Inner {
     pub(super) now: Clock,
     pub(super) timing: Timing,
     pub(super) wire_wait: Duration,
+    pub(super) accept_wait: Duration,
+    pub(super) load_wait: Duration,
+    pub(super) reply_wait: Duration,
     pub(super) live: Mutex<HashMap<Key, Arc<Live>>>,
     pub(super) seq: AtomicUsize,
     pub(super) reserved: AtomicUsize,
@@ -143,7 +148,7 @@ impl Inner {
                 }),
             );
         }
-        match rx.recv_timeout(REPLY_WAIT) {
+        match rx.recv_timeout(self.reply_wait) {
             Ok(result) => result.map_err(RunError::Refused),
             Err(_) => Err(RunError::Refused(late())),
         }
@@ -466,6 +471,16 @@ impl Inner {
         }
     }
 
+    pub(super) fn until_loaded(&self, live: &Arc<Live>) -> Result<(), RunError> {
+        let waiting = live.lock().when_loaded()?;
+        let Some(loaded) = waiting else {
+            return Ok(());
+        };
+        let wait = self.load_wait.min(seconds(self.timing.load));
+        let told = loaded.recv_timeout(wait);
+        told.unwrap_or_else(|_| Err(RunError::Refused(late())))
+    }
+
     pub(super) fn prompt(
         self: &Arc<Self>,
         live: &Arc<Live>,
@@ -475,13 +490,52 @@ impl Inner {
     ) -> Result<Route, RunError> {
         let now = (self.now)();
         let wire = self.wired(live)?;
+        let (tx, rx) = channel();
         let (route, session) = {
             let mut st = live.lock();
             let route = st.prompt(now, text, outbox, delivery)?;
+            if route == Route::Prompt {
+                st.expect_accept(outbox, tx.clone());
+            }
             (route, st.session().unwrap_or_default().to_string())
         };
-        self.send(&wire, live, &session, route, text, outbox);
-        Ok(route)
+        let Some((method, params)) = request_of(route, &session, text, outbox) else {
+            return Ok(route);
+        };
+        wire.request(method, params, self.done(live, route, outbox, Some(tx)));
+        drop(wire);
+        let wait = if route == Route::Prompt {
+            self.accept_wait
+        } else {
+            self.reply_wait
+        };
+        match rx.recv_timeout(wait) {
+            Ok(Ok(())) => Ok(route),
+            Ok(Err(e)) => Err(RunError::Refused(e)),
+            Err(RecvTimeoutError::Timeout) => Err(RunError::Refused(late())),
+            Err(RecvTimeoutError::Disconnected) => Err(RunError::Refused(closed())),
+        }
+    }
+
+    fn done(
+        self: &Arc<Self>,
+        live: &Arc<Live>,
+        route: Route,
+        outbox: &str,
+        tell: Option<Accept>,
+    ) -> Done {
+        let (runner, l, outbox) = (self.clone(), live.clone(), outbox.to_string());
+        Box::new(move |result| {
+            let now = (runner.now)();
+            if route == Route::Prompt {
+                l.lock().turn_ended(now, result);
+                return;
+            }
+            l.lock().posted(now, &outbox);
+            if let Some(tell) = tell {
+                let _ = tell.send(result.map(|_| ()));
+            }
+        })
     }
 
     fn send(
@@ -493,30 +547,33 @@ impl Inner {
         text: &str,
         outbox: &str,
     ) {
-        let method = match route {
-            Route::Loading => return,
-            Route::Prompt => {
-                let (runner, l) = (self.clone(), live.clone());
-                wire.request(
-                    "session/prompt",
-                    json!({"sessionId": session, "prompt": [{"type": "text", "text": text}], "_meta": {"outbox": outbox}}),
-                    Box::new(move |result| runner.turn_done(&l, result)),
-                );
-                return;
-            }
-            Route::Steer => "_notchling/steer",
-            Route::Queue => "_notchling/queue",
+        let Some((method, params)) = request_of(route, session, text, outbox) else {
+            return;
         };
-        wire.request(
-            method,
-            json!({"sessionId": session, "text": text, "outbox": outbox}),
-            Box::new(|_| {}),
-        );
+        wire.request(method, params, self.done(live, route, outbox, None));
     }
+}
 
-    fn turn_done(&self, live: &Live, result: Result<Value, String>) {
-        let now = (self.now)();
-        live.lock().turn_ended(now, result);
+fn request_of(
+    route: Route,
+    session: &str,
+    text: &str,
+    outbox: &str,
+) -> Option<(&'static str, Value)> {
+    match route {
+        Route::Loading => None,
+        Route::Prompt => Some((
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": text}], "_meta": {"outbox": outbox}}),
+        )),
+        Route::Steer => Some((
+            "_notchling/steer",
+            json!({"sessionId": session, "text": text, "outbox": outbox}),
+        )),
+        Route::Queue => Some((
+            "_notchling/queue",
+            json!({"sessionId": session, "text": text, "outbox": outbox}),
+        )),
     }
 }
 
@@ -566,19 +623,34 @@ impl Handler for Wire {
         let Some((live, runner)) = self.both() else {
             return;
         };
-        let Some(update) = params.get("update").filter(|u| u.is_object()) else {
-            return;
-        };
-        if method != "session/update" {
-            return;
-        }
         let now = (runner.now)();
-        match update.get("sessionUpdate").and_then(Value::as_str) {
-            Some("config_option_update") => {
-                let fresh = ConfigOption::parse(update.get("configOptions"));
-                live.lock().config_changed(fresh);
+        match method {
+            "session/update" => {
+                let Some(update) = params.get("update").filter(|u| u.is_object()) else {
+                    return;
+                };
+                match update.get("sessionUpdate").and_then(Value::as_str) {
+                    Some("config_option_update") => {
+                        let fresh = ConfigOption::parse(update.get("configOptions"));
+                        live.lock().config_changed(fresh);
+                    }
+                    _ => live.lock().chunk(now),
+                }
             }
-            _ => live.lock().chunk(now),
+            "_notchling/accepted" => {
+                if let Some(outbox) = params.get("outbox").and_then(Value::as_str) {
+                    live.lock().accepted(outbox);
+                }
+            }
+            "_notchling/turn_start" => live.lock().queued_started(now),
+            "_notchling/turn_end" => {
+                let result = match params.get("error").and_then(Value::as_str) {
+                    Some(error) => Err(error.to_string()),
+                    None => Ok(params.clone()),
+                };
+                live.lock().queued_ended(now, result);
+            }
+            _ => {}
         }
     }
 

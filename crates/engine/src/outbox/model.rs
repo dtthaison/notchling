@@ -33,6 +33,7 @@ words!(Tool {
     Claude => "claude",
     Codex => "codex",
     Antigravity => "antigravity",
+    Notchling => "notchling",
 });
 
 words!(Kind {

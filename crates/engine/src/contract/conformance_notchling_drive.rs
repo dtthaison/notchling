@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use super::conformance::Checked;
 use super::{Capability, Tool};
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
-use crate::tools::notchling_agent::{list, remove, Change, Delivery, Pick, Runner, Sink, Timing};
+use crate::tools::notchling_agent::{
+    list, remove, Change, Delivery, Pick, Route, Runner, Sink, Timing,
+};
 
 const PARENT: &str = "5a1b0001-0000-4000-8000-000000000001";
 const LATER_MS: i64 = 4_000_000_000_000;
@@ -41,12 +43,23 @@ fn responder() -> Responder {
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             return;
         };
+        if method == "session/prompt" {
+            if let Some(outbox) = message["params"]["_meta"]["outbox"].as_str() {
+                host.push(
+                    &serde_json::json!({"jsonrpc": "2.0", "method": "_notchling/accepted",
+                    "params": {"sessionId": message["params"]["sessionId"], "outbox": outbox}}),
+                );
+            }
+            return;
+        }
         let result = match method {
             "initialize" => serde_json::json!({}),
             "session/new" => serde_json::json!({
                 "sessionId": format!("s{}", next.fetch_add(1, Ordering::SeqCst)),
                 "configOptions": [],
             }),
+            "_notchling/take_back" => serde_json::json!({"taken": true}),
+            "_notchling/queue" | "_notchling/steer" => serde_json::json!({}),
             _ => return,
         };
         host.push(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
@@ -147,6 +160,62 @@ fn interrupt(_: &Path) -> bool {
     sent
 }
 
+fn send(_: &Path) -> bool {
+    let d = drive();
+    let Ok(id) = d.runner.start("/work", &pick()) else {
+        return false;
+    };
+    let Some(host) = d.spawner.spawned().pop() else {
+        return false;
+    };
+    let route = d
+        .runner
+        .prompt(&id, "/work", "hello", "o1", Delivery::Queue);
+    let sent = until(|| !host.requests("session/prompt").is_empty());
+    let prompt = host.requests("session/prompt").pop();
+    d.runner.close_all();
+    route == Ok(Route::Prompt)
+        && sent
+        && prompt.is_some_and(|p| {
+            p["params"]["prompt"][0]["text"] == "hello" && p["params"]["_meta"]["outbox"] == "o1"
+        })
+}
+
+fn hold(_: &Path) -> bool {
+    let d = drive();
+    let Some((id, host)) = working(&d) else {
+        return false;
+    };
+    let queued = d
+        .runner
+        .prompt(&id, "/work", "later", "o2", Delivery::Queue);
+    let steered = d.runner.prompt(&id, "/work", "now", "o3", Delivery::Steer);
+    let held = until(|| {
+        !host.requests("_notchling/queue").is_empty()
+            && !host.requests("_notchling/steer").is_empty()
+    });
+    let turns = host.requests("session/prompt").len();
+    d.runner.close_all();
+    queued == Ok(Route::Queue) && steered == Ok(Route::Steer) && held && turns == 1
+}
+
+fn take_back(_: &Path) -> bool {
+    let d = drive();
+    let Some((id, host)) = working(&d) else {
+        return false;
+    };
+    if d.runner
+        .prompt(&id, "/work", "later", "o2", Delivery::Queue)
+        != Ok(Route::Queue)
+    {
+        return false;
+    }
+    let taken = d.runner.take_back(&id, "o2");
+    let asked = host.requests("_notchling/take_back").pop();
+    d.runner.close_all();
+    taken == Ok(true) && asked.is_some_and(|a| a["params"]["outbox"] == "o2")
+}
+
 fn finished(_: &Path) -> bool {
     let d = drive();
     let Some((id, host)) = working(&d) else {
@@ -231,6 +300,9 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
         Capability::SessionRemove => removal(root),
         Capability::TurnInterrupt => interrupt(root),
         Capability::SignalTurnFinished => finished(root),
+        Capability::TurnSend => send(root),
+        Capability::TurnHold => hold(root),
+        Capability::TurnTakeBack => take_back(root),
         _ => return Checked::NotWritten,
     };
     assert!(passed, "notchling {} failed its conformance check", c.id());

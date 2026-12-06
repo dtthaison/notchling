@@ -187,6 +187,17 @@ impl Mailbox {
         dropped.into_iter().map(|p| p.id).collect()
     }
 
+    pub fn forget(&self, ids: &[String], reason: &str) {
+        let mut state = self.lock();
+        for id in ids {
+            let line = Line::Dropped {
+                id: id.clone(),
+                reason: reason.to_string(),
+            };
+            self.write(&mut state, line);
+        }
+    }
+
     pub fn has_pending(&self) -> bool {
         !self.lock().pending.is_empty()
     }

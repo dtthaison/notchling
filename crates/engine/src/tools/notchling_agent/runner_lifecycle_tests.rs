@@ -162,13 +162,10 @@ fn a_prompt_that_opens_a_host_ends_with_that_host() {
     );
     assert_eq!(
         runner.prompt("old", "/w", "x", "o1", Delivery::Queue),
-        Ok(Route::Loading)
+        Err(RunError::Refused("Notchling Agent stopped.".into()))
     );
     rig.events.wait("Closed", |c| *c == Change::Closed);
-    assert_eq!(
-        rig.events.all(),
-        [failed("Notchling Agent stopped."), Change::Closed]
-    );
+    assert_eq!(rig.events.all(), [Change::Closed]);
     assert!(runner.hosts().is_empty() && rig.spawner.spawned()[0].killed());
 }
 
