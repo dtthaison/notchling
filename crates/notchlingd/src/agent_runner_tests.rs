@@ -244,7 +244,10 @@ fn an_interrupt_sends_a_cancel_to_a_working_session_only() {
     assert!(r.hosts.interrupt(&id).is_err(), "idle: nothing to stop");
     assert_eq!(cancels(&host), 0);
     work(&r, &id);
-    assert_eq!(r.hosts.interrupt(&format!("notchling:{id}")).unwrap(), json!({"sent": true}));
+    assert_eq!(
+        r.hosts.interrupt(&format!("notchling:{id}")).unwrap(),
+        json!({"sent": true})
+    );
     until("session/cancel", || cancels(&host) == 1);
     assert!(r.hosts.interrupt("notchling:nope").is_err());
 }

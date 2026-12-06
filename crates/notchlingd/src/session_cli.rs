@@ -201,7 +201,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     }
     let agent = matches!(tool.as_deref(), Some("agent" | "notchling"));
     if terminal && (!agent || verb != Verb::New) {
-        return Err(format!("--terminal only goes with session new --tool agent.\n{USAGE}"));
+        return Err(format!(
+            "--terminal only goes with session new --tool agent.\n{USAGE}"
+        ));
     }
     if !agent && (endpoint.is_some() || mode.is_some()) {
         return Err(format!("--endpoint and --mode need --tool agent.\n{USAGE}"));

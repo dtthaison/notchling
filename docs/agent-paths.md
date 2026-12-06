@@ -240,6 +240,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `embed.remove` | app_ui |
 | `embed.fetch` | app_ui |
 | `embed.fetch.cancel` | app_ui |
+| `agent.state` | app_ui |
 | `agent.endpoint.save` | app_ui |
 | `agent.endpoint.remove` | app_ui |
 | `agy.set_option` | app_ui |

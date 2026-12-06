@@ -228,9 +228,7 @@ impl AgentHosts {
             return Err(bad(NOT_HOSTED).with_reason("usage"));
         }
         if !self.runner.is_working(id) {
-            return Err(bad(
-                "the session isn't working, so there's nothing to stop",
-            ));
+            return Err(bad("the session isn't working, so there's nothing to stop"));
         }
         self.runner.cancel(id);
         Ok(json!({"sent": true}))

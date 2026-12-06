@@ -69,12 +69,8 @@ impl LiveDirectory {
             now_ms(),
             &notchling_engine::delegate::record::pid_alive,
         )?;
-        if let Some(hosts) = self.hosts.as_ref().filter(|h| h.is_open(id)) {
-            target.state = if removing && !hosts.is_working(id) {
-                TargetState::Ended
-            } else {
-                TargetState::Running
-            };
+        if let Some(state) = hosted_state(self.hosts.as_deref(), id, removing) {
+            target.state = state;
         }
         Some(target)
     }
@@ -134,6 +130,19 @@ fn target_of(agent: Agent) -> Target {
         state,
         also,
     }
+}
+
+pub(crate) fn hosted_state(
+    hosts: Option<&AgentHosts>,
+    id: &str,
+    removing: bool,
+) -> Option<TargetState> {
+    let hosts = hosts.filter(|h| h.is_open(id))?;
+    Some(if removing && !hosts.is_working(id) {
+        TargetState::Ended
+    } else {
+        TargetState::Running
+    })
 }
 
 pub(crate) fn agent_target(

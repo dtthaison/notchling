@@ -80,8 +80,11 @@ impl Sink for AgentSink {
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(session);
         }
-        self.room
-            .publish(topics::TOOLS, topics::SESSION_CHANGED, &event(session, &change));
+        self.room.publish(
+            topics::TOOLS,
+            topics::SESSION_CHANGED,
+            &event(session, &change),
+        );
     }
 }
 

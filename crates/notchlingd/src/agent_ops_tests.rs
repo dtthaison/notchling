@@ -98,7 +98,10 @@ fn terminal_writes_the_command_script_and_never_runs_it() {
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].argv[0], "/usr/bin/open");
     let path = std::path::PathBuf::from(&commands[0].argv[1]);
-    assert!(path.starts_with(&w.rig.dir.0), "the script is under the temp data folder");
+    assert!(
+        path.starts_with(&w.rig.dir.0),
+        "the script is under the temp data folder"
+    );
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("'--endpoint' 'gpu' '--model' 'qwen3' '--mode' 'ask'"));
 }
@@ -134,7 +137,10 @@ fn agent_state_takes_a_notchling_row_only() {
         .call(ops::AGENT_STATE, json!({"id": "notchling:nope"}))
         .unwrap();
     assert_eq!(gone["open"], false);
-    assert_eq!(w.ops.spec(ops::AGENT_STATE), Some(notchling_local_api::OpSpec::APP));
+    assert_eq!(
+        w.ops.spec(ops::AGENT_STATE),
+        Some(notchling_local_api::OpSpec::APP)
+    );
 }
 
 #[test]
@@ -163,5 +169,11 @@ fn remove_closes_an_idle_host_then_trashes_and_refuses_a_working_one() {
         .unwrap();
     let removed = w.call(ops::SESSION_REMOVE, json!({"id": id}));
     assert_eq!(removed.unwrap(), json!({"removed": true}));
-    assert!(w.rig.dir.0.join("trash").join(format!("{A}.jsonl")).is_file());
+    assert!(w
+        .rig
+        .dir
+        .0
+        .join("trash")
+        .join(format!("{A}.jsonl"))
+        .is_file());
 }

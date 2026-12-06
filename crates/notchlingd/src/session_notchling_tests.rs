@@ -53,9 +53,10 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
         .lock()
         .unwrap()
         .insert(id.to_string(), agent_target(id, TargetState::Ended));
+    let remote = "00000000000000a1/notchling:5a1b0003";
     for (op, args) in [
-        (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
-        (ops::SESSION_RESUME, json!({"id": id})),
+        (ops::SESSION_HALT, json!({"id": remote, "how": "stop"})),
+        (ops::SESSION_RESUME, json!({"id": remote})),
     ] {
         let e = r.call(op, args).unwrap_err();
         assert_eq!(reason(&e), "not_yet", "{op}");

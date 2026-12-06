@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
 pub const MESSAGE_BYTES: usize = 20_000;
-const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\"|\"agent\", \"model\": text, \"effort\": text, \"message\": text, \"endpoint\": text, \"mode\": \"plan\"|\"ask\"|\"edits\"}";
+const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\"|\"agent\", \"model\": text, \"effort\": text, \"message\": text, \"endpoint\": text, \"mode\": \"plan\"|\"ask\"|\"edits\", \"terminal\": true}";
 const SAY_USAGE: &str = "session.say takes {\"id\": text, \"text\": text}";
 const HALT_USAGE: &str = "session.halt takes {\"id\": text, \"how\": \"stop\"|\"interrupt\"}";
 const DISCARD_USAGE: &str = "session.discard takes {\"id\": text}";
@@ -637,19 +637,14 @@ impl SessionAsks {
     }
 
     fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
-        if target.tool == "notchling" {
-            if own || target.state == TargetState::Running {
-                return Err(bad("That session is still running.").with_reason("usage"));
-            }
-            return Ok(());
-        }
-        if target.tool != "claude" {
+        let hosted = target.tool == "notchling";
+        if !hosted && target.tool != "claude" {
             return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
         }
         if own || target.state == TargetState::Running {
             return Err(bad("That session is still running.").with_reason("usage"));
         }
-        if target.state != TargetState::Resumable {
+        if !hosted && target.state != TargetState::Resumable {
             return Err(
                 bad("Only an ended Claude Code session can be resumed.").with_reason("usage")
             );
@@ -781,8 +776,10 @@ impl SessionAsks {
                 args["terminal"] = json!(true);
             }
             let started = (self.run)(ops::SESSION_NEW, &args).map_err(|e| e.message)?;
-            return Ok(json!({"session": started.get("session").cloned().unwrap_or(Value::Null),
-                "started": true, "messageQueued": true}));
+            return Ok(
+                json!({"session": started.get("session").cloned().unwrap_or(Value::Null),
+                "started": true, "messageQueued": true}),
+            );
         }
         if let Some(model) = change["model"].as_str() {
             args["flags"] = json!(["--model", model]);
@@ -891,6 +888,7 @@ impl SessionAsks {
                 match target.state {
                     TargetState::Resumable => Ok(()),
                     TargetState::Running => Err("the session is already running".to_string()),
+                    TargetState::Ended if target.tool == "notchling" => Ok(()),
                     TargetState::Ended => Err("the session can no longer be resumed".to_string()),
                 }
             }

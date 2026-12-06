@@ -187,3 +187,33 @@ fn ask_first_with_no_app_reads_no_value() {
     assert_eq!(*s.item.reads.lock().unwrap(), reads);
     assert_eq!(results(&s.sink, "vault.secret_used"), ["no_app"]);
 }
+
+#[test]
+fn a_host_key_is_released_without_a_card_even_for_an_ask_first_entry_and_audited() {
+    let s = setup("rel-host", true);
+    seed(&s, true);
+    let key = s
+        .ops
+        .release_host_key("GH", "/w/app", "notchling agent host")
+        .unwrap();
+    assert_eq!(key.as_str(), TOKEN);
+    assert!(s.room.pending(topics::VAULT_APPROVAL_PENDING).is_none());
+    assert_eq!(results(&s.sink, "vault.secret_used"), ["given"]);
+    assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
+}
+
+#[test]
+fn a_host_key_is_refused_while_the_vault_is_off_or_the_name_is_missing() {
+    let off = setup("rel-host-off", false);
+    assert!(off.ops.release_host_key("gh", "/w/app", "host").is_err());
+    assert_eq!(*off.item.reads.lock().unwrap(), 0);
+    assert!(results(&off.sink, "vault.secret_used").is_empty());
+    let on = setup("rel-host-missing", true);
+    seed(&on, false);
+    let e = on
+        .ops
+        .release_host_key("nope", "/w/app", "host")
+        .unwrap_err();
+    assert!(e.message.contains("No secret named nope"), "{}", e.message);
+    assert!(results(&on.sink, "vault.secret_used").is_empty());
+}

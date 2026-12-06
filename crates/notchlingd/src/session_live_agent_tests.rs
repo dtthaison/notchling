@@ -69,3 +69,32 @@ fn a_session_older_than_the_list_window_is_still_found() {
     assert_eq!(target.id, format!("notchling:{IDLE}"));
     assert!(agent_target(&h.0, "notchling:nosuch", LATER, &|_| false).is_none());
 }
+
+#[test]
+fn a_hosted_session_is_running_and_an_idle_one_is_ended_only_for_remove() {
+    use crate::agent_runner::tests::{rig, work, A};
+    let r = rig(true, false);
+    let id = format!("notchling:{A}");
+    assert_eq!(crate::session_live::hosted_state(None, &id, false), None);
+    assert_eq!(
+        crate::session_live::hosted_state(Some(&r.hosts), &id, true),
+        None
+    );
+    r.hosts.open(A).unwrap();
+    for removing in [false, true] {
+        let state = crate::session_live::hosted_state(Some(&r.hosts), &id, removing);
+        let want = if removing {
+            TargetState::Ended
+        } else {
+            TargetState::Running
+        };
+        assert_eq!(state, Some(want), "removing {removing}");
+    }
+    work(&r, A);
+    for removing in [false, true] {
+        assert_eq!(
+            crate::session_live::hosted_state(Some(&r.hosts), &id, removing),
+            Some(TargetState::Running)
+        );
+    }
+}

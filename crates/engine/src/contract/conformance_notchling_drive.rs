@@ -6,9 +6,7 @@ use std::time::{Duration, Instant};
 use super::conformance::Checked;
 use super::{Capability, Tool};
 use crate::tools::acp::fake::{FakeHandle, FakeSpawner, Responder};
-use crate::tools::notchling_agent::{
-    list, remove, Change, Delivery, Pick, Runner, Sink, Timing,
-};
+use crate::tools::notchling_agent::{list, remove, Change, Delivery, Pick, Runner, Sink, Timing};
 
 const PARENT: &str = "5a1b0001-0000-4000-8000-000000000001";
 const LATER_MS: i64 = 4_000_000_000_000;
@@ -160,9 +158,9 @@ fn finished(_: &Path) -> bool {
     host.push(&serde_json::json!({"jsonrpc": "2.0", "id": prompt["id"],
         "result": {"stopReason": "end_turn"}}));
     let ended = until(|| {
-        d.seen.0.lock().unwrap().iter().any(|c| {
-            matches!(c, Change::TurnEnded { stop: Some(s), error: None } if s == "end_turn")
-        })
+        d.seen.0.lock().unwrap().iter().any(
+            |c| matches!(c, Change::TurnEnded { stop: Some(s), error: None } if s == "end_turn"),
+        )
     });
     d.runner.close_all();
     ended && !d.runner.is_working(&id)
@@ -203,15 +201,17 @@ fn removal(root: &Path) -> bool {
     let _ = std::fs::create_dir_all(lock.parent().unwrap_or(&home));
     let held = std::fs::write(
         &lock,
-        crate::tools::notchling_agent::lease::render(crate::tools::notchling_agent::lease::Holder {
-            pid: std::process::id(),
-            start: crate::tools::notchling_agent::lease::start_of(std::process::id())
-                .unwrap_or(0),
-        }),
+        crate::tools::notchling_agent::lease::render(
+            crate::tools::notchling_agent::lease::Holder {
+                pid: std::process::id(),
+                start: crate::tools::notchling_agent::lease::start_of(std::process::id())
+                    .unwrap_or(0),
+            },
+        ),
     )
     .is_ok();
-    let refused = remove::remove(&home, &trash, &id, LATER_MS, &alive)
-        == Err(remove::Refusal::Running);
+    let refused =
+        remove::remove(&home, &trash, &id, LATER_MS, &alive) == Err(remove::Refusal::Running);
     let kept = list::find(&home, PARENT).is_some();
     let _ = std::fs::remove_file(&lock);
     held && refused

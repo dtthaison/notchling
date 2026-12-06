@@ -46,3 +46,52 @@ fn no_daemon_is_an_error_not_a_hang() {
     assert!(vault.entries(&["gh".to_string()]).is_err());
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
+
+static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn the_held_key_is_taken_from_the_environment_once_and_served_for_its_entry_only() {
+    use super::HeldKey;
+    use crate::agent_runner::{KEY_ENTRY_VAR, KEY_VAR};
+    let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var(KEY_VAR, "fake-key-value-0001");
+    std::env::set_var(KEY_ENTRY_VAR, "Agent-Local");
+    let dir = tempfile::tempdir().unwrap();
+    let held = HeldKey::take(Some(dir.path().join("none.sock"))).unwrap();
+    assert!(std::env::var(KEY_VAR).is_err());
+    assert!(std::env::var(KEY_ENTRY_VAR).is_err());
+    let mine = ["agent-local".to_string()];
+    let entries = held.entries(&mine).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].secret_var, KEY_VAR);
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let used = held
+        .values(
+            &mine,
+            "x",
+            std::path::Path::new("/w"),
+            std::time::Duration::from_secs(5),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(
+        used.env.get(KEY_VAR).map(String::as_str),
+        Some("fake-key-value-0001")
+    );
+    assert!(held.entries(&["other".to_string()]).is_err());
+    assert!(HeldKey::take(None).is_none());
+}
+
+#[test]
+fn a_held_key_needs_both_the_value_and_the_entry() {
+    use super::HeldKey;
+    use crate::agent_runner::{KEY_ENTRY_VAR, KEY_VAR};
+    let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    std::env::set_var(KEY_VAR, "fake-key-value-0001");
+    std::env::remove_var(KEY_ENTRY_VAR);
+    assert!(HeldKey::take(None).is_none());
+    assert!(std::env::var(KEY_VAR).is_err());
+    std::env::set_var(KEY_VAR, "");
+    std::env::set_var(KEY_ENTRY_VAR, "agent-local");
+    assert!(HeldKey::take(None).is_none());
+}

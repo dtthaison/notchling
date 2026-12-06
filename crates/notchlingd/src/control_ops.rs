@@ -158,7 +158,9 @@ impl ActingOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
-            ops::SESSION_STOP if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) => {
+            ops::SESSION_STOP
+                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) =>
+            {
                 self.hosts()?.stop(text_arg(args, "id")?)
             }
             ops::SESSION_STOP => {
