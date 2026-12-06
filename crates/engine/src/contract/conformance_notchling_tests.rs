@@ -37,6 +37,24 @@ fn other_cells_and_other_tools_are_not_written() {
 }
 
 #[test]
+fn the_surface_cells_are_checked_by_the_app_and_daemon_tests_not_here() {
+    for c in [
+        Capability::AccountManage,
+        Capability::SessionRowAccount,
+        Capability::SessionNewApp,
+        Capability::SessionNewAgent,
+        Capability::PhoneReply,
+    ] {
+        assert_eq!(
+            check(Tool::Notchling, c, &root()),
+            Checked::NotWritten,
+            "{}",
+            c.id()
+        );
+    }
+}
+
+#[test]
 fn a_missing_fixture_fails_the_check() {
     let result = std::panic::catch_unwind(|| {
         check(

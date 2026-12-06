@@ -94,5 +94,10 @@ macro_rules! each_capability {
         $emit!(version_detect, VersionDetect, $tool, $name);
         $emit!(version_update, VersionUpdate, $tool, $name);
         $emit!(search_text, SearchText, $tool, $name);
+        $emit!(account_manage, AccountManage, $tool, $name);
+        $emit!(session_row_account, SessionRowAccount, $tool, $name);
+        $emit!(session_new_app, SessionNewApp, $tool, $name);
+        $emit!(session_new_agent, SessionNewAgent, $tool, $name);
+        $emit!(phone_reply, PhoneReply, $tool, $name);
     };
 }
