@@ -195,7 +195,6 @@ pub mod commands_accounts;
 pub mod commands_agent;
 pub mod commands_bots;
 pub mod commands_cluster;
-pub mod commands_delivery;
 mod commands_inbox;
 pub mod commands_jobs;
 pub mod commands_machines;
