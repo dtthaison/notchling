@@ -315,3 +315,9 @@ fn the_line_names_the_session_the_tool_and_the_account() {
         "notchling delegate followup s-3 --tool claude --account a@b.c --"
     );
 }
+
+#[test]
+fn a_second_word_before_the_separator_is_refused() {
+    assert!(scan(&args(&["s-1", "extra", "--", "x"])).is_err());
+    assert!(scan(&args(&["s-1", "--", "x"])).is_ok());
+}

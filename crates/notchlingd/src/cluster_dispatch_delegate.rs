@@ -96,15 +96,27 @@ impl DelegateRunner for RealDelegate {
     }
 }
 
+const CLAUDE_REMOTE: &str =
+    "Claude jobs run on an account that notchling delegate claude picks, so a Claude follow-up can't go to another machine";
+
 fn check_followup(args: &[String]) -> Result<Parsed, ApiError> {
     let scanned = followup::scan(args).map_err(bad)?;
     if scanned.file.is_some() {
         return Err(bad("--file isn't allowed for a job on another machine"));
     }
-    if scanned.tool == Some("codex") {
-        return Err(bad(CODEX_DELEGATE));
+    if let Some(name) = scanned.tool {
+        match Tool::from_name(name) {
+            Some(Tool::Codex) => return Err(bad(CODEX_DELEGATE)),
+            Some(Tool::Claude) => return Err(bad(CLAUDE_REMOTE)),
+            Some(Tool::Agy) => {}
+            None => {
+                return Err(bad(format!(
+                    "Unknown tool {name}. Use codex, agy or claude."
+                )))
+            }
+        }
     }
-    let mut pseudo = vec!["agy".to_string()];
+    let mut pseudo = vec![Tool::Agy.raw().to_string()];
     pseudo.extend(scanned.passed);
     pseudo.push("--".to_string());
     pseudo.push(scanned.text);
@@ -116,7 +128,11 @@ pub fn resolve(args: &[String], records: &[Delegation]) -> Result<Vec<String>, A
         return Ok(args.to_vec());
     }
     check_followup(args)?;
-    followup::rewrite(args, records, &|_| None).map_err(bad)
+    let resolved = followup::rewrite(args, records, &|_| None).map_err(bad)?;
+    if resolved.first().and_then(|t| Tool::from_name(t)) == Some(Tool::Claude) {
+        return Err(bad(CLAUDE_REMOTE));
+    }
+    Ok(resolved)
 }
 
 pub fn check(args: &[String]) -> Result<Parsed, ApiError> {
@@ -178,7 +194,7 @@ fn find_node(status: &Value, wanted: &str) -> Option<String> {
         .and_then(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
 }
 
-fn followup_list(rest: &[String], cwd: &Path) -> Result<Vec<String>, String> {
+fn followup_list(rest: &[String], cwd: &Path, home: Option<&Path>) -> Result<Vec<String>, String> {
     let scanned = followup::scan(rest)?;
     let mut list = vec!["followup".to_string(), scanned.job.to_string()];
     if let Some(tool) = scanned.tool {
@@ -186,16 +202,13 @@ fn followup_list(rest: &[String], cwd: &Path) -> Result<Vec<String>, String> {
     }
     let mut passed = scanned.passed.iter();
     while let Some(flag) = passed.next() {
-        if flag == "--json" {
-            continue;
-        }
         list.push(flag.clone());
-        if matches!(flag.as_str(), "--write" | "--map") {
+        if matches!(flag.as_str(), "--write" | "--map" | "--json") {
             continue;
         }
         if let Some(value) = passed.next() {
-            let value = if flag == "--folder" && !Path::new(value).is_absolute() {
-                cwd.join(value).to_string_lossy().into_owned()
+            let value = if flag == "--folder" {
+                options::absolute(value, cwd, home)
             } else {
                 value.clone()
             };
@@ -221,7 +234,7 @@ pub fn run_remote(
 ) -> i32 {
     let json = contract::wants_json(rest);
     let list = if followup::wants(rest) {
-        match followup_list(rest, cwd) {
+        match followup_list(rest, cwd, home) {
             Ok(list) => list,
             Err(message) => return Failure::usage(message).emit(json, out, err),
         }

@@ -159,6 +159,7 @@ fn bad_arguments_are_bad_requests() {
         json!({"job": "s-1", "text": "x", "flags": ["--tool", "codex"]}),
         json!({"job": "s-1", "text": "x", "flags": ["--bogus"]}),
         json!({"job": "none", "text": "x", "tool": "gemini"}),
+        json!({"job": "--write", "text": "x"}),
     ] {
         let err = call(&group, args.clone()).unwrap_err();
         assert_eq!(err.code, ErrorCode::BadRequest, "{args}");
@@ -234,4 +235,21 @@ fn a_tool_that_is_switched_off_is_refused() {
     assert_eq!(err.code, ErrorCode::Forbidden);
     assert!(fake.runs.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(settings.parent().unwrap());
+}
+
+#[test]
+fn a_claude_job_resolves_with_a_dry_run_but_is_not_run_by_the_op() {
+    let mut claude = record(Tool::Claude, "c-1", Some("/work"));
+    claude.account = Some("a@b.c".into());
+    let (group, fake, _) = rig(vec![claude]);
+    let reply = call(
+        &group,
+        json!({"job": "c-1", "text": "more", "dryRun": true}),
+    )
+    .unwrap();
+    assert_eq!(strings(&reply["args"])[0], "claude");
+    let err = call(&group, json!({"job": "c-1", "text": "more"})).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert!(err.message.contains("dryRun"), "{}", err.message);
+    assert!(fake.runs.lock().unwrap().is_empty());
 }

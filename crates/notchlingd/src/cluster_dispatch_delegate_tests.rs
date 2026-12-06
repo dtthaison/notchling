@@ -345,7 +345,14 @@ fn check_takes_a_followup_with_a_folder_and_refuses_what_a_delegate_refuses() {
         "followup", "s-1", "--tool", "agy", "--folder", "/srv", "--", "x",
     ]);
     assert!(check(&tool).is_ok());
-    let cases: [&[&str]; 8] = [
+    let cases: [&[&str]; 11] = [
+        &[
+            "followup", "s-1", "--tool", "claude", "--folder", "/srv", "--", "x",
+        ],
+        &[
+            "followup", "s-1", "--tool", "nope", "--folder", "/srv", "--", "x",
+        ],
+        &["followup", "s-1", "extra", "--folder", "/srv", "--", "x"],
         &["followup", "s-1", "--write", "--folder", "/srv", "--", "x"],
         &[
             "followup", "s-1", "--folder", "/srv", "--file", "/tmp/log", "--", "x",
@@ -410,6 +417,7 @@ fn a_followup_goes_to_the_node_as_given_with_the_log_inlined_and_the_folder_abso
             "agy",
             "--folder",
             "/work/srv",
+            "--json",
             "--",
             "fix it\n\nLog:\nerror: it broke"
         ])

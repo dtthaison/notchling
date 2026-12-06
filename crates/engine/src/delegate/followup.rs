@@ -166,9 +166,10 @@ pub fn scan(args: &[String]) -> Result<Scan<'_>, String> {
             "--write" | "--map" | "--json" => passed.push(a.to_string()),
             _ if a.starts_with("--") => return Err(format!("Unknown option {a}.")),
             _ => {
-                if job.is_none() {
-                    job = Some(a);
+                if job.is_some() {
+                    return Err(format!("Unexpected word {a} before --."));
                 }
+                job = Some(a);
             }
         }
         i += 1;

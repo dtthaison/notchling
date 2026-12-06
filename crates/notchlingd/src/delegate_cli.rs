@@ -121,13 +121,12 @@ fn followup_args(args: &[String], layout: Option<&Layout>) -> Result<Vec<String>
     if let Some(tool) = scanned.tool {
         body.insert("tool".into(), json!(tool));
     }
-    let mut text = scanned.text.clone();
+    body.insert("text".into(), json!(scanned.text));
     if let Some(path) = scanned.file {
         let log = std::fs::read_to_string(path)
             .map_err(|_| Failure::usage(format!("Couldn't read {path}.")))?;
-        text = followup::with_log(text, &log);
+        body.insert("log".into(), json!(log));
     }
-    body.insert("text".into(), json!(text));
     let Ok(mut client) = contract::connect(None) else {
         return local();
     };

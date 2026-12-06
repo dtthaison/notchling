@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 const TEXT_MAX: usize = 64 * 1024;
 const LOG_MAX: usize = 4 * 1024 * 1024;
+const CLAUDE_RUN: &str =
+    "A Claude follow-up runs through notchling delegate followup, which picks the account; ask with dryRun to resolve it";
 const OWN_FLAGS: [&str; 3] = ["--file", "--tool", "--"];
 
 pub struct DelegateFollowup {
@@ -60,7 +62,7 @@ impl DelegateFollowup {
 
     pub fn resolve(&self, args: &Value) -> Result<Vec<String>, ApiError> {
         let job = Self::text(args, "job", 256)?
-            .filter(|j| !j.trim().is_empty())
+            .filter(|j| !j.trim().is_empty() && !j.starts_with("--"))
             .ok_or_else(|| bad("delegate.followup takes a job: the session id of the job"))?;
         let text = Self::text(args, "text", TEXT_MAX)?
             .filter(|t| !t.trim().is_empty())
@@ -88,6 +90,9 @@ impl DelegateFollowup {
                 "would": "run",
                 "args": resolved,
             }));
+        }
+        if resolved.first().and_then(|t| Tool::from_name(t)) == Some(Tool::Claude) {
+            return Err(bad(CLAUDE_RUN));
         }
         let head: Vec<&str> = resolved
             .iter()
