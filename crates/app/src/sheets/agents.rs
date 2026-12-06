@@ -93,6 +93,12 @@ impl Tool {
         }
     }
 
+    pub fn preview(self) -> bool {
+        !notchling_engine::contract::Registry::standard()
+            .preview(self.contract())
+            .is_empty()
+    }
+
     pub fn sections(self) -> &'static [Section] {
         match self {
             Tool::ClaudeCode => &[
