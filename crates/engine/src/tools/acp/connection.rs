@@ -1,6 +1,9 @@
-use super::process::{Killer, Output, Spawned, ToolProcess};
+use super::process::{read_lines, Killer, Output, Spawned, ToolProcess, MAX_LINE};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
@@ -52,6 +55,31 @@ impl Connection {
                 handler: OnceLock::new(),
             }),
         }
+    }
+
+    pub fn over<R, W>(reader: R, writer: W, name: &str) -> Connection
+    where
+        R: Read + Send + 'static,
+        W: Write + Send + 'static,
+    {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            read_lines(reader, MAX_LINE, |out| {
+                let _ = tx.send(out);
+            });
+            let _ = tx.send(Output::Closed(None));
+        });
+        let shared = Arc::new(PipeShared {
+            writer: Mutex::new(Some(Box::new(writer))),
+            killed: AtomicBool::new(false),
+        });
+        Connection::new(
+            Spawned {
+                process: Box::new(PipeProcess { shared }),
+                output: rx,
+            },
+            name,
+        )
     }
 
     pub fn start(&self, handler: Arc<dyn Handler>) {
@@ -240,6 +268,52 @@ impl Inner {
         for (_, done) in ordered {
             done(Err(message.to_string()));
         }
+    }
+}
+
+struct PipeShared {
+    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    killed: AtomicBool,
+}
+
+struct PipeProcess {
+    shared: Arc<PipeShared>,
+}
+
+struct PipeKiller(Arc<PipeShared>);
+
+impl ToolProcess for PipeProcess {
+    fn write_line(&mut self, line: &str) -> io::Result<()> {
+        let broken = || io::Error::new(io::ErrorKind::BrokenPipe, "closed");
+        if self.shared.killed.load(Ordering::SeqCst) {
+            return Err(broken());
+        }
+        let mut guard = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let writer = guard.as_mut().ok_or_else(broken)?;
+        let mut data = Vec::with_capacity(line.len() + 1);
+        data.extend_from_slice(line.as_bytes());
+        data.push(b'\n');
+        writer.write_all(&data)?;
+        writer.flush()
+    }
+
+    fn killer(&self) -> Arc<dyn Killer> {
+        Arc::new(PipeKiller(self.shared.clone()))
+    }
+}
+
+impl Killer for PipeKiller {
+    fn kill(&self) {
+        self.0.killed.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.0.writer.try_lock() {
+            *guard = None;
+        }
+    }
+}
+
+impl Drop for PipeProcess {
+    fn drop(&mut self) {
+        PipeKiller(self.shared.clone()).kill();
     }
 }
 
