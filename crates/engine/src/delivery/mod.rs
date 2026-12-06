@@ -5,6 +5,7 @@ pub mod metrics;
 pub mod model;
 pub mod source;
 pub mod store;
+pub mod train;
 mod wire;
 
 #[cfg(test)]
