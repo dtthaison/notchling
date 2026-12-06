@@ -22,7 +22,7 @@ impl Rig {
         Rig::with_procs(tag, FakeProcs::new(), apps)
     }
 
-    fn with_procs(tag: &str, procs: FakeProcs, apps: FakeApps) -> Rig {
+    pub(super) fn with_procs(tag: &str, procs: FakeProcs, apps: FakeApps) -> Rig {
         let root = std::env::temp_dir().join(format!("nl-agy-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("gemini")).unwrap();
@@ -125,58 +125,6 @@ fn the_email_only_format_joins_the_saved_account_with_that_email() {
         rig.store.state().active_id.as_deref(),
         Some("email:new@example.com")
     );
-}
-
-#[test]
-fn a_full_login_joins_the_saved_email_only_account_with_that_email() {
-    let rig = Rig::new("email-first", FakeApps::new());
-    rig.set_live(&fake_email_login("a@example.com", "t1"));
-    rig.store.sync(false);
-    assert_eq!(
-        rig.store.state().active_id.as_deref(),
-        Some("email:a@example.com")
-    );
-    rig.set_live(&fake_login("1234", "A@EXAMPLE.com", "t2"));
-    rig.store.sync(false);
-    let state = rig.store.state();
-    assert_eq!(state.accounts.len(), 1, "no second row for the same person");
-    assert_eq!(state.active_id.as_deref(), Some("email:a@example.com"));
-}
-
-#[test]
-fn a_refresh_after_a_new_login_writes_the_new_plan_into_the_same_row() {
-    let procs = FakeProcs::new()
-        .answer(
-            "/usr/bin/pgrep -f bin/language_server --standalone",
-            "4242\n",
-        )
-        .answer("/bin/ps -o command= -p 4242", "x --csrf_token tok\n")
-        .answer(
-            "/usr/sbin/lsof -nP -a -p 4242 -iTCP -sTCP:LISTEN",
-            "l 4242 me 1u IPv4 0 0t0 TCP 127.0.0.1:5000 (LISTEN)\n",
-        );
-    let rig = Rig::with_procs("plan-refresh", procs, FakeApps::new());
-    rig.set_live(&fake_email_login("a@example.com", "t1"));
-    rig.http.ok(
-        200,
-        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"}}}"#,
-    );
-    rig.http.ok(200, "{}");
-    rig.store.sync(false);
-    assert_eq!(
-        rig.store.state().accounts[0].plan.as_deref(),
-        Some("Starter")
-    );
-    rig.set_live(&fake_login("1234", "A@example.com", "t2"));
-    rig.http.ok(
-        200,
-        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Pro"}}}"#,
-    );
-    rig.http.ok(200, "{}");
-    rig.store.sync(false);
-    let state = rig.store.state();
-    assert_eq!(state.accounts.len(), 1);
-    assert_eq!(state.accounts[0].plan.as_deref(), Some("Google AI Pro"));
 }
 
 #[test]
@@ -333,56 +281,6 @@ fn add_account_saves_the_current_login_deletes_the_item_and_waits_for_the_next()
     assert_eq!(state.accounts.len(), 2);
     assert!(!state.adding);
     assert_eq!(rig.store.poll_add(), AddProgress::Idle);
-}
-
-fn agy_procs() -> FakeProcs {
-    FakeProcs::new()
-        .answer(
-            "/usr/bin/pgrep -f bin/language_server --standalone",
-            "4242\n",
-        )
-        .answer("/bin/ps -o command= -p 4242", "x --csrf_token tok\n")
-        .answer(
-            "/usr/sbin/lsof -nP -a -p 4242 -iTCP -sTCP:LISTEN",
-            "l 4242 me 1u IPv4 0 0t0 TCP 127.0.0.1:5000 (LISTEN)\n",
-        )
-}
-
-#[test]
-fn a_new_login_of_a_saved_account_reads_the_plan_at_once_and_never_keeps_the_old_one() {
-    let rig = Rig::with_procs("relogin", agy_procs(), FakeApps::new());
-    rig.set_live(&fake_login("1", "a@example.com", "t1"));
-    rig.http.ok(
-        200,
-        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"}}}"#,
-    );
-    rig.http.ok(200, "{}");
-    rig.store.sync(false);
-    assert_eq!(
-        rig.store.state().accounts[0].plan.as_deref(),
-        Some("Starter")
-    );
-    rig.store.begin_add().unwrap();
-    rig.set_live(&fake_login("1", "a@example.com", "t2"));
-    rig.http.ok(
-        200,
-        r#"{"userStatus":{"email":"a@example.com","planInfo":{"planName":"Pro"}}}"#,
-    );
-    rig.http.ok(200, "{}");
-    assert_eq!(rig.store.poll_add(), AddProgress::Done);
-    let state = rig.store.state();
-    assert_eq!(state.accounts.len(), 1);
-    assert_eq!(state.accounts[0].plan.as_deref(), Some("Google AI Pro"));
-
-    rig.store.begin_add().unwrap();
-    rig.set_live(&fake_login("1", "a@example.com", "t3"));
-    assert_eq!(rig.store.poll_add(), AddProgress::Done);
-    let state = rig.store.state();
-    assert_eq!(state.accounts.len(), 1);
-    assert_eq!(
-        state.accounts[0].plan, None,
-        "no plan shows until the fresh one is read"
-    );
 }
 
 #[test]

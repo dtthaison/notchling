@@ -6,7 +6,11 @@ impl AntigravityStore {
     pub(super) fn resolve(&self, login: &str) -> Option<Saved> {
         let mut account = login::account_in(login)?;
         let by_email = account.id.starts_with(EMAIL_ID_PREFIX);
-        if by_email || account.email.contains('@') {
+        let exact = lock(&self.inner)
+            .accounts
+            .iter()
+            .any(|a| a.id == account.id);
+        if !exact && (by_email || account.email.contains('@')) {
             if let Some(known) = lock(&self.inner).accounts.iter().find(|a| {
                 (by_email || a.id.starts_with(EMAIL_ID_PREFIX))
                     && a.email.to_lowercase() == account.email.to_lowercase()

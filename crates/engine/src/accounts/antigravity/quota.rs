@@ -70,7 +70,7 @@ fn fetch_from(
         };
         let (email, plan) = parse_status(&status_data);
         if let (Some(expected), Some(email)) = (expected_email, email.as_deref()) {
-            if email != expected {
+            if !email.eq_ignore_ascii_case(expected) {
                 return None;
             }
         }
@@ -157,7 +157,9 @@ fn post(http: &dyn HttpClient, method: &str, port: u16, csrf: Option<&str>) -> O
 fn plan_title(name: &str) -> String {
     let name = name.trim();
     match name.to_lowercase().as_str() {
-        "pro" | "plus" | "ultra" => format!("Google AI {name}"),
+        "pro" | "google ai pro" => "Google AI Pro".to_string(),
+        "plus" | "google ai plus" => "Google AI Plus".to_string(),
+        "ultra" | "google ai ultra" => "Google AI Ultra".to_string(),
         _ => name.to_string(),
     }
 }
@@ -325,6 +327,65 @@ mod tests {
         assert_eq!(bars[2].1.percent, 100.0, "clamped");
         assert!(parse_usage(b"{}", 0.0).is_none());
         assert!(parse_usage(br#"{"response":{"groups":[]}}"#, 0.0).is_none());
+    }
+
+    #[test]
+    fn plan_names_are_canonical_whatever_the_case_or_padding() {
+        let plan_of = |name: &str| {
+            let json = serde_json::json!({"userStatus": {"planInfo": {"planName": name}}});
+            parse_status(json.to_string().as_bytes()).1
+        };
+        for (input, want) in [
+            ("Pro", "Google AI Pro"),
+            ("pro", "Google AI Pro"),
+            ("PRO", "Google AI Pro"),
+            ("  Pro  ", "Google AI Pro"),
+            ("Plus", "Google AI Plus"),
+            ("plus", "Google AI Plus"),
+            ("PLUS", "Google AI Plus"),
+            (" Plus ", "Google AI Plus"),
+            ("Ultra", "Google AI Ultra"),
+            ("ultra", "Google AI Ultra"),
+            ("ULTRA", "Google AI Ultra"),
+            ("  ultra", "Google AI Ultra"),
+            ("google ai pro", "Google AI Pro"),
+            ("GOOGLE AI ULTRA", "Google AI Ultra"),
+            ("Teams", "Teams"),
+        ] {
+            assert_eq!(plan_of(input).as_deref(), Some(want), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn the_plan_info_name_wins_over_the_user_tier_name() {
+        let plan_of = |json: &str| parse_status(json.as_bytes()).1;
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Plus"}}}"#).as_deref(),
+            Some("Google AI Plus")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Pro Quota"},"planInfo":{"planName":"Ultra"}}}"#).as_deref(),
+            Some("Google AI Ultra")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Pro"}}}"#).as_deref(),
+            Some("Google AI Pro")
+        );
+        assert_eq!(
+            plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"}}}"#)
+                .as_deref(),
+            Some("Starter")
+        );
+    }
+
+    #[test]
+    fn the_status_email_is_compared_to_the_expected_one_ignoring_case() {
+        let http = FakeHttp::new();
+        http.push(Err("closed".into()));
+        http.ok(200, STATUS);
+        http.ok(200, QUOTA);
+        let snap = fetch(&rig(), &http, Some("A@EXAMPLE.com"), 9.0);
+        assert_eq!(snap.unwrap().plan.as_deref(), Some("Google AI Pro"));
     }
 
     #[test]
