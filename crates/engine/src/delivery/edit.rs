@@ -4,13 +4,15 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-pub(super) const TOP_KEYS: [&str; 15] = [
+pub(super) const TOP_KEYS: [&str; 17] = [
     "version",
     "branch",
     "main",
     "approvers",
     "reviewerApp",
     "authorApps",
+    "deliveryAppId",
+    "deliveryAppKey",
     "tiers",
     "capabilities",
     "size",

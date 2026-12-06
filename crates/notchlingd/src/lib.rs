@@ -245,6 +245,7 @@ mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
 pub mod delivery_cli;
+pub mod delivery_host;
 pub mod delivery_ops;
 pub mod delivery_propose;
 pub mod delivery_train;
@@ -759,7 +760,6 @@ use cli::{Command, ServiceAction};
 use layout::Layout;
 use notchling_platform::paths::{process_env, Os};
 use std::path::Path;
-
 pub const LOG_NAME: &str = "notchlingd.log";
 
 pub fn run(command: Command) -> i32 {

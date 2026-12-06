@@ -2,7 +2,7 @@ use crate::delivery_train::rig_tests::{config_text, FakeSource, Tmp, NOW};
 use crate::delivery_train::{Report, Train};
 use notchling_engine::delivery::config::Config;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
-use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved};
+use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
 use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
 use notchling_engine::github::Repo;
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,6 +130,7 @@ impl Host for GitHost {
                 draft: false,
                 approved_at_head: true,
                 gate_ok: true,
+                gate_why: None,
                 checks_green: true,
                 base_resolvable: true,
                 ready_at: NOW + number,
@@ -217,12 +218,12 @@ impl Host for GitHost {
             .collect())
     }
 
-    fn rerun(&self, _: &Repo, sha: &str, _: &[String]) -> Result<(), HostError> {
+    fn rerun(&self, _: &Repo, sha: &str, _: &[String]) -> Result<Reran, HostError> {
         self.with(|s| {
             s.reruns.push(sha.to_string());
             s.attempts.insert(sha.to_string(), 2);
         });
-        Ok(())
+        Ok(Reran::Started)
     }
 
     fn diagnose(&self, _: &Repo, _: &str, _: &[String]) -> Result<Vec<Flaky>, HostError> {

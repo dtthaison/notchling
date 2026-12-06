@@ -1,4 +1,5 @@
 pub mod checks;
+pub mod github;
 pub mod host;
 pub mod machine;
 pub mod machine_bisect;

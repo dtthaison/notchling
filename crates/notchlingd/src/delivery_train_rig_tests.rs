@@ -4,7 +4,7 @@ use notchling_engine::delivery::model::Fetched;
 use notchling_engine::delivery::model::{MergedPull, Run};
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
-use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved};
+use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
 use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
 use notchling_engine::github::{Error, Repo};
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,6 +98,7 @@ pub(crate) struct Script {
     pub(crate) quarantined: Vec<Vec<Flaky>>,
     pub(crate) calls: u32,
     pub(crate) fail_rerun: bool,
+    pub(crate) nothing_to_rerun: bool,
 }
 
 pub(crate) struct FakeHost {
@@ -133,6 +134,7 @@ pub(crate) fn pull(number: u64) -> ReadyPull {
         ready_at: NOW + number,
         priority: false,
         alone: false,
+        gate_why: None,
     }
 }
 
@@ -211,14 +213,17 @@ impl Host for FakeHost {
         }))
     }
 
-    fn rerun(&self, _: &Repo, sha: &str, _: &[String]) -> Result<(), HostError> {
+    fn rerun(&self, _: &Repo, sha: &str, names: &[String]) -> Result<Reran, HostError> {
         self.with(|s| {
             if s.fail_rerun {
                 return Err(HostError::Unavailable("gh is down".into()));
             }
+            if s.nothing_to_rerun {
+                return Ok(Reran::Nothing(names.to_vec()));
+            }
             s.reruns.push(sha.to_string());
             s.attempts.insert(sha.to_string(), 2);
-            Ok(())
+            Ok(Reran::Started)
         })
     }
 
