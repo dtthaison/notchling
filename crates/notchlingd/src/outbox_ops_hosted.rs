@@ -56,6 +56,23 @@ impl OutboxOps {
         Ok(json!({"removed": true}))
     }
 
+    pub(crate) fn take_back_latest(&self, id: &str) -> Result<Value, ApiError> {
+        let key = self.key_of(id);
+        let latest = self
+            .store
+            .list(Some(&key))
+            .map_err(|_| save_failed())?
+            .into_iter()
+            .rev()
+            .find(|row| row.tool == Tool::Notchling && row.state != State::Unsure)
+            .ok_or_else(|| bad("nothing is queued"))?;
+        if latest.state != State::InQueue {
+            return Err(self.busy_refusal(&latest.id));
+        }
+        self.take_back_hosted(&latest)?;
+        Ok(json!({"taken": true}))
+    }
+
     pub(super) fn remove_row(
         &self,
         row: &Row,

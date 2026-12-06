@@ -700,6 +700,12 @@ impl ActingOps {
     }
 
     fn take_back(&self, args: &Value) -> Result<Value, ApiError> {
+        if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) {
+            let outbox = self
+                .outbox()
+                .ok_or_else(|| bad("the outbox isn't running"))?;
+            return outbox.take_back_latest(text_arg(args, "id")?);
+        }
         let agent = self.agent(args)?;
         let transcript = agent
             .transcript_path

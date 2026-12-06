@@ -1,12 +1,17 @@
 use notchling_engine::contract::{Capability, Kind, Registry, Tool};
 
 use super::new_session::{accounts, Pick, Section};
+use super::new_session_agent::endpoint_choices;
 use crate::accounts::renders::{snapshot, Shown};
 
 #[test]
 fn the_new_session_sheet_has_a_section_for_each_tool_the_contract_says_it_can_start() {
     let snap = snapshot(Shown::Claude);
-    let choices = accounts(&[], &[], &snap.providers.providers);
+    let mut choices = accounts(&[], &[], &snap.providers.providers);
+    choices.extend(endpoint_choices(
+        &super::new_session_agent::tests::endpoints(),
+        None,
+    ));
     let registry = Registry::standard();
     for tool in Tool::PROVIDERS {
         let native = registry.support(tool, Capability::SessionNewApp).kind() == Kind::Native;

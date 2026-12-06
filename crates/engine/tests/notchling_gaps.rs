@@ -1,0 +1,16 @@
+use notchling_engine::contract::{Kind, Registry, Tool};
+
+const OPEN: [&str; 3] = ["command.slash", "delegate.target", "phone.reply"];
+
+#[test]
+fn only_the_slash_command_the_delegate_target_and_the_phone_reply_are_left_open() {
+    let registry = Registry::standard();
+    let mut open: Vec<String> = registry
+        .cells()
+        .into_iter()
+        .filter(|c| c.tool == Tool::Notchling && c.support.kind() == Kind::Gap)
+        .map(|c| c.capability.id().to_string())
+        .collect();
+    open.sort();
+    assert_eq!(open, OPEN, "Notchling Agent gaps left in the matrix");
+}

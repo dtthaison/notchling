@@ -60,9 +60,7 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionRowAccount => Support::native(
             "Mac Sidebar row: its endpoint and model; the phone row has no endpoint field",
         ),
-        Capability::SessionNewApp => {
-            Support::gap("phase 5: a section in the New Session sheet (#213)")
-        }
+        Capability::SessionNewApp => Support::native("New Session sheet, Notchling section"),
         Capability::SessionNewAgent => Support::native("session.start with tool agent"),
         Capability::PhoneReply => Support::gap("phase 5: needs turn.send; no phone channel yet"),
     }

@@ -26,7 +26,7 @@ fn endpoint(name: &str, models: &[&str], probed: Option<&str>) -> Endpoint {
     }
 }
 
-fn endpoints() -> Vec<Endpoint> {
+pub(crate) fn endpoints() -> Vec<Endpoint> {
     vec![
         endpoint("local", &["qwen", "llama"], Some("llama")),
         endpoint("work", &["gpt"], None),

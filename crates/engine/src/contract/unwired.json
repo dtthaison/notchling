@@ -82,6 +82,7 @@
   "notchling account.manage",
   "notchling delegate.caller",
   "notchling session.new.agent",
+  "notchling session.new.app",
   "notchling session.row_account",
   "notchling setup.skills"
  ]

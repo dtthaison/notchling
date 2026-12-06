@@ -338,4 +338,4 @@ pub fn draft(folder: &str, now_ms: i64) -> crate::chat::data::Session {
 
 #[cfg(test)]
 #[path = "new_session_agent_tests.rs"]
-mod tests;
+pub(crate) mod tests;
