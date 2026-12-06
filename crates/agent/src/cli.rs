@@ -903,7 +903,7 @@ fn run_prompt(
         #[cfg(unix)]
         let (attach, prompter) = {
             let note_out = screen.clone();
-            let attach = _lease.as_ref().and_then(|_| {
+            let attach = {
                 crate::acp::Attach::open(
                     crate::acp::Wiring {
                         home,
@@ -923,7 +923,7 @@ fn run_prompt(
                     },
                     &id,
                 )
-            });
+            };
             match attach {
                 Some((attach, joint)) => (Some(attach), joint),
                 None => (None, prompter),

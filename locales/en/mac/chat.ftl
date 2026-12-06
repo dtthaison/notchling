@@ -95,6 +95,12 @@ chat-delegated-claude-bare = { -brand-claude-code }
 # The tool's name in the Details Panel and the Sidebar, and the empty reply box's hint.
 chat-tool-notchling-agent = Notchling Agent
 chat-message-notchling-placeholder = Message { -brand-notchling } Agent…
+# The card that asks before a Notchling Agent session acts. $title is what it would do, such as "Edit notes.txt".
+chat-agent-wants-to = Notchling Agent wants to { $title }
+# Under the Allow for Session choice of that card: the answer holds until the session ends.
+chat-agent-allow-session-note = Until this session ends
+# Under the Deny choice of that card.
+chat-agent-deny-note = Notchling Agent tries something else
 # The Details Panel's lines for what a Notchling Agent session runs on: the model, the service it talks to and how it asks before acting. $name is that model, service or mode.
 chat-fact-model = Model: { $name }
 chat-fact-endpoint = Endpoint: { $name }
