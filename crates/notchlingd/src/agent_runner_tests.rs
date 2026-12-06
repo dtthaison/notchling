@@ -519,3 +519,14 @@ fn the_use_of_a_key_is_recorded_before_the_child_gets_it_and_a_failed_spawn_is_n
     );
     shut(&hosts, &spawner.inner);
 }
+
+#[test]
+fn a_wait_that_gives_up_says_acting_is_off_once_it_is() {
+    let r = rig(true, false);
+    let epoch = r.hosts.admit().unwrap();
+    assert_eq!(r.hosts.gave_up(epoch).code, ErrorCode::Failed);
+    r.acting.set(false);
+    let off = r.hosts.gave_up(epoch);
+    assert_eq!(off.code, ErrorCode::Forbidden, "{}", off.message);
+    assert_eq!(off.message, ACTING_OFF);
+}

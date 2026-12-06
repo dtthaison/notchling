@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-const REPLY_WAIT: Duration = Duration::from_secs(10);
+pub(super) const REPLY_WAIT: Duration = Duration::from_secs(10);
 pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
 
 pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
@@ -82,10 +82,6 @@ fn closed() -> String {
 
 fn late() -> String {
     format!("{NAME} didn't answer in time.")
-}
-
-fn seconds(wait: f64) -> Duration {
-    Duration::try_from_secs_f64(wait).unwrap_or_default()
 }
 
 impl Inner {
@@ -245,7 +241,7 @@ impl Inner {
             wire.close_input();
         }));
         let (runner, l) = (self.clone(), live.clone());
-        let wait = seconds(self.timing.kill_after);
+        let wait = self.timing.kill_wait();
         let started = Instant::now();
         std::thread::spawn(move || {
             while !l.is_closed() && started.elapsed() < wait {
@@ -414,7 +410,7 @@ impl Inner {
         });
         let (live, _) = self.launch(folder, key, ready, &mut None, epoch)?;
         let late = |_| Err(RunError::Start(format!("{NAME} didn't start in time.")));
-        let made = rx.recv_timeout(seconds(self.timing.load));
+        let made = rx.recv_timeout(self.timing.load_wait());
         self.conclude(&live, made.unwrap_or_else(late))
     }
 

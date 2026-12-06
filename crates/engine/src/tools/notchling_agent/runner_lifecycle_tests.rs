@@ -552,3 +552,60 @@ fn set_option_on_a_session_with_no_host_says_it_is_closing() {
         Err(RunError::Closing)
     );
 }
+
+#[test]
+fn a_wait_that_is_not_a_number_is_the_default_and_a_huge_one_is_an_hour() {
+    let odd = |wait: f64| Timing {
+        load: wait,
+        kill_after: wait,
+        ..Timing::default()
+    };
+    assert_eq!(odd(f64::NAN).load_wait(), Duration::from_secs(60));
+    assert_eq!(odd(f64::INFINITY).load_wait(), Duration::from_secs(60));
+    assert_eq!(odd(f64::NAN).kill_wait(), Duration::from_secs(5));
+    assert_eq!(odd(1.0e19).load_wait(), Duration::from_secs(3_600));
+    assert_eq!(odd(1.9e19).kill_wait(), Duration::from_secs(3_600));
+    assert_eq!(odd(-1.0).load_wait(), Duration::ZERO);
+    assert_eq!(odd(0.25).kill_wait(), Duration::from_millis(250));
+}
+
+#[test]
+fn set_option_with_a_load_wait_that_is_not_a_number_still_waits_for_a_loading_host() {
+    let odd = Timing {
+        load: f64::NAN,
+        ..long_close()
+    };
+    let rig = rig_timed(ignoring("session/load"), odd);
+    rig.runner.open("old", "/w").unwrap();
+    let host = rig.spawner.spawned().remove(0);
+    until("session/load", || !host.requests("session/load").is_empty());
+    let load = host.requests("session/load").remove(0);
+    let (late, id) = (host.clone(), load["id"].clone());
+    let pusher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        late.push(&json!({"jsonrpc": "2.0", "id": id, "result":
+            {"configOptions": options("a")}}));
+    });
+    let set = rig.runner.set_option("old", "model", "b");
+    pusher.join().unwrap();
+    assert_eq!(set, Ok(()), "{set:?}");
+    host.die(None);
+}
+
+#[test]
+fn the_options_follow_the_answers_in_order_whoever_reads_its_answer_first() {
+    let rig = rig_timed(ignoring("session/set_config_option"), Timing::default());
+    let (id, host) = started(&rig);
+    let first = rig.runner.ask_option(&id, "model", "b").unwrap();
+    let second = rig.runner.ask_option(&id, "model", "a").unwrap();
+    let asked = host.requests("session/set_config_option");
+    assert_eq!(asked.len(), 2);
+    for (request, current) in asked.iter().zip(["b", "a"]) {
+        host.push(&json!({"jsonrpc": "2.0", "id": request["id"], "result":
+            {"configOptions": options(current)}}));
+    }
+    assert_eq!(second.wait(), Ok(()));
+    assert_eq!(first.wait(), Ok(()));
+    assert_eq!(rig.runner.config(&id)[0].current, "a");
+    host.die(None);
+}

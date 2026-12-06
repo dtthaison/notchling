@@ -21,6 +21,7 @@ const USAGE: &str =
     "agent.set_option takes {\"id\": \"notchling:<id>\", \"config\": \"model\"|\"mode\"|\"effort\", \"value\": text}";
 const RUNNING_ELSEWHERE: &str = "That session is running somewhere else, so change it there.";
 const LEASE_WAIT: Duration = Duration::from_secs(3);
+const CLAIM_WAIT: Duration = Duration::from_secs(1);
 
 fn shaped(config: &str, value: &str) -> Result<(), ApiError> {
     if !OPTIONS.contains(&config) {
@@ -80,7 +81,6 @@ impl ActingOps {
         on: Check,
         hosted: bool,
     ) -> Result<(), ApiError> {
-        let no_session = || bad("No such session.").with_reason("no_session");
         let Some((home, _)) = &self.agent_home else {
             return Err(no_session());
         };
@@ -99,11 +99,8 @@ impl ActingOps {
                 effort = Some(value.to_string());
             }
         }
-        let _lease = lease_for(home, bare, hosted)?;
+        let _lease = lease_for(home, bare, &path, hosted)?;
         on()?;
-        if !path.is_file() {
-            return Err(no_session());
-        }
         let failed = |e: std::io::Error| ApiError::new(ErrorCode::Failed, e.to_string());
         let mut writer = Writer::append_to(&path, Masker::none()).map_err(failed)?;
         let line = Line::Config {
@@ -134,15 +131,31 @@ impl ActingOps {
     }
 }
 
-fn lease_for(home: &Path, id: &str, hosted: bool) -> Result<Lease, ApiError> {
+fn no_session() -> ApiError {
+    bad("No such session.").with_reason("no_session")
+}
+
+fn lease_for(home: &Path, id: &str, path: &Path, hosted: bool) -> Result<Lease, ApiError> {
+    let here = || path.is_file().then_some(()).ok_or(());
     let started = Instant::now();
     loop {
-        if !remove::is_running_by_lock(home, id, &pid_alive).unwrap_or(false) {
-            if let Some(lease) = Lease::acquire(home, id) {
-                return Ok(lease);
+        let held = remove::is_running_by_lock(home, id, &pid_alive).unwrap_or(false);
+        if !held {
+            match Lease::acquire_for(home, id, here) {
+                Some(Ok((lease, ()))) => return Ok(lease),
+                Some(Err(())) => return Err(no_session()),
+                None => {}
             }
         }
-        if !hosted || started.elapsed() >= LEASE_WAIT {
+        if !path.is_file() {
+            return Err(no_session());
+        }
+        let wait = match (hosted, held) {
+            (true, _) => LEASE_WAIT,
+            (false, false) => CLAIM_WAIT,
+            (false, true) => Duration::ZERO,
+        };
+        if started.elapsed() >= wait {
             return Err(bad(RUNNING_ELSEWHERE).with_reason("usage"));
         }
         std::thread::sleep(Duration::from_millis(10));

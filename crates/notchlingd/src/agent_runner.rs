@@ -144,11 +144,15 @@ impl Spawner for HostSpawner {
 
 pub(crate) type Check<'a> = &'a dyn Fn() -> Result<(), ApiError>;
 
-pub(crate) fn close_wait(kill_after: f64) -> Duration {
-    Duration::try_from_secs_f64(kill_after)
-        .unwrap_or_default()
+pub(crate) fn close_wait(timing: &Timing) -> Duration {
+    timing
+        .kill_wait()
         .saturating_add(CLOSE_GRACE)
         .max(CLOSE_WAIT)
+}
+
+pub(crate) fn option_wait(timing: &Timing) -> Duration {
+    timing.load_wait().saturating_add(close_wait(timing))
 }
 
 pub struct HostSetup {
@@ -387,6 +391,13 @@ impl AgentHosts {
         })
     }
 
+    fn gave_up(&self, epoch: u64) -> ApiError {
+        match self.settled(epoch, Ok::<(), RunError>(())) {
+            Err(off) => off,
+            Ok(()) => ApiError::new(ErrorCode::Failed, CLOSING),
+        }
+    }
+
     pub(crate) fn set_or_save(
         &self,
         id: &str,
@@ -397,9 +408,9 @@ impl AgentHosts {
         let epoch = self.admit()?;
         let id = bare(id);
         let on = || self.settled(epoch, Ok::<(), RunError>(()));
-        let limit = close_wait(self.setup.timing.kill_after);
+        let limit = option_wait(&self.setup.timing);
+        let started = Instant::now();
         let (mut tries, mut hosted) = (0, false);
-        let mut started = Instant::now();
         loop {
             let ready = {
                 let lock = self.session_lock(id);
@@ -414,22 +425,18 @@ impl AgentHosts {
                 }
             };
             hosted = true;
-            if ready {
-                if tries == SET_TRIES {
-                    return Err(ApiError::new(ErrorCode::Failed, CLOSING));
-                }
-                tries += 1;
-                match self.runner.set_option(id, option, value) {
-                    Ok(()) => return Ok(true),
-                    Err(RunError::Closing) => started = Instant::now(),
-                    Err(other) => return Err(run_error(other)),
-                }
+            if started.elapsed() >= limit || (ready && tries == SET_TRIES) {
+                return Err(self.gave_up(epoch));
+            }
+            if !ready {
+                std::thread::sleep(Duration::from_millis(10));
                 continue;
             }
-            if started.elapsed() >= limit {
-                return Err(ApiError::new(ErrorCode::Failed, CLOSING));
+            tries += 1;
+            match self.runner.set_option(id, option, value) {
+                Err(RunError::Closing) => {}
+                made => return self.settled(epoch, made).map(|()| true),
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
     }
 

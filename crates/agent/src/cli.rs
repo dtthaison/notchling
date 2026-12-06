@@ -591,8 +591,9 @@ fn resolve_resume(a: &mut Args, home: &std::path::Path) -> Result<Option<Resumed
     } else {
         return Ok(None);
     };
-    let lease = Lease::acquire(home, &found.id).ok_or((FAILED, HELD.to_string()))?;
-    let info = store::find(home, &found.id).map_err(bad)?;
+    let again = || store::find(home, &found.id);
+    let held = Lease::acquire_for(home, &found.id, again).ok_or((FAILED, HELD.to_string()))?;
+    let (lease, info) = held.map_err(bad)?;
     let records = transcript::read(&info.path)
         .map_err(|e| bad(format!("The session {} can't be read: {e}", info.id)))?;
     if a.model.is_none() {

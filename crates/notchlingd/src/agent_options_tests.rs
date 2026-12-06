@@ -1,10 +1,10 @@
 use crate::acting_ops::ActingOps;
 use crate::acting_ops_tests::{app, setup_in};
-use crate::agent_runner::close_wait;
 use crate::agent_runner::tests::{
     close_unlocked, home, open_unlocked, options, responder_unless, rig_answering, until, Quiet,
     Rig, A,
 };
+use crate::agent_runner::{close_wait, option_wait};
 use crate::session_directory::Offered;
 use notchling_agent::endpoints::{Registry, Saved, FILE};
 use notchling_agent::transcript::{self, Line};
@@ -13,6 +13,7 @@ use notchling_engine::sessions::Roots;
 use notchling_engine::tools::notchling_agent::lease;
 use notchling_engine::tools::notchling_agent::list;
 use notchling_engine::tools::notchling_agent::remove;
+use notchling_engine::tools::notchling_agent::Timing;
 use notchling_local_api::{ops, ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -429,6 +430,27 @@ fn an_option_set_on_a_host_that_is_closing_is_saved_once_it_is_gone() {
 
 const LONG: Duration = Duration::from_secs(10);
 
+fn me() -> lease::Holder {
+    let pid = std::process::id();
+    lease::Holder {
+        pid,
+        start: lease::start_of(pid).unwrap(),
+    }
+}
+
+fn flocked(path: &std::path::Path) -> std::fs::File {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let held = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .unwrap();
+    held.try_lock().unwrap();
+    held
+}
+
 #[test]
 fn an_option_is_not_saved_when_acting_goes_off_while_its_host_closes() {
     let w = world_of(true, quiet_on("session/load"), 0.05);
@@ -511,11 +533,6 @@ fn an_option_waits_for_the_lease_its_own_closed_host_still_holds() {
     w.loading();
     let path = lease::lock_path(&w.rig.dir.0.join("agent"), A);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let pid = std::process::id();
-    let me = lease::Holder {
-        pid,
-        start: lease::start_of(pid).unwrap(),
-    };
     let held = std::fs::File::options()
         .read(true)
         .write(true)
@@ -524,7 +541,7 @@ fn an_option_waits_for_the_lease_its_own_closed_host_still_holds() {
         .open(&path)
         .unwrap();
     held.try_lock().unwrap();
-    std::fs::write(&path, lease::render(me)).unwrap();
+    std::fs::write(&path, lease::render(me())).unwrap();
     let (told, heard) = channel();
     std::thread::scope(|s| {
         s.spawn(|| {
@@ -555,6 +572,7 @@ fn a_session_held_elsewhere_is_refused_at_once_when_no_host_was_open() {
         .open(&path)
         .unwrap();
     held.try_lock().unwrap();
+    std::fs::write(&path, lease::render(me())).unwrap();
     let started = std::time::Instant::now();
     let e = w.set(&id, "mode", "plan").unwrap_err();
     assert!(e.message.contains("somewhere else"), "{}", e.message);
@@ -581,11 +599,20 @@ fn a_loading_host_reports_loading_and_a_closing_host_reports_closed() {
 }
 
 #[test]
-fn the_wait_for_a_closing_host_covers_its_kill_wait() {
-    assert_eq!(close_wait(0.05), Duration::from_secs(10));
-    assert!(close_wait(30.0) >= Duration::from_secs(33));
-    assert_eq!(close_wait(f64::NAN), Duration::from_secs(10));
-    assert!(close_wait(1.0e19) >= Duration::from_secs(10));
+fn the_wait_for_a_closing_host_covers_its_kill_wait_and_is_never_endless() {
+    let timed = |wait: f64| Timing {
+        load: wait,
+        kill_after: wait,
+        ..Timing::default()
+    };
+    let secs = Duration::from_secs;
+    assert_eq!(close_wait(&timed(0.05)), secs(10));
+    assert_eq!(close_wait(&timed(30.0)), secs(33));
+    assert_eq!(close_wait(&timed(f64::NAN)), secs(10));
+    assert_eq!(close_wait(&timed(1.0e19)), secs(3_603));
+    assert_eq!(option_wait(&timed(30.0)), secs(63));
+    assert_eq!(option_wait(&timed(f64::INFINITY)), secs(70));
+    assert_eq!(option_wait(&timed(1.0e19)), secs(7_203));
 }
 
 #[test]
@@ -611,4 +638,78 @@ fn a_remove_is_refused_while_another_writer_holds_the_session_lock_file() {
         Ok(())
     );
     assert!(list::find(&agent, A).is_none());
+}
+
+#[test]
+fn an_option_whose_answer_comes_after_acting_went_off_reports_acting_off() {
+    let w = world_of(true, quiet_on("session/set_config_option"), 0.05);
+    let id = format!("notchling:{A}");
+    w.loaded();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "model", "b"));
+        });
+        until("the request", || w.sent().len() == 1);
+        w.rig.acting.set(false);
+        let host = w.rig.spawner.spawned().remove(0);
+        host.push(&json!({"jsonrpc": "2.0", "id": w.sent()[0]["id"], "result": {}}));
+        let e = heard
+            .recv_timeout(LONG)
+            .expect("the call ended")
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden, "{}", e.message);
+        assert_eq!(e.message, crate::acting::ACTING_OFF);
+    });
+}
+
+#[test]
+fn a_save_that_meets_a_remove_in_flight_says_there_is_no_such_session() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    let held = flocked(&lease::lock_path(&w.rig.dir.0.join("agent"), A));
+    let transcript = w.transcript();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "mode", "plan"));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::rename(&transcript, w.rig.dir.0.join("gone.jsonl")).unwrap();
+        let e = heard
+            .recv_timeout(LONG)
+            .expect("the call ended")
+            .unwrap_err();
+        assert_eq!(e.message, "No such session.");
+    });
+    drop(held);
+}
+
+#[test]
+fn a_save_whose_transcript_went_while_it_waited_leaves_no_lock_file() {
+    let w = world_of(true, quiet_on("session/load"), 0.05);
+    let id = format!("notchling:{A}");
+    w.loading();
+    let path = lease::lock_path(&w.rig.dir.0.join("agent"), A);
+    let held = flocked(&path);
+    std::fs::write(&path, lease::render(me())).unwrap();
+    let transcript = w.transcript();
+    let (told, heard) = channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = told.send(w.set(&id, "mode", "plan"));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        w.rig.hosts.stop(A).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::rename(&transcript, w.rig.dir.0.join("gone.jsonl")).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        drop(held);
+        let e = heard
+            .recv_timeout(LONG)
+            .expect("the call ended")
+            .unwrap_err();
+        assert_eq!(e.message, "No such session.");
+    });
+    assert!(!path.exists());
 }

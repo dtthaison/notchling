@@ -1,12 +1,12 @@
 use super::host::Live;
-use super::live::{Inner, WIRE_WAIT};
+use super::live::{Inner, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
 use super::state::{Held, Phase, St, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,16 @@ pub enum Stage {
     Loading,
     Ready(Vec<ConfigOption>),
     Closing,
+}
+
+pub(super) struct Asked(Receiver<Result<(), String>>);
+
+impl Asked {
+    pub(super) fn wait(self) -> Result<(), RunError> {
+        let late = |_| RunError::Refused(format!("{NAME} didn't answer in time."));
+        let answer = self.0.recv_timeout(REPLY_WAIT).map_err(late)?;
+        answer.map_err(RunError::Refused)
+    }
 }
 
 #[derive(Clone)]
@@ -123,21 +133,38 @@ impl Runner {
     }
 
     pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {
+        self.ask_option(id, option, value)?.wait()
+    }
+
+    pub(super) fn ask_option(
+        &self,
+        id: &str,
+        option: &str,
+        value: &str,
+    ) -> Result<Asked, RunError> {
         let live = self.inner.host(id).ok_or(RunError::Closing)?;
         self.settled(&live)?;
         let params = json!({"sessionId": id, "configId": option, "value": value});
-        let result = self
-            .inner
-            .call(&live, "session/set_config_option", params, |st| {
-                st.check_option(option, value)
-            })?;
-        let fresh = ConfigOption::parse(result.get("configOptions"));
-        live.lock().option_set(option, value, fresh);
-        Ok(())
+        let (tx, answer) = channel();
+        let wire = self.inner.wired(&live)?;
+        live.lock().check_option(option, value)?;
+        let (host, option, value) = (live.clone(), option.to_string(), value.to_string());
+        wire.request(
+            "session/set_config_option",
+            params,
+            Box::new(move |result| {
+                if let Ok(result) = &result {
+                    let fresh = ConfigOption::parse(result.get("configOptions"));
+                    host.lock().option_set(&option, &value, fresh);
+                }
+                let _ = tx.send(result.map(|_| ()));
+            }),
+        );
+        Ok(Asked(answer))
     }
 
     fn settled(&self, live: &Arc<Live>) -> Result<(), RunError> {
-        let wait = Duration::try_from_secs_f64(self.inner.timing.load).unwrap_or_default();
+        let wait = self.inner.timing.load_wait();
         let started = Instant::now();
         while live.lock().loading() {
             if started.elapsed() >= wait {
