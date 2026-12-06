@@ -14,8 +14,10 @@ use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -38,6 +40,12 @@ pub struct Key {
 
 pub trait KeySource: Send + Sync {
     fn release(&self, endpoint: &str, folder: &str) -> Result<Option<Key>, ApiError>;
+
+    fn record(&self, _endpoint: &str, _key: &Key, _folder: &str) -> bool {
+        true
+    }
+
+    fn unstarted(&self, _endpoint: &str, _key: &Key, _folder: &str) {}
 }
 
 pub struct VaultKeys {
@@ -56,6 +64,17 @@ impl KeySource for VaultKeys {
         let value = self.vault.release_host_key(&entry, folder, &command)?;
         Ok(Some(Key { entry, value }))
     }
+
+    fn record(&self, endpoint: &str, key: &Key, folder: &str) -> bool {
+        let command = format!("{KEY_COMMAND} {endpoint}");
+        self.vault.note_host_key(&key.entry, folder, &command, true)
+    }
+
+    fn unstarted(&self, endpoint: &str, key: &Key, folder: &str) {
+        let command = format!("{KEY_COMMAND} {endpoint}");
+        self.vault
+            .note_host_key(&key.entry, folder, &command, false);
+    }
 }
 
 struct HostSpawner {
@@ -71,11 +90,16 @@ impl Spawner for HostSpawner {
         }
         let mut env: Vec<(String, String)> = Vec::new();
         let endpoint = ENDPOINT.with(|e| e.borrow().clone());
+        let mut released: Option<(String, Key)> = None;
         if let Some(endpoint) = endpoint {
             match self.keys.release(&endpoint, folder) {
                 Ok(Some(key)) => {
+                    if !self.keys.record(&endpoint, &key, folder) {
+                        return Err("The use of the key could not be recorded.".to_string());
+                    }
                     env.push((KEY_VAR.to_string(), key.value.to_string()));
-                    env.push((KEY_ENTRY_VAR.to_string(), key.entry));
+                    env.push((KEY_ENTRY_VAR.to_string(), key.entry.clone()));
+                    released = Some((endpoint, key));
                 }
                 Ok(None) => {}
                 Err(e) => return Err(e.message),
@@ -84,6 +108,9 @@ impl Spawner for HostSpawner {
         let spawned = self.inner.spawn_with_env(program, args, folder, &env);
         for (_, value) in env.iter_mut() {
             zeroize::Zeroize::zeroize(value);
+        }
+        if let (Err(_), Some((endpoint, key))) = (&spawned, &released) {
+            self.keys.unstarted(endpoint, key, folder);
         }
         spawned
     }
@@ -100,7 +127,9 @@ pub struct AgentHosts {
     runner: Runner,
     acting: Arc<Acting>,
     setup: HostSetup,
-    gate: Mutex<()>,
+    gate: RwLock<()>,
+    epoch: AtomicU64,
+    sessions: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 fn run_error(e: RunError) -> ApiError {
@@ -114,11 +143,18 @@ fn bare(id: &str) -> &str {
     id.strip_prefix(ROW_PREFIX).unwrap_or(id)
 }
 
+struct Scope;
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        ENDPOINT.with(|e| *e.borrow_mut() = None);
+    }
+}
+
 fn endpoint_scope<R>(endpoint: Option<String>, then: impl FnOnce() -> R) -> R {
     ENDPOINT.with(|e| *e.borrow_mut() = endpoint);
-    let result = then();
-    ENDPOINT.with(|e| *e.borrow_mut() = None);
-    result
+    let _scope = Scope;
+    then()
 }
 
 pub fn idle_timing(data_dir: &Path) -> Timing {
@@ -157,7 +193,9 @@ impl AgentHosts {
             runner,
             acting,
             setup,
-            gate: Mutex::new(()),
+            gate: RwLock::new(()),
+            epoch: AtomicU64::new(0),
+            sessions: Mutex::new(HashMap::new()),
         })
     }
 
@@ -187,39 +225,62 @@ impl AgentHosts {
         )
     }
 
-    pub(crate) fn exclusive(&self) -> MutexGuard<'_, ()> {
-        self.gate.lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn session_lock(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut map = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        map.retain(|_, lock| Arc::strong_count(lock) > 1);
+        map.entry(id.to_string()).or_default().clone()
     }
 
-    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+    fn admit(&self) -> Result<u64, ApiError> {
+        let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }
-        let _gate = self.exclusive();
+        Ok(self.epoch.load(Ordering::SeqCst))
+    }
+
+    fn unchanged(&self, epoch: u64) -> Result<(), ApiError> {
+        if self.epoch.load(Ordering::SeqCst) == epoch && self.acting.is_on() {
+            return Ok(());
+        }
+        Err(switch_off("acting", ACTING_OFF))
+    }
+
+    pub fn start(&self, folder: &str, pick: &Pick) -> Result<String, ApiError> {
+        let epoch = self.admit()?;
         let host = HostPick {
             endpoint: pick.endpoint.clone(),
             model: Some(pick.model.clone()),
             mode: Some(pick.mode.clone()),
             ..HostPick::default()
         };
-        endpoint_scope(Some(pick.endpoint.clone()), || {
+        let id = endpoint_scope(Some(pick.endpoint.clone()), || {
             self.runner.start(folder, &host)
         })
-        .map_err(run_error)
+        .map_err(run_error)?;
+        if let Err(off) = self.unchanged(epoch) {
+            self.runner.close(&id);
+            return Err(off);
+        }
+        Ok(id)
     }
 
     pub fn open(&self, id: &str) -> Result<(), ApiError> {
-        if !self.acting.is_on() {
-            return Err(switch_off("acting", ACTING_OFF));
-        }
+        let epoch = self.admit()?;
         let id = bare(id);
-        let _gate = self.exclusive();
+        let lock = self.session_lock(id);
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let path = agent_list::find(&self.setup.home, id)
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         let meta = agent_transcript::meta(&path.to_string_lossy())
             .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         let endpoint = Some(meta.endpoint.clone()).filter(|e| !e.is_empty());
-        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)
+        endpoint_scope(endpoint, || self.runner.open(id, &meta.cwd)).map_err(run_error)?;
+        if let Err(off) = self.unchanged(epoch) {
+            self.runner.close(id);
+            return Err(off);
+        }
+        Ok(())
     }
 
     pub fn is_open(&self, id: &str) -> bool {
@@ -244,6 +305,8 @@ impl AgentHosts {
 
     pub fn stop(&self, id: &str) -> Result<Value, ApiError> {
         let id = bare(id);
+        let lock = self.session_lock(id);
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
         if !self.runner.is_open(id) {
             return Err(bad(NOT_HOSTED).with_reason("usage"));
         }
@@ -251,15 +314,26 @@ impl AgentHosts {
         Ok(json!({"stopped": true}))
     }
 
-    pub fn close_for_remove(&self, id: &str) -> Result<(), ApiError> {
+    pub fn removing<R>(&self, id: &str, then: impl FnOnce() -> R) -> Result<R, ApiError> {
         let id = bare(id);
-        if self.runner.is_working(id) {
-            return Err(bad("That session is still running.").with_reason("usage"));
+        let lock = self.session_lock(id);
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        self.close_idle_and_wait(id)?;
+        Ok(then())
+    }
+
+    pub fn close_for_remove(&self, id: &str) -> Result<(), ApiError> {
+        self.removing(id, || ())
+    }
+
+    fn close_idle_and_wait(&self, id: &str) -> Result<(), ApiError> {
+        match self.runner.close_unless_working(id) {
+            None => return Ok(()),
+            Some(false) => {
+                return Err(bad("That session is still running.").with_reason("usage"));
+            }
+            Some(true) => {}
         }
-        if !self.runner.is_open(id) {
-            return Ok(());
-        }
-        self.runner.close(id);
         let end = Instant::now() + CLOSE_WAIT;
         while self.runner.is_open(id) {
             if Instant::now() >= end {
@@ -295,11 +369,37 @@ impl AgentHosts {
             .map_err(run_error)
     }
 
+    pub fn model_values(&self, id: &str) -> Option<Vec<String>> {
+        let bare = bare(id);
+        if !self.runner.is_open(bare) {
+            return None;
+        }
+        let options = self.runner.config(bare);
+        let model = options.iter().find(|o| o.id == "model")?;
+        Some(model.values.iter().map(|v| v.value.clone()).collect())
+    }
+
+    pub(crate) fn serialized<R>(&self, id: &str, then: impl FnOnce() -> R) -> R {
+        let lock = self.session_lock(bare(id));
+        let _one = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        then()
+    }
+
+    pub(crate) fn settle_closing(&self, id: &str) {
+        let id = bare(id);
+        let end = Instant::now() + CLOSE_WAIT;
+        while self.runner.closing(id) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn hosts(&self) -> Vec<String> {
         self.runner.hosts()
     }
 
     pub fn acting_off(&self) {
+        let _gate = self.gate.write().unwrap_or_else(PoisonError::into_inner);
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         self.runner.close_all();
     }
 
@@ -315,3 +415,7 @@ impl AgentHosts {
 #[cfg(test)]
 #[path = "agent_runner_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_runner_races_tests.rs"]
+mod races;

@@ -298,10 +298,11 @@ fn a_saved_model_is_refused_when_the_daemon_has_no_endpoint_data() {
 }
 
 #[test]
-fn an_open_waits_while_an_option_save_holds_the_gate() {
+fn an_open_waits_while_an_option_save_holds_the_session_lock() {
     let w = world(true);
     let hosts = w.rig.hosts.clone();
-    let guard = hosts.exclusive();
+    let lock = hosts.session_lock(A);
+    let guard = lock.lock().unwrap();
     let (told, heard) = std::sync::mpsc::channel();
     let opener = {
         let hosts = hosts.clone();
@@ -321,4 +322,48 @@ fn an_open_waits_while_an_option_save_holds_the_gate() {
     );
     opener.join().unwrap();
     assert_eq!(w.rig.spawner.spawned().len(), 1);
+}
+
+#[test]
+fn a_session_lock_on_one_session_does_not_hold_up_another() {
+    let w = world(true);
+    let hosts = w.rig.hosts.clone();
+    let lock = hosts.session_lock("00000000000000b2");
+    let _guard = lock.lock().unwrap();
+    let (told, heard) = std::sync::mpsc::channel();
+    let opener = std::thread::spawn(move || {
+        let _ = told.send(hosts.open(A).is_ok());
+    });
+    assert_eq!(
+        heard.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(true)
+    );
+    opener.join().unwrap();
+}
+
+#[test]
+fn a_transcript_written_a_moment_ago_with_no_holder_is_not_written_to() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    std::fs::File::options()
+        .write(true)
+        .open(w.transcript())
+        .unwrap()
+        .set_modified(std::time::SystemTime::now())
+        .unwrap();
+    let e = w.set(&id, "model", "qwen3").unwrap_err();
+    assert!(e.message.contains("somewhere else"), "{}", e.message);
+    assert!(w.configs().is_empty());
+}
+
+#[test]
+fn an_option_set_on_a_host_that_is_closing_is_saved_once_it_is_gone() {
+    let w = world(true);
+    let id = format!("notchling:{A}");
+    w.rig.hosts.open(A).unwrap();
+    w.rig.hosts.stop(A).unwrap();
+    let reply = w.set(&id, "mode", "plan").unwrap();
+    assert_eq!(reply["saved"], true, "{reply}");
+    assert_eq!(reply["applied"], false);
+    assert_eq!(w.configs().len(), 1);
 }

@@ -22,6 +22,7 @@ struct FakeDir {
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
     endpoint_now: Mutex<Option<Option<Listed>>>,
+    live_models: Mutex<Option<Vec<String>>>,
     defaults: Mutex<Defaults>,
 }
 
@@ -45,6 +46,9 @@ impl Directory for FakeDir {
     }
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
+    }
+    fn session_models(&self, _id: &str) -> Option<Vec<String>> {
+        self.live_models.lock().unwrap().clone()
     }
     fn session_endpoint(&self, id: &str) -> Option<String> {
         id.starts_with("notchling:").then(|| "gpu".to_string())

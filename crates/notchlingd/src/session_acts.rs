@@ -336,14 +336,19 @@ impl SessionAsks {
         let aimed = self.aimed(caller, args, TUNE_USAGE, tool)?;
         if tool == "notchling" && option == "model" {
             let id = text_of(args, "id", TUNE_USAGE)?;
-            let listed = self
-                .dir
-                .session_endpoint(id)
-                .and_then(|name| self.dir.endpoint(&name))
-                .ok_or_else(|| {
-                    bad("That session's endpoint isn't saved.").with_reason("bad_value")
-                })?;
-            crate::agent_options::model_listed(&listed, &value)?;
+            match self.dir.session_models(id) {
+                Some(models) => crate::agent_options::model_offered(&models, &value)?,
+                None => {
+                    let listed = self
+                        .dir
+                        .session_endpoint(id)
+                        .and_then(|name| self.dir.endpoint(&name))
+                        .ok_or_else(|| {
+                            bad("That session's endpoint isn't saved.").with_reason("bad_value")
+                        })?;
+                    crate::agent_options::model_listed(&listed, &value)?;
+                }
+            }
         }
         self.raise(
             caller,

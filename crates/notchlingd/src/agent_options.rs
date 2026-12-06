@@ -7,8 +7,8 @@ use notchling_agent::model_options::Effort;
 use notchling_agent::secrets::Masker;
 use notchling_agent::transcript::{Line, Writer};
 use notchling_engine::delegate::record::pid_alive;
-use notchling_engine::tools::notchling_agent::lease;
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
+use notchling_engine::tools::notchling_agent::remove;
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
@@ -57,17 +57,30 @@ impl ActingOps {
             json!({"id": id, "config": config, "value": value,
                 "applied": applied, "saved": !applied})
         };
-        let hosts = self.agents.get();
-        let gate = hosts.map(|h| h.exclusive());
-        if let Some(hosts) = hosts.filter(|h| h.is_open(id)) {
-            drop(gate);
-            hosts.set_option(id, config, value)?;
-            return Ok(reply(true));
+        let Some(hosts) = self.agents.get() else {
+            self.save_option(id, config, value)?;
+            return Ok(reply(false));
+        };
+        let hosted = hosts.serialized(id, || {
+            if hosts.is_open(id) {
+                return Ok(true);
+            }
+            self.save_option(id, config, value).map(|()| false)
+        })?;
+        if !hosted {
+            return Ok(reply(false));
         }
-        let saved = self.save_option(id, config, value);
-        drop(gate);
-        saved?;
-        Ok(reply(false))
+        let Err(refused) = hosts.set_option(id, config, value) else {
+            return Ok(reply(true));
+        };
+        hosts.settle_closing(id);
+        hosts.serialized(id, || {
+            if hosts.is_open(id) {
+                return Err(refused);
+            }
+            self.save_option(id, config, value)?;
+            Ok(reply(false))
+        })
     }
 
     fn save_option(&self, id: &str, config: &str, value: &str) -> Result<(), ApiError> {
@@ -79,7 +92,7 @@ impl ActingOps {
         let path = agent_list::find(home, bare).ok_or_else(no_session)?;
         let meta = agent_transcript::meta(&path.to_string_lossy()).ok_or_else(no_session)?;
         let elsewhere = || bad(RUNNING_ELSEWHERE).with_reason("usage");
-        if lease::held(home, bare, 0, now_ms(), &pid_alive) {
+        if remove::is_running(home, bare, now_ms(), &pid_alive).unwrap_or(false) {
             return Err(elsewhere());
         }
         let _lease = Lease::acquire(home, bare).ok_or_else(elsewhere)?;
@@ -95,9 +108,10 @@ impl ActingOps {
                 effort = Some(value.to_string());
             }
         }
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         let mut writer = Writer::append_to(&path, Masker::none())
             .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))?;
-        writer
+        let written = writer
             .append(
                 u64::try_from(now_ms()).unwrap_or_default(),
                 Line::Config {
@@ -107,7 +121,14 @@ impl ActingOps {
                     effort,
                 },
             )
-            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()))
+            .map_err(|e| ApiError::new(ErrorCode::Failed, e.to_string()));
+        drop(writer);
+        if let Some(modified) = modified {
+            if let Ok(file) = std::fs::File::options().write(true).open(&path) {
+                let _ = file.set_modified(modified);
+            }
+        }
+        written
     }
 
     fn check_model(&self, endpoint: &str, model: &str) -> Result<(), ApiError> {
@@ -125,6 +146,18 @@ impl ActingOps {
         };
         model_listed(&row, model)
     }
+}
+
+pub(crate) fn model_offered(models: &[String], model: &str) -> Result<(), ApiError> {
+    if models.iter().any(|m| m == model) {
+        return Ok(());
+    }
+    Err(bad(format!(
+        "This session doesn't offer the model {model}: {}.",
+        models.join(", ")
+    ))
+    .with_reason("bad_value")
+    .with_field("field", json!("model")))
 }
 
 pub(crate) fn model_listed(row: &Listed, model: &str) -> Result<(), ApiError> {

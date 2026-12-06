@@ -131,3 +131,44 @@ fn an_endpoint_with_no_listed_models_takes_no_model_card() {
     assert_eq!(e.code, ErrorCode::BadRequest);
     assert_eq!(r.cards(), 0);
 }
+
+#[test]
+fn an_open_session_takes_a_model_its_own_host_lists_not_the_endpoints() {
+    let r = rig("notchling-tune-live");
+    let id = "notchling:5a1b0015";
+    hosted(&r, id, TargetState::Running);
+    *r.dir.live_models.lock().unwrap() = Some(vec!["live-only".to_string(), "other".to_string()]);
+    let e = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "model", "value": "qwen3"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(e.message.contains("live-only"), "{}", e.message);
+    assert_eq!(r.cards(), 0);
+    let said = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "model", "value": "live-only"}),
+        )
+        .unwrap();
+    assert_eq!(said["state"], "waiting", "{said}");
+    assert_eq!(r.cards(), 1);
+}
+
+#[test]
+fn an_open_session_whose_endpoint_is_gone_still_takes_a_live_model() {
+    let r = rig("notchling-tune-live-gone");
+    let id = "notchling:5a1b0016";
+    hosted(&r, id, TargetState::Running);
+    *r.dir.endpoint_now.lock().unwrap() = Some(None);
+    *r.dir.live_models.lock().unwrap() = Some(vec!["live-only".to_string()]);
+    let said = r
+        .call(
+            ops::SESSION_TUNE,
+            json!({"id": id, "option": "model", "value": "live-only"}),
+        )
+        .unwrap();
+    assert_eq!(said["state"], "waiting", "{said}");
+}

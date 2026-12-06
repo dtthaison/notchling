@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -126,6 +127,12 @@ impl Vault for HeldKey {
             env,
             hide: Vec::new(),
         })
+    }
+
+    fn for_mcp(&self) -> Option<Arc<dyn Vault>> {
+        Some(Arc::new(DaemonVault {
+            socket: self.inner.socket.clone(),
+        }))
     }
 }
 

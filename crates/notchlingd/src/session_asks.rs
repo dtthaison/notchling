@@ -161,6 +161,9 @@ pub trait Directory: Send + Sync {
     fn session_endpoint(&self, _id: &str) -> Option<String> {
         None
     }
+    fn session_models(&self, _id: &str) -> Option<Vec<String>> {
+        None
+    }
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
     }
@@ -686,7 +689,9 @@ impl SessionAsks {
         let relation = self.relation(&who, &target);
         Self::check_resumable(&target, relation == Relation::Own)?;
         match relation {
-            Relation::Child => self.free(args, &target, Action::Resume, None, organization),
+            Relation::Child if target.tool != "notchling" => {
+                self.free(args, &target, Action::Resume, None, organization)
+            }
             _ => self.card(caller, args, &target, Action::Resume, None, organization),
         }
     }

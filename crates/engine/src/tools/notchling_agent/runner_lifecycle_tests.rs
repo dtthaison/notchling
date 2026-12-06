@@ -480,3 +480,29 @@ fn set_option_on_a_host_still_loading_waits_for_the_load_then_applies() {
     assert_eq!(host.requests("session/set_config_option").len(), 1);
     host.die(None);
 }
+
+#[test]
+fn set_option_with_an_enormous_load_wait_does_not_panic() {
+    let huge = Timing {
+        load: 1.0e19,
+        ..Timing::default()
+    };
+    let rig = rig_timed(FakeSpawner::with_responder(responder()), huge);
+    let (id, _host) = started(&rig);
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        rig.runner.set_option(&id, "model", "b")
+    }));
+    assert!(outcome.is_ok(), "set_option panicked");
+}
+
+#[test]
+fn closing_reports_a_host_that_is_closing_and_nothing_else() {
+    let rig = rig_timed(ignoring("session/cancel"), long_close());
+    let (id, host) = started(&rig);
+    assert!(!rig.runner.closing(&id));
+    rig.runner.close(&id);
+    assert!(rig.runner.closing(&id));
+    host.die(None);
+    until("gone", || !rig.runner.is_open(&id));
+    assert!(!rig.runner.closing(&id));
+}

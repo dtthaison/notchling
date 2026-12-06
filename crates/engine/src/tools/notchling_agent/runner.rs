@@ -117,8 +117,9 @@ impl Runner {
     }
 
     fn settled(&self, live: &Arc<Live>) -> Result<(), RunError> {
-        let until = Instant::now()
-            + Duration::try_from_secs_f64(self.inner.timing.load).unwrap_or_default();
+        let wait = Duration::try_from_secs_f64(self.inner.timing.load).unwrap_or_default();
+        let now = Instant::now();
+        let until = now.checked_add(wait).unwrap_or(now);
         while live.lock().loading() {
             if Instant::now() >= until {
                 return Err(RunError::Refused(format!("{NAME} didn't answer in time.")));
@@ -153,6 +154,11 @@ impl Runner {
         if let Some(live) = self.inner.host(id) {
             self.inner.begin_close(&live);
         }
+    }
+
+    pub fn close_unless_working(&self, id: &str) -> Option<bool> {
+        let live = self.inner.host(id)?;
+        Some(self.inner.begin_close_unless_working(&live))
     }
 
     pub fn close_all(&self) {
@@ -198,6 +204,12 @@ impl Runner {
 
     pub fn is_open(&self, id: &str) -> bool {
         self.inner.host(id).is_some()
+    }
+
+    pub fn closing(&self, id: &str) -> bool {
+        self.inner
+            .host(id)
+            .is_some_and(|l| !l.lock().phase().open())
     }
 
     pub fn is_working(&self, id: &str) -> bool {

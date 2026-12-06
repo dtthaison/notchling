@@ -69,7 +69,13 @@ impl LiveDirectory {
             now_ms(),
             &notchling_engine::delegate::record::pid_alive,
         )?;
-        if let Some(state) = hosted_state(self.hosts.as_deref(), id, removing) {
+        if let Some(state) = hosted_override(
+            self.hosts.as_deref(),
+            home,
+            id,
+            removing,
+            &notchling_engine::delegate::record::pid_alive,
+        ) {
             target.state = state;
         }
         Some(target)
@@ -130,6 +136,25 @@ fn target_of(agent: Agent) -> Target {
         state,
         also,
     }
+}
+
+pub(crate) fn hosted_override(
+    hosts: Option<&AgentHosts>,
+    home: &Path,
+    id: &str,
+    removing: bool,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<TargetState> {
+    let hosts = hosts?;
+    if let Some(state) = hosted_state(Some(hosts), id, removing) {
+        return Some(state);
+    }
+    let held = agent_remove::is_running_by_lock(home, id, is_alive)?;
+    Some(if held {
+        TargetState::Running
+    } else {
+        TargetState::Ended
+    })
 }
 
 pub(crate) fn hosted_state(
@@ -227,6 +252,10 @@ impl Directory for LiveDirectory {
         let path = agent_list::find(home, bare)?;
         let meta = agent_transcript::meta(&path.to_string_lossy())?;
         Some(meta.endpoint).filter(|e| !e.is_empty())
+    }
+
+    fn session_models(&self, id: &str) -> Option<Vec<String>> {
+        self.hosts.as_deref()?.model_values(id)
     }
 
     fn agent_defaults(&self) -> Defaults {

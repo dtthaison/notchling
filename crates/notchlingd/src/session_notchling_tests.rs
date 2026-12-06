@@ -70,3 +70,22 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
 
 #[path = "session_notchling_options_tests.rs"]
 mod notchling_options;
+
+#[test]
+fn an_agents_own_child_notchling_session_is_resumed_only_through_a_card() {
+    let r = rig("notchling-child-resume");
+    let id = "notchling:5a1b000a";
+    r.dir
+        .sessions
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), agent_target(id, TargetState::Ended));
+    r.make_child(id, "parent");
+    let said = r.call(ops::SESSION_RESUME, json!({"id": id})).unwrap();
+    assert_ne!(said["free"], json!(true), "{said}");
+    assert!(r.ops_run().is_empty(), "nothing ran before the answer");
+    assert_eq!(r.cards(), 1);
+    let card = r.card_of(&said);
+    assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
+    assert_eq!(r.ops_run(), [ops::SESSION_RESUME]);
+}

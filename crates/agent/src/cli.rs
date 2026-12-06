@@ -751,15 +751,19 @@ fn run_prompt(
         &profile.names(&Registry::standard()),
     );
     let started = now_ms();
-    let (id, writer) = match &resumed {
-        Some((info, _)) => (
-            info.id.clone(),
-            Writer::append_to(&info.path, masker.clone()),
-        ),
+    let id = match &resumed {
+        Some((info, _)) => info.id.clone(),
+        None => uuid_v4()
+            .unwrap_or_else(|_| format!("s{}", now_ms()))
+            .to_lowercase(),
+    };
+    let Some(_lease) = crate::lease::Lease::acquire(home, &id) else {
+        printer.error("That session is running somewhere else, so it can't be used here.");
+        return deadline.finish(FAILED);
+    };
+    let writer = match &resumed {
+        Some((info, _)) => Writer::append_to(&info.path, masker.clone()),
         None => {
-            let id = uuid_v4()
-                .unwrap_or_else(|_| format!("s{}", now_ms()))
-                .to_lowercase();
             let meta = Meta {
                 id: id.clone(),
                 cwd: cwd.display().to_string(),
@@ -785,11 +789,9 @@ fn run_prompt(
                     .map(|p| p.display().to_string())
                     .collect(),
             };
-            let writer = Writer::create(home, meta, started, masker.clone());
-            (id, writer)
+            Writer::create(home, meta, started, masker.clone())
         }
     };
-    let _lease = crate::lease::Lease::acquire(home, &id);
     let writer = match writer {
         Ok(w) => Some(w),
         Err(e) => {
@@ -829,7 +831,7 @@ fn run_prompt(
             rules: &rules,
             prompter: prompter.as_deref().map(|p| p as &dyn Prompter),
             secret_program: None,
-            vault: deps.vault.clone(),
+            vault: crate::mcp::vault::for_mcp(&deps.vault),
         });
         for note in notes {
             printer.error(&masker.mask(&note));
