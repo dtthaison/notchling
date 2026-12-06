@@ -553,6 +553,8 @@ mod cluster_workspace_testkit;
 #[cfg(test)]
 mod codex_children_tests;
 #[cfg(test)]
+mod control_agent_remove_tests;
+#[cfg(test)]
 mod control_first_message_tests;
 #[cfg(test)]
 mod control_ops_tests;

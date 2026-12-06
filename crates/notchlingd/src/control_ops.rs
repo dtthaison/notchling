@@ -1,5 +1,5 @@
 use crate::acting::ACTING_OFF;
-use crate::acting_ops::{bad, switch_off, text_arg, ActingOps, NoLog};
+use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
 use notchling_engine::catalog::Tool;
@@ -18,6 +18,7 @@ use notchling_engine::reply::plan as keys_plan;
 use notchling_engine::sessions::history::{self, Item};
 use notchling_engine::sessions::lanes::lane_at_path;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
+use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -158,6 +159,11 @@ impl ActingOps {
                 self.run(&plan)?;
                 Ok(json!({"stopped": true}))
             }
+            ops::SESSION_REMOVE
+                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) =>
+            {
+                self.remove_agent_session(text_arg(args, "id")?)
+            }
             ops::SESSION_REMOVE => {
                 let agent = self.agent(args)?;
                 let plan = plan_remove(&agent, &self.roots).map_err(refused)?;
@@ -196,6 +202,23 @@ impl ActingOps {
             }
             ops::SESSION_COMMAND => self.command(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
+        }
+    }
+
+    fn remove_agent_session(&self, id: &str) -> Result<Value, ApiError> {
+        let Some((home, trash)) = &self.agent_home else {
+            return Err(bad(NO_SESSION).with_reason("no_session"));
+        };
+        let now = now_ms();
+        match agent_remove::remove(home, trash, id, now, &|pid| {
+            notchling_engine::delegate::record::pid_alive(pid)
+        }) {
+            Ok(()) => Ok(json!({"removed": true})),
+            Err(Refusal::NoSession) => Err(bad(NO_SESSION).with_reason("no_session")),
+            Err(Refusal::Running) => {
+                Err(bad("That session is still running.").with_reason("usage"))
+            }
+            Err(Refusal::Failed(why)) => Err(ApiError::new(ErrorCode::Failed, why)),
         }
     }
 

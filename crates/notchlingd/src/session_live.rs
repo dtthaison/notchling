@@ -9,7 +9,7 @@ use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Runner, Target, TargetState};
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::history::{self, History};
-use notchling_engine::sessions::{Agent, AgentTarget, Roots};
+use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget, Roots};
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::Value;
 use std::path::Path;
@@ -58,7 +58,10 @@ impl LiveDirectory {
 }
 
 fn target_of(agent: Agent) -> Target {
-    let state = if agent.can_resume() {
+    let busy_agent = tool_of(&agent.id) == "notchling" && agent.group != AgentGroup::Completed;
+    let state = if busy_agent {
+        TargetState::Running
+    } else if agent.can_resume() {
         TargetState::Resumable
     } else if !agent.headless
         && agent.node.is_none()

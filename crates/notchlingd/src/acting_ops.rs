@@ -159,6 +159,7 @@ pub struct ActingOps {
     reload: OnceLock<Arc<crate::reload_ops::ReloadOps>>,
     pub(crate) login: OnceLock<Arc<dyn crate::cluster_logins::LoginEnv>>,
     screen_file: Option<PathBuf>,
+    pub(crate) agent_home: Option<(PathBuf, PathBuf)>,
     pub(crate) reply_screen_file: Option<PathBuf>,
     pub(crate) attempts: crate::reply_attempts::Attempts,
     pub(crate) events: Option<Events>,
@@ -196,6 +197,7 @@ impl ActingOps {
             reload: OnceLock::new(),
             login: OnceLock::new(),
             screen_file: None,
+            agent_home: None,
             reply_screen_file: None,
             attempts: crate::reply_attempts::Attempts::default(),
             events: None,
@@ -298,6 +300,11 @@ impl ActingOps {
     #[cfg(test)]
     pub(crate) fn age_refusals(&self, by: Duration) {
         age(&self.refused, by);
+    }
+
+    pub fn with_agent_home(mut self, home: PathBuf, trash: PathBuf) -> ActingOps {
+        self.agent_home = Some((home, trash));
+        self
     }
 
     pub fn with_launcher(mut self, launcher: Arc<dyn Launcher>, pause: Pause) -> ActingOps {

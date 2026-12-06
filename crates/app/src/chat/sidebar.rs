@@ -19,6 +19,7 @@ pub struct SidebarRow {
     pub status: Status,
     pub tool: Tool,
     pub config_dir: Option<String>,
+    pub agent_account: Option<String>,
     pub node: Option<super::sidebar_node::NodeLabel>,
     pub takes_files: bool,
 }
@@ -89,6 +90,15 @@ fn section_title(group: AgentGroup) -> &'static str {
     }
 }
 
+fn agent_account(session: &Session) -> Option<String> {
+    if session.tool != Tool::Notchling {
+        return None;
+    }
+    notchling_engine::tools::notchling_agent::list::account_line(
+        session.agent.transcript_path.as_deref()?,
+    )
+}
+
 fn row(session: &Session, now_ms: i64) -> SidebarRow {
     let agent = &session.agent;
     let status_line = match &agent.detail {
@@ -103,6 +113,7 @@ fn row(session: &Session, now_ms: i64) -> SidebarRow {
         status: status_of(agent.group),
         tool: session.tool,
         config_dir: agent.config_dir.clone(),
+        agent_account: agent_account(session),
         node: None,
         takes_files: super::remote_control::takes_files(agent),
     }
@@ -251,9 +262,16 @@ pub fn sidebar_model(
         .iter()
         .flat_map(|s| &s.rows)
         .map(|r| {
-            shows_account(&r.id, r.tool)
-                .then(|| row_account(r.tool, r.config_dir.as_deref(), snapshot))
-                .flatten()
+            if !shows_account(&r.id, r.tool) {
+                return None;
+            }
+            match r.tool {
+                Tool::Notchling => r
+                    .agent_account
+                    .clone()
+                    .map(|text| RowAccount { text, lane: false }),
+                tool => row_account(tool, r.config_dir.as_deref(), snapshot),
+            }
         })
         .collect();
     SidebarModel {
