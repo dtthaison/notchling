@@ -341,7 +341,7 @@ fn a_running_followup_to_an_old_job_is_not_stale_and_is_not_pruned() {
     first.outcome = Some(End::Ok);
     write(&dir, &first).unwrap();
 
-    let now = 1_000.0 + 29.99 * 86_400.0;
+    let now = 1_000.0 + 13.99 * 86_400.0;
     let mut o = options(Tool::Codex, "Again");
     o.session = Some("s1".into());
     Recorder::start(&dir, Delegation::new("p", "/w", &o, now, 42), now);
