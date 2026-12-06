@@ -1,0 +1,270 @@
+use super::*;
+use crate::acting_ops::ActingOps;
+use crate::acting_ops_tests::{app, setup_in};
+use crate::agent_runner::tests::{rig_with, until, work, Rig};
+use crate::ask_testkit::{rig as ask_rig, Rig as AskRig};
+use notchling_engine::tools::acp::fake::FakeHandle;
+use notchling_engine::sessions::Roots;
+use notchling_local_api::{ops, topics, OpSpec};
+
+pub(crate) struct World {
+    pub ops: ActingOps,
+    pub rig: Rig,
+    pub ask: AskRig,
+    pub id: String,
+}
+
+pub(crate) fn world() -> World {
+    let tmp = std::env::temp_dir().join(format!("notchlingd-cards-{}", std::process::id()));
+    let roots = Roots {
+        main_dir: tmp.join("claude"),
+        lanes_file: tmp.join("lanes.json"),
+    };
+    let ops = setup_in(true, &[], json!([]), roots, None).ops;
+    let rig = rig_with(ops.acting_switch(), false);
+    ops.attach_agents(rig.hosts.clone());
+    let ask = ask_rig();
+    ask.ops.attach_agents(&rig.hosts);
+    rig.hosts.attach_asks(ask.ops.clone());
+    let id = rig.hosts.start("/work", &crate::agent_runner::tests::pick()).unwrap();
+    work(&rig, &id);
+    let id = format!("notchling:{id}");
+    World { ops, rig, ask, id }
+}
+
+impl World {
+    pub fn host(&self) -> FakeHandle {
+        self.rig.spawner.spawned().remove(0)
+    }
+
+    pub fn call(&self, op: &str, args: Value) -> Result<Value, ApiError> {
+        self.ops.call(&app(), op, &args)
+    }
+
+    pub fn permission(&self, rpc: i64) {
+        let before = self.rig.room.named(topics::PROMPT_PENDING).len();
+        self.host().push(
+            &json!({"jsonrpc": "2.0", "id": rpc, "method": "session/request_permission",
+            "params": {"toolCall": {"toolCallId": "t1", "title": "Edit a.rs", "kind": "edit",
+                    "rawInput": {"path": "a.rs"}},
+                "options": [
+                    {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+                    {"optionId": "always", "name": "Always", "kind": "allow_always"},
+                    {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+        );
+        until("prompt.pending", || {
+            self.rig.room.named(topics::PROMPT_PENDING).len() > before
+        });
+    }
+
+    pub fn reply_to(&self, rpc: i64) -> Vec<Value> {
+        self.host()
+            .written()
+            .into_iter()
+            .filter(|m| m["id"] == rpc && m.get("method").is_none())
+            .collect()
+    }
+}
+
+#[test]
+fn a_permission_request_publishes_prompt_pending_for_notchling_with_its_options() {
+    let w = world();
+    w.permission(7);
+    let pending = w.rig.room.named(topics::PROMPT_PENDING);
+    assert_eq!(pending.len(), 1);
+    let p = &pending[0];
+    assert_eq!(p["tool"], "notchling");
+    assert_eq!(p["kind"], "permission");
+    assert_eq!(p["sessionId"], w.id);
+    assert_eq!(p["rpcId"], "7");
+    assert_eq!(p["id"], format!("notchling-perm:{}:7", w.id));
+    assert_eq!(p["title"], "Edit a.rs");
+    assert_eq!(p["canAlwaysAllow"], true);
+    let options: Vec<&str> = p["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(options, ["yes", "always", "no"]);
+    assert!(p["detail"].is_string() && p["diff"].is_array());
+}
+
+#[test]
+fn agent_permission_answers_the_rpc_id_and_resolves_the_prompt() {
+    let w = world();
+    w.permission(7);
+    let out = w
+        .call(
+            ops::AGENT_PERMISSION,
+            json!({"id": w.id, "rpcId": "7", "optionId": "yes", "reason": "fine"}),
+        )
+        .unwrap();
+    assert_eq!(out["outcome"], "allow_once");
+    until("the host's answer", || !w.reply_to(7).is_empty());
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"],
+        json!({"outcome": "selected", "optionId": "yes"})
+    );
+    until("prompt.resolved", || {
+        !w.rig.room.named(topics::PROMPT_RESOLVED).is_empty()
+    });
+    let resolved = &w.rig.room.named(topics::PROMPT_RESOLVED)[0];
+    assert_eq!(resolved["tool"], "notchling");
+    assert_eq!(resolved["id"], format!("notchling-perm:{}:7", w.id));
+    assert_eq!(resolved["outcome"], "allow_once");
+    assert_eq!(resolved["by"], "app");
+}
+
+#[test]
+fn a_second_answer_says_already_answered() {
+    let w = world();
+    w.permission(7);
+    let args = json!({"id": w.id, "rpcId": "7", "optionId": "yes"});
+    w.call(ops::AGENT_PERMISSION, args.clone()).unwrap();
+    let e = w.call(ops::AGENT_PERMISSION, args).unwrap_err();
+    assert_eq!(e.message, ALREADY);
+    assert_eq!(w.reply_to(7).len(), 1);
+}
+
+#[test]
+fn an_option_the_prompt_does_not_have_and_a_wrong_id_are_refused_and_it_stays_pending() {
+    let w = world();
+    w.permission(7);
+    let e = w
+        .call(ops::AGENT_PERMISSION, json!({"id": w.id, "optionId": "nope"}))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let e = w
+        .call(ops::AGENT_PERMISSION, json!({"id": w.id, "rpcId": "8", "optionId": "yes"}))
+        .unwrap_err();
+    assert_eq!(e.message, ALREADY);
+    let e = w
+        .call(ops::AGENT_PERMISSION, json!({"id": "claude-1", "optionId": "yes"}))
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(w.reply_to(7).is_empty());
+    assert!(w.rig.hosts.runner.permission(w.id.trim_start_matches("notchling:")).is_some());
+}
+
+#[test]
+fn agent_permission_without_an_option_cancels() {
+    let w = world();
+    w.permission(7);
+    let out = w.call(ops::AGENT_PERMISSION, json!({"id": w.id})).unwrap();
+    assert_eq!(out["outcome"], "cancelled");
+    until("the host's answer", || !w.reply_to(7).is_empty());
+    assert_eq!(w.reply_to(7)[0]["result"]["outcome"], json!({"outcome": "cancelled"}));
+}
+
+#[test]
+fn session_permission_routes_a_notchling_row_by_decision_or_prompt_id() {
+    let w = world();
+    w.permission(7);
+    let prompt = w.rig.room.named(topics::PROMPT_PENDING)[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let out = w
+        .call(ops::SESSION_PERMISSION, json!({"id": prompt, "decision": "deny"}))
+        .unwrap();
+    assert_eq!(out["outcome"], "reject_once");
+    until("the host's answer", || !w.reply_to(7).is_empty());
+    assert_eq!(
+        w.reply_to(7)[0]["result"]["outcome"]["optionId"],
+        json!("no")
+    );
+    w.permission(9);
+    let out = w
+        .call(ops::SESSION_PERMISSION, json!({"id": w.id, "decision": "always"}))
+        .unwrap();
+    assert_eq!(out["outcome"], "allow_always");
+    let e = w
+        .call(ops::SESSION_PERMISSION, json!({"id": w.id, "decision": "allow"}))
+        .unwrap_err();
+    assert_eq!(e.message, ALREADY);
+}
+
+#[test]
+fn a_permission_that_times_out_is_denied_and_resolved() {
+    let w = world_with_timeout();
+    w.permission(7);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    until("the timeout", || {
+        w.rig.hosts.reap();
+        !w.rig.room.named(topics::PROMPT_RESOLVED).is_empty()
+    });
+    let resolved = &w.rig.room.named(topics::PROMPT_RESOLVED)[0];
+    assert_eq!(resolved["outcome"], "timeout");
+    assert_eq!(resolved["by"], "timeout");
+    until("the host's denial", || !w.reply_to(7).is_empty());
+    assert_eq!(w.reply_to(7)[0]["result"]["outcome"]["optionId"], json!("no"));
+}
+
+fn world_with_timeout() -> World {
+    let w = world();
+    let rig = {
+        use crate::agent_runner::{AgentHosts, HostSetup};
+        let acting = w.ops.acting_switch();
+        let dir = crate::agent_runner::tests::Dir::new("cards-timeout");
+        let spawner = Arc::new(notchling_engine::tools::acp::fake::FakeSpawner::with_responder(
+            crate::agent_runner::tests::responder(),
+        ));
+        let room = Arc::new(crate::acting_ops_tests::FakeRoom::default());
+        let hosts = AgentHosts::new(
+            acting.clone(),
+            room.clone(),
+            spawner.clone(),
+            Arc::new(crate::agent_runner::tests::Keys {
+                calls: std::sync::Mutex::new(Vec::new()),
+                give: false,
+            }),
+            HostSetup {
+                home: dir.0.join("agent"),
+                trash: dir.0.join("trash"),
+                binary: Some("/fake/notchling".into()),
+                timing: notchling_engine::tools::notchling_agent::Timing {
+                    permission: 0.05,
+                    kill_after: 0.05,
+                    ..Default::default()
+                },
+            },
+        );
+        Rig {
+            hosts,
+            acting,
+            spawner,
+            keys: Arc::new(crate::agent_runner::tests::Keys {
+                calls: std::sync::Mutex::new(Vec::new()),
+                give: false,
+            }),
+            room,
+            dir,
+        }
+    };
+    let id = rig.hosts.start("/work", &crate::agent_runner::tests::pick()).unwrap();
+    work(&rig, &id);
+    let id = format!("notchling:{id}");
+    World { rig, id, ..w }
+}
+
+#[test]
+fn prompts_list_holds_the_pending_notchling_prompt_and_the_bridge_does_not() {
+    let w = world();
+    w.permission(7);
+    let list = w.call(ops::PROMPTS_LIST, json!({})).unwrap();
+    let rows = list.as_array().unwrap();
+    assert!(rows.iter().any(|p| p["tool"] == "notchling" && p["rpcId"] == "7"));
+    assert!(w.ops.prompts().list().is_empty());
+    let id = rows[0]["id"].as_str().unwrap();
+    assert!(notchling_engine::bridge::foreign::parse_prompt(id).is_none());
+}
+
+#[test]
+fn agent_permission_is_an_app_op_and_an_agent_cannot_call_it() {
+    let w = world();
+    assert_eq!(w.ops.spec(ops::AGENT_PERMISSION), Some(OpSpec::APP));
+    assert!(crate::commands::USER_ONLY
+        .iter()
+        .any(|u| u.op == "agent.permission"));
+}
