@@ -38,6 +38,9 @@ use crate::bots_verify_ops::VerifyOps;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
+use crate::delivery_ops::{DeliveryOps, Projects};
+use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::delivery_train::{Train, TrainSweep};
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
@@ -296,6 +299,25 @@ fn node_checks(
     )))
 }
 
+fn bot_project_repos(store: &Arc<BotStore>) -> Projects {
+    let store = store.clone();
+    Arc::new(move || {
+        let mut names: Vec<String> = store
+            .list_instances(None, None)
+            .map(|rows| rows.into_iter().map(|row| row.project).collect())
+            .unwrap_or_default();
+        names.sort();
+        names.dedup();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let repo = store.project_repo(&name).ok().flatten()?.repo;
+                (!repo.is_empty()).then_some((name, repo))
+            })
+            .collect()
+    })
+}
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
@@ -307,6 +329,21 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     }
     let store = Arc::new(store);
+    let gh = Arc::new(GhCli::gh());
+    let projects = bot_project_repos(&store);
+    let ops = ops.with_group(DeliveryOps::new(
+        gh.clone(),
+        layout.data_dir.clone(),
+        projects.clone(),
+    ));
+    let train = Train::new(
+        Arc::new(notchling_engine::delivery::train::host::NotSetUp),
+        gh,
+        layout.data_dir.clone(),
+        projects,
+        Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
+    );
+    let ops = ops.with_group(DeliveryTrainOps::new(train.clone()));
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
@@ -353,6 +390,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let verifier = build_verifier(&store, layout);
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
+        bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(verifier.clone());
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));

@@ -1,0 +1,436 @@
+use serde_json::Value;
+
+pub const NOT_WRITTEN: &str = "Nothing was written. Put this on a branch and open a pull request.";
+
+const SHAS_SHOWN: usize = 5;
+
+fn str_at<'a>(value: &'a Value, pointer: &str) -> &'a str {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+fn u64_at(value: &Value, pointer: &str) -> u64 {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_u64)
+        .unwrap_or_default()
+}
+
+fn i64_at(value: &Value, pointer: &str) -> i64 {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_i64)
+        .unwrap_or_default()
+}
+
+fn rate_at(value: &Value, pointer: &str) -> Option<f64> {
+    value.pointer(pointer).and_then(Value::as_f64)
+}
+
+fn array_at<'a>(value: &'a Value, pointer: &str) -> &'a [Value] {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+}
+
+fn plural(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("{n} {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+pub fn hours(seconds: u64) -> String {
+    format!("{:.1} h", seconds as f64 / 3600.0)
+}
+
+pub fn short(seconds: u64) -> String {
+    match seconds {
+        0..=59 => format!("{seconds} s"),
+        60..=3599 => format!("{} min", (seconds + 30) / 60),
+        _ => hours(seconds),
+    }
+}
+
+pub fn percent(rate: Option<f64>) -> String {
+    match rate {
+        Some(rate) => format!("{:.1}%", rate * 100.0),
+        None => "no data".to_string(),
+    }
+}
+
+pub fn signed(delta: i64) -> String {
+    if delta == 0 {
+        "0".to_string()
+    } else {
+        format!("{delta:+}")
+    }
+}
+
+pub fn points(delta: Option<f64>) -> String {
+    match delta {
+        None => "no data".to_string(),
+        Some(delta) if delta.abs() < 0.0005 => "unchanged".to_string(),
+        Some(delta) => format!("{:+.1} points", delta * 100.0),
+    }
+}
+
+pub fn age(now: u64, at: u64) -> String {
+    let gap = now.saturating_sub(at);
+    match gap {
+        0..=59 => "just now".to_string(),
+        60..=3599 => format!("{} min ago", gap / 60),
+        3600..=86_399 => format!("{} h ago", gap / 3600),
+        _ => format!("{} ago", plural(gap / 86_400, "day", "days")),
+    }
+}
+
+fn spread(project: &Value, pointer: &str) -> String {
+    let count = u64_at(project, &format!("{pointer}/count"));
+    let p50 = project
+        .pointer(&format!("{pointer}/p50"))
+        .and_then(Value::as_u64);
+    let p90 = project
+        .pointer(&format!("{pointer}/p90"))
+        .and_then(Value::as_u64);
+    match (p50, p90) {
+        (Some(p50), Some(p90)) => format!(
+            "p50 {}  p90 {}  ({})",
+            hours(p50),
+            hours(p90),
+            plural(count, "sample", "samples")
+        ),
+        _ => "no data".to_string(),
+    }
+}
+
+fn compact(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn project_lines(project: &Value) -> Vec<String> {
+    let mut out = vec![format!(
+        "{} on {}: the last {}, read in {}",
+        str_at(project, "/project"),
+        str_at(project, "/branch"),
+        plural(u64_at(project, "/days"), "day", "days"),
+        str_at(project, "/week"),
+    )];
+    out.push(format!("  Merged: {}", u64_at(project, "/metrics/merged")));
+    out.push("  Merged per week".to_string());
+    for week in array_at(project, "/metrics/throughput") {
+        out.push(format!(
+            "    {}  {}",
+            str_at(week, "/week"),
+            u64_at(week, "/merged")
+        ));
+    }
+    out.push(format!(
+        "  Pull request to merge: {}",
+        spread(project, "/metrics/prToMerge")
+    ));
+    out.push(format!(
+        "  Issue to merge: {}",
+        spread(project, "/metrics/issueToMerge")
+    ));
+    let ci = array_at(project, "/metrics/ci");
+    if ci.is_empty() {
+        out.push("  CI time: no finished runs".to_string());
+    } else {
+        out.push("  CI time".to_string());
+        for workflow in ci {
+            out.push(format!(
+                "    {}  {}  p50 {}  p90 {}",
+                str_at(workflow, "/workflow"),
+                plural(u64_at(workflow, "/runs"), "run", "runs"),
+                short(u64_at(workflow, "/p50")),
+                short(u64_at(workflow, "/p90")),
+            ));
+        }
+    }
+    out.push(format!(
+        "  Flaky: {} ({} of {} checked)",
+        percent(rate_at(project, "/metrics/flake/rate")),
+        u64_at(project, "/metrics/flake/flaky"),
+        u64_at(project, "/metrics/flake/pairs"),
+    ));
+    let red = u64_at(project, "/metrics/mainRed/count");
+    let shas: Vec<&str> = array_at(project, "/metrics/mainRed/shas")
+        .iter()
+        .filter_map(Value::as_str)
+        .take(SHAS_SHOWN)
+        .collect();
+    if red == 0 {
+        out.push("  Default branch red: 0".to_string());
+    } else {
+        out.push(format!("  Default branch red: {red}  {}", shas.join(", ")));
+    }
+    out.push(format!(
+        "  Default branch cancelled: {}",
+        u64_at(project, "/metrics/mainCancelled")
+    ));
+    out.push(format!(
+        "  Pull requests per issue: {} ({} linked, {} with no issue)",
+        rate_at(project, "/metrics/prsPerIssue/ratio")
+            .map_or("no data".to_string(), |r| format!("{r:.1}")),
+        u64_at(project, "/metrics/prsPerIssue/linked"),
+        u64_at(project, "/metrics/prsPerIssue/unlinked"),
+    ));
+    out.push(format!(
+        "  Follow-up fixes: {} ({} of {} within {} days)",
+        percent(rate_at(project, "/metrics/followUps/rate")),
+        u64_at(project, "/metrics/followUps/count"),
+        u64_at(project, "/metrics/followUps/of"),
+        u64_at(project, "/metrics/followUps/windowDays"),
+    ));
+    for note in array_at(project, "/notes").iter().filter_map(Value::as_str) {
+        out.push(format!("  Note: {note}"));
+    }
+    out
+}
+
+pub fn metrics(reply: &Value) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for project in array_at(reply, "/projects") {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend(project_lines(project));
+    }
+    for error in array_at(reply, "/errors") {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(format!(
+            "{}: not read. {}",
+            str_at(error, "/project"),
+            str_at(error, "/message")
+        ));
+    }
+    lines.join("\n")
+}
+
+fn summary_line(snapshot: &Value) -> String {
+    format!(
+        "  merged {}, main red {}, flaky {}, cancelled {}, follow-ups {}",
+        u64_at(snapshot, "/metrics/merged"),
+        u64_at(snapshot, "/metrics/mainRed/count"),
+        percent(rate_at(snapshot, "/metrics/flake/rate")),
+        u64_at(snapshot, "/metrics/mainCancelled"),
+        percent(rate_at(snapshot, "/metrics/followUps/rate")),
+    )
+}
+
+pub fn status(reply: &Value, now: u64) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let rows = array_at(reply, "/projects");
+    if rows.is_empty() {
+        lines.push("No delivery numbers are kept yet.".to_string());
+    }
+    for row in rows {
+        let project = str_at(row, "/project");
+        let last = row.get("last").filter(|v| !v.is_null());
+        let Some(last) = last else {
+            lines.push(format!("{project}: nothing kept yet"));
+            continue;
+        };
+        let partial = if last.get("complete").and_then(Value::as_bool) == Some(false) {
+            ", partly read"
+        } else {
+            ""
+        };
+        lines.push(format!(
+            "{project}: read {} ({}, {}{partial})",
+            age(now, u64_at(last, "/at")),
+            str_at(last, "/week"),
+            plural(u64_at(last, "/days"), "day", "days"),
+        ));
+        lines.push(summary_line(last));
+        match (row.get("trend"), row.get("previous")) {
+            (Some(trend), _) if trend.is_object() => lines.push(format!(
+                "  since the one before: merged {}, main red {}, flaky {}",
+                signed(i64_at(trend, "/merged")),
+                signed(i64_at(trend, "/mainRed")),
+                points(rate_at(trend, "/flakeRate")),
+            )),
+            (_, Some(previous)) if previous.is_object() => {
+                lines.push("  the one before covered other days: no comparison".to_string());
+            }
+            _ => lines.push("  nothing before it to compare with".to_string()),
+        }
+    }
+    if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
+        lines.push(hint.to_string());
+    }
+    lines.join("\n")
+}
+
+fn state_line(reply: &Value) -> String {
+    let state = str_at(reply, "/state");
+    let tail = match state {
+        "missing" => " (the file is not there; defaults are shown)",
+        "broken" => " (defaults are shown)",
+        _ => "",
+    };
+    format!(
+        "{}: {} on {} is {state}{tail}",
+        str_at(reply, "/project"),
+        str_at(reply, "/path"),
+        str_at(reply, "/branch"),
+    )
+}
+
+pub fn config_get(reply: &Value, key: Option<&str>) -> String {
+    let mut lines = vec![state_line(reply)];
+    if let Some(problem) = reply.get("problem").and_then(Value::as_str) {
+        lines.push(format!("Problem: {problem}"));
+    }
+    let unknown: Vec<&str> = array_at(reply, "/unknown")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !unknown.is_empty() {
+        lines.push(format!("Unknown keys: {}", unknown.join(", ")));
+    }
+    match (key, reply.get("value")) {
+        (Some(key), Some(value)) => lines.push(format!("{key} = {}", compact(value))),
+        _ => {
+            let whole = reply.get("config").cloned().unwrap_or(Value::Null);
+            lines.push(serde_json::to_string_pretty(&whole).unwrap_or_else(|_| whole.to_string()));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn config_set(reply: &Value) -> String {
+    let mut lines = vec![state_line(reply)];
+    let edit = reply.get("edit").cloned().unwrap_or(Value::Null);
+    let changes = array_at(&edit, "/changes");
+    if changes.is_empty() {
+        lines.push("No change: the file already says this.".to_string());
+    } else {
+        lines.push("Changes".to_string());
+        for change in changes {
+            lines.push(format!(
+                "  {}: {} -> {}",
+                str_at(change, "/key"),
+                compact(change.get("from").unwrap_or(&Value::Null)),
+                compact(change.get("to").unwrap_or(&Value::Null)),
+            ));
+        }
+    }
+    let unknown: Vec<&str> = array_at(&edit, "/unknown")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !unknown.is_empty() {
+        lines.push(format!("Unknown keys kept: {}", unknown.join(", ")));
+    }
+    lines.push(format!("New {}:", str_at(&edit, "/path")));
+    lines.push(str_at(&edit, "/content").trim_end().to_string());
+    lines.push(NOT_WRITTEN.to_string());
+    lines.join("\n")
+}
+
+fn numbers_at(value: &Value, pointer: &str) -> String {
+    let list: Vec<String> = array_at(value, pointer)
+        .iter()
+        .filter_map(Value::as_u64)
+        .map(|n| format!("#{n}"))
+        .collect();
+    list.join(" ")
+}
+
+pub fn train_status(reply: &Value) -> String {
+    let on = reply.get("on").and_then(Value::as_bool) == Some(true);
+    let mut lines = vec![if on {
+        "The train is on.".to_string()
+    } else {
+        "The train is off.".to_string()
+    }];
+    for row in array_at(reply, "/projects") {
+        let project = str_at(row, "/project");
+        lines.push(format!(
+            "{project}: {}, batch {}, {} landed",
+            str_at(row, "/position"),
+            u64_at(row, "/size"),
+            u64_at(row, "/landed"),
+        ));
+        let run = numbers_at(row, "/run/pulls");
+        if !run.is_empty() {
+            lines.push(format!("  in the run: {run}"));
+        }
+        if let Some(reason) = row.pointer("/held/project").and_then(Value::as_str) {
+            lines.push(format!("  held: {reason}"));
+        }
+        for held in array_at(row, "/held/prs") {
+            lines.push(format!(
+                "  #{} held: {}",
+                u64_at(held, "/pr"),
+                str_at(held, "/reason")
+            ));
+        }
+        let ejected: Vec<String> = array_at(row, "/ejected")
+            .iter()
+            .map(|e| format!("#{}", u64_at(e, "/pr")))
+            .collect();
+        if !ejected.is_empty() {
+            lines.push(format!("  sent back: {}", ejected.join(" ")));
+        }
+        let last = str_at(row, "/last");
+        if !last.is_empty() {
+            lines.push(format!("  last: {last}"));
+        }
+    }
+    if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
+        lines.push(hint.to_string());
+    }
+    lines.join("\n")
+}
+
+pub fn train_run(reply: &Value) -> String {
+    let on = reply.get("on").and_then(Value::as_bool) == Some(true);
+    if !on {
+        return "The train is off.".to_string();
+    }
+    let mut lines = vec!["The train is on.".to_string()];
+    for row in array_at(reply, "/projects") {
+        let project = str_at(row, "/project");
+        let steps: Vec<&str> = array_at(row, "/steps")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        lines.push(format!(
+            "{project}: {} ({})",
+            str_at(row, "/position"),
+            steps.join(", then ")
+        ));
+        for note in array_at(row, "/notes").iter().filter_map(Value::as_str) {
+            lines.push(format!("  {note}"));
+        }
+        if let Some(error) = row.get("error").and_then(Value::as_str) {
+            lines.push(format!("  stopped: {error}"));
+        }
+    }
+    lines.join("\n")
+}
+
+pub fn train_hold(reply: &Value) -> String {
+    let project = str_at(reply, "/project");
+    let what = match reply.get("pr").and_then(Value::as_u64) {
+        Some(pr) => format!("#{pr} in {project}"),
+        None => project.to_string(),
+    };
+    if reply.get("held").and_then(Value::as_bool) == Some(true) {
+        format!("{what} is held: {}", str_at(reply, "/reason"))
+    } else {
+        format!("{what} is not held any more.")
+    }
+}

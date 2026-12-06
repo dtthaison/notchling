@@ -149,6 +149,14 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling output remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `outputs.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling work outputs <item> [--kind <kind>[,<kind>]] [--run <run>] [--limit <n>] [--before <id>] [--json] [--socket <path>]` | `work.outputs` (agent) | none | 0 1 2 3 4 |
 | `notchling work output add <item> <path> --kind <kind> [--json] [--socket <path>]` | `work.output.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]` | `delivery.metrics` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.status` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.get` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.train.status` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]` | `delivery.train.run` (app, acts) | none | 0 1 2 3 4 |
+| `notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]` | `delivery.train.hold` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.train.resume` (app, acts) | none | 0 1 2 3 4 |
 
 ## Planned
 

@@ -245,6 +245,9 @@ mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
+pub mod delivery_cli;
+pub mod delivery_ops;
+pub mod delivery_train;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
@@ -830,6 +833,7 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),
