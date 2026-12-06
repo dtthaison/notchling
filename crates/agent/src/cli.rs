@@ -370,7 +370,28 @@ fn open(a: &Args, deps: &mut Deps, location: Option<(&Path, &Path)>) -> Result<O
             )?;
             match saved {
                 Some(endpoint) => endpoint,
-                None => Endpoint::from_vault(name, deps.env.as_mut(), a.allow_http)?,
+                None => {
+                    let (_, token_var) = notchling_engine::vault::entry::default_vars(
+                        name,
+                        notchling_engine::vault::entry::Kind::Token,
+                    );
+                    let wrapped = deps.env.get(&token_var).is_some_and(|t| !t.is_empty());
+                    let entry = if wrapped {
+                        None
+                    } else {
+                        crate::endpoint_open::from_entry(
+                            name,
+                            deps.vault.as_deref(),
+                            &folder,
+                            &deps.cancel,
+                            a.allow_http,
+                        )?
+                    };
+                    match entry {
+                        Some(endpoint) => endpoint,
+                        None => Endpoint::from_vault(name, deps.env.as_mut(), a.allow_http)?,
+                    }
+                }
             }
         }
         (None, Some(url)) => Endpoint::keyless(url)?,

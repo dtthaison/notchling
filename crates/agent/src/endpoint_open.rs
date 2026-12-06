@@ -31,6 +31,32 @@ pub fn saved(
     }
 }
 
+pub fn from_entry(
+    name: &str,
+    vault: Option<&dyn Vault>,
+    folder: &Path,
+    cancel: &AtomicBool,
+    allow_http: bool,
+) -> Result<Option<Endpoint>, String> {
+    let Some(vault) = vault else {
+        return Ok(None);
+    };
+    let names = [name.to_string()];
+    let Ok(found) = vault.entries(&names) else {
+        return Ok(None);
+    };
+    let Some(item) = found.into_iter().find(|e| e.id() == name.to_lowercase()) else {
+        return Ok(None);
+    };
+    let Some(url) = item.url.clone().filter(|u| !u.trim().is_empty()) else {
+        return Err(format!(
+            "The Vault entry {name} has no URL: save the endpoint's base address (https://host/v1) in it"
+        ));
+    };
+    let token = key_of(name, &item.name, Some(vault), folder, cancel)?;
+    Endpoint::from_entry(name, &url, Secret::new(token), allow_http).map(Some)
+}
+
 fn key_of(
     name: &str,
     entry: &str,
@@ -201,6 +227,74 @@ mod tests {
         assert!(saved("gpu", None, None, Path::new("/tmp"), &cancel)
             .unwrap()
             .is_none());
+    }
+
+    fn entry_fixture(url: Option<&str>) -> FakeVault {
+        let mut entry = VaultEntry::new("workflow-gpu-qwen", Kind::Token);
+        entry.url = url.map(str::to_string);
+        let mut env = BTreeMap::new();
+        env.insert(entry.secret_var.clone(), "sk-secret-value".to_string());
+        FakeVault {
+            entries: vec![entry],
+            env,
+            refuse: false,
+        }
+    }
+
+    fn from_entry_of(
+        name: &str,
+        vault: Option<&FakeVault>,
+        allow_http: bool,
+    ) -> Result<Option<Endpoint>, String> {
+        let cancel = AtomicBool::new(false);
+        from_entry(
+            name,
+            vault.map(|v| v as &dyn Vault),
+            Path::new("/tmp"),
+            &cancel,
+            allow_http,
+        )
+    }
+
+    #[test]
+    fn a_vault_entry_with_a_url_becomes_an_endpoint_without_the_wrapper() {
+        let vault = entry_fixture(Some("https://gpu.example/v1/"));
+        let ep = from_entry_of("Workflow-GPU-Qwen", Some(&vault), false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(ep.base, "https://gpu.example/v1");
+        assert_eq!(ep.secrets(), vec!["sk-secret-value"]);
+    }
+
+    #[test]
+    fn a_vault_entry_over_plain_http_needs_the_flag() {
+        let vault = entry_fixture(Some("http://100.64.0.9:8000/v1"));
+        let err = from_entry_of("workflow-gpu-qwen", Some(&vault), false).unwrap_err();
+        assert!(err.contains("--allow-http"), "{err}");
+        assert!(from_entry_of("workflow-gpu-qwen", Some(&vault), true)
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn a_vault_entry_without_a_url_or_a_missing_one_is_told_apart() {
+        let vault = entry_fixture(None);
+        let err = from_entry_of("workflow-gpu-qwen", Some(&vault), false).unwrap_err();
+        assert!(err.contains("has no URL"), "{err}");
+        assert!(from_entry_of("other", Some(&vault), false)
+            .unwrap()
+            .is_none());
+        assert!(from_entry_of("workflow-gpu-qwen", None, false)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_refused_vault_entry_never_shows_the_key() {
+        let mut vault = entry_fixture(Some("https://gpu.example/v1"));
+        vault.refuse = true;
+        let err = from_entry_of("workflow-gpu-qwen", Some(&vault), false).unwrap_err();
+        assert!(err.contains("workflow-gpu-qwen") && !err.contains("sk-secret-value"));
     }
 
     #[test]
