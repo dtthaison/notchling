@@ -150,6 +150,9 @@ pub struct Target {
 
 pub trait Directory: Send + Sync {
     fn find(&self, id: &str) -> Option<Target>;
+    fn find_removable(&self, id: &str) -> Option<Target> {
+        self.find(id)
+    }
     fn organization(&self, folder: &str) -> String;
     fn trusted(&self, tool: &str, folder: &str) -> bool;
     fn folder_exists(&self, folder: &str) -> bool;
@@ -316,14 +319,22 @@ impl SessionAsks {
         Ok(theirs)
     }
 
-    fn target_of(&self, id: &str) -> Result<Target, ApiError> {
-        if crate::outbox_ops::is_notchling_row(id) {
-            return Err(bad(notchling_locale::chat::notchling_reply_later()).with_reason("not_yet"));
+    fn target_of(&self, id: &str, action: Option<Action>) -> Result<Target, ApiError> {
+        if crate::outbox_ops::is_notchling_row(id)
+            && (action != Some(Action::Remove) || id.contains('/'))
+        {
+            let message = match action {
+                Some(Action::Say) => notchling_locale::chat::notchling_reply_later().to_string(),
+                _ => "That can't be done to this kind of session.".to_string(),
+            };
+            return Err(bad(&message).with_reason("not_yet"));
         }
-        let target = self
-            .dir
-            .find(id)
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let found = if action == Some(Action::Remove) {
+            self.dir.find_removable(id)
+        } else {
+            self.dir.find(id)
+        };
+        let target = found.ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         if target.remote {
             return Err(bad("That session runs on another machine.").with_reason("not_yet"));
         }
@@ -555,7 +566,13 @@ impl SessionAsks {
         } else {
             None
         };
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, Some(action))?;
+        if action == Action::Remove
+            && target.tool == "notchling"
+            && target.state == TargetState::Running
+        {
+            return Err(bad("That session is still running.").with_reason("usage"));
+        }
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
@@ -632,7 +649,7 @@ impl SessionAsks {
                 ));
             }
             let id = text_of(args, "id", RESUME_USAGE)?;
-            let target = self.target_of(id)?;
+            let target = self.target_of(id, Some(Action::Resume))?;
             Self::check_resumable(&target, false)?;
             if dry_run(args) {
                 let organization = self.dir.organization(&target.folder);
@@ -647,7 +664,7 @@ impl SessionAsks {
         }
         self.gate(args)?;
         let id = text_of(args, "id", RESUME_USAGE)?;
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, Some(Action::Resume))?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
@@ -680,6 +697,7 @@ impl SessionAsks {
             ("claude", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
             ("claude", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("codex", Action::Remove) => (ops::CODEX_DELETE.into(), json!({"id": id})),
+            ("notchling", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("claude", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),
             _ => {
                 return Err(

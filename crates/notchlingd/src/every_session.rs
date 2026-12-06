@@ -66,6 +66,10 @@ impl EverySession {
         }
     }
 
+    pub fn agent_home(&self) -> &Path {
+        &self.agent_home
+    }
+
     pub fn attach_agy(&self, agy: Arc<AgyOps>) {
         let _ = self.agy.set(agy);
     }
