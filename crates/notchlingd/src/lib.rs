@@ -247,6 +247,7 @@ mod delegate_quota_ops;
 mod delegate_quota_ops_tests;
 pub mod delivery_cli;
 pub mod delivery_ops;
+pub mod delivery_propose;
 pub mod delivery_train;
 pub mod embed_fetch;
 mod embed_jobs;

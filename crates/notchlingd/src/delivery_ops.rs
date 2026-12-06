@@ -32,6 +32,14 @@ pub struct DeliveryOps {
     budget: Duration,
 }
 
+pub(crate) struct Planned {
+    pub repo: Repo,
+    pub branch: String,
+    pub state: State,
+    pub hash: Option<String>,
+    pub edit: edit::Edit,
+}
+
 struct Targets {
     repos: Vec<Repo>,
     named: bool,
@@ -553,7 +561,7 @@ impl DeliveryOps {
         Ok(reply)
     }
 
-    pub fn config_set(&self, args: &Value) -> Result<Value, ApiError> {
+    pub(crate) fn planned(&self, args: &Value) -> Result<Planned, ApiError> {
         let repo = self.one(args)?;
         let edits = edits_of(args, "changes")?;
         if edits.is_empty() {
@@ -568,14 +576,32 @@ impl DeliveryOps {
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
         let edit = edit::apply(text.as_deref(), &pairs).map_err(|e| edit_error(&e))?;
+        Ok(Planned {
+            repo,
+            branch,
+            state: loaded.state,
+            hash: loaded.hash,
+            edit,
+        })
+    }
+
+    pub(crate) fn project_name(&self, repo: &Repo) -> Option<String> {
+        (self.projects)()
+            .into_iter()
+            .find(|(_, text)| Repo::parse(text).is_ok_and(|known| &known == repo))
+            .map(|(name, _)| name)
+    }
+
+    pub fn config_set(&self, args: &Value) -> Result<Value, ApiError> {
+        let plan = self.planned(args)?;
         Ok(json!({
-            "project": repo.full(),
-            "branch": branch,
-            "path": edit.path,
-            "content": edit.content,
-            "changes": edit.changes,
-            "unknown": edit.unknown,
-            "base": {"state": loaded.state, "hash": loaded.hash},
+            "project": plan.repo.full(),
+            "branch": plan.branch,
+            "path": plan.edit.path,
+            "content": plan.edit.content,
+            "changes": plan.edit.changes,
+            "unknown": plan.edit.unknown,
+            "base": {"state": plan.state, "hash": plan.hash},
         }))
     }
 }

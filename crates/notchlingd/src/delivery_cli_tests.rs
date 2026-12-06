@@ -117,6 +117,49 @@ fn config_set_takes_a_key_and_a_value_and_needs_a_project() {
 }
 
 #[test]
+fn config_propose_takes_pairs_and_asks_the_propose_op() {
+    let got = parsed("config propose size.t0Lines 250 train.batch 2 --project octo/hello");
+    assert_eq!(
+        got.action,
+        Action::ConfigPropose {
+            pairs: vec![
+                ("size.t0Lines".to_string(), "250".to_string()),
+                ("train.batch".to_string(), "2".to_string()),
+            ]
+        }
+    );
+    let (op, body) = request(&got);
+    assert_eq!(op, ops::DELIVERY_CONFIG_PROPOSE);
+    assert_eq!(body["project"], "octo/hello");
+    assert_eq!(
+        body["changes"][1],
+        json!({"key": "train.batch", "value": "2"})
+    );
+    assert!(refused("config propose size.t0Lines 250").contains("--project is needed"));
+    assert_eq!(
+        refused("config propose size.t0Lines --project octo/hello"),
+        USAGE
+    );
+    assert_eq!(refused("config propose --project octo/hello"), USAGE);
+}
+
+#[test]
+fn config_propose_text_names_the_pull_request_and_that_the_default_branch_is_unchanged() {
+    let reply = json!({
+        "project": "octo/hello",
+        "adopt": false,
+        "pull": {"number": 7, "url": "https://github.com/octo/hello/pull/7", "base": "main"},
+        "changes": [{"key": "size.t0Lines", "from": 300, "to": 250}],
+    });
+    let text = delivery_text::config_propose(&reply);
+    assert!(text.starts_with(
+        "Opened a pull request for delivery.json: https://github.com/octo/hello/pull/7"
+    ));
+    assert!(text.contains("size.t0Lines: 300 -> 250"));
+    assert!(text.contains("The default branch (main) is unchanged."));
+}
+
+#[test]
 fn anything_else_is_the_usage() {
     for line in [
         "",

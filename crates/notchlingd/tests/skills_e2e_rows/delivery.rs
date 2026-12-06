@@ -34,6 +34,13 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .parse_only(READS),
         ex(
             GENERAL,
+            "delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]",
+        )
+        .sub("<key> <value> [<key> <value>]...", "size.t0Lines 250")
+        .sub("<owner/repo>", "octo/hello")
+        .parse_only(READS),
+        ex(
+            GENERAL,
             "delivery train status [--project <owner/repo>] [--json] [--socket <path>]",
         )
         .sub("[--project <owner/repo>]", ""),

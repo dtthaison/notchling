@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed; put it on a branch and open a pull request\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -19,6 +19,7 @@ pub enum Action {
     Status,
     ConfigGet { key: Option<String> },
     ConfigSet { key: String, value: String },
+    ConfigPropose { pairs: Vec<(String, String)> },
     TrainStatus,
     TrainRun { off: bool },
     TrainHold { pr: Option<u64>, reason: String },
@@ -66,6 +67,14 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             key: (*key).to_string(),
             value: (*value).to_string(),
         },
+        ["config", "propose", rest @ ..] if !rest.is_empty() && rest.len() % 2 == 0 => {
+            Action::ConfigPropose {
+                pairs: rest
+                    .chunks(2)
+                    .map(|pair| (pair[0].to_string(), pair[1].to_string()))
+                    .collect(),
+            }
+        }
         ["train", "status"] => Action::TrainStatus,
         ["train", "run"] => Action::TrainRun { off },
         ["train", "hold"] => Action::TrainHold {
@@ -100,6 +109,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         action,
         Action::ConfigGet { .. }
             | Action::ConfigSet { .. }
+            | Action::ConfigPropose { .. }
             | Action::TrainHold { .. }
             | Action::TrainResume { .. }
     );
@@ -137,6 +147,13 @@ pub fn request(args: &Args) -> (&'static str, Value) {
             body["set"] = json!([{"key": key, "value": value}]);
             (ops::DELIVERY_CONFIG_GET, body)
         }
+        Action::ConfigPropose { pairs } => {
+            body["changes"] = json!(pairs
+                .iter()
+                .map(|(key, value)| json!({"key": key, "value": value}))
+                .collect::<Vec<_>>());
+            (ops::DELIVERY_CONFIG_PROPOSE, body)
+        }
         Action::TrainStatus => (ops::DELIVERY_TRAIN_STATUS, body),
         Action::TrainRun { off } => {
             if *off {
@@ -169,6 +186,7 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::Status => delivery_text::status(reply, now),
         Action::ConfigGet { key } => delivery_text::config_get(reply, key.as_deref()),
         Action::ConfigSet { .. } => delivery_text::config_set(reply),
+        Action::ConfigPropose { .. } => delivery_text::config_propose(reply),
         Action::TrainStatus => delivery_text::train_status(reply),
         Action::TrainRun { .. } => delivery_text::train_run(reply),
         Action::TrainHold { .. } | Action::TrainResume { .. } => delivery_text::train_hold(reply),
