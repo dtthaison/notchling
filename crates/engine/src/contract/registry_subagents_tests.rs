@@ -256,3 +256,37 @@ fn delegated_codex_job_glance_has_its_rollout_cwd() {
         Some("/w")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_second_call_does_not_read_the_delegation_records_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("reg-cached-jobs");
+    for n in 0..300 {
+        job(&dir, "claude-parent", &thread(n), n);
+    }
+    let parent = SessionRef {
+        id: "claude-parent".into(),
+        tool: Tool::Claude,
+        transcript: None,
+        name: String::new(),
+        finished: Arc::default(),
+        session: "claude-parent".into(),
+    };
+    let first = registry().subagents(&parent, &roots(&dir), now_secs());
+    assert_eq!(first.len(), 300);
+    for entry in std::fs::read_dir(dir.path("delegations"))
+        .unwrap()
+        .flatten()
+    {
+        std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let second = registry().subagents(&parent, &roots(&dir), now_secs());
+    assert_eq!(second.len(), 300, "unchanged files are not opened again");
+    for entry in std::fs::read_dir(dir.path("delegations"))
+        .unwrap()
+        .flatten()
+    {
+        std::fs::set_permissions(entry.path(), std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
