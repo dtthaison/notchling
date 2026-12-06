@@ -16,10 +16,11 @@ use crate::skills;
 use crate::store;
 use crate::tool_profile::ToolProfile;
 use crate::tools::Registry;
-use crate::transcript::{self, date_of, Meta, Record, Writer};
+use crate::transcript::{self, date_of, Line, Meta, Record, Writer};
 use notchling_engine::bridge::net::crypto::uuid_v4;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 pub(super) struct Start {
@@ -59,6 +60,33 @@ fn text(meta: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+#[derive(Default)]
+struct Saved {
+    model: Option<String>,
+    mode: Option<String>,
+    network: Option<bool>,
+    effort: Option<String>,
+}
+
+fn saved_config(records: &[Record]) -> Saved {
+    let mut saved = Saved::default();
+    for record in records {
+        if let Line::Config {
+            model,
+            mode,
+            network,
+            effort,
+        } = &record.line
+        {
+            saved.model = model.clone().or(saved.model);
+            saved.mode = mode.clone().or(saved.mode);
+            saved.network = network.or(saved.network);
+            saved.effort = effort.clone().or(saved.effort);
+        }
+    }
+    saved
+}
+
 fn from_saved_name(endpoint: &str) -> Option<String> {
     (!endpoint.is_empty() && !endpoint.contains([':', '/']) && endpoint != "local")
         .then(|| endpoint.to_string())
@@ -72,18 +100,34 @@ pub(super) fn prepare(
     start: &Start,
 ) -> Result<Prepared, String> {
     let mut a = args.clone();
+    let found = match &start.load {
+        Some(id) => Some(store::find(home, id)?),
+        None => None,
+    };
+    let id = match &found {
+        Some(info) => info.id.clone(),
+        None => uuid_v4()
+            .unwrap_or_else(|_| format!("s{}", now_ms()))
+            .to_lowercase(),
+    };
+    let lease = Lease::acquire(home, &id)
+        .ok_or_else(|| format!("The session {id} is open somewhere else."))?;
     let mut resumed = None;
-    if let Some(id) = &start.load {
-        let info = store::find(home, id)?;
+    if let Some(info) = found {
         let records = transcript::read(&info.path)
             .map_err(|e| format!("The session {} can't be read: {e}", info.id))?;
         resumed = Some((info, records));
     }
+    let saved = resumed
+        .as_ref()
+        .map(|(_, records)| saved_config(records))
+        .unwrap_or_default();
     let model = text(&start.meta, "model")
+        .or(saved.model)
         .or_else(|| resumed.as_ref().map(|(i, _)| i.meta.model.clone()))
         .or_else(|| a.model.clone())
         .ok_or("session/new needs _meta.model.")?;
-    let mode = match text(&start.meta, "mode") {
+    let mode = match text(&start.meta, "mode").or(saved.mode) {
         Some(name) => Mode::parse(&name)?,
         None => match &resumed {
             Some((info, _)) => Mode::parse(&info.meta.mode).unwrap_or(a.mode),
@@ -92,9 +136,12 @@ pub(super) fn prepare(
     };
     let network = match start.meta.get("network").and_then(Value::as_bool) {
         Some(on) => on,
-        None => resumed.as_ref().map_or(a.network, |(i, _)| i.meta.network),
+        None => saved
+            .network
+            .or_else(|| resumed.as_ref().map(|(i, _)| i.meta.network))
+            .unwrap_or(a.network),
     };
-    let effort = match text(&start.meta, "effort") {
+    let effort = match text(&start.meta, "effort").or(saved.effort) {
         Some(level) => Some(Effort::parse(&level)?),
         None => a.effort,
     };
@@ -157,6 +204,9 @@ pub(super) fn prepare(
         })
         .or_else(|| served_window(&provider, &model, &deps.cancel).map(|w| w.0))
         .filter(|n| *n > 0);
+    if deps.cancel.load(Ordering::SeqCst) {
+        return Err("The client went away.".to_string());
+    }
     let window = context.unwrap_or(DEFAULT_CONTEXT);
     let tools = a.tools;
     let profile = a
@@ -178,15 +228,9 @@ pub(super) fn prepare(
         &profile.names(&Registry::standard()),
     );
     let started = now_ms();
-    let (id, writer) = match &resumed {
-        Some((info, _)) => (
-            info.id.clone(),
-            Writer::append_to(&info.path, masker.clone()),
-        ),
+    let writer = match &resumed {
+        Some((info, _)) => Writer::append_to(&info.path, masker.clone()),
         None => {
-            let id = uuid_v4()
-                .unwrap_or_else(|_| format!("s{}", now_ms()))
-                .to_lowercase();
             let meta = Meta {
                 id: id.clone(),
                 cwd: cwd.display().to_string(),
@@ -212,14 +256,9 @@ pub(super) fn prepare(
                     .map(|p| p.display().to_string())
                     .collect(),
             };
-            (
-                id.clone(),
-                Writer::create(home, meta, started, masker.clone()),
-            )
+            Writer::create(home, meta, started, masker.clone())
         }
     };
-    let lease = Lease::acquire(home, &id)
-        .ok_or_else(|| format!("The session {id} is open somewhere else."))?;
     let writer = writer.map_err(|e| format!("The transcript couldn't be written: {e}"))?;
     let mut registry = Registry::standard_with(skill_set.active.clone());
     let mut host = None;

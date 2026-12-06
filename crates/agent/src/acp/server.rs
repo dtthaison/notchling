@@ -9,10 +9,12 @@ use notchling_engine::tools::acp::{Connection, Handler, Source, METHOD_NOT_FOUND
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 const INVALID_PARAMS: i64 = -32602;
 const FAILED: i64 = -32603;
@@ -38,12 +40,24 @@ struct Live {
     seen: HashMap<String, String>,
 }
 
+#[derive(Clone, Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Claimed(Arc<AtomicBool>),
+    Running(Arc<AtomicBool>),
+}
+
+#[derive(Default)]
+struct Gate {
+    phase: Phase,
+    closed: bool,
+}
+
 #[derive(Default)]
 struct State {
     live: Mutex<Option<Live>>,
-    busy: AtomicBool,
-    closed: AtomicBool,
-    turn: Mutex<Option<Arc<AtomicBool>>>,
+    gate: Mutex<Gate>,
 }
 
 impl State {
@@ -51,28 +65,69 @@ impl State {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn turn(&self) -> MutexGuard<'_, Option<Arc<AtomicBool>>> {
-        self.turn.lock().unwrap_or_else(|e| e.into_inner())
+    fn gate(&self) -> MutexGuard<'_, Gate> {
+        self.gate.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn claim(&self) -> Option<Arc<AtomicBool>> {
-        self.busy
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()?;
+        self.claim_when(|| true)
+    }
+
+    fn claim_when(&self, ready: impl FnOnce() -> bool) -> Option<Arc<AtomicBool>> {
+        let mut gate = self.gate();
+        if gate.closed || !matches!(gate.phase, Phase::Idle) || !ready() {
+            return None;
+        }
         let flag = Arc::new(AtomicBool::new(false));
-        *self.turn() = Some(flag.clone());
+        gate.phase = Phase::Claimed(flag.clone());
         Some(flag)
     }
 
+    fn begin(&self) {
+        let mut gate = self.gate();
+        if let Phase::Claimed(flag) = gate.phase.clone() {
+            gate.phase = Phase::Running(flag);
+        }
+    }
+
     fn release(&self) {
-        *self.turn() = None;
-        self.busy.store(false, Ordering::SeqCst);
+        self.gate().phase = Phase::Idle;
     }
 
     fn cancel(&self) {
-        if let Some(flag) = self.turn().as_ref() {
+        let gate = self.gate();
+        Self::trip(&gate);
+    }
+
+    fn close(&self) {
+        let mut gate = self.gate();
+        gate.closed = true;
+        Self::trip(&gate);
+    }
+
+    fn is_closed(&self) -> bool {
+        self.gate().closed
+    }
+
+    fn trip(gate: &Gate) {
+        if let Phase::Claimed(flag) | Phase::Running(flag) = &gate.phase {
             flag.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+fn field_outbox(params: &Value) -> Option<&str> {
+    params
+        .get("outbox")
+        .and_then(Value::as_str)
+        .filter(|o| !o.is_empty())
+}
+
+fn duplicate(known: &str) -> Value {
+    if known.is_empty() {
+        json!({"duplicate": true})
+    } else {
+        json!({"duplicate": true, "id": known})
     }
 }
 
@@ -80,6 +135,7 @@ struct Front {
     conn: Connection,
     tx: Mutex<Sender<Msg>>,
     state: Arc<State>,
+    signal: Arc<AtomicBool>,
 }
 
 impl Front {
@@ -131,6 +187,7 @@ impl Front {
                     Ok(mode)
                 })
                 .map(|mode| live.mode = mode),
+            "effort" if value == "default" && live.effort.is_none() => Ok(()),
             "effort" => Effort::parse(value).map_err(str::to_string).map(|effort| {
                 live.mailbox.set_effort(effort);
                 live.effort = Some(effort);
@@ -169,12 +226,10 @@ impl Front {
             self.refuse(id, "A message needs text.");
             return;
         };
-        let outbox = params.get("outbox").and_then(Value::as_str);
-        if let Some(known) = outbox.and_then(|o| live.seen.get(o)) {
-            let known = known.clone();
+        let outbox = field_outbox(params);
+        if let Some(known) = outbox.and_then(|o| live.seen.get(o)).cloned() {
             drop(guard);
-            self.conn
-                .respond(id, json!({"id": known, "duplicate": true}));
+            self.conn.respond(id, duplicate(&known));
             return;
         }
         let source = params
@@ -201,10 +256,10 @@ impl Front {
             return;
         };
         let by_id = params.get("id").and_then(Value::as_str);
-        let by_outbox = params.get("outbox").and_then(Value::as_str);
+        let by_outbox = field_outbox(params);
         let named = match (by_id, by_outbox) {
             (Some(named), _) => Some(named.to_string()),
-            (None, Some(outbox)) => live.seen.get(outbox).cloned(),
+            (None, Some(outbox)) => live.seen.get(outbox).cloned().filter(|k| !k.is_empty()),
             (None, None) => {
                 drop(guard);
                 self.refuse(id, "take_back needs id or outbox.");
@@ -225,28 +280,31 @@ impl Front {
     }
 
     fn prompt(&self, id: &Value, params: &Value) {
-        {
-            let mut guard = self.state.live();
-            let Some(live) = self.matching(id, params, &mut guard) else {
-                return;
-            };
-            let outbox = wire::outbox_of(params);
-            if let Some(known) = outbox.and_then(|o| live.seen.get(o)).cloned() {
-                drop(guard);
-                self.conn.respond(
-                    id,
-                    json!({"stopReason": "end_turn", "_meta": {"duplicate": true, "id": known}}),
-                );
-                return;
-            }
+        let mut guard = self.state.live();
+        let Some(live) = self.matching(id, params, &mut guard) else {
+            return;
+        };
+        let outbox = wire::outbox_of(params);
+        if let Some(known) = outbox.and_then(|o| live.seen.get(o)).cloned() {
+            drop(guard);
+            self.conn.respond(
+                id,
+                json!({"stopReason": "end_turn", "_meta": duplicate(&known)}),
+            );
+            return;
         }
         let Some(flag) = self.state.claim() else {
+            drop(guard);
             self.refuse(
                 id,
                 "A turn is running: queue or steer the message with _notchling/queue.",
             );
             return;
         };
+        if let Some(outbox) = outbox {
+            live.seen.insert(outbox.to_string(), String::new());
+        }
+        drop(guard);
         self.send(Msg::Request {
             id: id.clone(),
             method: "session/prompt".into(),
@@ -283,8 +341,8 @@ impl Handler for Front {
     }
 
     fn exit(&self, _message: Option<String>) {
-        self.state.closed.store(true, Ordering::SeqCst);
-        self.state.cancel();
+        self.state.close();
+        self.signal.store(true, Ordering::SeqCst);
         self.send(Msg::Exit);
     }
 }
@@ -304,11 +362,16 @@ where
     let conn = Connection::over(reader, writer, "The ACP client");
     let (tx, rx) = channel();
     let state = Arc::new(State::default());
+    let signal = deps.cancel.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = watch(&signal, &stop, &state, tx.clone());
     conn.start(Arc::new(Front {
         conn: conn.clone(),
         tx: Mutex::new(tx),
         state: state.clone(),
+        signal,
     }));
+    let mut code = OK;
     while let Ok(msg) = rx.recv() {
         let Msg::Request {
             id, method, params, ..
@@ -330,18 +393,50 @@ where
                     }
                 };
                 match session::prepare(deps, args, &home, location, &start) {
+                    Ok(_) if state.is_closed() => break,
                     Ok(prepared) => {
-                        host(prepared, &conn, &state, &rx, &id, &method);
+                        let hosted = catch_unwind(AssertUnwindSafe(|| {
+                            host(prepared, &conn, &state, &rx, &id, &method)
+                        }));
+                        if hosted.is_err() {
+                            code = 1;
+                        }
                         break;
                     }
+                    Err(_) if state.is_closed() => break,
                     Err(message) => conn.respond_error(&id, FAILED, &message),
                 }
             }
             _ => conn.respond_error(&id, INVALID_PARAMS, NO_SESSION),
         }
     }
+    state.close();
+    if let Some(live) = state.live().take() {
+        live.mailbox.drop_all("session_closed");
+    }
+    stop.store(true, Ordering::SeqCst);
+    let _ = watcher.join();
     conn.close();
-    OK
+    code
+}
+
+fn watch(
+    signal: &Arc<AtomicBool>,
+    stop: &Arc<AtomicBool>,
+    state: &Arc<State>,
+    tx: Sender<Msg>,
+) -> std::thread::JoinHandle<()> {
+    let (signal, stop, state) = (signal.clone(), stop.clone(), state.clone());
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::SeqCst) {
+            if signal.load(Ordering::SeqCst) {
+                state.close();
+                let _ = tx.send(Msg::Exit);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    })
 }
 
 fn host(
@@ -425,6 +520,7 @@ fn host(
                 cancel,
             } => match (method.as_str(), cancel) {
                 ("session/prompt", Some(flag)) => {
+                    state.begin();
                     let text = wire::prompt_text(&params);
                     let outbox = wire::outbox_of(&params).map(str::to_string);
                     if let Some(outbox) = &outbox {
@@ -446,10 +542,8 @@ fn host(
                 ),
             },
         }
-        while !state.closed.load(Ordering::SeqCst) {
-            let Some(flag) = state.claim() else {
-                break;
-            };
+        while let Some(flag) = state.claim_when(|| !mailbox.pending().is_empty()) {
+            state.begin();
             let outcome = session.run_next(&flag, &mut |e| show(e));
             state.release();
             match outcome {
@@ -512,3 +606,7 @@ fn seen_outboxes(records: &[Record]) -> HashMap<String, String> {
     }
     seen
 }
+
+#[cfg(test)]
+#[path = "server_tests.rs"]
+mod tests;

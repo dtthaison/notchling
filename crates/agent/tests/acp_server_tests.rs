@@ -23,6 +23,8 @@ const WAIT: Duration = Duration::from_secs(20);
 struct Gate {
     inner: Arc<ScriptedStream>,
     held: AtomicBool,
+    hold_models: AtomicBool,
+    panic_chat: AtomicBool,
     entered: Mutex<Sender<()>>,
 }
 
@@ -32,10 +34,14 @@ impl HttpStream for Gate {
         request: &StreamRequest,
         cancel: Arc<AtomicBool>,
     ) -> Result<StreamResponse, String> {
-        if request.url.ends_with("/chat/completions") && self.held.load(Ordering::SeqCst) {
+        let chat = request.url.ends_with("/chat/completions");
+        let models = request.url.ends_with("/models");
+        let wait = (chat && self.held.load(Ordering::SeqCst))
+            || (models && self.hold_models.load(Ordering::SeqCst));
+        if wait {
             let _ = self.entered.lock().unwrap().send(());
             let until = Instant::now() + WAIT;
-            while self.held.load(Ordering::SeqCst) {
+            while self.held.load(Ordering::SeqCst) || self.hold_models.load(Ordering::SeqCst) {
                 if cancel.load(Ordering::SeqCst) {
                     return Err("cancelled".into());
                 }
@@ -44,6 +50,9 @@ impl HttpStream for Gate {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
+        }
+        if chat && self.panic_chat.load(Ordering::SeqCst) {
+            panic!("the test made the model request panic");
         }
         self.inner.open(request, cancel)
     }
@@ -70,13 +79,47 @@ impl Handler for Heard {
     }
 }
 
+struct Server {
+    client: Connection,
+    done: Receiver<i32>,
+    code: Option<i32>,
+}
+
+impl Server {
+    fn wait(&mut self) -> i32 {
+        if self.code.is_none() {
+            self.code = Some(
+                self.done
+                    .recv_timeout(WAIT)
+                    .expect("the server never ended"),
+            );
+        }
+        self.code.unwrap()
+    }
+
+    fn finish(&mut self) -> i32 {
+        self.client.close();
+        self.wait()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.code.is_none() {
+            self.client.close();
+            let _ = self.done.recv_timeout(WAIT);
+        }
+    }
+}
+
 struct Rig {
     client: Connection,
+    server: Server,
     heard: Arc<Heard>,
     fake: Arc<ScriptedStream>,
     gate: Arc<Gate>,
     entered: Receiver<()>,
-    done: Receiver<i32>,
+    signal: Arc<AtomicBool>,
     home: Temp,
     folder: Temp,
 }
@@ -109,16 +152,20 @@ fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
     let gate = Arc::new(Gate {
         inner: fake.clone(),
         held: AtomicBool::new(false),
+        hold_models: AtomicBool::new(false),
+        panic_chat: AtomicBool::new(false),
         entered: Mutex::new(entered_tx),
     });
     let (server, client_end) = pipe::pair();
     let (done_tx, done) = channel();
     let (path, http) = (home.to_path_buf(), gate.clone());
+    let signal = cancel();
+    let wired = signal.clone();
     std::thread::spawn(move || {
         let mut deps = Deps {
             env: Box::new(MapEnv::default()),
             http,
-            cancel: cancel(),
+            cancel: wired,
             default_home: path.clone(),
             retry: Some(vec![Duration::ZERO]),
             terminal: None,
@@ -126,19 +173,26 @@ fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
             vault: None,
         };
         let parsed = cli::parse(&args(&path, &[])).unwrap();
-        let code = acp::serve(&mut deps, &parsed, None, server.reader, server.writer);
-        let _ = done_tx.send(code);
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            acp::serve(&mut deps, &parsed, None, server.reader, server.writer)
+        }));
+        let _ = done_tx.send(ran.unwrap_or(101));
     });
     let heard = Arc::new(Heard::default());
     let client = Connection::over(client_end.reader, client_end.writer, "agent");
     client.start(heard.clone());
     Rig {
+        server: Server {
+            client: client.clone(),
+            done,
+            code: None,
+        },
         client,
         heard,
         fake,
         gate,
         entered,
-        done,
+        signal,
         home,
         folder,
     }
@@ -237,12 +291,15 @@ impl Rig {
     }
 
     fn close(self) -> (i32, Temp, Temp, Arc<ScriptedStream>) {
-        self.client.close();
-        let code = self
-            .done
-            .recv_timeout(WAIT)
-            .expect("the server never ended");
-        (code, self.home, self.folder, self.fake)
+        let Rig {
+            mut server,
+            home,
+            folder,
+            fake,
+            ..
+        } = self;
+        let code = server.finish();
+        (code, home, folder, fake)
     }
 }
 
@@ -393,8 +450,8 @@ fn a_prompt_during_a_turn_is_refused() {
     rig.wait_inside();
     let second = rig.prompt(&id, "two", None).unwrap_err();
     assert!(second.contains("queue"), "{second}");
-    rig.release();
     rig.fake.push(Ok(text_answer("done")));
+    rig.release();
     assert_eq!(
         rx.recv_timeout(WAIT).unwrap().unwrap()["stopReason"],
         "end_turn"
@@ -710,7 +767,7 @@ fn eof_ends_the_turn_and_releases_the_lease() {
     assert!(queued["id"].is_string());
     let (code, home, _folder, _) = rig.close();
     assert_eq!(code, 0);
-    assert!(Lease::acquire(&home, &id).is_some());
+    assert!(lease_freed(&home, &id));
     let mut lines = Vec::new();
     collect(&home.join("sessions"), &id, &mut lines);
     let ends: Vec<&Value> = lines.iter().filter(|l| l["t"] == "turn_end").collect();
@@ -727,3 +784,21 @@ fn the_acp_command_parses_and_takes_no_folder() {
     assert!(parsed.no_sandbox);
     assert!(cli::parse(&["acp".to_string(), "/tmp".to_string()]).is_err());
 }
+
+fn await_lease(home: &Path, id: &str) -> Option<Lease> {
+    let until = Instant::now() + WAIT;
+    while Instant::now() < until {
+        if let Some(lease) = Lease::acquire(home, id) {
+            return Some(lease);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    None
+}
+
+fn lease_freed(home: &Path, id: &str) -> bool {
+    await_lease(home, id).is_some()
+}
+
+#[path = "acp_server/more.rs"]
+mod more;
