@@ -131,3 +131,45 @@ fn a_grant_notice_names_the_bot_and_the_project_and_has_a_stage() {
     assert!(today.detail.contains("reviewer") && today.detail.contains("acme/app"));
     assert_eq!(soon.actions.len(), 1);
 }
+
+fn agy_dir_with(windows: Vec<quota::Window>, fetched: f64) -> PathBuf {
+    let dir = temp_dir();
+    let saved = Quota {
+        fetched,
+        signed_in: true,
+        reached: None,
+        pools: vec![Pool {
+            name: "p".into(),
+            windows,
+        }],
+    };
+    quota::save(&dir, "antigravity", &saved);
+    dir
+}
+
+fn window(label: &str, percent: f64, projected: bool) -> quota::Window {
+    quota::Window {
+        projected,
+        label: label.into(),
+        percent,
+        resets_at: Some(5000.0),
+    }
+}
+
+#[test]
+fn a_bot_never_counts_on_an_estimated_window() {
+    let dir = agy_dir_with(vec![window("Week", 0.0, true)], 100.0);
+    let reading = file_reading(&dir, Tool::Agy, 110.0).expect("a reading");
+    assert!(!reading.usable, "only an estimate is left");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let dir = agy_dir_with(
+        vec![window("Week", 0.0, true), window("5h", 60.0, false)],
+        100.0,
+    );
+    let reading = file_reading(&dir, Tool::Agy, 110.0).expect("a reading");
+    assert!(reading.usable);
+    assert_eq!(reading.weekly, None);
+    assert_eq!(reading.five_hour, Some(60.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}

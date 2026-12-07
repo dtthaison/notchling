@@ -56,6 +56,7 @@ impl AntigravityPaths {
 pub const USAGE_DOC: &str = "accounts/antigravity-usage";
 pub const FOLLOW_UP_EVERY: f64 = 5.0;
 pub const FOLLOW_UP_FOR: f64 = 90.0;
+pub const READ_BEFORE_LEAVING: std::time::Duration = std::time::Duration::from_secs(8);
 
 struct FollowUp {
     seq: u64,
@@ -135,7 +136,11 @@ impl AntigravityStore {
 
     fn write_quota(&self, id: &str) {
         let now = (self.deps.clock)();
-        let Some(usage) = lock(&self.inner).usage.get(id).and_then(|u| u.current(now)) else {
+        let Some(usage) = lock(&self.inner)
+            .usage
+            .get(id)
+            .and_then(|u| u.projected(now))
+        else {
             delegate_quota::clear(&self.paths.state_dir, "antigravity");
             return;
         };
@@ -373,9 +378,14 @@ impl AntigravityStore {
                 return Refreshed::Unreachable;
             }
         };
+        self.keep_snapshot(&id, snapshot);
+        Refreshed::Answered
+    }
+
+    fn keep_snapshot(&self, id: &str, snapshot: quota::Snapshot) {
         if let Some(usage) = snapshot.usage {
             let mut inner = lock(&self.inner);
-            inner.usage.insert(id.clone(), usage);
+            inner.usage.insert(id.to_string(), usage);
             self.keep_usage(&inner.usage);
         }
         let mut inner = lock(&self.inner);
@@ -387,8 +397,35 @@ impl AntigravityStore {
             }
         }
         drop(inner);
-        self.write_quota(&id);
-        Refreshed::Answered
+        self.write_quota(id);
+    }
+
+    fn read_before_leaving(&self, id: &str) {
+        let Some(email) = lock(&self.inner)
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.email.clone())
+        else {
+            return;
+        };
+        let procs = self.deps.procs.clone();
+        let http = self.deps.http.clone();
+        let hub_dir = self.paths.hub_dir.clone();
+        let now = (self.deps.clock)();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(quota::fetch(
+                procs.as_ref(),
+                http.as_ref(),
+                &hub_dir,
+                Some(&email),
+                now,
+            ));
+        });
+        if let Ok(quota::Fetch::Got(snapshot)) = rx.recv_timeout(READ_BEFORE_LEAVING) {
+            self.keep_snapshot(id, snapshot);
+        }
     }
 
     fn fits_live_item(login: &str) -> Result<(), AccountError> {
@@ -405,6 +442,9 @@ impl AntigravityStore {
         let active = self.capture();
         if active.as_deref() == Some(id) {
             return Ok(());
+        }
+        if let Some(leaving) = active.as_deref() {
+            self.read_before_leaving(leaving);
         }
         self.live_is_saved(
             active.as_deref(),
@@ -497,7 +537,7 @@ impl AccountProvider for AntigravityStore {
         lock(&self.inner)
             .usage
             .get(account)
-            .and_then(|u| u.current(now))
+            .and_then(|u| u.projected(now))
             .map(|u| UsageReport::from(&u))
     }
 
@@ -636,6 +676,7 @@ pub fn usage_from_json(text: &str) -> HashMap<String, GroupedUsage> {
                             Some((
                                 b.get("label")?.as_str()?.to_owned(),
                                 UsageWindow {
+                                    projected: false,
                                     percent: b.get("percent")?.as_f64()?,
                                     resets_at: b.get("resets_at").and_then(Value::as_f64),
                                 },

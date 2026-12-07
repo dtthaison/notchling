@@ -371,7 +371,14 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
                         .and_then(Value::as_str)
                         .and_then(parse_iso_ms)
                         .map(|ms| ms as f64 / 1000.0);
-                    Some((label.to_string(), UsageWindow { percent, resets_at }))
+                    Some((
+                        label.to_string(),
+                        UsageWindow {
+                            projected: false,
+                            percent,
+                            resets_at,
+                        },
+                    ))
                 })
                 .collect::<Vec<_>>();
             (!bars.is_empty()).then_some(GroupedGroup { name, bars })

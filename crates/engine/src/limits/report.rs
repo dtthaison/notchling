@@ -17,6 +17,12 @@ pub struct Bar {
     pub kind: BarKind,
     pub percent: f64,
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub projected: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Bar {
@@ -55,6 +61,7 @@ impl UsageReport {
             kind,
             percent: w.percent,
             resets_at: w.resets_at,
+            projected: false,
         };
         let mut bars = Vec::new();
         if let Some(s) = &usage.session {
@@ -88,6 +95,7 @@ impl UsageReport {
                             label,
                             percent: w.percent,
                             resets_at: w.resets_at,
+                            projected: false,
                         })
                         .collect(),
                 })

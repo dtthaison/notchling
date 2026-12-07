@@ -400,6 +400,7 @@ pub fn report_of(report: &ProviderReport) -> UsageReport {
                         kind: kind(b.kind),
                         percent: b.percent,
                         resets_at: b.resets_at,
+                        projected: b.projected,
                     })
                     .collect(),
             })

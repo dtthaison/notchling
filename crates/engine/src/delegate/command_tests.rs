@@ -515,6 +515,7 @@ mod quota_gate {
                 Pool {
                     name: "Gemini Models".into(),
                     windows: vec![Window {
+                        projected: false,
                         label: "Week".into(),
                         percent: 0.0,
                         resets_at: None,
@@ -523,6 +524,7 @@ mod quota_gate {
                 Pool {
                     name: "Gemini 4 Argon".into(),
                     windows: vec![Window {
+                        projected: false,
                         label: "Week".into(),
                         percent: 100.0,
                         resets_at: Some(NOW + 3.0 * 86_400.0 + 4.0 * 3_600.0),

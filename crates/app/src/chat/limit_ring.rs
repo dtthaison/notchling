@@ -440,12 +440,14 @@ mod tests {
                 name: Some("Codex".into()),
                 bars: vec![
                     Bar {
+                        projected: false,
                         label: "5h".into(),
                         kind: BarKind::Session,
                         percent: 0.0,
                         resets_at: Some(NOW),
                     },
                     Bar {
+                        projected: false,
                         label: "Week".into(),
                         kind: BarKind::Week,
                         percent: 48.0,
@@ -609,6 +611,7 @@ mod tests {
 
     fn agy_report() -> UsageReport {
         let bar = |kind, percent| Bar {
+            projected: false,
             label: if kind == BarKind::Week { "Week" } else { "5h" }.into(),
             kind,
             percent,

@@ -116,18 +116,21 @@ fn another_providers_windows_are_named_by_message() {
             name: Some("Gemini".into()),
             bars: vec![
                 Bar {
+                    projected: false,
                     label: "Pro".into(),
                     kind: BarKind::Week,
                     percent: 5.0,
                     resets_at: None,
                 },
                 Bar {
+                    projected: false,
                     label: "Pro".into(),
                     kind: BarKind::Session,
                     percent: 5.0,
                     resets_at: None,
                 },
                 Bar {
+                    projected: false,
                     label: "Flash".into(),
                     kind: BarKind::Other,
                     percent: 5.0,

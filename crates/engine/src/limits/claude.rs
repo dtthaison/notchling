@@ -370,6 +370,7 @@ impl ClaudeWatcher {
                     })
                     .unwrap_or(None);
                 Candidate {
+                    projected: false,
                     id: a.id.clone(),
                     fetched: u.as_ref().map_or(f64::NEG_INFINITY, |u| u.fetched),
                     session: short,
