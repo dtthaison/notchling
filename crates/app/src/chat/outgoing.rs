@@ -1,6 +1,8 @@
+use super::pastes;
 use notchling_engine::terminal::input_box::Pictured;
 use notchling_engine::transcript::model::{Conversation, ItemKind};
 use notchling_engine::transcript::stored::squeezed_chars;
+use notchling_engine::transcript::text::split_pastes;
 
 pub const GRACE_MS: i64 = 30_000;
 const CLOCK_SLACK_MS: f64 = 2_000.0;
@@ -50,6 +52,7 @@ pub fn sent_since(queued_ms: i64) -> f64 {
 }
 
 pub struct Wanted {
+    raw: String,
     exact: String,
     command: Option<String>,
     pictured: Option<Pictured>,
@@ -63,28 +66,78 @@ impl Wanted {
             .filter(|command| !command.is_empty())
             .map(str::to_owned);
         Wanted {
+            raw: text.to_owned(),
             exact,
             command,
             pictured: Pictured::of(text),
         }
     }
 
-    pub fn is(&self, turn: &str, images: Option<usize>) -> bool {
-        comparable(turn).eq(self.exact.chars())
+    pub fn is(&self, turn: &str, pastes: &[String], images: Option<usize>) -> bool {
+        let full = pastes::full_text(turn, pastes);
+        comparable(&full).eq(self.exact.chars())
             || self
                 .pictured
                 .as_ref()
-                .is_some_and(|pictured| pictured.is_shown_as(turn, images))
+                .is_some_and(|pictured| pictured.is_shown_as(&full, images))
+            || self.is_folded(&full)
     }
 
     pub fn is_queued(&self, entry: &str) -> bool {
-        self.is(entry, None) || self.names_command(entry)
+        let (collapsed, bodies) = split_pastes(entry);
+        self.is(&collapsed, &bodies, None) || self.names_command(entry)
+    }
+
+    fn is_folded(&self, turn: &str) -> bool {
+        let Some(chip) = Chip::find(turn) else {
+            return false;
+        };
+        let before = turn[..chip.start].trim();
+        let after = turn[chip.end..].trim();
+        let raw = self.raw.trim();
+        let Some(middle) = raw
+            .strip_prefix(before)
+            .and_then(|rest| rest.strip_suffix(after))
+        else {
+            return false;
+        };
+        let lines = middle.trim_matches(['\n', '\r']).split('\n').count();
+        !middle.trim().is_empty() && (lines == chip.lines || lines == chip.lines + 1)
     }
 
     pub fn names_command(&self, entry: &str) -> bool {
         self.command
             .as_ref()
             .is_some_and(|command| comparable(entry).eq(command.chars()))
+    }
+}
+
+struct Chip {
+    start: usize,
+    end: usize,
+    lines: usize,
+}
+
+impl Chip {
+    fn find(text: &str) -> Option<Chip> {
+        let start = text.find(pastes::OPEN)?;
+        let rest = &text[start + pastes::OPEN.len()..];
+        let close = rest.find(']')?;
+        let inner = &rest[..close];
+        if text[start + pastes::OPEN.len() + close + 1..].contains(pastes::OPEN) {
+            return None;
+        }
+        let inner = match inner.trim_start().strip_prefix('#') {
+            Some(numbered) => numbered.trim_start_matches(|c: char| c.is_ascii_digit()),
+            None => inner,
+        };
+        let counted = inner.trim().strip_prefix('+')?.strip_suffix("lines")?;
+        let lines = counted.trim().parse().ok()?;
+        Some(Chip {
+            start,
+            end: start + pastes::OPEN.len() + close + 1,
+            lines,
+        })
     }
 }
 
@@ -110,7 +163,7 @@ impl<'a> Turns<'a> {
             .position(|(at, item)| {
                 item.date.is_some_and(|d| d * 1000.0 >= since_ms)
                     && !self.taken.contains(&at)
-                    && matches!(&item.kind, ItemKind::User { text, images, .. } if wanted.is(text, Some(*images)))
+                    && matches!(&item.kind, ItemKind::User { text, images, pastes, .. } if wanted.is(text, pastes, Some(*images)))
             });
         if let Some(at) = found {
             self.taken.push(at);
@@ -129,7 +182,7 @@ fn copies(text: &str, conversation: &Conversation) -> usize {
         .items
         .iter()
         .filter(|item| {
-            matches!(&item.kind, ItemKind::User { text, images, .. } if wanted.is(text, Some(*images)))
+            matches!(&item.kind, ItemKind::User { text, images, pastes, .. } if wanted.is(text, pastes, Some(*images)))
         })
         .count();
     let queued = conversation

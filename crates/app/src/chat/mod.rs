@@ -96,6 +96,8 @@ mod outbox_hearts_tests;
 #[cfg(test)]
 mod outbox_invisible_tests;
 #[cfg(test)]
+mod outbox_paste_tests;
+#[cfg(test)]
 mod outbox_picture_tests;
 #[cfg(test)]
 mod outbox_unsure_tests;

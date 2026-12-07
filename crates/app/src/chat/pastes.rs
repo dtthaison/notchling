@@ -1,6 +1,6 @@
 use notchling_engine::transcript::text::paste_label;
 
-const OPEN: &str = "[Pasted text";
+pub const OPEN: &str = "[Pasted text";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part<'a> {
