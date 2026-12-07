@@ -1,8 +1,8 @@
 use super::alerts::alert_actions;
 use super::kinds::{
-    spec, ACCOUNT, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH, ENDPOINT, INSTALL, JOB, JOB_STOP,
-    MACHINE, MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH,
-    UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
+    spec, ACCOUNT, AGENT_MCP, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH, ENDPOINT, INSTALL, JOB,
+    JOB_STOP, MACHINE, MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING,
+    SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 use super::model::{AnswerOn, Consent};
 use crate::inbox::{Action, ActionId, Item, Kind, Place, Source, State};
@@ -193,6 +193,7 @@ pub fn title_of(row: &Consent) -> String {
         PLAN => format!("{who} has a plan for you"),
         OUTPUT_CHANGE => format!("{who} asks to change an output"),
         ENDPOINT => format!("{who} asks to change a Notchling Agent endpoint"),
+        AGENT_MCP => format!("{who} asks to change a Notchling Agent MCP server"),
         _ => format!("{who} asks for your yes"),
     };
     cut(&text, TITLE_CHARS)
@@ -221,7 +222,7 @@ pub fn detail_of(row: &Consent) -> String {
         DISPATCH | JOB | JOB_STOP => job_detail(row),
         CLUSTER | ACCOUNT | MACHINE | UPDATE | INSTALL | COST_PROFILE | MODEL | BOT_CHANGE
         | WORK_APPROVE | WORK_REJECT | WORK_RETRY | WORK_PRIORITY | WORK_STEER | PLAN
-        | OUTPUT_CHANGE | ENDPOINT => {
+        | OUTPUT_CHANGE | ENDPOINT | AGENT_MCP => {
             "Open the card on your Mac to read what it would do.".to_string()
         }
         _ => String::new(),

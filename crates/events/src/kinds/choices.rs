@@ -195,6 +195,7 @@ log_choice! {
         Plan = "plan",
         OutputChange = "output_change",
         Endpoint = "endpoint",
+        AgentMcp = "agent_mcp",
     }
 }
 
@@ -234,6 +235,8 @@ log_choice! {
         EndpointAdd = "endpoint_add",
         EndpointUpdate = "endpoint_update",
         EndpointRemove = "endpoint_remove",
+        AgentMcpSet = "agent_mcp_set",
+        AgentMcpRemove = "agent_mcp_remove",
     }
 }
 
