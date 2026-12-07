@@ -328,6 +328,41 @@ fn readiness_says_stale_and_signed_out() {
 }
 
 #[test]
+fn antigravity_numbers_that_went_stale_are_unknown_not_full() {
+    let mut q = card();
+    pool_at(&mut q, "Gemini Models", "Week", 100.0);
+    let fresh = readiness(Some(&q), Tool::Agy, NOW);
+    let gemini = fresh
+        .pools
+        .iter()
+        .find(|p| p.name == "Gemini Models")
+        .unwrap();
+    assert!(!gemini.usable);
+    assert_eq!(gemini.reason, Some("pool_full"));
+    q.fetched = NOW - MAX_AGE_SECS - 1.0;
+    let ready = readiness(Some(&q), Tool::Agy, NOW);
+    assert!(ready.usable);
+    assert_eq!(ready.reason, Some("stale"));
+    assert!(!ready.pools.is_empty());
+    for pool in &ready.pools {
+        assert!(pool.usable, "{}", pool.name);
+        assert_eq!(pool.reason, Some("stale"));
+        assert!(pool.windows.is_empty(), "{}", pool.name);
+    }
+    assert_eq!(ready.age_secs, Some(MAX_AGE_SECS + 1.0));
+    assert_eq!(agy(&q, "gemini-4-hydrogen"), Verdict::Room);
+}
+
+#[test]
+fn codex_numbers_that_went_stale_still_say_stale_and_unusable() {
+    let mut q = codex_quota();
+    q.fetched = NOW - MAX_AGE_SECS - 1.0;
+    let ready = readiness(Some(&q), Tool::Codex, NOW);
+    assert!(!ready.usable);
+    assert_eq!(ready.reason, Some("stale"));
+}
+
+#[test]
 fn a_reached_credit_or_limit_counts_for_every_tool() {
     for (reached, reason) in [
         (Reached::Credits, "credits_out"),

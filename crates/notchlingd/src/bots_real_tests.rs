@@ -31,6 +31,71 @@ fn an_antigravity_without_a_quota_file_has_no_reading_so_it_is_not_usable() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn stale_agy_dir() -> PathBuf {
+    let dir = temp_dir();
+    let saved = Quota {
+        fetched: 100.0,
+        signed_in: true,
+        reached: None,
+        pools: vec![Pool {
+            name: "p".into(),
+            windows: Vec::new(),
+        }],
+    };
+    quota::save(&dir, "antigravity", &saved);
+    dir
+}
+
+#[test]
+fn old_antigravity_numbers_are_not_usable_for_a_bot() {
+    let dir = stale_agy_dir();
+    let old = 100.0 + quota::MAX_AGE_SECS + 1.0;
+    let reading = file_reading(&dir, Tool::Agy, old).expect("a reading");
+    assert!(!reading.usable);
+    let fresh = file_reading(&dir, Tool::Agy, 110.0).expect("a reading");
+    assert!(fresh.usable);
+    let ready = quota::readiness(quota::load(&dir, Tool::Agy).as_ref(), Tool::Agy, old);
+    assert!(ready.usable, "delegation still fails open");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct StaleAgy(PathBuf);
+
+impl LimitsGate for StaleAgy {
+    fn reading(&self, tool: &str) -> Option<Reading> {
+        file_reading(
+            &self.0,
+            Tool::from_name(tool)?,
+            100.0 + quota::MAX_AGE_SECS + 1.0,
+        )
+    }
+}
+
+#[test]
+fn the_build_budget_reads_old_antigravity_numbers_as_full() {
+    use crate::bots_build_ports::{Budget, BudgetRequest, BuildItem, ModelPick};
+    let dir = stale_agy_dir();
+    let budget = crate::bots_build_budget_real::RealBudget::new(Arc::new(StaleAgy(dir.clone())));
+    let got = budget
+        .budget(BudgetRequest {
+            item: BuildItem {
+                organization: "o".into(),
+                project: "p".into(),
+                item: "i".into(),
+                run: None,
+            },
+            pick: ModelPick {
+                tool: "antigravity".into(),
+                model: "m".into(),
+                effort: "high".into(),
+            },
+            now_ms: 0,
+        })
+        .expect("a budget");
+    assert_eq!((got.five_hour_share, got.week_share), (1.0, 1.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn setup_notices_are_one_a_day_and_say_what_to_fix() {
     let gh = setup_item(Setup::NoGh, 7, 1);

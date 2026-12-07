@@ -1296,6 +1296,9 @@ with `reason: "no_session"` and are never taken for Personal. Never in a reply: 
 - `usable` follows the delegate fail-fast rule: a pool at `FULL_AT` (95) percent or more is full, and a reading
   older than `MAX_AGE_SECS` (3 hours) is `stale`. `reason` is `credits_out` (Codex credits spent),
   `limit_reached`, `pool_full`, `signed_out` or `stale`; Antigravity is unusable only when every pool is full.
+  A stale Antigravity reading is unknown, not full: it stays `usable: true` with `reason: "stale"` and its pools
+  show no windows (Codex and Claude stay unusable when stale). Bots do not use that fail-open: they read a stale
+  Antigravity as unusable and keep their "unreadable" notice.
   No reading yet counts as usable. A tool whose active account belongs to another organization reports
   `usable: null`, `reason: "other_organization"`.
 - A pool with windows includes its highest-percentage window as `worst`, with `label`, `percent`, and `resetsAt`.

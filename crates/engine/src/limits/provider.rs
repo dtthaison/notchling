@@ -56,6 +56,7 @@ pub struct ProviderLimitWatcher {
     last_switch: Option<f64>,
     last_note: Option<f64>,
     busy_since: Option<f64>,
+    blind: Option<String>,
     observed: Observed,
     delegate: Option<delegate::WatchQuota>,
 }
@@ -82,6 +83,7 @@ impl ProviderLimitWatcher {
             last_switch: None,
             last_note: None,
             busy_since: None,
+            blind: None,
             observed: Observed::default(),
             delegate: None,
         }
@@ -135,6 +137,7 @@ impl ProviderLimitWatcher {
             return;
         }
         if mode == LimitMode::Off {
+            self.blind = None;
             return;
         }
         let accounts = self.source.accounts();
@@ -143,15 +146,31 @@ impl ProviderLimitWatcher {
             .active_id()
             .and_then(|id| accounts.iter().find(|a| a.id == id).cloned())
         else {
+            self.blind = None;
             return;
         };
-        let Some(report) = self
-            .source
-            .usage_report(&active.id)
-            .filter(|r| now - r.fetched <= IN_USE_FRESH_FOR)
-        else {
+        let reading = self.source.usage_report(&active.id);
+        let fresh = reading
+            .as_ref()
+            .is_some_and(|r| now - r.fetched <= IN_USE_FRESH_FOR);
+        let stale = reading.is_some() && !fresh;
+        let Some(report) = reading.filter(|r| now - r.fetched <= IN_USE_FRESH_FOR) else {
+            if !stale {
+                self.blind = None;
+            } else if self.setup.provider.id == ANTIGRAVITY.id
+                && self.blind.as_deref() != Some(active.id.as_str())
+            {
+                self.blind = Some(active.id.clone());
+                let text = format!(
+                    "{}the limits of {} can't be read now, so Notchling won't switch accounts on old numbers.",
+                    self.prefix(),
+                    active.email
+                );
+                self.say(&text);
+            }
             return;
         };
+        self.blind = None;
         let primary_group = self.setup.primary_group.clone();
         let group = primary_group.as_deref();
         let windows = watched_windows(&report, group);

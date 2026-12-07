@@ -253,6 +253,25 @@ fn pool_ready(pool: &Pool, whole: Option<&'static str>, now: f64) -> PoolReady {
     }
 }
 
+fn unknown_stale(quota: &Quota, now: f64) -> Ready {
+    Ready {
+        usable: true,
+        reason: Some("stale"),
+        fetched: Some(quota.fetched),
+        age_secs: Some((now - quota.fetched).max(0.0)),
+        pools: quota
+            .pools
+            .iter()
+            .map(|p| PoolReady {
+                name: p.name.clone(),
+                usable: true,
+                reason: Some("stale"),
+                windows: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
 pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
     let Some(quota) = quota else {
         return Ready {
@@ -263,7 +282,11 @@ pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
             pools: Vec::new(),
         };
     };
-    let whole = if now - quota.fetched > MAX_AGE_SECS {
+    let stale = now - quota.fetched > MAX_AGE_SECS;
+    if stale && matches!(tool, Tool::Agy) {
+        return unknown_stale(quota, now);
+    }
+    let whole = if stale {
         Some("stale")
     } else if !quota.signed_in {
         Some("signed_out")

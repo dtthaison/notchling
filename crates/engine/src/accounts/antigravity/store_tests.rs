@@ -41,6 +41,7 @@ impl Rig {
             },
             AntigravityPaths {
                 token_file: root.join("gemini/jetski-standalone-oauth-token"),
+                hub_dir: root.join("gemini/antigravity/daemon"),
                 apps_dir: root.join("Applications"),
                 state_dir: root.join("state"),
                 data_dir: root.clone(),
@@ -313,6 +314,37 @@ fn cancelling_an_add_puts_the_previous_login_back() {
     assert_eq!(rig.live().as_deref(), Some(a.as_str()));
     assert_eq!(rig.store.state().active_id.as_deref(), Some("1"));
     assert!(!rig.store.state().adding);
+}
+
+#[test]
+fn limits_come_from_the_hub_file_when_the_server_has_no_token_in_its_arguments() {
+    let procs = FakeProcs::new().answer(
+        "/bin/ps -o command= -p 7001",
+        "/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --read_host_bridge_token_from_stdin\n",
+    )
+    .answer(
+        "/usr/sbin/lsof -nP -a -p 7001 -iTCP -sTCP:LISTEN",
+        "language_ 7001 me 12u IPv4 0x1 0t0 TCP 127.0.0.1:5000 (LISTEN)\n",
+    );
+    let rig = Rig::with_procs("hubfile", procs, FakeApps::new());
+    let dir = rig.root.join("gemini/antigravity/daemon");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("hub_5001.json"),
+        r#"{"pid":7001,"httpsPort":5000,"httpPort":5001,"lsVersion":"2.38.0","csrfToken":"fake-token"}"#,
+    )
+    .unwrap();
+    rig.set_live(&fake_login("1", "a@example.com", "ta"));
+    rig.http.ok(
+        200,
+        r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Pro Quota"}}}"#,
+    );
+    rig.http.ok(200, r#"{"response":{"groups":[{"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":0}]}]}}"#);
+    rig.store.sync(false);
+    let report = rig.store.usage_report("1").unwrap();
+    assert_eq!(report.bars()[0].percent, 100.0);
+    assert_eq!(report.fetched, 100.0);
+    assert!(rig.http.requests()[0].url.contains(":5000/"));
 }
 
 #[test]

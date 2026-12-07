@@ -60,7 +60,7 @@ pub fn reading_of(ready: &Ready) -> Reading {
         .flat_map(|p| p.windows.iter().cloned())
         .collect();
     Reading {
-        usable: ready.usable,
+        usable: ready.usable && ready.reason != Some("stale"),
         five_hour: highest(&windows, five_hour),
         weekly: highest(&windows, weekly),
         weekly_resets_at: reset_of(&windows, weekly),
