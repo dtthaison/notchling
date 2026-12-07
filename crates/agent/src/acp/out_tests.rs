@@ -47,3 +47,42 @@ fn lines_are_written_in_the_order_they_were_pushed_and_finish_waits_for_them() {
     server.close();
     client.close();
 }
+
+struct Leaver {
+    out: std::sync::OnceLock<Out>,
+    left: Mutex<Sender<()>>,
+}
+
+impl Handler for Leaver {
+    fn notification(&self, _method: &str, _params: &Value) {}
+
+    fn request(&self, _id: &Value, _method: &str, _params: &Value) {}
+
+    fn exit(&self, _message: Option<String>) {
+        if let Some(out) = self.out.get() {
+            out.finish_within(Duration::from_secs(3600));
+        }
+        let _ = self.left.lock().unwrap().send(());
+    }
+}
+
+#[test]
+fn a_writer_that_finds_its_peer_gone_does_not_wait_for_itself() {
+    let (near, far) = pipe::pair();
+    let server = Connection::over(near.reader, near.writer, "server");
+    let (tx, left) = channel();
+    let leaver = Arc::new(Leaver {
+        out: std::sync::OnceLock::new(),
+        left: Mutex::new(tx),
+    });
+    server.start(leaver.clone());
+    let out = Out::over(&server);
+    leaver.out.set(out.clone()).ok();
+    let pipe::PipeEnd { reader, writer } = far;
+    drop(reader);
+    out.notify("nobody reads this", json!({}));
+    left.recv_timeout(WAIT)
+        .expect("the writer waited for itself");
+    drop(writer);
+    server.close();
+}

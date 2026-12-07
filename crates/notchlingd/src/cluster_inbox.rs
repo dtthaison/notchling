@@ -633,3 +633,7 @@ mod fix_tests;
 #[cfg(test)]
 #[path = "cluster_inbox_local_tests.rs"]
 mod local_tests;
+
+#[cfg(test)]
+#[path = "cluster_inbox_stays_tests.rs"]
+mod stays_tests;

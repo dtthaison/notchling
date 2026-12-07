@@ -332,6 +332,7 @@
   "userOnly": [
     {"feature":"Answer a permission prompt","op":"session.permission","why":"A prompt is the user's own check on an agent."},
     {"feature":"Answer a permission prompt","op":"agy.permission","why":"A prompt is the user's own check on an agent."},
+    {"feature":"Answer a permission prompt","op":"agent.permission","why":"A prompt is the user's own check on an agent."},
     {"feature":"Remove hooks and skills","op":"install.remove","why":"An agent would remove the check on itself."},
     {"feature":"Delete the Audit","op":"log.audit.delete","why":"An agent would erase its own trail."},
     {"feature":"Start a new log chain","op":"log.chain.start","why":"An agent would erase its own trail."},

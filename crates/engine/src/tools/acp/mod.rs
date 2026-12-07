@@ -10,6 +10,6 @@ pub use config::{ConfigOption, ConfigValue};
 pub use connection::{Connection, Done, Handler};
 pub use permission::{clip, rpc_text, Permission};
 pub use process::{Killer, Output, RealSpawner, Spawned, Spawner, ToolProcess, MAX_LINE};
-pub use stream::{Source, UntilPeerCloses};
+pub use stream::{spawned_over, Source, UntilPeerCloses};
 
 pub const METHOD_NOT_FOUND: i64 = -32601;

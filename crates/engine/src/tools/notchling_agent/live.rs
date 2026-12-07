@@ -1,7 +1,7 @@
 use super::host::{Live, Wired};
 use super::sink::{Clock, Delivery, Event, Pick, Route, RunError, Timing, MAX_HOSTS};
 use super::state::{Accept, Held, Key, Phase, Reply, St, NAME};
-use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spawner};
+use crate::tools::acp::{ConfigOption, Connection, Done, Handler, Permission, Spawned, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -15,10 +15,21 @@ pub(super) const WIRE_WAIT: Duration = Duration::from_secs(3);
 pub(super) const ACCEPT_WAIT: Duration = Duration::from_secs(5);
 pub(super) const LOAD_WAIT: Duration = Duration::from_secs(20);
 
+pub enum Dialed {
+    Attached(Spawned),
+    Busy,
+    Absent,
+}
+
+pub trait Dial: Send + Sync {
+    fn dial(&self, id: &str) -> Dialed;
+}
+
 pub(super) type Ready = Box<dyn FnOnce(&Arc<Inner>, &Arc<Live>, Result<(), String>) + Send>;
 
 pub(super) struct Inner {
     pub(super) spawner: Arc<dyn Spawner>,
+    pub(super) dial: Option<Arc<dyn Dial>>,
     pub(super) binary: Option<String>,
     pub(super) now: Clock,
     pub(super) timing: Timing,
@@ -285,9 +296,29 @@ impl Inner {
         live: &Arc<Live>,
         binary: &str,
         folder: &str,
+        attach: Option<&str>,
         first: &mut Option<Held>,
     ) -> Result<(), RunError> {
         let _unborn = Unborn { inner: self, live };
+        let dialed = match (attach, self.dial.as_ref()) {
+            (Some(id), Some(dial)) => dial.dial(id),
+            _ => Dialed::Absent,
+        };
+        match dialed {
+            Dialed::Attached(spawned) => {
+                return if live.attach(Connection::new(spawned, NAME), first) {
+                    Ok(())
+                } else {
+                    Err(RunError::Start(closed()))
+                };
+            }
+            Dialed::Busy => {
+                let id = attach.unwrap_or_default();
+                let taken = format!("The session {id} is open somewhere else.");
+                return Err(RunError::Start(taken));
+            }
+            Dialed::Absent => {}
+        }
         let wanted = || live.lock().phase() != Phase::Gone;
         let args = ["agent".to_string(), "acp".to_string()];
         let spawned = self
@@ -320,6 +351,10 @@ impl Inner {
             Place::Free(slot) => slot,
             Place::Taken(existing) => return Ok((existing, false)),
         };
+        let attach = match &key {
+            Key::Session(id) => Some(id.clone()),
+            _ => None,
+        };
         let st = St::new(key.clone(), (self.now)(), self.out.clone());
         let (live, wire) = Live::seat(st);
         {
@@ -331,7 +366,7 @@ impl Inner {
             map.insert(key, live.clone());
             drop(slot);
         }
-        self.bear(&live, &binary, folder, first)?;
+        self.bear(&live, &binary, folder, attach.as_deref(), first)?;
         live.listen(Arc::new(Wire {
             live: Arc::downgrade(&live),
             runner: Arc::downgrade(self),

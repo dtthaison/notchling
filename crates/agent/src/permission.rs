@@ -46,8 +46,24 @@ pub enum Answer {
     No,
 }
 
+pub struct Asking<'a> {
+    pub tool: &'a str,
+    pub detail: &'a str,
+    pub shown: &'a str,
+    pub class: Class,
+    pub input: &'a Value,
+    pub session: bool,
+    pub always: bool,
+}
+
 pub trait Prompter: Send + Sync {
     fn confirm(&self, tool: &str, detail: &str) -> Answer;
+
+    fn at_call(&self, _call: &str) {}
+
+    fn confirm_call(&self, asking: &Asking) -> Answer {
+        self.confirm_with_always(asking.tool, asking.shown, asking.always)
+    }
 
     fn confirm_with_always(&self, tool: &str, detail: &str, _always: bool) -> Answer {
         self.confirm(tool, detail)
@@ -227,6 +243,12 @@ impl Permissions {
         self.mode = mode;
     }
 
+    pub fn note_call(&self, call: &str) {
+        if let Some(prompter) = &self.prompter {
+            prompter.at_call(call);
+        }
+    }
+
     pub fn is_headless(&self) -> bool {
         self.prompter.is_none()
     }
@@ -287,7 +309,7 @@ impl Permissions {
             Gate::DenyPlan => plan_refusal(req, note),
             _ => {
                 let grant = prompt_grant(&req.grant, &gate);
-                self.gated(req, &grant, note, forced, always)
+                self.gated(req, &grant, input, note, forced, always)
             }
         }
     }
@@ -325,6 +347,7 @@ impl Permissions {
         &mut self,
         req: &Request,
         grant: &str,
+        input: &Value,
         note: &mut dyn FnMut(&str, &str, Option<&str>),
         force: bool,
         always: Option<String>,
@@ -355,7 +378,17 @@ impl Permissions {
         if let Some(rule) = always.as_ref().filter(|_| req.class == Class::Edit) {
             shown.push_str(&format!(" [a saves {rule} for this folder]"));
         }
-        match prompter.confirm_with_always(req.tool, &shown, always.is_some()) {
+        let once = force || grant.starts_with(ONCE);
+        let asking = Asking {
+            tool: req.tool,
+            detail: req.detail,
+            shown: &shown,
+            class: req.class,
+            input,
+            session: !once,
+            always: always.is_some(),
+        };
+        match prompter.confirm_call(&asking) {
             Answer::Yes => {
                 note("allow", "terminal", None);
                 Verdict::Run
