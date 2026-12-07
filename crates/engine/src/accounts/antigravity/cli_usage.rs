@@ -1,6 +1,8 @@
 use crate::providers::usage::{GroupedGroup, GroupedUsage, UsageWindow};
 use crate::sessions::iso::parse_iso_ms;
+use regex::Regex;
 use serde_json::Value;
+use std::sync::LazyLock;
 
 pub const SOURCE: &str = "cli";
 pub const OLDEST: (u32, u32, u32) = (1, 1, 11);
@@ -166,12 +168,16 @@ const MISSING_LOGIN: [&str; 6] = [
     "sign in required",
 ];
 
-const NOT_ELIGIBLE: [&str; 5] = [
+const NOT_ELIGIBLE: [&str; 9] = [
     "not eligible",
     "ineligible",
     "not available for",
     "not enabled for",
-    "no access",
+    "does not have access",
+    "do not have access",
+    "doesn't have access",
+    "no access to this",
+    "no access to usage",
 ];
 
 const NETWORK_WORDS: [&str; 8] = [
@@ -242,15 +248,65 @@ pub fn classify_failure(exit: Option<i32>, stderr: &str, stdout: Option<&Value>)
     if SIGN_IN.iter().any(|m| text.contains(m)) {
         return RefreshError::SignIn;
     }
-    if NOT_ELIGIBLE.iter().any(|m| text.contains(m)) {
+    if names_not_eligible(&text) {
         return RefreshError::NotEligible;
     }
-    if NETWORK_WORDS.iter().any(|w| has_word(&text, w))
-        || NETWORK_PHRASES.iter().any(|p| text.contains(p))
-    {
+    if names_network(&text) {
         return RefreshError::Network;
     }
     RefreshError::BadOutput
+}
+
+fn names_not_eligible(text: &str) -> bool {
+    NOT_ELIGIBLE.iter().any(|m| has_word(text, m))
+}
+
+fn names_network(text: &str) -> bool {
+    NETWORK_WORDS.iter().any(|w| has_word(text, w))
+        || NETWORK_PHRASES.iter().any(|p| text.contains(p))
+}
+
+fn names_a_failure(lower: &str) -> bool {
+    SIGN_IN.iter().any(|m| lower.contains(m)) || names_not_eligible(lower) || names_network(lower)
+}
+
+const DETAIL_CAP: usize = 160;
+const DETAIL_SCAN: usize = 4096;
+
+pub fn sanitize_detail(line: &str) -> String {
+    static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+").expect("email")
+    });
+    static PATH: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(^|[\s'"(=:\[])(?:~|[A-Za-z]:)?[/\\][^\s'",;)\]]*"#).expect("path")
+    });
+    static LONG: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[A-Za-z0-9_\-./+=]{20,}").expect("long"));
+    let scanned: String = line.chars().take(DETAIL_SCAN).collect();
+    let text = EMAIL.replace_all(&scanned, "<email>");
+    let text = PATH.replace_all(&text, "${1}<path>");
+    let text = LONG.replace_all(&text, "<redacted>");
+    text.trim().chars().take(DETAIL_CAP).collect()
+}
+
+pub fn failure_detail(stderr: &str, stdout: &[u8]) -> Option<String> {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let picked = lines
+        .iter()
+        .find(|l| names_a_failure(&l.to_lowercase()))
+        .or(lines.first())
+        .map(|l| l.to_string())
+        .or_else(|| {
+            let root: Value = serde_json::from_slice(stdout).ok()?;
+            let error = root.get("error").and_then(Value::as_str)?.trim();
+            (!error.is_empty()).then(|| error.to_string())
+        })?;
+    let detail = sanitize_detail(&picked);
+    (!detail.is_empty()).then_some(detail)
 }
 
 fn number(value: Option<&Value>) -> Option<f64> {

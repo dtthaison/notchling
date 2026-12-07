@@ -193,3 +193,57 @@ fn zero_exit_with_no_json_is_bad_output() {
         Err(RefreshError::Network)
     );
 }
+
+#[test]
+fn the_detail_masks_emails_paths_and_long_tokens() {
+    let line = "failed for me.x+1@mail.example.com at /Users/sondoan/.gemini/token.json and C:\\Users\\a\\t ~/x token ya29.a0AfH6SMBabcdefghijklmnop=";
+    let out = sanitize_detail(line);
+    assert_eq!(
+        out,
+        "failed for <email> at <path> and <path> <path> token <redacted>"
+    );
+    assert!(!out.contains('@') && !out.contains("Users") && !out.contains("ya29"));
+    assert_eq!(
+        sanitize_detail("a/b and 12345678901234567890").as_str(),
+        "a/b and <redacted>"
+    );
+}
+
+#[test]
+fn the_detail_is_capped() {
+    let line = "word ".repeat(100);
+    assert_eq!(sanitize_detail(&line).chars().count(), 160);
+}
+
+#[test]
+fn the_detail_picks_the_matching_line_then_the_first_line() {
+    assert_eq!(
+        failure_detail("warming up\nthis account is not eligible\nbye\n", b"").as_deref(),
+        Some("this account is not eligible")
+    );
+    assert_eq!(
+        failure_detail("\n  first\nsecond\n", b"").as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        failure_detail("", br#"{"error":"quota for a@b.co"}"#).as_deref(),
+        Some("quota for <email>")
+    );
+    assert_eq!(failure_detail("", b""), None);
+}
+
+#[test]
+fn no_access_token_is_not_an_eligibility_failure() {
+    assert_eq!(
+        classify_failure(Some(1), "no access token found", None),
+        RefreshError::BadOutput
+    );
+    assert_eq!(
+        classify_failure(Some(1), "no access to this feature", None),
+        RefreshError::NotEligible
+    );
+    assert_eq!(
+        classify_failure(Some(1), "The user does not have access", None),
+        RefreshError::NotEligible
+    );
+}

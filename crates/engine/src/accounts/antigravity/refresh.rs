@@ -98,6 +98,7 @@ struct Trace {
     cleanup_retried: bool,
     isolation: Option<&'static str>,
     error: Option<&'static str>,
+    detail: Option<String>,
 }
 
 impl Trace {
@@ -121,6 +122,7 @@ impl Trace {
             "cleanup_retried": self.cleanup_retried,
             "isolation": self.isolation,
             "error": self.error,
+            "detail": self.detail,
         })
     }
 }
@@ -528,7 +530,11 @@ impl AntigravityStore {
             return Err(RefreshError::TurnStarted);
         }
         let stderr = String::from_utf8_lossy(&out.stderr);
-        cli_usage::interpret(out.exit, &out.stdout, &stderr, (self.deps.clock)())
+        let result = cli_usage::interpret(out.exit, &out.stdout, &stderr, (self.deps.clock)());
+        if result.is_err() {
+            trace.detail = cli_usage::failure_detail(&stderr, &out.stdout);
+        }
+        result
     }
 
     fn after_run(

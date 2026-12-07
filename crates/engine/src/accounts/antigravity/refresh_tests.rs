@@ -646,11 +646,12 @@ fn no_secret_in(trace: &serde_json::Value, rig: &Rig) {
     }
 }
 
-const TRACE_KEYS: [&str; 18] = [
+const TRACE_KEYS: [&str; 19] = [
     "access_token_changed",
     "agy_version",
     "cleanup_retried",
     "conversation_empty",
+    "detail",
     "error",
     "exit",
     "expiry_changed",
@@ -690,6 +691,7 @@ fn a_done_trace_answers_the_rotation_question_without_a_secret() {
     assert_eq!(done.trace["rotation_saved"], true);
     assert_eq!(done.trace["agy_version"], "1.5.13");
     assert_eq!(done.trace["error"], serde_json::Value::Null);
+    assert_eq!(done.trace["detail"], serde_json::Value::Null);
     assert!(done.trace["millis"].is_u64());
     no_secret_in(&done.trace, &rig);
 }
@@ -710,6 +712,32 @@ fn a_failed_trace_names_the_code_and_holds_no_secret() {
     assert_eq!(failure.trace["error"], "wrong_account");
     assert_eq!(failure.trace["rotation_saved"], false);
     assert_eq!(failure.trace["agy_version"], "1.5.13");
+    no_secret_in(&failure.trace, &rig);
+}
+
+#[test]
+fn a_not_eligible_trace_carries_the_agy_line_without_a_secret() {
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(|job, _| {
+            let stderr = format!(
+                "starting\nerror: a@example.com is not eligible, see {} ya29.a0AfH6SMBxxxxxxxxxxxxxxxxxxxx\n",
+                home_of(job).display()
+            );
+            AgyOutput {
+                exit: Some(1),
+                stderr: stderr.into_bytes(),
+                ..AgyOutput::default()
+            }
+        }),
+    );
+    let rig = setup("trace-detail", &agy);
+    let failure = rig.store.refresh_inactive("2").unwrap_err();
+    assert_eq!(failure.trace["error"], "not_eligible");
+    assert_eq!(
+        failure.trace["detail"],
+        "error: <email> is not eligible, see <path> <redacted>"
+    );
     no_secret_in(&failure.trace, &rig);
 }
 
