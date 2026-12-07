@@ -943,3 +943,37 @@ fn a_claude_account_with_no_organization_field_is_personal_and_an_unknown_one_is
 
 #[path = "reads_history_tests.rs"]
 mod history_tests;
+
+#[test]
+fn an_estimated_window_says_projected_and_the_reading_says_its_age() {
+    let ready = Ready {
+        usable: true,
+        reason: Some("stale"),
+        fetched: Some(100.0),
+        age_secs: Some(7200.0),
+        pools: vec![quota::PoolReady {
+            name: "Gemini Models".into(),
+            usable: true,
+            reason: Some("stale"),
+            windows: vec![
+                Window {
+                    projected: true,
+                    label: "Week".into(),
+                    percent: 0.0,
+                    resets_at: None,
+                },
+                Window {
+                    projected: false,
+                    label: "5h".into(),
+                    percent: 40.0,
+                    resets_at: Some(500.0),
+                },
+            ],
+        }],
+    };
+    let value = ready_value(&ready);
+    assert_eq!(value["ageSecs"], json!(7200.0));
+    let windows = &value["pools"][0]["windows"];
+    assert_eq!(windows[0]["projected"], json!(true));
+    assert!(windows[1].get("projected").is_none());
+}

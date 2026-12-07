@@ -16,6 +16,8 @@ mod logic_tests;
 #[cfg(test)]
 mod mode_tests;
 #[cfg(test)]
+mod provider_projected_tests;
+#[cfg(test)]
 mod provider_tests;
 #[cfg(test)]
 mod renew_tests;

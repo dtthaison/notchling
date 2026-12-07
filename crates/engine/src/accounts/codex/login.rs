@@ -105,7 +105,14 @@ pub fn usage(data: &[u8], now: f64) -> (Option<String>, Option<GroupedUsage>) {
                         .map(|after| now + after)
                 });
                 let label = window_label(w.get("limit_window_seconds").and_then(Value::as_f64));
-                Some((label, UsageWindow { percent, resets_at }))
+                Some((
+                    label,
+                    UsageWindow {
+                        projected: false,
+                        percent,
+                        resets_at,
+                    },
+                ))
             })
             .collect();
         if !bars.is_empty() {
@@ -258,6 +265,7 @@ mod tests {
         assert_eq!(
             groups[0].bars[0].1,
             UsageWindow {
+                projected: false,
                 percent: 42.0,
                 resets_at: Some(1795593916.0)
             }

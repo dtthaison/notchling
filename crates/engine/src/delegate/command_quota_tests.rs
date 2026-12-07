@@ -53,6 +53,7 @@ impl ProviderSource for Accounts {
             groups: vec![Group {
                 name: quota::pool_name(self.tool, MODEL).map(str::to_owned),
                 bars: vec![Bar {
+                    projected: false,
                     label: "5h".into(),
                     kind: BarKind::Session,
                     percent,

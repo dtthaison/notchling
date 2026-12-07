@@ -13,6 +13,7 @@ fn w(percent: f64, resets_at: Option<f64>) -> UsageWindow {
 
 fn bar(label: &str, kind: BarKind, percent: f64) -> Bar {
     Bar {
+        projected: false,
         label: label.into(),
         kind,
         percent,

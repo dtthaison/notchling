@@ -56,6 +56,7 @@ pub struct Candidate {
     pub week_resets_at: Option<f64>,
     pub needs_login: bool,
     pub in_use: bool,
+    pub projected: bool,
 }
 
 pub(super) enum Refusal {
@@ -75,6 +76,7 @@ impl Candidate {
             week_resets_at: None,
             needs_login: false,
             in_use: false,
+            projected: false,
         }
     }
 
@@ -108,6 +110,7 @@ impl Candidate {
                 .min_by(f64::total_cmp),
             needs_login,
             in_use: false,
+            projected: !bars.is_empty() && bars.iter().all(|(_, b)| b.projected),
         }
     }
 
@@ -120,7 +123,8 @@ impl Candidate {
         if self.needs_login {
             return Some(Refusal::NeedsLogin);
         }
-        if now - self.fetched > FRESH_FOR || (self.session.is_none() && self.week.is_none()) {
+        let old = now - self.fetched > FRESH_FOR && !self.projected;
+        if old || (self.session.is_none() && self.week.is_none()) {
             return Some(Refusal::Stale);
         }
         if !(self.session.unwrap_or(0.0) < threshold && self.week.unwrap_or(0.0) < threshold) {

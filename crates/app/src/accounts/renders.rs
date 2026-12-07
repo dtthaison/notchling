@@ -98,6 +98,7 @@ pub fn switches(shown: Shown) -> Switches {
 
 fn bar(label: &str, kind: BarKind, percent: f64, resets_in: Option<f64>) -> Bar {
     Bar {
+        projected: false,
         label: label.into(),
         kind,
         percent,

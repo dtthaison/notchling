@@ -3,6 +3,7 @@ use notchling_engine::pages::clock::{civil_at, local_offset_secs};
 use notchling_engine::providers::usage::{Reached, Standing};
 
 use super::wire::Window;
+use notchling_locale as t;
 
 #[derive(Clone, Copy)]
 pub struct Zone(pub fn(f64) -> i64);
@@ -135,7 +136,7 @@ fn groups_in(report: &UsageReport, basis: Basis, now: f64, zone: Zone) -> Vec<Li
                 .bars
                 .iter()
                 .map(|b| {
-                    line(
+                    let mut shown = line(
                         &window_label(&b.label, b.kind),
                         b.percent,
                         b.resets_at,
@@ -143,7 +144,11 @@ fn groups_in(report: &UsageReport, basis: Basis, now: f64, zone: Zone) -> Vec<Li
                         basis,
                         now,
                         zone,
-                    )
+                    );
+                    if b.projected {
+                        shown.resets = Some(t::accounts::limit_estimated().to_owned());
+                    }
+                    shown
                 })
                 .collect(),
             notes: Vec::new(),
@@ -153,6 +158,38 @@ fn groups_in(report: &UsageReport, basis: Basis, now: f64, zone: Zone) -> Vec<Li
 
 pub fn groups(report: &UsageReport, now: f64, zone: Zone) -> Vec<LimitGroup> {
     groups_in(report, Basis::Used, now, zone)
+}
+
+const SHOW_AGE_AFTER: f64 = 300.0;
+
+pub fn reading_age(fetched: f64, now: f64) -> Option<String> {
+    let age = now - fetched;
+    if age < SHOW_AGE_AFTER {
+        return None;
+    }
+    let minutes = (age / 60.0) as i64;
+    Some(if minutes < 60 {
+        t::accounts::limit_read_minutes(minutes)
+    } else if minutes < 48 * 60 {
+        t::accounts::limit_read_hours(minutes / 60)
+    } else {
+        t::accounts::limit_read_days(minutes / (24 * 60))
+    })
+}
+
+pub fn antigravity_groups(report: &UsageReport, now: f64, zone: Zone) -> Vec<LimitGroup> {
+    let mut groups = groups_in(report, Basis::Used, now, zone);
+    if let Some(text) = reading_age(report.fetched, now) {
+        groups.push(LimitGroup {
+            name: None,
+            lines: Vec::new(),
+            notes: vec![LimitNote {
+                text,
+                warning: false,
+            }],
+        });
+    }
+    groups
 }
 
 fn notes(standing: &Standing) -> Vec<LimitNote> {
@@ -314,6 +351,56 @@ mod tests {
 
     const NOW: f64 = 1_800_000_000.0;
 
+    fn agy_report(fetched: f64, projected: bool) -> UsageReport {
+        UsageReport {
+            groups: vec![Group {
+                name: Some("Gemini Models".into()),
+                bars: vec![Bar {
+                    projected,
+                    label: "Week".into(),
+                    kind: BarKind::Week,
+                    percent: if projected { 0.0 } else { 40.0 },
+                    resets_at: if projected { None } else { Some(NOW + 600.0) },
+                }],
+            }],
+            fetched,
+        }
+    }
+
+    #[test]
+    fn a_reading_shows_its_age_only_once_it_is_old_enough_to_matter() {
+        assert_eq!(reading_age(NOW - 299.0, NOW), None);
+        assert_eq!(reading_age(NOW + 5.0, NOW), None);
+        assert_eq!(
+            reading_age(NOW - 300.0, NOW).as_deref(),
+            Some("Read 5 min ago")
+        );
+        assert_eq!(
+            reading_age(NOW - 3.0 * 3600.0 - 60.0, NOW).as_deref(),
+            Some("Read 3 h ago")
+        );
+        assert_eq!(
+            reading_age(NOW - 3.0 * 86_400.0, NOW).as_deref(),
+            Some("Read 3 d ago")
+        );
+    }
+
+    #[test]
+    fn an_estimated_bar_says_estimated_where_the_reset_goes_and_an_old_reading_says_its_age() {
+        let old = agy_report(NOW - 7200.0, true);
+        let groups = antigravity_groups(&old, NOW, Zone::UTC);
+        assert_eq!(groups.len(), 2);
+        let line = &groups[0].lines[0];
+        assert_eq!(line.percent_text, "0%");
+        assert_eq!(line.resets.as_deref(), Some("estimated"));
+        assert_eq!(groups[1].notes[0].text, "Read 2 h ago");
+        let fresh = agy_report(NOW - 10.0, false);
+        let groups = antigravity_groups(&fresh, NOW, Zone::UTC);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].lines[0].percent_text, "40%");
+        assert_ne!(groups[0].lines[0].resets.as_deref(), Some("estimated"));
+    }
+
     #[test]
     fn reset_text_follows_the_swift_rules() {
         assert_eq!(reset_text(NOW - 1.0, NOW, false, Zone::UTC), "resetting");
@@ -341,6 +428,7 @@ mod tests {
             groups: vec![Group {
                 name: None,
                 bars: vec![Bar {
+                    projected: false,
                     label: "5h".into(),
                     kind: BarKind::Session,
                     percent: 100.0,
@@ -365,12 +453,14 @@ mod tests {
                 name: Some("Codex".into()),
                 bars: vec![
                     Bar {
+                        projected: false,
                         label: "5h".into(),
                         kind: BarKind::Session,
                         percent: 41.4,
                         resets_at: Some(NOW + 600.0),
                     },
                     Bar {
+                        projected: false,
                         label: "Week".into(),
                         kind: BarKind::Week,
                         percent: 92.0,
