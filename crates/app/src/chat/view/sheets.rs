@@ -19,7 +19,6 @@ use crate::acting::Acting;
 use crate::actions::Actions;
 use crate::chat::data::Tool;
 use crate::chat::remote_control::Action;
-use crate::chat::sidebar::PendingSession;
 use crate::mac::shell::{AppActions, AppVault};
 use crate::search::wire::SessionRef;
 use crate::sheets::layout;
@@ -319,20 +318,10 @@ impl ChatView {
             },
         );
         self.select(&id, cx);
-        let wake = std::time::Duration::from_millis(PendingSession::WAIT_MS as u64 + 200);
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wake).await;
-            this.update(cx, |view, cx| {
-                if !view.pending_agents.is_empty() {
-                    view.reload_now(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
+        self.wake_pending_drafts(cx);
     }
 
-    fn open_draft(&mut self, provider: &str, folder: &str, cx: &mut Context<Self>) {
+    pub(super) fn open_draft(&mut self, provider: &str, folder: &str, cx: &mut Context<Self>) {
         let Some(draft) = draft_session(provider, folder, super::now_ms()) else {
             return;
         };

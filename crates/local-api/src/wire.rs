@@ -86,6 +86,10 @@ pub mod ops {
     pub const AGENT_ENDPOINT_REQUEST: &str = "agent.endpoint.request";
     pub const AGENT_ENDPOINT_SAVE: &str = "agent.endpoint.save";
     pub const AGENT_ENDPOINT_REMOVE: &str = "agent.endpoint.remove";
+    pub const AGENT_MCP_LIST: &str = "agent.mcp.list";
+    pub const AGENT_MCP_SET: &str = "agent.mcp.set";
+    pub const AGENT_MCP_REMOVE: &str = "agent.mcp.remove";
+    pub const AGENT_MCP_REQUEST: &str = "agent.mcp.request";
 
     pub const INSTALL_PLAN: &str = "install.plan";
     pub const INSTALL_APPLY: &str = "install.apply";
@@ -811,6 +815,10 @@ mod tests {
             (ops::AGENT_ENDPOINT_REQUEST, "agent.endpoint.request"),
             (ops::AGENT_ENDPOINT_SAVE, "agent.endpoint.save"),
             (ops::AGENT_ENDPOINT_REMOVE, "agent.endpoint.remove"),
+            (ops::AGENT_MCP_LIST, "agent.mcp.list"),
+            (ops::AGENT_MCP_SET, "agent.mcp.set"),
+            (ops::AGENT_MCP_REMOVE, "agent.mcp.remove"),
+            (ops::AGENT_MCP_REQUEST, "agent.mcp.request"),
             (topics::MACHINES, "machines"),
             (topics::MACHINES_CHANGED, "machines.changed"),
         ] {

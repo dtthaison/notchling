@@ -68,14 +68,14 @@ pub fn stdio_launch(
     }
     let entries = referenced(secret.iter().map(|(_, parts)| parts.as_slice()));
     let found = vault::lookup(vault, &entries)
-        .map_err(|e| format!("MCP server {} couldn't start: {e}", server.name))?;
+        .map_err(|e| format!("MCP server {} couldn't start: {e}", server.shown_name()))?;
     collisions(server, &plain, &secret, &found)?;
     let mut script = String::new();
     let mut allowed: Vec<String> = plain.keys().cloned().collect();
     allowed.extend(SHELL_NAMES.iter().map(|n| n.to_string()));
     for (key, parts) in &secret {
         let value = vault_refs::shell_value(parts, &found)
-            .map_err(|e| format!("MCP server {} couldn't start: {e}", server.name))?;
+            .map_err(|e| format!("MCP server {} couldn't start: {e}", server.shown_name()))?;
         script.push_str(&format!("{key}={value}; export {key}; "));
         allowed.push(key.clone());
     }
@@ -124,7 +124,7 @@ fn collisions(
             if plain.contains_key(&var) {
                 return Err(format!(
                     "MCP server {} sets {var}, and the Vault entry {name} sets it too. Rename one of them.",
-                    server.name
+                    server.shown_name()
                 ));
             }
             let clash = secret.iter().any(|(key, parts)| {
@@ -135,7 +135,7 @@ fn collisions(
             if clash {
                 return Err(format!(
                     "MCP server {} sets {var}, and the Vault entry {name} sets it too. Rename one of them.",
-                    server.name
+                    server.shown_name()
                 ));
             }
         }
@@ -191,7 +191,7 @@ fn reason(server: &Server, names: &[&String]) -> String {
             .map(|n| clean(n, "._-", REASON_NAME_MAX))
             .collect::<Vec<_>>()
             .join(", "),
-        clean(&server.name, "._-", REASON_NAME_MAX),
+        clean(&server.shown_name(), "._-", REASON_NAME_MAX),
     )
 }
 
@@ -224,7 +224,7 @@ pub fn http_headers(
     let failed = |e: String| {
         format!(
             "The headers of MCP server {} couldn't be read from the Vault: {e}",
-            server.name
+            server.shown_name()
         )
     };
     if cancel.load(Ordering::SeqCst) {
@@ -271,13 +271,13 @@ fn build_headers(
                         .ok_or_else(|| {
                             format!(
                                 "The header {name} of MCP server {} needs {entry} from the Vault, and it's empty.",
-                                server.name
+                                server.shown_name()
                             )
                         })?;
                     if value.contains(['\r', '\n']) {
                         return Err(format!(
                             "The header {name} of MCP server {} can't hold {entry}: the value has a line break.",
-                            server.name
+                            server.shown_name()
                         ));
                     }
                     hide(value);

@@ -64,6 +64,7 @@ pub const EXIT_CODES: &[(i32, &str, &str)] = &[
 pub const REASONS: &[&str] = &[
     "usage",
     "bad_value",
+    "secret",
     "unknown_topic",
     "unknown_key",
     "key_reused",
@@ -133,9 +134,9 @@ pub fn name_of(exit: i32) -> &'static str {
 
 pub fn exit_of_reason(reason: &str) -> Option<i32> {
     Some(match reason {
-        "usage" | "bad_value" | "unknown_topic" | "unknown_key" | "key_reused" | "unknown_tool"
-        | "unknown_pool" | "ambiguous_pool" | "present" | "running" | "no_project"
-        | "no_such_key" | "read_only" | "unreadable" | "invalid" => BAD_REQUEST,
+        "usage" | "bad_value" | "secret" | "unknown_topic" | "unknown_key" | "key_reused"
+        | "unknown_tool" | "unknown_pool" | "ambiguous_pool" | "present" | "running"
+        | "no_project" | "no_such_key" | "read_only" | "unreadable" | "invalid" => BAD_REQUEST,
         "not_running" | "untrusted_daemon" | "old_daemon" | "timeout" => NOT_RUNNING,
         "switch_off" | "app_only" | "no_app" | "not_yet" | "never" | "login_user"
         | "internal_op" | "other_session" | "other_organization" | "unknown_owner"

@@ -602,6 +602,8 @@ pub(crate) fn general_rows() -> Vec<Example> {
         ex(GENERAL, "agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]").parse_only("it reads the agent's skills folders"),
         ex(GENERAL, "agent trust [<folder>] [--home <folder>] [--json]").parse_only("it puts a folder on the agent's trusted list"),
         ex(GENERAL, "agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]").parse_only("it changes the agent's MCP server list"),
+        ex(GENERAL, "agent mcp request set|remove <name> [--url <url>] [--env <KEY>=${vault:<entry>}] [--header <Name>=${vault:<entry>}] [--replace] [--allow-http] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [-- <command> [args]]").parse_only("it asks to change an MCP server of the agent"),
+        ex(GENERAL, "agent mcp servers [--json] [--socket <path>]").parse_only("it reads the MCP servers of the agent"),
         ex(GENERAL, "agent endpoint add|update|remove <name> [--preset <preset>] [--url <url>] [--vault-entry <entry>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]").parse_only("it asks to change a model endpoint"),
         ex(GENERAL, "agent endpoint list [--json] [--socket <path>]").parse_only("it reads the model endpoints"),
         ex(GENERAL, "agent endpoint test <name> [--model <model>] [--json] [--socket <path>]").parse_only("it calls a model endpoint"),

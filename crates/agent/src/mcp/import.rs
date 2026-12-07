@@ -1,4 +1,6 @@
 use super::config::{self, Origin, Server, Wire};
+use super::gate;
+use super::mask;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,7 +54,7 @@ pub struct Import {
 impl Found {
     pub fn to_json(&self) -> Value {
         json!({
-            "name": self.server.name,
+            "name": self.server.shown_name(),
             "kind": self.server.kind(),
             "from": self.from,
             "summary": self.server.summary(),
@@ -85,15 +87,20 @@ fn quote(text: &str) -> String {
 
 fn request_line(entry: &str, server: &Server, key: &str) -> String {
     let url = match &server.wire {
-        Wire::Http { url, .. } => format!(" --url {}", quote(url)),
+        Wire::Http { url, .. } => format!(" --url {}", quote(&gate::shown_url(url))),
         Wire::Stdio { .. } => String::new(),
     };
     format!(
-        "notchling secret-request {entry} --kind token{url} --note {} --reason {}",
-        quote(&format!("{key} for the MCP server {}", server.name)),
+        "notchling secret-request {} --kind token{url} --note {} --reason {}",
+        mask::text(entry),
+        quote(&format!(
+            "{} for the MCP server {}",
+            mask::text(key),
+            server.shown_name()
+        )),
         quote(&format!(
             "the MCP server {} needs it; Notchling Agent was set up from another tool's list",
-            server.name
+            server.shown_name()
         ))
     )
 }
@@ -207,9 +214,10 @@ fn from_codex(text: &str, label: &str, import: &mut Import) {
         }
         match config::parse_server(name, &Value::Object(object), Origin::Home) {
             Ok(server) => import.found.push(finish(server, label)),
-            Err(message) => import
-                .warnings
-                .push(format!("{label}: MCP server {name}: {message}.")),
+            Err(message) => import.warnings.push(format!(
+                "{label}: MCP server {}: {message}.",
+                mask::text(name)
+            )),
         }
     }
 }
