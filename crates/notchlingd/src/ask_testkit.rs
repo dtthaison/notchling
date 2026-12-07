@@ -297,12 +297,17 @@ pub(crate) fn until(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 pub(crate) fn item_of(r: &Rig, id: &str) -> notchling_engine::inbox::Item {
-    let inbox_id = r.store.get(id).unwrap().unwrap().inbox_id.unwrap();
-    r.inbox
-        .items()
-        .into_iter()
-        .find(|item| item.id == inbox_id)
-        .unwrap()
+    let mut found = None;
+    until("the ask's inbox item", || {
+        found = r
+            .store
+            .get(id)
+            .unwrap()
+            .and_then(|row| row.inbox_id)
+            .and_then(|inbox_id| r.inbox.items().into_iter().find(|item| item.id == inbox_id));
+        found.is_some()
+    });
+    found.unwrap()
 }
 
 pub(crate) fn items(r: &Rig) -> Vec<notchling_engine::inbox::Item> {
