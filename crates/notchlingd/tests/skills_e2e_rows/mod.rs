@@ -1,6 +1,7 @@
 use super::{OTHER, PAGE, WORDS};
 
 mod bots;
+mod delivery;
 
 pub(crate) const AWAITING: &[&str] = &[];
 
@@ -586,6 +587,7 @@ pub(crate) fn table() -> Vec<Example> {
     rows.extend(machines_rows());
     rows.extend(accounts_rows());
     rows.extend(bots::bots_rows());
+    rows.extend(delivery::delivery_rows());
     rows
 }
 

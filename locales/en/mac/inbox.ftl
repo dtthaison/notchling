@@ -99,6 +99,8 @@ inbox-change-hint = The agent gets your note and may ask again; that needs a new
 inbox-change-count = { $count }/{ $max }
 # Line at the bottom of the Inbox that lists the keys.
 inbox-keys-hint = ↑ ↓ move · Return opens · ⌘D denies · Allow needs a click
+# Shown under a row when Open on a Machines request is chosen.
+inbox-machines-hint = Open Machines from the menu bar.
 
 # Result words shown on a closed row: what was done with the request.
 inbox-decided-continued = Continued

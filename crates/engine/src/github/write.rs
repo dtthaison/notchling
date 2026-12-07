@@ -4,6 +4,7 @@ use super::{
     http::JSON,
     timestamp,
     types::{Error, Repo},
+    Backoff,
 };
 use crate::providers::{
     http::{HttpClient, HttpRequest, Trust},
@@ -121,6 +122,7 @@ type Cache = Mutex<Option<Cached>>;
 pub struct AppClient {
     transport: Arc<dyn WriteTransport>,
     cache: Cache,
+    permissions: Value,
 }
 
 fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
@@ -130,11 +132,23 @@ fn locked(cache: &Cache) -> std::sync::MutexGuard<'_, Option<Cached>> {
 fn answer(response: WriteResponse) -> Result<Value, Error> {
     match response.status {
         204 => Ok(Value::Null),
-        200..=299 => serde_json::from_slice(&response.body)
-            .map_err(|_| Error::Unreadable("GitHub write response")),
-        404 => Err(Error::NotFound),
+        200..=299 if response.body.iter().all(u8::is_ascii_whitespace) => Ok(json!({})),
+        200..=299 => match serde_json::from_slice(&response.body) {
+            Ok(Value::Null) => Ok(json!({})),
+            Ok(value) => Ok(value),
+            Err(_) => Err(Error::Unreadable("GitHub write response")),
+        },
+        404 | 410 => Err(Error::NotFound),
+        429 => Err(Error::RateLimited(Backoff::NONE)),
+        403 if limited(&response.body) => Err(Error::RateLimited(Backoff::NONE)),
         status => Err(Error::Status(status)),
     }
+}
+
+fn limited(body: &[u8]) -> bool {
+    String::from_utf8_lossy(body)
+        .to_lowercase()
+        .contains("rate limit")
 }
 
 impl AppClient {
@@ -142,7 +156,13 @@ impl AppClient {
         Self {
             transport,
             cache: Mutex::default(),
+            permissions: json!({"contents": "write", "pull_requests": "write", "issues": "write"}),
         }
+    }
+
+    pub fn with_permissions(mut self, permissions: Value) -> Self {
+        self.permissions = permissions;
+        self
     }
 
     pub fn forget(&self) {
@@ -189,7 +209,7 @@ impl AppClient {
             .ok_or(Error::Unreadable("GitHub App installation"))?;
         let request = json!({
             "repositories": [repo.name()],
-            "permissions": {"contents": "write", "pull_requests": "write", "issues": "write"},
+            "permissions": self.permissions,
         });
         gate()?;
         let started = Instant::now();
@@ -225,7 +245,7 @@ impl AppClient {
         Ok(token)
     }
 
-    pub(crate) fn request(
+    pub fn request(
         &self,
         token: &Arc<Token>,
         method: &'static str,
@@ -279,6 +299,22 @@ impl AppClient {
 mod tests {
     use super::*;
     use crate::github::write_fake::{FakeWrite, FAKE_JWT};
+
+    #[test]
+    fn a_2xx_other_than_204_never_reads_as_no_content() {
+        for body in [&b""[..], b"  ", b"null"] {
+            let response = WriteResponse {
+                status: 201,
+                body: body.to_vec(),
+            };
+            assert_eq!(answer(response).unwrap(), json!({}));
+        }
+        let response = WriteResponse {
+            status: 204,
+            body: Vec::new(),
+        };
+        assert_eq!(answer(response).unwrap(), Value::Null);
+    }
 
     #[test]
     fn expiry_is_checked_on_lookup_without_a_background_token_handle() {

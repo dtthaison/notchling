@@ -104,6 +104,17 @@ pub const REASONS: &[&str] = &[
     "semantic_off",
     "present",
     "running",
+    "no_project",
+    "no_such_key",
+    "read_only",
+    "unreadable",
+    "invalid",
+    "not_found",
+    "forbidden",
+    "rate_limited",
+    "github_unavailable",
+    "github_error",
+    "out_of_time",
     "failed",
     "internal",
     "other",
@@ -124,7 +135,8 @@ pub fn name_of(exit: i32) -> &'static str {
 pub fn exit_of_reason(reason: &str) -> Option<i32> {
     Some(match reason {
         "usage" | "bad_value" | "secret" | "unknown_topic" | "unknown_key" | "key_reused"
-        | "unknown_tool" | "unknown_pool" | "ambiguous_pool" | "present" | "running" => BAD_REQUEST,
+        | "unknown_tool" | "unknown_pool" | "ambiguous_pool" | "present" | "running"
+        | "no_project" | "no_such_key" | "read_only" | "unreadable" | "invalid" => BAD_REQUEST,
         "not_running" | "untrusted_daemon" | "old_daemon" | "timeout" => NOT_RUNNING,
         "switch_off" | "app_only" | "no_app" | "not_yet" | "never" | "login_user"
         | "internal_op" | "other_session" | "other_organization" | "unknown_owner"
@@ -133,7 +145,10 @@ pub fn exit_of_reason(reason: &str) -> Option<i32> {
         "denied" | "cancelled" => DENIED,
         "expired" => EXPIRED,
         "withdrawn" | "already_answered" | "some_left" | "stale" | "signed_out" | "credits_out"
-        | "limit_reached" | "pool_full" | "failed" | "internal" | "not_built" => FAILED,
+        | "limit_reached" | "pool_full" | "failed" | "internal" | "not_built" | "not_found"
+        | "forbidden" | "rate_limited" | "github_unavailable" | "github_error" | "out_of_time" => {
+            FAILED
+        }
         _ => return None,
     })
 }

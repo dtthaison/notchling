@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "branch": "main",
+  "main": "release",
+  "approvers": ["dtthaison"],
+  "reviewerApp": "notchling-delivery[bot]",
+  "authorApps": ["notchling-agents[bot]"],
+  "deliveryAppId": null,
+  "deliveryAppKey": null,
+  "tiers": {
+    "t2": ["**"],
+    "t0": [],
+    "t0NewOnly": [],
+    "tests": ["crates/*/tests/**", "crates/**/*_tests.rs", "apps/flutter/test/**", "tools/*/tests/**"],
+    "generated": ["Cargo.lock", "crates/locale/src/generated/**", "**/fixtures/**"]
+  },
+  "capabilities": {
+    "t2": ["CAP-KEYCHAIN", "CAP-APPLESCRIPT", "CAP-DYNAMIC", "CAP-PTY", "CAP-NETWORK", "CAP-BINARY", "CAP-OBSCURE"],
+    "t1WithAck": ["CAP-PROCESS", "CAP-FILEWRITE"]
+  },
+  "size": { "t0Lines": 300, "t1Lines": 400, "t1Files": 20, "t1Commits": 3 },
+  "bugRepro": { "issueLabel": "bug", "check": "repro" },
+  "checks": {
+    "pr": ["guard", "rust-affected", "phone-affected"],
+    "train": ["guard", "rust-test", "rust-clippy", "rust-deny", "phone-analyze", "phone-test", "node-builds"]
+  },
+  "train": { "batch": 1, "maxBatch": 1, "timeoutMinutes": 90, "afterLand": null },
+  "quarantine": { "file": ".notchling/quarantine.json", "max": 15, "days": 14 },
+  "sampling": { "perDay": 5, "pauseIfUnsampledDays": 3 },
+  "runners": {
+    "linux": ["github"],
+    "windows": ["github"],
+    "macos": ["self-hosted", "macos"],
+    "maxJobs": 2
+  }
+}

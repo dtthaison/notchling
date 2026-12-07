@@ -63,6 +63,7 @@ fn every_doc_constant_has_a_class() {
         REGISTRY_DOC,
         INDEX_DOC,
         crate::organizations::DOC,
+        crate::delivery::store::DOC,
     ] {
         assert_eq!(doc_class(name), Some(Class::Node), "{name}");
     }
