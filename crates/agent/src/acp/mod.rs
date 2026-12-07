@@ -1,3 +1,4 @@
+mod prompter;
 mod server;
 mod session;
 mod wire;
