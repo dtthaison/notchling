@@ -1,4 +1,4 @@
-const HIDDEN: &str = "***";
+pub const HIDDEN: &str = "***";
 const WORDS: [&str; 14] = [
     "key",
     "apikey",
@@ -101,15 +101,20 @@ fn credential_query_key(key: &str) -> bool {
     credential_name(key) || QUERY_KEYS.contains(&key.to_ascii_lowercase().as_str())
 }
 
-fn json_pairs(text: &str) -> String {
+fn json_pair() -> Option<&'static regex::Regex> {
     static PAIR: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
-    let Some(pair) = PAIR.get_or_init(|| {
-        regex::Regex::new(r#""([A-Za-z0-9_.\-]+)"(\s*:\s*)"(?:[^"\\]|\\.)*""#).ok()
-    }) else {
+    PAIR.get_or_init(|| {
+        regex::Regex::new(r#""([A-Za-z0-9_.\-]+)"(\s*:\s*)"((?:[^"\\]|\\.)*)""#).ok()
+    })
+    .as_ref()
+}
+
+fn json_pairs(text: &str) -> String {
+    let Some(pair) = json_pair() else {
         return text.to_string();
     };
     pair.replace_all(text, |c: &regex::Captures| {
-        if credential_name(&c[1]) {
+        if credential_name(&c[1]) && !filled(&c[3]) {
             format!("\"{}\"{}\"{HIDDEN}\"", &c[1], &c[2])
         } else {
             c[0].to_string()
@@ -137,6 +142,10 @@ fn token_start(run: &str) -> Option<usize> {
             && run.len() - i >= MIN_TOKEN
             && PREFIXES.iter().any(|p| run[i..].starts_with(p))
     })
+}
+
+pub fn has_token(text: &str) -> bool {
+    tokens(text) != text
 }
 
 fn tokens(text: &str) -> String {
@@ -216,9 +225,24 @@ fn userinfo(text: &str) -> String {
     let (authority, tail) = rest.split_at(end);
     let tail = path(tail);
     match authority.rsplit_once('@') {
-        Some((_, host)) => format!("{scheme}://{HIDDEN}@{host}{tail}"),
+        Some((user, host)) => {
+            let kept =
+                user == HIDDEN || user.split_once(':').is_some_and(|(_, pass)| pass == HIDDEN);
+            let user = if kept { user } else { HIDDEN };
+            format!("{scheme}://{user}@{host}{tail}")
+        }
         None => format!("{scheme}://{authority}{tail}"),
     }
+}
+
+fn pairs(text: &str) -> String {
+    text.split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _)) if credential_query_key(key) => format!("{key}={HIDDEN}"),
+            _ => pair.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 pub fn url(text: &str) -> String {
@@ -233,26 +257,42 @@ pub fn url(text: &str) -> String {
     let mut out = userinfo(base);
     if let Some(query) = query {
         out.push('?');
-        let pairs: Vec<String> = query
-            .split('&')
-            .map(|pair| match pair.split_once('=') {
-                Some((key, _)) if credential_query_key(key) => format!("{key}={HIDDEN}"),
-                _ => pair.to_string(),
-            })
-            .collect();
-        out.push_str(&pairs.join("&"));
+        out.push_str(&pairs(query));
     }
     if let Some(fragment) = fragment {
         out.push('#');
-        out.push_str(fragment);
+        out.push_str(&pairs(fragment));
     }
     tokens(&out)
 }
 
+fn scheme_word(word: &str) -> bool {
+    matches!(
+        word.to_ascii_lowercase().as_str(),
+        "bearer" | "basic" | "token"
+    )
+}
+
+fn filled(value: &str) -> bool {
+    let words: Vec<&str> = value.split_whitespace().collect();
+    match words.as_slice() {
+        [only] => *only == HIDDEN,
+        [first, last] => scheme_word(first) && *last == HIDDEN,
+        _ => false,
+    }
+}
+
 fn header(text: &str) -> String {
     match text.split_once(':') {
-        Some((name, _)) if credential_name(name) => format!("{name}: {HIDDEN}"),
-        _ => tokens(text),
+        Some((name, value)) if credential_name(name) => {
+            if filled(value) {
+                text.to_string()
+            } else {
+                format!("{name}: {HIDDEN}")
+            }
+        }
+        Some((name, value)) => format!("{name}:{}", self::text(value)),
+        None => self::text(text),
     }
 }
 
@@ -288,6 +328,9 @@ impl Scrub {
             return user_pass(word);
         }
         if self.hide_line {
+            if scheme_word(word) {
+                return word.to_string();
+            }
             return HIDDEN.to_string();
         }
         if word.contains("\":") || word.contains("\" :") {
@@ -324,7 +367,7 @@ impl Scrub {
                     return format!("--{name}={}", header(value));
                 }
                 Some(("user", value)) => return format!("--user={}", user_pass(value)),
-                Some((name, _)) if credential_name(name) => {
+                Some((name, value)) if credential_name(name) && !value.is_empty() => {
                     return format!("--{name}={HIDDEN}");
                 }
                 None if credential_name(flag) => {
@@ -340,8 +383,9 @@ impl Scrub {
         {
             return format!("-u{}", user_pass(value));
         }
-        if let Some((name, _)) = bare.split_once('=') {
-            if identifier(name) && credential_name(name) {
+        if let Some((name, value)) = bare.split_once('=') {
+            let plain = name.strip_prefix('-').unwrap_or(name);
+            if identifier(plain) && credential_name(plain) && !value.is_empty() {
                 return format!("{name}={HIDDEN}");
             }
         }
@@ -354,6 +398,32 @@ impl Scrub {
     fn line(&mut self, line: &str) -> String {
         self.hide_line = false;
         let mut out = String::new();
+        let mut last = 0;
+        if let Some(pair) = json_pair() {
+            for found in pair.captures_iter(line) {
+                let Some(whole) = found.get(0) else {
+                    continue;
+                };
+                if !credential_name(&found[1]) {
+                    continue;
+                }
+                out.push_str(&self.words(&line[last..whole.start()]));
+                out.push_str(&json_pairs(whole.as_str()));
+                self.hide_next = false;
+                self.header_next = false;
+                self.user_next = false;
+                last = whole.end();
+            }
+        }
+        out.push_str(&self.words(&line[last..]));
+        self.hide_next = false;
+        self.header_next = false;
+        self.user_next = false;
+        out
+    }
+
+    fn words(&mut self, line: &str) -> String {
+        let mut out = String::new();
         let mut rest = line;
         while !rest.is_empty() {
             let space = rest.len() - rest.trim_start().len();
@@ -365,9 +435,6 @@ impl Scrub {
             }
             rest = &rest[end..];
         }
-        self.hide_next = false;
-        self.header_next = false;
-        self.user_next = false;
         out
     }
 }

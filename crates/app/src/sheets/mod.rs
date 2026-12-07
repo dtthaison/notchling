@@ -60,6 +60,7 @@ pub mod semantic;
 pub mod semantic_view;
 pub mod settings;
 pub mod settings_agent;
+pub mod settings_agent_mcp;
 pub mod settings_attention;
 pub mod settings_cluster;
 #[cfg(test)]

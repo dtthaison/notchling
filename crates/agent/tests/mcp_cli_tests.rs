@@ -518,7 +518,11 @@ fn import_reads_project_servers_and_a_large_claude_json() {
         .map(|s| s["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["proj", "global"], "{out}");
+    assert_eq!(report["servers"][0]["status"], "skipped", "{out}");
+    assert_eq!(report["servers"][1]["status"], "added", "{out}");
     check_no_values(&out);
+    let saved = fs::read_to_string(home.path().join("config.json")).unwrap();
+    check_no_values(&saved);
     assert!(report["warnings"]
         .as_array()
         .unwrap()
@@ -531,20 +535,33 @@ fn import_reads_project_servers_and_a_large_claude_json() {
 }
 
 #[test]
-fn add_prints_the_server_with_credential_looking_arguments_masked() {
+fn add_refuses_credential_looking_arguments_and_never_prints_them() {
     let home = tempfile::tempdir().unwrap();
     let user = tempfile::tempdir().unwrap();
-    let (code, out, err) = mcp(
-        home.path(),
-        user.path(),
-        &["add", "k", "--json", "--", "/bin/echo", "--token", CANARY],
-    );
-    assert_eq!(code, 0, "{err}");
-    check_no_values(&out);
-    assert!(json_of(&out)["warnings"][0]
-        .as_str()
-        .unwrap()
-        .contains("Vault"));
+    for args in [
+        vec!["add", "k", "--json", "--", "/bin/echo", "--token", CANARY],
+        vec![
+            "add",
+            "k",
+            "--url",
+            "https://m.test/mcp?api_key=CANARY-not-a-real-value-0451",
+        ],
+        vec![
+            "add",
+            "k",
+            "--env",
+            "GH_TOKEN=${vault:a CANARY-not-a-real-value-0451",
+            "--",
+            "x",
+        ],
+    ] {
+        let (code, out, err) = mcp(home.path(), user.path(), &args);
+        assert_eq!(code, cli::BAD_REQUEST, "{args:?} {out} {err}");
+        check_no_values(&out);
+        check_no_values(&err);
+        assert!(err.contains("Vault"), "{err}");
+    }
+    assert!(!home.path().join("config.json").exists());
 }
 
 #[test]
