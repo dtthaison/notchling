@@ -368,7 +368,7 @@ impl ActingOps {
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
             ops::SETTINGS_SET_ACTING | ops::PROMPTS_LIST => Some(OpSpec::APP),
-            ops::AGENT_STATE | ops::AGENT_TRUST => Some(OpSpec::APP),
+            ops::AGENT_STATE | ops::AGENT_TRUST | ops::AGENT_SET_OPTION => Some(OpSpec::APP),
             ops::SETTINGS_GET_ACTING | ops::PROMPTS_MINE => Some(OpSpec::AGENT_READ),
             ops::SESSION_QUESTION | ops::SESSION_RELOAD => Some(OpSpec::AGENT_ACTS),
             ops::HOOK_REQUEST => Some(OpSpec::AGENT_HOOK),
@@ -402,6 +402,7 @@ impl ActingOps {
             ops::PROMPTS_MINE => Ok(self.prompts_mine()),
             ops::AGENT_STATE => self.agent_state(args),
             ops::AGENT_TRUST => self.agent_trust(args),
+            ops::AGENT_SET_OPTION => self.agent_set_option(args),
             ops::SESSION_QUESTION => self.question(caller, args),
             ops::SESSION_SHELL_OUTPUT => self.shell_output(caller, args),
             ops::SESSION_DIALOG => self.dialog(caller, args),

@@ -7,7 +7,7 @@ pub mod runner;
 pub mod sink;
 mod state;
 
-pub use runner::Runner;
+pub use runner::{Runner, Stage};
 pub use sink::{Change, Clock, Delivery, Pick, Route, RunError, Sink, Timing, MAX_HOSTS};
 pub mod trust;
 

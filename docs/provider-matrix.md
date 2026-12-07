@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 38 | 2 | 1 | 4 | 35 |
 | Codex | 26 | 1 | 7 | 11 | 22 |
 | Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 20 | 0 | 15 | 10 | 6 |
+| Notchling Agent | 21 | 0 | 15 | 9 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -65,7 +65,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | GAP: phase 5: queued lines, steer or queue |
 | `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | GAP: phase 5: a dropped line |
 | `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
-| `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | GAP: phase 5: model, mode and effort |
+| `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | N: ACP set_config_option: model, mode, effort |
 | `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | GAP: phase 5: the Ask tool |
 | `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | GAP: phase 5: permission cards |
 | `command.slash` | N: slash.rs lists and runs them · unwired | GAP: phase 5: Codex's slash commands in Chat | GAP: phase 5: available_commands_update in Chat | GAP: v2: slash commands |

@@ -68,6 +68,9 @@ fn what_an_agent_session_cannot_do_is_not_called_replying() {
     assert!(said.message.contains("Replying"), "{}", said.message);
 }
 
+#[path = "session_notchling_options_tests.rs"]
+mod notchling_options;
+
 #[test]
 fn an_agents_own_child_notchling_session_is_resumed_only_through_a_card() {
     let r = rig("notchling-child-resume");

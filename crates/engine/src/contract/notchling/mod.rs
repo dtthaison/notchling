@@ -14,6 +14,7 @@ impl NotchlingProvider {
         Capability::TurnInterrupt,
         Capability::SignalTurnFinished,
         Capability::FolderTrust,
+        Capability::TurnOptions,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
