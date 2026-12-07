@@ -170,6 +170,8 @@ mod tests_remote_edit;
 #[cfg(test)]
 mod tests_repo;
 #[cfg(test)]
+mod tests_repo_golden;
+#[cfg(test)]
 mod tests_repo_push;
 #[cfg(test)]
 mod tests_repo_replace;

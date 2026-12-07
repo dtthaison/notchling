@@ -1,0 +1,256 @@
+##### mac
+== deploy-key:dtthaison/lingeva-mono
+title: Deploy key (dtthaison/lingeva-mono)
+needs: reachable,base-tools
+cadence: slow
+probe:
+f="$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub'; if [ -f "$f" ]; then head -c 1024 "$f"; fi; echo; echo @@config; if grep -Eq '^[[:space:]]*Host[[:space:]]+github-agents-dtthaison-lingeva-mono([[:space:]]|$)' "$HOME/.ssh/config" 2>/dev/null; then echo alias=yes; else echo alias=no; fi; echo @@ssh; ssh -T -o BatchMode=yes -o ConnectTimeout=8 github-agents-dtthaison-lingeva-mono </dev/null 2>&1 || true
+fix run admin=false:
+On m1:
+set -e; mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+[ -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono' ] || ssh-keygen -q -t ed25519 -N '' -C 'agents-m1' -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono'
+touch "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
+grep -Eq '^[[:space:]]*Host[[:space:]]+github-agents-dtthaison-lingeva-mono([[:space:]]|$)' "$HOME/.ssh/config" || printf '
+Host github-agents-dtthaison-lingeva-mono
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/agents-dtthaison-lingeva-mono
+  IdentitiesOnly yes
+' >> "$HOME/.ssh/config"
+cat "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub'
+
+On this Mac:
+/opt/homebrew/bin/gh api meta --jq .ssh_keys[]
+
+On m1:
+ssh-keyscan -t ed25519 github.com 2>/dev/null
+(its key must be one of the keys from gh api meta)
+
+On m1: add GitHub's key from gh api meta to ~/.ssh/known_hosts unless it is already there
+
+On this Mac:
+/opt/homebrew/bin/gh api --paginate repos/dtthaison/lingeva-mono/keys
+(the key is not added again if GitHub already lists it)
+
+On this Mac:
+/opt/homebrew/bin/gh repo deploy-key add <the public key file> -R dtthaison/lingeva-mono --title agents-m1
+(read-only: the key is added without write access)
+replace admin=false:
+On m1:
+f="$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub'; if [ -f "$f" ]; then head -c 1024 "$f"; fi
+(the old public key is read first)
+
+On m1 (<yyyymmdd> is today's date in UTC):
+set -e; mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+rm -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new' "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new.pub'
+ssh-keygen -q -t ed25519 -N '' -C 'agents-m1-<yyyymmdd>' -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new'
+cat "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new.pub'
+(the new key is made next to the old one; the old key stays valid)
+
+On this Mac:
+/opt/homebrew/bin/gh api --paginate repos/dtthaison/lingeva-mono/keys
+(the keys now on GitHub; a new key that is already there stops the run before anything is added)
+
+On this Mac:
+/opt/homebrew/bin/gh repo deploy-key add <the new public key file> -R dtthaison/lingeva-mono --title agents-m1-<yyyymmdd>
+(read-only: the key is added without write access)
+
+On m1:
+ssh -F /dev/null -i "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=8 -T git@github.com </dev/null 2>&1 || true
+(the new key must authenticate)
+
+On m1:
+k="$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new'; t=$(mktemp -d) || { echo '@@push 99'; exit 0; }
+trap 'rm -rf "$t"' EXIT
+git -c core.hooksPath=/dev/null init -q "$t" </dev/null >/dev/null 2>&1 && git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=notchling -c user.email=notchling@localhost -C "$t" commit -q --allow-empty -m probe </dev/null >/dev/null 2>&1 || { echo '@@push 98'; exit 0; }
+GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -F /dev/null -i '$k' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=8" git -c core.hooksPath=/dev/null -C "$t" push --dry-run git@github.com:dtthaison/lingeva-mono.git HEAD:refs/heads/agents-push-test </dev/null 2>&1
+echo "@@push $?"
+(GitHub must refuse the push)
+
+On this Mac:
+/opt/homebrew/bin/gh api --paginate repos/dtthaison/lingeva-mono/keys
+(GitHub must list the new key as read-only)
+
+Only when every check above passed:
+On m1:
+[ -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new' ] && [ -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new.pub' ] || exit 43
+mv -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new' "$HOME"/'.ssh/agents-dtthaison-lingeva-mono' || exit 41
+mv -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new.pub' "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub' || { ssh-keygen -y -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono' > "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub.tmp' 2>/dev/null && mv -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub.tmp' "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub'; rm -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.pub.tmp'; exit 42; }
+
+On this Mac:
+/opt/homebrew/bin/gh repo deploy-key delete <id of the old key> -R dtthaison/lingeva-mono
+(the old key is found by its public key text, and only deleted when its title is this machine's own: agents-m1 or agents-m1-<8 digits>)
+
+If a check fails before the swap, these files are removed from m1:
+rm -f "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new' "$HOME"/'.ssh/agents-dtthaison-lingeva-mono.new.pub'
+
+and the new key is deleted from GitHub, only a key that was not listed before the add and has the new key's title:
+/opt/homebrew/bin/gh api --paginate repos/dtthaison/lingeva-mono/keys
+/opt/homebrew/bin/gh repo deploy-key delete <id of the new key> -R dtthaison/lingeva-mono
+== clone:dtthaison/lingeva-mono
+title: Clone (dtthaison/lingeva-mono)
+needs: deploy-key:dtthaison/lingeva-mono
+cadence: every-refresh
+probe:
+git -C "$HOME"/'src/lingeva-mono' remote get-url origin 2>/dev/null || echo none
+fix run admin=false:
+set -e; p="$HOME"/'src/lingeva-mono'; if [ -e "$p" ]; then echo "$p already exists; Notchling won't touch it" >&2; exit 1; fi; mkdir -p "$(dirname "$p")"; GIT_SSH_COMMAND='ssh -o BatchMode=yes' git clone -- git@github-agents-dtthaison-lingeva-mono:dtthaison/lingeva-mono.git "$p"
+replace: none
+== push-refused:dtthaison/lingeva-mono
+title: Push is refused (dtthaison/lingeva-mono)
+needs: clone:dtthaison/lingeva-mono
+cadence: slow
+probe:
+GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=8' git -c core.hooksPath=/dev/null -C "$HOME"/'src/lingeva-mono' push --dry-run origin HEAD:refs/heads/agents-push-test </dev/null 2>&1
+echo "@@push $?"
+if command -v gh >/dev/null 2>&1; then gh auth status --hostname github.com >/dev/null 2>&1; echo "gh=$?"; else echo gh=none; fi
+r=$(ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -T git@github.com </dev/null 2>&1); n=$(printf '%s\n' "$r" | sed -n 's|^Hi \([A-Za-z0-9._/-]*\)!.*|\1|p' | head -n 1); if [ -n "$n" ]; then echo "ssh=hi:$n"; else case "$r" in *denied*) echo ssh=denied;; *) echo ssh=unknown;; esac; fi
+security find-internet-password -s github.com >/dev/null 2>&1; echo "keychain=$?"
+grep -q 'github.com' ~/.git-credentials 2>/dev/null; echo "credfile=$?"
+fix howto: A push GitHub accepted means the key can write. Remove it on GitHub (Settings > Deploy keys) and run Deploy key's Set up again; it adds the key read-only.
+A login of the worker account itself (gh, a default ssh key, the keychain, ~/.git-credentials) is a second way to push: log it out or remove it on the machine, then Check again.
+replace: none
+##### linux
+== deploy-key:Some-Org/App.v2
+title: Deploy key (Some-Org/App.v2)
+needs: reachable,base-tools
+cadence: slow
+probe:
+f="$HOME"/'.ssh/agents-some-org-app-v2.pub'; if [ -f "$f" ]; then head -c 1024 "$f"; fi; echo; echo @@config; if grep -Eq '^[[:space:]]*Host[[:space:]]+github-agents-some-org-app-v2([[:space:]]|$)' "$HOME/.ssh/config" 2>/dev/null; then echo alias=yes; else echo alias=no; fi; echo @@ssh; ssh -T -o BatchMode=yes -o ConnectTimeout=8 github-agents-some-org-app-v2 </dev/null 2>&1 || true
+fix run admin=false:
+On w1:
+set -e; mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+[ -f "$HOME"/'.ssh/agents-some-org-app-v2' ] || ssh-keygen -q -t ed25519 -N '' -C 'agents-w1' -f "$HOME"/'.ssh/agents-some-org-app-v2'
+touch "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"
+grep -Eq '^[[:space:]]*Host[[:space:]]+github-agents-some-org-app-v2([[:space:]]|$)' "$HOME/.ssh/config" || printf '
+Host github-agents-some-org-app-v2
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/agents-some-org-app-v2
+  IdentitiesOnly yes
+' >> "$HOME/.ssh/config"
+cat "$HOME"/'.ssh/agents-some-org-app-v2.pub'
+
+On this Mac:
+/opt/homebrew/bin/gh api meta --jq .ssh_keys[]
+
+On w1:
+ssh-keyscan -t ed25519 github.com 2>/dev/null
+(its key must be one of the keys from gh api meta)
+
+On w1: add GitHub's key from gh api meta to ~/.ssh/known_hosts unless it is already there
+
+On this Mac:
+/opt/homebrew/bin/gh api --paginate repos/Some-Org/App.v2/keys
+(the key is not added again if GitHub already lists it)
+
+On this Mac:
+/opt/homebrew/bin/gh repo deploy-key add <the public key file> -R Some-Org/App.v2 --title agents-w1
+(read-only: the key is added without write access)
+replace admin=false:
+On w1:
+f="$HOME"/'.ssh/agents-some-org-app-v2.pub'; if [ -f "$f" ]; then head -c 1024 "$f"; fi
+(the old public key is read first)
+
+On w1 (<yyyymmdd> is today's date in UTC):
+set -e; mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+rm -f "$HOME"/'.ssh/agents-some-org-app-v2.new' "$HOME"/'.ssh/agents-some-org-app-v2.new.pub'
+ssh-keygen -q -t ed25519 -N '' -C 'agents-w1-<yyyymmdd>' -f "$HOME"/'.ssh/agents-some-org-app-v2.new'
+cat "$HOME"/'.ssh/agents-some-org-app-v2.new.pub'
+(the new key is made next to the old one; the old key stays valid)
+
+On this Mac:
+/opt/homebrew/bin/gh api --paginate repos/Some-Org/App.v2/keys
+(the keys now on GitHub; a new key that is already there stops the run before anything is added)
+
+On this Mac:
+/opt/homebrew/bin/gh repo deploy-key add <the new public key file> -R Some-Org/App.v2 --title agents-w1-<yyyymmdd>
+(read-only: the key is added without write access)
+
+On w1:
+ssh -F /dev/null -i "$HOME"/'.ssh/agents-some-org-app-v2.new' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=8 -T git@github.com </dev/null 2>&1 || true
+(the new key must authenticate)
+
+On w1:
+k="$HOME"/'.ssh/agents-some-org-app-v2.new'; t=$(mktemp -d) || { echo '@@push 99'; exit 0; }
+trap 'rm -rf "$t"' EXIT
+git -c core.hooksPath=/dev/null init -q "$t" </dev/null >/dev/null 2>&1 && git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=notchling -c user.email=notchling@localhost -C "$t" commit -q --allow-empty -m probe </dev/null >/dev/null 2>&1 || { echo '@@push 98'; exit 0; }
+GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -F /dev/null -i '$k' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=8" git -c core.hooksPath=/dev/null -C "$t" push --dry-run git@github.com:Some-Org/App.v2.git HEAD:refs/heads/agents-push-test </dev/null 2>&1
+echo "@@push $?"
+(GitHub must refuse the push)
+
+On this Mac:
+/opt/homebrew/bin/gh api --paginate repos/Some-Org/App.v2/keys
+(GitHub must list the new key as read-only)
+
+Only when every check above passed:
+On w1:
+[ -f "$HOME"/'.ssh/agents-some-org-app-v2.new' ] && [ -f "$HOME"/'.ssh/agents-some-org-app-v2.new.pub' ] || exit 43
+mv -f "$HOME"/'.ssh/agents-some-org-app-v2.new' "$HOME"/'.ssh/agents-some-org-app-v2' || exit 41
+mv -f "$HOME"/'.ssh/agents-some-org-app-v2.new.pub' "$HOME"/'.ssh/agents-some-org-app-v2.pub' || { ssh-keygen -y -f "$HOME"/'.ssh/agents-some-org-app-v2' > "$HOME"/'.ssh/agents-some-org-app-v2.pub.tmp' 2>/dev/null && mv -f "$HOME"/'.ssh/agents-some-org-app-v2.pub.tmp' "$HOME"/'.ssh/agents-some-org-app-v2.pub'; rm -f "$HOME"/'.ssh/agents-some-org-app-v2.pub.tmp'; exit 42; }
+
+On this Mac:
+/opt/homebrew/bin/gh repo deploy-key delete <id of the old key> -R Some-Org/App.v2
+(the old key is found by its public key text, and only deleted when its title is this machine's own: agents-w1 or agents-w1-<8 digits>)
+
+If a check fails before the swap, these files are removed from w1:
+rm -f "$HOME"/'.ssh/agents-some-org-app-v2.new' "$HOME"/'.ssh/agents-some-org-app-v2.new.pub'
+
+and the new key is deleted from GitHub, only a key that was not listed before the add and has the new key's title:
+/opt/homebrew/bin/gh api --paginate repos/Some-Org/App.v2/keys
+/opt/homebrew/bin/gh repo deploy-key delete <id of the new key> -R Some-Org/App.v2
+== clone:Some-Org/App.v2
+title: Clone (Some-Org/App.v2)
+needs: deploy-key:Some-Org/App.v2
+cadence: every-refresh
+probe:
+git -C '/srv/app dir' remote get-url origin 2>/dev/null || echo none
+fix run admin=false:
+set -e; p='/srv/app dir'; if [ -e "$p" ]; then echo "$p already exists; Notchling won't touch it" >&2; exit 1; fi; mkdir -p "$(dirname "$p")"; GIT_SSH_COMMAND='ssh -o BatchMode=yes' git clone -- git@github-agents-some-org-app-v2:Some-Org/App.v2.git "$p"
+replace: none
+== push-refused:Some-Org/App.v2
+title: Push is refused (Some-Org/App.v2)
+needs: clone:Some-Org/App.v2
+cadence: slow
+probe:
+GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=8' git -c core.hooksPath=/dev/null -C '/srv/app dir' push --dry-run origin HEAD:refs/heads/agents-push-test </dev/null 2>&1
+echo "@@push $?"
+if command -v gh >/dev/null 2>&1; then gh auth status --hostname github.com >/dev/null 2>&1; echo "gh=$?"; else echo gh=none; fi
+r=$(ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -T git@github.com </dev/null 2>&1); n=$(printf '%s\n' "$r" | sed -n 's|^Hi \([A-Za-z0-9._/-]*\)!.*|\1|p' | head -n 1); if [ -n "$n" ]; then echo "ssh=hi:$n"; else case "$r" in *denied*) echo ssh=denied;; *) echo ssh=unknown;; esac; fi
+grep -q 'github.com' ~/.git-credentials 2>/dev/null; echo "credfile=$?"
+fix howto: A push GitHub accepted means the key can write. Remove it on GitHub (Settings > Deploy keys) and run Deploy key's Set up again; it adds the key read-only.
+A login of the worker account itself (gh, a default ssh key, the keychain, ~/.git-credentials) is a second way to push: log it out or remove it on the machine, then Check again.
+replace: none
+##### invalid
+== deploy-key:not a repo
+title: Deploy key (not a repo)
+needs: reachable,base-tools
+cadence: slow
+probe: local
+fix howto: Change the repo to owner/name in the machine's settings.
+replace: none
+== clone:not a repo
+title: Clone (not a repo)
+needs: deploy-key:not a repo
+cadence: every-refresh
+probe: local
+fix howto: Change the repo to owner/name in the machine's settings.
+replace: none
+== push-refused:not a repo
+title: Push is refused (not a repo)
+needs: clone:not a repo
+cadence: slow
+probe: local
+fix howto: Change the repo to owner/name in the machine's settings.
+replace: none
+##### run deploy-key:dtthaison/lingeva-mono: ok=true added a read-only deploy key to dtthaison/lingeva-mono
+##### run clone:dtthaison/lingeva-mono: ok=true cloned dtthaison/lingeva-mono to ~/src/lingeva-mono
+call: ["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", "tester@m1.test", "/bin/sh -c 'export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\"; set -e; mkdir -p \"$HOME/.ssh\"; chmod 700 \"$HOME/.ssh\"\n[ -f \"$HOME\"/'\\''.ssh/agents-dtthaison-lingeva-mono'\\'' ] || ssh-keygen -q -t ed25519 -N '\\'''\\'' -C '\\''agents-m1'\\'' -f \"$HOME\"/'\\''.ssh/agents-dtthaison-lingeva-mono'\\''\ntouch \"$HOME/.ssh/config\"; chmod 600 \"$HOME/.ssh/config\"\ngrep -Eq '\\''^[[:space:]]*Host[[:space:]]+github-agents-dtthaison-lingeva-mono([[:space:]]|$)'\\'' \"$HOME/.ssh/config\" || printf '\\''\nHost github-agents-dtthaison-lingeva-mono\n  HostName github.com\n  User git\n  IdentityFile ~/.ssh/agents-dtthaison-lingeva-mono\n  IdentitiesOnly yes\n'\\'' >> \"$HOME/.ssh/config\"\ncat \"$HOME\"/'\\''.ssh/agents-dtthaison-lingeva-mono.pub'\\'''"]
+call: ["/opt/homebrew/bin/gh", "api", "meta", "--jq", ".ssh_keys[]"]
+call: ["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", "tester@m1.test", "/bin/sh -c 'export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\"; ssh-keyscan -t ed25519 github.com 2>/dev/null'"]
+call: ["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", "tester@m1.test", "/bin/sh -c 'export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\"; set -e; mkdir -p \"$HOME/.ssh\"; chmod 700 \"$HOME/.ssh\"; kh=\"$HOME/.ssh/known_hosts\"; touch \"$kh\"; chmod 600 \"$kh\"; line='\\''github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'\\''; grep -qxF \"$line\" \"$kh\" || printf '\\''\\n%s\\n'\\'' \"$line\" >> \"$kh\"'"]
+call: ["/opt/homebrew/bin/gh", "api", "--paginate", "repos/dtthaison/lingeva-mono/keys"]
+call: ["/opt/homebrew/bin/gh", "repo", "deploy-key", "add", "$TMP/scratch/m1-dtthaison-lingeva-mono.pub", "-R", "dtthaison/lingeva-mono", "--title", "agents-m1"]
+call: ["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", "tester@m1.test", "/bin/sh -c 'export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\"; set -e; p=\"$HOME\"/'\\''src/lingeva-mono'\\''; if [ -e \"$p\" ]; then echo \"$p already exists; Notchling won'\\''t touch it\" >&2; exit 1; fi; mkdir -p \"$(dirname \"$p\")\"; GIT_SSH_COMMAND='\\''ssh -o BatchMode=yes'\\'' git clone -- git@github-agents-dtthaison-lingeva-mono:dtthaison/lingeva-mono.git \"$p\"'"]
+##### run replace: ok=false unexpected public key on m1; nothing was changed
+call: ["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "--", "tester@m1.test", "/bin/sh -c 'export PATH=\"$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\"; f=\"$HOME\"/'\\''.ssh/agents-dtthaison-lingeva-mono.pub'\\''; if [ -f \"$f\" ]; then head -c 1024 \"$f\"; fi'"]

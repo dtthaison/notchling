@@ -262,7 +262,7 @@ fn the_probe_only_reads_and_asks_github_with_ssh_t() {
 
 const GH_META: &str = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6\n";
 
-fn fix_rig(scanned: Option<&str>, add_code: i32, on_github: &str) -> Rig {
+pub(super) fn fix_rig(scanned: Option<&str>, add_code: i32, on_github: &str) -> Rig {
     let rig = Rig::new(mac("m1"));
     rig.runner.on(is_list, ok(on_github));
     rig.runner

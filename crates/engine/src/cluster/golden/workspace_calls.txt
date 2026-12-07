@@ -1,0 +1,88 @@
+GitCall { cwd: "/data/cluster/work", args: ["check-ref-format", "refs/heads/feature/x"], skip_if_exists: None, allow_failure: false, refusals: [("", "The branch name isn't one git accepts")], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work", "check-ref-format", "refs/heads/feature/x"]
+GitCall { cwd: "/data/cluster/work", args: ["clone", "--no-checkout", "--no-tags", "--", "git@github.com:me/notchling.git", "/data/cluster/work/notchling-7e24b6cd"], skip_if_exists: Some("/data/cluster/work/notchling-7e24b6cd"), allow_failure: false, refusals: [("", "Couldn't clone the repository's remote on this machine")], timeout_secs: 900 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work", "clone", "--no-checkout", "--no-tags", "--", "git@github.com:me/notchling.git", "/data/cluster/work/notchling-7e24b6cd"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["fetch", "--no-tags", "--", "origin", "+refs/heads/*:refs/remotes/origin/*"], skip_if_exists: None, allow_failure: false, refusals: [("", "Couldn't fetch the repository's remote on this machine")], timeout_secs: 900 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "fetch", "--no-tags", "--", "origin", "+refs/heads/*:refs/remotes/origin/*"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["fetch", "--no-tags", "--", "/data/b", "+refs/heads/feature/x:refs/notchling/in/j-0123456789ab"], skip_if_exists: None, allow_failure: false, refusals: [("", "The commits sent along couldn't be unpacked")], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "fetch", "--no-tags", "--", "/data/b", "+refs/heads/feature/x:refs/notchling/in/j-0123456789ab"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["cat-file", "-e", "0123456789abcdef0123456789abcdef01234567^{commit}"], skip_if_exists: None, allow_failure: false, refusals: [("", "The commit isn't on the remote and no unpushed commits were sent")], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "cat-file", "-e", "0123456789abcdef0123456789abcdef01234567^{commit}"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["update-ref", "refs/notchling/start/j-0123456789ab", "0123456789abcdef0123456789abcdef01234567"], skip_if_exists: Some("/data/cluster/work/jobs/j-0123456789ab"), allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "update-ref", "refs/notchling/start/j-0123456789ab", "0123456789abcdef0123456789abcdef01234567"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["worktree", "add", "-B", "notchling/j-0123456789ab", "/data/cluster/work/jobs/j-0123456789ab", "0123456789abcdef0123456789abcdef01234567"], skip_if_exists: Some("/data/cluster/work/jobs/j-0123456789ab"), allow_failure: false, refusals: [], timeout_secs: 900 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "worktree", "add", "-B", "notchling/j-0123456789ab", "/data/cluster/work/jobs/j-0123456789ab", "0123456789abcdef0123456789abcdef01234567"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["worktree", "remove", "--force", "/data/cluster/work/jobs/j-0123456789ab"], skip_if_exists: None, allow_failure: true, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "worktree", "remove", "--force", "/data/cluster/work/jobs/j-0123456789ab"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["worktree", "prune"], skip_if_exists: None, allow_failure: true, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "worktree", "prune"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["branch", "-D", "notchling/j-0123456789ab"], skip_if_exists: None, allow_failure: true, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "branch", "-D", "notchling/j-0123456789ab"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["update-ref", "-d", "refs/notchling/in/j-0123456789ab"], skip_if_exists: None, allow_failure: true, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "update-ref", "-d", "refs/notchling/in/j-0123456789ab"]
+GitCall { cwd: "/data/cluster/work/notchling-7e24b6cd", args: ["update-ref", "-d", "refs/notchling/start/j-0123456789ab"], skip_if_exists: None, allow_failure: true, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/notchling-7e24b6cd", "update-ref", "-d", "refs/notchling/start/j-0123456789ab"]
+GitCall { cwd: "/data/cluster/work/jobs/j-0123456789ab", args: ["bundle", "create", "/data/out", "refs/notchling/start/j-0123456789ab..refs/heads/notchling/j-0123456789ab"], skip_if_exists: None, allow_failure: false, refusals: [("empty bundle", "There are no new commits to bring back"), ("", "Couldn't bundle the work to bring back")], timeout_secs: 900 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/data/cluster/work/jobs/j-0123456789ab", "bundle", "create", "/data/out", "refs/notchling/start/j-0123456789ab..refs/heads/notchling/j-0123456789ab"]
+GitCall { cwd: "/repo", args: ["fetch", "--no-tags", "--", "/data/b", "refs/heads/notchling/j-0123456789ab:refs/heads/notchling/m1/j-0123456789ab"], skip_if_exists: None, allow_failure: false, refusals: [("rejected", "notchling/m1/j-0123456789ab already has other commits"), ("", "Couldn't take the work back into this repository")], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "fetch", "--no-tags", "--", "/data/b", "refs/heads/notchling/j-0123456789ab:refs/heads/notchling/m1/j-0123456789ab"]
+GitCall { cwd: "/Users/me/code/notchling", args: ["bundle", "create", "/data/send", "refs/heads/feature/x", "--not", "--remotes=origin"], skip_if_exists: None, allow_failure: false, refusals: [("", "git couldn't bundle the commits to send")], timeout_secs: 900 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/Users/me/code/notchling", "bundle", "create", "/data/send", "refs/heads/feature/x", "--not", "--remotes=origin"]
+GitCall { cwd: "/repo", args: ["rev-parse", "--show-toplevel"], skip_if_exists: None, allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "rev-parse", "--show-toplevel"]
+GitCall { cwd: "/repo", args: ["rev-parse", "--verify", "HEAD"], skip_if_exists: None, allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "rev-parse", "--verify", "HEAD"]
+GitCall { cwd: "/repo", args: ["symbolic-ref", "--short", "-q", "HEAD"], skip_if_exists: None, allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "symbolic-ref", "--short", "-q", "HEAD"]
+GitCall { cwd: "/repo", args: ["remote", "get-url", "origin"], skip_if_exists: None, allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "remote", "get-url", "origin"]
+GitCall { cwd: "/repo", args: ["rev-parse", "--verify", "-q", "@{upstream}"], skip_if_exists: None, allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "rev-parse", "--verify", "-q", "@{upstream}"]
+GitCall { cwd: "/repo", args: ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], skip_if_exists: None, allow_failure: false, refusals: [], timeout_secs: 30 }
+argv: ["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", "/repo", "rev-list", "--count", "HEAD", "--not", "--remotes=origin"]
+origin_ok "git@github.com:me/notchling.git" = true
+origin_ok "github.com:me/notchling" = true
+origin_ok "https://github.com/me/notchling.git" = true
+origin_ok "http://github.com/me/notchling.git" = false
+origin_ok "https://user:token@github.com/me/notchling.git" = false
+origin_ok "https://token@github.com/me/notchling.git" = true
+origin_ok "https://x-access-token:abc@github.com/me/notchling.git" = false
+origin_ok "ssh://git@github.com/me/notchling.git" = true
+origin_ok "ssh://git@github.com:22/me/notchling.git" = true
+origin_ok "ssh://git:pw@github.com/me/notchling.git" = false
+origin_ok "ssh://host" = true
+origin_ok "ssh://[::1]:2222/me/app.git" = true
+origin_ok "git://example.org/me/app.git" = true
+origin_ok "git+ssh://git@example.org/me/app.git" = false
+origin_ok "ssh+git://git@example.org/me/app.git" = false
+origin_ok "file:///srv/git/app.git" = true
+origin_ok "file://localhost/srv/git/app.git" = true
+origin_ok "/srv/git/app.git" = true
+origin_ok "/" = true
+origin_ok "relative/path" = false
+origin_ok "./relative" = false
+origin_ok "../up" = false
+origin_ok "" = false
+origin_ok "-oProxyCommand=x" = false
+origin_ok "--upload-pack=x" = false
+origin_ok "ssh://-oProxyCommand=x/a" = false
+origin_ok "ssh://git@-oProxyCommand=x/a" = false
+origin_ok "git@-oProxyCommand=x:a" = false
+origin_ok "-git@host:a" = false
+origin_ok "ext::sh -c touch /tmp/x" = false
+origin_ok "ext::sh" = false
+origin_ok "fd::3" = false
+origin_ok "git@host:" = false
+origin_ok "host::path" = false
+origin_ok "git@host:a b" = false
+origin_ok "git@host:a\nb" = false
+origin_ok "git@host:a\u{7}b" = false
+origin_ok "ftp://host/a" = false
+origin_ok "ssh//host/a" = false
+origin_ok "user@host" = false
+origin_ok "host" = false
+origin_ok "C:/work/app" = true
+origin_ok "a/b:c" = false
+origin_ok "[::1]:me/app.git" = false
+repo_dir: Ok("/data/cluster/work/notchling-7e24b6cd")
+send: Ok(SendPlan { bundle: Some(GitCall { cwd: "/Users/me/code/notchling", args: ["bundle", "create", "/data/send.bundle", "refs/heads/feature/x", "--not", "--remotes=origin"], skip_if_exists: None, allow_failure: false, refusals: [("", "git couldn't bundle the commits to send")], timeout_secs: 900 }) })
