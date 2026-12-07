@@ -1,5 +1,5 @@
 use notchling_engine::search::SessionTool;
-use notchling_engine::sessions::AgentGroup;
+use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
 use notchling_kit::Status;
 use notchling_locale as t;
 
@@ -149,44 +149,37 @@ pub fn row_for(sessions: &[Session], target: &SessionRef) -> Option<String> {
     found.map(|s| s.agent.id.clone())
 }
 
-pub fn row_for_job(sessions: &[Session], job: &str) -> Option<String> {
+pub fn is_claude_job(agent: &Agent, job: &str) -> bool {
+    Tool::of(&agent.id) == Tool::Claude
+        && agent.node.is_none()
+        && !crate::tools::requests::is_draft(&agent.id)
+        && matches!(&agent.target, AgentTarget::Job(id) if id == job)
+}
+
+fn claude_job_rows<'a>(sessions: &'a [Session], job: &'a str) -> impl Iterator<Item = &'a Session> {
     sessions
         .iter()
-        .filter(|s| s.tool == Tool::Claude)
-        .find(|s| {
-            matches!(&s.agent.target, notchling_engine::sessions::AgentTarget::Job(j) if j == job)
-        })
-        .map(|s| s.agent.id.clone())
+        .filter(|s| s.tool == Tool::Claude && is_claude_job(&s.agent, job))
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct PendingJob {
-    pub job: String,
-    expires_ms: i64,
+pub enum PendingTarget {
+    Session(SessionRef),
+    ClaudeJob(String),
 }
 
-impl PendingJob {
-    pub const WAIT_MS: i64 = 30_000;
-
-    pub fn new(job: &str, now_ms: i64) -> PendingJob {
-        PendingJob {
-            job: job.to_owned(),
-            expires_ms: now_ms.saturating_add(Self::WAIT_MS),
-        }
-    }
-
-    pub fn after_load(&self, sessions: &[Session], now_ms: i64) -> Pending {
-        match row_for_job(sessions, &self.job) {
-            Some(id) => Pending::Found(id),
-            None if now_ms >= self.expires_ms => Pending::GaveUp,
-            None => Pending::Waiting,
+impl PendingTarget {
+    pub fn wait_ms(&self) -> i64 {
+        match self {
+            Self::Session(_) => PendingSession::WAIT_MS,
+            Self::ClaudeJob(_) => 30_000,
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingSession {
-    pub target: SessionRef,
+    pub target: PendingTarget,
     loads_left: u8,
     expires_ms: i64,
 }
@@ -203,19 +196,32 @@ impl PendingSession {
     pub const WAIT_MS: i64 = 5_000;
 
     pub fn new(target: SessionRef, now_ms: i64) -> PendingSession {
+        Self::for_target(PendingTarget::Session(target), now_ms)
+    }
+
+    pub fn for_target(target: PendingTarget, now_ms: i64) -> PendingSession {
+        let expires_ms = now_ms.saturating_add(target.wait_ms());
         PendingSession {
             target,
             loads_left: Self::LOADS,
-            expires_ms: now_ms.saturating_add(Self::WAIT_MS),
+            expires_ms,
         }
     }
 
     pub fn after_load(&mut self, sessions: &[Session], now_ms: i64) -> Pending {
-        if let Some(id) = row_for(sessions, &self.target) {
-            return Pending::Found(id);
+        if let PendingTarget::ClaudeJob(job) = &self.target {
+            return match claude_job_rows(sessions, job).next() {
+                Some(s) => Pending::Found(s.agent.id.clone()),
+                None if now_ms >= self.expires_ms => Pending::GaveUp,
+                None => Pending::Waiting,
+            };
+        }
+        let state = self.after_timed(sessions, now_ms);
+        if state != Pending::Waiting {
+            return state;
         }
         self.loads_left = self.loads_left.saturating_sub(1);
-        if self.loads_left == 0 || now_ms >= self.expires_ms {
+        if self.loads_left == 0 {
             Pending::GaveUp
         } else {
             Pending::Waiting
@@ -223,7 +229,19 @@ impl PendingSession {
     }
 
     pub fn after_timed(&self, sessions: &[Session], now_ms: i64) -> Pending {
-        if let Some(id) = row_for(sessions, &self.target) {
+        let found = match &self.target {
+            PendingTarget::Session(target) => row_for(sessions, target),
+            PendingTarget::ClaudeJob(job) => {
+                let mut rows = claude_job_rows(sessions, job).peekable();
+                if rows.peek().is_some() {
+                    return rows
+                        .find(|s| s.agent.id != *job)
+                        .map_or(Pending::Waiting, |s| Pending::Found(s.agent.id.clone()));
+                }
+                None
+            }
+        };
+        if let Some(id) = found {
             return Pending::Found(id);
         }
         if now_ms >= self.expires_ms {
@@ -298,10 +316,7 @@ pub fn sidebar_model(
 }
 
 pub fn copyable_id(row_id: &str) -> Option<&str> {
-    if row_id.starts_with("codex-new:")
-        || row_id.starts_with("agy-new:")
-        || row_id.starts_with("notchling-new:")
-    {
+    if crate::tools::requests::is_draft(row_id) {
         return None;
     }
     let foreign = |id: &str| {
@@ -406,6 +421,7 @@ pub(crate) mod tests {
         assert_eq!(copyable_id("agy:c0ffee"), Some("c0ffee"));
         assert_eq!(copyable_id("codex-new:1234"), None);
         assert_eq!(copyable_id("agy-new:1234"), None);
+        assert_eq!(copyable_id("claude-new:6ce4c19c"), None);
         assert_eq!(copyable_id("codex:"), None);
         assert_eq!(
             copyable_id("00000000000000a1/codex:019a-77"),
@@ -591,25 +607,34 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_started_job_is_selected_once_the_sidebar_lists_it() {
-        let pending = PendingJob::new("6ce4c19c", 1_000);
+    fn a_started_job_follows_its_named_row() {
+        let target = PendingTarget::ClaudeJob("6ce4c19c".into());
+        let expires = 1_000 + target.wait_ms();
+        let pending = PendingSession::for_target(target, 1_000);
         let other = session("6220cc2b", AgentGroup::Completed, None, Tool::Claude);
         assert_eq!(
-            pending.after_load(std::slice::from_ref(&other), 2_000),
+            pending.after_timed(std::slice::from_ref(&other), 2_000),
             Pending::Waiting
         );
         let mut started = session("6ce4c19c", AgentGroup::Completed, None, Tool::Claude);
+        assert_eq!(
+            pending
+                .clone()
+                .after_load(std::slice::from_ref(&started), 2_000),
+            Pending::Found("6ce4c19c".into())
+        );
+        assert_eq!(
+            pending.after_timed(std::slice::from_ref(&started), expires),
+            Pending::Waiting
+        );
         started.agent.id = "be50d36a-4348-4ba6-ab58-96959399a893".into();
         assert_eq!(
-            pending.after_load(&[other.clone(), started], 3_000),
+            pending.after_timed(&[other.clone(), started], 3_000),
             Pending::Found("be50d36a-4348-4ba6-ab58-96959399a893".into())
         );
         let codex = session("6ce4c19c", AgentGroup::Completed, None, Tool::Codex);
-        assert_eq!(pending.after_load(&[codex], 2_000), Pending::Waiting);
-        assert_eq!(
-            pending.after_load(&[other], 1_000 + PendingJob::WAIT_MS),
-            Pending::GaveUp
-        );
+        assert_eq!(pending.after_timed(&[codex], expires), Pending::GaveUp);
+        assert_eq!(pending.after_timed(&[other], expires), Pending::GaveUp);
     }
 
     #[test]

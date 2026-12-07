@@ -101,7 +101,7 @@ use crate::chat::log::Change;
 use crate::chat::message_meta;
 use crate::chat::pending_child::PendingChild;
 use crate::chat::reload::{watch_config, ReloadGate};
-use crate::chat::sidebar::{row_for, Pending, PendingJob, PendingSession};
+use crate::chat::sidebar::{row_for, Pending, PendingSession};
 use crate::inbox::feed::InboxFeed;
 use crate::inbox::view::InboxPanelView;
 use crate::phone::bridge::Bridge;
@@ -211,7 +211,6 @@ pub struct ChatView {
     pending_session: Option<PendingSession>,
     pending_agents: Vec<load::PendingAgent>,
     pending_child: Option<PendingChild>,
-    pending_job: Option<PendingJob>,
     pending_ask: Option<crate::chat::pending_ask::PendingAsk>,
     closed: std::collections::HashMap<String, f64>,
     tasks_seen: std::collections::HashMap<String, crate::chat::tasks_bar::Seen>,
@@ -580,7 +579,6 @@ impl ChatView {
             pending_session: None,
             pending_agents: Vec::new(),
             pending_child: None,
-            pending_job: None,
             pending_ask: None,
             closed: std::collections::HashMap::new(),
             used: std::collections::HashMap::new(),

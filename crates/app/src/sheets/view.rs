@@ -37,6 +37,8 @@ pub struct StartDraft {
 
 pub struct StartedJob {
     pub job: String,
+    pub folder: String,
+    pub config_dir: Option<String>,
 }
 
 pub struct StartedAgent {
@@ -212,22 +214,31 @@ impl NewSessionView {
     ) {
         let actions = self.acts.actions.clone();
         let (agent, worker) = (self.model.agent_selected(), self.model.on_worker());
+        let claude =
+            (!agent && !worker && request.op == crate::acting::ops::SESSION_NEW).then(|| {
+                let folder = request.args["folder"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let config_dir = request.args["config_dir"].as_str().map(str::to_owned);
+                (folder, config_dir)
+            });
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move { actions.send(&request) })
                 .await;
-            let job = result
-                .as_ref()
-                .ok()
-                .and_then(|v| v.get("jobId"))
-                .and_then(|j| j.as_str())
-                .map(str::to_owned);
             let reply = result.as_ref().ok().cloned();
             let result = result.map(|_| ());
             this.update(cx, |view, cx| {
-                if let Some(job) = job {
-                    cx.emit(StartedJob { job });
+                if let (Some((folder, config_dir)), Some(reply)) = (claude, &reply) {
+                    if let Some(job) = reply["jobId"].as_str() {
+                        cx.emit(StartedJob {
+                            job: job.to_owned(),
+                            folder,
+                            config_dir,
+                        });
+                    }
                 }
                 if let (true, Some(reply)) = (agent, &reply) {
                     if let Some(session) = reply.get("session").and_then(|s| s.as_str()) {
