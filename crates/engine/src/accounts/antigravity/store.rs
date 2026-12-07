@@ -101,8 +101,24 @@ impl AntigravityStore {
         self.paths.book()
     }
 
+    fn keep_usage(&self, usage: &HashMap<String, GroupedUsage>) {
+        let text = usage_to_json(usage);
+        if let Err(e) = crate::store::put_doc(&self.paths.data_dir, USAGE_DOC, &text) {
+            eprintln!("antigravity: the limits read aren't kept ({e})");
+        }
+    }
+
+    fn forget_usage(&self, id: &str, why: &str) {
+        let mut inner = lock(&self.inner);
+        if inner.usage.remove(id).is_some() {
+            eprintln!("antigravity: dropped the limits read for account {id} ({why})");
+            self.keep_usage(&inner.usage);
+        }
+    }
+
     fn write_quota(&self, id: &str) {
-        let Some(usage) = lock(&self.inner).usage.get(id).cloned() else {
+        let now = (self.deps.clock)();
+        let Some(usage) = lock(&self.inner).usage.get(id).and_then(|u| u.current(now)) else {
             delegate_quota::clear(&self.paths.state_dir, "antigravity");
             return;
         };
@@ -275,17 +291,19 @@ impl AntigravityStore {
             now,
         );
         let Some(snapshot) = fetched else {
+            self.forget_usage(&id, "no Antigravity answered as this account");
             self.write_quota(&id);
             return;
         };
-        let mut inner = lock(&self.inner);
-        if let Some(usage) = snapshot.usage {
-            inner.usage.insert(id.clone(), usage);
-            let text = usage_to_json(&inner.usage);
-            if let Err(e) = crate::store::put_doc(&self.paths.data_dir, USAGE_DOC, &text) {
-                eprintln!("antigravity: the limits read aren't kept ({e})");
+        match snapshot.usage {
+            Some(usage) => {
+                let mut inner = lock(&self.inner);
+                inner.usage.insert(id.clone(), usage);
+                self.keep_usage(&inner.usage);
             }
+            None => self.forget_usage(&id, "the quota call gave nothing"),
         }
+        let mut inner = lock(&self.inner);
         if let Some(plan) = snapshot.plan {
             if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == id) {
                 a.plan = Some(plan);
@@ -393,7 +411,12 @@ impl AccountProvider for AntigravityStore {
     }
 
     fn usage_report(&self, account: &str) -> Option<UsageReport> {
-        lock(&self.inner).usage.get(account).map(UsageReport::from)
+        let now = (self.deps.clock)();
+        lock(&self.inner)
+            .usage
+            .get(account)
+            .and_then(|u| u.current(now))
+            .map(|u| UsageReport::from(&u))
     }
 
     fn switch_to(&self, id: &str) -> Result<(), AccountError> {
@@ -402,7 +425,7 @@ impl AccountProvider for AntigravityStore {
         let result = self.switch_locked(id, true);
         lock(&self.inner).busy = false;
         if result.is_ok() {
-            self.write_quota(id);
+            self.refresh_usage(Some(id.to_string()));
         }
         result
     }
@@ -432,7 +455,7 @@ impl AccountProvider for AntigravityStore {
         let result = self.switch_locked(&previous, true);
         lock(&self.inner).busy = false;
         if result.is_ok() {
-            self.write_quota(&previous);
+            self.refresh_usage(Some(previous));
         }
     }
 

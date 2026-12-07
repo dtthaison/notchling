@@ -244,7 +244,12 @@ fn pool_ready(pool: &Pool, whole: Option<&'static str>, now: f64) -> PoolReady {
         name: pool.name.clone(),
         usable: reason.is_none(),
         reason,
-        windows: pool.windows.clone(),
+        windows: pool
+            .windows
+            .iter()
+            .filter(|w| w.resets_at.is_none_or(|at| at > now))
+            .cloned()
+            .collect(),
     }
 }
 

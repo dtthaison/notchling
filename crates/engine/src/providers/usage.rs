@@ -131,6 +131,31 @@ pub struct GroupedGroup {
     pub bars: Vec<(String, UsageWindow)>,
 }
 
+impl GroupedUsage {
+    pub fn current(&self, now: f64) -> Option<GroupedUsage> {
+        let groups: Vec<GroupedGroup> = self
+            .groups
+            .iter()
+            .filter_map(|g| {
+                let bars: Vec<_> = g
+                    .bars
+                    .iter()
+                    .filter(|(_, w)| w.resets_at.is_none_or(|at| at > now))
+                    .cloned()
+                    .collect();
+                (!bars.is_empty()).then(|| GroupedGroup {
+                    name: g.name.clone(),
+                    bars,
+                })
+            })
+            .collect();
+        (!groups.is_empty()).then_some(GroupedUsage {
+            groups,
+            fetched: self.fetched,
+        })
+    }
+}
+
 impl From<&GroupedUsage> for UsageReport {
     fn from(usage: &GroupedUsage) -> UsageReport {
         UsageReport {

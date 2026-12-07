@@ -69,8 +69,11 @@ fn fetch_from(
             continue;
         };
         let (email, plan) = parse_status(&status_data);
-        if let (Some(expected), Some(email)) = (expected_email, email.as_deref()) {
-            if email != expected {
+        if let Some(expected) = expected_email {
+            if !email
+                .as_deref()
+                .is_some_and(|email| email.eq_ignore_ascii_case(expected))
+            {
                 return None;
             }
         }
@@ -184,11 +187,8 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
             let buckets = group.get("buckets")?.as_array()?;
             let bars = buckets
                 .iter()
-                .map(|bucket| {
-                    let remaining = bucket
-                        .get("remainingFraction")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(1.0);
+                .filter_map(|bucket| {
+                    let remaining = bucket.get("remainingFraction").and_then(Value::as_f64)?;
                     let percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
                     let label = if bucket.get("window").and_then(Value::as_str) == Some("weekly") {
                         "Week"
@@ -200,10 +200,10 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
                         .and_then(Value::as_str)
                         .and_then(parse_iso_ms)
                         .map(|ms| ms as f64 / 1000.0);
-                    (label.to_string(), UsageWindow { percent, resets_at })
+                    Some((label.to_string(), UsageWindow { percent, resets_at }))
                 })
-                .collect();
-            Some(GroupedGroup { name, bars })
+                .collect::<Vec<_>>();
+            (!bars.is_empty()).then_some(GroupedGroup { name, bars })
         })
         .collect();
     (!out.is_empty()).then_some(GroupedUsage {
@@ -286,6 +286,38 @@ mod tests {
         assert_eq!(bars[2].1.percent, 100.0, "clamped");
         assert!(parse_usage(b"{}", 0.0).is_none());
         assert!(parse_usage(br#"{"response":{"groups":[]}}"#, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_bucket_without_remaining_fraction_has_no_bar() {
+        let data = br#"{"response":{"groups":[
+          {"displayName":"A","buckets":[{"window":"5h"},{"window":"weekly","remainingFraction":0.5}]},
+          {"displayName":"B","buckets":[{"window":"5h"}]}]}}"#;
+        let usage = parse_usage(data, 5.0).unwrap();
+        assert_eq!(usage.groups.len(), 1);
+        assert_eq!(usage.groups[0].name, "A");
+        assert_eq!(usage.groups[0].bars.len(), 1);
+        assert_eq!(usage.groups[0].bars[0].0, "Week");
+        let only = br#"{"response":{"groups":[{"displayName":"B","buckets":[{"window":"5h"}]}]}}"#;
+        assert!(parse_usage(only, 5.0).is_none());
+    }
+
+    #[test]
+    fn a_status_without_an_email_is_refused_when_one_is_expected() {
+        let procs = rig();
+        let http = FakeHttp::new();
+        http.ok(200, r#"{"userStatus":{}}"#);
+        http.ok(200, QUOTA);
+        assert!(fetch(&procs, &http, Some("a@example.com"), 9.0).is_none());
+    }
+
+    #[test]
+    fn the_email_compare_ignores_case() {
+        let procs = rig();
+        let http = FakeHttp::new();
+        http.ok(200, STATUS);
+        http.ok(200, QUOTA);
+        assert!(fetch(&procs, &http, Some("A@Example.COM"), 9.0).is_some());
     }
 
     #[test]

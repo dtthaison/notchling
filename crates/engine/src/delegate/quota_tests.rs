@@ -348,3 +348,23 @@ fn a_signed_out_account_with_no_reading_is_not_usable() {
     assert_eq!(ready.reason, Some("signed_out"));
     assert!(readiness_of_windows(None, true, Vec::new(), NOW).usable);
 }
+
+#[test]
+fn readiness_leaves_out_a_window_whose_reset_has_passed() {
+    let mut q = card();
+    let pool = q
+        .pools
+        .iter_mut()
+        .find(|p| p.name == "Claude and GPT models")
+        .unwrap();
+    let window = pool.windows.iter_mut().find(|w| w.label == "5h").unwrap();
+    window.percent = 91.0;
+    window.resets_at = Some(NOW - 60.0);
+    let ready = readiness(Some(&q), Tool::Agy, NOW);
+    let pool = ready
+        .pools
+        .iter()
+        .find(|p| p.name == "Claude and GPT models")
+        .unwrap();
+    assert!(pool.windows.iter().all(|w| w.label != "5h"));
+}

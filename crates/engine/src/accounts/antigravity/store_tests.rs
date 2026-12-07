@@ -509,3 +509,102 @@ fn removing_an_account_forgets_its_shadow() {
     };
     assert!(!doc.shadow.accounts.contains_key("antigravity:1"));
 }
+
+mod stale_limits {
+    use super::*;
+
+    const LISTEN: &str = "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nagy 777 me 12u IPv4 0x1 0t0 TCP 127.0.0.1:55483 (LISTEN)\n";
+    const HALF: &str = r#"{"response":{"groups":[{"displayName":"G","buckets":[{"window":"weekly","remainingFraction":0.5,"resetTime":"2099-01-01T00:00:00Z"}]}]}}"#;
+
+    fn status(email: &str) -> String {
+        format!(r#"{{"userStatus":{{"email":"{email}"}}}}"#)
+    }
+
+    fn serving(tag: &str) -> Rig {
+        Rig::with_procs(
+            tag,
+            FakeProcs::new()
+                .answer("/usr/bin/pgrep -x agy", "777\n")
+                .answer("/usr/sbin/lsof -nP -a -p 777 -iTCP -sTCP:LISTEN", LISTEN),
+            FakeApps::new(),
+        )
+    }
+
+    fn answer(rig: &Rig, email: &str, quota: &str) {
+        rig.http.ok(200, &status(email));
+        rig.http.ok(200, quota);
+    }
+
+    #[test]
+    fn a_failed_fetch_drops_the_active_accounts_cached_limits() {
+        let rig = serving("stale-fail");
+        rig.set_live(&fake_login("1", "a@example.com", "ta"));
+        answer(&rig, "a@example.com", HALF);
+        rig.store.sync(false);
+        assert!(rig.store.usage_report("1").is_some());
+        rig.store.sync(false);
+        assert!(rig.store.usage_report("1").is_none());
+        let kept = crate::store::doc(&rig.root, super::super::store::USAGE_DOC)
+            .unwrap()
+            .unwrap_or_default();
+        assert!(!kept.contains("\"1\""));
+    }
+
+    #[test]
+    fn a_server_signed_in_as_someone_else_drops_the_cached_limits() {
+        let rig = serving("stale-other");
+        rig.set_live(&fake_login("2", "b@example.com", "tb"));
+        answer(&rig, "b@example.com", HALF);
+        rig.store.sync(false);
+        assert!(rig.store.usage_report("2").is_some());
+        answer(&rig, "a@example.com", HALF);
+        rig.store.sync(false);
+        assert!(rig.store.usage_report("2").is_none());
+    }
+
+    #[test]
+    fn a_switch_drops_the_new_accounts_old_numbers() {
+        let rig = serving("stale-switch");
+        rig.set_live(&fake_login("2", "b@example.com", "tb"));
+        rig.save("1", &fake_login("1", "a@example.com", "ta"));
+        answer(&rig, "b@example.com", HALF);
+        rig.store.sync(false);
+        assert!(rig.store.usage_report("2").is_some());
+        rig.store.switch_to("1").unwrap();
+        rig.store.switch_to("2").unwrap();
+        assert!(rig.store.usage_report("2").is_none());
+    }
+
+    #[test]
+    fn a_status_without_an_email_is_not_stored_under_the_active_account() {
+        let rig = serving("stale-noemail");
+        rig.set_live(&fake_login("1", "a@example.com", "ta"));
+        rig.http.ok(200, r#"{"userStatus":{}}"#);
+        rig.http.ok(200, HALF);
+        rig.store.sync(false);
+        assert!(rig.store.usage_report("1").is_none());
+    }
+
+    #[test]
+    fn a_window_whose_reset_has_passed_is_not_reported() {
+        let rig = serving("stale-past");
+        rig.set_live(&fake_login("1", "a@example.com", "ta"));
+        answer(
+            &rig,
+            "a@example.com",
+            r#"{"response":{"groups":[{"displayName":"G","buckets":[
+            {"window":"5h","remainingFraction":0.09,"resetTime":"1970-01-01T00:00:50Z"},
+            {"window":"weekly","remainingFraction":0.5,"resetTime":"2099-01-01T00:00:00Z"}]}]}}"#,
+        );
+        rig.store.sync(false);
+        let report = rig.store.usage_report("1").unwrap();
+        let labels: Vec<&str> = report.bars().iter().map(|b| b.label.as_str()).collect();
+        assert_eq!(labels, ["Week"]);
+        let q = crate::delegate::quota::load(
+            &rig.root.join("state"),
+            crate::delegate::options::Tool::Agy,
+        )
+        .unwrap();
+        assert_eq!(q.pools[0].windows.len(), 1);
+    }
+}
