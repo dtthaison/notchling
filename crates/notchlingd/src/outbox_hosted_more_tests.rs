@@ -1,6 +1,5 @@
 use super::*;
 use crate::outbox_runners::HostedSlot;
-use notchling_engine::outbox::IN_QUEUE;
 use notchling_engine::outbox::{Why, VERIFY_LOOK_MS};
 
 fn texts(b: &Bench) -> Vec<String> {
@@ -63,29 +62,34 @@ fn a_pass_during_a_take_back_leaves_the_row_alone() {
 }
 
 #[test]
-fn a_second_take_back_during_a_take_back_is_refused_as_busy() {
+fn a_second_take_back_waits_for_the_first_and_finds_the_row_gone() {
     let (b, mut p) = bench();
     b.host.working.store(true, Ordering::SeqCst);
     let row = b.send("x", None);
     p.pass(b.at(T0));
-    let nested: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (twin, id, log) = (b.clone(), row.id.clone(), nested.clone());
+    let long = std::time::Duration::from_secs(20);
+    let (inside_tx, inside_rx) = std::sync::mpsc::channel();
+    let ops = b.outbox.clone();
     *b.host.inside_take_back.lock().unwrap() = Some(Box::new(move || {
-        let said = twin.call(ops::OUTBOX_REMOVE, json!({"id": id}));
-        log.lock()
-            .unwrap()
-            .push(said.err().map_or_else(String::new, |e| e.message));
+        inside_tx.send(()).unwrap();
+        assert!(ops.until_a_take_back_waits(long));
     }));
-    b.call(ops::OUTBOX_REMOVE, json!({"id": row.id})).unwrap();
-    assert_eq!(*nested.lock().unwrap(), vec![IN_QUEUE.to_string()]);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| b.call(ops::OUTBOX_REMOVE, json!({"id": row.id})));
+        inside_rx.recv_timeout(long).unwrap();
+        let second = b.outbox.take_back_latest(SESSION).unwrap_err();
+        assert_eq!(second.message, "nothing is queued");
+        first.join().unwrap().unwrap();
+    });
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![row.id.clone()]);
     assert_eq!(b.row(&row.id), None);
 }
 
 #[test]
-fn a_take_back_with_no_host_is_an_error_not_a_delivery() {
+fn an_empty_host_slot_holds_no_message() {
+    use crate::outbox_runners::Back;
     let slot = HostedSlot::default();
-    let e = slot.take_back(BARE, "o1").unwrap_err();
-    assert_eq!(e.code, ErrorCode::Failed);
+    assert_eq!(slot.take_back(BARE, "o1").unwrap(), Back::Absent);
 }
 
 #[test]
@@ -367,4 +371,78 @@ fn unsay_is_only_for_a_message_said_to_a_notchling_agent() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::BadRequest);
     assert!(b.row(&row.id).is_some());
+}
+
+fn two_waiting(b: &Bench, p: &mut Postman) -> (Row, Row) {
+    b.host.working.store(true, Ordering::SeqCst);
+    let first = b.send("first", None);
+    p.pass(b.at(T0));
+    let second = b.send("second", None);
+    p.pass(b.at(T0 + TICK_MS));
+    (first, second)
+}
+
+#[test]
+fn a_take_back_takes_the_newest_message_that_can_go() {
+    let (b, mut p) = bench();
+    let (first, second) = two_waiting(&b, &mut p);
+    assert_eq!(b.state(&second.id), Some(State::Queued));
+    assert_eq!(
+        b.outbox.take_back_latest(SESSION).unwrap(),
+        json!({"taken": true})
+    );
+    assert_eq!(b.row(&second.id), None);
+    assert_eq!(b.state(&first.id), Some(State::InQueue));
+    assert!(b.host.taken_back.lock().unwrap().is_empty());
+    b.outbox.take_back_latest(SESSION).unwrap();
+    assert_eq!(b.row(&first.id), None);
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![first.id.clone()]);
+    let e = b.outbox.take_back_latest(SESSION).unwrap_err();
+    assert_eq!(e.message, "nothing is queued");
+}
+
+#[test]
+fn a_waiting_row_the_host_already_queued_goes_through_the_host() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.late.store(true, Ordering::SeqCst);
+    let row = b.send("landed", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&row.id), Some(State::Waiting));
+    assert_eq!(b.host.is(&row.id), Landed::Queued);
+    assert_eq!(
+        b.outbox.take_back_latest(SESSION).unwrap(),
+        json!({"taken": true})
+    );
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![row.id.clone()]);
+    assert_eq!(b.row(&row.id), None);
+}
+
+#[test]
+fn a_waiting_row_the_host_already_took_is_refused_not_deleted() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.late.store(true, Ordering::SeqCst);
+    let row = b.send("landed", None);
+    p.pass(b.at(T0));
+    b.host.set(&row.id, Landed::Taken);
+    let e = b.outbox.take_back_latest(SESSION).unwrap_err();
+    assert_eq!(e.message, DELIVERED);
+    assert!(b.row(&row.id).is_some());
+}
+
+#[test]
+fn a_waiting_row_the_host_never_saw_is_removed_locally() {
+    let (b, mut p) = bench();
+    b.host.working.store(true, Ordering::SeqCst);
+    b.host.fail.store(true, Ordering::SeqCst);
+    let row = b.send("never", None);
+    p.pass(b.at(T0));
+    assert_eq!(b.state(&row.id), Some(State::Waiting));
+    assert_eq!(
+        b.outbox.take_back_latest(SESSION).unwrap(),
+        json!({"taken": true})
+    );
+    assert!(b.host.taken_back.lock().unwrap().is_empty());
+    assert_eq!(b.row(&row.id), None);
 }

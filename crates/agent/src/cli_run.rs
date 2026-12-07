@@ -142,7 +142,10 @@ const HELD: &str = "That session is running somewhere else, so it can't be used 
 
 type Resumed = (store::Info, Vec<transcript::Record>, Lease);
 
-pub(crate) fn resolve_resume(a: &mut Args, home: &std::path::Path) -> Result<Option<Resumed>, (i32, String)> {
+pub(crate) fn resolve_resume(
+    a: &mut Args,
+    home: &std::path::Path,
+) -> Result<Option<Resumed>, (i32, String)> {
     let bad = |m: String| (BAD_REQUEST, m);
     let found = if let Some(id) = &a.resume {
         store::find(home, id).map_err(bad)?

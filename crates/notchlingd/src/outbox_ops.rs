@@ -14,7 +14,8 @@ use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
     verdict, Change, InsertError, New, OutboxStore, Row, State, Tool, Verdict, Via, Why,
-    BEING_SENT, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, VERIFY_LOOK_MS,
+    BEING_SENT, BUSY, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE,
+    VERIFY_LOOK_MS,
 };
 use notchling_engine::sessions::{fresh, Agent, Probes, Roots};
 use notchling_engine::tools::codex::plan::valid_session_id;
@@ -27,8 +28,8 @@ use notchling_events::spec::Outcome;
 use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 pub type Gate = Arc<dyn Fn(bool) -> Result<(), ApiError> + Send + Sync>;
@@ -80,7 +81,8 @@ pub struct OutboxOps {
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     notchling: OnceLock<Arc<dyn Hosted>>,
-    hosting: Mutex<HashSet<String>>,
+    claims: Mutex<Claims>,
+    claim_freed: Condvar,
     saving: bool,
     clock: Clock,
     settle: Settle,
@@ -195,7 +197,8 @@ impl OutboxOps {
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             notchling: OnceLock::new(),
-            hosting: Mutex::new(HashSet::new()),
+            claims: Mutex::new(Claims::default()),
+            claim_freed: Condvar::new(),
             saving: true,
             clock: Arc::new(now_ms),
             settle: Settle::default(),
@@ -753,11 +756,12 @@ impl OutboxOps {
         let row = self.row(args)?;
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
-        match self
-            .store
-            .edit_from(&row.id, text, from, now_ms())
-            .map_err(|_| save_failed())?
-        {
+        let (_claim, fresh) = self.claim_to_edit(&row, from)?;
+        let edited = match fresh {
+            true => self.store.edit_fresh(&row.id, text, from, now_ms()),
+            false => self.store.edit_from(&row.id, text, from, now_ms()),
+        };
+        match edited.map_err(|_| save_failed())? {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -951,6 +955,7 @@ impl OpGroup for OutboxOps {
 mod blank_tests;
 #[path = "outbox_ops_hosted.rs"]
 mod hosted;
+pub(crate) use hosted::{Claim, Claims, Owner};
 #[cfg(test)]
 #[path = "outbox_mine_tests.rs"]
 mod mine_tests;
