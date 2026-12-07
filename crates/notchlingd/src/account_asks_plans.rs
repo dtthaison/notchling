@@ -1,6 +1,7 @@
 use super::follow::{End, Watch};
 use super::*;
 use crate::reads_ops::mask_email;
+use crate::refresh_words;
 use notchling_engine::accounts::claude::ClaudeAccount;
 use notchling_engine::control::MoveAllPlan;
 use notchling_engine::organizations::{Source, PERSONAL_ID};
@@ -119,7 +120,9 @@ fn session_id(text: &str) -> Result<(), ApiError> {
 
 pub(super) fn shape(action: &str, args: &Value) -> Result<(), ApiError> {
     match action {
-        "switch" | "remove" | "lane_create" => account_id(exact(args, &["account"])?[0]),
+        "switch" | "remove" | "refresh" | "lane_create" => {
+            account_id(exact(args, &["account"])?[0])
+        }
         "add" => tool_of_word(exact(args, &["tool"])?[0])
             .map(|_| ())
             .ok_or_else(|| value_error(NOT_TOOL)),
@@ -419,6 +422,7 @@ impl AccountAsks {
             "switch" => self.plan_switch(&seen, &text("account"), base, mine),
             "add" => self.plan_add(&seen, &text("tool"), base, mine),
             "remove" => self.plan_remove(&seen, &text("account"), base, mine),
+            "refresh" => self.plan_refresh(&seen, &text("account"), base, mine),
             "move_all" => self.plan_move_all(&seen, &text("to"), base, mine),
             "move" => self.plan_move(&seen, &text("session"), &text("to"), base, mine),
             "lane_create" => self.plan_lane_create(&seen, &text("account"), base, mine),
@@ -542,6 +546,45 @@ impl AccountAsks {
                 "consent-account-add",
                 json!({"tool": tool, "organization": mine})
             )]),
+        })
+    }
+
+    fn plan_refresh(
+        &self,
+        seen: &Seen,
+        id: &str,
+        base: impl Fn(&str) -> Value,
+        mine: &str,
+    ) -> Result<Plan, ApiError> {
+        let acct = self.found(seen, id)?;
+        if acct.kind != Kind::Antigravity {
+            return Err(value_error(
+                "Only Antigravity accounts can be read without switching to them.",
+            ));
+        }
+        self.owners(&[Owned::Account(acct.kind, acct.raw.clone())], mine)?;
+        self.gate(false)?;
+        self.book
+            .refresh_check(acct.provider, &acct.raw)
+            .map_err(|code| bad_why(refresh_words::words(&code), &code))?;
+        let mut change = base(acct.tool);
+        change["account"] = json!(acct.id);
+        change["apply"] =
+            json!({"op": ops::PROVIDERS_REFRESH, "args": {"provider": acct.provider, "id": acct.id}});
+        let shown = masked(&acct.email, &acct.id);
+        Ok(Plan {
+            target: format!("refresh:{}", acct.id),
+            change,
+            facts: json!([
+                fact(
+                    "consent-account",
+                    json!({"tool": acct.tool, "account": shown, "organization": mine})
+                ),
+                fact(
+                    "consent-account-refresh",
+                    json!({"tool": acct.tool, "account": shown})
+                ),
+            ]),
         })
     }
 
@@ -747,6 +790,12 @@ impl AccountAsks {
             _ if op == ops::PROVIDERS_REMOVE && reply["removed"] == json!(false) => {
                 Some(Watch::ProviderRemove { provider })
             }
+            _ if op == ops::PROVIDERS_REFRESH && state == Some("refreshing") => {
+                Some(Watch::ProviderRefresh {
+                    provider,
+                    id: reply["id"].as_str().unwrap_or_default().to_string(),
+                })
+            }
             _ => None,
         };
         match late {
@@ -763,7 +812,7 @@ impl AccountAsks {
         let action = change["action"].as_str().unwrap_or_default();
         let mut out = json!({"action": action, "done": true});
         match action {
-            "switch" => out["account"] = change["account"].clone(),
+            "switch" | "refresh" => out["account"] = change["account"].clone(),
             "move_all" => {
                 let count = |v: &Value| match v {
                     Value::Array(a) => a.len() as u64,
@@ -862,6 +911,14 @@ impl AccountAsks {
             }
             Watch::Ticket(_) => self.result_of(&row.change, &data["result"]),
             Watch::ProviderSwitch { .. } | Watch::ProviderRemove { .. } => {
+                self.result_of(&row.change, &Value::Null)
+            }
+            Watch::ProviderRefresh { .. } => {
+                if data["refresh"] == "failed" {
+                    let code = data["error"].as_str().unwrap_or("failed");
+                    let words = refresh_words::words(code).to_string();
+                    return self.consent.finish_use(&row, Err(words));
+                }
                 self.result_of(&row.change, &Value::Null)
             }
         };

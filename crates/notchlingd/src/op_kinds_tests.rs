@@ -247,6 +247,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::PROVIDERS_ADD_BEGIN,
     ops::PROVIDERS_ADD_CANCEL,
     ops::PROVIDERS_REMOVE,
+    ops::PROVIDERS_REFRESH,
     ops::VAULT_FIND,
     ops::VAULT_USE,
     ops::VAULT_REQUEST,

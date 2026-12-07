@@ -160,6 +160,7 @@ fn account_title(row: &Consent, who: &str) -> String {
         Some("switch") => format!("{who} asks to switch your {tool} account"),
         Some("add") => format!("{who} asks to add a {tool} account"),
         Some("remove") => format!("{who} asks to remove a {tool} account"),
+        Some("refresh") => format!("{who} asks to read limits for your {tool} account"),
         Some("move_all") => format!("{who} asks to move sessions to the main login"),
         Some("move") => format!("{who} asks to move a session to another login"),
         Some("lane_create") => format!("{who} asks to open a lane"),

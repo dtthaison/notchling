@@ -866,6 +866,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("providers.switch", "app_ui"),
     internal("providers.add.begin", "app_ui"),
     internal("providers.remove", "app_ui"),
+    internal("providers.refresh", "app_ui"),
     internal("session.move", "app_ui"),
     internal("shell.stop", "app_ui"),
     internal("machines.apply", "app_ui"),

@@ -28,6 +28,10 @@ pub enum Watch {
     ProviderRemove {
         provider: String,
     },
+    ProviderRefresh {
+        provider: String,
+        id: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +166,11 @@ impl Entry {
             }
             Watch::ProviderRemove { provider } => {
                 same(provider, "remove").then_some(End::Done(Value::Null))
+            }
+            Watch::ProviderRefresh { provider, id } => {
+                let ended = matches!(data["refresh"].as_str(), Some("done" | "failed"));
+                (same(provider, "usage") && data["id"] == id.as_str() && ended)
+                    .then(|| End::Done(data.clone()))
             }
         }
     }

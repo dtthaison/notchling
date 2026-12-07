@@ -211,6 +211,7 @@ log_choice! {
         AccountAdd = "account_add",
         AccountRemove = "account_remove",
         AccountMoveAll = "account_move_all",
+        AccountRefresh = "account_refresh",
         LaneCreate = "lane_create",
         LaneRemove = "lane_remove",
         LaneSwitch = "lane_switch",

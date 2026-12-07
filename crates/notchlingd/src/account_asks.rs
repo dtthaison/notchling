@@ -11,17 +11,18 @@ use notchling_local_api::{ops, AgentIdentity, ApiError, Caller, ErrorCode, OpSpe
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
-pub const ACTIONS: [&str; 8] = [
+pub const ACTIONS: [&str; 9] = [
     "switch",
     "add",
     "remove",
+    "refresh",
     "move_all",
     "move",
     "lane_create",
     "lane_remove",
     "lane_switch",
 ];
-pub const APP_OPS: [&str; 11] = [
+pub const APP_OPS: [&str; 12] = [
     ops::ACCOUNTS_SWITCH,
     ops::ACCOUNTS_ADD_BEGIN,
     ops::ACCOUNTS_REMOVE,
@@ -32,9 +33,10 @@ pub const APP_OPS: [&str; 11] = [
     ops::PROVIDERS_SWITCH,
     ops::PROVIDERS_ADD_BEGIN,
     ops::PROVIDERS_REMOVE,
+    ops::PROVIDERS_REFRESH,
     ops::SESSION_MOVE,
 ];
-pub const USAGE: &str = "accounts.request takes {\"action\": \"switch\"|\"add\"|\"remove\"|\"move_all\"|\"move\"|\"lane_create\"|\"lane_remove\"|\"lane_switch\", \"args\": {...}}";
+pub const USAGE: &str = "accounts.request takes {\"action\": \"switch\"|\"add\"|\"remove\"|\"refresh\"|\"move_all\"|\"move\"|\"lane_create\"|\"lane_remove\"|\"lane_switch\", \"args\": {...}}";
 pub const NO_SESSION: &str = "Run this from a session in the organization's folder.";
 pub const NEVER: &str = "Only you can do this, in Notchling.";
 pub const UNKNOWN_OWNER: &str = "Notchling can't tell which organization that account is in, so only the user can change it, in the app.";
@@ -61,6 +63,7 @@ pub trait Book: Send + Sync {
     fn id(&self, provider: &str, raw: &str) -> Option<String>;
     fn lane_id(&self, name: &str) -> Option<String>;
     fn place(&self, kind: Kind, raw: &str, organization: &str) -> bool;
+    fn refresh_check(&self, provider: &str, id: &str) -> Result<(), String>;
 }
 
 pub struct Plan {

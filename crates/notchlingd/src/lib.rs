@@ -350,6 +350,7 @@ pub mod providers_cli;
 pub mod providers_daemon;
 mod providers_gate;
 pub mod providers_ops;
+mod refresh_words;
 pub mod quiet_ops;
 pub mod reads_cli;
 pub mod reads_ops;
@@ -703,6 +704,8 @@ mod providers_add_tests;
 mod providers_cli_tests;
 #[cfg(test)]
 mod providers_ops_tests;
+#[cfg(test)]
+mod providers_refresh_tests;
 #[cfg(test)]
 mod providers_sync_tests;
 #[cfg(test)]

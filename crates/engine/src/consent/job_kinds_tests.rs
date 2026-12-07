@@ -214,6 +214,11 @@ fn account_titles_name_the_tool_and_never_the_email() {
         ("codex", "add", "asks to add a Codex account"),
         ("claude", "remove", "asks to remove a Claude Code account"),
         (
+            "antigravity",
+            "refresh",
+            "asks to read limits for your Antigravity account",
+        ),
+        (
             "claude",
             "move_all",
             "asks to move sessions to the main login",

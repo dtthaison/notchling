@@ -117,6 +117,12 @@ impl Book for LiveBook {
     fn place(&self, kind: Kind, raw: &str, organization: &str) -> bool {
         self.orgs.set_organization(kind, raw, organization).is_ok()
     }
+
+    fn refresh_check(&self, provider: &str, id: &str) -> Result<(), String> {
+        self.providers
+            .refresh_check(provider, id)
+            .map_err(str::to_string)
+    }
 }
 
 #[cfg(test)]
