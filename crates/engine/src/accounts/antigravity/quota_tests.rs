@@ -538,16 +538,26 @@ fn a_used_up_bucket_has_no_fraction_but_still_a_bar_at_full() {
 }
 
 #[test]
-fn a_disabled_bucket_is_used_up() {
+fn a_reset_time_that_is_not_a_string_or_a_remaining_amount_is_no_bar() {
+    let data = br#"{"response":{"groups":[{"displayName":"Gemini","buckets":[
+      {"window":"weekly","resetTime":null},
+      {"window":"5h","resetTime":"2026-11-18T05:00:00Z","remainingAmount":0},
+      {"window":"5h","resetTime":7}]}]}}"#;
+    assert!(parse_usage(data, 5.0).is_none());
+}
+
+#[test]
+fn a_disabled_bucket_is_skipped_unless_it_has_a_fraction_or_a_reset_time_and_no_value() {
     let data = br#"{"response":{"groups":[{"displayName":"Gemini","buckets":[
       {"window":"weekly","disabled":true},
       {"window":"5h","disabled":true,"remainingFraction":0.9},
       {"window":"5h","disabled":false}]}]}}"#;
     let usage = parse_usage(data, 5.0).unwrap();
     let bars = &usage.groups[0].bars;
-    assert_eq!(bars.len(), 2);
-    assert_eq!(bars[0].1.percent, 100.0);
-    assert_eq!(bars[1].1.percent, 100.0);
+    assert_eq!(bars.len(), 1);
+    assert!((bars[0].1.percent - 10.0).abs() < 1e-9);
+    let only = br#"{"response":{"groups":[{"displayName":"B","buckets":[{"window":"weekly","disabled":true}]}]}}"#;
+    assert!(parse_usage(only, 5.0).is_none());
 }
 
 #[test]

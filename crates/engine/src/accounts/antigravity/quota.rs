@@ -351,14 +351,14 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
             let bars = buckets
                 .iter()
                 .filter_map(|bucket| {
-                    let disabled = bucket.get("disabled").and_then(Value::as_bool) == Some(true);
-                    let remaining = if disabled {
-                        0.0
-                    } else {
-                        bucket
-                            .get("remainingFraction")
-                            .and_then(Value::as_f64)
-                            .or_else(|| bucket.get("resetTime").map(|_| 0.0))?
+                    let remaining = match bucket.get("remainingFraction").and_then(Value::as_f64) {
+                        Some(fraction) => fraction,
+                        None if bucket.get("remainingAmount").is_none()
+                            && bucket.get("resetTime").and_then(Value::as_str).is_some() =>
+                        {
+                            0.0
+                        }
+                        None => return None,
                     };
                     let percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
                     let label = if bucket.get("window").and_then(Value::as_str) == Some("weekly") {
