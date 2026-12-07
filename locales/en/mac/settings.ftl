@@ -1008,6 +1008,9 @@ settings-skill-preview-unavailable = Couldn’t show the changes to this skill.
 # Name of the Notchling Agent tab on the Agents page.
 settings-tool-notchling-agent = { -brand-notchling } Agent
 
+# Tag beside a tool's name on the Agents page: the tool works, but parts a person expects from it are not built yet.
+settings-agent-preview = Preview
+
 # Section title on the Notchling Agent tab of the Agents page.
 settings-section-notchling-agent = { -brand-notchling } Agent
 

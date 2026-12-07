@@ -7,6 +7,7 @@ const PICK_USAGE: &str =
     "session.pick takes {\"id\": text, \"number\": 1 to 9} or {\"id\": text, \"dismiss\": true}";
 const BROWSE_USAGE: &str = "session.browse takes {\"id\": text, \"on\": true|false}";
 const TUNE_USAGE: &str = "session.tune takes {\"id\": text, \"option\": text, \"value\": text}";
+const STILL_LOADING: &str = "That session is still loading. Try again in a moment.";
 const COMMAND_BYTES: usize = 2_000;
 const MAX_ITEMS: usize = 8;
 const MAX_OPTIONS: usize = 30;
@@ -169,7 +170,7 @@ impl SessionAsks {
         tool: &str,
     ) -> Result<(Target, String), ApiError> {
         let id = text_of(args, "id", usage)?;
-        let target = self.target_of(id, None)?;
+        let target = self.target_of(id, (tool == "notchling").then_some(Action::Choose))?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         if target.tool != tool {
@@ -220,7 +221,10 @@ impl SessionAsks {
             .filter(|a| !a.is_empty() && a.len() <= MAX_ITEMS)
             .ok_or_else(|| bad(CHOOSE_USAGE))?;
         self.gate(args)?;
-        let aimed = self.aimed(caller, args, CHOOSE_USAGE, "claude")?;
+        let hosted =
+            text_of(args, "id", CHOOSE_USAGE).is_ok_and(crate::outbox_ops::is_notchling_row);
+        let tool = if hosted { "notchling" } else { "claude" };
+        let aimed = self.aimed(caller, args, CHOOSE_USAGE, tool)?;
         let items = match args.get("question").and_then(|q| q.get("items")) {
             Some(raw) => clean_items(raw).ok_or_else(|| bad(CHOOSE_USAGE))?,
             None => self.read_question(&aimed.0.id).ok_or_else(|| {
@@ -318,8 +322,40 @@ impl SessionAsks {
         if loosens_option(&option) || loosens_option(&value) {
             return Err(never());
         }
+        let tool = match args.get("id").and_then(Value::as_str) {
+            Some(id) if crate::outbox_ops::is_notchling_row(id) => "notchling",
+            _ => "antigravity",
+        };
+        if tool == "notchling" {
+            if !crate::agent_options::OPTIONS.contains(&option.as_str()) {
+                return Err(bad(TUNE_USAGE).with_reason("bad_value"));
+            }
+            if option == "mode" && value.eq_ignore_ascii_case("full") {
+                return Err(forbidden(NEVER_FULL, "never"));
+            }
+            crate::agent_options::shaped_value(&option, &value)?;
+        }
         self.gate(args)?;
-        let aimed = self.aimed(caller, args, TUNE_USAGE, "antigravity")?;
+        let aimed = self.aimed(caller, args, TUNE_USAGE, tool)?;
+        if tool == "notchling" && option == "model" {
+            let id = text_of(args, "id", TUNE_USAGE)?;
+            match self.dir.session_models(id) {
+                Offered::Live(models) => crate::agent_options::model_offered(&models, &value)?,
+                Offered::Loading => {
+                    return Err(bad(STILL_LOADING).with_reason("usage"));
+                }
+                Offered::Closed => {
+                    let listed = self
+                        .dir
+                        .session_endpoint(id)
+                        .and_then(|name| self.dir.endpoint(&name))
+                        .ok_or_else(|| {
+                            bad("That session's endpoint isn't saved.").with_reason("bad_value")
+                        })?;
+                    crate::agent_options::model_listed(&listed, &value)?;
+                }
+            }
+        }
         self.raise(
             caller,
             args,
@@ -356,6 +392,10 @@ impl SessionAsks {
                 ops::SESSION_ANSWER,
                 &json!({"id": id, "answers": change["question"]["answers"],
                     "question": {"items": change["question"]["items"]}}),
+            ),
+            Action::Tune if change["tool"] == json!("notchling") => (self.run)(
+                ops::AGENT_SET_OPTION,
+                &json!({"id": id, "config": change["option"], "value": change["value"]}),
             ),
             Action::Tune => (self.run)(
                 ops::AGY_SET_OPTION,
@@ -396,5 +436,23 @@ impl SessionAsks {
             }
             _ => Ok(()),
         }
+    }
+}
+
+impl SessionAsks {
+    pub(super) fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
+        let hosted = target.tool == "notchling";
+        if !hosted && target.tool != "claude" {
+            return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
+        }
+        if own || target.state == TargetState::Running {
+            return Err(bad("That session is still running.").with_reason("usage"));
+        }
+        if !hosted && target.state != TargetState::Resumable {
+            return Err(
+                bad("Only an ended Claude Code session can be resumed.").with_reason("usage")
+            );
+        }
+        Ok(())
     }
 }

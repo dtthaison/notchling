@@ -13,6 +13,8 @@ pub mod store;
 mod store_agent_tests;
 #[cfg(test)]
 mod store_attempt_tests;
+#[cfg(test)]
+mod surface_tests;
 #[cfg(target_os = "macos")]
 pub mod view;
 #[cfg(target_os = "macos")]

@@ -34,6 +34,7 @@ fn an_agent_start_shows_the_endpoint_model_and_mode_and_runs_session_new_when_al
             "consent-session-endpoint",
             "consent-session-model",
             "consent-session-mode",
+            "consent-session-untrusted",
             "consent-session-child"
         ]
     );
@@ -107,6 +108,18 @@ fn an_agent_start_never_asks_to_trust_the_folder() {
     let r = rig("agent-trust");
     let reply = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
     assert!(!lines(&reply).contains(&"consent-session-trusts".to_string()));
+}
+
+#[test]
+fn an_agent_start_in_an_untrusted_folder_says_it_runs_without_project_files_and_never_trusts() {
+    let r = rig("agent-untrusted");
+    let reply = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
+    assert!(lines(&reply).contains(&"consent-session-untrusted".to_string()));
+    assert_eq!(reply["request"]["facts"][0]["args"]["tool"], "notchling");
+    r.dir.trusted.lock().unwrap().insert("/work/a".to_string());
+    let trusted = start(&r, json!({"endpoint": "gpu", "model": "qwen3"})).unwrap();
+    assert!(!lines(&trusted).contains(&"consent-session-untrusted".to_string()));
+    assert!(!lines(&trusted).contains(&"consent-session-trusts".to_string()));
 }
 
 #[test]
@@ -233,4 +246,41 @@ fn full_is_never_a_default_mode() {
     *r.dir.defaults.lock().unwrap() = defaults(Some("gpu"), Some("full"));
     let reply = start(&r, json!({"model": "qwen3"})).unwrap();
     assert_eq!(reply["request"]["facts"][3]["args"]["mode"], "ask");
+}
+
+#[test]
+fn session_start_takes_the_tools_the_contract_calls_native_and_refuses_the_rest() {
+    use notchling_engine::contract::{Capability, Kind, Registry, Tool};
+    let registry = Registry::standard();
+    for (tool, word, extra) in [
+        (Tool::Claude, "claude", json!({})),
+        (Tool::Codex, "codex", json!({})),
+        (Tool::Antigravity, "agy", json!({})),
+        (
+            Tool::Notchling,
+            "agent",
+            json!({"endpoint": "gpu", "model": "qwen3"}),
+        ),
+    ] {
+        let r = rig(&format!("agent-contract-{word}"));
+        let native = registry.support(tool, Capability::SessionNewAgent).kind() == Kind::Native;
+        let mut args = json!({"folder": "/work/a", "tool": word});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let answer = r.call(ops::SESSION_START, args);
+        if native {
+            let reply = answer.unwrap_or_else(|e| panic!("{word}: {}", e.message));
+            let id = r.card_of(&reply);
+            assert!(r.ops_run().is_empty(), "{word}: asking runs nothing");
+            r.allow(&id, "mac");
+            let calls = r.calls.lock().unwrap().clone();
+            assert_eq!(calls.len(), 1, "{word}");
+            assert_eq!(calls[0].0, ops::SESSION_NEW, "{word}");
+        } else {
+            let e = answer.expect_err(word);
+            assert_eq!(reason(&e), "not_yet", "{word}");
+            assert_eq!(r.cards(), 0, "{word}");
+        }
+    }
 }

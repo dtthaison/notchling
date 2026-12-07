@@ -94,7 +94,7 @@ impl ChatTool for Claude {
         )
     }
 
-    fn menu_opening(&self, view: &mut ChatView) {
+    fn menu_opening(&self, view: &mut ChatView, _cx: &mut Context<ChatView>) {
         view.source.ask_catalog();
     }
 

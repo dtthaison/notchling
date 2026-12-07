@@ -85,6 +85,7 @@ pub struct AskOps {
     pub(crate) rx: Mutex<Option<Receiver<Msg>>>,
     pub(crate) thread: Mutex<Option<JoinHandle<()>>>,
     pub(crate) last_sweep: AtomicI64,
+    pub(crate) agents: OnceLock<std::sync::Weak<crate::agent_runner::AgentHosts>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -169,6 +170,7 @@ impl AskOps {
             rx,
             thread: Mutex::new(None),
             last_sweep: AtomicI64::new(NEVER),
+            agents: OnceLock::new(),
         }
     }
 
@@ -476,6 +478,7 @@ impl AskOps {
             Ok(true) => {
                 if let Ok(Some(changed)) = self.store.get(id) {
                     self.moved(&changed, AskThen::Answered);
+                    self.hand_to_agent(&changed);
                 }
                 Ok(Taken::Won)
             }
@@ -521,6 +524,7 @@ impl AskOps {
             Ok(true) => {
                 if let Ok(Some(changed)) = self.store.get(id) {
                     self.moved(&changed, AskThen::Dismissed);
+                    self.hand_to_agent(&changed);
                 }
                 Ok(Taken::Won)
             }

@@ -152,6 +152,15 @@ fn models() -> ScriptedAnswer {
 }
 
 fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
+    start_over(fake, home, folder, |writer| writer)
+}
+
+fn start_over<W: std::io::Write + Send + 'static>(
+    fake: Arc<ScriptedStream>,
+    home: Temp,
+    folder: Temp,
+    wrap: impl FnOnce(pipe::PipeWriter) -> W + Send + 'static,
+) -> Rig {
     let (entered_tx, entered) = channel();
     let gate = Arc::new(Gate {
         inner: fake.clone(),
@@ -179,7 +188,7 @@ fn start(fake: Arc<ScriptedStream>, home: Temp, folder: Temp) -> Rig {
         };
         let parsed = cli::parse(&args(&path, &[])).unwrap();
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            acp::serve(&mut deps, &parsed, None, server.reader, server.writer)
+            acp::serve(&mut deps, &parsed, None, server.reader, wrap(server.writer))
         }));
         let _ = done_tx.send(ran.unwrap_or(101));
     });
@@ -370,7 +379,7 @@ fn initialize_new_and_prompt_stream_to_end_turn() {
 }
 
 #[test]
-fn a_tool_call_is_streamed_and_a_write_is_softly_denied() {
+fn a_tool_call_is_streamed_and_a_write_in_plan_mode_is_refused() {
     let rig = rig();
     let target = rig.folder.join("made.txt");
     rig.fake.push(Ok(tool_answer(
@@ -379,7 +388,7 @@ fn a_tool_call_is_streamed_and_a_write_is_softly_denied() {
         &json!({"file_path": target.display().to_string(), "content": "x"}).to_string(),
     )));
     rig.fake.push(Ok(text_answer("could not")));
-    let id = rig.begin(json!({"mode": "ask"}));
+    let id = rig.begin(json!({"mode": "plan"}));
     let done = rig.prompt(&id, "write it", None).unwrap();
     assert_eq!(done["stopReason"], "end_turn");
     let calls = rig.updates("tool_call");
@@ -579,6 +588,24 @@ fn a_queued_message_runs_after_the_turn() {
         )
         .unwrap();
     assert_eq!(late["taken"], false);
+    let by_outbox = rig
+        .ask(
+            "_notchling/take_back",
+            json!({"sessionId": id, "outbox": "ob-2"}),
+        )
+        .unwrap();
+    assert_eq!(by_outbox["taken"], false);
+    assert_eq!(
+        by_outbox["seen"], true,
+        "a message the turn took stays seen"
+    );
+    let never = rig
+        .ask(
+            "_notchling/take_back",
+            json!({"sessionId": id, "outbox": "ob-never"}),
+        )
+        .unwrap();
+    assert_eq!(never, json!({"taken": false, "seen": false}));
 }
 
 #[test]
@@ -661,6 +688,10 @@ fn take_back_before_delivery_never_reaches_the_model() {
         )
         .unwrap();
     assert_eq!(by_outbox["taken"], false);
+    assert_eq!(
+        by_outbox["seen"], false,
+        "a message taken back is forgotten"
+    );
     rig.fake.push(Ok(text_answer("one")));
     rig.release();
     assert_eq!(
@@ -807,3 +838,6 @@ fn lease_freed(home: &Path, id: &str) -> bool {
 
 #[path = "acp_server/more.rs"]
 mod more;
+
+#[path = "acp_server/jam.rs"]
+mod jam;

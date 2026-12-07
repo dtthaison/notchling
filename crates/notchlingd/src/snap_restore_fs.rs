@@ -2,6 +2,7 @@ use crate::snap_copy::{create_private_file, hash_file, hex, remove_quietly};
 use crate::snap_db::backup_db;
 use notchling_engine::bridge::net::devices::{encode, read_devices};
 use notchling_engine::bridge::net::files::{write_private, FileLock};
+use notchling_engine::cluster::db_gate;
 use notchling_engine::cluster::persist::CLUSTER_DB;
 use notchling_engine::cluster::snapshot::dir_digest;
 use rusqlite::{Connection, OpenFlags};
@@ -398,15 +399,33 @@ pub fn restore_db(
         remove_quietly(&temp);
         return Err(format!("couldn't close the database first: {why}"));
     }
-    let swapped = fs::rename(&temp, to).map_err(|e| io(to, e));
-    if swapped.is_ok() {
-        clear_side_files(to);
-    } else {
-        remove_quietly(&temp);
-    }
+    let swapped = swap_in(&temp, to);
     let reopened = (hooks.reopen)();
     swapped?;
     reopened.map_err(|why| format!("the database was restored but didn't reopen: {why}"))
+}
+
+fn swap_in(temp: &Path, to: &Path) -> Result<(), String> {
+    let moving = match to.parent() {
+        Some(dir) if to.file_name().and_then(|n| n.to_str()) == Some(CLUSTER_DB) => {
+            match db_gate::moving(dir) {
+                Ok(held) => Some(held),
+                Err(why) => {
+                    remove_quietly(temp);
+                    return Err(why);
+                }
+            }
+        }
+        _ => None,
+    };
+    let swapped = fs::rename(temp, to).map_err(|e| io(to, e));
+    if swapped.is_ok() {
+        clear_side_files(to);
+    } else {
+        remove_quietly(temp);
+    }
+    drop(moving);
+    swapped
 }
 
 pub const MOVE_STAGE: &str = "move-stage";
@@ -442,8 +461,10 @@ pub fn adopt_staged(cluster: &Path) -> Result<(), String> {
     }
     let db = cluster.join(CLUSTER_DB);
     plain_or_missing(&db)?;
+    let moving = db_gate::moving(cluster)?;
     fs::rename(&stage, &db).map_err(|e| io(&db, e))?;
     clear_side_files(&db);
+    drop(moving);
     if let Some(parent) = stage.parent() {
         let _ = fs::remove_dir(parent);
     }

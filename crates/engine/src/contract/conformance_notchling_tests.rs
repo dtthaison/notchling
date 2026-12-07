@@ -9,10 +9,12 @@ fn each_wired_cell_passes_over_the_fixture() {
     for c in [
         Capability::SessionList,
         Capability::SessionStatus,
+        Capability::FolderTrust,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
         Capability::UsageCost,
+        Capability::CatalogModels,
         Capability::SearchText,
     ] {
         assert_eq!(
@@ -34,6 +36,24 @@ fn other_cells_and_other_tools_are_not_written() {
         check(Tool::Codex, Capability::SessionList, &root()),
         Checked::NotWritten
     );
+}
+
+#[test]
+fn the_surface_cells_are_checked_by_the_app_and_daemon_tests_not_here() {
+    for c in [
+        Capability::AccountManage,
+        Capability::SessionRowAccount,
+        Capability::SessionNewApp,
+        Capability::SessionNewAgent,
+        Capability::PhoneReply,
+    ] {
+        assert_eq!(
+            check(Tool::Notchling, c, &root()),
+            Checked::NotWritten,
+            "{}",
+            c.id()
+        );
+    }
 }
 
 #[test]

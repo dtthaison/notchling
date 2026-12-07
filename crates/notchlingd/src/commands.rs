@@ -167,7 +167,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "agent",
-        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]",
+        "notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]",
         "run Notchling's own agent over a model endpoint you added: a terminal session, or one prompt with -p (probe checks an endpoint's tools, sessions lists this folder's, skills lists the skills it would load)",
         &[],
         "none",
@@ -177,7 +177,7 @@ pub const BASE: &[Row] = &[
     ),
     row(
         "agent skills",
-        "notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--json]",
+        "notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]",
         "the skills Notchling's agent would load for a folder, with where each comes from",
         &[],
         "none",
@@ -497,8 +497,8 @@ const BASE_REST: &[Row] = &[
     )),
     waits(row(
         "session reply",
-        "notchling session reply <id> <text> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "send a message to a session; free to one you started (30 an hour), a card for any other",
+        "notchling session reply <id> <text> [--steer] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "send a message to a session; free to one you started (30 an hour), a card for any other; --steer hands it to a working Notchling Agent turn at once, not after the turn",
         &[with_switch(acts("session.say"), "acting")],
         "own_free",
         true,
@@ -578,7 +578,7 @@ const BASE_REST: &[Row] = &[
     waits(row(
         "session options",
         "notchling session options <id> <option> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "set an option of an Antigravity session; the user says yes on a card",
+        "set an option of an Antigravity session, or the model, mode or effort of a Notchling Agent one (--model, --mode or --effort in place of <option> <value>); the user says yes on a card",
         &[with_switch(acts("session.tune"), "acting")],
         "request",
         true,
@@ -727,6 +727,7 @@ const VERDICT: &str =
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
     only("agy.permission", "Answer a permission prompt", PROMPT),
+    only("agent.permission", "Answer a permission prompt", PROMPT),
     only(
         "install.remove",
         "Remove hooks and skills",
@@ -801,6 +802,9 @@ pub const INTERNAL: &[Internal] = &[
     internal("embed.remove", "app_ui"),
     internal("embed.fetch", "app_ui"),
     internal("embed.fetch.cancel", "app_ui"),
+    internal("agent.state", "app_ui"),
+    internal("agent.trust", "app_ui"),
+    internal("agent.set_option", "app_ui"),
     internal("agent.endpoint.save", "app_ui"),
     internal("agent.endpoint.remove", "app_ui"),
     internal("agent.mcp.set", "app_ui"),

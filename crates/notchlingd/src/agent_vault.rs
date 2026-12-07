@@ -1,12 +1,14 @@
 use crate::contract::{self, Failure};
 use notchling_agent::mcp::vault::{wait_cancellable, Used, Vault};
-use notchling_engine::vault::VaultEntry;
+use notchling_engine::vault::{Kind, VaultEntry};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 pub struct DaemonVault {
     pub socket: Option<PathBuf>,
@@ -53,6 +55,84 @@ impl Vault for DaemonVault {
             DaemonVault { socket }.call(ops::VAULT_USE, args, limit)
         })??;
         Ok(used_of(&reply))
+    }
+}
+
+pub struct HeldKey {
+    pub entry: String,
+    pub value: Zeroizing<String>,
+    pub inner: DaemonVault,
+}
+
+impl HeldKey {
+    pub fn take(socket: Option<PathBuf>) -> Option<HeldKey> {
+        let value = std::env::var(crate::agent_runner::KEY_VAR).ok();
+        let entry = std::env::var(crate::agent_runner::KEY_ENTRY_VAR).ok();
+        std::env::remove_var(crate::agent_runner::KEY_VAR);
+        std::env::remove_var(crate::agent_runner::KEY_ENTRY_VAR);
+        let (value, entry) = (value?, entry?);
+        if value.is_empty() || entry.is_empty() {
+            return None;
+        }
+        Some(HeldKey {
+            entry,
+            value: Zeroizing::new(value),
+            inner: DaemonVault { socket },
+        })
+    }
+
+    fn is_mine(&self, names: &[String]) -> bool {
+        names.len() == 1 && names[0].to_lowercase() == self.entry.to_lowercase()
+    }
+}
+
+impl Vault for HeldKey {
+    fn entries(&self, names: &[String]) -> Result<Vec<VaultEntry>, String> {
+        if !self.is_mine(names) {
+            return self.inner.entries(names);
+        }
+        Ok(vec![VaultEntry {
+            ask: None,
+            expires: None,
+            how_to: None,
+            kind: Kind::Token,
+            name: self.entry.clone(),
+            note: String::new(),
+            organization: None,
+            rev: 0,
+            secret_var: crate::agent_runner::KEY_VAR.to_string(),
+            updated: String::new(),
+            url: None,
+            user_var: String::new(),
+        }])
+    }
+
+    fn values(
+        &self,
+        names: &[String],
+        command: &str,
+        folder: &Path,
+        limit: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Used, String> {
+        if !self.is_mine(names) {
+            return self.inner.values(names, command, folder, limit, cancel);
+        }
+        let mut env = BTreeMap::new();
+        env.insert(
+            crate::agent_runner::KEY_VAR.to_string(),
+            self.value.to_string(),
+        );
+        Ok(Used {
+            env,
+            hide: Vec::new(),
+        })
+    }
+
+    fn for_mcp(&self) -> Option<Arc<dyn Vault>> {
+        Some(Arc::new(DaemonVault {
+            socket: self.inner.socket.clone(),
+        }))
     }
 }
 

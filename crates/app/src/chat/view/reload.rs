@@ -107,7 +107,7 @@ impl ChatView {
         self.reload.card = None;
         self.reload_view = None;
         if shown {
-            self.sheet = None;
+            self.close_sheet();
         }
         cx.notify();
     }

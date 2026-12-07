@@ -31,6 +31,19 @@ fn the_pick_uses_the_saved_name_and_defaults_to_ask() {
 }
 
 #[test]
+fn network_is_a_bool_the_pick_carries_and_the_command_line_never_does() {
+    assert_eq!(pick(json!({})).unwrap().network, None);
+    let on = pick(json!({"network": true})).unwrap();
+    assert_eq!(on.network, Some(true));
+    assert_eq!(on.change()["network"], true);
+    assert!(pick(json!({})).unwrap().change().get("network").is_none());
+    assert!(pick(json!({"network": "on"})).is_err());
+    assert!(!argv("/app/notchling", "/w", &on)
+        .iter()
+        .any(|a| a == "--network"));
+}
+
+#[test]
 fn the_pick_refuses_what_the_endpoint_does_not_offer() {
     assert!(pick(json!({"endpoint": "other"})).is_err());
     assert!(pick(json!({"model": "other"})).is_err());
@@ -146,8 +159,10 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
             .ops
             .with_agent_data(dir.clone());
     let reply = ops
-        .new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
-            "endpoint": "gpu", "model": "qwen3", "mode": "full"}))
+        .new_agent_session(
+            &json!({"folder": work.to_str().unwrap(), "tool": "agent", "terminal": true,
+            "endpoint": "gpu", "model": "qwen3", "mode": "full"}),
+        )
         .unwrap();
     assert_eq!(reply["started"], true);
     assert_eq!(reply["mode"], "full");
@@ -163,9 +178,11 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
     assert!(text.contains("'--endpoint' 'gpu' '--model' 'qwen3' '--mode' 'full'"));
     assert!(!text.contains("no-sandbox"));
     for _ in 0..3 {
-        ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
-            "endpoint": "gpu", "model": "qwen3"}))
-            .unwrap();
+        ops.new_agent_session(
+            &json!({"folder": work.to_str().unwrap(), "tool": "agent", "terminal": true,
+            "endpoint": "gpu", "model": "qwen3"}),
+        )
+        .unwrap();
     }
     let names: std::collections::HashSet<String> = launcher
         .commands()
@@ -173,11 +190,15 @@ fn starting_writes_a_private_script_and_opens_it_without_a_key() {
         .map(|c| c.argv[1].clone())
         .collect();
     assert_eq!(names.len(), 4, "every start gets its own script");
-    let nowhere = ops.new_agent_session(&json!({"folder": "/nowhere/at/all", "tool": "agent",
-        "endpoint": "gpu", "model": "qwen3"}));
+    let nowhere = ops.new_agent_session(
+        &json!({"folder": "/nowhere/at/all", "tool": "agent", "terminal": true,
+        "endpoint": "gpu", "model": "qwen3"}),
+    );
     assert!(nowhere.is_err());
-    let unknown = ops.new_agent_session(&json!({"folder": work.to_str().unwrap(), "tool": "agent",
-        "endpoint": "nope", "model": "qwen3"}));
+    let unknown = ops.new_agent_session(
+        &json!({"folder": work.to_str().unwrap(), "tool": "agent", "terminal": true,
+        "endpoint": "nope", "model": "qwen3"}),
+    );
     assert_eq!(unknown.unwrap_err().code, ErrorCode::BadRequest);
     assert_eq!(launcher.commands().len(), 4);
     let _ = std::fs::remove_dir_all(&dir);

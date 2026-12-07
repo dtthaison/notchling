@@ -21,7 +21,7 @@ impl Remote {
 
     pub fn of_section(section: Section) -> Remote {
         match section {
-            Section::Claude => Remote::Claude,
+            Section::Claude | Section::Notchling => Remote::Claude,
             Section::Codex => Remote::Codex,
             Section::Antigravity => Remote::Agy,
         }
@@ -232,6 +232,9 @@ impl NewSession {
     }
 
     pub fn pick_node(&mut self, id: &str) {
+        if self.busy() {
+            return;
+        }
         let me = self.run_on.me.clone();
         let Some(row) = self.run_on.row_of(id, self.target.remote.tool()) else {
             return;
@@ -240,25 +243,37 @@ impl NewSession {
             return;
         }
         self.target.node = (id != me).then(|| id.to_owned());
-        self.clear_failure();
+        self.reset_stage();
     }
 
     pub fn pick_remote(&mut self, remote: Remote) {
+        if self.busy() {
+            return;
+        }
         self.target.remote = remote;
         self.clear_failure();
     }
 
     pub fn pick_code(&mut self, code: Code) {
+        if self.busy() {
+            return;
+        }
         self.target.code = code;
         self.clear_failure();
     }
 
     pub fn set_path(&mut self, path: &str) {
+        if self.busy() {
+            return;
+        }
         self.target.path = path.to_owned();
         self.clear_failure();
     }
 
     pub fn set_text(&mut self, text: &str) {
+        if self.busy() {
+            return;
+        }
         self.target.text = text.to_owned();
         self.clear_failure();
     }

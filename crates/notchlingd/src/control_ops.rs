@@ -119,6 +119,10 @@ impl ActingOps {
             return Err(switch_off("acting", ACTING_OFF));
         }
         let id = text_arg(args, "id")?;
+        if crate::outbox_ops::is_hosted_row(id) {
+            self.hosts()?.open(id)?;
+            return Ok(json!({"resumed": true, "id": id}));
+        }
         let agent = match self.agent(args) {
             Ok(agent) => agent,
             Err(_) => {
@@ -154,13 +158,18 @@ impl ActingOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
+            ops::SESSION_STOP
+                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_hosted_row) =>
+            {
+                self.hosts()?.stop(text_arg(args, "id")?)
+            }
             ops::SESSION_STOP => {
                 let plan = plan_stop(&self.agent(args)?, &self.roots).map_err(refused)?;
                 self.run(&plan)?;
                 Ok(json!({"stopped": true}))
             }
             ops::SESSION_REMOVE
-                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) =>
+                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_hosted_row) =>
             {
                 self.remove_agent_session(text_arg(args, "id")?)
             }
@@ -209,10 +218,14 @@ impl ActingOps {
         let Some((home, trash)) = &self.agent_home else {
             return Err(bad(NO_SESSION).with_reason("no_session"));
         };
-        let now = now_ms();
-        match agent_remove::remove(home, trash, id, now, &|pid| {
-            notchling_engine::delegate::record::pid_alive(pid)
-        }) {
+        let alive = |pid| notchling_engine::delegate::record::pid_alive(pid);
+        let removed = match self.agents.get() {
+            Some(hosts) => {
+                hosts.removing(id, || agent_remove::remove_by_lock(home, trash, id, &alive))?
+            }
+            None => agent_remove::remove(home, trash, id, now_ms(), &alive),
+        };
+        match removed {
             Ok(()) => Ok(json!({"removed": true})),
             Err(Refusal::NoSession) => Err(bad(NO_SESSION).with_reason("no_session")),
             Err(Refusal::Running) => {

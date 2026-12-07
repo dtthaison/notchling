@@ -34,7 +34,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 14] = [
+pub const ACTING_OPS: [&str; 16] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -44,11 +44,13 @@ pub const ACTING_OPS: [&str; 14] = [
     ops::SESSION_TAKE_BACK,
     ops::SESSION_NEW,
     ops::FOLDER_TRUST,
+    ops::AGENT_TRUST,
     ops::SESSION_MOVE,
     ops::SESSION_COMMAND,
     ops::SESSION_HELD_DISCARD,
     ops::SESSION_DIALOG_PICK,
     ops::SESSION_DIALOG_DISMISS,
+    ops::AGENT_PERMISSION,
 ];
 
 pub const CONTROL_OPS: [&str; 6] = [
@@ -153,6 +155,7 @@ pub struct ActingOps {
     pub(crate) refused: Mutex<HashMap<PathBuf, Instant>>,
     agy: OnceLock<Arc<AgyOps>>,
     codex: OnceLock<Arc<CodexOps>>,
+    pub(crate) agents: OnceLock<Arc<crate::agent_runner::AgentHosts>>,
     catalog: OnceLock<Arc<CatalogService>>,
     outbox: OnceLock<Arc<OutboxOps>>,
     chrome: OnceLock<Arc<crate::chrome_ops::ChromeOps>>,
@@ -192,6 +195,7 @@ impl ActingOps {
             refused: Mutex::new(HashMap::new()),
             agy: OnceLock::new(),
             codex: OnceLock::new(),
+            agents: OnceLock::new(),
             catalog: OnceLock::new(),
             outbox: OnceLock::new(),
             chrome: OnceLock::new(),
@@ -365,6 +369,7 @@ impl ActingOps {
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
             ops::SETTINGS_SET_ACTING | ops::PROMPTS_LIST => Some(OpSpec::APP),
+            ops::AGENT_STATE | ops::AGENT_TRUST | ops::AGENT_SET_OPTION => Some(OpSpec::APP),
             ops::SETTINGS_GET_ACTING | ops::PROMPTS_MINE => Some(OpSpec::AGENT_READ),
             ops::SESSION_QUESTION | ops::SESSION_RELOAD => Some(OpSpec::AGENT_ACTS),
             ops::HOOK_REQUEST => Some(OpSpec::AGENT_HOOK),
@@ -393,9 +398,16 @@ impl ActingOps {
                 if let Some(agy) = self.agy.get() {
                     list.extend(agy.prompts());
                 }
+                if let Some(agents) = self.agents.get() {
+                    list.extend(agents.prompts());
+                }
                 Ok(Value::Array(fit_list(list)))
             }
             ops::PROMPTS_MINE => Ok(self.prompts_mine()),
+            ops::AGENT_STATE => self.agent_state(args),
+            ops::AGENT_TRUST => self.agent_trust(args),
+            ops::AGENT_PERMISSION => self.agent_permission(caller, args),
+            ops::AGENT_SET_OPTION => self.agent_set_option(args),
             ops::SESSION_QUESTION => self.question(caller, args),
             ops::SESSION_SHELL_OUTPUT => self.shell_output(caller, args),
             ops::SESSION_DIALOG => self.dialog(caller, args),
@@ -437,6 +449,9 @@ impl ActingOps {
             }
             if let Some(codex) = self.codex.get() {
                 codex.acting_off();
+            }
+            if let Some(agents) = self.agents.get() {
+                agents.acting_off();
             }
         }
         let data = json!({"acting": on});
@@ -657,6 +672,9 @@ impl ActingOps {
 
     fn interrupt(&self, args: &Value) -> Result<Value, ApiError> {
         let id = text_arg(args, "id")?.to_string();
+        if crate::outbox_ops::is_hosted_row(&id) {
+            return self.hosts()?.interrupt(&id);
+        }
         let first = self.agent(args)?;
         self.locked(&first, |agent| {
             let working = agent.group == AgentGroup::Working;
@@ -682,6 +700,12 @@ impl ActingOps {
     }
 
     fn take_back(&self, args: &Value) -> Result<Value, ApiError> {
+        if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) {
+            let outbox = self
+                .outbox()
+                .ok_or_else(|| bad("the outbox isn't running"))?;
+            return outbox.take_back_latest(text_arg(args, "id")?);
+        }
         let agent = self.agent(args)?;
         let transcript = agent
             .transcript_path

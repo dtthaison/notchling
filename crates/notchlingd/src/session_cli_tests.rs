@@ -274,3 +274,107 @@ fn the_agent_tool_leaves_the_endpoint_and_mode_to_the_defaults() {
     assert_eq!(body["model"], "m");
     assert!(body.get("endpoint").is_none() && body.get("mode").is_none());
 }
+
+#[test]
+fn the_notchling_tool_word_and_terminal_go_with_session_new() {
+    let a = parse(&words(&[
+        "new",
+        "/w",
+        "--tool",
+        "notchling",
+        "--model",
+        "m",
+        "--terminal",
+        "--dry-run",
+    ]))
+    .unwrap();
+    let body = request_body(&a);
+    assert_eq!(body["tool"], "notchling");
+    assert_eq!(body["terminal"], true);
+    let hosted = parse(&words(&["new", "/w", "--tool", "agent", "--model", "m"])).unwrap();
+    assert!(request_body(&hosted).get("terminal").is_none());
+}
+
+#[test]
+fn terminal_needs_the_agent_tool_and_session_new() {
+    for bad in [
+        &["new", "/w", "--terminal"][..],
+        &["new", "/w", "--tool", "claude", "--terminal"][..],
+        &["stop", "abc", "--terminal"][..],
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn the_usage_names_terminal_and_the_notchling_word() {
+    assert!(USAGE.contains("--tool claude|agent|notchling"));
+    assert!(USAGE.contains("[--terminal]"));
+}
+
+#[test]
+fn reply_steer_sets_the_delivery_and_only_goes_with_reply() {
+    let steer = parse(&words(&["reply", "notchling:abc", "stop now", "--steer"])).unwrap();
+    assert_eq!(steer.verb.op(), ops::SESSION_SAY);
+    assert_eq!(
+        request_body(&steer),
+        json!({"id": "notchling:abc", "text": "stop now", "delivery": "steer", "consent": {}})
+    );
+    let plain = parse(&words(&["reply", "notchling:abc", "later"])).unwrap();
+    assert!(request_body(&plain).get("delivery").is_none());
+    assert!(parse(&words(&["stop", "abc", "--steer"])).is_err());
+    assert!(parse(&words(&["new", "/work/app", "--steer"])).is_err());
+}
+
+#[test]
+fn unsay_names_a_session_and_an_outbox_message() {
+    let unsay = parse(&words(&["unsay", "notchling:abc", "ob-1", "--json"])).unwrap();
+    assert_eq!(unsay.verb, Verb::Unsay);
+    assert_eq!(unsay.verb.op(), ops::SESSION_UNSAY);
+    assert!(unsay.json);
+    assert_eq!(
+        request_body(&unsay),
+        json!({"id": "notchling:abc", "outbox": "ob-1"})
+    );
+    assert!(parse(&words(&["unsay", "notchling:abc"])).is_err());
+}
+
+#[test]
+fn the_usage_names_steer_and_unsay() {
+    assert!(USAGE.contains("session reply <id> <text> [--steer]"));
+    assert!(USAGE.contains("session unsay <id> <outbox>"));
+}
+
+#[test]
+fn options_take_one_of_model_mode_or_effort_as_a_flag() {
+    for (flag, option, value) in [
+        ("--model", "model", "qwen3"),
+        ("--mode", "mode", "plan"),
+        ("--effort", "effort", "high"),
+    ] {
+        let a = parse(&words(&["options", "notchling:abc", flag, value, "--json"])).unwrap();
+        assert_eq!(a.verb.op(), ops::SESSION_TUNE);
+        assert_eq!(
+            request_body(&a),
+            json!({"id": "notchling:abc", "option": option, "value": value, "consent": {}})
+        );
+    }
+    let positional = parse(&words(&["options", "notchling:abc", "model", "qwen3"])).unwrap();
+    assert_eq!(request_body(&positional)["option"], "model");
+}
+
+#[test]
+fn options_refuse_two_options_a_flag_with_words_and_flags_on_other_verbs() {
+    for bad in [
+        &["options", "abc", "--model", "m", "--mode", "plan"][..],
+        &["options", "abc", "--model", "m", "mode", "plan"][..],
+        &["options", "abc"][..],
+        &["options", "abc", "--effort"][..],
+        &["stop", "abc", "--effort", "high"][..],
+        &[
+            "new", "/w", "--tool", "agent", "--model", "m", "--effort", "high",
+        ][..],
+    ] {
+        assert!(parse(&words(bad)).is_err(), "{bad:?}");
+    }
+}

@@ -39,6 +39,14 @@ struct StreamProcess {
     shared: Arc<Shared>,
 }
 
+pub fn spawned_over<R, W>(reader: R, writer: W) -> Spawned
+where
+    R: Source,
+    W: Write + Send + 'static,
+{
+    spawned(reader, writer)
+}
+
 pub(super) fn spawned<R, W>(reader: R, writer: W) -> Spawned
 where
     R: Source,

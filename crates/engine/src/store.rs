@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
+pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
+
 pub const DB_NAME: &str = "notchling.db";
 
 const SCHEMA: i64 = 19;
@@ -36,14 +38,14 @@ pub fn open_db(
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let db = Connection::open_with_flags(path, flags).map_err(|e| e.to_string())?;
+    let db = Connection::open_with_flags(path, flags).map_err(sql_text)?;
     if fresh {
         private(path)?;
     }
-    db.busy_timeout(BUSY).map_err(|e| e.to_string())?;
+    db.busy_timeout(BUSY).map_err(sql_text)?;
     retry_busy(|| db.pragma_update(None, "journal_mode", "WAL"))?;
     db.pragma_update(None, "synchronous", "NORMAL")
-        .map_err(|e| e.to_string())?;
+        .map_err(sql_text)?;
     migrate(&db)?;
     Ok(db)
 }
@@ -61,7 +63,7 @@ fn retry_busy<T>(mut step: impl FnMut() -> rusqlite::Result<T>) -> Result<T, Str
             {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(sql_text(e)),
         }
     }
 }
@@ -143,7 +145,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              strike INTEGER NOT NULL DEFAULT 0,
              done_from INTEGER,
              woke INTEGER NOT NULL DEFAULT 0,
-             unsent INTEGER NOT NULL DEFAULT 0
+             unsent INTEGER NOT NULL DEFAULT 0,
+             handed INTEGER NOT NULL DEFAULT 0
          );
          CREATE INDEX IF NOT EXISTS outbox_session ON outbox(session, n);
          CREATE INDEX IF NOT EXISTS outbox_age ON outbox(queued_ms);
@@ -465,6 +468,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("outbox", "done_from", "INTEGER"),
     ("outbox", "woke", "INTEGER NOT NULL DEFAULT 0"),
     ("outbox", "unsent", "INTEGER NOT NULL DEFAULT 0"),
+    ("outbox", "handed", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "request", "TEXT NOT NULL DEFAULT 'null'"),
     ("consents", "extended", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "note", "TEXT"),

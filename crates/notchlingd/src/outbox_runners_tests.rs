@@ -76,6 +76,7 @@ fn bench(
             claude: Arc::new(Refuse),
             codex: codex_courier,
             antigravity: agy_courier,
+            notchling: Arc::new(Refuse),
         },
         verifier.clone(),
         acting,

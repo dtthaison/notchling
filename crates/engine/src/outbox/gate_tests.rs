@@ -29,6 +29,7 @@ fn row(kind: Kind) -> Row {
         awaited: false,
         done_from: None,
         unsent: false,
+        handed: false,
     }
 }
 

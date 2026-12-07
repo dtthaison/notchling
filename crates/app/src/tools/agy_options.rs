@@ -7,7 +7,15 @@ pub const DRAFT_TIP: &str =
 pub const TIP: &str = "The model, thinking level and mode for this session's next turns.";
 
 pub fn parse_config(state: &Value) -> Vec<ConfigOption> {
-    let Some(list) = state.get("config").and_then(Value::as_array) else {
+    parse_list(state, "config")
+}
+
+pub fn parse_host_options(state: &Value) -> Vec<ConfigOption> {
+    parse_list(state, "options")
+}
+
+fn parse_list(state: &Value, key: &str) -> Vec<ConfigOption> {
+    let Some(list) = state.get(key).and_then(Value::as_array) else {
         return Vec::new();
     };
     list.iter()

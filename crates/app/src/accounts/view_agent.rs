@@ -19,7 +19,7 @@ use super::agent::{
     check_of, models_line, rows, Endpoint, EndpointRow, Field, Form, Mode, Source, Status, PRESETS,
 };
 use super::store::Snapshot;
-use super::view::AccountsView;
+use super::view::{AccountsView, NewSessionFor};
 use super::view_rows::{segmented, Handler};
 use crate::mac::gate;
 use crate::sheets::header::close_button;
@@ -28,6 +28,7 @@ use crate::sheets::header::close_button;
 pub(super) enum AgentEvent {
     Add,
     Edit(String),
+    NewSession(String),
     Test(String),
     Remove(String),
     Preset(String),
@@ -87,9 +88,14 @@ fn dot(status: Status, a: Appearance) -> Div {
         .fill(ink, a)
 }
 
+pub(super) fn card_offers_new_session(in_sheet: bool) -> bool {
+    in_sheet
+}
+
 fn endpoint_card(
     row: &EndpointRow,
     any_testing: bool,
+    in_sheet: bool,
     a: Appearance,
     cx: &mut Context<AccountsView>,
     on: &Handler<AccountsView, AgentEvent>,
@@ -145,6 +151,16 @@ fn endpoint_card(
                         .items_center()
                         .gap(px(6.0))
                         .flex_shrink_0()
+                        .when(card_offers_new_session(in_sheet), |d| {
+                            d.child(act(
+                                "new-session",
+                                t::accounts::agent_new_session(),
+                                ButtonKind::Primary,
+                                row.testing,
+                                AgentEvent::NewSession(name.clone()),
+                                cx,
+                            ))
+                        })
                         .child(act(
                             "test",
                             t::accounts::agent_test(),
@@ -344,6 +360,9 @@ impl AccountsView {
                     self.open_endpoint_form(Form::edit(&found), cx);
                 }
             }
+            AgentEvent::NewSession(name) => {
+                cx.emit(NewSessionFor { endpoint: name });
+            }
             AgentEvent::Test(name) => self.test_endpoint(name, cx),
             AgentEvent::Remove(name) => self.ask_remove_endpoint(name, cx),
             AgentEvent::Preset(name) => {
@@ -502,7 +521,14 @@ impl AccountsView {
             );
         }
         for row in &shown {
-            list = list.child(endpoint_card(row, self.agent.testing.is_some(), a, cx, &on));
+            list = list.child(endpoint_card(
+                row,
+                self.agent.testing.is_some(),
+                self.in_sheet,
+                a,
+                cx,
+                &on,
+            ));
         }
         if let Some(note) = &self.agent.note {
             list = list.child(label(note, TypeRole::Meta, Ink::Needs, a));
@@ -761,3 +787,7 @@ impl AccountsView {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "view_agent_tests.rs"]
+mod tests;

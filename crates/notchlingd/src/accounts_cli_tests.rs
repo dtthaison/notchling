@@ -222,3 +222,17 @@ fn the_done_line_names_the_words_and_the_new_account() {
         "Done: lanes switch (the user said yes)."
     );
 }
+
+#[test]
+fn the_contract_says_each_login_tool_has_an_add_word_here() {
+    use notchling_engine::contract::{Capability, Kind, Registry, Tool};
+    let registry = Registry::standard();
+    for (tool, word) in [
+        (Tool::Claude, "claude"),
+        (Tool::Codex, "codex"),
+        (Tool::Antigravity, "agy"),
+    ] {
+        let native = registry.support(tool, Capability::AccountManage).kind() == Kind::Native;
+        assert_eq!(native, body(&["add", word]).is_ok(), "{word}");
+    }
+}

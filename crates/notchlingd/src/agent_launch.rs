@@ -3,6 +3,7 @@ use notchling_agent::defaults::{self, Defaults};
 use notchling_agent::endpoints::{Registry, Saved, FILE};
 use notchling_agent::permission::Mode;
 use notchling_engine::control::plan::Command;
+use notchling_engine::tools::notchling_agent::list::ROW_PREFIX;
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -44,11 +45,16 @@ pub struct Pick {
     pub endpoint: String,
     pub model: String,
     pub mode: String,
+    pub network: Option<bool>,
 }
 
 impl Pick {
     pub fn change(&self) -> Value {
-        json!({"endpoint": self.endpoint, "model": self.model, "mode": self.mode})
+        let mut change = json!({"endpoint": self.endpoint, "model": self.model, "mode": self.mode});
+        if let Some(network) = self.network {
+            change["network"] = json!(network);
+        }
+        change
     }
 }
 
@@ -113,10 +119,16 @@ pub fn check_pick(
         .with_reason("bad_value")
         .with_field("field", json!("model")));
     }
+    let network = match args.get("network") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(on)) => Some(*on),
+        _ => return Err(bad(USAGE).with_reason("bad_value")),
+    };
     Ok(Pick {
         endpoint: endpoint.name,
         model,
         mode,
+        network,
     })
 }
 
@@ -191,6 +203,14 @@ impl ActingOps {
         let pick = check_pick(args, true, &Defaults::read(data), |name| {
             listed(&data.join(FILE), name)
         })?;
+        if args.get("terminal").and_then(Value::as_bool) != Some(true) {
+            let id = self.hosts()?.start(folder, &pick)?;
+            return Ok(json!({
+                "started": true, "tool": "notchling", "folder": folder,
+                "session": format!("{}{id}", ROW_PREFIX),
+                "endpoint": pick.endpoint, "model": pick.model, "mode": pick.mode,
+            }));
+        }
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "notchling".to_string());

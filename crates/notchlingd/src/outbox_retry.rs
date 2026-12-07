@@ -15,6 +15,11 @@ pub(super) fn ignored_command(taken: &Row, end: &TryEnd, note: &Option<String>) 
 impl Postman {
     pub(super) fn landed_before_retry(&mut self, row: &Row, now: i64) -> Option<Option<i64>> {
         let courier = self.courier();
+        if row.tries > 0 && courier.verifies() && self.inner.verifier.queued_late(row) {
+            let then = Some(OutboxThen::InQueue);
+            let moved = self.moved(row, row.state, State::InQueue, None, None, then);
+            return Some((!moved).then_some(now + TICK_MS));
+        }
         let tried = row.tries > 0 && row.seen_before.is_some() && row.queued_before.is_some();
         if !tried || !courier.verifies() {
             return None;

@@ -94,7 +94,7 @@ impl Rig {
 }
 
 fn skills_command(rig: &Rig, extra: &[&str]) -> (i32, String, String) {
-    let mut args = vec!["skills"];
+    let mut args = vec!["skills", "--trust"];
     args.extend_from_slice(extra);
     rig.run(Arc::new(ScriptedStream::default()), &args)
 }
