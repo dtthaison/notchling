@@ -453,6 +453,7 @@ impl AntigravityStore {
     }
 
     fn switch_locked(&self, id: &str, open_closed: bool) -> Result<(), AccountError> {
+        self.stop_refresh_and_wait();
         let active = self.capture();
         if active.as_deref() == Some(id) {
             return Ok(());
@@ -475,7 +476,6 @@ impl AntigravityStore {
                 AccountError::new("Notchling has no saved login for this account. Add it again.")
             })?;
         Self::fits_live_item(&login)?;
-        self.cancel_refresh();
         let mut reopen: Vec<String> = vec![];
         let result = self.quit_apps().and_then(|quit| {
             reopen = quit;
@@ -565,6 +565,10 @@ impl AccountProvider for AntigravityStore {
         self.refresh_inactive_now(id)
     }
 
+    fn stop_refresh(&self) {
+        self.stop_refresh_and_wait();
+    }
+
     fn switch_to(&self, id: &str) -> Result<(), AccountError> {
         let _op = lock(&self.op);
         lock(&self.inner).busy = true;
@@ -617,7 +621,7 @@ impl AccountProvider for AntigravityStore {
 
     fn remove(&self, id: &str) {
         let _op = lock(&self.op);
-        self.cancel_refresh();
+        self.stop_refresh_and_wait();
         let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);

@@ -31,7 +31,12 @@ pub struct ScopedHome {
 
 pub struct Tokens {
     pub names: Vec<&'static str>,
-    pub text: Option<String>,
+    pub texts: Vec<String>,
+}
+
+pub struct Cleanup {
+    pub retried: bool,
+    pub left_behind: bool,
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
@@ -152,17 +157,17 @@ impl ScopedHome {
 
     pub fn tokens(&self) -> Tokens {
         let mut names = vec![];
-        let mut text = None;
+        let mut texts = vec![];
         for name in TOKEN_FILES {
             let Ok(data) = fs::read(self.home().join(name)) else {
                 continue;
             };
             names.push(name);
-            if text.is_none() && !data.is_empty() {
-                text = String::from_utf8(data).ok();
+            if !data.is_empty() {
+                texts.extend(String::from_utf8(data).ok());
             }
         }
-        Tokens { names, text }
+        Tokens { names, texts }
     }
 
     pub fn browser_called(&self) -> bool {
@@ -174,6 +179,24 @@ impl Drop for ScopedHome {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+pub fn clear_with(root: &Path, mut remove: impl FnMut(&Path) -> io::Result<()>) -> Cleanup {
+    if !root.exists() {
+        return Cleanup {
+            retried: false,
+            left_behind: false,
+        };
+    }
+    let _ = remove(root);
+    Cleanup {
+        retried: true,
+        left_behind: root.exists(),
+    }
+}
+
+pub fn clear(root: &Path) -> Cleanup {
+    clear_with(root, |path| fs::remove_dir_all(path))
 }
 
 pub fn sweep(data_dir: &Path) -> usize {

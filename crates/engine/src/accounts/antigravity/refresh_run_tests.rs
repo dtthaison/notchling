@@ -71,7 +71,7 @@ fn the_deadline_kills_the_child_and_what_it_forked() {
     let (dir, path) = script("timeout", "sleep 30 &\necho $! > child.pid\nsleep 30");
     let started = Instant::now();
     let out = SystemAgy.run(
-        &job(&dir, path, Duration::from_millis(1500)),
+        &job(&dir, path, Duration::from_millis(3000)),
         &AtomicBool::new(false),
     );
     assert!(out.timed_out);
@@ -116,5 +116,33 @@ fn output_over_the_cap_is_flagged_and_kept_short() {
     assert!(out.over_cap);
     assert_eq!(out.stdout.len(), CAP);
     assert_eq!(out.exit, Some(0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn processes_left_in_the_group_are_killed_when_the_leader_exits() {
+    let (dir, path) = script(
+        "straggler",
+        "sleep 60 >/dev/null 2>&1 &\necho $! > straggler.pid\nexit 0",
+    );
+    let out = SystemAgy.run(
+        &job(&dir, path, Duration::from_secs(10)),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(out.exit, Some(0));
+    let pid: i32 = fs::read_to_string(dir.join("straggler.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut alive = true;
+    while alive && Instant::now() < deadline {
+        alive = unsafe { libc::kill(pid, 0) } == 0;
+        if alive {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert!(!alive);
     let _ = fs::remove_dir_all(&dir);
 }

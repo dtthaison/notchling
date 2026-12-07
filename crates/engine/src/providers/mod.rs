@@ -210,6 +210,7 @@ pub trait AccountProvider: Send + Sync {
     fn refresh_inactive(&self, _id: &str) -> Result<RefreshDone, RefreshFailure> {
         Err(RefreshFailure::of("unsupported"))
     }
+    fn stop_refresh(&self) {}
     fn switch_to(&self, id: &str) -> Result<(), AccountError>;
     fn begin_add(&self) -> Result<AddStarted, AccountError>;
     fn poll_add(&self) -> AddProgress;

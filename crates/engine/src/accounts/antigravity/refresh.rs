@@ -1,7 +1,8 @@
 use super::*;
 use crate::accounts::antigravity::cli_usage::{self, Form, RefreshError};
+use crate::accounts::antigravity::isolation;
 use crate::accounts::antigravity::refresh_run::SystemAgy;
-use crate::accounts::antigravity::scoped_home::ScopedHome;
+use crate::accounts::antigravity::scoped_home::{self, ScopedHome};
 use crate::providers::{RefreshDone, RefreshFailure};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -53,6 +54,7 @@ pub(super) struct Refreshing {
 pub(super) struct RefreshParts {
     pub runner: Arc<dyn AgyRunner>,
     pub env: EnvLookup,
+    pub budget: Duration,
 }
 
 impl RefreshParts {
@@ -60,6 +62,7 @@ impl RefreshParts {
         RefreshParts {
             runner: Arc::new(SystemAgy),
             env: Arc::new(|name| std::env::var(name).ok()),
+            budget: RUN_LIMIT,
         }
     }
 }
@@ -81,6 +84,8 @@ struct Trace {
     conversation_empty: Option<bool>,
     rotation_saved: bool,
     left_behind: bool,
+    cleanup_retried: bool,
+    isolation: Option<&'static str>,
     error: Option<&'static str>,
 }
 
@@ -102,6 +107,8 @@ impl Trace {
             "conversation_empty": self.conversation_empty,
             "rotation_saved": self.rotation_saved,
             "left_behind": self.left_behind,
+            "cleanup_retried": self.cleanup_retried,
+            "isolation": self.isolation,
             "error": self.error,
         })
     }
@@ -127,6 +134,7 @@ struct Prepared {
     live_before: Option<String>,
     home: ScopedHome,
     cancel: Arc<AtomicBool>,
+    deadline: Instant,
 }
 
 fn token_value(login: &str, key: &str) -> Option<Value> {
@@ -196,7 +204,11 @@ impl AntigravityStore {
     }
 
     pub fn set_refresh(&mut self, runner: Arc<dyn AgyRunner>, env: EnvLookup) {
-        self.refresh = RefreshParts { runner, env };
+        self.refresh = RefreshParts {
+            runner,
+            env,
+            budget: RUN_LIMIT,
+        };
     }
 
     pub(super) fn cancel_refresh(&self) {
@@ -274,7 +286,7 @@ impl AntigravityStore {
         self.refusal(id, (self.deps.clock)())
     }
 
-    fn prepare(&self, id: &str) -> Result<Prepared, RefreshError> {
+    fn prepare(&self, id: &str, started: Instant) -> Result<Prepared, RefreshError> {
         let _op = self.op.try_lock().map_err(|_| RefreshError::Busy)?;
         let now = (self.deps.clock)();
         self.refusal(id, now)?;
@@ -307,22 +319,42 @@ impl AntigravityStore {
             live_before,
             home,
             cancel,
+            deadline: started + self.refresh.budget,
         })
     }
 
-    fn job(&self, prepared: &Prepared, args: Vec<String>, limit: Duration) -> AgyJob {
-        AgyJob {
+    fn job_in(
+        &self,
+        home: &ScopedHome,
+        prepared: &Prepared,
+        args: Vec<String>,
+        limit: Duration,
+    ) -> Result<AgyJob, RefreshError> {
+        let left = prepared.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(RefreshError::Timeout);
+        }
+        Ok(AgyJob {
             program: prepared.program.clone(),
             args,
-            env: prepared.home.env(self.refresh.env.as_ref()),
-            cwd: prepared.home.work(),
-            limit,
-        }
+            env: home.env(self.refresh.env.as_ref()),
+            cwd: home.work(),
+            limit: limit.min(left),
+        })
+    }
+
+    fn job(
+        &self,
+        prepared: &Prepared,
+        args: Vec<String>,
+        limit: Duration,
+    ) -> Result<AgyJob, RefreshError> {
+        self.job_in(&prepared.home, prepared, args, limit)
     }
 
     fn version_form(&self, prepared: &Prepared, trace: &mut Trace) -> Result<Form, RefreshError> {
         let out = self.refresh.runner.run(
-            &self.job(prepared, vec!["--version".to_string()], VERSION_LIMIT),
+            &self.job(prepared, vec!["--version".to_string()], VERSION_LIMIT)?,
             &prepared.cancel,
         );
         interrupted(&out)?;
@@ -331,6 +363,35 @@ impl AntigravityStore {
         let version = cli_usage::parse_version(&text).ok_or(RefreshError::BadOutput)?;
         trace.version = Some(format!("{}.{}.{}", version.0, version.1, version.2));
         cli_usage::form_for(version)
+    }
+
+    fn isolation_check(
+        &self,
+        prepared: &Prepared,
+        form: Form,
+        trace: &mut Trace,
+    ) -> Result<(), RefreshError> {
+        let version = trace.version.clone().ok_or(RefreshError::BadOutput)?;
+        if isolation::is_verified(&self.paths.data_dir, &version) {
+            trace.isolation = Some("verified");
+            return Ok(());
+        }
+        let home = ScopedHome::create(&self.paths.data_dir).map_err(|_| RefreshError::Failed)?;
+        let log = home.log_file().to_string_lossy().into_owned();
+        let job = self.job_in(&home, prepared, form.args(&log), RUN_LIMIT)?;
+        let live_before = self.read_login();
+        let out = self.refresh.runner.run(&job, &prepared.cancel);
+        interrupted(&out)?;
+        let live_same = same_login(&self.read_login(), &live_before);
+        let verdict = signed_out(&out, home.browser_called(), (self.deps.clock)());
+        drop(home);
+        if live_same && verdict && isolation::record(&self.paths.data_dir, &version) {
+            trace.isolation = Some("probed");
+            Ok(())
+        } else {
+            trace.isolation = Some("failed");
+            Err(RefreshError::NotIsolated)
+        }
     }
 
     pub fn refresh_inactive_now(&self, id: &str) -> Result<RefreshDone, RefreshFailure> {
@@ -355,7 +416,7 @@ impl AntigravityStore {
 
     fn refresh_gated(&self, id: &str) -> Result<RefreshDone, Box<Failed>> {
         let started = Instant::now();
-        let prepared = self.prepare(id)?;
+        let prepared = self.prepare(id, started)?;
         let mut trace = Trace::default();
         let outcome = self.run_usage(&prepared, &mut trace);
         trace.millis = started.elapsed().as_millis() as u64;
@@ -365,14 +426,17 @@ impl AntigravityStore {
         let cancel = prepared.cancel.clone();
         let (saved, live_before) = (prepared.saved.clone(), prepared.live_before.clone());
         drop(prepared);
-        trace.left_behind = root.exists();
+        let cleanup = scoped_home::clear(&root);
+        trace.left_behind = cleanup.left_behind;
+        trace.cleanup_retried = cleanup.retried;
         let Some(_op) = self.when_free(&cancel) else {
+            let _ = self.settle_staged(id, &saved, &tokens.texts, &mut trace);
             return Err(Box::new(Failed {
                 error: RefreshError::Cancelled,
                 trace,
             }));
         };
-        let safe = self.after_run(id, &saved, live_before, tokens.text, &mut trace);
+        let safe = self.after_run(id, &saved, live_before, &tokens.texts, &mut trace);
         if let Err(error) = safe {
             return Err(Box::new(Failed { error, trace }));
         }
@@ -417,9 +481,10 @@ impl AntigravityStore {
     ) -> Result<crate::providers::usage::GroupedUsage, RefreshError> {
         let form = self.version_form(prepared, trace)?;
         trace.form = Some(form.name());
+        self.isolation_check(prepared, form, trace)?;
         let log = prepared.home.log_file().to_string_lossy().into_owned();
         let out = self.refresh.runner.run(
-            &self.job(prepared, form.args(&log), RUN_LIMIT),
+            &self.job(prepared, form.args(&log), RUN_LIMIT)?,
             &prepared.cancel,
         );
         trace.exit = out.exit;
@@ -427,8 +492,14 @@ impl AntigravityStore {
         if prepared.home.browser_called() {
             return Err(RefreshError::SignIn);
         }
-        if let Ok(root) = serde_json::from_slice::<Value>(&out.stdout) {
-            tripwire_numbers(&root, trace);
+        let object = serde_json::from_slice::<Value>(&out.stdout)
+            .ok()
+            .filter(Value::is_object);
+        if let Some(root) = &object {
+            tripwire_numbers(root, trace);
+        }
+        if form == Form::Print && out.exit == Some(0) && object.is_none() {
+            return Err(RefreshError::TurnStarted);
         }
         let stderr = String::from_utf8_lossy(&out.stderr);
         cli_usage::interpret(out.exit, &out.stdout, &stderr, (self.deps.clock)())
@@ -439,36 +510,54 @@ impl AntigravityStore {
         id: &str,
         staged: &str,
         live_before: Option<String>,
-        after: Option<String>,
+        afters: &[String],
         trace: &mut Trace,
     ) -> Result<(), RefreshError> {
-        trace.live_unchanged = self.read_login() == live_before;
+        trace.live_unchanged = same_login(&self.read_login(), &live_before);
+        let settled = self.settle_staged(id, staged, afters, trace);
         if !trace.live_unchanged {
-            lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
             return Err(RefreshError::LiveChanged);
         }
+        settled
+    }
+
+    fn settle_staged(
+        &self,
+        id: &str,
+        staged: &str,
+        afters: &[String],
+        trace: &mut Trace,
+    ) -> Result<(), RefreshError> {
         trace.identity_ok = true;
-        let Some(after) = after else {
-            return Ok(());
-        };
-        let Ok(parsed) = serde_json::from_str::<Value>(&after) else {
-            return Ok(());
-        };
-        if !parsed.is_object() {
+        let parsed: Vec<&String> = afters
+            .iter()
+            .filter(|text| serde_json::from_str::<Value>(text).is_ok_and(|value| value.is_object()))
+            .collect();
+        if parsed.is_empty() {
             return Ok(());
         }
-        trace.identity_ok = login::account_in(&after).is_some_and(|a| a.id == id);
+        trace.identity_ok = parsed
+            .iter()
+            .all(|text| login::account_in(text).is_some_and(|a| a.id == id));
         if !trace.identity_ok {
             return Err(RefreshError::WrongAccount);
         }
-        trace.access_changed =
-            token_value(&after, "access_token") != token_value(staged, "access_token");
-        trace.expiry_changed = token_value(&after, "expiry") != token_value(staged, "expiry");
-        let rotated =
-            refresh_token_of(&after).filter(|new| refresh_token_of(staged).as_deref() != Some(new));
+        let differs = |key: &str| {
+            parsed
+                .iter()
+                .any(|text| token_value(text, key) != token_value(staged, key))
+        };
+        trace.access_changed = differs("access_token");
+        trace.expiry_changed = differs("expiry");
+        let rotated = parsed
+            .iter()
+            .find(|text| {
+                refresh_token_of(text).is_some_and(|new| refresh_token_of(staged) != Some(new))
+            })
+            .copied();
         trace.refresh_changed = rotated.is_some();
-        if rotated.is_some() {
-            trace.rotation_saved = self.write_back(id, staged, &after);
+        if let Some(text) = rotated {
+            trace.rotation_saved = self.write_back(id, staged, text);
         }
         Ok(())
     }
@@ -478,6 +567,28 @@ impl AntigravityStore {
         let inactive = lock(&self.inner).active.as_deref() != Some(id);
         let unchanged = matches!(self.saved_copy(id), Ok(Some(saved)) if saved == staged);
         inactive && unchanged && self.save_copy(id, after).is_ok()
+    }
+}
+
+fn same_login(a: &Option<String>, b: &Option<String>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => match (login::account_in(x), login::account_in(y)) {
+            (Some(p), Some(q)) => {
+                p.id == q.id && p.email == q.email && refresh_token_of(x) == refresh_token_of(y)
+            }
+            _ => x == y,
+        },
+        _ => false,
+    }
+}
+
+fn signed_out(out: &AgyOutput, browser_called: bool, now: f64) -> bool {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    match cli_usage::interpret(out.exit, &out.stdout, &stderr, now) {
+        Err(RefreshError::SignIn) => true,
+        Err(RefreshError::TurnStarted) | Ok(_) => false,
+        Err(_) => browser_called,
     }
 }
 

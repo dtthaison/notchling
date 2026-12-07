@@ -37,6 +37,19 @@ fn kill_group(pgid: i32) {
     }
 }
 
+fn finished(pid: i32) -> Option<bool> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    (rc == 0).then_some(info.si_signo != 0)
+}
+
 impl AgyRunner for SystemAgy {
     fn run(&self, job: &AgyJob, cancel: &AtomicBool) -> AgyOutput {
         let spawned = Command::new(&job.program)
@@ -58,13 +71,17 @@ impl AgyRunner for SystemAgy {
         let started = Instant::now();
         let mut output = AgyOutput::default();
         loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    output.exit = status.code();
+            match finished(pgid) {
+                Some(true) => {
+                    kill_group(pgid);
+                    output.exit = child.wait().ok().and_then(|status| status.code());
                     break;
                 }
-                Ok(None) => {}
-                Err(_) => break,
+                Some(false) => {}
+                None => {
+                    output.exit = child.wait().ok().and_then(|status| status.code());
+                    break;
+                }
             }
             if cancel.load(Ordering::SeqCst) {
                 output.cancelled = true;
@@ -80,7 +97,6 @@ impl AgyRunner for SystemAgy {
             }
             std::thread::sleep(TICK);
         }
-        kill_group(pgid);
         if let Some((data, over)) = out.and_then(|rx| rx.recv_timeout(JOIN).ok()) {
             output.stdout = data;
             output.over_cap |= over;

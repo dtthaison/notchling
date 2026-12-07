@@ -21,7 +21,10 @@ pub(crate) fn words(code: &str) -> &'static str {
             "agy signed in as a different account, so nothing was stored."
         }
         Some(RefreshError::LiveChanged) => {
-            "The login in use changed during the read, so Refresh is off until Notchling restarts."
+            "The login in use changed during the read, so nothing was stored."
+        }
+        Some(RefreshError::NotIsolated) => {
+            "This agy didn't keep to its private folder in a test, so Refresh is off for it."
         }
         Some(RefreshError::InUse) => "That account is, or just was, in use by agy.",
         Some(RefreshError::Busy) => "Another account change or read is under way.",

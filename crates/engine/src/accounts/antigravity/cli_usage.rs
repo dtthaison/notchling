@@ -26,6 +26,7 @@ pub enum RefreshError {
     NoAccount,
     Cancelled,
     Failed,
+    NotIsolated,
 }
 
 impl RefreshError {
@@ -49,6 +50,7 @@ impl RefreshError {
             RefreshError::NoAccount => "no_account",
             RefreshError::Cancelled => "cancelled",
             RefreshError::Failed => "failed",
+            RefreshError::NotIsolated => "agy_not_isolated",
         }
     }
 
@@ -57,7 +59,7 @@ impl RefreshError {
     }
 }
 
-pub const ALL: [RefreshError; 18] = [
+pub const ALL: [RefreshError; 19] = [
     RefreshError::NoAgy,
     RefreshError::AgyTooOld,
     RefreshError::SignIn,
@@ -76,6 +78,7 @@ pub const ALL: [RefreshError; 18] = [
     RefreshError::NoAccount,
     RefreshError::Cancelled,
     RefreshError::Failed,
+    RefreshError::NotIsolated,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

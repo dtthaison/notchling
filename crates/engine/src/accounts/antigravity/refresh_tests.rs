@@ -18,11 +18,13 @@ struct Seen {
     env: Vec<(String, String)>,
     cwd: PathBuf,
     program: PathBuf,
+    limit: Duration,
 }
 
 struct FakeAgy {
     version: String,
     handler: StdMutex<Handler>,
+    bare: StdMutex<Handler>,
     seen: StdMutex<Vec<Seen>>,
 }
 
@@ -31,6 +33,7 @@ impl FakeAgy {
         Arc::new(FakeAgy {
             version: version.to_string(),
             handler: StdMutex::new(handler),
+            bare: StdMutex::new(Box::new(|_, _| signed_out())),
             seen: StdMutex::new(vec![]),
         })
     }
@@ -47,6 +50,7 @@ impl AgyRunner for FakeAgy {
             env: job.env.clone(),
             cwd: job.cwd.clone(),
             program: job.program.clone(),
+            limit: job.limit,
         });
         if job.args == ["--version"] {
             return AgyOutput {
@@ -55,7 +59,19 @@ impl AgyRunner for FakeAgy {
                 ..AgyOutput::default()
             };
         }
+        if !token_path(job).exists() {
+            return (self.bare.lock().unwrap())(job, cancel);
+        }
         (self.handler.lock().unwrap())(job, cancel)
+    }
+}
+
+fn signed_out() -> AgyOutput {
+    AgyOutput {
+        exit: Some(1),
+        stderr: b"AGY_ERROR: {\"status\":\"UNAUTHENTICATED\",\"code\":\"not logged in\"}\n"
+            .to_vec(),
+        ..AgyOutput::default()
     }
 }
 
@@ -164,7 +180,7 @@ fn a_new_agy_uses_the_usage_subcommand() {
     let done = rig.store.refresh_inactive("2").unwrap();
     assert_eq!(done.trace["form"], "usage");
     let seen = agy.seen.lock().unwrap();
-    assert_eq!(seen[1].args, ["usage", "--output-format", "json"]);
+    assert_eq!(seen[2].args, ["usage", "--output-format", "json"]);
 }
 
 #[test]
@@ -205,7 +221,7 @@ fn agy_runs_in_a_private_home_with_a_private_login_and_a_clean_environment() {
         assert!(run.cwd.starts_with(rig.root.join("agy-refresh")));
         assert_eq!(run.program, std::env::temp_dir().join("agy-bin-for-tests"));
     }
-    let print = &seen[1].args;
+    let print = &seen[2].args;
     assert!(print.contains(&"--sandbox".to_string()));
 }
 
@@ -290,39 +306,6 @@ fn a_login_for_another_account_is_never_stored() {
 }
 
 #[test]
-fn a_changed_live_login_stops_refresh_until_restart() {
-    let keychain: Arc<StdMutex<Option<Arc<crate::accounts::generic_password::FakeKeychain>>>> =
-        Arc::new(StdMutex::new(None));
-    let handle = keychain.clone();
-    let agy = FakeAgy::new(
-        "1.5.13",
-        Box::new(move |_, _| {
-            let kc = handle.lock().unwrap().clone().unwrap();
-            let changed = crate::accounts::antigravity::login::encode_keyring(&fake_login(
-                "1",
-                "a@example.com",
-                "moved",
-            ));
-            crate::accounts::generic_password::Keychain::write(
-                kc.as_ref(),
-                LIVE_SERVICE,
-                LIVE_ACCOUNT,
-                &changed,
-            )
-            .unwrap();
-            ok(USAGE)
-        }),
-    );
-    let rig = setup("livechanged", &agy);
-    *keychain.lock().unwrap() = Some(rig.keychain.clone());
-    assert_eq!(code(rig.store.refresh_inactive("2")), "live_changed");
-    rig.at(1000.0);
-    assert_eq!(code(rig.store.refresh_inactive("2")), "live_changed");
-    assert_eq!(rig.store.refresh_check("2"), Err("live_changed"));
-    assert!(rig.store.usage_report("2").is_none());
-}
-
-#[test]
 fn a_started_turn_stops_refresh_until_restart() {
     let body = USAGE.replace("\"num_turns\":0", "\"num_turns\":1");
     let agy = FakeAgy::new("1.5.13", Box::new(move |_, _| ok(&body)));
@@ -330,7 +313,7 @@ fn a_started_turn_stops_refresh_until_restart() {
     assert_eq!(code(rig.store.refresh_inactive("2")), "turn_started");
     rig.at(1000.0);
     assert_eq!(rig.store.refresh_check("2"), Err("turn_started"));
-    assert_eq!(agy.runs(), 2);
+    assert_eq!(agy.runs(), 3);
     assert!(rig.store.usage_report("2").is_none());
 }
 
@@ -513,7 +496,7 @@ fn only_one_refresh_runs_at_a_time() {
         std::thread::spawn(move || rig.store.refresh_inactive("2").is_ok())
     };
     let deadline = Instant::now() + Duration::from_secs(5);
-    while agy.runs() < 2 && Instant::now() < deadline {
+    while agy.runs() < 3 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(code(rig.store.refresh_inactive("2")), "busy");
@@ -551,7 +534,7 @@ fn a_switch_during_a_refresh_stops_it_before_the_login_changes() {
         std::thread::spawn(move || rig.store.refresh_inactive("2"))
     };
     let deadline = Instant::now() + Duration::from_secs(5);
-    while agy.runs() < 2 && Instant::now() < deadline {
+    while agy.runs() < 3 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     rig.store.switch_to("2").unwrap();
@@ -584,7 +567,7 @@ fn an_auto_switch_waits_for_a_refresh_to_stop() {
         std::thread::spawn(move || rig.store.refresh_inactive("2"))
     };
     let deadline = Instant::now() + Duration::from_secs(5);
-    while agy.runs() < 2 && Instant::now() < deadline {
+    while agy.runs() < 3 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     rig.store.stop_refresh_and_wait();
@@ -612,7 +595,7 @@ fn removing_the_account_during_a_refresh_stops_it() {
         std::thread::spawn(move || rig.store.refresh_inactive("2"))
     };
     let deadline = Instant::now() + Duration::from_secs(5);
-    while agy.runs() < 2 && Instant::now() < deadline {
+    while agy.runs() < 3 && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     rig.store.remove("2");
@@ -663,15 +646,17 @@ fn no_secret_in(trace: &serde_json::Value, rig: &Rig) {
     }
 }
 
-const TRACE_KEYS: [&str; 16] = [
+const TRACE_KEYS: [&str; 18] = [
     "access_token_changed",
     "agy_version",
+    "cleanup_retried",
     "conversation_empty",
     "error",
     "exit",
     "expiry_changed",
     "form",
     "identity_ok",
+    "isolation",
     "left_behind",
     "live_unchanged",
     "millis",
@@ -736,3 +721,6 @@ fn a_refusal_before_the_run_still_carries_a_trace_with_its_code() {
     assert_eq!(keys_of(&failure.trace), TRACE_KEYS);
     assert_eq!(failure.trace["error"], failure.code);
 }
+
+#[path = "refresh_safety_tests.rs"]
+mod safety;

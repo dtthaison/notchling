@@ -43,7 +43,7 @@ fn a_login_is_staged_as_a_private_file_and_read_back() {
     assert_eq!(mode(first.parent().unwrap()), 0o700);
     let tokens = home.tokens();
     assert_eq!(tokens.names.len(), 2);
-    assert_eq!(tokens.text.as_deref(), Some(saved.as_str()));
+    assert_eq!(tokens.texts, vec![saved.clone(), saved.clone()]);
     let _ = fs::remove_dir_all(&data);
 }
 
@@ -134,5 +134,35 @@ fn two_folders_never_share_a_name() {
     let a = ScopedHome::create(&data).unwrap();
     let b = ScopedHome::create(&data).unwrap();
     assert_ne!(a.root(), b.root());
+    let _ = fs::remove_dir_all(&data);
+}
+
+#[test]
+fn a_folder_that_is_already_gone_needs_no_retry() {
+    let data = data_dir("gone");
+    let home = ScopedHome::create(&data).unwrap();
+    let root = home.root().to_path_buf();
+    drop(home);
+    let cleanup = clear(&root);
+    assert!(!cleanup.retried && !cleanup.left_behind);
+    let _ = fs::remove_dir_all(&data);
+}
+
+#[test]
+fn a_leftover_folder_is_removed_once_more_and_reported_if_it_stays() {
+    let data = data_dir("retry");
+    let home = ScopedHome::create(&data).unwrap();
+    let root = home.root().to_path_buf();
+    std::mem::forget(home);
+    let mut calls = 0;
+    let stuck = clear_with(&root, |_| {
+        calls += 1;
+        Err(io::Error::other("busy"))
+    });
+    assert_eq!(calls, 1);
+    assert!(stuck.retried && stuck.left_behind);
+    let freed = clear(&root);
+    assert!(freed.retried && !freed.left_behind);
+    assert!(!root.exists());
     let _ = fs::remove_dir_all(&data);
 }
