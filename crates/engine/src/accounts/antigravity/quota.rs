@@ -4,6 +4,7 @@ use crate::providers::{HttpClient, HttpRequest, Trust};
 use crate::sessions::iso::parse_iso_ms;
 use regex::Regex;
 use serde_json::Value;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -49,12 +50,24 @@ const SERVERS: [(&[&str], bool); 3] = [
 ];
 
 const PER_KIND: usize = 3;
+const HUBS_LOOKED_AT: usize = 8;
+const HUB_FILE_MAX: u64 = 4096;
 
-#[derive(Debug, PartialEq)]
+#[derive(PartialEq)]
 pub struct Hub {
     pub pid: String,
     pub https_port: u16,
     pub token: String,
+}
+
+impl std::fmt::Debug for Hub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hub")
+            .field("pid", &self.pid)
+            .field("https_port", &self.https_port)
+            .field("token", &"<redacted>")
+            .finish()
+    }
 }
 
 pub fn parse_hub(text: &str) -> Option<Hub> {
@@ -71,7 +84,38 @@ pub fn parse_hub(text: &str) -> Option<Hub> {
     })
 }
 
+#[cfg(unix)]
+fn trusted(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o022 == 0
+}
+
+#[cfg(not(unix))]
+fn trusted(_: &std::fs::Metadata) -> bool {
+    true
+}
+
+fn read_hub_file(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || !trusted(&meta) || meta.len() > HUB_FILE_MAX {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(HUB_FILE_MAX + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= HUB_FILE_MAX).then_some(text)
+}
+
 fn hubs(procs: &dyn Procs, dir: &Path) -> Vec<Hub> {
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return vec![];
+    };
+    if !meta.file_type().is_dir() || !trusted(&meta) {
+        return vec![];
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return vec![];
     };
@@ -90,16 +134,22 @@ fn hubs(procs: &dyn Procs, dir: &Path) -> Vec<Hub> {
     files.sort_by_key(|a| std::cmp::Reverse(a.0));
     files
         .into_iter()
-        .filter_map(|(_, path)| parse_hub(&std::fs::read_to_string(path).ok()?))
-        .filter(|hub| is_language_server(procs, &hub.pid))
+        .take(HUBS_LOOKED_AT)
+        .filter_map(|(_, path)| parse_hub(&read_hub_file(&path)?))
+        .filter(|hub| is_language_server(procs, hub))
         .take(PER_KIND)
         .collect()
 }
 
-fn is_language_server(procs: &dyn Procs, pid: &str) -> bool {
-    procs
-        .capture(PS, &["-o", "command=", "-p", pid], SHELL_TIMEOUT)
-        .is_some_and(|command| command.contains("language_server"))
+fn is_language_server(procs: &dyn Procs, hub: &Hub) -> bool {
+    let Some(command) = procs.capture(PS, &["-o", "command=", "-p", &hub.pid], SHELL_TIMEOUT)
+    else {
+        return false;
+    };
+    let exe = command.trim().split(" --").next().unwrap_or("").trim();
+    let name = exe.rsplit('/').next().unwrap_or("");
+    matches!(name, "language_server" | "language_server_macos")
+        && ports(procs, &hub.pid).contains(&hub.https_port)
 }
 
 pub fn fetch(
@@ -301,7 +351,15 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
             let bars = buckets
                 .iter()
                 .filter_map(|bucket| {
-                    let remaining = bucket.get("remainingFraction").and_then(Value::as_f64)?;
+                    let disabled = bucket.get("disabled").and_then(Value::as_bool) == Some(true);
+                    let remaining = if disabled {
+                        0.0
+                    } else {
+                        bucket
+                            .get("remainingFraction")
+                            .and_then(Value::as_f64)
+                            .or_else(|| bucket.get("resetTime").map(|_| 0.0))?
+                    };
                     let percent = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
                     let label = if bucket.get("window").and_then(Value::as_str) == Some("weekly") {
                         "Week"
@@ -326,444 +384,5 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::accounts::procs::FakeProcs;
-    use crate::providers::FakeHttp;
-
-    const LSOF_OUT: &str = "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nlanguage_ 4242 me 12u IPv4 0x1 0t0 TCP 127.0.0.1:50731 (LISTEN)\nlanguage_ 4242 me 13u IPv4 0x2 0t0 TCP 127.0.0.1:50730 (LISTEN)\nlanguage_ 4242 me 14u IPv6 0x3 0t0 TCP [::1]:50730 (LISTEN)\n";
-
-    fn none() -> PathBuf {
-        std::env::temp_dir().join(format!("nl-agy-no-hubs-{}", std::process::id()))
-    }
-
-    fn hub_dir(tag: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("nl-agy-hub-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        for (name, text) in files {
-            std::fs::write(dir.join(name), text).unwrap();
-        }
-        dir
-    }
-
-    const HUB: &str = r#"{"pid":7001,"httpsPort":50706,"httpPort":50707,"lsVersion":"2.38.0","csrfToken":"hub-token-1"}"#;
-    const LS_NEW: &str = "/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub --https_server_port 0 --read_host_bridge_token_from_stdin\n";
-
-    fn rig() -> FakeProcs {
-        FakeProcs::new()
-            .answer(
-                "/usr/bin/pgrep -f bin/language_server --standalone",
-                "4242\n4343\n",
-            )
-            .answer(
-                "/bin/ps -o command= -p 4242",
-                "/Applications/Antigravity.app/bin/language_server --standalone --csrf_token abc-123 --x y\n",
-            )
-            .answer("/usr/sbin/lsof -nP -a -p 4242 -iTCP -sTCP:LISTEN", LSOF_OUT)
-    }
-
-    const STATUS: &str = r#"{"userStatus":{"email":"a@example.com","userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Pro"}}}"#;
-    const QUOTA: &str = r#"{"response":{"groups":[{"displayName":"Gemini","buckets":[
-      {"window":"weekly","remainingFraction":0.75,"resetTime":"2026-11-10T00:00:00Z"},
-      {"window":"fiveHour","remainingFraction":1.5},{"remainingFraction":-1}]}]}}"#;
-
-    #[test]
-    fn parses_the_pid_the_csrf_token_and_the_ports() {
-        assert_eq!(parse_pid("4242\n4343\n").as_deref(), Some("4242"));
-        assert_eq!(parse_pid("").as_deref(), None);
-        assert_eq!(parse_pid("12 34").as_deref(), None);
-        assert_eq!(
-            csrf_from_args("a --csrf_token  abc-123 --b").as_deref(),
-            Some("abc-123")
-        );
-        assert_eq!(csrf_from_args("a --csrf_token bad;token"), None);
-        assert_eq!(csrf_from_args("no token here"), None);
-        assert_eq!(ports_from_lsof(LSOF_OUT), vec![50730, 50731]);
-        assert!(ports_from_lsof("nothing").is_empty());
-    }
-
-    #[test]
-    fn lsof_is_asked_for_one_process_with_a_and_nothing_else() {
-        let args = lsof_args("4242");
-        assert!(
-            args.contains(&"-a"),
-            "without -a lsof ORs its filters and lists every listener"
-        );
-        let at = |s: &str| args.iter().position(|a| *a == s).unwrap();
-        assert!(at("-a") < at("-p") && at("-a") < at("-iTCP"));
-        assert_eq!(args[at("-p") + 1], "4242");
-    }
-
-    #[test]
-    fn status_and_usage() {
-        let (email, plan) = parse_status(STATUS.as_bytes());
-        assert_eq!(email.as_deref(), Some("a@example.com"));
-        assert_eq!(plan.as_deref(), Some("Starter"));
-        assert_eq!(parse_status(b"{}"), (None, None));
-        let usage = parse_usage(QUOTA.as_bytes(), 5.0).unwrap();
-        let bars = &usage.groups[0].bars;
-        assert_eq!(usage.groups[0].name, "Gemini");
-        assert_eq!(
-            (bars[0].0.as_str(), bars[0].1.percent, bars[0].1.resets_at),
-            ("Week", 25.0, Some(1_794_268_800.0))
-        );
-        assert_eq!(
-            (bars[1].0.as_str(), bars[1].1.percent),
-            ("5h", 0.0),
-            "clamped"
-        );
-        assert_eq!(bars[2].1.percent, 100.0, "clamped");
-        assert!(parse_usage(b"{}", 0.0).is_none());
-        assert!(parse_usage(br#"{"response":{"groups":[]}}"#, 0.0).is_none());
-    }
-
-    #[test]
-    fn a_bucket_without_remaining_fraction_has_no_bar() {
-        let data = br#"{"response":{"groups":[
-          {"displayName":"A","buckets":[{"window":"5h"},{"window":"weekly","remainingFraction":0.5}]},
-          {"displayName":"B","buckets":[{"window":"5h"}]}]}}"#;
-        let usage = parse_usage(data, 5.0).unwrap();
-        assert_eq!(usage.groups.len(), 1);
-        assert_eq!(usage.groups[0].name, "A");
-        assert_eq!(usage.groups[0].bars.len(), 1);
-        assert_eq!(usage.groups[0].bars[0].0, "Week");
-        let only = br#"{"response":{"groups":[{"displayName":"B","buckets":[{"window":"5h"}]}]}}"#;
-        assert!(parse_usage(only, 5.0).is_none());
-    }
-
-    #[test]
-    fn a_status_without_an_email_is_refused_when_one_is_expected() {
-        let procs = rig();
-        let http = FakeHttp::new();
-        http.ok(200, r#"{"userStatus":{}}"#);
-        http.ok(200, QUOTA);
-        assert_eq!(
-            fetch(&procs, &http, &none(), Some("a@example.com"), 9.0),
-            Fetch::Foreign
-        );
-    }
-
-    #[test]
-    fn no_server_is_unreachable_not_foreign() {
-        let procs = FakeProcs::new();
-        let http = FakeHttp::new();
-        assert_eq!(
-            fetch(&procs, &http, &none(), Some("a@example.com"), 9.0),
-            Fetch::Unreachable
-        );
-    }
-
-    #[test]
-    fn the_email_compare_ignores_case() {
-        let procs = rig();
-        let http = FakeHttp::new();
-        http.ok(200, STATUS);
-        http.ok(200, QUOTA);
-        assert!(fetch(&procs, &http, &none(), Some("A@Example.COM"), 9.0)
-            .snapshot()
-            .is_some());
-    }
-
-    #[test]
-    fn fetch_calls_each_port_with_the_csrf_header_over_loopback_only() {
-        let procs = rig();
-        let http = FakeHttp::new();
-        http.push(Err("closed".into()));
-        http.ok(200, STATUS);
-        http.ok(200, QUOTA);
-        let snap = fetch(&procs, &http, &none(), Some("a@example.com"), 9.0)
-            .snapshot()
-            .unwrap();
-        assert_eq!(snap.plan.as_deref(), Some("Starter"));
-        assert_eq!(snap.usage.unwrap().fetched, 9.0);
-        let reqs = http.requests();
-        assert_eq!(reqs.len(), 3);
-        assert_eq!(
-            reqs[0].url,
-            "https://127.0.0.1:50730/exa.language_server_pb.LanguageServerService/GetUserStatus"
-        );
-        assert!(
-            reqs[1].url.starts_with("https://127.0.0.1:50731/")
-                && reqs[1].url.ends_with("GetUserStatus")
-        );
-        assert!(reqs[2].url.ends_with("RetrieveUserQuotaSummary"));
-        for r in &reqs {
-            assert_eq!(r.trust, Trust::LoopbackSelfSigned);
-            assert_eq!(r.method, "POST");
-            assert_eq!(r.body.as_deref(), Some(&b"{}"[..]));
-            assert!(r
-                .headers
-                .contains(&("x-codeium-csrf-token".into(), "abc-123".into())));
-            assert!(r
-                .headers
-                .contains(&("Connect-Protocol-Version".into(), "1".into())));
-        }
-        assert!(!format!("{reqs:?}").contains("abc-123"));
-    }
-
-    #[test]
-    fn it_skips_the_round_while_antigravity_is_on_another_account() {
-        let procs = rig();
-        let http = FakeHttp::new();
-        http.ok(200, STATUS);
-        assert_eq!(
-            fetch(
-                &procs,
-                &http,
-                &none(),
-                Some("someone-else@example.com"),
-                0.0
-            ),
-            Fetch::Foreign
-        );
-        assert_eq!(http.calls(), 1, "no usage call after the mismatch");
-    }
-
-    const AGY_QUOTA: &str = include_str!("testdata/agy-quota.json");
-    const IDE_PGREP: &str = "/usr/bin/pgrep -f bin/language_server_macos";
-    const AGY_PGREP: &str = "/usr/bin/pgrep -x agy";
-    const AGY_LSOF: &str = "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nagy 777 me 12u IPv4 0x1 0t0 TCP 127.0.0.1:55483 (LISTEN)\nagy 777 me 13u IPv4 0x2 0t0 TCP 127.0.0.1:55484 (LISTEN)\n";
-
-    fn agy_only() -> FakeProcs {
-        FakeProcs::new()
-            .answer(AGY_PGREP, "777\n778\n")
-            .answer("/usr/sbin/lsof -nP -a -p 777 -iTCP -sTCP:LISTEN", AGY_LSOF)
-    }
-
-    #[test]
-    fn the_agy_cli_answers_without_a_token() {
-        let procs = agy_only();
-        let http = FakeHttp::new();
-        http.ok(200, STATUS);
-        http.ok(200, AGY_QUOTA);
-        let snap = fetch(&procs, &http, &none(), Some("a@example.com"), 1.0)
-            .snapshot()
-            .unwrap();
-        let usage = snap.usage.unwrap();
-        let names: Vec<&str> = usage.groups.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(
-            names,
-            ["Gemini Models", "Claude and GPT models", "Gemini 4 Argon"]
-        );
-        let bars: Vec<&str> = usage.groups[0].bars.iter().map(|b| b.0.as_str()).collect();
-        assert_eq!(bars, ["Week", "5h"]);
-        assert_eq!(usage.groups[0].bars[0].1.percent, 0.0);
-        let reqs = http.requests();
-        assert_eq!(reqs.len(), 2);
-        assert!(reqs[0].url.starts_with("https://127.0.0.1:55483/"));
-        for r in &reqs {
-            assert_eq!(r.trust, Trust::LoopbackSelfSigned);
-            assert!(
-                !r.headers.iter().any(|(k, _)| k == "x-codeium-csrf-token"),
-                "agy takes no token, and no other server's goes to it"
-            );
-        }
-        assert!(
-            !procs
-                .calls()
-                .iter()
-                .any(|c| format!("{c:?}").contains("/bin/ps")),
-            "agy's command line isn't read for a token"
-        );
-    }
-
-    #[test]
-    fn the_ide_server_is_found_with_its_token() {
-        let procs = FakeProcs::new()
-            .answer(IDE_PGREP, "28025\n")
-            .answer(
-                "/bin/ps -o command= -p 28025",
-                "/Applications/Antigravity IDE.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm --csrf_token ide-1 --subclient_type ide\n",
-            )
-            .answer("/usr/sbin/lsof -nP -a -p 28025 -iTCP -sTCP:LISTEN", LSOF_OUT);
-        let http = FakeHttp::new();
-        http.ok(200, STATUS);
-        http.ok(200, QUOTA);
-        assert!(fetch(&procs, &http, &none(), None, 0.0)
-            .snapshot()
-            .unwrap()
-            .usage
-            .is_some());
-        assert!(http.requests()[0]
-            .headers
-            .contains(&("x-codeium-csrf-token".into(), "ide-1".into())));
-    }
-
-    #[test]
-    fn a_server_not_signed_in_or_on_another_account_falls_through_to_agy() {
-        let procs = FakeProcs::new()
-            .answer(IDE_PGREP, "28025\n")
-            .answer("/bin/ps -o command= -p 28025", "x --csrf_token ide-1\n")
-            .answer(
-                "/usr/sbin/lsof -nP -a -p 28025 -iTCP -sTCP:LISTEN",
-                LSOF_OUT,
-            )
-            .answer(AGY_PGREP, "777\n")
-            .answer("/usr/sbin/lsof -nP -a -p 777 -iTCP -sTCP:LISTEN", AGY_LSOF);
-        let http = FakeHttp::new();
-        http.ok(500, r#"{"code":"unknown"}"#);
-        http.ok(200, r#"{"userStatus":{"email":"other@example.com"}}"#);
-        http.ok(200, STATUS);
-        http.ok(200, AGY_QUOTA);
-        let snap = fetch(&procs, &http, &none(), Some("a@example.com"), 0.0)
-            .snapshot()
-            .unwrap();
-        assert_eq!(snap.usage.unwrap().groups.len(), 3);
-        let reqs = http.requests();
-        assert_eq!(reqs.len(), 4);
-        assert!(reqs[2].url.contains(":55483/"));
-    }
-
-    #[test]
-    fn several_pids_are_read_in_order() {
-        assert_eq!(parse_pids("1\n\n22\nnope\n333\n"), ["1", "22", "333"]);
-        assert!(parse_pids("").is_empty());
-    }
-
-    #[test]
-    fn no_server_no_token_or_no_port_means_no_limits_and_no_request() {
-        let http = FakeHttp::new();
-        assert!(fetch(&FakeProcs::new(), &http, &none(), None, 0.0) == Fetch::Unreachable);
-        let no_token = FakeProcs::new()
-            .answer(
-                "/usr/bin/pgrep -f bin/language_server --standalone",
-                "4242\n",
-            )
-            .answer(
-                "/bin/ps -o command= -p 4242",
-                "language_server --standalone\n",
-            );
-        assert!(fetch(&no_token, &http, &none(), None, 0.0) == Fetch::Unreachable);
-        let no_ports = FakeProcs::new()
-            .answer(
-                "/usr/bin/pgrep -f bin/language_server --standalone",
-                "4242\n",
-            )
-            .answer("/bin/ps -o command= -p 4242", "x --csrf_token t1\n");
-        assert!(fetch(&no_ports, &http, &none(), None, 0.0) == Fetch::Unreachable);
-        assert_eq!(http.calls(), 0);
-    }
-
-    #[test]
-    fn a_hub_file_gives_the_port_and_token_of_a_server_with_no_token_in_its_arguments() {
-        let dir = hub_dir("ok", &[("hub_50707.json", HUB)]);
-        let procs = FakeProcs::new().answer("/bin/ps -o command= -p 7001", LS_NEW);
-        let http = FakeHttp::new();
-        http.ok(200, STATUS);
-        http.ok(200, QUOTA);
-        let snap = fetch(&procs, &http, &dir, Some("a@example.com"), 9.0)
-            .snapshot()
-            .unwrap();
-        assert_eq!(snap.plan.as_deref(), Some("Starter"));
-        assert_eq!(snap.usage.unwrap().fetched, 9.0);
-        let reqs = http.requests();
-        assert_eq!(reqs.len(), 2);
-        assert!(reqs[0].url.starts_with("https://127.0.0.1:50706/"));
-        assert!(reqs[0].url.ends_with("GetUserStatus"));
-        assert!(reqs[1].url.ends_with("RetrieveUserQuotaSummary"));
-        for r in &reqs {
-            assert_eq!(r.trust, Trust::LoopbackSelfSigned);
-            assert!(r
-                .headers
-                .contains(&("x-codeium-csrf-token".into(), "hub-token-1".into())));
-        }
-        assert!(!format!("{reqs:?}").contains("hub-token-1"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_hub_file_of_a_process_that_is_gone_or_not_a_language_server_is_not_used() {
-        let dir = hub_dir("dead", &[("hub_50707.json", HUB)]);
-        let http = FakeHttp::new();
-        assert_eq!(
-            fetch(&FakeProcs::new(), &http, &dir, None, 0.0),
-            Fetch::Unreachable
-        );
-        let reused = FakeProcs::new().answer("/bin/ps -o command= -p 7001", "/bin/zsh -l\n");
-        assert_eq!(fetch(&reused, &http, &dir, None, 0.0), Fetch::Unreachable);
-        assert_eq!(http.calls(), 0);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_broken_hub_file_is_skipped() {
-        for bad in [
-            "",
-            "{}",
-            r#"{"pid":7001,"httpsPort":0,"csrfToken":"t"}"#,
-            r#"{"pid":7001,"httpsPort":70000,"csrfToken":"t"}"#,
-            r#"{"pid":7001,"httpsPort":5,"csrfToken":"bad token;"}"#,
-            r#"{"pid":7001,"httpsPort":5,"csrfToken":""}"#,
-            r#"{"pid":"7001","httpsPort":5,"csrfToken":"t"}"#,
-        ] {
-            assert_eq!(parse_hub(bad), None, "{bad}");
-        }
-        assert_eq!(
-            parse_hub(HUB),
-            Some(Hub {
-                pid: "7001".into(),
-                https_port: 50706,
-                token: "hub-token-1".into()
-            })
-        );
-    }
-
-    #[test]
-    fn a_hub_server_on_another_account_is_foreign_and_is_not_asked_twice() {
-        let dir = hub_dir("foreign", &[("hub_50707.json", HUB), ("notes.txt", "x")]);
-        let procs = FakeProcs::new()
-            .answer("/bin/ps -o command= -p 7001", LS_NEW)
-            .answer(
-                "/usr/bin/pgrep -f bin/language_server --standalone",
-                "7001\n",
-            );
-        let http = FakeHttp::new();
-        http.ok(200, r#"{"userStatus":{"email":"other@example.com"}}"#);
-        assert_eq!(
-            fetch(&procs, &http, &dir, Some("a@example.com"), 0.0),
-            Fetch::Foreign
-        );
-        assert_eq!(http.calls(), 1);
-        assert!(
-            !procs
-                .calls()
-                .iter()
-                .any(|c| format!("{c:?}").contains("lsof")),
-            "the pid the hub file named is not found a second way"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_newest_hub_file_is_asked_first() {
-        let old = r#"{"pid":7002,"httpsPort":50001,"csrfToken":"old-token"}"#;
-        let dir = hub_dir("order", &[("hub_1.json", old)]);
-        std::thread::sleep(Duration::from_millis(30));
-        std::fs::write(dir.join("hub_50707.json"), HUB).unwrap();
-        let procs = FakeProcs::new()
-            .answer("/bin/ps -o command= -p 7001", LS_NEW)
-            .answer("/bin/ps -o command= -p 7002", LS_NEW);
-        let http = FakeHttp::new();
-        http.ok(200, STATUS);
-        http.ok(200, QUOTA);
-        assert!(fetch(&procs, &http, &dir, None, 0.0).snapshot().is_some());
-        assert!(http.requests()[0].url.contains(":50706/"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_full_remaining_fraction_is_zero_percent_used() {
-        let data = br#"{"response":{"groups":[
-          {"displayName":"Gemini Models","buckets":[
-            {"window":"weekly","remainingFraction":1,"resetTime":"2026-11-18T12:55:01Z"},
-            {"window":"5h","remainingFraction":1}]},
-          {"displayName":"Claude and GPT models","buckets":[
-            {"window":"weekly","remainingFraction":0},
-            {"window":"5h","remainingFraction":0.25}]}]}}"#;
-        let usage = parse_usage(data, 5.0).unwrap();
-        let percent = |g: usize, b: usize| usage.groups[g].bars[b].1.percent;
-        assert_eq!((percent(0, 0), percent(0, 1)), (0.0, 0.0));
-        assert_eq!((percent(1, 0), percent(1, 1)), (100.0, 75.0));
-    }
-}
+#[path = "quota_tests.rs"]
+mod tests;

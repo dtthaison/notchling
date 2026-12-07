@@ -35,6 +35,7 @@ struct Fake {
     switched: Mutex<Vec<String>>,
     fail: Mutex<bool>,
     synced: Mutex<u32>,
+    active: Mutex<Option<String>>,
 }
 
 impl Fake {
@@ -66,7 +67,13 @@ impl ProviderSource for Fake {
             .collect()
     }
     fn active_id(&self) -> Option<String> {
-        Some("me".into())
+        Some(
+            self.active
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| "me".into()),
+        )
     }
     fn usage_report(&self, id: &str) -> Option<UsageReport> {
         self.reports.lock().unwrap().get(id).cloned()
@@ -204,6 +211,44 @@ fn numbers_that_went_stale_are_said_once_and_never_switched_on() {
         2,
         "a new stretch of old numbers is said again"
     );
+}
+
+#[test]
+fn old_numbers_are_said_again_for_another_account_and_after_the_numbers_vanish() {
+    let old = NOW - 15.0 * 60.0 - 1.0;
+    let fake = Fake::new(&[
+        ("me", report(99.0, 99.0, old)),
+        ("other", report(99.0, 99.0, old)),
+    ]);
+    let mut r = rig(fake, Setup::antigravity(), LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    r.watcher.check(NOW + 1.0);
+    assert_eq!(said(&r).len(), 1);
+    *r.fake.active.lock().unwrap() = Some("other".into());
+    r.watcher.check(NOW + 2.0);
+    let said_now = said(&r);
+    assert_eq!(said_now.len(), 2);
+    assert!(said_now[1].contains("other@x.com"));
+    r.watcher.check(NOW + 3.0);
+    assert_eq!(said(&r).len(), 2);
+    r.fake.reports.lock().unwrap().remove("other");
+    r.watcher.check(NOW + 4.0);
+    r.fake
+        .reports
+        .lock()
+        .unwrap()
+        .insert("other".into(), report(99.0, 99.0, old));
+    r.watcher.check(NOW + 5.0);
+    assert_eq!(said(&r).len(), 3);
+    assert!(r_switch_none(&r));
+}
+
+#[test]
+fn codex_is_not_told_about_old_numbers() {
+    let fake = Fake::new(&[("me", report(99.0, 99.0, NOW - 15.0 * 60.0 - 1.0))]);
+    let mut r = rig(fake, Setup::codex(), LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    assert!(said(&r).is_empty() && r_switch_none(&r));
 }
 
 #[test]

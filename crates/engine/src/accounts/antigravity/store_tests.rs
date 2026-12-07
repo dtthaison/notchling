@@ -321,6 +321,10 @@ fn limits_come_from_the_hub_file_when_the_server_has_no_token_in_its_arguments()
     let procs = FakeProcs::new().answer(
         "/bin/ps -o command= -p 7001",
         "/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --read_host_bridge_token_from_stdin\n",
+    )
+    .answer(
+        "/usr/sbin/lsof -nP -a -p 7001 -iTCP -sTCP:LISTEN",
+        "language_ 7001 me 12u IPv4 0x1 0t0 TCP 127.0.0.1:5000 (LISTEN)\n",
     );
     let rig = Rig::with_procs("hubfile", procs, FakeApps::new());
     let dir = rig.root.join("gemini/antigravity/daemon");
