@@ -19,6 +19,28 @@ pub struct Snapshot {
     pub usage: Option<GroupedUsage>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fetch {
+    Got(Snapshot),
+    Foreign,
+    Unreachable,
+}
+
+impl Fetch {
+    pub fn snapshot(self) -> Option<Snapshot> {
+        match self {
+            Fetch::Got(snapshot) => Some(snapshot),
+            Fetch::Foreign | Fetch::Unreachable => None,
+        }
+    }
+}
+
+enum Tried {
+    Got(Snapshot),
+    Foreign,
+    Down,
+}
+
 const SERVERS: [(&[&str], bool); 3] = [
     (&["-f", "bin/language_server --standalone"], true),
     (&["-f", "bin/language_server_macos"], true),
@@ -32,7 +54,8 @@ pub fn fetch(
     http: &dyn HttpClient,
     expected_email: Option<&str>,
     now: f64,
-) -> Option<Snapshot> {
+) -> Fetch {
+    let mut foreign = false;
     for (pgrep, wants_token) in SERVERS {
         let Some(out) = procs.capture(PGREP, pgrep, SHELL_TIMEOUT) else {
             continue;
@@ -46,14 +69,18 @@ pub fn fetch(
             } else {
                 None
             };
-            if let Some(snapshot) =
-                fetch_from(procs, http, &pid, csrf.as_deref(), expected_email, now)
-            {
-                return Some(snapshot);
+            match fetch_from(procs, http, &pid, csrf.as_deref(), expected_email, now) {
+                Tried::Got(snapshot) => return Fetch::Got(snapshot),
+                Tried::Foreign => foreign = true,
+                Tried::Down => {}
             }
         }
     }
-    None
+    if foreign {
+        Fetch::Foreign
+    } else {
+        Fetch::Unreachable
+    }
 }
 
 fn fetch_from(
@@ -63,7 +90,7 @@ fn fetch_from(
     csrf: Option<&str>,
     expected_email: Option<&str>,
     now: f64,
-) -> Option<Snapshot> {
+) -> Tried {
     for port in ports(procs, pid) {
         let Some(status_data) = post(http, "GetUserStatus", port, csrf) else {
             continue;
@@ -74,14 +101,14 @@ fn fetch_from(
                 .as_deref()
                 .is_some_and(|email| email.eq_ignore_ascii_case(expected))
             {
-                return None;
+                return Tried::Foreign;
             }
         }
         let usage =
             post(http, "RetrieveUserQuotaSummary", port, csrf).and_then(|d| parse_usage(&d, now));
-        return Some(Snapshot { plan, usage });
+        return Tried::Got(Snapshot { plan, usage });
     }
-    None
+    Tried::Down
 }
 
 pub fn parse_pid(out: &str) -> Option<String> {
@@ -308,7 +335,20 @@ mod tests {
         let http = FakeHttp::new();
         http.ok(200, r#"{"userStatus":{}}"#);
         http.ok(200, QUOTA);
-        assert!(fetch(&procs, &http, Some("a@example.com"), 9.0).is_none());
+        assert_eq!(
+            fetch(&procs, &http, Some("a@example.com"), 9.0),
+            Fetch::Foreign
+        );
+    }
+
+    #[test]
+    fn no_server_is_unreachable_not_foreign() {
+        let procs = FakeProcs::new();
+        let http = FakeHttp::new();
+        assert_eq!(
+            fetch(&procs, &http, Some("a@example.com"), 9.0),
+            Fetch::Unreachable
+        );
     }
 
     #[test]
@@ -317,7 +357,9 @@ mod tests {
         let http = FakeHttp::new();
         http.ok(200, STATUS);
         http.ok(200, QUOTA);
-        assert!(fetch(&procs, &http, Some("A@Example.COM"), 9.0).is_some());
+        assert!(fetch(&procs, &http, Some("A@Example.COM"), 9.0)
+            .snapshot()
+            .is_some());
     }
 
     #[test]
@@ -327,7 +369,9 @@ mod tests {
         http.push(Err("closed".into()));
         http.ok(200, STATUS);
         http.ok(200, QUOTA);
-        let snap = fetch(&procs, &http, Some("a@example.com"), 9.0).unwrap();
+        let snap = fetch(&procs, &http, Some("a@example.com"), 9.0)
+            .snapshot()
+            .unwrap();
         assert_eq!(snap.plan.as_deref(), Some("Starter"));
         assert_eq!(snap.usage.unwrap().fetched, 9.0);
         let reqs = http.requests();
@@ -360,7 +404,10 @@ mod tests {
         let procs = rig();
         let http = FakeHttp::new();
         http.ok(200, STATUS);
-        assert!(fetch(&procs, &http, Some("someone-else@example.com"), 0.0).is_none());
+        assert_eq!(
+            fetch(&procs, &http, Some("someone-else@example.com"), 0.0),
+            Fetch::Foreign
+        );
         assert_eq!(http.calls(), 1, "no usage call after the mismatch");
     }
 
@@ -381,7 +428,9 @@ mod tests {
         let http = FakeHttp::new();
         http.ok(200, STATUS);
         http.ok(200, AGY_QUOTA);
-        let snap = fetch(&procs, &http, Some("a@example.com"), 1.0).unwrap();
+        let snap = fetch(&procs, &http, Some("a@example.com"), 1.0)
+            .snapshot()
+            .unwrap();
         let usage = snap.usage.unwrap();
         let names: Vec<&str> = usage.groups.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(
@@ -422,7 +471,11 @@ mod tests {
         let http = FakeHttp::new();
         http.ok(200, STATUS);
         http.ok(200, QUOTA);
-        assert!(fetch(&procs, &http, None, 0.0).unwrap().usage.is_some());
+        assert!(fetch(&procs, &http, None, 0.0)
+            .snapshot()
+            .unwrap()
+            .usage
+            .is_some());
         assert!(http.requests()[0]
             .headers
             .contains(&("x-codeium-csrf-token".into(), "ide-1".into())));
@@ -444,7 +497,9 @@ mod tests {
         http.ok(200, r#"{"userStatus":{"email":"other@example.com"}}"#);
         http.ok(200, STATUS);
         http.ok(200, AGY_QUOTA);
-        let snap = fetch(&procs, &http, Some("a@example.com"), 0.0).unwrap();
+        let snap = fetch(&procs, &http, Some("a@example.com"), 0.0)
+            .snapshot()
+            .unwrap();
         assert_eq!(snap.usage.unwrap().groups.len(), 3);
         let reqs = http.requests();
         assert_eq!(reqs.len(), 4);
@@ -460,7 +515,7 @@ mod tests {
     #[test]
     fn no_server_no_token_or_no_port_means_no_limits_and_no_request() {
         let http = FakeHttp::new();
-        assert!(fetch(&FakeProcs::new(), &http, None, 0.0).is_none());
+        assert!(fetch(&FakeProcs::new(), &http, None, 0.0) == Fetch::Unreachable);
         let no_token = FakeProcs::new()
             .answer(
                 "/usr/bin/pgrep -f bin/language_server --standalone",
@@ -470,14 +525,14 @@ mod tests {
                 "/bin/ps -o command= -p 4242",
                 "language_server --standalone\n",
             );
-        assert!(fetch(&no_token, &http, None, 0.0).is_none());
+        assert!(fetch(&no_token, &http, None, 0.0) == Fetch::Unreachable);
         let no_ports = FakeProcs::new()
             .answer(
                 "/usr/bin/pgrep -f bin/language_server --standalone",
                 "4242\n",
             )
             .answer("/bin/ps -o command= -p 4242", "x --csrf_token t1\n");
-        assert!(fetch(&no_ports, &http, None, 0.0).is_none());
+        assert!(fetch(&no_ports, &http, None, 0.0) == Fetch::Unreachable);
         assert_eq!(http.calls(), 0);
     }
 }

@@ -536,18 +536,14 @@ mod stale_limits {
     }
 
     #[test]
-    fn a_failed_fetch_drops_the_active_accounts_cached_limits() {
+    fn an_unreachable_server_keeps_the_accounts_own_cached_limits() {
         let rig = serving("stale-fail");
         rig.set_live(&fake_login("1", "a@example.com", "ta"));
         answer(&rig, "a@example.com", HALF);
         rig.store.sync(false);
         assert!(rig.store.usage_report("1").is_some());
         rig.store.sync(false);
-        assert!(rig.store.usage_report("1").is_none());
-        let kept = crate::store::doc(&rig.root, super::super::store::USAGE_DOC)
-            .unwrap()
-            .unwrap_or_default();
-        assert!(!kept.contains("\"1\""));
+        assert!(rig.store.usage_report("1").is_some());
     }
 
     #[test]
@@ -560,17 +556,34 @@ mod stale_limits {
         answer(&rig, "a@example.com", HALF);
         rig.store.sync(false);
         assert!(rig.store.usage_report("2").is_none());
+        let kept = crate::store::doc(&rig.root, super::super::store::USAGE_DOC)
+            .unwrap()
+            .unwrap_or_default();
+        assert!(!kept.contains("\"2\""));
     }
 
     #[test]
-    fn a_switch_drops_the_new_accounts_old_numbers() {
-        let rig = serving("stale-switch");
+    fn a_switch_keeps_the_new_accounts_own_numbers_when_nothing_answers() {
+        let rig = serving("stale-switch-down");
+        rig.set_live(&fake_login("2", "b@example.com", "tb"));
+        rig.save("1", &fake_login("1", "a@example.com", "ta"));
+        answer(&rig, "b@example.com", HALF);
+        rig.store.sync(false);
+        rig.store.switch_to("1").unwrap();
+        rig.store.switch_to("2").unwrap();
+        assert!(rig.store.usage_report("2").is_some());
+    }
+
+    #[test]
+    fn a_switch_drops_the_new_accounts_old_numbers_when_another_account_answers() {
+        let rig = serving("stale-switch-other");
         rig.set_live(&fake_login("2", "b@example.com", "tb"));
         rig.save("1", &fake_login("1", "a@example.com", "ta"));
         answer(&rig, "b@example.com", HALF);
         rig.store.sync(false);
         assert!(rig.store.usage_report("2").is_some());
         rig.store.switch_to("1").unwrap();
+        answer(&rig, "a@example.com", HALF);
         rig.store.switch_to("2").unwrap();
         assert!(rig.store.usage_report("2").is_none());
     }

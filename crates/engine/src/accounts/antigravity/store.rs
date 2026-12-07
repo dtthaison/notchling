@@ -108,10 +108,9 @@ impl AntigravityStore {
         }
     }
 
-    fn forget_usage(&self, id: &str, why: &str) {
+    fn forget_usage(&self, id: &str) {
         let mut inner = lock(&self.inner);
         if inner.usage.remove(id).is_some() {
-            eprintln!("antigravity: dropped the limits read for account {id} ({why})");
             self.keep_usage(&inner.usage);
         }
     }
@@ -284,24 +283,27 @@ impl AntigravityStore {
             );
             return;
         };
-        let fetched = quota::fetch(
+        let snapshot = match quota::fetch(
             self.deps.procs.as_ref(),
             self.deps.http.as_ref(),
             email.as_deref(),
             now,
-        );
-        let Some(snapshot) = fetched else {
-            self.forget_usage(&id, "no Antigravity answered as this account");
-            self.write_quota(&id);
-            return;
-        };
-        match snapshot.usage {
-            Some(usage) => {
-                let mut inner = lock(&self.inner);
-                inner.usage.insert(id.clone(), usage);
-                self.keep_usage(&inner.usage);
+        ) {
+            quota::Fetch::Got(snapshot) => snapshot,
+            quota::Fetch::Foreign => {
+                self.forget_usage(&id);
+                self.write_quota(&id);
+                return;
             }
-            None => self.forget_usage(&id, "the quota call gave nothing"),
+            quota::Fetch::Unreachable => {
+                self.write_quota(&id);
+                return;
+            }
+        };
+        if let Some(usage) = snapshot.usage {
+            let mut inner = lock(&self.inner);
+            inner.usage.insert(id.clone(), usage);
+            self.keep_usage(&inner.usage);
         }
         let mut inner = lock(&self.inner);
         if let Some(plan) = snapshot.plan {
