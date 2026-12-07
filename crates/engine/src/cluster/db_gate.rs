@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
@@ -47,16 +47,31 @@ impl Gate {
     }
 }
 
+fn key(dir: &Path) -> PathBuf {
+    std::fs::canonicalize(dir)
+        .or_else(|_| std::path::absolute(dir))
+        .unwrap_or_else(|_| dir.to_path_buf())
+}
+
 fn gate(dir: &Path) -> Arc<Gate> {
-    static GATES: OnceLock<Mutex<HashMap<PathBuf, Arc<Gate>>>> = OnceLock::new();
-    let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
-    GATES
+    static GATES: OnceLock<Mutex<HashMap<PathBuf, Weak<Gate>>>> = OnceLock::new();
+    let mut gates = GATES
         .get_or_init(Mutex::default)
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(key)
-        .or_default()
-        .clone()
+        .unwrap_or_else(|e| e.into_inner());
+    gates.retain(|_, held| held.strong_count() > 0);
+    let key = key(dir);
+    if let Some(found) = gates.get(&key).and_then(Weak::upgrade) {
+        return found;
+    }
+    let made = Arc::new(Gate::default());
+    gates.insert(key, Arc::downgrade(&made));
+    made
+}
+
+#[cfg(test)]
+pub(super) fn same_gate(a: &Path, b: &Path) -> bool {
+    Arc::ptr_eq(&gate(a), &gate(b))
 }
 
 pub struct Opened(Arc<Gate>);

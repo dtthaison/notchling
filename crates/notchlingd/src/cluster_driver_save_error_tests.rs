@@ -48,6 +48,10 @@ fn a_save_error_clears_once_cluster_db_is_writable_again() {
     let status = n.node.status();
     assert_eq!(status["error"], Value::Null, "{status}");
     assert_eq!(status["cluster"], Value::Null, "{status}");
+    n.node.create("c").unwrap();
+    let status = n.node.status();
+    assert_eq!(status["error"], Value::Null, "{status}");
+    assert!(status["cluster"].is_object(), "{status}");
 }
 
 #[test]

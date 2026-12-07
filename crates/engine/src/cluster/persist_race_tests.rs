@@ -1,10 +1,16 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{keep_aside, open_held, save_held, wipe};
+use super::{inject_io_fault, keep_aside, load, open_held, save, save_held, wipe};
+use crate::cluster::db_gate;
 use crate::cluster::held::HeldQueue;
+use crate::cluster::state::{start, Command};
+use crate::cluster::testkit::member;
 use crate::sessions::testutil::TempDir;
+
+const JOIN_WAIT: Duration = Duration::from_secs(30);
 
 fn race(mover: impl Fn(&std::path::Path, i64) + Send + 'static) -> Vec<String> {
     let tmp = TempDir::new("cluster-race");
@@ -12,19 +18,21 @@ fn race(mover: impl Fn(&std::path::Path, i64) + Send + 'static) -> Vec<String> {
     std::fs::create_dir_all(&dir).unwrap();
     save_held(&dir, &HeldQueue::default()).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
-    let mut savers = Vec::new();
-    for _ in 0..3 {
+    let (tx, rx) = mpsc::channel();
+    const SAVERS: usize = 3;
+    for _ in 0..SAVERS {
         let dir = dir.clone();
         let stop = stop.clone();
-        savers.push(std::thread::spawn(move || {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
             let mut errors = Vec::new();
             while !stop.load(Ordering::SeqCst) {
                 if let Err(e) = save_held(&dir, &HeldQueue::default()) {
                     errors.push(e);
                 }
             }
-            errors
-        }));
+            let _ = tx.send(errors);
+        });
     }
     let until = Instant::now() + Duration::from_secs(3);
     let mut n = 0;
@@ -33,7 +41,12 @@ fn race(mover: impl Fn(&std::path::Path, i64) + Send + 'static) -> Vec<String> {
         mover(&dir, n);
     }
     stop.store(true, Ordering::SeqCst);
-    let mut errors: Vec<String> = savers.into_iter().flat_map(|s| s.join().unwrap()).collect();
+    let joined = Instant::now() + JOIN_WAIT;
+    let mut errors = Vec::new();
+    for _ in 0..SAVERS {
+        let left = joined.saturating_duration_since(Instant::now());
+        errors.extend(rx.recv_timeout(left).expect("a saver never finished"));
+    }
     errors.sort();
     errors.dedup();
     errors
@@ -58,21 +71,21 @@ fn wipe_waits_for_a_live_connection_to_close() {
     std::fs::create_dir_all(&dir).unwrap();
     let db = open_held(&dir, true).unwrap().unwrap();
     let closed = Arc::new(AtomicBool::new(false));
-    let wiper = {
+    let (tx, rx) = mpsc::channel();
+    {
         let dir = dir.clone();
         let closed = closed.clone();
         std::thread::spawn(move || {
-            wipe(&dir).unwrap();
-            closed.load(Ordering::SeqCst)
-        })
-    };
+            let wiped = wipe(&dir);
+            let _ = tx.send((wiped, closed.load(Ordering::SeqCst)));
+        });
+    }
     std::thread::sleep(Duration::from_millis(200));
     closed.store(true, Ordering::SeqCst);
     drop(db);
-    assert!(
-        wiper.join().unwrap(),
-        "wipe ran while a connection was open"
-    );
+    let (wiped, after) = rx.recv_timeout(JOIN_WAIT).expect("wipe never returned");
+    wiped.unwrap();
+    assert!(after, "wipe ran while a connection was open");
 }
 
 #[test]
@@ -103,4 +116,59 @@ fn sql_errors_name_their_extended_code_and_io_ones_are_tried_once_more() {
     });
     assert!(busy.is_err());
     assert_eq!(tries, 1);
+}
+
+fn created() -> (
+    crate::cluster::state::JournalEntry,
+    Vec<crate::cluster::state::Change>,
+) {
+    let (_, entry, changes) = start(
+        Command::Create {
+            id: "c1".to_string(),
+            name: "home".to_string(),
+            home: member("m5", "macos", true),
+        },
+        1,
+    )
+    .expect("create");
+    (entry, changes)
+}
+
+#[test]
+fn an_io_error_inside_apply_is_named_and_tried_once_more() {
+    let tmp = TempDir::new("cluster-apply-io");
+    let dir = tmp.path("cluster");
+    let (entry, changes) = created();
+    inject_io_fault("apply");
+    save(&dir, &entry, &changes).expect("the second try saves");
+    assert_eq!(load(&dir).unwrap().expect("state").name, "home");
+    inject_io_fault("apply");
+    inject_io_fault("apply");
+    let (later, _) = created();
+    let mut later = later;
+    later.seq += 1;
+    let err = save(&dir, &later, &changes).unwrap_err();
+    assert!(err.ends_with("(sqlite 778)"), "{err}");
+}
+
+#[test]
+fn a_retry_after_a_committed_save_counts_as_saved() {
+    let tmp = TempDir::new("cluster-committed-io");
+    let dir = tmp.path("cluster");
+    let (entry, changes) = created();
+    inject_io_fault("committed");
+    save(&dir, &entry, &changes).expect("the committed save stands");
+    assert_eq!(load(&dir).unwrap().expect("state").seq, entry.seq);
+    let err = save(&dir, &entry, &changes).unwrap_err();
+    assert!(err.contains("is not after"), "{err}");
+}
+
+#[test]
+fn one_folder_has_one_gate_by_any_spelling() {
+    let tmp = TempDir::new("cluster-gate-key");
+    let dir = tmp.path("cluster");
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = std::fs::canonicalize(&dir).unwrap();
+    assert!(db_gate::same_gate(&dir, &real));
+    assert!(db_gate::same_gate(&dir.join("."), &dir));
 }

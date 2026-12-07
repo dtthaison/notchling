@@ -313,10 +313,20 @@ pub fn load(cluster_dir: &Path) -> Result<Option<ClusterState>, String> {
 }
 
 pub fn save(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Result<(), String> {
-    store::once_more_on_io(|| save_once(cluster_dir, entry, changes))
+    let mut again = false;
+    store::once_more_on_io(|| {
+        let done = save_once(cluster_dir, entry, changes, again);
+        again = true;
+        done
+    })
 }
 
-fn save_once(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Result<(), String> {
+fn save_once(
+    cluster_dir: &Path,
+    entry: &JournalEntry,
+    changes: &[Change],
+    again: bool,
+) -> Result<(), String> {
     let Some(mut db) = open(cluster_dir, true)? else {
         return Err("cluster.db could not be opened".to_string());
     };
@@ -329,10 +339,13 @@ fn save_once(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Re
         })
         .map_err(store::sql_text)?;
     let seq = i64::try_from(entry.seq).map_err(|e| e.to_string())?;
+    let term = i64::try_from(entry.term.n).map_err(|e| e.to_string())?;
     if seq <= last {
+        if again && stored_entry(&tx, seq)? == Some((entry.at_ms, term, text(&entry.command)?)) {
+            return Ok(());
+        }
         return Err(format!("journal entry {seq} is not after {last}"));
     }
-    let term = i64::try_from(entry.term.n).map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO journal (seq, at_ms, term, command) VALUES (?1, ?2, ?3, ?4)",
         params![seq, entry.at_ms, term, text(&entry.command)?],
@@ -341,11 +354,55 @@ fn save_once(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Re
     for change in changes {
         apply(&tx, change)?;
     }
-    tx.commit().map_err(store::sql_text)
+    tx.commit().map_err(store::sql_text)?;
+    fault("committed").map_err(store::sql_text)
+}
+
+fn stored_entry(
+    tx: &rusqlite::Transaction<'_>,
+    seq: i64,
+) -> Result<Option<(i64, i64, String)>, String> {
+    tx.query_row(
+        "SELECT at_ms, term, command FROM journal WHERE seq = ?1",
+        [seq],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )
+    .optional()
+    .map_err(store::sql_text)
+}
+
+#[cfg(not(test))]
+fn fault(_at: &str) -> rusqlite::Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAULTS: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn inject_io_fault(at: &'static str) {
+    FAULTS.with(|f| f.borrow_mut().push(at));
+}
+
+#[cfg(test)]
+fn fault(at: &str) -> rusqlite::Result<()> {
+    let hit = FAULTS.with(|f| {
+        let mut f = f.borrow_mut();
+        let found = f.iter().position(|a| *a == at);
+        found.map(|i| f.remove(i)).is_some()
+    });
+    if hit {
+        let write = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR_WRITE);
+        return Err(rusqlite::Error::SqliteFailure(write, None));
+    }
+    Ok(())
 }
 
 fn apply(tx: &rusqlite::Transaction<'_>, change: &Change) -> Result<(), String> {
-    let es = |e: rusqlite::Error| e.to_string();
+    let es = store::sql_text;
+    fault("apply").map_err(es)?;
     match change {
         Change::Member(m) => {
             tx.execute(
@@ -431,7 +488,7 @@ fn seeded_holders(armed: &Option<(NodeId, Term)>) -> BTreeMap<NodeId, ArmingId> 
 }
 
 fn keep_seeded_holders(tx: &rusqlite::Transaction<'_>) -> Result<(), String> {
-    let es = |e: rusqlite::Error| e.to_string();
+    let es = store::sql_text;
     let value = |key: &str| -> Result<Option<String>, String> {
         tx.query_row("SELECT value FROM state WHERE key = ?1", [key], |r| {
             r.get(0)
