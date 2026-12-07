@@ -191,7 +191,7 @@ fn a_write_job_with_a_decline_succeeds_if_it_copies_generated_media() {
     let rig = rig_with(agent(on_prompt));
     target.set(rig.agy_media().join("sess-1")).unwrap();
     let (code, outcome) = write_job(&rig, &["--out", "./assets"]);
-    let copied = rig.folder.join("assets/cup.png");
+    let copied = rig.folder.join("assets").join("cup.png");
     assert_eq!(std::fs::read_to_string(&copied).unwrap(), "image");
     assert_eq!(outcome["copied"], json!([copied]));
     assert_eq!(outcome["declined"], json!(["echo hi"]));
