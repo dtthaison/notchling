@@ -10,7 +10,7 @@ pub mod socket;
 mod state;
 
 pub use live::{Dial, Dialed};
-pub use runner::Runner;
+pub use runner::{Runner, Stage};
 pub use sink::{Change, Clock, Delivery, Pick, Route, RunError, Sink, Timing, MAX_HOSTS};
 
 #[cfg(test)]

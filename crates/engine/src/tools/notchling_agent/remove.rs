@@ -115,6 +115,7 @@ fn remove_when(home: &Path, trash: &Path, id: &str, running: bool) -> Result<(),
         return Err(Refusal::Running);
     }
     let transcript = list::find(home, id).ok_or(Refusal::NoSession)?;
+    let _claim = lease::claim(home, id).ok_or(Refusal::Running)?;
     std::fs::create_dir_all(trash).map_err(|e| Refusal::Failed(e.to_string()))?;
     let mut parts = vec![(transcript.clone(), None)];
     let sibling = transcript.with_extension("");

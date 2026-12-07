@@ -32,7 +32,6 @@
   "notchling delegate.target",
   "notchling folder.trust",
   "notchling phone.reply",
-  "notchling session.new.app",
-  "notchling turn.options"
+  "notchling session.new.app"
  ]
 }

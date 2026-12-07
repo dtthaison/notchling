@@ -19,6 +19,7 @@ impl NotchlingProvider {
         Capability::SignalNeedsYou,
         Capability::PromptPermission,
         Capability::PromptQuestion,
+        Capability::TurnOptions,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,

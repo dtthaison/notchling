@@ -266,6 +266,10 @@ impl St {
         }
     }
 
+    pub(super) fn loading(&self) -> bool {
+        matches!(self.phase, Phase::Starting | Phase::Loading)
+    }
+
     pub(super) fn usable(&self) -> Result<(), RunError> {
         if self.phase.open() {
             Ok(())

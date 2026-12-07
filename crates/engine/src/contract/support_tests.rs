@@ -146,14 +146,11 @@ fn notchling_reads_natively_and_drives_in_phase_five() {
         Capability::SignalNeedsYou,
         Capability::PromptPermission,
         Capability::PromptQuestion,
+        Capability::TurnOptions,
     ] {
         assert_eq!(p.support(c).kind(), Kind::Native, "{}", c.id());
         assert!(NotchlingProvider::WIRED.contains(&c), "{}", c.id());
     }
-    assert!(matches!(
-        p.support(Capability::TurnOptions),
-        Support::Gap { plan, .. } if plan.starts_with("phase 5: ")
-    ));
     assert!(matches!(
         p.support(Capability::CommandSlash),
         Support::Gap { plan, .. } if plan.starts_with("v2: ")
