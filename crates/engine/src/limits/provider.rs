@@ -56,6 +56,7 @@ pub struct ProviderLimitWatcher {
     last_switch: Option<f64>,
     last_note: Option<f64>,
     busy_since: Option<f64>,
+    blind: bool,
     observed: Observed,
     delegate: Option<delegate::WatchQuota>,
 }
@@ -82,6 +83,7 @@ impl ProviderLimitWatcher {
             last_switch: None,
             last_note: None,
             busy_since: None,
+            blind: false,
             observed: Observed::default(),
             delegate: None,
         }
@@ -145,13 +147,20 @@ impl ProviderLimitWatcher {
         else {
             return;
         };
-        let Some(report) = self
-            .source
-            .usage_report(&active.id)
-            .filter(|r| now - r.fetched <= IN_USE_FRESH_FOR)
-        else {
+        let report = self.source.usage_report(&active.id);
+        let Some(report) = report.filter(|r| now - r.fetched <= IN_USE_FRESH_FOR) else {
+            if self.source.usage_report(&active.id).is_some() && !self.blind {
+                self.blind = true;
+                let text = format!(
+                    "{}the limits of {} can't be read now, so Notchling won't switch accounts on old numbers.",
+                    self.prefix(),
+                    active.email
+                );
+                self.say(&text);
+            }
             return;
         };
+        self.blind = false;
         let primary_group = self.setup.primary_group.clone();
         let group = primary_group.as_deref();
         let windows = watched_windows(&report, group);

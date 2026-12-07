@@ -156,7 +156,7 @@ fn notify_announces_each_level_once_and_never_switches() {
 }
 
 #[test]
-fn off_and_stale_readings_say_nothing() {
+fn off_says_nothing_and_stale_numbers_never_switch() {
     let fake = Fake::new(&[("me", report(99.0, 99.0, NOW))]);
     let mut off = codex(fake.clone(), LimitMode::Off, true);
     off.watcher.check(NOW);
@@ -164,7 +164,71 @@ fn off_and_stale_readings_say_nothing() {
     fake.reports.lock().unwrap().insert("me".into(), stale);
     let mut notify = codex(fake, LimitMode::Notify, true);
     notify.watcher.check(NOW);
-    assert!(said(&off).is_empty() && said(&notify).is_empty());
+    assert!(said(&off).is_empty());
+    assert!(r_switch_none(&notify));
+}
+
+fn r_switch_none(r: &Rig) -> bool {
+    r.fake.switched.lock().unwrap().is_empty()
+}
+
+#[test]
+fn numbers_that_went_stale_are_said_once_and_never_switched_on() {
+    let old = report(99.0, 99.0, NOW - 15.0 * 60.0 - 1.0);
+    let fake = Fake::new(&[("me", old), ("other", report(1.0, 1.0, NOW))]);
+    let mut r = rig(fake, Setup::antigravity(), LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    r.watcher.check(NOW + 60.0);
+    assert!(r_switch_none(&r));
+    let said_now = said(&r);
+    assert_eq!(said_now.len(), 1, "{said_now:?}");
+    assert!(
+        said_now[0].starts_with("Antigravity: the limits of me@x.com can't be read now"),
+        "{}",
+        said_now[0]
+    );
+    r.fake
+        .reports
+        .lock()
+        .unwrap()
+        .insert("me".into(), report(10.0, 10.0, NOW + 120.0));
+    r.watcher.check(NOW + 120.0);
+    assert_eq!(said(&r).len(), 1);
+    r.fake.reports.lock().unwrap().insert(
+        "me".into(),
+        report(10.0, 10.0, NOW + 120.0 - 15.0 * 60.0 - 1.0),
+    );
+    r.watcher.check(NOW + 130.0 + 15.0 * 60.0);
+    assert_eq!(
+        said(&r).len(),
+        2,
+        "a new stretch of old numbers is said again"
+    );
+}
+
+#[test]
+fn no_numbers_at_all_say_nothing() {
+    let mut r = rig(
+        Fake::new(&[]),
+        Setup::antigravity(),
+        LimitMode::NotifyAndSwitch,
+        true,
+    );
+    r.watcher.check(NOW);
+    assert!(said(&r).is_empty() && r_switch_none(&r));
+}
+
+#[test]
+fn antigravity_switches_on_a_fresh_used_up_answer_to_an_account_with_room() {
+    let mut full = report(10.0, 100.0, NOW);
+    full.groups[0].name = Some("Gemini Models".into());
+    let mut roomy = report(5.0, 5.0, NOW);
+    roomy.groups[0].name = Some("Gemini Models".into());
+    let fake = Fake::new(&[("me", full), ("other", roomy)]);
+    let mut r = rig(fake, Setup::antigravity(), LimitMode::NotifyAndSwitch, true);
+    r.watcher.check(NOW);
+    assert_eq!(*r.fake.switched.lock().unwrap(), ["other"]);
+    assert!(said(&r)[0].starts_with("Antigravity: switched from me@x.com to other@x.com"));
 }
 
 #[test]

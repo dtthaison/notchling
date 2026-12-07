@@ -37,6 +37,7 @@ pub struct AntigravityDeps {
 #[derive(Clone, Debug)]
 pub struct AntigravityPaths {
     pub token_file: PathBuf,
+    pub hub_dir: PathBuf,
     pub apps_dir: PathBuf,
     pub state_dir: PathBuf,
     pub data_dir: PathBuf,
@@ -357,6 +358,7 @@ impl AntigravityStore {
         let snapshot = match quota::fetch(
             self.deps.procs.as_ref(),
             self.deps.http.as_ref(),
+            &self.paths.hub_dir,
             email.as_deref(),
             now,
         ) {
