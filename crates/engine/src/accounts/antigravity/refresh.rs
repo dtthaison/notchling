@@ -1,6 +1,6 @@
-use crate::accounts::antigravity::refresh_run::SystemAgy;
 use super::*;
 use crate::accounts::antigravity::cli_usage::{self, Form, RefreshError};
+use crate::accounts::antigravity::refresh_run::SystemAgy;
 use crate::accounts::antigravity::scoped_home::ScopedHome;
 use crate::providers::{RefreshDone, RefreshFailure};
 use serde_json::{json, Value};
@@ -110,12 +110,12 @@ struct Failed {
     trace: Trace,
 }
 
-impl From<RefreshError> for Failed {
-    fn from(error: RefreshError) -> Failed {
-        Failed {
+impl From<RefreshError> for Box<Failed> {
+    fn from(error: RefreshError) -> Box<Failed> {
+        Box::new(Failed {
             error,
             trace: Trace::default(),
-        }
+        })
     }
 }
 
@@ -241,11 +241,11 @@ impl AntigravityStore {
         }
         let left = inner.left_at.get(id).copied();
         drop(inner);
-        let Some(ps) = self.deps.procs.capture(
-            "/bin/ps",
-            &PS_ARGS,
-            Duration::from_secs(10),
-        ) else {
+        let Some(ps) = self
+            .deps
+            .procs
+            .capture("/bin/ps", &PS_ARGS, Duration::from_secs(10))
+        else {
             return Err(RefreshError::InUse);
         };
         let started = agy_started(&ps, now);
@@ -347,7 +347,7 @@ impl AntigravityStore {
         }
     }
 
-    fn refresh_gated(&self, id: &str) -> Result<RefreshDone, Failed> {
+    fn refresh_gated(&self, id: &str) -> Result<RefreshDone, Box<Failed>> {
         let started = Instant::now();
         let prepared = self.prepare(id)?;
         let mut trace = Trace::default();
@@ -361,14 +361,14 @@ impl AntigravityStore {
         drop(prepared);
         trace.left_behind = root.exists();
         let Some(_op) = self.when_free(&cancel) else {
-            return Err(Failed {
+            return Err(Box::new(Failed {
                 error: RefreshError::Cancelled,
                 trace,
-            });
+            }));
         };
         let safe = self.after_run(id, &saved, live_before, tokens.text, &mut trace);
         if let Err(error) = safe {
-            return Err(Failed { error, trace });
+            return Err(Box::new(Failed { error, trace }));
         }
         match outcome {
             Ok(mut usage) => {
@@ -386,9 +386,8 @@ impl AntigravityStore {
             Err(error) => {
                 if error == RefreshError::TurnStarted {
                     lock(&self.inner).refresh_off = Some(error);
-                    eprintln!("antigravity: refresh is off, agy started a turn instead of reading limits");
                 }
-                Err(Failed { error, trace })
+                Err(Box::new(Failed { error, trace }))
             }
         }
     }
@@ -440,7 +439,6 @@ impl AntigravityStore {
         trace.live_unchanged = self.read_login() == live_before;
         if !trace.live_unchanged {
             lock(&self.inner).refresh_off = Some(RefreshError::LiveChanged);
-            eprintln!("antigravity: refresh is off, the live login changed during a refresh");
             return Err(RefreshError::LiveChanged);
         }
         trace.identity_ok = true;
@@ -455,19 +453,16 @@ impl AntigravityStore {
         }
         trace.identity_ok = login::account_in(&after).is_some_and(|a| a.id == id);
         if !trace.identity_ok {
-            eprintln!("antigravity: a refresh read a login for another account, nothing was stored");
             return Err(RefreshError::WrongAccount);
         }
-        trace.access_changed = token_value(&after, "access_token") != token_value(staged, "access_token");
+        trace.access_changed =
+            token_value(&after, "access_token") != token_value(staged, "access_token");
         trace.expiry_changed = token_value(&after, "expiry") != token_value(staged, "expiry");
-        let rotated = refresh_token_of(&after).filter(|new| refresh_token_of(staged).as_deref() != Some(new));
+        let rotated =
+            refresh_token_of(&after).filter(|new| refresh_token_of(staged).as_deref() != Some(new));
         trace.refresh_changed = rotated.is_some();
         if rotated.is_some() {
             trace.rotation_saved = self.write_back(id, staged, &after);
-            eprintln!(
-                "antigravity: a refresh rotated the refresh token, saved: {}",
-                trace.rotation_saved
-            );
         }
         Ok(())
     }

@@ -569,8 +569,7 @@ impl AccountAsks {
             .map_err(|code| bad_why(refresh_words::words(&code), &code))?;
         let mut change = base(acct.tool);
         change["account"] = json!(acct.id);
-        change["apply"] =
-            json!({"op": ops::PROVIDERS_REFRESH, "args": {"provider": acct.provider, "id": acct.id}});
+        change["apply"] = json!({"op": ops::PROVIDERS_REFRESH, "args": {"provider": acct.provider, "id": acct.id}});
         let shown = masked(&acct.email, &acct.id);
         Ok(Plan {
             target: format!("refresh:{}", acct.id),
@@ -916,8 +915,9 @@ impl AccountAsks {
             Watch::ProviderRefresh { .. } => {
                 if data["refresh"] == "failed" {
                     let code = data["error"].as_str().unwrap_or("failed");
-                    let words = refresh_words::words(code).to_string();
-                    return self.consent.finish_use(&row, Err(words));
+                    let failure =
+                        crate::consent_failure::Failure::new(code, refresh_words::words(code));
+                    return self.consent.finish_use_failing(&row, Err(failure));
                 }
                 self.result_of(&row.change, &Value::Null)
             }

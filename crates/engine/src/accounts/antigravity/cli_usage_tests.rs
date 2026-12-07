@@ -141,7 +141,8 @@ fn exit_two_is_the_api_key_error() {
 fn the_agy_error_line_decides_sign_in() {
     let stderr =
         "AGY_ERROR: {\"status\":\"ERROR\",\"code\":\"authentication failed or timed out\"}\n";
-    let stdout = json!({"status": "ERROR", "error": "authentication failed or timed out", "num_turns": 0});
+    let stdout =
+        json!({"status": "ERROR", "error": "authentication failed or timed out", "num_turns": 0});
     let bytes = serde_json::to_vec(&stdout).unwrap();
     assert_eq!(
         interpret(Some(1), &bytes, stderr, 1.0),

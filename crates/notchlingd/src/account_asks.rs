@@ -351,3 +351,7 @@ mod harness_tests;
 #[cfg(test)]
 #[path = "account_asks_owner_tests.rs"]
 mod owner_tests;
+
+#[cfg(test)]
+#[path = "account_asks_refresh_tests.rs"]
+mod refresh_tests;

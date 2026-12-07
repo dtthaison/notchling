@@ -46,7 +46,10 @@ fn random_name() -> String {
     let mut bytes = [0u8; 8];
     if SystemRandom::new().fill(&mut bytes).is_err() {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        bytes = (std::process::id() as u64).wrapping_mul(0x9e37_79b9).wrapping_add(n).to_le_bytes();
+        bytes = (std::process::id() as u64)
+            .wrapping_mul(0x9e37_79b9)
+            .wrapping_add(n)
+            .to_le_bytes();
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -130,7 +133,10 @@ impl ScopedHome {
             ("PWD".to_string(), path("work")),
             ("SSH_TTY".to_string(), "notchling-refresh".to_string()),
             ("BROWSER".to_string(), path("bin/open")),
-            ("AGY_CLI_DISABLE_AUTO_UPDATE".to_string(), "true".to_string()),
+            (
+                "AGY_CLI_DISABLE_AUTO_UPDATE".to_string(),
+                "true".to_string(),
+            ),
             (
                 "ANTIGRAVITY_DISABLE_EMBEDDED_RIPGREP".to_string(),
                 "true".to_string(),

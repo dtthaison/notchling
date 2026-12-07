@@ -1,7 +1,7 @@
 use super::*;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 fn script(tag: &str, body: &str) -> (PathBuf, PathBuf) {
@@ -14,7 +14,7 @@ fn script(tag: &str, body: &str) -> (PathBuf, PathBuf) {
     (dir, path)
 }
 
-fn job(dir: &PathBuf, program: PathBuf, limit: Duration) -> AgyJob {
+fn job(dir: &Path, program: PathBuf, limit: Duration) -> AgyJob {
     AgyJob {
         program,
         args: vec!["one".to_string()],
@@ -22,7 +22,7 @@ fn job(dir: &PathBuf, program: PathBuf, limit: Duration) -> AgyJob {
             ("PATH".to_string(), "/usr/bin:/bin".to_string()),
             ("ONLY".to_string(), "this".to_string()),
         ],
-        cwd: dir.clone(),
+        cwd: dir.to_path_buf(),
         limit,
     }
 }
@@ -30,7 +30,10 @@ fn job(dir: &PathBuf, program: PathBuf, limit: Duration) -> AgyJob {
 #[test]
 fn output_and_exit_are_collected() {
     let (dir, path) = script("ok", "echo \"out $1 $ONLY\"; echo err >&2; exit 3");
-    let out = SystemAgy.run(&job(&dir, path, Duration::from_secs(5)), &AtomicBool::new(false));
+    let out = SystemAgy.run(
+        &job(&dir, path, Duration::from_secs(5)),
+        &AtomicBool::new(false),
+    );
     assert_eq!(out.exit, Some(3));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "out one this\n");
     assert_eq!(String::from_utf8_lossy(&out.stderr), "err\n");
@@ -41,7 +44,10 @@ fn output_and_exit_are_collected() {
 #[test]
 fn the_environment_is_cleared() {
     let (dir, path) = script("env", "echo \"[$HOME][$USER]\"");
-    let out = SystemAgy.run(&job(&dir, path, Duration::from_secs(5)), &AtomicBool::new(false));
+    let out = SystemAgy.run(
+        &job(&dir, path, Duration::from_secs(5)),
+        &AtomicBool::new(false),
+    );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "[][]\n");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -50,7 +56,11 @@ fn the_environment_is_cleared() {
 fn a_missing_program_is_not_started() {
     let dir = std::env::temp_dir();
     let out = SystemAgy.run(
-        &job(&dir, PathBuf::from("/nonexistent/agy"), Duration::from_secs(5)),
+        &job(
+            &dir,
+            PathBuf::from("/nonexistent/agy"),
+            Duration::from_secs(5),
+        ),
         &AtomicBool::new(false),
     );
     assert!(out.not_started);
@@ -58,10 +68,7 @@ fn a_missing_program_is_not_started() {
 
 #[test]
 fn the_deadline_kills_the_child_and_what_it_forked() {
-    let (dir, path) = script(
-        "timeout",
-        "sleep 30 &\necho $! > child.pid\nsleep 30",
-    );
+    let (dir, path) = script("timeout", "sleep 30 &\necho $! > child.pid\nsleep 30");
     let started = Instant::now();
     let out = SystemAgy.run(
         &job(&dir, path, Duration::from_millis(1500)),
@@ -91,9 +98,8 @@ fn cancel_stops_the_run() {
     let (dir, path) = script("cancel", "sleep 30");
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
-    let runner = std::thread::spawn(move || {
-        SystemAgy.run(&job(&dir, path, Duration::from_secs(20)), &flag)
-    });
+    let runner =
+        std::thread::spawn(move || SystemAgy.run(&job(&dir, path, Duration::from_secs(20)), &flag));
     std::thread::sleep(Duration::from_millis(150));
     cancel.store(true, Ordering::SeqCst);
     let out = runner.join().unwrap();
@@ -103,7 +109,10 @@ fn cancel_stops_the_run() {
 #[test]
 fn output_over_the_cap_is_flagged_and_kept_short() {
     let (dir, path) = script("cap", "head -c 1200000 /dev/zero | tr '\\0' 'x'");
-    let out = SystemAgy.run(&job(&dir, path, Duration::from_secs(10)), &AtomicBool::new(false));
+    let out = SystemAgy.run(
+        &job(&dir, path, Duration::from_secs(10)),
+        &AtomicBool::new(false),
+    );
     assert!(out.over_cap);
     assert_eq!(out.stdout.len(), CAP);
     assert_eq!(out.exit, Some(0));

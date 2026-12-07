@@ -282,9 +282,7 @@ fn bar(bucket: &Value) -> Option<(String, UsageWindow)> {
         UsageWindow {
             projected: false,
             percent: ((1.0 - remaining) * 100.0).clamp(0.0, 100.0),
-            resets_at: reset
-                .and_then(parse_iso_ms)
-                .map(|ms| ms as f64 / 1000.0),
+            resets_at: reset.and_then(parse_iso_ms).map(|ms| ms as f64 / 1000.0),
         },
     ))
 }

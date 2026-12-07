@@ -96,8 +96,10 @@ fn setup(tag: &str, agy: &Arc<FakeAgy>) -> Rig {
         FakeProcs::new().binary("agy", &bin).answer(PS, ""),
         FakeApps::new(),
     );
-    rig.store
-        .set_refresh(agy.clone(), Arc::new(|name| (name == "LANG").then(|| "C".to_string())));
+    rig.store.set_refresh(
+        agy.clone(),
+        Arc::new(|name| (name == "LANG").then(|| "C".to_string())),
+    );
     rig.set_live(&b_login());
     rig.store.sync(false);
     rig.set_live(&a_login());
@@ -121,13 +123,16 @@ fn live(rig: &Rig) -> Option<String> {
 }
 
 fn private_folders(rig: &Rig) -> usize {
-    std::fs::read_dir(rig.root.join(crate::accounts::antigravity::scoped_home::FOLDER))
-        .map(|d| d.count())
-        .unwrap_or(0)
+    std::fs::read_dir(
+        rig.root
+            .join(crate::accounts::antigravity::scoped_home::FOLDER),
+    )
+    .map(|d| d.count())
+    .unwrap_or(0)
 }
 
 fn code(result: Result<RefreshDone, RefreshFailure>) -> &'static str {
-    result.err().expect("a refusal").code
+    result.expect_err("a refusal").code
 }
 
 #[test]
@@ -294,7 +299,9 @@ fn a_changed_live_login_stops_refresh_until_restart() {
         Box::new(move |_, _| {
             let kc = handle.lock().unwrap().clone().unwrap();
             let changed = crate::accounts::antigravity::login::encode_keyring(&fake_login(
-                "1", "a@example.com", "moved",
+                "1",
+                "a@example.com",
+                "moved",
             ));
             crate::accounts::generic_password::Keychain::write(
                 kc.as_ref(),
@@ -373,7 +380,10 @@ fn an_agy_started_after_the_account_left_does_not_block_it() {
     let agy = working("1.5.13");
     let procs = FakeProcs::new()
         .binary("agy", &std::env::temp_dir().join("agy-bin-for-tests"))
-        .answer(PS, "  00:05 /Users/me/.local/bin/agy chat\n  00:01 /usr/bin/other\n");
+        .answer(
+            PS,
+            "  00:05 /Users/me/.local/bin/agy chat\n  00:01 /usr/bin/other\n",
+        );
     let mut rig = Rig::with_procs("started-after", procs, FakeApps::new());
     rig.store.set_refresh(agy.clone(), Arc::new(|_| None));
     rig.set_live(&b_login());
@@ -409,11 +419,7 @@ fn an_account_with_no_known_leave_time_is_blocked_by_any_agy_and_by_a_failed_ps(
 #[test]
 fn a_missing_agy_is_told_before_anything_is_staged() {
     let agy = working("1.5.13");
-    let mut rig = Rig::with_procs(
-        "noagy",
-        FakeProcs::new().answer(PS, ""),
-        FakeApps::new(),
-    );
+    let mut rig = Rig::with_procs("noagy", FakeProcs::new().answer(PS, ""), FakeApps::new());
     rig.store.set_refresh(agy.clone(), Arc::new(|_| None));
     rig.set_live(&b_login());
     rig.store.sync(false);
@@ -443,7 +449,9 @@ fn a_failure_still_counts_for_the_cooldown_and_leaves_no_folder() {
         "1.5.13",
         Box::new(|_, _| AgyOutput {
             exit: Some(1),
-            stderr: b"AGY_ERROR: {\"status\":\"ERROR\",\"code\":\"authentication failed or timed out\"}".to_vec(),
+            stderr:
+                b"AGY_ERROR: {\"status\":\"ERROR\",\"code\":\"authentication failed or timed out\"}"
+                    .to_vec(),
             ..AgyOutput::default()
         }),
     );
@@ -626,7 +634,8 @@ fn the_left_at_time_is_set_when_an_account_stops_being_active() {
 
 #[test]
 fn ps_lines_give_agy_start_times() {
-    let ps = "  00:05 /usr/local/bin/agy -p x\n 1-02:00:00 agy\n 00:09 /bin/agyx\n 03:00 /bin/zsh\n";
+    let ps =
+        "  00:05 /usr/local/bin/agy -p x\n 1-02:00:00 agy\n 00:09 /bin/agyx\n 03:00 /bin/zsh\n";
     let mut started = agy_started(ps, 100_000.0);
     started.sort_by(f64::total_cmp);
     assert_eq!(started, vec![100_000.0 - 93_600.0, 100_000.0 - 5.0]);

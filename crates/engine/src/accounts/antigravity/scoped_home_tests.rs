@@ -73,12 +73,17 @@ fn the_environment_is_an_allowlist() {
     assert!(!names.contains(&"GEMINI_API_KEY"));
     assert!(!names.contains(&"NO_PROXY"), "empty values are dropped");
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
-    assert_eq!(get("HOME"), Some(home.home().to_string_lossy().into_owned()));
+    assert_eq!(
+        get("HOME"),
+        Some(home.home().to_string_lossy().into_owned())
+    );
     assert_eq!(get("SSH_TTY").as_deref(), Some("notchling-refresh"));
     assert_eq!(get("LANG").as_deref(), Some("en_US.UTF-8"));
     assert_eq!(get("HTTPS_PROXY").as_deref(), Some("http://p:1"));
     assert_eq!(get("AGY_CLI_DISABLE_AUTO_UPDATE").as_deref(), Some("true"));
-    assert!(get("PATH").unwrap().starts_with(home.root().join("bin").to_str().unwrap()));
+    assert!(get("PATH")
+        .unwrap()
+        .starts_with(home.root().join("bin").to_str().unwrap()));
     let _ = fs::remove_dir_all(&data);
 }
 
