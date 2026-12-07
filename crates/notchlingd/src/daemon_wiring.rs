@@ -628,6 +628,8 @@ impl Wired {
             vault.clone(),
         );
         acting.attach_agents(hosts.clone());
+        ask.attach_agents(&hosts);
+        hosts.attach_asks(ask.clone());
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,

@@ -32,15 +32,15 @@ use crate::chat::remote_control::Action;
 use crate::chat::rows::{tail_rows, Row};
 use crate::chat::run_command::RunHow;
 use crate::phone::bridge::now_ms;
+use crate::tools::acp_permission::{held_prompt, HeldPrompt};
 use crate::tools::agy_options::{parse_app, parse_config};
-use crate::tools::agy_permission::{held_prompt, HeldPrompt};
 use crate::tools::codex_picker::CodexPicker;
 use crate::tools::fetch_gate::{Ask, FetchGate};
 use crate::tools::live::{Follow, ToolLive};
 use crate::tools::open_gate::OpenGate;
 use crate::tools::requests::{
-    agy_conversation, agy_open, agy_permission, agy_set_option, agy_state, is_draft,
-    parse_conversation, sent_row, sent_state, AgyConversation, Pick, Sent,
+    agy_conversation, agy_open, agy_set_option, agy_state, is_draft, parse_conversation,
+    permission_answer, sent_row, sent_state, AgyConversation, Pick, Sent,
 };
 use notchling_kit::ui::{TextEditor, TextEditorEvent};
 
@@ -709,7 +709,7 @@ impl ChatView {
     pub(super) fn answer_agy(&mut self, held: &HeldPrompt, option: String, cx: &mut Context<Self>) {
         let prompt_id = held.prompt_id.clone();
         self.spawn_send(
-            agy_permission(&held.session_id, &held.permission.rpc_id, Some(&option)),
+            permission_answer(&held.permission, &held.session_id, Some(&option)),
             move |view, result, _| match result {
                 Ok(_) => {
                     view.tools.answered.insert(prompt_id);

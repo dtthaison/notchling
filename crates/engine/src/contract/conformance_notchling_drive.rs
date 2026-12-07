@@ -166,6 +166,95 @@ fn finished(_: &Path) -> bool {
     ended && !d.runner.is_working(&id)
 }
 
+fn reply_to(host: &FakeHandle, rpc: i64) -> Option<serde_json::Value> {
+    host.written()
+        .into_iter()
+        .find(|m| m["id"] == rpc && m.get("method").is_none())
+}
+
+fn permission(_: &Path) -> bool {
+    let d = drive();
+    let Some((id, host)) = working(&d) else {
+        return false;
+    };
+    host.push(
+        &serde_json::json!({"jsonrpc": "2.0", "id": 7, "method": "session/request_permission",
+        "params": {"toolCall": {"toolCallId": "t1", "title": "Edit a.rs", "kind": "edit"},
+            "options": [
+                {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+    );
+    let asked = until(|| {
+        d.seen
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, Change::Permission(_)))
+    });
+    let answered = d.runner.answer_permission(&id, "7", Some("yes")).is_ok();
+    let delivered = until(|| reply_to(&host, 7).is_some());
+    let result = reply_to(&host, 7).map(|m| m["result"]["outcome"].clone());
+    d.runner.close_all();
+    asked
+        && answered
+        && delivered
+        && result == Some(serde_json::json!({"outcome": "selected", "optionId": "yes"}))
+}
+
+fn question(_: &Path) -> bool {
+    let d = drive();
+    let Some((id, host)) = working(&d) else {
+        return false;
+    };
+    host.push(
+        &serde_json::json!({"jsonrpc": "2.0", "id": 8, "method": "_notchling/ask",
+        "params": {"question": "Which file?", "options": ["a.rs", "b.rs"]}}),
+    );
+    let asked = until(|| {
+        d.seen.0.lock().unwrap().iter().any(|c| {
+            matches!(c, Change::Ask { question, options, .. }
+                if question == "Which file?" && options == &["a.rs", "b.rs"])
+        })
+    });
+    let answered = d.runner.answer_ask(&id, "8", Some("a.rs")).is_ok();
+    let delivered = until(|| reply_to(&host, 8).is_some());
+    let result = reply_to(&host, 8).map(|m| m["result"].clone());
+    d.runner.close_all();
+    asked && answered && delivered && result == Some(serde_json::json!({"answer": "a.rs"}))
+}
+
+fn needs_you(_: &Path) -> bool {
+    let d = drive();
+    let Some((id, host)) = working(&d) else {
+        return false;
+    };
+    host.push(
+        &serde_json::json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission",
+        "params": {"toolCall": {"toolCallId": "t2", "title": "Run ls", "kind": "execute"},
+            "options": [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+    );
+    let waiting = until(|| {
+        d.seen
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, Change::Permission(_)))
+    }) && d.runner.is_working(&id);
+    let _ = d.runner.answer_permission(&id, "9", None);
+    let gone = until(|| {
+        d.seen
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| matches!(c, Change::PermissionGone { rpc_id, .. } if rpc_id == "9"))
+    });
+    d.runner.close_all();
+    waiting && gone
+}
+
 struct Copy(PathBuf);
 
 impl Drop for Copy {
@@ -231,6 +320,9 @@ pub fn check(tool: Tool, c: Capability, root: &Path) -> Checked {
         Capability::SessionRemove => removal(root),
         Capability::TurnInterrupt => interrupt(root),
         Capability::SignalTurnFinished => finished(root),
+        Capability::PromptPermission => permission(root),
+        Capability::PromptQuestion => question(root),
+        Capability::SignalNeedsYou => needs_you(root),
         _ => return Checked::NotWritten,
     };
     assert!(passed, "notchling {} failed its conformance check", c.id());

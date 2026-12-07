@@ -1,4 +1,4 @@
-use super::{lock, InboxLink, InboxOps, Refusal, Tap};
+use super::{localize, lock, InboxLink, InboxOps, Inner, Refusal, Tap};
 use notchling_engine::cluster::NodeId;
 use notchling_engine::inbox::{Change, Item, State};
 use std::collections::HashSet;
@@ -68,5 +68,59 @@ impl InboxOps {
 
     pub fn show_remote(&self, changes: Vec<Change>) {
         lock(&self.inner).publish(changes);
+    }
+}
+
+impl Inner {
+    pub(super) fn tap_peers(&mut self, changes: &[Change]) {
+        let mut shared = Vec::new();
+        for change in changes {
+            let goes = match change {
+                Change::Raised(item) | Change::Updated(item) if item.stays_on_node() => {
+                    self.kept_home.insert(item.id.clone());
+                    false
+                }
+                Change::Raised(item) | Change::Updated(item) => {
+                    self.kept_home.remove(&item.id);
+                    true
+                }
+                Change::Removed(id) => !self.kept_home.remove(id),
+            };
+            if goes {
+                shared.push(change.clone());
+            }
+        }
+        if let (Some(tap), false) = (&self.tap, shared.is_empty()) {
+            tap(shared);
+        }
+    }
+
+    pub(super) fn reseat_home(&mut self) {
+        self.kept_home = self
+            .book
+            .items()
+            .into_iter()
+            .filter(Item::stays_on_node)
+            .map(|item| item.id)
+            .collect();
+    }
+}
+
+impl InboxOps {
+    #[cfg(test)]
+    pub(crate) fn kept_home(&self) -> usize {
+        lock(&self.inner).kept_home.len()
+    }
+
+    pub(super) fn shown_from_peer(&self, full: &str, me: Option<&NodeId>) -> bool {
+        if let Some(shown) = lock(&self.inner).mirrors.get(full) {
+            return !shown.stays_on_node();
+        }
+        let (Some(me), Some((home, items))) = (me, lock(&self.last_home).clone()) else {
+            return false;
+        };
+        localize(me, &home, items)
+            .iter()
+            .any(|item| item.id == full)
     }
 }
