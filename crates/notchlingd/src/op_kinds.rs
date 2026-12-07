@@ -108,6 +108,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::PROVIDERS_ADD_BEGIN, Home::Called),
     (ops::PROVIDERS_ADD_CANCEL, Home::Called),
     (ops::PROVIDERS_REMOVE, Home::Called),
+    (ops::PROVIDERS_REFRESH, Home::Called),
     (ops::PROVIDERS_USAGE, Home::Quiet),
     (ops::VAULT_FIND, Home::Quiet),
     (ops::VAULT_USE, Home::Kind("vault.secret_used")),

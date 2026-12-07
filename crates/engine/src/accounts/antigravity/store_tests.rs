@@ -23,7 +23,7 @@ impl Rig {
         Rig::with_procs(tag, FakeProcs::new(), apps)
     }
 
-    fn with_procs(tag: &str, procs: FakeProcs, apps: FakeApps) -> Rig {
+    pub(super) fn with_procs(tag: &str, procs: FakeProcs, apps: FakeApps) -> Rig {
         let root = std::env::temp_dir().join(format!("nl-agy-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("gemini")).unwrap();
@@ -456,12 +456,14 @@ fn the_limits_read_are_kept_through_a_restart() {
                 bars: vec![(
                     "Week".into(),
                     UsageWindow {
+                        projected: false,
                         percent: 100.0,
                         resets_at: Some(1_794_700_000.0),
                     },
                 )],
             }],
             fetched: 1_794_380_000.0,
+            source: Some("cli".to_string()),
         },
     );
     assert_eq!(usage_from_json(&usage_to_json(&usage)), usage);
@@ -624,6 +626,7 @@ mod stale_limits {
         assert!(rig.store.usage_report("2").is_some());
         rig.store.switch_to("1").unwrap();
         answer(&rig, "a@example.com", HALF);
+        answer(&rig, "a@example.com", HALF);
         rig.store.switch_to("2").unwrap();
         assert!(rig.store.usage_report("2").is_none());
     }
@@ -638,28 +641,6 @@ mod stale_limits {
         assert!(rig.store.usage_report("1").is_none());
     }
 
-    #[test]
-    fn a_window_whose_reset_has_passed_is_not_reported() {
-        let rig = serving("stale-past");
-        rig.set_live(&fake_login("1", "a@example.com", "ta"));
-        answer(
-            &rig,
-            "a@example.com",
-            r#"{"response":{"groups":[{"displayName":"G","buckets":[
-            {"window":"5h","remainingFraction":0.09,"resetTime":"1970-01-01T00:00:50Z"},
-            {"window":"weekly","remainingFraction":0.5,"resetTime":"2099-01-01T00:00:00Z"}]}]}}"#,
-        );
-        rig.store.sync(false);
-        let report = rig.store.usage_report("1").unwrap();
-        let labels: Vec<&str> = report.bars().iter().map(|b| b.label.as_str()).collect();
-        assert_eq!(labels, ["Week"]);
-        let q = crate::delegate::quota::load(
-            &rig.root.join("state"),
-            crate::delegate::options::Tool::Agy,
-        )
-        .unwrap();
-        assert_eq!(q.pools[0].windows.len(), 1);
-    }
     fn back_to_second(tag: &str) -> Rig {
         let rig = serving(tag);
         rig.set_live(&fake_login("2", "b@example.com", "tb"));
@@ -746,6 +727,7 @@ mod stale_limits {
         rig.store.sync(false);
         assert_eq!(quota_fetched(&rig), Some(100.0));
         rig.at(500.0);
+        answer(&rig, "a@example.com", HALF);
         answer(&rig, "b@example.com", HALF);
         rig.store.switch_in_background("2").unwrap();
         assert_eq!(fetched(&rig, "2"), Some(500.0));

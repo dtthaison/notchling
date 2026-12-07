@@ -37,6 +37,7 @@ impl ProviderSource for Accounts {
             groups: vec![Group {
                 name: Some("Gemini Models".into()),
                 bars: vec![Bar {
+                    projected: false,
                     label: "5h".into(),
                     kind: BarKind::Session,
                     percent: 61.0,

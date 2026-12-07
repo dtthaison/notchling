@@ -483,6 +483,7 @@ fn the_codex_watcher_is_notify_by_default() {
                 groups: vec![Group {
                     name: Some("Codex".into()),
                     bars: vec![Bar {
+                        projected: false,
                         label: "5h".into(),
                         kind: BarKind::Session,
                         percent,

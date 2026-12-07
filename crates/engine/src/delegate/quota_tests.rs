@@ -111,6 +111,7 @@ fn codex_is_out_of_credits_or_at_its_limit_or_signed_out() {
         pools: vec![Pool {
             name: String::new(),
             windows: vec![Window {
+                projected: false,
                 label: "Week".into(),
                 percent: 97.0,
                 resets_at: Some(NOW + 3_700.0),
@@ -263,6 +264,7 @@ fn codex_quota() -> Quota {
         pools: vec![Pool {
             name: "Codex".into(),
             windows: vec![Window {
+                projected: false,
                 label: "5h".into(),
                 percent: 10.0,
                 resets_at: Some(NOW + 3600.0),
@@ -351,6 +353,36 @@ fn antigravity_numbers_that_went_stale_are_unknown_not_full() {
     }
     assert_eq!(ready.age_secs, Some(MAX_AGE_SECS + 1.0));
     assert_eq!(agy(&q, "gemini-4-hydrogen"), Verdict::Room);
+}
+
+#[test]
+fn a_stale_antigravity_reading_keeps_only_its_estimated_windows() {
+    let mut q = card();
+    let pool = q
+        .pools
+        .iter_mut()
+        .find(|p| p.name == "Gemini Models")
+        .unwrap();
+    let window = pool.windows.iter_mut().find(|w| w.label == "Week").unwrap();
+    window.percent = 0.0;
+    window.projected = true;
+    q.fetched = NOW - MAX_AGE_SECS - 1.0;
+    let ready = readiness(Some(&q), Tool::Agy, NOW);
+    assert_eq!(ready.reason, Some("stale"));
+    let gemini = ready
+        .pools
+        .iter()
+        .find(|p| p.name == "Gemini Models")
+        .unwrap();
+    assert_eq!(gemini.windows.len(), 1);
+    assert!(gemini.windows[0].projected);
+    for pool in ready.pools.iter().filter(|p| p.name != "Gemini Models") {
+        assert!(pool.windows.is_empty(), "{}", pool.name);
+    }
+    let json = serde_json::to_value(&gemini.windows[0]).unwrap();
+    assert_eq!(json["projected"], serde_json::json!(true));
+    let measured = serde_json::to_value(&card().pools[0].windows[0]).unwrap();
+    assert!(measured.get("projected").is_none());
 }
 
 #[test]

@@ -3,7 +3,7 @@ use crate::format::{Body, Module, Part, Table};
 
 pub mod words {
     pub mod accounts {
-        use crate::{Arg, Text};
+        use crate::{Arg, Num, Text};
 
         pub const AGENT_ADD: Text = Text(37848, 0);
 
@@ -301,13 +301,31 @@ pub mod words {
             crate::format(Text(37848, 51), &[Arg::Str(name)])
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 52);
+        pub const LIMIT_ESTIMATED: Text = Text(37848, 52);
+
+        pub fn limit_estimated() -> &'static str {
+            LIMIT_ESTIMATED.get()
+        }
+
+        pub fn limit_read_days(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 53), &[Arg::Num(n.into())])
+        }
+
+        pub fn limit_read_hours(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 54), &[Arg::Num(n.into())])
+        }
+
+        pub fn limit_read_minutes(n: impl Into<Num>) -> String {
+            crate::format(Text(37848, 55), &[Arg::Num(n.into())])
+        }
+
+        pub const RENEW_FAILED: Text = Text(37848, 56);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 53);
+        pub const RENEWING: Text = Text(37848, 57);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
@@ -370,6 +388,10 @@ pub(super) const MODULE: Module = Module {
         "accounts-agent-url-bad",
         "accounts-agent-url-placeholder",
         "accounts-agent-vault-entry",
+        "accounts-limit-estimated",
+        "accounts-limit-read-days",
+        "accounts-limit-read-hours",
+        "accounts-limit-read-minutes",
         "accounts-renew-failed",
         "accounts-renewing",
     ],
@@ -427,6 +449,10 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("The address starts with http:// or https://."),
             Body::Plain("https://api.example.com/v1"),
             Body::Parts(&[Part::Lit("Vault entry "), Part::Str(0)]),
+            Body::Plain("estimated"),
+            Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" d ago")]),
+            Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" h ago")]),
+            Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" min ago")]),
             Body::Plain("Claude Code couldn't renew this login. Sign in again from ⋯."),
             Body::Plain("Renewing login…"),
         ]),

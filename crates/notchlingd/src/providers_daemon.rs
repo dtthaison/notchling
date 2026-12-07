@@ -127,6 +127,7 @@ impl ProviderStores {
                 data_dir: layout.data_dir.clone(),
             },
         ));
+        notchling_engine::accounts::antigravity::scoped_home::sweep(&layout.data_dir);
         ProviderStores {
             desktop,
             codex,

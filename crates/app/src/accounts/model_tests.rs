@@ -167,6 +167,7 @@ fn weekly_report(percent: f64, fetched: f64) -> notchling_engine::limits::report
         groups: vec![Group {
             name: None,
             bars: vec![Bar {
+                projected: false,
                 label: "Week".into(),
                 kind: BarKind::Week,
                 percent,

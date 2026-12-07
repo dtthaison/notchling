@@ -31,6 +31,11 @@ fn each_word_becomes_an_action_with_its_args() {
         json!({"action": "remove", "args": {"account": A2}, "consent": {}})
     );
     assert_eq!(
+        body(&["refresh", A2]).unwrap(),
+        json!({"action": "refresh", "args": {"account": A2}, "consent": {}})
+    );
+    assert!(body(&["refresh"]).is_err());
+    assert_eq!(
         body(&["move-all", A3]).unwrap(),
         json!({"action": "move_all", "args": {"to": A3}, "consent": {}})
     );

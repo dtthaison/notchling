@@ -40,6 +40,7 @@ fn every_change_has_a_dry_run_first() {
         "accounts switch",
         "accounts add",
         "accounts remove",
+        "accounts refresh",
         "accounts move-all",
         "accounts move",
         "lanes create",

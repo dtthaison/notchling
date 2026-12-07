@@ -39,6 +39,12 @@ pub struct Window {
     pub label: String,
     pub percent: f64,
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub projected: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -266,7 +272,7 @@ fn unknown_stale(quota: &Quota, now: f64) -> Ready {
                 name: p.name.clone(),
                 usable: true,
                 reason: Some("stale"),
-                windows: Vec::new(),
+                windows: p.windows.iter().filter(|w| w.projected).cloned().collect(),
             })
             .collect(),
     }
@@ -431,6 +437,7 @@ pub fn mark_out(source: &Source, tool: Tool, model: Option<&str>, found: &Detect
     };
     let now = source.now();
     let window = Window {
+        projected: false,
         label: found.label.clone(),
         percent: 100.0,
         resets_at: found.resets_in.map(|secs| now + secs),
@@ -488,6 +495,7 @@ impl Quota {
                                 label: b.label.clone(),
                                 percent: b.percent,
                                 resets_at: b.resets_at,
+                                projected: b.projected,
                             })
                             .collect(),
                     })

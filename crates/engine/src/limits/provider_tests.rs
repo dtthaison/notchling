@@ -12,6 +12,7 @@ const RESET: f64 = NOW + 3600.0;
 
 fn report(session: f64, week: f64, fetched: f64) -> UsageReport {
     let bar = |label: &str, kind, percent, resets_at| Bar {
+        projected: false,
         label: label.into(),
         kind,
         percent,
