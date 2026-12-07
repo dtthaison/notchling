@@ -721,6 +721,25 @@ mod stale_limits {
     }
 
     #[test]
+    fn a_follow_up_overtaken_by_a_switch_fetches_and_clears_nothing() {
+        let rig = back_to_second("follow-overtaken");
+        rig.at(1006.0);
+        let (id, seq) = rig.store.follow_up_due(1006.0).unwrap();
+        assert_eq!(id, "2");
+        rig.store.switch_to("1").unwrap();
+        answer(&rig, "b@example.com", HALF);
+        let calls = rig.http.calls();
+        let quota = quota_fetched(&rig);
+        rig.store.follow_up_run(&id, seq);
+        assert_eq!(rig.http.calls(), calls);
+        assert_eq!(fetched(&rig, "2"), Some(100.0));
+        assert_eq!(quota_fetched(&rig), quota);
+        rig.at(1012.0);
+        rig.store.follow_up();
+        assert!(rig.http.calls() > calls);
+    }
+
+    #[test]
     fn an_automatic_switch_is_followed_up_too() {
         let rig = serving("follow-auto-late");
         rig.set_live(&fake_login("1", "a@example.com", "ta"));

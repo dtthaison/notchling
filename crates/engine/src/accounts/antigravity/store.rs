@@ -57,6 +57,7 @@ pub const FOLLOW_UP_EVERY: f64 = 5.0;
 pub const FOLLOW_UP_FOR: f64 = 90.0;
 
 struct FollowUp {
+    seq: u64,
     id: String,
     next: f64,
     until: f64,
@@ -79,6 +80,7 @@ struct Inner {
     before_add: Option<String>,
     last_saved: Option<String>,
     follow_up: Option<FollowUp>,
+    armed: u64,
 }
 
 pub struct AntigravityStore {
@@ -180,14 +182,18 @@ impl AntigravityStore {
     fn refresh_after_switch(&self, id: &str) {
         let now = (self.deps.clock)();
         let outcome = self.refresh_usage(Some(id.to_string()));
-        lock(&self.inner).follow_up = (outcome == Refreshed::Unreachable).then(|| FollowUp {
+        let mut inner = lock(&self.inner);
+        inner.armed += 1;
+        let seq = inner.armed;
+        inner.follow_up = (outcome == Refreshed::Unreachable).then(|| FollowUp {
+            seq,
             id: id.to_string(),
             next: now + FOLLOW_UP_EVERY,
             until: now + FOLLOW_UP_FOR,
         });
     }
 
-    fn follow_up_due(&self, now: f64) -> Option<String> {
+    pub(super) fn follow_up_due(&self, now: f64) -> Option<(String, u64)> {
         let mut guard = lock(&self.inner);
         let inner = &mut *guard;
         let follow = inner.follow_up.as_mut()?;
@@ -199,7 +205,27 @@ impl AntigravityStore {
             return None;
         }
         follow.next = now + FOLLOW_UP_EVERY;
-        Some(follow.id.clone())
+        Some((follow.id.clone(), follow.seq))
+    }
+
+    fn follow_up_current(&self, id: &str, seq: u64) -> bool {
+        let inner = lock(&self.inner);
+        inner.active.as_deref() == Some(id)
+            && inner.follow_up.as_ref().is_some_and(|f| f.seq == seq)
+    }
+
+    pub(super) fn follow_up_run(&self, id: &str, seq: u64) {
+        let Ok(_op) = self.op.try_lock() else {
+            return;
+        };
+        if !self.follow_up_current(id, seq) {
+            return;
+        }
+        if self.refresh_usage(Some(id.to_string())) == Refreshed::Answered
+            && self.follow_up_current(id, seq)
+        {
+            lock(&self.inner).follow_up = None;
+        }
     }
 
     fn read_login(&self) -> Option<String> {
@@ -459,14 +485,8 @@ impl AccountProvider for AntigravityStore {
     }
 
     fn follow_up(&self) {
-        let Some(id) = self.follow_up_due((self.deps.clock)()) else {
-            return;
-        };
-        let Ok(_op) = self.op.try_lock() else {
-            return;
-        };
-        if self.refresh_usage(Some(id)) == Refreshed::Answered {
-            lock(&self.inner).follow_up = None;
+        if let Some((id, seq)) = self.follow_up_due((self.deps.clock)()) {
+            self.follow_up_run(&id, seq);
         }
     }
 
