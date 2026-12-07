@@ -482,5 +482,5 @@ fn the_workspace_plans_match_the_golden() {
         .unwrap();
         return;
     }
-    assert!(now == GOLDEN_CALLS, "workspace plans changed");
+    crate::test_golden::assert_golden("workspace plans", GOLDEN_CALLS, &now);
 }

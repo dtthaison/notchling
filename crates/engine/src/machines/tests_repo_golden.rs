@@ -19,6 +19,12 @@ fn repo_steps(m: &Machine) -> Vec<SetupStep> {
         .collect()
 }
 
+const GH_ON_THE_GOLDEN_MAC: &str = "/opt/homebrew/bin/gh";
+
+fn portable(text: &str) -> String {
+    text.replace(&super::repo_common::gh(), GH_ON_THE_GOLDEN_MAC)
+}
+
 fn dump_steps(out: &mut String, steps: &[SetupStep]) {
     for s in steps {
         let _ = writeln!(out, "== {}", s.id.raw());
@@ -32,7 +38,7 @@ fn dump_steps(out: &mut String, steps: &[SetupStep]) {
         let _ = writeln!(out, "cadence: {cadence}");
         match &s.probe {
             Probe::Remote { script, .. } => {
-                let _ = writeln!(out, "probe:\n{script}");
+                let _ = writeln!(out, "probe:\n{}", portable(script));
             }
             Probe::Local(_) => {
                 let _ = writeln!(out, "probe: local");
@@ -40,10 +46,15 @@ fn dump_steps(out: &mut String, steps: &[SetupStep]) {
         }
         match &s.fix {
             StepFix::Run(p) => {
-                let _ = writeln!(out, "fix run admin={}:\n{}", p.needs_admin, p.display);
+                let _ = writeln!(
+                    out,
+                    "fix run admin={}:\n{}",
+                    p.needs_admin,
+                    portable(&p.display)
+                );
             }
             StepFix::HowTo(t) => {
-                let _ = writeln!(out, "fix howto: {t}");
+                let _ = writeln!(out, "fix howto: {}", portable(t));
             }
             StepFix::Toggle { needs_admin } => {
                 let _ = writeln!(out, "fix toggle admin={needs_admin}");
@@ -51,7 +62,12 @@ fn dump_steps(out: &mut String, steps: &[SetupStep]) {
         }
         match &s.replace {
             Some(p) => {
-                let _ = writeln!(out, "replace admin={}:\n{}", p.needs_admin, p.display);
+                let _ = writeln!(
+                    out,
+                    "replace admin={}:\n{}",
+                    p.needs_admin,
+                    portable(&p.display)
+                );
             }
             None => {
                 let _ = writeln!(out, "replace: none");
@@ -62,10 +78,18 @@ fn dump_steps(out: &mut String, steps: &[SetupStep]) {
 
 fn dump_calls(out: &mut String, calls: &[Recorded], tmp: &str) {
     for c in calls {
-        let argv: Vec<String> = c.argv.iter().map(|a| a.replace(tmp, "$TMP")).collect();
+        let argv: Vec<String> = c
+            .argv
+            .iter()
+            .map(|a| portable(&a.replace(tmp, "$TMP")))
+            .collect();
         let _ = writeln!(out, "call: {argv:?}");
         if let Some(stdin) = &c.stdin {
-            let _ = writeln!(out, "stdin: {}", String::from_utf8_lossy(stdin));
+            let _ = writeln!(
+                out,
+                "stdin: {}",
+                portable(&String::from_utf8_lossy(stdin).replace(tmp, "$TMP"))
+            );
         }
     }
 }
@@ -99,7 +123,7 @@ fn render() -> String {
             "##### run {}: ok={} {}",
             id.raw(),
             outcome.ok,
-            outcome.message
+            portable(&outcome.message)
         );
     }
     let tmp = rig.tmp.path().to_string_lossy().into_owned();
@@ -114,7 +138,8 @@ fn render() -> String {
     let _ = writeln!(
         out,
         "##### run replace: ok={} {}",
-        outcome.ok, outcome.message
+        outcome.ok,
+        portable(&outcome.message)
     );
     let tmp = rig.tmp.path().to_string_lossy().into_owned();
     dump_calls(&mut out, &rig.calls(), &tmp);
@@ -135,10 +160,7 @@ fn the_github_repo_steps_match_the_golden() {
         .unwrap();
         return;
     }
-    assert!(
-        now == GOLDEN,
-        "repo steps changed; run with UPDATE_GOLDEN=1 only if intended"
-    );
+    crate::test_golden::assert_golden("repo steps", GOLDEN, &now);
 }
 
 #[test]
