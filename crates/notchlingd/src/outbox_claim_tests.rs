@@ -1,6 +1,6 @@
 use super::*;
 use crate::outbox_ops::Owner;
-use notchling_engine::outbox::{BEING_SENT, IN_QUEUE};
+use notchling_engine::outbox::{BEING_SENT, BUSY, IN_QUEUE};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -196,6 +196,10 @@ fn a_wait_that_runs_out_says_where_the_row_is_and_a_row_that_went_is_no_error() 
     drop(claim);
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
     assert_eq!(e.message, "nothing is queued");
+    let waiting = b.send("not sent", None);
+    let _claim = b.outbox.claim(&waiting.id, Owner::Watch).expect("free");
+    let e = b.outbox.claim_within(&waiting.id, Duration::ZERO).err();
+    assert_eq!(e.map(|e| e.message), Some(BUSY.to_string()));
 }
 
 #[test]
@@ -345,4 +349,20 @@ fn a_row_edited_in_the_store_after_a_send_is_still_judged_by_its_record() {
     b.outbox.take_back_latest(SESSION).unwrap();
     assert_eq!(taken_back(&b), vec![row.id.clone()]);
     assert_eq!(b.row(&row.id), None);
+}
+
+#[test]
+fn an_edit_clears_the_record_even_when_the_row_changed_under_the_host_call() {
+    let (b, mut p) = bench();
+    let row = late_row(&b, &mut p, None);
+    let (ops, id) = (b.outbox.clone(), row.id.clone());
+    *b.host.inside_take_back.lock().unwrap() = Some(Box::new(move || {
+        let touch = format!("UPDATE outbox SET updated_ms = updated_ms + 1 WHERE id = '{id}'");
+        ops.store().run_sql_for_tests(&touch);
+    }));
+    b.call(ops::OUTBOX_EDIT, json!({"id": row.id, "text": "new"}))
+        .unwrap();
+    let edited = b.row(&row.id).unwrap();
+    assert_eq!(edited.text, "new");
+    assert!(!edited.handed, "the host gave the old text back");
 }

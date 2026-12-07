@@ -162,7 +162,7 @@ fn a_held_or_removed_row_is_not_taken() {
 }
 
 #[test]
-fn a_take_is_the_rows_record_of_a_send_attempt_and_nothing_but_unhand_clears_it() {
+fn a_take_is_the_rows_record_of_a_send_attempt_and_only_a_fresh_edit_clears_it() {
     let store = OutboxStore::in_memory_for_tests();
     let id = store.insert(&new("a"), 1).unwrap().id;
     assert!(!read(&store, &id).handed);
@@ -175,14 +175,11 @@ fn a_take_is_the_rows_record_of_a_send_attempt_and_nothing_but_unhand_clears_it(
     assert!(back.handed, "put back keeps the record");
     assert_eq!(store.edit(&id, "b", 4), Ok(Change::Done));
     assert!(read(&store, &id).handed, "an edit keeps the record");
-    let stale = Row {
-        text: "a".to_string(),
-        ..read(&store, &id)
-    };
-    assert_eq!(store.unhand(&stale), Ok(false));
-    assert!(read(&store, &id).handed);
-    assert_eq!(store.unhand(&read(&store, &id)), Ok(true));
-    assert!(!read(&store, &id).handed);
+    assert_eq!(store.edit_fresh(&id, "c", Some("a"), 5), Ok(Change::Stale));
+    assert!(read(&store, &id).handed, "an edit that did not happen");
+    assert_eq!(store.edit_fresh(&id, "c", Some("b"), 5), Ok(Change::Done));
+    let fresh = read(&store, &id);
+    assert_eq!((fresh.text.as_str(), fresh.handed), ("c", false));
 }
 
 #[test]
@@ -206,4 +203,18 @@ fn remove_unmoved_deletes_only_the_row_it_was_shown() {
         "a row in the queue goes when it is the row that was shown"
     );
     assert_eq!(store.remove_unmoved(&seen), Ok(Change::Missing));
+}
+
+#[test]
+fn a_row_with_a_send_attempt_on_record_is_not_joined_behind_the_head() {
+    let store = OutboxStore::in_memory_for_tests();
+    let head = store.insert(&new("head"), 1).unwrap().id;
+    let behind = store.insert(&new("behind"), 1).unwrap().id;
+    let seen = read(&store, &behind);
+    store.take(&behind, 2).unwrap().unwrap();
+    assert_eq!(store.put_back(&seen, false, 3), Ok(Change::Done));
+    assert_eq!(read(&store, &behind).tries, 0);
+    store.take(&head, 4).unwrap().unwrap();
+    assert!(store.join_behind(&head, 5).unwrap().is_empty());
+    assert_eq!(read(&store, &behind).state, State::Queued);
 }

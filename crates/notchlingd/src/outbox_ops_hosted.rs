@@ -99,7 +99,8 @@ impl OutboxOps {
                 drop(claims);
                 return match self.store.get(id) {
                     Ok(Some(row)) if row.state == State::InQueue => Err(failed(IN_QUEUE)),
-                    Ok(Some(_)) => Err(failed(BEING_SENT)),
+                    Ok(Some(row)) if row.state == State::Sending => Err(failed(BEING_SENT)),
+                    Ok(Some(_)) => Err(failed(BUSY)),
                     Ok(None) => Ok(None),
                     Err(_) => Err(save_failed()),
                 };
@@ -210,9 +211,9 @@ impl OutboxOps {
         &self,
         row: &Row,
         from: Option<&str>,
-    ) -> Result<Option<Claim<'_>>, ApiError> {
+    ) -> Result<(Option<Claim<'_>>, bool), ApiError> {
         if row.tool != Tool::Notchling {
-            return Ok(None);
+            return Ok((None, false));
         }
         let Some(claim) = self.claim_to_take_back(&row.id)? else {
             return Err(bad(NO_MESSAGE));
@@ -223,7 +224,7 @@ impl OutboxOps {
         let parked = matches!(now.state, State::Box | State::Stopped | State::Gone);
         let open = parked || matches!(now.state, State::Queued | State::Waiting);
         if !open || !now.handed {
-            return Ok(Some(claim));
+            return Ok((Some(claim), false));
         }
         if from.is_some_and(|from| from != now.text) {
             return Err(failed(CHANGED));
@@ -231,8 +232,7 @@ impl OutboxOps {
         if self.host_back(&now)? == Back::Delivered {
             return Err(failed(DELIVERED));
         }
-        self.store.unhand(&now).map_err(|_| save_failed())?;
-        Ok(Some(claim))
+        Ok((Some(claim), true))
     }
 
     pub(super) fn remove_row(

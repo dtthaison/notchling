@@ -115,11 +115,15 @@ fn children(pid: u32) -> Vec<u32> {
 }
 
 pub fn kill_tree(pid: u32) {
+    if pid <= 1 {
+        return;
+    }
     let mut all = vec![pid];
     let mut at = 0;
     while at < all.len() && all.len() < 256 {
+        unsafe { libc::kill(all[at] as libc::pid_t, libc::SIGSTOP) };
         for child in children(all[at]) {
-            if !all.contains(&child) {
+            if child > 1 && !all.contains(&child) {
                 all.push(child);
             }
         }

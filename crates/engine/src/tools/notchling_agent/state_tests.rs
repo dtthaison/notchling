@@ -651,3 +651,18 @@ fn an_option_is_checked_against_the_known_values_then_set() {
     assert_eq!(st.config()[0].current, "a");
     assert_eq!(said(&rx), [Change::Config, Change::Config, Change::Config]);
 }
+
+#[test]
+fn a_prompt_taken_back_while_loading_is_never_routed() {
+    let (mut st, _rx) = host(Phase::Loading);
+    for (text, outbox) in [("a", "o1"), ("b", "o2")] {
+        let held = st.prompt(101.0, text, outbox, Delivery::Queue);
+        assert_eq!(held, Ok(Route::Loading));
+    }
+    assert!(st.unhold("o1"));
+    assert!(!st.unhold("o1"));
+    let routed = st.loaded(104.0, &json!({}));
+    let outboxes: Vec<&str> = routed.iter().map(|(_, h)| h.outbox.as_str()).collect();
+    assert_eq!(outboxes, ["o2"]);
+    assert!(!st.unhold("o2"), "a routed prompt is on the pipe, not held");
+}

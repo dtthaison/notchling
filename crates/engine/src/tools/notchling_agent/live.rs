@@ -136,19 +136,23 @@ impl Inner {
         Err(RunError::Refused(late()))
     }
 
-    pub(super) fn call(
+    pub(super) fn take_back(
         &self,
         live: &Arc<Live>,
-        method: &str,
         params: Value,
-        check: impl FnOnce(&St) -> Result<(), RunError>,
-    ) -> Result<Value, RunError> {
+        outbox: &str,
+    ) -> Result<Option<Value>, RunError> {
         let (tx, rx) = channel();
         {
             let wire = self.wired(live)?;
-            check(&live.lock())?;
+            let mut st = live.lock();
+            if st.unhold(outbox) {
+                return Ok(None);
+            }
+            st.usable()?;
+            drop(st);
             wire.request(
-                method,
+                "_notchling/take_back",
                 params,
                 Box::new(move |result| {
                     let _ = tx.send(result);
@@ -156,7 +160,7 @@ impl Inner {
             );
         }
         match rx.recv_timeout(self.reply_wait) {
-            Ok(result) => result.map_err(RunError::Refused),
+            Ok(result) => result.map(Some).map_err(RunError::Refused),
             Err(_) => Err(RunError::Refused(late())),
         }
     }

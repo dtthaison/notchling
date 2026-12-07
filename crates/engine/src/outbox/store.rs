@@ -530,7 +530,7 @@ impl OutboxStore {
                 || typed_as_command(row.tool, &row.text)
                 || row.options != head.options
                 || spoken_by(&row)
-                || row.tries > 0
+                || row.handed
                 || row.next_ms.is_some()
                 || length + JOIN.len() + row.text.len() > MAX_TEXT
             {
@@ -570,6 +570,27 @@ impl OutboxStore {
         from: Option<&str>,
         now_ms: i64,
     ) -> Result<Change, String> {
+        self.edit_with(id, text, from, false, now_ms)
+    }
+
+    pub fn edit_fresh(
+        &self,
+        id: &str,
+        text: &str,
+        from: Option<&str>,
+        now_ms: i64,
+    ) -> Result<Change, String> {
+        self.edit_with(id, text, from, true, now_ms)
+    }
+
+    fn edit_with(
+        &self,
+        id: &str,
+        text: &str,
+        from: Option<&str>,
+        fresh: bool,
+        now_ms: i64,
+    ) -> Result<Change, String> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -583,13 +604,14 @@ impl OutboxStore {
         let sql = format!(
             "UPDATE outbox SET text = ?2, kind = ?3, tries = 0, next_ms = NULL, clear_box = 0,
                  why = NULL, state = 'queued', updated_ms = ?4, hold_ms = NULL, joined = 0,
-                 aside_at_ms = NULL, aside_ms = NULL, done_from = NULL, woke = 0, unsent = 0
+                 aside_at_ms = NULL, aside_ms = NULL, done_from = NULL, woke = 0, unsent = 0,
+                 handed = CASE WHEN ?5 THEN 0 ELSE handed END
              WHERE id = ?1 AND state IN ({})",
             states(EDITABLE)
         );
         let kind = Kind::of(row.tool, text);
         let changed = tx
-            .execute(&sql, params![id, text, kind.as_str(), now_ms])
+            .execute(&sql, params![id, text, kind.as_str(), now_ms, fresh])
             .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(if changed > 0 {
@@ -647,25 +669,6 @@ impl OutboxStore {
             .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(Change::Done)
-    }
-
-    pub fn unhand(&self, seen: &Row) -> Result<bool, String> {
-        let changed = self
-            .lock()
-            .execute(
-                "UPDATE outbox SET handed = 0
-                 WHERE id = ?1 AND state = ?2 AND tries = ?3 AND updated_ms = ?4 AND text = ?5
-                   AND state NOT IN ('sending', 'in_queue')",
-                params![
-                    seen.id,
-                    seen.state.as_str(),
-                    i64::from(seen.tries),
-                    seen.updated_ms,
-                    seen.text
-                ],
-            )
-            .map_err(db_err)?;
-        Ok(changed > 0)
     }
 
     pub fn requeue(

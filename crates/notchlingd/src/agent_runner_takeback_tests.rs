@@ -138,3 +138,13 @@ fn a_host_that_goes_away_under_a_take_back_answers_from_the_transcript() {
         "queued in a host that is gone can never run"
     );
 }
+
+#[test]
+fn an_older_open_host_that_does_not_say_seen_answers_from_the_transcript() {
+    let r = rig(true, true);
+    let host = open(&r, &[]);
+    assert!(
+        refused(&r, &host).unwrap(),
+        "no line: the message never reached the host"
+    );
+}

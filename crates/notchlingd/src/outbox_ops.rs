@@ -14,7 +14,8 @@ use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
     verdict, Change, InsertError, New, OutboxStore, Row, State, Tool, Verdict, Via, Why,
-    BEING_SENT, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, VERIFY_LOOK_MS,
+    BEING_SENT, BUSY, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE,
+    VERIFY_LOOK_MS,
 };
 use notchling_engine::sessions::{fresh, Agent, Probes, Roots};
 use notchling_engine::tools::codex::plan::valid_session_id;
@@ -755,12 +756,12 @@ impl OutboxOps {
         let row = self.row(args)?;
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
-        let _claim = self.claim_to_edit(&row, from)?;
-        match self
-            .store
-            .edit_from(&row.id, text, from, now_ms())
-            .map_err(|_| save_failed())?
-        {
+        let (_claim, fresh) = self.claim_to_edit(&row, from)?;
+        let edited = match fresh {
+            true => self.store.edit_fresh(&row.id, text, from, now_ms()),
+            false => self.store.edit_from(&row.id, text, from, now_ms()),
+        };
+        match edited.map_err(|_| save_failed())? {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),

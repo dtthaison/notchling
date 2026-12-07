@@ -358,16 +358,19 @@ impl AgentHosts {
             true => Some(self.runner.retract(id, outbox)),
             false => None,
         };
-        let kept = match asked {
+        let seen = match asked {
             Some(Ok(Retract::Taken)) => return Ok(Back::Taken),
             Some(Ok(Retract::Unseen)) => return Ok(Back::Absent),
             Some(Err(e)) if self.runner.is_open(id) => return Err(run_error(e)),
-            Some(Ok(Retract::Kept)) => true,
-            Some(Err(_)) | None => false,
+            Some(Ok(Retract::Kept)) => Some(true),
+            Some(Ok(Retract::Unknown)) => Some(false),
+            Some(Err(_)) | None => None,
         };
-        Ok(match (self.landed(id, outbox), kept) {
-            (Landed::Dropped, _) | (Landed::Queued, false) | (Landed::No, false) => Back::Absent,
-            (Landed::Queued, true) | (Landed::Taken, _) | (Landed::No, true) => Back::Delivered,
+        Ok(match (self.landed(id, outbox), seen) {
+            (Landed::Dropped, _) | (Landed::Queued, None) => Back::Absent,
+            (Landed::No, Some(false) | None) => Back::Absent,
+            (Landed::Taken, _) | (Landed::Queued, Some(_)) => Back::Delivered,
+            (Landed::No, Some(true)) => Back::Delivered,
         })
     }
 

@@ -1,7 +1,7 @@
 use super::host::Live;
 use super::live::{Dial, Inner, ACCEPT_WAIT, LOAD_WAIT, REPLY_WAIT, WIRE_WAIT};
 use super::sink::{deliver, Clock, Delivery, Pick, Route, RunError, Sink, Timing};
-use super::state::{Phase, St, NAME};
+use super::state::{Phase, NAME};
 use crate::tools::acp::{ConfigOption, Permission, Spawner};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ pub enum Retract {
     Taken,
     Kept,
     Unseen,
+    Unknown,
 }
 
 pub enum Stage {
@@ -177,18 +178,16 @@ impl Runner {
 
     pub fn retract(&self, id: &str, outbox: &str) -> Result<Retract, RunError> {
         let live = self.host(id)?;
-        if live.lock().unhold(outbox) {
-            return Ok(Retract::Taken);
-        }
         let params = json!({"sessionId": id, "outbox": outbox});
-        let result = self
-            .inner
-            .call(&live, "_notchling/take_back", params, St::usable)?;
+        let Some(result) = self.inner.take_back(&live, params, outbox)? else {
+            return Ok(Retract::Taken);
+        };
         let flag = |name: &str| result.get(name).and_then(Value::as_bool);
         Ok(match (flag("taken"), flag("seen")) {
             (Some(true), _) => Retract::Taken,
             (_, Some(false)) => Retract::Unseen,
-            _ => Retract::Kept,
+            (_, Some(true)) => Retract::Kept,
+            (_, None) => Retract::Unknown,
         })
     }
 
