@@ -163,9 +163,9 @@ pub fn with_actions(
             ..
         } => {
             whole = crate::chat::pastes::full_text(text, pastes);
-            (Role::User, &whole, *queued)
+            (Role::User, &*whole, *queued)
         }
-        Row::Assistant { text } => (Role::Assistant, text, false),
+        Row::Assistant { text } => (Role::Assistant, text.as_str(), false),
         _ => return hover_only(s, item, element, trailing, cx),
     };
     let Some(item) = item else {

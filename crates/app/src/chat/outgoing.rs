@@ -4,6 +4,8 @@ use notchling_engine::transcript::model::{Conversation, ItemKind};
 use notchling_engine::transcript::stored::squeezed_chars;
 use notchling_engine::transcript::text::split_pastes;
 
+const WRAPPED_OPEN: &str = "<pasted_content";
+const MIN_WORDS_AROUND_CHIP: usize = 10;
 pub const GRACE_MS: i64 = 30_000;
 const CLOCK_SLACK_MS: f64 = 2_000.0;
 
@@ -66,7 +68,7 @@ impl Wanted {
             .filter(|command| !command.is_empty())
             .map(str::to_owned);
         Wanted {
-            raw: text.to_owned(),
+            raw: flat(text),
             exact,
             command,
             pictured: Pictured::of(text),
@@ -79,25 +81,33 @@ impl Wanted {
             || self
                 .pictured
                 .as_ref()
-                .is_some_and(|pictured| pictured.is_shown_as(&full, images))
+                .is_some_and(|pictured| pictured.is_shown_as(turn, images))
             || self.is_folded(&full)
     }
 
     pub fn is_queued(&self, entry: &str) -> bool {
-        let (collapsed, bodies) = split_pastes(entry);
-        self.is(&collapsed, &bodies, None) || self.names_command(entry)
+        let shown = if entry.contains(WRAPPED_OPEN) {
+            let (collapsed, bodies) = split_pastes(entry);
+            self.is(&collapsed, &bodies, None)
+        } else {
+            self.is(entry, &[], None)
+        };
+        shown || self.names_command(entry)
     }
 
     fn is_folded(&self, turn: &str) -> bool {
         let Some(chip) = Chip::find(turn) else {
             return false;
         };
-        let before = turn[..chip.start].trim();
-        let after = turn[chip.end..].trim();
-        let raw = self.raw.trim();
-        let Some(middle) = raw
-            .strip_prefix(before)
-            .and_then(|rest| rest.strip_suffix(after))
+        let before = flat(&turn[..chip.start]);
+        let after = flat(&turn[chip.end..]);
+        if before.chars().count() + after.chars().count() < MIN_WORDS_AROUND_CHIP {
+            return false;
+        }
+        let Some(middle) = self
+            .raw
+            .strip_prefix(before.as_str())
+            .and_then(|rest| rest.strip_suffix(after.as_str()))
         else {
             return false;
         };
@@ -110,6 +120,14 @@ impl Wanted {
             .as_ref()
             .is_some_and(|command| comparable(entry).eq(command.chars()))
     }
+}
+
+fn flat(text: &str) -> String {
+    text.trim()
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 struct Chip {
