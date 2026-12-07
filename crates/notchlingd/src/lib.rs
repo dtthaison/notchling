@@ -138,6 +138,8 @@ mod cluster_driver;
 mod cluster_driver_order_tests;
 #[cfg(test)]
 mod cluster_driver_rebuild_tests;
+#[cfg(test)]
+mod cluster_driver_save_error_tests;
 pub mod cluster_failover_setting;
 pub mod cluster_fence;
 pub mod cluster_fence_feed;
