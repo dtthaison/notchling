@@ -20,6 +20,8 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SubagentOpen => conformance_subagents::check(registry, tool, c, root),
         Capability::SessionList
         | Capability::SessionStatus
+        | Capability::FolderTrust
+        | Capability::CatalogModels
         | Capability::ConversationRead
         | Capability::ConversationFollow
         | Capability::ConversationContext => conformance_notchling::check(tool, c, root),

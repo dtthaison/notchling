@@ -45,11 +45,16 @@ pub struct Pick {
     pub endpoint: String,
     pub model: String,
     pub mode: String,
+    pub network: Option<bool>,
 }
 
 impl Pick {
     pub fn change(&self) -> Value {
-        json!({"endpoint": self.endpoint, "model": self.model, "mode": self.mode})
+        let mut change = json!({"endpoint": self.endpoint, "model": self.model, "mode": self.mode});
+        if let Some(network) = self.network {
+            change["network"] = json!(network);
+        }
+        change
     }
 }
 
@@ -114,10 +119,16 @@ pub fn check_pick(
         .with_reason("bad_value")
         .with_field("field", json!("model")));
     }
+    let network = match args.get("network") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(on)) => Some(*on),
+        _ => return Err(bad(USAGE).with_reason("bad_value")),
+    };
     Ok(Pick {
         endpoint: endpoint.name,
         model,
         mode,
+        network,
     })
 }
 

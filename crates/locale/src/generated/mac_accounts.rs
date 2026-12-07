@@ -157,151 +157,157 @@ pub mod words {
             AGENT_NEED_URL.get()
         }
 
-        pub const AGENT_NO_KEY: Text = Text(37848, 27);
+        pub const AGENT_NEW_SESSION: Text = Text(37848, 27);
+
+        pub fn agent_new_session() -> &'static str {
+            AGENT_NEW_SESSION.get()
+        }
+
+        pub const AGENT_NO_KEY: Text = Text(37848, 28);
 
         pub fn agent_no_key() -> &'static str {
             AGENT_NO_KEY.get()
         }
 
-        pub const AGENT_NO_MODELS: Text = Text(37848, 28);
+        pub const AGENT_NO_MODELS: Text = Text(37848, 29);
 
         pub fn agent_no_models() -> &'static str {
             AGENT_NO_MODELS.get()
         }
 
-        pub const AGENT_NOTE: Text = Text(37848, 29);
+        pub const AGENT_NOTE: Text = Text(37848, 30);
 
         pub fn agent_note() -> &'static str {
             AGENT_NOTE.get()
         }
 
-        pub const AGENT_OK: Text = Text(37848, 30);
+        pub const AGENT_OK: Text = Text(37848, 31);
 
         pub fn agent_ok() -> &'static str {
             AGENT_OK.get()
         }
 
-        pub const AGENT_PRESET_CUSTOM: Text = Text(37848, 31);
+        pub const AGENT_PRESET_CUSTOM: Text = Text(37848, 32);
 
         pub fn agent_preset_custom() -> &'static str {
             AGENT_PRESET_CUSTOM.get()
         }
 
-        pub const AGENT_REMOVE: Text = Text(37848, 32);
+        pub const AGENT_REMOVE: Text = Text(37848, 33);
 
         pub fn agent_remove() -> &'static str {
             AGENT_REMOVE.get()
         }
 
-        pub const AGENT_REMOVE_CONFIRM: Text = Text(37848, 33);
+        pub const AGENT_REMOVE_CONFIRM: Text = Text(37848, 34);
 
         pub fn agent_remove_confirm() -> &'static str {
             AGENT_REMOVE_CONFIRM.get()
         }
 
-        pub const AGENT_REMOVE_MESSAGE: Text = Text(37848, 34);
+        pub const AGENT_REMOVE_MESSAGE: Text = Text(37848, 35);
 
         pub fn agent_remove_message() -> &'static str {
             AGENT_REMOVE_MESSAGE.get()
         }
 
         pub fn agent_remove_title(name: &str) -> String {
-            crate::format(Text(37848, 35), &[Arg::Str(name)])
+            crate::format(Text(37848, 36), &[Arg::Str(name)])
         }
 
-        pub const AGENT_SAVE: Text = Text(37848, 36);
+        pub const AGENT_SAVE: Text = Text(37848, 37);
 
         pub fn agent_save() -> &'static str {
             AGENT_SAVE.get()
         }
 
-        pub const AGENT_SAVED: Text = Text(37848, 37);
+        pub const AGENT_SAVED: Text = Text(37848, 38);
 
         pub fn agent_saved() -> &'static str {
             AGENT_SAVED.get()
         }
 
-        pub const AGENT_SAVING: Text = Text(37848, 38);
+        pub const AGENT_SAVING: Text = Text(37848, 39);
 
         pub fn agent_saving() -> &'static str {
             AGENT_SAVING.get()
         }
 
-        pub const AGENT_SOURCE_ENTRY: Text = Text(37848, 39);
+        pub const AGENT_SOURCE_ENTRY: Text = Text(37848, 40);
 
         pub fn agent_source_entry() -> &'static str {
             AGENT_SOURCE_ENTRY.get()
         }
 
-        pub const AGENT_SOURCE_KEEP: Text = Text(37848, 40);
+        pub const AGENT_SOURCE_KEEP: Text = Text(37848, 41);
 
         pub fn agent_source_keep() -> &'static str {
             AGENT_SOURCE_KEEP.get()
         }
 
-        pub const AGENT_SOURCE_KEY: Text = Text(37848, 41);
+        pub const AGENT_SOURCE_KEY: Text = Text(37848, 42);
 
         pub fn agent_source_key() -> &'static str {
             AGENT_SOURCE_KEY.get()
         }
 
-        pub const AGENT_SOURCE_NONE: Text = Text(37848, 42);
+        pub const AGENT_SOURCE_NONE: Text = Text(37848, 43);
 
         pub fn agent_source_none() -> &'static str {
             AGENT_SOURCE_NONE.get()
         }
 
-        pub const AGENT_TAB: Text = Text(37848, 43);
+        pub const AGENT_TAB: Text = Text(37848, 44);
 
         pub fn agent_tab() -> &'static str {
             AGENT_TAB.get()
         }
 
-        pub const AGENT_TEST: Text = Text(37848, 44);
+        pub const AGENT_TEST: Text = Text(37848, 45);
 
         pub fn agent_test() -> &'static str {
             AGENT_TEST.get()
         }
 
-        pub const AGENT_TESTING: Text = Text(37848, 45);
+        pub const AGENT_TESTING: Text = Text(37848, 46);
 
         pub fn agent_testing() -> &'static str {
             AGENT_TESTING.get()
         }
 
         pub fn agent_tools(mode: &str) -> String {
-            crate::format(Text(37848, 46), &[Arg::Str(mode)])
+            crate::format(Text(37848, 47), &[Arg::Str(mode)])
         }
 
-        pub const AGENT_UNTESTED: Text = Text(37848, 47);
+        pub const AGENT_UNTESTED: Text = Text(37848, 48);
 
         pub fn agent_untested() -> &'static str {
             AGENT_UNTESTED.get()
         }
 
-        pub const AGENT_URL_BAD: Text = Text(37848, 48);
+        pub const AGENT_URL_BAD: Text = Text(37848, 49);
 
         pub fn agent_url_bad() -> &'static str {
             AGENT_URL_BAD.get()
         }
 
-        pub const AGENT_URL_PLACEHOLDER: Text = Text(37848, 49);
+        pub const AGENT_URL_PLACEHOLDER: Text = Text(37848, 50);
 
         pub fn agent_url_placeholder() -> &'static str {
             AGENT_URL_PLACEHOLDER.get()
         }
 
         pub fn agent_vault_entry(name: &str) -> String {
-            crate::format(Text(37848, 50), &[Arg::Str(name)])
+            crate::format(Text(37848, 51), &[Arg::Str(name)])
         }
 
-        pub const RENEW_FAILED: Text = Text(37848, 51);
+        pub const RENEW_FAILED: Text = Text(37848, 52);
 
         pub fn renew_failed() -> &'static str {
             RENEW_FAILED.get()
         }
 
-        pub const RENEWING: Text = Text(37848, 52);
+        pub const RENEWING: Text = Text(37848, 53);
 
         pub fn renewing() -> &'static str {
             RENEWING.get()
@@ -339,6 +345,7 @@ pub(super) const MODULE: Module = Module {
         "accounts-agent-need-key",
         "accounts-agent-need-name",
         "accounts-agent-need-url",
+        "accounts-agent-new-session",
         "accounts-agent-no-key",
         "accounts-agent-no-models",
         "accounts-agent-note",
@@ -395,6 +402,7 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Paste the key, or pick another choice."),
             Body::Plain("Give the endpoint a name."),
             Body::Plain("Give the address of the endpoint."),
+            Body::Plain("New Session…"),
             Body::Plain("No key"),
             Body::Plain("No models listed yet"),
             Body::Plain("A key is kept in the Vault and never shown here."),

@@ -29,6 +29,10 @@ impl ChatView {
         let Some(session) = self.selected_session().map(|s| s.agent.outbox_key()) else {
             return;
         };
+        if button == Button::Steer {
+            self.steer_queued(id, &session, cx);
+            return;
+        }
         let Some(request) = button.request(id, &session) else {
             return;
         };
@@ -40,7 +44,10 @@ impl ChatView {
         {
             self.cancel_edit(cx);
         }
-        if matches!(button, Button::Remove | Button::MarkAsSent) {
+        if matches!(
+            button,
+            Button::Remove | Button::MarkAsSent | Button::TakeBack
+        ) {
             self.tools.forget_outbox(id);
         }
         self.spawn_send(
@@ -49,6 +56,72 @@ impl ChatView {
                 if let Err(message) = result {
                     view.tools.error = Some(message);
                 }
+            },
+            cx,
+        );
+    }
+
+    fn steer_queued(&mut self, id: &str, session: &str, cx: &mut Context<Self>) {
+        let Some(agent) = self.selected_session().map(|s| s.agent.clone()) else {
+            return;
+        };
+        let Some(row) = self
+            .source
+            .outbox_rows(&agent)
+            .into_iter()
+            .find(|row| row.id == id)
+        else {
+            return;
+        };
+        self.steer_text(id, session, &agent.id, row.text, cx);
+    }
+
+    pub(super) fn steer_text(
+        &mut self,
+        id: &str,
+        session: &str,
+        chat_row: &str,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tools.sending {
+            return;
+        }
+        if self
+            .tools
+            .editing
+            .as_ref()
+            .is_some_and(|editing| editing.chat_row == chat_row)
+        {
+            self.tools.error = Some(t::chat::steer_while_editing().to_owned());
+            cx.notify();
+            return;
+        }
+        let chat_row = chat_row.to_owned();
+        self.tools.forget_outbox(id);
+        self.spawn_send(
+            Request::outbox_remove(id, session),
+            move |view, result, cx| match result {
+                Ok(_) => {
+                    let steer = Request::send(&chat_row, &text).with_delivery("steer");
+                    view.spawn_send(
+                        steer,
+                        move |view, result, cx| {
+                            if let Err(message) = result {
+                                let typed = view.tools.drafts.remove(&chat_row).unwrap_or_default();
+                                let back = if typed.is_empty() {
+                                    text
+                                } else {
+                                    format!("{text}\n\n{typed}")
+                                };
+                                view.put_draft(&chat_row, back, cx);
+                                view.tools.error = Some(message);
+                            }
+                        },
+                        cx,
+                    );
+                }
+                Err(message) => view.tools.error = Some(message),
             },
             cx,
         );
@@ -65,6 +138,9 @@ impl ChatView {
     }
 
     fn begin_edit(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.tools.sending {
+            return;
+        }
         let Some(session) = self.selected_session().map(|s| s.agent.clone()) else {
             return;
         };

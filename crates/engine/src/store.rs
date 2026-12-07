@@ -145,7 +145,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              strike INTEGER NOT NULL DEFAULT 0,
              done_from INTEGER,
              woke INTEGER NOT NULL DEFAULT 0,
-             unsent INTEGER NOT NULL DEFAULT 0
+             unsent INTEGER NOT NULL DEFAULT 0,
+             handed INTEGER NOT NULL DEFAULT 0
          );
          CREATE INDEX IF NOT EXISTS outbox_session ON outbox(session, n);
          CREATE INDEX IF NOT EXISTS outbox_age ON outbox(queued_ms);
@@ -467,6 +468,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("outbox", "done_from", "INTEGER"),
     ("outbox", "woke", "INTEGER NOT NULL DEFAULT 0"),
     ("outbox", "unsent", "INTEGER NOT NULL DEFAULT 0"),
+    ("outbox", "handed", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "request", "TEXT NOT NULL DEFAULT 'null'"),
     ("consents", "extended", "INTEGER NOT NULL DEFAULT 0"),
     ("consents", "note", "TEXT"),

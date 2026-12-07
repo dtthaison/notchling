@@ -99,6 +99,7 @@ pub(crate) fn pick() -> Pick {
         endpoint: "local".into(),
         model: "m1".into(),
         mode: "ask".into(),
+        network: None,
     }
 }
 
@@ -147,7 +148,15 @@ pub(crate) fn responder_unless(quiet: Quiet) -> Responder {
 }
 
 pub(crate) fn open_unlocked(r: &Rig, id: &str) {
-    r.hosts.runner.open(id, "/work/demo").unwrap();
+    let end = Instant::now() + WAIT;
+    loop {
+        match r.hosts.runner.open(id, "/work/demo") {
+            Err(RunError::Closing) if Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            made => return made.unwrap(),
+        }
+    }
 }
 
 pub(crate) fn close_unlocked(r: &Rig, id: &str) {

@@ -12,7 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
-    anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent";
+    anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent, \
+    handed";
 
 const JOIN: &str = "\n\n";
 
@@ -111,6 +112,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
             .get::<_, Option<i64>>(26)?
             .and_then(|n| u32::try_from(n).ok()),
         unsent: r.get::<_, i64>(27)? != 0,
+        handed: r.get::<_, i64>(28)? != 0 || tries > 0,
     })
 }
 
@@ -280,7 +282,7 @@ impl OutboxStore {
             .execute(
                 "UPDATE outbox SET state = 'sending', attempt_ms = ?2, seen_before = NULL,
                      queued_before = NULL, anchor_file = NULL, anchor_slack_ms = NULL,
-                     tries = tries + 1, why = NULL, updated_ms = ?2, hold_ms = NULL
+                     tries = tries + 1, why = NULL, updated_ms = ?2, hold_ms = NULL, handed = 1
                  WHERE id = ?1 AND state IN ('queued', 'waiting')
                    AND (next_ms IS NULL OR next_ms <= ?2)
                    AND (hold_ms IS NULL OR hold_ms <= ?2)",
@@ -528,7 +530,7 @@ impl OutboxStore {
                 || typed_as_command(row.tool, &row.text)
                 || row.options != head.options
                 || spoken_by(&row)
-                || row.tries > 0
+                || row.handed
                 || row.next_ms.is_some()
                 || length + JOIN.len() + row.text.len() > MAX_TEXT
             {
@@ -568,6 +570,27 @@ impl OutboxStore {
         from: Option<&str>,
         now_ms: i64,
     ) -> Result<Change, String> {
+        self.edit_with(id, text, from, false, now_ms)
+    }
+
+    pub fn edit_fresh(
+        &self,
+        id: &str,
+        text: &str,
+        from: Option<&str>,
+        now_ms: i64,
+    ) -> Result<Change, String> {
+        self.edit_with(id, text, from, true, now_ms)
+    }
+
+    fn edit_with(
+        &self,
+        id: &str,
+        text: &str,
+        from: Option<&str>,
+        fresh: bool,
+        now_ms: i64,
+    ) -> Result<Change, String> {
         let mut db = self.lock();
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -581,13 +604,14 @@ impl OutboxStore {
         let sql = format!(
             "UPDATE outbox SET text = ?2, kind = ?3, tries = 0, next_ms = NULL, clear_box = 0,
                  why = NULL, state = 'queued', updated_ms = ?4, hold_ms = NULL, joined = 0,
-                 aside_at_ms = NULL, aside_ms = NULL, done_from = NULL, woke = 0, unsent = 0
+                 aside_at_ms = NULL, aside_ms = NULL, done_from = NULL, woke = 0, unsent = 0,
+                 handed = CASE WHEN ?5 THEN 0 ELSE handed END
              WHERE id = ?1 AND state IN ({})",
             states(EDITABLE)
         );
         let kind = Kind::of(row.tool, text);
         let changed = tx
-            .execute(&sql, params![id, text, kind.as_str(), now_ms])
+            .execute(&sql, params![id, text, kind.as_str(), now_ms, fresh])
             .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(if changed > 0 {
@@ -628,6 +652,23 @@ impl OutboxStore {
         } else {
             (Change::Busy, None)
         })
+    }
+
+    pub fn remove_unmoved(&self, seen: &Row) -> Result<Change, String> {
+        let mut db = self.lock();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        let Some(row) = fetch(&tx, &seen.id)? else {
+            return Ok(Change::Missing);
+        };
+        if !unmoved(&row, seen) || row.text != seen.text {
+            return Ok(Change::Stale);
+        }
+        tx.execute("DELETE FROM outbox WHERE id = ?1", [&seen.id])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(Change::Done)
     }
 
     pub fn requeue(

@@ -296,6 +296,12 @@ impl St {
         Ok(())
     }
 
+    pub(super) fn unhold(&mut self, outbox: &str) -> bool {
+        let before = self.held.len();
+        self.held.retain(|held| held.outbox != outbox);
+        self.held.len() != before
+    }
+
     pub(super) fn hold(&mut self, held: Held) {
         if self.phase == Phase::Loading {
             self.held.push(held);

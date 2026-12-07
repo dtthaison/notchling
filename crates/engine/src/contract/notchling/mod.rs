@@ -19,11 +19,13 @@ impl NotchlingProvider {
         Capability::SignalNeedsYou,
         Capability::PromptPermission,
         Capability::PromptQuestion,
+        Capability::FolderTrust,
         Capability::TurnOptions,
         Capability::ConversationRead,
         Capability::ConversationFollow,
         Capability::ConversationContext,
         Capability::UsageCost,
+        Capability::CatalogModels,
         Capability::SearchText,
     ];
 }

@@ -34,7 +34,7 @@ pub const HOOK_WAIT: Duration = Duration::from_secs(290);
 
 pub const STOPPING_FOR: Duration = Duration::from_secs(20);
 
-pub const ACTING_OPS: [&str; 15] = [
+pub const ACTING_OPS: [&str; 16] = [
     ops::SESSION_REPLY,
     ops::SESSION_ANSWER,
     ops::SESSION_PERMISSION,
@@ -44,6 +44,7 @@ pub const ACTING_OPS: [&str; 15] = [
     ops::SESSION_TAKE_BACK,
     ops::SESSION_NEW,
     ops::FOLDER_TRUST,
+    ops::AGENT_TRUST,
     ops::SESSION_MOVE,
     ops::SESSION_COMMAND,
     ops::SESSION_HELD_DISCARD,
@@ -368,7 +369,7 @@ impl ActingOps {
     pub fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
             ops::SETTINGS_SET_ACTING | ops::PROMPTS_LIST => Some(OpSpec::APP),
-            ops::AGENT_STATE | ops::AGENT_SET_OPTION => Some(OpSpec::APP),
+            ops::AGENT_STATE | ops::AGENT_TRUST | ops::AGENT_SET_OPTION => Some(OpSpec::APP),
             ops::SETTINGS_GET_ACTING | ops::PROMPTS_MINE => Some(OpSpec::AGENT_READ),
             ops::SESSION_QUESTION | ops::SESSION_RELOAD => Some(OpSpec::AGENT_ACTS),
             ops::HOOK_REQUEST => Some(OpSpec::AGENT_HOOK),
@@ -404,6 +405,7 @@ impl ActingOps {
             }
             ops::PROMPTS_MINE => Ok(self.prompts_mine()),
             ops::AGENT_STATE => self.agent_state(args),
+            ops::AGENT_TRUST => self.agent_trust(args),
             ops::AGENT_PERMISSION => self.agent_permission(caller, args),
             ops::AGENT_SET_OPTION => self.agent_set_option(args),
             ops::SESSION_QUESTION => self.question(caller, args),
@@ -698,6 +700,12 @@ impl ActingOps {
     }
 
     fn take_back(&self, args: &Value) -> Result<Value, ApiError> {
+        if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_notchling_row) {
+            let outbox = self
+                .outbox()
+                .ok_or_else(|| bad("the outbox isn't running"))?;
+            return outbox.take_back_latest(text_arg(args, "id")?);
+        }
         let agent = self.agent(args)?;
         let transcript = agent
             .transcript_path

@@ -1,6 +1,5 @@
 use notchling_locale as t;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
@@ -33,14 +32,14 @@ use crate::chat::rows::{tail_rows, Row};
 use crate::chat::run_command::RunHow;
 use crate::phone::bridge::now_ms;
 use crate::tools::acp_permission::{held_prompt, HeldPrompt};
-use crate::tools::agy_options::{parse_app, parse_config};
+use crate::tools::agent_state::{HostState, Track};
 use crate::tools::codex_picker::CodexPicker;
-use crate::tools::fetch_gate::{Ask, FetchGate};
+use crate::tools::fetch_gate::FetchGate;
 use crate::tools::live::{Follow, ToolLive};
 use crate::tools::open_gate::OpenGate;
 use crate::tools::requests::{
-    agy_conversation, agy_open, agy_set_option, agy_state, is_draft, parse_conversation,
-    permission_answer, sent_row, sent_state, AgyConversation, Pick, Sent,
+    agy_open, agy_set_option, is_draft, permission_answer, sent_row, sent_state, AgyConversation,
+    Pick, Sent,
 };
 use notchling_kit::ui::{TextEditor, TextEditorEvent};
 
@@ -89,6 +88,8 @@ pub struct ChatTools {
     pub fetches: FetchGate,
     pub agy_config: Vec<ConfigOption>,
     pub agy_app: bool,
+    pub notchling: Option<(String, HostState)>,
+    pub notchling_track: Track,
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
@@ -139,6 +140,8 @@ impl ChatTools {
             fetches: FetchGate::default(),
             agy_config: Vec::new(),
             agy_app: false,
+            notchling: None,
+            notchling_track: Track::default(),
             opens: OpenGate::default(),
             queued: HashMap::new(),
             outgoing: HashMap::new(),
@@ -746,7 +749,7 @@ impl ChatView {
     pub(super) fn toggle_menu(&mut self, menu: &str, cx: &mut Context<Self>) {
         let open = self.tools.picker.as_ref().is_some_and(|p| p.menu == menu);
         if let Some(tool) = self.selected_session().filter(|_| !open).map(|s| s.tool) {
-            super::tool::of(tool).menu_opening(self);
+            super::tool::of(tool).menu_opening(self, cx);
         }
         self.tools.picker = (!open).then(|| Picker {
             menu: menu.to_owned(),
@@ -868,6 +871,10 @@ impl ChatView {
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
         }
+        if session.tool == Tool::Notchling {
+            self.fetch_notchling(&id, session.agent.since_ms, cx);
+            return;
+        }
         if session.tool != Tool::Antigravity || is_draft(&id) {
             return;
         }
@@ -937,59 +944,12 @@ impl ChatView {
         }
         cx.notify();
     }
-
-    fn fetch_agy(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Ask::Start(number) = self.tools.fetches.request(&id) {
-            self.read_agy(id, number, cx);
-        }
-    }
-
-    fn read_agy(&mut self, id: String, number: u64, cx: &mut Context<Self>) {
-        let actions = self.acts(cx).actions;
-        let asked = id.clone();
-        let home = self.root.home.clone();
-        cx.spawn(async move |this, cx| {
-            let (conversation, state, context) = cx
-                .background_executor()
-                .spawn(async move {
-                    let conversation = actions.read(&agy_conversation(&id, false)).ok();
-                    let state = actions.read(&agy_state(&id)).ok();
-                    let context = crate::tools::agy_context::found_log(&home, &id)
-                        .as_deref()
-                        .and_then(crate::tools::agy_context::context_tokens);
-                    (conversation, state, context)
-                })
-                .await;
-            this.update(cx, |view, cx| {
-                let done = view.tools.fetches.finished(&asked, number);
-                if done.apply && view.selected.as_deref() == Some(asked.as_str()) {
-                    if let Some(c) = conversation.as_ref().and_then(parse_conversation) {
-                        view.follow_content(false, cx);
-                        let mut shown = c.conversation.clone();
-                        if shown.facts.context_tokens == 0 {
-                            shown.facts.context_tokens = context.unwrap_or(0);
-                        }
-                        view.conversation = Arc::new(shown);
-                        view.refresh_shells(0);
-                        view.loading = false;
-                        view.tools.agy = Some(c);
-                    }
-                    if let Some(state) = state {
-                        view.tools.agy_config = parse_config(&state);
-                        view.tools.agy_app = parse_app(&state);
-                    }
-                }
-                if let Some(next) = done.next {
-                    view.read_agy(asked.clone(), next, cx);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
 }
 
 #[cfg(test)]
 #[path = "send_issue_139_tests.rs"]
 mod send_issue_139_tests;
+
+#[cfg(test)]
+#[path = "steer_tests.rs"]
+mod steer_tests;

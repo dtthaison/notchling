@@ -13,12 +13,13 @@ use notchling_engine::versions::Tool;
 
 use super::banner::{Banner, Banners};
 use super::new_session::{accounts, folders, NewSession};
+use super::new_session_agent::{AgentDefaults, AgentMode};
 use super::run_on::{Code, Remote, RunOn};
 use crate::accounts::menu::targets;
 use crate::accounts::renders::{snapshot, Shown as AccountsShown};
 use crate::cluster::model::ClusterModel;
 
-pub const VIEWS: [ViewSpec; 27] = [
+pub const VIEWS: [ViewSpec; 30] = [
     ViewSpec {
         name: "banner",
         size: (620.0, 260.0),
@@ -33,6 +34,21 @@ pub const VIEWS: [ViewSpec; 27] = [
         name: "new-session-worker",
         size: (680.0, 460.0),
         about: "the New Session sheet with a Worker picked in Run On: a shell job to run there, a version warning under the node and a node that can't be picked (fixture data)",
+    },
+    ViewSpec {
+        name: "new-session-agent",
+        size: (680.0, 820.0),
+        about: "the New Session sheet with a Notchling Agent endpoint picked: Model, Mode and Network under the folders (fixture data)",
+    },
+    ViewSpec {
+        name: "new-session-agent-full",
+        size: (680.0, 820.0),
+        about: "the New Session sheet with Notchling Agent in Full mode: the warning line and the confirm before Start (fixture data)",
+    },
+    ViewSpec {
+        name: "trust-folder-agent",
+        size: (680.0, 820.0),
+        about: "the Trust Folder pop-up over New Session for a Notchling Agent session: it names the agent trust list (fixture data)",
     },
     ViewSpec {
         name: "trust-folder",
@@ -161,6 +177,9 @@ pub enum Shown {
     Banner,
     NewSession,
     NewSessionWorker,
+    NewSessionAgent,
+    NewSessionAgentFull,
+    TrustFolderAgent,
     TrustFolder,
     Settings,
     SettingsCluster,
@@ -192,6 +211,9 @@ pub fn shown(name: &str) -> Option<Shown> {
         "banner" => Shown::Banner,
         "new-session" => Shown::NewSession,
         "new-session-worker" => Shown::NewSessionWorker,
+        "new-session-agent" => Shown::NewSessionAgent,
+        "new-session-agent-full" => Shown::NewSessionAgentFull,
+        "trust-folder-agent" => Shown::TrustFolderAgent,
         "trust-folder" => Shown::TrustFolder,
         "settings" => Shown::Settings,
         "settings-cluster" => Shown::SettingsCluster,
@@ -222,7 +244,11 @@ pub fn shown(name: &str) -> Option<Shown> {
 
 pub fn acting(shown: Shown) -> Acting {
     match shown {
-        Shown::TrustFolder | Shown::NewSessionWorker => Acting::On,
+        Shown::TrustFolder
+        | Shown::NewSessionWorker
+        | Shown::NewSessionAgent
+        | Shown::NewSessionAgentFull
+        | Shown::TrustFolderAgent => Acting::On,
         Shown::Banner
         | Shown::NewSession
         | Shown::Settings
@@ -604,6 +630,28 @@ pub fn new_session(shown: Shown) -> NewSession {
         sheet.set_path("/srv/api");
         sheet.set_text("make test");
     }
+    if matches!(
+        shown,
+        Shown::NewSessionAgent | Shown::NewSessionAgentFull | Shown::TrustFolderAgent
+    ) {
+        let defaults = AgentDefaults {
+            endpoint: Some("deepseek".to_owned()),
+            mode: None,
+            picked: Some("deepseek".to_owned()),
+        };
+        sheet = sheet.with_agent(&crate::accounts::renders::endpoints(), &defaults, None);
+        sheet.pick_folder(0);
+        if shown != Shown::TrustFolderAgent {
+            sheet.agent.trusted.insert(saved[0].clone());
+        }
+        if shown == Shown::NewSessionAgentFull {
+            sheet.set_mode(AgentMode::Full);
+            sheet.start();
+        }
+        if shown == Shown::TrustFolderAgent {
+            sheet.start();
+        }
+    }
     if shown == Shown::TrustFolder {
         sheet.pick_folder(0);
         sheet.start();
@@ -664,6 +712,13 @@ mod tests {
         let trust = new_session(Shown::TrustFolder);
         assert_eq!(trust.stage, Stage::Untrusted);
         assert_eq!(acting(Shown::TrustFolder), Acting::On);
+        let agent = new_session(Shown::NewSessionAgent);
+        assert!(agent.agent_selected() && agent.agent_ready());
+        assert_eq!(agent.stage, Stage::Choosing);
+        let full = new_session(Shown::NewSessionAgentFull);
+        assert!(matches!(full.stage, Stage::Confirm { .. }));
+        let untrusted = new_session(Shown::TrustFolderAgent);
+        assert_eq!(untrusted.stage, Stage::Untrusted);
         assert_eq!(banners().all().len(), 4);
         assert_eq!(hooks(Shown::SettingsAgents).lines().len(), 9);
         assert_eq!(hooks(Shown::SettingsAgentsPartial).lines().len(), 10);

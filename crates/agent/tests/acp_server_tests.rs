@@ -588,6 +588,24 @@ fn a_queued_message_runs_after_the_turn() {
         )
         .unwrap();
     assert_eq!(late["taken"], false);
+    let by_outbox = rig
+        .ask(
+            "_notchling/take_back",
+            json!({"sessionId": id, "outbox": "ob-2"}),
+        )
+        .unwrap();
+    assert_eq!(by_outbox["taken"], false);
+    assert_eq!(
+        by_outbox["seen"], true,
+        "a message the turn took stays seen"
+    );
+    let never = rig
+        .ask(
+            "_notchling/take_back",
+            json!({"sessionId": id, "outbox": "ob-never"}),
+        )
+        .unwrap();
+    assert_eq!(never, json!({"taken": false, "seen": false}));
 }
 
 #[test]
@@ -670,6 +688,10 @@ fn take_back_before_delivery_never_reaches_the_model() {
         )
         .unwrap();
     assert_eq!(by_outbox["taken"], false);
+    assert_eq!(
+        by_outbox["seen"], false,
+        "a message taken back is forgotten"
+    );
     rig.fake.push(Ok(text_answer("one")));
     rig.release();
     assert_eq!(

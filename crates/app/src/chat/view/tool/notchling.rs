@@ -5,9 +5,12 @@ use super::super::outbox_rows::send_request;
 use super::{AccountButton, ChatTool};
 use crate::acting::Request;
 use crate::chat::data::Session;
-use crate::chat::pickers::Menu;
+use crate::chat::pickers::{self, Menu};
 use crate::chat::view::limit_ring::Shown;
 use crate::chat::view::ChatView;
+use crate::tools::agent_state;
+use crate::tools::requests::is_draft;
+use notchling_engine::transcript::agent;
 
 pub(super) struct Notchling;
 
@@ -16,8 +19,10 @@ impl ChatTool for Notchling {
         t::chat::message_notchling_placeholder()
     }
 
-    fn refusal(&self, _view: &ChatView, _session: &Session) -> Option<&'static str> {
-        None
+    fn refusal(&self, view: &ChatView, _session: &Session) -> Option<&'static str> {
+        view.notchling_host()
+            .is_some_and(|host| host.terminal)
+            .then_some(t::chat::notchling_in_terminal())
     }
 
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {
@@ -28,11 +33,29 @@ impl ChatTool for Notchling {
         Request::interrupt(id)
     }
 
-    fn menus(&self, _view: &ChatView, _session: &Session, _cx: &App) -> Vec<Menu> {
-        Vec::new()
+    fn menus(&self, view: &ChatView, session: &Session, _cx: &App) -> Vec<Menu> {
+        if is_draft(&session.agent.id) {
+            return Vec::new();
+        }
+        let kept = session
+            .transcript
+            .as_deref()
+            .and_then(|path| path.to_str())
+            .and_then(|path| Some((path, agent::meta(path)?)))
+            .map(|(path, meta)| agent_state::in_force(path, &meta, Some(&view.conversation.facts)))
+            .unwrap_or_default();
+        pickers::notchling(view.notchling_host(), &kept)
     }
 
-    fn pick(&self, _view: &mut ChatView, _menu: &str, _value: &str, _cx: &mut Context<ChatView>) {}
+    fn menu_opening(&self, view: &mut ChatView, cx: &mut Context<ChatView>) {
+        if let Some(id) = view.selected.clone() {
+            view.refresh_notchling(&id, cx);
+        }
+    }
+
+    fn pick(&self, view: &mut ChatView, menu: &str, value: &str, cx: &mut Context<ChatView>) {
+        view.set_notchling_option(menu, value, cx);
+    }
 
     fn account(&self, _view: &ChatView) -> Option<AccountButton> {
         None

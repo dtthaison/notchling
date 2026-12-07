@@ -8,7 +8,7 @@ use notchling_engine::contract::channel::Ability;
 use notchling_engine::outbox::{Facts, Job, Row, Tried, TryEnd, TURN_SETTLE_MS};
 use notchling_engine::tools::notchling_agent::{Delivery as Handoff, Route};
 use notchling_engine::transcript::agent::landed::Landed;
-use notchling_local_api::{ApiError, ErrorCode};
+use notchling_local_api::ApiError;
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -119,8 +119,21 @@ pub trait Hosted: Send + Sync {
         outbox: &str,
         delivery: Handoff,
     ) -> Result<Route, ApiError>;
-    fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError>;
+    fn take_back(&self, id: &str, outbox: &str) -> Result<Back, ApiError>;
     fn landed(&self, id: &str, outbox: &str) -> Landed;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Back {
+    Taken,
+    Absent,
+    Delivered,
+}
+
+impl Back {
+    pub fn gone(self) -> bool {
+        self != Back::Delivered
+    }
 }
 
 impl Hosted for AgentHosts {
@@ -142,7 +155,7 @@ impl Hosted for AgentHosts {
         AgentHosts::prompt(self, id, text, outbox, delivery)
     }
 
-    fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
+    fn take_back(&self, id: &str, outbox: &str) -> Result<Back, ApiError> {
         AgentHosts::take_back(self, id, outbox)
     }
 
@@ -190,9 +203,8 @@ impl Hosted for HostedSlot {
         })
     }
 
-    fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
-        let absent = ApiError::new(ErrorCode::Failed, "Notchling Agent can't run here.");
-        self.with(Err(absent), |h| h.take_back(id, outbox))
+    fn take_back(&self, id: &str, outbox: &str) -> Result<Back, ApiError> {
+        self.with(Ok(Back::Absent), |h| h.take_back(id, outbox))
     }
 
     fn landed(&self, id: &str, outbox: &str) -> Landed {

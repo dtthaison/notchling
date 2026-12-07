@@ -29,6 +29,7 @@ fn row(why: Option<Why>, updated_ms: i64) -> Row {
         awaited: false,
         done_from: None,
         unsent: false,
+        handed: false,
     }
 }
 

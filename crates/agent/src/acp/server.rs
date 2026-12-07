@@ -503,8 +503,9 @@ impl Front {
             }
         };
         let Some(named) = named else {
+            let seen = by_outbox.is_some_and(|outbox| live.seen.contains_key(outbox));
             drop(guard);
-            self.out.respond(id, json!({"taken": false}));
+            self.out.respond(id, json!({"taken": false, "seen": seen}));
             return;
         };
         let taken = live.mailbox.take_back(&named);
@@ -512,7 +513,7 @@ impl Front {
             live.seen.retain(|_, queued| *queued != named);
         }
         drop(guard);
-        self.out.respond(id, json!({"taken": taken}));
+        self.out.respond(id, json!({"taken": taken, "seen": true}));
     }
 
     fn load(&self, id: &Value, params: &Value) {

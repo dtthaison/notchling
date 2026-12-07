@@ -13,26 +13,40 @@ use serde_json::Value;
 
 use super::ChatView;
 use crate::accounts::menu::targets;
-use crate::accounts::view::AccountsView;
+use crate::accounts::model::AGENT;
+use crate::accounts::view::{AccountsView, NewSessionFor};
 use crate::acting::Acting;
 use crate::actions::Actions;
 use crate::chat::data::Tool;
 use crate::chat::remote_control::Action;
+use crate::chat::sidebar::PendingSession;
 use crate::mac::shell::{AppActions, AppVault};
+use crate::search::wire::SessionRef;
 use crate::sheets::layout;
 use crate::sheets::new_session::{accounts, draft_session, folders, NewSession};
+use crate::sheets::new_session_agent::{self, AgentDefaults};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
+use crate::sheets::settings_agent::{ENDPOINT_KEY, MODE_KEY};
 use crate::sheets::settings_view::{ManageEndpoints, SettingChanged, SettingsView};
-use crate::sheets::view::{AccountsHandle, Acts, Dismiss, NewSessionView, StartDraft, StartedJob};
+use crate::sheets::view::{
+    AccountsHandle, Acts, Dismiss, NewSessionView, OpenAccountsAgent, StartDraft, StartedAgent,
+    StartedJob,
+};
+use crate::tools::requests::NOTCHLING_PREFIX;
 use crate::tools::second_opinion::SecondOpinionSheet;
 use crate::vault::store::Vault;
 use crate::vault::view::VaultSheetView;
 use crate::welcome::hooks::Hooks;
+use notchling_engine::search::SessionTool;
 
 #[cfg(test)]
 #[path = "chat_issue_120_tests.rs"]
 mod chat_issue_120_tests;
+
+#[cfg(test)]
+#[path = "agent_sheet_tests.rs"]
+mod agent_sheet_tests;
 
 pub struct Sheet {
     pub view: AnyView,
@@ -64,13 +78,18 @@ impl ChatView {
     ) -> Entity<AccountsView> {
         let (store, feed) = (self.accounts.clone(), self.switches.clone());
         let provider = provider.map(str::to_owned);
-        cx.new(|cx| {
+        let entity = cx.new(|cx| {
             let mut view = AccountsView::live(store, feed, true, cx);
             if let Some(p) = &provider {
                 view.show_provider(p, cx);
             }
             view
+        });
+        cx.subscribe(&entity, |this, _, e: &NewSessionFor, cx| {
+            this.open_new_session_for(Some(e.endpoint.clone()), cx)
         })
+        .detach();
+        entity
     }
 
     pub(super) fn open_accounts_sheet(&mut self, provider: Option<&str>, cx: &mut Context<Self>) {
@@ -152,8 +171,9 @@ impl ChatView {
         height: Option<f32>,
         cx: &mut Context<Self>,
     ) {
+        self.new_session_seq += 1;
         let closing = cx.subscribe(&entity, |this, _, _: &Dismiss, cx| {
-            this.sheet = None;
+            this.close_sheet();
             cx.notify();
         });
         self.sheet = Some(Sheet {
@@ -165,7 +185,53 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(super) fn close_sheet(&mut self) {
+        self.new_session_seq += 1;
+        self.sheet = None;
+    }
+
     pub(super) fn open_new_session(&mut self, cx: &mut Context<Self>) {
+        self.open_new_session_for(None, cx);
+    }
+
+    pub(super) fn open_new_session_for(
+        &mut self,
+        endpoint: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let token = self.begin_new_session();
+        if !self.accounts.is_live() {
+            self.finish_new_session(token, endpoint, cx);
+            return;
+        }
+        let store = self.accounts.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async move { store.refresh_endpoints() })
+                .await;
+            this.update(cx, |view, cx| view.finish_new_session(token, endpoint, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn begin_new_session(&mut self) -> u64 {
+        self.new_session_seq += 1;
+        self.new_session_seq
+    }
+
+    pub(super) fn finish_new_session(
+        &mut self,
+        token: u64,
+        endpoint: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if token == self.new_session_seq {
+            self.build_new_session(endpoint, cx);
+        }
+    }
+
+    fn build_new_session(&mut self, endpoint: Option<String>, cx: &mut Context<Self>) {
         let agents: Vec<_> = self
             .sessions
             .iter()
@@ -182,9 +248,33 @@ impl ChatView {
             .ok()
             .and_then(|store| store.get_bool("claudeUseChrome"))
             .unwrap_or(false);
+        let (default_endpoint, default_mode) = if self.root.fixture.is_none() {
+            let store = notchling_engine::settings::Settings::open(
+                &self.root.data_dir.join("settings.json"),
+            )
+            .ok();
+            (
+                store.as_ref().and_then(|s| s.get_str(ENDPOINT_KEY)),
+                store.as_ref().and_then(|s| s.get_str(MODE_KEY)),
+            )
+        } else {
+            (None, None)
+        };
+        let agent_home = self.root.fixture.is_none().then(|| {
+            notchling_engine::tools::notchling_agent::list::home(
+                &self.root.data_dir,
+                std::env::var_os(notchling_engine::tools::notchling_agent::list::ENV).as_deref(),
+            )
+        });
+        let defaults = AgentDefaults {
+            endpoint: default_endpoint.filter(|e| !e.trim().is_empty()),
+            mode: default_mode,
+            picked: endpoint,
+        };
         let model = NewSession::new(choices, folders(&[], &agents), &home)
             .with_run_on(RunOn::from_cluster(&self.cluster.snapshot()))
-            .with_chrome(chrome);
+            .with_chrome(chrome)
+            .with_agent(&snapshot.endpoints, &defaults, agent_home);
         let acts = self.acts(cx);
         let handle = self.accounts.is_live().then(|| AccountsHandle {
             store: self.accounts.clone(),
@@ -199,7 +289,47 @@ impl ChatView {
             this.show_started_job(&e.job, cx)
         })
         .detach();
+        cx.subscribe(&entity, |this, _, e: &StartedAgent, cx| {
+            this.show_started_agent(&e.session, &e.folder, cx)
+        })
+        .detach();
+        cx.subscribe(&entity, |this, _, _: &OpenAccountsAgent, cx| {
+            this.open_accounts_sheet(Some(AGENT), cx)
+        })
+        .detach();
         self.show(entity, cx);
+    }
+
+    pub(super) fn show_started_agent(
+        &mut self,
+        session: &str,
+        folder: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let draft = new_session_agent::draft(folder, super::now_ms());
+        let id = draft.agent.id.clone();
+        self.new_drafts.push(draft.clone());
+        self.sessions.insert(0, draft);
+        let bare = session.strip_prefix(NOTCHLING_PREFIX).unwrap_or(session);
+        self.track_agent_draft(
+            &id,
+            SessionRef {
+                tool: SessionTool::Notchling,
+                session_id: bare.to_owned(),
+            },
+        );
+        self.select(&id, cx);
+        let wake = std::time::Duration::from_millis(PendingSession::WAIT_MS as u64 + 200);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wake).await;
+            this.update(cx, |view, cx| {
+                if !view.pending_agents.is_empty() {
+                    view.reload_now(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn open_draft(&mut self, provider: &str, folder: &str, cx: &mut Context<Self>) {

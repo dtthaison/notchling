@@ -94,9 +94,12 @@ fn agent_account(session: &Session) -> Option<String> {
     if session.tool != Tool::Notchling {
         return None;
     }
-    notchling_engine::tools::notchling_agent::list::account_line(
-        session.agent.transcript_path.as_deref()?,
-    )
+    let path = session.agent.transcript_path.as_deref()?;
+    let mut meta = notchling_engine::transcript::agent::meta(path)?;
+    if let Some(model) = crate::tools::agent_state::in_force(path, &meta, None).model {
+        meta.model = model;
+    }
+    notchling_engine::tools::notchling_agent::list::account_of(&meta)
 }
 
 fn row(session: &Session, now_ms: i64) -> SidebarRow {
@@ -213,6 +216,17 @@ impl PendingSession {
         }
         self.loads_left = self.loads_left.saturating_sub(1);
         if self.loads_left == 0 || now_ms >= self.expires_ms {
+            Pending::GaveUp
+        } else {
+            Pending::Waiting
+        }
+    }
+
+    pub fn after_timed(&self, sessions: &[Session], now_ms: i64) -> Pending {
+        if let Some(id) = row_for(sessions, &self.target) {
+            return Pending::Found(id);
+        }
+        if now_ms >= self.expires_ms {
             Pending::GaveUp
         } else {
             Pending::Waiting
@@ -354,6 +368,34 @@ pub(crate) mod tests {
             tool,
             transcript: None,
         }
+    }
+
+    #[test]
+    fn a_notchling_row_names_the_model_of_its_last_config() {
+        use crate::testutil::Scratch;
+        let s = Scratch::new("sidebar-notchling-config");
+        let path = s.write(
+            "a.jsonl",
+            concat!(
+                r#"{"t":"meta","id":"cc77aa11","cwd":"/w","endpoint":"proxy","model":"m-1","mode":"plan","ts":1}"#,
+                "\n",
+                r#"{"t":"user","text":"hi"}"#,
+                "\n",
+                r#"{"t":"config","model":"m-2"}"#,
+                "\n"
+            ),
+        );
+        let mut one = session(
+            "notchling:cc77aa11",
+            AgentGroup::Completed,
+            None,
+            Tool::Notchling,
+        );
+        one.agent.transcript_path = Some(path.to_string_lossy().into_owned());
+        assert_eq!(agent_account(&one).as_deref(), Some("proxy \u{b7} m-2"));
+        let mut other = one.clone();
+        other.tool = Tool::Codex;
+        assert_eq!(agent_account(&other), None);
     }
 
     #[test]

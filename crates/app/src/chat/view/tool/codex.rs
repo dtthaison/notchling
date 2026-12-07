@@ -51,7 +51,7 @@ impl ChatTool for Codex {
         pickers::codex(&view.codex_picker())
     }
 
-    fn menu_opening(&self, view: &mut ChatView) {
+    fn menu_opening(&self, view: &mut ChatView, _cx: &mut Context<ChatView>) {
         view.tools.codex_models = Some(models::load(&view.root.codex_dir));
     }
 

@@ -133,6 +133,8 @@ pub struct Row {
     pub done_from: Option<u32>,
     #[serde(default)]
     pub unsent: bool,
+    #[serde(default)]
+    pub handed: bool,
 }
 
 impl Row {
