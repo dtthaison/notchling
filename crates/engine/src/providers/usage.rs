@@ -132,6 +132,7 @@ impl Standing {
 pub struct GroupedUsage {
     pub groups: Vec<GroupedGroup>,
     pub fetched: f64,
+    pub source: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +172,7 @@ impl GroupedUsage {
         (!groups.is_empty()).then_some(GroupedUsage {
             groups,
             fetched: self.fetched,
+            source: self.source.clone(),
         })
     }
 }
@@ -233,6 +235,7 @@ mod tests {
                 },
             ],
             fetched: 7.0,
+            source: None,
         };
         let report = UsageReport::from(&grouped);
         let names: Vec<_> = report.groups.iter().map(|g| g.name.clone()).collect();
@@ -276,6 +279,7 @@ mod tests {
                 bars: vec![("Week".into(), window(9.0))],
             }],
             fetched: 1.0,
+            source: None,
         });
         let json = one.to_json();
         assert_eq!(json["groups"][0]["bars"][0]["kind"], "week");

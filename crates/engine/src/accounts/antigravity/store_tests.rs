@@ -463,6 +463,7 @@ fn the_limits_read_are_kept_through_a_restart() {
                 )],
             }],
             fetched: 1_794_380_000.0,
+            source: Some("cli".to_string()),
         },
     );
     assert_eq!(usage_from_json(&usage_to_json(&usage)), usage);

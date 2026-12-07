@@ -387,6 +387,7 @@ pub fn parse_usage(data: &[u8], now: f64) -> Option<GroupedUsage> {
     (!out.is_empty()).then_some(GroupedUsage {
         groups: out,
         fetched: now,
+        source: None,
     })
 }
 

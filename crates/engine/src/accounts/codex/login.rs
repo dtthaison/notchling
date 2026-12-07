@@ -137,6 +137,7 @@ pub fn usage(data: &[u8], now: f64) -> (Option<String>, Option<GroupedUsage>) {
     let usage = (!groups.is_empty()).then_some(GroupedUsage {
         groups,
         fetched: now,
+        source: None,
     });
     (plan, usage)
 }

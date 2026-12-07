@@ -9,7 +9,7 @@ use crate::docfile::DocFile;
 use crate::providers::usage::{GroupedUsage, UsageReport};
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation, HttpClient,
-    ProviderAccount, ProviderId, ProviderState,
+    ProviderAccount, ProviderId, ProviderState, RefreshDone, RefreshFailure,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,6 +22,10 @@ pub const BUNDLE_IDS: [&str; 2] = ["com.google.antigravity", "com.google.antigra
 
 #[path = "store_add.rs"]
 mod add;
+
+#[path = "refresh.rs"]
+pub mod refresh;
+use super::cli_usage::RefreshError;
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
@@ -83,6 +87,10 @@ struct Inner {
     last_saved: Option<String>,
     follow_up: Option<FollowUp>,
     armed: u64,
+    left_at: HashMap<String, f64>,
+    refreshing: Option<refresh::Refreshing>,
+    last_refresh: HashMap<String, f64>,
+    refresh_off: Option<RefreshError>,
 }
 
 pub struct AntigravityStore {
@@ -90,6 +98,8 @@ pub struct AntigravityStore {
     paths: AntigravityPaths,
     inner: Mutex<Inner>,
     op: Mutex<()>,
+    gate: Mutex<()>,
+    refresh: refresh::RefreshParts,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -113,6 +123,8 @@ impl AntigravityStore {
                 ..Inner::default()
             }),
             op: Mutex::new(()),
+            gate: Mutex::new(()),
+            refresh: refresh::RefreshParts::system(),
         }
     }
 
@@ -161,6 +173,7 @@ impl AntigravityStore {
     }
 
     pub fn idle_for_auto_switch(&self) -> bool {
+        self.stop_refresh_and_wait();
         if self.is_running() {
             return false;
         }
@@ -303,7 +316,8 @@ impl AntigravityStore {
 
     fn capture(&self) -> Option<String> {
         let Some(login) = self.read_login() else {
-            lock(&self.inner).active = None;
+            let now = (self.deps.clock)();
+            lock(&self.inner).set_active(None, now);
             return None;
         };
         let account = self.resolve(&login)?;
@@ -313,7 +327,7 @@ impl AntigravityStore {
         if saved {
             self.record(&mut inner, &account, login);
         }
-        inner.active = Some(account.id.clone());
+        inner.set_active(Some(account.id.clone()), (self.deps.clock)());
         Some(account.id)
     }
 
@@ -461,6 +475,7 @@ impl AntigravityStore {
                 AccountError::new("Notchling has no saved login for this account. Add it again.")
             })?;
         Self::fits_live_item(&login)?;
+        self.cancel_refresh();
         let mut reopen: Vec<String> = vec![];
         let result = self.quit_apps().and_then(|quit| {
             reopen = quit;
@@ -469,7 +484,7 @@ impl AntigravityStore {
         if result.is_ok() {
             let mut inner = lock(&self.inner);
             inner.last_saved = Some(login);
-            inner.active = Some(id.to_string());
+            inner.set_active(Some(id.to_string()), (self.deps.clock)());
         }
         let active_now = lock(&self.inner).active.clone();
         if (open_closed && active_now.as_deref() != Some(id)) || !reopen.is_empty() {
@@ -497,6 +512,7 @@ impl AccountProvider for AntigravityStore {
         Capabilities::ADD_ACCOUNT
             .with(Capabilities::RESTARTS_APP)
             .with(Capabilities::USAGE)
+            .with(Capabilities::REFRESH_INACTIVE)
     }
 
     fn is_available(&self) -> bool {
@@ -539,6 +555,14 @@ impl AccountProvider for AntigravityStore {
             .get(account)
             .and_then(|u| u.projected(now))
             .map(|u| UsageReport::from(&u))
+    }
+
+    fn refresh_check(&self, id: &str) -> Result<(), &'static str> {
+        self.refresh_refusal(id).map_err(RefreshError::code)
+    }
+
+    fn refresh_inactive(&self, id: &str) -> Result<RefreshDone, RefreshFailure> {
+        self.refresh_inactive_now(id)
     }
 
     fn switch_to(&self, id: &str) -> Result<(), AccountError> {
@@ -593,6 +617,7 @@ impl AccountProvider for AntigravityStore {
 
     fn remove(&self, id: &str) {
         let _op = lock(&self.op);
+        self.cancel_refresh();
         let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);
@@ -646,10 +671,11 @@ pub fn usage_to_json(usage: &HashMap<String, GroupedUsage>) -> String {
                     serde_json::json!({"name": g.name, "bars": bars})
                 })
                 .collect();
-            (
-                id.clone(),
-                serde_json::json!({"fetched": u.fetched, "groups": groups}),
-            )
+            let mut entry = serde_json::json!({"fetched": u.fetched, "groups": groups});
+            if let Some(source) = &u.source {
+                entry["source"] = serde_json::json!(source);
+            }
+            (id.clone(), entry)
         })
         .collect();
     serde_json::Value::Object(map).to_string()
@@ -690,7 +716,15 @@ pub fn usage_from_json(text: &str) -> HashMap<String, GroupedUsage> {
                 })
                 .collect();
             let fetched = u.get("fetched")?.as_f64()?;
-            Some((id, GroupedUsage { groups, fetched }))
+            let source = u.get("source").and_then(Value::as_str).map(str::to_owned);
+            Some((
+                id,
+                GroupedUsage {
+                    groups,
+                    fetched,
+                    source,
+                },
+            ))
         })
         .collect()
 }
