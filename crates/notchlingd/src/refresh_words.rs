@@ -29,6 +29,7 @@ pub(crate) fn words(code: &str) -> &'static str {
         Some(RefreshError::NoLiveLogin) => {
             "Sign in to Antigravity on this Mac first, so Notchling can check that agy keeps to its private folder."
         }
+        Some(RefreshError::UnsupportedOs) => "Refresh needs a Mac or Linux machine. It can't run on Windows.",
         Some(RefreshError::InUse) => "That account is, or just was, in use by agy.",
         Some(RefreshError::Busy) => "Another account change or read is under way.",
         Some(RefreshError::Cooldown) => "That account was read a moment ago. Try again in a minute.",
@@ -71,7 +72,7 @@ mod tests {
             assert!(!text.is_empty());
             assert!(seen.insert(text), "{}", error.code());
         }
-        assert_eq!(words("unsupported"), "The read failed.");
+        assert_eq!(words("nonsense"), "The read failed.");
     }
 
     #[test]

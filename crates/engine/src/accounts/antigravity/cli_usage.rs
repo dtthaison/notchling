@@ -28,6 +28,7 @@ pub enum RefreshError {
     Failed,
     NotIsolated,
     NoLiveLogin,
+    UnsupportedOs,
 }
 
 impl RefreshError {
@@ -53,6 +54,7 @@ impl RefreshError {
             RefreshError::Failed => "failed",
             RefreshError::NotIsolated => "agy_not_isolated",
             RefreshError::NoLiveLogin => "no_live_login",
+            RefreshError::UnsupportedOs => "unsupported_os",
         }
     }
 
@@ -61,7 +63,7 @@ impl RefreshError {
     }
 }
 
-pub const ALL: [RefreshError; 20] = [
+pub const ALL: [RefreshError; 21] = [
     RefreshError::NoAgy,
     RefreshError::AgyTooOld,
     RefreshError::SignIn,
@@ -82,6 +84,7 @@ pub const ALL: [RefreshError; 20] = [
     RefreshError::Failed,
     RefreshError::NotIsolated,
     RefreshError::NoLiveLogin,
+    RefreshError::UnsupportedOs,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

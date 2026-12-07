@@ -1,6 +1,7 @@
 use super::login;
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,10 +41,11 @@ pub struct Cleanup {
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path)
 }
 
 fn random_name() -> String {
@@ -62,11 +64,11 @@ fn random_name() -> String {
 fn stub(path: &Path, called: &Path) -> io::Result<()> {
     use std::io::Write;
     let body = format!("#!/bin/sh\necho called > '{}'\nexit 1\n", called.display());
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o700)
-        .open(path)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o700);
+    let mut file = options.open(path)?;
     file.write_all(body.as_bytes())
 }
 
@@ -216,6 +218,6 @@ pub fn sweep(data_dir: &Path) -> usize {
         .count()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "scoped_home_tests.rs"]
 mod tests;

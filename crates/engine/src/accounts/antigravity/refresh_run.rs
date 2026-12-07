@@ -37,6 +37,14 @@ fn kill_group(pgid: i32) {
     }
 }
 
+fn exited(info: &libc::siginfo_t) -> bool {
+    #[cfg(target_os = "linux")]
+    let pid = unsafe { info.si_pid() };
+    #[cfg(not(target_os = "linux"))]
+    let pid = info.si_pid;
+    info.si_signo != 0 && pid != 0
+}
+
 fn finished(pid: i32) -> Option<bool> {
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     let rc = unsafe {
@@ -47,7 +55,7 @@ fn finished(pid: i32) -> Option<bool> {
             libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
         )
     };
-    (rc == 0).then_some(info.si_signo != 0 && info.si_pid != 0)
+    (rc == 0).then_some(exited(&info))
 }
 
 impl AgyRunner for SystemAgy {

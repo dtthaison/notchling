@@ -1,6 +1,7 @@
 use super::*;
 use crate::accounts::antigravity::cli_usage::{self, Form, RefreshError};
 use crate::accounts::antigravity::isolation;
+#[cfg(unix)]
 use crate::accounts::antigravity::refresh_run::SystemAgy;
 use crate::accounts::antigravity::scoped_home::{self, ScopedHome};
 use crate::providers::{RefreshDone, RefreshFailure};
@@ -43,6 +44,16 @@ impl AgyOutput {
 
 pub trait AgyRunner: Send + Sync {
     fn run(&self, job: &AgyJob, cancel: &AtomicBool) -> AgyOutput;
+}
+
+#[cfg(not(unix))]
+struct SystemAgy;
+
+#[cfg(not(unix))]
+impl AgyRunner for SystemAgy {
+    fn run(&self, _job: &AgyJob, _cancel: &AtomicBool) -> AgyOutput {
+        AgyOutput::default().with_failed_start()
+    }
 }
 
 pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -223,6 +234,9 @@ impl AntigravityStore {
     }
 
     fn refusal(&self, id: &str, now: f64) -> Result<(), RefreshError> {
+        if cfg!(not(unix)) {
+            return Err(RefreshError::UnsupportedOs);
+        }
         if let Some(off) = lock(&self.inner).refresh_off {
             return Err(off);
         }
@@ -620,6 +634,6 @@ fn interrupted(out: &AgyOutput) -> Result<(), RefreshError> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "refresh_tests.rs"]
 mod tests;

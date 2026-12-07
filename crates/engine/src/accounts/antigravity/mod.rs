@@ -2,6 +2,7 @@ pub mod cli_usage;
 pub mod isolation;
 pub mod login;
 pub mod quota;
+#[cfg(unix)]
 pub mod refresh_run;
 pub mod scoped_home;
 pub mod store;
