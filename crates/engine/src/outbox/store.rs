@@ -16,6 +16,12 @@ const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, wh
 
 const JOIN: &str = "\n\n";
 
+fn spoken_by(row: &Row) -> bool {
+    row.options
+        .as_ref()
+        .is_some_and(|options| options.get("by").is_some())
+}
+
 fn typed_as_command(tool: Tool, text: &str) -> bool {
     match command_start(text) {
         Some('!') => true,
@@ -494,6 +500,8 @@ impl OutboxStore {
             || head.clear_box
             || head.awaited
             || typed_as_command(head.tool, &head.text)
+            || spoken_by(&head)
+            || (head.tool == Tool::Notchling && head.tries > 1)
         {
             return Ok(Vec::new());
         }
@@ -519,6 +527,7 @@ impl OutboxStore {
                 || row.awaited
                 || typed_as_command(row.tool, &row.text)
                 || row.options != head.options
+                || spoken_by(&row)
                 || row.tries > 0
                 || row.next_ms.is_some()
                 || length + JOIN.len() + row.text.len() > MAX_TEXT

@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 38 | 2 | 1 | 4 | 35 |
 | Codex | 26 | 1 | 7 | 11 | 22 |
 | Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 15 | 0 | 15 | 15 | 8 |
+| Notchling Agent | 25 | 0 | 15 | 5 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -16,7 +16,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | Claude Code | no | none |
 | Codex | no | none |
 | Antigravity | yes | session.remove |
-| Notchling Agent | yes | session.new, turn.send, session.remove |
+| Notchling Agent | no | none |
 
 ## Sessions
 
@@ -24,9 +24,9 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | --- | --- | --- | --- | --- |
 | `session.list` | N: jobs/ and sessions/ in every lane's config folder · unwired | N: Rollouts under CODEX_HOME/sessions · unwired | N: The summaries copy, nesting_depth 0 · unwired | N: The session folders under its home |
 | `session.status` | N: Job state, transcript and screen · unwired | N: Rollout tail (turn_open) and Notchling's own runs · unwired | N: Its agy acp, else the holder's log · unwired | N: The transcript tail, the lease and its host |
-| `session.new` | N: A claude job · unwired | N: First codex exec turn, shown as a draft row · unwired | N: ACP session/new, shown as a draft row · unwired | GAP: phase 5: ACP session/new on a host the daemon starts |
-| `session.stop` | N: claude stop · unwired | NA: Nothing runs between Codex turns; Stop interrupts the turn | N: Closes its agy acp · unwired | GAP: phase 5: closes the host |
-| `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | GAP: phase 5: moves the session to archived |
+| `session.new` | N: A claude job · unwired | N: First codex exec turn, shown as a draft row · unwired | N: ACP session/new, shown as a draft row · unwired | N: ACP session/new on a host the daemon starts, or a Terminal window |
+| `session.stop` | N: claude stop · unwired | NA: Nothing runs between Codex turns; Stop interrupts the turn | N: Closes its agy acp · unwired | N: Closes the host; the session stays on disk |
+| `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | N: Closes an idle host, then moves the session to the Trash |
 | `session.resume` | N: claude --bg --resume · unwired | NA: Nothing runs between Codex turns; TurnSend resumes | NA: Conversations have no exited process; ACP loads them on demand | NA: No process to bring back; the next message loads it |
 | `session.move` | N: Lanes: Move and Move All · unwired | GAP: phase 5: a lane needs its own CODEX_HOME | NA: One Antigravity login per Mac; a switch moves every session | NA: No accounts or lanes |
 | `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | GAP: phase 5: its own trust list |
@@ -53,21 +53,21 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `signal.turn_finished` | N: Job state goes from Working to Completed · unwired | N: task_complete and turn_aborted in the rollout · unwired | N: ACP stopReason; log PLANNER_RESPONSE DONE · unwired | N: Its turn_end transcript line · unwired |
+| `signal.turn_finished` | N: Job state goes from Working to Completed · unwired | N: task_complete and turn_aborted in the rollout · unwired | N: ACP stopReason; log PLANNER_RESPONSE DONE · unwired | N: Its turn_end transcript line |
 | `signal.subagent_finished` | N: task-notification in the parent transcript · unwired | GAP: phase 2: the child's task_complete | GAP: phase 2: the child goes idle after send_message | NA: No subagents in v1 |
-| `signal.needs_you` | N: Hook, transcript and screen · unwired | NA: codex exec never asks | N: ACP request_permission · unwired | N: A permission waiting, or a turn that ended to ask · unwired |
+| `signal.needs_you` | N: Hook, transcript and screen · unwired | NA: codex exec never asks | N: ACP request_permission · unwired | N: A permission waiting, or a turn that ended to ask |
 
 ## Turns
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | GAP: phase 5: ACP session/prompt |
-| `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | GAP: phase 5: queued lines, steer or queue |
-| `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | GAP: phase 5: a dropped line |
-| `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | GAP: phase 5: ACP session/cancel |
-| `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | GAP: phase 5: model, mode and effort |
-| `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | GAP: phase 5: the Ask tool |
-| `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | GAP: phase 5: permission cards |
+| `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | N: ACP session/prompt, through the Outbox |
+| `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | N: Queued lines in the agent, steer or queue |
+| `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | N: A dropped line, taken back through the host |
+| `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
+| `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | N: ACP set_config_option: model, mode, effort |
+| `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | N: The _notchling/ask request, as an Ask card |
+| `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | N: ACP request_permission, as a permission card |
 | `command.slash` | N: slash.rs lists and runs them · unwired | GAP: phase 5: Codex's slash commands in Chat | GAP: phase 5: available_commands_update in Chat | GAP: v2: slash commands |
 
 ## Accounts and usage

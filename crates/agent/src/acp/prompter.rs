@@ -1,3 +1,4 @@
+use super::out::Out;
 use super::wire::kind_of;
 use crate::permission::{Answer, Asking, Prompter};
 use crate::secrets::Masker;
@@ -23,8 +24,37 @@ const SETUP_CALL: &str = "setup";
 
 pub(super) type Gone = Arc<dyn Fn() -> bool + Send + Sync>;
 
+#[cfg(unix)]
+pub(super) struct Heard {
+    kind: &'static str,
+    call: String,
+}
+
+#[cfg(unix)]
+thread_local! {
+    static HEARD: std::cell::RefCell<Option<Heard>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(unix)]
+pub(super) fn take_heard() -> Option<Heard> {
+    HEARD.with(|heard| heard.borrow_mut().take())
+}
+
+#[cfg(unix)]
+fn hear(kind: &'static str, call: &str, reply: &Reply) {
+    if matches!(reply, Reply::Answer(_)) {
+        HEARD.with(|heard| {
+            *heard.borrow_mut() = Some(Heard {
+                kind,
+                call: call.to_string(),
+            });
+        });
+    }
+}
+
 pub(super) struct AcpPrompter {
     conn: Connection,
+    out: Out,
     session: String,
     masker: Masker,
     gone: Gone,
@@ -57,6 +87,7 @@ fn clip_bytes(text: &str, max: usize) -> String {
 impl AcpPrompter {
     pub(super) fn new(
         conn: Connection,
+        out: Out,
         session: &str,
         masker: &Masker,
         gone: Gone,
@@ -64,6 +95,7 @@ impl AcpPrompter {
     ) -> AcpPrompter {
         AcpPrompter {
             conn,
+            out,
             session: session.to_string(),
             masker: masker.clone(),
             gone,
@@ -88,16 +120,16 @@ impl AcpPrompter {
             return Reply::NeverSent;
         }
         let (tx, rx) = channel();
-        let sent = self.conn.request(
+        if self.conn.is_closed() {
+            return Reply::Closed;
+        }
+        self.out.request(
             method,
             params,
             Box::new(move |result| {
                 let _ = tx.send(result);
             }),
         );
-        if !sent {
-            return Reply::Closed;
-        }
         let until = Instant::now().checked_add(self.wait);
         loop {
             match rx.recv_timeout(POLL) {
@@ -135,10 +167,15 @@ impl AcpPrompter {
             Reply::Closed => "closed",
             Reply::Answer(_) | Reply::Failed | Reply::NeverSent => return,
         };
-        self.conn.notify(
+        self.out.notify(
             "_notchling/prompt_withdrawn",
             json!({"sessionId": self.session, "kind": kind, "toolCallId": call, "reason": reason}),
         );
+    }
+
+    #[cfg(unix)]
+    pub(super) fn overruled(&self, heard: &Heard) {
+        self.withdrawn(heard.kind, &heard.call, &Reply::Cancelled);
     }
 
     fn raw(&self, value: &Value, depth: usize) -> Value {
@@ -238,6 +275,8 @@ impl AcpPrompter {
         }
         let reply = self.exchange("session/request_permission", params);
         self.withdrawn("permission", id, &reply);
+        #[cfg(unix)]
+        hear("permission", id, &reply);
         let lost = matches!(
             reply,
             Reply::Cancelled | Reply::TimedOut | Reply::Closed | Reply::NeverSent
@@ -326,6 +365,8 @@ impl Prompter for AcpPrompter {
         });
         let reply = self.exchange("_notchling/ask", params);
         self.withdrawn("ask", &call, &reply);
+        #[cfg(unix)]
+        hear("ask", &call, &reply);
         let Reply::Answer(value) = reply else {
             return None;
         };
@@ -364,8 +405,10 @@ mod tests {
         let client_conn = Connection::over(client.reader, client.writer, "client");
         agent_conn.start(Arc::new(Tap(Mutex::new(Vec::new()))));
         client_conn.start(tap.clone());
+        let out = Out::over(&agent_conn);
         let prompter = AcpPrompter::new(
             agent_conn,
+            out,
             "s1",
             &Masker::none(),
             Arc::new(move || gone),

@@ -61,6 +61,7 @@ pub struct Config {
     pub context: String,
 }
 
+#[derive(Clone, Copy)]
 pub enum Event<'a> {
     Text(&'a str),
     Reasoning(&'a str),

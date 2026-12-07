@@ -32,16 +32,6 @@
   "notchling delegate.target",
   "notchling folder.trust",
   "notchling phone.reply",
-  "notchling prompt.permission",
-  "notchling prompt.question",
-  "notchling session.new",
-  "notchling session.new.app",
-  "notchling session.remove",
-  "notchling session.stop",
-  "notchling turn.hold",
-  "notchling turn.interrupt",
-  "notchling turn.options",
-  "notchling turn.send",
-  "notchling turn.take_back"
+  "notchling session.new.app"
  ]
 }

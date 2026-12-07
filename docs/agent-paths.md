@@ -54,7 +54,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling shells stop <id> [--json] [--socket <path>]` | `shells.stop` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling session reload <id|self> [--after-turn] [--json]` | `session.reload` (agent, acts) | own_free | 0 1 2 3 4 |
 | `notchling session new <folder> [--tool claude|agent] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.start` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling session reply <id> <text> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.say` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
+| `notchling session reply <id> <text> [--steer] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.say` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling session stop|interrupt <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.halt` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling session remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.discard` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling session resume <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.resume` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
@@ -87,6 +87,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling agent endpoint list [--json] [--socket <path>]` | `agent.endpoints` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]` | `agent.endpoint.test` (agent, acts) | none | 0 1 2 3 4 5 7 124 |
 | `notchling agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]` | none | none | 0 1 2 |
+| `notchling session unsay <id> <outbox> [--json] [--socket <path>]` | `session.unsay` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling machines list [--json] [--socket <path>]` | `machines.list` (agent) | none | 0 1 2 3 4 |
 | `notchling machines check [<machine>] [--json] [--socket <path>]` | `machines.check` (agent) | none | 0 1 2 3 4 |
 | `notchling machines plan <machine> [<step>] [--json] [--socket <path>]` | `machines.plan` (agent) | none | 0 1 2 3 4 |
@@ -183,6 +184,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | --- | --- | --- |
 | `session.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
 | `agy.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
+| `agent.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
 | `install.remove` | Remove hooks and skills | An agent would remove the check on itself. |
 | `log.audit.delete` | Delete the Audit | An agent would erase its own trail. |
 | `log.chain.start` | Start a new log chain | An agent would erase its own trail. |
@@ -240,6 +242,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `embed.remove` | app_ui |
 | `embed.fetch` | app_ui |
 | `embed.fetch.cancel` | app_ui |
+| `agent.state` | app_ui |
+| `agent.set_option` | app_ui |
 | `agent.endpoint.save` | app_ui |
 | `agent.endpoint.remove` | app_ui |
 | `agy.set_option` | app_ui |

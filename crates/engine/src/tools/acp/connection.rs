@@ -130,6 +130,15 @@ impl Connection {
         written
     }
 
+    pub fn close_input(&self) {
+        if self.is_closed() {
+            return;
+        }
+        if let Some(mut process) = self.inner.writer() {
+            process.close_input();
+        }
+    }
+
     pub fn close(&self) {
         let waiting = {
             let mut state = self.inner.lock_state();

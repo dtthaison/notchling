@@ -84,8 +84,6 @@
   "notchling delegate.caller",
   "notchling session.new.agent",
   "notchling session.row_account",
-  "notchling setup.skills",
-  "notchling signal.needs_you",
-  "notchling signal.turn_finished"
+  "notchling setup.skills"
  ]
 }

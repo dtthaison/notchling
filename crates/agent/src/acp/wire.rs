@@ -1,9 +1,9 @@
+use super::out::Out;
 use super::session::Start;
 use crate::model_options::Effort;
 use crate::permission::Mode;
 use crate::run::{Event, Outcome, Stop};
 use crate::transcript::{Block, Line, Record};
-use notchling_engine::tools::acp::Connection;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -180,9 +180,9 @@ pub(super) fn kind_of(tool: &str) -> &'static str {
     }
 }
 
-pub(super) fn event(conn: &Connection, session: &str, window: u64, event: Event) {
+pub(super) fn event(out: &Out, session: &str, window: u64, event: Event) {
     let update = |body: Value| {
-        conn.notify(
+        out.notify(
             "session/update",
             json!({"sessionId": session, "update": body}),
         )
@@ -210,7 +210,7 @@ pub(super) fn event(conn: &Connection, session: &str, window: u64, event: Event)
             "status": if error { "failed" } else { "completed" },
             "content": [{"type": "content", "content": {"type": "text", "text": content}}],
         })),
-        Event::Note { kind, text } => conn.notify(
+        Event::Note { kind, text } => out.notify(
             "_notchling/note",
             json!({"sessionId": session, "kind": kind, "text": text}),
         ),

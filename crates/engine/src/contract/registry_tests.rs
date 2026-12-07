@@ -112,14 +112,7 @@ fn a_tool_is_in_preview_when_a_gate_capability_is_a_gap() {
         registry.preview(Tool::Antigravity),
         [Capability::SessionRemove]
     );
-    assert_eq!(
-        registry.preview(Tool::Notchling),
-        [
-            Capability::SessionNew,
-            Capability::TurnSend,
-            Capability::SessionRemove
-        ]
-    );
+    assert_eq!(registry.preview(Tool::Notchling), []);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use super::*;
 use crate::acting_ops_tests::FakeRoom;
+use crate::agent_launch::Listed;
 use crate::consent_testkit::{agent_caller, verified};
 use crate::inbox_ops::InboxOps;
 use crate::late_emit::Events;
@@ -22,6 +23,7 @@ struct FakeDir {
     trusted: Mutex<HashSet<String>>,
     gone: Mutex<HashSet<String>>,
     endpoint_now: Mutex<Option<Option<Listed>>>,
+    live_models: Mutex<Offered>,
     defaults: Mutex<Defaults>,
 }
 
@@ -45,6 +47,12 @@ impl Directory for FakeDir {
     }
     fn folder_exists(&self, folder: &str) -> bool {
         folder.starts_with("/work") && !self.gone.lock().unwrap().contains(folder)
+    }
+    fn session_models(&self, _id: &str) -> Offered {
+        self.live_models.lock().unwrap().clone()
+    }
+    fn session_endpoint(&self, id: &str) -> Option<String> {
+        id.starts_with("notchling:").then(|| "gpu".to_string())
     }
     fn endpoint(&self, name: &str) -> Option<Listed> {
         if let Some(now) = self.endpoint_now.lock().unwrap().clone() {
@@ -543,25 +551,6 @@ fn another_organization_is_refused_before_any_card() {
 }
 
 #[test]
-fn a_notchling_agent_session_is_refused_as_not_yet_for_every_action() {
-    let r = rig("notchling-agent");
-    for id in ["notchling:5a1b0001", "00000000000000a1/notchling:5a1b0001"] {
-        for (op, args) in [
-            (ops::SESSION_SAY, json!({"id": id, "text": TEXT})),
-            (ops::SESSION_HALT, json!({"id": id, "how": "stop"})),
-            (ops::SESSION_RESUME, json!({"id": id})),
-        ] {
-            let e = r.call(op, args).unwrap_err();
-            assert_eq!(e.code, ErrorCode::BadRequest, "{op} {id}");
-            assert_eq!(reason(&e), "not_yet", "{op} {id}");
-        }
-    }
-    assert_eq!(tool_of_id("notchling:5a1b0001"), "notchling");
-    assert_eq!(r.cards(), 0);
-    assert!(r.ops_run().is_empty());
-}
-
-#[test]
 fn a_start_that_skips_permission_prompts_is_never() {
     let r = rig("never");
     for key in [
@@ -919,30 +908,10 @@ fn resume_refuses_running_headless_remote_and_other_tools_before_any_card() {
     assert!(r.ops_run().is_empty());
 }
 
-#[test]
-fn an_allowed_remove_that_claude_keeps_stores_why_on_the_card() {
-    let r = rig("kept-card");
-    let kept = notchling_engine::control::Kept {
-        job: "other".into(),
-        worktree: Some("/work/a/.claude/worktrees/feat-x".into()),
-        why: "The worktree has uncommitted changes. Deleting it would lose them.".into(),
-    };
-    *r.remove_says.lock().unwrap() = Some(crate::control_ops::kept_refusal(&kept));
-    let reply = r
-        .call(ops::SESSION_DISCARD, json!({"id": "other"}))
-        .unwrap();
-    let id = r.card_of(&reply);
-    let row = r.allow(&id, "mac");
-    assert_eq!(row.state.as_str(), "failed");
-    let error = row.result.as_ref().unwrap()["error"].clone();
-    assert_eq!(error["code"], "kept");
-    assert_eq!(error["worktree"], "/work/a/.claude/worktrees/feat-x");
-    assert_eq!(error["why"], kept.why);
-    assert!(error["message"]
-        .as_str()
-        .unwrap()
-        .contains("uncommitted changes"));
-}
-
+#[path = "session_asks_kept_tests.rs"]
+mod kept;
 #[path = "session_notchling_tests.rs"]
 mod notchling_agent;
+
+#[path = "session_asks_notchling_tests.rs"]
+mod notchling;

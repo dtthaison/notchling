@@ -283,7 +283,7 @@ pub(super) fn prepare(
             rules: &rules,
             prompter: Some(prompter.as_ref()),
             secret_program: None,
-            vault: deps.vault.clone(),
+            vault: crate::mcp::vault::for_mcp(&deps.vault),
         });
         notes.extend(opened_notes.iter().map(|n| masker.mask(n)));
         if let Some(opened) = opened {

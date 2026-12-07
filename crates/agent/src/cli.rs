@@ -1,7 +1,8 @@
-use crate::catalog::{probe, window_of, ToolsMode, DEFAULT_CONTEXT};
+use crate::catalog::{probe, window_in, ToolsMode, DEFAULT_CONTEXT};
 use crate::defaults::{self, Defaults};
 use crate::endpoint::Endpoint;
 use crate::instructions;
+use crate::lease::Lease;
 use crate::mcp;
 use crate::model_options::Effort;
 use crate::output::{cost_value, result_value, Format, Price, Printer};
@@ -573,23 +574,28 @@ fn run_skills(
     OK
 }
 
-fn resolve_resume(
-    a: &mut Args,
-    home: &std::path::Path,
-) -> Result<Option<(store::Info, Vec<transcript::Record>)>, String> {
-    let info = if let Some(id) = &a.resume {
-        store::find(home, id)?
+const HELD: &str = "That session is running somewhere else, so it can't be used here.";
+
+type Resumed = (store::Info, Vec<transcript::Record>, Lease);
+
+fn resolve_resume(a: &mut Args, home: &std::path::Path) -> Result<Option<Resumed>, (i32, String)> {
+    let bad = |m: String| (BAD_REQUEST, m);
+    let found = if let Some(id) = &a.resume {
+        store::find(home, id).map_err(bad)?
     } else if a.continue_last {
         let folder = match &a.folder {
             Some(f) => f.clone(),
             None => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         };
-        store::latest(home, &folder)?
+        store::latest(home, &folder).map_err(bad)?
     } else {
         return Ok(None);
     };
+    let again = || store::find(home, &found.id);
+    let held = Lease::acquire_for(home, &found.id, again).ok_or((FAILED, HELD.to_string()))?;
+    let (lease, info) = held.map_err(bad)?;
     let records = transcript::read(&info.path)
-        .map_err(|e| format!("The session {} can't be read: {e}", info.id))?;
+        .map_err(|e| bad(format!("The session {} can't be read: {e}", info.id)))?;
     if a.model.is_none() {
         a.model = Some(info.meta.model.clone());
     }
@@ -605,7 +611,7 @@ fn resolve_resume(
     {
         a.endpoint = Some(named.clone());
     }
-    Ok(Some((info, records)))
+    Ok(Some((info, records, lease)))
 }
 
 fn run_prompt(
@@ -617,11 +623,16 @@ fn run_prompt(
     location: Option<(&Path, &Path)>,
 ) -> i32 {
     let mut a = a.clone();
-    let resumed = match resolve_resume(&mut a, home) {
-        Ok(r) => r,
-        Err(m) => {
+    let (resumed, held) = match resolve_resume(&mut a, home) {
+        Ok(Some((info, records, lease))) => (Some((info, records)), Some(lease)),
+        Ok(None) => (None, None),
+        Err((FAILED, m)) => {
+            Printer::new(a.format, out, err).error(&m);
+            return FAILED;
+        }
+        Err((code, m)) => {
             let _ = writeln!(err, "{m}");
-            return BAD_REQUEST;
+            return code;
         }
     };
     if let Err(m) = fill_defaults(&mut a, location) {
@@ -707,6 +718,7 @@ fn run_prompt(
     let endpoint_host = provider.endpoint().host();
     let mut tools = a.tools;
     let mut context = a.context;
+    let mut names: Option<Vec<String>> = None;
     let mut printer = Printer::new(a.format, out, err);
     if a.probe {
         match probe(&provider, &model, &deps.cancel) {
@@ -728,7 +740,12 @@ fn run_prompt(
     } else if context.is_none()
         && (a.prompt.is_none() || (a.profile.is_none() && tools != ToolsMode::Off))
     {
-        context = window_of(&provider, &model, &deps.cancel).map(|w| w.0);
+        let listed = crate::provider::Provider::models(&provider, &deps.cancel).ok();
+        context = listed
+            .as_deref()
+            .and_then(|list| window_in(list, &provider, &model, &deps.cancel))
+            .map(|w| w.0);
+        names = listed.map(|list| list.into_iter().map(|m| m.id).collect());
     }
     let context = context.filter(|n| *n > 0);
     let window = context.unwrap_or(DEFAULT_CONTEXT);
@@ -751,15 +768,19 @@ fn run_prompt(
         &profile.names(&Registry::standard()),
     );
     let started = now_ms();
-    let (id, writer) = match &resumed {
-        Some((info, _)) => (
-            info.id.clone(),
-            Writer::append_to(&info.path, masker.clone()),
-        ),
+    let id = match &resumed {
+        Some((info, _)) => info.id.clone(),
+        None => uuid_v4()
+            .unwrap_or_else(|_| format!("s{}", now_ms()))
+            .to_lowercase(),
+    };
+    let Some(_lease) = held.or_else(|| Lease::acquire(home, &id)) else {
+        printer.error(HELD);
+        return deadline.finish(FAILED);
+    };
+    let writer = match &resumed {
+        Some((info, _)) => Writer::append_to(&info.path, masker.clone()),
         None => {
-            let id = uuid_v4()
-                .unwrap_or_else(|_| format!("s{}", now_ms()))
-                .to_lowercase();
             let meta = Meta {
                 id: id.clone(),
                 cwd: cwd.display().to_string(),
@@ -785,11 +806,9 @@ fn run_prompt(
                     .map(|p| p.display().to_string())
                     .collect(),
             };
-            let writer = Writer::create(home, meta, started, masker.clone());
-            (id, writer)
+            Writer::create(home, meta, started, masker.clone())
         }
     };
-    let _lease = crate::lease::Lease::acquire(home, &id);
     let writer = match writer {
         Ok(w) => Some(w),
         Err(e) => {
@@ -829,7 +848,7 @@ fn run_prompt(
             rules: &rules,
             prompter: prompter.as_deref().map(|p| p as &dyn Prompter),
             secret_program: None,
-            vault: deps.vault.clone(),
+            vault: crate::mcp::vault::for_mcp(&deps.vault),
         });
         for note in notes {
             printer.error(&masker.mask(&note));
@@ -877,9 +896,53 @@ fn run_prompt(
         let (Some((mut lines, screen)), Some(prompter)) = (terminal, prompter) else {
             return BAD_REQUEST;
         };
+        let prompter: Arc<dyn Prompter> = prompter;
+        if let Some(names) = names {
+            session.mailbox().set_models(names);
+        }
+        #[cfg(unix)]
+        let (attach, prompter) = {
+            let note_out = screen.clone();
+            let attach = Some(&_lease).and_then(|_| {
+                crate::acp::Attach::open(
+                    crate::acp::Wiring {
+                        home,
+                        session: &session,
+                        window,
+                        masker: &masker,
+                        records: resumed.as_ref().map(|(_, records)| records.as_slice()),
+                        mode: a.mode,
+                        cancel: deps.cancel.clone(),
+                        halt: lines.halt(),
+                        terminal: prompter.clone(),
+                        hush: lines.hush(),
+                        note: Box::new(move |text| {
+                            let mut out = note_out.clone();
+                            let _ = writeln!(out, "\n{text}");
+                        }),
+                    },
+                    &id,
+                )
+            });
+            match attach {
+                Some((attach, joint)) => (Some(attach), joint),
+                None => (None, prompter),
+            }
+        };
         let mut session =
             session.with_permissions(Permissions::new(a.mode, Some(prompter)).with_rules(rules));
-        let code = repl::run(&mut session, &registry, &mut lines, screen, &deps.cancel);
+        #[cfg(unix)]
+        let remote: Option<&dyn repl::Remote> = attach.as_ref().map(|a| a as &dyn repl::Remote);
+        #[cfg(not(unix))]
+        let remote: Option<&dyn repl::Remote> = None;
+        let code = repl::run(
+            &mut session,
+            &registry,
+            &mut lines,
+            screen,
+            &deps.cancel,
+            remote,
+        );
         if session.transcript_failed() {
             printer.error("The transcript couldn't be written to the end.");
         }

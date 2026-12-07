@@ -92,10 +92,15 @@ chat-delegated-claude-bare = { -brand-claude-code }
 
 ## Notchling Agent sessions
 
-# The tool's name in the Details Panel and the Sidebar, and the note that stands in for the reply box while Chat only shows these sessions.
+# The tool's name in the Details Panel and the Sidebar, and the empty reply box's hint.
 chat-tool-notchling-agent = Notchling Agent
-chat-notchling-reply-later = Replying to Notchling Agent sessions comes in a later version
-chat-message-notchling-placeholder = Read only for now
+chat-message-notchling-placeholder = Message { -brand-notchling } Agent…
+# The card that asks before a Notchling Agent session acts. $title is what it would do, such as "Edit notes.txt".
+chat-agent-wants-to = Notchling Agent wants to { $title }
+# Under the Allow for Session choice of that card: the answer holds until the session ends.
+chat-agent-allow-session-note = Until this session ends
+# Under the Deny choice of that card.
+chat-agent-deny-note = Notchling Agent tries something else
 # The Details Panel's lines for what a Notchling Agent session runs on: the model, the service it talks to and how it asks before acting. $name is that model, service or mode.
 chat-fact-model = Model: { $name }
 chat-fact-endpoint = Endpoint: { $name }
@@ -379,6 +384,7 @@ chat-outbox-joined = { $count ->
 chat-outbox-tool-claude = { -brand-claude-code }
 chat-outbox-tool-codex = { -brand-codex }
 chat-outbox-tool-antigravity = { -brand-antigravity }
+chat-outbox-tool-notchling = { -brand-notchling } Agent
 # $text is what the session's terminal box holds, on one line and cut when long.
 chat-outbox-box = Box has other text: { $text }
 # The session's terminal box already holds this very message, typed earlier and not sent.
@@ -1030,3 +1036,8 @@ chat-whats-new-none = No notes yet.
 
 # Button at the foot of the What's New sheet: opens the full list of changes on GitHub. Title Case.
 chat-whats-new-changelog = Full Changelog
+
+## Notchling Agent sessions
+
+# Shown when a new Notchling Agent session can't start because the most it keeps open at once are all working. { $count } is that number.
+chat-agent-sessions-running = { $count } sessions are running
