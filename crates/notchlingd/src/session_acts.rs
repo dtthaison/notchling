@@ -7,6 +7,7 @@ const PICK_USAGE: &str =
     "session.pick takes {\"id\": text, \"number\": 1 to 9} or {\"id\": text, \"dismiss\": true}";
 const BROWSE_USAGE: &str = "session.browse takes {\"id\": text, \"on\": true|false}";
 const TUNE_USAGE: &str = "session.tune takes {\"id\": text, \"option\": text, \"value\": text}";
+const STILL_LOADING: &str = "That session is still loading. Try again in a moment.";
 const COMMAND_BYTES: usize = 2_000;
 const MAX_ITEMS: usize = 8;
 const MAX_OPTIONS: usize = 30;
@@ -321,8 +322,40 @@ impl SessionAsks {
         if loosens_option(&option) || loosens_option(&value) {
             return Err(never());
         }
+        let tool = match args.get("id").and_then(Value::as_str) {
+            Some(id) if crate::outbox_ops::is_notchling_row(id) => "notchling",
+            _ => "antigravity",
+        };
+        if tool == "notchling" {
+            if !crate::agent_options::OPTIONS.contains(&option.as_str()) {
+                return Err(bad(TUNE_USAGE).with_reason("bad_value"));
+            }
+            if option == "mode" && value.eq_ignore_ascii_case("full") {
+                return Err(forbidden(NEVER_FULL, "never"));
+            }
+            crate::agent_options::shaped_value(&option, &value)?;
+        }
         self.gate(args)?;
-        let aimed = self.aimed(caller, args, TUNE_USAGE, "antigravity")?;
+        let aimed = self.aimed(caller, args, TUNE_USAGE, tool)?;
+        if tool == "notchling" && option == "model" {
+            let id = text_of(args, "id", TUNE_USAGE)?;
+            match self.dir.session_models(id) {
+                Offered::Live(models) => crate::agent_options::model_offered(&models, &value)?,
+                Offered::Loading => {
+                    return Err(bad(STILL_LOADING).with_reason("usage"));
+                }
+                Offered::Closed => {
+                    let listed = self
+                        .dir
+                        .session_endpoint(id)
+                        .and_then(|name| self.dir.endpoint(&name))
+                        .ok_or_else(|| {
+                            bad("That session's endpoint isn't saved.").with_reason("bad_value")
+                        })?;
+                    crate::agent_options::model_listed(&listed, &value)?;
+                }
+            }
+        }
         self.raise(
             caller,
             args,
@@ -359,6 +392,10 @@ impl SessionAsks {
                 ops::SESSION_ANSWER,
                 &json!({"id": id, "answers": change["question"]["answers"],
                     "question": {"items": change["question"]["items"]}}),
+            ),
+            Action::Tune if change["tool"] == json!("notchling") => (self.run)(
+                ops::AGENT_SET_OPTION,
+                &json!({"id": id, "config": change["option"], "value": change["value"]}),
             ),
             Action::Tune => (self.run)(
                 ops::AGY_SET_OPTION,

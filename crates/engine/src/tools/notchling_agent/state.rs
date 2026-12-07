@@ -128,6 +128,10 @@ impl St {
         matches!(self.phase, Phase::Starting | Phase::Loading) && now - self.opened_at > load
     }
 
+    pub(super) fn loading(&self) -> bool {
+        matches!(self.phase, Phase::Starting | Phase::Loading)
+    }
+
     pub(super) fn usable(&self) -> Result<(), RunError> {
         if self.phase.open() {
             Ok(())

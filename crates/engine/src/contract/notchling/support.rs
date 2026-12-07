@@ -35,7 +35,7 @@ pub fn support(c: Capability) -> Support {
         Capability::TurnHold => Support::gap("phase 5: queued lines, steer or queue"),
         Capability::TurnTakeBack => Support::gap("phase 5: a dropped line"),
         Capability::TurnInterrupt => Support::native("ACP session/cancel on the host"),
-        Capability::TurnOptions => Support::gap("phase 5: model, mode and effort"),
+        Capability::TurnOptions => Support::native("ACP set_config_option: model, mode, effort"),
         Capability::PromptQuestion => Support::native("The _notchling/ask request, as an Ask card"),
         Capability::PromptPermission => {
             Support::native("ACP request_permission, as a permission card")

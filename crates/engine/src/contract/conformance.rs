@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use super::{
-    conformance_notchling, conformance_notchling_drive, conformance_subagents, conformance_surfaces,
+    conformance_notchling, conformance_notchling_drive, conformance_notchling_options,
+    conformance_subagents, conformance_surfaces,
 };
 use super::{Capability, Registry, Tool};
 
@@ -30,6 +31,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::PromptPermission
         | Capability::PromptQuestion
         | Capability::SignalNeedsYou => conformance_notchling_drive::check(tool, c, root),
+        Capability::TurnOptions => conformance_notchling_options::check(tool, c, root),
         Capability::PhoneReply => conformance_surfaces::phone_reply(registry, tool),
         _ => Checked::NotWritten,
     }

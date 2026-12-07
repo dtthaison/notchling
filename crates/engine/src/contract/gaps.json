@@ -34,7 +34,6 @@
   "notchling phone.reply",
   "notchling session.new.app",
   "notchling turn.hold",
-  "notchling turn.options",
   "notchling turn.send",
   "notchling turn.take_back"
  ]

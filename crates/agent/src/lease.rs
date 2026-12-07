@@ -53,6 +53,15 @@ impl Lease {
         Self::acquire_as(home, id, Holder { pid, start })
     }
 
+    pub fn acquire_for<T, E>(
+        home: &Path,
+        id: &str,
+        found: impl FnOnce() -> Result<T, E>,
+    ) -> Option<Result<(Lease, T), E>> {
+        let lease = Self::acquire(home, id)?;
+        Some(found().map(|found| (lease, found)))
+    }
+
     pub(crate) fn acquire_as(home: &Path, id: &str, me: Holder) -> Option<Lease> {
         if !valid(id) {
             return None;
