@@ -447,3 +447,20 @@ fn the_other_endpoint_lines_read_plainly() {
     )
     .is_none());
 }
+
+#[test]
+fn an_mcp_server_card_names_what_it_runs_and_the_vault_entries_never_a_value() {
+    let line = |name: &str, args: Value| fact_line_of(name, &args);
+    assert_eq!(
+        line(
+            "consent-endpoint-mcp-set",
+            json!({"name": "docs", "kind": "stdio", "summary": "npx -y docs-server",
+                   "secrets": "docs-token"})
+        ),
+        "Save MCP server docs (stdio): npx -y docs-server. Vault entries: docs-token"
+    );
+    assert_eq!(
+        line("consent-endpoint-mcp-remove", json!({"name": "docs"})),
+        "Remove MCP server docs."
+    );
+}

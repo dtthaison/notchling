@@ -15,3 +15,9 @@ consent-endpoint-key-vault = key from Vault entry { $entry }
 
 # How an endpoint signs in: it needs no key, like a model on this Mac.
 consent-endpoint-key-none = no key
+
+# What the request does: save an MCP server for Notchling's agent. $name is the server's name; $kind is "stdio" or "http"; $summary is what it runs or its address, with credentials hidden; $secrets names the Vault entries it uses, or "none". Never a secret value.
+consent-endpoint-mcp-set = Save MCP server { $name } ({ $kind }): { $summary }. Vault entries: { $secrets }
+
+# What the request does: remove an MCP server from Notchling's agent. $name is the server's name.
+consent-endpoint-mcp-remove = Remove MCP server { $name }.
