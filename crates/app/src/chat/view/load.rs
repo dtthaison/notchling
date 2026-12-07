@@ -53,6 +53,7 @@ impl ChatView {
             return;
         }
         let Some(target) = ref_of(row) else {
+            self.rekey_draft(draft, row, cx);
             self.mark_used(row);
             self.selected = Some(row.to_owned());
             self.loading = true;
@@ -89,20 +90,11 @@ impl ChatView {
             .map(|p| p.row.clone())
     }
 
-    fn move_to_real_row(&mut self, draft: &str, real: &str) {
-        if let Some(pick) = self.tools.picks.remove(draft) {
-            self.tools.picks.insert(real.to_owned(), pick);
-        }
-        if let Some(out) = self.tools.outgoing.remove(draft) {
-            self.tools.outgoing.insert(real.to_owned(), out);
-        }
-        if let Some(text) = self.tools.drafts.remove(draft) {
-            self.tools.drafts.insert(real.to_owned(), text);
-        }
-        self.mark_used(real);
-    }
-
-    fn settle_agent_drafts(&mut self, all: &mut Vec<Session>) -> Option<(String, Option<String>)> {
+    fn settle_agent_drafts(
+        &mut self,
+        all: &mut Vec<Session>,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Option<String>)> {
         let mut settled = Vec::new();
         let mut agents = std::mem::take(&mut self.pending_agents);
         agents.retain(|agent| match agent.pending.after_timed(all, now_ms()) {
@@ -124,7 +116,8 @@ impl ChatView {
             all.retain(|s| s.agent.id != draft);
             if let Some(id) = &real {
                 self.reopen_row(id);
-                self.move_to_real_row(&draft, id);
+                self.rekey_draft(&draft, id, cx);
+                self.mark_used(id);
             }
             if self.selected.as_deref() == Some(draft.as_str()) {
                 select = Some((draft, real));
@@ -242,7 +235,7 @@ impl ChatView {
             .is_some_and(|id| self.new_drafts.iter().any(|d| d.agent.id == id));
         self.prompt.files = loaded.requests;
         let mut asked = asked;
-        if let Some((draft, real)) = self.settle_agent_drafts(&mut all) {
+        if let Some((draft, real)) = self.settle_agent_drafts(&mut all, cx) {
             match real {
                 Some(id) => {
                     self.sessions = self.open_rows(all);

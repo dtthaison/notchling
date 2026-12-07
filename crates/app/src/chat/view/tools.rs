@@ -94,6 +94,7 @@ pub struct ChatTools {
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
     pub starting: HashMap<String, String>,
+    pub adopted: HashMap<String, String>,
     pub answered: HashSet<String>,
     pub picker: Option<Picker>,
     pub codex_models: Option<Vec<models::Model>>,
@@ -146,6 +147,7 @@ impl ChatTools {
             queued: HashMap::new(),
             outgoing: HashMap::new(),
             starting: HashMap::new(),
+            adopted: HashMap::new(),
             answered: HashSet::new(),
             picker: None,
             codex_models: None,
@@ -340,7 +342,7 @@ impl ChatView {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
-    fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
+    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
         if let Some(dir) = self.drafts_dir() {
             let _ = crate::chat::drafts::put(&dir, id, text);
         }
@@ -555,66 +557,80 @@ impl ChatView {
             .or_default()
             .push(Outgoing::new(&text, &self.conversation, now_ms()));
         self.follow_sent_now(cx);
-        let sent_text = text;
         self.spawn_send_full(
             begun.request,
-            move |view, result, cx| match result {
-                Ok(reply) => {
-                    let boxed = reply.get("outboxId").and_then(Value::as_str);
-                    view.tools.delivered(&id, &sent_text, now_ms(), boxed);
-                    if reply.get("outboxId").is_none() && queues {
-                        match sent_state(&reply) {
-                            Sent::Queued(_) => {
-                                view.tools.take_outgoing(&id, &sent_text);
-                                view.tools
-                                    .queued
-                                    .entry(id.clone())
-                                    .or_default()
-                                    .push(sent_text.clone());
-                            }
-                            Sent::Starting => {
-                                view.tools.starting.insert(id.clone(), sent_text.clone());
-                            }
-                            Sent::Started => {}
-                        }
-                    }
-                    let adopted = sent_row(&reply).filter(|row| *row != id);
-                    if let (Some(row), true) = (&adopted, is_draft(&id)) {
-                        view.follow_draft_row(&id, row, cx);
-                    } else if let Some(row) = adopted {
-                        if let Some(pick) = view.tools.picks.remove(&id) {
-                            view.tools.picks.insert(row.clone(), pick);
-                        }
-                        if let Some(out) = view.tools.outgoing.remove(&id) {
-                            view.tools.outgoing.insert(row.clone(), out);
-                        }
-                        view.mark_used(&row);
-                        view.selected = Some(row);
-                        view.loading = true;
-                        view.show_draft(cx);
-                    }
-                    view.reload_now(cx);
-                }
-                Err(failure) => {
-                    view.tools.take_outgoing(&id, &sent_text);
-                    if from_box {
-                        let typed = view.tools.drafts.remove(&id).unwrap_or_default();
-                        let back = if typed.is_empty() {
-                            sent_text.clone()
-                        } else {
-                            format!("{sent_text}\n\n{typed}")
-                        };
-                        view.put_draft(&id, back, cx);
-                    }
-                    let asking = is_dialog(&failure.message);
-                    view.tools.error = Some(failure.message);
-                    if asking {
-                        view.reload_now(cx);
-                    }
-                }
-            },
+            move |view, result, cx| view.finish_send(id, text, from_box, queues, result, cx),
             cx,
         );
+    }
+
+    pub(super) fn finish_send(
+        &mut self,
+        id: String,
+        sent_text: String,
+        from_box: bool,
+        queues: bool,
+        result: Result<Value, SendFailure>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(reply) => {
+                let boxed = reply.get("outboxId").and_then(Value::as_str);
+                let held = self.tools.resolved(&id);
+                let keyed = self.effective_id(&id);
+                self.tools.delivered(&held, &sent_text, now_ms(), boxed);
+                if reply.get("outboxId").is_none() && queues {
+                    match sent_state(&reply) {
+                        Sent::Queued(_) => {
+                            self.tools.take_outgoing(&held, &sent_text);
+                            self.tools
+                                .queued
+                                .entry(keyed)
+                                .or_default()
+                                .push(sent_text.clone());
+                        }
+                        Sent::Starting => {
+                            self.tools.starting.insert(held.clone(), sent_text.clone());
+                        }
+                        Sent::Started => {}
+                    }
+                }
+                let adopted = sent_row(&reply).filter(|row| *row != held);
+                if let (Some(row), true) = (&adopted, is_draft(&held)) {
+                    self.follow_draft_row(&held, row, cx);
+                } else if let Some(row) = adopted {
+                    if let Some(pick) = self.tools.picks.remove(&held) {
+                        self.tools.picks.insert(row.clone(), pick);
+                    }
+                    if let Some(out) = self.tools.outgoing.remove(&held) {
+                        self.tools.outgoing.insert(row.clone(), out);
+                    }
+                    self.mark_used(&row);
+                    self.selected = Some(row);
+                    self.loading = true;
+                    self.show_draft(cx);
+                }
+                self.reload_now(cx);
+            }
+            Err(failure) => {
+                let held = self.tools.resolved(&id);
+                self.tools.take_outgoing(&held, &sent_text);
+                if from_box {
+                    let typed = self.tools.drafts.remove(&held).unwrap_or_default();
+                    let back = if typed.is_empty() {
+                        sent_text.clone()
+                    } else {
+                        format!("{sent_text}\n\n{typed}")
+                    };
+                    self.put_draft(&held, back, cx);
+                }
+                let asking = is_dialog(&failure.message);
+                self.tools.error = Some(failure.message);
+                if asking {
+                    self.reload_now(cx);
+                }
+            }
+        }
     }
 
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {

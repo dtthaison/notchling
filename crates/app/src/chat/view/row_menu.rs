@@ -380,6 +380,8 @@ impl ChatView {
             Request::remove(&target),
             move |view, result, cx| match result {
                 Ok(_) => {
+                    view.pending_agents.retain(|p| p.draft != id);
+                    view.new_drafts.retain(|d| d.agent.id != id);
                     if view.selected.as_deref() == Some(id.as_str()) {
                         let folder_before = view.selected_folder();
                         view.selected = None;
