@@ -42,6 +42,8 @@ mod hooks_tests;
 #[cfg(test)]
 mod jsonc_tests;
 #[cfg(test)]
+mod roundtrip_tests;
+#[cfg(test)]
 mod skills_tests;
 #[cfg(test)]
 mod testutil;

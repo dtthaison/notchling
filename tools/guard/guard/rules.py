@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Tuple
 
-from guard import agentpaths, capability, claudemd, featuremap, gate, lint, pins, rulesets, schema, weakening
+from guard import agentpaths, capability, claudemd, featuremap, gate, lint, pins, protocol_additive, rulesets, schema, weakening
 from guard.changes import Change, diff
 from guard.zones import Zones
 
@@ -243,6 +243,15 @@ def _guard_protocol_gen() -> bool:
     return stale.returncode == 1 and "GUARD-PROTOCOL-GEN" in stale.stdout + stale.stderr
 
 
+def _guard_protocol_additive() -> bool:
+    old = {"$defs": {"Session": {"type": "object", "properties": {"id": {"type": "string"}, "state": {"type": "string"}}}}}
+    smaller = {"$defs": {"Session": {"type": "object", "properties": {"id": {"type": "string"}}}}}
+    bigger = {"$defs": {"Session": {"type": "object", "properties": {
+        "id": {"type": "string"}, "state": {"type": "string"}, "name": {"type": "string"}}}}}
+    return (any(p.startswith(protocol_additive.RULE) for p in protocol_additive.problems_between(old, smaller, "probe"))
+            and not protocol_additive.problems_between(old, bigger, "probe"))
+
+
 def _locale_probe(rule: str, edit: Callable[[Path], None], expect_code: int) -> bool:
     repo = PACKAGE_ROOT.parents[1]
     gen = repo / "tools/locale/gen.py"
@@ -317,6 +326,7 @@ REGISTRY.update({
     "GUARD-FEATURE-MAP": _guard_feature_map,
     "GUARD-RULES": _guard_rules,
     "GUARD-PROTOCOL-GEN": _guard_protocol_gen,
+    "GUARD-PROTOCOL-ADDITIVE": _guard_protocol_additive,
     "GUARD-LOCALE-GEN": _guard_locale_gen,
     "GUARD-LOCALE-SUBSET": _guard_locale_subset,
     "GUARD-LOCALE-MATCH": _guard_locale_match,
