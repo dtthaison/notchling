@@ -256,6 +256,7 @@ fn gpu() -> crate::agent_launch::Pick {
         endpoint: "gpu".into(),
         model: "m".into(),
         mode: "ask".into(),
+        network: None,
     }
 }
 

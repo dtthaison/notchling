@@ -33,18 +33,33 @@ fn pick(dir: &Path, boundary: &Path) -> Option<PathBuf> {
 }
 
 pub fn load(cwd: &Path, home: &Path) -> Instructions {
+    load_for(cwd, home, true)
+}
+
+pub fn load_for(cwd: &Path, home: &Path, trusted: bool) -> Instructions {
+    let mut loader = Loader::default();
+    if trusted {
+        add_project(&mut loader, cwd);
+    }
+    add_home(&mut loader, home);
+    loader.finish()
+}
+
+fn add_project(loader: &mut Loader, cwd: &Path) {
     let root = root_of(cwd);
     let boundary = root.canonicalize().unwrap_or_else(|_| root.clone());
     let mut dirs: Vec<&Path> = cwd.ancestors().take_while(|d| *d != root).collect();
     dirs.push(root.as_path());
     dirs.reverse();
-    let mut loader = Loader::default();
     for dir in dirs {
         if let Some(path) = pick(dir, &boundary) {
             let label = path.strip_prefix(&root).unwrap_or(&path).display();
             loader.add(&path, &boundary, &label.to_string());
         }
     }
+}
+
+fn add_home(loader: &mut Loader, home: &Path) {
     if let Ok(boundary) = home.canonicalize() {
         loader.add(
             &home.join("AGENTS.md"),
@@ -52,7 +67,6 @@ pub fn load(cwd: &Path, home: &Path) -> Instructions {
             "AGENTS.md in the agent home",
         );
     }
-    loader.finish()
 }
 
 pub fn system_prompt(base: &str, found: &Instructions) -> String {

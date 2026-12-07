@@ -135,6 +135,7 @@ fn notchling_reads_natively_and_drives_in_phase_five() {
     assert_eq!(p.tool(), Tool::Notchling);
     assert_eq!(p.support(Capability::ConversationRead).kind(), Kind::Native);
     for c in [
+        Capability::CatalogModels,
         Capability::SessionNew,
         Capability::SessionStop,
         Capability::SessionRemove,

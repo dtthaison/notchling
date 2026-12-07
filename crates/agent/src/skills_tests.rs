@@ -47,6 +47,7 @@ impl Rig {
                 folder: &self.folder,
                 user_home: Some(&self.user),
                 share,
+                project: true,
             },
             tools,
         )
@@ -480,6 +481,7 @@ fn load_reads_the_user_home_from_the_environment_only() {
         home: &rig.home,
         folder: &rig.folder,
         data: None,
+        project: true,
     };
     let none = load(&request, &MapEnv::default(), &all_tools());
     assert!(none.active.is_empty());

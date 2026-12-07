@@ -18,7 +18,7 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::header::{close_button, sheet_header};
-use super::new_session::{folder_title, parent_line, trust_text, NewSession, Plan, Section, Stage};
+use super::new_session::{folder_title, parent_line, NewSession, Plan, Section, Stage};
 use super::run_on_view::{code_column, run_on_column, tool_column};
 use super::settings_view::switch;
 use crate::accounts::store::Accounts;
@@ -38,6 +38,13 @@ pub struct StartDraft {
 pub struct StartedJob {
     pub job: String,
 }
+
+pub struct StartedAgent {
+    pub session: String,
+    pub folder: String,
+}
+
+pub struct OpenAccountsAgent;
 
 #[derive(Clone)]
 pub struct AccountsHandle {
@@ -111,6 +118,7 @@ fn section_title(section: Section, a: Appearance) -> Div {
         Section::Claude => ToolMark::Claude,
         Section::Codex => ToolMark::Codex,
         Section::Antigravity => ToolMark::Antigravity,
+        Section::Notchling => ToolMark::Notchling,
     };
     div()
         .px(px(8.0))
@@ -136,6 +144,8 @@ pub struct NewSessionView {
 impl EventEmitter<Dismiss> for NewSessionView {}
 impl EventEmitter<StartDraft> for NewSessionView {}
 impl EventEmitter<StartedJob> for NewSessionView {}
+impl EventEmitter<StartedAgent> for NewSessionView {}
+impl EventEmitter<OpenAccountsAgent> for NewSessionView {}
 
 impl NewSessionView {
     pub fn new(
@@ -151,6 +161,13 @@ impl NewSessionView {
         let path_events = cx.subscribe(&path, |this, editor, event: &TextEditorEvent, cx| {
             if *event == TextEditorEvent::Changed {
                 let typed = editor.read(cx).text().to_owned();
+                if this.model.busy() {
+                    if typed != this.model.target.path {
+                        let kept = this.model.target.path.clone();
+                        editor.update(cx, |editor, cx| editor.set_text(&kept, cx));
+                    }
+                    return;
+                }
                 this.model.set_path(&typed);
                 cx.notify();
             }
@@ -163,6 +180,13 @@ impl NewSessionView {
                 |this, editor, event: &TextEditorEvent, cx| match event {
                     TextEditorEvent::Changed => {
                         let typed = editor.read(cx).text().to_owned();
+                        if this.model.busy() {
+                            if typed != this.model.target.text {
+                                let kept = this.model.target.text.clone();
+                                editor.update(cx, |editor, cx| editor.set_text(&kept, cx));
+                            }
+                            return;
+                        }
                         this.model.set_text(&typed);
                         cx.notify();
                     }
@@ -187,6 +211,7 @@ impl NewSessionView {
         cx: &mut Context<Self>,
     ) {
         let actions = self.acts.actions.clone();
+        let (agent, worker) = (self.model.agent_selected(), self.model.on_worker());
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -204,7 +229,16 @@ impl NewSessionView {
                 if let Some(job) = job {
                     cx.emit(StartedJob { job });
                 }
-                if let (true, Some(reply)) = (view.model.on_worker(), &reply) {
+                if let (true, Some(reply)) = (agent, &reply) {
+                    if let Some(session) = reply.get("session").and_then(|s| s.as_str()) {
+                        let folder = reply.get("folder").and_then(|f| f.as_str());
+                        cx.emit(StartedAgent {
+                            session: session.to_owned(),
+                            folder: folder.unwrap_or_default().to_owned(),
+                        });
+                    }
+                }
+                if let (true, Some(reply)) = (worker, &reply) {
                     view.model.dispatched(reply);
                 } else if let Some(next) = done(&mut view.model, result) {
                     view.send(
@@ -343,7 +377,16 @@ impl NewSessionView {
         }
     }
 
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn add_endpoint(&mut self, cx: &mut Context<Self>) {
+        if !self.model.busy() {
+            cx.emit(OpenAccountsAgent);
+        }
+    }
+
+    pub(super) fn choose_folder(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.model.busy() {
+            return false;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -364,6 +407,7 @@ impl NewSessionView {
             }
         })
         .detach();
+        true
     }
 
     fn accounts(&self, a: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -386,6 +430,26 @@ impl NewSessionView {
                 cx.notify();
             }));
             rows.push(row.into_any_element());
+        }
+        if self.model.agent.offered {
+            if section != Some(Section::Notchling) {
+                rows.push(section_title(Section::Notchling, a).into_any_element());
+            }
+            rows.push(
+                choice_row(
+                    "add-endpoint",
+                    t::chat::sheet_agent_add_endpoint(),
+                    if self.model.endpoints_missing() {
+                        t::chat::sheet_agent_no_endpoints()
+                    } else {
+                        t::chat::sheet_agent_add_detail()
+                    },
+                    false,
+                    a,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.add_endpoint(cx)))
+                .into_any_element(),
+            );
         }
         div()
             .id("accounts")
@@ -442,7 +506,9 @@ impl NewSessionView {
                     Ink::AccentText,
                     a,
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.choose_folder(cx);
+                }))
                 .into_any_element(),
         );
         rows
@@ -465,6 +531,7 @@ impl NewSessionView {
             .gap(px(4.0))
             .child(column_title(t::chat::sheet_folder(), a))
             .children(rows)
+            .children(super::new_session_agent_view::options(&self.model, a, cx))
     }
 
     fn footer(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
@@ -603,7 +670,7 @@ impl NewSessionView {
                                 .child(close),
                         )
                         .child(label(
-                            &trust_text(&folder),
+                            &self.model.trust_note(&folder),
                             TypeRole::Body,
                             Ink::TextMuted,
                             a,
@@ -695,7 +762,12 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
             let card = super::renders::reload_card(which)?;
             cx.new(|_| super::reload_view::ReloadView::new(card)).into()
         }
-        Shown::NewSession | Shown::NewSessionWorker | Shown::TrustFolder => cx
+        Shown::NewSession
+        | Shown::NewSessionWorker
+        | Shown::NewSessionAgent
+        | Shown::NewSessionAgentFull
+        | Shown::TrustFolderAgent
+        | Shown::TrustFolder => cx
             .new(|cx| NewSessionView::new(new_session(which), acts, None, cx))
             .into(),
         _ => cx

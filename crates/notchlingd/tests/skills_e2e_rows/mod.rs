@@ -595,9 +595,10 @@ pub(crate) fn general_rows() -> Vec<Example> {
             .sub("[--kind <event>]...", "")
             .sub("[--since <ms>]", "--since 0")
             .sub("[--limit <n>]", "--limit 5"),
-        ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]").parse_only("it calls a model endpoint"),
+        ex(GENERAL, "agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]").parse_only("it calls a model endpoint"),
         ex(GENERAL, "agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]").parse_only("it serves one session on standard input and output for Notchling to drive"),
-        ex(GENERAL, "agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--json]").parse_only("it reads the agent's skills folders"),
+        ex(GENERAL, "agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]").parse_only("it reads the agent's skills folders"),
+        ex(GENERAL, "agent trust [<folder>] [--home <folder>] [--json]").parse_only("it puts a folder on the agent's trusted list"),
         ex(GENERAL, "agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]").parse_only("it changes the agent's MCP server list"),
         ex(GENERAL, "agent endpoint add|update|remove <name> [--preset <preset>] [--url <url>] [--vault-entry <entry>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]").parse_only("it asks to change a model endpoint"),
         ex(GENERAL, "agent endpoint list [--json] [--socket <path>]").parse_only("it reads the model endpoints"),

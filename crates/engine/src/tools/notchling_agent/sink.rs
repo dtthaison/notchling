@@ -113,7 +113,7 @@ pub struct Pick {
     pub model: Option<String>,
     pub mode: Option<String>,
     pub effort: Option<String>,
-    pub network: Option<String>,
+    pub network: Option<bool>,
 }
 
 impl Pick {
@@ -123,11 +123,13 @@ impl Pick {
             ("model", &self.model),
             ("mode", &self.mode),
             ("effort", &self.effort),
-            ("network", &self.network),
         ] {
             if let Some(value) = value {
                 meta[key] = json!(value);
             }
+        }
+        if let Some(network) = self.network {
+            meta["network"] = json!(network);
         }
         meta
     }
