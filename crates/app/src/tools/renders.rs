@@ -43,14 +43,14 @@ pub const VIEWS: [ViewSpec; 3] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
-    AgyPermission,
+    AcpPermission,
     CodexPicker,
     SecondOpinion,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
     Some(match name {
-        AGY_PERMISSION_CARD => Shown::AgyPermission,
+        AGY_PERMISSION_CARD => Shown::AcpPermission,
         CODEX_MODEL_PICKER => Shown::CodexPicker,
         SECOND_OPINION_SHEET => Shown::SecondOpinion,
         _ => return None,
