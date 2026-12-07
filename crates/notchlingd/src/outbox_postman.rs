@@ -3,7 +3,7 @@ use self::retry::ignored_command;
 use crate::acting::Acting;
 use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
 use crate::outbox_login::hold;
-use crate::outbox_ops::{OutboxOps, Wake};
+use crate::outbox_ops::{Claim, OutboxOps, Owner, Wake};
 use notchling_engine::outbox::{
     after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, Job, QueuedVerdict,
     Row, State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, GONE_RECHECK_MS, POSTMEN_MAX,
@@ -678,9 +678,9 @@ impl Postman {
 
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
         let ops = self.inner.ops.clone();
-        let _hold = match row.tool {
-            Tool::Notchling => match ops.hold_watch(&row.id) {
-                Some(hold) => Some(hold),
+        let _claim = match row.tool {
+            Tool::Notchling => match ops.claim(&row.id, Owner::Watch) {
+                Some(claim) => Some(claim),
                 None => return Some(now + TICK_MS),
             },
             _ => None,
@@ -710,6 +710,18 @@ impl Postman {
     }
 
     fn gate(&mut self, row: &Row, now: i64) -> Option<i64> {
+        let ops = self.inner.ops.clone();
+        let claim = match row.tool {
+            Tool::Notchling => match ops.claim(&row.id, Owner::Gate) {
+                Some(claim) => Some(claim),
+                None => return Some(now + TICK_MS),
+            },
+            _ => None,
+        };
+        self.gate_owned(row, now, claim.as_ref())
+    }
+
+    fn gate_owned(&mut self, row: &Row, now: i64, claim: Option<&Claim<'_>>) -> Option<i64> {
         let facts = self.courier().facts(row, now);
         let now = (self.inner.clock)().max(now);
         let facts = Facts {
@@ -791,11 +803,20 @@ impl Postman {
                     false => Some(now + TICK_MS),
                 }
             }
-            Gate::Go { guarded } => self.try_row(row, guarded, now),
+            Gate::Go { guarded } => self.try_row(row, guarded, now, claim),
         }
     }
 
-    fn try_row(&mut self, row: &Row, guarded: bool, now: i64) -> Option<i64> {
+    fn try_row(
+        &mut self,
+        row: &Row,
+        guarded: bool,
+        now: i64,
+        claim: Option<&Claim<'_>>,
+    ) -> Option<i64> {
+        if let Some(claim) = claim {
+            claim.sending();
+        }
         if let Some(rest) = self.landed_before_retry(row, now) {
             return rest;
         }

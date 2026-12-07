@@ -1,6 +1,7 @@
 use crate::agent_runner::tests::{rig, until, Rig, A, A_TEXT};
+use crate::outbox_runners::Back;
 use notchling_engine::tools::acp::fake::FakeHandle;
-use notchling_local_api::{ApiError, ErrorCode};
+use notchling_local_api::ApiError;
 use serde_json::json;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
@@ -17,12 +18,30 @@ fn write(r: &Rig, lines: &[&str]) {
 }
 
 #[test]
-fn a_closed_host_with_no_line_is_not_taken_back_as_if_delivered() {
+fn a_closed_host_with_no_line_does_not_hold_the_message() {
     let r = rig(true, true);
     write(&r, &[META]);
-    let e = r.hosts.take_back(A, "ob-1").unwrap_err();
-    assert_eq!(e.code, ErrorCode::Failed);
-    assert_eq!(e.message, "Notchling Agent isn't running that session.");
+    assert_eq!(r.hosts.take_back(A, "ob-1").unwrap(), Back::Absent);
+}
+
+#[test]
+fn an_open_host_that_never_saw_the_message_does_not_hold_it() {
+    let r = rig(true, true);
+    let host = open(&r, &[]);
+    let (rx, asked) = taking_back(&r, &host);
+    let result = json!({"taken": false, "seen": false});
+    host.push(&json!({"jsonrpc": "2.0", "id": asked["id"], "result": result}));
+    assert_eq!(rx.recv_timeout(LONG).unwrap().unwrap(), Back::Absent);
+}
+
+#[test]
+fn an_open_host_that_saw_the_message_before_its_line_keeps_it_delivered() {
+    let r = rig(true, true);
+    let host = open(&r, &[]);
+    let (rx, asked) = taking_back(&r, &host);
+    let result = json!({"taken": false, "seen": true});
+    host.push(&json!({"jsonrpc": "2.0", "id": asked["id"], "result": result}));
+    assert_eq!(rx.recv_timeout(LONG).unwrap().unwrap(), Back::Delivered);
 }
 
 #[test]
@@ -30,14 +49,14 @@ fn a_closed_host_answers_from_the_transcript() {
     let r = rig(true, true);
     write(&r, &[META, QUEUED]);
     assert!(
-        r.hosts.take_back(A, "ob-1").unwrap(),
+        r.hosts.take_back(A, "ob-1").unwrap().gone(),
         "queued can never run"
     );
     write(&r, &[META, QUEUED, DROPPED]);
-    assert!(r.hosts.take_back(A, "ob-1").unwrap());
+    assert!(r.hosts.take_back(A, "ob-1").unwrap().gone());
     write(&r, &[META, QUEUED, USER]);
     assert!(
-        !r.hosts.take_back(A, "ob-1").unwrap(),
+        !r.hosts.take_back(A, "ob-1").unwrap().gone(),
         "taken stays delivered"
     );
 }
@@ -59,7 +78,7 @@ fn open(r: &Rig, lines: &[&str]) -> FakeHandle {
 fn taking_back(
     r: &Rig,
     host: &FakeHandle,
-) -> (Receiver<Result<bool, ApiError>>, serde_json::Value) {
+) -> (Receiver<Result<Back, ApiError>>, serde_json::Value) {
     let (tx, rx) = channel();
     let hosts = r.hosts.clone();
     std::thread::spawn(move || {
@@ -74,7 +93,7 @@ fn taking_back(
 fn refused(r: &Rig, host: &FakeHandle) -> Result<bool, ApiError> {
     let (rx, asked) = taking_back(r, host);
     host.push(&json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"taken": false}}));
-    rx.recv_timeout(LONG).unwrap()
+    rx.recv_timeout(LONG).unwrap().map(Back::gone)
 }
 
 #[test]
@@ -104,7 +123,7 @@ fn refused_again(r: &Rig, host: &FakeHandle) -> bool {
     });
     let asked = host.requests("_notchling/take_back").pop().unwrap();
     host.push(&json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"taken": false}}));
-    rx.recv_timeout(LONG).unwrap().unwrap()
+    rx.recv_timeout(LONG).unwrap().unwrap().gone()
 }
 
 #[test]
@@ -115,7 +134,7 @@ fn a_host_that_goes_away_under_a_take_back_answers_from_the_transcript() {
     host.die(None);
     let taken = rx.recv_timeout(LONG).unwrap();
     assert!(
-        taken.unwrap(),
+        taken.unwrap().gone(),
         "queued in a host that is gone can never run"
     );
 }

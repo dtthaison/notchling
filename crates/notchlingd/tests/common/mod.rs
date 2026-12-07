@@ -4,7 +4,6 @@ pub mod audit;
 pub mod verified;
 
 use notchling_local_api::{Client, ClientKind};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -100,6 +99,37 @@ fn alive(pid: libc::pid_t) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+fn children(pid: u32) -> Vec<u32> {
+    let listed = Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let Ok(listed) = listed else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+
+pub fn kill_tree(pid: u32) {
+    let mut all = vec![pid];
+    let mut at = 0;
+    while at < all.len() && all.len() < 256 {
+        for child in children(all[at]) {
+            if !all.contains(&child) {
+                all.push(child);
+            }
+        }
+        at += 1;
+    }
+    for pid in all {
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    }
+}
+
 impl Daemon {
     pub fn start(root: &Path, home: &Path) -> Daemon {
         Daemon::spawn(root, home, false)
@@ -123,7 +153,6 @@ impl Daemon {
             );
         }
         let child = command
-            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -137,7 +166,8 @@ impl Daemon {
             std::thread::sleep(Duration::from_millis(50));
         }
         let mut child = child;
-        let _ = child.kill();
+        kill_tree(child.id());
+        let _ = child.wait();
         panic!("no daemon on {}", socket.display());
     }
 
@@ -163,7 +193,7 @@ impl Daemon {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let _ = child.kill();
+        kill_tree(child.id());
         let _ = child.wait();
     }
 }

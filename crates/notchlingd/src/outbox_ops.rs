@@ -28,7 +28,7 @@ use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 pub type Gate = Arc<dyn Fn(bool) -> Result<(), ApiError> + Send + Sync>;
@@ -80,7 +80,8 @@ pub struct OutboxOps {
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
     notchling: OnceLock<Arc<dyn Hosted>>,
-    hosting: Mutex<HashMap<String, bool>>,
+    claims: Mutex<Claims>,
+    claim_freed: Condvar,
     saving: bool,
     clock: Clock,
     settle: Settle,
@@ -195,7 +196,8 @@ impl OutboxOps {
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
             notchling: OnceLock::new(),
-            hosting: Mutex::new(HashMap::new()),
+            claims: Mutex::new(Claims::default()),
+            claim_freed: Condvar::new(),
             saving: true,
             clock: Arc::new(now_ms),
             settle: Settle::default(),
@@ -753,6 +755,7 @@ impl OutboxOps {
         let row = self.row(args)?;
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
+        let _claim = self.claim_to_edit(&row, from)?;
         match self
             .store
             .edit_from(&row.id, text, from, now_ms())
@@ -951,6 +954,7 @@ impl OpGroup for OutboxOps {
 mod blank_tests;
 #[path = "outbox_ops_hosted.rs"]
 mod hosted;
+pub(crate) use hosted::{Claim, Claims, Owner};
 #[cfg(test)]
 #[path = "outbox_mine_tests.rs"]
 mod mine_tests;

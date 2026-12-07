@@ -12,7 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 
 const COLUMNS: &str = "n, id, session, tool, kind, text, options, via, state, why, clear_box, \
     queued_ms, updated_ms, attempt_ms, seen_before, queued_before, tries, next_ms, noticed_ms, \
-    anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent";
+    anchor_file, anchor_slack_ms, aside_at_ms, aside_ms, hold_ms, joined, awaited, done_from, unsent, \
+    handed";
 
 const JOIN: &str = "\n\n";
 
@@ -111,6 +112,7 @@ fn row_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
             .get::<_, Option<i64>>(26)?
             .and_then(|n| u32::try_from(n).ok()),
         unsent: r.get::<_, i64>(27)? != 0,
+        handed: r.get::<_, i64>(28)? != 0 || tries > 0,
     })
 }
 
@@ -280,7 +282,7 @@ impl OutboxStore {
             .execute(
                 "UPDATE outbox SET state = 'sending', attempt_ms = ?2, seen_before = NULL,
                      queued_before = NULL, anchor_file = NULL, anchor_slack_ms = NULL,
-                     tries = tries + 1, why = NULL, updated_ms = ?2, hold_ms = NULL
+                     tries = tries + 1, why = NULL, updated_ms = ?2, hold_ms = NULL, handed = 1
                  WHERE id = ?1 AND state IN ('queued', 'waiting')
                    AND (next_ms IS NULL OR next_ms <= ?2)
                    AND (hold_ms IS NULL OR hold_ms <= ?2)",
@@ -628,6 +630,42 @@ impl OutboxStore {
         } else {
             (Change::Busy, None)
         })
+    }
+
+    pub fn remove_unmoved(&self, seen: &Row) -> Result<Change, String> {
+        let mut db = self.lock();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        let Some(row) = fetch(&tx, &seen.id)? else {
+            return Ok(Change::Missing);
+        };
+        if !unmoved(&row, seen) || row.text != seen.text {
+            return Ok(Change::Stale);
+        }
+        tx.execute("DELETE FROM outbox WHERE id = ?1", [&seen.id])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(Change::Done)
+    }
+
+    pub fn unhand(&self, seen: &Row) -> Result<bool, String> {
+        let changed = self
+            .lock()
+            .execute(
+                "UPDATE outbox SET handed = 0
+                 WHERE id = ?1 AND state = ?2 AND tries = ?3 AND updated_ms = ?4 AND text = ?5
+                   AND state NOT IN ('sending', 'in_queue')",
+                params![
+                    seen.id,
+                    seen.state.as_str(),
+                    i64::from(seen.tries),
+                    seen.updated_ms,
+                    seen.text
+                ],
+            )
+            .map_err(db_err)?;
+        Ok(changed > 0)
     }
 
     pub fn requeue(

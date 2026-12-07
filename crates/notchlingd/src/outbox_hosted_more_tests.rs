@@ -1,6 +1,5 @@
 use super::*;
 use crate::outbox_runners::HostedSlot;
-use notchling_engine::outbox::IN_QUEUE;
 use notchling_engine::outbox::{Why, VERIFY_LOOK_MS};
 
 fn texts(b: &Bench) -> Vec<String> {
@@ -63,29 +62,34 @@ fn a_pass_during_a_take_back_leaves_the_row_alone() {
 }
 
 #[test]
-fn a_second_take_back_during_a_take_back_is_refused_as_busy() {
+fn a_second_take_back_waits_for_the_first_and_finds_the_row_gone() {
     let (b, mut p) = bench();
     b.host.working.store(true, Ordering::SeqCst);
     let row = b.send("x", None);
     p.pass(b.at(T0));
-    let nested: Arc<Mutex<Vec<String>>> = Arc::default();
-    let (twin, id, log) = (b.clone(), row.id.clone(), nested.clone());
+    let long = std::time::Duration::from_secs(20);
+    let (inside_tx, inside_rx) = std::sync::mpsc::channel();
+    let ops = b.outbox.clone();
     *b.host.inside_take_back.lock().unwrap() = Some(Box::new(move || {
-        let said = twin.call(ops::OUTBOX_REMOVE, json!({"id": id}));
-        log.lock()
-            .unwrap()
-            .push(said.err().map_or_else(String::new, |e| e.message));
+        inside_tx.send(()).unwrap();
+        assert!(ops.until_a_take_back_waits(long));
     }));
-    b.call(ops::OUTBOX_REMOVE, json!({"id": row.id})).unwrap();
-    assert_eq!(*nested.lock().unwrap(), vec![IN_QUEUE.to_string()]);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| b.call(ops::OUTBOX_REMOVE, json!({"id": row.id})));
+        inside_rx.recv_timeout(long).unwrap();
+        let second = b.outbox.take_back_latest(SESSION).unwrap_err();
+        assert_eq!(second.message, "nothing is queued");
+        first.join().unwrap().unwrap();
+    });
+    assert_eq!(*b.host.taken_back.lock().unwrap(), vec![row.id.clone()]);
     assert_eq!(b.row(&row.id), None);
 }
 
 #[test]
-fn a_take_back_with_no_host_is_an_error_not_a_delivery() {
+fn an_empty_host_slot_holds_no_message() {
+    use crate::outbox_runners::Back;
     let slot = HostedSlot::default();
-    let e = slot.take_back(BARE, "o1").unwrap_err();
-    assert_eq!(e.code, ErrorCode::Failed);
+    assert_eq!(slot.take_back(BARE, "o1").unwrap(), Back::Absent);
 }
 
 #[test]
@@ -395,70 +399,6 @@ fn a_take_back_takes_the_newest_message_that_can_go() {
     assert_eq!(*b.host.taken_back.lock().unwrap(), vec![first.id.clone()]);
     let e = b.outbox.take_back_latest(SESSION).unwrap_err();
     assert_eq!(e.message, "nothing is queued");
-}
-
-#[test]
-fn a_take_back_passes_over_a_row_that_is_being_sent() {
-    let (b, mut p) = bench();
-    let (first, second) = two_waiting(&b, &mut p);
-    assert!(b
-        .outbox
-        .store()
-        .set_state(&second.id, &[State::Queued], State::Sending, None, None, T0)
-        .unwrap());
-    b.outbox.take_back_latest(SESSION).unwrap();
-    assert_eq!(b.row(&first.id), None);
-    assert_eq!(b.state(&second.id), Some(State::Sending));
-}
-
-#[test]
-fn a_take_back_waits_for_the_watch_over_its_row() {
-    let (b, mut p) = bench();
-    b.host.working.store(true, Ordering::SeqCst);
-    let row = b.send("only", None);
-    p.pass(b.at(T0));
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-    let (started_tx, started_rx) = std::sync::mpsc::channel();
-    std::thread::scope(|scope| {
-        let ops = b.outbox.clone();
-        let id = row.id.clone();
-        scope.spawn(move || {
-            let hold = ops.hold_watch(&id).expect("the watch holds the row");
-            ready_tx.send(()).unwrap();
-            release_rx
-                .recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
-            drop(hold);
-        });
-        ready_rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
-        let taker = scope.spawn(|| {
-            started_tx.send(()).unwrap();
-            b.outbox.take_back_latest(SESSION)
-        });
-        started_rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
-        release_tx.send(()).unwrap();
-        assert_eq!(taker.join().unwrap().unwrap(), json!({"taken": true}));
-    });
-    assert_eq!(b.row(&row.id), None);
-}
-
-#[test]
-fn a_take_back_refuses_at_once_when_something_else_holds_the_row() {
-    let (b, mut p) = bench();
-    b.host.working.store(true, Ordering::SeqCst);
-    let row = b.send("only", None);
-    p.pass(b.at(T0));
-    let _hold = b.outbox.hold_row(&row.id, false).expect("held");
-    let started = std::time::Instant::now();
-    let e = b.outbox.take_back_latest(SESSION).unwrap_err();
-    assert!(started.elapsed() < std::time::Duration::from_millis(200));
-    assert_eq!(e.message, "It's in the session's queue.");
-    assert!(b.row(&row.id).is_some());
 }
 
 #[test]

@@ -10,6 +10,13 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retract {
+    Taken,
+    Kept,
+    Unseen,
+}
+
 pub enum Stage {
     Loading,
     Ready(Vec<ConfigOption>),
@@ -165,12 +172,24 @@ impl Runner {
     }
 
     pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, RunError> {
+        Ok(self.retract(id, outbox)? == Retract::Taken)
+    }
+
+    pub fn retract(&self, id: &str, outbox: &str) -> Result<Retract, RunError> {
         let live = self.host(id)?;
+        if live.lock().unhold(outbox) {
+            return Ok(Retract::Taken);
+        }
         let params = json!({"sessionId": id, "outbox": outbox});
         let result = self
             .inner
             .call(&live, "_notchling/take_back", params, St::usable)?;
-        Ok(result.get("taken").and_then(Value::as_bool) == Some(true))
+        let flag = |name: &str| result.get(name).and_then(Value::as_bool);
+        Ok(match (flag("taken"), flag("seen")) {
+            (Some(true), _) => Retract::Taken,
+            (_, Some(false)) => Retract::Unseen,
+            _ => Retract::Kept,
+        })
     }
 
     pub fn set_option(&self, id: &str, option: &str, value: &str) -> Result<(), RunError> {

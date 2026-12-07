@@ -6,7 +6,7 @@ use crate::outbox_courier::Refuse;
 use crate::outbox_hosted::{HostedVerifier, Nap, Routed};
 use crate::outbox_ops::{OutboxOps, SendArgs};
 use crate::outbox_postman::{Couriers, Next, Postman, Postmen, TICK_MS};
-use crate::outbox_runners::{link_notchling, Hosted, NotchlingCourier};
+use crate::outbox_runners::{link_notchling, Back, Hosted, NotchlingCourier};
 use crate::outbox_testkit::Script;
 use notchling_engine::outbox::{OutboxStore, Row, State, Via, DELIVERED};
 use notchling_engine::sessions::Roots;
@@ -32,6 +32,10 @@ struct FakeHost {
     fail: AtomicBool,
     steer_queues: AtomicBool,
     late: AtomicBool,
+    in_flight: AtomicBool,
+    pipe: Mutex<Vec<String>>,
+    asked_back: Mutex<Vec<String>>,
+    inside_prompt: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     prompts: Mutex<Vec<(String, String, String, Handoff)>>,
     lines: Mutex<HashMap<String, Landed>>,
     taken_back: Mutex<Vec<String>>,
@@ -76,6 +80,17 @@ impl Hosted for FakeHost {
         if self.fail.load(Ordering::SeqCst) {
             return Err(ApiError::new(ErrorCode::Failed, "It can't run."));
         }
+        let hook = self.inside_prompt.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+        if self.in_flight.load(Ordering::SeqCst) {
+            self.pipe.lock().unwrap().push(outbox.to_string());
+            return Err(ApiError::new(
+                ErrorCode::Failed,
+                "It didn't answer in time.",
+            ));
+        }
         self.prompts.lock().unwrap().push((
             id.to_string(),
             text.to_string(),
@@ -100,17 +115,29 @@ impl Hosted for FakeHost {
         Ok(route)
     }
 
-    fn take_back(&self, _id: &str, outbox: &str) -> Result<bool, ApiError> {
+    fn take_back(&self, id: &str, outbox: &str) -> Result<Back, ApiError> {
         let hook = self.inside_take_back.lock().unwrap().take();
         if let Some(hook) = hook {
             hook();
         }
-        if self.is(outbox) != Landed::Queued {
-            return Ok(false);
+        self.asked_back.lock().unwrap().push(outbox.to_string());
+        let piped = std::mem::take(&mut *self.pipe.lock().unwrap());
+        for read in piped {
+            let line = match self.working(id) {
+                true => Landed::Queued,
+                false => Landed::Taken,
+            };
+            self.set(&read, line);
         }
-        self.set(outbox, Landed::Dropped);
-        self.taken_back.lock().unwrap().push(outbox.to_string());
-        Ok(true)
+        match self.is(outbox) {
+            Landed::Queued => {
+                self.set(outbox, Landed::Dropped);
+                self.taken_back.lock().unwrap().push(outbox.to_string());
+                Ok(Back::Taken)
+            }
+            Landed::Taken => Ok(Back::Delivered),
+            Landed::No | Landed::Dropped => Ok(Back::Absent),
+        }
     }
 
     fn landed(&self, _id: &str, outbox: &str) -> Landed {
@@ -415,5 +442,8 @@ fn delivery_is_queue_or_steer_and_an_unknown_session_is_refused() {
     assert_eq!(e.code, ErrorCode::BadRequest);
 }
 
+#[path = "outbox_claim_tests.rs"]
+mod claim_tests;
+#[cfg(test)]
 #[path = "outbox_hosted_more_tests.rs"]
 mod more;

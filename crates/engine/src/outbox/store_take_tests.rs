@@ -160,3 +160,50 @@ fn a_held_or_removed_row_is_not_taken() {
     assert_eq!(store.take_unmoved(&seen, 50).unwrap(), None);
     assert_eq!(store.get(&seen.id).unwrap(), None, "it stays removed");
 }
+
+#[test]
+fn a_take_is_the_rows_record_of_a_send_attempt_and_nothing_but_unhand_clears_it() {
+    let store = OutboxStore::in_memory_for_tests();
+    let id = store.insert(&new("a"), 1).unwrap().id;
+    assert!(!read(&store, &id).handed);
+    let seen = read(&store, &id);
+    store.take(&id, 2).unwrap().unwrap();
+    assert!(read(&store, &id).handed);
+    assert_eq!(store.put_back(&seen, false, 3), Ok(Change::Done));
+    let back = read(&store, &id);
+    assert_eq!((back.state, back.tries), (State::Queued, 0));
+    assert!(back.handed, "put back keeps the record");
+    assert_eq!(store.edit(&id, "b", 4), Ok(Change::Done));
+    assert!(read(&store, &id).handed, "an edit keeps the record");
+    let stale = Row {
+        text: "a".to_string(),
+        ..read(&store, &id)
+    };
+    assert_eq!(store.unhand(&stale), Ok(false));
+    assert!(read(&store, &id).handed);
+    assert_eq!(store.unhand(&read(&store, &id)), Ok(true));
+    assert!(!read(&store, &id).handed);
+}
+
+#[test]
+fn remove_unmoved_deletes_only_the_row_it_was_shown() {
+    let store = OutboxStore::in_memory_for_tests();
+    let id = store.insert(&new("a"), 1).unwrap().id;
+    let seen = read(&store, &id);
+    assert_eq!(store.edit(&id, "b", 2), Ok(Change::Done));
+    assert_eq!(store.remove_unmoved(&seen), Ok(Change::Stale));
+    let seen = read(&store, &id);
+    store.take(&id, 3).unwrap().unwrap();
+    assert_eq!(store.remove_unmoved(&seen), Ok(Change::Stale));
+    assert_eq!(read(&store, &id).state, State::Sending);
+    let from = [State::Sending];
+    assert!(store
+        .set_state(&id, &from, State::InQueue, None, None, 4)
+        .unwrap());
+    assert_eq!(
+        store.remove_unmoved(&read(&store, &id)),
+        Ok(Change::Done),
+        "a row in the queue goes when it is the row that was shown"
+    );
+    assert_eq!(store.remove_unmoved(&seen), Ok(Change::Missing));
+}

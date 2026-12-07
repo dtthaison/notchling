@@ -384,12 +384,16 @@ impl Env {
     }
 
     fn queue_rows(&mut self) -> Vec<Value> {
+        self.listed_rows().unwrap_or_default()
+    }
+
+    fn listed_rows(&mut self) -> Result<Vec<Value>, String> {
         let id = self.id.clone();
-        self.app
-            .call("outbox.list", json!({"session": id}))
-            .ok()
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default()
+        let listed = self.call("outbox.list", json!({"session": id}))?;
+        listed
+            .as_array()
+            .cloned()
+            .ok_or_else(|| format!("outbox.list answered {listed}"))
     }
 }
 
@@ -473,6 +477,18 @@ fn steer(env: &mut Env) -> Result<String, String> {
 }
 
 fn take_back(env: &mut Env) -> Result<String, String> {
+    let taken = take_back_held(env);
+    env.fake.release();
+    let idle = env.idle();
+    taken?;
+    idle?;
+    if env.fake.saw("never four") || env.fake.saw("never five") {
+        return Err("a message that was taken back reached the endpoint".into());
+    }
+    Ok("session.take_back removed the queued one, then the one in the host".into())
+}
+
+fn take_back_held(env: &mut Env) -> Result<(), String> {
     env.send("HOLDME hold", None)?;
     env.working_on_hold()?;
     let four = env.send("never four", None)?;
@@ -485,36 +501,34 @@ fn take_back(env: &mut Env) -> Result<String, String> {
     })?;
     let five = env.send("never five", None)?;
     let five = five["outboxId"].as_str().unwrap_or("").to_string();
-    until("the second message to wait behind the first", || {
-        env.queue_rows()
-            .iter()
-            .any(|r| r["id"] == json!(five) && r["state"] == "queued")
-            .then_some(())
-    })?;
+    let state = |rows: &[Value], id: &str| {
+        let row = rows.iter().find(|r| r["id"] == json!(id));
+        row.and_then(|r| r["state"].as_str().map(str::to_string))
+    };
+    let before = env.listed_rows()?;
+    let behind = (state(&before, &four), state(&before, &five));
+    if behind != (Some("in_queue".into()), Some("queued".into())) {
+        return Err(format!("the two waiting messages are {}", json!(before)));
+    }
     let id = env.id.clone();
     let newest = env.call("session.take_back", json!({"id": id}));
-    let after_newest = env.queue_rows();
+    let after_newest = env.listed_rows()?;
     let oldest = env.call("session.take_back", json!({"id": id}));
-    let after_oldest = env.queue_rows();
-    env.fake.release();
-    env.idle()?;
+    let after_oldest = env.listed_rows()?;
     for (name, taken) in [("newest", newest), ("oldest", oldest)] {
         let taken = taken.map_err(|e| format!("take back of the {name}: {e}"))?;
         if taken["taken"] != json!(true) {
             return Err(format!("take back of the {name} answered {taken}"));
         }
     }
-    let has = |rows: &[Value], id: &str| rows.iter().any(|r| r["id"] == json!(id));
-    if has(&after_newest, &five) || !has(&after_newest, &four) {
+    let left = (state(&after_newest, &four), state(&after_newest, &five));
+    if left != (Some("in_queue".into()), None) {
         return Err(format!("the newest take back left {}", json!(after_newest)));
     }
-    if has(&after_oldest, &four) || has(&after_oldest, &five) {
+    if state(&after_oldest, &four).is_some() || state(&after_oldest, &five).is_some() {
         return Err(format!("the oldest take back left {}", json!(after_oldest)));
     }
-    if env.fake.saw("never four") || env.fake.saw("never five") {
-        return Err("a message that was taken back reached the endpoint".into());
-    }
-    Ok("session.take_back removed the queued one, then the one in the host".into())
+    Ok(())
 }
 
 fn permission(env: &mut Env) -> Result<String, String> {
@@ -691,7 +705,7 @@ fn a_notchling_agent_session_walks_every_journey() {
         eprintln!("notchling_agent_e2e ran past its deadline");
         let pid = DAEMON_PID.load(Ordering::SeqCst);
         if pid != 0 {
-            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
+            common::kill_tree(pid);
         }
         if let Some(dir) = SCRATCH.get() {
             let _ = std::fs::remove_dir_all(dir);
