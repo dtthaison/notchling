@@ -24,7 +24,10 @@ pub(crate) fn words(code: &str) -> &'static str {
             "The login in use changed during the read, so nothing was stored."
         }
         Some(RefreshError::NotIsolated) => {
-            "This agy didn't keep to its private folder in a test, so Refresh is off for it."
+            "This agy didn't keep to its private folder in a test, so Refresh stays off for it until agy is updated."
+        }
+        Some(RefreshError::NoLiveLogin) => {
+            "Sign in to Antigravity on this Mac first, so Notchling can check that agy keeps to its private folder."
         }
         Some(RefreshError::InUse) => "That account is, or just was, in use by agy.",
         Some(RefreshError::Busy) => "Another account change or read is under way.",

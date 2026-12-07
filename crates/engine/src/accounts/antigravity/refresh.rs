@@ -372,23 +372,34 @@ impl AntigravityStore {
         trace: &mut Trace,
     ) -> Result<(), RefreshError> {
         let version = trace.version.clone().ok_or(RefreshError::BadOutput)?;
-        if isolation::is_verified(&self.paths.data_dir, &version) {
+        let key = isolation::key(&prepared.program, &version);
+        if isolation::is_refused(&self.paths.data_dir, &key) {
+            trace.isolation = Some("failed");
+            return Err(RefreshError::NotIsolated);
+        }
+        if isolation::is_verified(&self.paths.data_dir, &key) {
             trace.isolation = Some("verified");
             return Ok(());
+        }
+        let live_before = self.read_login();
+        if live_before.is_none() {
+            trace.isolation = Some("no_live_login");
+            return Err(RefreshError::NoLiveLogin);
         }
         let home = ScopedHome::create(&self.paths.data_dir).map_err(|_| RefreshError::Failed)?;
         let log = home.log_file().to_string_lossy().into_owned();
         let job = self.job_in(&home, prepared, form.args(&log), RUN_LIMIT)?;
-        let live_before = self.read_login();
         let out = self.refresh.runner.run(&job, &prepared.cancel);
         interrupted(&out)?;
-        let live_same = same_login(&self.read_login(), &live_before);
+        let live_after = self.read_login();
+        let live_same = live_after.is_some() && same_login(&live_after, &live_before);
         let verdict = signed_out(&out, home.browser_called(), (self.deps.clock)());
         drop(home);
-        if live_same && verdict && isolation::record(&self.paths.data_dir, &version) {
+        if live_same && verdict && isolation::record(&self.paths.data_dir, &key) {
             trace.isolation = Some("probed");
             Ok(())
         } else {
+            isolation::record_failed(&self.paths.data_dir, &key);
             trace.isolation = Some("failed");
             Err(RefreshError::NotIsolated)
         }
@@ -399,8 +410,11 @@ impl AntigravityStore {
             return Err(RefreshFailure::of(RefreshError::Busy.code()));
         };
         let result = self.refresh_gated(id);
-        drop(gate);
-        lock(&self.inner).refreshing = None;
+        {
+            let mut inner = lock(&self.inner);
+            inner.refreshing = None;
+            drop(gate);
+        }
         match result {
             Ok(done) => Ok(done),
             Err(mut failed) => {
@@ -420,6 +434,9 @@ impl AntigravityStore {
         let mut trace = Trace::default();
         let outcome = self.run_usage(&prepared, &mut trace);
         trace.millis = started.elapsed().as_millis() as u64;
+        if let Err(error @ (RefreshError::TurnStarted | RefreshError::NotIsolated)) = &outcome {
+            lock(&self.inner).refresh_off = Some(*error);
+        }
         let tokens = prepared.home.tokens();
         trace.files = tokens.names.clone();
         let root = prepared.home.root().to_path_buf();
@@ -453,12 +470,7 @@ impl AntigravityStore {
                     trace: trace.to_json(),
                 })
             }
-            Err(error) => {
-                if error == RefreshError::TurnStarted {
-                    lock(&self.inner).refresh_off = Some(error);
-                }
-                Err(Box::new(Failed { error, trace }))
-            }
+            Err(error) => Err(Box::new(Failed { error, trace })),
         }
     }
 
@@ -586,7 +598,9 @@ fn same_login(a: &Option<String>, b: &Option<String>) -> bool {
 fn signed_out(out: &AgyOutput, browser_called: bool, now: f64) -> bool {
     let stderr = String::from_utf8_lossy(&out.stderr);
     match cli_usage::interpret(out.exit, &out.stdout, &stderr, now) {
-        Err(RefreshError::SignIn) => true,
+        Err(RefreshError::SignIn) => {
+            browser_called || cli_usage::names_missing_login(&stderr, &out.stdout)
+        }
         Err(RefreshError::TurnStarted) | Ok(_) => false,
         Err(_) => browser_called,
     }

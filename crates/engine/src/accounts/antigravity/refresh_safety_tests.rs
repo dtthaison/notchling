@@ -3,6 +3,7 @@ use crate::accounts::antigravity::isolation;
 use crate::accounts::antigravity::login::encode_keyring;
 use crate::accounts::antigravity::scoped_home::TOKEN_FILES;
 use crate::accounts::generic_password::{FakeKeychain, Keychain};
+use std::path::Path;
 use std::sync::atomic::AtomicBool as Flag;
 
 type SharedKeychain = Arc<StdMutex<Option<Arc<FakeKeychain>>>>;
@@ -20,6 +21,10 @@ fn write_live(kc: &SharedKeychain, login: &str) {
 
 fn keychain_cell() -> SharedKeychain {
     Arc::new(StdMutex::new(None))
+}
+
+fn key_of(version: &str) -> String {
+    isolation::key(&std::env::temp_dir().join("agy-bin-for-tests"), version)
 }
 
 fn rotated_b() -> String {
@@ -58,7 +63,7 @@ fn the_first_refresh_of_a_version_probes_isolation_once() {
     let first = rig.store.refresh_inactive("2").unwrap();
     assert_eq!(first.trace["isolation"], "probed");
     assert_eq!(agy.runs(), 3);
-    assert!(isolation::is_verified(&rig.root, "1.5.13"));
+    assert!(isolation::is_verified(&rig.root, &key_of("1.5.13")));
     {
         let seen = agy.seen.lock().unwrap();
         assert_eq!(seen[1].args[..8], seen[2].args[..8]);
@@ -86,18 +91,111 @@ fn a_version_that_answers_without_a_login_is_refused_and_not_remembered() {
     assert_eq!(failure.trace["isolation"], "failed");
     assert_eq!(agy.runs(), 2);
     assert!(rig.store.usage_report("2").is_none());
-    assert!(!isolation::is_verified(&rig.root, "1.5.13"));
+    assert!(!isolation::is_verified(&rig.root, &key_of("1.5.13")));
     assert_eq!(saved(&rig, "2").as_deref(), Some(b_login().as_str()));
     assert_eq!(live(&rig).as_deref(), Some(a_login().as_str()));
     assert_eq!(private_folders(&rig), 0);
+    assert!(isolation::is_refused(&rig.root, &key_of("1.5.13")));
     rig.at(1000.0);
+    assert_eq!(rig.store.refresh_check("2"), Err("agy_not_isolated"));
     assert_eq!(code(rig.store.refresh_inactive("2")), "agy_not_isolated");
-    assert_eq!(agy.runs(), 4);
+    assert_eq!(agy.runs(), 2);
     *agy.bare.lock().unwrap() = Box::new(|_, _| signed_out());
     rig.at(2000.0);
+    assert_eq!(code(rig.store.refresh_inactive("2")), "agy_not_isolated");
+    assert_eq!(agy.runs(), 2);
+    assert!(!isolation::is_verified(&rig.root, &key_of("1.5.13")));
+}
+
+#[test]
+fn a_recorded_failure_is_refused_without_a_probe() {
+    let agy = working("1.5.13");
+    let rig = setup("iso-recorded", &agy);
+    assert!(isolation::record_failed(&rig.root, &key_of("1.5.13")));
+    let failure = rig.store.refresh_inactive("2").unwrap_err();
+    assert_eq!(failure.code, "agy_not_isolated");
+    assert_eq!(failure.trace["isolation"], "failed");
+    assert_eq!(agy.runs(), 1);
+    assert_eq!(private_folders(&rig), 0);
+}
+
+#[test]
+fn another_version_or_path_is_probed_on_its_own() {
+    let agy = working("1.5.13");
+    let rig = setup("iso-other", &agy);
+    assert!(isolation::record_failed(&rig.root, &key_of("1.5.12")));
+    assert!(isolation::record_failed(
+        &rig.root,
+        &isolation::key(Path::new("/elsewhere/agy"), "1.5.13")
+    ));
     let done = rig.store.refresh_inactive("2").unwrap();
     assert_eq!(done.trace["isolation"], "probed");
-    assert!(isolation::is_verified(&rig.root, "1.5.13"));
+    assert!(isolation::is_verified(&rig.root, &key_of("1.5.13")));
+}
+
+#[test]
+fn without_a_login_in_use_nothing_is_probed_or_recorded() {
+    let agy = working("1.5.13");
+    let rig = setup("iso-no-live", &agy);
+    rig.keychain.delete(LIVE_SERVICE, LIVE_ACCOUNT);
+    let failure = rig.store.refresh_inactive("2").unwrap_err();
+    assert_eq!(failure.code, "no_live_login");
+    assert_eq!(failure.trace["isolation"], "no_live_login");
+    assert_eq!(agy.runs(), 1);
+    assert!(!isolation::is_verified(&rig.root, &key_of("1.5.13")));
+    assert!(!isolation::is_refused(&rig.root, &key_of("1.5.13")));
+    assert_eq!(private_folders(&rig), 0);
+    rig.at(1000.0);
+    assert_eq!(rig.store.refresh_check("2"), Ok(()));
+    rig.set_live(&a_login());
+    let done = rig.store.refresh_inactive("2").unwrap();
+    assert_eq!(done.trace["isolation"], "probed");
+    assert!(isolation::is_verified(&rig.root, &key_of("1.5.13")));
+}
+
+#[test]
+fn an_unauthenticated_answer_without_the_browser_stub_is_not_proof() {
+    let agy = working("1.5.13");
+    *agy.bare.lock().unwrap() = Box::new(|_, _| AgyOutput {
+        exit: Some(1),
+        stderr: b"AGY_ERROR: {\"status\":\"UNAUTHENTICATED\",\"code\":\"token expired\"}\n"
+            .to_vec(),
+        ..AgyOutput::default()
+    });
+    let rig = setup("iso-expired", &agy);
+    let failure = rig.store.refresh_inactive("2").unwrap_err();
+    assert_eq!(failure.code, "agy_not_isolated");
+    assert!(!isolation::is_verified(&rig.root, &key_of("1.5.13")));
+}
+
+#[test]
+fn an_expired_login_message_is_not_proof_of_a_missing_login() {
+    let agy = working("1.5.13");
+    *agy.bare.lock().unwrap() = Box::new(|_, _| AgyOutput {
+        exit: Some(1),
+        stderr: b"your login has expired".to_vec(),
+        ..AgyOutput::default()
+    });
+    let rig = setup("iso-expired-text", &agy);
+    assert_eq!(code(rig.store.refresh_inactive("2")), "agy_not_isolated");
+    assert!(!isolation::is_verified(&rig.root, &key_of("1.5.13")));
+}
+
+#[test]
+fn an_unauthenticated_answer_with_the_browser_stub_called_is_proof() {
+    let agy = working("1.5.13");
+    *agy.bare.lock().unwrap() = Box::new(|job, _| {
+        std::fs::write(job.cwd.parent().unwrap().join("browser-called"), "called").unwrap();
+        AgyOutput {
+            exit: Some(1),
+            stderr: b"AGY_ERROR: {\"status\":\"UNAUTHENTICATED\",\"code\":\"token expired\"}\n"
+                .to_vec(),
+            ..AgyOutput::default()
+        }
+    });
+    let rig = setup("iso-stub-unauth", &agy);
+    let done = rig.store.refresh_inactive("2").unwrap();
+    assert_eq!(done.trace["isolation"], "probed");
 }
 
 #[test]
@@ -132,7 +230,7 @@ fn a_probe_that_changes_the_login_in_use_fails() {
     *kc.lock().unwrap() = Some(rig.keychain.clone());
     let failure = rig.store.refresh_inactive("2").unwrap_err();
     assert_eq!(failure.trace["isolation"], "failed");
-    assert!(!isolation::is_verified(&rig.root, "1.5.13"));
+    assert!(!isolation::is_verified(&rig.root, &key_of("1.5.13")));
     assert_eq!(agy.runs(), 2);
 }
 
@@ -359,4 +457,96 @@ fn a_folder_that_cannot_be_removed_is_retried_and_left_for_the_sweep() {
         1
     );
     assert_eq!(private_folders(&rig), 0);
+}
+
+#[test]
+fn a_started_turn_turns_refresh_off_even_when_the_live_login_changed() {
+    let kc = keychain_cell();
+    let handle = kc.clone();
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(move |_, _| {
+            write_live(
+                &handle,
+                &with_refresh_token(&fake_login("1", "a@example.com", "ta"), "ra-new"),
+            );
+            ok("Here are your limits: plenty left.")
+        }),
+    );
+    let rig = setup("turn-live", &agy);
+    *kc.lock().unwrap() = Some(rig.keychain.clone());
+    assert_eq!(code(rig.store.refresh_inactive("2")), "live_changed");
+    rig.at(1000.0);
+    assert_eq!(rig.store.refresh_check("2"), Err("turn_started"));
+}
+
+#[test]
+fn a_started_turn_turns_refresh_off_even_when_the_run_was_cancelled() {
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(|_, cancel| {
+            cancel.store(true, Ordering::SeqCst);
+            ok("Here are your limits: plenty left.")
+        }),
+    );
+    let rig = setup("turn-cancelled", &agy);
+    assert_eq!(code(rig.store.refresh_inactive("2")), "cancelled");
+    rig.at(1000.0);
+    assert_eq!(rig.store.refresh_check("2"), Err("turn_started"));
+}
+
+#[test]
+fn a_started_turn_turns_refresh_off_even_when_the_account_was_wrong() {
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(|job, _| {
+            std::fs::write(token_path(job), fake_login("1", "a@example.com", "x")).unwrap();
+            ok("Here are your limits: plenty left.")
+        }),
+    );
+    let rig = setup("turn-wrong", &agy);
+    assert_eq!(code(rig.store.refresh_inactive("2")), "wrong_account");
+    rig.at(1000.0);
+    assert_eq!(rig.store.refresh_check("2"), Err("turn_started"));
+}
+
+#[test]
+fn a_finished_refresh_leaves_no_cancel_handle_behind_when_the_gate_opens() {
+    let agy = FakeAgy::new("1.5.13", Box::new(|_, cancel| hold_until_cancelled(cancel)));
+    let rig = Arc::new(setup("handle-order", &agy));
+    let refresher = {
+        let rig = rig.clone();
+        std::thread::spawn(move || rig.store.refresh_inactive("2"))
+    };
+    wait_for_runs(&agy, 3);
+    rig.store.stop_refresh_and_wait();
+    assert!(lock(&rig.store.inner).refreshing.is_none());
+    assert_eq!(refresher.join().unwrap().unwrap_err().code, "cancelled");
+}
+
+#[test]
+fn starting_an_add_stops_a_refresh_before_it_keeps_the_login_in_use() {
+    let kc = keychain_cell();
+    let handle = kc.clone();
+    let moved = with_refresh_token(&fake_login("1", "a@example.com", "ta"), "ra-moved");
+    let text = moved.clone();
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(move |_, cancel| {
+            let out = hold_until_cancelled(cancel);
+            write_live(&handle, &text);
+            out
+        }),
+    );
+    let rig = Arc::new(setup("add-order", &agy));
+    *kc.lock().unwrap() = Some(rig.keychain.clone());
+    let refresher = {
+        let rig = rig.clone();
+        std::thread::spawn(move || rig.store.refresh_inactive("2"))
+    };
+    wait_for_runs(&agy, 3);
+    rig.store.begin_add().unwrap();
+    assert!(rig.store.gate.try_lock().is_ok());
+    assert_eq!(saved(&rig, "1").as_deref(), Some(moved.as_str()));
+    assert_eq!(refresher.join().unwrap().unwrap_err().code, "cancelled");
 }

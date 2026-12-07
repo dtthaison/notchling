@@ -27,6 +27,7 @@ pub enum RefreshError {
     Cancelled,
     Failed,
     NotIsolated,
+    NoLiveLogin,
 }
 
 impl RefreshError {
@@ -51,6 +52,7 @@ impl RefreshError {
             RefreshError::Cancelled => "cancelled",
             RefreshError::Failed => "failed",
             RefreshError::NotIsolated => "agy_not_isolated",
+            RefreshError::NoLiveLogin => "no_live_login",
         }
     }
 
@@ -59,7 +61,7 @@ impl RefreshError {
     }
 }
 
-pub const ALL: [RefreshError; 19] = [
+pub const ALL: [RefreshError; 20] = [
     RefreshError::NoAgy,
     RefreshError::AgyTooOld,
     RefreshError::SignIn,
@@ -79,6 +81,7 @@ pub const ALL: [RefreshError; 19] = [
     RefreshError::Cancelled,
     RefreshError::Failed,
     RefreshError::NotIsolated,
+    RefreshError::NoLiveLogin,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +154,15 @@ const SIGN_IN: [&str; 9] = [
     "sign in required",
 ];
 
+const MISSING_LOGIN: [&str; 6] = [
+    "not logged in",
+    "not signed in",
+    "login required",
+    "please log in",
+    "please sign in",
+    "sign in required",
+];
+
 const NOT_ELIGIBLE: [&str; 5] = [
     "not eligible",
     "ineligible",
@@ -203,17 +215,27 @@ fn stdout_words(root: Option<&Value>) -> String {
     format!("{} {}", part("error"), part("status"))
 }
 
-pub fn classify_failure(exit: Option<i32>, stderr: &str, stdout: Option<&Value>) -> RefreshError {
-    if exit == Some(2) {
-        return RefreshError::ApiKey;
-    }
+fn failure_text(stderr: &str, stdout: Option<&Value>) -> String {
     let mut text = match agy_error_fields(stderr) {
         Some(fields) => fields,
         None => stderr.chars().take(4096).collect(),
     };
     text.push(' ');
     text.push_str(&stdout_words(stdout));
-    let text = text.to_lowercase();
+    text.to_lowercase()
+}
+
+pub fn names_missing_login(stderr: &str, stdout: &[u8]) -> bool {
+    let root: Option<Value> = serde_json::from_slice(stdout).ok().filter(Value::is_object);
+    let text = failure_text(stderr, root.as_ref());
+    MISSING_LOGIN.iter().any(|m| text.contains(m))
+}
+
+pub fn classify_failure(exit: Option<i32>, stderr: &str, stdout: Option<&Value>) -> RefreshError {
+    if exit == Some(2) {
+        return RefreshError::ApiKey;
+    }
+    let text = failure_text(stderr, stdout);
     if SIGN_IN.iter().any(|m| text.contains(m)) {
         return RefreshError::SignIn;
     }

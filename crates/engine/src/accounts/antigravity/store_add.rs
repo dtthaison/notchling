@@ -62,8 +62,8 @@ impl AntigravityStore {
     }
 
     pub(super) fn begin_add_locked(&self) -> Result<(), AccountError> {
-        let active = self.keep_live()?;
         self.stop_refresh_and_wait();
+        let active = self.keep_live()?;
         let reopen = self.quit_apps()?;
         self.sign_out();
         let open = if reopen.is_empty() {

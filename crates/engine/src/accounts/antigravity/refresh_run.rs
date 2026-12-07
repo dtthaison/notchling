@@ -47,7 +47,7 @@ fn finished(pid: i32) -> Option<bool> {
             libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
         )
     };
-    (rc == 0).then_some(info.si_signo != 0)
+    (rc == 0).then_some(info.si_signo != 0 && info.si_pid != 0)
 }
 
 impl AgyRunner for SystemAgy {

@@ -146,3 +146,16 @@ fn processes_left_in_the_group_are_killed_when_the_leader_exits() {
     assert!(!alive);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn finished_is_false_while_running_and_true_after_exit() {
+    let mut running = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    assert_eq!(finished(running.id() as i32), Some(false));
+    running.kill().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while finished(running.id() as i32) != Some(true) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(finished(running.id() as i32), Some(true));
+    let _ = running.wait();
+}
