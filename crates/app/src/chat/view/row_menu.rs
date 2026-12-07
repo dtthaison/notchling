@@ -45,6 +45,9 @@ pub(super) fn on_right_click(
                 confirm_remove: false,
             });
             this.chrome_peek(&row_id, cx);
+            if crate::chat::notchling_list::is_row(&row_id) {
+                this.peek_notchling_row(&row_id, cx);
+            }
             cx.stop_propagation();
             cx.notify();
         }),
@@ -131,6 +134,16 @@ pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
                 .on_click(cx.listener(move |this, _, _, cx| this.chrome_toggle(&row, cx)))
         } else {
             held_item("row-chrome", t::chat::chrome_use(), control, a)
+        });
+    }
+    if tool == Some(Tool::Notchling) && view.notchling_row_open(&menu.row_id) {
+        let row = menu.row_id.clone();
+        let control = view.acting_control(cx);
+        items = items.child(if control.enabled && !view.tools.sending {
+            menu_item("row-stop-session", t::chat::stop_session(), a)
+                .on_click(cx.listener(move |this, _, _, cx| this.stop_host_session(&row, cx)))
+        } else {
+            held_item("row-stop-session", t::chat::stop_session(), control, a)
         });
     }
     if resumable {
@@ -287,6 +300,9 @@ impl ChatView {
             confirm_remove: false,
         });
         self.chrome_peek(id, cx);
+        if crate::chat::notchling_list::is_row(id) {
+            self.peek_notchling_row(id, cx);
+        }
         cx.notify();
     }
 
@@ -351,7 +367,7 @@ impl ChatView {
         self.acting(cx).control()
     }
 
-    fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(super) fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
         if self.tools.sending
             || self.remote_refused(&id, Action::Remove)
             || !self.acting_control(cx).enabled
@@ -359,11 +375,19 @@ impl ChatView {
             cx.notify();
             return;
         }
+        let target = self.effective_id(&id);
         self.spawn_send(
-            Request::remove(&id),
+            Request::remove(&target),
             move |view, result, cx| match result {
                 Ok(_) => {
-                    if view.selected.as_deref() == Some(id.as_str()) {
+                    let held = view.effective_id(&id);
+                    if used::is_draft(&id) {
+                        view.forget_draft(&id, cx);
+                    }
+                    view.pending_agents.retain(|p| p.draft != id);
+                    view.new_drafts.retain(|d| d.agent.id != id);
+                    let selected = view.selected.as_deref();
+                    if selected == Some(id.as_str()) || selected == Some(held.as_str()) {
                         let folder_before = view.selected_folder();
                         view.selected = None;
                         view.branches_switched(folder_before, cx);
@@ -376,12 +400,17 @@ impl ChatView {
         );
     }
 
-    fn close_rows(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+    pub(super) fn close_rows(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.row_menu = None;
         if ids.is_empty() {
             cx.notify();
             return;
         }
+        let mut ids = ids;
+        let real: Vec<String> = ids.iter().filter_map(|id| self.pending_row(id)).collect();
+        self.pending_agents.retain(|p| !ids.contains(&p.draft));
+        self.new_drafts.retain(|d| !ids.contains(&d.agent.id));
+        ids.extend(real);
         closed::close(&mut self.closed, &ids, now_ms() as f64 / 1000.0);
         self.save_closed();
         if used::forget(&mut self.used, &ids) {

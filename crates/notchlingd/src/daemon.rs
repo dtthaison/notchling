@@ -437,6 +437,7 @@ pub fn run(
         last_poll = Instant::now();
         scan(&mut lister, &options, &sessions, &wired);
         wired.agy.reap();
+        wired.hosts.reap();
         let now = lister.watched();
         if now != watched {
             drop(watch.take());

@@ -1,0 +1,302 @@
+use super::*;
+use crate::outbox_runners::Back;
+use std::time::{Duration, Instant};
+
+const ROUNDS: usize = 8;
+const CLAIM_WAIT: Duration = Duration::from_secs(15);
+const NOT_QUEUED: &str = "nothing is queued";
+const NOT_YOURS: &str = "That isn't your message.";
+const MAY_BE_IN: &str = "That message may already be in the session.";
+const UNSAY_USAGE: &str = "session.unsay takes {\"id\": text, \"outbox\": text}";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Owner {
+    Gate,
+    Send,
+    Watch,
+    TakeBack,
+}
+
+#[derive(Default)]
+pub(crate) struct Claims {
+    owned: HashMap<String, Owner>,
+    waiting: usize,
+}
+
+pub(crate) struct Claim<'a> {
+    ops: &'a OutboxOps,
+    id: String,
+}
+
+impl Claim<'_> {
+    pub(crate) fn sending(&self) {
+        lock(&self.ops.claims)
+            .owned
+            .insert(self.id.clone(), Owner::Send);
+        self.ops.claim_freed.notify_all();
+    }
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        lock(&self.ops.claims).owned.remove(&self.id);
+        self.ops.claim_freed.notify_all();
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Queue,
+    Row,
+    Said,
+}
+
+enum Tried {
+    Removed,
+    Missing,
+    Parked,
+    Stale,
+}
+
+impl OutboxOps {
+    pub(crate) fn claim(&self, id: &str, owner: Owner) -> Option<Claim<'_>> {
+        let mut claims = lock(&self.claims);
+        if claims.owned.contains_key(id) {
+            return None;
+        }
+        claims.owned.insert(id.to_string(), owner);
+        Some(Claim {
+            ops: self,
+            id: id.to_string(),
+        })
+    }
+
+    fn claim_to_take_back(&self, id: &str) -> Result<Option<Claim<'_>>, ApiError> {
+        self.claim_within(id, CLAIM_WAIT)
+    }
+
+    pub(crate) fn claim_within(
+        &self,
+        id: &str,
+        wait: Duration,
+    ) -> Result<Option<Claim<'_>>, ApiError> {
+        let deadline = Instant::now() + wait;
+        let mut claims = lock(&self.claims);
+        loop {
+            match claims.owned.get(id).copied() {
+                None => {
+                    claims.owned.insert(id.to_string(), Owner::TakeBack);
+                    return Ok(Some(Claim {
+                        ops: self,
+                        id: id.to_string(),
+                    }));
+                }
+                Some(Owner::Send) => return Err(failed(BEING_SENT)),
+                Some(_) => {}
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                drop(claims);
+                return match self.store.get(id) {
+                    Ok(Some(row)) if row.state == State::InQueue => Err(failed(IN_QUEUE)),
+                    Ok(Some(row)) if row.state == State::Sending => Err(failed(BEING_SENT)),
+                    Ok(Some(_)) => Err(failed(BUSY)),
+                    Ok(None) => Ok(None),
+                    Err(_) => Err(save_failed()),
+                };
+            }
+            claims.waiting += 1;
+            self.claim_freed.notify_all();
+            let waited = self.claim_freed.wait_timeout(claims, left);
+            claims = waited.unwrap_or_else(|e| e.into_inner()).0;
+            claims.waiting -= 1;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn until_a_take_back_waits(&self, wait: Duration) -> bool {
+        let deadline = Instant::now() + wait;
+        let mut claims = lock(&self.claims);
+        while claims.waiting == 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let waited = self.claim_freed.wait_timeout(claims, left);
+            claims = waited.unwrap_or_else(|e| e.into_inner()).0;
+        }
+        true
+    }
+
+    fn host_back(&self, row: &Row) -> Result<Back, ApiError> {
+        let Some(host) = self.notchling.get() else {
+            return Ok(Back::Absent);
+        };
+        let id = row
+            .session
+            .strip_prefix("notchling:")
+            .unwrap_or(&row.session);
+        host.take_back(id, &row.id)
+    }
+
+    fn retract(&self, id: &str, reach: Reach) -> Result<Tried, ApiError> {
+        let Some(_claim) = self.claim_to_take_back(id)? else {
+            return Ok(Tried::Missing);
+        };
+        let Some(row) = self.store.get(id).map_err(|_| save_failed())? else {
+            return Ok(Tried::Missing);
+        };
+        let queued = matches!(row.state, State::Queued | State::Waiting | State::InQueue);
+        match row.state {
+            State::Sending => return Err(failed(BEING_SENT)),
+            State::Unsure if reach == Reach::Said => return Err(failed(MAY_BE_IN)),
+            State::Unsure => return Ok(Tried::Parked),
+            _ if !queued && reach == Reach::Queue => return Ok(Tried::Parked),
+            _ => {}
+        }
+        if row.handed || row.state == State::InQueue {
+            let strict = queued || reach == Reach::Said;
+            if self.host_back(&row)? == Back::Delivered && strict {
+                return Err(failed(DELIVERED));
+            }
+        }
+        match self.store.remove_unmoved(&row).map_err(|_| save_failed())? {
+            Change::Done => {}
+            Change::Missing => return Ok(Tried::Missing),
+            Change::Stale | Change::Busy => return Ok(Tried::Stale),
+        }
+        self.publish_removed(&row.id, &row.session, "removed");
+        self.emit_then(&row, OutboxThen::Removed);
+        self.wake_session(&row.session);
+        Ok(Tried::Removed)
+    }
+
+    pub(crate) fn take_back_latest(&self, id: &str) -> Result<Value, ApiError> {
+        let key = self.key_of(id);
+        for _ in 0..ROUNDS {
+            let rows = self.store.list(Some(&key)).map_err(|_| save_failed())?;
+            let newest = rows.into_iter().rev().find(|row| {
+                let parked = matches!(
+                    row.state,
+                    State::Box | State::Stopped | State::Gone | State::Unsure
+                );
+                row.tool == Tool::Notchling && !parked
+            });
+            let Some(newest) = newest else {
+                return Err(bad(NOT_QUEUED));
+            };
+            if newest.state == State::Sending {
+                return Err(failed(BEING_SENT));
+            }
+            if let Tried::Removed = self.retract(&newest.id, Reach::Queue)? {
+                return Ok(json!({"taken": true}));
+            }
+        }
+        Err(failed(CHANGED))
+    }
+
+    fn take_back_row(&self, row: &Row, reach: Reach) -> Result<bool, ApiError> {
+        for _ in 0..ROUNDS {
+            match self.retract(&row.id, reach)? {
+                Tried::Removed => return Ok(true),
+                Tried::Missing => return Err(bad(NO_MESSAGE)),
+                Tried::Parked => return Ok(false),
+                Tried::Stale => {}
+            }
+        }
+        Err(failed(CHANGED))
+    }
+
+    pub(super) fn claim_to_edit(
+        &self,
+        row: &Row,
+        from: Option<&str>,
+    ) -> Result<(Option<Claim<'_>>, bool), ApiError> {
+        if row.tool != Tool::Notchling {
+            return Ok((None, false));
+        }
+        let Some(claim) = self.claim_to_take_back(&row.id)? else {
+            return Err(bad(NO_MESSAGE));
+        };
+        let Some(now) = self.store.get(&row.id).map_err(|_| save_failed())? else {
+            return Err(bad(NO_MESSAGE));
+        };
+        let parked = matches!(now.state, State::Box | State::Stopped | State::Gone);
+        let open = parked || matches!(now.state, State::Queued | State::Waiting);
+        if !open || !now.handed {
+            return Ok((Some(claim), false));
+        }
+        if from.is_some_and(|from| from != now.text) {
+            return Err(failed(CHANGED));
+        }
+        if self.host_back(&now)? == Back::Delivered {
+            return Err(failed(DELIVERED));
+        }
+        Ok((Some(claim), true))
+    }
+
+    pub(super) fn remove_row(
+        &self,
+        row: &Row,
+        only: Option<State>,
+        marked: bool,
+    ) -> Result<Value, ApiError> {
+        if row.tool == Tool::Notchling && !marked && self.take_back_row(row, Reach::Row)? {
+            return Ok(json!({"removed": true}));
+        }
+        match self
+            .store
+            .remove_when(&row.id, only)
+            .map_err(|_| save_failed())?
+        {
+            (Change::Done, _) => {}
+            (Change::Busy, _) => return Err(self.busy_refusal(&row.id)),
+            (Change::Missing, _) => return Err(bad(NO_MESSAGE)),
+            (Change::Stale, _) => return Err(failed(CHANGED)),
+        }
+        if marked {
+            self.publish_removed(&row.id, &row.session, "sent");
+            self.emit_then(row, OutboxThen::MarkedSent);
+        } else {
+            self.publish_removed(&row.id, &row.session, "removed");
+            self.emit_then(row, OutboxThen::Removed);
+        }
+        self.wake_session(&row.session);
+        Ok(json!({"removed": true}))
+    }
+
+    pub(super) fn unsay(&self, args: &Value) -> Result<Value, ApiError> {
+        let (Ok(id), Ok(outbox)) = (text_arg(args, "id"), text_arg(args, "outbox")) else {
+            return Err(bad(UNSAY_USAGE));
+        };
+        let me = bound_identity()
+            .filter(|who| who.verified)
+            .and_then(|who| who.session)
+            .ok_or_else(|| bad("Only a session can take back its own message."))?;
+        let row = self
+            .store
+            .get(outbox)
+            .map_err(|_| save_failed())?
+            .filter(|row| row.session == self.key_of(id) && row.tool == Tool::Notchling)
+            .ok_or_else(|| bad(NO_MESSAGE))?;
+        let own = row
+            .options
+            .as_ref()
+            .and_then(|o| o.get("by"))
+            .and_then(Value::as_str);
+        if own != Some(me.as_str()) {
+            return Err(forbidden(NOT_YOURS));
+        }
+        self.unsay_row(&row)
+    }
+
+    pub(crate) fn unsay_row(&self, row: &Row) -> Result<Value, ApiError> {
+        if row.state == State::Unsure {
+            return Err(failed(MAY_BE_IN));
+        }
+        match self.take_back_row(row, Reach::Said)? {
+            true => Ok(json!({"unsaid": true})),
+            false => Err(failed(CHANGED)),
+        }
+    }
+}

@@ -8,3 +8,161 @@ accounts-renewing = Renewing login…
 
 # Shown on a Claude Code account's card when Claude Code ran and could not renew its login. The ⋯ is the button at the right of the card that opens its menu.
 accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Sign in again from ⋯.
+
+## Notchling Agent endpoints
+
+# Title of the tab in the Accounts window that lists the model endpoints Notchling Agent runs on. Notchling Agent is a product name.
+accounts-agent-tab = Agent
+
+# Shown on the Notchling Agent tab when no endpoint is saved. An endpoint is a model server's address.
+accounts-agent-empty = No endpoints yet. Add one so Notchling Agent has a model to run on.
+
+# Note beside the Add Endpoint button. The Vault is Notchling's store for secrets.
+accounts-agent-note = A key is kept in the Vault and never shown here.
+
+# Button that opens the form to add a model endpoint.
+accounts-agent-add = Add Endpoint
+
+# Button on an endpoint's card that checks the endpoint again.
+accounts-agent-test = Test
+
+# Button on an endpoint's card that opens its form.
+accounts-agent-edit = Edit
+
+# Button on an endpoint's card that removes it. The … means a question follows.
+accounts-agent-remove = Remove…
+
+# Button on an endpoint's card that opens New Session with that endpoint picked. The … means a sheet follows.
+accounts-agent-new-session = New Session…
+
+# Shown on an endpoint's card while Notchling checks it.
+accounts-agent-testing = Testing…
+
+# Shown on an endpoint's card that has not been checked yet.
+accounts-agent-untested = Not tested yet
+
+# Shown on an endpoint's card; $name is the name of the Vault entry that holds its key.
+accounts-agent-vault-entry = Vault entry { $name }
+
+# Shown in the Add Endpoint form when the daemon saved the endpoint but its reply could not be read.
+accounts-agent-bad-reply = The daemon's reply had no endpoint.
+
+# Shown on an endpoint's card that needs no key.
+accounts-agent-no-key = No key
+
+# Start of a card's check line when the last check worked.
+accounts-agent-ok = Reachable
+
+# Start of a card's check line when the last check failed.
+accounts-agent-failed = Check failed
+
+# Part of a card's check line; $mode is how the model calls tools: native, text or off.
+accounts-agent-tools = Tools { $mode }
+
+# Part of a card's check line; $size is the model's context size, like 128k.
+accounts-agent-context = Context { $size }
+
+# Part of a card's check line; $model is the model the check used.
+accounts-agent-checked-with = Model { $model }
+
+# Line on an endpoint's card; $list is the models the endpoint listed, separated by commas.
+accounts-agent-models = Models: { $list }
+
+# Line on an endpoint's card; $list is a few models, $more is how many more it listed.
+accounts-agent-models-more = Models: { $list } and { $more } more
+
+# Line on an endpoint's card when the endpoint listed no models.
+accounts-agent-no-models = No models listed yet
+
+# Title of the form that adds an endpoint.
+accounts-agent-form-add = Add Endpoint
+
+# Title of the form that changes an endpoint.
+accounts-agent-form-edit = Edit Endpoint
+
+# Label of the form's name field.
+accounts-agent-field-name = Name
+
+# Label of the form's preset choice. A preset is a ready-made address for a known model host.
+accounts-agent-field-preset = Preset
+
+# Label of the form's address field.
+accounts-agent-field-url = URL
+
+# Label of the form's choice for where the key comes from.
+accounts-agent-field-key = Key
+
+# Placeholder of the form's name field.
+accounts-agent-name-placeholder = my-endpoint
+
+# Placeholder of the form's address field.
+accounts-agent-url-placeholder = https://api.example.com/v1
+
+# Placeholder of the form's key field. The Vault is Notchling's store for secrets.
+accounts-agent-key-placeholder = Paste the key. It is saved in the Vault.
+
+# Placeholder of the form's Vault entry field.
+accounts-agent-entry-placeholder = Name of an existing Vault entry
+
+# Choice in the form: the endpoint needs no key.
+accounts-agent-source-none = No Key
+
+# Choice in the form: keep the key the endpoint already has.
+accounts-agent-source-keep = Keep Key
+
+# Choice in the form: type a new key and save it in the Vault.
+accounts-agent-source-key = New Key
+
+# Choice in the form: use a key that is already in the Vault.
+accounts-agent-source-entry = Vault Entry
+
+# Button that saves the form.
+accounts-agent-save = Save
+
+# Button that closes the result of a save.
+accounts-agent-done = Done
+
+# Shown while the form saves and checks the endpoint.
+accounts-agent-saving = Saving and checking…
+
+# Shown after a save; the check result follows.
+accounts-agent-saved = Saved.
+
+# Problem shown in the form when the name is empty.
+accounts-agent-need-name = Give the endpoint a name.
+
+# Problem shown in the form; $max is the longest a name may be.
+accounts-agent-name-long = A name is at most { $max } characters.
+
+# Problem shown in the form when the name has characters it may not have.
+accounts-agent-name-chars = A name starts with a letter and has only letters, digits, - _ and . in it.
+
+# Problem shown in the form when the name is local; --base-url is a command line flag and stays as it is.
+accounts-agent-name-reserved = local is kept for --base-url: pick another name.
+
+# Problem shown in the form when an endpoint with that name exists.
+accounts-agent-name-taken = An endpoint with that name already exists.
+
+# Problem shown in the form when the address is empty.
+accounts-agent-need-url = Give the address of the endpoint.
+
+# Problem shown in the form when the address is not a web address.
+accounts-agent-url-bad = The address starts with http:// or https://.
+
+# Problem shown in the form when the key field is empty.
+accounts-agent-need-key = Paste the key, or pick another choice.
+
+# Problem shown in the form when the Vault entry field is empty.
+accounts-agent-need-entry = Give the name of a Vault entry.
+
+# Title of the question before an endpoint is removed; $name is its name.
+accounts-agent-remove-title = Remove { $name }?
+
+# Question before an endpoint is removed. The Vault is Notchling's store for secrets.
+accounts-agent-remove-message = The endpoint is removed. A key that Notchling saved for it is removed from the Vault too.
+
+# Button that confirms removing an endpoint.
+accounts-agent-remove-confirm = Remove
+
+# Name of the form's last preset: the address is typed by hand.
+accounts-agent-preset-custom = Custom

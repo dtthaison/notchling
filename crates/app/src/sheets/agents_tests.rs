@@ -60,7 +60,12 @@ fn the_page_and_tool_lists_keep_their_order() {
     );
     assert_eq!(
         Tool::ALL,
-        [Tool::ClaudeCode, Tool::Codex, Tool::Antigravity]
+        [
+            Tool::ClaudeCode,
+            Tool::Codex,
+            Tool::Antigravity,
+            Tool::NotchlingAgent
+        ]
     );
     assert_eq!(
         Tool::ClaudeCode.sections(),
@@ -80,8 +85,18 @@ fn the_page_and_tool_lists_keep_their_order() {
         Tool::Antigravity.sections(),
         [Section::Settings, Section::Capabilities]
     );
+    assert_eq!(Tool::NotchlingAgent.sections(), [Section::Settings]);
     assert_eq!(Page::Organizations.title(), "Organizations");
     assert_eq!(Page::Agents.title(), "Agents");
     assert_eq!(Page::Skills.title(), "Skills & Models");
     assert_eq!(Page::Activity.title(), "Activity");
+}
+
+#[test]
+fn a_tool_with_a_gap_in_what_the_user_meets_first_is_labelled_preview() {
+    assert!(!Tool::NotchlingAgent.preview());
+    assert!(!Tool::ClaudeCode.preview());
+    assert!(!Tool::Codex.preview());
+    assert!(Tool::Antigravity.preview());
+    assert_eq!(notchling_locale::settings::agent_preview(), "Preview");
 }

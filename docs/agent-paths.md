@@ -13,8 +13,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
 | `notchling page <link|id|words> [--json] [--socket <path>]` | `pages.find` (agent) | none | 0 1 2 3 4 |
-| `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --json]` | none | none | 0 1 2 5 7 124 |
-| `notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--json]` | none | none | 0 1 2 |
+| `notchling agent [<folder>] [-p <prompt>] [--endpoint <vault entry>] [--base-url <url>] [--model --allow-http --output-format --max-turns --max-budget-tokens --timeout --fail-on-deny --tools --effort --images --context <tokens> --mode --probe --resume <id> --continue --no-instructions --no-shared-skills --mcp --no-mcp --mcp-config <file> --trust --json]` | none | none | 0 1 2 5 7 124 |
+| `notchling agent skills [<folder>] [--home <folder>] [--tools full|small] [--no-shared-skills] [--trust] [--json]` | none | none | 0 1 2 |
 | `notchling agent mcp list|add|remove|import [<name>] [--url <url>] [--env KEY=${vault:<entry>}] [--header Name=${vault:<entry>}] [--from claude|codex|antigravity] [--replace] [--allow-http] [--home <folder>] [--json] [-- <command> [args]]` | none | none | 0 1 2 |
 | `notchling delegate <codex|agy|claude> [--model --effort --folder --out --write --map --session --timeout --account <id|email|auto> --json] -- <prompt>` | `delegate.begin` (agent, acts), `delegate.end` (agent, acts), `delegate.quota` (agent, acts), `delegate.claude_account` (agent, acts), `delegate.claude_done` (agent, acts), `delegate.claude_started` (agent, acts) | none | 0 1 2 3 4 124 |
 | `notchling delegate followup <session-id> [--tool <codex|agy|claude>] [--file <log>] [--machine <node>] [--model --effort --folder --write --map --timeout --account <id|email|auto> --json] -- <text>` | `delegate.followup` (agent, acts) | none | 0 1 2 3 4 124 |
@@ -53,8 +53,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling chat open-file <path> [--session <id>] [--json] [--socket <path>]` | `chat.open_file` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling shells stop <id> [--json] [--socket <path>]` | `shells.stop` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling session reload <id|self> [--after-turn] [--json]` | `session.reload` (agent, acts) | own_free | 0 1 2 3 4 |
-| `notchling session new <folder> [--model <name>] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.start` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling session reply <id> <text> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.say` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
+| `notchling session new <folder> [--tool claude|agent] [--endpoint <name>] [--model <name>] [--mode plan|ask|edits] [--message <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.start` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling session reply <id> <text> [--steer] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.say` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling session stop|interrupt <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.halt` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling session remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.discard` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling session resume <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.resume` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
@@ -84,8 +84,13 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling semantic [--json] [--socket <path>]` | `embed.status` (agent) | none | 0 1 2 3 4 |
 | `notchling semantic download <model> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `embed.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling agent endpoint add|update|remove <name> [--preset <preset>] [--url <url>] [--vault-entry <entry>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `agent.endpoint.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling agent mcp request set|remove <name> [--url <url>] [--env <KEY>=${vault:<entry>}] [--header <Name>=${vault:<entry>}] [--replace] [--allow-http] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [-- <command> [args]]` | `agent.mcp.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling agent mcp servers [--json] [--socket <path>]` | `agent.mcp.list` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint list [--json] [--socket <path>]` | `agent.endpoints` (agent) | none | 0 1 2 3 4 |
 | `notchling agent endpoint test <name> [--model <model>] [--json] [--socket <path>]` | `agent.endpoint.test` (agent, acts) | none | 0 1 2 3 4 5 7 124 |
+| `notchling agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]` | none | none | 0 1 2 |
+| `notchling session unsay <id> <outbox> [--json] [--socket <path>]` | `session.unsay` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling agent trust [<folder>] [--home <folder>] [--json]` | none | none | 0 2 4 5 |
 | `notchling machines list [--json] [--socket <path>]` | `machines.list` (agent) | none | 0 1 2 3 4 |
 | `notchling machines check [<machine>] [--json] [--socket <path>]` | `machines.check` (agent) | none | 0 1 2 3 4 |
 | `notchling machines plan <machine> [<step>] [--json] [--socket <path>]` | `machines.plan` (agent) | none | 0 1 2 3 4 |
@@ -182,6 +187,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | --- | --- | --- |
 | `session.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
 | `agy.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
+| `agent.permission` | Answer a permission prompt | A prompt is the user's own check on an agent. |
 | `install.remove` | Remove hooks and skills | An agent would remove the check on itself. |
 | `log.audit.delete` | Delete the Audit | An agent would erase its own trail. |
 | `log.chain.start` | Start a new log chain | An agent would erase its own trail. |
@@ -239,8 +245,13 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `embed.remove` | app_ui |
 | `embed.fetch` | app_ui |
 | `embed.fetch.cancel` | app_ui |
+| `agent.state` | app_ui |
+| `agent.trust` | app_ui |
+| `agent.set_option` | app_ui |
 | `agent.endpoint.save` | app_ui |
 | `agent.endpoint.remove` | app_ui |
+| `agent.mcp.set` | app_ui |
+| `agent.mcp.remove` | app_ui |
 | `agy.set_option` | app_ui |
 | `folder.trust` | app_ui |
 | `session.reply` | app_ui |

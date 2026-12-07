@@ -83,6 +83,7 @@ const READS: &[&str] = &[
     ops::SESSIONS_HISTORY,
     ops::EMBED_STATUS,
     ops::AGENT_ENDPOINTS,
+    ops::AGENT_MCP_LIST,
     ops::AGY_SESSIONS,
     ops::ASK_WAIT,
     ops::ASK_MINE,
@@ -137,6 +138,7 @@ const ACTS: &[&str] = &[
     ops::EMBED_REQUEST,
     ops::AGENT_ENDPOINT_TEST,
     ops::AGENT_ENDPOINT_REQUEST,
+    ops::AGENT_MCP_REQUEST,
     ops::CLUSTER_ADMIN_REQUEST,
     ops::ACCOUNTS_REQUEST,
     ops::JOBS_TAIL,
@@ -174,6 +176,7 @@ const ACTS: &[&str] = &[
     ops::SESSION_PICK,
     ops::SESSION_BROWSE,
     ops::SESSION_TUNE,
+    ops::SESSION_UNSAY,
     ops::BOTS_STOP,
     ops::BOTS_PR_READY,
     ops::BOTS_VERIFY,
@@ -286,6 +289,7 @@ fn no_op_that_writes_runs_or_touches_the_vault_is_an_agent_read() {
         ops::SESSION_PICK,
         ops::SESSION_BROWSE,
         ops::SESSION_TUNE,
+        ops::SESSION_UNSAY,
     ] {
         let spec = handler.spec(op).expect(op);
         assert!(spec.records_agent_call(), "{op}");

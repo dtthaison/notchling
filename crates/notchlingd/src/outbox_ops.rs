@@ -7,16 +7,19 @@ use crate::op_group::OpGroup;
 use crate::outbox_anchor::{count_anchored, message_of};
 use crate::outbox_courier::live_files;
 use crate::outbox_rows::{keeps_note, position_of, positions, receipt, reply_via, wire};
+use crate::outbox_runners::{delivery_options, Hosted};
 use crate::outbox_settle::Settle;
 use notchling_engine::cluster::Qualified;
 use notchling_engine::contract::Tool as RowTool;
 use notchling_engine::control::slash::opens_menu;
 use notchling_engine::outbox::{
     verdict, Change, InsertError, New, OutboxStore, Row, State, Tool, Verdict, Via, Why,
-    BEING_SENT, CHANGED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE, VERIFY_LOOK_MS,
+    BEING_SENT, BUSY, CHANGED, DELIVERED, HOLD_LEASE_MS, IN_QUEUE, MAX_TEXT, NO_MESSAGE,
+    VERIFY_LOOK_MS,
 };
 use notchling_engine::sessions::{fresh, Agent, Probes, Roots};
 use notchling_engine::tools::codex::plan::valid_session_id;
+use notchling_engine::transcript::agent::landed::Landed;
 use notchling_engine::transcript::sent::Seen;
 use notchling_engine::transcript::stored::is_blank;
 use notchling_events::field::Count;
@@ -26,7 +29,7 @@ use notchling_events::{scope, Event, Ref, Session};
 use notchling_local_api::{bound_identity, ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 pub type Wake = Arc<dyn Fn(&str) + Send + Sync>;
 pub type Gate = Arc<dyn Fn(bool) -> Result<(), ApiError> + Send + Sync>;
@@ -77,6 +80,9 @@ pub struct OutboxOps {
     codex_check: OnceLock<Check>,
     agy_check: OnceLock<Check>,
     agy_gate: OnceLock<Gate>,
+    notchling: OnceLock<Arc<dyn Hosted>>,
+    claims: Mutex<Claims>,
+    claim_freed: Condvar,
     saving: bool,
     clock: Clock,
     settle: Settle,
@@ -96,7 +102,8 @@ fn save_failed() -> ApiError {
 
 fn tool_of(id: &str) -> Tool {
     match RowTool::of_row(id) {
-        RowTool::Claude | RowTool::Notchling => Tool::Claude,
+        RowTool::Claude => Tool::Claude,
+        RowTool::Notchling => Tool::Notchling,
         RowTool::Codex => Tool::Codex,
         RowTool::Antigravity => Tool::Antigravity,
     }
@@ -106,6 +113,10 @@ pub(crate) fn is_notchling_row(id: &str) -> bool {
     let bare = Qualified::parse(id).map(|q| q.id);
     let id = bare.as_deref().unwrap_or(id);
     matches!(RowTool::of_row(id), RowTool::Notchling)
+}
+
+pub(crate) fn is_hosted_row(id: &str) -> bool {
+    id.starts_with(notchling_engine::tools::notchling_agent::list::ROW_PREFIX)
 }
 
 fn is_draft(id: &str) -> bool {
@@ -125,6 +136,11 @@ fn flag(args: &Value, key: &str) -> bool {
 }
 
 fn foreign_key(id: &str) -> Option<String> {
+    if let Some(session) = id.strip_prefix("notchling:") {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        return (!session.is_empty() && session.chars().all(plain))
+            .then(|| format!("notchling:{session}"));
+    }
     if let Some(session) = id.strip_prefix("codex:") {
         return valid_session_id(session).then(|| format!("codex:{session}"));
     }
@@ -180,6 +196,9 @@ impl OutboxOps {
             codex_check: OnceLock::new(),
             agy_check: OnceLock::new(),
             agy_gate: OnceLock::new(),
+            notchling: OnceLock::new(),
+            claims: Mutex::new(Claims::default()),
+            claim_freed: Condvar::new(),
             saving: true,
             clock: Arc::new(now_ms),
             settle: Settle::default(),
@@ -250,6 +269,7 @@ impl OutboxOps {
                 })
             }
             Tool::Codex | Tool::Antigravity => None,
+            Tool::Notchling => self.notchling_seen(row),
         };
         let judged = before.map_or(Verdict::Unsure, |b| verdict(seen, b, VERIFY_LOOK_MS));
         let (to, why, then) = match judged {
@@ -326,7 +346,33 @@ impl OutboxOps {
         let _ = self.agy_gate.set(gate);
     }
 
+    pub fn set_notchling(&self, host: Arc<dyn Hosted>) {
+        let _ = self.notchling.set(host);
+    }
+
+    fn notchling_seen(&self, row: &Row) -> Option<Seen> {
+        let id = row.session.strip_prefix("notchling:")?;
+        match self.notchling.get()?.landed(id, &row.id) {
+            Landed::Taken => Some(Seen {
+                taken: 1,
+                enqueued: 0,
+            }),
+            Landed::Queued => Some(Seen {
+                taken: 0,
+                enqueued: 1,
+            }),
+            Landed::No | Landed::Dropped => None,
+        }
+    }
+
     fn check_foreign(&self, tool: Tool, key: &str) -> Result<(), ApiError> {
+        if tool == Tool::Notchling {
+            let id = key.strip_prefix("notchling:").unwrap_or(key);
+            return match self.notchling.get() {
+                Some(host) if host.known(id) => Ok(()),
+                _ => Err(bad(NO_SESSION)),
+            };
+        }
         let (check, prefix) = match tool {
             Tool::Codex => (self.codex_check.get(), "codex:"),
             _ => (self.agy_check.get(), "agy:"),
@@ -525,9 +571,6 @@ impl OutboxOps {
     }
 
     fn target(&self, id: &str, text: &str) -> Result<Target, ApiError> {
-        if is_notchling_row(id) {
-            return Err(bad(notchling_locale::chat::notchling_reply_later()));
-        }
         if is_draft(id) {
             return Err(bad("Start the session with codex.send or agy.send."));
         }
@@ -538,7 +581,7 @@ impl OutboxOps {
                 Some(_) => return Err(bad("Reply in its terminal.")),
                 None => return Err(bad(NO_SESSION)),
             },
-            Tool::Codex | Tool::Antigravity => {
+            Tool::Codex | Tool::Antigravity | Tool::Notchling => {
                 let key = foreign_key(id).ok_or_else(|| bad(NO_SESSION))?;
                 self.check_foreign(tool, &key)?;
                 key
@@ -600,7 +643,10 @@ impl OutboxOps {
             id: text_arg(args, "id")?.to_string(),
             text: text_arg(args, "text")?.to_string(),
             clear_box: flag(args, "clear_box"),
-            options: args.get("options").filter(|o| o.is_object()).cloned(),
+            options: delivery_options(
+                args,
+                args.get("options").filter(|o| o.is_object()).cloned(),
+            )?,
             via,
         };
         let row = self.send(&send)?;
@@ -710,11 +756,12 @@ impl OutboxOps {
         let row = self.row(args)?;
         refuse_menu(row.tool, text)?;
         let from = args.get("from").and_then(Value::as_str);
-        match self
-            .store
-            .edit_from(&row.id, text, from, now_ms())
-            .map_err(|_| save_failed())?
-        {
+        let (_claim, fresh) = self.claim_to_edit(&row, from)?;
+        let edited = match fresh {
+            true => self.store.edit_fresh(&row.id, text, from, now_ms()),
+            false => self.store.edit_from(&row.id, text, from, now_ms()),
+        };
+        match edited.map_err(|_| save_failed())? {
             Change::Done => {}
             Change::Busy => return Err(self.busy_refusal(&row.id)),
             Change::Missing => return Err(bad(NO_MESSAGE)),
@@ -756,26 +803,7 @@ impl OutboxOps {
         if marked && row.state != State::Unsure {
             return Err(bad(NOT_UNSURE));
         }
-        let only = marked.then_some(State::Unsure);
-        match self
-            .store
-            .remove_when(&row.id, only)
-            .map_err(|_| save_failed())?
-        {
-            (Change::Done, _) => {}
-            (Change::Busy, _) => return Err(self.busy_refusal(&row.id)),
-            (Change::Missing, _) => return Err(bad(NO_MESSAGE)),
-            (Change::Stale, _) => return Err(failed(CHANGED)),
-        }
-        if marked {
-            self.publish_removed(&row.id, &row.session, "sent");
-            self.emit_then(&row, OutboxThen::MarkedSent);
-        } else {
-            self.publish_removed(&row.id, &row.session, "removed");
-            self.emit_then(&row, OutboxThen::Removed);
-        }
-        self.wake_session(&row.session);
-        Ok(json!({"removed": true}))
+        self.remove_row(&row, marked.then_some(State::Unsure), marked)
     }
 
     fn resend(&self, args: &Value) -> Result<Value, ApiError> {
@@ -875,6 +903,9 @@ impl OpGroup for OutboxOps {
         if op == ops::OUTBOX_MINE {
             return Some(OpSpec::AGENT_READ);
         }
+        if op == ops::SESSION_UNSAY {
+            return Some(OpSpec::AGENT_ACTS);
+        }
         matches!(
             op,
             ops::SESSION_SEND
@@ -900,6 +931,7 @@ impl OpGroup for OutboxOps {
         }
         match op {
             ops::SESSION_SEND => self.send_op(caller, args),
+            ops::SESSION_UNSAY => self.unsay(args),
             ops::OUTBOX_EDIT => self.edit(args),
             ops::OUTBOX_REMOVE => self.remove(args),
             ops::OUTBOX_HOLD => self.hold(args),
@@ -921,6 +953,9 @@ impl OpGroup for OutboxOps {
 #[cfg(test)]
 #[path = "outbox_blank_tests.rs"]
 mod blank_tests;
+#[path = "outbox_ops_hosted.rs"]
+mod hosted;
+pub(crate) use hosted::{Claim, Claims, Owner};
 #[cfg(test)]
 #[path = "outbox_mine_tests.rs"]
 mod mine_tests;

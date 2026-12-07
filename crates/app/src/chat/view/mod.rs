@@ -1,4 +1,6 @@
 mod accounts;
+mod adopt;
+mod agy_fetch;
 mod ask_cards;
 mod blocked_strip;
 mod branches;
@@ -37,6 +39,7 @@ mod login_banner_tests;
 mod markdown;
 mod message_actions;
 mod native_spin;
+mod notchling_state;
 mod occlusion;
 mod opinions;
 mod outbox_edit;
@@ -152,6 +155,7 @@ pub struct ChatView {
     root: DataRoot,
     sessions: Vec<Session>,
     new_drafts: Vec<Session>,
+    new_session_seq: u64,
     selected: Option<String>,
     blocked_preview: bool,
     conversation: Arc<Conversation>,
@@ -205,6 +209,7 @@ pub struct ChatView {
     inbox_panel: Option<Entity<InboxPanelView>>,
     seen_inbox: u64,
     pending_session: Option<PendingSession>,
+    pending_agents: Vec<load::PendingAgent>,
     pending_child: Option<PendingChild>,
     pending_job: Option<PendingJob>,
     pending_ask: Option<crate::chat::pending_ask::PendingAsk>,
@@ -241,6 +246,7 @@ pub struct ChatView {
     slash_preview: Option<String>,
     _appearance_changes: Subscription,
     _parts_escape: Subscription,
+    _activation: Subscription,
 }
 
 fn now_ms() -> i64 {
@@ -412,6 +418,11 @@ impl ChatView {
             .ok();
         });
         let watch = Watcher::start(root.watch_folders(), watch_config()).ok();
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.notchling_activated(cx);
+            }
+        });
         let parts_escape = cx.observe_keystrokes(|this, event, window, cx| {
             let keys = &event.keystroke;
             if keys.key == "s"
@@ -461,7 +472,7 @@ impl ChatView {
                     cx.notify();
                 }
                 Escape::ClosePopup => {
-                    this.sheet = None;
+                    this.close_sheet();
                     this.phone = None;
                     this.inbox_panel = None;
                     this.account_menu = false;
@@ -497,6 +508,7 @@ impl ChatView {
             root,
             sessions: Vec::new(),
             new_drafts: Vec::new(),
+            new_session_seq: 0,
             selected: None,
             blocked_preview: false,
             conversation: Arc::default(),
@@ -566,6 +578,7 @@ impl ChatView {
             inbox_panel: None,
             seen_inbox: 0,
             pending_session: None,
+            pending_agents: Vec::new(),
             pending_child: None,
             pending_job: None,
             pending_ask: None,
@@ -575,6 +588,7 @@ impl ChatView {
             tasks_seen: std::collections::HashMap::new(),
             _appearance_changes: changes,
             _parts_escape: parts_escape,
+            _activation: activation,
         };
         view.restore_panels(window);
         cx.on_app_quit(|this, _| {

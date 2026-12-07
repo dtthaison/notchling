@@ -197,7 +197,7 @@ impl ChatView {
     }
 
     fn chrome_chosen(&mut self, sheet: &Sheet, act: Act, cx: &mut Context<Self>) {
-        self.sheet = None;
+        self.close_sheet();
         let id = sheet.session.clone();
         match act {
             Act::TryAgain => self.chrome_start(&id, sheet.wanted_on, false, cx),

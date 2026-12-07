@@ -1,6 +1,9 @@
 use super::process::{Killer, Output, Spawned, ToolProcess};
+use super::stream::{self, Source};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::io::Write;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
@@ -54,6 +57,14 @@ impl Connection {
         }
     }
 
+    pub fn over<R, W>(reader: R, writer: W, name: &str) -> Connection
+    where
+        R: Source,
+        W: Write + Send + 'static,
+    {
+        Connection::new(stream::spawned(reader, writer), name)
+    }
+
     pub fn start(&self, handler: Arc<dyn Handler>) {
         let Some(rx) = self
             .inner
@@ -66,19 +77,15 @@ impl Connection {
         };
         let _ = self.inner.handler.set(handler);
         let inner = self.inner.clone();
-        std::thread::spawn(move || {
-            for out in rx {
-                match out {
-                    Output::Line(line) => inner.handle(&line),
-                    Output::Oversize => {}
-                    Output::Closed(message) => {
-                        inner.ended(message);
-                        return;
-                    }
+        std::thread::spawn(
+            move || match catch_unwind(AssertUnwindSafe(|| inner.pump(rx))) {
+                Ok(message) => inner.ended(message),
+                Err(panic) => {
+                    inner.ended(None);
+                    resume_unwind(panic);
                 }
-            }
-            inner.ended(None);
-        });
+            },
+        );
     }
 
     pub fn is_closed(&self) -> bool {
@@ -123,6 +130,15 @@ impl Connection {
         written
     }
 
+    pub fn close_input(&self) {
+        if self.is_closed() {
+            return;
+        }
+        if let Some(mut process) = self.inner.writer() {
+            process.close_input();
+        }
+    }
+
     pub fn close(&self) {
         let waiting = {
             let mut state = self.inner.lock_state();
@@ -153,7 +169,14 @@ impl Inner {
         let Some(mut process) = self.writer() else {
             return false;
         };
-        process.write_line(&line).is_ok()
+        match catch_unwind(AssertUnwindSafe(|| process.write_line(&line))) {
+            Ok(result) => result.is_ok(),
+            Err(panic) => {
+                drop(process);
+                self.ended(None);
+                resume_unwind(panic)
+            }
+        }
     }
 
     fn writer(&self) -> Option<MutexGuard<'_, Box<dyn ToolProcess>>> {
@@ -174,6 +197,17 @@ impl Inner {
 
     fn kill(&self) {
         self.killer.kill();
+    }
+
+    fn pump(&self, rx: Receiver<Output>) -> Option<String> {
+        for out in rx {
+            match out {
+                Output::Line(line) => self.handle(&line),
+                Output::Oversize => {}
+                Output::Closed(message) => return message,
+            }
+        }
+        None
     }
 
     fn handle(&self, line: &str) {

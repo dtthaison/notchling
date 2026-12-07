@@ -86,7 +86,10 @@ impl ToolLive {
                 };
                 match data.get("row") {
                     Some(Value::Null) | None => {
-                        self.rows.insert(id.to_owned(), None);
+                        let deleted = data.get("deleted").and_then(Value::as_bool) == Some(true);
+                        if deleted || RowTool::of(id) != RowTool::Notchling {
+                            self.rows.insert(id.to_owned(), None);
+                        }
                     }
                     Some(row) => {
                         if let Ok(agent) = serde_json::from_value::<Agent>(row.clone()) {
@@ -320,6 +323,26 @@ mod tests {
         live.overlay(&mut rows);
         let ids: Vec<&str> = rows.iter().map(|a| a.id.as_str()).collect();
         assert_eq!(ids, ["aa11bb22"]);
+    }
+
+    #[test]
+    fn a_notchling_agent_change_without_a_row_does_not_hide_its_listed_row() {
+        let mut live = ToolLive::default();
+        for change in ["started", "working", "turn_ended"] {
+            assert!(live.apply(&event(
+                "session.changed",
+                json!({"id": "notchling:n1", "session": "n1", "row": null, "change": change}),
+            )));
+        }
+        let mut rows = vec![agent("notchling:n1", AgentGroup::Completed, "Idle")];
+        live.overlay(&mut rows);
+        assert_eq!(rows.len(), 1);
+        live.apply(&event(
+            "session.changed",
+            json!({"id": "notchling:n1", "row": null, "deleted": true}),
+        ));
+        live.overlay(&mut rows);
+        assert!(rows.is_empty());
     }
 
     #[test]

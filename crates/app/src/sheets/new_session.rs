@@ -9,6 +9,7 @@ use crate::accounts::model::{ANTIGRAVITY, CODEX};
 use crate::accounts::wire::{Outcome, Provider, ProviderAccount};
 use crate::acting::{self, Acting, Control, Request};
 use crate::chat::data::{Session, Tool};
+use crate::sheets::new_session_agent::AgentOptions;
 use crate::sheets::run_on::{Remote, RunOn, RunTarget};
 use crate::tools::requests::{AGY_DRAFT_PREFIX, CODEX_DRAFT_PREFIX};
 
@@ -27,14 +28,27 @@ pub enum Section {
     Claude,
     Codex,
     Antigravity,
+    Notchling,
 }
 
 impl Section {
+    pub const ALL: [Section; 3] = [Section::Claude, Section::Codex, Section::Antigravity];
+
+    pub fn contract(self) -> notchling_engine::contract::Tool {
+        match self {
+            Section::Claude => notchling_engine::contract::Tool::Claude,
+            Section::Codex => notchling_engine::contract::Tool::Codex,
+            Section::Antigravity => notchling_engine::contract::Tool::Antigravity,
+            Section::Notchling => notchling_engine::contract::Tool::Notchling,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Section::Claude => t::chat::tool_claude_code(),
             Section::Codex => t::chat::tool_codex(),
             Section::Antigravity => t::chat::tool_antigravity(),
+            Section::Notchling => t::chat::tool_notchling_agent(),
         }
     }
 }
@@ -47,6 +61,11 @@ pub enum Pick {
         provider: String,
         account: String,
         switch: bool,
+    },
+    Agent {
+        endpoint: String,
+        models: Vec<String>,
+        preferred: Option<String>,
     },
 }
 
@@ -88,6 +107,7 @@ pub struct NewSession {
     pub target: RunTarget,
     pub chrome: bool,
     pub chrome_default: bool,
+    pub agent: AgentOptions,
 }
 
 pub fn accounts(
@@ -273,6 +293,7 @@ impl NewSession {
             target: RunTarget::default(),
             chrome: false,
             chrome_default: false,
+            agent: AgentOptions::default(),
         }
     }
 
@@ -293,6 +314,9 @@ impl NewSession {
     }
 
     pub fn toggle_chrome(&mut self) {
+        if self.busy() {
+            return;
+        }
         self.chrome = !self.chrome;
         self.reset();
     }
@@ -306,16 +330,23 @@ impl NewSession {
     }
 
     pub fn pick_account(&mut self, i: usize) {
+        if self.busy() {
+            return;
+        }
         if i < self.accounts.len() {
             self.account = Some(i);
             if !self.on_worker() {
                 self.target.remote = Remote::of_section(self.accounts[i].section);
             }
+            self.agent_picked();
             self.reset();
         }
     }
 
     pub fn pick_folder(&mut self, i: usize) {
+        if self.busy() {
+            return;
+        }
         if i < self.folders.len() {
             self.folder = Some(i);
             self.reset();
@@ -323,10 +354,17 @@ impl NewSession {
     }
 
     pub fn add_folder(&mut self, path: &str) {
+        if self.busy() {
+            return;
+        }
         self.folders.retain(|f| f != path);
         self.folders.insert(0, path.to_owned());
         self.folders.truncate(MAX_FOLDERS);
         self.folder = Some(0);
+        self.reset();
+    }
+
+    pub(super) fn reset_stage(&mut self) {
         self.reset();
     }
 
@@ -339,7 +377,7 @@ impl NewSession {
         }
     }
 
-    fn chosen(&self) -> Option<(&AccountChoice, &str)> {
+    pub(super) fn chosen(&self) -> Option<(&AccountChoice, &str)> {
         Some((
             self.accounts.get(self.account?)?,
             self.folders.get(self.folder?)?,
@@ -358,7 +396,7 @@ impl NewSession {
         let ready = if self.on_worker() {
             self.remote_ready()
         } else {
-            self.chosen().is_some() && !self.busy()
+            self.chosen().is_some() && !self.busy() && self.agent_ready()
         };
         Control {
             enabled: ready,
@@ -369,6 +407,9 @@ impl NewSession {
     pub fn start(&mut self) -> Option<Request> {
         if self.on_worker() {
             return self.dispatch_request();
+        }
+        if self.agent_selected() {
+            return self.start_agent();
         }
         let flags = self.chrome_flags();
         let (account, folder) = self.chosen()?;
@@ -386,7 +427,7 @@ impl NewSession {
         }
         let (account, folder) = self.chosen()?;
         let plan = match account.pick.clone() {
-            Pick::Claude(_) => return self.start().map(Plan::Request),
+            Pick::Claude(_) | Pick::Agent { .. } => return self.start().map(Plan::Request),
             Pick::ClaudeSaved(account) => Plan::Lane { account },
             Pick::Tool {
                 provider,
@@ -454,6 +495,9 @@ impl NewSession {
         if self.stage != Stage::Untrusted {
             return None;
         }
+        if self.agent_selected() {
+            return self.trust_agent();
+        }
         let (account, folder) = self.chosen()?;
         let Pick::Claude(dir) = &account.pick else {
             return None;
@@ -465,7 +509,10 @@ impl NewSession {
 
     pub fn trusted(&mut self, result: Result<(), String>) -> Option<Request> {
         match result {
-            Ok(()) => self.start(),
+            Ok(()) => {
+                self.agent_trust_done();
+                self.start()
+            }
             Err(message) => {
                 self.stage = Stage::Failed(message);
                 None
@@ -484,10 +531,16 @@ impl NewSession {
             Stage::Failed(message) | Stage::Confirm { message, .. } | Stage::Sent(message) => {
                 message.clone()
             }
+            Stage::Untrusted if self.agent_selected() => {
+                t::chat::sheet_agent_untrusted().to_owned()
+            }
             Stage::Untrusted => t::chat::sheet_untrusted().to_owned(),
             Stage::Starting => t::chat::sheet_starting().to_owned(),
             Stage::Trusting => t::chat::sheet_trusting().to_owned(),
             Stage::Choosing | Stage::Started if self.on_worker() => self.remote_footer(),
+            Stage::Choosing | Stage::Started if self.agent_selected() => self
+                .agent_footer()
+                .unwrap_or_else(|| t::chat::sheet_agent_pick().to_owned()),
             Stage::Choosing | Stage::Started => match self.chosen() {
                 Some((account, folder)) => t::chat::sheet_chosen(
                     &account.title,

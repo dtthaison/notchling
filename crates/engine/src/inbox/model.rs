@@ -27,6 +27,8 @@ pub enum Kind {
     Notice,
 }
 
+pub const NOTCHLING_SESSION_PREFIX: &str = "notchling:";
+
 pub const INSTALL_AUTO_ID_PREFIX: &str = "install-auto:";
 
 pub const SHELL_STUCK_ID_PREFIX: &str = "shell-stuck:";
@@ -48,6 +50,12 @@ impl Item {
 
     pub fn stays_on_node(&self) -> bool {
         self.kind.stays_on_node()
+            || (self.kind == Kind::Question
+                && self
+                    .source
+                    .session
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with(NOTCHLING_SESSION_PREFIX)))
     }
 }
 

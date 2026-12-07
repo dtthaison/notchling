@@ -77,11 +77,19 @@ pub mod ops {
     pub const EMBED_FETCH_CANCEL: &str = "embed.fetch.cancel";
     pub const EMBED_REQUEST: &str = "embed.request";
 
+    pub const AGENT_STATE: &str = "agent.state";
+    pub const AGENT_TRUST: &str = "agent.trust";
+    pub const AGENT_PERMISSION: &str = "agent.permission";
+    pub const AGENT_SET_OPTION: &str = "agent.set_option";
     pub const AGENT_ENDPOINTS: &str = "agent.endpoints";
     pub const AGENT_ENDPOINT_TEST: &str = "agent.endpoint.test";
     pub const AGENT_ENDPOINT_REQUEST: &str = "agent.endpoint.request";
     pub const AGENT_ENDPOINT_SAVE: &str = "agent.endpoint.save";
     pub const AGENT_ENDPOINT_REMOVE: &str = "agent.endpoint.remove";
+    pub const AGENT_MCP_LIST: &str = "agent.mcp.list";
+    pub const AGENT_MCP_SET: &str = "agent.mcp.set";
+    pub const AGENT_MCP_REMOVE: &str = "agent.mcp.remove";
+    pub const AGENT_MCP_REQUEST: &str = "agent.mcp.request";
 
     pub const INSTALL_PLAN: &str = "install.plan";
     pub const INSTALL_APPLY: &str = "install.apply";
@@ -291,6 +299,7 @@ pub mod ops {
     pub const OUTPUTS_REMOVE: &str = "outputs.remove";
     pub const SESSION_START: &str = "session.start";
     pub const SESSION_SAY: &str = "session.say";
+    pub const SESSION_UNSAY: &str = "session.unsay";
     pub const SESSION_HALT: &str = "session.halt";
     pub const SESSION_DISCARD: &str = "session.discard";
     pub const SESSION_RESUME: &str = "session.resume";
@@ -788,11 +797,19 @@ mod tests {
             (ops::COST_REQUEST, "cost.request"),
             (ops::VERSIONS_REQUEST, "versions.request"),
             (ops::EMBED_REQUEST, "embed.request"),
+            (ops::AGENT_STATE, "agent.state"),
+            (ops::AGENT_TRUST, "agent.trust"),
+            (ops::AGENT_PERMISSION, "agent.permission"),
+            (ops::AGENT_SET_OPTION, "agent.set_option"),
             (ops::AGENT_ENDPOINTS, "agent.endpoints"),
             (ops::AGENT_ENDPOINT_TEST, "agent.endpoint.test"),
             (ops::AGENT_ENDPOINT_REQUEST, "agent.endpoint.request"),
             (ops::AGENT_ENDPOINT_SAVE, "agent.endpoint.save"),
             (ops::AGENT_ENDPOINT_REMOVE, "agent.endpoint.remove"),
+            (ops::AGENT_MCP_LIST, "agent.mcp.list"),
+            (ops::AGENT_MCP_SET, "agent.mcp.set"),
+            (ops::AGENT_MCP_REMOVE, "agent.mcp.remove"),
+            (ops::AGENT_MCP_REQUEST, "agent.mcp.request"),
             (topics::MACHINES, "machines"),
             (topics::MACHINES_CHANGED, "machines.changed"),
         ] {

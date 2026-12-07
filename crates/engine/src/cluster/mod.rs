@@ -3,6 +3,7 @@ pub mod blob;
 pub mod build_id;
 pub mod claims;
 pub mod core;
+pub mod db_gate;
 pub mod failover;
 pub mod fence;
 pub mod fence_gates;

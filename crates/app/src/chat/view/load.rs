@@ -1,7 +1,133 @@
 use super::*;
 use crate::chat::branches_state::selection_moved;
+use crate::tools::requests::NOTCHLING_DRAFT_PREFIX;
+use notchling_engine::search::SessionTool;
+
+pub(super) struct PendingAgent {
+    pub(super) draft: String,
+    pub(super) pending: PendingSession,
+    pub(super) row: String,
+    pub(super) adopt: bool,
+}
+
+fn row_of(target: &SessionRef) -> Option<String> {
+    let prefix = match target.tool {
+        SessionTool::Codex => crate::tools::requests::CODEX_PREFIX,
+        SessionTool::Antigravity => crate::tools::requests::AGY_PREFIX,
+        SessionTool::Notchling => crate::tools::requests::NOTCHLING_PREFIX,
+        SessionTool::Claude => return None,
+    };
+    Some(format!("{prefix}{}", target.session_id))
+}
+
+fn ref_of(row: &str) -> Option<SessionRef> {
+    let (tool, prefix) = [
+        (SessionTool::Codex, crate::tools::requests::CODEX_PREFIX),
+        (SessionTool::Antigravity, crate::tools::requests::AGY_PREFIX),
+        (
+            SessionTool::Notchling,
+            crate::tools::requests::NOTCHLING_PREFIX,
+        ),
+    ]
+    .into_iter()
+    .find(|(_, prefix)| row.starts_with(prefix))?;
+    Some(SessionRef {
+        tool,
+        session_id: row[prefix.len()..].to_owned(),
+    })
+}
 
 impl ChatView {
+    pub(super) fn track_agent_draft(&mut self, draft: &str, target: SessionRef) {
+        let row = row_of(&target).unwrap_or_default();
+        self.pending_agents.push(PendingAgent {
+            draft: draft.to_owned(),
+            pending: PendingSession::new(target, now_ms()),
+            row,
+            adopt: false,
+        });
+    }
+
+    pub(super) fn follow_draft_row(&mut self, draft: &str, row: &str, cx: &mut Context<Self>) {
+        if self.pending_agents.iter().any(|p| p.draft == draft) {
+            return;
+        }
+        let Some(target) = ref_of(row) else {
+            self.rekey_draft(draft, row, cx);
+            self.mark_used(row);
+            if self.selected.as_deref() == Some(draft) {
+                self.selected = Some(row.to_owned());
+                self.loading = true;
+                self.show_draft(cx);
+            }
+            return;
+        };
+        self.pending_agents.push(PendingAgent {
+            draft: draft.to_owned(),
+            pending: PendingSession::new(target, now_ms()),
+            row: row.to_owned(),
+            adopt: true,
+        });
+        self.wake_pending_drafts(cx);
+    }
+
+    pub(super) fn wake_pending_drafts(&mut self, cx: &mut Context<Self>) {
+        let wake = std::time::Duration::from_millis(PendingSession::WAIT_MS as u64 + 200);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wake).await;
+            this.update(cx, |view, cx| {
+                if !view.pending_agents.is_empty() {
+                    view.reload_now(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn pending_row(&self, id: &str) -> Option<String> {
+        self.pending_agents
+            .iter()
+            .find(|p| p.draft == id && !p.row.is_empty())
+            .map(|p| p.row.clone())
+    }
+
+    fn settle_agent_drafts(
+        &mut self,
+        all: &mut Vec<Session>,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Option<String>)> {
+        let mut settled = Vec::new();
+        let mut agents = std::mem::take(&mut self.pending_agents);
+        agents.retain(|agent| match agent.pending.after_timed(all, now_ms()) {
+            Pending::Found(id) => {
+                settled.push((agent.draft.clone(), Some(id)));
+                false
+            }
+            Pending::Waiting => true,
+            Pending::GaveUp => {
+                let adopted = agent.adopt.then(|| agent.row.clone());
+                settled.push((agent.draft.clone(), adopted));
+                false
+            }
+        });
+        self.pending_agents = agents;
+        let mut select = None;
+        for (draft, real) in settled {
+            self.new_drafts.retain(|d| d.agent.id != draft);
+            all.retain(|s| s.agent.id != draft);
+            if let Some(id) = &real {
+                self.reopen_row(id);
+                self.rekey_draft(&draft, id, cx);
+                self.mark_used(id);
+            }
+            if self.selected.as_deref() == Some(draft.as_str()) {
+                select = Some((draft, real));
+            }
+        }
+        select
+    }
+
     pub(super) fn show_started_job(&mut self, job: &str, cx: &mut Context<Self>) {
         match crate::chat::sidebar::row_for_job(&self.sessions, job) {
             Some(id) => {
@@ -91,14 +217,41 @@ impl ChatView {
             crate::chat::sidebar_completed::with_past(loaded.sessions, &stale, &self.past);
         self.delegated = loaded.delegated;
         let (selected, starting) = (self.selected.clone(), &self.tools.starting);
+        let waiting: Vec<_> = self
+            .pending_agents
+            .iter()
+            .map(|p| p.draft.clone())
+            .collect();
         self.new_drafts.retain(|d| {
+            if waiting.contains(&d.agent.id) {
+                return true;
+            }
+            if d.agent.id.starts_with(NOTCHLING_DRAFT_PREFIX) {
+                return false;
+            }
             selected.as_deref() == Some(d.agent.id.as_str()) || starting.contains_key(&d.agent.id)
         });
         all.extend(self.new_drafts.iter().cloned());
-        let draft_asked = asked
+        let mut draft_asked = asked
             .as_deref()
             .is_some_and(|id| self.new_drafts.iter().any(|d| d.agent.id == id));
         self.prompt.files = loaded.requests;
+        let mut asked = asked;
+        if let Some((draft, real)) = self.settle_agent_drafts(&mut all, cx) {
+            match real {
+                Some(id) => {
+                    self.sessions = self.open_rows(all);
+                    self.select(&id, cx);
+                    return;
+                }
+                None => {
+                    if asked.as_deref() != Some(draft.as_str()) {
+                        asked = self.selected.clone();
+                        draft_asked = false;
+                    }
+                }
+            }
+        }
         if let Some(pending) = self.pending_session.as_mut() {
             match pending.after_load(&all, now_ms()) {
                 Pending::Found(id) => {
@@ -286,6 +439,8 @@ impl ChatView {
         self.tools.agy_fetched = None;
         self.tools.agy_config.clear();
         self.tools.agy_app = false;
+        self.tools.notchling = None;
+        self.tools.notchling_track.reset(id);
         self.show_draft(cx);
         self.start_load(cx);
         self.branches_switched(before, cx);

@@ -31,21 +31,21 @@ pub(crate) fn run(
             let how = if server.origin != Origin::Folder {
                 format!(
                     "Approve it in a terminal session, or pass --allow 'mcp__{}'.",
-                    server.name
+                    server.shown_name()
                 )
             } else {
                 "Approve it in a terminal session.".to_string()
             };
             out.notes.push(format!(
                 "MCP server {} ({}) isn't approved, so it's off. {how}",
-                server.name,
+                server.shown_name(),
                 server.origin.name()
             ));
             continue;
         };
         let detail = format!(
             "start the MCP server {} from {}: {}",
-            server.name,
+            server.shown_name(),
             server.origin.name(),
             server.describe()
         );
@@ -59,7 +59,7 @@ pub(crate) fn run(
             Answer::Yes | Answer::Session => out.servers.push(server),
             Answer::No => out.notes.push(format!(
                 "MCP server {} was not approved, so it's off.",
-                server.name
+                server.shown_name()
             )),
         }
     }

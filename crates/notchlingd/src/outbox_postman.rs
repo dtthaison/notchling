@@ -1,8 +1,9 @@
+use self::land::Behind;
 use self::retry::ignored_command;
 use crate::acting::Acting;
 use crate::outbox_courier::{real_clock, Clock, Courier, Refuse};
 use crate::outbox_login::hold;
-use crate::outbox_ops::{OutboxOps, Wake};
+use crate::outbox_ops::{Claim, OutboxOps, Owner, Wake};
 use notchling_engine::outbox::{
     after, forgiven, gate, idle_at_prompt, recount, After, Anchor, Facts, Gate, Job, QueuedVerdict,
     Row, State, Tool, TryEnd, Verdict, Why, ATTACH_IDLE_MS, GONE_RECHECK_MS, POSTMEN_MAX,
@@ -41,6 +42,12 @@ pub trait Verifier: Send + Sync {
     fn found_late(&self, _row: &Row, _before: Seen) -> bool {
         false
     }
+    fn queued_late(&self, _row: &Row) -> bool {
+        false
+    }
+    fn unsure_why(&self, _row: &Row) -> Why {
+        Why::Dropped
+    }
     fn forget(&self, _id: &str) {}
     fn close(&self) {}
 }
@@ -49,6 +56,7 @@ pub struct Couriers {
     pub claude: Arc<dyn Courier>,
     pub codex: Arc<dyn Courier>,
     pub antigravity: Arc<dyn Courier>,
+    pub notchling: Arc<dyn Courier>,
 }
 
 impl Couriers {
@@ -57,6 +65,7 @@ impl Couriers {
             claude,
             codex: Arc::new(Refuse),
             antigravity: Arc::new(Refuse),
+            notchling: Arc::new(Refuse),
         }
     }
 
@@ -65,6 +74,7 @@ impl Couriers {
             Tool::Claude => &self.claude,
             Tool::Codex => &self.codex,
             Tool::Antigravity => &self.antigravity,
+            Tool::Notchling => &self.notchling,
         }
     }
 }
@@ -415,6 +425,14 @@ impl Postman {
                 self.idle_since = None;
             }
             self.courier = Some(self.inner.couriers.of(row.tool).clone());
+            match self.hosted_behind(&row, now) {
+                Behind::Moved => {
+                    self.idle_since = None;
+                    continue;
+                }
+                Behind::Wait(at) => self.aside_timer = earliest(self.aside_timer, Some(at)),
+                Behind::Clear => {}
+            }
             let timer = match row.state {
                 State::Sending if self.cut_short.as_deref() != Some(row.id.as_str()) => {
                     self.orphan(&row, now)
@@ -448,7 +466,10 @@ impl Postman {
                 }
                 State::Box | State::Stopped | State::Sending => return self.rest(now, None),
                 State::Gone => self.recheck_gone(&row, now),
-                State::InQueue => self.watch(&row, now),
+                State::InQueue => match row.tool {
+                    Tool::Notchling => self.hosted_queue(now),
+                    _ => self.watch(&row, now),
+                },
                 State::Queued | State::Waiting => match row.hold_ms.filter(|until| *until > now) {
                     Some(until) => return self.rest(now, Some(until)),
                     None => self.gate(&row, now),
@@ -656,6 +677,19 @@ impl Postman {
     }
 
     fn watch(&mut self, row: &Row, now: i64) -> Option<i64> {
+        let ops = self.inner.ops.clone();
+        let _claim = match row.tool {
+            Tool::Notchling => match ops.claim(&row.id, Owner::Watch) {
+                Some(claim) => Some(claim),
+                None => return Some(now + TICK_MS),
+            },
+            _ => None,
+        };
+        match self.inner.ops.store().get(&row.id) {
+            Ok(Some(current)) if current.state == State::InQueue => {}
+            Ok(_) => return None,
+            Err(_) => return Some(now + TICK_MS),
+        }
         let verifier = &self.inner.verifier;
         match verifier.watch(row, baseline(row), now) {
             QueuedVerdict::Sent => {
@@ -663,14 +697,9 @@ impl Postman {
                 None
             }
             QueuedVerdict::Unsure => {
-                self.moved(
-                    row,
-                    State::InQueue,
-                    State::Unsure,
-                    Some(Why::Dropped),
-                    None,
-                    Some(OutboxThen::Unsure),
-                );
+                let why = Some(verifier.unsure_why(row));
+                let then = Some(OutboxThen::Unsure);
+                self.moved(row, State::InQueue, State::Unsure, why, None, then);
                 None
             }
             QueuedVerdict::Stay => {
@@ -681,6 +710,18 @@ impl Postman {
     }
 
     fn gate(&mut self, row: &Row, now: i64) -> Option<i64> {
+        let ops = self.inner.ops.clone();
+        let claim = match row.tool {
+            Tool::Notchling => match ops.claim(&row.id, Owner::Gate) {
+                Some(claim) => Some(claim),
+                None => return Some(now + TICK_MS),
+            },
+            _ => None,
+        };
+        self.gate_owned(row, now, claim.as_ref())
+    }
+
+    fn gate_owned(&mut self, row: &Row, now: i64, claim: Option<&Claim<'_>>) -> Option<i64> {
         let facts = self.courier().facts(row, now);
         let now = (self.inner.clock)().max(now);
         let facts = Facts {
@@ -762,11 +803,20 @@ impl Postman {
                     false => Some(now + TICK_MS),
                 }
             }
-            Gate::Go { guarded } => self.try_row(row, guarded, now),
+            Gate::Go { guarded } => self.try_row(row, guarded, now, claim),
         }
     }
 
-    fn try_row(&mut self, row: &Row, guarded: bool, now: i64) -> Option<i64> {
+    fn try_row(
+        &mut self,
+        row: &Row,
+        guarded: bool,
+        now: i64,
+        claim: Option<&Claim<'_>>,
+    ) -> Option<i64> {
+        if let Some(claim) = claim {
+            claim.sending();
+        }
         if let Some(rest) = self.landed_before_retry(row, now) {
             return rest;
         }
@@ -896,78 +946,6 @@ impl Postman {
         }))
     }
 
-    fn settle(&mut self, owed: Owed) -> bool {
-        for attempt in 0..LAND_TRIES {
-            if attempt > 0 {
-                std::thread::sleep(Duration::from_millis(LAND_BACKOFF_MS * u64::from(attempt)));
-            }
-            if self.try_land(&owed) {
-                return true;
-            }
-        }
-        self.owed = Some(owed);
-        false
-    }
-
-    fn land(&mut self, owed: Owed) -> bool {
-        if self.try_land(&owed) {
-            return true;
-        }
-        self.owed = Some(owed);
-        false
-    }
-
-    fn try_land(&self, owed: &Owed) -> bool {
-        match owed {
-            Owed::Sent(row) => match self.inner.ops.store().sent(&row.id) {
-                Ok(_) => self.announce_sent(row),
-                Err(_) => false,
-            },
-            Owed::Found(row) => {
-                match self
-                    .inner
-                    .ops
-                    .store()
-                    .delete_unsure(&row.id, row.updated_ms)
-                {
-                    Ok(true) => self.announce_sent(row),
-                    Ok(false) => true,
-                    Err(_) => false,
-                }
-            }
-            Owed::Moved(step) => {
-                let now = (self.inner.clock)();
-                let store = self.inner.ops.store();
-                let landed = store.set_state(
-                    &step.row.id,
-                    &[step.from],
-                    step.to,
-                    step.why,
-                    step.next_ms,
-                    now,
-                );
-                let Ok(changed) = landed else {
-                    return false;
-                };
-                if changed {
-                    self.publish(&step.row.id);
-                    if let Some(then) = step.then {
-                        self.inner.ops.emit_then(&step.row, then);
-                    }
-                }
-                true
-            }
-        }
-    }
-
-    fn announce_sent(&self, row: &Row) -> bool {
-        self.inner
-            .ops
-            .publish_removed(&row.id, &row.session, "sent");
-        self.inner.ops.emit_then(row, OutboxThen::Sent);
-        true
-    }
-
     fn publish(&self, id: &str) {
         if let Ok(Some(row)) = self.inner.ops.store().get(id) {
             self.inner.ops.publish_changed(&row);
@@ -984,6 +962,8 @@ mod asked_tests;
 #[cfg(test)]
 #[path = "outbox_join_tests.rs"]
 mod join_tests;
+#[path = "outbox_land.rs"]
+mod land;
 #[path = "outbox_retry.rs"]
 mod retry;
 #[cfg(test)]

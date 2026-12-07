@@ -33,9 +33,8 @@ impl Scratch {
         &self.0
     }
 
-    #[cfg(unix)]
     pub(crate) fn dir(&self, rel: &str) -> PathBuf {
-        let path = self.0.join(rel);
+        let path = join_rel(&self.0, rel);
         std::fs::create_dir_all(&path).expect("make the folder");
         path
     }

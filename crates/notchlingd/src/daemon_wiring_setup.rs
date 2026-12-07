@@ -117,7 +117,10 @@ pub(crate) fn session_asks(
         wired.every.clone(),
         reads,
         layout.roots(),
-    );
+    )
+    .with_endpoints(layout.data_dir.join(notchling_agent::endpoints::FILE))
+    .with_hosts(wired.hosts.clone())
+    .with_agent_home(layout.agent_dir());
     let acting = wired.acting.clone();
     crate::session_asks::SessionAsks::new(
         wired.consent.clone(),

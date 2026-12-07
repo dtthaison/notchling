@@ -15,6 +15,9 @@ pub struct Tail {
     pub asked: bool,
     pub title: Option<String>,
     pub last_ts: i64,
+    pub model: Option<String>,
+    pub mode: Option<String>,
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +124,17 @@ pub(super) fn scan(file: &mut File, from: u64, len: u64) -> Option<(Tail, bool)>
                 if let Some(call) = text("call") {
                     calls.remove(call);
                     order.retain(|c| c != call);
+                }
+            }
+            Some("config") => {
+                for (key, slot) in [
+                    ("model", &mut tail.model),
+                    ("mode", &mut tail.mode),
+                    ("effort", &mut tail.effort),
+                ] {
+                    if let Some(word) = text(key).filter(|w| !w.is_empty()) {
+                        *slot = Some(word.to_string());
+                    }
                 }
             }
             Some("title") => {

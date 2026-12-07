@@ -147,30 +147,6 @@ impl Ops {
         .with_topics()
     }
 
-    pub fn with_switch_asks(mut self, asks: Arc<crate::switch_asks::SwitchAsks>) -> Ops {
-        self.switch_asks = Some(asks.clone());
-        self.with_group(asks)
-    }
-
-    pub fn with_cluster_asks(mut self, asks: Arc<crate::cluster_asks::ClusterAsks>) -> Ops {
-        self.cluster_asks = Some(asks.clone());
-        self.with_group(asks)
-    }
-
-    pub fn with_session_asks(self, asks: Arc<crate::session_asks::SessionAsks>) -> Ops {
-        self.with_group(asks)
-    }
-
-    pub fn with_bridge(mut self, bridge: Arc<BridgeOps>) -> Ops {
-        self.bridge = Some(bridge);
-        self.with_topics()
-    }
-
-    pub fn with_codex(mut self, codex: Arc<CodexOps>) -> Ops {
-        self.codex = Some(codex);
-        self.with_topics()
-    }
-
     fn with_topics(mut self) -> Ops {
         let mut list = vec![topics::SESSIONS];
         if self.acting.is_some() {
@@ -395,6 +371,7 @@ pub struct Wired {
     pub outbox_notice: Arc<OutboxNotice>,
     pub shells_watch: Arc<ShellsWatch>,
     pub vault: Arc<VaultOps>,
+    pub hosts: Arc<crate::agent_runner::AgentHosts>,
     pub consent: Arc<ConsentOps>,
     pub switch_asks: Arc<crate::switch_asks::SwitchAsks>,
     pub install: Arc<InstallOps>,
@@ -468,6 +445,8 @@ impl Wired {
                 Arc::new(LiveLauncher::new(RealLauncher::with_claude(claude.clone()))),
                 Box::new(|ms| std::thread::sleep(Duration::from_millis(ms))),
             )
+            .with_agent_data(layout.data_dir.clone())
+            .with_agent_home(layout.agent_dir(), layout.home().join(".Trash"))
             .with_screen_file(layout.state_dir().join("permission-screen.txt"))
             .with_reply_screen_file(layout.state_dir().join("reply-screen.txt"))
             .with_events(events.clone()),
@@ -515,7 +494,15 @@ impl Wired {
             &launches,
         ));
         acting.attach_agy(agy.clone());
-        let postmen = postmen_for(&outbox, &acting, layout, &codex, &agy);
+        let hosted = Arc::new(crate::outbox_runners::HostedSlot::default());
+        let postmen = postmen_for(
+            &outbox,
+            &acting,
+            layout,
+            &codex,
+            &agy,
+            &(hosted.clone() as Arc<_>),
+        );
         let outbox_notice = OutboxNotice::new(outbox.clone(), inbox.clone());
         let shells_watch = shells_watch(layout, &inbox, &acting, &sessions);
         let every = Arc::new(EverySession::new(layout));
@@ -551,7 +538,6 @@ impl Wired {
             room.clone(),
             wakes,
         ));
-
         let switches = Arc::new(Switches::off());
         let on = switches.accounts.clone();
         let history = DbSwitches::new();
@@ -634,7 +620,6 @@ impl Wired {
             ),
             Box::new(move || agy_on.is_on() && agy_idle.idle_for_auto_switch()),
         );
-
         let vault = Arc::new(VaultOps::for_daemon(
             layout,
             switches.vault.clone(),
@@ -642,6 +627,16 @@ impl Wired {
             inbox.clone(),
             events.clone(),
         ));
+        let hosts = crate::agent_runner::AgentHosts::for_daemon(
+            layout,
+            acting.acting_switch(),
+            room.clone(),
+            vault.clone(),
+        );
+        acting.attach_agents(hosts.clone());
+        hosted.set(hosts.clone());
+        ask.attach_agents(&hosts);
+        hosts.attach_asks(ask.clone());
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();
         let sidecar = AgySidecarOps::for_daemon(
             layout,
@@ -795,6 +790,7 @@ impl Wired {
             outbox_notice,
             shells_watch,
             vault,
+            hosts,
             consent,
             switch_asks,
             install,
@@ -976,6 +972,7 @@ impl Wired {
         self.acting.close();
         self.codex.close();
         self.agy.close();
+        self.hosts.close();
         self.providers.close();
         self.vault.close();
         self.bridge.close();
@@ -997,3 +994,6 @@ mod tests;
 
 #[path = "daemon_wiring_accounts.rs"]
 mod accounts;
+
+#[path = "daemon_wiring_with.rs"]
+mod with;

@@ -632,3 +632,41 @@ fn rows_the_daemon_joined_leave_one_bubble_and_no_ghost_of_any_send() {
     assert_eq!(bubbles[0].status, Status::Sending);
     assert!(unbubbled(outgoing_texts(&list), &bubbles).is_empty());
 }
+
+#[test]
+fn only_a_notchling_row_waiting_in_the_host_queue_offers_steer_and_take_back() {
+    let mut held = row("a", "in_queue", None, "x");
+    assert_eq!(bubble(&held).buttons, vec![]);
+    held.tool = Tool::Notchling;
+    let shown = bubble(&held);
+    assert_eq!(shown.status, Status::QueuedInSession(Tool::Notchling));
+    assert_eq!(shown.buttons, vec![Button::Steer, Button::TakeBack]);
+    let mut sending = row("a", "sending", None, "x");
+    sending.tool = Tool::Notchling;
+    assert_eq!(bubble(&sending).buttons, vec![]);
+}
+
+#[test]
+fn take_back_removes_the_row_and_steer_is_done_by_the_view() {
+    assert_eq!(
+        Button::TakeBack.request("o1", "ab12").unwrap().args,
+        Button::Remove.request("o1", "ab12").unwrap().args
+    );
+    assert!(Button::Steer.request("o1", "ab12").is_none());
+}
+
+#[test]
+fn a_notchling_row_keeps_steer_and_take_back_once_the_transcript_shows_it_queued() {
+    let mut feed = OutboxFeed::default();
+    let mut value = wire("a", "s1", "in_queue", None, "later");
+    value["tool"] = json!("notchling");
+    feed.apply(&changed(value), 0);
+    let conversation = Conversation {
+        queued: vec!["later".to_owned()],
+        ..Conversation::default()
+    };
+    let bubbles = feed.bubbles_in("s1", &conversation);
+    assert_eq!(bubbles.len(), 1);
+    assert_eq!(bubbles[0].status, Status::QueuedInSession(Tool::Notchling));
+    assert_eq!(bubbles[0].buttons, vec![Button::Steer, Button::TakeBack]);
+}

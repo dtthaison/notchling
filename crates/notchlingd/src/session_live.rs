@@ -1,4 +1,6 @@
 use crate::acting_ops::{now_ms, ActingOps};
+use crate::agent_launch::Listed;
+use crate::agent_runner::AgentHosts;
 use crate::agy_ops::AgyOps;
 use crate::codex_ops::CodexOps;
 use crate::control_ops::agent_from_history;
@@ -6,10 +8,13 @@ use crate::every_session::{tool_of, EverySession};
 use crate::op_group::OpGroup;
 use crate::outbox_ops::OutboxOps;
 use crate::reads_ops::ReadsOps;
-use crate::session_asks::{Directory, Runner, Target, TargetState};
+use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
+use notchling_agent::defaults::Defaults;
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::sessions::history::{self, History};
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
+use notchling_engine::tools::notchling_agent::{list as agent_list, remove as agent_remove};
+use notchling_engine::transcript::agent as agent_transcript;
 use notchling_local_api::{ops, Caller, ClientKind, Tier};
 use serde_json::Value;
 use std::path::Path;
@@ -21,6 +26,9 @@ pub struct LiveDirectory {
     reads: Arc<ReadsOps>,
     roots: Roots,
     history: History,
+    endpoints: Option<std::path::PathBuf>,
+    hosts: Option<Arc<AgentHosts>>,
+    agent_home: Option<std::path::PathBuf>,
 }
 
 impl LiveDirectory {
@@ -36,7 +44,48 @@ impl LiveDirectory {
             reads,
             roots,
             history: History::new(),
+            endpoints: None,
+            hosts: None,
+            agent_home: None,
         }
+    }
+
+    pub fn with_endpoints(mut self, file: std::path::PathBuf) -> LiveDirectory {
+        self.endpoints = Some(file);
+        self
+    }
+
+    pub fn with_hosts(mut self, hosts: Arc<AgentHosts>) -> LiveDirectory {
+        self.hosts = Some(hosts);
+        self
+    }
+
+    fn hosted_target(&self, id: &str, removing: bool) -> Option<Target> {
+        let home = self.every.agent_home();
+        if home.as_os_str().is_empty() {
+            return None;
+        }
+        let mut target = agent_target(
+            home,
+            id,
+            now_ms(),
+            &notchling_engine::delegate::record::pid_alive,
+        )?;
+        if let Some(state) = hosted_override(
+            self.hosts.as_deref(),
+            home,
+            id,
+            removing,
+            &notchling_engine::delegate::record::pid_alive,
+        ) {
+            target.state = state;
+        }
+        Some(target)
+    }
+
+    pub fn with_agent_home(mut self, home: std::path::PathBuf) -> LiveDirectory {
+        self.agent_home = Some(home);
+        self
     }
 
     fn agent(&self, id: &str) -> Option<Agent> {
@@ -96,9 +145,86 @@ fn target_of(agent: Agent) -> Target {
     }
 }
 
+pub(crate) fn hosted_override(
+    hosts: Option<&AgentHosts>,
+    home: &Path,
+    id: &str,
+    removing: bool,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<TargetState> {
+    let hosts = hosts?;
+    if let Some(state) = hosted_state(Some(hosts), id, removing) {
+        return Some(state);
+    }
+    let held = agent_remove::is_running_by_lock(home, id, is_alive)?;
+    Some(if held {
+        TargetState::Running
+    } else {
+        TargetState::Ended
+    })
+}
+
+pub(crate) fn hosted_state(
+    hosts: Option<&AgentHosts>,
+    id: &str,
+    removing: bool,
+) -> Option<TargetState> {
+    let hosts = hosts.filter(|h| h.is_open(id))?;
+    Some(if removing && !hosts.is_working(id) {
+        TargetState::Ended
+    } else {
+        TargetState::Running
+    })
+}
+
+pub(crate) fn agent_target(
+    home: &Path,
+    id: &str,
+    now_ms: i64,
+    is_alive: &dyn Fn(u32) -> bool,
+) -> Option<Target> {
+    let running = agent_remove::is_running(home, id, now_ms, is_alive)?;
+    let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+    let path = agent_list::find(home, bare)?.to_string_lossy().into_owned();
+    let meta = agent_transcript::meta(&path)?;
+    let name = agent_transcript::tail(&path)
+        .title
+        .or(meta.first_prompt.clone())
+        .unwrap_or_else(|| {
+            format!(
+                "{} {}",
+                agent_list::HOST,
+                bare.chars().take(8).collect::<String>()
+            )
+        });
+    Some(Target {
+        id: format!("{}{}", agent_list::ROW_PREFIX, meta.id),
+        tool: "notchling",
+        folder: meta.cwd,
+        name,
+        remote: false,
+        state: if running {
+            TargetState::Running
+        } else {
+            TargetState::Ended
+        },
+        also: Vec::new(),
+    })
+}
+
 impl Directory for LiveDirectory {
     fn find(&self, id: &str) -> Option<Target> {
+        if tool_of(id) == "notchling" {
+            return self.hosted_target(id, false);
+        }
         self.agent(id).map(target_of)
+    }
+
+    fn find_removable(&self, id: &str) -> Option<Target> {
+        if tool_of(id) != "notchling" {
+            return self.find(id);
+        }
+        self.hosted_target(id, true)
     }
 
     fn organization(&self, folder: &str) -> String {
@@ -106,6 +232,12 @@ impl Directory for LiveDirectory {
     }
 
     fn trusted(&self, tool: &str, folder: &str) -> bool {
+        if tool == "notchling" {
+            return self
+                .agent_home
+                .as_deref()
+                .is_some_and(|home| notchling_agent::trust::is_trusted(home, Path::new(folder)));
+        }
         if tool != "claude" {
             return true;
         }
@@ -122,6 +254,35 @@ impl Directory for LiveDirectory {
     fn folder_exists(&self, folder: &str) -> bool {
         Path::new(folder).is_dir()
     }
+
+    fn endpoint(&self, name: &str) -> Option<Listed> {
+        crate::agent_launch::listed(self.endpoints.as_deref()?, name)
+    }
+
+    fn session_endpoint(&self, id: &str) -> Option<String> {
+        let home = self.every.agent_home();
+        let bare = id.strip_prefix(agent_list::ROW_PREFIX).unwrap_or(id);
+        let path = agent_list::find(home, bare)?;
+        let meta = agent_transcript::meta(&path.to_string_lossy())?;
+        Some(meta.endpoint).filter(|e| !e.is_empty())
+    }
+
+    fn session_models(&self, id: &str) -> Offered {
+        self.hosts
+            .as_deref()
+            .map_or(Offered::Closed, |hosts| hosts.models(id))
+    }
+
+    fn agent_defaults(&self) -> Defaults {
+        defaults_beside(self.endpoints.as_deref())
+    }
+}
+
+pub(crate) fn defaults_beside(endpoints: Option<&Path>) -> Defaults {
+    endpoints
+        .and_then(Path::parent)
+        .map(Defaults::read)
+        .unwrap_or_default()
 }
 
 fn the_app() -> Caller {
@@ -153,3 +314,7 @@ pub fn runner(
         }
     })
 }
+
+#[cfg(test)]
+#[path = "session_live_tests.rs"]
+mod tests;

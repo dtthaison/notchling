@@ -13,11 +13,19 @@ mod acting_events;
 pub mod acting_ops;
 mod acting_permission;
 pub mod activity_ops;
+pub mod agent_cards;
 pub mod agent_cli;
 pub mod agent_endpoint_asks;
 pub mod agent_endpoint_cli;
 pub mod agent_endpoints;
+pub mod agent_launch;
+pub mod agent_mcp_cli;
+pub mod agent_mcp_ops;
 pub mod agent_named;
+pub mod agent_ops;
+pub mod agent_options;
+pub mod agent_runner;
+pub mod agent_sink;
 pub mod agent_skills;
 pub mod agent_vault;
 pub mod agy_app;
@@ -29,6 +37,7 @@ pub mod agy_phone;
 pub mod agy_sidecar_ops;
 pub mod agy_sidecar_run;
 pub mod agy_sink;
+mod ask_agent;
 mod ask_cli;
 mod ask_cli_args;
 mod ask_cli_run;
@@ -131,6 +140,8 @@ mod cluster_driver;
 mod cluster_driver_order_tests;
 #[cfg(test)]
 mod cluster_driver_rebuild_tests;
+#[cfg(test)]
+mod cluster_driver_save_error_tests;
 pub mod cluster_failover_setting;
 pub mod cluster_fence;
 pub mod cluster_fence_feed;
@@ -316,6 +327,7 @@ pub mod op_kinds;
 pub mod organizations_ops;
 pub mod outbox_anchor;
 pub mod outbox_courier;
+pub mod outbox_hosted;
 pub mod outbox_inbox;
 mod outbox_login;
 pub mod outbox_ops;
@@ -355,9 +367,11 @@ pub mod search_scope;
 mod search_since;
 pub mod semantic_cli;
 pub mod service;
+pub(crate) use service::current_uid;
 pub mod session_asks;
 pub mod session_children;
 pub mod session_cli;
+pub mod session_directory;
 pub mod session_live;
 mod sessions_args;
 pub mod settings_cli;
@@ -554,6 +568,8 @@ mod cluster_workspace_testkit;
 #[cfg(test)]
 mod codex_children_tests;
 #[cfg(test)]
+mod control_agent_remove_tests;
+#[cfg(test)]
 mod control_first_message_tests;
 #[cfg(test)]
 mod control_ops_tests;
@@ -702,6 +718,8 @@ mod reply_screen_tests;
 #[cfg(test)]
 mod reply_screens_kept_tests;
 #[cfg(test)]
+mod session_live_agent_tests;
+#[cfg(test)]
 mod session_of_tests;
 #[cfg(test)]
 mod setup_guard_card_tests;
@@ -752,9 +770,8 @@ mod whats_new_cli_tests;
 #[cfg(test)]
 mod work_acts_retry_tests;
 
-use cli::{Command, ServiceAction};
+use cli::Command;
 use layout::Layout;
-use notchling_platform::paths::{process_env, Os};
 use std::path::Path;
 
 pub const LOG_NAME: &str = "notchlingd.log";
@@ -854,7 +871,7 @@ pub fn run(command: Command) -> i32 {
         Command::Ask { args } => ask_cli::run_ask(&args, None),
         Command::Asks { args } => ask_cli::run_asks(&args, None),
         Command::Answer { args } => ask_cli::run_answer(&args, None),
-        Command::Service { action, dir } => run_service(action, dir.as_deref()),
+        Command::Service { action, dir } => service::run_service(action, dir.as_deref()),
         Command::AgySidecar => match Layout::from_env(None) {
             Some(l) => agy_sidecar_run::run(&l),
             None => 0,
@@ -913,84 +930,5 @@ fn run_daemon(socket: Option<&Path>) -> i32 {
             eprintln!("notchling: {e}");
             1
         }
-    }
-}
-
-#[cfg(unix)]
-fn current_uid() -> u32 {
-    // SAFETY: getuid takes nothing and can't fail.
-    unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-fn current_uid() -> u32 {
-    0
-}
-
-fn run_service(action: ServiceAction, dir: Option<&Path>) -> i32 {
-    let os = Os::current();
-    let Some(layout) = layout_for(None) else {
-        return 1;
-    };
-    let binary = match std::env::current_exe().and_then(std::fs::canonicalize) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("notchling: can't find this binary: {e}");
-            return 1;
-        }
-    };
-    let spec = service::ServiceSpec {
-        binary,
-        log: layout.data_dir.join(LOG_NAME),
-    };
-    if action == ServiceAction::Print {
-        print!("{}", service::render(os, &spec));
-        return 0;
-    }
-    let dir = match dir
-        .map(Path::to_path_buf)
-        .or_else(|| service::default_dir(os, &process_env))
-    {
-        Some(d) => d,
-        None => {
-            eprintln!("notchling: no folder for the service file; pass --dir");
-            return 1;
-        }
-    };
-    let uid = current_uid();
-    match action {
-        ServiceAction::Install => match service::install(os, &spec, &dir) {
-            Ok(path) => {
-                println!("Wrote {}", path.display());
-                println!("Load it with: {}", service::load_command(os, &path, uid));
-                0
-            }
-            Err(e) => {
-                eprintln!("notchling: {e}");
-                1
-            }
-        },
-        ServiceAction::Uninstall => {
-            let path = dir.join(service::file_name(os));
-            println!(
-                "Unload it first with: {}",
-                service::unload_command(os, &path, uid)
-            );
-            match service::uninstall(os, &dir) {
-                Ok(Some(path)) => {
-                    println!("Removed {}", path.display());
-                    0
-                }
-                Ok(None) => {
-                    println!("No service file in {}", dir.display());
-                    0
-                }
-                Err(e) => {
-                    eprintln!("notchling: {e}");
-                    1
-                }
-            }
-        }
-        ServiceAction::Print => 0,
     }
 }

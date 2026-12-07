@@ -1,6 +1,5 @@
 use notchling_locale as t;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, FocusHandle, Focusable, Global, Subscription};
 
@@ -32,15 +31,15 @@ use crate::chat::remote_control::Action;
 use crate::chat::rows::{tail_rows, Row};
 use crate::chat::run_command::RunHow;
 use crate::phone::bridge::now_ms;
-use crate::tools::agy_options::{parse_app, parse_config};
-use crate::tools::agy_permission::{held_prompt, HeldPrompt};
+use crate::tools::acp_permission::{held_prompt, HeldPrompt};
+use crate::tools::agent_state::{HostState, Track};
 use crate::tools::codex_picker::CodexPicker;
-use crate::tools::fetch_gate::{Ask, FetchGate};
+use crate::tools::fetch_gate::FetchGate;
 use crate::tools::live::{Follow, ToolLive};
 use crate::tools::open_gate::OpenGate;
 use crate::tools::requests::{
-    agy_conversation, agy_open, agy_permission, agy_set_option, agy_state, is_draft,
-    parse_conversation, sent_row, sent_state, AgyConversation, Pick, Sent,
+    agy_open, agy_set_option, is_draft, permission_answer, sent_row, sent_state, AgyConversation,
+    Pick, Sent,
 };
 use notchling_kit::ui::{TextEditor, TextEditorEvent};
 
@@ -89,10 +88,13 @@ pub struct ChatTools {
     pub fetches: FetchGate,
     pub agy_config: Vec<ConfigOption>,
     pub agy_app: bool,
+    pub notchling: Option<(String, HostState)>,
+    pub notchling_track: Track,
     pub opens: OpenGate,
     pub queued: HashMap<String, Vec<String>>,
     pub outgoing: HashMap<String, Vec<Outgoing>>,
     pub starting: HashMap<String, String>,
+    pub adopted: HashMap<String, String>,
     pub answered: HashSet<String>,
     pub picker: Option<Picker>,
     pub codex_models: Option<Vec<models::Model>>,
@@ -139,10 +141,13 @@ impl ChatTools {
             fetches: FetchGate::default(),
             agy_config: Vec::new(),
             agy_app: false,
+            notchling: None,
+            notchling_track: Track::default(),
             opens: OpenGate::default(),
             queued: HashMap::new(),
             outgoing: HashMap::new(),
             starting: HashMap::new(),
+            adopted: HashMap::new(),
             answered: HashSet::new(),
             picker: None,
             codex_models: None,
@@ -333,11 +338,11 @@ impl ChatView {
         }
     }
 
-    fn share_drafts(&self, cx: &mut Context<Self>) {
+    pub(super) fn share_drafts(&self, cx: &mut Context<Self>) {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
-    fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
+    pub(super) fn save_draft(&self, id: &str, text: &str, _cx: &mut Context<Self>) {
         if let Some(dir) = self.drafts_dir() {
             let _ = crate::chat::drafts::put(&dir, id, text);
         }
@@ -532,7 +537,11 @@ impl ChatView {
             .editing
             .clone()
             .filter(|e| from_box && e.chat_row == id);
-        let begun = begin(editing.as_ref(), tool.send(self, &session, &text), &text);
+        let mut target = session.clone();
+        if let Some(real) = self.pending_row(&id) {
+            target.agent.id = real;
+        }
+        let begun = begin(editing.as_ref(), tool.send(self, &target, &text), &text);
         if let Some(editing) = editing {
             self.submit_edit(editing, begun.request, text, cx);
             return;
@@ -548,63 +557,82 @@ impl ChatView {
             .or_default()
             .push(Outgoing::new(&text, &self.conversation, now_ms()));
         self.follow_sent_now(cx);
-        let sent_text = text;
         self.spawn_send_full(
             begun.request,
-            move |view, result, cx| match result {
-                Ok(reply) => {
-                    let boxed = reply.get("outboxId").and_then(Value::as_str);
-                    view.tools.delivered(&id, &sent_text, now_ms(), boxed);
-                    if reply.get("outboxId").is_none() && queues {
-                        match sent_state(&reply) {
-                            Sent::Queued(_) => {
-                                view.tools.take_outgoing(&id, &sent_text);
-                                view.tools
-                                    .queued
-                                    .entry(id.clone())
-                                    .or_default()
-                                    .push(sent_text.clone());
-                            }
-                            Sent::Starting => {
-                                view.tools.starting.insert(id.clone(), sent_text.clone());
-                            }
-                            Sent::Started => {}
-                        }
-                    }
-                    if let Some(row) = sent_row(&reply).filter(|row| *row != id) {
-                        if let Some(pick) = view.tools.picks.remove(&id) {
-                            view.tools.picks.insert(row.clone(), pick);
-                        }
-                        if let Some(out) = view.tools.outgoing.remove(&id) {
-                            view.tools.outgoing.insert(row.clone(), out);
-                        }
-                        view.mark_used(&row);
-                        view.selected = Some(row);
-                        view.loading = true;
-                        view.show_draft(cx);
-                    }
-                    view.reload_now(cx);
-                }
-                Err(failure) => {
-                    view.tools.take_outgoing(&id, &sent_text);
-                    if from_box {
-                        let typed = view.tools.drafts.remove(&id).unwrap_or_default();
-                        let back = if typed.is_empty() {
-                            sent_text.clone()
-                        } else {
-                            format!("{sent_text}\n\n{typed}")
-                        };
-                        view.put_draft(&id, back, cx);
-                    }
-                    let asking = is_dialog(&failure.message);
-                    view.tools.error = Some(failure.message);
-                    if asking {
-                        view.reload_now(cx);
-                    }
-                }
-            },
+            move |view, result, cx| view.finish_send(id, text, from_box, queues, result, cx),
             cx,
         );
+    }
+
+    pub(super) fn finish_send(
+        &mut self,
+        id: String,
+        sent_text: String,
+        from_box: bool,
+        queues: bool,
+        result: Result<Value, SendFailure>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(reply) => {
+                let boxed = reply.get("outboxId").and_then(Value::as_str);
+                let held = self.tools.resolved(&id);
+                let keyed = self.effective_id(&id);
+                self.tools.delivered(&held, &sent_text, now_ms(), boxed);
+                if reply.get("outboxId").is_none() && queues {
+                    match sent_state(&reply) {
+                        Sent::Queued(_) => {
+                            self.tools.take_outgoing(&held, &sent_text);
+                            self.tools
+                                .queued
+                                .entry(keyed)
+                                .or_default()
+                                .push(sent_text.clone());
+                        }
+                        Sent::Starting => {
+                            if held == id {
+                                self.tools.starting.insert(held.clone(), sent_text.clone());
+                            }
+                        }
+                        Sent::Started => {}
+                    }
+                }
+                let adopted = sent_row(&reply).filter(|row| *row != held);
+                if let (Some(row), true) = (&adopted, is_draft(&held)) {
+                    self.follow_draft_row(&held, row, cx);
+                } else if let Some(row) = adopted {
+                    if let Some(pick) = self.tools.picks.remove(&held) {
+                        self.tools.picks.insert(row.clone(), pick);
+                    }
+                    if let Some(out) = self.tools.outgoing.remove(&held) {
+                        self.tools.outgoing.insert(row.clone(), out);
+                    }
+                    self.mark_used(&row);
+                    self.selected = Some(row);
+                    self.loading = true;
+                    self.show_draft(cx);
+                }
+                self.reload_now(cx);
+            }
+            Err(failure) => {
+                let held = self.tools.resolved(&id);
+                self.tools.take_outgoing(&held, &sent_text);
+                if from_box {
+                    let typed = self.tools.drafts.remove(&held).unwrap_or_default();
+                    let back = if typed.is_empty() {
+                        sent_text.clone()
+                    } else {
+                        format!("{sent_text}\n\n{typed}")
+                    };
+                    self.put_draft(&held, back, cx);
+                }
+                let asking = is_dialog(&failure.message);
+                self.tools.error = Some(failure.message);
+                if asking {
+                    self.reload_now(cx);
+                }
+            }
+        }
     }
 
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
@@ -621,7 +649,8 @@ impl ChatView {
         if self.stopping() {
             return;
         }
-        let request = super::tool::adapter(session).stop(&id);
+        let request =
+            super::tool::adapter(session).stop(&self.pending_row(&id).unwrap_or(id.clone()));
         self.tools.stopping = Some((id, now_ms()));
         self.spawn_send(
             request,
@@ -709,7 +738,7 @@ impl ChatView {
     pub(super) fn answer_agy(&mut self, held: &HeldPrompt, option: String, cx: &mut Context<Self>) {
         let prompt_id = held.prompt_id.clone();
         self.spawn_send(
-            agy_permission(&held.session_id, &held.permission.rpc_id, Some(&option)),
+            permission_answer(&held.permission, &held.session_id, Some(&option)),
             move |view, result, _| match result {
                 Ok(_) => {
                     view.tools.answered.insert(prompt_id);
@@ -746,7 +775,7 @@ impl ChatView {
     pub(super) fn toggle_menu(&mut self, menu: &str, cx: &mut Context<Self>) {
         let open = self.tools.picker.as_ref().is_some_and(|p| p.menu == menu);
         if let Some(tool) = self.selected_session().filter(|_| !open).map(|s| s.tool) {
-            super::tool::of(tool).menu_opening(self);
+            super::tool::of(tool).menu_opening(self, cx);
         }
         self.tools.picker = (!open).then(|| Picker {
             menu: menu.to_owned(),
@@ -868,6 +897,10 @@ impl ChatView {
         for (row, queued) in self.tools.queued.iter_mut() {
             queued.truncate(self.tools.live.waiting(row));
         }
+        if session.tool == Tool::Notchling {
+            self.fetch_notchling(&id, session.agent.since_ms, cx);
+            return;
+        }
         if session.tool != Tool::Antigravity || is_draft(&id) {
             return;
         }
@@ -910,13 +943,8 @@ impl ChatView {
                     if let Some(pick) = self.tools.picks.remove(&draft) {
                         self.tools.picks.insert(row.clone(), pick);
                     }
-                    if self.selected.as_deref() == Some(draft.as_str()) {
-                        self.mark_used(&row);
-                        self.selected = Some(row);
-                        self.loading = true;
-                        self.show_draft(cx);
-                        self.reload_now(cx);
-                    }
+                    self.follow_draft_row(&draft, &row, cx);
+                    self.reload_now(cx);
                 }
                 Follow::NotStarted(why) => {
                     let Some(sent) = self.tools.starting.remove(&draft) else {
@@ -937,59 +965,16 @@ impl ChatView {
         }
         cx.notify();
     }
-
-    fn fetch_agy(&mut self, id: String, cx: &mut Context<Self>) {
-        if let Ask::Start(number) = self.tools.fetches.request(&id) {
-            self.read_agy(id, number, cx);
-        }
-    }
-
-    fn read_agy(&mut self, id: String, number: u64, cx: &mut Context<Self>) {
-        let actions = self.acts(cx).actions;
-        let asked = id.clone();
-        let home = self.root.home.clone();
-        cx.spawn(async move |this, cx| {
-            let (conversation, state, context) = cx
-                .background_executor()
-                .spawn(async move {
-                    let conversation = actions.read(&agy_conversation(&id, false)).ok();
-                    let state = actions.read(&agy_state(&id)).ok();
-                    let context = crate::tools::agy_context::found_log(&home, &id)
-                        .as_deref()
-                        .and_then(crate::tools::agy_context::context_tokens);
-                    (conversation, state, context)
-                })
-                .await;
-            this.update(cx, |view, cx| {
-                let done = view.tools.fetches.finished(&asked, number);
-                if done.apply && view.selected.as_deref() == Some(asked.as_str()) {
-                    if let Some(c) = conversation.as_ref().and_then(parse_conversation) {
-                        view.follow_content(false, cx);
-                        let mut shown = c.conversation.clone();
-                        if shown.facts.context_tokens == 0 {
-                            shown.facts.context_tokens = context.unwrap_or(0);
-                        }
-                        view.conversation = Arc::new(shown);
-                        view.refresh_shells(0);
-                        view.loading = false;
-                        view.tools.agy = Some(c);
-                    }
-                    if let Some(state) = state {
-                        view.tools.agy_config = parse_config(&state);
-                        view.tools.agy_app = parse_app(&state);
-                    }
-                }
-                if let Some(next) = done.next {
-                    view.read_agy(asked.clone(), next, cx);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
 }
 
 #[cfg(test)]
 #[path = "send_issue_139_tests.rs"]
 mod send_issue_139_tests;
+
+#[cfg(test)]
+#[path = "steer_tests.rs"]
+mod steer_tests;
+
+#[cfg(test)]
+#[path = "new_session_row_tests.rs"]
+mod new_session_row_tests;

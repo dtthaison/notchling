@@ -167,3 +167,24 @@ fn compact_json_with_a_url_value_still_masks_the_url() {
     }
     assert!(text.contains("m.test/x"), "{text}");
 }
+
+#[test]
+fn a_secret_under_any_env_key_or_beside_a_reference_warns() {
+    let secret = "sk-live-0123456789abcdef0123";
+    for (key, value) in [
+        ("MY_VAR", secret.to_string()),
+        ("MY_VAR", format!("{secret} ${{vault:a}}")),
+        ("DOCS_TOKEN", format!("${{vault:a}} {secret}")),
+        ("MY_VAR", format!("${{vault:a {secret}")),
+    ] {
+        assert!(warns(&command(&[], &[(key, value.as_str())])), "{value}");
+    }
+    for (key, value) in [
+        ("DOCS_TOKEN", "${vault:a}"),
+        ("DOCS_TOKEN", "Bearer ${vault:a}"),
+        ("MODE", "production"),
+        ("PATH", "/usr/local/bin:/usr/bin"),
+    ] {
+        assert!(!warns(&command(&[], &[(key, value)])), "{value}");
+    }
+}

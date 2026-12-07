@@ -1,5 +1,8 @@
+pub mod acp;
 pub mod catalog;
 pub mod cli;
+mod cli_run;
+pub mod defaults;
 pub mod display;
 pub mod endpoint;
 pub mod endpoint_open;
@@ -26,6 +29,7 @@ pub mod store;
 pub mod tool_profile;
 pub mod tools;
 pub mod transcript;
+pub mod trust;
 
 #[cfg(test)]
 mod display_tests;
@@ -36,3 +40,5 @@ mod permission_tests;
 mod sandbox;
 mod sandbox_paths;
 mod sandbox_permissions;
+#[cfg(test)]
+mod trust_tests;

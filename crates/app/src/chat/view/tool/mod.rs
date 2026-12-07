@@ -53,7 +53,7 @@ pub(super) trait ChatTool: Sync {
 
     fn menus(&self, view: &ChatView, session: &Session, cx: &App) -> Vec<Menu>;
 
-    fn menu_opening(&self, _view: &mut ChatView) {}
+    fn menu_opening(&self, _view: &mut ChatView, _cx: &mut Context<ChatView>) {}
 
     fn pick(&self, view: &mut ChatView, menu: &str, value: &str, cx: &mut Context<ChatView>);
 
@@ -125,9 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn a_notchling_agent_session_shows_a_note_in_place_of_the_reply_box() {
-        let note = t::chat::notchling_reply_later();
-        assert!(!note.is_empty());
+    fn a_notchling_agent_session_has_a_reply_box_of_its_own() {
         assert_eq!(
             of(Tool::Notchling).placeholder(),
             t::chat::message_notchling_placeholder()

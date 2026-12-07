@@ -76,6 +76,7 @@ pub struct Where<'a> {
     pub folder: &'a Path,
     pub user_home: Option<&'a Path>,
     pub share: bool,
+    pub project: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -398,12 +399,14 @@ fn missing(tools: &[String], available: &[String]) -> Vec<String> {
 }
 
 pub fn discover(place: &Where, available: &[String]) -> Skills {
-    let mut roots = vec![
-        (Source::Home, place.home.join("skills")),
-        (Source::Notchling, place.folder.join(".notchling/skills")),
-        (Source::Agents, place.folder.join(".agents/skills")),
-        (Source::Claude, place.folder.join(".claude/skills")),
-    ];
+    let mut roots = vec![(Source::Home, place.home.join("skills"))];
+    if place.project {
+        roots.extend([
+            (Source::Notchling, place.folder.join(".notchling/skills")),
+            (Source::Agents, place.folder.join(".agents/skills")),
+            (Source::Claude, place.folder.join(".claude/skills")),
+        ]);
+    }
     if place.share {
         if let Some(user) = place.user_home {
             roots.push((Source::Shared, user.join(".claude/skills")));
@@ -578,6 +581,7 @@ pub struct Request<'a> {
     pub home: &'a Path,
     pub folder: &'a Path,
     pub data: Option<&'a Path>,
+    pub project: bool,
 }
 
 pub fn load(request: &Request, env: &dyn Env, available: &[String]) -> Skills {
@@ -588,6 +592,7 @@ pub fn load(request: &Request, env: &dyn Env, available: &[String]) -> Skills {
             folder: request.folder,
             user_home: user_home.as_deref(),
             share: sharing(request.refuse_shared, request.home, request.data),
+            project: request.project,
         },
         available,
     )

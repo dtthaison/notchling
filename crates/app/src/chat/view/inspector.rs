@@ -21,14 +21,15 @@ use super::{repo_section, worktrees_ask, ChatView};
 use crate::chat::data::Tool;
 use crate::chat::format::short_path;
 use crate::chat::inspector::{
-    agent_facts, fact_icon, fact_text, inspector_with_fan, Inspector, Mark, ShellRow, SubagentRow,
-    TaskRow,
+    agent_facts, fact_icon, fact_text, inspector_with_fan, AgentWords, Inspector, Mark, RunsIn,
+    ShellRow, SubagentRow, TaskRow,
 };
 use crate::chat::paging::Counts;
 use crate::chat::remote_control::Action;
 use crate::chat::shell_list::Listing;
 use crate::chat::shell_rows;
 use crate::chat::worktrees::GitSection;
+use crate::tools::agent_state;
 use notchling_engine::transcript::agent;
 use notchling_engine::transcript::model::{BackgroundShell, Conversation};
 
@@ -128,14 +129,28 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
         worktrees_ask::section_of(view),
     );
     model.reveal = !view.selected_refused(Action::Files);
-    if let Some(meta) = view
+    if let Some((path, meta)) = view
         .selected_session()
         .filter(|s| s.tool == Tool::Notchling)
         .and_then(|s| s.transcript.as_deref())
         .and_then(|path| path.to_str())
-        .and_then(agent::meta)
+        .and_then(|path| Some((path, agent::meta(path)?)))
     {
-        let mut facts = agent_facts(&meta.model, &meta.endpoint, &meta.mode);
+        let kept = agent_state::in_force(path, &meta, Some(&view.conversation.facts));
+        let runs_in = view
+            .notchling_host()
+            .and_then(|host| match (host.terminal, host.open) {
+                (true, _) => Some(RunsIn::Terminal),
+                (false, true) => Some(RunsIn::Notchling),
+                _ => None,
+            });
+        let mut facts = agent_facts(&AgentWords {
+            model: kept.model.as_deref().unwrap_or(&meta.model),
+            endpoint: &meta.endpoint,
+            mode: kept.mode.as_deref().unwrap_or(&meta.mode),
+            effort: kept.effort.as_deref().unwrap_or(""),
+            runs_in,
+        });
         facts.append(&mut model.i.facts);
         model.i.facts = facts;
     }

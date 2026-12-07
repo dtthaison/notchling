@@ -68,6 +68,7 @@ Exit 4 with `other_organization` or `no_session` is not fixable by asking: the s
 - {reason} 300 characters or fewer, and never a secret.
 - {key} One key per logical request; a new request gets a new key.
 - `session new --message`: the first line names the task in a few words; the next lines say the rest. The first line is how the user finds the session later.
+- `session new --tool agent --endpoint <name> --model <model> [--mode plan|ask|edits]` starts a Notchling Agent session in the user's terminal over a saved endpoint (`agent endpoint list`). It takes no `--message` and never Full mode: the user picks that in Notchling.
 - A reply, a command or an answer shows on the card as you wrote it: never put a token or a password in one."#;
 
 pub fn content(binary: &str) -> String {

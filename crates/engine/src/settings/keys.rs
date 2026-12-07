@@ -302,6 +302,13 @@ pub const KEYS: &[KeySpec] = &[
         .never("Claude accounts for delegated work", "Which Claude accounts agents may run delegated jobs on, in the order to try them", "only the user lets an account's plan be spent; turn it on in Settings → Delegation"),
     key("agentShareClaudeSkills", K::Bool, D::Bool(true), false, "Let Notchling Agent load the skills in ~/.claude/skills beside its own; off keeps it to its own skills and the folder's")
         .ask("Share Claude Code skills", "Let Notchling Agent use the skills in ~/.claude/skills as well as its own", "it lets text from your Claude Code skills steer Notchling Agent"),
+    key("agentDefaultEndpoint", K::String, D::None, false, "The saved Notchling Agent endpoint a session uses when none is named; empty means none")
+        .ask("Default Endpoint", "The saved endpoint a Notchling Agent session uses when none is named", "it decides which server receives your prompts and files"),
+    choice("agentDefaultMode", "ask", &["plan", "ask", "edits"], false, "The mode a Notchling Agent session starts in when none is named: plan, ask or edits; never full")
+        .ask("Default Mode", "The mode a Notchling Agent session starts in when none is named: Plan, Ask or Edits", "it decides how often a session asks before it changes anything"),
+    key("agentIdleMinutes", K::Int, D::Int(10), false, "Minutes a Notchling Agent session may sit idle before its host closes (1 to 120); a closed session resumes on its next message")
+        .ranged(1, 120)
+        .free("Keep Idle Sessions For", "Minutes an idle Notchling Agent session stays open before it closes, 1 to 120", "a memory preference"),
     key("showInDock", K::Bool, D::Bool(true), false, "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open")
         .free("Show in Dock", "Show the Notchling icon in the Dock at all times; off shows it only while Chat or Settings is open", "a display preference"),
     key("searchShortcut", K::String, D::Str("ctrl+alt+p"), false, "The global key that opens Search from any app: modifiers and a key joined by +, such as ctrl+alt+p, or off")
