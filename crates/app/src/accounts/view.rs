@@ -63,7 +63,13 @@ pub struct AccountsView {
     pub(super) agent: AgentUi,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewSessionFor {
+    pub endpoint: String,
+}
+
 impl EventEmitter<Dismiss> for AccountsView {}
+impl EventEmitter<NewSessionFor> for AccountsView {}
 
 fn now_secs() -> f64 {
     std::time::SystemTime::now()

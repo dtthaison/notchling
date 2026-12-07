@@ -17,7 +17,7 @@ pub fn support(c: Capability) -> Support {
             Support::not_applicable("No process to bring back; the next message loads it")
         }
         Capability::SessionMove => Support::not_applicable("No accounts or lanes"),
-        Capability::FolderTrust => Support::gap("phase 5: its own trust list"),
+        Capability::FolderTrust => Support::native("Its own trusted folder list"),
         Capability::ConversationRead => Support::native("Its own transcript"),
         Capability::ConversationFollow => Support::native("A file watch on its transcript"),
         Capability::ConversationContext => Support::native("Usage lines and the endpoint's window"),
@@ -61,7 +61,9 @@ pub fn support(c: Capability) -> Support {
             "Mac Sidebar row: its endpoint and model; the phone row has no endpoint field",
         ),
         Capability::SessionNewApp => {
-            Support::gap("phase 5: a section in the New Session sheet (#213)")
+            Support::gap(
+                "phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet",
+            )
         }
         Capability::SessionNewAgent => Support::native("session.start with tool agent"),
         Capability::PhoneReply => Support::gap("phase 5: needs turn.send; no phone channel yet"),

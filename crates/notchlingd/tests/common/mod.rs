@@ -99,6 +99,41 @@ fn alive(pid: libc::pid_t) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+fn children(pid: u32) -> Vec<u32> {
+    let listed = Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let Ok(listed) = listed else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+
+pub fn kill_tree(pid: u32) {
+    if pid <= 1 {
+        return;
+    }
+    let mut all = vec![pid];
+    let mut at = 0;
+    while at < all.len() && all.len() < 256 {
+        unsafe { libc::kill(all[at] as libc::pid_t, libc::SIGSTOP) };
+        for child in children(all[at]) {
+            if child > 1 && !all.contains(&child) {
+                all.push(child);
+            }
+        }
+        at += 1;
+    }
+    for pid in all {
+        unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+    }
+}
+
 impl Daemon {
     pub fn start(root: &Path, home: &Path) -> Daemon {
         Daemon::spawn(root, home, false)
@@ -135,13 +170,18 @@ impl Daemon {
             std::thread::sleep(Duration::from_millis(50));
         }
         let mut child = child;
-        let _ = child.kill();
+        kill_tree(child.id());
+        let _ = child.wait();
         panic!("no daemon on {}", socket.display());
     }
 
     pub fn warmed(self, root: &Path) -> Daemon {
         warm_up(&socket(root));
         self
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
     }
 
     pub fn stop(&mut self) {
@@ -157,7 +197,7 @@ impl Daemon {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let _ = child.kill();
+        kill_tree(child.id());
         let _ = child.wait();
     }
 }

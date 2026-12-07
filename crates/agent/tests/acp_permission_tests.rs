@@ -110,6 +110,7 @@ fn start(env: &[(&str, &str)], mcp: bool) -> Rig {
             r#"{"mcpServers":{"demo":{"command":"/usr/bin/true"}}}"#,
         )
         .unwrap();
+        notchling_agent::trust::trust(&home, &folder).unwrap();
     }
     let (server, client_end) = pipe::pair();
     let (done_tx, done) = channel();

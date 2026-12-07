@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 38 | 2 | 1 | 4 | 35 |
 | Codex | 26 | 1 | 7 | 11 | 22 |
 | Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 25 | 0 | 15 | 5 | 6 |
+| Notchling Agent | 26 | 0 | 15 | 4 | 5 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -29,7 +29,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | N: Closes an idle host, then moves the session to the Trash |
 | `session.resume` | N: claude --bg --resume · unwired | NA: Nothing runs between Codex turns; TurnSend resumes | NA: Conversations have no exited process; ACP loads them on demand | NA: No process to bring back; the next message loads it |
 | `session.move` | N: Lanes: Move and Move All · unwired | GAP: phase 5: a lane needs its own CODEX_HOME | NA: One Antigravity login per Mac; a switch moves every session | NA: No accounts or lanes |
-| `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | GAP: phase 5: its own trust list |
+| `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
 
 ## Conversation
 
@@ -78,7 +78,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `account.lanes` | N: CLAUDE_CONFIG_DIR per account · unwired | GAP: phase 5: CODEX_HOME per account | NA: One Antigravity login per Mac | NA: Endpoints, not accounts |
 | `usage.limits` | N: Plan limits from the provider's usage source · unwired | N: Plan limits from the provider's usage source · unwired | N: The local language server · unwired | NA: No plan to limit; a 429 is an error |
 | `usage.cost` | N: Transcript usage priced from the catalog · unwired | N: Rollout token counts priced from the catalog · unwired | N: Log token counts priced from the catalog · unwired | N: Usage lines priced from the catalog |
-| `catalog.models` | N: Anthropic's list in data/catalog.json · unwired | N: models_cache.json · unwired | GAP: phase 5: context windows in catalog.json | N: Each endpoint's model list over the catalog · unwired |
+| `catalog.models` | N: Anthropic's list in data/catalog.json · unwired | N: models_cache.json · unwired | GAP: phase 5: context windows in catalog.json | N: Each endpoint's model list over the catalog |
 
 ## Delegation
 
@@ -114,6 +114,6 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | --- | --- | --- | --- | --- |
 | `account.manage` | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts > Agent tab; notchling agent endpoint add\|test\|remove · unwired |
 | `session.row_account` | N: Mac Sidebar row: the login or lane's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: its endpoint and model; the phone row has no endpoint field · unwired |
-| `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: a section in the New Session sheet (#213) |
+| `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet |
 | `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent · unwired |
 | `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | GAP: phase 5: needs turn.send; no phone channel yet |

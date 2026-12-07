@@ -35,6 +35,9 @@ pub mod models_rows;
 #[cfg(test)]
 mod models_rows_tests;
 pub mod new_session;
+pub mod new_session_agent;
+#[cfg(target_os = "macos")]
+pub mod new_session_agent_view;
 #[cfg(test)]
 mod new_session_chrome_tests;
 #[cfg(test)]
@@ -81,6 +84,8 @@ pub mod skills_rows;
 mod skills_rows_tests;
 #[cfg(target_os = "macos")]
 pub mod view;
+#[cfg(all(test, target_os = "macos"))]
+mod view_busy_tests;
 pub mod whats_new;
 #[cfg(test)]
 mod whats_new_tests;

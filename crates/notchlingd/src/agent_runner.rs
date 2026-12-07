@@ -3,6 +3,7 @@ use crate::acting_ops::{bad, switch_off, Room};
 use crate::agent_launch::Pick;
 use crate::agent_sink::AgentSink;
 use crate::layout::Layout;
+use crate::outbox_runners::Back;
 use crate::session_directory::Offered;
 use crate::vault_ops::VaultOps;
 use notchling_agent::defaults::IDLE_KEY;
@@ -11,7 +12,7 @@ use notchling_engine::settings::Settings;
 use notchling_engine::tools::acp::{RealSpawner, Spawned, Spawner};
 use notchling_engine::tools::notchling_agent::list::{self as agent_list, ROW_PREFIX};
 use notchling_engine::tools::notchling_agent::{
-    Delivery, Pick as HostPick, Route, RunError, Runner, Stage, Timing,
+    Delivery, Pick as HostPick, Retract, Route, RunError, Runner, Stage, Timing,
 };
 use notchling_engine::transcript::agent as agent_transcript;
 use notchling_engine::transcript::agent::landed::{landed, Landed};
@@ -299,6 +300,7 @@ impl AgentHosts {
             endpoint: pick.endpoint.clone(),
             model: Some(pick.model.clone()),
             mode: Some(pick.mode.clone()),
+            network: pick.network,
             ..HostPick::default()
         };
         let made = endpoint_scope(Some(pick.endpoint.clone()), || {
@@ -350,26 +352,26 @@ impl AgentHosts {
         self.settled(epoch, made)
     }
 
-    pub fn take_back(&self, id: &str, outbox: &str) -> Result<bool, ApiError> {
+    pub fn take_back(&self, id: &str, outbox: &str) -> Result<Back, ApiError> {
         let id = bare(id);
         let asked = match self.runner.is_open(id) {
-            true => Some(self.runner.take_back(id, outbox)),
+            true => Some(self.runner.retract(id, outbox)),
             false => None,
         };
-        let held = match asked {
-            Some(Ok(true)) => return Ok(true),
+        let seen = match asked {
+            Some(Ok(Retract::Taken)) => return Ok(Back::Taken),
+            Some(Ok(Retract::Unseen)) => return Ok(Back::Absent),
             Some(Err(e)) if self.runner.is_open(id) => return Err(run_error(e)),
-            Some(Ok(false)) => true,
-            Some(Err(_)) | None => false,
+            Some(Ok(Retract::Kept)) => Some(true),
+            Some(Ok(Retract::Unknown)) => Some(false),
+            Some(Err(_)) | None => None,
         };
-        match (self.landed(id, outbox), held) {
-            (Landed::Dropped, _) | (Landed::Queued, false) => Ok(true),
-            (Landed::Queued, true) | (Landed::Taken, _) | (Landed::No, true) => Ok(false),
-            (Landed::No, false) => Err(ApiError::new(
-                ErrorCode::Failed,
-                "Notchling Agent isn't running that session.",
-            )),
-        }
+        Ok(match (self.landed(id, outbox), seen) {
+            (Landed::Dropped, _) | (Landed::Queued, None) => Back::Absent,
+            (Landed::No, Some(false) | None) => Back::Absent,
+            (Landed::Taken, _) | (Landed::Queued, Some(_)) => Back::Delivered,
+            (Landed::No, Some(true)) => Back::Delivered,
+        })
     }
 
     pub fn landed(&self, id: &str, outbox: &str) -> Landed {

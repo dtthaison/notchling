@@ -48,7 +48,9 @@ impl RowTool {
 }
 
 pub fn is_draft(row_id: &str) -> bool {
-    row_id.starts_with(CODEX_DRAFT_PREFIX) || row_id.starts_with(AGY_DRAFT_PREFIX)
+    row_id.starts_with(CODEX_DRAFT_PREFIX)
+        || row_id.starts_with(AGY_DRAFT_PREFIX)
+        || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -311,6 +313,7 @@ mod tests {
         assert_eq!(RowTool::of("00000000000000a1/aa11bb22"), RowTool::Claude);
         assert!(is_draft("codex-new:u1") && is_draft("agy-new:u1"));
         assert!(!is_draft("codex:abc"));
+        assert!(is_draft("notchling-new:77-1") && !is_draft("notchling:abc"));
         assert_eq!(RowTool::Agy.name(), "Antigravity");
         assert_eq!(RowTool::of("notchling:abc"), RowTool::Notchling);
         assert_eq!(RowTool::of("notchling-new:u1"), RowTool::Notchling);

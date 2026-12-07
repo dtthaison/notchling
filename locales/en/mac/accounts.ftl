@@ -32,6 +32,9 @@ accounts-agent-edit = Edit
 # Button on an endpoint's card that removes it. The … means a question follows.
 accounts-agent-remove = Remove…
 
+# Button on an endpoint's card that opens New Session with that endpoint picked. The … means a sheet follows.
+accounts-agent-new-session = New Session…
+
 # Shown on an endpoint's card while Notchling checks it.
 accounts-agent-testing = Testing…
 

@@ -31,6 +31,19 @@ fn the_pick_uses_the_saved_name_and_defaults_to_ask() {
 }
 
 #[test]
+fn network_is_a_bool_the_pick_carries_and_the_command_line_never_does() {
+    assert_eq!(pick(json!({})).unwrap().network, None);
+    let on = pick(json!({"network": true})).unwrap();
+    assert_eq!(on.network, Some(true));
+    assert_eq!(on.change()["network"], true);
+    assert!(pick(json!({})).unwrap().change().get("network").is_none());
+    assert!(pick(json!({"network": "on"})).is_err());
+    assert!(!argv("/app/notchling", "/w", &on)
+        .iter()
+        .any(|a| a == "--network"));
+}
+
+#[test]
 fn the_pick_refuses_what_the_endpoint_does_not_offer() {
     assert!(pick(json!({"endpoint": "other"})).is_err());
     assert!(pick(json!({"model": "other"})).is_err());
