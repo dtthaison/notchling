@@ -338,7 +338,7 @@ impl ChatView {
         }
     }
 
-    fn share_drafts(&self, cx: &mut Context<Self>) {
+    pub(super) fn share_drafts(&self, cx: &mut Context<Self>) {
         cx.set_global(SavedDrafts(self.tools.drafts.clone()));
     }
 
@@ -590,7 +590,9 @@ impl ChatView {
                                 .push(sent_text.clone());
                         }
                         Sent::Starting => {
-                            self.tools.starting.insert(held.clone(), sent_text.clone());
+                            if held == id {
+                                self.tools.starting.insert(held.clone(), sent_text.clone());
+                            }
                         }
                         Sent::Started => {}
                     }
@@ -941,10 +943,8 @@ impl ChatView {
                     if let Some(pick) = self.tools.picks.remove(&draft) {
                         self.tools.picks.insert(row.clone(), pick);
                     }
-                    if self.selected.as_deref() == Some(draft.as_str()) {
-                        self.follow_draft_row(&draft, &row, cx);
-                        self.reload_now(cx);
-                    }
+                    self.follow_draft_row(&draft, &row, cx);
+                    self.reload_now(cx);
                 }
                 Follow::NotStarted(why) => {
                     let Some(sent) = self.tools.starting.remove(&draft) else {

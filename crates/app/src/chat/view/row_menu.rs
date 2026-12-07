@@ -375,14 +375,19 @@ impl ChatView {
             cx.notify();
             return;
         }
-        let target = self.pending_row(&id).unwrap_or_else(|| id.clone());
+        let target = self.effective_id(&id);
         self.spawn_send(
             Request::remove(&target),
             move |view, result, cx| match result {
                 Ok(_) => {
+                    let held = view.effective_id(&id);
+                    if used::is_draft(&id) {
+                        view.forget_draft(&id, cx);
+                    }
                     view.pending_agents.retain(|p| p.draft != id);
                     view.new_drafts.retain(|d| d.agent.id != id);
-                    if view.selected.as_deref() == Some(id.as_str()) {
+                    let selected = view.selected.as_deref();
+                    if selected == Some(id.as_str()) || selected == Some(held.as_str()) {
                         let folder_before = view.selected_folder();
                         view.selected = None;
                         view.branches_switched(folder_before, cx);

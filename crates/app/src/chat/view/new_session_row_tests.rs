@@ -404,6 +404,17 @@ fn adopting_a_new_session_moves_all_of_its_draft_state(cx: &mut TestAppContext) 
             .editing
             .as_ref()
             .is_some_and(|e| e.chat_row == case.real));
+        assert!(view
+            .tools
+            .retrying
+            .as_ref()
+            .is_some_and(|(r, _)| r == case.real));
+        assert!(view
+            .tools
+            .bring_back
+            .as_ref()
+            .is_some_and(|(r, _)| r == case.real));
+        assert!(!view.tools.starting.contains_key(case.real));
         let saved = crate::chat::drafts::load(&dir);
         assert_eq!(saved.get(case.real).map(String::as_str), Some(TYPED));
         assert_eq!(saved.get(&key).map(String::as_str), Some(PICTURE));
@@ -481,6 +492,11 @@ fn removing_a_pending_row_drops_its_draft_at_once(cx: &mut TestAppContext) {
         let (chat, mut window, _calls) = open(cx, case.real);
         let draft = start(&chat, &mut window, case);
         send(&chat, &mut window, FIRST);
+        window.update(|_, cx| {
+            let view = chat.read(cx);
+            assert!(!view.pending_agents.is_empty(), "{}", case.name);
+            assert!(!view.new_drafts.is_empty(), "{}", case.name);
+        });
         window.update(|_, cx| chat.update(cx, |view, cx| view.remove_row(draft.clone(), cx)));
         window.run_until_parked();
         window.update(|_, cx| {
@@ -489,4 +505,129 @@ fn removing_a_pending_row_drops_its_draft_at_once(cx: &mut TestAppContext) {
             assert!(view.new_drafts.is_empty(), "{}", case.name);
         });
     }
+}
+
+#[gpui::test]
+fn a_starting_reply_that_lands_after_adoption_does_not_block_send(cx: &mut TestAppContext) {
+    let case = &CASES[0];
+    let (chat, mut window, _calls) = open(cx, case.real);
+    let draft = start(&chat, &mut window, case);
+    send(&chat, &mut window, FIRST);
+    let real = real_row(&chat, &mut window, &draft, case.real);
+    refresh(&chat, &mut window, Some(draft.clone()), Some(real));
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let reply = json!({"id": case.real, "state": "starting"});
+            view.finish_send(draft.clone(), "late".to_owned(), true, true, Ok(reply), cx);
+            assert!(view.tools.starting.is_empty(), "{:?}", view.tools.starting);
+        })
+    });
+}
+
+#[gpui::test]
+fn adoption_merges_queued_and_outgoing_under_both_keys(cx: &mut TestAppContext) {
+    let case = &CASES[0];
+    let (chat, mut window, _calls) = open(cx, case.real);
+    window.update(|_, cx| {
+        chat.update(cx, |view, _| {
+            let out = |text: &str| {
+                crate::chat::outgoing::Outgoing::new(
+                    text,
+                    &view.conversation,
+                    crate::chat::view::now_ms(),
+                )
+            };
+            let (a, b) = (out("a"), out("b"));
+            view.tools.queued.insert("d".into(), vec!["a".into()]);
+            view.tools.queued.insert("r".into(), vec!["b".into()]);
+            view.tools.outgoing.insert("d".into(), vec![a]);
+            view.tools.outgoing.insert("r".into(), vec![b]);
+            view.tools.rekey("d", "r");
+            assert_eq!(view.tools.queued["r"], vec!["a", "b"]);
+            let texts: Vec<_> = view.tools.outgoing["r"]
+                .iter()
+                .map(|o| o.text.as_str())
+                .collect();
+            assert_eq!(texts, vec!["a", "b"]);
+            assert!(!view.tools.queued.contains_key("d"));
+            assert!(!view.tools.outgoing.contains_key("d"));
+        })
+    });
+}
+
+#[gpui::test]
+fn a_draft_adopted_while_another_row_is_selected_keeps_its_state(cx: &mut TestAppContext) {
+    let case = &CASES[0];
+    let (chat, mut window, _calls) = open(cx, case.real);
+    let draft = start(&chat, &mut window, case);
+    send(&chat, &mut window, FIRST);
+    let other = window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            let other = view
+                .sessions
+                .iter()
+                .find(|s| s.agent.id != draft)
+                .map(|s| s.agent.id.clone())
+                .expect("another row");
+            view.pending_agents.clear();
+            fill_draft_state(view, &draft);
+            view.select(&other, cx);
+            view.tools.starting.insert(draft.clone(), "x".into());
+            view.tools
+                .live
+                .named
+                .insert(draft.clone(), case.real.to_owned());
+            view.follow_starting_drafts(cx);
+            assert_eq!(view.pending_agents.len(), 1);
+            assert_eq!(view.selected.as_deref(), Some(other.as_str()));
+            other
+        })
+    });
+    let real = real_row(&chat, &mut window, &draft, case.real);
+    refresh(&chat, &mut window, Some(other.clone()), Some(real));
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_eq!(view.selected.as_deref(), Some(other.as_str()));
+        assert_eq!(under(view, &draft), Vec::<&str>::new());
+        assert_eq!(view.tools.draft(case.real), TYPED);
+        assert!(view.tools.queued.contains_key(case.real));
+    });
+}
+
+#[gpui::test]
+fn removing_a_pending_row_forgets_its_own_state_and_follows_the_real_id(cx: &mut TestAppContext) {
+    let case = &CASES[2];
+    let (chat, mut window, calls) = open(cx, case.real);
+    let scratch = crate::testutil::Scratch::new("remove-draft-state");
+    let dir = scratch.path().join("notchling");
+    let draft = start(&chat, &mut window, case);
+    send(&chat, &mut window, FIRST);
+    let real = real_row(&chat, &mut window, &draft, case.real);
+    refresh(&chat, &mut window, Some(draft.clone()), Some(real));
+    let attached = crate::chat::drops::attachments_key(case.real);
+    window.update(|_, cx| {
+        chat.update(cx, |view, _| {
+            assert_eq!(view.selected.as_deref(), Some(case.real));
+            fill_draft_state(view, case.real);
+            view.tools
+                .adopted
+                .insert(draft.clone(), case.real.to_owned());
+            crate::chat::drafts::put(&dir, case.real, TYPED).unwrap();
+            crate::chat::drafts::put(&dir, &attached, PICTURE).unwrap();
+            view.root.data_dir = dir.clone();
+            view.root.fixture = None;
+        })
+    });
+    window.update(|_, cx| chat.update(cx, |view, cx| view.remove_row(draft.clone(), cx)));
+    window.run_until_parked();
+    assert!(reached(&calls, "session.remove", case.real));
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert_ne!(view.selected.as_deref(), Some(case.real));
+        assert_ne!(view.selected.as_deref(), Some(draft.as_str()));
+        assert_eq!(under(view, case.real), Vec::<&str>::new());
+        let saved = crate::chat::drafts::load(&dir);
+        assert!(!saved.contains_key(case.real));
+        assert!(!saved.contains_key(&attached));
+    });
 }

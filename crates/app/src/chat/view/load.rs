@@ -55,9 +55,11 @@ impl ChatView {
         let Some(target) = ref_of(row) else {
             self.rekey_draft(draft, row, cx);
             self.mark_used(row);
-            self.selected = Some(row.to_owned());
-            self.loading = true;
-            self.show_draft(cx);
+            if self.selected.as_deref() == Some(draft) {
+                self.selected = Some(row.to_owned());
+                self.loading = true;
+                self.show_draft(cx);
+            }
             return;
         };
         self.pending_agents.push(PendingAgent {

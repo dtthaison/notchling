@@ -26,9 +26,15 @@ impl ChatTools {
                 }
             }
         }
+        fn merge<V>(map: &mut HashMap<String, Vec<V>>, draft: &str, real: &str) {
+            if let Some(mut moved) = map.remove(draft) {
+                moved.extend(map.remove(real).unwrap_or_default());
+                map.insert(real.to_owned(), moved);
+            }
+        }
         shift(&mut self.picks, draft, real);
-        shift(&mut self.outgoing, draft, real);
-        shift(&mut self.queued, draft, real);
+        merge(&mut self.outgoing, draft, real);
+        merge(&mut self.queued, draft, real);
         self.starting.remove(draft);
         shift(&mut self.model_hints, draft, real);
         shift(&mut self.effort_hints, draft, real);
@@ -41,6 +47,27 @@ impl ChatTools {
             }
         }
         self.adopted.insert(draft.to_owned(), real.to_owned());
+    }
+
+    pub(super) fn forget(&mut self, id: &str) {
+        self.picks.remove(id);
+        self.outgoing.remove(id);
+        self.queued.remove(id);
+        self.starting.remove(id);
+        self.model_hints.remove(id);
+        self.effort_hints.remove(id);
+        if self.stopping.as_ref().is_some_and(|(row, _)| row == id) {
+            self.stopping = None;
+        }
+        if self.retrying.as_ref().is_some_and(|(row, _)| row == id) {
+            self.retrying = None;
+        }
+        if self.bring_back.as_ref().is_some_and(|(row, _)| row == id) {
+            self.bring_back = None;
+        }
+        if self.editing.as_ref().is_some_and(|e| e.chat_row == id) {
+            self.editing = None;
+        }
     }
 }
 
@@ -60,6 +87,19 @@ impl ChatView {
             }
         }
         self.tools.rekey(draft, real);
+    }
+
+    pub(super) fn forget_draft(&mut self, draft: &str, cx: &mut Context<Self>) {
+        let held = self.effective_id(draft);
+        for id in [draft.to_owned(), held] {
+            for key in [id.clone(), crate::chat::drops::attachments_key(&id)] {
+                if self.tools.drafts.remove(&key).is_some() {
+                    self.save_draft(&key, "", cx);
+                }
+            }
+            self.tools.forget(&id);
+        }
+        self.share_drafts(cx);
     }
 
     pub(super) fn effective_id(&self, id: &str) -> String {
