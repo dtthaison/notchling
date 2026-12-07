@@ -81,7 +81,14 @@ fn dump_calls(out: &mut String, calls: &[Recorded], tmp: &str) {
         let argv: Vec<String> = c
             .argv
             .iter()
-            .map(|a| portable(&a.replace(tmp, "$TMP")))
+            .map(|a| {
+                let a = portable(&a.replace(tmp, "$TMP"));
+                if a.starts_with("$TMP") {
+                    a.replace('\\', "/")
+                } else {
+                    a
+                }
+            })
             .collect();
         let _ = writeln!(out, "call: {argv:?}");
         if let Some(stdin) = &c.stdin {

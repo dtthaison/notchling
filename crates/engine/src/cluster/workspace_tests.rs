@@ -22,6 +22,7 @@ fn joined(call: &GitCall) -> String {
     call.argv().join(" ")
 }
 
+#[cfg(unix)]
 fn all_calls() -> Vec<GitCall> {
     let f = facts();
     let mut calls =
@@ -403,8 +404,10 @@ fn the_branch_back_is_named_by_node_and_job() {
     assert!(back_branch("m1", "../x").is_err());
 }
 
+#[cfg(unix)]
 const GOLDEN_CALLS: &str = include_str!("golden/workspace_calls.txt");
 
+#[cfg(unix)]
 const ORIGIN_CORPUS: [&str; 44] = [
     "git@github.com:me/notchling.git",
     "github.com:me/notchling",
@@ -452,6 +455,7 @@ const ORIGIN_CORPUS: [&str; 44] = [
     "[::1]:me/app.git",
 ];
 
+#[cfg(unix)]
 fn render_golden() -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -468,6 +472,7 @@ fn render_golden() -> String {
     out
 }
 
+#[cfg(unix)]
 #[test]
 fn the_workspace_plans_match_the_golden() {
     let now = render_golden();
