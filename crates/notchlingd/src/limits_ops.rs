@@ -69,6 +69,13 @@ impl Slot {
         }
     }
 
+    fn follow_source(&self) -> Option<Arc<dyn ProviderSource>> {
+        match self {
+            Slot::Provider { source, .. } => Some(source.clone()),
+            Slot::Claude { .. } => None,
+        }
+    }
+
     fn check(&mut self, now: f64) {
         match self {
             Slot::Claude { watcher, .. } => watcher.check(now),
@@ -357,6 +364,13 @@ impl LimitsOps {
                 slot.sync();
             }
             w.last_sync = Some(now);
+        } else {
+            let sources: Vec<_> = w.slots.iter().filter_map(Slot::follow_source).collect();
+            drop(w);
+            for source in sources {
+                source.follow_up();
+            }
+            w = lock(&self.watchers);
         }
         for slot in &mut w.slots {
             if !self.accounts.is_on() {

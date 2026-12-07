@@ -50,6 +50,7 @@ impl Capabilities {
     pub const USAGE: Capabilities = Capabilities(1 << 2);
     pub const AUTO_SWITCH: Capabilities = Capabilities(1 << 3);
     pub const COST: Capabilities = Capabilities(1 << 4);
+    pub const REFRESH_INACTIVE: Capabilities = Capabilities(1 << 5);
 
     pub const fn with(self, other: Capabilities) -> Capabilities {
         Capabilities(self.0 | other.0)
@@ -66,6 +67,7 @@ impl Capabilities {
             (Capabilities::USAGE, "usage"),
             (Capabilities::AUTO_SWITCH, "autoSwitch"),
             (Capabilities::COST, "cost"),
+            (Capabilities::REFRESH_INACTIVE, "refreshInactive"),
         ]
         .into_iter()
         .filter(|(c, _)| self.contains(*c))
@@ -150,6 +152,28 @@ impl fmt::Display for AccountError {
 
 impl std::error::Error for AccountError {}
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefreshDone {
+    pub fetched: f64,
+    pub source: &'static str,
+    pub trace: serde_json::Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefreshFailure {
+    pub code: &'static str,
+    pub trace: serde_json::Value,
+}
+
+impl RefreshFailure {
+    pub fn of(code: &'static str) -> RefreshFailure {
+        RefreshFailure {
+            code,
+            trace: serde_json::Value::Null,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AddStarted {
     pub sign_in_url: Option<String>,
@@ -173,12 +197,20 @@ pub trait AccountProvider: Send + Sync {
     }
     fn state(&self) -> ProviderState;
     fn sync(&self, force: bool);
+    fn follow_up(&self) {}
     fn usage_report(&self, _account: &str) -> Option<UsageReport> {
         None
     }
     fn standing(&self, _account: &str) -> Option<Standing> {
         None
     }
+    fn refresh_check(&self, _id: &str) -> Result<(), &'static str> {
+        Err("unsupported")
+    }
+    fn refresh_inactive(&self, _id: &str) -> Result<RefreshDone, RefreshFailure> {
+        Err(RefreshFailure::of("unsupported"))
+    }
+    fn stop_refresh(&self) {}
     fn switch_to(&self, id: &str) -> Result<(), AccountError>;
     fn begin_add(&self) -> Result<AddStarted, AccountError>;
     fn poll_add(&self) -> AddProgress;

@@ -39,6 +39,12 @@ pub struct Window {
     pub label: String,
     pub percent: f64,
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub projected: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -244,7 +250,31 @@ fn pool_ready(pool: &Pool, whole: Option<&'static str>, now: f64) -> PoolReady {
         name: pool.name.clone(),
         usable: reason.is_none(),
         reason,
-        windows: pool.windows.clone(),
+        windows: pool
+            .windows
+            .iter()
+            .filter(|w| w.resets_at.is_none_or(|at| at > now))
+            .cloned()
+            .collect(),
+    }
+}
+
+fn unknown_stale(quota: &Quota, now: f64) -> Ready {
+    Ready {
+        usable: true,
+        reason: Some("stale"),
+        fetched: Some(quota.fetched),
+        age_secs: Some((now - quota.fetched).max(0.0)),
+        pools: quota
+            .pools
+            .iter()
+            .map(|p| PoolReady {
+                name: p.name.clone(),
+                usable: true,
+                reason: Some("stale"),
+                windows: p.windows.iter().filter(|w| w.projected).cloned().collect(),
+            })
+            .collect(),
     }
 }
 
@@ -258,7 +288,11 @@ pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
             pools: Vec::new(),
         };
     };
-    let whole = if now - quota.fetched > MAX_AGE_SECS {
+    let stale = now - quota.fetched > MAX_AGE_SECS;
+    if stale && matches!(tool, Tool::Agy) {
+        return unknown_stale(quota, now);
+    }
+    let whole = if stale {
         Some("stale")
     } else if !quota.signed_in {
         Some("signed_out")
@@ -403,6 +437,7 @@ pub fn mark_out(source: &Source, tool: Tool, model: Option<&str>, found: &Detect
     };
     let now = source.now();
     let window = Window {
+        projected: false,
         label: found.label.clone(),
         percent: 100.0,
         resets_at: found.resets_in.map(|secs| now + secs),
@@ -460,6 +495,7 @@ impl Quota {
                                 label: b.label.clone(),
                                 percent: b.percent,
                                 resets_at: b.resets_at,
+                                projected: b.projected,
                             })
                             .collect(),
                     })

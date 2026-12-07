@@ -9,7 +9,7 @@ use crate::docfile::DocFile;
 use crate::providers::usage::{GroupedUsage, UsageReport};
 use crate::providers::{
     AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation, HttpClient,
-    ProviderAccount, ProviderId, ProviderState,
+    ProviderAccount, ProviderId, ProviderState, RefreshDone, RefreshFailure,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,6 +22,10 @@ pub const BUNDLE_IDS: [&str; 2] = ["com.google.antigravity", "com.google.antigra
 
 #[path = "store_add.rs"]
 mod add;
+
+#[path = "refresh.rs"]
+pub mod refresh;
+use super::cli_usage::RefreshError;
 
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
 
@@ -37,6 +41,7 @@ pub struct AntigravityDeps {
 #[derive(Clone, Debug)]
 pub struct AntigravityPaths {
     pub token_file: PathBuf,
+    pub hub_dir: PathBuf,
     pub apps_dir: PathBuf,
     pub state_dir: PathBuf,
     pub data_dir: PathBuf,
@@ -53,6 +58,22 @@ impl AntigravityPaths {
 }
 
 pub const USAGE_DOC: &str = "accounts/antigravity-usage";
+pub const FOLLOW_UP_EVERY: f64 = 5.0;
+pub const FOLLOW_UP_FOR: f64 = 90.0;
+pub const READ_BEFORE_LEAVING: std::time::Duration = std::time::Duration::from_secs(8);
+
+struct FollowUp {
+    seq: u64,
+    id: String,
+    next: f64,
+    until: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refreshed {
+    Answered,
+    Unreachable,
+}
 
 #[derive(Default)]
 struct Inner {
@@ -64,6 +85,12 @@ struct Inner {
     added: Option<String>,
     before_add: Option<String>,
     last_saved: Option<String>,
+    follow_up: Option<FollowUp>,
+    armed: u64,
+    left_at: HashMap<String, f64>,
+    refreshing: Option<refresh::Refreshing>,
+    last_refresh: HashMap<String, f64>,
+    refresh_off: Option<RefreshError>,
 }
 
 pub struct AntigravityStore {
@@ -71,6 +98,8 @@ pub struct AntigravityStore {
     paths: AntigravityPaths,
     inner: Mutex<Inner>,
     op: Mutex<()>,
+    gate: Mutex<()>,
+    refresh: refresh::RefreshParts,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -94,6 +123,8 @@ impl AntigravityStore {
                 ..Inner::default()
             }),
             op: Mutex::new(()),
+            gate: Mutex::new(()),
+            refresh: refresh::RefreshParts::system(),
         }
     }
 
@@ -101,8 +132,27 @@ impl AntigravityStore {
         self.paths.book()
     }
 
+    fn keep_usage(&self, usage: &HashMap<String, GroupedUsage>) {
+        let text = usage_to_json(usage);
+        if let Err(e) = crate::store::put_doc(&self.paths.data_dir, USAGE_DOC, &text) {
+            eprintln!("antigravity: the limits read aren't kept ({e})");
+        }
+    }
+
+    fn forget_usage(&self, id: &str) {
+        let mut inner = lock(&self.inner);
+        if inner.usage.remove(id).is_some() {
+            self.keep_usage(&inner.usage);
+        }
+    }
+
     fn write_quota(&self, id: &str) {
-        let Some(usage) = lock(&self.inner).usage.get(id).cloned() else {
+        let now = (self.deps.clock)();
+        let Some(usage) = lock(&self.inner)
+            .usage
+            .get(id)
+            .and_then(|u| u.projected(now))
+        else {
             delegate_quota::clear(&self.paths.state_dir, "antigravity");
             return;
         };
@@ -123,6 +173,7 @@ impl AntigravityStore {
     }
 
     pub fn idle_for_auto_switch(&self) -> bool {
+        self.stop_refresh_and_wait();
         if self.is_running() {
             return false;
         }
@@ -141,7 +192,59 @@ impl AntigravityStore {
         lock(&self.inner).busy = true;
         let result = self.switch_locked(id, false);
         lock(&self.inner).busy = false;
+        if result.is_ok() {
+            self.refresh_after_switch(id);
+        }
         result
+    }
+
+    fn refresh_after_switch(&self, id: &str) {
+        let now = (self.deps.clock)();
+        let outcome = self.refresh_usage(Some(id.to_string()));
+        let mut inner = lock(&self.inner);
+        inner.armed += 1;
+        let seq = inner.armed;
+        inner.follow_up = (outcome == Refreshed::Unreachable).then(|| FollowUp {
+            seq,
+            id: id.to_string(),
+            next: now + FOLLOW_UP_EVERY,
+            until: now + FOLLOW_UP_FOR,
+        });
+    }
+
+    pub(super) fn follow_up_due(&self, now: f64) -> Option<(String, u64)> {
+        let mut guard = lock(&self.inner);
+        let inner = &mut *guard;
+        let follow = inner.follow_up.as_mut()?;
+        if now > follow.until || inner.active.as_deref() != Some(follow.id.as_str()) {
+            inner.follow_up = None;
+            return None;
+        }
+        if now < follow.next {
+            return None;
+        }
+        follow.next = now + FOLLOW_UP_EVERY;
+        Some((follow.id.clone(), follow.seq))
+    }
+
+    fn follow_up_current(&self, id: &str, seq: u64) -> bool {
+        let inner = lock(&self.inner);
+        inner.active.as_deref() == Some(id)
+            && inner.follow_up.as_ref().is_some_and(|f| f.seq == seq)
+    }
+
+    pub(super) fn follow_up_run(&self, id: &str, seq: u64) {
+        let Ok(_op) = self.op.try_lock() else {
+            return;
+        };
+        if !self.follow_up_current(id, seq) {
+            return;
+        }
+        if self.refresh_usage(Some(id.to_string())) == Refreshed::Answered
+            && self.follow_up_current(id, seq)
+        {
+            lock(&self.inner).follow_up = None;
+        }
     }
 
     fn read_login(&self) -> Option<String> {
@@ -213,7 +316,8 @@ impl AntigravityStore {
 
     fn capture(&self) -> Option<String> {
         let Some(login) = self.read_login() else {
-            lock(&self.inner).active = None;
+            let now = (self.deps.clock)();
+            lock(&self.inner).set_active(None, now);
             return None;
         };
         let account = self.resolve(&login)?;
@@ -223,7 +327,7 @@ impl AntigravityStore {
         if saved {
             self.record(&mut inner, &account, login);
         }
-        inner.active = Some(account.id.clone());
+        inner.set_active(Some(account.id.clone()), (self.deps.clock)());
         Some(account.id)
     }
 
@@ -248,10 +352,12 @@ impl AntigravityStore {
     fn sync_locked(&self) {
         self.capture();
         let active = lock(&self.inner).active.clone();
-        self.refresh_usage(active);
+        if self.refresh_usage(active) == Refreshed::Answered {
+            lock(&self.inner).follow_up = None;
+        }
     }
 
-    fn refresh_usage(&self, active: Option<String>) {
+    fn refresh_usage(&self, active: Option<String>) -> Refreshed {
         let email = active.as_ref().and_then(|id| {
             lock(&self.inner)
                 .accounts
@@ -266,26 +372,37 @@ impl AntigravityStore {
                 "antigravity",
                 &Quota::of(now, false, None, None),
             );
-            return;
+            return Refreshed::Answered;
         };
-        let fetched = quota::fetch(
+        let snapshot = match quota::fetch(
             self.deps.procs.as_ref(),
             self.deps.http.as_ref(),
+            &self.paths.hub_dir,
             email.as_deref(),
             now,
-        );
-        let Some(snapshot) = fetched else {
-            self.write_quota(&id);
-            return;
-        };
-        let mut inner = lock(&self.inner);
-        if let Some(usage) = snapshot.usage {
-            inner.usage.insert(id.clone(), usage);
-            let text = usage_to_json(&inner.usage);
-            if let Err(e) = crate::store::put_doc(&self.paths.data_dir, USAGE_DOC, &text) {
-                eprintln!("antigravity: the limits read aren't kept ({e})");
+        ) {
+            quota::Fetch::Got(snapshot) => snapshot,
+            quota::Fetch::Foreign => {
+                self.forget_usage(&id);
+                self.write_quota(&id);
+                return Refreshed::Answered;
             }
+            quota::Fetch::Unreachable => {
+                self.write_quota(&id);
+                return Refreshed::Unreachable;
+            }
+        };
+        self.keep_snapshot(&id, snapshot);
+        Refreshed::Answered
+    }
+
+    fn keep_snapshot(&self, id: &str, snapshot: quota::Snapshot) {
+        if let Some(usage) = snapshot.usage {
+            let mut inner = lock(&self.inner);
+            inner.usage.insert(id.to_string(), usage);
+            self.keep_usage(&inner.usage);
         }
+        let mut inner = lock(&self.inner);
         if let Some(plan) = snapshot.plan {
             if let Some(a) = inner.accounts.iter_mut().find(|a| a.id == id) {
                 a.plan = Some(plan);
@@ -294,7 +411,35 @@ impl AntigravityStore {
             }
         }
         drop(inner);
-        self.write_quota(&id);
+        self.write_quota(id);
+    }
+
+    fn read_before_leaving(&self, id: &str) {
+        let Some(email) = lock(&self.inner)
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.email.clone())
+        else {
+            return;
+        };
+        let procs = self.deps.procs.clone();
+        let http = self.deps.http.clone();
+        let hub_dir = self.paths.hub_dir.clone();
+        let now = (self.deps.clock)();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(quota::fetch(
+                procs.as_ref(),
+                http.as_ref(),
+                &hub_dir,
+                Some(&email),
+                now,
+            ));
+        });
+        if let Ok(quota::Fetch::Got(snapshot)) = rx.recv_timeout(READ_BEFORE_LEAVING) {
+            self.keep_snapshot(id, snapshot);
+        }
     }
 
     fn fits_live_item(login: &str) -> Result<(), AccountError> {
@@ -308,9 +453,13 @@ impl AntigravityStore {
     }
 
     fn switch_locked(&self, id: &str, open_closed: bool) -> Result<(), AccountError> {
+        self.stop_refresh_and_wait();
         let active = self.capture();
         if active.as_deref() == Some(id) {
             return Ok(());
+        }
+        if let Some(leaving) = active.as_deref() {
+            self.read_before_leaving(leaving);
         }
         self.live_is_saved(
             active.as_deref(),
@@ -335,7 +484,7 @@ impl AntigravityStore {
         if result.is_ok() {
             let mut inner = lock(&self.inner);
             inner.last_saved = Some(login);
-            inner.active = Some(id.to_string());
+            inner.set_active(Some(id.to_string()), (self.deps.clock)());
         }
         let active_now = lock(&self.inner).active.clone();
         if (open_closed && active_now.as_deref() != Some(id)) || !reopen.is_empty() {
@@ -363,6 +512,7 @@ impl AccountProvider for AntigravityStore {
         Capabilities::ADD_ACCOUNT
             .with(Capabilities::RESTARTS_APP)
             .with(Capabilities::USAGE)
+            .with(Capabilities::REFRESH_INACTIVE)
     }
 
     fn is_available(&self) -> bool {
@@ -392,8 +542,31 @@ impl AccountProvider for AntigravityStore {
         self.sync_locked();
     }
 
+    fn follow_up(&self) {
+        if let Some((id, seq)) = self.follow_up_due((self.deps.clock)()) {
+            self.follow_up_run(&id, seq);
+        }
+    }
+
     fn usage_report(&self, account: &str) -> Option<UsageReport> {
-        lock(&self.inner).usage.get(account).map(UsageReport::from)
+        let now = (self.deps.clock)();
+        lock(&self.inner)
+            .usage
+            .get(account)
+            .and_then(|u| u.projected(now))
+            .map(|u| UsageReport::from(&u))
+    }
+
+    fn refresh_check(&self, id: &str) -> Result<(), &'static str> {
+        self.refresh_refusal(id).map_err(RefreshError::code)
+    }
+
+    fn refresh_inactive(&self, id: &str) -> Result<RefreshDone, RefreshFailure> {
+        self.refresh_inactive_now(id)
+    }
+
+    fn stop_refresh(&self) {
+        self.stop_refresh_and_wait();
     }
 
     fn switch_to(&self, id: &str) -> Result<(), AccountError> {
@@ -402,7 +575,7 @@ impl AccountProvider for AntigravityStore {
         let result = self.switch_locked(id, true);
         lock(&self.inner).busy = false;
         if result.is_ok() {
-            self.write_quota(id);
+            self.refresh_after_switch(id);
         }
         result
     }
@@ -432,7 +605,7 @@ impl AccountProvider for AntigravityStore {
         let result = self.switch_locked(&previous, true);
         lock(&self.inner).busy = false;
         if result.is_ok() {
-            self.write_quota(&previous);
+            self.refresh_after_switch(&previous);
         }
     }
 
@@ -448,6 +621,7 @@ impl AccountProvider for AntigravityStore {
 
     fn remove(&self, id: &str) {
         let _op = lock(&self.op);
+        self.stop_refresh_and_wait();
         let _ = chunked::delete(&Plain(self.deps.keychain.as_ref()), SERVICE, id);
         let mut inner = lock(&self.inner);
         inner.accounts.retain(|a| a.id != id);
@@ -501,10 +675,11 @@ pub fn usage_to_json(usage: &HashMap<String, GroupedUsage>) -> String {
                     serde_json::json!({"name": g.name, "bars": bars})
                 })
                 .collect();
-            (
-                id.clone(),
-                serde_json::json!({"fetched": u.fetched, "groups": groups}),
-            )
+            let mut entry = serde_json::json!({"fetched": u.fetched, "groups": groups});
+            if let Some(source) = &u.source {
+                entry["source"] = serde_json::json!(source);
+            }
+            (id.clone(), entry)
         })
         .collect();
     serde_json::Value::Object(map).to_string()
@@ -531,6 +706,7 @@ pub fn usage_from_json(text: &str) -> HashMap<String, GroupedUsage> {
                             Some((
                                 b.get("label")?.as_str()?.to_owned(),
                                 UsageWindow {
+                                    projected: false,
                                     percent: b.get("percent")?.as_f64()?,
                                     resets_at: b.get("resets_at").and_then(Value::as_f64),
                                 },
@@ -544,7 +720,15 @@ pub fn usage_from_json(text: &str) -> HashMap<String, GroupedUsage> {
                 })
                 .collect();
             let fetched = u.get("fetched")?.as_f64()?;
-            Some((id, GroupedUsage { groups, fetched }))
+            let source = u.get("source").and_then(Value::as_str).map(str::to_owned);
+            Some((
+                id,
+                GroupedUsage {
+                    groups,
+                    fetched,
+                    source,
+                },
+            ))
         })
         .collect()
 }

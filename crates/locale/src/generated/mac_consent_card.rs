@@ -49,611 +49,615 @@ pub mod words {
             crate::format(Text(61557, 8), &[Arg::Str(name), Arg::Str(folder), Arg::Str(account)])
         }
 
-        pub fn card_fact_account_remove(tool: &str, account: &str) -> String {
+        pub fn card_fact_account_refresh(tool: &str, account: &str) -> String {
             crate::format(Text(61557, 9), &[Arg::Str(tool), Arg::Str(account)])
         }
 
+        pub fn card_fact_account_remove(tool: &str, account: &str) -> String {
+            crate::format(Text(61557, 10), &[Arg::Str(tool), Arg::Str(account)])
+        }
+
         pub fn card_fact_account_signed_out(count: &str) -> String {
-            crate::format(Text(61557, 10), &[Arg::Str(count)])
+            crate::format(Text(61557, 11), &[Arg::Str(count)])
         }
 
         pub fn card_fact_account_switch(tool: &str, account: &str, before: &str) -> String {
-            crate::format(Text(61557, 11), &[Arg::Str(tool), Arg::Str(account), Arg::Str(before)])
+            crate::format(Text(61557, 12), &[Arg::Str(tool), Arg::Str(account), Arg::Str(before)])
         }
 
-        pub const CARD_FACT_ACCOUNT_SWITCH_ANTIGRAVITY: Text = Text(61557, 12);
+        pub const CARD_FACT_ACCOUNT_SWITCH_ANTIGRAVITY: Text = Text(61557, 13);
 
         pub fn card_fact_account_switch_antigravity() -> &'static str {
             CARD_FACT_ACCOUNT_SWITCH_ANTIGRAVITY.get()
         }
 
-        pub const CARD_FACT_ACCOUNT_SWITCH_CODEX: Text = Text(61557, 13);
+        pub const CARD_FACT_ACCOUNT_SWITCH_CODEX: Text = Text(61557, 14);
 
         pub fn card_fact_account_switch_codex() -> &'static str {
             CARD_FACT_ACCOUNT_SWITCH_CODEX.get()
         }
 
         pub fn card_fact_account_switch_first(tool: &str, account: &str) -> String {
-            crate::format(Text(61557, 14), &[Arg::Str(tool), Arg::Str(account)])
+            crate::format(Text(61557, 15), &[Arg::Str(tool), Arg::Str(account)])
         }
 
         pub fn card_fact_after(value: &str) -> String {
-            crate::format(Text(61557, 15), &[Arg::Str(value)])
-        }
-
-        pub fn card_fact_before(value: &str) -> String {
             crate::format(Text(61557, 16), &[Arg::Str(value)])
         }
 
-        pub fn card_fact_cluster(cluster: &str) -> String {
-            crate::format(Text(61557, 17), &[Arg::Str(cluster)])
+        pub fn card_fact_before(value: &str) -> String {
+            crate::format(Text(61557, 17), &[Arg::Str(value)])
         }
 
-        pub const CARD_FACT_CLUSTER_ALLOW_NONE: Text = Text(61557, 18);
+        pub fn card_fact_cluster(cluster: &str) -> String {
+            crate::format(Text(61557, 18), &[Arg::Str(cluster)])
+        }
+
+        pub const CARD_FACT_CLUSTER_ALLOW_NONE: Text = Text(61557, 19);
 
         pub fn card_fact_cluster_allow_none() -> &'static str {
             CARD_FACT_CLUSTER_ALLOW_NONE.get()
         }
 
         pub fn card_fact_cluster_allow_secret(name: &str) -> String {
-            crate::format(Text(61557, 19), &[Arg::Str(name)])
+            crate::format(Text(61557, 20), &[Arg::Str(name)])
         }
 
         pub fn card_fact_cluster_create(name: &str, organization: &str) -> String {
-            crate::format(Text(61557, 20), &[Arg::Str(name), Arg::Str(organization)])
+            crate::format(Text(61557, 21), &[Arg::Str(name), Arg::Str(organization)])
         }
 
         pub fn card_fact_cluster_delegation(before: &str, after: &str) -> String {
-            crate::format(Text(61557, 21), &[Arg::Str(before), Arg::Str(after)])
-        }
-
-        pub fn card_fact_cluster_failover(before: &str, after: &str) -> String {
             crate::format(Text(61557, 22), &[Arg::Str(before), Arg::Str(after)])
         }
 
+        pub fn card_fact_cluster_failover(before: &str, after: &str) -> String {
+            crate::format(Text(61557, 23), &[Arg::Str(before), Arg::Str(after)])
+        }
+
         pub fn card_fact_cluster_invite(name: &str, node: &str, role: &str, acting: &str) -> String {
-            crate::format(Text(61557, 23), &[Arg::Str(name), Arg::Str(node), Arg::Str(role), Arg::Str(acting)])
+            crate::format(Text(61557, 24), &[Arg::Str(name), Arg::Str(node), Arg::Str(role), Arg::Str(acting)])
         }
 
         pub fn card_fact_cluster_machine(machine: &str, address: &str, organization: &str) -> String {
-            crate::format(Text(61557, 24), &[Arg::Str(machine), Arg::Str(address), Arg::Str(organization)])
+            crate::format(Text(61557, 25), &[Arg::Str(machine), Arg::Str(address), Arg::Str(organization)])
         }
 
         pub fn card_fact_cluster_machine_no_address(machine: &str, organization: &str) -> String {
-            crate::format(Text(61557, 25), &[Arg::Str(machine), Arg::Str(organization)])
+            crate::format(Text(61557, 26), &[Arg::Str(machine), Arg::Str(organization)])
         }
 
         pub fn card_fact_cluster_main(session: &str, before: &str, after: &str) -> String {
-            crate::format(Text(61557, 26), &[Arg::Str(session), Arg::Str(before), Arg::Str(after)])
+            crate::format(Text(61557, 27), &[Arg::Str(session), Arg::Str(before), Arg::Str(after)])
         }
 
         pub fn card_fact_cluster_move_home(machine: &str) -> String {
-            crate::format(Text(61557, 27), &[Arg::Str(machine)])
+            crate::format(Text(61557, 28), &[Arg::Str(machine)])
         }
 
-        pub const CARD_FACT_CLUSTER_MOVE_NOW: Text = Text(61557, 28);
+        pub const CARD_FACT_CLUSTER_MOVE_NOW: Text = Text(61557, 29);
 
         pub fn card_fact_cluster_move_now() -> &'static str {
             CARD_FACT_CLUSTER_MOVE_NOW.get()
         }
 
         pub fn card_fact_cluster_remove(machine: &str) -> String {
-            crate::format(Text(61557, 29), &[Arg::Str(machine)])
+            crate::format(Text(61557, 30), &[Arg::Str(machine)])
         }
 
         pub fn card_fact_cluster_role(before: &str, after: &str) -> String {
-            crate::format(Text(61557, 30), &[Arg::Str(before), Arg::Str(after)])
+            crate::format(Text(61557, 31), &[Arg::Str(before), Arg::Str(after)])
         }
 
-        pub const CARD_FACT_CLUSTER_TOKEN: Text = Text(61557, 31);
+        pub const CARD_FACT_CLUSTER_TOKEN: Text = Text(61557, 32);
 
         pub fn card_fact_cluster_token() -> &'static str {
             CARD_FACT_CLUSTER_TOKEN.get()
         }
 
-        pub const CARD_FACT_GUARD_BLOCK: Text = Text(61557, 32);
+        pub const CARD_FACT_GUARD_BLOCK: Text = Text(61557, 33);
 
         pub fn card_fact_guard_block() -> &'static str {
             CARD_FACT_GUARD_BLOCK.get()
         }
 
         pub fn card_fact_job_dispatch(tool: &str, machine: &str, folder: &str) -> String {
-            crate::format(Text(61557, 33), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(folder)])
+            crate::format(Text(61557, 34), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(folder)])
         }
 
         pub fn card_fact_job_machine_offline(machine: &str, organization: &str) -> String {
-            crate::format(Text(61557, 34), &[Arg::Str(machine), Arg::Str(organization)])
-        }
-
-        pub fn card_fact_job_machine_online(machine: &str, organization: &str) -> String {
             crate::format(Text(61557, 35), &[Arg::Str(machine), Arg::Str(organization)])
         }
 
+        pub fn card_fact_job_machine_online(machine: &str, organization: &str) -> String {
+            crate::format(Text(61557, 36), &[Arg::Str(machine), Arg::Str(organization)])
+        }
+
         pub fn card_fact_job_model(model: &str) -> String {
-            crate::format(Text(61557, 36), &[Arg::Str(model)])
+            crate::format(Text(61557, 37), &[Arg::Str(model)])
         }
 
         pub fn card_fact_job_return(job: &str, machine: &str, folder: &str) -> String {
-            crate::format(Text(61557, 37), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
+            crate::format(Text(61557, 38), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
         }
 
         pub fn card_fact_job_secrets(names: &str) -> String {
-            crate::format(Text(61557, 38), &[Arg::Str(names)])
+            crate::format(Text(61557, 39), &[Arg::Str(names)])
         }
 
         pub fn card_fact_job_stop(job: &str, machine: &str, folder: &str) -> String {
-            crate::format(Text(61557, 39), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
-        }
-
-        pub fn card_fact_job_tail(job: &str, machine: &str, folder: &str) -> String {
             crate::format(Text(61557, 40), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
         }
 
-        pub fn card_fact_lane_close(account: &str) -> String {
-            crate::format(Text(61557, 41), &[Arg::Str(account)])
+        pub fn card_fact_job_tail(job: &str, machine: &str, folder: &str) -> String {
+            crate::format(Text(61557, 41), &[Arg::Str(job), Arg::Str(machine), Arg::Str(folder)])
         }
 
-        pub fn card_fact_lane_create(account: &str) -> String {
+        pub fn card_fact_lane_close(account: &str) -> String {
             crate::format(Text(61557, 42), &[Arg::Str(account)])
         }
 
+        pub fn card_fact_lane_create(account: &str) -> String {
+            crate::format(Text(61557, 43), &[Arg::Str(account)])
+        }
+
         pub fn card_fact_lane_sessions(count: &str) -> String {
-            crate::format(Text(61557, 43), &[Arg::Str(count)])
+            crate::format(Text(61557, 44), &[Arg::Str(count)])
         }
 
         pub fn card_fact_lane_switch(before: &str, account: &str) -> String {
-            crate::format(Text(61557, 44), &[Arg::Str(before), Arg::Str(account)])
+            crate::format(Text(61557, 45), &[Arg::Str(before), Arg::Str(account)])
         }
 
         pub fn card_fact_secret_add(name: &str) -> String {
-            crate::format(Text(61557, 45), &[Arg::Str(name)])
-        }
-
-        pub fn card_fact_secret_update(name: &str) -> String {
             crate::format(Text(61557, 46), &[Arg::Str(name)])
         }
 
-        pub fn card_fact_session_browse_off(name: &str, folder: &str) -> String {
-            crate::format(Text(61557, 47), &[Arg::Str(name), Arg::Str(folder)])
+        pub fn card_fact_secret_update(name: &str) -> String {
+            crate::format(Text(61557, 47), &[Arg::Str(name)])
         }
 
-        pub fn card_fact_session_browse_on(name: &str, folder: &str) -> String {
+        pub fn card_fact_session_browse_off(name: &str, folder: &str) -> String {
             crate::format(Text(61557, 48), &[Arg::Str(name), Arg::Str(folder)])
         }
 
-        pub const CARD_FACT_SESSION_CHILD: Text = Text(61557, 49);
+        pub fn card_fact_session_browse_on(name: &str, folder: &str) -> String {
+            crate::format(Text(61557, 49), &[Arg::Str(name), Arg::Str(folder)])
+        }
+
+        pub const CARD_FACT_SESSION_CHILD: Text = Text(61557, 50);
 
         pub fn card_fact_session_child() -> &'static str {
             CARD_FACT_SESSION_CHILD.get()
         }
 
         pub fn card_fact_session_choose(name: &str, folder: &str) -> String {
-            crate::format(Text(61557, 50), &[Arg::Str(name), Arg::Str(folder)])
-        }
-
-        pub fn card_fact_session_dismiss(name: &str, folder: &str) -> String {
             crate::format(Text(61557, 51), &[Arg::Str(name), Arg::Str(folder)])
         }
 
+        pub fn card_fact_session_dismiss(name: &str, folder: &str) -> String {
+            crate::format(Text(61557, 52), &[Arg::Str(name), Arg::Str(folder)])
+        }
+
         pub fn card_fact_session_endpoint(endpoint: &str, host: &str) -> String {
-            crate::format(Text(61557, 52), &[Arg::Str(endpoint), Arg::Str(host)])
+            crate::format(Text(61557, 53), &[Arg::Str(endpoint), Arg::Str(host)])
         }
 
         pub fn card_fact_session_interrupt(name: &str, folder: &str) -> String {
-            crate::format(Text(61557, 53), &[Arg::Str(name), Arg::Str(folder)])
+            crate::format(Text(61557, 54), &[Arg::Str(name), Arg::Str(folder)])
         }
 
         pub fn card_fact_session_mode(mode: &str) -> String {
-            crate::format(Text(61557, 54), &[Arg::Str(mode)])
+            crate::format(Text(61557, 55), &[Arg::Str(mode)])
         }
 
         pub fn card_fact_session_model(model: &str) -> String {
-            crate::format(Text(61557, 55), &[Arg::Str(model)])
+            crate::format(Text(61557, 56), &[Arg::Str(model)])
         }
 
         pub fn card_fact_session_pick(name: &str, folder: &str) -> String {
-            crate::format(Text(61557, 56), &[Arg::Str(name), Arg::Str(folder)])
-        }
-
-        pub fn card_fact_session_remove(name: &str, folder: &str) -> String {
             crate::format(Text(61557, 57), &[Arg::Str(name), Arg::Str(folder)])
         }
 
-        pub fn card_fact_session_resume(name: &str, folder: &str) -> String {
+        pub fn card_fact_session_remove(name: &str, folder: &str) -> String {
             crate::format(Text(61557, 58), &[Arg::Str(name), Arg::Str(folder)])
         }
 
-        pub fn card_fact_session_run(name: &str, folder: &str) -> String {
+        pub fn card_fact_session_resume(name: &str, folder: &str) -> String {
             crate::format(Text(61557, 59), &[Arg::Str(name), Arg::Str(folder)])
         }
 
-        pub fn card_fact_session_say(name: &str, folder: &str) -> String {
+        pub fn card_fact_session_run(name: &str, folder: &str) -> String {
             crate::format(Text(61557, 60), &[Arg::Str(name), Arg::Str(folder)])
         }
 
+        pub fn card_fact_session_say(name: &str, folder: &str) -> String {
+            crate::format(Text(61557, 61), &[Arg::Str(name), Arg::Str(folder)])
+        }
+
         pub fn card_fact_session_start(tool: &str, folder: &str) -> String {
-            crate::format(Text(61557, 61), &[Arg::Str(tool), Arg::Str(folder)])
+            crate::format(Text(61557, 62), &[Arg::Str(tool), Arg::Str(folder)])
         }
 
         pub fn card_fact_session_stop(name: &str, folder: &str) -> String {
-            crate::format(Text(61557, 62), &[Arg::Str(name), Arg::Str(folder)])
+            crate::format(Text(61557, 63), &[Arg::Str(name), Arg::Str(folder)])
         }
 
-        pub const CARD_FACT_SESSION_TRUSTS: Text = Text(61557, 63);
+        pub const CARD_FACT_SESSION_TRUSTS: Text = Text(61557, 64);
 
         pub fn card_fact_session_trusts() -> &'static str {
             CARD_FACT_SESSION_TRUSTS.get()
         }
 
         pub fn card_fact_session_tune(name: &str, folder: &str) -> String {
-            crate::format(Text(61557, 64), &[Arg::Str(name), Arg::Str(folder)])
+            crate::format(Text(61557, 65), &[Arg::Str(name), Arg::Str(folder)])
         }
 
-        pub const CARD_FACT_SESSION_UNTRUSTED: Text = Text(61557, 65);
+        pub const CARD_FACT_SESSION_UNTRUSTED: Text = Text(61557, 66);
 
         pub fn card_fact_session_untrusted() -> &'static str {
             CARD_FACT_SESSION_UNTRUSTED.get()
         }
 
         pub fn card_fact_setting(title: &str) -> String {
-            crate::format(Text(61557, 66), &[Arg::Str(title)])
+            crate::format(Text(61557, 67), &[Arg::Str(title)])
         }
 
-        pub const CARD_FORM_CHANGED: Text = Text(61557, 67);
+        pub const CARD_FORM_CHANGED: Text = Text(61557, 68);
 
         pub fn card_form_changed() -> &'static str {
             CARD_FORM_CHANGED.get()
         }
 
-        pub const CARD_FORM_COPY_NAME: Text = Text(61557, 68);
+        pub const CARD_FORM_COPY_NAME: Text = Text(61557, 69);
 
         pub fn card_form_copy_name() -> &'static str {
             CARD_FORM_COPY_NAME.get()
         }
 
-        pub const CARD_FORM_EXPIRED: Text = Text(61557, 69);
+        pub const CARD_FORM_EXPIRED: Text = Text(61557, 70);
 
         pub fn card_form_expired() -> &'static str {
             CARD_FORM_EXPIRED.get()
         }
 
-        pub const CARD_FORM_NAME_TAKEN: Text = Text(61557, 70);
+        pub const CARD_FORM_NAME_TAKEN: Text = Text(61557, 71);
 
         pub fn card_form_name_taken() -> &'static str {
             CARD_FORM_NAME_TAKEN.get()
         }
 
-        pub const CARD_FORM_VAULT_OFF: Text = Text(61557, 71);
+        pub const CARD_FORM_VAULT_OFF: Text = Text(61557, 72);
 
         pub fn card_form_vault_off() -> &'static str {
             CARD_FORM_VAULT_OFF.get()
         }
 
-        pub const CARD_FORM_WITHDRAWN: Text = Text(61557, 72);
+        pub const CARD_FORM_WITHDRAWN: Text = Text(61557, 73);
 
         pub fn card_form_withdrawn() -> &'static str {
             CARD_FORM_WITHDRAWN.get()
         }
 
-        pub const CARD_JOB_TOOL_SHELL: Text = Text(61557, 73);
+        pub const CARD_JOB_TOOL_SHELL: Text = Text(61557, 74);
 
         pub fn card_job_tool_shell() -> &'static str {
             CARD_JOB_TOOL_SHELL.get()
         }
 
-        pub const CARD_LABEL_FOLDER: Text = Text(61557, 74);
+        pub const CARD_LABEL_FOLDER: Text = Text(61557, 75);
 
         pub fn card_label_folder() -> &'static str {
             CARD_LABEL_FOLDER.get()
         }
 
-        pub const CARD_LABEL_NODE: Text = Text(61557, 75);
+        pub const CARD_LABEL_NODE: Text = Text(61557, 76);
 
         pub fn card_label_node() -> &'static str {
             CARD_LABEL_NODE.get()
         }
 
-        pub const CARD_LABEL_ORGANIZATION: Text = Text(61557, 76);
+        pub const CARD_LABEL_ORGANIZATION: Text = Text(61557, 77);
 
         pub fn card_label_organization() -> &'static str {
             CARD_LABEL_ORGANIZATION.get()
         }
 
-        pub const CARD_LABEL_SCOPE: Text = Text(61557, 77);
+        pub const CARD_LABEL_SCOPE: Text = Text(61557, 78);
 
         pub fn card_label_scope() -> &'static str {
             CARD_LABEL_SCOPE.get()
         }
 
-        pub const CARD_LABEL_WHO: Text = Text(61557, 78);
+        pub const CARD_LABEL_WHO: Text = Text(61557, 79);
 
         pub fn card_label_who() -> &'static str {
             CARD_LABEL_WHO.get()
         }
 
-        pub const CARD_MESSAGE_LABEL: Text = Text(61557, 79);
+        pub const CARD_MESSAGE_LABEL: Text = Text(61557, 80);
 
         pub fn card_message_label() -> &'static str {
             CARD_MESSAGE_LABEL.get()
         }
 
-        pub const CARD_NEW_VALUE_LABEL: Text = Text(61557, 80);
+        pub const CARD_NEW_VALUE_LABEL: Text = Text(61557, 81);
 
         pub fn card_new_value_label() -> &'static str {
             CARD_NEW_VALUE_LABEL.get()
         }
 
-        pub const CARD_OPTION_LABEL: Text = Text(61557, 81);
+        pub const CARD_OPTION_LABEL: Text = Text(61557, 82);
 
         pub fn card_option_label() -> &'static str {
             CARD_OPTION_LABEL.get()
         }
 
-        pub const CARD_SCOPE_ONCE: Text = Text(61557, 82);
+        pub const CARD_SCOPE_ONCE: Text = Text(61557, 83);
 
         pub fn card_scope_once() -> &'static str {
             CARD_SCOPE_ONCE.get()
         }
 
-        pub const CARD_SWITCH_ACCOUNTS: Text = Text(61557, 83);
+        pub const CARD_SWITCH_ACCOUNTS: Text = Text(61557, 84);
 
         pub fn card_switch_accounts() -> &'static str {
             CARD_SWITCH_ACCOUNTS.get()
         }
 
-        pub const CARD_SWITCH_ACCOUNTS_UNLOCKS: Text = Text(61557, 84);
+        pub const CARD_SWITCH_ACCOUNTS_UNLOCKS: Text = Text(61557, 85);
 
         pub fn card_switch_accounts_unlocks() -> &'static str {
             CARD_SWITCH_ACCOUNTS_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_ACTING: Text = Text(61557, 85);
+        pub const CARD_SWITCH_ACTING: Text = Text(61557, 86);
 
         pub fn card_switch_acting() -> &'static str {
             CARD_SWITCH_ACTING.get()
         }
 
-        pub const CARD_SWITCH_ACTING_UNLOCKS: Text = Text(61557, 86);
+        pub const CARD_SWITCH_ACTING_UNLOCKS: Text = Text(61557, 87);
 
         pub fn card_switch_acting_unlocks() -> &'static str {
             CARD_SWITCH_ACTING_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_BOTS: Text = Text(61557, 87);
+        pub const CARD_SWITCH_BOTS: Text = Text(61557, 88);
 
         pub fn card_switch_bots() -> &'static str {
             CARD_SWITCH_BOTS.get()
         }
 
-        pub const CARD_SWITCH_BOTS_UNLOCKS: Text = Text(61557, 88);
+        pub const CARD_SWITCH_BOTS_UNLOCKS: Text = Text(61557, 89);
 
         pub fn card_switch_bots_unlocks() -> &'static str {
             CARD_SWITCH_BOTS_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_BRIDGE: Text = Text(61557, 89);
+        pub const CARD_SWITCH_BRIDGE: Text = Text(61557, 90);
 
         pub fn card_switch_bridge() -> &'static str {
             CARD_SWITCH_BRIDGE.get()
         }
 
-        pub const CARD_SWITCH_BRIDGE_UNLOCKS: Text = Text(61557, 90);
+        pub const CARD_SWITCH_BRIDGE_UNLOCKS: Text = Text(61557, 91);
 
         pub fn card_switch_bridge_unlocks() -> &'static str {
             CARD_SWITCH_BRIDGE_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_CLUSTER: Text = Text(61557, 91);
+        pub const CARD_SWITCH_CLUSTER: Text = Text(61557, 92);
 
         pub fn card_switch_cluster() -> &'static str {
             CARD_SWITCH_CLUSTER.get()
         }
 
-        pub const CARD_SWITCH_CLUSTER_UNLOCKS: Text = Text(61557, 92);
+        pub const CARD_SWITCH_CLUSTER_UNLOCKS: Text = Text(61557, 93);
 
         pub fn card_switch_cluster_unlocks() -> &'static str {
             CARD_SWITCH_CLUSTER_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_INSTALL: Text = Text(61557, 93);
+        pub const CARD_SWITCH_INSTALL: Text = Text(61557, 94);
 
         pub fn card_switch_install() -> &'static str {
             CARD_SWITCH_INSTALL.get()
         }
 
-        pub const CARD_SWITCH_INSTALL_UNLOCKS: Text = Text(61557, 94);
+        pub const CARD_SWITCH_INSTALL_UNLOCKS: Text = Text(61557, 95);
 
         pub fn card_switch_install_unlocks() -> &'static str {
             CARD_SWITCH_INSTALL_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_MACHINES: Text = Text(61557, 95);
+        pub const CARD_SWITCH_MACHINES: Text = Text(61557, 96);
 
         pub fn card_switch_machines() -> &'static str {
             CARD_SWITCH_MACHINES.get()
         }
 
-        pub const CARD_SWITCH_MACHINES_UNLOCKS: Text = Text(61557, 96);
+        pub const CARD_SWITCH_MACHINES_UNLOCKS: Text = Text(61557, 97);
 
         pub fn card_switch_machines_unlocks() -> &'static str {
             CARD_SWITCH_MACHINES_UNLOCKS.get()
         }
 
-        pub const CARD_SWITCH_UNTIL_RESTART: Text = Text(61557, 97);
+        pub const CARD_SWITCH_UNTIL_RESTART: Text = Text(61557, 98);
 
         pub fn card_switch_until_restart() -> &'static str {
             CARD_SWITCH_UNTIL_RESTART.get()
         }
 
-        pub const CARD_SWITCH_VAULT: Text = Text(61557, 98);
+        pub const CARD_SWITCH_VAULT: Text = Text(61557, 99);
 
         pub fn card_switch_vault() -> &'static str {
             CARD_SWITCH_VAULT.get()
         }
 
-        pub const CARD_SWITCH_VAULT_UNLOCKS: Text = Text(61557, 99);
+        pub const CARD_SWITCH_VAULT_UNLOCKS: Text = Text(61557, 100);
 
         pub fn card_switch_vault_unlocks() -> &'static str {
             CARD_SWITCH_VAULT_UNLOCKS.get()
         }
 
-        pub const CARD_TOOL_ANTIGRAVITY: Text = Text(61557, 100);
+        pub const CARD_TOOL_ANTIGRAVITY: Text = Text(61557, 101);
 
         pub fn card_tool_antigravity() -> &'static str {
             CARD_TOOL_ANTIGRAVITY.get()
         }
 
-        pub const CARD_TOOL_CLAUDE: Text = Text(61557, 101);
+        pub const CARD_TOOL_CLAUDE: Text = Text(61557, 102);
 
         pub fn card_tool_claude() -> &'static str {
             CARD_TOOL_CLAUDE.get()
         }
 
-        pub const CARD_TOOL_CODEX: Text = Text(61557, 102);
+        pub const CARD_TOOL_CODEX: Text = Text(61557, 103);
 
         pub fn card_tool_codex() -> &'static str {
             CARD_TOOL_CODEX.get()
         }
 
-        pub const CARD_TOOL_NOTCHLING: Text = Text(61557, 103);
+        pub const CARD_TOOL_NOTCHLING: Text = Text(61557, 104);
 
         pub fn card_tool_notchling() -> &'static str {
             CARD_TOOL_NOTCHLING.get()
         }
 
-        pub const CARD_TOOL_OTHER: Text = Text(61557, 104);
+        pub const CARD_TOOL_OTHER: Text = Text(61557, 105);
 
         pub fn card_tool_other() -> &'static str {
             CARD_TOOL_OTHER.get()
         }
 
-        pub const CARD_UNSET: Text = Text(61557, 105);
+        pub const CARD_UNSET: Text = Text(61557, 106);
 
         pub fn card_unset() -> &'static str {
             CARD_UNSET.get()
         }
 
-        pub const CARD_UNTRUSTED_LABEL: Text = Text(61557, 106);
+        pub const CARD_UNTRUSTED_LABEL: Text = Text(61557, 107);
 
         pub fn card_untrusted_label() -> &'static str {
             CARD_UNTRUSTED_LABEL.get()
         }
 
-        pub const CARD_UNTRUSTED_NOTE: Text = Text(61557, 107);
+        pub const CARD_UNTRUSTED_NOTE: Text = Text(61557, 108);
 
         pub fn card_untrusted_note() -> &'static str {
             CARD_UNTRUSTED_NOTE.get()
         }
 
-        pub const CARD_VAULT_CHANGED: Text = Text(61557, 108);
+        pub const CARD_VAULT_CHANGED: Text = Text(61557, 109);
 
         pub fn card_vault_changed() -> &'static str {
             CARD_VAULT_CHANGED.get()
         }
 
-        pub const CARD_VAULT_COPY_FAILED: Text = Text(61557, 109);
+        pub const CARD_VAULT_COPY_FAILED: Text = Text(61557, 110);
 
         pub fn card_vault_copy_failed() -> &'static str {
             CARD_VAULT_COPY_FAILED.get()
         }
 
-        pub const CARD_VAULT_COPY_PASSWORD: Text = Text(61557, 110);
+        pub const CARD_VAULT_COPY_PASSWORD: Text = Text(61557, 111);
 
         pub fn card_vault_copy_password() -> &'static str {
             CARD_VAULT_COPY_PASSWORD.get()
         }
 
-        pub const CARD_VAULT_COPY_TOKEN: Text = Text(61557, 111);
+        pub const CARD_VAULT_COPY_TOKEN: Text = Text(61557, 112);
 
         pub fn card_vault_copy_token() -> &'static str {
             CARD_VAULT_COPY_TOKEN.get()
         }
 
-        pub const CARD_VAULT_COPY_USERNAME: Text = Text(61557, 112);
+        pub const CARD_VAULT_COPY_USERNAME: Text = Text(61557, 113);
 
         pub fn card_vault_copy_username() -> &'static str {
             CARD_VAULT_COPY_USERNAME.get()
         }
 
-        pub const CARD_VAULT_HIDE: Text = Text(61557, 113);
+        pub const CARD_VAULT_HIDE: Text = Text(61557, 114);
 
         pub fn card_vault_hide() -> &'static str {
             CARD_VAULT_HIDE.get()
         }
 
-        pub const CARD_VAULT_LABEL_PASSWORD: Text = Text(61557, 114);
+        pub const CARD_VAULT_LABEL_PASSWORD: Text = Text(61557, 115);
 
         pub fn card_vault_label_password() -> &'static str {
             CARD_VAULT_LABEL_PASSWORD.get()
         }
 
-        pub const CARD_VAULT_LABEL_TOKEN: Text = Text(61557, 115);
+        pub const CARD_VAULT_LABEL_TOKEN: Text = Text(61557, 116);
 
         pub fn card_vault_label_token() -> &'static str {
             CARD_VAULT_LABEL_TOKEN.get()
         }
 
-        pub const CARD_VAULT_LABEL_USERNAME: Text = Text(61557, 116);
+        pub const CARD_VAULT_LABEL_USERNAME: Text = Text(61557, 117);
 
         pub fn card_vault_label_username() -> &'static str {
             CARD_VAULT_LABEL_USERNAME.get()
         }
 
-        pub const CARD_VAULT_OFF: Text = Text(61557, 117);
+        pub const CARD_VAULT_OFF: Text = Text(61557, 118);
 
         pub fn card_vault_off() -> &'static str {
             CARD_VAULT_OFF.get()
         }
 
-        pub const CARD_VAULT_SHOW: Text = Text(61557, 118);
+        pub const CARD_VAULT_SHOW: Text = Text(61557, 119);
 
         pub fn card_vault_show() -> &'static str {
             CARD_VAULT_SHOW.get()
         }
 
-        pub const CARD_VAULT_UNREADABLE: Text = Text(61557, 119);
+        pub const CARD_VAULT_UNREADABLE: Text = Text(61557, 120);
 
         pub fn card_vault_unreadable() -> &'static str {
             CARD_VAULT_UNREADABLE.get()
         }
 
-        pub const CARD_WHO_OUTSIDE: Text = Text(61557, 120);
+        pub const CARD_WHO_OUTSIDE: Text = Text(61557, 121);
 
         pub fn card_who_outside() -> &'static str {
             CARD_WHO_OUTSIDE.get()
         }
 
         pub fn card_who_outside_app(app: &str) -> String {
-            crate::format(Text(61557, 121), &[Arg::Str(app)])
+            crate::format(Text(61557, 122), &[Arg::Str(app)])
         }
 
         pub fn card_who_unverified(tool: &str, session: &str) -> String {
-            crate::format(Text(61557, 122), &[Arg::Str(tool), Arg::Str(session)])
-        }
-
-        pub fn card_who_verified(tool: &str, session: &str) -> String {
             crate::format(Text(61557, 123), &[Arg::Str(tool), Arg::Str(session)])
         }
 
-        pub const CARD_WORD_MASTER: Text = Text(61557, 124);
+        pub fn card_who_verified(tool: &str, session: &str) -> String {
+            crate::format(Text(61557, 124), &[Arg::Str(tool), Arg::Str(session)])
+        }
+
+        pub const CARD_WORD_MASTER: Text = Text(61557, 125);
 
         pub fn card_word_master() -> &'static str {
             CARD_WORD_MASTER.get()
         }
 
-        pub const CARD_WORD_OFF: Text = Text(61557, 125);
+        pub const CARD_WORD_OFF: Text = Text(61557, 126);
 
         pub fn card_word_off() -> &'static str {
             CARD_WORD_OFF.get()
         }
 
-        pub const CARD_WORD_ON: Text = Text(61557, 126);
+        pub const CARD_WORD_ON: Text = Text(61557, 127);
 
         pub fn card_word_on() -> &'static str {
             CARD_WORD_ON.get()
         }
 
-        pub const CARD_WORD_WORKER: Text = Text(61557, 127);
+        pub const CARD_WORD_WORKER: Text = Text(61557, 128);
 
         pub fn card_word_worker() -> &'static str {
             CARD_WORD_WORKER.get()
@@ -673,6 +677,7 @@ pub(super) const MODULE: Module = Module {
         "consent-card-fact-account-add",
         "consent-card-fact-account-move-all",
         "consent-card-fact-account-move-session",
+        "consent-card-fact-account-refresh",
         "consent-card-fact-account-remove",
         "consent-card-fact-account-signed-out",
         "consent-card-fact-account-switch",
@@ -804,6 +809,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Sign in to a new "), Part::Str(0), Part::Lit(" account in your browser. It joins "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Sessions moved from lanes to the main login, signed in as "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Move "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(") to the login of "), Part::Str(2), Part::Lit(". It stops and resumes there")]),
+            Body::Parts(&[Part::Lit("Read the limits of the "), Part::Str(0), Part::Lit(" account "), Part::Str(1), Part::Lit(" by running agy as that account in a private folder. The account in use is not touched")]),
             Body::Parts(&[Part::Lit("Remove the "), Part::Str(0), Part::Lit(" account "), Part::Str(1), Part::Lit(" and its saved sign-in from Notchling")]),
             Body::Parts(&[Part::Lit("Sessions in that lane outside Notchling that are signed out: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("New "), Part::Str(0), Part::Lit(" sessions use "), Part::Str(1), Part::Lit(" instead of "), Part::Str(2)]),

@@ -105,6 +105,7 @@ impl Rig {
             },
             AntigravityPaths {
                 token_file: root.join("gemini/jetski-standalone-oauth-token"),
+                hub_dir: root.join("gemini/antigravity/daemon"),
                 apps_dir: root.join("Applications"),
                 state_dir: root.join("state"),
                 data_dir: root.clone(),

@@ -81,6 +81,7 @@ pub struct ProviderAccountInfo {
 
 pub trait ProviderSource: Send + Sync {
     fn sync_usage(&self);
+    fn follow_up(&self) {}
     fn accounts(&self) -> Vec<ProviderAccountInfo>;
     fn active_id(&self) -> Option<String>;
     fn usage_report(&self, id: &str) -> Option<UsageReport>;

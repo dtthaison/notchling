@@ -13,6 +13,7 @@ fn w(percent: f64, resets_at: Option<f64>) -> UsageWindow {
 
 fn bar(label: &str, kind: BarKind, percent: f64) -> Bar {
     Bar {
+        projected: false,
         label: label.into(),
         kind,
         percent,
@@ -477,5 +478,17 @@ fn the_lane_pool_cannot_take_the_main_logins_account() {
     assert_eq!(
         pick_target(&pool, None, NOW, 80, &HashMap::new()).map(|c| c.id.as_str()),
         Some("free")
+    );
+}
+
+#[test]
+fn a_measured_candidate_without_a_week_reset_beats_a_projected_one() {
+    let mut projected = Candidate::new("projected", NOW, Some(0.0), Some(0.0));
+    projected.projected = true;
+    let measured = Candidate::new("measured", NOW, Some(10.0), None);
+    let pool = [projected, measured];
+    assert_eq!(
+        pick_target(&pool, None, NOW, 80, &HashMap::new()).map(|c| c.id.as_str()),
+        Some("measured")
     );
 }

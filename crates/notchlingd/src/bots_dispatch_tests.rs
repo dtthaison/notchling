@@ -491,6 +491,38 @@ fn an_overlap_records_the_skip_at_the_tick_time() {
 }
 
 #[test]
+fn old_antigravity_numbers_make_the_dispatch_skip_with_a_notice() {
+    use notchling_engine::delegate::options::Tool;
+    use notchling_engine::delegate::quota::{self, Pool, Quota};
+    let dir = tempfile::tempdir().unwrap();
+    quota::save(
+        dir.path(),
+        "antigravity",
+        &Quota {
+            fetched: 100.0,
+            signed_in: true,
+            reached: None,
+            pools: vec![Pool {
+                name: "p".into(),
+                windows: Vec::new(),
+            }],
+        },
+    );
+    let reading =
+        crate::bots_real::file_reading(dir.path(), Tool::Agy, 100.0 + quota::MAX_AGE_SECS + 1.0)
+            .expect("a reading");
+    let recipe = FakeRecipe::new("r", vec![]);
+    let r = rig(Recipes::new().with(recipe.clone()));
+    set_up(&r, &[hourly("t1", "r", 0)]);
+    r.limits.set("claude", reading);
+    let report = r.dispatcher.tick();
+    assert_eq!(report.fired, 0);
+    assert_eq!(report.skipped(Why::Unusable), 1);
+    assert_eq!(r.told.unreadable(), 1);
+    assert!(recipe.runs().is_empty());
+}
+
+#[test]
 fn a_missing_reading_fails_closed_with_one_notice_a_day() {
     let recipe = FakeRecipe::new("r", vec![]);
     let r = rig(Recipes::new().with(recipe.clone()));

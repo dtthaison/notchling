@@ -28,7 +28,7 @@ When a tool is at its limit, wait for the reset that `limits` shows, or ask to s
 
 ## Change an account or a lane
 
-Switching and logging in always goes through a card. Every change here, `accounts switch`, `add`, `remove`, `move-all` and `move`, and `lanes create`, `remove` and `switch`, always asks the user on a card that names the tool, the account by a masked email, the organization and the change. No account change is free for an agent, and an account of another organization is never changed.
+Switching and logging in always goes through a card. Every change here, `accounts switch`, `add`, `remove`, `refresh`, `move-all` and `move`, and `lanes create`, `remove` and `switch`, always asks the user on a card that names the tool, the account by a masked email, the organization and the change. No account change is free for an agent, and an account of another organization is never changed.
 
 1. Check it first. A dry run changes nothing and opens no card.
 2. Send it with `--reason` and `--key`, and `--no-wait` to get exit 6 at once with the request id.
@@ -38,6 +38,7 @@ Switching and logging in always goes through a card. Every change here, `account
 '{binary}' accounts switch <account> --dry-run --json
 '{binary}' accounts add claude --dry-run --json
 '{binary}' accounts remove <account> --dry-run --json
+'{binary}' accounts refresh <account> --dry-run --json
 '{binary}' accounts move-all <account> --dry-run --json
 '{binary}' accounts move <session> <lane> --dry-run --json
 '{binary}' lanes create <account> --dry-run --json
@@ -54,6 +55,7 @@ Then the same line with `--reason "<what and why>" --key <key> --no-wait --json`
 - `consent <id> --wait` ends with exit 0 when the user allowed it and it applied, exit 5 when the user said no (stop, and do not ask again at once), exit 6 while it still waits and exit 124 when the time passes (the request is closed).
 - On exit 124 ask again only if you still need it, with a new `--key`.
 - If you were denied with a note, change what it says and ask again with `--retry-of <id>`.
+- `accounts refresh <account>` reads the limits of an Antigravity account that is not in use, by running agy as that account in a private folder. It is refused for the account in use, for one an agy started under, and more than once a minute. It never changes the account in use. When the read ends, `request.result.trace` (or `request.error.trace` for a failure) says the agy version, the time it took, the error code, whether the refresh token changed and whether a change was saved, never a token.
 - `accounts add` opens the login for the user to finish in the tool's own window. You never type or read the login.
 
 ## When it is refused
