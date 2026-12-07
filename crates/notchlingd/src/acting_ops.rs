@@ -407,7 +407,6 @@ impl ActingOps {
             ops::AGENT_STATE => self.agent_state(args),
             ops::AGENT_TRUST => self.agent_trust(args),
             ops::AGENT_PERMISSION => self.agent_permission(caller, args),
-            ops::AGENT_TRUST => self.agent_trust(args),
             ops::AGENT_SET_OPTION => self.agent_set_option(args),
             ops::SESSION_QUESTION => self.question(caller, args),
             ops::SESSION_SHELL_OUTPUT => self.shell_output(caller, args),

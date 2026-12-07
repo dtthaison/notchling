@@ -80,7 +80,6 @@ pub mod ops {
     pub const AGENT_STATE: &str = "agent.state";
     pub const AGENT_TRUST: &str = "agent.trust";
     pub const AGENT_PERMISSION: &str = "agent.permission";
-    pub const AGENT_TRUST: &str = "agent.trust";
     pub const AGENT_SET_OPTION: &str = "agent.set_option";
     pub const AGENT_ENDPOINTS: &str = "agent.endpoints";
     pub const AGENT_ENDPOINT_TEST: &str = "agent.endpoint.test";
@@ -797,7 +796,6 @@ mod tests {
             (ops::AGENT_STATE, "agent.state"),
             (ops::AGENT_TRUST, "agent.trust"),
             (ops::AGENT_PERMISSION, "agent.permission"),
-            (ops::AGENT_TRUST, "agent.trust"),
             (ops::AGENT_SET_OPTION, "agent.set_option"),
             (ops::AGENT_ENDPOINTS, "agent.endpoints"),
             (ops::AGENT_ENDPOINT_TEST, "agent.endpoint.test"),
