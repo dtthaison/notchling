@@ -299,3 +299,54 @@ fn escape_on_the_accounts_sheet_cancels_a_pending_new_session(cx: &mut TestAppCo
         })
     });
 }
+
+fn open_with_agent_session<'a>(
+    cx: &'a mut TestAppContext,
+    name: &str,
+    id: &str,
+) -> (
+    Entity<ChatView>,
+    &'a mut VisualTestContext,
+    crate::testutil::Scratch,
+) {
+    let scratch = crate::testutil::Scratch::new(name);
+    scratch.write(
+        &format!("notchling/agent/sessions/2026/12/07/{id}.jsonl"),
+        &format!(
+            "{{\"v\":1,\"ts\":1,\"t\":\"meta\",\"id\":\"{id}\",\"cwd\":\"/work/api\",\"endpoint\":\"qwen-gpu\",\"model\":\"m\",\"mode\":\"ask\"}}\n"
+        ),
+    );
+    let window = cx.add_empty_window();
+    let root = DataRoot::fixture(scratch.path());
+    let chat = window.update(|window, cx| {
+        cx.new(|cx| {
+            let mut view = ChatView::new(root, window, cx);
+            view.accounts = Arc::new(Accounts::fixed(snapshot(Shown::Agent)));
+            view
+        })
+    });
+    window.run_until_parked();
+    (chat, window, scratch)
+}
+
+#[gpui::test]
+fn a_started_agent_session_replaces_its_draft_with_the_real_id(cx: &mut TestAppContext) {
+    let id = "5a8288cc-7814-4b75-aedc-e5d7f1df2725";
+    let (chat, window, _scratch) = open_with_agent_session(cx, "chat-agent-adopt", id);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.show_started_agent(&format!("notchling:{id}"), "/work/api", cx);
+            assert_eq!(drafts(view).len(), 1);
+        })
+    });
+    reload(&chat, window);
+    window.update(|_, cx| {
+        let view = chat.read(cx);
+        assert!(drafts(view).is_empty(), "{:?}", drafts(view));
+        assert_eq!(
+            view.selected.as_deref(),
+            Some(format!("notchling:{id}").as_str())
+        );
+        assert!(view.pending_agents.is_empty());
+    });
+}
