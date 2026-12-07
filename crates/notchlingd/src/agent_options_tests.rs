@@ -530,7 +530,6 @@ fn an_option_goes_to_the_host_that_opened_while_the_old_one_was_closing() {
         until("the new host", || {
             w.rig.hosts.models(A) == Offered::Live(vec!["a".into(), "b".into()])
         });
-        std::thread::sleep(Duration::from_millis(100));
         drop(guard);
         let reply = heard.recv_timeout(LONG).expect("the call ended").unwrap();
         assert_eq!(reply["applied"], true, "{reply}");
