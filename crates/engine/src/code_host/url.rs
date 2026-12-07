@@ -23,6 +23,7 @@ pub enum UrlProblem {
     Scheme,
     NotAnAddress,
     Host,
+    User,
     Port,
     EmptyPath,
 }
@@ -38,6 +39,7 @@ impl fmt::Display for UrlProblem {
             UrlProblem::Scheme => "the address uses a scheme Notchling doesn't clone from",
             UrlProblem::NotAnAddress => "that isn't a git address",
             UrlProblem::Host => "the host in the address isn't one Notchling accepts",
+            UrlProblem::User => "the user in the address isn't one Notchling accepts",
             UrlProblem::Port => "the port in the address isn't a number",
             UrlProblem::EmptyPath => "the address has no repository path",
         };
@@ -55,12 +57,55 @@ pub struct RemoteUrl {
     had_secret: bool,
 }
 
+fn is_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{061C}'
+            | '\u{FEFF}'
+    )
+}
+
+fn is_windows_drive(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\')
+}
+
+fn cut_query(text: &str) -> (&str, bool) {
+    match text.find(['?', '#']) {
+        Some(at) => (&text[..at], text[at..].starts_with('?')),
+        None => (text, false),
+    }
+}
+
 fn host_chars_ok(host: &str) -> bool {
+    if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        return !inner.is_empty()
+            && inner
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.'));
+    }
     !host.is_empty()
         && !host.starts_with('-')
         && host
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']' | ':'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+fn parse_port(text: &str) -> Result<u16, UrlProblem> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(UrlProblem::Port);
+    }
+    match text.parse::<u16>() {
+        Ok(0) | Err(_) => Err(UrlProblem::Port),
+        Ok(port) => Ok(port),
+    }
 }
 
 fn split_host_port(authority: &str) -> Result<(String, Option<u16>), UrlProblem> {
@@ -80,7 +125,7 @@ fn split_host_port(authority: &str) -> Result<(String, Option<u16>), UrlProblem>
         }
     };
     let port = match port {
-        Some(p) => Some(p.parse::<u16>().map_err(|_| UrlProblem::Port)?),
+        Some(p) => Some(parse_port(p)?),
         None => None,
     };
     let host = host.to_ascii_lowercase();
@@ -103,12 +148,15 @@ fn is_helper(raw: &str) -> bool {
     }
 }
 
-fn user_of(userinfo: &str, secret: &mut bool) -> Option<String> {
+fn user_of(userinfo: &str, secret: &mut bool) -> Result<Option<String>, UrlProblem> {
     if userinfo.contains(':') {
         *secret = true;
-        return None;
+        return Ok(None);
     }
-    (!userinfo.is_empty()).then(|| userinfo.to_string())
+    if userinfo.is_empty() || userinfo.starts_with('-') || userinfo.contains('@') {
+        return Err(UrlProblem::User);
+    }
+    Ok(Some(userinfo.to_string()))
 }
 
 impl RemoteUrl {
@@ -119,7 +167,10 @@ impl RemoteUrl {
         if raw.len() > MAX_URL {
             return Err(UrlProblem::TooLong);
         }
-        if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        if raw
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || is_format_char(c))
+        {
             return Err(UrlProblem::BadCharacter);
         }
         if raw.starts_with('-') {
@@ -128,10 +179,7 @@ impl RemoteUrl {
         if is_helper(raw) {
             return Err(UrlProblem::Transport);
         }
-        if let Some((scheme, rest)) = raw.split_once("://") {
-            return Self::parse_url(&scheme.to_ascii_lowercase(), rest);
-        }
-        if raw.starts_with('/') {
+        if raw.starts_with('/') || is_windows_drive(raw) {
             return Ok(RemoteUrl {
                 scheme: Scheme::Path,
                 user: None,
@@ -140,6 +188,9 @@ impl RemoteUrl {
                 path: raw.to_string(),
                 had_secret: false,
             });
+        }
+        if let Some((scheme, rest)) = raw.split_once("://") {
+            return Self::parse_url(&scheme.to_ascii_lowercase(), rest);
         }
         Self::parse_scp(raw)
     }
@@ -153,11 +204,12 @@ impl RemoteUrl {
             "file" => Scheme::File,
             _ => return Err(UrlProblem::Scheme),
         };
+        let (rest, had_query) = cut_query(rest);
         let (authority, path) = match rest.find('/') {
             Some(at) => (&rest[..at], &rest[at..]),
             None => (rest, ""),
         };
-        let mut secret = false;
+        let mut secret = had_query;
         let (userinfo, hostport) = match authority.rsplit_once('@') {
             Some((u, h)) => (Some(u), h),
             None => (None, authority),
@@ -167,7 +219,7 @@ impl RemoteUrl {
                 secret = true;
                 None
             }
-            (_, Some(u)) => user_of(u, &mut secret),
+            (_, Some(u)) => user_of(u, &mut secret)?,
             (_, None) => None,
         };
         if scheme == Scheme::File {
@@ -202,16 +254,17 @@ impl RemoteUrl {
     }
 
     fn parse_scp(raw: &str) -> Result<RemoteUrl, UrlProblem> {
+        let (raw, had_query) = cut_query(raw);
         let head_end = raw.find('/').unwrap_or(raw.len());
         let head = &raw[..head_end];
-        let mut secret = false;
+        let mut secret = had_query;
         let at = head
             .match_indices('@')
             .rev()
             .map(|(at, _)| at)
             .find(|at| raw[at + 1..].contains(':'));
         let (user, rest) = match at {
-            Some(at) => (user_of(&raw[..at], &mut secret), &raw[at + 1..]),
+            Some(at) => (user_of(&raw[..at], &mut secret)?, &raw[at + 1..]),
             None => (None, raw),
         };
         let colon = if rest.starts_with('[') {
@@ -230,8 +283,11 @@ impl RemoteUrl {
         if path.is_empty() || path.starts_with(':') {
             return Err(UrlProblem::EmptyPath);
         }
+        if path.contains('@') {
+            return Err(UrlProblem::NotAnAddress);
+        }
         let host = host_text.to_ascii_lowercase();
-        if !host_chars_ok(&host) || host.contains(':') && !host.starts_with('[') {
+        if !host_chars_ok(&host) {
             return Err(UrlProblem::Host);
         }
         Ok(RemoteUrl {

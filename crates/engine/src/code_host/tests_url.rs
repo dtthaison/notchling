@@ -375,3 +375,203 @@ fn the_kind_is_written_in_lowercase() {
     assert_eq!(serde_json::to_string(&HostKind::Git).unwrap(), "\"git\"");
     assert_eq!(serde_json::to_string(&HostKind::None).unwrap(), "\"none\"");
 }
+
+fn refused(raw: &str) -> UrlProblem {
+    RemoteUrl::parse(raw).unwrap_err()
+}
+
+#[test]
+fn a_user_that_looks_like_an_option_is_refused() {
+    assert!(RemoteUrl::parse("git@host:me/app").is_ok());
+    assert_eq!(refused("ssh://-oProxyCommand=x@host/a"), UrlProblem::User);
+    assert_eq!(refused("git://-x@host/a"), UrlProblem::User);
+    assert_eq!(refused("ssh://@host/a"), UrlProblem::User);
+    assert_eq!(refused("@host:me/app"), UrlProblem::User);
+    assert_eq!(
+        refused("-oProxyCommand=x@host:me/app"),
+        UrlProblem::StartsWithDash
+    );
+    assert_eq!(refused("git@-x@host:me/app"), UrlProblem::User);
+    let mixed = parse("ssh://-x:pw@host/a");
+    assert!(mixed.had_secret());
+    assert_eq!(mixed.user, None);
+}
+
+#[test]
+fn a_query_or_fragment_is_dropped_and_remembered() {
+    let url = parse("https://github.com/me/app.git?access_token=XYZ");
+    assert!(url.had_secret());
+    assert_eq!(url.clean(), "https://github.com/me/app.git");
+    assert_eq!(url.display(), "github.com/me/app");
+    assert_eq!(url.key(), "github.com/me/app");
+    assert!(!format!("{url:?}").contains("XYZ"));
+    let url = parse("ssh://git@example.org:2222/me/app.git?token=XYZ#frag");
+    assert!(url.had_secret());
+    assert_eq!(url.clean(), "ssh://git@example.org:2222/me/app.git");
+    assert!(!format!("{url:?}").contains("XYZ"));
+    let url = parse("git@example.org:me/app.git?token=XYZ");
+    assert!(url.had_secret());
+    assert_eq!(url.clean(), "git@example.org:me/app.git");
+    assert!(!format!("{url:?}").contains("XYZ"));
+    let url = parse("file:///srv/app.git?x=XYZ");
+    assert!(url.had_secret());
+    assert_eq!(url.clean(), "file:///srv/app.git");
+    let url = parse("https://github.com/me/app#readme");
+    assert!(!url.had_secret());
+    assert_eq!(url.clean(), "https://github.com/me/app");
+    assert_eq!(
+        refused("https://github.com?token=XYZ"),
+        UrlProblem::EmptyPath
+    );
+    assert_eq!(refused("https://github.com#x"), UrlProblem::EmptyPath);
+}
+
+#[test]
+fn userinfo_that_was_split_wrong_is_refused() {
+    for raw in [
+        "user:pa/ss@github.com:me/app",
+        "user:pa/ss@github.com/me/app",
+        "user:pw@example.org/me/app",
+        "github.com:me/app@github.com:x",
+    ] {
+        assert_eq!(refused(raw), UrlProblem::NotAnAddress, "{raw}");
+    }
+    assert!(RemoteUrl::parse("git@github.com:me/app").is_ok());
+}
+
+#[test]
+fn a_windows_path_is_a_local_path() {
+    for raw in ["C:/x", "c:\\x\\y", "Z:/a/b.git"] {
+        let url = parse(raw);
+        assert_eq!(url.scheme, Scheme::Path, "{raw}");
+        assert!(!url.reaches_over_network(), "{raw}");
+        assert_eq!(url.host, "", "{raw}");
+        assert_eq!(url.clean(), raw, "{raw}");
+        assert_eq!(kind_of_text(raw, &HostRules::default()), HostKind::None);
+    }
+    let url = parse("gh:me/app");
+    assert_eq!(url.scheme, Scheme::Scp);
+    assert_eq!(url.host, "gh");
+    assert_eq!(parse("ab:/x").scheme, Scheme::Scp);
+}
+
+#[test]
+fn an_absolute_path_is_a_local_path_whatever_it_contains() {
+    let url = parse("/a://b");
+    assert_eq!(url.scheme, Scheme::Path);
+    assert_eq!(url.path, "/a://b");
+    assert!(!url.reaches_over_network());
+    assert_eq!(parse("/srv/git@x:y").scheme, Scheme::Path);
+}
+
+#[test]
+fn a_port_is_digits_and_not_zero() {
+    for raw in [
+        "ssh://host:+22/a",
+        "ssh://host:0/a",
+        "ssh://host:00/a",
+        "ssh://host:-1/a",
+        "ssh://host:/a",
+        "ssh://[::1]:+22/a",
+        "ssh://[::1]:0/a",
+    ] {
+        assert_eq!(refused(raw), UrlProblem::Port, "{raw}");
+    }
+    assert_eq!(parse("ssh://host:22/a").port, Some(22));
+    assert_eq!(parse("ssh://[::1]:65535/a").port, Some(65535));
+}
+
+#[test]
+fn brackets_belong_only_around_an_address() {
+    for raw in [
+        "ssh://ho[st/a",
+        "ssh://host]/a",
+        "ssh://a[b]c/a",
+        "ssh://[]/a",
+        "ssh://[]:22/a",
+        "git@[]:me/app",
+        "git@ho]st:me/app",
+        "git@[host]:me/app",
+        "ssh://[zz]/a",
+    ] {
+        assert_eq!(refused(raw), UrlProblem::Host, "{raw}");
+    }
+    assert_eq!(parse("ssh://[::1]/a").host, "[::1]");
+    assert_eq!(
+        parse("ssh://[::ffff:1.2.3.4]:22/a").host,
+        "[::ffff:1.2.3.4]"
+    );
+    assert_eq!(parse("git@[2001:db8::1]:me/app").host, "[2001:db8::1]");
+}
+
+#[test]
+fn format_characters_are_refused_like_control_characters() {
+    for c in [
+        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}', '\u{200B}', '\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}',
+        '\u{2060}', '\u{FEFF}', '\u{061C}',
+    ] {
+        for raw in [
+            format!("ssh://git{c}@example.org/me/app"),
+            format!("ssh://exa{c}mple.org/me/app"),
+            format!("ssh://example.org/me/ap{c}p"),
+            format!("git@exa{c}mple.org:me/app"),
+            format!("git@example.org:me/ap{c}p"),
+            format!("/srv/ap{c}p"),
+        ] {
+            assert_eq!(refused(&raw), UrlProblem::BadCharacter, "{c:?}");
+        }
+    }
+}
+
+#[test]
+fn shell_characters_are_kept_verbatim() {
+    let url = parse("ssh://we$ird`user@example.org/me/a$(b);c|d&e'f\"g");
+    assert_eq!(url.user.as_deref(), Some("we$ird`user"));
+    assert_eq!(url.path, "/me/a$(b);c|d&e'f\"g");
+    assert_eq!(
+        url.clean(),
+        "ssh://we$ird`user@example.org/me/a$(b);c|d&e'f\"g"
+    );
+    let scp = parse("git@example.org:me/a$(b);c");
+    assert_eq!(scp.path, "me/a$(b);c");
+}
+
+#[test]
+fn a_rule_may_name_a_port() {
+    let rules = HostRules {
+        github: vec!["git.corp.example:2222".into()],
+    };
+    assert_eq!(
+        kind_of_text("ssh://git@git.corp.example:2222/me/app.git", &rules),
+        HostKind::Github
+    );
+    assert_eq!(
+        kind_of_text("ssh://git@GIT.corp.example:2222/me/app.git", &rules),
+        HostKind::Github
+    );
+    assert_eq!(
+        kind_of_text("ssh://git@git.corp.example:22/me/app.git", &rules),
+        HostKind::Git
+    );
+    assert_eq!(
+        kind_of_text("https://git.corp.example/me/app.git", &rules),
+        HostKind::Git
+    );
+    let plain = HostRules {
+        github: vec!["git.corp.example".into()],
+    };
+    assert_eq!(
+        kind_of_text("ssh://git@git.corp.example:2222/me/app.git", &plain),
+        HostKind::Github
+    );
+    assert_eq!(
+        kind_of_text("https://git.corp.example/me/app.git", &plain),
+        HostKind::Github
+    );
+}
+
+#[test]
+fn a_github_alias_never_takes_an_option_like_user() {
+    assert!(RemoteUrl::parse("ssh://-oProxyCommand=x@github.com/me/app.git").is_err());
+}

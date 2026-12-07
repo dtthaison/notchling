@@ -24,6 +24,16 @@ pub struct HostRules {
     pub github: Vec<String>,
 }
 
+fn rule_matches(rule: &str, host: &str, port: Option<u16>) -> bool {
+    if let Some((name, tail)) = rule.rsplit_once(':') {
+        if !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
+            return name.eq_ignore_ascii_case(host)
+                && tail.parse::<u16>().ok().is_some_and(|p| Some(p) == port);
+        }
+    }
+    rule.eq_ignore_ascii_case(host)
+}
+
 pub fn kind_of(url: Option<&RemoteUrl>, rules: &HostRules) -> HostKind {
     let Some(url) = url else {
         return HostKind::None;
@@ -34,7 +44,10 @@ pub fn kind_of(url: Option<&RemoteUrl>, rules: &HostRules) -> HostKind {
     let host = url.host.as_str();
     let github = matches!(host, "github.com" | "ssh.github.com")
         || host.ends_with(".ghe.com")
-        || rules.github.iter().any(|h| h.eq_ignore_ascii_case(host));
+        || rules
+            .github
+            .iter()
+            .any(|rule| rule_matches(rule, host, url.port));
     if github {
         HostKind::Github
     } else {
