@@ -32,17 +32,24 @@ fn no_name_or_auto_is_auto() {
 
 #[test]
 fn auto_takes_the_enabled_account_with_the_most_room() {
-    let picked = pick(&Request::Auto, &all(), &ids(&["a", "b", "c"]), None).unwrap();
+    let picked = pick(&Request::Auto, &all(), &ids(&["a", "b", "c"]), None, &[]).unwrap();
     assert_eq!(picked.id, "b");
-    let picked = pick(&Request::Auto, &all(), &ids(&["a", "c"]), None).unwrap();
+    let picked = pick(&Request::Auto, &all(), &ids(&["a", "c"]), None, &[]).unwrap();
     assert_eq!(picked.id, "c");
 }
 
 #[test]
 fn auto_skips_the_callers_account_unless_it_is_the_only_one_on() {
-    let picked = pick(&Request::Auto, &all(), &ids(&["a", "b", "c"]), Some("b")).unwrap();
+    let picked = pick(
+        &Request::Auto,
+        &all(),
+        &ids(&["a", "b", "c"]),
+        Some("b"),
+        &[],
+    )
+    .unwrap();
     assert_eq!(picked.id, "c");
-    let picked = pick(&Request::Auto, &all(), &ids(&["b"]), Some("b")).unwrap();
+    let picked = pick(&Request::Auto, &all(), &ids(&["b"]), Some("b"), &[]).unwrap();
     assert_eq!(picked.id, "b");
 }
 
@@ -53,9 +60,9 @@ fn auto_ranks_unknown_room_last_and_ties_by_the_order() {
         account("b", Some(30.0)),
         account("c", Some(30.0)),
     ];
-    let picked = pick(&Request::Auto, &list, &ids(&["a", "c", "b"]), None).unwrap();
+    let picked = pick(&Request::Auto, &list, &ids(&["a", "c", "b"]), None, &[]).unwrap();
     assert_eq!(picked.id, "c");
-    let picked = pick(&Request::Auto, &list, &ids(&["a"]), None).unwrap();
+    let picked = pick(&Request::Auto, &list, &ids(&["a"]), None, &[]).unwrap();
     assert_eq!(picked.id, "a");
 }
 
@@ -63,37 +70,127 @@ fn auto_ranks_unknown_room_last_and_ties_by_the_order() {
 fn auto_leaves_out_signed_out_accounts_and_refuses_with_none_on() {
     let mut list = all();
     list[1].needs_login = true;
-    let picked = pick(&Request::Auto, &list, &ids(&["a", "b", "c"]), None).unwrap();
+    let picked = pick(&Request::Auto, &list, &ids(&["a", "b", "c"]), None, &[]).unwrap();
     assert_eq!(picked.id, "c");
     assert_eq!(
-        pick(&Request::Auto, &list, &ids(&[]), None),
-        Err(Refusal::NoneOn)
+        pick(&Request::Auto, &list, &ids(&[]), None, &[]),
+        Err(Refusal::NoneOnMore)
     );
     assert_eq!(
-        pick(&Request::Auto, &list, &ids(&["b"]), None),
+        pick(&Request::Auto, &list, &ids(&["b"]), None, &[]),
+        Err(Refusal::NoneOnMore)
+    );
+    let alone = vec![account("a", Some(1.0))];
+    assert_eq!(
+        pick(&Request::Auto, &alone, &ids(&[]), None, &[]),
+        Err(Refusal::NoneOnMore)
+    );
+    let signed_out = vec![Account {
+        needs_login: true,
+        ..account("a", None)
+    }];
+    assert_eq!(
+        pick(&Request::Auto, &signed_out, &ids(&["a"]), None, &[]),
         Err(Refusal::NoneOn)
     );
+}
+
+fn gone(list: &[(&str, Option<f64>)]) -> Vec<(String, Option<f64>)> {
+    list.iter().map(|(id, at)| (id.to_string(), *at)).collect()
+}
+
+#[test]
+fn auto_skips_an_account_that_is_out() {
+    let out = gone(&[("b", Some(1_800_000_000.0))]);
+    let picked = pick(&Request::Auto, &all(), &ids(&["a", "b", "c"]), None, &out).unwrap();
+    assert_eq!(picked.id, "c");
+}
+
+#[test]
+fn all_out_names_the_earliest_reset() {
+    let out = gone(&[
+        ("a", Some(1_800_200_000.0)),
+        ("b", Some(1_800_100_000.0)),
+        ("c", None),
+    ]);
+    let refusal = pick(&Request::Auto, &all(), &ids(&["a", "b", "c"]), None, &out).unwrap_err();
+    assert_eq!(
+        refusal,
+        Refusal::AllOut {
+            earliest: Some(1_800_100_000.0),
+            more: false
+        }
+    );
+    assert_eq!(refusal.code(), "limit_reached");
+    let unknown = gone(&[("a", None)]);
+    let refusal = pick(&Request::Auto, &all(), &ids(&["a"]), None, &unknown).unwrap_err();
+    assert_eq!(
+        refusal,
+        Refusal::AllOut {
+            earliest: None,
+            more: true
+        }
+    );
+}
+
+#[test]
+fn all_out_says_so_and_names_the_accounts_that_are_off() {
+    let out = gone(&[("a", None)]);
+    let more = pick(&Request::Auto, &all(), &ids(&["a"]), None, &out).unwrap_err();
+    assert!(more
+        .message()
+        .starts_with("Every Claude account on for delegated work is at its limit"));
+    assert!(more
+        .message()
+        .contains("Turn on Use for delegated work for more accounts"));
+    let list = vec![account("a", None)];
+    let none = pick(&Request::Auto, &list, &ids(&["a"]), None, &out).unwrap_err();
+    assert!(!none.message().contains("Turn on"));
+    let off_but_out = gone(&[("a", None), ("b", None), ("c", None)]);
+    let none = pick(&Request::Auto, &all(), &ids(&["a"]), None, &off_but_out).unwrap_err();
+    assert!(!none.message().contains("Turn on"));
+}
+
+#[test]
+fn a_named_account_that_is_out_is_still_allowed() {
+    let out = gone(&[("b", None)]);
+    let picked = pick(
+        &Request::Named("b".into()),
+        &all(),
+        &ids(&["b"]),
+        None,
+        &out,
+    )
+    .unwrap();
+    assert_eq!(picked.id, "b");
 }
 
 #[test]
 fn a_named_account_is_found_by_id_or_email_and_must_be_on() {
     let on = ids(&["a", "b"]);
-    let by_id = pick(&Request::Named("b".into()), &all(), &on, Some("b")).unwrap();
+    let by_id = pick(&Request::Named("b".into()), &all(), &on, Some("b"), &[]).unwrap();
     assert_eq!(by_id.id, "b");
-    let by_email = pick(&Request::Named("B@Example.com".into()), &all(), &on, None).unwrap();
+    let by_email = pick(
+        &Request::Named("B@Example.com".into()),
+        &all(),
+        &on,
+        None,
+        &[],
+    )
+    .unwrap();
     assert_eq!(by_email.id, "b");
-    let off = pick(&Request::Named("c".into()), &all(), &on, None).unwrap_err();
+    let off = pick(&Request::Named("c".into()), &all(), &on, None, &[]).unwrap_err();
     assert_eq!(off, Refusal::Off(account("c", Some(50.0))));
     assert_eq!(off.code(), "switch_off");
     assert_eq!(
         off.message(),
         "c@example.com is not on for delegated work in Settings → Delegation."
     );
-    let unknown = pick(&Request::Named("zed".into()), &all(), &on, None).unwrap_err();
+    let unknown = pick(&Request::Named("zed".into()), &all(), &on, None, &[]).unwrap_err();
     assert_eq!(unknown.code(), "unknown_account");
     let mut list = all();
     list[0].needs_login = true;
-    let out = pick(&Request::Named("a".into()), &list, &on, None).unwrap_err();
+    let out = pick(&Request::Named("a".into()), &list, &on, None, &[]).unwrap_err();
     assert_eq!(out.code(), "signed_out");
 }
 

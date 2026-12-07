@@ -361,6 +361,25 @@ impl ReadsOps {
                 value
             },
         );
+        let mut claude = claude;
+        let hits: Vec<Value> = self
+            .limits
+            .claude_hits(now)
+            .into_iter()
+            .filter(|hit| {
+                self.owner_of(Kind::Claude, &hit.account).as_deref() == Some(org.as_str())
+            })
+            .filter_map(|hit| {
+                Some(json!({
+                    "account": self.opaque_account_id(ProviderId::CLAUDE_CODE, &hit.account)?,
+                    "label": hit.label,
+                    "resetsAt": hit.quota.out.resets_at,
+                }))
+            })
+            .collect();
+        if let Some(map) = claude.as_object_mut() {
+            map.insert("hits".into(), json!(hits));
+        }
         tools.insert("claude".into(), claude);
         for (tool, kind, provider) in [
             (Tool::Codex, Kind::Codex, ProviderId::CODEX),

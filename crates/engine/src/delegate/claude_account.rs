@@ -33,6 +33,8 @@ impl Request {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
     NoneOn,
+    NoneOnMore,
+    AllOut { earliest: Option<f64>, more: bool },
     Off(Account),
     Unknown(String),
     SignedOut(Account),
@@ -41,7 +43,8 @@ pub enum Refusal {
 impl Refusal {
     pub fn code(&self) -> &'static str {
         match self {
-            Refusal::NoneOn | Refusal::Off(_) => "switch_off",
+            Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Off(_) => "switch_off",
+            Refusal::AllOut { .. } => "limit_reached",
             Refusal::Unknown(_) => "unknown_account",
             Refusal::SignedOut(_) => "signed_out",
         }
@@ -49,9 +52,10 @@ impl Refusal {
 
     pub fn ask(&self) -> String {
         match self {
-            Refusal::NoneOn | Refusal::Unknown(_) => {
+            Refusal::NoneOn | Refusal::NoneOnMore | Refusal::Unknown(_) => {
                 notchling_locale::delegate::claude_none_on_ask().to_string()
             }
+            Refusal::AllOut { .. } => notchling_locale::delegate::claude_all_out_ask().to_string(),
             Refusal::Off(a) => notchling_locale::delegate::claude_account_ask(&a.email),
             Refusal::SignedOut(a) => {
                 notchling_locale::delegate::claude_account_signed_out_ask(&a.email)
@@ -62,6 +66,28 @@ impl Refusal {
     pub fn message(&self) -> String {
         match self {
             Refusal::NoneOn => notchling_locale::delegate::claude_none_on().to_string(),
+            Refusal::NoneOnMore => format!(
+                "{} {}",
+                notchling_locale::delegate::claude_none_on(),
+                notchling_locale::delegate::claude_more()
+            ),
+            Refusal::AllOut { earliest, more } => {
+                let base = match earliest {
+                    Some(at) => {
+                        notchling_locale::delegate::claude_all_out_at(&crate::limits::text::clock(
+                            *at,
+                            crate::transcript::util::now_secs(),
+                            crate::limits::text::Zone::LOCAL,
+                        ))
+                    }
+                    None => notchling_locale::delegate::claude_all_out().to_string(),
+                };
+                if *more {
+                    format!("{base} {}", notchling_locale::delegate::claude_more())
+                } else {
+                    base
+                }
+            }
             Refusal::Off(a) => notchling_locale::delegate::claude_account_off(&a.email),
             Refusal::Unknown(name) => notchling_locale::delegate::claude_account_unknown(name),
             Refusal::SignedOut(a) => {
@@ -100,7 +126,9 @@ pub fn pick(
     accounts: &[Account],
     enabled: &[String],
     caller: Option<&str>,
+    out: &[(String, Option<f64>)],
 ) -> Result<Account, Refusal> {
+    let is_out = |id: &str| out.iter().any(|(held, _)| held == id);
     match request {
         Request::Named(name) => {
             let account = find(accounts, name).ok_or_else(|| Refusal::Unknown(name.clone()))?;
@@ -123,9 +151,30 @@ pub fn pick(
                         .map(|a| (order, a))
                 })
                 .collect();
+            let more = accounts
+                .iter()
+                .any(|a| !enabled.contains(&a.id) && !a.needs_login && !is_out(&a.id));
             if on.is_empty() {
-                return Err(Refusal::NoneOn);
+                return Err(if more {
+                    Refusal::NoneOnMore
+                } else {
+                    Refusal::NoneOn
+                });
             }
+            let ready: Vec<(usize, &Account)> =
+                on.iter().filter(|(_, a)| !is_out(&a.id)).copied().collect();
+            if ready.is_empty() {
+                let earliest = on
+                    .iter()
+                    .filter_map(|(_, a)| {
+                        out.iter()
+                            .find(|(held, _)| *held == a.id)
+                            .and_then(|(_, at)| *at)
+                    })
+                    .min_by(f64::total_cmp);
+                return Err(Refusal::AllOut { earliest, more });
+            }
+            on = ready;
             let others: Vec<(usize, &Account)> = on
                 .iter()
                 .filter(|(_, a)| Some(a.id.as_str()) != caller)
