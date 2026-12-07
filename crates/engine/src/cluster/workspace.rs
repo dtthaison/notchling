@@ -21,6 +21,7 @@ pub const ENV: [(&str, &str); 3] = [
     ("GIT_PAGER", "cat"),
     ("LC_ALL", "C"),
 ];
+pub const DEFAULT_REMOTE: &str = "origin";
 pub const QUICK_SECS: u64 = 30;
 pub const SLOW_SECS: u64 = 900;
 const MAX_BRANCH: usize = 200;
@@ -95,6 +96,12 @@ pub struct RepoFacts {
     pub upstream: Option<String>,
     #[serde(default)]
     pub unpushed: u32,
+}
+
+impl RepoFacts {
+    pub fn remote_name(&self) -> &str {
+        DEFAULT_REMOTE
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,7 +297,7 @@ pub fn plan_send(facts: &RepoFacts, out: &str) -> Result<SendPlan, String> {
             out,
             &branch,
             "--not",
-            "--remotes=origin",
+            &format!("--remotes={}", facts.remote_name()),
         ],
     )
     .slow()
@@ -336,8 +343,8 @@ pub fn plan_prepare(
                 "fetch",
                 "--no-tags",
                 "--",
-                "origin",
-                "+refs/heads/*:refs/remotes/origin/*",
+                facts.remote_name(),
+                &format!("+refs/heads/*:refs/remotes/{}/*", facts.remote_name()),
             ],
         )
         .slow()
@@ -480,11 +487,17 @@ pub fn facts_calls(cwd: &str) -> Result<FactsCalls, String> {
         root: GitCall::new(cwd, &["rev-parse", "--show-toplevel"]),
         head: GitCall::new(cwd, &["rev-parse", "--verify", "HEAD"]),
         branch: GitCall::new(cwd, &["symbolic-ref", "--short", "-q", "HEAD"]),
-        origin: GitCall::new(cwd, &["remote", "get-url", "origin"]),
+        origin: GitCall::new(cwd, &["remote", "get-url", DEFAULT_REMOTE]),
         upstream: GitCall::new(cwd, &["rev-parse", "--verify", "-q", "@{upstream}"]),
         unpushed: GitCall::new(
             cwd,
-            &["rev-list", "--count", "HEAD", "--not", "--remotes=origin"],
+            &[
+                "rev-list",
+                "--count",
+                "HEAD",
+                "--not",
+                &format!("--remotes={DEFAULT_REMOTE}"),
+            ],
         ),
     })
 }

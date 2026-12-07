@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use super::addresses::{MachineAddress, Route};
+use crate::code_host::{kind_of, Github, HostKind, HostRules, RemoteUrl};
 use crate::store;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +79,22 @@ pub struct MachineRepo {
     pub machine_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_skill: Option<String>,
+}
+
+impl MachineRepo {
+    pub fn remote_url(&self) -> Option<RemoteUrl> {
+        if !Github::is_valid_repo(&self.github) {
+            return None;
+        }
+        RemoteUrl::parse(&Github::source_remote(&self.github)).ok()
+    }
+
+    pub fn kind(&self, rules: &HostRules) -> HostKind {
+        match self.remote_url() {
+            Some(url) => kind_of(Some(&url), rules),
+            None => HostKind::Github,
+        }
+    }
 }
 
 fn python3() -> String {

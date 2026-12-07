@@ -31,6 +31,7 @@ pub mod registry;
 pub mod release_download;
 pub mod remote_edit;
 pub mod repo_common;
+pub mod repo_steps;
 pub mod roots;
 pub mod runner;
 pub mod service_files;
@@ -169,6 +170,8 @@ mod tests_release_download;
 mod tests_remote_edit;
 #[cfg(test)]
 mod tests_repo;
+#[cfg(test)]
+mod tests_repo_golden;
 #[cfg(test)]
 mod tests_repo_push;
 #[cfg(test)]

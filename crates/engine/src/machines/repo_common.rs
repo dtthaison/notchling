@@ -1,32 +1,23 @@
 use super::registry::MachineRepo;
 use super::shell;
 use super::step::SubRow;
+use crate::code_host::Github;
 use serde_json::Value;
 
 pub fn slug(github: &str) -> String {
-    github
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect()
+    Github::slug(github)
 }
 
 pub fn alias(github: &str) -> String {
-    format!("github-agents-{}", slug(github))
+    Github::alias_name(github)
 }
 
 pub fn key_file(github: &str) -> String {
-    format!("~/.ssh/agents-{}", slug(github))
+    Github::key_file(github)
 }
 
 pub fn remote_url(github: &str) -> String {
-    format!("git@{}:{github}.git", alias(github))
+    Github::clone_remote(github)
 }
 
 pub fn checkout_path(repo: &MachineRepo) -> String {
@@ -48,19 +39,7 @@ fn name_char(c: char) -> bool {
 }
 
 pub fn is_valid_repo(github: &str) -> bool {
-    let Some((owner, name)) = github.split_once('/') else {
-        return false;
-    };
-    let mut o = owner.chars();
-    let owner_ok = o.next().is_some_and(|c| c.is_ascii_alphanumeric()) && o.all(name_char);
-    let mut n = name.chars();
-    let name_ok = n
-        .next()
-        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
-        && n.all(name_char)
-        && name != "."
-        && name != "..";
-    owner_ok && name_ok
+    Github::is_valid_repo(github)
 }
 
 pub fn is_valid_machine_name(name: &str) -> bool {
@@ -132,31 +111,20 @@ pub fn gh() -> String {
     shell::tool_path("gh")
 }
 
-fn gh_argv(words: &[&str]) -> Vec<String> {
-    std::iter::once(gh())
-        .chain(words.iter().map(|w| w.to_string()))
-        .collect()
+pub(super) fn gh_argv(words: Vec<String>) -> Vec<String> {
+    std::iter::once(gh()).chain(words).collect()
 }
 
 pub fn list_argv(github: &str) -> Vec<String> {
-    gh_argv(&["api", "--paginate", &format!("repos/{github}/keys")])
+    gh_argv(Github::list_keys_words(github))
 }
 
 pub fn add_argv(file: &str, github: &str, title: &str) -> Vec<String> {
-    gh_argv(&[
-        "repo",
-        "deploy-key",
-        "add",
-        file,
-        "-R",
-        github,
-        "--title",
-        title,
-    ])
+    gh_argv(Github::add_key_words(file, github, title))
 }
 
 pub fn delete_argv(id: &str, github: &str) -> Vec<String> {
-    gh_argv(&["repo", "deploy-key", "delete", id, "-R", github])
+    gh_argv(Github::delete_key_words(id, github))
 }
 
 pub fn parse_keys(text: &str) -> Option<Vec<Value>> {
