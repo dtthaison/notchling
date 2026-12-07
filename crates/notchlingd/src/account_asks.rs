@@ -284,7 +284,18 @@ impl AccountAsks {
             }
             Err(e) => {
                 self.follow.forget(&row.id);
-                self.consent.finish_use(&row, Err(e.message.clone()));
+                if op == ops::PROVIDERS_REFRESH {
+                    let data = e.data.as_ref();
+                    let code = data
+                        .and_then(|d| d.get("reason"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("failed");
+                    let failure =
+                        crate::refresh_words::card_failure(code, data.and_then(|d| d.get("trace")));
+                    self.consent.finish_use_failing(&row, Err(failure));
+                } else {
+                    self.consent.finish_use(&row, Err(e.message.clone()));
+                }
                 Err(e)
             }
         }

@@ -81,6 +81,7 @@ struct Trace {
     conversation_empty: Option<bool>,
     rotation_saved: bool,
     left_behind: bool,
+    error: Option<&'static str>,
 }
 
 impl Trace {
@@ -101,6 +102,7 @@ impl Trace {
             "conversation_empty": self.conversation_empty,
             "rotation_saved": self.rotation_saved,
             "left_behind": self.left_behind,
+            "error": self.error,
         })
     }
 }
@@ -340,10 +342,14 @@ impl AntigravityStore {
         lock(&self.inner).refreshing = None;
         match result {
             Ok(done) => Ok(done),
-            Err(failed) => Err(RefreshFailure {
-                code: failed.error.code(),
-                trace: failed.trace.to_json(),
-            }),
+            Err(mut failed) => {
+                let code = failed.error.code();
+                failed.trace.error = Some(code);
+                Err(RefreshFailure {
+                    code,
+                    trace: failed.trace.to_json(),
+                })
+            }
         }
     }
 

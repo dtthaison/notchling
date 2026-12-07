@@ -38,6 +38,12 @@ pub(crate) fn refused(code: &str) -> ApiError {
     ApiError::new(ErrorCode::Failed, words(code)).with_reason(code)
 }
 
+pub(crate) fn card_failure(code: &str, trace: Option<&Value>) -> crate::consent_failure::Failure {
+    let mut failure = crate::consent_failure::Failure::new(code, words(code));
+    failure.trace = trace.filter(|t| !t.is_null()).cloned();
+    failure
+}
+
 pub(crate) fn failed(failure: &RefreshFailure) -> ApiError {
     let mut error = refused(failure.code);
     if failure.trace != Value::Null {

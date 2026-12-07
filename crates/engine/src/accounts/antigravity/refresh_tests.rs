@@ -642,3 +642,97 @@ fn ps_lines_give_agy_start_times() {
     assert_eq!(parse_etime("1:02:03"), Some(3723.0));
     assert_eq!(parse_etime("nope"), None);
 }
+
+fn no_secret_in(trace: &serde_json::Value, rig: &Rig) {
+    let text = trace.to_string();
+    let root = rig.root.to_string_lossy().to_string();
+    for needle in [
+        "rb-old",
+        "rb-new",
+        "rb-newer",
+        "tb2",
+        "tx",
+        "rx",
+        "example.com",
+        "@",
+        "/tmp",
+        "/Users",
+        root.as_str(),
+    ] {
+        assert!(!text.contains(needle), "{needle} in {text}");
+    }
+}
+
+const TRACE_KEYS: [&str; 16] = [
+    "access_token_changed",
+    "agy_version",
+    "conversation_empty",
+    "error",
+    "exit",
+    "expiry_changed",
+    "form",
+    "identity_ok",
+    "left_behind",
+    "live_unchanged",
+    "millis",
+    "refresh_token_changed",
+    "rotation_saved",
+    "token_files",
+    "tokens",
+    "turns",
+];
+
+fn keys_of(trace: &serde_json::Value) -> Vec<String> {
+    let mut keys: Vec<String> = trace.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+#[test]
+fn a_done_trace_answers_the_rotation_question_without_a_secret() {
+    let rotated = with_refresh_token(&fake_login("2", "b@example.com", "tb2"), "rb-new");
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(move |job, _| {
+            std::fs::write(token_path(job), &rotated).unwrap();
+            ok(USAGE)
+        }),
+    );
+    let rig = setup("trace-done", &agy);
+    let done = rig.store.refresh_inactive("2").unwrap();
+    assert_eq!(keys_of(&done.trace), TRACE_KEYS);
+    assert_eq!(done.trace["refresh_token_changed"], true);
+    assert_eq!(done.trace["rotation_saved"], true);
+    assert_eq!(done.trace["agy_version"], "1.5.13");
+    assert_eq!(done.trace["error"], serde_json::Value::Null);
+    assert!(done.trace["millis"].is_u64());
+    no_secret_in(&done.trace, &rig);
+}
+
+#[test]
+fn a_failed_trace_names_the_code_and_holds_no_secret() {
+    let other = with_refresh_token(&fake_login("9", "x@example.com", "tx"), "rx");
+    let agy = FakeAgy::new(
+        "1.5.13",
+        Box::new(move |job, _| {
+            std::fs::write(token_path(job), &other).unwrap();
+            ok(USAGE)
+        }),
+    );
+    let rig = setup("trace-failed", &agy);
+    let failure = rig.store.refresh_inactive("2").unwrap_err();
+    assert_eq!(keys_of(&failure.trace), TRACE_KEYS);
+    assert_eq!(failure.trace["error"], "wrong_account");
+    assert_eq!(failure.trace["rotation_saved"], false);
+    assert_eq!(failure.trace["agy_version"], "1.5.13");
+    no_secret_in(&failure.trace, &rig);
+}
+
+#[test]
+fn a_refusal_before_the_run_still_carries_a_trace_with_its_code() {
+    let agy = working("1.5.13");
+    let rig = setup("trace-refused", &agy);
+    let failure = rig.store.refresh_inactive("77").unwrap_err();
+    assert_eq!(keys_of(&failure.trace), TRACE_KEYS);
+    assert_eq!(failure.trace["error"], failure.code);
+}

@@ -811,7 +811,13 @@ impl AccountAsks {
         let action = change["action"].as_str().unwrap_or_default();
         let mut out = json!({"action": action, "done": true});
         match action {
-            "switch" | "refresh" => out["account"] = change["account"].clone(),
+            "switch" => out["account"] = change["account"].clone(),
+            "refresh" => {
+                out["account"] = change["account"].clone();
+                if !reply["trace"].is_null() {
+                    out["trace"] = reply["trace"].clone();
+                }
+            }
             "move_all" => {
                 let count = |v: &Value| match v {
                     Value::Array(a) => a.len() as u64,
@@ -915,11 +921,10 @@ impl AccountAsks {
             Watch::ProviderRefresh { .. } => {
                 if data["refresh"] == "failed" {
                     let code = data["error"].as_str().unwrap_or("failed");
-                    let failure =
-                        crate::consent_failure::Failure::new(code, refresh_words::words(code));
+                    let failure = refresh_words::card_failure(code, data.get("trace"));
                     return self.consent.finish_use_failing(&row, Err(failure));
                 }
-                self.result_of(&row.change, &Value::Null)
+                self.result_of(&row.change, &data)
             }
         };
         self.consent.finish_use(&row, Ok(result));

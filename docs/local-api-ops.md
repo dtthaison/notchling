@@ -1727,6 +1727,8 @@ Actions and their `args` (an unknown key is `usage`; ids are `acct-` or `lane-` 
 
 Claude Desktop ids never match: they are refused with `no_account`.
 
+A `refresh` card ends with the same redacted `trace` that `providers.changed` carries: in `result.trace` when it ends done, and in `error.trace` (next to `error.code`) when it fails. Its keys are `agy_version`, `form`, `exit`, `millis`, `token_files` (names only), `access_token_changed`, `expiry_changed`, `refresh_token_changed`, `identity_ok`, `live_unchanged`, `turns`, `tokens`, `conversation_empty`, `rotation_saved`, `left_behind` and `error` (the refresh code, or null). It never holds a token, an email or a path. `notchling accounts refresh <account> --json` prints it.
+
 Refusals, in this order and all before a card:
 
 - `bad_request` reason `usage`: no `action`, an unknown action, a wrong shape, or a `reason` over 300 characters. `bad_value` for a malformed id, tool or session.

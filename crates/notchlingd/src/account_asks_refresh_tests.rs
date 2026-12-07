@@ -121,7 +121,8 @@ fn a_refresh_that_ends_done_settles_the_card_as_done() {
     let result = r.row(&id).result.unwrap();
     assert_eq!(
         result,
-        json!({"action": "refresh", "done": true, "account": r.agy(G2)})
+        json!({"action": "refresh", "done": true, "account": r.agy(G2),
+            "trace": {"form": "usage"}})
     );
     assert!(r.asks.follow().is_empty());
     assert_eq!(r.asks.follow().holding(), 0);
@@ -169,4 +170,100 @@ fn no_row_reply_or_event_holds_an_email_or_a_raw_id() {
     for secret in ["hal@work.com", "gil@work.com", G2, G1] {
         assert!(!all.contains(secret), "{secret} in {all}");
     }
+}
+
+fn a_trace() -> Value {
+    json!({
+        "agy_version": "1.5.22", "form": "usage", "exit": 0, "millis": 4200,
+        "access_token_changed": true, "expiry_changed": true, "refresh_token_changed": false,
+        "identity_ok": true, "live_unchanged": true, "rotation_saved": false,
+        "left_behind": false, "error": null,
+    })
+}
+
+fn assert_clean(value: &Value) {
+    let text = serde_json::to_string(value).unwrap();
+    for secret in [
+        "hal@work.com",
+        "gil@work.com",
+        "@",
+        G2,
+        G1,
+        "/Users",
+        "/tmp",
+    ] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+}
+
+#[test]
+fn a_done_refresh_gives_the_agent_the_same_trace_the_event_has() {
+    let (r, id) = refreshing("trace-done");
+    refresh_event(
+        &r,
+        json!({"provider": "antigravity", "reason": "usage", "id": G2, "refresh": "done",
+            "trace": a_trace()}),
+    );
+    assert_eq!(r.state(&id), "applied");
+    let result = r.row(&id).result.unwrap();
+    assert_eq!(result["trace"], a_trace());
+    assert_eq!(result["trace"]["refresh_token_changed"], false);
+    assert_clean(&result);
+}
+
+#[test]
+fn a_failed_refresh_gives_the_agent_its_code_and_trace() {
+    let (r, id) = refreshing("trace-failed");
+    let mut trace = a_trace();
+    trace["error"] = json!("timeout");
+    refresh_event(
+        &r,
+        json!({"provider": "antigravity", "reason": "usage", "id": G2, "refresh": "failed",
+            "error": "timeout", "trace": trace.clone()}),
+    );
+    assert_eq!(r.state(&id), "failed");
+    let row = r.row(&id);
+    let error = &row.result.as_ref().unwrap()["error"];
+    assert_eq!(error["code"], "timeout");
+    assert_eq!(error["trace"], trace);
+    assert_clean(error);
+    let shown = r.consent.project(&row, true);
+    assert_eq!(shown["error"]["trace"], trace);
+}
+
+#[test]
+fn a_refresh_that_ends_at_once_carries_its_trace_too() {
+    let r = rig("trace-now");
+    let id = r.card("refresh", json!({"account": r.agy(G2)}));
+    let reply = json!({"state": "refreshed", "provider": "antigravity", "id": G2,
+        "source": "cli", "fetched": 1.0, "trace": a_trace()});
+    r.apply(&id, reply).unwrap();
+    assert_eq!(r.state(&id), "applied");
+    let result = r.row(&id).result.unwrap();
+    assert_eq!(result["trace"], a_trace());
+    assert_clean(&result);
+}
+
+#[test]
+fn a_refresh_that_fails_at_once_carries_its_code_and_trace() {
+    let r = rig("trace-refused");
+    let id = r.card("refresh", json!({"account": r.agy(G2)}));
+    let mut trace = a_trace();
+    trace["error"] = json!("wrong_account");
+    let failure = notchling_engine::providers::RefreshFailure {
+        code: "wrong_account",
+        trace: trace.clone(),
+    };
+    let sent = failure.clone();
+    let err = r
+        .apply_with(&id, move |_| Err(refresh_words::failed(&sent)))
+        .unwrap_err();
+    assert_eq!(err.data.as_ref().unwrap()["trace"], trace);
+    assert_eq!(r.state(&id), "failed");
+    let row = r.row(&id);
+    let error = &row.result.as_ref().unwrap()["error"];
+    assert_eq!(error["code"], "wrong_account");
+    assert_eq!(error["message"], refresh_words::words("wrong_account"));
+    assert_eq!(error["trace"], trace);
+    assert_clean(error);
 }
