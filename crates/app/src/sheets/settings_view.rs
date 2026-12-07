@@ -38,6 +38,7 @@ mod chrome;
 mod cluster;
 mod costs;
 mod delegation;
+mod mcp;
 mod organizations;
 mod semantic;
 mod shortcut;
@@ -79,6 +80,7 @@ pub struct SettingsView {
     claude_dir: Option<std::path::PathBuf>,
     sidecar: sidecar::SidecarUi,
     semantic: Option<Value>,
+    mcp: mcp::McpUi,
 }
 
 pub struct SettingChanged {
@@ -131,6 +133,7 @@ impl SettingsView {
             claude_dir: None,
             sidecar: sidecar::SidecarUi::default(),
             semantic: None,
+            mcp: mcp::McpUi::default(),
         }
     }
 
@@ -772,6 +775,9 @@ impl Render for SettingsView {
                 settings.push(self.section_view(&section, &mut n, a, cx));
                 if self.tool == Tool::Antigravity {
                     settings.extend(self.sidecar_section(a, cx));
+                }
+                if self.tool == Tool::NotchlingAgent {
+                    settings.push(self.mcp_section(a, cx));
                 }
             }
             let handlers = self.client_handlers(cx);

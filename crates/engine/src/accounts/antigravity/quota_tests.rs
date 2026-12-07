@@ -22,18 +22,26 @@ impl Drop for Dir {
     }
 }
 
-fn hub_dir(tag: &str, files: &[(&str, &str)]) -> Dir {
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(not(unix))]
+fn set_mode(_: &std::path::Path, _: u32) {}
+
+fn hub_dir(tag: &str, files: &[(&str, &str)]) -> Dir {
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("nl-agy-hub-{tag}-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    set_mode(&dir, 0o700);
     let dir = Dir(dir);
     for (name, text) in files {
         let path = dir.path().join(name);
         std::fs::write(&path, text).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        set_mode(&path, 0o600);
     }
     dir
 }
@@ -436,6 +444,7 @@ fn a_port_the_pid_does_not_listen_on_gets_no_token() {
     assert_eq!(http.calls(), 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hub_file_that_is_a_symlink_is_not_read() {
     use std::os::unix::fs::symlink;
@@ -448,14 +457,14 @@ fn a_hub_file_that_is_a_symlink_is_not_read() {
     assert!(hubs(&live(), dir.path()).is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hub_file_others_can_write_is_not_read() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = hub_dir("writable", &[("hub_50707.json", HUB)]);
     let path = dir.path().join("hub_50707.json");
     assert_eq!(hubs(&live(), dir.path()).len(), 1);
     for mode in [0o620, 0o602, 0o666] {
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        set_mode(&path, mode);
         assert!(hubs(&live(), dir.path()).is_empty(), "{mode:o}");
     }
 }
@@ -472,14 +481,15 @@ fn an_oversize_hub_file_is_skipped() {
     assert!(parse_hub(&big).is_some());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hub_directory_others_can_write_or_that_is_a_link_is_not_used() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::symlink;
     let dir = hub_dir("dir", &[("hub_50707.json", HUB)]);
     assert_eq!(hubs(&live(), dir.path()).len(), 1);
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o770)).unwrap();
+    set_mode(dir.path(), 0o770);
     assert!(hubs(&live(), dir.path()).is_empty());
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    set_mode(dir.path(), 0o700);
     let outer = hub_dir("outer", &[]);
     let link = outer.path().join("daemon");
     symlink(dir.path(), &link).unwrap();

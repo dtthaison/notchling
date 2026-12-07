@@ -13,6 +13,7 @@ pub struct Transcript {
     last_kind: Option<String>,
     counter: u64,
     reported_context: bool,
+    own_turn: Option<String>,
 }
 
 impl Transcript {
@@ -44,6 +45,9 @@ impl Transcript {
             "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => {
                 let text = text(update.get("content"));
                 if text.is_empty() {
+                    return;
+                }
+                if kind == "user_message_chunk" && self.echoes_own_turn(&text) {
                     return;
                 }
                 if kind == "agent_message_chunk" && text.starts_with("[MODE_UPDATE]") {
@@ -132,12 +136,44 @@ impl Transcript {
     pub fn begin_turn(&mut self, at: Timestamp) {
         self.turn_start = Some(at);
         self.last_kind = None;
+        self.own_turn = None;
+    }
+
+    pub fn user_turn(&mut self, text: &str, at: Timestamp) {
+        self.append(
+            ItemKind::User {
+                text: text.to_string(),
+                images: 0,
+                merged: false,
+                pastes: Vec::new(),
+            },
+            Some(at),
+        );
+        self.last_kind = None;
+        self.own_turn = Some(text.to_string());
+    }
+
+    fn echoes_own_turn(&mut self, chunk: &str) -> bool {
+        let Some(rest) = self.own_turn.take() else {
+            return false;
+        };
+        let rest = rest.trim_start();
+        let chunk = chunk.trim_start();
+        match rest.strip_prefix(chunk) {
+            Some("") => true,
+            Some(left) => {
+                self.own_turn = Some(left.to_string());
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn end_turn(&mut self, stop_reason: Option<&str>, usage: Option<&Value>, at: Timestamp) {
         let seconds = self.turn_start.map_or(0.0, |s| at - s);
         self.turn_start = None;
         self.last_kind = None;
+        self.own_turn = None;
         let date = Some(at);
         match stop_reason {
             Some("cancelled") => self.append(ItemKind::notice("Stopped", "stop.circle"), date),
@@ -177,6 +213,7 @@ impl Transcript {
     pub fn fail_turn(&mut self, message: &str, at: Timestamp) {
         self.turn_start = None;
         self.last_kind = None;
+        self.own_turn = None;
         self.append(
             ItemKind::notice(message, "exclamationmark.triangle"),
             Some(at),

@@ -192,7 +192,8 @@ fn the_account_kind_is_for_the_mac_the_app_applies_it_and_keeps_a_result() {
             WORK_STEER,
             PLAN,
             OUTPUT_CHANGE,
-            ENDPOINT
+            ENDPOINT,
+            AGENT_MCP
         ]
     );
 }
