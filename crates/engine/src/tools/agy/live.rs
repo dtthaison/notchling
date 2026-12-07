@@ -323,6 +323,7 @@ impl Inner {
                 None => {
                     st.last_used = now;
                     st.transcript.begin_turn(now);
+                    st.transcript.user_turn(text, now);
                 }
             }
             failed
