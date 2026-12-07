@@ -1,3 +1,4 @@
+use super::gate;
 use super::mask;
 use super::names::valid_server;
 use super::vault_refs;
@@ -8,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
+
+pub const EXISTS: &str = "already exists";
 
 pub const START_SECS: u64 = 30;
 pub const CALL_SECS: u64 = 120;
@@ -106,15 +109,8 @@ impl Server {
 
     pub fn summary(&self) -> String {
         match &self.wire {
-            Wire::Stdio { command, args, .. } => {
-                let mut text = command.clone();
-                for arg in mask::args(args) {
-                    text.push(' ');
-                    text.push_str(&arg);
-                }
-                text
-            }
-            Wire::Http { url, .. } => mask::url(url),
+            Wire::Stdio { command, args, .. } => gate::shown_words(command, args).join(" "),
+            Wire::Http { url, .. } => gate::shown_url(url),
         }
     }
 
@@ -122,16 +118,16 @@ impl Server {
         let mut text = self.summary();
         match &self.wire {
             Wire::Stdio { env, .. } if !env.is_empty() => {
-                let keys: Vec<&str> = env.keys().map(String::as_str).collect();
+                let keys: Vec<String> = env.keys().map(|k| mask::text(k)).collect();
                 text.push_str(&format!("\nenvironment: {}", keys.join(", ")));
             }
             Wire::Http { headers, .. } if !headers.is_empty() => {
-                let keys: Vec<&str> = headers.keys().map(String::as_str).collect();
+                let keys: Vec<String> = headers.keys().map(|k| mask::text(k)).collect();
                 text.push_str(&format!("\nheaders: {}", keys.join(", ")));
             }
             _ => {}
         }
-        let entries: Vec<String> = self.vault_entries().into_iter().collect();
+        let entries = self.shown_entries();
         if !entries.is_empty() {
             text.push_str(&format!("\nVault entries: {}", entries.join(", ")));
         }
@@ -142,25 +138,27 @@ impl Server {
     }
 
     pub fn credential_warning(&self) -> Option<String> {
-        let plain_secret = |map: &BTreeMap<String, String>| {
-            map.iter().any(|(key, value)| {
-                mask::name_is_credential(key) && !value.is_empty() && !vault_refs::has_refs(value)
-            })
-        };
-        let exposed = match &self.wire {
-            Wire::Stdio { args, env, .. } => mask::args(args) != *args || plain_secret(env),
-            Wire::Http { url, headers } => mask::url(url) != *url || plain_secret(headers),
-        };
         let place = match self.wire {
             Wire::Stdio { .. } => "an env value",
             Wire::Http { .. } => "a header value",
         };
-        exposed.then(|| {
+        (!gate::server_passes(self)).then(|| {
             format!(
                 "MCP server {} has what looks like a credential in its settings. Keep it in the Vault: use ${{vault:<entry>}} in {place}.",
-                self.name
+                self.shown_name()
             )
         })
+    }
+
+    pub fn shown_name(&self) -> String {
+        mask::text(&self.name)
+    }
+
+    pub fn shown_entries(&self) -> Vec<String> {
+        self.vault_entries()
+            .iter()
+            .map(|entry| mask::text(entry))
+            .collect()
     }
 
     pub fn vault_entries(&self) -> BTreeSet<String> {
@@ -220,27 +218,18 @@ impl Server {
     }
 
     pub fn masked_json(&self) -> Value {
-        let hide = |map: &BTreeMap<String, String>| -> BTreeMap<String, String> {
-            map.iter()
-                .map(|(key, value)| {
-                    let shown = if mask::name_is_credential(key) && !vault_refs::has_refs(value) {
-                        "***".to_string()
-                    } else {
-                        value.clone()
-                    };
-                    (key.clone(), shown)
-                })
-                .collect()
-        };
         let mut shown = self.clone();
+        shown.name = mask::text(&self.name);
         match &mut shown.wire {
-            Wire::Stdio { args, env, .. } => {
-                *args = mask::args(args);
-                *env = hide(env);
+            Wire::Stdio { command, args, env } => {
+                let mut words = gate::shown_words(command, args).into_iter();
+                *command = words.next().unwrap_or_default();
+                *args = words.collect();
+                *env = gate::shown_pairs(env, false);
             }
             Wire::Http { url, headers } => {
-                *url = mask::url(url);
-                *headers = hide(headers);
+                *url = gate::shown_url(url);
+                *headers = gate::shown_pairs(headers, true);
             }
         }
         shown.to_json()
@@ -311,7 +300,7 @@ fn texts(value: Option<&Value>, key: &str) -> Result<BTreeMap<String, String>, S
             .iter()
             .map(|(k, v)| match v.as_str() {
                 Some(text) => Ok((k.clone(), text.to_string())),
-                None => Err(format!("{key} {k} must be text")),
+                None => Err(format!("every {key} value must be text")),
             })
             .collect(),
         Some(_) => Err(format!("{key} must be an object")),
@@ -343,11 +332,12 @@ pub fn valid_header_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
-pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server, String> {
+pub const BAD_NAME: &str =
+    "the name isn't usable: use letters, digits, - and _ (no double underscore), up to 32";
+
+pub(super) fn shape(name: &str, value: &Value, origin: Origin) -> Result<Server, String> {
     if !valid_server(name) {
-        return Err(format!(
-            "{name} isn't a usable server name: use letters, digits, - and _ (no double underscore), up to 32"
-        ));
+        return Err(BAD_NAME.to_string());
     }
     let object = value.as_object().ok_or("the entry must be an object")?;
     let kind = object.get("type").and_then(Value::as_str).unwrap_or("");
@@ -361,8 +351,8 @@ pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server,
         }
         ("" | "stdio", Some(command), _) if !command.trim().is_empty() => {
             let env = texts(object.get("env"), "env")?;
-            if let Some(bad) = env.keys().find(|k| !valid_env_name(k)) {
-                return Err(format!("{bad} isn't a usable variable name"));
+            if env.keys().any(|k| !valid_env_name(k)) {
+                return Err("an env key isn't a usable variable name".into());
             }
             Wire::Stdio {
                 command: command.to_string(),
@@ -372,8 +362,8 @@ pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server,
         }
         ("" | "http" | "streamable-http" | "streamableHttp", None, Some(url)) => {
             let headers = texts(object.get("headers"), "headers")?;
-            if let Some(bad) = headers.keys().find(|k| !valid_header_name(k)) {
-                return Err(format!("{bad} isn't a usable header name"));
+            if headers.keys().any(|k| !valid_header_name(k)) {
+                return Err("a header key isn't a usable header name".into());
             }
             Wire::Http {
                 url: url.to_string(),
@@ -383,15 +373,8 @@ pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server,
         ("" | "stdio" | "http" | "streamable-http" | "streamableHttp", _, _) => {
             return Err("it needs a command, or a url for an HTTP server".into())
         }
-        (other, _, _) => return Err(format!("the type {other} isn't supported")),
+        _ => return Err("the type isn't supported: use stdio or http".into()),
     };
-    let values: Vec<&String> = match &wire {
-        Wire::Stdio { env, .. } => env.values().collect(),
-        Wire::Http { headers, .. } => headers.values().collect(),
-    };
-    for value in values {
-        vault_refs::parse(value)?;
-    }
     Ok(Server {
         name: name.to_string(),
         wire,
@@ -411,6 +394,18 @@ pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server,
     })
 }
 
+pub fn parse_server(name: &str, value: &Value, origin: Origin) -> Result<Server, String> {
+    let server = shape(name, value, origin)?;
+    let values: Vec<&String> = match &server.wire {
+        Wire::Stdio { env, .. } => env.values().collect(),
+        Wire::Http { headers, .. } => headers.values().collect(),
+    };
+    for value in values {
+        vault_refs::parse(value)?;
+    }
+    Ok(server)
+}
+
 pub fn parse_servers(doc: &Value, origin: Origin, label: &str) -> Loaded {
     let mut loaded = Loaded::default();
     let Some(map) = doc.get("mcpServers") else {
@@ -425,9 +420,10 @@ pub fn parse_servers(doc: &Value, origin: Origin, label: &str) -> Loaded {
     for (name, value) in map {
         match parse_server(name, value, origin) {
             Ok(server) => loaded.servers.push(server),
-            Err(message) => loaded
-                .warnings
-                .push(format!("{label}: MCP server {name}: {message}.")),
+            Err(message) => loaded.warnings.push(format!(
+                "{label}: MCP server {}: {message}.",
+                mask::text(name)
+            )),
         }
     }
     loaded
@@ -485,7 +481,7 @@ pub fn load(home: &Path, folder: Option<&Path>, flag: Option<&Path>) -> Loaded {
                 Some(at) if origin == Origin::Flag => all.servers[at] = server,
                 Some(_) => all.warnings.push(format!(
                     "{label}: MCP server {} is already set up in another place; ignored.",
-                    server.name
+                    server.shown_name()
                 )),
                 None => all.servers.push(server),
             }
@@ -530,7 +526,7 @@ pub fn save(home: &Path, server: &Server, replace: bool) -> Result<(), String> {
             .ok_or("mcpServers must be an object.")?;
         if map.contains_key(&server.name) && !replace {
             return Err(format!(
-                "MCP server {} already exists. Remove it first, or pass --replace.",
+                "MCP server {} {EXISTS}. Remove it first, or pass --replace.",
                 server.name
             ));
         }

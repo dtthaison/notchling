@@ -28,7 +28,7 @@ impl Family {
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
-            "endpoint" => Some(Family::Endpoint),
+            "endpoint" | "agent_mcp" => Some(Family::Endpoint),
             other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
@@ -360,6 +360,13 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &endpoint_key(args)?,
         ),
         "consent-endpoint-remove" => t::consent::endpoint_remove(&clean(args, "name", 56)?),
+        "consent-endpoint-mcp-set" => t::consent::endpoint_mcp_set(
+            &clean(args, "name", 56)?,
+            &clean(args, "kind", 8)?,
+            &capped(&arg(args, "summary")?),
+            &clean(args, "secrets", 200)?,
+        ),
+        "consent-endpoint-mcp-remove" => t::consent::endpoint_mcp_remove(&clean(args, "name", 56)?),
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),

@@ -6,6 +6,7 @@ use crate::mac::shell::AppAccounts;
 
 impl SettingsView {
     pub fn ask_endpoints(&mut self, cx: &mut Context<Self>) {
+        self.ask_mcp(cx);
         let Some(accounts) = cx.try_global::<AppAccounts>().map(|g| g.0.clone()) else {
             return;
         };
