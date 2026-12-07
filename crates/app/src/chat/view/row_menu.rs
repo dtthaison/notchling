@@ -367,7 +367,7 @@ impl ChatView {
         self.acting(cx).control()
     }
 
-    fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(super) fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
         if self.tools.sending
             || self.remote_refused(&id, Action::Remove)
             || !self.acting_control(cx).enabled
@@ -375,8 +375,9 @@ impl ChatView {
             cx.notify();
             return;
         }
+        let target = self.pending_row(&id).unwrap_or_else(|| id.clone());
         self.spawn_send(
-            Request::remove(&id),
+            Request::remove(&target),
             move |view, result, cx| match result {
                 Ok(_) => {
                     if view.selected.as_deref() == Some(id.as_str()) {
@@ -392,12 +393,17 @@ impl ChatView {
         );
     }
 
-    fn close_rows(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+    pub(super) fn close_rows(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
         self.row_menu = None;
         if ids.is_empty() {
             cx.notify();
             return;
         }
+        let mut ids = ids;
+        let real: Vec<String> = ids.iter().filter_map(|id| self.pending_row(id)).collect();
+        self.pending_agents.retain(|p| !ids.contains(&p.draft));
+        self.new_drafts.retain(|d| !ids.contains(&d.agent.id));
+        ids.extend(real);
         closed::close(&mut self.closed, &ids, now_ms() as f64 / 1000.0);
         self.save_closed();
         if used::forget(&mut self.used, &ids) {

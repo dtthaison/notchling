@@ -535,7 +535,11 @@ impl ChatView {
             .editing
             .clone()
             .filter(|e| from_box && e.chat_row == id);
-        let begun = begin(editing.as_ref(), tool.send(self, &session, &text), &text);
+        let mut target = session.clone();
+        if let Some(real) = self.pending_row(&id) {
+            target.agent.id = real;
+        }
+        let begun = begin(editing.as_ref(), tool.send(self, &target, &text), &text);
         if let Some(editing) = editing {
             self.submit_edit(editing, begun.request, text, cx);
             return;
@@ -574,7 +578,10 @@ impl ChatView {
                             Sent::Started => {}
                         }
                     }
-                    if let Some(row) = sent_row(&reply).filter(|row| *row != id) {
+                    let adopted = sent_row(&reply).filter(|row| *row != id);
+                    if let (Some(row), true) = (&adopted, is_draft(&id)) {
+                        view.follow_draft_row(&id, row, cx);
+                    } else if let Some(row) = adopted {
                         if let Some(pick) = view.tools.picks.remove(&id) {
                             view.tools.picks.insert(row.clone(), pick);
                         }
@@ -624,7 +631,8 @@ impl ChatView {
         if self.stopping() {
             return;
         }
-        let request = super::tool::adapter(session).stop(&id);
+        let request =
+            super::tool::adapter(session).stop(&self.pending_row(&id).unwrap_or(id.clone()));
         self.tools.stopping = Some((id, now_ms()));
         self.spawn_send(
             request,
@@ -918,10 +926,7 @@ impl ChatView {
                         self.tools.picks.insert(row.clone(), pick);
                     }
                     if self.selected.as_deref() == Some(draft.as_str()) {
-                        self.mark_used(&row);
-                        self.selected = Some(row);
-                        self.loading = true;
-                        self.show_draft(cx);
+                        self.follow_draft_row(&draft, &row, cx);
                         self.reload_now(cx);
                     }
                 }
@@ -953,3 +958,7 @@ mod send_issue_139_tests;
 #[cfg(test)]
 #[path = "steer_tests.rs"]
 mod steer_tests;
+
+#[cfg(test)]
+#[path = "new_session_row_tests.rs"]
+mod new_session_row_tests;
