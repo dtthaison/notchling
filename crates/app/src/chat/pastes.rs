@@ -1,4 +1,5 @@
 use notchling_engine::transcript::text::paste_label;
+use std::borrow::Cow;
 
 pub const OPEN: &str = "[Pasted text";
 
@@ -66,10 +67,10 @@ pub fn has_pastes(text: &str, pastes: &[String]) -> bool {
     !matches(text, pastes).is_empty()
 }
 
-pub fn full_text(text: &str, pastes: &[String]) -> String {
+pub fn full_text<'a>(text: &'a str, pastes: &[String]) -> Cow<'a, str> {
     let found = matches(text, pastes);
     if found.is_empty() {
-        return text.to_owned();
+        return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
@@ -79,7 +80,7 @@ pub fn full_text(text: &str, pastes: &[String]) -> String {
         last = at + label.len();
     }
     out.push_str(&text[last..]);
-    out
+    Cow::Owned(out)
 }
 
 pub fn key(row: &str, index: usize) -> String {
