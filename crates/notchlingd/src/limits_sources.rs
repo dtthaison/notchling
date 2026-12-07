@@ -415,6 +415,12 @@ impl ProviderSource for ProviderLimits {
         }
     }
 
+    fn follow_up(&self) {
+        if self.accounts.is_on() {
+            self.provider.follow_up();
+        }
+    }
+
     fn accounts(&self) -> Vec<ProviderAccountInfo> {
         self.provider
             .state()

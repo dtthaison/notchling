@@ -69,6 +69,12 @@ impl Slot {
         }
     }
 
+    fn follow_up(&self) {
+        if let Slot::Provider { source, .. } = self {
+            source.follow_up();
+        }
+    }
+
     fn check(&mut self, now: f64) {
         match self {
             Slot::Claude { watcher, .. } => watcher.check(now),
@@ -357,6 +363,10 @@ impl LimitsOps {
                 slot.sync();
             }
             w.last_sync = Some(now);
+        } else {
+            for slot in &w.slots {
+                slot.follow_up();
+            }
         }
         for slot in &mut w.slots {
             if !self.accounts.is_on() {

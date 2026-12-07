@@ -15,6 +15,7 @@ pub(super) struct Rig {
     pub(super) http: Arc<FakeHttp>,
     pub(super) apps: Arc<FakeApps>,
     pub(super) store: AntigravityStore,
+    pub(super) now: Arc<std::sync::Mutex<f64>>,
 }
 
 impl Rig {
@@ -28,13 +29,15 @@ impl Rig {
         std::fs::create_dir_all(root.join("gemini")).unwrap();
         let keychain = Arc::new(FakeKeychain::new());
         let (http, apps) = (Arc::new(FakeHttp::new()), Arc::new(apps));
+        let now = Arc::new(std::sync::Mutex::new(100.0));
+        let clock_now = now.clone();
         let store = AntigravityStore::new(
             AntigravityDeps {
                 keychain: keychain.clone(),
                 http: http.clone(),
                 procs: Arc::new(procs),
                 apps: apps.clone(),
-                clock: Arc::new(|| 100.0),
+                clock: Arc::new(move || *clock_now.lock().unwrap()),
             },
             AntigravityPaths {
                 token_file: root.join("gemini/jetski-standalone-oauth-token"),
@@ -49,7 +52,12 @@ impl Rig {
             http,
             apps,
             store,
+            now,
         }
+    }
+
+    pub(super) fn at(&self, t: f64) {
+        *self.now.lock().unwrap() = t;
     }
 
     fn token_file(&self) -> PathBuf {
@@ -619,5 +627,111 @@ mod stale_limits {
         )
         .unwrap();
         assert_eq!(q.pools[0].windows.len(), 1);
+    }
+    fn back_to_second(tag: &str) -> Rig {
+        let rig = serving(tag);
+        rig.set_live(&fake_login("2", "b@example.com", "tb"));
+        rig.save("1", &fake_login("1", "a@example.com", "ta"));
+        answer(&rig, "b@example.com", HALF);
+        rig.store.sync(false);
+        rig.at(1000.0);
+        rig.store.switch_to("1").unwrap();
+        rig.store.switch_to("2").unwrap();
+        rig
+    }
+
+    fn fetched(rig: &Rig, id: &str) -> Option<f64> {
+        rig.store.usage_report(id).map(|r| r.fetched)
+    }
+
+    fn quota_fetched(rig: &Rig) -> Option<f64> {
+        crate::delegate::quota::load(&rig.root.join("state"), crate::delegate::options::Tool::Agy)
+            .map(|q| q.fetched)
+    }
+
+    #[test]
+    fn a_switch_is_followed_up_until_the_new_antigravity_answers_on_the_third_try() {
+        let rig = back_to_second("follow-third");
+        assert_eq!(fetched(&rig, "2"), Some(100.0));
+        let calls = rig.http.calls();
+        rig.at(1002.0);
+        rig.store.follow_up();
+        assert_eq!(rig.http.calls(), calls);
+        rig.at(1006.0);
+        rig.store.follow_up();
+        assert!(rig.http.calls() > calls);
+        assert_eq!(fetched(&rig, "2"), Some(100.0));
+        rig.at(1012.0);
+        answer(&rig, "b@example.com", HALF);
+        rig.store.follow_up();
+        assert_eq!(fetched(&rig, "2"), Some(1012.0));
+        assert_eq!(quota_fetched(&rig), Some(1012.0));
+        let done = rig.http.calls();
+        rig.at(1020.0);
+        rig.store.follow_up();
+        assert_eq!(rig.http.calls(), done);
+    }
+
+    #[test]
+    fn the_follow_up_gives_up_after_its_deadline() {
+        let rig = back_to_second("follow-deadline");
+        rig.at(1091.0);
+        answer(&rig, "b@example.com", HALF);
+        let calls = rig.http.calls();
+        rig.store.follow_up();
+        rig.at(1100.0);
+        rig.store.follow_up();
+        assert_eq!(rig.http.calls(), calls);
+        assert_eq!(fetched(&rig, "2"), Some(100.0));
+    }
+
+    #[test]
+    fn the_follow_up_stops_at_an_answer_from_another_account() {
+        let rig = back_to_second("follow-foreign");
+        rig.at(1006.0);
+        answer(&rig, "a@example.com", HALF);
+        rig.store.follow_up();
+        assert!(rig.store.usage_report("2").is_none());
+        let calls = rig.http.calls();
+        rig.at(1012.0);
+        rig.store.follow_up();
+        assert_eq!(rig.http.calls(), calls);
+    }
+
+    #[test]
+    fn numbers_not_yet_refreshed_keep_their_old_fetch_time() {
+        let rig = back_to_second("follow-stale");
+        assert_eq!(fetched(&rig, "2"), Some(100.0));
+        assert_eq!(quota_fetched(&rig), Some(100.0));
+    }
+
+    #[test]
+    fn an_automatic_switch_refreshes_the_limits_and_rewrites_the_quota_file() {
+        let rig = serving("follow-auto");
+        rig.set_live(&fake_login("1", "a@example.com", "ta"));
+        rig.save("2", &fake_login("2", "b@example.com", "tb"));
+        answer(&rig, "a@example.com", HALF);
+        rig.store.sync(false);
+        assert_eq!(quota_fetched(&rig), Some(100.0));
+        rig.at(500.0);
+        answer(&rig, "b@example.com", HALF);
+        rig.store.switch_in_background("2").unwrap();
+        assert_eq!(fetched(&rig, "2"), Some(500.0));
+        assert_eq!(quota_fetched(&rig), Some(500.0));
+    }
+
+    #[test]
+    fn an_automatic_switch_is_followed_up_too() {
+        let rig = serving("follow-auto-late");
+        rig.set_live(&fake_login("1", "a@example.com", "ta"));
+        rig.save("2", &fake_login("2", "b@example.com", "tb"));
+        rig.store.sync(false);
+        rig.at(500.0);
+        rig.store.switch_in_background("2").unwrap();
+        assert_eq!(fetched(&rig, "2"), None);
+        rig.at(506.0);
+        answer(&rig, "b@example.com", HALF);
+        rig.store.follow_up();
+        assert_eq!(fetched(&rig, "2"), Some(506.0));
     }
 }

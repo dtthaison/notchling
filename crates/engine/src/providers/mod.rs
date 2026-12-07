@@ -173,6 +173,7 @@ pub trait AccountProvider: Send + Sync {
     }
     fn state(&self) -> ProviderState;
     fn sync(&self, force: bool);
+    fn follow_up(&self) {}
     fn usage_report(&self, _account: &str) -> Option<UsageReport> {
         None
     }

@@ -519,3 +519,38 @@ fn the_codex_watcher_is_notify_by_default() {
     ops.tick_at(NOW + 1.0);
     assert_eq!(codex.1.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn a_provider_is_followed_up_on_every_tick_while_accounts_are_on() {
+    struct Following(AtomicU32);
+    impl ProviderSource for Following {
+        fn sync_usage(&self) {}
+        fn follow_up(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn accounts(&self) -> Vec<ProviderAccountInfo> {
+            Vec::new()
+        }
+        fn active_id(&self) -> Option<String> {
+            None
+        }
+        fn usage_report(&self, _: &str) -> Option<UsageReport> {
+            None
+        }
+        fn switch_to(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let (_tmp, flag, _room, ops) = rig();
+    let source = Arc::new(Following(AtomicU32::new(0)));
+    ops.set_antigravity(source.clone(), Box::new(|| true));
+    ops.tick_at(NOW);
+    ops.tick_at(NOW + 10.0);
+    ops.tick_at(NOW + 20.0);
+    assert_eq!(source.0.load(Ordering::SeqCst), 0);
+    flag.set(true);
+    ops.tick_at(NOW + 30.0);
+    ops.tick_at(NOW + 40.0);
+    ops.tick_at(NOW + 50.0);
+    assert!(source.0.load(Ordering::SeqCst) >= 2);
+}

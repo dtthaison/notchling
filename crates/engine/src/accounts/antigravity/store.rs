@@ -53,6 +53,20 @@ impl AntigravityPaths {
 }
 
 pub const USAGE_DOC: &str = "accounts/antigravity-usage";
+pub const FOLLOW_UP_EVERY: f64 = 5.0;
+pub const FOLLOW_UP_FOR: f64 = 90.0;
+
+struct FollowUp {
+    id: String,
+    next: f64,
+    until: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refreshed {
+    Answered,
+    Unreachable,
+}
 
 #[derive(Default)]
 struct Inner {
@@ -64,6 +78,7 @@ struct Inner {
     added: Option<String>,
     before_add: Option<String>,
     last_saved: Option<String>,
+    follow_up: Option<FollowUp>,
 }
 
 pub struct AntigravityStore {
@@ -156,7 +171,35 @@ impl AntigravityStore {
         lock(&self.inner).busy = true;
         let result = self.switch_locked(id, false);
         lock(&self.inner).busy = false;
+        if result.is_ok() {
+            self.refresh_after_switch(id);
+        }
         result
+    }
+
+    fn refresh_after_switch(&self, id: &str) {
+        let now = (self.deps.clock)();
+        let outcome = self.refresh_usage(Some(id.to_string()));
+        lock(&self.inner).follow_up = (outcome == Refreshed::Unreachable).then(|| FollowUp {
+            id: id.to_string(),
+            next: now + FOLLOW_UP_EVERY,
+            until: now + FOLLOW_UP_FOR,
+        });
+    }
+
+    fn follow_up_due(&self, now: f64) -> Option<String> {
+        let mut guard = lock(&self.inner);
+        let inner = &mut *guard;
+        let follow = inner.follow_up.as_mut()?;
+        if now > follow.until || inner.active.as_deref() != Some(follow.id.as_str()) {
+            inner.follow_up = None;
+            return None;
+        }
+        if now < follow.next {
+            return None;
+        }
+        follow.next = now + FOLLOW_UP_EVERY;
+        Some(follow.id.clone())
     }
 
     fn read_login(&self) -> Option<String> {
@@ -263,10 +306,12 @@ impl AntigravityStore {
     fn sync_locked(&self) {
         self.capture();
         let active = lock(&self.inner).active.clone();
-        self.refresh_usage(active);
+        if self.refresh_usage(active) == Refreshed::Answered {
+            lock(&self.inner).follow_up = None;
+        }
     }
 
-    fn refresh_usage(&self, active: Option<String>) {
+    fn refresh_usage(&self, active: Option<String>) -> Refreshed {
         let email = active.as_ref().and_then(|id| {
             lock(&self.inner)
                 .accounts
@@ -281,7 +326,7 @@ impl AntigravityStore {
                 "antigravity",
                 &Quota::of(now, false, None, None),
             );
-            return;
+            return Refreshed::Answered;
         };
         let snapshot = match quota::fetch(
             self.deps.procs.as_ref(),
@@ -293,11 +338,11 @@ impl AntigravityStore {
             quota::Fetch::Foreign => {
                 self.forget_usage(&id);
                 self.write_quota(&id);
-                return;
+                return Refreshed::Answered;
             }
             quota::Fetch::Unreachable => {
                 self.write_quota(&id);
-                return;
+                return Refreshed::Unreachable;
             }
         };
         if let Some(usage) = snapshot.usage {
@@ -315,6 +360,7 @@ impl AntigravityStore {
         }
         drop(inner);
         self.write_quota(&id);
+        Refreshed::Answered
     }
 
     fn fits_live_item(login: &str) -> Result<(), AccountError> {
@@ -412,6 +458,18 @@ impl AccountProvider for AntigravityStore {
         self.sync_locked();
     }
 
+    fn follow_up(&self) {
+        let Some(id) = self.follow_up_due((self.deps.clock)()) else {
+            return;
+        };
+        let Ok(_op) = self.op.try_lock() else {
+            return;
+        };
+        if self.refresh_usage(Some(id)) == Refreshed::Answered {
+            lock(&self.inner).follow_up = None;
+        }
+    }
+
     fn usage_report(&self, account: &str) -> Option<UsageReport> {
         let now = (self.deps.clock)();
         lock(&self.inner)
@@ -427,7 +485,7 @@ impl AccountProvider for AntigravityStore {
         let result = self.switch_locked(id, true);
         lock(&self.inner).busy = false;
         if result.is_ok() {
-            self.refresh_usage(Some(id.to_string()));
+            self.refresh_after_switch(id);
         }
         result
     }
@@ -457,7 +515,7 @@ impl AccountProvider for AntigravityStore {
         let result = self.switch_locked(&previous, true);
         lock(&self.inner).busy = false;
         if result.is_ok() {
-            self.refresh_usage(Some(previous));
+            self.refresh_after_switch(&previous);
         }
     }
 

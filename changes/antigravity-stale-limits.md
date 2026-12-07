@@ -1,4 +1,4 @@
 ---
 kind: fix
 ---
-Antigravity limits no longer show an account's old numbers after a failed refresh or a switch.
+Antigravity limits refresh as soon as the switched account's Antigravity answers, and show the old numbers as old until then.
