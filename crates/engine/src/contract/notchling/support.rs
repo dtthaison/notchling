@@ -31,9 +31,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SignalNeedsYou => {
             Support::native("A permission waiting, or a turn that ended to ask")
         }
-        Capability::TurnSend => Support::gap("phase 5: ACP session/prompt"),
-        Capability::TurnHold => Support::gap("phase 5: queued lines, steer or queue"),
-        Capability::TurnTakeBack => Support::gap("phase 5: a dropped line"),
+        Capability::TurnSend => Support::native("ACP session/prompt, through the Outbox"),
+        Capability::TurnHold => Support::native("Queued lines in the agent, steer or queue"),
+        Capability::TurnTakeBack => Support::native("A dropped line, taken back through the host"),
         Capability::TurnInterrupt => Support::native("ACP session/cancel on the host"),
         Capability::TurnOptions => Support::native("ACP set_config_option: model, mode, effort"),
         Capability::PromptQuestion => Support::native("The _notchling/ask request, as an Ask card"),

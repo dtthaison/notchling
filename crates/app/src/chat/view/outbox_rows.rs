@@ -19,6 +19,7 @@ fn tool_name(tool: Tool) -> &'static str {
         Tool::Claude => t::chat::outbox_tool_claude(),
         Tool::Codex => t::chat::outbox_tool_codex(),
         Tool::Antigravity => t::chat::outbox_tool_antigravity(),
+        Tool::Notchling => t::chat::outbox_tool_notchling(),
     }
 }
 

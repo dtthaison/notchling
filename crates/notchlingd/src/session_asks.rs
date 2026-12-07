@@ -290,14 +290,8 @@ impl SessionAsks {
     }
 
     fn target_of(&self, id: &str, action: Option<Action>) -> Result<Target, ApiError> {
-        if crate::outbox_ops::is_notchling_row(id)
-            && (matches!(action, Some(Action::Say) | None) || id.contains('/'))
-        {
-            let message = match action {
-                Some(Action::Say) => notchling_locale::chat::notchling_reply_later().to_string(),
-                _ => "That can't be done to this kind of session.".to_string(),
-            };
-            return Err(bad(&message).with_reason("not_yet"));
+        if crate::outbox_ops::is_notchling_row(id) && (action.is_none() || id.contains('/')) {
+            return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
         }
         let found = if action == Some(Action::Remove) {
             self.dir.find_removable(id)
@@ -512,11 +506,13 @@ impl SessionAsks {
     ) -> Result<Value, ApiError> {
         if dry_run(args) {
             self.map(target.tool, action, &target.id, text)?;
+            let mut change = Self::change_of(target, action, text, organization);
+            Self::carry_said(&mut change, args);
             return Ok(json!({"dryRun": true, "op": action.op(), "would": "apply",
-                "change": Self::change_of(target, action, text, organization),
+                "change": change,
                 "request": null, "error": null}));
         }
-        let result = self.execute(target, action, text)?;
+        let result = self.execute_with(target, action, text, args)?;
         Ok(json!({"free": true, "action": action.word(), "session": target.id, "result": result}))
     }
 
@@ -530,7 +526,8 @@ impl SessionAsks {
         organization: String,
     ) -> Result<Value, ApiError> {
         self.map(target.tool, action, &target.id, text)?;
-        let change = Self::change_of(target, action, text, organization);
+        let mut change = Self::change_of(target, action, text, organization);
+        Self::carry_said(&mut change, args);
         self.open(caller, args, action, &target.id, change, false)
     }
 
@@ -558,6 +555,7 @@ impl SessionAsks {
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
         let parent = who.session.clone().filter(|_| who.verified);
+        let args = &Self::say_args_of(args, &target, action, parent.as_deref())?;
         match (action, relation) {
             (Action::Say | Action::Remove, Relation::Own) => {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
@@ -606,22 +604,6 @@ impl SessionAsks {
         }
     }
 
-    fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
-        let hosted = target.tool == "notchling";
-        if !hosted && target.tool != "claude" {
-            return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
-        }
-        if own || target.state == TargetState::Running {
-            return Err(bad("That session is still running.").with_reason("usage"));
-        }
-        if !hosted && target.state != TargetState::Resumable {
-            return Err(
-                bad("Only an ended Claude Code session can be resumed.").with_reason("usage")
-            );
-        }
-        Ok(())
-    }
-
     fn resume(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         if caller.tier == Tier::App && caller.client == ClientKind::App {
             if !(self.acting)() {
@@ -668,7 +650,7 @@ impl SessionAsks {
     ) -> Result<(String, Value), ApiError> {
         let sent = |text: Option<&str>| json!({"id": id, "text": text.unwrap_or_default()});
         Ok(match (tool, action) {
-            ("claude", Action::Say) => (ops::SESSION_SEND.into(), sent(text)),
+            ("claude" | "notchling", Action::Say) => (ops::SESSION_SEND.into(), sent(text)),
             ("codex", Action::Say) => (ops::CODEX_SEND.into(), sent(text)),
             ("antigravity", Action::Say) => (ops::AGY_SEND.into(), sent(text)),
             ("claude", Action::Stop) => (ops::SESSION_STOP.into(), json!({"id": id})),
@@ -700,7 +682,20 @@ impl SessionAsks {
         action: Action,
         text: Option<&str>,
     ) -> Result<Value, ApiError> {
-        let (op, args) = self.map(target.tool, action, &target.id, text)?;
+        self.execute_with(target, action, text, &Value::Null)
+    }
+
+    fn execute_with(
+        &self,
+        target: &Target,
+        action: Action,
+        text: Option<&str>,
+        extra: &Value,
+    ) -> Result<Value, ApiError> {
+        let (op, mut args) = self.map(target.tool, action, &target.id, text)?;
+        if target.tool == "notchling" && action == Action::Say {
+            Self::carry_said(&mut args, extra);
+        }
         let result = (self.run)(&op, &args)?;
         if action == Action::Stop {
             self.children.stopped(&target.id, (self.clock)());
@@ -812,7 +807,7 @@ impl SessionAsks {
         if action.drives() {
             return self.act(action, row, id);
         }
-        self.execute(&target, action, row.change["message"].as_str())
+        self.execute_with(&target, action, row.change["message"].as_str(), &row.change)
     }
 
     fn agent_still_fits(&self, change: &Value) -> Result<(), String> {
@@ -962,6 +957,9 @@ impl OpGroup for SessionAsks {
 
 #[path = "session_acts.rs"]
 mod acts;
+
+#[path = "session_asks_say.rs"]
+mod say;
 
 #[cfg(test)]
 #[path = "session_asks_tests.rs"]

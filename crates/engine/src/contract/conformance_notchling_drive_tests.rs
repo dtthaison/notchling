@@ -12,6 +12,9 @@ fn each_driven_cell_passes() {
         Capability::SessionRemove,
         Capability::TurnInterrupt,
         Capability::SignalTurnFinished,
+        Capability::TurnSend,
+        Capability::TurnHold,
+        Capability::TurnTakeBack,
         Capability::PromptPermission,
         Capability::PromptQuestion,
         Capability::SignalNeedsYou,
@@ -28,7 +31,7 @@ fn each_driven_cell_passes() {
 #[test]
 fn other_cells_and_other_tools_are_not_written() {
     assert_eq!(
-        check(Tool::Notchling, Capability::TurnSend, &root()),
+        check(Tool::Notchling, Capability::TurnOptions, &root()),
         Checked::NotWritten
     );
     assert_eq!(

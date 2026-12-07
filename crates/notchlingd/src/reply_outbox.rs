@@ -1,6 +1,7 @@
 use crate::acting_events::{log_down, session_ref, who};
 use crate::acting_ops::{bad, text_arg, ActingOps};
 use crate::outbox_ops::{via_of, OutboxOps, SendArgs};
+use crate::outbox_runners::delivery_options;
 use crate::outbox_settle::Settled;
 use notchling_engine::outbox::{holds_command, Row, State, Why, REPLY_WAIT_MS};
 use notchling_engine::reply::exec::Failure;
@@ -79,7 +80,13 @@ impl ActingOps {
             return session_ref(&agent);
         }
         match args.get("id").and_then(Value::as_str) {
-            Some(id) if id.starts_with("codex:") || id.starts_with("agy:") => Ref::new(id),
+            Some(id)
+                if id.starts_with("codex:")
+                    || id.starts_with("agy:")
+                    || id.starts_with("notchling:") =>
+            {
+                Ref::new(id)
+            }
             _ => Ref::new("unknown"),
         }
     }
@@ -106,7 +113,7 @@ impl ActingOps {
             id: id.to_string(),
             text: text.to_string(),
             clear_box,
-            options: None,
+            options: delivery_options(&json!({"delivery": args.get("delivery")}), None)?,
             via: via_of(caller, args),
         };
         let row = match outbox.send_awaited(&send) {

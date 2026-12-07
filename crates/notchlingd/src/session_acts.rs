@@ -438,3 +438,21 @@ impl SessionAsks {
         }
     }
 }
+
+impl SessionAsks {
+    pub(super) fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
+        let hosted = target.tool == "notchling";
+        if !hosted && target.tool != "claude" {
+            return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
+        }
+        if own || target.state == TargetState::Running {
+            return Err(bad("That session is still running.").with_reason("usage"));
+        }
+        if !hosted && target.state != TargetState::Resumable {
+            return Err(
+                bad("Only an ended Claude Code session can be resumed.").with_reason("usage")
+            );
+        }
+        Ok(())
+    }
+}

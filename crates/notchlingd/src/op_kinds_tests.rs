@@ -322,6 +322,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::SESSION_PICK,
     ops::SESSION_BROWSE,
     ops::SESSION_TUNE,
+    ops::SESSION_UNSAY,
     ops::SHELLS_MINE,
     ops::SHELLS_STUCK,
     ops::SHELLS_STOP,

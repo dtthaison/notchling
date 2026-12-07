@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 38 | 2 | 1 | 4 | 35 |
 | Codex | 26 | 1 | 7 | 11 | 22 |
 | Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 22 | 0 | 15 | 8 | 6 |
+| Notchling Agent | 25 | 0 | 15 | 5 | 6 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -16,7 +16,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | Claude Code | no | none |
 | Codex | no | none |
 | Antigravity | yes | session.remove |
-| Notchling Agent | yes | turn.send |
+| Notchling Agent | no | none |
 
 ## Sessions
 
@@ -61,9 +61,9 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | GAP: phase 5: ACP session/prompt |
-| `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | GAP: phase 5: queued lines, steer or queue |
-| `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | GAP: phase 5: a dropped line |
+| `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | N: ACP session/prompt, through the Outbox |
+| `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | N: Queued lines in the agent, steer or queue |
+| `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | N: A dropped line, taken back through the host |
 | `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
 | `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | N: ACP set_config_option: model, mode, effort |
 | `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | N: The _notchling/ask request, as an Ask card |

@@ -323,6 +323,7 @@ pub mod op_kinds;
 pub mod organizations_ops;
 pub mod outbox_anchor;
 pub mod outbox_courier;
+pub mod outbox_hosted;
 pub mod outbox_inbox;
 mod outbox_login;
 pub mod outbox_ops;

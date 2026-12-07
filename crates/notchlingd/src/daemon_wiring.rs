@@ -494,7 +494,15 @@ impl Wired {
             &launches,
         ));
         acting.attach_agy(agy.clone());
-        let postmen = postmen_for(&outbox, &acting, layout, &codex, &agy);
+        let hosted = Arc::new(crate::outbox_runners::HostedSlot::default());
+        let postmen = postmen_for(
+            &outbox,
+            &acting,
+            layout,
+            &codex,
+            &agy,
+            &(hosted.clone() as Arc<_>),
+        );
         let outbox_notice = OutboxNotice::new(outbox.clone(), inbox.clone());
         let shells_watch = shells_watch(layout, &inbox, &acting, &sessions);
         let every = Arc::new(EverySession::new(layout));
@@ -530,7 +538,6 @@ impl Wired {
             room.clone(),
             wakes,
         ));
-
         let switches = Arc::new(Switches::off());
         let on = switches.accounts.clone();
         let history = DbSwitches::new();
@@ -613,7 +620,6 @@ impl Wired {
             ),
             Box::new(move || agy_on.is_on() && agy_idle.idle_for_auto_switch()),
         );
-
         let vault = Arc::new(VaultOps::for_daemon(
             layout,
             switches.vault.clone(),
@@ -628,6 +634,7 @@ impl Wired {
             vault.clone(),
         );
         acting.attach_agents(hosts.clone());
+        hosted.set(hosts.clone());
         ask.attach_agents(&hosts);
         hosts.attach_asks(ask.clone());
         let binary = std::env::current_exe().and_then(std::fs::canonicalize).ok();

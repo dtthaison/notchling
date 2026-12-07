@@ -17,7 +17,7 @@ impl ChatTool for Notchling {
     }
 
     fn refusal(&self, _view: &ChatView, _session: &Session) -> Option<&'static str> {
-        Some(t::chat::notchling_reply_later())
+        None
     }
 
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {

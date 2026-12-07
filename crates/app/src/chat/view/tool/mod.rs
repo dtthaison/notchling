@@ -125,9 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn a_notchling_agent_session_shows_a_note_in_place_of_the_reply_box() {
-        let note = t::chat::notchling_reply_later();
-        assert!(!note.is_empty());
+    fn a_notchling_agent_session_has_a_reply_box_of_its_own() {
         assert_eq!(
             of(Tool::Notchling).placeholder(),
             t::chat::message_notchling_placeholder()

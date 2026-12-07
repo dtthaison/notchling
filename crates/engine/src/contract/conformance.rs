@@ -28,6 +28,9 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SessionRemove
         | Capability::TurnInterrupt
         | Capability::SignalTurnFinished
+        | Capability::TurnSend
+        | Capability::TurnHold
+        | Capability::TurnTakeBack
         | Capability::PromptPermission
         | Capability::PromptQuestion
         | Capability::SignalNeedsYou => conformance_notchling_drive::check(tool, c, root),
@@ -36,3 +39,7 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         _ => Checked::NotWritten,
     }
 }
+
+#[cfg(test)]
+#[path = "conformance_tests.rs"]
+mod tests;

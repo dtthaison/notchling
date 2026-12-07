@@ -551,77 +551,6 @@ fn another_organization_is_refused_before_any_card() {
 }
 
 #[test]
-fn a_notchling_agent_session_takes_no_reply_and_a_remote_one_nothing() {
-    let r = rig("notchling-agent");
-    let remote = "00000000000000a1/notchling:5a1b0001";
-    for (op, args) in [
-        (ops::SESSION_SAY, json!({"id": remote, "text": TEXT})),
-        (ops::SESSION_HALT, json!({"id": remote, "how": "stop"})),
-        (ops::SESSION_RESUME, json!({"id": remote})),
-        (ops::SESSION_DISCARD, json!({"id": remote})),
-    ] {
-        let e = r.call(op, args).unwrap_err();
-        assert_eq!(e.code, ErrorCode::BadRequest, "{op}");
-        assert_eq!(reason(&e), "not_yet", "{op}");
-    }
-    let say = r
-        .call(
-            ops::SESSION_SAY,
-            json!({"id": "notchling:5a1b0001", "text": TEXT}),
-        )
-        .unwrap_err();
-    assert_eq!(reason(&say), "not_yet");
-    assert_eq!(tool_of_id("notchling:5a1b0001"), "notchling");
-    assert_eq!(r.cards(), 0);
-    assert!(r.ops_run().is_empty());
-}
-
-#[test]
-fn a_notchling_agent_session_is_stopped_interrupted_and_resumed_through_a_card() {
-    let r = rig("notchling-agent-drive");
-    let id = "notchling:5a1b0009";
-    r.dir.sessions.lock().unwrap().insert(
-        id.to_string(),
-        Target {
-            id: id.to_string(),
-            tool: "notchling",
-            folder: "/work/a".to_string(),
-            name: "agent session".to_string(),
-            remote: false,
-            state: TargetState::Running,
-            also: Vec::new(),
-        },
-    );
-    for (args, op) in [
-        (json!({"id": id, "how": "stop"}), ops::SESSION_STOP),
-        (
-            json!({"id": id, "how": "interrupt"}),
-            ops::SESSION_INTERRUPT,
-        ),
-    ] {
-        let said = r.call(ops::SESSION_HALT, args).unwrap();
-        let card = r.card_of(&said);
-        assert_eq!(r.allow(&card, "mac").state.as_str(), "applied", "{op}");
-        assert_eq!(r.ops_run().last().map(String::as_str), Some(op));
-    }
-    let running = r.call(ops::SESSION_RESUME, json!({"id": id})).unwrap_err();
-    assert_eq!(reason(&running), "usage");
-    r.dir.sessions.lock().unwrap().get_mut(id).unwrap().state = TargetState::Ended;
-    let said = r.call(ops::SESSION_RESUME, json!({"id": id})).unwrap();
-    let card = r.card_of(&said);
-    assert_eq!(r.allow(&card, "mac").state.as_str(), "applied");
-    assert_eq!(
-        r.ops_run(),
-        [
-            ops::SESSION_STOP,
-            ops::SESSION_INTERRUPT,
-            ops::SESSION_RESUME
-        ]
-    );
-    assert_eq!(r.calls.lock().unwrap()[2].1, json!({"id": id}));
-}
-
-#[test]
 fn a_start_that_skips_permission_prompts_is_never() {
     let r = rig("never");
     for key in [
@@ -983,3 +912,6 @@ fn resume_refuses_running_headless_remote_and_other_tools_before_any_card() {
 mod kept;
 #[path = "session_notchling_tests.rs"]
 mod notchling_agent;
+
+#[path = "session_asks_notchling_tests.rs"]
+mod notchling;

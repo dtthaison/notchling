@@ -48,10 +48,6 @@ fn the_json_says_which_tools_are_in_preview_and_why() {
         of("antigravity")["gaps"],
         serde_json::json!(["session.remove"])
     );
-    assert_eq!(of("notchling")["preview"], true);
-    assert!(of("notchling")["gaps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|g| g == "turn.send"));
+    assert_eq!(of("notchling")["preview"], false);
+    assert_eq!(of("notchling")["gaps"], serde_json::json!([]));
 }
