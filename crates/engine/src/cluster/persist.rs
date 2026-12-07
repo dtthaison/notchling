@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 use super::claims::{Claim, SideCopy};
+use super::db_gate::{self, ClusterDb};
 use super::failover::{ArmingId, Failover};
 use super::held::{Delivered, Held, HeldQueue};
 use super::id::NodeId;
@@ -27,7 +28,7 @@ fn newer() -> String {
 fn migrate(db: &Connection) -> Result<(), String> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     if version > i64::from(CLUSTER_SCHEMA) {
         return Err(newer());
     }
@@ -47,7 +48,7 @@ fn migrate(db: &Connection) -> Result<(), String> {
          PRAGMA user_version = {CLUSTER_SCHEMA};
          COMMIT;"
     ))
-    .map_err(|e| e.to_string())
+    .map_err(store::sql_text)
 }
 
 fn stored_version(path: &Path) -> Result<i64, String> {
@@ -55,12 +56,13 @@ fn stored_version(path: &Path) -> Result<i64, String> {
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(store::sql_text)?;
     db.pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|e| e.to_string())
+        .map_err(store::sql_text)
 }
 
-fn open(dir: &Path, create: bool) -> Result<Option<Connection>, String> {
+fn open(dir: &Path, create: bool) -> Result<Option<ClusterDb>, String> {
+    let opened = db_gate::enter(dir)?;
     let path = db_path(dir);
     match std::fs::symlink_metadata(&path) {
         Ok(meta) => {
@@ -77,17 +79,29 @@ fn open(dir: &Path, create: bool) -> Result<Option<Connection>, String> {
         Err(_) if !create => return Ok(None),
         Err(_) => {}
     }
-    store::open_db(&path, &migrate).map(Some)
+    store::open_db(&path, &migrate).map(|db| Some(ClusterDb::new(db, opened)))
+}
+
+pub fn writable(dir: &Path) -> Result<(), String> {
+    let Some(db) = open(dir, false)? else {
+        return if dir.is_dir() {
+            Ok(())
+        } else {
+            Err(format!("{} isn't a folder", dir.display()))
+        };
+    };
+    db.execute_batch("BEGIN IMMEDIATE; COMMIT;")
+        .map_err(store::sql_text)
 }
 
 const INBOX_TABLE: &str = "CREATE TABLE IF NOT EXISTS inbox (
     id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ms INTEGER NOT NULL)";
 
-pub fn open_inbox(dir: &Path, create: bool) -> Result<Option<Connection>, String> {
+pub fn open_inbox(dir: &Path, create: bool) -> Result<Option<ClusterDb>, String> {
     let Some(db) = open(dir, create)? else {
         return Ok(None);
     };
-    db.execute_batch(INBOX_TABLE).map_err(|e| e.to_string())?;
+    db.execute_batch(INBOX_TABLE).map_err(store::sql_text)?;
     Ok(Some(db))
 }
 
@@ -98,11 +112,11 @@ const HELD_TABLE: &str = "CREATE TABLE IF NOT EXISTS held (
     id TEXT PRIMARY KEY, seq INTEGER NOT NULL, state TEXT NOT NULL,
     confirmed INTEGER NOT NULL, value TEXT NOT NULL)";
 
-pub fn open_held(dir: &Path, create: bool) -> Result<Option<Connection>, String> {
+pub fn open_held(dir: &Path, create: bool) -> Result<Option<ClusterDb>, String> {
     let Some(db) = open(dir, create)? else {
         return Ok(None);
     };
-    db.execute_batch(HELD_TABLE).map_err(|e| e.to_string())?;
+    db.execute_batch(HELD_TABLE).map_err(store::sql_text)?;
     Ok(Some(db))
 }
 
@@ -112,7 +126,7 @@ pub fn load_held(cluster_dir: &Path) -> Result<HeldQueue, String> {
     };
     let mut query = db
         .prepare("SELECT state, confirmed, value FROM held ORDER BY seq")
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let rows = query
         .query_map([], |r| {
             Ok((
@@ -121,12 +135,12 @@ pub fn load_held(cluster_dir: &Path) -> Result<HeldQueue, String> {
                 r.get::<_, String>(2)?,
             ))
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let mut entries = Vec::new();
     let mut ranked: Vec<(i64, String)> = Vec::new();
     let mut delivered = Vec::new();
     for row in rows {
-        let (state, rank, value) = row.map_err(|e| e.to_string())?;
+        let (state, rank, value) = row.map_err(store::sql_text)?;
         match state.as_str() {
             HELD_STATE => {
                 let held: Held = read(&value)?;
@@ -148,21 +162,25 @@ pub fn load_held(cluster_dir: &Path) -> Result<HeldQueue, String> {
 }
 
 pub fn save_held(cluster_dir: &Path, queue: &HeldQueue) -> Result<(), String> {
+    store::once_more_on_io(|| save_held_once(cluster_dir, queue))
+}
+
+fn save_held_once(cluster_dir: &Path, queue: &HeldQueue) -> Result<(), String> {
     let Some(mut db) = open_held(cluster_dir, true)? else {
         return Err("cluster.db could not be opened".to_string());
     };
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     tx.execute("DELETE FROM held", [])
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let insert = "INSERT INTO held (id, seq, state, confirmed, value) VALUES (?1, ?2, ?3, ?4, ?5)";
     for (seq, done) in queue.delivered.iter().enumerate() {
         tx.execute(
             insert,
             params![done.id, seq as i64, DELIVERED_STATE, 0, text(done)?],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     }
     for (seq, held) in queue.entries.iter().enumerate() {
         let rank = queue
@@ -174,9 +192,9 @@ pub fn save_held(cluster_dir: &Path, queue: &HeldQueue) -> Result<(), String> {
             insert,
             params![held.id, seq as i64, HELD_STATE, rank, text(held)?],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(store::sql_text)
 }
 
 fn text<T: serde::Serialize>(value: &T) -> Result<String, String> {
@@ -196,7 +214,7 @@ pub fn load(cluster_dir: &Path) -> Result<Option<ClusterState>, String> {
             r.get(0)
         })
         .optional()
-        .map_err(|e| e.to_string())
+        .map_err(store::sql_text)
     };
     let (Some(id), Some(name), Some(term), Some(home), Some(vault)) = (
         get("id")?,
@@ -210,30 +228,30 @@ pub fn load(cluster_dir: &Path) -> Result<Option<ClusterState>, String> {
     let mut members = BTreeMap::new();
     let mut query = db
         .prepare("SELECT value FROM members")
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let rows = query
         .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     for row in rows {
-        let member: Member = read(&row.map_err(|e| e.to_string())?)?;
+        let member: Member = read(&row.map_err(store::sql_text)?)?;
         members.insert(member.id.clone(), member);
     }
     let mut jobs = BTreeMap::new();
     let mut query = db
         .prepare("SELECT value FROM jobs")
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let rows = query
         .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     for row in rows {
-        let job: Job = read(&row.map_err(|e| e.to_string())?)?;
+        let job: Job = read(&row.map_err(store::sql_text)?)?;
         jobs.insert(job.id.clone(), job);
     }
     let seq: i64 = db
         .query_row("SELECT COALESCE(MAX(seq), 0) FROM journal", [], |r| {
             r.get(0)
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     fn stored<T: serde::de::DeserializeOwned + Default>(
         value: Option<String>,
     ) -> Result<T, String> {
@@ -295,17 +313,21 @@ pub fn load(cluster_dir: &Path) -> Result<Option<ClusterState>, String> {
 }
 
 pub fn save(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Result<(), String> {
+    store::once_more_on_io(|| save_once(cluster_dir, entry, changes))
+}
+
+fn save_once(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Result<(), String> {
     let Some(mut db) = open(cluster_dir, true)? else {
         return Err("cluster.db could not be opened".to_string());
     };
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let last: i64 = tx
         .query_row("SELECT COALESCE(MAX(seq), 0) FROM journal", [], |r| {
             r.get(0)
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     let seq = i64::try_from(entry.seq).map_err(|e| e.to_string())?;
     if seq <= last {
         return Err(format!("journal entry {seq} is not after {last}"));
@@ -315,11 +337,11 @@ pub fn save(cluster_dir: &Path, entry: &JournalEntry, changes: &[Change]) -> Res
         "INSERT INTO journal (seq, at_ms, term, command) VALUES (?1, ?2, ?3, ?4)",
         params![seq, entry.at_ms, term, text(&entry.command)?],
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(store::sql_text)?;
     for change in changes {
         apply(&tx, change)?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(store::sql_text)
 }
 
 fn apply(tx: &rusqlite::Transaction<'_>, change: &Change) -> Result<(), String> {
@@ -437,7 +459,7 @@ fn put_state(tx: &rusqlite::Transaction<'_>, key: &str, value: &str) -> Result<(
         params![key, value],
     )
     .map(|_| ())
-    .map_err(|e| e.to_string())
+    .map_err(store::sql_text)
 }
 
 pub fn wipe(cluster_dir: &Path) -> Result<(), String> {
@@ -448,6 +470,7 @@ pub fn wipe(cluster_dir: &Path) -> Result<(), String> {
         Ok(_) => {}
         Err(_) => return Ok(()),
     }
+    let _moving = db_gate::moving(cluster_dir)?;
     for name in [
         CLUSTER_DB.to_string(),
         format!("{CLUSTER_DB}-wal"),
@@ -470,6 +493,7 @@ pub fn keep_aside(cluster_dir: &Path, now_ms: i64) -> Result<(), String> {
         Ok(_) => {}
         Err(_) => return Ok(()),
     }
+    let _moving = db_gate::moving(cluster_dir)?;
     for suffix in ["", "-wal", "-shm"] {
         let from = cluster_dir.join(format!("{CLUSTER_DB}{suffix}"));
         let to = cluster_dir.join(format!("{CLUSTER_DB}.inbox-left-{now_ms}{suffix}"));
@@ -485,3 +509,7 @@ pub fn keep_aside(cluster_dir: &Path, now_ms: i64) -> Result<(), String> {
 #[cfg(test)]
 #[path = "persist_tests.rs"]
 mod persist_tests;
+
+#[cfg(test)]
+#[path = "persist_race_tests.rs"]
+mod persist_race_tests;
