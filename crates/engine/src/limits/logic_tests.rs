@@ -480,3 +480,15 @@ fn the_lane_pool_cannot_take_the_main_logins_account() {
         Some("free")
     );
 }
+
+#[test]
+fn a_measured_candidate_without_a_week_reset_beats_a_projected_one() {
+    let mut projected = Candidate::new("projected", NOW, Some(0.0), Some(0.0));
+    projected.projected = true;
+    let measured = Candidate::new("measured", NOW, Some(10.0), None);
+    let pool = [projected, measured];
+    assert_eq!(
+        pick_target(&pool, None, NOW, 80, &HashMap::new()).map(|c| c.id.as_str()),
+        Some("measured")
+    );
+}

@@ -153,9 +153,11 @@ pub fn pick_target<'a>(
     blocked_until: &HashMap<String, f64>,
 ) -> Option<&'a Candidate> {
     let pick_below = |threshold| {
-        pick_by_reset(all.iter().filter(move |c| {
+        let eligible = move |c: &&Candidate| {
             Some(c.id.as_str()) != active_id && c.refusal(now, threshold, blocked_until).is_none()
-        }))
+        };
+        pick_by_reset(all.iter().filter(eligible).filter(|c| !c.projected))
+            .or_else(|| pick_by_reset(all.iter().filter(eligible).filter(|c| c.projected)))
     };
     pick_below(ROOM_BELOW).or_else(|| pick_below(switch_at as f64))
 }
