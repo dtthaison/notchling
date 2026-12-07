@@ -5,7 +5,7 @@ use notchling_engine::sessions::Agent;
 use notchling_engine::transcript::snapshot::{question, PendingQuestion, QuestionItem};
 use serde_json::{Map, Value};
 
-use crate::tools::agy_permission::AgyPermission;
+use crate::tools::acp_permission::AcpPermission;
 
 pub const STALE_SECS: f64 = 300.0;
 
@@ -25,7 +25,7 @@ pub struct HookRequest {
     pub summary: String,
     pub description: String,
     pub can_always_allow: bool,
-    pub agy: Option<AgyPermission>,
+    pub agy: Option<AcpPermission>,
 }
 
 impl HookRequest {
@@ -128,6 +128,14 @@ impl HookRequest {
             }
             _ => RequestKind::Permission,
         };
+        let acp = AcpPermission::from_prompt(p);
+        let acp_tool = matches!(
+            p.get("tool").and_then(Value::as_str),
+            Some("agy" | "notchling")
+        );
+        if acp.is_none() && acp_tool && kind == RequestKind::Permission {
+            return None;
+        }
         Some(HookRequest {
             created: p.get("createdMs").and_then(Value::as_f64).unwrap_or(0.0) / 1000.0,
             tool_name: text("toolName"),
@@ -142,7 +150,7 @@ impl HookRequest {
                 .get("canAlwaysAllow")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            agy: AgyPermission::from_prompt(p),
+            agy: acp,
             id,
             session_id,
             kind,
@@ -247,6 +255,26 @@ mod tests {
             "tool_input": {"command": "rm -rf build", "description": "clean"},
             "permission_suggestions": [{"type": "addRules"}]
         })
+    }
+
+    #[test]
+    fn an_acp_permission_that_cannot_be_read_is_no_request_at_all() {
+        for tool in ["notchling", "agy"] {
+            let whole = json!({
+                "id": "p1", "sessionId": "notchling:n1", "tool": tool, "kind": "permission",
+                "rpcId": "4", "toolName": "edit_file",
+                "options": [{"id": "allow_once", "name": "Allow Once", "kind": "allow_once"}]
+            });
+            assert!(HookRequest::from_prompt(&whole).unwrap().agy.is_some());
+            let mut no_rpc = whole.clone();
+            no_rpc.as_object_mut().unwrap().remove("rpcId");
+            assert_eq!(HookRequest::from_prompt(&no_rpc), None);
+            let mut no_options = whole.clone();
+            no_options["options"] = json!([]);
+            assert_eq!(HookRequest::from_prompt(&no_options), None);
+        }
+        let claude = json!({"id": "c1", "sessionId": "s1", "tool": "claude", "kind": "permission"});
+        assert!(HookRequest::from_prompt(&claude).is_some());
     }
 
     #[test]

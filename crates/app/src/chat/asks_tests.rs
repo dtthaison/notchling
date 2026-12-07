@@ -106,6 +106,27 @@ fn reseed_replaces() {
 }
 
 #[test]
+fn a_notchling_agents_ask_shows_under_its_own_row() {
+    let mut agent = job_agent("notchling:n1", "unused");
+    agent.target = AgentTarget::Resume {
+        session_id: "n1".into(),
+        cwd: "/w/p".into(),
+    };
+    let mut feed = AskFeed::default();
+    let (event, data) = changed(wire("notchling-ask:7:3", "notchling:n1", T0));
+    feed.apply(event, &data);
+    let (event, data) = changed(wire("notchling-ask:7:4", "notchling:n2", T0));
+    feed.apply(event, &data);
+    let ids: Vec<&str> = feed
+        .rows_for(&agent)
+        .iter()
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(ids, ["notchling-ask:7:3"]);
+    assert!(feed.needs_you(&agent));
+}
+
+#[test]
 fn rows_for_matches_outbox_key_oldest_first() {
     let mut feed = AskFeed::default();
     feed.reseed(vec![

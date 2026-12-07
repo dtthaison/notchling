@@ -95,6 +95,12 @@ chat-delegated-claude-bare = { -brand-claude-code }
 # The tool's name in the Details Panel and the Sidebar, and the empty reply box's hint.
 chat-tool-notchling-agent = Notchling Agent
 chat-message-notchling-placeholder = Message { -brand-notchling } Agent…
+# The card that asks before a Notchling Agent session acts. $title is what it would do, such as "Edit notes.txt".
+chat-agent-wants-to = Notchling Agent wants to { $title }
+# Under the Allow for Session choice of that card: the answer holds until the session ends.
+chat-agent-allow-session-note = Until this session ends
+# Under the Deny choice of that card.
+chat-agent-deny-note = Notchling Agent tries something else
 # The Details Panel's lines for what a Notchling Agent session runs on: the model, the service it talks to and how it asks before acting. $name is that model, service or mode.
 chat-fact-model = Model: { $name }
 chat-fact-endpoint = Endpoint: { $name }
@@ -915,6 +921,36 @@ chat-sheet-pick = Pick an account and a folder.
 chat-sheet-trust-title = Trust This Folder?
 # $folder is the folder that is not trusted yet.
 chat-sheet-trust-text = { -brand-claude-code } hasn't trusted { $folder } yet. Trust Folder and Start accepts { -brand-claude-code }'s “Do you trust this folder?” prompt for it, as running claude there would, then starts the session.
+
+## Sheets: New Session, Notchling Agent
+
+# Section title and row names in New Session for a Notchling Agent session. An endpoint is a model server's address saved in Accounts.
+chat-sheet-agent-add-endpoint = Add Endpoint…
+chat-sheet-agent-add-detail = Opens Accounts
+chat-sheet-agent-default = Default endpoint
+chat-sheet-agent-model = Model
+chat-sheet-agent-mode = Mode
+chat-sheet-agent-network = Network
+chat-sheet-agent-network-detail = Let commands the agent runs reach the network
+chat-sheet-agent-mode-full = Full
+chat-sheet-agent-mode-plan-detail = Reads and plans, changes nothing
+chat-sheet-agent-mode-ask-detail = Asks before it edits or runs a command
+chat-sheet-agent-mode-edits-detail = Edits files freely, asks before commands
+chat-sheet-agent-mode-full-detail = Never asks
+# Shown under the mode list while Full is picked.
+chat-sheet-agent-full-warning = Full mode edits files and runs commands without asking.
+# The message and the button of the second press that starts a session in Full mode.
+chat-sheet-agent-full-confirm = Full mode never asks before it edits files or runs commands. Start anyway?
+chat-sheet-agent-full-start = Start in Full Mode
+# Shown when the endpoint has listed no models yet.
+chat-sheet-agent-no-models = This endpoint lists no models yet. Test it in Accounts first.
+chat-sheet-agent-no-endpoints = No endpoints yet. Add one to start a session.
+chat-sheet-agent-untrusted = Notchling Agent hasn't trusted this folder yet.
+# $folder is the folder that is not trusted yet.
+chat-sheet-agent-trust-text = Notchling Agent hasn't trusted { $folder } yet. Trust Folder and Start lets it load the folder's instructions, skills, MCP servers and saved rules, then starts the session.
+# $endpoint is the endpoint's name, $model the model and $folder the folder's name.
+chat-sheet-agent-chosen = { $endpoint } · { $model } in { $folder }
+chat-sheet-agent-pick = Pick an endpoint, a model and a folder.
 
 ## Sheets: Second Opinion
 
