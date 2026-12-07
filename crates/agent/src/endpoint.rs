@@ -59,6 +59,15 @@ impl Endpoint {
                 "The Vault entry {name} has no URL: save the endpoint's base address (https://host/v1) in it"
             ));
         };
+        Endpoint::from_entry(name, &url, key, allow_http)
+    }
+
+    pub fn from_entry(
+        name: &str,
+        url: &str,
+        key: Secret,
+        allow_http: bool,
+    ) -> Result<Endpoint, String> {
         let mut endpoint = Endpoint {
             name: name.to_string(),
             base: String::new(),
@@ -66,10 +75,14 @@ impl Endpoint {
             key_host: None,
             allow_http,
         };
-        endpoint.set_base(&url)?;
+        endpoint.set_base(url)?;
         endpoint.key_host = Some(Url::parse(&endpoint.base)?.host);
         endpoint.check_policy()?;
         Ok(endpoint)
+    }
+
+    pub fn check_url(name: &str, url: &str, allow_http: bool) -> Result<(), String> {
+        Endpoint::from_entry(name, url, Secret::new("x".into()), allow_http).map(|_| ())
     }
 
     pub fn keyless(url: &str) -> Result<Endpoint, String> {

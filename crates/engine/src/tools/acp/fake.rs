@@ -15,6 +15,7 @@ struct FakeInner {
     written: Mutex<Vec<String>>,
     tx: Mutex<Sender<Output>>,
     killed: Mutex<bool>,
+    input_closed: Mutex<bool>,
     responder: Option<Responder>,
 }
 
@@ -56,6 +57,14 @@ impl FakeHandle {
             .collect()
     }
 
+    pub fn input_closed(&self) -> bool {
+        *self
+            .inner
+            .input_closed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn killed(&self) -> bool {
         *self.inner.killed.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -76,7 +85,7 @@ struct FakeProcess {
 
 impl ToolProcess for FakeProcess {
     fn write_line(&mut self, line: &str) -> io::Result<()> {
-        if self.handle.killed() {
+        if self.handle.killed() || self.handle.input_closed() {
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "killed"));
         }
         self.handle
@@ -92,6 +101,15 @@ impl ToolProcess for FakeProcess {
             responder(&message, &self.handle);
         }
         Ok(())
+    }
+
+    fn close_input(&mut self) {
+        *self
+            .handle
+            .inner
+            .input_closed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = true;
     }
 
     fn killer(&self) -> Arc<dyn Killer> {
@@ -205,6 +223,7 @@ impl Spawner for FakeSpawner {
                 written: Mutex::new(Vec::new()),
                 tx: Mutex::new(tx),
                 killed: Mutex::new(false),
+                input_closed: Mutex::new(false),
                 responder: self.make.as_ref().map(|make| make()),
             }),
         };

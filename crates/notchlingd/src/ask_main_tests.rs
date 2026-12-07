@@ -269,7 +269,7 @@ fn mine_waits_for_one() {
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["id"], json!(id));
     assert_eq!(listed[0]["asker"], json!("subagent"));
-    assert_eq!(items(&l.r).len(), 1);
+    until("item", || items(&l.r).len() == 1);
 }
 
 #[test]

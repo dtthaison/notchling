@@ -45,6 +45,9 @@ pub(super) fn on_right_click(
                 confirm_remove: false,
             });
             this.chrome_peek(&row_id, cx);
+            if crate::chat::notchling_list::is_row(&row_id) {
+                this.peek_notchling_row(&row_id, cx);
+            }
             cx.stop_propagation();
             cx.notify();
         }),
@@ -131,6 +134,16 @@ pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
                 .on_click(cx.listener(move |this, _, _, cx| this.chrome_toggle(&row, cx)))
         } else {
             held_item("row-chrome", t::chat::chrome_use(), control, a)
+        });
+    }
+    if tool == Some(Tool::Notchling) && view.notchling_row_open(&menu.row_id) {
+        let row = menu.row_id.clone();
+        let control = view.acting_control(cx);
+        items = items.child(if control.enabled && !view.tools.sending {
+            menu_item("row-stop-session", t::chat::stop_session(), a)
+                .on_click(cx.listener(move |this, _, _, cx| this.stop_host_session(&row, cx)))
+        } else {
+            held_item("row-stop-session", t::chat::stop_session(), control, a)
         });
     }
     if resumable {
@@ -287,6 +300,9 @@ impl ChatView {
             confirm_remove: false,
         });
         self.chrome_peek(id, cx);
+        if crate::chat::notchling_list::is_row(id) {
+            self.peek_notchling_row(id, cx);
+        }
         cx.notify();
     }
 

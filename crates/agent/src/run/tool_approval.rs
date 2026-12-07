@@ -43,7 +43,7 @@ impl Session<'_> {
                     if Approval::from_decision(state, by, reason) == Approval::Rule {
                         approval = Approval::Rule;
                     }
-                    if let Some(writer) = self.writer.as_mut() {
+                    if let Some(writer) = self.writer.as_ref() {
                         let line = Line::Permission {
                             call: call.id.clone(),
                             tool: request.tool.into(),
@@ -79,6 +79,9 @@ impl Session<'_> {
                 };
             }
         };
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ran::failed(super::CANCELLED_BEFORE_RUN.to_string());
+        }
         let started = Instant::now();
         let result = tool.run_with_approval(&input, &ctx, approval, &mut approve);
         Ran {

@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod cost;
 pub mod flows;
 pub mod limits;
@@ -9,9 +10,15 @@ mod renew_tests;
 pub mod standing;
 pub mod store;
 #[cfg(test)]
+mod store_agent_tests;
+#[cfg(test)]
 mod store_attempt_tests;
+#[cfg(test)]
+mod surface_tests;
 #[cfg(target_os = "macos")]
 pub mod view;
+#[cfg(target_os = "macos")]
+pub mod view_agent;
 #[cfg(target_os = "macos")]
 pub mod view_cost;
 #[cfg(target_os = "macos")]

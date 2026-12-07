@@ -160,3 +160,10 @@ fn two_locks_naming_one_process_name_no_session() {
 fn a_process_can_report_its_own_start_time() {
     assert!(start_of(std::process::id()).is_some_and(|start| start > 0));
 }
+
+#[test]
+fn a_session_with_no_lock_file_is_not_held_by_lock_however_fresh_the_transcript() {
+    let dir = TempDir::new("agent-lease-by-lock");
+    assert!(held(dir.root(), ID, 1_000, 1_001, &alive));
+    assert!(!held_by_lock(dir.root(), ID, &alive));
+}

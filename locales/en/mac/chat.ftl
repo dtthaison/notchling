@@ -92,14 +92,54 @@ chat-delegated-claude-bare = { -brand-claude-code }
 
 ## Notchling Agent sessions
 
-# The tool's name in the Details Panel and the Sidebar, and the note that stands in for the reply box while Chat only shows these sessions.
+# The tool's name in the Details Panel and the Sidebar, and the empty reply box's hint.
 chat-tool-notchling-agent = Notchling Agent
-chat-notchling-reply-later = Replying to Notchling Agent sessions comes in a later version
-chat-message-notchling-placeholder = Read only for now
+chat-message-notchling-placeholder = Message { -brand-notchling } Agent…
+# The card that asks before a Notchling Agent session acts. $title is what it would do, such as "Edit notes.txt".
+chat-agent-wants-to = Notchling Agent wants to { $title }
+# Under the Allow for Session choice of that card: the answer holds until the session ends.
+chat-agent-allow-session-note = Until this session ends
+# Under the Deny choice of that card.
+chat-agent-deny-note = Notchling Agent tries something else
 # The Details Panel's lines for what a Notchling Agent session runs on: the model, the service it talks to and how it asks before acting. $name is that model, service or mode.
 chat-fact-model = Model: { $name }
 chat-fact-endpoint = Endpoint: { $name }
 chat-fact-mode = Mode: { $name }
+# How hard the model thinks on a Notchling Agent session. $name is the level, such as high.
+chat-fact-effort = Effort: { $name }
+# Where a Notchling Agent session runs. $place is Notchling or a terminal.
+chat-fact-runs-in = Runs in: { $place }
+chat-runs-in-notchling = { -brand-notchling }
+chat-runs-in-terminal = A terminal
+# The reply box refuses a message while a terminal holds the session.
+chat-notchling-in-terminal = This session runs in a terminal. Reply there.
+# The model picker's tip when the session is closed: a model is picked once the session is open.
+chat-notchling-model-after-open = Send a message to open the session, then pick its model here.
+# The pickers' tip when Notchling can't tell what the session is doing right now.
+chat-notchling-unavailable = { -brand-notchling } Agent isn't answering, so this session's state is unknown.
+# Shown when Steer is pressed while a queued message is open for editing.
+chat-steer-while-editing = Finish or cancel your edit first, then steer.
+chat-notchling-opening = { -brand-notchling } Agent is still opening this session.
+chat-notchling-option-note = Applies from the next model call.
+chat-notchling-saved-note = Saved for the next time the session opens.
+# The mode picker's Full row: Full can only be chosen when a session starts.
+chat-notchling-full-start-only = Full is chosen when a session starts, not here.
+# The mode and effort pickers' names, and the modes a Notchling Agent session asks in.
+chat-notchling-option-mode = Mode
+chat-notchling-option-effort = Effort
+chat-notchling-mode-plan = Plan
+chat-notchling-mode-ask = Ask
+chat-notchling-mode-edits = Edits
+chat-notchling-mode-full = Full
+# The effort levels, from the least thinking to none at all.
+chat-notchling-effort-low = low
+chat-notchling-effort-medium = medium
+chat-notchling-effort-high = high
+chat-notchling-effort-off = off
+# The effort a closed session shows when none was ever saved.
+chat-notchling-effort-default = The model's own
+# The row menu item that closes a Notchling Agent session the daemon hosts; its transcript stays.
+chat-stop-session = Stop Session
 
 ## Conversation
 
@@ -379,6 +419,7 @@ chat-outbox-joined = { $count ->
 chat-outbox-tool-claude = { -brand-claude-code }
 chat-outbox-tool-codex = { -brand-codex }
 chat-outbox-tool-antigravity = { -brand-antigravity }
+chat-outbox-tool-notchling = { -brand-notchling } Agent
 # $text is what the session's terminal box holds, on one line and cut when long.
 chat-outbox-box = Box has other text: { $text }
 # The session's terminal box already holds this very message, typed earlier and not sent.
@@ -388,6 +429,9 @@ chat-outbox-gone = Session not found
 # The buttons on those messages.
 chat-outbox-edit = Edit
 chat-outbox-remove = Remove
+# The buttons on a message waiting in a Notchling Agent's queue: Steer puts it into the turn that runs, Take Back removes it.
+chat-outbox-steer = Steer
+chat-outbox-take-back = Take Back
 chat-outbox-retry-send = Retry
 chat-outbox-mark-sent = Mark as Sent
 # The button that deletes the text in the session's terminal box, then sends the message.
@@ -878,6 +922,36 @@ chat-sheet-trust-title = Trust This Folder?
 # $folder is the folder that is not trusted yet.
 chat-sheet-trust-text = { -brand-claude-code } hasn't trusted { $folder } yet. Trust Folder and Start accepts { -brand-claude-code }'s “Do you trust this folder?” prompt for it, as running claude there would, then starts the session.
 
+## Sheets: New Session, Notchling Agent
+
+# Section title and row names in New Session for a Notchling Agent session. An endpoint is a model server's address saved in Accounts.
+chat-sheet-agent-add-endpoint = Add Endpoint…
+chat-sheet-agent-add-detail = Opens Accounts
+chat-sheet-agent-default = Default endpoint
+chat-sheet-agent-model = Model
+chat-sheet-agent-mode = Mode
+chat-sheet-agent-network = Network
+chat-sheet-agent-network-detail = Let commands the agent runs reach the network
+chat-sheet-agent-mode-full = Full
+chat-sheet-agent-mode-plan-detail = Reads and plans, changes nothing
+chat-sheet-agent-mode-ask-detail = Asks before it edits or runs a command
+chat-sheet-agent-mode-edits-detail = Edits files freely, asks before commands
+chat-sheet-agent-mode-full-detail = Never asks
+# Shown under the mode list while Full is picked.
+chat-sheet-agent-full-warning = Full mode edits files and runs commands without asking.
+# The message and the button of the second press that starts a session in Full mode.
+chat-sheet-agent-full-confirm = Full mode never asks before it edits files or runs commands. Start anyway?
+chat-sheet-agent-full-start = Start in Full Mode
+# Shown when the endpoint has listed no models yet.
+chat-sheet-agent-no-models = This endpoint lists no models yet. Test it in Accounts first.
+chat-sheet-agent-no-endpoints = No endpoints yet. Add one to start a session.
+chat-sheet-agent-untrusted = Notchling Agent hasn't trusted this folder yet.
+# $folder is the folder that is not trusted yet.
+chat-sheet-agent-trust-text = Notchling Agent hasn't trusted { $folder } yet. Trust Folder and Start lets it load the folder's instructions, skills, MCP servers and saved rules, then starts the session.
+# $endpoint is the endpoint's name, $model the model and $folder the folder's name.
+chat-sheet-agent-chosen = { $endpoint } · { $model } in { $folder }
+chat-sheet-agent-pick = Pick an endpoint, a model and a folder.
+
 ## Sheets: Second Opinion
 
 chat-sheet-default = Default
@@ -1030,3 +1104,8 @@ chat-whats-new-none = No notes yet.
 
 # Button at the foot of the What's New sheet: opens the full list of changes on GitHub. Title Case.
 chat-whats-new-changelog = Full Changelog
+
+## Notchling Agent sessions
+
+# Shown when a new Notchling Agent session can't start because the most it keeps open at once are all working. { $count } is that number.
+chat-agent-sessions-running = { $count } sessions are running

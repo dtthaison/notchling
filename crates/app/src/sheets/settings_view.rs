@@ -26,12 +26,14 @@ use super::header::sheet_header;
 use super::hook_rows::HooksShown;
 use super::models_rows::ModelsShown;
 use super::settings::{
-    change, sections, shared_agent_sections, tool_sections, Daemon, Field, Press, Row, Section,
+    change, sections, shared_agent_sections, tool_sections_with, Daemon, Field, Press, Row,
+    Section, Unit,
 };
 use super::skills_rows::SkillsShown;
 use super::view::{Acts, Dismiss};
 use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::activity::view::ActivityView;
+mod agent;
 mod chrome;
 mod cluster;
 mod costs;
@@ -89,6 +91,12 @@ pub struct SettingChanged {
 impl EventEmitter<Dismiss> for SettingsView {}
 
 impl EventEmitter<SettingChanged> for SettingsView {}
+
+pub struct ManageEndpoints {
+    pub provider: &'static str,
+}
+
+impl EventEmitter<ManageEndpoints> for SettingsView {}
 
 impl SettingsView {
     pub fn new(data_dir: Option<&Path>, acts: Acts) -> SettingsView {
@@ -490,6 +498,9 @@ impl SettingsView {
         let pick: Handler<SettingsView, String> = Rc::new(|this, id, cx| {
             if let Some(tool) = Tool::from_id(&id) {
                 this.tool = tool;
+                if tool == Tool::NotchlingAgent {
+                    this.ask_endpoints(cx);
+                }
                 cx.notify();
             }
         });
@@ -594,6 +605,7 @@ impl SettingsView {
                     .arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
                     .spawn();
             }
+            Press::ManageEndpoints => self.manage_endpoints(cx),
         }
         cx.notify();
     }
@@ -632,7 +644,11 @@ impl SettingsView {
                     button(id(&value), title, kind, PartState::Rest, a)
                         .on_click(cx.listener(move |this, _, _, cx| this.apply(&r, &value, cx)))
                 })),
-            Field::Stepper { value, .. } => {
+            Field::Stepper { value, unit, .. } => {
+                let shown = match unit {
+                    Unit::Percent => t::settings::stepper_percent(*value),
+                    Unit::Minutes => t::settings::stepper_minutes(*value),
+                };
                 let (down, up) = (row.clone(), row.clone());
                 div()
                     .flex()
@@ -648,7 +664,7 @@ impl SettingsView {
                         )
                         .on_click(cx.listener(move |this, _, _, cx| this.apply(&down, "-1", cx))),
                     )
-                    .child(label(&format!("{value}%"), TypeRole::Label, Ink::Text, a))
+                    .child(label(&shown, TypeRole::Label, Ink::Text, a))
                     .child(
                         icon_button(
                             id("up"),
@@ -678,6 +694,7 @@ impl SettingsView {
                 let title = match press {
                     Press::PlaySound => t::settings::attention_play(),
                     Press::OpenNotificationSettings => t::settings::attention_open_settings(),
+                    Press::ManageEndpoints => t::settings::agent_manage_in_accounts(),
                 };
                 div().child(
                     button(
@@ -758,7 +775,8 @@ impl Render for SettingsView {
             }
             list = list.child(self.tool_tabs(a, cx));
             let mut settings = Vec::new();
-            for section in tool_sections(self.tool, &read) {
+            let endpoints = self.endpoint_names(cx);
+            for section in tool_sections_with(self.tool, &read, &endpoints) {
                 settings.push(self.section_view(&section, &mut n, a, cx));
                 if self.tool == Tool::Antigravity {
                     settings.extend(self.sidecar_section(a, cx));

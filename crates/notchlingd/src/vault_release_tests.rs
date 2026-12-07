@@ -187,3 +187,104 @@ fn ask_first_with_no_app_reads_no_value() {
     assert_eq!(*s.item.reads.lock().unwrap(), reads);
     assert_eq!(results(&s.sink, "vault.secret_used"), ["no_app"]);
 }
+
+#[test]
+fn a_host_key_is_released_without_a_card_even_for_an_ask_first_entry_and_audited() {
+    let s = setup("rel-host", true);
+    seed(&s, true);
+    let key = s
+        .ops
+        .release_host_key("GH", "/w/app", "notchling agent host")
+        .unwrap();
+    assert_eq!(key.as_str(), TOKEN);
+    assert!(s.room.pending(topics::VAULT_APPROVAL_PENDING).is_none());
+    assert!(results(&s.sink, "vault.secret_used").is_empty());
+    assert!(s
+        .ops
+        .note_host_key("GH", "/w/app", "notchling agent host", true));
+    assert_eq!(results(&s.sink, "vault.secret_used"), ["given"]);
+    assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
+}
+
+#[test]
+fn a_host_key_is_refused_while_the_vault_is_off_or_the_name_is_missing() {
+    let off = setup("rel-host-off", false);
+    assert!(off.ops.release_host_key("gh", "/w/app", "host").is_err());
+    assert_eq!(*off.item.reads.lock().unwrap(), 0);
+    assert!(results(&off.sink, "vault.secret_used").is_empty());
+    let on = setup("rel-host-missing", true);
+    seed(&on, false);
+    let e = on
+        .ops
+        .release_host_key("nope", "/w/app", "host")
+        .unwrap_err();
+    assert!(e.message.contains("No secret named nope"), "{}", e.message);
+    assert!(results(&on.sink, "vault.secret_used").is_empty());
+}
+
+fn hosts_over(
+    s: &Setup,
+    spawner: Arc<notchling_engine::tools::acp::fake::FakeSpawner>,
+) -> (Arc<crate::agent_runner::AgentHosts>, std::path::PathBuf) {
+    use notchling_agent::endpoints::{Registry, Saved, FILE};
+    let file = s.dir.join(FILE);
+    let mut registry = Registry::default();
+    let mut row = Saved::new("gpu", "custom", "https://gpu.example/v1");
+    row.entry = Some("GH".to_string());
+    registry.upsert(row);
+    registry.save(&file).unwrap();
+    let hosts = crate::agent_runner::AgentHosts::new(
+        Arc::new(crate::acting::Acting::in_memory(true)),
+        Arc::new(crate::acting_ops_tests::FakeRoom::default()),
+        spawner,
+        Arc::new(crate::agent_runner::VaultKeys {
+            vault: s.ops.clone(),
+            endpoints: file.clone(),
+        }),
+        crate::agent_runner::HostSetup {
+            home: s.dir.join("agent"),
+            trash: s.dir.join("trash"),
+            binary: Some("/fake/notchling".into()),
+            timing: notchling_engine::tools::notchling_agent::Timing::default(),
+        },
+    );
+    (hosts, file)
+}
+
+fn gpu() -> crate::agent_launch::Pick {
+    crate::agent_launch::Pick {
+        endpoint: "gpu".into(),
+        model: "m".into(),
+        mode: "ask".into(),
+        network: None,
+    }
+}
+
+#[test]
+fn a_host_key_is_audited_as_given_once_before_the_host_is_spawned() {
+    use notchling_engine::tools::acp::fake::FakeSpawner;
+    let s = setup("rel-host-spawn-ok", true);
+    seed(&s, true);
+    let spawner = Arc::new(FakeSpawner::with_responder(
+        crate::agent_runner::tests::responder(),
+    ));
+    let (hosts, _) = hosts_over(&s, spawner.clone());
+    hosts.start("/w/app", &gpu()).unwrap();
+    assert_eq!(results(&s.sink, "vault.secret_used"), ["given"]);
+    assert_eq!(spawner.calls().len(), 1);
+    crate::agent_runner::tests::shut(&hosts, &spawner);
+}
+
+#[test]
+fn a_host_key_whose_host_fails_to_start_is_audited_as_given_then_failed() {
+    use notchling_engine::tools::acp::fake::FakeSpawner;
+    let s = setup("rel-host-spawn-fail", true);
+    seed(&s, true);
+    let spawner = Arc::new(FakeSpawner::new());
+    spawner.refuse_with("no such binary");
+    let (hosts, _) = hosts_over(&s, spawner);
+    let e = hosts.start("/w/app", &gpu()).unwrap_err();
+    assert!(e.message.contains("no such binary"), "{}", e.message);
+    assert_eq!(results(&s.sink, "vault.secret_used"), ["given", "failed"]);
+    assert!(!format!("{:?}", s.sink.events()).contains(TOKEN));
+}

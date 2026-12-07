@@ -1,5 +1,5 @@
 use crate::acting::ACTING_OFF;
-use crate::acting_ops::{bad, switch_off, text_arg, ActingOps, NoLog};
+use crate::acting_ops::{bad, now_ms, switch_off, text_arg, ActingOps, NoLog};
 use crate::catalog_ops::CatalogService;
 use crate::outbox_ops::{SendArgs, NO_SESSION};
 use notchling_engine::catalog::Tool;
@@ -18,6 +18,7 @@ use notchling_engine::reply::plan as keys_plan;
 use notchling_engine::sessions::history::{self, Item};
 use notchling_engine::sessions::lanes::lane_at_path;
 use notchling_engine::sessions::{Agent, AgentGroup, AgentTarget};
+use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Refusal};
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -118,6 +119,10 @@ impl ActingOps {
             return Err(switch_off("acting", ACTING_OFF));
         }
         let id = text_arg(args, "id")?;
+        if crate::outbox_ops::is_hosted_row(id) {
+            self.hosts()?.open(id)?;
+            return Ok(json!({"resumed": true, "id": id}));
+        }
         let agent = match self.agent(args) {
             Ok(agent) => agent,
             Err(_) => {
@@ -153,10 +158,20 @@ impl ActingOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
+            ops::SESSION_STOP
+                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_hosted_row) =>
+            {
+                self.hosts()?.stop(text_arg(args, "id")?)
+            }
             ops::SESSION_STOP => {
                 let plan = plan_stop(&self.agent(args)?, &self.roots).map_err(refused)?;
                 self.run(&plan)?;
                 Ok(json!({"stopped": true}))
+            }
+            ops::SESSION_REMOVE
+                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_hosted_row) =>
+            {
+                self.remove_agent_session(text_arg(args, "id")?)
             }
             ops::SESSION_REMOVE => {
                 let agent = self.agent(args)?;
@@ -196,6 +211,27 @@ impl ActingOps {
             }
             ops::SESSION_COMMAND => self.command(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
+        }
+    }
+
+    fn remove_agent_session(&self, id: &str) -> Result<Value, ApiError> {
+        let Some((home, trash)) = &self.agent_home else {
+            return Err(bad(NO_SESSION).with_reason("no_session"));
+        };
+        let alive = |pid| notchling_engine::delegate::record::pid_alive(pid);
+        let removed = match self.agents.get() {
+            Some(hosts) => {
+                hosts.removing(id, || agent_remove::remove_by_lock(home, trash, id, &alive))?
+            }
+            None => agent_remove::remove(home, trash, id, now_ms(), &alive),
+        };
+        match removed {
+            Ok(()) => Ok(json!({"removed": true})),
+            Err(Refusal::NoSession) => Err(bad(NO_SESSION).with_reason("no_session")),
+            Err(Refusal::Running) => {
+                Err(bad("That session is still running.").with_reason("usage"))
+            }
+            Err(Refusal::Failed(why)) => Err(ApiError::new(ErrorCode::Failed, why)),
         }
     }
 
@@ -242,6 +278,12 @@ impl ActingOps {
     }
 
     fn new_session(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if matches!(
+            args.get("tool").and_then(Value::as_str),
+            Some("agent" | "notchling")
+        ) {
+            return self.new_agent_session(args);
+        }
         let folder = folder_arg(args)?;
         let dir = self.config_dir_arg(args, "config_dir")?;
         self.onboard_lane(dir.as_deref());

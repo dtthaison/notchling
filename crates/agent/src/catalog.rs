@@ -134,13 +134,22 @@ pub fn window_of(
     cancel: &Arc<AtomicBool>,
 ) -> Option<(u64, &'static str)> {
     let list = provider.models(cancel).ok()?;
+    window_in(&list, provider, model, cancel)
+}
+
+pub fn window_in(
+    list: &[ModelEntry],
+    provider: &dyn Provider,
+    model: &str,
+    cancel: &Arc<AtomicBool>,
+) -> Option<(u64, &'static str)> {
     match list.iter().find(|m| m.id == model).and_then(|m| m.context) {
         Some(n) if (1..=MAX_WINDOW).contains(&n) => Some((n, "/models")),
         _ => served_window(provider, model, cancel),
     }
 }
 
-fn served_window(
+pub(crate) fn served_window(
     provider: &dyn Provider,
     model: &str,
     cancel: &Arc<AtomicBool>,

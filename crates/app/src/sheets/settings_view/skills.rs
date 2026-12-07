@@ -1,5 +1,5 @@
 use super::super::models_refresh;
-use super::super::settings::{agent_share_skills_row, skills_auto_update_row};
+use super::super::settings::skills_auto_update_row;
 use super::super::settings_skills_view::{skills_page, SkillsHandlers, SkillsPageState};
 use super::super::skills_models;
 use super::super::skills_rows::{reinstall_result, SkillLine, SkillTool};
@@ -222,8 +222,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(self.preference_card(&skills_auto_update_row(read), n, a, cx))
-            .child(self.preference_card(&agent_share_skills_row(read), n + 10_000, a, cx));
+            .child(self.preference_card(&skills_auto_update_row(read), n, a, cx));
         skills_page(&state, &handlers, preference, a, cx)
     }
 }

@@ -10,7 +10,9 @@ const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
 pub const RECENT_S: f64 = 3600.0;
 
 pub fn is_draft(id: &str) -> bool {
-    id.starts_with("codex-new:") || id.starts_with("agy-new:")
+    id.starts_with("codex-new:")
+        || id.starts_with("agy-new:")
+        || id.starts_with(crate::tools::requests::NOTCHLING_DRAFT_PREFIX)
 }
 
 pub fn shown(session: &Session, used: &HashMap<String, f64>, now_s: f64) -> bool {

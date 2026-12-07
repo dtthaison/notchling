@@ -49,6 +49,8 @@ pub const FACT_COMMANDS: &str = "Commands";
 pub const FACT_MODEL: &str = "Model";
 pub const FACT_ENDPOINT: &str = "Endpoint";
 pub const FACT_MODE: &str = "Mode";
+pub const FACT_EFFORT: &str = "Effort";
+pub const FACT_RUNS_IN: &str = "Runs in";
 
 pub const TOOL_CLAUDE_CODE: &str = "Claude Code";
 pub const TOOL_CODEX: &str = "Codex";

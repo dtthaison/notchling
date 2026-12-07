@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const LOAD_EVERY: Duration = Duration::from_secs(15);
+const SAVE_FAILED: &str = "saving the cluster failed";
 const REMOTE_LOAD_EVERY: Duration = Duration::from_secs(30);
 const VERSIONS_EVERY: Duration = Duration::from_secs(60);
 const ADDRS_EVERY: Duration = Duration::from_secs(30);
@@ -183,6 +184,7 @@ impl Driver {
     }
 
     fn tick(&mut self) {
+        self.check_saving();
         let input = Input::Tick {
             boot_ms: self.boot_ms(),
             wall_ms: now_ms(),
@@ -463,6 +465,7 @@ impl Driver {
                     self.save_failed(why, rest);
                     return;
                 }
+                self.saved();
                 if changes.iter().any(|c| matches!(c, Change::Cluster { .. })) {
                     self.hooks.in_cluster();
                 }
@@ -480,11 +483,29 @@ impl Driver {
         }
     }
 
+    fn save_error(&self) -> bool {
+        self.error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(SAVE_FAILED))
+    }
+
+    fn saved(&mut self) {
+        if self.save_error() {
+            self.error = None;
+        }
+    }
+
+    fn check_saving(&mut self) {
+        if self.save_error() && persist::writable(&self.setup.cluster_dir).is_ok() {
+            self.error = None;
+        }
+    }
+
     fn save_failed(&mut self, why: String, rest: Vec<Effect>) {
         self.audit
             .step(ClusterStep::Save, None, None, Outcome::Failed);
-        self.error = Some(format!("saving the cluster failed: {why}"));
-        let err = failed(format!("saving the cluster failed: {why}"));
+        self.error = Some(format!("{SAVE_FAILED}: {why}"));
+        let err = failed(format!("{SAVE_FAILED}: {why}"));
         for effect in rest {
             if let Effect::Answer { local, .. } = effect {
                 if let Some(reply) = self.replies.remove(&local) {

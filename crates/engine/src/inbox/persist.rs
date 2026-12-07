@@ -1,8 +1,10 @@
 use super::book::cut;
 use super::{Book, Change, Item, State, TITLE_MAX};
+use crate::cluster::db_gate::ClusterDb;
 use crate::cluster::persist::{self as cluster_persist, CLUSTER_DB};
 use crate::store;
 use rusqlite::{params, Connection, TransactionBehavior};
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,12 +13,39 @@ pub enum Store {
     Cluster(PathBuf),
 }
 
-impl Store {
-    fn open(&self, create: bool) -> Result<Option<Connection>, String> {
+enum Db {
+    Node(Connection),
+    Cluster(ClusterDb),
+}
+
+impl Deref for Db {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
         match self {
-            Store::Node(dir) if create => store::open(dir).map(Some),
-            Store::Node(dir) => store::open_existing(dir),
-            Store::Cluster(dir) => cluster_persist::open_inbox(dir, create),
+            Db::Node(db) => db,
+            Db::Cluster(db) => db,
+        }
+    }
+}
+
+impl DerefMut for Db {
+    fn deref_mut(&mut self) -> &mut Connection {
+        match self {
+            Db::Node(db) => db,
+            Db::Cluster(db) => db,
+        }
+    }
+}
+
+impl Store {
+    fn open(&self, create: bool) -> Result<Option<Db>, String> {
+        match self {
+            Store::Node(dir) if create => store::open(dir).map(|db| Some(Db::Node(db))),
+            Store::Node(dir) => store::open_existing(dir).map(|db| db.map(Db::Node)),
+            Store::Cluster(dir) => {
+                cluster_persist::open_inbox(dir, create).map(|db| db.map(Db::Cluster))
+            }
         }
     }
 }
@@ -73,12 +102,16 @@ pub fn save(data_dir: &Path, change: &Change) -> Result<(), String> {
 }
 
 pub fn save_to(to: &Store, change: &Change) -> Result<(), String> {
+    store::once_more_on_io(|| save_once(to, change))
+}
+
+fn save_once(to: &Store, change: &Change) -> Result<(), String> {
     let Some(mut db) = to.open(!matches!(change, Change::Removed(_)))? else {
         return Ok(());
     };
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(store::sql_text)?;
     match change {
         Change::Raised(item) | Change::Updated(item) => {
             let value = serde_json::to_string(&item.without_live()).map_err(|e| e.to_string())?;
@@ -91,8 +124,8 @@ pub fn save_to(to: &Store, change: &Change) -> Result<(), String> {
         }
         Change::Removed(id) => tx.execute("DELETE FROM inbox WHERE id = ?1", [id]),
     }
-    .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+    .map_err(store::sql_text)?;
+    tx.commit().map_err(store::sql_text)
 }
 
 pub fn migrate_inbox(notchling_db: &Path, cluster_db: &Path) -> Result<usize, String> {

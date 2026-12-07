@@ -92,6 +92,7 @@ fn headless_cli_runs_allowed_calls_and_records_rule_decisions() {
             "--deny",
             "Grep",
             "--fail-on-deny",
+            "--trust",
             "--tools",
             "full",
             "--json",
@@ -139,7 +140,7 @@ fn headless_cli_runs_allowed_calls_and_records_rule_decisions() {
         home.path(),
         folder.path(),
         Arc::new(ScriptedStream::default()),
-        &["rules", "--json", "--deny", "Bash(eval *)"],
+        &["rules", "--json", "--trust", "--deny", "Bash(eval *)"],
     );
     assert_eq!(code, cli::OK, "{err}");
     let list: Value = serde_json::from_str(&out).unwrap();

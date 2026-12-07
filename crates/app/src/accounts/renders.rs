@@ -4,6 +4,7 @@ use notchling_engine::cost::summary::{AccountCost, DayCost, ModelStat, NameCost,
 use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
 use notchling_engine::providers::usage::{Reached, Standing};
 
+use super::agent::{Endpoint, Probe};
 use super::store::Snapshot;
 use super::wire::{
     AddProgress, ClaudeAccount, ClaudeList, ClaudeUsage, CostReply, Lane, LimitProvider,
@@ -16,7 +17,7 @@ pub const NOW: f64 = 1_800_000_000.0;
 
 pub const MENU_RENDER: &str = "accounts-window-menu";
 
-pub const VIEWS: [ViewSpec; 7] = [
+pub const VIEWS: [ViewSpec; 9] = [
     ViewSpec {
         name: "accounts-window",
         size: (560.0, 640.0),
@@ -43,6 +44,16 @@ pub const VIEWS: [ViewSpec; 7] = [
         about: "the Accounts window on the Codex tab, a sign-in waiting (made-up data)",
     },
     ViewSpec {
+        name: "accounts-window-agent",
+        size: (560.0, 640.0),
+        about: "the Accounts window on the Notchling Agent tab: a working, a failed and an untested endpoint (made-up data)",
+    },
+    ViewSpec {
+        name: "accounts-endpoint-form",
+        size: (560.0, 640.0),
+        about: "the Notchling Agent tab with the Add Endpoint form open on a preset that needs a key (made-up data)",
+    },
+    ViewSpec {
         name: "limit-bars",
         size: (420.0, 460.0),
         about: "grouped limit bars in every fill, and the Chat header's meters (made-up data)",
@@ -59,6 +70,8 @@ pub enum Shown {
     Claude,
     Off,
     Codex,
+    Agent,
+    AgentForm,
     LimitBars,
     Cost,
 }
@@ -68,6 +81,8 @@ pub fn shown(name: &str) -> Option<Shown> {
         "accounts-window" | "accounts-sheet" | MENU_RENDER => Shown::Claude,
         "accounts-window-off" => Shown::Off,
         "accounts-window-codex" => Shown::Codex,
+        "accounts-window-agent" => Shown::Agent,
+        "accounts-endpoint-form" => Shown::AgentForm,
         "limit-bars" => Shown::LimitBars,
         "cost" => Shown::Cost,
         _ => return None,
@@ -245,6 +260,58 @@ fn cost_reply() -> CostReply {
     }
 }
 
+pub fn endpoints() -> Vec<Endpoint> {
+    let probe = |ok: bool| Probe {
+        ok,
+        reachable: ok,
+        model: ok.then(|| "deepseek-chat".to_owned()),
+        tools: ok.then(|| "native".to_owned()),
+        context: ok.then_some(131_072),
+        error: (!ok).then(|| "The endpoint refused the key (401).".to_owned()),
+        at: 1,
+    };
+    vec![
+        Endpoint {
+            name: "deepseek".into(),
+            preset: "deepseek".into(),
+            url: "https://api.deepseek.com/v1".into(),
+            host: "api.deepseek.com".into(),
+            keyless: false,
+            entry: Some("agent-deepseek".into()),
+            owned: true,
+            models: vec!["deepseek-chat".into(), "deepseek-reasoner".into()],
+            probe: Some(probe(true)),
+            updated: 1,
+        },
+        Endpoint {
+            name: "openrouter".into(),
+            preset: "openrouter".into(),
+            url: "https://openrouter.ai/api/v1".into(),
+            host: "openrouter.ai".into(),
+            keyless: false,
+            entry: Some("work-openrouter".into()),
+            owned: false,
+            models: Vec::new(),
+            probe: Some(probe(false)),
+            updated: 1,
+        },
+        Endpoint {
+            name: "workstation".into(),
+            preset: "ollama".into(),
+            url: "http://localhost:11434/v1".into(),
+            host: "localhost".into(),
+            keyless: true,
+            entry: None,
+            owned: false,
+            models: ["llama3.2", "qwen3", "gemma3", "mistral", "phi4", "smollm"]
+                .map(String::from)
+                .to_vec(),
+            probe: None,
+            updated: 1,
+        },
+    ]
+}
+
 pub fn snapshot(shown: Shown) -> Snapshot {
     let on = shown != Shown::Off;
     let account = |id: &str, email: &str, plan: Option<&str>| ClaudeAccount {
@@ -400,6 +467,11 @@ pub fn snapshot(shown: Shown) -> Snapshot {
             email: Some("team@example.com".into()),
             error: None,
         }),
+        endpoints: if matches!(shown, Shown::Agent | Shown::AgentForm) {
+            endpoints()
+        } else {
+            Vec::new()
+        },
         error: None,
     }
 }
@@ -418,7 +490,7 @@ mod tests {
         }
         assert_eq!(shown("chat"), None);
         let s = snapshot(Shown::Claude);
-        assert_eq!(tabs(&s).len(), 4);
+        assert_eq!(tabs(&s).len(), 5);
         let p = page(
             CLAUDE_CODE,
             &s,

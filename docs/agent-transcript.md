@@ -35,7 +35,7 @@ Content blocks are Anthropic's: `text`, `thinking`, `tool_use` (`id`, `name`, `i
 
 ## Reading the state
 
-Working while a `turn_start` has no `turn_end`; queued messages are `queued` lines with no `user` or `dropped` line yet.
+Working while a `turn_start` has no `turn_end`; queued messages are `queued` lines with no `user` or `dropped` line yet. A queued message keeps its `id` (`q1`, `q2`, …) in the `user` line that delivers it, so a steer shows up between a `tool_result` and the next `assistant` line, and a queued message starts the next turn. Promoting a queued message to a steer writes no line. A `config` line, written when the model, mode or effort changes, carries only the fields that changed.
 
 A `compaction` adds a summary and identifies the last replaced message with `upTo`. The writer also includes the legacy spelling `upto`. The optional `before` and `after` fields count estimated context tokens. All original lines stay in the transcript. On resume, the agent loads the latest summary, then replays the messages after the referenced ID, including messages written before the compaction record itself.
 

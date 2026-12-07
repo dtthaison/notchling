@@ -1,0 +1,187 @@
+use crate::outbox_courier::{real_clock, Clock};
+use crate::outbox_postman::{Baseline, Verifier};
+use crate::outbox_runners::Hosted;
+use notchling_engine::outbox::{QueuedVerdict, Row, Verdict, Why, VERIFY_LOOK_MS};
+use notchling_engine::transcript::agent::landed::Landed;
+use notchling_engine::transcript::sent::Seen;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const POLL_MS: i64 = 50;
+
+pub(crate) type Nap = Arc<dyn Fn(i64) + Send + Sync>;
+
+pub struct HostedVerifier {
+    host: Arc<dyn Hosted>,
+    clock: Clock,
+    nap: Nap,
+    closed: AtomicBool,
+    absent: Mutex<HashMap<String, i64>>,
+}
+
+impl HostedVerifier {
+    pub fn new(host: Arc<dyn Hosted>) -> HostedVerifier {
+        let nap: Nap = Arc::new(|ms| std::thread::sleep(Duration::from_millis(ms as u64)));
+        HostedVerifier::with_parts(host, real_clock(), nap)
+    }
+
+    pub(crate) fn with_parts(host: Arc<dyn Hosted>, clock: Clock, nap: Nap) -> HostedVerifier {
+        HostedVerifier {
+            host,
+            clock,
+            nap,
+            closed: AtomicBool::new(false),
+            absent: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn landed(&self, row: &Row) -> Landed {
+        let id = row
+            .session
+            .strip_prefix("notchling:")
+            .unwrap_or(&row.session);
+        self.host.landed(id, &row.id)
+    }
+}
+
+impl Verifier for HostedVerifier {
+    fn seen(&self, _row: &Row) -> Baseline {
+        Baseline::default()
+    }
+
+    fn wait(&self, row: &Row, _before: Seen, entered_ms: i64) -> Verdict {
+        loop {
+            match self.landed(row) {
+                Landed::Taken => return Verdict::Sent,
+                Landed::Queued => return Verdict::InQueue,
+                Landed::Dropped => return Verdict::Unsure,
+                Landed::No => {}
+            }
+            if self.closed.load(Ordering::SeqCst) {
+                return Verdict::Pending;
+            }
+            if (self.clock)() - entered_ms >= VERIFY_LOOK_MS {
+                return Verdict::Unsure;
+            }
+            (self.nap)(POLL_MS);
+        }
+    }
+
+    fn watch(&self, row: &Row, _before: Seen, now_ms: i64) -> QueuedVerdict {
+        let line = self.landed(row);
+        let mut absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
+        if line != Landed::No {
+            absent.remove(&row.id);
+        }
+        match line {
+            Landed::Taken => QueuedVerdict::Sent,
+            Landed::Dropped => QueuedVerdict::Unsure,
+            Landed::Queued => QueuedVerdict::Stay,
+            Landed::No => {
+                let since = *absent.entry(row.id.clone()).or_insert(now_ms);
+                if now_ms - since < VERIFY_LOOK_MS {
+                    return QueuedVerdict::Stay;
+                }
+                absent.remove(&row.id);
+                QueuedVerdict::Unsure
+            }
+        }
+    }
+
+    fn next_look_ms(&self, row: &Row) -> Option<i64> {
+        let absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
+        absent.get(&row.id).map(|since| since + VERIFY_LOOK_MS)
+    }
+
+    fn forget(&self, id: &str) {
+        let mut absent = self.absent.lock().unwrap_or_else(|e| e.into_inner());
+        absent.remove(id);
+    }
+
+    fn looks_again(&self) -> bool {
+        true
+    }
+
+    fn found_late(&self, row: &Row, _before: Seen) -> bool {
+        self.landed(row) == Landed::Taken
+    }
+
+    fn queued_late(&self, row: &Row) -> bool {
+        self.landed(row) == Landed::Queued
+    }
+
+    fn unsure_why(&self, row: &Row) -> Why {
+        match self.landed(row) {
+            Landed::Dropped => Why::Dropped,
+            _ => Why::NotFound,
+        }
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+pub struct Routed {
+    pub claude: Arc<dyn Verifier>,
+    pub notchling: Arc<dyn Verifier>,
+}
+
+impl Routed {
+    fn of(&self, row: &Row) -> &Arc<dyn Verifier> {
+        match row.tool {
+            notchling_engine::outbox::Tool::Notchling => &self.notchling,
+            _ => &self.claude,
+        }
+    }
+}
+
+impl Verifier for Routed {
+    fn seen(&self, row: &Row) -> Baseline {
+        self.of(row).seen(row)
+    }
+
+    fn wait(&self, row: &Row, before: Seen, entered_ms: i64) -> Verdict {
+        self.of(row).wait(row, before, entered_ms)
+    }
+
+    fn watch(&self, row: &Row, before: Seen, now_ms: i64) -> QueuedVerdict {
+        self.of(row).watch(row, before, now_ms)
+    }
+
+    fn next_look_ms(&self, row: &Row) -> Option<i64> {
+        self.of(row).next_look_ms(row)
+    }
+
+    fn looks_again(&self) -> bool {
+        self.claude.looks_again() || self.notchling.looks_again()
+    }
+
+    fn found_late(&self, row: &Row, before: Seen) -> bool {
+        self.of(row).found_late(row, before)
+    }
+
+    fn queued_late(&self, row: &Row) -> bool {
+        self.of(row).queued_late(row)
+    }
+
+    fn unsure_why(&self, row: &Row) -> Why {
+        self.of(row).unsure_why(row)
+    }
+
+    fn forget(&self, id: &str) {
+        self.claude.forget(id);
+        self.notchling.forget(id);
+    }
+
+    fn close(&self) {
+        self.claude.close();
+        self.notchling.close();
+    }
+}
+
+#[cfg(test)]
+#[path = "outbox_hosted_tests.rs"]
+mod tests;

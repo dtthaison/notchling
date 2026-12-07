@@ -193,7 +193,28 @@ pub fn facts(conversation: &Conversation) -> Vec<(&'static str, String)> {
     out
 }
 
-pub fn agent_facts(model: &str, endpoint: &str, mode: &str) -> Vec<(&'static str, String)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunsIn {
+    Notchling,
+    Terminal,
+}
+
+pub struct AgentWords<'a> {
+    pub model: &'a str,
+    pub endpoint: &'a str,
+    pub mode: &'a str,
+    pub effort: &'a str,
+    pub runs_in: Option<RunsIn>,
+}
+
+pub fn agent_facts(words: &AgentWords) -> Vec<(&'static str, String)> {
+    let AgentWords {
+        model,
+        endpoint,
+        mode,
+        effort,
+        runs_in,
+    } = *words;
     let mut out: Vec<(&'static str, String)> = Vec::new();
     if !model.is_empty() {
         out.push((markers::FACT_MODEL, t::chat::fact_model(model)));
@@ -203,6 +224,16 @@ pub fn agent_facts(model: &str, endpoint: &str, mode: &str) -> Vec<(&'static str
     }
     if !mode.is_empty() {
         out.push((markers::FACT_MODE, t::chat::fact_mode(mode)));
+    }
+    if !effort.is_empty() {
+        out.push((markers::FACT_EFFORT, t::chat::fact_effort(effort)));
+    }
+    if let Some(place) = runs_in {
+        let name = match place {
+            RunsIn::Notchling => t::chat::runs_in_notchling(),
+            RunsIn::Terminal => t::chat::runs_in_terminal(),
+        };
+        out.push((markers::FACT_RUNS_IN, t::chat::fact_runs_in(name)));
     }
     out
 }
@@ -317,7 +348,13 @@ mod tests {
 
     #[test]
     fn a_notchling_agent_session_lists_its_model_endpoint_and_mode() {
-        let facts = agent_facts("sonnet-5", "work-proxy", "plan");
+        let facts = agent_facts(&AgentWords {
+            model: "sonnet-5",
+            endpoint: "work-proxy",
+            mode: "plan",
+            effort: "",
+            runs_in: None,
+        });
         let names: Vec<&str> = facts.iter().map(|(name, _)| *name).collect();
         assert_eq!(
             names,
@@ -335,8 +372,50 @@ mod tests {
 
     #[test]
     fn an_empty_model_endpoint_or_mode_is_left_out() {
-        assert!(agent_facts("", "", "").is_empty());
-        assert_eq!(agent_facts("", "e", "").len(), 1);
+        let blank = AgentWords {
+            model: "",
+            endpoint: "",
+            mode: "",
+            effort: "",
+            runs_in: None,
+        };
+        assert!(agent_facts(&blank).is_empty());
+        let named = AgentWords {
+            endpoint: "e",
+            ..blank
+        };
+        assert_eq!(agent_facts(&named).len(), 1);
+    }
+
+    #[test]
+    fn effort_and_where_it_runs_follow_the_other_facts() {
+        let facts = agent_facts(&AgentWords {
+            model: "m",
+            endpoint: "",
+            mode: "edits",
+            effort: "high",
+            runs_in: Some(RunsIn::Terminal),
+        });
+        let names: Vec<&str> = facts.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                markers::FACT_MODEL,
+                markers::FACT_MODE,
+                markers::FACT_EFFORT,
+                markers::FACT_RUNS_IN
+            ]
+        );
+        assert!(facts[2].1.contains("high"));
+        assert!(facts[3].1.contains("terminal"));
+        let here = agent_facts(&AgentWords {
+            model: "",
+            endpoint: "",
+            mode: "",
+            effort: "",
+            runs_in: Some(RunsIn::Notchling),
+        });
+        assert!(here[0].1.contains("Notchling"));
     }
 
     #[test]

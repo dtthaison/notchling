@@ -57,7 +57,7 @@ impl VaultOps {
                 crate::vault_caller::verified(self.processes.as_ref(), caller, folder)
             }
             Who::Grant(grant) => json!({"node": grant.node_name, "job": grant.job}),
-            Who::Machine(_) => Value::Null,
+            Who::Machine(_) | Who::Host => Value::Null,
         };
         let mut event = json!({"id": id, "names": names, "entries": entries, "command": command,
                            "folder": folder, "verified": verified});
@@ -66,7 +66,7 @@ impl VaultOps {
         }
         let session = match who {
             Who::Caller(caller) => self.trusted_session(caller),
-            Who::Grant(_) | Who::Machine(_) => None,
+            Who::Grant(_) | Who::Machine(_) | Who::Host => None,
         };
         if let Some(session) = &session {
             event["session"] = json!(session);
@@ -74,7 +74,7 @@ impl VaultOps {
         self.approvals.describe(&id, &event);
         let by = match who {
             Who::Grant(grant) => Some(*grant),
-            Who::Caller(_) | Who::Machine(_) => None,
+            Who::Caller(_) | Who::Machine(_) | Who::Host => None,
         };
         let raised = self.raise_approval(&id, &names, (command, folder), by, session);
         self.room

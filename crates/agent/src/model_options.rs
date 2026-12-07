@@ -19,6 +19,15 @@ impl Effort {
         }
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Off => "off",
+        }
+    }
+
     fn reasoning(self, minimum: &str) -> &str {
         match self {
             Self::Low => "low",

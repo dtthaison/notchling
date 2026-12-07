@@ -613,3 +613,46 @@ fn a_bots_switch_request_can_be_allowed() {
     );
     assert!(card.allow.enabled());
 }
+
+#[test]
+fn an_agent_start_names_the_endpoint_its_host_the_model_and_the_mode() {
+    let mut view = session_say();
+    view["change"]["action"] = json!("start");
+    view["facts"] = json!([
+        {"line": "consent-session-start", "args": {"tool": "notchling", "folder": "/work/shop", "name": "/work/shop"}},
+        {"line": "consent-session-endpoint", "args": {"endpoint": "gpu", "host": "gpu.example"}},
+        {"line": "consent-session-model", "args": {"model": "qwen3"}},
+        {"line": "consent-session-mode", "args": {"mode": "plan"}},
+    ]);
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(
+        card.facts,
+        vec![
+            t::consent::card_fact_session_start(t::consent::card_tool_notchling(), "/work/shop"),
+            t::consent::card_fact_session_endpoint("gpu", "gpu.example"),
+            t::consent::card_fact_session_model("qwen3"),
+            t::consent::card_fact_session_mode("plan"),
+        ]
+    );
+    assert!(card.facts[0].contains("Notchling Agent"));
+    assert!(card.facts[1].contains("gpu.example"));
+}
+
+#[test]
+fn an_agent_start_in_an_untrusted_folder_says_it_runs_without_the_folders_files() {
+    let mut view = session_say();
+    view["change"]["action"] = json!("start");
+    view["facts"] = json!([
+        {"line": "consent-session-mode", "args": {"mode": "plan"}},
+        {"line": "consent-session-untrusted", "args": {}},
+    ]);
+    let card = ConsentCard::build(&view, &env()).expect("card");
+    assert_eq!(
+        card.facts,
+        vec![
+            t::consent::card_fact_session_mode("plan"),
+            t::consent::card_fact_session_untrusted().to_owned(),
+        ]
+    );
+    assert!(card.facts[1].contains("isn't trusted"));
+}

@@ -19,6 +19,7 @@ pub struct SidebarRow {
     pub status: Status,
     pub tool: Tool,
     pub config_dir: Option<String>,
+    pub agent_account: Option<String>,
     pub node: Option<super::sidebar_node::NodeLabel>,
     pub takes_files: bool,
 }
@@ -89,6 +90,18 @@ fn section_title(group: AgentGroup) -> &'static str {
     }
 }
 
+fn agent_account(session: &Session) -> Option<String> {
+    if session.tool != Tool::Notchling {
+        return None;
+    }
+    let path = session.agent.transcript_path.as_deref()?;
+    let mut meta = notchling_engine::transcript::agent::meta(path)?;
+    if let Some(model) = crate::tools::agent_state::in_force(path, &meta, None).model {
+        meta.model = model;
+    }
+    notchling_engine::tools::notchling_agent::list::account_of(&meta)
+}
+
 fn row(session: &Session, now_ms: i64) -> SidebarRow {
     let agent = &session.agent;
     let status_line = match &agent.detail {
@@ -103,6 +116,7 @@ fn row(session: &Session, now_ms: i64) -> SidebarRow {
         status: status_of(agent.group),
         tool: session.tool,
         config_dir: agent.config_dir.clone(),
+        agent_account: agent_account(session),
         node: None,
         takes_files: super::remote_control::takes_files(agent),
     }
@@ -207,6 +221,17 @@ impl PendingSession {
             Pending::Waiting
         }
     }
+
+    pub fn after_timed(&self, sessions: &[Session], now_ms: i64) -> Pending {
+        if let Some(id) = row_for(sessions, &self.target) {
+            return Pending::Found(id);
+        }
+        if now_ms >= self.expires_ms {
+            Pending::GaveUp
+        } else {
+            Pending::Waiting
+        }
+    }
 }
 
 pub fn sections(sessions: &[Session], now_ms: i64) -> Vec<Section> {
@@ -251,9 +276,16 @@ pub fn sidebar_model(
         .iter()
         .flat_map(|s| &s.rows)
         .map(|r| {
-            shows_account(&r.id, r.tool)
-                .then(|| row_account(r.tool, r.config_dir.as_deref(), snapshot))
-                .flatten()
+            if !shows_account(&r.id, r.tool) {
+                return None;
+            }
+            match r.tool {
+                Tool::Notchling => r
+                    .agent_account
+                    .clone()
+                    .map(|text| RowAccount { text, lane: false }),
+                tool => row_account(tool, r.config_dir.as_deref(), snapshot),
+            }
         })
         .collect();
     SidebarModel {
@@ -336,6 +368,34 @@ pub(crate) mod tests {
             tool,
             transcript: None,
         }
+    }
+
+    #[test]
+    fn a_notchling_row_names_the_model_of_its_last_config() {
+        use crate::testutil::Scratch;
+        let s = Scratch::new("sidebar-notchling-config");
+        let path = s.write(
+            "a.jsonl",
+            concat!(
+                r#"{"t":"meta","id":"cc77aa11","cwd":"/w","endpoint":"proxy","model":"m-1","mode":"plan","ts":1}"#,
+                "\n",
+                r#"{"t":"user","text":"hi"}"#,
+                "\n",
+                r#"{"t":"config","model":"m-2"}"#,
+                "\n"
+            ),
+        );
+        let mut one = session(
+            "notchling:cc77aa11",
+            AgentGroup::Completed,
+            None,
+            Tool::Notchling,
+        );
+        one.agent.transcript_path = Some(path.to_string_lossy().into_owned());
+        assert_eq!(agent_account(&one).as_deref(), Some("proxy \u{b7} m-2"));
+        let mut other = one.clone();
+        other.tool = Tool::Codex;
+        assert_eq!(agent_account(&other), None);
     }
 
     #[test]

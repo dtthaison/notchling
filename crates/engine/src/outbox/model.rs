@@ -33,6 +33,7 @@ words!(Tool {
     Claude => "claude",
     Codex => "codex",
     Antigravity => "antigravity",
+    Notchling => "notchling",
 });
 
 words!(Kind {
@@ -132,6 +133,8 @@ pub struct Row {
     pub done_from: Option<u32>,
     #[serde(default)]
     pub unsent: bool,
+    #[serde(default)]
+    pub handed: bool,
 }
 
 impl Row {

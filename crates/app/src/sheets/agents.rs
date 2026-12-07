@@ -59,16 +59,23 @@ pub enum Tool {
     ClaudeCode,
     Codex,
     Antigravity,
+    NotchlingAgent,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 3] = [Tool::ClaudeCode, Tool::Codex, Tool::Antigravity];
+    pub const ALL: [Tool; 4] = [
+        Tool::ClaudeCode,
+        Tool::Codex,
+        Tool::Antigravity,
+        Tool::NotchlingAgent,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             Tool::ClaudeCode => t::settings::tool_claude_code(),
             Tool::Codex => t::settings::tool_codex(),
             Tool::Antigravity => t::settings::tool_antigravity(),
+            Tool::NotchlingAgent => t::settings::tool_notchling_agent(),
         }
     }
 
@@ -77,6 +84,7 @@ impl Tool {
             Tool::ClaudeCode => "claude-code",
             Tool::Codex => "codex",
             Tool::Antigravity => "antigravity",
+            Tool::NotchlingAgent => "notchling-agent",
         }
     }
 
@@ -89,7 +97,14 @@ impl Tool {
             Tool::ClaudeCode => notchling_engine::contract::Tool::Claude,
             Tool::Codex => notchling_engine::contract::Tool::Codex,
             Tool::Antigravity => notchling_engine::contract::Tool::Antigravity,
+            Tool::NotchlingAgent => notchling_engine::contract::Tool::Notchling,
         }
+    }
+
+    pub fn preview(self) -> bool {
+        !notchling_engine::contract::Registry::standard()
+            .preview(self.contract())
+            .is_empty()
     }
 
     pub fn sections(self) -> &'static [Section] {
@@ -102,6 +117,7 @@ impl Tool {
                 Section::Capabilities,
             ],
             Tool::Codex | Tool::Antigravity => &[Section::Settings, Section::Capabilities],
+            Tool::NotchlingAgent => &[Section::Settings],
         }
     }
 }

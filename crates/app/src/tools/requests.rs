@@ -3,6 +3,7 @@ use notchling_engine::transcript::model::Conversation;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
+use super::acp_permission::{AcpPermission, AcpTool};
 use crate::acting::Request;
 
 pub const CODEX_PREFIX: &str = "codex:";
@@ -47,7 +48,9 @@ impl RowTool {
 }
 
 pub fn is_draft(row_id: &str) -> bool {
-    row_id.starts_with(CODEX_DRAFT_PREFIX) || row_id.starts_with(AGY_DRAFT_PREFIX)
+    row_id.starts_with(CODEX_DRAFT_PREFIX)
+        || row_id.starts_with(AGY_DRAFT_PREFIX)
+        || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -132,6 +135,20 @@ pub fn agy_set_option(id: &str, option: &str, value: &str) -> Request {
     }
 }
 
+pub fn agent_state(id: &str) -> Request {
+    Request {
+        op: ops::AGENT_STATE,
+        args: json!({ "id": id }),
+    }
+}
+
+pub fn agent_set_option(id: &str, config: &str, value: &str) -> Request {
+    Request {
+        op: ops::AGENT_SET_OPTION,
+        args: json!({ "id": id, "config": config, "value": value }),
+    }
+}
+
 pub fn agy_permission(id: &str, rpc_id: &str, option_id: Option<&str>) -> Request {
     let mut args = json!({ "id": id, "rpc_id": rpc_id });
     if let Some(option) = option_id {
@@ -140,6 +157,28 @@ pub fn agy_permission(id: &str, rpc_id: &str, option_id: Option<&str>) -> Reques
     Request {
         op: ops::AGY_PERMISSION,
         args,
+    }
+}
+
+pub fn agent_permission(id: &str, rpc_id: &str, option_id: Option<&str>) -> Request {
+    let mut args = json!({ "id": id, "rpcId": rpc_id });
+    if let Some(option) = option_id {
+        args["optionId"] = json!(option);
+    }
+    Request {
+        op: ops::AGENT_PERMISSION,
+        args,
+    }
+}
+
+pub fn permission_answer(
+    permission: &AcpPermission,
+    session: &str,
+    option_id: Option<&str>,
+) -> Request {
+    match permission.tool {
+        AcpTool::Agy => agy_permission(session, &permission.rpc_id, option_id),
+        AcpTool::Notchling => agent_permission(session, &permission.rpc_id, option_id),
     }
 }
 
@@ -235,6 +274,34 @@ pub fn sent_state(reply: &Value) -> Sent {
 mod tests {
     use super::*;
 
+    fn held(tool: &str, session: &str) -> AcpPermission {
+        AcpPermission::from_prompt(&json!({
+            "id": "p1", "sessionId": session, "tool": tool, "rpcId": "9",
+            "options": [{"id": "allow_once", "name": "Allow Once", "kind": "allow_once"}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_answer_goes_to_its_tools_op_and_carries_the_rpc_id() {
+        let notchling = permission_answer(
+            &held("notchling", "notchling:n1"),
+            "notchling:n1",
+            Some("allow_once"),
+        );
+        assert_eq!(notchling.op, "agent.permission");
+        assert_eq!(
+            notchling.args,
+            json!({"id": "notchling:n1", "rpcId": "9", "optionId": "allow_once"})
+        );
+        let agy = permission_answer(&held("agy", "agy:s1"), "agy:s1", Some("allow_once"));
+        assert_eq!(agy.op, "agy.permission");
+        assert_eq!(
+            agy.args,
+            json!({"id": "agy:s1", "rpc_id": "9", "option_id": "allow_once"})
+        );
+    }
+
     #[test]
     fn tools_are_told_apart_by_the_row_id() {
         assert_eq!(RowTool::of("codex:abc"), RowTool::Codex);
@@ -246,6 +313,7 @@ mod tests {
         assert_eq!(RowTool::of("00000000000000a1/aa11bb22"), RowTool::Claude);
         assert!(is_draft("codex-new:u1") && is_draft("agy-new:u1"));
         assert!(!is_draft("codex:abc"));
+        assert!(is_draft("notchling-new:77-1") && !is_draft("notchling:abc"));
         assert_eq!(RowTool::Agy.name(), "Antigravity");
         assert_eq!(RowTool::of("notchling:abc"), RowTool::Notchling);
         assert_eq!(RowTool::of("notchling-new:u1"), RowTool::Notchling);
@@ -310,6 +378,18 @@ mod tests {
         assert_eq!(
             agy_permission("agy:s1", "7", None).args,
             json!({"id": "agy:s1", "rpc_id": "7"})
+        );
+        assert_eq!(
+            agent_permission("notchling:n1", "4", Some("allow_session")).args,
+            json!({"id": "notchling:n1", "rpcId": "4", "optionId": "allow_session"})
+        );
+        assert_eq!(
+            agent_permission("notchling:n1", "4", None).args,
+            json!({"id": "notchling:n1", "rpcId": "4"})
+        );
+        assert_eq!(
+            agent_permission("notchling:n1", "4", None).op,
+            "agent.permission"
         );
         assert_eq!(
             agy_conversation("agy:s1", true).args,

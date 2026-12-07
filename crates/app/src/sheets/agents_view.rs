@@ -1,6 +1,8 @@
 use gpui::{div, prelude::*, px, App, Div};
-use notchling_kit::ui::{label, tool_icon, KitPart, ToolMark};
+use notchling_kit::metric::RADIUS_SM;
+use notchling_kit::ui::{label, tool_icon, KitPart, KitStyled, ToolMark};
 use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_locale as t;
 
 use super::agents::{Section, Tool};
 use super::capabilities_view::capabilities_section;
@@ -14,6 +16,7 @@ fn mark(tool: Tool) -> ToolMark {
         Tool::ClaudeCode => ToolMark::Claude,
         Tool::Codex => ToolMark::Codex,
         Tool::Antigravity => ToolMark::Antigravity,
+        Tool::NotchlingAgent => ToolMark::Notchling,
     }
 }
 
@@ -24,6 +27,23 @@ fn header(tool: Tool, a: Appearance) -> Div {
         .gap(px(10.0))
         .child(tool_icon(mark(tool), 24.0, a))
         .child(label(tool.title(), TypeRole::Heading, Ink::Text, a))
+        .when(tool.preview(), |h| h.child(preview_tag(a)))
+}
+
+fn preview_tag(a: Appearance) -> Div {
+    div()
+        .px(px(8.0))
+        .h(px(20.0))
+        .flex()
+        .items_center()
+        .rounded(px(RADIUS_SM))
+        .fill(Ink::Raised, a)
+        .child(label(
+            t::settings::agent_preview(),
+            TypeRole::Label,
+            Ink::TextMuted,
+            a,
+        ))
 }
 
 pub struct OwnSections {

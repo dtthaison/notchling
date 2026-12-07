@@ -20,6 +20,7 @@ MORE_COMMANDS = (
     Path("crates/notchlingd/src/commands_inbox.rs"),
     Path("crates/notchlingd/src/commands_bots.rs"),
     Path("crates/notchlingd/src/commands_delivery.rs"),
+    Path("crates/notchlingd/src/commands_agent.rs"),
 )
 SPECS = Path("docs/superpowers/specs")
 FIRST_DATE = "2026-11-21"

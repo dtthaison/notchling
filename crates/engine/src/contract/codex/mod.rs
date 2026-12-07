@@ -26,6 +26,7 @@ impl CodexProvider {
         Capability::SubagentStatus,
         Capability::SubagentGlance,
         Capability::SubagentOpen,
+        Capability::PhoneReply,
     ];
 }
 

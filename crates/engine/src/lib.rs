@@ -34,6 +34,7 @@ pub mod reply;
 pub mod search;
 pub mod sessions;
 pub mod settings;
+pub mod sql_error;
 pub mod store;
 pub mod store_class;
 pub mod terminal;

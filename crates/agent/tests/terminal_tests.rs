@@ -599,6 +599,7 @@ fn the_system_prompt_carries_the_instructions_and_the_meta_names_the_files() {
             "q".into(),
             "--tools".into(),
             "full".into(),
+            "--trust".into(),
         ];
         args.extend(extra.iter().map(|s| s.to_string()));
         let code = cli::run(&args, &mut deps, &mut Vec::new(), &mut Vec::new());

@@ -1,8 +1,10 @@
 use crate::acting_ops::now_ms;
+use crate::agent_launch::check_pick;
 use crate::consent_failure::Failure;
 use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
 use crate::op_group::OpGroup;
 use crate::session_children::{Child, Children};
+use notchling_agent::defaults::Defaults;
 use notchling_engine::consent::{Consent, SESSION, SESSION_STOP};
 use notchling_events::kinds::choices::Answerer;
 use notchling_local_api::{
@@ -12,7 +14,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 
 pub const MESSAGE_BYTES: usize = 20_000;
-const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\", \"model\": text, \"effort\": text, \"message\": text}";
+const START_USAGE: &str = "session.start takes {\"folder\": \"/absolute/path\", \"tool\": \"claude\"|\"codex\"|\"agy\"|\"agent\", \"model\": text, \"effort\": text, \"message\": text, \"endpoint\": text, \"mode\": \"plan\"|\"ask\"|\"edits\", \"terminal\": true}";
 const SAY_USAGE: &str = "session.say takes {\"id\": text, \"text\": text}";
 const HALT_USAGE: &str = "session.halt takes {\"id\": text, \"how\": \"stop\"|\"interrupt\"}";
 const DISCARD_USAGE: &str = "session.discard takes {\"id\": text}";
@@ -20,6 +22,7 @@ const RESUME_USAGE: &str = "session.resume takes {\"id\": text}";
 const ACTING_OFF: &str = "Act on Sessions is off, so no agent may start or drive a session.";
 const OTHER_ORG: &str = "That session is in another organization.";
 const NEVER_PROMPTS: &str = "Only you can skip permission prompts, in Notchling.";
+const NEVER_FULL: &str = "Only you can turn on Full.";
 const SKIP_KEYS: [&str; 6] = [
     "permissionMode",
     "permission_mode",
@@ -29,129 +32,7 @@ const SKIP_KEYS: [&str; 6] = [
     "yolo",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    Start,
-    Say,
-    Stop,
-    Interrupt,
-    Remove,
-    Resume,
-    Choose,
-    Run,
-    Pick,
-    Browse,
-    Tune,
-}
-
-const ALL_ACTIONS: [Action; 11] = [
-    Action::Start,
-    Action::Say,
-    Action::Stop,
-    Action::Interrupt,
-    Action::Remove,
-    Action::Resume,
-    Action::Choose,
-    Action::Run,
-    Action::Pick,
-    Action::Browse,
-    Action::Tune,
-];
-
-impl Action {
-    pub fn word(self) -> &'static str {
-        match self {
-            Action::Start => "start",
-            Action::Say => "say",
-            Action::Stop => "stop",
-            Action::Interrupt => "interrupt",
-            Action::Remove => "remove",
-            Action::Resume => "resume",
-            Action::Choose => "choose",
-            Action::Run => "run",
-            Action::Pick => "pick",
-            Action::Browse => "browse",
-            Action::Tune => "tune",
-        }
-    }
-
-    pub fn parse(word: &str) -> Option<Action> {
-        ALL_ACTIONS.into_iter().find(|a| a.word() == word)
-    }
-
-    fn drives(self) -> bool {
-        matches!(
-            self,
-            Action::Choose | Action::Run | Action::Pick | Action::Browse | Action::Tune
-        )
-    }
-
-    fn kind(self) -> &'static str {
-        match self {
-            Action::Stop | Action::Interrupt => SESSION_STOP,
-            _ => SESSION,
-        }
-    }
-
-    fn op(self) -> &'static str {
-        match self {
-            Action::Start => ops::SESSION_START,
-            Action::Say => ops::SESSION_SAY,
-            Action::Stop | Action::Interrupt => ops::SESSION_HALT,
-            Action::Remove => ops::SESSION_DISCARD,
-            Action::Resume => ops::SESSION_RESUME,
-            Action::Choose => ops::SESSION_CHOOSE,
-            Action::Run => ops::SESSION_RUN,
-            Action::Pick => ops::SESSION_PICK,
-            Action::Browse => ops::SESSION_BROWSE,
-            Action::Tune => ops::SESSION_TUNE,
-        }
-    }
-
-    fn line(self, change: &Value) -> &'static str {
-        match self {
-            Action::Start => "consent-session-start",
-            Action::Say => "consent-session-say",
-            Action::Stop => "consent-session-stop",
-            Action::Interrupt => "consent-session-interrupt",
-            Action::Remove => "consent-session-remove",
-            Action::Resume => "consent-session-resume",
-            Action::Choose => "consent-session-choose",
-            Action::Run => "consent-session-run",
-            Action::Pick if change["dismiss"] == json!(true) => "consent-session-dismiss",
-            Action::Pick => "consent-session-pick",
-            Action::Browse if change["on"] == json!(true) => "consent-session-browse-on",
-            Action::Browse => "consent-session-browse-off",
-            Action::Tune => "consent-session-tune",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TargetState {
-    #[default]
-    Running,
-    Resumable,
-    Ended,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub id: String,
-    pub tool: &'static str,
-    pub folder: String,
-    pub name: String,
-    pub remote: bool,
-    pub state: TargetState,
-    pub also: Vec<String>,
-}
-
-pub trait Directory: Send + Sync {
-    fn find(&self, id: &str) -> Option<Target>;
-    fn organization(&self, folder: &str) -> String;
-    fn trusted(&self, tool: &str, folder: &str) -> bool;
-    fn folder_exists(&self, folder: &str) -> bool;
-}
+pub use crate::session_directory::{Directory, Offered, Target, TargetState};
 
 pub type Runner = Arc<dyn Fn(&str, &Value) -> Result<Value, ApiError> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -162,6 +43,7 @@ pub fn tool_word(word: &str) -> Option<&'static str> {
         "claude" => Some("claude"),
         "codex" => Some("codex"),
         "agy" | "antigravity" => Some("antigravity"),
+        "agent" | "notchling" => Some("notchling"),
         _ => None,
     }
 }
@@ -309,14 +191,16 @@ impl SessionAsks {
         Ok(theirs)
     }
 
-    fn target_of(&self, id: &str) -> Result<Target, ApiError> {
-        if crate::outbox_ops::is_notchling_row(id) {
-            return Err(bad(notchling_locale::chat::notchling_reply_later()).with_reason("not_yet"));
+    fn target_of(&self, id: &str, action: Option<Action>) -> Result<Target, ApiError> {
+        if crate::outbox_ops::is_notchling_row(id) && (action.is_none() || id.contains('/')) {
+            return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
         }
-        let target = self
-            .dir
-            .find(id)
-            .ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
+        let found = if action == Some(Action::Remove) {
+            self.dir.find_removable(id)
+        } else {
+            self.dir.find(id)
+        };
+        let target = found.ok_or_else(|| bad("No such session.").with_reason("no_session"))?;
         if target.remote {
             return Err(bad("That session runs on another machine.").with_reason("not_yet"));
         }
@@ -327,11 +211,32 @@ impl SessionAsks {
         let mut lines = vec![json!({"line": action.line(change), "args": {
             "tool": change["tool"], "folder": change["folder"], "name": change["name"],
         }})];
+        if let Some(endpoint) = change["endpoint"]
+            .as_str()
+            .filter(|_| action == Action::Start)
+        {
+            let host = match change["host"].as_str() {
+                Some(host) => host.to_string(),
+                None => self
+                    .dir
+                    .endpoint(endpoint)
+                    .map(|e| e.host)
+                    .unwrap_or_default(),
+            };
+            lines.push(json!({"line": "consent-session-endpoint",
+                "args": {"endpoint": endpoint, "host": host}}));
+        }
         if let Some(model) = change["model"].as_str().filter(|_| action == Action::Start) {
             lines.push(json!({"line": "consent-session-model", "args": {"model": model}}));
         }
+        if let Some(mode) = change["mode"].as_str().filter(|_| action == Action::Start) {
+            lines.push(json!({"line": "consent-session-mode", "args": {"mode": mode}}));
+        }
         if trusts {
             lines.push(json!({"line": "consent-session-trusts", "args": {}}));
+        }
+        if action == Action::Start && change["untrusted"] == json!(true) {
+            lines.push(json!({"line": "consent-session-untrusted", "args": {}}));
         }
         if action == Action::Start {
             lines.push(json!({"line": "consent-session-child", "args": {}}));
@@ -399,6 +304,12 @@ impl SessionAsks {
             None => "claude",
             Some(word) => tool_word(word).ok_or_else(|| bad(START_USAGE))?,
         };
+        if tool == "notchling" {
+            return self.start_agent(caller, args, folder);
+        }
+        if !matches!(args.get("terminal"), None | Some(Value::Null)) {
+            return Err(bad("Only a Notchling Agent session takes terminal.").with_reason("usage"));
+        }
         if tool != "claude" {
             return Err(
                 bad("Starting a Codex or Antigravity session isn't built yet.")
@@ -436,6 +347,48 @@ impl SessionAsks {
         self.open(caller, args, Action::Start, folder, change, trusts)
     }
 
+    fn start_agent(&self, caller: &Caller, args: &Value, folder: &str) -> Result<Value, ApiError> {
+        for key in ["effort", "message"] {
+            if !matches!(args.get(key), None | Some(Value::Null)) {
+                return Err(bad(
+                    "A Notchling Agent session takes an endpoint, a model and a mode only.",
+                )
+                .with_reason("usage"));
+            }
+        }
+        let terminal = match args.get("terminal") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(on)) => *on,
+            _ => return Err(bad(START_USAGE)),
+        };
+        let pick = check_pick(args, false, &self.dir.agent_defaults(), |name| {
+            self.dir.endpoint(name)
+        })?;
+        let who = self.consent.who(caller);
+        let organization = self.check_org(&who, folder)?;
+        if !self.dir.folder_exists(folder) {
+            return Err(bad("That folder doesn't exist.").with_reason("bad_value"));
+        }
+        let mut change = json!({
+            "action": "start", "tool": "notchling", "folder": folder, "name": folder,
+            "message": null, "organization": organization, "trusts": false,
+        });
+        if let (Some(map), Some(extra)) = (change.as_object_mut(), pick.change().as_object()) {
+            map.extend(extra.clone());
+        }
+        let host = self
+            .dir
+            .endpoint(&pick.endpoint)
+            .map(|e| e.host)
+            .unwrap_or_default();
+        change["host"] = json!(host);
+        if terminal {
+            change["terminal"] = json!(true);
+        }
+        change["untrusted"] = json!(!self.dir.trusted("notchling", folder));
+        self.open(caller, args, Action::Start, folder, change, false)
+    }
+
     fn change_of(
         target: &Target,
         action: Action,
@@ -459,11 +412,13 @@ impl SessionAsks {
     ) -> Result<Value, ApiError> {
         if dry_run(args) {
             self.map(target.tool, action, &target.id, text)?;
+            let mut change = Self::change_of(target, action, text, organization);
+            Self::carry_said(&mut change, args);
             return Ok(json!({"dryRun": true, "op": action.op(), "would": "apply",
-                "change": Self::change_of(target, action, text, organization),
+                "change": change,
                 "request": null, "error": null}));
         }
-        let result = self.execute(target, action, text)?;
+        let result = self.execute_with(target, action, text, args)?;
         Ok(json!({"free": true, "action": action.word(), "session": target.id, "result": result}))
     }
 
@@ -477,7 +432,8 @@ impl SessionAsks {
         organization: String,
     ) -> Result<Value, ApiError> {
         self.map(target.tool, action, &target.id, text)?;
-        let change = Self::change_of(target, action, text, organization);
+        let mut change = Self::change_of(target, action, text, organization);
+        Self::carry_said(&mut change, args);
         self.open(caller, args, action, &target.id, change, false)
     }
 
@@ -494,11 +450,18 @@ impl SessionAsks {
         } else {
             None
         };
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, Some(action))?;
+        if action == Action::Remove
+            && target.tool == "notchling"
+            && target.state == TargetState::Running
+        {
+            return Err(bad("That session is still running.").with_reason("usage"));
+        }
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
         let parent = who.session.clone().filter(|_| who.verified);
+        let args = &Self::say_args_of(args, &target, action, parent.as_deref())?;
         match (action, relation) {
             (Action::Say | Action::Remove, Relation::Own) => {
                 Err(bad("A session can't do that to itself.").with_reason("usage"))
@@ -547,21 +510,6 @@ impl SessionAsks {
         }
     }
 
-    fn check_resumable(target: &Target, own: bool) -> Result<(), ApiError> {
-        if target.tool != "claude" {
-            return Err(bad("That can't be done to this kind of session.").with_reason("not_yet"));
-        }
-        if own || target.state == TargetState::Running {
-            return Err(bad("That session is still running.").with_reason("usage"));
-        }
-        if target.state != TargetState::Resumable {
-            return Err(
-                bad("Only an ended Claude Code session can be resumed.").with_reason("usage")
-            );
-        }
-        Ok(())
-    }
-
     fn resume(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         if caller.tier == Tier::App && caller.client == ClientKind::App {
             if !(self.acting)() {
@@ -571,7 +519,7 @@ impl SessionAsks {
                 ));
             }
             let id = text_of(args, "id", RESUME_USAGE)?;
-            let target = self.target_of(id)?;
+            let target = self.target_of(id, Some(Action::Resume))?;
             Self::check_resumable(&target, false)?;
             if dry_run(args) {
                 let organization = self.dir.organization(&target.folder);
@@ -586,13 +534,15 @@ impl SessionAsks {
         }
         self.gate(args)?;
         let id = text_of(args, "id", RESUME_USAGE)?;
-        let target = self.target_of(id)?;
+        let target = self.target_of(id, Some(Action::Resume))?;
         let who = self.consent.who(caller);
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
         Self::check_resumable(&target, relation == Relation::Own)?;
         match relation {
-            Relation::Child => self.free(args, &target, Action::Resume, None, organization),
+            Relation::Child if target.tool != "notchling" => {
+                self.free(args, &target, Action::Resume, None, organization)
+            }
             _ => self.card(caller, args, &target, Action::Resume, None, organization),
         }
     }
@@ -606,7 +556,7 @@ impl SessionAsks {
     ) -> Result<(String, Value), ApiError> {
         let sent = |text: Option<&str>| json!({"id": id, "text": text.unwrap_or_default()});
         Ok(match (tool, action) {
-            ("claude", Action::Say) => (ops::SESSION_SEND.into(), sent(text)),
+            ("claude" | "notchling", Action::Say) => (ops::SESSION_SEND.into(), sent(text)),
             ("codex", Action::Say) => (ops::CODEX_SEND.into(), sent(text)),
             ("antigravity", Action::Say) => (ops::AGY_SEND.into(), sent(text)),
             ("claude", Action::Stop) => (ops::SESSION_STOP.into(), json!({"id": id})),
@@ -619,6 +569,10 @@ impl SessionAsks {
             ("claude", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
             ("claude", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
             ("codex", Action::Remove) => (ops::CODEX_DELETE.into(), json!({"id": id})),
+            ("notchling", Action::Remove) => (ops::SESSION_REMOVE.into(), json!({"id": id})),
+            ("notchling", Action::Stop) => (ops::SESSION_STOP.into(), json!({"id": id})),
+            ("notchling", Action::Interrupt) => (ops::SESSION_INTERRUPT.into(), json!({"id": id})),
+            ("notchling", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),
             ("claude", Action::Resume) => (ops::SESSION_RESUME.into(), json!({"id": id})),
             _ => {
                 return Err(
@@ -634,7 +588,20 @@ impl SessionAsks {
         action: Action,
         text: Option<&str>,
     ) -> Result<Value, ApiError> {
-        let (op, args) = self.map(target.tool, action, &target.id, text)?;
+        self.execute_with(target, action, text, &Value::Null)
+    }
+
+    fn execute_with(
+        &self,
+        target: &Target,
+        action: Action,
+        text: Option<&str>,
+        extra: &Value,
+    ) -> Result<Value, ApiError> {
+        let (op, mut args) = self.map(target.tool, action, &target.id, text)?;
+        if target.tool == "notchling" && action == Action::Say {
+            Self::carry_said(&mut args, extra);
+        }
         let result = (self.run)(&op, &args)?;
         if action == Action::Stop {
             self.children.stopped(&target.id, (self.clock)());
@@ -673,6 +640,20 @@ impl SessionAsks {
         let change = &row.change;
         let folder = change["folder"].as_str().unwrap_or_default();
         let mut args = json!({"folder": folder});
+        if change["tool"] == json!("notchling") {
+            args["tool"] = json!("notchling");
+            for key in ["endpoint", "model", "mode"] {
+                args[key] = change[key].clone();
+            }
+            if change["terminal"] == json!(true) {
+                args["terminal"] = json!(true);
+            }
+            let started = (self.run)(ops::SESSION_NEW, &args).map_err(|e| e.message)?;
+            return Ok(
+                json!({"session": started.get("session").cloned().unwrap_or(Value::Null),
+                "started": true, "messageQueued": true}),
+            );
+        }
         if let Some(model) = change["model"].as_str() {
             args["flags"] = json!(["--model", model]);
         }
@@ -732,7 +713,28 @@ impl SessionAsks {
         if action.drives() {
             return self.act(action, row, id);
         }
-        self.execute(&target, action, row.change["message"].as_str())
+        self.execute_with(&target, action, row.change["message"].as_str(), &row.change)
+    }
+
+    fn agent_still_fits(&self, change: &Value) -> Result<(), String> {
+        let pick = check_pick(change, true, &Defaults::default(), |name| {
+            self.dir.endpoint(name)
+        })
+        .map_err(|e| e.message)?;
+        let shown = change["host"].as_str().unwrap_or_default();
+        let now = self
+            .dir
+            .endpoint(&pick.endpoint)
+            .map(|e| e.host)
+            .unwrap_or_default();
+        if now == shown {
+            Ok(())
+        } else {
+            Err(format!(
+                "the endpoint {} changed its address",
+                pick.endpoint
+            ))
+        }
     }
 
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
@@ -742,11 +744,13 @@ impl SessionAsks {
         match row.change["action"].as_str() {
             Some("start") => {
                 let folder = row.change["folder"].as_str().unwrap_or_default();
-                if self.dir.folder_exists(folder) {
-                    Ok(())
-                } else {
-                    Err("the folder is gone".to_string())
+                if !self.dir.folder_exists(folder) {
+                    return Err("the folder is gone".to_string());
                 }
+                if row.change["tool"] == json!("notchling") {
+                    return self.agent_still_fits(&row.change);
+                }
+                Ok(())
             }
             Some("resume") => {
                 let id = row.change["session"].as_str().unwrap_or_default();
@@ -757,6 +761,7 @@ impl SessionAsks {
                 match target.state {
                     TargetState::Resumable => Ok(()),
                     TargetState::Running => Err("the session is already running".to_string()),
+                    TargetState::Ended if target.tool == "notchling" => Ok(()),
                     TargetState::Ended => Err("the session can no longer be resumed".to_string()),
                 }
             }
@@ -856,8 +861,15 @@ impl OpGroup for SessionAsks {
     }
 }
 
+#[path = "session_action.rs"]
+mod action;
+pub use action::Action;
+
 #[path = "session_acts.rs"]
 mod acts;
+
+#[path = "session_asks_say.rs"]
+mod say;
 
 #[cfg(test)]
 #[path = "session_asks_tests.rs"]

@@ -77,6 +77,10 @@ pub mod ops {
     pub const EMBED_FETCH_CANCEL: &str = "embed.fetch.cancel";
     pub const EMBED_REQUEST: &str = "embed.request";
 
+    pub const AGENT_STATE: &str = "agent.state";
+    pub const AGENT_TRUST: &str = "agent.trust";
+    pub const AGENT_PERMISSION: &str = "agent.permission";
+    pub const AGENT_SET_OPTION: &str = "agent.set_option";
     pub const AGENT_ENDPOINTS: &str = "agent.endpoints";
     pub const AGENT_ENDPOINT_TEST: &str = "agent.endpoint.test";
     pub const AGENT_ENDPOINT_REQUEST: &str = "agent.endpoint.request";
@@ -300,6 +304,7 @@ pub mod ops {
     pub const OUTPUTS_REMOVE: &str = "outputs.remove";
     pub const SESSION_START: &str = "session.start";
     pub const SESSION_SAY: &str = "session.say";
+    pub const SESSION_UNSAY: &str = "session.unsay";
     pub const SESSION_HALT: &str = "session.halt";
     pub const SESSION_DISCARD: &str = "session.discard";
     pub const SESSION_RESUME: &str = "session.resume";
@@ -797,6 +802,10 @@ mod tests {
             (ops::COST_REQUEST, "cost.request"),
             (ops::VERSIONS_REQUEST, "versions.request"),
             (ops::EMBED_REQUEST, "embed.request"),
+            (ops::AGENT_STATE, "agent.state"),
+            (ops::AGENT_TRUST, "agent.trust"),
+            (ops::AGENT_PERMISSION, "agent.permission"),
+            (ops::AGENT_SET_OPTION, "agent.set_option"),
             (ops::AGENT_ENDPOINTS, "agent.endpoints"),
             (ops::AGENT_ENDPOINT_TEST, "agent.endpoint.test"),
             (ops::AGENT_ENDPOINT_REQUEST, "agent.endpoint.request"),

@@ -262,6 +262,7 @@ pub struct SessionFacts {
     pub branch: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub mode: Option<String>,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cached_tokens: u64,

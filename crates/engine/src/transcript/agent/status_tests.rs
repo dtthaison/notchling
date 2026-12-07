@@ -170,3 +170,25 @@ fn a_changed_file_is_read_again() {
     std::fs::write(&path, format!("{}{}", start(), end("done"))).unwrap();
     assert!(!tail(&text).turn_open);
 }
+
+#[test]
+fn the_last_config_line_gives_the_model_mode_and_effort_in_force() {
+    let dir = TempDir::new("tail-config");
+    let lines = [
+        start(),
+        line("config", 40, "\"model\":\"big\",\"effort\":\"low\""),
+        line("config", 50, "\"mode\":\"plan\",\"effort\":\"high\""),
+        end("done"),
+    ];
+    let tail = tail_of(&dir, "config.jsonl", &lines);
+    assert_eq!(tail.model.as_deref(), Some("big"));
+    assert_eq!(tail.mode.as_deref(), Some("plan"));
+    assert_eq!(tail.effort.as_deref(), Some("high"));
+}
+
+#[test]
+fn a_transcript_with_no_config_line_names_none() {
+    let dir = TempDir::new("tail-no-config");
+    let tail = tail_of(&dir, "plain.jsonl", &[start(), end("done")]);
+    assert_eq!((tail.model, tail.mode, tail.effort), (None, None, None));
+}

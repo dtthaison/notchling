@@ -180,6 +180,7 @@ const ACTS: &[&str] = &[
     ops::SESSION_PICK,
     ops::SESSION_BROWSE,
     ops::SESSION_TUNE,
+    ops::SESSION_UNSAY,
     ops::BOTS_STOP,
     ops::BOTS_PR_READY,
     ops::BOTS_VERIFY,
@@ -292,6 +293,7 @@ fn no_op_that_writes_runs_or_touches_the_vault_is_an_agent_read() {
         ops::SESSION_PICK,
         ops::SESSION_BROWSE,
         ops::SESSION_TUNE,
+        ops::SESSION_UNSAY,
     ] {
         let spec = handler.spec(op).expect(op);
         assert!(spec.records_agent_call(), "{op}");

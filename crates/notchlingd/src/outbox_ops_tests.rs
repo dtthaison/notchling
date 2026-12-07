@@ -328,15 +328,12 @@ fn codex_and_agy_ids_need_a_valid_suffix() {
 }
 
 #[test]
-fn a_notchling_agent_row_refuses_a_reply_as_a_later_version_not_as_a_missing_session() {
+fn a_notchling_agent_row_is_no_such_session_when_no_host_knows_it() {
     let r = rig();
     for id in ["notchling:5a1b0001", "notchling-new:u1"] {
         assert_eq!(
             code(call(&r, ops::SESSION_SEND, json!({"id": id, "text": "hi"}))),
-            (
-                ErrorCode::BadRequest,
-                notchling_locale::chat::notchling_reply_later().into()
-            ),
+            (ErrorCode::BadRequest, "No such session.".into()),
             "{id}"
         );
     }

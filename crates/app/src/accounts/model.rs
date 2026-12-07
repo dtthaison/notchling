@@ -13,7 +13,9 @@ pub const CLAUDE_DESKTOP: &str = "claudeDesktop";
 pub const CODEX: &str = "codex";
 pub const ANTIGRAVITY: &str = "antigravity";
 
-pub const TAB_ORDER: [&str; 4] = [CLAUDE_CODE, CLAUDE_DESKTOP, CODEX, ANTIGRAVITY];
+pub const AGENT: &str = "notchlingAgent";
+
+pub const TAB_ORDER: [&str; 5] = [CLAUDE_CODE, CLAUDE_DESKTOP, CODEX, ANTIGRAVITY, AGENT];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -46,6 +48,7 @@ pub fn title_of(id: &str) -> &'static str {
         CLAUDE_DESKTOP => "Claude Desktop",
         CODEX => "Codex",
         ANTIGRAVITY => "Antigravity",
+        AGENT => t::accounts::agent_tab(),
         _ => "Accounts",
     }
 }
@@ -53,7 +56,11 @@ pub fn title_of(id: &str) -> &'static str {
 pub fn tabs(s: &Snapshot) -> Vec<ProviderTab> {
     TAB_ORDER
         .iter()
-        .filter(|id| **id == CLAUDE_CODE || s.providers.providers.iter().any(|p| p.id == **id))
+        .filter(|id| {
+            **id == CLAUDE_CODE
+                || **id == AGENT
+                || s.providers.providers.iter().any(|p| p.id == **id)
+        })
         .map(|id| ProviderTab {
             id: (*id).to_owned(),
             title: title_of(id).to_owned(),
