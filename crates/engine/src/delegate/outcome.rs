@@ -1,3 +1,4 @@
+use super::agy_evidence::EditEvidence;
 use super::options::Tool;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -14,6 +15,7 @@ pub struct Outcome {
     pub declined: Vec<String>,
     pub error: Option<String>,
     pub code: Option<String>,
+    pub(super) agy_edit_evidence: Option<EditEvidence>,
     pub timed_out: bool,
     pub seconds: f64,
     pub tokens: Option<u64>,
@@ -37,6 +39,7 @@ impl Outcome {
             declined: Vec::new(),
             error: None,
             code: None,
+            agy_edit_evidence: None,
             timed_out: false,
             seconds: 0.0,
             tokens: None,
@@ -101,7 +104,7 @@ pub fn render(o: &Outcome) -> String {
     if let Some(e) = &o.error {
         lines.push(format!("Error: {e}"));
         if let Some(code) = &o.code {
-            lines.push(format!("Code: {code}"));
+            lines.push(notchling_locale::delegate::error_code(code));
         }
     }
     if !o.tried_accounts.is_empty() {

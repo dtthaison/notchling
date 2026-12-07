@@ -1,3 +1,4 @@
+use super::agy_evidence::EditEvidence;
 use super::agy_trust::{self, Trusted};
 use super::deps::Deps;
 use super::options::{self, Tool};
@@ -115,6 +116,15 @@ pub fn run(
                     .or_else(|| Some(format!("Couldn't copy to {dir}: {e}")));
             }
         }
+    }
+    if outcome.agy_edit_evidence == Some(EditEvidence::NoEdits)
+        && outcome.copied.is_empty()
+        && outcome.error.is_none()
+        && !outcome.timed_out
+    {
+        outcome.error = Some(notchling_locale::delegate::declined_no_edits().into());
+        outcome.code = Some("declined_no_edits".into());
+        outcome.wrapped_up = false;
     }
     if let Some(recorder) = &recorder {
         recorder.finish(&outcome, stop.load(Ordering::SeqCst), now_secs());
