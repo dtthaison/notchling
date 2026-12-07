@@ -83,11 +83,7 @@ fn render() -> String {
     with_repo(&mut linux_m, "Some-Org/App.v2", Some("/srv/app dir"));
     let mut bad = mac("m2");
     with_repo(&mut bad, "not a repo", None);
-    for (label, m) in [
-        ("mac", mac("m1")),
-        ("linux", linux_m),
-        ("invalid", bad),
-    ] {
+    for (label, m) in [("mac", mac("m1")), ("linux", linux_m), ("invalid", bad)] {
         let _ = writeln!(out, "##### {label}");
         dump_steps(&mut out, &repo_steps(&m));
     }
@@ -98,7 +94,13 @@ fn render() -> String {
         let step = find(&steps, &id);
         let plan = step.plan().expect("a fix to run").clone();
         let outcome = (plan.run)(&rig.fix());
-        let _ = writeln!(out, "##### run {}: ok={} {}", id.raw(), outcome.ok, outcome.message);
+        let _ = writeln!(
+            out,
+            "##### run {}: ok={} {}",
+            id.raw(),
+            outcome.ok,
+            outcome.message
+        );
     }
     let tmp = rig.tmp.path().to_string_lossy().into_owned();
     dump_calls(&mut out, &rig.calls(), &tmp);
@@ -109,7 +111,11 @@ fn render() -> String {
         .replace
         .expect("a replace plan");
     let outcome = (replace.run)(&rig.fix());
-    let _ = writeln!(out, "##### run replace: ok={} {}", outcome.ok, outcome.message);
+    let _ = writeln!(
+        out,
+        "##### run replace: ok={} {}",
+        outcome.ok, outcome.message
+    );
     let tmp = rig.tmp.path().to_string_lossy().into_owned();
     dump_calls(&mut out, &rig.calls(), &tmp);
     out
@@ -120,11 +126,51 @@ fn the_github_repo_steps_match_the_golden() {
     let now = render();
     if std::env::var("UPDATE_GOLDEN").is_ok() {
         std::fs::write(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/src/machines/golden/repo_steps.txt"),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/src/machines/golden/repo_steps.txt"
+            ),
             &now,
         )
         .unwrap();
         return;
     }
-    assert!(now == GOLDEN, "repo steps changed; run with UPDATE_GOLDEN=1 only if intended");
+    assert!(
+        now == GOLDEN,
+        "repo steps changed; run with UPDATE_GOLDEN=1 only if intended"
+    );
+}
+
+#[test]
+fn a_repo_entry_reads_as_a_github_remote() {
+    use crate::code_host::{HostKind, HostRules};
+    let m = mac("m1");
+    let repo = &m.repos()[0];
+    let url = repo.remote_url().expect("a remote");
+    assert_eq!(url.clean(), "git@github.com:dtthaison/lingeva-mono.git");
+    assert_eq!(repo.kind(&HostRules::default()), HostKind::Github);
+
+    let mut bad = repo.clone();
+    bad.github = "not a repo".into();
+    assert!(bad.remote_url().is_none());
+    assert_eq!(bad.kind(&HostRules::default()), HostKind::Github);
+}
+
+#[test]
+fn every_stored_repo_still_gets_the_github_steps() {
+    use crate::code_host::HostRules;
+    let m = mac("m1");
+    let repo = m.repos()[0].clone();
+    let through = super::repo_steps::steps(&m, &repo, &HostRules::default());
+    let direct = super::steps_repo::all(&m, &repo);
+    let ids = |v: &[SetupStep]| v.iter().map(|s| s.id.raw().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&through), ids(&direct));
+    assert_eq!(
+        ids(&through),
+        [
+            "deploy-key:dtthaison/lingeva-mono",
+            "clone:dtthaison/lingeva-mono",
+            "push-refused:dtthaison/lingeva-mono"
+        ]
+    );
 }

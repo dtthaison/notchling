@@ -7,6 +7,7 @@ pub mod bridge;
 pub mod catalog;
 pub mod chrome;
 pub mod cluster;
+pub mod code_host;
 pub mod consent;
 pub mod contract;
 pub mod control;

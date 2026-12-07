@@ -31,6 +31,7 @@ pub mod registry;
 pub mod release_download;
 pub mod remote_edit;
 pub mod repo_common;
+pub mod repo_steps;
 pub mod roots;
 pub mod runner;
 pub mod service_files;

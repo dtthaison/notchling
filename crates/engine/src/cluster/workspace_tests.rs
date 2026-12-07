@@ -473,7 +473,10 @@ fn the_workspace_plans_match_the_golden() {
     let now = render_golden();
     if std::env::var("UPDATE_GOLDEN").is_ok() {
         std::fs::write(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/src/cluster/golden/workspace_calls.txt"),
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/src/cluster/golden/workspace_calls.txt"
+            ),
             &now,
         )
         .unwrap();

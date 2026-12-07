@@ -6,6 +6,7 @@ use super::step::{
     run, Cadence, CheckResult, CheckState, FixContext, FixOutcome, FixPlan, Probe, RemoteOutput,
     SetupStep, StepContext, StepFix, StepId, SubRow,
 };
+use crate::code_host::Github;
 use crate::lanes::quote;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -212,7 +213,7 @@ fn known_hosts_script(host_key: &str) -> String {
         "set -e; mkdir -p \"$HOME/.ssh\"; chmod 700 \"$HOME/.ssh\"; kh=\"$HOME/.ssh/known_hosts\"; touch \"$kh\"; chmod 600 \"$kh\"; \
          line={}; \
          grep -qxF \"$line\" \"$kh\" || printf '\\n%s\\n' \"$line\" >> \"$kh\"",
-        quote(&format!("github.com {host_key}"))
+        quote(&Github::known_hosts_entry(host_key))
     )
 }
 
@@ -221,10 +222,7 @@ fn deploy_key_fix(m: &Machine, github: &str) -> FixPlan {
     let key = shell::path(&key_file(github));
     let key_pub = shell::path(&format!("{}.pub", key_file(github)));
     let alias = alias(github);
-    let config_block = format!(
-        "\nHost {alias}\n  HostName github.com\n  User git\n  IdentityFile ~/.ssh/agents-{}\n  IdentitiesOnly yes\n",
-        slug(github)
-    );
+    let config_block = Github::ssh_config_block(github);
     let keygen = format!(
         "set -e; mkdir -p \"$HOME/.ssh\"; chmod 700 \"$HOME/.ssh\"\n\
          [ -f {key} ] || ssh-keygen -q -t ed25519 -N '' -C {} -f {key}\n\
@@ -235,15 +233,8 @@ fn deploy_key_fix(m: &Machine, github: &str) -> FixPlan {
         quote(&alias_pattern(&alias)),
         quote(&config_block)
     );
-    let keyscan = "ssh-keyscan -t ed25519 github.com 2>/dev/null";
-    let meta_argv: Vec<String> = [
-        gh(),
-        "api".into(),
-        "meta".into(),
-        "--jq".into(),
-        ".ssh_keys[]".into(),
-    ]
-    .to_vec();
+    let keyscan = Github::keyscan_script();
+    let meta_argv = gh_argv(Github::meta_words());
     let list = list_argv(github).join(" ");
     let display = format!(
         "On {name}:\n{keygen}\n\nOn this Mac:\n{}\n\n\
@@ -256,7 +247,7 @@ fn deploy_key_fix(m: &Machine, github: &str) -> FixPlan {
     );
     let github = github.to_string();
     FixPlan::new(display, false, move |ctx| {
-        deploy_key_run(ctx, &name, &github, &keygen, keyscan, &meta_argv)
+        deploy_key_run(ctx, &name, &github, &keygen, &keyscan, &meta_argv)
     })
 }
 
