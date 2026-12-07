@@ -78,6 +78,7 @@ pub mod ops {
     pub const EMBED_REQUEST: &str = "embed.request";
 
     pub const AGENT_STATE: &str = "agent.state";
+    pub const AGENT_TRUST: &str = "agent.trust";
     pub const AGENT_PERMISSION: &str = "agent.permission";
     pub const AGENT_TRUST: &str = "agent.trust";
     pub const AGENT_SET_OPTION: &str = "agent.set_option";
@@ -794,6 +795,7 @@ mod tests {
             (ops::VERSIONS_REQUEST, "versions.request"),
             (ops::EMBED_REQUEST, "embed.request"),
             (ops::AGENT_STATE, "agent.state"),
+            (ops::AGENT_TRUST, "agent.trust"),
             (ops::AGENT_PERMISSION, "agent.permission"),
             (ops::AGENT_TRUST, "agent.trust"),
             (ops::AGENT_SET_OPTION, "agent.set_option"),

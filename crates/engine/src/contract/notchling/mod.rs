@@ -16,6 +16,7 @@ impl NotchlingProvider {
         Capability::TurnTakeBack,
         Capability::TurnInterrupt,
         Capability::SignalTurnFinished,
+        Capability::FolderTrust,
         Capability::SignalNeedsYou,
         Capability::PromptPermission,
         Capability::PromptQuestion,
