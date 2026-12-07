@@ -257,14 +257,18 @@ fn a_copy_that_fails_fails_the_run() {
 
 #[test]
 fn an_agy_job_waits_for_the_turn_and_prints_what_it_declined() {
+    let turns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let responder: crate::tools::acp::fake::Responder = Arc::new(
-        |m: &Value, h: &crate::tools::acp::fake::FakeHandle| {
+        move |m: &Value, h: &crate::tools::acp::fake::FakeHandle| {
             let id = m["id"].clone();
             let reply =
                 |result: Value| h.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
             match m.get("method").and_then(Value::as_str) {
                 Some("initialize") => reply(json!({})),
                 Some("session/new") => reply(json!({"sessionId": "s9", "configOptions": []})),
+                Some("session/prompt") if turns.fetch_add(1, Ordering::SeqCst) > 0 => {
+                    reply(json!({"stopReason": "end_turn"}));
+                }
                 Some("session/prompt") => {
                     h.push(&json!({"jsonrpc": "2.0", "id": "perm", "method": "session/request_permission",
                         "params": {"toolCall": {"kind": "execute", "title": "Run make"},

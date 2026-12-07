@@ -13,6 +13,7 @@ pub struct Outcome {
     pub copied: Vec<String>,
     pub declined: Vec<String>,
     pub error: Option<String>,
+    pub code: Option<String>,
     pub timed_out: bool,
     pub seconds: f64,
     pub tokens: Option<u64>,
@@ -35,6 +36,7 @@ impl Outcome {
             copied: Vec::new(),
             declined: Vec::new(),
             error: None,
+            code: None,
             timed_out: false,
             seconds: 0.0,
             tokens: None,
@@ -98,6 +100,9 @@ pub fn render(o: &Outcome) -> String {
     }
     if let Some(e) = &o.error {
         lines.push(format!("Error: {e}"));
+        if let Some(code) = &o.code {
+            lines.push(format!("Code: {code}"));
+        }
     }
     if !o.tried_accounts.is_empty() {
         lines.push(notchling_locale::delegate::quota_tried(
@@ -135,6 +140,7 @@ pub fn to_json(o: &Outcome) -> String {
         ("model", &o.model),
         ("effort", &o.effort),
         ("error", &o.error),
+        ("code", &o.code),
     ] {
         if let Some(v) = value {
             d.insert(key, json!(v));
@@ -226,6 +232,21 @@ mod tests {
             text,
             "Antigravity CLI: done in 2s, 900 tokens\nCopied to:\n  /o/a.png\nDeclined (not allowed in a delegated run):\n  Run ls"
         );
+    }
+
+    #[test]
+    fn a_failure_with_a_code_names_it_in_both_outputs() {
+        let mut o = Outcome::new(Tool::Agy);
+        o.error = Some("ended without changes after a declined command".into());
+        o.code = Some("declined_no_edits".into());
+        assert!(render(&o).contains(
+            "Error: ended without changes after a declined command\nCode: declined_no_edits"
+        ));
+        let v: Value = serde_json::from_str(&to_json(&o)).unwrap();
+        assert_eq!(v["code"], "declined_no_edits");
+        assert_eq!(v["ok"], false);
+        o.code = None;
+        assert!(!to_json(&o).contains("code"));
     }
 
     #[test]

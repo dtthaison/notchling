@@ -1,4 +1,5 @@
 use super::agy_ask;
+use super::agy_changes;
 use super::agy_confine;
 use super::agy_pick;
 use super::deps::Deps;
@@ -21,6 +22,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 const TICK: Duration = Duration::from_millis(50);
 pub const TOOLS_OFF_ERROR: &str = "Antigravity used a tool while tools were off.";
+pub const DECLINED_NO_EDITS: &str = "declined_no_edits";
+const FOLLOW_UPS: usize = 2;
 
 #[derive(Default)]
 struct State {
@@ -30,6 +33,8 @@ struct State {
     declined: Vec<String>,
     exited: Option<String>,
     tool_used: bool,
+    shell_declined: usize,
+    stuck_on: Option<String>,
 }
 
 impl State {
@@ -114,7 +119,18 @@ impl Listener {
             .and_then(Value::as_str)
             .unwrap_or(kind)
             .to_string();
-        self.lock().declined.push(title);
+        let mut state = self.lock();
+        state.declined.push(title);
+        if kind == "execute" {
+            state.shell_declined += 1;
+            state.stuck_on = Some(
+                call.get("toolCallId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            );
+        }
+        drop(state);
         match option("reject") {
             Some(reject) => conn.respond(id, selected(&reject)),
             None => conn.respond(id, json!({"outcome": {"outcome": "cancelled"}})),
@@ -149,7 +165,15 @@ impl Handler for Listener {
                 }
             }
             Some("tool_call" | "tool_call_update") if self.tools_off => state.tool_used = true,
-            Some("tool_call") => state.close_segment(),
+            Some(kind @ ("tool_call" | "tool_call_update")) => {
+                let id = update.get("toolCallId").and_then(Value::as_str);
+                if state.stuck_on.as_deref() != id {
+                    state.stuck_on = None;
+                }
+                if kind == "tool_call" {
+                    state.close_segment();
+                }
+            }
             _ => {}
         }
     }
@@ -247,6 +271,9 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         SystemTime::now(),
     );
     let options = &options;
+    let before = (options.write && !deps.tools_off)
+        .then(|| agy_changes::take(std::path::Path::new(&options.folder)))
+        .flatten();
     let spawned = match deps.agy.spawn_with_env(
         binary,
         &["acp".to_string()],
@@ -317,7 +344,17 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         state.last_segment.clone()
     };
     o.declined = std::mem::take(&mut state.declined);
+    let shell_declined = state.shell_declined;
     drop(state);
+    if o.error.is_none()
+        && options.write
+        && !deps.tools_off
+        && shell_declined > 0
+        && agy_changes::unchanged(&before, std::path::Path::new(&options.folder))
+    {
+        o.error = Some(notchling_locale::delegate::declined_no_edits().into());
+        o.code = Some(DECLINED_NO_EDITS.into());
+    }
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));
     }
@@ -405,23 +442,48 @@ fn drive(
         recorder.session_known(&session, o.model.as_deref(), o.effort.as_deref());
     }
 
-    let answer = run.call(
-        "session/prompt",
-        json!({"sessionId": session, "prompt": [{"type": "text", "text": options.prompt}]}),
-        false,
-    )?;
-    o.tokens = answer
-        .get("usage")
-        .and_then(|u| u.get("totalTokens"))
-        .and_then(Value::as_u64);
-    let reason = answer
-        .get("stopReason")
-        .and_then(Value::as_str)
-        .unwrap_or("end_turn");
-    if reason != "end_turn" {
-        return Err(Stop::Error(format!("Antigravity stopped ({reason}).")));
+    let mut text = options.prompt.clone();
+    let mut follow_ups = 0;
+    loop {
+        run.listener.lock().stuck_on = None;
+        let answer = run.call(
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}),
+            false,
+        )?;
+        let used = answer
+            .get("usage")
+            .and_then(|u| u.get("totalTokens"))
+            .and_then(Value::as_u64);
+        o.tokens = match (o.tokens, used) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
+        let reason = answer
+            .get("stopReason")
+            .and_then(Value::as_str)
+            .unwrap_or("end_turn");
+        if reason != "end_turn" {
+            return Err(Stop::Error(format!("Antigravity stopped ({reason}).")));
+        }
+        let stuck = run.listener.lock().stuck_on.is_some();
+        if !stuck || run.listener.tools_off || follow_ups >= FOLLOW_UPS {
+            break;
+        }
+        follow_ups += 1;
+        run.listener.lock().close_segment();
+        text = follow_up(options.write);
     }
     await_subagents(run, deps, &session, since, subagents, progress_out)
+}
+
+fn follow_up(write: bool) -> String {
+    let said = if write {
+        notchling_locale::delegate::shell_declined_write()
+    } else {
+        notchling_locale::delegate::shell_declined_read()
+    };
+    format!("{said} {}", notchling_locale::delegate::continue_task())
 }
 
 fn configure(

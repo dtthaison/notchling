@@ -190,7 +190,7 @@ fn the_defaults_are_reported_when_nothing_was_picked() {
 }
 
 fn asking(kind: &'static str, title: &'static str, id: Value) -> OnPrompt {
-    Arc::new(move |h, m| {
+    first_turn_only(Arc::new(move |h, m| {
         h.push(
             &json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
             "params": {"sessionId": "sess-1",
@@ -202,6 +202,17 @@ fn asking(kind: &'static str, title: &'static str, id: Value) -> OnPrompt {
         );
         chunk(h, "Done.");
         answer(h, m, json!({"stopReason": "end_turn"}));
+    }))
+}
+
+fn first_turn_only(first: OnPrompt) -> OnPrompt {
+    let turns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    Arc::new(move |h, m| {
+        if turns.fetch_add(1, Ordering::SeqCst) == 0 {
+            first(h, m);
+        } else {
+            answer(h, m, json!({"stopReason": "end_turn"}));
+        }
     })
 }
 
@@ -311,7 +322,7 @@ fn with_write_only_edits_are_allowed_other_requests_are_declined() {
 
 #[test]
 fn a_request_with_no_reject_option_is_cancelled_and_other_calls_are_refused() {
-    let on_prompt: OnPrompt = Arc::new(|h, m| {
+    let on_prompt: OnPrompt = first_turn_only(Arc::new(|h, m| {
         h.push(
             &json!({"jsonrpc": "2.0", "id": 3, "method": "session/request_permission",
             "params": {"toolCall": {"kind": "execute"}, "options": []}}),
@@ -321,7 +332,7 @@ fn a_request_with_no_reject_option_is_cancelled_and_other_calls_are_refused() {
             "params": {"path": "/etc/passwd"}}),
         );
         answer(h, m, json!({"stopReason": "end_turn"}));
-    });
+    }));
     let rig = rig_with(agent(on_prompt));
     let (outcome, _) = run_it(&rig, &rig.options(Tool::Agy, "x"));
     let h = rig.agy.spawned().remove(0);
@@ -743,7 +754,7 @@ fn a_recorded_agy_job_names_its_session_and_model_in_its_record() {
 }
 
 fn asking_command(command: &'static str, id: Value) -> OnPrompt {
-    Arc::new(move |h, m| {
+    first_turn_only(Arc::new(move |h, m| {
         h.push(
             &json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
             "params": {"sessionId": "sess-1",
@@ -755,7 +766,7 @@ fn asking_command(command: &'static str, id: Value) -> OnPrompt {
         );
         chunk(h, "Done.");
         answer(h, m, json!({"stopReason": "end_turn"}));
-    })
+    }))
 }
 
 #[test]
@@ -890,7 +901,7 @@ fn plain_text_turn() -> OnPrompt {
 }
 
 fn asking_with(kind: &'static str, call: Value, id: Value) -> OnPrompt {
-    Arc::new(move |h, m| {
+    first_turn_only(Arc::new(move |h, m| {
         let mut tool_call = call.clone();
         tool_call["toolCallId"] = json!("c");
         tool_call["kind"] = json!(kind);
@@ -904,7 +915,7 @@ fn asking_with(kind: &'static str, call: Value, id: Value) -> OnPrompt {
         );
         chunk(h, "Done.");
         answer(h, m, json!({"stopReason": "end_turn"}));
-    })
+    }))
 }
 
 fn confined(call: Value, kind: &'static str, folder: &Path) -> (String, Vec<String>) {
@@ -924,3 +935,6 @@ fn confined(call: Value, kind: &'static str, folder: &Path) -> (String, Vec<Stri
 
 #[path = "agy_run_confine_tests.rs"]
 mod confine;
+
+#[path = "agy_run_declined_tests.rs"]
+mod declined;

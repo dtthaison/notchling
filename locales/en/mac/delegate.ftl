@@ -57,3 +57,15 @@ delegate-claude-none-on-ask = Ask the user to turn on Use for delegated work for
 
 # Inbox notice, once per account per day, when agents hand jobs to a Claude account. { $account } is the account's email.
 delegate-claude-notice = Agents are handing jobs to { $account } today. It is on for delegated work in Settings → Delegation.
+
+# Sent to Antigravity in a delegated run that may edit files, after it asked to run a shell command and the run did not allow it. It is followed by a sentence telling it to carry on. Keep the tool names as they are.
+delegate-shell-declined-write = Shell commands aren't allowed in this run; use the file tools (read, edit, write) instead.
+
+# Sent to Antigravity in a read-only delegated run, after it asked to run a shell command and the run did not allow it. It is followed by a sentence telling it to carry on. Keep the tool names as they are.
+delegate-shell-declined-read = Shell commands aren't allowed in this run; use the file tools (read, search) instead.
+
+# Sent to Antigravity right after the sentence about shell commands, to make it carry on with the task.
+delegate-continue-task = Continue the task.
+
+# The reason a delegated job that was allowed to edit files failed: it asked for a shell command, was refused, and ended with no file changed.
+delegate-declined-no-edits = ended without changes after a declined command
