@@ -219,6 +219,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::AGY_SET_OPTION,
     ops::AGENT_SET_OPTION,
     ops::AGY_PERMISSION,
+    ops::AGENT_PERMISSION,
     ops::BRIDGE_SET,
     ops::BRIDGE_PAIR_BEGIN,
     ops::BRIDGE_PAIR_ANSWER,

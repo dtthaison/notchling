@@ -12,6 +12,9 @@ fn each_driven_cell_passes() {
         Capability::SessionRemove,
         Capability::TurnInterrupt,
         Capability::SignalTurnFinished,
+        Capability::PromptPermission,
+        Capability::PromptQuestion,
+        Capability::SignalNeedsYou,
     ] {
         assert_eq!(
             check(Tool::Notchling, c, &root()),

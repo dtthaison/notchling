@@ -163,9 +163,10 @@ pub struct HostSetup {
 }
 
 pub struct AgentHosts {
-    runner: Runner,
+    pub(crate) runner: Runner,
     acting: Arc<Acting>,
-    setup: HostSetup,
+    pub(crate) setup: HostSetup,
+    pub(crate) sink: Arc<AgentSink>,
     gate: RwLock<()>,
     sessions: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
@@ -177,7 +178,7 @@ fn run_error(e: RunError) -> ApiError {
     }
 }
 
-fn bare(id: &str) -> &str {
+pub(crate) fn bare(id: &str) -> &str {
     id.strip_prefix(ROW_PREFIX).unwrap_or(id)
 }
 
@@ -220,10 +221,11 @@ impl AgentHosts {
             keys,
             acting: acting.clone(),
         });
+        let sink = Arc::new(AgentSink::new(room));
         let runner = Runner::new(
             spawner,
             setup.binary.clone(),
-            Arc::new(AgentSink::new(room)),
+            sink.clone(),
             Arc::new(crate::agy_sink::now_secs),
             setup.timing,
         );
@@ -231,6 +233,7 @@ impl AgentHosts {
             runner,
             acting,
             setup,
+            sink,
             gate: RwLock::new(()),
             sessions: Mutex::new(HashMap::new()),
         })
@@ -268,7 +271,7 @@ impl AgentHosts {
         map.entry(id.to_string()).or_default().clone()
     }
 
-    fn admit(&self) -> Result<u64, ApiError> {
+    pub(crate) fn admit(&self) -> Result<u64, ApiError> {
         let _gate = self.gate.read().unwrap_or_else(PoisonError::into_inner);
         if !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
@@ -276,7 +279,7 @@ impl AgentHosts {
         Ok(self.runner.epoch())
     }
 
-    fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
+    pub(crate) fn settled<T>(&self, epoch: u64, made: Result<T, RunError>) -> Result<T, ApiError> {
         if self.runner.epoch() != epoch || !self.acting.is_on() {
             return Err(switch_off("acting", ACTING_OFF));
         }

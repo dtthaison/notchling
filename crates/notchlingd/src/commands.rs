@@ -727,6 +727,7 @@ const VERDICT: &str =
 pub const USER_ONLY: &[UserOnly] = &[
     only("session.permission", "Answer a permission prompt", PROMPT),
     only("agy.permission", "Answer a permission prompt", PROMPT),
+    only("agent.permission", "Answer a permission prompt", PROMPT),
     only(
         "install.remove",
         "Remove hooks and skills",
