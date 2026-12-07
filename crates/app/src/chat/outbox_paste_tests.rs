@@ -150,3 +150,31 @@ fn a_queued_entry_with_the_paste_wrapped_hides_its_in_queue_row() {
     let queued = vec![wrapped("", &body(), "")];
     assert_eq!(super::outbox::hidden_queued(&queued, &[row]), Some(0));
 }
+
+#[test]
+fn a_bare_chip_does_not_clear_an_echo_of_either_size() {
+    let scratch = Scratch::new("paste-bare");
+    let shown = transcript(&scratch, "[Pasted text #1 +18 lines]");
+    let eighteen = body().lines().take(18).collect::<Vec<_>>().join("\n");
+    assert!(!echo_cleared(&eighteen, &shown));
+    assert!(!echo_cleared(&body(), &shown));
+}
+
+#[test]
+fn a_chip_and_a_short_word_do_not_clear_an_echo_that_ends_in_it() {
+    let scratch = Scratch::new("paste-short");
+    let shown = transcript(&scratch, "[Pasted text #1 +18 lines] thanks");
+    assert!(!echo_cleared(&format!("{}\n\nthanks", body()), &shown));
+    assert!(!echo_cleared(&format!("{}thanks", body()), &shown));
+}
+
+#[test]
+fn spaces_and_tabs_in_the_sent_words_do_not_stop_a_chip_from_matching() {
+    let scratch = Scratch::new("paste-spaces");
+    let sent = format!("please  review\tthis \n\n{}\n\n thanks  a lot", body());
+    let shown = transcript(
+        &scratch,
+        "please review this [Pasted text #1 +18 lines] thanks a lot",
+    );
+    assert!(echo_cleared(&sent, &shown));
+}
