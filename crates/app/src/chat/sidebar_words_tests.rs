@@ -183,7 +183,7 @@ fn the_menus_words_are_what_they_were() {
     assert_eq!(t::chat::remove_title("night"), "Remove “night”?");
     assert_eq!(
         t::chat::remove_note(),
-        "Claude Code stops it and removes it from its list. This can't be undone."
+        "Claude Code removes the background job from its list. This can't be undone."
     );
     assert_eq!(t::chat::move_failed("no"), "Couldn't move it: no");
     assert_eq!(

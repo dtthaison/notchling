@@ -5433,7 +5433,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Claude Code kept this session. Its worktree is still at "), Part::Str(0), Part::Lit(". "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Claude Code kept this session. "), Part::Str(0)]),
             Body::Plain("Notchling moves this session to the Trash."),
-            Body::Plain("Claude Code removes the background job from its list."),
+            Body::Plain("Claude Code removes the background job from its list. This can't be undone."),
             Body::Plain("Remove Session…"),
             Body::Parts(&[Part::Lit("Remove “"), Part::Str(0), Part::Lit("”?")]),
             Body::Plain("Rename Session…"),

@@ -277,8 +277,15 @@ impl ChatView {
     }
 
     pub(super) fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
-        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Remove, cx)
-        {
+        let pending = used::is_draft(&id) || self.tools.adopted.contains_key(&id);
+        let allowed = if pending {
+            !self.tools.sending
+                && !self.remote_refused(&id, Action::Remove)
+                && self.acting_control(cx).enabled
+        } else {
+            self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Remove, cx)
+        };
+        if !allowed {
             cx.notify();
             return;
         }
