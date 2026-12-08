@@ -57,3 +57,19 @@ delegate-claude-none-on-ask = Ask the user to turn on Use for delegated work for
 
 # Inbox notice, once per account per day, when agents hand jobs to a Claude account. { $account } is the account's email.
 delegate-claude-notice = Agents are handing jobs to { $account } today. It is on for delegated work in Settings → Delegation.
+
+
+# Refusal when every Claude account that is on for delegated work has hit its limit and none has a known reset time.
+delegate-claude-all-out = Every Claude account on for delegated work is at its limit.
+
+# Refusal when every Claude account that is on for delegated work has hit its limit. { $when } is the time the first one resets, like Wed 12:00 PM.
+delegate-claude-all-out-at = Every Claude account on for delegated work is at its limit; the first resets at { $when }.
+
+# Said with the refusal, to an agent whose delegated Claude job was refused because every account is at its limit.
+delegate-claude-all-out-ask = Wait for the first reset and run the job again.
+
+# Added to a refusal when more saved Claude accounts are off for delegated work.
+delegate-claude-more = Turn on Use for delegated work for more accounts in Settings → Delegation.
+
+# Printed on stderr when a delegated Claude job hit its limit and is run again on another account. { $from } and { $to } are the accounts' emails.
+delegate-claude-retried = Claude hit its limit on { $from }; trying { $to }.

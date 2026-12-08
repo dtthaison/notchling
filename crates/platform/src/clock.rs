@@ -79,6 +79,24 @@ pub fn boot_id() -> Result<String> {
     Err(Error::Unsupported("a boot id"))
 }
 
+#[cfg(unix)]
+pub fn local_offset_secs(at: f64) -> Option<i64> {
+    if !at.is_finite() {
+        return None;
+    }
+    let time = at as libc::time_t;
+    let mut parts: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&time, &mut parts) }.is_null() {
+        return None;
+    }
+    Some(parts.tm_gmtoff as i64)
+}
+
+#[cfg(not(unix))]
+pub fn local_offset_secs(_at: f64) -> Option<i64> {
+    None
+}
+
 #[cfg(test)]
 #[path = "clock_tests.rs"]
 mod tests;

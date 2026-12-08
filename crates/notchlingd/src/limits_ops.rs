@@ -252,6 +252,25 @@ impl LimitsOps {
         &self.cost
     }
 
+    #[cfg(test)]
+    pub(crate) fn claude_quota(
+        &self,
+    ) -> Arc<notchling_engine::limits::delegate_quota::DelegateQuota> {
+        self.delegate_claude.quota()
+    }
+
+    pub(crate) fn claude_hits(
+        &self,
+        now: f64,
+    ) -> Vec<notchling_engine::limits::delegate_quota::Entry> {
+        self.delegate_claude
+            .quota()
+            .hits(now)
+            .into_iter()
+            .filter(|entry| entry.quota.applies(Tool::Claude, "", now))
+            .collect()
+    }
+
     pub(crate) fn announcer(&self) -> Announce {
         let notices = self.notices.clone();
         let room = self.room.clone();

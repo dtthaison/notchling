@@ -435,3 +435,59 @@ fn readiness_leaves_out_a_window_whose_reset_has_passed() {
         .unwrap();
     assert!(pool.windows.iter().all(|w| w.label != "5h"));
 }
+
+#[cfg(unix)]
+#[test]
+fn claude_limit_lines_give_the_label_and_the_reset() {
+    let week = detect_at("You've hit your weekly limit · resets Dec 10 at 12pm", NOW).unwrap();
+    assert_eq!(week.label, "week");
+    let secs = week.resets_in.unwrap();
+    assert!(secs > 20.0 * 86_400.0 && secs < 35.0 * 86_400.0, "{secs}");
+
+    let live = detect("You've hit your weekly limit · resets Dec 10 at 12pm").unwrap();
+    assert_eq!(live.label, "week");
+    assert!(live.resets_in.unwrap() > 0.0);
+
+    let five = detect_at("You've hit your 5-hour limit · resets 5pm", NOW).unwrap();
+    assert_eq!(five.label, "5h");
+    let five_secs = five.resets_in.unwrap();
+    assert!(five_secs > 0.0 && five_secs <= 90_000.0, "{five_secs}");
+
+    let zoned = detect_at(
+        "You've hit your 5-hour limit · resets 12:30am (America/Los_Angeles)",
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(zoned.label, "5h");
+    assert!(zoned.resets_in.unwrap() > 0.0);
+
+    let plain = detect_at("Claude usage limit reached.", NOW).unwrap();
+    assert_eq!(plain.label, "usage");
+    assert_eq!(plain.resets_in, None);
+
+    let epoch = detect_at("Claude AI usage limit reached|1794403600", NOW).unwrap();
+    assert_eq!(epoch.label, "usage");
+    assert_eq!(epoch.resets_in, Some(3_600.0));
+
+    assert_eq!(detect_at("The weekly report is ready.", NOW), None);
+    assert_eq!(detect_at("All 5-hour checks passed.", NOW), None);
+}
+
+#[test]
+fn a_claude_hit_covers_every_claude_model() {
+    assert_eq!(pool_name(Tool::Claude, "claude-sonnet-4-6"), None);
+    let hit = Detected {
+        label: "week".into(),
+        resets_in: Some(3_600.0),
+    };
+    let quota = crate::delegate::quota_switch::ModelQuota::new(
+        Tool::Claude,
+        Some("claude-sonnet-4-6"),
+        &hit,
+        NOW,
+    );
+    assert_eq!(quota.model, None);
+    assert_eq!(quota.out.pool, "Claude Code");
+    assert!(quota.applies(Tool::Claude, "claude-opus-4-6", NOW));
+    assert!(quota.applies(Tool::Claude, "", NOW));
+}

@@ -16,6 +16,10 @@ pub struct Entry {
     pub requested_model: Option<String>,
     pub quota: ModelQuota,
     pub progress: Progress,
+    #[serde(default)]
+    pub at: f64,
+    #[serde(default)]
+    pub label: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -62,6 +66,7 @@ impl DelegateQuota {
 
     pub fn record(&self, tool: Tool, report: Report, now: f64) -> Entry {
         let quota = ModelQuota::new(tool, report.model.as_deref(), &report.hit, now);
+        let label = report.hit.label.clone();
         let mut state = self.lock();
         state.entries.retain(|entry| entry.quota.expires_at > now);
         if let Some(entry) = state.entries.iter().find(|entry| {
@@ -78,6 +83,8 @@ impl DelegateQuota {
             requested_model: report.model,
             quota,
             progress: Progress::Pending,
+            at: now,
+            label,
         };
         state.entries.push(entry.clone());
         self.save(&state);
@@ -131,6 +138,24 @@ impl DelegateQuota {
         tried.sort_unstable();
         tried.dedup();
         tried
+    }
+
+    pub fn hits(&self, now: f64) -> Vec<Entry> {
+        self.lock()
+            .entries
+            .iter()
+            .filter(|entry| entry.quota.expires_at > now)
+            .cloned()
+            .collect()
+    }
+
+    pub fn forget(&self, id: u64) {
+        let mut state = self.lock();
+        let before = state.entries.len();
+        state.entries.retain(|entry| entry.id != id);
+        if state.entries.len() != before {
+            self.save(&state);
+        }
     }
 
     pub fn pool_blocked(&self, account: &str, pool: &str, now: f64) -> bool {
