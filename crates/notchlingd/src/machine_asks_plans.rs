@@ -5,7 +5,7 @@ use notchling_engine::machines::address;
 use notchling_engine::machines::addresses::{
     infer_kind, list_problems, AddressKind, MachineAddress,
 };
-use notchling_engine::machines::agent_plan::{digest, kind_refusal, refusal};
+use notchling_engine::machines::agent_plan::{digest, join_refusal, kind_refusal, refusal};
 use notchling_engine::machines::engine_plan::{AdminNeed, PlanKind, ShownPlan};
 use notchling_engine::machines::forms::machine_problems;
 use notchling_engine::machines::registry::Machine;
@@ -31,6 +31,9 @@ pub const ACTIONS: [&str; 11] = [
     "network",
     "rename",
 ];
+pub const NODE_OFF: &str = "Turn Cluster Node on for that machine in Machines first.";
+pub const NOTHING_TO_JOIN: &str = "That machine has no join step left. It may already be in the cluster, or it needs a check first.";
+pub const CLUSTER_ADD: &str = "cluster_add";
 pub const USAGE: &str = "machines.request takes {\"action\": \"add\"|\"import\"|\"addresses\"|\"remove\"|\"fix\"|\"setup\"|\"running\"|\"install\"|\"update\"|\"network\", \"args\": {...}}";
 
 fn apply_of() -> Value {
@@ -108,6 +111,7 @@ impl Machines {
             "fix" => self.plan_run("fix", args, mine),
             "setup" => self.plan_run("setup", args, mine),
             "running" => self.plan_run("running", args, mine),
+            CLUSTER_ADD => self.plan_run(CLUSTER_ADD, args, mine),
             "network" => self.plan_network(args),
             "install" | "update" | "rename" => Err(ApiError::new(
                 ErrorCode::Unimplemented,
@@ -348,7 +352,7 @@ impl Machines {
                     },
                 }
             }
-            "setup" => {
+            "setup" | CLUSTER_ADD => {
                 known_keys(args, &["machine"])?;
                 Ok(PlanKind::SetUpAll)
             }
@@ -364,6 +368,15 @@ impl Machines {
     }
 
     pub fn shown_plan(&self, m: &Machine, kind: &PlanKind) -> Result<ShownPlan, ApiError> {
+        self.shown_plan_for(m, kind, false)
+    }
+
+    pub fn shown_plan_for(
+        &self,
+        m: &Machine,
+        kind: &PlanKind,
+        joins: bool,
+    ) -> Result<ShownPlan, ApiError> {
         if let Some(family) = kind_refusal(kind) {
             return Err(never_at(family));
         }
@@ -371,7 +384,12 @@ impl Machines {
             .engine
             .plan(&m.name, kind.clone())
             .map_err(|why| bad(&why).with_reason("no_plan"))?;
-        if let Some(family) = refusal(&shown) {
+        let refused = if joins {
+            join_refusal(&shown)
+        } else {
+            refusal(&shown)
+        };
+        if let Some(family) = refused {
             self.engine.cancel(shown.id);
             return Err(never_at(family));
         }
@@ -385,9 +403,16 @@ impl Machines {
     fn plan_run(&self, action: &'static str, args: &Value, mine: &str) -> Result<Plan, ApiError> {
         let name = text(args, "machine").ok_or_else(|| bad(USAGE))?;
         let m = self.owned(name, mine, never)?;
+        let joins = action == CLUSTER_ADD;
+        if joins && m.node.is_none() {
+            return Err(bad(NODE_OFF).with_reason("node_off"));
+        }
         let kind = self.run_kind(action, args, &m)?;
-        let shown = self.shown_plan(&m, &kind)?;
+        let shown = self.shown_plan_for(&m, &kind, joins)?;
         self.engine.cancel(shown.id);
+        if joins && !shown.steps.iter().any(|s| s.id == StepId::NODE_JOINED) {
+            return Err(bad(NOTHING_TO_JOIN).with_reason("nothing_to_join"));
+        }
         let steps: Vec<Value> = shown
             .steps
             .iter()

@@ -49,6 +49,15 @@ pub fn refusal(plan: &ShownPlan) -> Option<&'static str> {
     })
 }
 
+pub fn join_refusal(plan: &ShownPlan) -> Option<&'static str> {
+    kind_refusal(&plan.kind).or_else(|| {
+        plan.steps
+            .iter()
+            .filter(|s| s.id != StepId::NODE_JOINED)
+            .find_map(|s| fix_refusal(&s.id, &s.display))
+    })
+}
+
 pub fn digest(plan: &ShownPlan) -> String {
     let mut hash = Sha256::new();
     hash.update(format!("{:?}|{}|{:?}", plan.kind, plan.machine, plan.admin).as_bytes());

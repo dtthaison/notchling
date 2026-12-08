@@ -5,7 +5,7 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 use std::time::Duration;
 
-pub const USAGE: &str = "Usage: notchling machines list\n       notchling machines check [<machine>]\n       notchling machines plan <machine> [<step>]\n       notchling machines peers\n       notchling machines update [<machine>...] [--no-wait] [--json]\n       notchling machines update status [<run>] [--json]\n       notchling machines add <user@host> [--name <text>]\n       notchling machines import <peer> --user <user>\n       notchling machines addresses <machine> <address>...\n       notchling machines remove <machine>\n       notchling machines fix <machine> <step>\n       notchling machines setup <machine>\n       notchling machines running <machine> on|off\n       notchling machines network switch <tailnet>\n       the changes take [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
+pub const USAGE: &str = "Usage: notchling machines list\n       notchling machines check [<machine>]\n       notchling machines plan <machine> [<step>]\n       notchling machines peers\n       notchling machines remote [<folder>] [--json]\n       notchling machines update [<machine>...] [--no-wait] [--json]\n       notchling machines update status [<run>] [--json]\n       notchling machines add <user@host> [--name <text>]\n       notchling machines import <peer> --user <user>\n       notchling machines addresses <machine> <address>...\n       notchling machines remove <machine>\n       notchling machines fix <machine> <step>\n       notchling machines setup <machine>\n       notchling machines running <machine> on|off\n       notchling machines network switch <tailnet>\n       the changes take [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
 
 pub const OWN: [&str; 2] = ["--name", "--user"];
 
@@ -17,8 +17,33 @@ fn on_off(word: &str) -> Result<bool, String> {
     }
 }
 
+pub fn folder_of(word: Option<&str>, cwd: &str) -> String {
+    match word {
+        Some(w) if w.starts_with('/') || std::path::Path::new(w).is_absolute() => w.to_string(),
+        Some(w) => std::path::Path::new(cwd)
+            .join(w)
+            .to_string_lossy()
+            .into_owned(),
+        None => cwd.to_string(),
+    }
+}
+
+fn here() -> String {
+    std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 pub fn read_call(words: &[&str]) -> Option<(&'static str, Value)> {
     match words {
+        ["remote"] => Some((
+            ops::MACHINES_REMOTE,
+            json!({"folder": folder_of(None, &here())}),
+        )),
+        ["remote", folder] => Some((
+            ops::MACHINES_REMOTE,
+            json!({"folder": folder_of(Some(folder), &here())}),
+        )),
         ["list"] => Some((ops::MACHINES_LIST, json!({}))),
         ["check"] => Some((ops::MACHINES_CHECK, json!({}))),
         ["check", machine] => Some((ops::MACHINES_CHECK, json!({"machine": machine}))),

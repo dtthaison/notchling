@@ -16,6 +16,7 @@ pub const NO_SESSION: &str = "Only an agent inside a Notchling session may do th
 pub const NEVER: &str = "Only you can do this, in Notchling.";
 pub const OTHER_ORG: &str = "That machine is in another organization.";
 pub const UNKNOWN_OWNER: &str = "Notchling can't tell which organization that machine is in, so only the user can change it, in the app.";
+pub const CLUSTER_OFF: &str = "Cluster is off, so no agent may add a machine to it.";
 pub const MACHINES_OFF: &str = "Machines is off, so no agent may reach or change a machine.";
 
 pub type SwitchOn = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -35,6 +36,7 @@ pub struct Machines {
     pub tailscale: Tailscale,
     pub members: Arc<dyn Admin>,
     pub on: SwitchOn,
+    pub cluster_on: SwitchOn,
     pub consent: Arc<ConsentOps>,
     pub changed: Changed,
 }
@@ -61,6 +63,15 @@ pub fn machines_off() -> ApiError {
         .with_field(
             "ask",
             json!({"command": "notchling switch on machines", "kind": "switch"}),
+        )
+}
+
+pub fn cluster_off() -> ApiError {
+    forbidden(CLUSTER_OFF, "switch_off")
+        .with_field("switch", json!("cluster"))
+        .with_field(
+            "ask",
+            json!({"command": "notchling switch on cluster", "kind": "switch"}),
         )
 }
 
@@ -110,6 +121,14 @@ impl Machines {
             Ok(())
         } else {
             Err(machines_off())
+        }
+    }
+
+    pub fn cluster_gate(&self) -> Result<(), ApiError> {
+        if (self.cluster_on)() {
+            Ok(())
+        } else {
+            Err(cluster_off())
         }
     }
 

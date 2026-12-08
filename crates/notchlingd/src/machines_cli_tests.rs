@@ -89,3 +89,23 @@ fn update_subcommands_send_names_and_a_run_selector() {
         Some((ops::MACHINES_UPDATE_STATUS, json!({"id": "run-42"})))
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_is_made_absolute() {
+    assert_eq!(folder_of(Some("/a/b"), "/c"), "/a/b");
+    assert_eq!(folder_of(Some("app"), "/c"), "/c/app");
+    assert_eq!(folder_of(None, "/c"), "/c");
+}
+
+#[test]
+fn remote_reads_a_folder_made_absolute() {
+    let (op, args) = read_call(&["remote", "/srv/app"]).unwrap();
+    assert_eq!(op, ops::MACHINES_REMOTE);
+    assert_eq!(args, json!({"folder": "/srv/app"}));
+    assert_eq!(read_call(&["remote"]).unwrap().0, ops::MACHINES_REMOTE);
+    assert_eq!(
+        read_timeout(ops::MACHINES_REMOTE),
+        notchling_local_api::CALL_TIMEOUT
+    );
+}
