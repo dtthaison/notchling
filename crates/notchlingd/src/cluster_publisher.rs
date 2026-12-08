@@ -56,7 +56,9 @@ impl Publisher {
         );
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         let local = self.local.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let merged = self.remote.merge(&local);
+        let merged = self
+            .remote
+            .merge(&crate::sessions_args::mark_folders_gone(local));
         if last.as_ref() == Some(&merged) {
             return;
         }

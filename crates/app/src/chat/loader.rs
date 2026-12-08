@@ -39,6 +39,7 @@ pub struct Loaded {
     pub subagent_counts: Counts,
     pub fan_shells: Vec<BackgroundShell>,
     pub delegated: HashSet<String>,
+    pub folders_gone: HashSet<String>,
     pub subagent: Option<(String, Arc<Conversation>)>,
     pub question: Option<PendingQuestion>,
     pub requests: HashMap<String, HookRequest>,
@@ -181,6 +182,11 @@ impl Loader {
         };
         let delegations = self.root.delegations();
         let delegated = super::delegated::hidden(&delegations);
+        let folders_gone = if self.root.fixture.is_some() {
+            HashSet::new()
+        } else {
+            super::folder_gone::gone_folders(&sessions)
+        };
         let switched = self.last.as_ref().map(|(id, _)| id) != selected.as_ref();
         let partial = self.quick_switch && switched && session.is_some();
         let conversation = session.map_or_else(Arc::default, |s| self.root.conversation_shared(s));
@@ -236,6 +242,7 @@ impl Loader {
             subagent_counts,
             fan_shells,
             delegated,
+            folders_gone,
             subagent,
             question,
             requests,

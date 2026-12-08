@@ -102,6 +102,7 @@ fn start_program(
     } else {
         home.to_string_lossy().into_owned()
     };
+    let note = super::folder_strip::gone_note(cwd);
     let (rows, cols) = (24, 80);
     let mut command = PtyCommand::new(program);
     command
@@ -116,10 +117,11 @@ fn start_program(
         Pty::spawn(&command)
             .map_err(|e| t::chat::terminal_start_failed(program, &e.to_string()))?,
     );
-    let screen = Arc::new(Mutex::new(TerminalScreen::new(
-        usize::from(rows),
-        usize::from(cols),
-    )));
+    let mut first = TerminalScreen::new(usize::from(rows), usize::from(cols));
+    if let Some(note) = note {
+        first.feed(note.as_bytes());
+    }
+    let screen = Arc::new(Mutex::new(first));
     let stop = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
     let dirty = Arc::new(AtomicBool::new(true));
