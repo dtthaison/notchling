@@ -226,7 +226,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     }
     let continuing = verb == Verb::Continue;
     if account.is_some() && !continuing {
-        return Err(format!("--account only goes with session continue.\n{USAGE}"));
+        return Err(format!(
+            "--account only goes with session continue.\n{USAGE}"
+        ));
     }
     if continuing {
         if endpoint.is_some() || mode.is_some() || terminal {

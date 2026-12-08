@@ -297,7 +297,8 @@ impl Directory for LiveDirectory {
         let Some(agent) = self.agent(id) else {
             return Gist::default();
         };
-        let (Some(tool), Some(path)) = (Tool::of_row(tool_of(id)), agent.transcript_path.as_deref())
+        let (Some(tool), Some(path)) =
+            (Tool::of_row(tool_of(id)), agent.transcript_path.as_deref())
         else {
             return Gist::default();
         };

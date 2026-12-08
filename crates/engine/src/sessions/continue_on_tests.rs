@@ -58,9 +58,7 @@ fn the_same_codex_or_antigravity_conversation_is_not_built() {
 }
 
 fn claude_row(role: &str, text: &str) -> String {
-    format!(
-        r#"{{"type":"{role}","message":{{"role":"{role}","content":"{text}"}},"cwd":"/work"}}"#
-    )
+    format!(r#"{{"type":"{role}","message":{{"role":"{role}","content":"{text}"}},"cwd":"/work"}}"#)
 }
 
 fn write(rows: &[String]) -> std::path::PathBuf {

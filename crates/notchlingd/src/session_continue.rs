@@ -63,8 +63,9 @@ impl SessionAsks {
         let organization = self.check_org(&who, &target.folder)?;
         let relation = self.relation(&who, &target);
         if !app && relation == Relation::Own {
-            return Err(bad("That's your own session: it can't continue itself.")
-                .with_reason("usage"));
+            return Err(
+                bad("That's your own session: it can't continue itself.").with_reason("usage")
+            );
         }
         let mut change = Self::change_of(&target, Action::Continue, None, organization);
         if let Some(map) = change.as_object_mut() {
@@ -87,8 +88,10 @@ impl SessionAsks {
             );
         }
         if dry_run(args) && (app || relation == Relation::Child) {
-            return Ok(json!({"dryRun": true, "op": ops::SESSION_CONTINUE, "would": "apply",
-                "change": change, "request": null, "error": null}));
+            return Ok(
+                json!({"dryRun": true, "op": ops::SESSION_CONTINUE, "would": "apply",
+                "change": change, "request": null, "error": null}),
+            );
         }
         if app {
             let result = self.run_continue(&target, &change)?;
@@ -103,11 +106,7 @@ impl SessionAsks {
         self.open(caller, args, Action::Continue, &target.id, change, false)
     }
 
-    pub(super) fn run_continue(
-        &self,
-        target: &Target,
-        change: &Value,
-    ) -> Result<Value, ApiError> {
+    pub(super) fn run_continue(&self, target: &Target, change: &Value) -> Result<Value, ApiError> {
         let mut args = json!({"id": target.id});
         if let Some(model) = change["model"].as_str() {
             args["model"] = json!(model);
@@ -134,7 +133,9 @@ impl SessionAsks {
             .to_string();
         let text = continue_on::handoff(&gist);
         let queued = (self.run)(ops::SESSION_SEND, &json!({"id": job, "text": text})).is_ok();
-        Ok(json!({"jobId": job, "continuedFrom": target.id, "handoff": true,
-            "messageQueued": queued}))
+        Ok(
+            json!({"jobId": job, "continuedFrom": target.id, "handoff": true,
+            "messageQueued": queued}),
+        )
     }
 }
