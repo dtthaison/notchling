@@ -67,6 +67,16 @@ impl QuotaOps {
             .map(|(_, provider)| provider.clone())
     }
 
+    pub(crate) fn hits(
+        &self,
+        tool: Tool,
+        now: f64,
+    ) -> Vec<notchling_engine::limits::delegate_quota::Entry> {
+        self.source(tool)
+            .map(|provider| provider.quota.hits(now))
+            .unwrap_or_default()
+    }
+
     fn account_ref(&self, tool: Tool, account: &str) -> Option<String> {
         match &self.ids {
             Some(ids) => ids.id(
