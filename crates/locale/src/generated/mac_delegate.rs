@@ -67,59 +67,87 @@ pub mod words {
             crate::format(Text(60543, 12), &[Arg::Str(from), Arg::Str(to)])
         }
 
+        pub const CONTINUE_TASK: Text = Text(60543, 13);
+
+        pub fn continue_task() -> &'static str {
+            CONTINUE_TASK.get()
+        }
+
+        pub const DECLINED_NO_EDITS: Text = Text(60543, 14);
+
+        pub fn declined_no_edits() -> &'static str {
+            DECLINED_NO_EDITS.get()
+        }
+
+        pub fn error_code(code: &str) -> String {
+            crate::format(Text(60543, 15), &[Arg::Str(code)])
+        }
+
         pub fn followup(command: &str) -> String {
-            crate::format(Text(60543, 13), &[Arg::Str(command)])
+            crate::format(Text(60543, 16), &[Arg::Str(command)])
         }
 
         pub fn map_saved(path: &str) -> String {
-            crate::format(Text(60543, 14), &[Arg::Str(path)])
+            crate::format(Text(60543, 17), &[Arg::Str(path)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 15);
+        pub const QUOTA_INVALID: Text = Text(60543, 18);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 16), &[Arg::Str(account)])
+            crate::format(Text(60543, 19), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 17), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 20), &[Arg::Str(accounts)])
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 18);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 21);
+
+        pub fn shell_declined_read() -> &'static str {
+            SHELL_DECLINED_READ.get()
+        }
+
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 22);
+
+        pub fn shell_declined_write() -> &'static str {
+            SHELL_DECLINED_WRITE.get()
+        }
+
+        pub const TOOL_AGY: Text = Text(60543, 23);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 19);
+        pub const TOOL_CLAUDE: Text = Text(60543, 24);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 20);
+        pub const TOOL_CODEX: Text = Text(60543, 25);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 21), &[Arg::Str(tool)])
+            crate::format(Text(60543, 26), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 22), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 27), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 23), &[Arg::Str(tool)])
+            crate::format(Text(60543, 28), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 24);
+        pub const WRAPPED_UP: Text = Text(60543, 29);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -143,11 +171,16 @@ pub(super) const MODULE: Module = Module {
         "delegate-claude-none-on-ask",
         "delegate-claude-notice",
         "delegate-claude-retried",
+        "delegate-continue-task",
+        "delegate-declined-no-edits",
+        "delegate-error-code",
         "delegate-followup",
         "delegate-map-saved",
         "delegate-quota-invalid",
         "delegate-quota-retried",
         "delegate-quota-tried",
+        "delegate-shell-declined-read",
+        "delegate-shell-declined-write",
         "delegate-tool-agy",
         "delegate-tool-claude",
         "delegate-tool-codex",
@@ -171,11 +204,16 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can."),
             Body::Parts(&[Part::Lit("Agents are handing jobs to "), Part::Str(0), Part::Lit(" today. It is on for delegated work in Settings → Delegation.")]),
             Body::Parts(&[Part::Lit("Claude hit its limit on "), Part::Str(0), Part::Lit("; trying "), Part::Str(1), Part::Lit(".")]),
+            Body::Plain("Continue the task."),
+            Body::Plain("ended without changes after a declined command"),
+            Body::Parts(&[Part::Lit("Code: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Follow up with: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Task map saved to "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("The delegate quota report is invalid."),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Shell commands aren't allowed in this run; use the file tools (read, search) instead."),
+            Body::Plain("Shell commands aren't allowed in this run; use the file tools (read, edit, write) instead."),
             Body::Plain("Antigravity"),
             Body::Plain("Claude"),
             Body::Plain("Codex"),
