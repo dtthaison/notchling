@@ -904,7 +904,7 @@ fn a_lane_named_by_another_spelling_of_its_folder_is_still_in_use() {
     assert!(s.fake.closed().is_empty());
 }
 
-const LIMIT: &str = "You've hit your weekly limit · resets Dec 10 at 12pm";
+const LIMIT: &str = "Claude AI usage limit reached|1800086400";
 
 fn finish_with(s: &Setup, job: &str, error: &str, now: f64) {
     s.ops
