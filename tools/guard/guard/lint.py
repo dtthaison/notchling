@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from guard import locale_lint
+from guard import locale_lint, protocol_additive
 from guard.source import strip_code, strip_comments
 from guard.tomldeps import lines_naming_outside_macos
 from guard.zones import glob_regex
@@ -205,6 +206,66 @@ def _claude_file_parse(path: str, lines: List[str], repo: Path) -> Found:
 
 
 TEST_FILES = EXCLUDE + ("**/*_tests.rs", "**/tests_*.rs", "**/tests.rs", "**/tests/**", "**/testutil.rs", "**/test_support.rs")
+TEST_ONLY_FILES = ("**/*_tests.rs", "**/tests_*.rs", "**/tests.rs", "**/tests/**", "**/testutil.rs", "**/test_support.rs")
+REAL_TOOL = re.compile(
+    r"\bSystemSecurity\b"
+    r"|\bCommand::new\(\s*(?:&?[\w:]*\b(?:SECURITY|KEYCHAIN_PROGRAM)\b|\"(?:[^\"]*/)?(?:security|ssh|gh)\")"
+)
+REAL_HOME = re.compile(
+    r"\bhome_dir\(\)|\b(?:BaseDirs|UserDirs)::new\b|\benv::var(?:_os)?\(\s*\"(?:HOME|USERPROFILE)\"\s*\)"
+)
+AGENT_HOME = re.compile(r"\.(?:claude|codex|gemini)\b")
+HOME_WINDOW = 6
+CANDIDATE = re.compile(r"SystemSecurity|Command::new|home_dir|BaseDirs|UserDirs|HOME|USERPROFILE")
+
+
+def _test_real_state(path: str, lines: List[str], repo: Path) -> Found:
+    if not path.endswith(".rs") or not any(CANDIDATE.search(l) for l in lines):
+        return []
+    start = 0 if any(glob_regex(g).match(path) for g in TEST_ONLY_FILES) else _test_module_start(lines)
+    out = []
+    for i in range(start, len(lines)):
+        if not CANDIDATE.search(lines[i]):
+            continue
+        code = strip_comments(path, lines[i])
+        if REAL_TOOL.search(code):
+            out.append((i + 1, lines[i].strip()))
+        elif REAL_HOME.search(code):
+            near = [strip_comments(path, l) for l in lines[max(start, i - HOME_WINDOW):i + HOME_WINDOW + 1]]
+            if any(AGENT_HOME.search(c) for c in near):
+                out.append((i + 1, lines[i].strip()))
+    return out
+
+
+TOOLS_DIR = Path(__file__).resolve().parents[2]
+_STRIP: List = []
+
+
+def _strip_comments_module():
+    if not _STRIP:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("notchling_strip_comments", TOOLS_DIR / "strip_comments.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _STRIP.append(module)
+    return _STRIP[0]
+
+
+def _no_comments(path: str, lines: List[str], repo: Path) -> Found:
+    sc = _strip_comments_module()
+    lang = sc.language_of(path)
+    if lang is None:
+        return []
+    file = Path(repo) / path
+    text = sc.read_source(file) if file.is_file() else "\n".join(lines) + "\n"
+    if text is None or (lang in ("rust", "dart") and "//" not in text and "/*" not in text):
+        return []
+    if sc.GENERATED_HEADER.search("\n".join(sc.split_lines(text, False)[:5])):
+        return []
+    return [(r.line, (r.text.strip().splitlines() or [r.kind])[0]) for r in sc.strip_text(lang, path, text, False).removed]
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
@@ -255,6 +316,20 @@ RULES: List[Rule] = [
          ("crates/engine/src/x.rs", 'fn f(d: &Path) { let p = d.join("sessions").join("1.json"); let v: Value = serde_json::from_slice(&read(p)).unwrap(); }\n'),
          ("crates/engine/src/x.rs", 'fn f(d: &Path) { let p = d.join("sessions").join("1.json"); let v = parse_object(&read(p)); }\n'),
          exclude=TEST_FILES + ("crates/engine/src/guard/**",)),
+    Rule("LINT-TEST-REAL-STATE", "A test never touches the real Keychain, ssh, gh or the real ~/.claude, ~/.codex and ~/.gemini: "
+         "no SystemSecurity, no Command::new of security, ssh or gh, and no home_dir or $HOME read next to those folders; "
+         "pass a temp root and a fake runner",
+         ("crates/**/*.rs",), _test_real_state,
+         ("crates/engine/src/x_tests.rs", 'fn t() { let out = Command::new("ssh").arg("host").output(); }\n'),
+         ("crates/engine/src/x_tests.rs", 'fn t() { let out = Runner::scripted().run("ssh host"); }\n'),
+         exclude=EXCLUDE),
+    Rule("LINT-NO-COMMENTS", "No comments in code, doc comments included: what a change could break goes in the notes, "
+         "not in the source (the same scan as python3 tools/strip_comments.py --check)",
+         ("crates/**/*.rs", "apps/flutter/lib/**/*.dart", "apps/flutter/test/**/*.dart", "tools/**/*.py", "tools/**/*.sh", "*.sh"),
+         _no_comments,
+         ("crates/app/src/a.rs", "// note\nfn f() {}\n"),
+         ("crates/app/src/a.rs", "fn f() { let s = \"// not one\"; }\n"),
+         exclude=()),
 ]
 
 
@@ -343,4 +418,7 @@ def main(repo: Path, write_new: bool = False, update: bool = False, show_warning
         for v in warnings:
             print(f"{v.path}: warning {v.rule} {rule(v.rule).why}")
     print(f"lint: {len(new)} new, {len(errors) - len(new)} in the baseline, {len(warnings)} warnings")
-    return 1 if new else 0
+    extra = protocol_additive.check(Path(repo))
+    for problem in extra:
+        print(problem)
+    return 1 if new or extra else 0

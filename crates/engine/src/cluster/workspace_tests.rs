@@ -22,6 +22,7 @@ fn joined(call: &GitCall) -> String {
     call.argv().join(" ")
 }
 
+#[cfg(unix)]
 fn all_calls() -> Vec<GitCall> {
     let f = facts();
     let mut calls =
@@ -401,4 +402,90 @@ fn facts_are_read_and_checked() {
 fn the_branch_back_is_named_by_node_and_job() {
     assert_eq!(back_branch("m1", "j-1").unwrap(), "notchling/m1/j-1");
     assert!(back_branch("m1", "../x").is_err());
+}
+
+#[cfg(unix)]
+const GOLDEN_CALLS: &str = include_str!("golden/workspace_calls.txt");
+
+#[cfg(unix)]
+const ORIGIN_CORPUS: [&str; 44] = [
+    "git@github.com:me/notchling.git",
+    "github.com:me/notchling",
+    "https://github.com/me/notchling.git",
+    "http://github.com/me/notchling.git",
+    "https://user:token@github.com/me/notchling.git",
+    "https://token@github.com/me/notchling.git",
+    "https://x-access-token:abc@github.com/me/notchling.git",
+    "ssh://git@github.com/me/notchling.git",
+    "ssh://git@github.com:22/me/notchling.git",
+    "ssh://git:pw@github.com/me/notchling.git",
+    "ssh://host",
+    "ssh://[::1]:2222/me/app.git",
+    "git://example.org/me/app.git",
+    "git+ssh://git@example.org/me/app.git",
+    "ssh+git://git@example.org/me/app.git",
+    "file:///srv/git/app.git",
+    "file://localhost/srv/git/app.git",
+    "/srv/git/app.git",
+    "/",
+    "relative/path",
+    "./relative",
+    "../up",
+    "",
+    "-oProxyCommand=x",
+    "--upload-pack=x",
+    "ssh://-oProxyCommand=x/a",
+    "ssh://git@-oProxyCommand=x/a",
+    "git@-oProxyCommand=x:a",
+    "-git@host:a",
+    "ext::sh -c touch /tmp/x",
+    "ext::sh",
+    "fd::3",
+    "git@host:",
+    "host::path",
+    "git@host:a b",
+    "git@host:a\nb",
+    "git@host:a\u{7}b",
+    "ftp://host/a",
+    "ssh//host/a",
+    "user@host",
+    "host",
+    "C:/work/app",
+    "a/b:c",
+    "[::1]:me/app.git",
+];
+
+#[cfg(unix)]
+fn render_golden() -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for call in all_calls() {
+        let _ = writeln!(out, "{call:?}");
+        let _ = writeln!(out, "argv: {:?}", call.argv());
+    }
+    for url in ORIGIN_CORPUS {
+        let _ = writeln!(out, "origin_ok {url:?} = {}", origin_ok(url));
+    }
+    let f = facts();
+    let _ = writeln!(out, "repo_dir: {:?}", repo_dir(&f, "/data/cluster/work"));
+    let _ = writeln!(out, "send: {:?}", plan_send(&f, "/data/send.bundle"));
+    out
+}
+
+#[cfg(unix)]
+#[test]
+fn the_workspace_plans_match_the_golden() {
+    let now = render_golden();
+    if std::env::var("UPDATE_GOLDEN").is_ok() {
+        std::fs::write(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/src/cluster/golden/workspace_calls.txt"
+            ),
+            &now,
+        )
+        .unwrap();
+        return;
+    }
+    crate::test_golden::assert_golden("workspace plans", GOLDEN_CALLS, &now);
 }

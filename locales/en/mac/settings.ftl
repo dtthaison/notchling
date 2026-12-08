@@ -18,6 +18,9 @@ settings-page-agents = Agents
 # Tab of the Settings sheet: the list of what Notchling did and refused.
 settings-page-activity = Activity
 
+# Tab of the Settings sheet: how each project's changes reach its default branch.
+settings-page-delivery = Delivery
+
 ## General page: section titles
 
 # Section title on the General page: the appearance of the app.
@@ -1004,6 +1007,213 @@ settings-skill-updated = Skill updated.
 settings-skill-loading-changes = Checking for changes…
 settings-skill-changed-since-plan = This skill changed since it was checked. Review it again before updating.
 settings-skill-preview-unavailable = Couldn’t show the changes to this skill.
+
+## Delivery page
+
+# Note under the tabs on the Delivery page.
+settings-delivery-intro = The rules for how a project's changes reach its default branch. A change here is proposed as a pull request and takes effect once it lands.
+
+# Heading of the project picker on the Delivery page.
+settings-delivery-project = Project
+
+# Shown on the Delivery page when no project with a GitHub repository is followed.
+settings-delivery-no-projects = No followed project has a GitHub repository yet.
+
+# Shown on the Delivery page while a project's rules are read.
+settings-delivery-loading = Reading the rules…
+
+# Shown on the Delivery page when the rules could not be read; $why is the reason in English.
+settings-delivery-read-failed = The rules couldn't be read: { $why }
+
+# Shown on the Delivery page when the app has no connection to the daemon.
+settings-delivery-detached = The daemon isn't running, so Delivery can't be read.
+
+# State line when the project's rules file is on its default branch.
+settings-delivery-base-valid = Rules file found on the default branch.
+
+# State line when the project has no rules file; the fields show the defaults.
+settings-delivery-base-missing = This project has no rules file yet. The fields show the defaults.
+
+# State line when the rules file can't be used; $why is the reason in English.
+settings-delivery-base-broken = The rules file can't be used: { $why }
+
+# Button on the Delivery page that opens the first pull request for a project without a rules file. Title Case.
+settings-delivery-adopt = Adopt Delivery
+
+# Note next to that button.
+settings-delivery-adopt-note = Opens a pull request that adds the rules file with these fields.
+
+# Section title on the Delivery page: which paths land on their own, with an agent or with the maintainer. Title Case.
+settings-delivery-tiers = Tiers
+
+# Title of a path list: what lands on its own.
+settings-delivery-t0 = Lands on its own (T0)
+
+# Title of a path list: new files that land on their own.
+settings-delivery-t0-new = New files that land on their own (T0)
+
+# Title of a path list: what waits for the maintainer.
+settings-delivery-t2 = Waits for the maintainer (T2)
+
+# Note under the path lists.
+settings-delivery-t1-note = Everything else is for an agent to approve (T1).
+
+# Shown in a path list with no paths.
+settings-delivery-no-paths = No paths
+
+# Title of the list of the people who can approve a change that waits for the maintainer.
+settings-delivery-approvers = Approvers
+
+# Shown in the approvers list when it is empty.
+settings-delivery-no-approvers = No approvers
+
+# Placeholder of the field that adds an approver.
+settings-delivery-approver-placeholder = A GitHub login
+
+# Note under the approvers list.
+settings-delivery-approvers-note = A new rules file needs at least one approver, a GitHub login that can approve a change to the tiers.
+
+# Placeholder of the field that adds a path to a list.
+settings-delivery-path-placeholder = A path such as docs/**
+
+# Button that adds the typed path to a list.
+settings-delivery-add = Add
+
+# Section title on the Delivery page: how large a change may be. Title Case.
+settings-delivery-size = Size Caps
+
+# Field title: the most lines a T0 change may have.
+settings-delivery-size-t0-lines = T0 lines
+
+# Field title: the most lines a T1 change may have.
+settings-delivery-size-t1-lines = T1 lines
+
+# Field title: the most files a T1 change may touch.
+settings-delivery-size-t1-files = T1 files
+
+# Field title: the most commits a T1 change may have.
+settings-delivery-size-t1-commits = T1 commits
+
+# Field title: the bot whose review an agent's change needs.
+settings-delivery-reviewer = Reviewer rule
+
+# Placeholder of the reviewer field.
+settings-delivery-reviewer-placeholder = No reviewer needed, or a bot such as name[bot]
+
+# Section title on the Delivery page: the merge train. Title Case.
+settings-delivery-train = Merge Train
+
+# Status of the merge train.
+settings-delivery-train-on = The train is on.
+settings-delivery-train-off = The train is off.
+
+# Buttons that turn the merge train on or off. Title Case.
+settings-delivery-train-turn-on = Turn On
+settings-delivery-train-turn-off = Turn Off
+
+# Shown under the train row when turning it on or off failed. { $why } is the reason.
+settings-delivery-train-failed = The train couldn't be changed: { $why }
+
+# Field title: how many changes the train tests and lands together.
+settings-delivery-batch = Batch size
+
+# Counts under the merge train; $landed, $held and $ejected are numbers.
+settings-delivery-train-counts = { $landed } landed · { $held } held · { $ejected } sent back
+
+# Section title on the Delivery page: where builds run. Title Case.
+settings-delivery-runners = Runners
+
+# Name of a lane in Runners.
+settings-delivery-os-linux = Linux
+settings-delivery-os-windows = Windows
+settings-delivery-os-macos = macOS
+
+# Choice for a lane: GitHub's own machines.
+settings-delivery-runner-github = GitHub
+
+# Choice for a lane: the user's own machines.
+settings-delivery-runner-own = Own Machines
+
+# Labels a lane's own machines carry; $labels is a list.
+settings-delivery-runner-labels = Labels: { $labels }
+
+# Field title: how many jobs one of the user's own machines runs at once.
+settings-delivery-max-jobs = Jobs per machine
+
+# Note under Runners.
+settings-delivery-runners-note = Notchling never edits the workflow itself. The runners are the rule it follows.
+
+# Section title on the Delivery page: what would change. Title Case.
+settings-delivery-changes = Changes
+
+# Shown under Changes when nothing is edited.
+settings-delivery-no-changes = Nothing changed yet.
+
+# Shown under Changes while the daemon works out the effect.
+settings-delivery-checking = Checking the change…
+
+# Shown under Changes when a project without a file has edits but no approver yet.
+settings-delivery-add-approver-first = Add an approver first; the change is checked once there is one.
+
+# One changed field; $key is its name, $from and $to its old and new value.
+settings-delivery-change-line = { $key }: { $from } → { $to }
+
+# The word for an empty value in a changed field.
+settings-delivery-empty-value = none
+
+# Note under the buttons that propose a change.
+settings-delivery-save-note = Saving opens a pull request. Nothing changes on the default branch until it lands, and a change to the tiers needs the maintainer.
+
+# Button that opens the pull request. Title Case.
+settings-delivery-save = Propose Change
+
+# Button that drops the edits. Title Case.
+settings-delivery-discard = Discard
+
+# Shown after the pull request opened; $number is its number.
+settings-delivery-opened = Pull request #{ $number } is open.
+
+# Link that opens the pull request in the browser. Title Case.
+settings-delivery-open-pull = Open on GitHub
+
+# Shown when the same change is already a pull request.
+settings-delivery-already = This change is already proposed.
+
+# Shown when the pull request could not be opened; $why is the reason in English.
+settings-delivery-save-failed = The pull request wasn't opened: { $why }
+
+# Section title on the Delivery page: how the project is doing. Title Case.
+settings-delivery-status = Status
+
+# Button that measures the project now. Title Case.
+settings-delivery-measure = Measure Now
+
+# Shown under Status before any numbers were taken.
+settings-delivery-no-numbers = No numbers yet. Measure Now takes the first.
+
+# Shown under Status while the numbers are read.
+settings-delivery-reading = Reading the numbers…
+
+# Line under Status; $count is the merged changes and $days the days they cover.
+settings-delivery-merged = { $count ->
+    [one] { NUMBER($count) } change merged in { NUMBER($days) } days
+   *[other] { NUMBER($count) } changes merged in { NUMBER($days) } days
+}
+
+# Line under Status: how many times the default branch was red.
+settings-delivery-main-red = { $count ->
+    [one] The default branch went red { NUMBER($count) } time
+   *[other] The default branch went red { NUMBER($count) } times
+}
+
+# Line under Status; $rate is a percentage, or a dash when unknown.
+settings-delivery-flake = Flaky runs: { $rate }
+
+# Line under Status; $rate is a percentage, or a dash when unknown.
+settings-delivery-follow-ups = Changes that needed a follow-up: { $rate }
+
+# Note under Status when part of the history was not read.
+settings-delivery-partial = Part of the history wasn't read, so these numbers are partial.
 
 # Name of the Notchling Agent tab on the Agents page.
 settings-tool-notchling-agent = { -brand-notchling } Agent

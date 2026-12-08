@@ -45,7 +45,8 @@ impl AntigravityStore {
 
     fn keep_live(&self) -> Result<Option<String>, AccountError> {
         let Some(login) = self.read_login() else {
-            lock(&self.inner).active = None;
+            let now = (self.deps.clock)();
+            lock(&self.inner).set_active(None, now);
             return Ok(None);
         };
         let unsaved = || {
@@ -60,11 +61,12 @@ impl AntigravityStore {
         Self::fits_live_item(&login)?;
         let mut inner = lock(&self.inner);
         self.record(&mut inner, &account, login);
-        inner.active = Some(account.id.clone());
+        inner.set_active(Some(account.id.clone()), (self.deps.clock)());
         Ok(Some(account.id))
     }
 
     pub(super) fn begin_add_locked(&self) -> Result<(), AccountError> {
+        self.stop_refresh_and_wait();
         let active = self.keep_live()?;
         let reopen = self.quit_apps()?;
         self.sign_out();
@@ -76,7 +78,7 @@ impl AntigravityStore {
         let mut inner = lock(&self.inner);
         inner.last_saved = None;
         inner.before_add = active;
-        inner.active = None;
+        inner.set_active(None, (self.deps.clock)());
         inner.added = None;
         inner.adding = true;
         drop(inner);
@@ -115,7 +117,7 @@ impl AntigravityStore {
             let accounts = inner.accounts.clone();
             self.save_book(&accounts);
         }
-        inner.active = Some(account.id.clone());
+        inner.set_active(Some(account.id.clone()), (self.deps.clock)());
         inner.added = Some(account.id.clone());
         drop(inner);
         self.refresh_usage(Some(account.id));

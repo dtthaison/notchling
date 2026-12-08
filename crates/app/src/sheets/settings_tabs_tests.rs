@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::agents::Tool;
+use super::agents::{Page, Tool, PAGE_TAB_FRAME, PAGE_TAB_GAP, PAGE_TAB_PADDING};
 use super::settings::{every_section, sections, shared_agent_sections, tool_sections, Daemon, Row};
 use super::sidecar_rows;
 
@@ -215,4 +215,23 @@ fn the_sidecar_row_belongs_to_the_antigravity_tab_when_app_full_is_chosen() {
             .flat_map(|s| &s.rows)
             .all(|r| r.key != sidecar_rows::CHANNEL_KEY));
     }
+}
+
+#[test]
+fn every_page_tab_fits_one_row_at_the_narrowest_settings_width() {
+    const WIDTH: f32 = 620.0;
+    const GUTTER: f32 = 16.0;
+    const GLYPH: f32 = 6.5;
+    let titles = Page::ALL.map(Page::title);
+    let text: f32 = titles
+        .iter()
+        .map(|t| t.chars().count() as f32 * GLYPH)
+        .sum();
+    let tabs = titles.len() as f32;
+    let needed =
+        text + tabs * 2.0 * PAGE_TAB_PADDING + (tabs - 1.0) * PAGE_TAB_GAP + 2.0 * PAGE_TAB_FRAME;
+    assert!(
+        needed <= WIDTH - 2.0 * GUTTER,
+        "{needed} does not fit one row"
+    );
 }

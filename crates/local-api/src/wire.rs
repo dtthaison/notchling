@@ -118,6 +118,7 @@ pub mod ops {
     pub const PROVIDERS_ADD_BEGIN: &str = "providers.add.begin";
     pub const PROVIDERS_ADD_CANCEL: &str = "providers.add.cancel";
     pub const PROVIDERS_REMOVE: &str = "providers.remove";
+    pub const PROVIDERS_REFRESH: &str = "providers.refresh";
     pub const PROVIDERS_USAGE: &str = "providers.usage";
 
     pub const VAULT_FIND: &str = "vault.find";
@@ -274,6 +275,15 @@ pub mod ops {
     pub const BOTS_TRIGGER_UPDATE: &str = "bots.trigger.update";
     pub const BOTS_TRIGGER_REMOVE: &str = "bots.trigger.remove";
     pub const BOTS_LEVEL_SET: &str = "bots.level.set";
+    pub const DELIVERY_METRICS: &str = "delivery.metrics";
+    pub const DELIVERY_STATUS: &str = "delivery.status";
+    pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
+    pub const DELIVERY_CONFIG_SET: &str = "delivery.config.set";
+    pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";
+    pub const DELIVERY_TRAIN_STATUS: &str = "delivery.train.status";
+    pub const DELIVERY_TRAIN_RUN: &str = "delivery.train.run";
+    pub const DELIVERY_TRAIN_HOLD: &str = "delivery.train.hold";
+    pub const DELIVERY_TRAIN_RESUME: &str = "delivery.train.resume";
     pub const PROJECTS_LIST: &str = "projects.list";
     pub const PROJECTS_GET: &str = "projects.get";
     pub const PROJECTS_SET: &str = "projects.set";

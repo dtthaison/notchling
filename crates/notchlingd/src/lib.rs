@@ -1,5 +1,4 @@
 #![allow(clippy::result_large_err)]
-
 pub mod account_asks;
 pub mod account_asks_live;
 mod account_history;
@@ -256,6 +255,11 @@ mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
+pub mod delivery_cli;
+pub mod delivery_host;
+pub mod delivery_ops;
+pub mod delivery_propose;
+pub mod delivery_train;
 pub mod embed_fetch;
 mod embed_jobs;
 pub mod embed_ops;
@@ -355,6 +359,7 @@ pub mod providers_ops;
 pub mod quiet_ops;
 pub mod reads_cli;
 pub mod reads_ops;
+mod refresh_words;
 pub mod reload_cli;
 pub mod reload_ops;
 mod reply_attempts;
@@ -704,7 +709,11 @@ mod providers_add_tests;
 #[cfg(test)]
 mod providers_cli_tests;
 #[cfg(test)]
+mod providers_daemon_sweep_tests;
+#[cfg(test)]
 mod providers_ops_tests;
+#[cfg(test)]
+mod providers_refresh_tests;
 #[cfg(test)]
 mod providers_sync_tests;
 #[cfg(test)]
@@ -773,7 +782,6 @@ mod work_acts_retry_tests;
 use cli::Command;
 use layout::Layout;
 use std::path::Path;
-
 pub const LOG_NAME: &str = "notchlingd.log";
 
 pub fn run(command: Command) -> i32 {
@@ -847,6 +855,7 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),
         Command::Network { args } => network_cli::run(&args),

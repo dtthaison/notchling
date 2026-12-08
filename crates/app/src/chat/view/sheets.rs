@@ -17,12 +17,13 @@ use crate::accounts::model::AGENT;
 use crate::accounts::view::{AccountsView, NewSessionFor};
 use crate::acting::Acting;
 use crate::actions::Actions;
-use crate::chat::data::Tool;
+use crate::chat::data::{Session, Tool};
 use crate::chat::remote_control::Action;
+use crate::chat::sidebar::{is_claude_job, PendingTarget};
 use crate::mac::shell::{AppActions, AppVault};
 use crate::search::wire::SessionRef;
 use crate::sheets::layout;
-use crate::sheets::new_session::{accounts, draft_session, folders, NewSession};
+use crate::sheets::new_session::{accounts, claude_draft, draft_session, folders, NewSession};
 use crate::sheets::new_session_agent::{self, AgentDefaults};
 use crate::sheets::run_on::RunOn;
 use crate::sheets::second_opinion_view::SecondOpinionView;
@@ -285,7 +286,7 @@ impl ChatView {
         })
         .detach();
         cx.subscribe(&entity, |this, _, e: &StartedJob, cx| {
-            this.show_started_job(&e.job, cx)
+            this.show_started_job(&e.job, &e.folder, e.config_dir.as_deref(), cx)
         })
         .detach();
         cx.subscribe(&entity, |this, _, e: &StartedAgent, cx| {
@@ -305,20 +306,46 @@ impl ChatView {
         folder: &str,
         cx: &mut Context<Self>,
     ) {
-        let draft = new_session_agent::draft(folder, super::now_ms());
+        let bare = session.strip_prefix(NOTCHLING_PREFIX).unwrap_or(session);
+        self.show_started_draft(
+            new_session_agent::draft(folder, super::now_ms()),
+            PendingTarget::Session(SessionRef {
+                tool: SessionTool::Notchling,
+                session_id: bare.to_owned(),
+            }),
+            cx,
+        );
+    }
+
+    pub(super) fn show_started_job(
+        &mut self,
+        job: &str,
+        folder: &str,
+        config_dir: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let draft = claude_draft(job, folder, config_dir, super::now_ms());
+        if self.new_drafts.iter().any(|d| d.agent.id == draft.agent.id) {
+            self.select(&draft.agent.id, cx);
+            return;
+        }
+        self.sessions.retain(|s| !is_claude_job(&s.agent, job));
+        self.show_started_draft(draft, PendingTarget::ClaudeJob(job.to_owned()), cx);
+    }
+
+    fn show_started_draft(
+        &mut self,
+        draft: Session,
+        target: PendingTarget,
+        cx: &mut Context<Self>,
+    ) {
         let id = draft.agent.id.clone();
         self.new_drafts.push(draft.clone());
         self.sessions.insert(0, draft);
-        let bare = session.strip_prefix(NOTCHLING_PREFIX).unwrap_or(session);
-        self.track_agent_draft(
-            &id,
-            SessionRef {
-                tool: SessionTool::Notchling,
-                session_id: bare.to_owned(),
-            },
-        );
+        let wait = target.wait_ms();
+        self.track_agent_draft(&id, target);
         self.select(&id, cx);
-        self.wake_pending_drafts(cx);
+        self.wake_pending_drafts(wait, cx);
     }
 
     pub(super) fn open_draft(&mut self, provider: &str, folder: &str, cx: &mut Context<Self>) {
@@ -379,15 +406,6 @@ impl ChatView {
         if let Some(sheet) = open {
             sheet.update(cx, |view, cx| view.show_agents(cx));
         }
-    }
-
-    pub fn show_machines(&mut self, cx: &mut Context<Self>) {
-        self.inbox_panel = None;
-        self.phone = None;
-        if self.open_subagent.is_some() {
-            self.close_subagent(cx);
-        }
-        self.open_cluster_sheet(cx);
     }
 
     pub fn applied_setting(&mut self, key: &str, value: &Value, cx: &mut Context<Self>) {

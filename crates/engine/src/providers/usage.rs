@@ -30,6 +30,7 @@ impl Kind {
 pub struct UsageWindow {
     pub percent: f64,
     pub resets_at: Option<f64>,
+    pub projected: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +39,7 @@ pub struct Bar {
     pub kind: Kind,
     pub percent: f64,
     pub resets_at: Option<f64>,
+    pub projected: bool,
 }
 
 impl Bar {
@@ -45,6 +47,7 @@ impl Bar {
         UsageWindow {
             percent: self.percent,
             resets_at: self.resets_at,
+            projected: self.projected,
         }
     }
 }
@@ -75,12 +78,18 @@ impl UsageReport {
             "fetched": self.fetched,
             "groups": self.groups.iter().map(|g| json!({
                 "name": g.name,
-                "bars": g.bars.iter().map(|b| json!({
-                    "label": b.label,
-                    "kind": b.kind.as_str(),
-                    "percent": b.percent,
-                    "resets_at": b.resets_at,
-                })).collect::<Vec<_>>(),
+                "bars": g.bars.iter().map(|b| {
+                    let mut bar = json!({
+                        "label": b.label,
+                        "kind": b.kind.as_str(),
+                        "percent": b.percent,
+                        "resets_at": b.resets_at,
+                    });
+                    if b.projected {
+                        bar["projected"] = json!(true);
+                    }
+                    bar
+                }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         })
     }
@@ -123,12 +132,49 @@ impl Standing {
 pub struct GroupedUsage {
     pub groups: Vec<GroupedGroup>,
     pub fetched: f64,
+    pub source: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupedGroup {
     pub name: String,
     pub bars: Vec<(String, UsageWindow)>,
+}
+
+impl UsageWindow {
+    pub fn projected_at(self, now: f64) -> UsageWindow {
+        match self.resets_at {
+            Some(at) if at <= now => UsageWindow {
+                percent: 0.0,
+                resets_at: None,
+                projected: true,
+            },
+            _ => self,
+        }
+    }
+}
+
+impl GroupedUsage {
+    pub fn projected(&self, now: f64) -> Option<GroupedUsage> {
+        let groups: Vec<GroupedGroup> = self
+            .groups
+            .iter()
+            .map(|g| GroupedGroup {
+                name: g.name.clone(),
+                bars: g
+                    .bars
+                    .iter()
+                    .map(|(label, w)| (label.clone(), w.projected_at(now)))
+                    .collect(),
+            })
+            .filter(|g| !g.bars.is_empty())
+            .collect();
+        (!groups.is_empty()).then_some(GroupedUsage {
+            groups,
+            fetched: self.fetched,
+            source: self.source.clone(),
+        })
+    }
 }
 
 impl From<&GroupedUsage> for UsageReport {
@@ -147,6 +193,7 @@ impl From<&GroupedUsage> for UsageReport {
                             kind: Kind::of_label(label),
                             percent: w.percent,
                             resets_at: w.resets_at,
+                            projected: w.projected,
                         })
                         .collect(),
                 })
@@ -164,6 +211,7 @@ mod tests {
 
     fn window(percent: f64) -> UsageWindow {
         UsageWindow {
+            projected: false,
             percent,
             resets_at: Some(RESET),
         }
@@ -187,6 +235,7 @@ mod tests {
                 },
             ],
             fetched: 7.0,
+            source: None,
         };
         let report = UsageReport::from(&grouped);
         let names: Vec<_> = report.groups.iter().map(|g| g.name.clone()).collect();
@@ -230,6 +279,7 @@ mod tests {
                 bars: vec![("Week".into(), window(9.0))],
             }],
             fetched: 1.0,
+            source: None,
         });
         let json = one.to_json();
         assert_eq!(json["groups"][0]["bars"][0]["kind"], "week");

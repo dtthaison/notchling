@@ -486,15 +486,6 @@ fn a_github_link_opens_as_a_page_and_another_host_does_not() {
 }
 
 #[test]
-fn a_machines_open_target_parses_to_the_machines_sheet_target() {
-    assert_eq!(
-        target(&json!({"machines": "n-spare"})),
-        Some(Target::Machines("n-spare".to_owned()))
-    );
-    assert_eq!(target(&json!({"machines": 3})), None);
-}
-
-#[test]
 fn only_ready_to_merge_rows_with_an_approve_button_are_approved_together() {
     let rows = [
         row_of(&merge_item("pr-merge:a#1:1", true), 10, Section::Waiting),

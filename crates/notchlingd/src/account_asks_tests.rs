@@ -23,6 +23,12 @@ fn table(r: &Rig) -> Vec<(&'static str, Value, &'static str, Value)> {
             json!({"provider": "codex", "id": C2, "confirm": true}),
         ),
         (
+            "refresh",
+            json!({"account": r.agy(G2)}),
+            ops::PROVIDERS_REFRESH,
+            json!({"provider": "antigravity", "id": G2}),
+        ),
+        (
             "add",
             json!({"tool": "codex"}),
             ops::PROVIDERS_ADD_BEGIN,
@@ -86,6 +92,7 @@ fn every_action_asks_first_and_runs_only_when_the_app_allows() {
                 .to_string()
                 .replace(&base.acct(A2), &r.acct(A2))
                 .replace(&base.codex(C2), &r.codex(C2))
+                .replace(&base.agy(G2), &r.agy(G2))
                 .replace(&base.lane("cat"), &r.lane("cat")),
         )
         .unwrap();

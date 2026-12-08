@@ -54,13 +54,15 @@ fn reset_of(windows: &[Window], wanted: fn(&str) -> bool) -> Option<f64> {
 }
 
 pub fn reading_of(ready: &Ready) -> Reading {
-    let windows: Vec<Window> = ready
+    let all: Vec<Window> = ready
         .pools
         .iter()
         .flat_map(|p| p.windows.iter().cloned())
         .collect();
+    let estimated_only = !all.is_empty() && all.iter().all(|w| w.projected);
+    let windows: Vec<Window> = all.into_iter().filter(|w| !w.projected).collect();
     Reading {
-        usable: ready.usable,
+        usable: ready.usable && ready.reason != Some("stale") && !estimated_only,
         five_hour: highest(&windows, five_hour),
         weekly: highest(&windows, weekly),
         weekly_resets_at: reset_of(&windows, weekly),
@@ -78,6 +80,7 @@ impl LimitsGate for RealLimits {
                     .windows
                     .iter()
                     .map(|(label, percent, resets_at)| Window {
+                        projected: false,
                         label: label.clone(),
                         percent: *percent,
                         resets_at: *resets_at,

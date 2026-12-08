@@ -495,6 +495,8 @@ mod tests_lanes;
 #[cfg(test)]
 mod tests_log;
 #[cfg(test)]
+mod tests_preserve;
+#[cfg(test)]
 mod tests_safe;
 #[cfg(test)]
 mod tests_support;

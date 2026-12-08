@@ -95,26 +95,25 @@ pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
             a,
         )),
     };
-    if let Some(tool) = tool.filter(|t| closed::closable(*t)) {
+    if session.is_some_and(|s| view.can_close_row(s)) {
         let row = menu.row_id.clone();
+        items = items.child(
+            menu_item("row-close", t::chat::close_session(), a).on_click(
+                cx.listener(move |this, _, _, cx| this.close_rows(vec![row.clone()], cx)),
+            ),
+        );
+    }
+    if let Some(tool) = tool.filter(|t| closed::closable(*t)) {
         let all = match tool {
             Tool::Codex => t::chat::close_all_codex(),
             _ => t::chat::close_all_antigravity(),
         };
-        items = items
-            .child(
-                menu_item("row-close", t::chat::close_session(), a).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.close_rows(vec![row.clone()], cx);
-                    },
-                )),
-            )
-            .child(menu_item("row-close-all", all, a).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    let ids = closed::ids_of(&this.sessions, tool);
-                    this.close_rows(ids, cx);
-                },
-            )));
+        items = items.child(menu_item("row-close-all", all, a).on_click(cx.listener(
+            move |this, _, _, cx| {
+                let ids = closed::ids_of(&this.sessions, tool);
+                this.close_rows(ids, cx);
+            },
+        )));
     }
     if let Some(mode) = view.reload_mode(&menu.row_id) {
         let row = menu.row_id.clone();
@@ -288,6 +287,16 @@ pub(super) fn popup(
 }
 
 impl ChatView {
+    pub(super) fn can_close_row(&self, session: &Session) -> bool {
+        closed::closable(session.tool)
+            || used::is_draft(&session.agent.id)
+            || self
+                .tools
+                .adopted
+                .values()
+                .any(|id| *id == session.agent.id)
+    }
+
     pub(super) fn open_session_menu(
         &mut self,
         id: &str,
@@ -357,8 +366,13 @@ impl ChatView {
             .collect()
     }
 
-    pub(super) fn reopen_row(&mut self, id: &str) {
-        if self.closed.remove(id).is_some() {
+    pub(super) fn reopen_row(&mut self, id: &str, sessions: &[Session]) {
+        let alias = sessions
+            .iter()
+            .find(|s| s.agent.id == id)
+            .and_then(closed::claude_job_key);
+        let aliased = alias.is_some_and(|job| self.closed.remove(job).is_some());
+        if self.closed.remove(id).is_some() || aliased {
             self.save_closed();
         }
     }
@@ -407,10 +421,23 @@ impl ChatView {
             return;
         }
         let mut ids = ids;
-        let real: Vec<String> = ids.iter().filter_map(|id| self.pending_row(id)).collect();
+        let real: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                self.pending_row(id)
+                    .unwrap_or_else(|| self.tools.resolved(id))
+            })
+            .collect();
         self.pending_agents.retain(|p| !ids.contains(&p.draft));
         self.new_drafts.retain(|d| !ids.contains(&d.agent.id));
+        let jobs: Vec<String> = self
+            .sessions
+            .iter()
+            .filter(|s| ids.contains(&s.agent.id) || real.contains(&s.agent.id))
+            .filter_map(|s| closed::claude_job_key(s).map(str::to_owned))
+            .collect();
         ids.extend(real);
+        ids.extend(jobs);
         closed::close(&mut self.closed, &ids, now_ms() as f64 / 1000.0);
         self.save_closed();
         if used::forget(&mut self.used, &ids) {

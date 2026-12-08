@@ -868,6 +868,7 @@ pub const INTERNAL: &[Internal] = &[
     internal("providers.switch", "app_ui"),
     internal("providers.add.begin", "app_ui"),
     internal("providers.remove", "app_ui"),
+    internal("providers.refresh", "app_ui"),
     internal("session.move", "app_ui"),
     internal("shell.stop", "app_ui"),
     internal("machines.apply", "app_ui"),
@@ -891,6 +892,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())
+        .chain(crate::delivery_cli::commands::ROWS.iter())
 }
 
 pub fn all_ops() -> Vec<&'static str> {

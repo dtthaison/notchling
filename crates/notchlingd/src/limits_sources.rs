@@ -400,6 +400,7 @@ pub fn report_of(report: &ProviderReport) -> UsageReport {
                         kind: kind(b.kind),
                         percent: b.percent,
                         resets_at: b.resets_at,
+                        projected: b.projected,
                     })
                     .collect(),
             })
@@ -412,6 +413,12 @@ impl ProviderSource for ProviderLimits {
     fn sync_usage(&self) {
         if self.accounts.is_on() {
             self.provider.sync(false);
+        }
+    }
+
+    fn follow_up(&self) {
+        if self.accounts.is_on() {
+            self.provider.follow_up();
         }
     }
 

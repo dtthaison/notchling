@@ -39,6 +39,12 @@ pub struct Window {
     pub label: String,
     pub percent: f64,
     pub resets_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub projected: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -244,7 +250,31 @@ fn pool_ready(pool: &Pool, whole: Option<&'static str>, now: f64) -> PoolReady {
         name: pool.name.clone(),
         usable: reason.is_none(),
         reason,
-        windows: pool.windows.clone(),
+        windows: pool
+            .windows
+            .iter()
+            .filter(|w| w.resets_at.is_none_or(|at| at > now))
+            .cloned()
+            .collect(),
+    }
+}
+
+fn unknown_stale(quota: &Quota, now: f64) -> Ready {
+    Ready {
+        usable: true,
+        reason: Some("stale"),
+        fetched: Some(quota.fetched),
+        age_secs: Some((now - quota.fetched).max(0.0)),
+        pools: quota
+            .pools
+            .iter()
+            .map(|p| PoolReady {
+                name: p.name.clone(),
+                usable: true,
+                reason: Some("stale"),
+                windows: p.windows.iter().filter(|w| w.projected).cloned().collect(),
+            })
+            .collect(),
     }
 }
 
@@ -258,7 +288,11 @@ pub fn readiness(quota: Option<&Quota>, tool: Tool, now: f64) -> Ready {
             pools: Vec::new(),
         };
     };
-    let whole = if now - quota.fetched > MAX_AGE_SECS {
+    let stale = now - quota.fetched > MAX_AGE_SECS;
+    if stale && matches!(tool, Tool::Agy) {
+        return unknown_stale(quota, now);
+    }
+    let whole = if stale {
         Some("stale")
     } else if !quota.signed_in {
         Some("signed_out")
@@ -357,7 +391,131 @@ fn parse_wait(after: &str) -> Option<f64> {
     any.then_some(secs)
 }
 
+const CLAUDE_LIMITS: [(&str, &str); 4] = [
+    ("hit your weekly limit", "week"),
+    ("hit your 5-hour limit", "5h"),
+    ("hit your usage limit", "usage"),
+    ("usage limit reached", "usage"),
+];
+
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn year_of_days(days: i64) -> i64 {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let year = yoe + era * 400;
+    if mp >= 10 {
+        year + 1
+    } else {
+        year
+    }
+}
+
+fn parse_clock(word: &str) -> Option<i64> {
+    let (body, pm) = if let Some(body) = word.strip_suffix("pm") {
+        (body, true)
+    } else {
+        (word.strip_suffix("am")?, false)
+    };
+    let (hour, minute) = match body.split_once(':') {
+        Some((h, m)) => (h, m),
+        None => (body, "0"),
+    };
+    let hour: i64 = hour.parse().ok()?;
+    let minute: i64 = minute.parse().ok()?;
+    if !(1..=12).contains(&hour) || !(0..60).contains(&minute) {
+        return None;
+    }
+    Some((hour % 12 + if pm { 12 } else { 0 }) * 3_600 + minute * 60)
+}
+
+fn parse_resets_at(lower: &str, now: f64) -> Option<f64> {
+    let rest = lower
+        .find("resets ")
+        .map(|i| &lower[i + "resets ".len()..])
+        .or_else(|| {
+            lower
+                .find("reset at ")
+                .map(|i| &lower[i + "reset at ".len()..])
+        })?;
+    let rest = rest.split('(').next().unwrap_or_default().replace(',', " ");
+    let mut words = rest.split_whitespace().filter(|w| *w != "at");
+    let first = words.next()?;
+    let (date, clock) = match MONTHS.iter().position(|m| first.starts_with(m)) {
+        Some(month) => {
+            let day: i64 = words.next()?.trim_end_matches(['.', ':']).parse().ok()?;
+            if !(1..=31).contains(&day) {
+                return None;
+            }
+            (Some((month as i64 + 1, day)), words.next()?)
+        }
+        None => (None, first),
+    };
+    let clock = parse_clock(clock.trim_end_matches(|c: char| !c.is_ascii_alphanumeric()))?;
+    let offset = notchling_platform::clock::local_offset_secs(now)?;
+    let local_now = now as i64 + offset;
+    let today = local_now.div_euclid(86_400);
+    let at_day = |days: i64| -> f64 {
+        let approx = (days * 86_400 + clock - offset) as f64;
+        let off = notchling_platform::clock::local_offset_secs(approx).unwrap_or(offset);
+        (days * 86_400 + clock - off) as f64
+    };
+    let found = match date {
+        Some((month, day)) => {
+            let year = year_of_days(today);
+            let this = at_day(days_from_civil(year, month, day));
+            if this > now {
+                this
+            } else {
+                at_day(days_from_civil(year + 1, month, day))
+            }
+        }
+        None => {
+            let this = at_day(today);
+            if this > now {
+                this
+            } else {
+                at_day(today + 1)
+            }
+        }
+    };
+    Some(found - now)
+}
+
+fn parse_epoch_reset(lower: &str, now: f64) -> Option<f64> {
+    let tail = &lower[lower.find("limit reached|")? + "limit reached|".len()..];
+    let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
+    let left = digits.parse::<f64>().ok()? - now;
+    (left > 0.0).then_some(left)
+}
+
+fn now_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
 pub fn detect(text: &str) -> Option<Detected> {
+    detect_at(text, now_secs())
+}
+
+pub fn detect_at(text: &str, now: f64) -> Option<Detected> {
     if text.len() > MAX_SAID {
         return None;
     }
@@ -370,6 +528,14 @@ pub fn detect(text: &str) -> Option<Detected> {
             return Some(Detected {
                 label: "credits".into(),
                 resets_in,
+            });
+        }
+        if let Some((_, label)) = CLAUDE_LIMITS.iter().find(|(said, _)| lower.contains(said)) {
+            return Some(Detected {
+                label: (*label).into(),
+                resets_in: resets_in
+                    .or_else(|| parse_resets_at(&lower, now))
+                    .or_else(|| parse_epoch_reset(&lower, now)),
             });
         }
         let said = SAID_OUT.iter().any(|w| lower.contains(w))
@@ -403,6 +569,7 @@ pub fn mark_out(source: &Source, tool: Tool, model: Option<&str>, found: &Detect
     };
     let now = source.now();
     let window = Window {
+        projected: false,
         label: found.label.clone(),
         percent: 100.0,
         resets_at: found.resets_in.map(|secs| now + secs),
@@ -460,6 +627,7 @@ impl Quota {
                                 label: b.label.clone(),
                                 percent: b.percent,
                                 resets_at: b.resets_at,
+                                projected: b.projected,
                             })
                             .collect(),
                     })

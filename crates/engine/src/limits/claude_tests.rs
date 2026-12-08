@@ -37,7 +37,6 @@ struct Store {
     lane_switched: Mutex<Vec<(String, String)>>,
     whys: Mutex<Vec<LimitWhy>>,
     fail: Mutex<bool>,
-    fail_for: Mutex<Vec<String>>,
     main_busy: Mutex<bool>,
     events: MemorySink,
 }
@@ -85,21 +84,6 @@ impl ClaudeSource for Store {
     fn switch_to(&self, id: &str) -> Result<(), String> {
         if *self.fail.lock().unwrap() {
             return Err("the Keychain said no".into());
-        }
-        if self.fail_for.lock().unwrap().iter().any(|f| f == id) {
-            return Err("that account is held".into());
-        }
-        if let Some(lane) = self
-            .lanes
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|l| l.account_id == id)
-        {
-            return Err(format!(
-                "{} is in use in the {} lane. Switch or close that lane first.",
-                lane.email, lane.name
-            ));
         }
         self.switched.lock().unwrap().push(id.to_string());
         *self.active.lock().unwrap() = Some(id.to_string());
@@ -795,63 +779,4 @@ fn right_after_a_switch_the_old_accounts_numbers_are_dropped() {
     assert_eq!(seen.active_id.as_deref(), Some("other"));
     assert_eq!(seen.windows[1].1, 30.0);
     assert_eq!(seen.last_switch, Some(NOW));
-}
-
-#[test]
-fn an_account_a_delegate_lane_holds_is_skipped_for_the_next_one_until_the_lane_closes() {
-    let store = Store::new(
-        "me",
-        &[
-            ("me", usage(96.0, 10.0, NOW)),
-            ("best", usage(1.0, 1.0, NOW)),
-            ("second", usage(40.0, 40.0, NOW)),
-        ],
-    );
-    store.lanes.lock().unwrap().push(LaneInfo {
-        name: "best".into(),
-        path: "/l/best".into(),
-        account_id: "best".into(),
-        email: "best@x.com".into(),
-        temporary: true,
-    });
-    let mut r = rig(store, LimitMode::NotifyAndSwitch);
-    r.watcher.check(NOW);
-    assert_eq!(*r.store.switched.lock().unwrap(), ["second"]);
-    assert_eq!(
-        said(&r),
-        ["Switched from me@x.com to second@x.com (40% used) because of the usage limit."]
-    );
-    let later = NOW + 4000.0;
-    r.store.set_usage("second", usage(97.0, 40.0, later));
-    r.store.set_usage("best", usage(1.0, 1.0, later));
-    r.store.set_usage("me", usage(96.0, 10.0, later));
-    r.watcher.check(later);
-    assert_eq!(*r.store.switched.lock().unwrap(), ["second"]);
-    r.store.lanes.lock().unwrap().clear();
-    r.watcher.check(later + 10.0);
-    assert_eq!(*r.store.switched.lock().unwrap(), ["second", "best"]);
-}
-
-#[test]
-fn a_target_the_switch_refused_is_passed_over_for_the_next_account_at_the_next_check() {
-    let store = Store::new(
-        "me",
-        &[
-            ("me", usage(96.0, 10.0, NOW)),
-            ("best", usage(1.0, 1.0, NOW)),
-            ("second", usage(40.0, 40.0, NOW)),
-        ],
-    );
-    store.fail_for.lock().unwrap().push("best".into());
-    let mut r = rig(store, LimitMode::NotifyAndSwitch);
-    r.watcher.check(NOW);
-    assert_eq!(said(&r), ["Couldn't switch accounts: that account is held"]);
-    r.watcher.check(NOW + 5.0);
-    assert_eq!(*r.store.switched.lock().unwrap(), ["second"]);
-    r.store.fail_for.lock().unwrap().clear();
-    r.store.set_usage("second", usage(97.0, 40.0, NOW + 4000.0));
-    r.store.set_usage("best", usage(1.0, 1.0, NOW + 4000.0));
-    r.store.set_usage("me", usage(96.0, 10.0, NOW + 4000.0));
-    r.watcher.check(NOW + 4000.0);
-    assert_eq!(*r.store.switched.lock().unwrap(), ["second", "best"]);
 }

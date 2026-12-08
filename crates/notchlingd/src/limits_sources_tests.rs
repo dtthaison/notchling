@@ -194,6 +194,7 @@ impl AccountProvider for CountingProvider {
             groups: vec![PGroup {
                 name: Some("Codex".into()),
                 bars: vec![PBar {
+                    projected: false,
                     label: "5h".into(),
                     kind: Kind::Session,
                     percent: 91.0,

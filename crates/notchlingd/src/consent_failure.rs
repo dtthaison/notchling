@@ -69,6 +69,7 @@ pub struct Failure {
     pub step: Option<String>,
     pub worktree: Option<String>,
     pub why: Option<String>,
+    pub trace: Option<Value>,
 }
 
 impl Failure {
@@ -80,6 +81,7 @@ impl Failure {
             step: None,
             worktree: None,
             why: None,
+            trace: None,
         }
     }
 
@@ -113,6 +115,7 @@ impl Failure {
             step: named("step").map(str::to_string),
             worktree: None,
             why: None,
+            trace: None,
         }
     }
 
@@ -123,6 +126,7 @@ impl Failure {
             step: None,
             worktree: None,
             why: None,
+            trace: None,
         }
     }
 
@@ -139,6 +143,9 @@ impl Failure {
         }
         if let Some(why) = &self.why {
             error["why"] = json!(why);
+        }
+        if let Some(trace) = self.trace.as_ref().filter(|t| !t.is_null()) {
+            error["trace"] = trace.clone();
         }
         Some(json!({"error": error}))
     }

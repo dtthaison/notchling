@@ -47,7 +47,7 @@ fn point_at(view: &mut ChatView, i: usize, session: &str) {
 
 fn expire(view: &mut ChatView, i: usize) {
     let target = view.pending_agents[i].pending.target.clone();
-    view.pending_agents[i].pending = PendingSession::new(target, 0);
+    view.pending_agents[i].pending = PendingSession::for_target(target, 0);
 }
 
 fn fixture_session(view: &ChatView) -> String {

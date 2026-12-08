@@ -2,9 +2,10 @@ use super::engine::Catalog;
 use super::registry::{Machine, MachineOs};
 use super::step::{SetupStep, StepId};
 use super::{
-    steps_git, steps_machine, steps_master, steps_node, steps_node_logins, steps_repo, steps_sd,
-    steps_secret, steps_selfupdate, steps_versions, token_scope,
+    repo_steps, steps_git, steps_machine, steps_master, steps_node, steps_node_logins, steps_repo,
+    steps_sd, steps_secret, steps_selfupdate, steps_versions, token_scope,
 };
+use crate::code_host::HostRules;
 use std::sync::Arc;
 
 pub fn steps(m: &Machine, all: &[Machine]) -> Vec<SetupStep> {
@@ -33,7 +34,7 @@ pub fn steps(m: &Machine, all: &[Machine]) -> Vec<SetupStep> {
     }
     if let Some(job) = m.sd_worker() {
         for repo in &job.repos {
-            out.extend(steps_repo::all(m, repo));
+            out.extend(repo_steps::steps(m, repo, &HostRules::default()));
         }
         for step in steps_sd::all(m, job, all) {
             let after = step.id == StepId::PLUGINS;

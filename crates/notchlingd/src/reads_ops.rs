@@ -83,7 +83,11 @@ fn kind_of(provider: &str) -> Option<(Kind, &'static str)> {
 }
 
 fn window_value(w: &Window) -> Value {
-    json!({"label": w.label, "percent": w.percent, "resetsAt": w.resets_at})
+    let mut value = json!({"label": w.label, "percent": w.percent, "resetsAt": w.resets_at});
+    if w.projected {
+        value["projected"] = json!(true);
+    }
+    value
 }
 
 fn ready_value(r: &Ready) -> Value {
@@ -329,6 +333,7 @@ impl ReadsOps {
                     .windows
                     .iter()
                     .map(|(label, percent, resets_at)| Window {
+                        projected: false,
                         label: label.clone(),
                         percent: *percent,
                         resets_at: *resets_at,
@@ -342,6 +347,7 @@ impl ReadsOps {
                 });
                 if let Some((pool, usage)) = ready.pools.first_mut().zip(fresh_usage) {
                     pool.windows.extend(usage.models.iter().map(|m| Window {
+                        projected: false,
                         label: m.name.clone(),
                         percent: m.window.percent,
                         resets_at: m.window.resets_at,
@@ -355,6 +361,25 @@ impl ReadsOps {
                 value
             },
         );
+        let mut claude = claude;
+        let hits: Vec<Value> = self
+            .limits
+            .claude_hits(now)
+            .into_iter()
+            .filter(|hit| {
+                self.owner_of(Kind::Claude, &hit.account).as_deref() == Some(org.as_str())
+            })
+            .filter_map(|hit| {
+                Some(json!({
+                    "account": self.opaque_account_id(ProviderId::CLAUDE_CODE, &hit.account)?,
+                    "label": hit.label,
+                    "resetsAt": hit.quota.out.resets_at,
+                }))
+            })
+            .collect();
+        if let Some(map) = claude.as_object_mut() {
+            map.insert("hits".into(), json!(hits));
+        }
         tools.insert("claude".into(), claude);
         for (tool, kind, provider) in [
             (Tool::Codex, Kind::Codex, ProviderId::CODEX),

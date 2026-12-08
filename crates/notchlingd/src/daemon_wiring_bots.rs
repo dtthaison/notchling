@@ -38,6 +38,10 @@ use crate::bots_verify_ops::VerifyOps;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
+use crate::delivery_ops::{DeliveryOps, Projects};
+use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
+use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::delivery_train::{Train, TrainSweep};
 use crate::late_emit::Events;
 use crate::layout::Layout;
 use crate::outputs_ops::{OutputSweep, OutputsOps};
@@ -237,6 +241,19 @@ pub fn wire_plan_cards(wired: &Wired, store: &Arc<BotStore>) -> Arc<RealPlanCard
     Arc::new(RealPlanCards::new(wired.consent.clone()))
 }
 
+fn bot_proposer(store: &Arc<BotStore>, wired: &Wired) -> Arc<dyn Proposer> {
+    let lookup = store.clone();
+    let app_ids: AppIds = Arc::new(move |project| {
+        let row = lookup.project_repo(project).ok().flatten()?;
+        bots_publish_config::app_id(Path::new(&row.root), &row.repo)
+    });
+    Arc::new(BotProposer::new(
+        AppClient::new(Arc::new(Https)),
+        Arc::new(VaultKeys::new(wired.vault.clone(), app_ids)),
+        [wired.switches.bots.clone(), wired.switches.vault.clone()],
+    ))
+}
+
 fn real_publish(store: &Arc<BotStore>, wired: &Wired, layout: &Layout) -> Option<Arc<RealPublish>> {
     let root = layout.data_dir.join("bots").join("publish");
     std::fs::create_dir_all(&root).ok()?;
@@ -296,6 +313,25 @@ fn node_checks(
     )))
 }
 
+fn bot_project_repos(store: &Arc<BotStore>) -> Projects {
+    let store = store.clone();
+    Arc::new(move || {
+        let mut names: Vec<String> = store
+            .list_instances(None, None)
+            .map(|rows| rows.into_iter().map(|row| row.project).collect())
+            .unwrap_or_default();
+        names.sort();
+        names.dedup();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let repo = store.project_repo(&name).ok().flatten()?.repo;
+                (!repo.is_empty()).then_some((name, repo))
+            })
+            .collect()
+    })
+}
+
 pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let ops = ops.with_group(Arc::new(crate::bots_build_stubs::Stubs::new(
         wired.switches.bots.clone(),
@@ -307,6 +343,24 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         return ops;
     }
     let store = Arc::new(store);
+    let gh = Arc::new(GhCli::gh());
+    let projects = bot_project_repos(&store);
+    let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
+    let ops = ops.with_group(delivery.clone());
+    let ops = ops.with_group(DeliveryPropose::new(delivery, bot_proposer(&store, wired)));
+    let host = Arc::new(crate::delivery_host::ConfiguredHost::new(
+        gh.clone(),
+        Arc::new(crate::delivery_host::VaultKeys::new(wired.vault.clone())),
+        Arc::new(Https),
+    ));
+    let train = Train::new(
+        host,
+        gh,
+        layout.data_dir.clone(),
+        projects,
+        Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
+    );
+    let ops = ops.with_group(DeliveryTrainOps::new(train.clone()));
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
@@ -353,6 +407,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let verifier = build_verifier(&store, layout);
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
+        bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
         bots.add_sweep(verifier.clone());
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));

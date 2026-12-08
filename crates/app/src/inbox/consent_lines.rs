@@ -103,6 +103,9 @@ pub(super) fn account_line(line: &str, args: &Value) -> Option<String> {
         "consent-account-remove" => {
             t::consent::card_fact_account_remove(tool()?, text(args, "account")?)
         }
+        "consent-account-refresh" => {
+            t::consent::card_fact_account_refresh(tool()?, text(args, "account")?)
+        }
         "consent-account-move-all" => {
             t::consent::card_fact_account_move_all(text(args, "account")?, &count(args, "count")?)
         }

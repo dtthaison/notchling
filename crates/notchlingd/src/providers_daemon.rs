@@ -121,11 +121,13 @@ impl ProviderStores {
             },
             AntigravityPaths {
                 token_file: gemini.join("jetski-standalone-oauth-token"),
+                hub_dir: gemini.join("antigravity").join("daemon"),
                 apps_dir,
                 state_dir,
                 data_dir: layout.data_dir.clone(),
             },
         ));
+        notchling_engine::accounts::antigravity::scoped_home::sweep(&layout.data_dir);
         ProviderStores {
             desktop,
             codex,

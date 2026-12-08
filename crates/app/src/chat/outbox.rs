@@ -295,7 +295,7 @@ pub fn hidden_queued(queued: &[String], rows: &[OutboxRow]) -> Option<usize> {
     let wanted = Wanted::of(&held.text);
     queued.iter().position(|entry| {
         same_words(entry, &held.text)
-            || wanted.names_command(entry)
+            || wanted.is_queued(entry)
             || pictured
                 .as_ref()
                 .is_some_and(|pictured| pictured.is_shown_as(entry, None))

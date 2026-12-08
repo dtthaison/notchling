@@ -321,6 +321,11 @@ impl SessionSource {
     }
 
     #[cfg(test)]
+    pub fn seed_agents(&self, agents: Vec<Agent>) {
+        self.shared.set(Link::Daemon, Some(agents));
+    }
+
+    #[cfg(test)]
     pub fn seed_outbox(&self, rows: &[Value]) {
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         state.outbox.seed(rows);

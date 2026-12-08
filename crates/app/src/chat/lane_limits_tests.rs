@@ -5,6 +5,7 @@ use notchling_engine::limits::report::{Bar, Group};
 
 fn bar(label: &str, kind: BarKind, percent: f64) -> Bar {
     Bar {
+        projected: false,
         label: label.into(),
         kind,
         percent,

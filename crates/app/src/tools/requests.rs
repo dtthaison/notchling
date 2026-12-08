@@ -10,6 +10,7 @@ pub const CODEX_PREFIX: &str = "codex:";
 pub const AGY_PREFIX: &str = "agy:";
 pub const CODEX_DRAFT_PREFIX: &str = "codex-new:";
 pub const AGY_DRAFT_PREFIX: &str = "agy-new:";
+pub const CLAUDE_DRAFT_PREFIX: &str = "claude-new:";
 pub const NOTCHLING_PREFIX: &str = "notchling:";
 pub const NOTCHLING_DRAFT_PREFIX: &str = "notchling-new:";
 
@@ -50,6 +51,7 @@ impl RowTool {
 pub fn is_draft(row_id: &str) -> bool {
     row_id.starts_with(CODEX_DRAFT_PREFIX)
         || row_id.starts_with(AGY_DRAFT_PREFIX)
+        || row_id.starts_with(CLAUDE_DRAFT_PREFIX)
         || row_id.starts_with(NOTCHLING_DRAFT_PREFIX)
 }
 

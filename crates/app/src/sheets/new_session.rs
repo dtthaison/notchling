@@ -11,7 +11,7 @@ use crate::acting::{self, Acting, Control, Request};
 use crate::chat::data::{Session, Tool};
 use crate::sheets::new_session_agent::AgentOptions;
 use crate::sheets::run_on::{Remote, RunOn, RunTarget};
-use crate::tools::requests::{AGY_DRAFT_PREFIX, CODEX_DRAFT_PREFIX};
+use crate::tools::requests::{AGY_DRAFT_PREFIX, CLAUDE_DRAFT_PREFIX, CODEX_DRAFT_PREFIX};
 
 pub const MAX_FOLDERS: usize = 30;
 
@@ -216,18 +216,31 @@ fn last_part(path: &str) -> &str {
 }
 
 pub fn draft_session(provider: &str, folder: &str, now_ms: i64) -> Option<Session> {
-    let (prefix, tool, host) = match provider {
-        CODEX => (CODEX_DRAFT_PREFIX, Tool::Codex, t::chat::tool_codex()),
-        ANTIGRAVITY => (
-            AGY_DRAFT_PREFIX,
-            Tool::Antigravity,
-            t::chat::tool_antigravity(),
-        ),
+    let (prefix, tool) = match provider {
+        CODEX => (CODEX_DRAFT_PREFIX, Tool::Codex),
+        ANTIGRAVITY => (AGY_DRAFT_PREFIX, Tool::Antigravity),
         _ => return None,
     };
+    Some(draft_row(format!("{prefix}{now_ms}"), tool, folder, now_ms))
+}
+
+pub fn claude_draft(job: &str, folder: &str, config_dir: Option<&str>, now_ms: i64) -> Session {
+    let mut draft = draft_row(
+        format!("{CLAUDE_DRAFT_PREFIX}{job}"),
+        Tool::Claude,
+        folder,
+        now_ms,
+    );
+    draft.agent.target = AgentTarget::Job(job.to_owned());
+    draft.agent.config_dir = config_dir.map(str::to_owned);
+    draft
+}
+
+fn draft_row(id: String, tool: Tool, folder: &str, now_ms: i64) -> Session {
+    let host = tool.title();
     let project = last_part(folder).to_owned();
     let agent = Agent {
-        id: format!("{prefix}{now_ms}"),
+        id,
         name: t::chat::sheet_draft_name(host),
         project,
         cwd: folder.to_owned(),
@@ -251,11 +264,11 @@ pub fn draft_session(provider: &str, folder: &str, now_ms: i64) -> Option<Sessio
         worktree_path: None,
         blocker: None,
     };
-    Some(Session {
+    Session {
         agent,
         tool,
         transcript: None,
-    })
+    }
 }
 
 pub fn folder_title(path: &str, among: &[String]) -> String {

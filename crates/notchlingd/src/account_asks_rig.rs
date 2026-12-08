@@ -28,6 +28,7 @@ pub(super) const A7: &str = "a7a7:0707";
 pub(super) const C1: &str = "c1c1-0001";
 pub(super) const C2: &str = "c2c2-0002";
 pub(super) const G1: &str = "email:gil@work.com";
+pub(super) const G2: &str = "email:hal@work.com";
 pub(super) const MAIN: &str = "/home/u/.claude";
 pub(super) const LANE_PATH: &str = "/home/u/.notchling/lanes/cat";
 pub(super) const HERE: &str = "/home/u/acme/notchling";
@@ -46,6 +47,7 @@ pub(super) struct World {
     pub can_add: bool,
     pub placed: Vec<(Kind, String, String)>,
     pub added: Vec<(u64, Vec<String>)>,
+    pub refresh: Result<(), String>,
 }
 
 pub(super) type Hook = Box<dyn Fn(&mut World) + Send>;
@@ -135,7 +137,10 @@ pub(super) fn world() -> World {
             (
                 ProviderId::ANTIGRAVITY.to_string(),
                 ProviderState {
-                    accounts: vec![ProviderAccount::new(G1, "gil@work.com", None)],
+                    accounts: vec![
+                        ProviderAccount::new(G1, "gil@work.com", None),
+                        ProviderAccount::new(G2, "hal@work.com", None),
+                    ],
                     active_id: Some(G1.to_string()),
                     ..ProviderState::default()
                 },
@@ -161,7 +166,10 @@ pub(super) fn world() -> World {
                 Kind::Codex,
                 vec![(C1.to_string(), acme()), (C2.to_string(), acme())],
             ),
-            (Kind::Antigravity, vec![(G1.to_string(), acme())]),
+            (
+                Kind::Antigravity,
+                vec![(G1.to_string(), acme()), (G2.to_string(), acme())],
+            ),
         ],
         closed: false,
         accounts_on: true,
@@ -169,6 +177,7 @@ pub(super) fn world() -> World {
         can_add: true,
         placed: Vec::new(),
         added: Vec::new(),
+        refresh: Ok(()),
     }
 }
 
@@ -282,6 +291,10 @@ impl Book for FakeBook {
                 .map(|(_, ids)| ids.clone())
         })
     }
+    fn refresh_check(&self, _provider: &str, _id: &str) -> Result<(), String> {
+        self.tick();
+        self.with(|w| w.refresh.clone())
+    }
     fn id(&self, provider: &str, raw: &str) -> Option<String> {
         self.ids.id(provider, raw)
     }
@@ -380,6 +393,10 @@ impl Rig {
 
     pub(super) fn codex(&self, raw: &str) -> String {
         self.book.ids.id(ProviderId::CODEX, raw).unwrap()
+    }
+
+    pub(super) fn agy(&self, raw: &str) -> String {
+        self.book.ids.id(ProviderId::ANTIGRAVITY, raw).unwrap()
     }
 
     pub(super) fn lane(&self, name: &str) -> String {

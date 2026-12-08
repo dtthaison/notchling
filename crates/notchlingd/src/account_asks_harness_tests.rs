@@ -77,6 +77,9 @@ impl Book for StoreBook {
     fn place(&self, kind: Kind, raw: &str, organization: &str) -> bool {
         self.orgs.set_organization(kind, raw, organization).is_ok()
     }
+    fn refresh_check(&self, _provider: &str, _id: &str) -> Result<(), String> {
+        Err("unsupported".to_string())
+    }
 }
 
 fn signed_in_as_one(w: &World, chain: &MemoryKeychain, http: &ScriptedHttp) {

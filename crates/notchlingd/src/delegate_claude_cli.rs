@@ -2,6 +2,7 @@ use crate::contract::{self, Failure};
 use notchling_engine::delegate::deps::ClaudeTarget;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::outcome::Outcome;
+use notchling_engine::delegate::quota;
 use notchling_engine::delegate::switches;
 use notchling_local_api::wire::ops::{
     DELEGATE_CLAUDE_ACCOUNT, DELEGATE_CLAUDE_DONE, DELEGATE_CLAUDE_STARTED,
@@ -16,6 +17,41 @@ pub const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 
 const CALL: Duration = Duration::from_secs(60);
 const DONE_CALL: Duration = Duration::from_secs(5);
+const MAX_ERROR: usize = 2000;
+pub(crate) const MAX_TRIES: usize = 3;
+pub(crate) const MIN_RETRY_SECS: u64 = 5;
+
+pub(crate) fn limit_hit(outcome: &Outcome) -> bool {
+    outcome
+        .error
+        .as_deref()
+        .is_some_and(|error| quota::detect(error).is_some())
+        && only_a_refusal(&outcome.reply)
+}
+
+fn only_a_refusal(reply: &str) -> bool {
+    let mut lines = reply.lines().map(str::trim).filter(|l| !l.is_empty());
+    match (lines.next(), lines.next()) {
+        (None, _) => true,
+        (Some(line), None) => quota::detect(line).is_some(),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_auto(account: Option<&str>) -> bool {
+    notchling_engine::delegate::claude_account::Request::parse(account)
+        == notchling_engine::delegate::claude_account::Request::Auto
+}
+
+pub(crate) fn retry_args(base: &[String], remaining: Duration) -> Vec<String> {
+    let mut args = base.to_vec();
+    if let Some(at) = args.iter().position(|a| a == "--timeout") {
+        if let Some(value) = args.get_mut(at + 1) {
+            *value = remaining.as_secs().max(1).to_string();
+        }
+    }
+    args
+}
 
 pub(crate) fn wants_claude(args: &[String]) -> bool {
     args.first().and_then(|a| Tool::from_name(a)) == Some(Tool::Claude)
@@ -78,6 +114,9 @@ pub(crate) fn done_args(target: &ClaudeTarget, outcome: &Outcome) -> Value {
     }
     if let Some(cost) = outcome.cost_usd {
         args["cost_usd"] = json!(cost);
+    }
+    if let Some(error) = &outcome.error {
+        args["error"] = json!(error.chars().take(MAX_ERROR).collect::<String>());
     }
     args
 }

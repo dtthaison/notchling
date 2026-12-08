@@ -78,7 +78,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling job return <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `jobs.return` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling job stop <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `jobs.stop` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling cluster create <name> | notchling cluster token | notchling cluster invite --node <id> --name <name> [--role master|worker] [--acting on|off] | notchling cluster member <node> [--role master|worker] [--delegation on|off] | notchling cluster failover on|off|30m|1h | notchling cluster main <session> [on|off] | notchling cluster allow <node> <secret>... | notchling cluster remove <node> | notchling cluster move-home <node> | notchling cluster move-now; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cluster.admin.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
-| `notchling accounts switch <account> | notchling accounts add claude|codex|agy | notchling accounts remove <account> | notchling accounts move-all <account>|main | notchling accounts move <session> <lane>|main | notchling lanes create <account> | notchling lanes remove <lane> | notchling lanes switch <lane> <account>; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `accounts.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling accounts switch <account> | notchling accounts add claude|codex|agy | notchling accounts remove <account> | notchling accounts refresh <account> | notchling accounts move-all <account>|main | notchling accounts move <session> <lane>|main | notchling lanes create <account> | notchling lanes remove <lane> | notchling lanes switch <lane> <account>; each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `accounts.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling lanes list [--json] [--socket <path>]` | `lanes.summary` (agent) | none | 0 1 2 3 4 |
 | `notchling facets <sessions|pages> <tool|project|account|section|owner|kind|state> [--prefix <text>] [--limit <n>] [--json] [--socket <path>]` | `search.facets` (agent) | none | 0 1 2 3 4 |
 | `notchling semantic [--json] [--socket <path>]` | `embed.status` (agent) | none | 0 1 2 3 4 |
@@ -154,6 +154,15 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling output remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `outputs.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling work outputs <item> [--kind <kind>[,<kind>]] [--run <run>] [--limit <n>] [--before <id>] [--json] [--socket <path>]` | `work.outputs` (agent) | none | 0 1 2 3 4 |
 | `notchling work output add <item> <path> --kind <kind> [--json] [--socket <path>]` | `work.output.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]` | `delivery.metrics` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.status` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.get` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.propose` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.train.status` (agent) | none | 0 1 2 3 4 |
+| `notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]` | `delivery.train.run` (app, acts) | none | 0 1 2 3 4 |
+| `notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]` | `delivery.train.hold` (agent, acts) | none | 0 1 2 3 4 |
+| `notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.train.resume` (app, acts) | none | 0 1 2 3 4 |
 
 ## Planned
 
@@ -311,6 +320,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `providers.switch` | app_ui |
 | `providers.add.begin` | app_ui |
 | `providers.remove` | app_ui |
+| `providers.refresh` | app_ui |
 | `session.move` | app_ui |
 | `shell.stop` | app_ui |
 | `machines.apply` | app_ui |

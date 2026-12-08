@@ -55,6 +55,7 @@ fn the_page_and_tool_lists_keep_their_order() {
             Page::Agents,
             Page::Skills,
             Page::Costs,
+            Page::Delivery,
             Page::Activity
         ]
     );
@@ -89,6 +90,7 @@ fn the_page_and_tool_lists_keep_their_order() {
     assert_eq!(Page::Organizations.title(), "Organizations");
     assert_eq!(Page::Agents.title(), "Agents");
     assert_eq!(Page::Skills.title(), "Skills & Models");
+    assert_eq!(Page::Delivery.title(), "Delivery");
     assert_eq!(Page::Activity.title(), "Activity");
 }
 

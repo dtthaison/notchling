@@ -169,6 +169,7 @@ fn pages_and_hooks_use_messages() {
     assert_eq!(Page::Organizations.title(), t::organizations::page());
     assert_eq!(Page::Agents.title(), t::settings::page_agents());
     assert_eq!(Page::Skills.title(), t::settings::page_skills());
+    assert_eq!(Page::Delivery.title(), t::settings::page_delivery());
     assert_eq!(Page::Activity.title(), t::settings::page_activity());
     assert_eq!(Tool::ClaudeCode.title(), t::settings::tool_claude_code());
     assert_eq!(Tool::ClaudeCode.title(), "Claude Code");
@@ -187,6 +188,7 @@ fn pages_and_hooks_use_messages() {
             "agents",
             "skills",
             "costs",
+            "delivery",
             "activity"
         ],
         "an element id never changes with the language"

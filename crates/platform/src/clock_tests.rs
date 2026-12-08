@@ -19,6 +19,14 @@ fn boot_id_is_stable_within_a_run() {
     assert!(!a.is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn local_offset_is_within_a_day_and_rejects_nan() {
+    let offset = local_offset_secs(1_800_000_000.0).unwrap();
+    assert!((-86_400..=86_400).contains(&offset), "{offset}");
+    assert_eq!(local_offset_secs(f64::NAN), None);
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_says_unsupported() {

@@ -7,12 +7,14 @@ pub mod bridge;
 pub mod catalog;
 pub mod chrome;
 pub mod cluster;
+pub mod code_host;
 pub mod consent;
 pub mod contract;
 pub mod control;
 pub mod cost;
 pub mod cost_profile;
 pub mod delegate;
+pub mod delivery;
 pub mod docfile;
 pub mod git;
 pub mod github;
@@ -37,6 +39,8 @@ pub mod sql_error;
 pub mod store;
 pub mod store_class;
 pub mod terminal;
+#[cfg(test)]
+mod test_golden;
 #[cfg(test)]
 mod test_tmp;
 pub mod tools;

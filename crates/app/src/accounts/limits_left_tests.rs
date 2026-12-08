@@ -65,6 +65,7 @@ fn one_bar(percent: f64) -> UsageReport {
         groups: vec![Group {
             name: Some("Codex".into()),
             bars: vec![Bar {
+                projected: false,
                 label: "Week".into(),
                 kind: BarKind::Week,
                 percent,

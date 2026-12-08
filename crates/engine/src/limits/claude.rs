@@ -19,7 +19,6 @@ const FRESH_HIT: f64 = 10.0 * 60.0;
 const NUDGE_WINDOW: f64 = 12.0 * 3600.0;
 const NUDGE_AFTER_SWITCH: f64 = 2.0 * 3600.0;
 const TRANSCRIPT_EVERY: f64 = 15.0;
-const REFUSED_SKIP: f64 = 10.0 * 60.0;
 
 pub type Announce = Arc<dyn Fn(&str) + Send + Sync>;
 
@@ -47,7 +46,6 @@ pub struct ClaudeWatcher {
     zone: Zone,
     marks: HashMap<String, Mark>,
     blocked: HashMap<String, f64>,
-    refused: HashMap<String, f64>,
     last_switch: Option<f64>,
     last_no_room: Option<f64>,
     last_no_target: HashMap<String, f64>,
@@ -77,7 +75,6 @@ impl ClaudeWatcher {
             zone: Zone::LOCAL,
             marks: HashMap::new(),
             blocked: HashMap::new(),
-            refused: HashMap::new(),
             last_switch: None,
             last_no_room: None,
             last_no_target: HashMap::new(),
@@ -220,9 +217,7 @@ impl ClaudeWatcher {
             return Outcome::Nothing;
         }
         let candidates = self.candidates(accounts);
-        let skipping = self.blocked_and_refused(now);
-        let target = pick_target(&candidates, Some(&active.id), now, switch_at, &skipping)
-            .or_else(|| pick_target(&candidates, Some(&active.id), now, switch_at, &self.blocked))
+        let target = pick_target(&candidates, Some(&active.id), now, switch_at, &self.blocked)
             .and_then(|t| accounts.iter().find(|a| a.id == t.id));
         let Some(to) = target else {
             self.record_no_target(&active.id, usage, &candidates, now, switch_at);
@@ -261,12 +256,8 @@ impl ClaudeWatcher {
             .source
             .switch_for_limit(&to.id, &limit_why(usage, switch_at as f64))
         {
-            Err(e) => {
-                self.refused.insert(to.id.clone(), now);
-                self.say(&format!("Couldn't switch accounts: {e}"));
-            }
+            Err(e) => self.say(&format!("Couldn't switch accounts: {e}")),
             Ok(()) => {
-                self.refused.remove(&to.id);
                 self.last_switch = Some(now);
                 self.last_no_room = None;
                 self.blocked.insert(active.id.clone(), until);
@@ -288,18 +279,6 @@ impl ClaudeWatcher {
             }
         }
         Outcome::Switched
-    }
-
-    fn blocked_and_refused(&self, now: f64) -> HashMap<String, f64> {
-        let mut skipping = self.blocked.clone();
-        for (id, at) in &self.refused {
-            let until = at + REFUSED_SKIP;
-            if until > now {
-                let held = skipping.entry(id.clone()).or_insert(until);
-                *held = held.max(until);
-            }
-        }
-        skipping
     }
 
     fn record_no_target(
@@ -370,6 +349,7 @@ impl ClaudeWatcher {
                     })
                     .unwrap_or(None);
                 Candidate {
+                    projected: false,
                     id: a.id.clone(),
                     fetched: u.as_ref().map_or(f64::NEG_INFINITY, |u| u.fetched),
                     session: short,
