@@ -159,6 +159,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.status` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.get` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.set` (app, acts) | none | 0 1 2 3 4 |
+| `notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]` | `delivery.config.preview` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.propose` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.train.status` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]` | `delivery.train.run` (app, acts) | none | 0 1 2 3 4 |

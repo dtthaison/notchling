@@ -1,5 +1,5 @@
 use crate::contract::{self, Failure};
-use crate::delivery_ops::MAX_DAYS;
+use crate::delivery_ops::{MAX_DAYS, MAX_PULLS};
 use crate::jobs_cli::scan_with_flags;
 use notchling_local_api::ops;
 use serde_json::{json, Value};
@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -20,19 +20,39 @@ pub fn wait_for(action: &Action) -> Duration {
     }
 }
 
-pub const OWN: [&str; 2] = ["--project", "--days"];
+pub const OWN: [&str; 3] = ["--project", "--days", "--count"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    Metrics { days: Option<u32> },
+    Metrics {
+        days: Option<u32>,
+    },
     Status,
-    ConfigGet { key: Option<String> },
-    ConfigSet { key: String, value: String },
-    ConfigPropose { pairs: Vec<(String, String)> },
+    ConfigGet {
+        key: Option<String>,
+    },
+    ConfigSet {
+        key: String,
+        value: String,
+    },
+    ConfigPreview {
+        pairs: Vec<(String, String)>,
+        count: Option<u32>,
+    },
+    ConfigPropose {
+        pairs: Vec<(String, String)>,
+    },
     TrainStatus,
-    TrainRun { off: bool },
-    TrainHold { pr: Option<u64>, reason: String },
-    TrainResume { pr: Option<u64> },
+    TrainRun {
+        off: bool,
+    },
+    TrainHold {
+        pr: Option<u64>,
+        reason: String,
+    },
+    TrainResume {
+        pr: Option<u64>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +72,15 @@ fn days_of(text: &str) -> Result<u32, String> {
     }
 }
 
+fn count_of(text: &str) -> Result<u32, String> {
+    match text.parse::<u32>() {
+        Ok(n) if (1..=MAX_PULLS).contains(&n) => Ok(n),
+        _ => Err(format!(
+            "--count needs a number from 1 to {MAX_PULLS}.\n{USAGE}"
+        )),
+    }
+}
+
 fn pr_of(text: &str) -> Result<u64, String> {
     match text.parse::<u64>() {
         Ok(n) if n > 0 => Ok(n),
@@ -64,6 +93,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     let off = scanned.one("off").is_some();
     let project = scanned.one("project").map(str::to_string);
     let days = scanned.one("days").map(days_of).transpose()?;
+    let count = scanned.one("count").map(count_of).transpose()?;
     let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
     let action = match words.as_slice() {
         ["metrics"] => Action::Metrics { days },
@@ -76,6 +106,15 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             key: (*key).to_string(),
             value: (*value).to_string(),
         },
+        ["config", "preview", rest @ ..] if !rest.is_empty() && rest.len() % 2 == 0 => {
+            Action::ConfigPreview {
+                pairs: rest
+                    .chunks(2)
+                    .map(|pair| (pair[0].to_string(), pair[1].to_string()))
+                    .collect(),
+                count,
+            }
+        }
         ["config", "propose", rest @ ..] if !rest.is_empty() && rest.len() % 2 == 0 => {
             Action::ConfigPropose {
                 pairs: rest
@@ -111,6 +150,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             return Err(format!("train hold needs --reason.\n{USAGE}"));
         }
     }
+    if count.is_some() && !matches!(action, Action::ConfigPreview { .. }) {
+        return Err(format!("--count goes only with config preview.\n{USAGE}"));
+    }
     if days.is_some() && !matches!(action, Action::Metrics { .. }) {
         return Err(format!("--days goes only with metrics.\n{USAGE}"));
     }
@@ -118,6 +160,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         action,
         Action::ConfigGet { .. }
             | Action::ConfigSet { .. }
+            | Action::ConfigPreview { .. }
             | Action::ConfigPropose { .. }
             | Action::TrainHold { .. }
             | Action::TrainResume { .. }
@@ -155,6 +198,16 @@ pub fn request(args: &Args) -> (&'static str, Value) {
         Action::ConfigSet { key, value } => {
             body["set"] = json!([{"key": key, "value": value}]);
             (ops::DELIVERY_CONFIG_GET, body)
+        }
+        Action::ConfigPreview { pairs, count } => {
+            if let Some(count) = count {
+                body["count"] = json!(count);
+            }
+            body["changes"] = json!(pairs
+                .iter()
+                .map(|(key, value)| json!({"key": key, "value": value}))
+                .collect::<Vec<_>>());
+            (ops::DELIVERY_CONFIG_PREVIEW, body)
         }
         Action::ConfigPropose { pairs } => {
             body["changes"] = json!(pairs
@@ -195,6 +248,7 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::Status => delivery_text::status(reply, now),
         Action::ConfigGet { key } => delivery_text::config_get(reply, key.as_deref()),
         Action::ConfigSet { .. } => delivery_text::config_set(reply),
+        Action::ConfigPreview { .. } => delivery_text::config_preview(reply),
         Action::ConfigPropose { .. } => delivery_text::config_propose(reply),
         Action::TrainStatus => delivery_text::train_status(reply),
         Action::TrainRun { .. } => delivery_text::train_run(reply),
@@ -237,3 +291,7 @@ pub mod delivery_text;
 #[cfg(test)]
 #[path = "delivery_cli_tests.rs"]
 mod delivery_cli_tests;
+
+#[cfg(test)]
+#[path = "delivery_preview_cli_tests.rs"]
+mod delivery_preview_cli_tests;

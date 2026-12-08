@@ -553,6 +553,9 @@ impl DeliveryView {
                 }
             }
         }
+        if let Some(found) = self.model.tiering() {
+            lines = lines.child(super::view_tiering::block(found, a));
+        }
         card = card.child(lines);
         if !self.model.adopting() {
             card = card

@@ -363,6 +363,47 @@ pub fn config_set(reply: &Value) -> String {
     lines.join("\n")
 }
 
+fn tally_line(value: &Value, pointer: &str) -> String {
+    format!(
+        "T0 {}, T1 {}, T2 {}",
+        u64_at(value, &format!("{pointer}/T0")),
+        u64_at(value, &format!("{pointer}/T1")),
+        u64_at(value, &format!("{pointer}/T2")),
+    )
+}
+
+pub fn config_preview(reply: &Value) -> String {
+    let count = u64_at(reply, "/count");
+    let mut lines = vec![format!(
+        "The last {} merged on {}, judged by {}:",
+        plural(count, "pull request", "pull requests"),
+        str_at(reply, "/branch"),
+        str_at(reply, "/judged"),
+    )];
+    lines.push(format!("  Now:   {}", tally_line(reply, "/before")));
+    lines.push(format!("  After: {}", tally_line(reply, "/after")));
+    let moved = array_at(reply, "/moved");
+    if moved.is_empty() {
+        lines.push("No pull request would change tier.".to_string());
+    }
+    for row in moved {
+        lines.push(format!(
+            "  #{} {} -> {}  {} ({} lines, {})",
+            u64_at(row, "/number"),
+            str_at(row, "/from"),
+            str_at(row, "/to"),
+            str_at(row, "/title"),
+            u64_at(row, "/lines"),
+            plural(u64_at(row, "/files"), "file", "files"),
+        ));
+    }
+    if reply.get("complete").and_then(Value::as_bool) == Some(false) {
+        lines.push("Only part of the history was read.".to_string());
+    }
+    lines.push(NOT_WRITTEN.to_string());
+    lines.join("\n")
+}
+
 fn numbers_at(value: &Value, pointer: &str) -> String {
     let list: Vec<String> = array_at(value, pointer)
         .iter()

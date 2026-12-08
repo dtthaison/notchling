@@ -276,6 +276,16 @@ impl DeliveryView {
                 },
             );
         }
+        if let Some(job) = self.model.begin_tiering() {
+            self.ask(
+                wire::tiering(&job.project, &job.changes),
+                cx,
+                move |view, reply, _| {
+                    view.model
+                        .finish_tiering(job.id, reply.map_err(|f| f.message));
+                },
+            );
+        }
         cx.notify();
     }
 

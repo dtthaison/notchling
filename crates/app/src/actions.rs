@@ -76,6 +76,7 @@ pub fn call_timeout(op: &str) -> Duration {
     } else if op == api_ops::DELIVERY_METRICS
         || op == api_ops::DELIVERY_CONFIG_GET
         || op == api_ops::DELIVERY_CONFIG_SET
+        || op == api_ops::DELIVERY_CONFIG_PREVIEW
         || op == api_ops::DELIVERY_TRAIN_RUN
     {
         DELIVERY_CALL_TIMEOUT
@@ -398,6 +399,7 @@ mod tests {
             api_ops::DELIVERY_METRICS,
             api_ops::DELIVERY_CONFIG_GET,
             api_ops::DELIVERY_CONFIG_SET,
+            api_ops::DELIVERY_CONFIG_PREVIEW,
             api_ops::DELIVERY_TRAIN_RUN,
         ] {
             assert_eq!(call_timeout(op), DELIVERY_CALL_TIMEOUT, "{op}");
