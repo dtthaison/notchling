@@ -176,6 +176,8 @@ fn state_of(request: &Value) -> &str {
 pub(crate) fn first_call_wait(op: &str) -> Duration {
     if op == ops::COST_REQUEST {
         CALL_WAIT + probe::PLAN_WAIT
+    } else if op == ops::CLUSTER_ADD {
+        crate::machines_cli::CHECK_TIMEOUT
     } else {
         CALL_WAIT
     }

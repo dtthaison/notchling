@@ -41,6 +41,16 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling-machines",
     ),
+    row(
+        "machines remote",
+        "notchling machines remote [<folder>] [--json] [--socket <path>]",
+        "which host a project folder uses and how a job would carry it to a machine",
+        &[with_switch(read("machines.remote"), "machines")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling-machines",
+    ),
     waits(row(
         "machines update",
         "notchling machines update [<machine>...] [--no-wait] [--timeout <seconds>] [--json] [--socket <path>]",

@@ -1,5 +1,5 @@
 use super::agent_plan::{
-    digest, kind_refusal, refusal, step_refusal, FAMILY_CLUSTER, FAMILY_VAULT,
+    digest, join_refusal, kind_refusal, refusal, step_refusal, FAMILY_CLUSTER, FAMILY_VAULT,
 };
 use super::claims::{Claims, HELD};
 use super::engine_plan::{AdminAnswer, PlanKind};
@@ -53,6 +53,33 @@ fn a_plan_that_holds_a_refused_step_is_refused() {
     w.refresh("m1", false);
     let plan = w.engine.plan("m1", PlanKind::SetUpAll).unwrap();
     assert_eq!(refusal(&plan), Some(FAMILY_VAULT));
+}
+
+fn plan_with(second: &'static str) -> super::engine_plan::ShownPlan {
+    let w = Setup::new(move |_, _| {
+        vec![
+            StepBuilder::new("a").build(),
+            StepBuilder::new(second)
+                .fix(StepFix::Run(FixPlan::new("echo x", false, |_| {
+                    FixOutcome::ok("")
+                })))
+                .build(),
+        ]
+    })
+    .build();
+    w.answer("echo probe-a", "no", 1);
+    w.answer(&format!("echo probe-{second}"), "no", 1);
+    w.refresh("m1", false);
+    w.engine.plan("m1", PlanKind::SetUpAll).unwrap()
+}
+
+#[test]
+fn a_cluster_add_plan_may_hold_the_join_step_and_nothing_else_refused() {
+    let join = plan_with("node-joined");
+    assert_eq!(refusal(&join), Some(FAMILY_CLUSTER));
+    assert_eq!(join_refusal(&join), None);
+    let login = plan_with("claude-login");
+    assert_eq!(join_refusal(&login), Some(FAMILY_VAULT));
 }
 
 #[test]

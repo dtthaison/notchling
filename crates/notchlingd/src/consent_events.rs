@@ -73,7 +73,7 @@ fn setup_action(row: &Consent) -> Option<ConsentAction> {
         MACHINE => match row.change["action"].as_str() {
             Some("add" | "import") => Some(ConsentAction::MachineAdd),
             Some("remove") => Some(ConsentAction::MachineRemove),
-            Some("fix" | "setup" | "running") => Some(ConsentAction::MachineFix),
+            Some("fix" | "setup" | "running" | "cluster_add") => Some(ConsentAction::MachineFix),
             Some("addresses" | "update") => Some(ConsentAction::MachineUpdate),
             Some("network") => Some(ConsentAction::TailscaleNetwork),
             _ => None,
