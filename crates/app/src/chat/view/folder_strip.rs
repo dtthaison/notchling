@@ -12,7 +12,7 @@ use super::ChatView;
 use crate::chat::data::Session;
 use crate::chat::folder_gone::is_gone;
 
-pub(super) fn gone_folder<'a>(view: &'a ChatView) -> Option<&'a Session> {
+pub(super) fn gone_folder(view: &ChatView) -> Option<&Session> {
     if view.loading {
         return None;
     }

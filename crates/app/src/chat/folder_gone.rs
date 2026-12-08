@@ -86,7 +86,12 @@ mod tests {
         lost.agent.cwd = missing.to_string_lossy().into_owned();
         let mut kept = session("b", AgentGroup::Completed, None, Tool::Codex);
         kept.agent.cwd = here.to_string_lossy().into_owned();
-        let mut remote = session("0123456789abcdef/c", AgentGroup::Completed, None, Tool::Claude);
+        let mut remote = session(
+            "0123456789abcdef/c",
+            AgentGroup::Completed,
+            None,
+            Tool::Claude,
+        );
         remote.agent.cwd = "/nowhere/on/this/mac".into();
         let mut blank = session("d", AgentGroup::Completed, None, Tool::Claude);
         blank.agent.cwd = String::new();
