@@ -148,6 +148,7 @@ pub mod ops {
     pub const ACCOUNTS_SUMMARY: &str = "accounts.summary";
     pub const LANES_SUMMARY: &str = "lanes.summary";
     pub const LIMITS_SUMMARY: &str = "limits.summary";
+    pub const LIMITS_RECHECK: &str = "limits.recheck";
     pub const ORGANIZATIONS_MINE: &str = "organizations.mine";
     pub const INBOX_ANSWER: &str = "inbox.answer";
     pub const INBOX_SEEN: &str = "inbox.seen";

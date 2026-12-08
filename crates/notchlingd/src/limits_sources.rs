@@ -416,6 +416,12 @@ impl ProviderSource for ProviderLimits {
         }
     }
 
+    fn sync_usage_now(&self) {
+        if self.accounts.is_on() {
+            self.provider.sync(true);
+        }
+    }
+
     fn follow_up(&self) {
         if self.accounts.is_on() {
             self.provider.follow_up();
