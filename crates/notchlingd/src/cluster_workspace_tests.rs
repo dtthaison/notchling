@@ -7,6 +7,8 @@ use notchling_engine::cluster::jobs::job_id;
 use notchling_engine::cluster::workspace::GitCall;
 #[cfg(unix)]
 use notchling_engine::cluster::workspace::NO_NEW_COMMITS;
+#[cfg(unix)]
+use notchling_engine::code_host::{Flow, HostKind};
 use serde_json::json;
 use std::path::Path;
 
@@ -347,19 +349,135 @@ fn return_with_nothing_new_says_so() {
     assert!(fx.sender.bring_back("../x").is_err());
 }
 
+#[cfg(unix)]
 #[test]
-fn a_repository_without_a_remote_is_refused_before_anything_is_sent() {
+fn a_repository_without_a_remote_is_sent_whole_and_comes_back_as_a_branch() {
     let fx = Fixture::new("ws-noremote");
     fx.git(&fx.repo, &["remote", "remove", "origin"]);
-    let err = fx
+    fx.commit("b.txt", "two\n", "two");
+    let head = fx.git(&fx.repo, &["rev-parse", "HEAD"]);
+    let cwd = fx
         .sender
-        .send_code(&node_id('a'), "m1", "kx", fx.repo_str())
-        .unwrap_err();
-    assert_eq!(
-        err.message,
-        "This repository has no remote; send its folder to m1 another way"
+        .send_code(&node_id('a'), "m1", "kn", fx.repo_str())
+        .unwrap();
+    let tree = tree_of(&cwd);
+    assert!(
+        tree.starts_with(fx.worker_cluster.join("work/jobs")),
+        "{cwd}"
     );
-    assert!(fx.ops().is_empty());
+    assert_eq!(fx.git(tree, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        std::fs::read_to_string(tree.join("a.txt")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(tree.join("b.txt")).unwrap(),
+        "two\n"
+    );
+    let job = job_id("kn");
+    std::fs::write(tree.join("c.txt"), "3").unwrap();
+    fx.git(tree, &["add", "."]);
+    fx.git(tree, &["commit", "-q", "-m", "three"]);
+    let tip = fx.git(tree, &["rev-parse", "HEAD"]);
+    let back = fx.sender.bring_back(&job).unwrap();
+    assert_eq!(back["branch"], format!("notchling/m1/{job}"));
+    assert_eq!(
+        fx.git(
+            &fx.repo,
+            &["rev-parse", &format!("refs/heads/notchling/m1/{job}")]
+        ),
+        tip
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn two_jobs_for_a_folder_without_a_remote_share_one_repository_on_the_worker() {
+    let fx = Fixture::new("ws-noremote-two");
+    fx.git(&fx.repo, &["remote", "remove", "origin"]);
+    let first = fx
+        .sender
+        .send_code(&node_id('a'), "m1", "k1n", fx.repo_str())
+        .unwrap();
+    fx.commit("b.txt", "two\n", "two");
+    let second = fx
+        .sender
+        .send_code(&node_id('a'), "m1", "k2n", fx.repo_str())
+        .unwrap();
+    assert_ne!(first, second);
+    assert!(tree_of(&second).join("b.txt").exists());
+    assert!(!tree_of(&first).join("b.txt").exists());
+    let work = fx.worker_cluster.join("work");
+    let repos: Vec<_> = std::fs::read_dir(&work)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("repo-"))
+        .collect();
+    assert_eq!(repos.len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn detection_reads_the_remote_of_a_folder() {
+    let fx = Fixture::new("ws-detect");
+    let found = fx.sender.detect_remote(fx.repo_str()).unwrap();
+    assert_eq!(found.flow, Some(Flow::Git));
+    assert_eq!(found.remote_name.as_deref(), Some("origin"));
+    assert_eq!(found.branch.as_deref(), Some("main"));
+    let set = |url: &str| fx.git(&fx.repo, &["remote", "set-url", "origin", url]);
+    set("git@github.com:me/app.git");
+    let found = fx.sender.detect_remote(fx.repo_str()).unwrap();
+    assert_eq!(found.kind, HostKind::Github);
+    assert_eq!(found.flow, Some(Flow::Github));
+    assert_eq!(found.host.as_deref(), Some("github.com"));
+    set("https://me:hunter2@gitlab.example.org/me/app.git");
+    let found = fx.sender.detect_remote(fx.repo_str()).unwrap();
+    assert_eq!(found.kind, HostKind::Git);
+    assert_eq!(found.flow, Some(Flow::Git));
+    assert!(!serde_json::to_string(&found).unwrap().contains("hunter2"));
+    fx.git(&fx.repo, &["remote", "remove", "origin"]);
+    let found = fx.sender.detect_remote(fx.repo_str()).unwrap();
+    assert_eq!(found.kind, HostKind::None);
+    assert_eq!(found.flow, Some(Flow::Bundle));
+    assert!(found.remote.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn detection_follows_the_remote_the_branch_tracks_when_there_is_no_origin() {
+    let fx = Fixture::new("ws-detect-tracked");
+    fx.git(&fx.repo, &["remote", "rename", "origin", "gitea"]);
+    fx.git(
+        &fx.repo,
+        &[
+            "remote",
+            "set-url",
+            "gitea",
+            "ssh://git@git.example.org:2222/me/app.git",
+        ],
+    );
+    let found = fx.sender.detect_remote(fx.repo_str()).unwrap();
+    assert_eq!(found.remote_name.as_deref(), Some("gitea"));
+    assert_eq!(found.flow, Some(Flow::Git));
+    assert_eq!(found.host.as_deref(), Some("git.example.org"));
+}
+
+#[cfg(unix)]
+#[test]
+fn detection_says_why_a_folder_cannot_be_sent() {
+    let fx = Fixture::new("ws-detect-no");
+    let plain = fx.dir.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let found = fx.sender.detect_remote(plain.to_str().unwrap()).unwrap();
+    assert!(!found.repo);
+    assert_eq!(found.flow, None);
+    assert!(found.why.is_some());
+    fx.git(&fx.repo, &["checkout", "-q", "--detach"]);
+    let found = fx.sender.detect_remote(fx.repo_str()).unwrap();
+    assert!(found.repo);
+    assert_eq!(found.flow, None);
+    assert!(found.why.unwrap().contains("detached"));
+    assert!(fx.sender.detect_remote("relative/path").is_err());
 }
 
 #[test]

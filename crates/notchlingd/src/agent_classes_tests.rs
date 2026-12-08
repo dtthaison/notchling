@@ -60,6 +60,7 @@ const READS: &[&str] = &[
     ops::MACHINES_CHECK,
     ops::MACHINES_PLAN,
     ops::MACHINES_PEERS,
+    ops::MACHINES_REMOTE,
     ops::NETWORK_LIST,
     ops::JOBS_MINE,
     ops::JOBS_GET,
