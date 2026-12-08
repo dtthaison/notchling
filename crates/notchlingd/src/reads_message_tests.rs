@@ -73,7 +73,10 @@ fn a_message_comes_back_as_markdown_or_as_html_from_the_same_renderer() {
             "# Notes\n\n- one **bold**\n- two"
         ))
     );
-    assert!(html["text"].as_str().unwrap().contains("<strong>bold</strong>"));
+    assert!(html["text"]
+        .as_str()
+        .unwrap()
+        .contains("<strong>bold</strong>"));
 }
 
 #[cfg(unix)]
@@ -134,7 +137,10 @@ fn bad_arguments_and_unreadable_sessions_say_why() {
         assert_eq!(error.data.unwrap()["reason"], json!("usage"));
     }
     let no_transcript = ask(&rig, json!({"id": "s4", "message": "1"})).unwrap_err();
-    assert_eq!(no_transcript.data.unwrap()["reason"], json!("no_transcript"));
+    assert_eq!(
+        no_transcript.data.unwrap()["reason"],
+        json!("no_transcript")
+    );
     for wanted in ["99", "zzz", "0"] {
         let error = ask(&rig, json!({"id": "s1", "message": wanted})).unwrap_err();
         assert_eq!(error.data.unwrap()["reason"], json!("no_message"));

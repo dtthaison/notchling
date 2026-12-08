@@ -73,7 +73,8 @@ fn parse(name: &str, args: &[String]) -> Result<Parsed, String> {
             _ => out.words.push(arg.clone()),
         }
     }
-    if !matches!(name, "search" | "facets" | "awake" | "sessions message") && !out.words.is_empty() {
+    if !matches!(name, "search" | "facets" | "awake" | "sessions message") && !out.words.is_empty()
+    {
         return Err(format!("{name} takes no words"));
     }
     Ok(out)

@@ -451,7 +451,11 @@ fn assign_work(rig: &Rig) {
 fn every_read(rig: &Rig) -> Vec<(&'static str, String)> {
     let mut all = Vec::new();
     for op in READ_OPS {
-        all.push((op, read(rig, op, json!({})).to_string()));
+        let reply = match rig.ops.call(&caller(), op, &json!({})) {
+            Ok(value) => value.to_string(),
+            Err(error) => format!("{error:?}"),
+        };
+        all.push((op, reply));
     }
     for tool in ["claude", "codex", "agy"] {
         all.push((

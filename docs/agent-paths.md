@@ -8,7 +8,6 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | --- | --- | --- | --- |
 | `notchling status [--json] [--socket <path>]` | `daemon.status` (agent) | none | 0 1 2 3 4 |
 | `notchling sessions [--json] [--socket <path>]` | `sessions.list` (agent) | none | 0 1 2 3 4 |
-| `notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `sessions.history` (agent) | none | 0 1 2 3 4 |
 | `notchling providers [--json]` | none | none | 0 1 2 |
 | `notchling whats-new [<version>] [--all] [--json]` | none | none | 0 1 2 |
 | `notchling pages [words] [--json] [--socket <path>]` | `pages.list` (agent) | none | 0 1 2 3 4 |
@@ -41,6 +40,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling prompts [--json]` | `prompts.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling consent cancel <id> [--json]` | `consent.cancel` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling inbox [--json] [--socket <path>]` | `inbox.mine` (agent) | none | 0 1 2 3 4 |
+| `notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `sessions.history` (agent) | none | 0 1 2 3 4 |
+| `notchling sessions message <session> <message> [--format markdown|html] [--json] [--socket <path>]` | `sessions.message` (agent) | none | 0 1 2 3 4 |
 | `notchling shells [--stuck] [--json] [--socket <path>]` | `shells.mine` (agent), `shells.stuck` (agent) | none | 0 1 2 3 4 |
 | `notchling accounts [--json] [--socket <path>]` | `accounts.summary` (agent) | none | 0 1 2 3 4 |
 | `notchling limits [--tool <claude|codex|agy> [--pool <name>] [--raw]] [--json] [--socket <path>]` | `limits.summary` (agent) | none | 0 1 2 3 4 |

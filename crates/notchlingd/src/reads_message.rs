@@ -87,12 +87,12 @@ impl ReadsOps {
     }
 
     pub(super) fn message(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let id = field(args, "id")?;
-        let wanted = field(args, "message")?;
-        let format = format_of(args)?;
         let Some((org, own)) = self.mine(caller) else {
             return Ok(no_session(json!({})));
         };
+        let id = field(args, "id")?;
+        let wanted = field(args, "message")?;
+        let format = format_of(args)?;
         let missing = || {
             bad(
                 "That session isn't in your organization.",

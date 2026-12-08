@@ -10,18 +10,7 @@ RULE = "GUARD-AGENT-PATH"
 GOLDEN = Path("crates/notchlingd/tests/golden/agent-paths.json")
 WIRE = Path("crates/local-api/src/wire.rs")
 COMMANDS = Path("crates/notchlingd/src/commands.rs")
-MORE_COMMANDS = (
-    Path("crates/notchlingd/src/commands_jobs.rs"),
-    Path("crates/notchlingd/src/commands_cluster.rs"),
-    Path("crates/notchlingd/src/commands_accounts.rs"),
-    Path("crates/notchlingd/src/commands_machines.rs"),
-    Path("crates/notchlingd/src/commands_setup.rs"),
-    Path("crates/notchlingd/src/commands_search.rs"),
-    Path("crates/notchlingd/src/commands_inbox.rs"),
-    Path("crates/notchlingd/src/commands_bots.rs"),
-    Path("crates/notchlingd/src/commands_delivery.rs"),
-    Path("crates/notchlingd/src/commands_agent.rs"),
-)
+COMMANDS_DIR = Path("crates/notchlingd/src")
 SPECS = Path("docs/superpowers/specs")
 FIRST_DATE = "2026-11-21"
 GROWING = ("planned", "userOnly", "internal")
@@ -290,9 +279,9 @@ def check(repo: Path) -> List[str]:
     else:
         wire_text = wire.read_text(encoding="utf-8")
         rows_text = commands.read_text(encoding="utf-8")
-        for more in MORE_COMMANDS:
-            if (repo / more).is_file():
-                rows_text += "\n" + (repo / more).read_text(encoding="utf-8")
+        for more in sorted((repo / COMMANDS_DIR).glob("commands_*.rs")):
+            if not more.name.endswith("_tests.rs"):
+                rows_text += "\n" + more.read_text(encoding="utf-8")
         problems += check_ops(wire_text, golden_text, rows_text)
         known = _known_ops(wire_text, golden_text)
     specs = repo / SPECS
