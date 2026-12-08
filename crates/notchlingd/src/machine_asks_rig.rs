@@ -95,6 +95,7 @@ pub struct Rig {
     pub machines: Arc<Machines>,
     pub asks: Arc<MachineAsks>,
     pub on: Arc<AtomicBool>,
+    pub cluster: Arc<AtomicBool>,
     pub who: Arc<Mutex<AgentIdentity>>,
     pub ssh: Arc<ScriptedRunner>,
     pub tail: Arc<ScriptedRunner>,
@@ -280,7 +281,7 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool, update: Option<Update
         let (calls, late, slow) = (lists.clone(), drift.clone(), slow_runs.clone());
         let broken = breaks.clone();
         Catalog {
-            steps: Arc::new(move |_, _| {
+            steps: Arc::new(move |machine, _| {
                 let n = calls.fetch_add(1, Ordering::SeqCst);
                 let mut shown = s.lock().unwrap().clone();
                 if let Some((at, text)) = late.lock().unwrap().clone() {
@@ -311,6 +312,16 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool, update: Option<Update
                         StepFix::HowTo("n/a".into()),
                     ),
                 ];
+                if machine.node.is_some() {
+                    list.push(fix_step(
+                        "node-joined",
+                        false,
+                        "echo join".to_string(),
+                        f.clone(),
+                        p.clone(),
+                        broken.clone(),
+                    ));
+                }
                 if g.load(Ordering::SeqCst) {
                     list.push(fix_step(
                         "node-tailscale",
@@ -335,6 +346,8 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool, update: Option<Update
     });
     let on = Arc::new(AtomicBool::new(true));
     let flag = on.clone();
+    let cluster = Arc::new(AtomicBool::new(true));
+    let cluster_flag = cluster.clone();
     let changes = Arc::new(Mutex::new(0usize));
     let counted = changes.clone();
     let machines = Arc::new(Machines {
@@ -344,6 +357,7 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool, update: Option<Update
         tailscale: Tailscale::new(tail.clone(), "/fake/tailscale"),
         members: members.clone(),
         on: Arc::new(move || flag.load(Ordering::SeqCst)),
+        cluster_on: Arc::new(move || cluster_flag.load(Ordering::SeqCst)),
         consent: consent.clone(),
         changed: Arc::new(move || *counted.lock().unwrap() += 1),
     });
@@ -356,6 +370,7 @@ fn rig_with(tag: &str, list: Vec<Machine>, standard: bool, update: Option<Update
         machines,
         asks,
         on,
+        cluster,
         who,
         ssh,
         tail,

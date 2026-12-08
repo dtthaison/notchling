@@ -2,10 +2,11 @@ use super::*;
 
 fn scanned(list: &[&str]) -> Scanned {
     let raw: Vec<String> = list.iter().map(|s| s.to_string()).collect();
-    scan(
+    scan_with_flags(
         &raw,
         USAGE,
         &["--node", "--name", "--role", "--acting", "--delegation"],
+        &["--status"],
     )
     .unwrap()
 }
@@ -100,4 +101,27 @@ fn the_token_is_printed_once_with_the_done_line() {
     let line = done_line(&json!({"result": {"action": "token"}, "handover": {"token": "nlj1.x"}}));
     assert!(line.contains("nlj1.x"));
     assert!(!done_line(&json!({"result": {"action": "remove"}})).contains("token"));
+}
+
+#[test]
+fn add_takes_one_machine_and_sends_the_consent_options() {
+    let scanned = scanned(&["add", "m1", "--reason", "more capacity", "--dry-run"]);
+    let body = add_body(&scanned, "m1");
+    assert_eq!(body["machine"], "m1");
+    assert_eq!(body["dryRun"], true);
+    assert_eq!(body["consent"]["reason"], "more capacity");
+}
+
+#[test]
+fn add_is_a_cluster_word_and_status_is_a_flag() {
+    assert!(handles("add"));
+    assert!(scanned(&["add", "m1", "--status"]).one("status").is_some());
+    assert!(scanned(&["add", "m1"]).one("status").is_none());
+    assert!(add(&scanned(&["create", "x"])).is_none());
+}
+
+#[test]
+fn add_says_which_machine_joined() {
+    let line = add_done_line(&json!({"result": {"result": {"machine": "m1"}}}));
+    assert!(line.contains("m1 joined the cluster"), "{line}");
 }

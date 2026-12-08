@@ -1,0 +1,126 @@
+use super::machine_asks::MachineAsks;
+use super::machine_asks_plans::CLUSTER_ADD;
+use super::machines_ops::{bad, caller_of, never};
+use notchling_engine::consent::{Consent, MACHINE};
+use notchling_engine::machines::step::CheckState;
+use notchling_engine::organizations::PERSONAL_ID;
+use notchling_local_api::{ops, ApiError, Caller};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+pub const ADD_USAGE: &str =
+    "cluster.add takes {\"machine\": \"<name>\"}; cluster.add.status takes {\"machine\"?, \"id\"?, \"waitMs\"?}";
+
+const WAIT_MAX_MS: u64 = 25_000;
+
+fn machine_of(args: &Value) -> Option<&str> {
+    args.get("machine")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+fn is_add(row: &Consent) -> bool {
+    row.kind == MACHINE && row.change["action"] == CLUSTER_ADD
+}
+
+impl MachineAsks {
+    pub(super) fn start_add(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (_, mine) = caller_of(&self.consent.who(caller))?;
+        self.machines.gate()?;
+        self.machines.cluster_gate()?;
+        if !args.is_object() {
+            return Err(bad(ADD_USAGE));
+        }
+        let name = machine_of(args).ok_or_else(|| bad(ADD_USAGE))?;
+        let machine = self.machines.owned(name, &mine, never)?;
+        self.machines
+            .engine
+            .refresh_cheap(Some(std::slice::from_ref(&machine.name)));
+        let mut wrapped = args.clone();
+        wrapped["action"] = json!(CLUSTER_ADD);
+        wrapped["args"] = json!({"machine": name});
+        self.request_as(caller, &wrapped, ops::CLUSTER_ADD, &[CLUSTER_ADD])
+    }
+
+    pub(super) fn step_states(&self, machine: &str, steps: &Value) -> Value {
+        let results = self.machines.engine.results(machine);
+        let rows: Vec<Value> = steps
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|step| {
+                let found = step["id"]
+                    .as_str()
+                    .and_then(|id| results.iter().find(|(key, _)| key.raw() == id))
+                    .map(|(_, result)| &result.state);
+                let (state, text) = match found {
+                    Some(CheckState::Pass(text)) => ("pass", text.as_str()),
+                    Some(CheckState::Fail(text)) => ("fail", text.as_str()),
+                    Some(CheckState::CantTell(text)) => ("cant_tell", text.as_str()),
+                    None => ("unknown", ""),
+                };
+                json!({"id": step["id"], "title": step["title"], "state": state, "text": text})
+            })
+            .collect();
+        json!(rows)
+    }
+
+    fn add_view(&self, row: &Consent) -> Value {
+        let machine = row.change["machine"].as_str().unwrap_or_default();
+        json!({
+            "id": row.id,
+            "machine": machine,
+            "state": row.state.as_str(),
+            "steps": self.step_states(machine, &row.change["steps"]),
+            "request": self.consent.project(row, true),
+        })
+    }
+
+    pub(super) fn add_status(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (session, mine) = caller_of(&self.consent.who(caller))?;
+        self.machines.gate()?;
+        let machine = machine_of(args);
+        let in_scope = |row: &Consent| {
+            is_add(row)
+                && row.session.as_deref() == Some(&session)
+                && row.organization.as_deref().unwrap_or(PERSONAL_ID) == mine
+                && machine.is_none_or(|name| {
+                    row.change["machine"]
+                        .as_str()
+                        .is_some_and(|have| have.eq_ignore_ascii_case(name))
+                })
+        };
+        let id = match args.get("id") {
+            None => None,
+            Some(id) => Some(
+                id.as_str()
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(|| bad(ADD_USAGE))?,
+            ),
+        };
+        let found = match id {
+            Some(id) => self.consent.row_of(caller, id).ok(),
+            None => self
+                .consent
+                .store
+                .of_session(&session)
+                .map_err(ApiError::internal)?
+                .into_iter()
+                .filter(in_scope)
+                .max_by_key(|row| row.created_ms),
+        };
+        let Some(mut row) = found.filter(in_scope) else {
+            return match id {
+                Some(_) => Err(bad("No such cluster add.").with_reason("no_run")),
+                None => Ok(json!({"run": null})),
+            };
+        };
+        let wait =
+            Duration::from_millis(args["waitMs"].as_u64().unwrap_or_default().min(WAIT_MAX_MS));
+        if !wait.is_zero() && !row.state.closed() {
+            row = self.consent.wait_for(&row.id, wait).unwrap_or(row);
+        }
+        Ok(self.add_view(&row))
+    }
+}

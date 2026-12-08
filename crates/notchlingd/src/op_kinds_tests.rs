@@ -165,6 +165,8 @@ const NEVER_QUIET: &[&str] = &[
     ops::AGENT_MCP_REMOVE,
     ops::AGENT_TRUST,
     ops::CLUSTER_ADMIN_REQUEST,
+    ops::CLUSTER_ADD,
+    ops::CLUSTER_ADD_STATUS,
     ops::ACCOUNTS_REQUEST,
     ops::JOBS_TAIL,
     ops::JOBS_RETURN,
