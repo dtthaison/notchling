@@ -100,8 +100,29 @@ fn lsof_is_asked_for_one_process_with_a_and_nothing_else() {
 fn status_and_usage() {
     let (email, plan) = parse_status(STATUS.as_bytes());
     assert_eq!(email.as_deref(), Some("a@example.com"));
-    assert_eq!(plan.as_deref(), Some("Starter"));
+    assert_eq!(plan.as_deref(), Some("Google AI Pro"));
     assert_eq!(parse_status(b"{}"), (None, None));
+    let plan_of = |json: &str| parse_status(json.as_bytes()).1;
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"}}}"#).as_deref(),
+        Some("Starter")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":""}}}"#).as_deref(),
+        Some("Starter")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"planInfo":{"planName":"Google AI Ultra"}}}"#).as_deref(),
+        Some("Google AI Ultra")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"planInfo":{"planName":"Ultra"}}}"#).as_deref(),
+        Some("Google AI Ultra")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"planInfo":{"planName":"Teams"}}}"#).as_deref(),
+        Some("Teams")
+    );
     let usage = parse_usage(QUOTA.as_bytes(), 5.0).unwrap();
     let bars = &usage.groups[0].bars;
     assert_eq!(usage.groups[0].name, "Gemini");
@@ -176,7 +197,7 @@ fn fetch_calls_each_port_with_the_csrf_header_over_loopback_only() {
     let snap = fetch(&procs, &http, &none(), Some("a@example.com"), 9.0)
         .snapshot()
         .unwrap();
-    assert_eq!(snap.plan.as_deref(), Some("Starter"));
+    assert_eq!(snap.plan.as_deref(), Some("Google AI Pro"));
     assert_eq!(snap.usage.unwrap().fetched, 9.0);
     let reqs = http.requests();
     assert_eq!(reqs.len(), 3);
@@ -358,7 +379,7 @@ fn a_hub_file_gives_the_port_and_token_of_a_server_with_no_token_in_its_argument
     let snap = fetch(&procs, &http, dir.path(), Some("a@example.com"), 9.0)
         .snapshot()
         .unwrap();
-    assert_eq!(snap.plan.as_deref(), Some("Starter"));
+    assert_eq!(snap.plan.as_deref(), Some("Google AI Pro"));
     assert_eq!(snap.usage.unwrap().fetched, 9.0);
     let reqs = http.requests();
     assert_eq!(reqs.len(), 2);
@@ -657,4 +678,64 @@ fn a_full_remaining_fraction_is_zero_percent_used() {
     let percent = |g: usize, b: usize| usage.groups[g].bars[b].1.percent;
     assert_eq!((percent(0, 0), percent(0, 1)), (0.0, 0.0));
     assert_eq!((percent(1, 0), percent(1, 1)), (100.0, 75.0));
+}
+
+#[test]
+fn plan_names_are_canonical_whatever_the_case_or_padding() {
+    let plan_of = |name: &str| {
+        let json = serde_json::json!({"userStatus": {"planInfo": {"planName": name}}});
+        parse_status(json.to_string().as_bytes()).1
+    };
+    for (input, want) in [
+        ("Pro", "Google AI Pro"),
+        ("pro", "Google AI Pro"),
+        ("PRO", "Google AI Pro"),
+        ("  Pro  ", "Google AI Pro"),
+        ("Plus", "Google AI Plus"),
+        ("plus", "Google AI Plus"),
+        ("PLUS", "Google AI Plus"),
+        (" Plus ", "Google AI Plus"),
+        ("Ultra", "Google AI Ultra"),
+        ("ultra", "Google AI Ultra"),
+        ("ULTRA", "Google AI Ultra"),
+        ("  ultra", "Google AI Ultra"),
+        ("google ai pro", "Google AI Pro"),
+        ("GOOGLE AI ULTRA", "Google AI Ultra"),
+        ("Teams", "Teams"),
+    ] {
+        assert_eq!(plan_of(input).as_deref(), Some(want), "{input:?}");
+    }
+}
+
+#[test]
+fn the_plan_info_name_wins_over_the_user_tier_name() {
+    let plan_of = |json: &str| parse_status(json.as_bytes()).1;
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Plus"}}}"#).as_deref(),
+        Some("Google AI Plus")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Pro Quota"},"planInfo":{"planName":"Ultra"}}}"#).as_deref(),
+        Some("Google AI Ultra")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"},"planInfo":{"planName":"Pro"}}}"#).as_deref(),
+        Some("Google AI Pro")
+    );
+    assert_eq!(
+        plan_of(r#"{"userStatus":{"userTier":{"name":"Antigravity Starter Quota"}}}"#).as_deref(),
+        Some("Starter")
+    );
+}
+
+#[test]
+fn the_status_email_is_compared_to_the_expected_one_ignoring_case() {
+    let http = FakeHttp::new();
+    http.push(Err("closed".into()));
+    http.ok(200, STATUS);
+    http.ok(200, QUOTA);
+    let snap = fetch(&rig(), &http, &none(), Some("A@EXAMPLE.com"), 9.0)
+        .snapshot()
+        .unwrap();
+    assert_eq!(snap.plan.as_deref(), Some("Google AI Pro"));
 }
