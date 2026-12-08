@@ -94,6 +94,8 @@ pub(super) fn run(
     err: &mut dyn Write,
 ) -> Outcome {
     let mut retried_on = None;
+    let mut resumed = false;
+    let mut restart: Option<Options> = None;
     loop {
         options.timeout = deadline.saturating_duration_since(Instant::now());
         let mut outcome = if options.timeout.is_zero() {
@@ -138,6 +140,20 @@ pub(super) fn run(
                 }
             }
         }
+        if let Some(restart) = restart.take() {
+            if super::super::continue_run::failed_to_resume(&outcome)
+                && progress == Progress::Ignored
+                && !deps.stop.load(Ordering::SeqCst)
+                && Instant::now() < deadline
+            {
+                if let Some(next) = prepare(&restart, deps, deadline) {
+                    options = restart;
+                    resumed = false;
+                    prepared = next;
+                    continue;
+                }
+            }
+        }
         if let Progress::Switched { account } = progress {
             if retried_on.is_none()
                 && !deps.stop.load(Ordering::SeqCst)
@@ -159,6 +175,12 @@ pub(super) fn run(
                     }) && Instant::now() < deadline
                     {
                         retried_on = Some(account);
+                        if let Some(again) = super::super::continue_run::resume(&options, &outcome)
+                        {
+                            restart = Some(super::super::continue_run::restart(&options, &outcome));
+                            options = again;
+                            resumed = true;
+                        }
                         prepared = next;
                         continue;
                     }
@@ -173,6 +195,7 @@ pub(super) fn run(
             outcome.timed_out = true;
         }
         outcome.retried_on = retried_on;
+        outcome.resumed = resumed && outcome.retried_on.is_some();
         outcome.seconds = started.elapsed().as_secs_f64();
         return outcome;
     }

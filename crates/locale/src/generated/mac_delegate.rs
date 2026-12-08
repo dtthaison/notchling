@@ -67,109 +67,129 @@ pub mod words {
             crate::format(Text(60543, 12), &[Arg::Str(from), Arg::Str(to)])
         }
 
-        pub const CONTINUE_TASK: Text = Text(60543, 13);
+        pub const CONTINUE_RESTART: Text = Text(60543, 13);
+
+        pub fn continue_restart() -> &'static str {
+            CONTINUE_RESTART.get()
+        }
+
+        pub const CONTINUE_RESUME: Text = Text(60543, 14);
+
+        pub fn continue_resume() -> &'static str {
+            CONTINUE_RESUME.get()
+        }
+
+        pub fn continue_said(text: &str) -> String {
+            crate::format(Text(60543, 15), &[Arg::Str(text)])
+        }
+
+        pub const CONTINUE_TASK: Text = Text(60543, 16);
 
         pub fn continue_task() -> &'static str {
             CONTINUE_TASK.get()
         }
 
-        pub const DECLINED_NO_EDITS: Text = Text(60543, 14);
+        pub const DECLINED_NO_EDITS: Text = Text(60543, 17);
 
         pub fn declined_no_edits() -> &'static str {
             DECLINED_NO_EDITS.get()
         }
 
         pub fn error_code(code: &str) -> String {
-            crate::format(Text(60543, 15), &[Arg::Str(code)])
+            crate::format(Text(60543, 18), &[Arg::Str(code)])
         }
 
         pub fn followup(command: &str) -> String {
-            crate::format(Text(60543, 16), &[Arg::Str(command)])
+            crate::format(Text(60543, 19), &[Arg::Str(command)])
         }
 
         pub fn map_saved(path: &str) -> String {
-            crate::format(Text(60543, 17), &[Arg::Str(path)])
+            crate::format(Text(60543, 20), &[Arg::Str(path)])
         }
 
-        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 18);
+        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 21);
 
         pub fn pool_none_has_room() -> &'static str {
             POOL_NONE_HAS_ROOM.get()
         }
 
         pub fn pool_usage_both(account: &str, session: &str, week: &str) -> String {
-            crate::format(Text(60543, 19), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+            crate::format(Text(60543, 22), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
         }
 
         pub fn pool_usage_session(account: &str, session: &str) -> String {
-            crate::format(Text(60543, 20), &[Arg::Str(account), Arg::Str(session)])
+            crate::format(Text(60543, 23), &[Arg::Str(account), Arg::Str(session)])
         }
 
         pub fn pool_usage_unknown(account: &str) -> String {
-            crate::format(Text(60543, 21), &[Arg::Str(account)])
+            crate::format(Text(60543, 24), &[Arg::Str(account)])
         }
 
         pub fn pool_usage_week(account: &str, week: &str) -> String {
-            crate::format(Text(60543, 22), &[Arg::Str(account), Arg::Str(week)])
+            crate::format(Text(60543, 25), &[Arg::Str(account), Arg::Str(week)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 23);
+        pub const QUOTA_INVALID: Text = Text(60543, 26);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
+        pub fn quota_resumed(account: &str) -> String {
+            crate::format(Text(60543, 27), &[Arg::Str(account)])
+        }
+
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 24), &[Arg::Str(account)])
+            crate::format(Text(60543, 28), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 25), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 29), &[Arg::Str(accounts)])
         }
 
-        pub const SHELL_DECLINED_READ: Text = Text(60543, 26);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 30);
 
         pub fn shell_declined_read() -> &'static str {
             SHELL_DECLINED_READ.get()
         }
 
-        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 27);
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 31);
 
         pub fn shell_declined_write() -> &'static str {
             SHELL_DECLINED_WRITE.get()
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 28);
+        pub const TOOL_AGY: Text = Text(60543, 32);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 29);
+        pub const TOOL_CLAUDE: Text = Text(60543, 33);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 30);
+        pub const TOOL_CODEX: Text = Text(60543, 34);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 31), &[Arg::Str(tool)])
+            crate::format(Text(60543, 35), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 32), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 36), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 33), &[Arg::Str(tool)])
+            crate::format(Text(60543, 37), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 34);
+        pub const WRAPPED_UP: Text = Text(60543, 38);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -193,6 +213,9 @@ pub(super) const MODULE: Module = Module {
         "delegate-claude-none-on-ask",
         "delegate-claude-notice",
         "delegate-claude-retried",
+        "delegate-continue-restart",
+        "delegate-continue-resume",
+        "delegate-continue-said",
         "delegate-continue-task",
         "delegate-declined-no-edits",
         "delegate-error-code",
@@ -204,6 +227,7 @@ pub(super) const MODULE: Module = Module {
         "delegate-pool-usage-unknown",
         "delegate-pool-usage-week",
         "delegate-quota-invalid",
+        "delegate-quota-resumed",
         "delegate-quota-retried",
         "delegate-quota-tried",
         "delegate-shell-declined-read",
@@ -231,6 +255,9 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can."),
             Body::Parts(&[Part::Lit("Agents are handing jobs to "), Part::Str(0), Part::Lit(" today. It is on for delegated work in Settings → Delegation.")]),
             Body::Parts(&[Part::Lit("Claude hit its limit on "), Part::Str(0), Part::Lit("; trying "), Part::Str(1), Part::Lit(".")]),
+            Body::Plain("An earlier run of this task stopped at a usage limit before it finished. Its work is in the folder: look at git status and git diff first, keep what is there, and finish only what is missing."),
+            Body::Plain("Your last turn stopped because the account hit a usage limit, and this is another account. Continue the same task from where you stopped. Do not start over and do not redo finished steps; check the folder for what is already done."),
+            Body::Parts(&[Part::Lit("What the earlier run said last: "), Part::Str(0)]),
             Body::Plain("Continue the task."),
             Body::Plain("ended without changes after a declined command"),
             Body::Parts(&[Part::Lit("Code: "), Part::Str(0)]),
@@ -242,6 +269,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(": limits not known")]),
             Body::Parts(&[Part::Str(0), Part::Lit(": week "), Part::Str(1), Part::Lit("%")]),
             Body::Plain("The delegate quota report is invalid."),
+            Body::Parts(&[Part::Lit("Continued the same conversation on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),
             Body::Plain("Shell commands aren't allowed in this run; use the file tools (read, search) instead."),
