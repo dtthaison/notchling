@@ -16,7 +16,39 @@ use notchling_engine::tools::codex::models;
 
 pub(super) struct Codex;
 
+use super::{session_defaults, SessionAction, SessionState};
 impl ChatTool for Codex {
+    fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
+        match action {
+            SessionAction::Rename | SessionAction::Fork => Ok(()),
+            _ => session_defaults(action),
+        }
+    }
+
+    fn session_availability(
+        &self,
+        action: SessionAction,
+        state: &SessionState<'_>,
+    ) -> Result<(), &'static str> {
+        use SessionAction::*;
+        Err(match action {
+            Stop | Remove | Resume | Rename | Fork if state.elsewhere => t::chat::session_action_outside(),
+            Stop if !state.working => t::chat::session_already_stopped(),
+            Remove if state.working => t::chat::session_remove_running(),
+            Resume if state.working => t::chat::session_already_open(),
+            Rename | Fork if state.working => t::chat::session_action_busy(),
+            _ => return Ok(()),
+        })
+    }
+
+    fn close_all_label(&self) -> &'static str {
+        t::chat::close_all_codex()
+    }
+
+    fn remove_note(&self) -> &'static str {
+        t::chat::remove_codex_note()
+    }
+
     fn placeholder(&self) -> &'static str {
         t::chat::message_codex_placeholder()
     }

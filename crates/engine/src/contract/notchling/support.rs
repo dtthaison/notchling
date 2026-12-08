@@ -17,6 +17,15 @@ pub fn support(c: Capability) -> Support {
             Support::not_applicable("No process to bring back; the next message loads it")
         }
         Capability::SessionMove => Support::not_applicable("No accounts or lanes"),
+        Capability::SessionCopyId => Support::native("Copy the provider ID in Chat"),
+        Capability::SessionClose => Support::native("Hide the row in Chat until it is used again"),
+        Capability::SessionCloseAll => Support::native("Hide this tool’s rows in Chat"),
+        Capability::SessionOpenFolder => Support::native("Open the local workspace in Finder"),
+        Capability::SessionReveal => Support::native("Select the local workspace in Finder"),
+        Capability::SessionReload => Support::not_applicable("The hosted session opens a fresh host on resume"),
+        Capability::SessionChrome => Support::not_applicable("The hosted agent has no Claude Code Chrome flag"),
+        Capability::SessionRename => Support::not_applicable("The hosted agent exposes no rename operation"),
+        Capability::SessionFork => Support::not_applicable("The hosted agent exposes no fork operation"),
         Capability::FolderTrust => Support::native("Its own trusted folder list"),
         Capability::ConversationRead => Support::native("Its own transcript"),
         Capability::ConversationFollow => Support::native("A file watch on its transcript"),

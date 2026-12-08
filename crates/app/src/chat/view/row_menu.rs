@@ -1,8 +1,7 @@
-use notchling_engine::sessions::AgentTarget;
 use notchling_engine::settings::Settings;
 
 use gpui::{
-    div, prelude::*, px, ClipboardItem, Context, Div, MouseButton, MouseDownEvent, Pixels, Point,
+    div, prelude::*, px, Context, Div, MouseButton, MouseDownEvent, Pixels, Point,
     Stateful,
 };
 use notchling_kit::metric::MENU_RADIUS;
@@ -12,15 +11,13 @@ use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::accounts::{check_item, held_item, menu_item};
+use super::session_actions::{actions, MenuAction};
 use super::ChatView;
 use crate::acting::{Control, Request};
 use crate::chat::closed;
 use crate::chat::data::Session;
-use crate::chat::data::Tool;
 use crate::chat::remote::{self, bring_back_job};
 use crate::chat::remote_control::Action;
-use crate::chat::session_reload::Mode;
-use crate::chat::sidebar::copyable_id;
 use crate::chat::used;
 use crate::phone::bridge::now_ms;
 
@@ -56,18 +53,10 @@ pub(super) fn on_right_click(
 
 pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Option<Div> {
     let menu = view.row_menu.as_ref()?;
-    let id = copyable_id(&menu.row_id).map(str::to_owned);
-    let session = view.sessions.iter().find(|s| s.agent.id == menu.row_id);
-    let tool = session.map(|s| s.tool);
-    let remote = session.filter(|s| remote::is_remote(&s.agent));
-    let resumable = session.is_some_and(crate::chat::composer::can_resume_session);
-    let removable = session.is_some_and(|s| {
-        s.tool == Tool::Claude
-            && matches!(s.agent.target, AgentTarget::Job(_))
-            && !remote::is_remote(&s.agent)
-    });
-    if removable && menu.confirm_remove {
-        return Some(layer(menu, confirm_card(view, a, cx), cx));
+    let session = view.sessions.iter().find(|s| s.agent.id == menu.row_id)?;
+    let state = view.session_action_state(session);
+    if menu.confirm_remove {
+        return Some(layer(menu, confirm_card(session, a, cx), cx));
     }
     let keep = view.cluster_snapshot().keep_offer(&menu.row_id);
     let mut items = if keep.is_some() {
@@ -75,100 +64,22 @@ pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
     } else {
         menu_panel(a)
     };
-    items = match id {
-        Some(id) => items.child(
-            menu_item("row-copy-id", t::chat::copy_session_id(), a).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                    this.row_menu = None;
-                    cx.notify();
-                },
-            )),
-        ),
-        None => items.child(held_item(
-            "row-copy-id",
-            t::chat::copy_session_id(),
-            Control {
-                enabled: false,
-                tooltip: Some(t::chat::session_not_started()),
-            },
-            a,
-        )),
-    };
-    if session.is_some_and(|s| view.can_close_row(s)) {
+    let acting = view.acting_control(cx);
+    for action in actions() {
+        let item = MenuAction::new(action, &state);
+        let control = view.session_action_control(item, &state, acting);
         let row = menu.row_id.clone();
-        items = items.child(
-            menu_item("row-close", t::chat::close_session(), a).on_click(
-                cx.listener(move |this, _, _, cx| this.close_rows(vec![row.clone()], cx)),
-            ),
-        );
-    }
-    if let Some(tool) = tool.filter(|t| closed::closable(*t)) {
-        let all = match tool {
-            Tool::Codex => t::chat::close_all_codex(),
-            _ => t::chat::close_all_antigravity(),
+        items = if !control.enabled {
+            items.child(held_item(item.id, item.label, control, a))
+        } else {
+            let button = match item.checked(view, &row) {
+                Some(on) => check_item(item.id, item.label, on, a),
+                None => menu_item(item.id, item.label, a),
+            };
+            items.child(button.on_click(cx.listener(move |this, _, _, cx| {
+                this.run_session_action(&row, action, cx);
+            })))
         };
-        items = items.child(menu_item("row-close-all", all, a).on_click(cx.listener(
-            move |this, _, _, cx| {
-                let ids = closed::ids_of(&this.sessions, tool);
-                this.close_rows(ids, cx);
-            },
-        )));
-    }
-    if let Some(mode) = view.reload_mode(&menu.row_id) {
-        let row = menu.row_id.clone();
-        let control = view.acting_control(cx);
-        items = items.child(if mode == Mode::Terminal || control.enabled {
-            menu_item("row-reload", t::chat::reload_item(), a)
-                .on_click(cx.listener(move |this, _, _, cx| this.reload_open(&row, cx)))
-        } else {
-            held_item("row-reload", t::chat::reload_item(), control, a)
-        });
-    }
-    if let Some(on) = view.chrome_menu_item(&menu.row_id) {
-        let row = menu.row_id.clone();
-        let control = view.acting_control(cx);
-        items = items.child(if control.enabled {
-            check_item("row-chrome", t::chat::chrome_use(), on, a)
-                .on_click(cx.listener(move |this, _, _, cx| this.chrome_toggle(&row, cx)))
-        } else {
-            held_item("row-chrome", t::chat::chrome_use(), control, a)
-        });
-    }
-    if tool == Some(Tool::Notchling) && view.notchling_row_open(&menu.row_id) {
-        let row = menu.row_id.clone();
-        let control = view.acting_control(cx);
-        items = items.child(if control.enabled && !view.tools.sending {
-            menu_item("row-stop-session", t::chat::stop_session(), a)
-                .on_click(cx.listener(move |this, _, _, cx| this.stop_host_session(&row, cx)))
-        } else {
-            held_item("row-stop-session", t::chat::stop_session(), control, a)
-        });
-    }
-    if resumable {
-        let row = menu.row_id.clone();
-        let control = view.acting_control(cx);
-        items = items.child(if control.enabled && !view.tools.sending {
-            menu_item("row-resume", t::chat::resume(), a)
-                .on_click(cx.listener(move |this, _, _, cx| this.resume_row(row.clone(), cx)))
-        } else {
-            held_item("row-resume", t::chat::resume(), control, a)
-        });
-    }
-    if removable {
-        let control = view.acting_control(cx);
-        items = items.child(if control.enabled {
-            menu_item("row-remove", t::chat::remove_session(), a).on_click(cx.listener(
-                |this, _, _, cx| {
-                    if let Some(menu) = this.row_menu.as_mut() {
-                        menu.confirm_remove = true;
-                    }
-                    cx.notify();
-                },
-            ))
-        } else {
-            held_item("row-remove", t::chat::remove_session(), control, a)
-        });
     }
     if let Some(offer) = keep {
         let row = menu.row_id.clone();
@@ -185,42 +96,27 @@ pub(super) fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>)
             )
             .child(menu_note(t::cluster::keep_note(), a));
     }
-    if let Some(session) = remote {
+    if remote::is_remote(&session.agent) && bring_back_job(&session.agent).is_some() {
         let id = session.agent.id.clone();
-        if let Some(control) = view.remote_control(&id, Action::Remove) {
-            items = items.child(held_item(
-                "row-remove",
-                t::chat::remove_session(),
-                control,
-                a,
-            ));
-        }
-        if bring_back_job(&session.agent).is_some() {
-            let control = view.remote_control(&id, Action::BringBack);
-            items = items.child(match control {
-                Some(control) => held_item("row-bring-back", t::cluster::bring_back(), control, a),
-                None => menu_item("row-bring-back", t::cluster::bring_back(), a)
-                    .on_click(cx.listener(move |this, _, _, cx| this.bring_back(id.clone(), cx))),
-            });
-        }
+        items = items.child(match view.remote_control(&id, Action::BringBack) {
+            Some(control) => held_item("row-bring-back", t::cluster::bring_back(), control, a),
+            None => menu_item("row-bring-back", t::cluster::bring_back(), a)
+                .on_click(cx.listener(move |this, _, _, cx| this.bring_back(id.clone(), cx))),
+        });
     }
     Some(layer(menu, items, cx))
 }
 
-fn confirm_card(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Div {
-    let title = view
-        .row_menu
-        .as_ref()
-        .and_then(|m| view.sessions.iter().find(|s| s.agent.id == m.row_id))
-        .map(|s| s.agent.name.clone())
-        .unwrap_or_default();
+fn confirm_card(session: &Session, a: Appearance, cx: &mut Context<ChatView>) -> Div {
+    let title = &session.agent.name;
+    let note = super::tool::adapter(session).remove_note();
     menu_panel_wide(a)
         .child(
-            label(&t::chat::remove_title(&title), TypeRole::Meta, Ink::Text, a)
+            label(&t::chat::remove_title(title), TypeRole::Meta, Ink::Text, a)
                 .px(px(MENU_ROW_X))
                 .py(px(MENU_ROW_Y)),
         )
-        .child(menu_note(t::chat::remove_note(), a))
+        .child(menu_note(note, a))
         .child(menu_rule(a))
         .child(
             menu_item("row-remove-confirm", t::chat::remove(), a).on_click(cx.listener(
@@ -377,15 +273,12 @@ impl ChatView {
         }
     }
 
-    fn acting_control(&self, cx: &mut Context<Self>) -> Control {
+    pub(super) fn acting_control(&self, cx: &mut Context<Self>) -> Control {
         self.acting(cx).control()
     }
 
     pub(super) fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.tools.sending
-            || self.remote_refused(&id, Action::Remove)
-            || !self.acting_control(cx).enabled
-        {
+        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Remove, cx) {
             cx.notify();
             return;
         }
@@ -393,7 +286,7 @@ impl ChatView {
         self.spawn_send(
             Request::remove(&target),
             move |view, result, cx| match result {
-                Ok(_) => {
+                Ok(reply) if reply["removed"] != false => {
                     let held = view.effective_id(&id);
                     if used::is_draft(&id) {
                         view.forget_draft(&id, cx);
@@ -408,6 +301,7 @@ impl ChatView {
                     }
                     view.reload_now(cx);
                 }
+                Ok(_) => view.tools.error = Some(t::chat::session_remove_running().to_owned()),
                 Err(message) => view.tools.error = Some(message),
             },
             cx,

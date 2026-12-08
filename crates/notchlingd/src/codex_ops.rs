@@ -255,6 +255,22 @@ impl CodexOps {
         Ok(json!({"stopped": self.runs.stop(&session)}))
     }
 
+    pub(crate) fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
+        let session = Self::session_arg(args)?;
+        self.check_session(&session)?;
+        self.stop(args)
+    }
+
+    pub(crate) fn remove_session(&self, args: &Value) -> Result<Value, ApiError> {
+        let session = Self::session_arg(args)?;
+        self.check_writer(&session)?;
+        let result = self.delete(args)?;
+        Ok(match result.get("state") {
+            Some(state) => json!({"removed": false, "state": state}),
+            None => json!({"removed": result["deleted"]}),
+        })
+    }
+
     fn delete(&self, args: &Value) -> Result<Value, ApiError> {
         let session = Self::session_arg(args)?;
         if find_rollout(&self.sessions_dir(), &session).is_none() {

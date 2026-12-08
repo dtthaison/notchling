@@ -100,10 +100,7 @@ fn more_button(
     id: &str,
     a: Appearance,
     cx: &mut Context<ChatView>,
-) -> Option<impl IntoElement> {
-    if !view.reload_offered(id) {
-        return None;
-    }
+) -> impl IntoElement {
     let open = view.row_menu.as_ref().is_some_and(|m| m.row_id == id);
     let kind = if open {
         ButtonKind::Secondary
@@ -111,21 +108,19 @@ fn more_button(
         ButtonKind::Ghost
     };
     let row = id.to_owned();
-    Some(
-        gate::tip_text(
-            icon_button("session-more", Icon::More, kind, PartState::Rest, a),
-            t::chat::session_menu_tip().into(),
-            a,
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                this.open_session_menu(&row, event.position, cx);
-                cx.stop_propagation();
-            }),
-        )
-        .part_at("Session Menu Button", Corner::BottomTrailing, a, cx),
+    gate::tip_text(
+        icon_button("session-more", Icon::More, kind, PartState::Rest, a),
+        t::chat::session_menu_tip().into(),
+        a,
     )
+    .on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            this.open_session_menu(&row, event.position, cx);
+            cx.stop_propagation();
+        }),
+    )
+    .part_at("Session Menu Button", Corner::BottomTrailing, a, cx)
 }
 
 pub(super) fn parts_toggle(a: Appearance, cx: &mut Context<ChatView>) -> impl IntoElement {
@@ -244,7 +239,7 @@ pub fn render(view: &ChatView, a: Appearance, cx: &mut Context<ChatView>) -> Div
             .elide()
             .part_at("Session Name", Corner::Trailing, a, cx),
     )
-    .children(more_button(view, &session.agent.id, a, cx))
+    .child(more_button(view, &session.agent.id, a, cx))
     .child(details_button(view, a, cx))
     .child(super::terminal::button(view, a, cx))
     .child(super::simulator::button_in_header(view, a, cx))

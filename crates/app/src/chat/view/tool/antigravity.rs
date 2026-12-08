@@ -43,7 +43,34 @@ impl Opener for Mac<'_> {
     }
 }
 
+use super::{SessionAction, SessionState};
 impl ChatTool for Antigravity {
+    fn session_availability(
+        &self,
+        action: SessionAction,
+        state: &SessionState<'_>,
+    ) -> Result<(), &'static str> {
+        use SessionAction::*;
+        Err(match action {
+            Stop if state.desktop => t::chat::session_agy_desktop_stop(),
+            Remove if state.desktop => t::chat::session_agy_desktop_remove(),
+            Resume if state.desktop => t::chat::session_agy_desktop_resume(),
+            Stop | Remove | Resume if state.elsewhere => t::chat::session_action_outside(),
+            Stop if !state.open && !state.working => t::chat::session_already_stopped(),
+            Remove if state.working => t::chat::session_remove_running(),
+            Resume if state.open || state.working => t::chat::session_already_open(),
+            _ => return Ok(()),
+        })
+    }
+
+    fn close_all_label(&self) -> &'static str {
+        t::chat::close_all_antigravity()
+    }
+
+    fn remove_note(&self) -> &'static str {
+        t::chat::remove_agy_note()
+    }
+
     fn placeholder(&self) -> &'static str {
         t::chat::message_antigravity_placeholder()
     }

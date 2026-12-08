@@ -22,6 +22,17 @@ impl CodexProvider {
     }
 
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionStop,
+        Capability::SessionRemove,
+        Capability::SessionResume,
+        Capability::TurnInterrupt,
+        Capability::SessionCopyId,
+        Capability::SessionClose,
+        Capability::SessionCloseAll,
+        Capability::SessionOpenFolder,
+        Capability::SessionReveal,
+        Capability::SessionRename,
+        Capability::SessionFork,
         Capability::SubagentList,
         Capability::SubagentStatus,
         Capability::SubagentGlance,

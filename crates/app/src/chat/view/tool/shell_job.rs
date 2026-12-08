@@ -16,7 +16,17 @@ use crate::chat::view::ChatView;
 
 pub(super) struct ShellJob;
 
+use super::SessionAction;
 impl ChatTool for ShellJob {
+    fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
+        use SessionAction::*;
+        match action {
+            CopyId | Close | CloseAll => Ok(()),
+            Reload | Chrome | Stop | Interrupt | Resume | Remove | OpenFolder | Reveal | Rename | Fork =>
+                Err(t::chat::session_shell_action()),
+        }
+    }
+
     fn placeholder(&self) -> &'static str {
         t::cluster::shell_running()
     }

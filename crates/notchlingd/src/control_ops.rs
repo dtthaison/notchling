@@ -22,6 +22,7 @@ use notchling_engine::tools::notchling_agent::remove::{self as agent_remove, Ref
 use notchling_local_api::{ops, ApiError, Caller, ClientKind, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const TRUST_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -158,30 +159,8 @@ impl ActingOps {
         args: &Value,
     ) -> Result<Value, ApiError> {
         match op {
-            ops::SESSION_STOP
-                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_hosted_row) =>
-            {
-                self.hosts()?.stop(text_arg(args, "id")?)
-            }
-            ops::SESSION_STOP => {
-                let plan = plan_stop(&self.agent(args)?, &self.roots).map_err(refused)?;
-                self.run(&plan)?;
-                Ok(json!({"stopped": true}))
-            }
-            ops::SESSION_REMOVE
-                if text_arg(args, "id").is_ok_and(crate::outbox_ops::is_hosted_row) =>
-            {
-                self.remove_agent_session(text_arg(args, "id")?)
-            }
-            ops::SESSION_REMOVE => {
-                let agent = self.agent(args)?;
-                let plan = plan_remove(&agent, &self.roots).map_err(refused)?;
-                self.run(&plan)?;
-                if let Some(outbox) = self.outbox() {
-                    outbox.remove_session(&agent.outbox_key());
-                }
-                Ok(json!({"removed": true}))
-            }
+            ops::SESSION_STOP => self.stop_session(args),
+            ops::SESSION_REMOVE => self.remove_session(args),
             ops::SESSION_NEW => self.new_session(caller, args),
             ops::FOLDER_TRUST => {
                 let folder = folder_arg(args)?;
@@ -212,6 +191,46 @@ impl ActingOps {
             ops::SESSION_COMMAND => self.command(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
+        let id = text_arg(args, "id")?;
+        match crate::every_session::tool_of(id) {
+            "codex" => self.codex()?.stop_session(args),
+            "antigravity" => self.agy()?.stop_session(args),
+            "notchling" => self.hosts()?.stop(id),
+            _ => {
+                let plan = plan_stop(&self.agent(args)?, &self.roots).map_err(refused)?;
+                self.run(&plan)?;
+                Ok(json!({"stopped": true}))
+            }
+        }
+    }
+
+    fn remove_session(&self, args: &Value) -> Result<Value, ApiError> {
+        let id = text_arg(args, "id")?;
+        match crate::every_session::tool_of(id) {
+            "codex" => self.codex()?.remove_session(args),
+            "antigravity" => self.agy()?.remove_session(args, self.launcher.as_ref()),
+            "notchling" => self.remove_agent_session(id),
+            _ => {
+                let agent = self.agent(args)?;
+                let plan = plan_remove(&agent, &self.roots).map_err(refused)?;
+                self.run(&plan)?;
+                if let Some(outbox) = self.outbox() {
+                    outbox.remove_session(&agent.outbox_key());
+                }
+                Ok(json!({"removed": true}))
+            }
+        }
+    }
+
+    fn codex(&self) -> Result<&crate::codex_ops::CodexOps, ApiError> {
+        self.codex.get().map(Arc::as_ref).ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
+    }
+
+    fn agy(&self) -> Result<&crate::agy_ops::AgyOps, ApiError> {
+        self.agy.get().map(Arc::as_ref).ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
     }
 
     fn remove_agent_session(&self, id: &str) -> Result<Value, ApiError> {

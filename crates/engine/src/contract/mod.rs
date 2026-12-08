@@ -18,6 +18,7 @@ pub mod matrix;
 pub mod notchling;
 mod provider;
 mod registry;
+mod session_action;
 pub mod subagents;
 mod support;
 mod tool;
@@ -25,6 +26,7 @@ mod tool;
 pub use capability::{Capability, Group};
 pub use provider::Provider;
 pub use registry::{Cell, Registry};
+pub use session_action::SessionAction;
 pub use support::{Flow, Kind, Support, Unsupported};
 pub use tool::Tool;
 

@@ -60,6 +60,7 @@ mod resume;
 mod root;
 mod row_blocks;
 mod row_menu;
+mod session_actions;
 mod row_select;
 pub mod scroll_probe;
 mod select;
