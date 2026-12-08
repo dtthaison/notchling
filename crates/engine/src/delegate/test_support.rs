@@ -96,6 +96,7 @@ pub fn rig(agy: AcpFake) -> Rig {
         terminate_after: Duration::from_millis(200),
         quota: None,
         quota_switch: None,
+        pool: None,
         reply_limits: true,
         confine: false,
         tools_off: false,

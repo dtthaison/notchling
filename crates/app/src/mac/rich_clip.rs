@@ -4,7 +4,7 @@ use objc2::{msg_send, ClassType, MainThreadMarker};
 use objc2_app_kit::NSPasteboard;
 use objc2_foundation::{NSArray, NSString};
 
-use crate::chat::markdown_html::to_html;
+use notchling_engine::markdown::html::to_html;
 
 const PLAIN: &str = "public.utf8-plain-text";
 const HTML: &str = "public.html";

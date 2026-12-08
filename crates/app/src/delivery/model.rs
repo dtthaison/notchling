@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::tiering::{self, Tiering};
+
 pub const T0: &str = "tiers.t0";
 pub const T0_NEW_ONLY: &str = "tiers.t0NewOnly";
 pub const T2: &str = "tiers.t2";
@@ -122,6 +124,7 @@ pub struct DeliveryModel {
     pub saved: Saved,
     pub preview: Preview,
     preview_id: u64,
+    tiering: Option<(u64, Tiering)>,
     load_id: u64,
     health_id: u64,
     train_id: u64,
@@ -146,6 +149,7 @@ impl Default for DeliveryModel {
             saved: Saved::No,
             preview: Preview::Idle,
             preview_id: 0,
+            tiering: None,
             load_id: 0,
             health_id: 0,
             train_id: 0,
@@ -468,6 +472,41 @@ impl DeliveryModel {
                     .unwrap_or_default(),
             ),
         };
+    }
+
+    pub fn begin_tiering(&mut self) -> Option<PreviewJob> {
+        if self.preview != Preview::Checking {
+            return None;
+        }
+        let project = self.project.clone()?;
+        self.tiering = Some((self.preview_id, Tiering::Checking));
+        Some(PreviewJob {
+            id: self.preview_id,
+            project,
+            changes: self.changes(),
+        })
+    }
+
+    pub fn finish_tiering(&mut self, id: u64, reply: Result<Value, String>) {
+        if id != self.preview_id {
+            return;
+        }
+        let found = match reply {
+            Err(message) => Tiering::Failed(message),
+            Ok(reply) => Tiering::Ready(tiering::parse(&reply)),
+        };
+        self.tiering = Some((id, found));
+    }
+
+    pub fn tiering(&self) -> Option<&Tiering> {
+        match &self.tiering {
+            Some((id, found))
+                if *id == self.preview_id && matches!(self.preview, Preview::Ready(_)) =>
+            {
+                Some(found)
+            }
+            _ => None,
+        }
     }
 
     pub fn begin_health(&mut self) -> Option<Ask> {

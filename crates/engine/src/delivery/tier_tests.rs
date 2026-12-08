@@ -1,0 +1,263 @@
+use super::model::{FileChange, PullChanges};
+use super::source::Source;
+use super::tier::{preview, Rules, Tally, Tier};
+use crate::github::{Error, FakeGitHub, Repo};
+
+fn file(path: &str, lines: u64) -> FileChange {
+    FileChange {
+        path: path.to_string(),
+        previous: None,
+        added: false,
+        lines,
+    }
+}
+
+fn added(path: &str, lines: u64) -> FileChange {
+    FileChange {
+        added: true,
+        ..file(path, lines)
+    }
+}
+
+fn built_in() -> Rules {
+    Rules::from_text(None)
+}
+
+fn with(json: &str) -> Rules {
+    Rules::from_text(Some(json))
+}
+
+const OWN: &str = r#"{"version":1,"approvers":["a"],"tiers":{"t0":["notes/**"],"t2":["secret/**"]},"size":{"t0Lines":10,"t1Lines":50,"t1Files":2,"t1Commits":2}}"#;
+
+#[test]
+fn docs_alone_are_t0_and_code_is_t1() {
+    let rules = built_in();
+    assert_eq!(rules.classify(&[file("docs/a.md", 5)], 1), Tier::T0);
+    assert_eq!(rules.classify(&[file("crates/x/src/a.rs", 5)], 1), Tier::T1);
+    assert_eq!(rules.classify(&[], 1), Tier::T0);
+}
+
+#[test]
+fn a_floor_path_or_a_default_t2_path_is_t2() {
+    let rules = built_in();
+    assert_eq!(
+        rules.classify(&[file(".github/workflows/a.yml", 1)], 1),
+        Tier::T2
+    );
+    assert_eq!(rules.classify(&[file("Cargo.lock", 1)], 1), Tier::T2);
+    assert_eq!(
+        rules.classify(&[file("docs/policies/a.md", 1)], 1),
+        Tier::T2
+    );
+    assert_eq!(rules.classify(&[file("GOVERNANCE.MD", 1)], 1), Tier::T2);
+}
+
+#[test]
+fn a_rename_out_of_a_t2_path_is_t2() {
+    let moved = FileChange {
+        previous: Some("docs/policies/a.md".into()),
+        ..file("docs/a.md", 0)
+    };
+    assert_eq!(built_in().classify(&[moved], 1), Tier::T2);
+}
+
+#[test]
+fn new_notes_and_new_tests_are_t0_and_do_not_count_in_size() {
+    let rules = built_in();
+    assert_eq!(rules.classify(&[added("changes/x.md", 900)], 1), Tier::T0);
+    assert_eq!(
+        rules.classify(&[added("crates/x/src/a_tests.rs", 900)], 1),
+        Tier::T0
+    );
+    assert_eq!(rules.classify(&[file("changes/x.md", 3)], 1), Tier::T1);
+    assert_eq!(
+        rules.classify(&[file("crates/x/src/a_tests.rs", 3)], 1),
+        Tier::T0
+    );
+}
+
+#[test]
+fn size_pushes_a_change_up_a_tier() {
+    let rules = built_in();
+    assert_eq!(rules.classify(&[file("docs/a.md", 301)], 1), Tier::T1);
+    assert_eq!(rules.classify(&[file("crates/a.rs", 401)], 1), Tier::T2);
+    let many: Vec<FileChange> = (0..21)
+        .map(|n| file(&format!("crates/{n}.rs"), 1))
+        .collect();
+    assert_eq!(rules.classify(&many, 1), Tier::T2);
+    assert_eq!(rules.classify(&[file("crates/a.rs", 1)], 4), Tier::T2);
+    assert_eq!(rules.classify(&[file("crates/a.rs", 1)], 3), Tier::T1);
+}
+
+#[test]
+fn generated_files_do_not_count_in_size() {
+    let rules = built_in();
+    let files = [
+        file("crates/a.rs", 10),
+        file("crates/locale/src/generated/x.rs", 5000),
+    ];
+    assert_eq!(rules.classify(&files, 1), Tier::T1);
+}
+
+#[test]
+fn the_files_own_lists_replace_the_built_in_ones_and_t2_adds() {
+    let rules = with(OWN);
+    assert_eq!(rules.classify(&[file("notes/a.md", 5)], 1), Tier::T0);
+    assert_eq!(rules.classify(&[file("docs/a.md", 5)], 1), Tier::T1);
+    assert_eq!(rules.classify(&[file("secret/a", 1)], 1), Tier::T2);
+    assert_eq!(
+        rules.classify(&[file("docs/policies/a.md", 1)], 1),
+        Tier::T2
+    );
+}
+
+#[test]
+fn size_caps_in_the_file_can_only_lower_the_built_in_ones() {
+    let rules = with(OWN);
+    assert_eq!(rules.classify(&[file("notes/a.md", 11)], 1), Tier::T1);
+    assert_eq!(rules.classify(&[file("x/a.rs", 51)], 1), Tier::T2);
+    assert_eq!(rules.classify(&[file("x/a.rs", 1)], 3), Tier::T2);
+    let raised = with(r#"{"version":1,"approvers":["a"],"size":{"t0Lines":9000,"t1Lines":9000}}"#);
+    assert_eq!(raised.classify(&[file("docs/a.md", 301)], 1), Tier::T1);
+}
+
+#[test]
+fn a_broken_file_makes_everything_t2() {
+    let rules = with(r#"{"version":1,"nonsense":true"#);
+    assert_eq!(rules.classify(&[file("docs/a.md", 1)], 1), Tier::T2);
+}
+
+const FILES: &str = r#"[{"filename":"docs/a.md","status":"added","additions":4,"deletions":1},{"filename":"crates/b.rs","status":"renamed","previous_filename":"crates/a.rs","additions":2,"deletions":0}]"#;
+
+fn repo() -> Repo {
+    Repo::parse("octo/hello").expect("repo")
+}
+
+fn pull(number: u64, merged: &str, base: &str) -> String {
+    format!(
+        r#"{{"number":{number},"title":"T{number}","body":null,"created_at":"2026-11-01T08:00:00Z","updated_at":"{merged}","merged_at":"{merged}","base":{{"ref":"{base}"}}}}"#
+    )
+}
+
+#[test]
+fn recent_changes_lists_the_newest_merged_pulls_of_the_branch_with_their_files() {
+    let gh = FakeGitHub::fake();
+    let rows = [
+        pull(1, "2026-11-02T08:00:00Z", "main"),
+        pull(2, "2026-11-03T08:00:00Z", "main"),
+        pull(3, "2026-11-04T08:00:00Z", "other"),
+    ];
+    gh.transport().ok(
+        "repos/octo/hello/pulls",
+        &format!("[{}]", rows.join(",")),
+        None,
+    );
+    gh.transport().ok(
+        "repos/octo/hello/pulls/2",
+        r#"{"title":"Newer","commits":2}"#,
+        None,
+    );
+    gh.transport()
+        .ok("repos/octo/hello/pulls/2/files", FILES, None);
+    let got = gh.recent_changes(&repo(), "main", 1).expect("changes");
+    assert!(got.truncated);
+    assert_eq!(got.value.len(), 1);
+    let one = &got.value[0];
+    assert_eq!(
+        (one.number, one.title.as_str(), one.commits),
+        (2, "Newer", 2)
+    );
+    assert_eq!(one.files.len(), 2);
+    assert!(one.files[0].added);
+    assert_eq!(one.files[0].lines, 5);
+    assert_eq!(one.files[1].previous.as_deref(), Some("crates/a.rs"));
+}
+
+struct Plain;
+
+impl Source for Plain {
+    fn default_branch(&self, _: &Repo) -> Result<String, Error> {
+        Ok("main".into())
+    }
+    fn config_text(&self, _: &Repo, _: &str) -> Result<Option<String>, Error> {
+        Ok(None)
+    }
+    fn merged_pulls(
+        &self,
+        _: &Repo,
+        _: &str,
+        _: u64,
+    ) -> Result<super::model::Fetched<Vec<super::model::MergedPull>>, Error> {
+        Err(Error::NotFound)
+    }
+    fn runs(
+        &self,
+        _: &Repo,
+        _: u64,
+    ) -> Result<super::model::Fetched<Vec<super::model::Run>>, Error> {
+        Err(Error::NotFound)
+    }
+    fn issue_created(&self, _: &Repo, _: u64) -> Result<Option<u64>, Error> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn a_source_that_cannot_list_changes_says_so() {
+    assert!(Plain.recent_changes(&repo(), "main", 5).is_err());
+}
+
+fn pull_of(number: u64, files: Vec<FileChange>) -> PullChanges {
+    PullChanges {
+        number,
+        title: format!("T{number}"),
+        commits: 1,
+        files,
+        files_cut: false,
+    }
+}
+
+#[test]
+fn a_preview_counts_each_tier_before_and_after_and_lists_the_pulls_that_moved() {
+    let pulls = [
+        pull_of(1, vec![file("docs/a.md", 5)]),
+        pull_of(2, vec![file("notes/a.md", 5)]),
+        pull_of(3, vec![file("crates/a.rs", 5)]),
+    ];
+    let got = preview(&built_in(), &with(OWN), &pulls);
+    assert_eq!(got.count, 3);
+    assert_eq!(
+        got.before,
+        Tally {
+            t0: 1,
+            t1: 2,
+            t2: 0
+        }
+    );
+    assert_eq!(
+        got.after,
+        Tally {
+            t0: 1,
+            t1: 2,
+            t2: 0
+        }
+    );
+    assert_eq!(got.moved.len(), 2);
+    assert_eq!(
+        (got.moved[0].number, got.moved[0].from, got.moved[0].to),
+        (1, Tier::T0, Tier::T1)
+    );
+    assert_eq!(
+        (got.moved[1].number, got.moved[1].from, got.moved[1].to),
+        (2, Tier::T1, Tier::T0)
+    );
+    assert_eq!((got.moved[0].lines, got.moved[0].files), (5, 1));
+}
+
+#[test]
+fn a_preview_of_no_change_moves_nothing() {
+    let pulls = [pull_of(1, vec![file("docs/a.md", 5)])];
+    let got = preview(&built_in(), &built_in(), &pulls);
+    assert!(got.moved.is_empty());
+    assert_eq!(got.before, got.after);
+}

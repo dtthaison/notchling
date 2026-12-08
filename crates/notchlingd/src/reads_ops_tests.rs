@@ -451,7 +451,11 @@ fn assign_work(rig: &Rig) {
 fn every_read(rig: &Rig) -> Vec<(&'static str, String)> {
     let mut all = Vec::new();
     for op in READ_OPS {
-        all.push((op, read(rig, op, json!({})).to_string()));
+        let reply = match rig.ops.call(&caller(), op, &json!({})) {
+            Ok(value) => value.to_string(),
+            Err(error) => format!("{error:?}"),
+        };
+        all.push((op, reply));
     }
     for tool in ["claude", "codex", "agy"] {
         all.push((
@@ -943,6 +947,9 @@ fn a_claude_account_with_no_organization_field_is_personal_and_an_unknown_one_is
 
 #[path = "reads_history_tests.rs"]
 mod history_tests;
+
+#[path = "reads_message_tests.rs"]
+mod message_tests;
 
 #[path = "reads_limits_tests.rs"]
 mod limits_tests;

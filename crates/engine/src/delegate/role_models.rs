@@ -2,6 +2,7 @@ use super::agy_pick;
 use super::deps::Deps;
 use super::family::{self, Newest};
 use super::options::Tool;
+use super::pool::{self, PoolAccount, Seat};
 use super::quota::{self, Verdict};
 use super::quota_switch::AccountQuota;
 use super::switches;
@@ -228,6 +229,7 @@ pub fn resolve(
 
 pub struct Found {
     pub picks: Vec<(String, String, String)>,
+    pub seats: Vec<Option<Seat>>,
     pub account: Option<String>,
     pub notes: Vec<String>,
     pub error: Option<String>,
@@ -241,6 +243,7 @@ struct Cand {
     verdict: Verdict,
     blocked_for_account: bool,
     stand_in: bool,
+    seat: Option<Seat>,
 }
 
 fn family_of(model: &str) -> &str {
@@ -253,6 +256,7 @@ struct Lives {
     agy: Option<Live>,
     claude: Option<Live>,
     quotas: Vec<(Tool, Option<AccountQuota>)>,
+    pools: Vec<(Tool, Vec<PoolAccount>)>,
     off: Vec<Tool>,
 }
 
@@ -277,6 +281,18 @@ impl Lives {
             self.quotas.len() - 1
         });
         self.quotas[at].1.as_ref()
+    }
+
+    fn pool(&mut self, tool: Tool, deps: &Deps) -> &[PoolAccount] {
+        let at = self.pools.iter().position(|(cached, _)| *cached == tool);
+        let at = at.unwrap_or_else(|| {
+            let accounts = deps.pool.as_ref().map_or_else(Vec::new, |pool| {
+                pool.accounts(tool, Instant::now() + Duration::from_secs(1))
+            });
+            self.pools.push((tool, accounts));
+            self.pools.len() - 1
+        });
+        &self.pools[at].1
     }
 }
 
@@ -398,11 +414,20 @@ fn choose(
         let account_hit = lives
             .quota(tool, deps)
             .and_then(|a| a.blocked(tool, &model, now));
-        let blocked_for_account = account_hit.is_some();
-        let verdict = account_hit.map_or_else(
+        let mut blocked_for_account = account_hit.is_some();
+        let base = account_hit.map_or_else(
             || quota::verdict(quota.as_ref(), tool, &model, now),
             Verdict::Out,
         );
+        let accounts = lives.pool(tool, deps);
+        let (verdict, seat) = if accounts.is_empty() {
+            (base, None)
+        } else {
+            let was_room = base == Verdict::Room;
+            let (verdict, seat) = pool::settle(tool, &model, accounts, base, now);
+            blocked_for_account |= was_room && matches!(verdict, Verdict::Out(_));
+            (verdict, seat)
+        };
         let cand = Cand {
             tool,
             model,
@@ -411,6 +436,7 @@ fn choose(
             verdict,
             blocked_for_account,
             stand_in,
+            seat,
         };
         if cand.verdict == Verdict::Room && taken.family_free(&cand) {
             return Ok(finish(tried, cand, now));
@@ -503,6 +529,7 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
     let role = role.to_lowercase();
     let mut found = Found {
         picks: Vec::new(),
+        seats: Vec::new(),
         account: None,
         notes: Vec::new(),
         error: None,
@@ -521,8 +548,13 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
         seats = 1;
         if let Ok((cand, notes)) = choose(&role, custom, roles, deps, &mut lives, &taken) {
             if cand.tool == Tool::Claude {
-                found.account = enabled_claude(deps).into_iter().next();
+                found.account = cand
+                    .seat
+                    .as_ref()
+                    .map(|seat| seat.id.clone())
+                    .or_else(|| enabled_claude(deps).into_iter().next());
             }
+            found.seats.push(cand.seat);
             found
                 .picks
                 .push((cand.tool.raw().to_string(), cand.model, cand.effort));
@@ -553,7 +585,11 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
                     .push((cand.tool, cand.model.clone(), cand.stand_in));
                 let one = (cand.tool.raw().to_string(), cand.model, cand.effort);
                 if !found.picks.contains(&one) {
+                    if cand.tool == Tool::Claude && found.account.is_none() {
+                        found.account = cand.seat.as_ref().map(|seat| seat.id.clone());
+                    }
                     found.picks.push(one);
+                    found.seats.push(cand.seat);
                 }
                 found.notes.extend(notes);
             }
@@ -579,6 +615,19 @@ pub fn find(role: &str, roles: &Roles, deps: &Deps) -> Found {
     found
 }
 
+fn account_of<'a>(found: &'a Found, at: usize, tool: &str) -> Option<&'a str> {
+    let seat = found
+        .seats
+        .get(at)
+        .and_then(|seat| seat.as_ref())
+        .map(|seat| seat.id.as_str());
+    seat.or_else(|| {
+        (tool == Tool::Claude.raw())
+            .then_some(found.account.as_deref())
+            .flatten()
+    })
+}
+
 fn pick_line(tool: &str, model: &str, effort: &str, account: Option<&str>) -> String {
     let mut line = format!("{tool} --model {model}");
     if !effort.is_empty() {
@@ -596,13 +645,18 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
     if json {
         let mut v = json!({
             "role": role.to_lowercase(),
-            "picks": found.picks.iter().map(|(tool, model, effort)| {
+            "picks": found.picks.iter().enumerate().map(|(at, (tool, model, effort))| {
                 let mut one = json!({"tool": tool, "model": model});
                 if !effort.is_empty() {
                     one["effort"] = effort.clone().into();
                 }
-                if let (true, Some(account)) = (tool == Tool::Claude.raw(), &found.account) {
-                    one["account"] = account.clone().into();
+                if let Some(account) = account_of(&found, at, tool) {
+                    one["account"] = account.into();
+                }
+                if let Some(Some(seat)) = found.seats.get(at) {
+                    one["accountLabel"] = seat.label.clone().into();
+                    one["active"] = seat.active.into();
+                    one["reason"] = seat.reason.clone().into();
                 }
                 one
             }).collect::<Vec<_>>(),
@@ -627,8 +681,20 @@ pub fn models_for(role: &str, json: bool, roles: &Roles, deps: &Deps, out: &mut 
     let mut lines: Vec<String> = found
         .picks
         .iter()
-        .map(|(tool, model, effort)| pick_line(tool, model, effort, found.account.as_deref()))
+        .enumerate()
+        .map(|(at, (tool, model, effort))| {
+            pick_line(tool, model, effort, account_of(&found, at, tool))
+        })
         .collect();
+    lines.extend(
+        found
+            .picks
+            .iter()
+            .zip(&found.seats)
+            .filter_map(|((_, model, _), seat)| {
+                Some(format!("note: {model}: {}", seat.as_ref()?.reason))
+            }),
+    );
     lines.extend(found.notes.iter().map(|n| format!("note: {n}")));
     let _ = writeln!(out, "{}", lines.join("\n"));
     code
@@ -674,6 +740,10 @@ mod tests;
 #[cfg(test)]
 #[path = "role_models_quota_tests.rs"]
 mod quota_tests;
+
+#[cfg(test)]
+#[path = "role_models_pool_tests.rs"]
+mod pool_tests;
 
 #[cfg(test)]
 #[path = "role_models_review_tests.rs"]

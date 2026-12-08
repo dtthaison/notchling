@@ -10,6 +10,7 @@ pub mod ops {
     pub const DAEMON_CAPABILITIES: &str = "daemon.capabilities";
     pub const SESSIONS_LIST: &str = "sessions.list";
     pub const SESSIONS_HISTORY: &str = "sessions.history";
+    pub const SESSIONS_MESSAGE: &str = "sessions.message";
     pub const EVENTS_SUBSCRIBE: &str = "events.subscribe";
 
     pub const SESSION_REPLY: &str = "session.reply";
@@ -280,6 +281,7 @@ pub mod ops {
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";
     pub const DELIVERY_CONFIG_SET: &str = "delivery.config.set";
+    pub const DELIVERY_CONFIG_PREVIEW: &str = "delivery.config.preview";
     pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";
     pub const DELIVERY_TRAIN_STATUS: &str = "delivery.train.status";
     pub const DELIVERY_TRAIN_RUN: &str = "delivery.train.run";

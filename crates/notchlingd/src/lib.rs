@@ -210,6 +210,7 @@ pub mod commands_jobs;
 pub mod commands_limits;
 pub mod commands_machines;
 pub mod commands_search;
+pub mod commands_sessions;
 pub mod commands_setup;
 mod consent_answers;
 mod consent_apart;
@@ -252,6 +253,7 @@ mod delegate_claude_ops;
 mod delegate_claude_pids;
 pub mod delegate_cli;
 pub mod delegate_followup_ops;
+mod delegate_pool_ops;
 mod delegate_quota_cli;
 mod delegate_quota_ops;
 #[cfg(test)]

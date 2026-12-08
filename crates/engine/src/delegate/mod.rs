@@ -23,6 +23,7 @@ pub mod models_skill;
 pub mod models_update;
 pub mod options;
 pub mod outcome;
+pub mod pool;
 pub mod progress;
 pub mod quota;
 pub mod quota_switch;

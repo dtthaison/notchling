@@ -1,0 +1,149 @@
+use super::*;
+use crate::delegate::command::{models_listing, models_listing_json};
+use crate::delegate::pool::{Pool, PoolAccount};
+use crate::delegate::quota::Out;
+use crate::delegate::quota_switch::ModelQuota;
+use crate::delegate::test_support::{rig, Rig};
+use crate::tools::acp::fake::FakeSpawner as AcpFake;
+use serde_json::json;
+use std::sync::Arc;
+
+const AGY: &str = "gemini-4-hydrogen-high\tH\ngemini-4-argon-high\tA\n";
+
+struct Fake(Vec<(Tool, Vec<PoolAccount>)>);
+
+impl Pool for Fake {
+    fn accounts(&self, tool: Tool, _: Instant) -> Vec<PoolAccount> {
+        self.0
+            .iter()
+            .find(|(t, _)| *t == tool)
+            .map(|(_, accounts)| accounts.clone())
+            .unwrap_or_default()
+    }
+}
+
+fn account(id: &str, session: Option<f64>, week: Option<f64>) -> PoolAccount {
+    PoolAccount {
+        id: id.into(),
+        label: format!("{id}@example.invalid"),
+        active: false,
+        reachable: true,
+        signed_out: false,
+        session,
+        week,
+        hits: Vec::new(),
+    }
+}
+
+fn hit(pool: &str) -> ModelQuota {
+    ModelQuota {
+        model: None,
+        out: Out {
+            pool: pool.into(),
+            what: "limit reached".into(),
+            resets_at: None,
+        },
+        expires_at: crate::transcript::util::now_secs() + 3600.0,
+        recorded_at: None,
+    }
+}
+
+fn setup(pool: Vec<(Tool, Vec<PoolAccount>)>) -> Rig {
+    let mut rig = rig(AcpFake::new());
+    rig.deps.capture = Arc::new(|_, _| Some(AGY.to_string()));
+    rig.deps.pool = Some(Arc::new(Fake(pool)));
+    let file = rig.deps.settings_file().unwrap();
+    let mut store = crate::settings::Settings::open(&file).unwrap();
+    store
+        .set("costPicks", json!("code.claude=opus high"))
+        .unwrap();
+    store
+        .set("delegateClaudeAccounts", json!(["a", "b"]))
+        .unwrap();
+    rig
+}
+
+fn found(rig: &Rig, role: &str) -> (i32, Value) {
+    let mut out = Vec::new();
+    let args = vec!["--for".to_string(), role.to_string()];
+    let code = models_listing_json(&args, &rig.deps, &mut out);
+    (code, serde_json::from_slice(&out).unwrap())
+}
+
+#[test]
+fn a_claude_job_goes_to_the_account_with_the_most_room_and_says_why() {
+    let rig = setup(vec![(
+        Tool::Claude,
+        vec![
+            account("a", Some(60.0), Some(40.0)),
+            account("b", Some(10.0), Some(25.0)),
+        ],
+    )]);
+    let (code, v) = found(&rig, "code");
+    assert_eq!(code, 0);
+    assert_eq!(
+        v["picks"],
+        json!([{
+            "tool": "claude", "model": "opus", "effort": "high", "account": "b",
+            "accountLabel": "b@example.invalid", "active": false,
+            "reason": "b@example.invalid: 5h 10%, week 25%",
+        }])
+    );
+}
+
+#[test]
+fn a_claude_job_with_every_account_at_its_limit_names_no_model() {
+    let mut stopped = account("a", Some(0.0), Some(0.0));
+    stopped.hits = vec![hit("Claude Code")];
+    let rig = setup(vec![(
+        Tool::Claude,
+        vec![stopped, account("b", Some(90.0), Some(10.0))],
+    )]);
+    let (code, v) = found(&rig, "code");
+    assert_eq!(code, 1);
+    assert_eq!(v["picks"], json!([]));
+}
+
+#[test]
+fn an_antigravity_pick_moves_to_another_login_when_the_active_one_is_at_its_limit() {
+    let mut active = account("first", Some(30.0), None);
+    active.active = true;
+    active.hits = vec![hit("Antigravity CLI")];
+    let rig = setup(vec![(
+        Tool::Agy,
+        vec![active, account("second", Some(20.0), None)],
+    )]);
+    let (code, v) = found(&rig, "review");
+    assert_eq!(code, 0);
+    assert_eq!(v["picks"][0]["tool"], "agy");
+    assert_eq!(v["picks"][0]["account"], "second");
+    assert_eq!(v["picks"][0]["active"], false);
+}
+
+#[test]
+fn without_a_pool_the_picks_carry_no_reason() {
+    let mut rig = setup(Vec::new());
+    rig.deps.pool = None;
+    let (code, v) = found(&rig, "code");
+    assert_eq!(code, 0);
+    assert_eq!(v["picks"][0]["account"], "a");
+    assert!(v["picks"][0].get("reason").is_none());
+}
+
+#[test]
+fn the_text_pick_names_the_account_and_the_reason() {
+    let rig = setup(vec![(
+        Tool::Claude,
+        vec![
+            account("a", Some(60.0), None),
+            account("b", Some(5.0), None),
+        ],
+    )]);
+    let mut out = Vec::new();
+    let args = vec!["--for".to_string(), "code".to_string()];
+    assert_eq!(models_listing(&args, &rig.deps, &mut out), 0);
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "claude --model opus --effort high --account b\nnote: opus: b@example.invalid: 5h 5%\n"
+    );
+}

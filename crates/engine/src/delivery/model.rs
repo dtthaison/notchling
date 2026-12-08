@@ -25,3 +25,20 @@ pub struct Fetched<T> {
     pub value: T,
     pub truncated: bool,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: String,
+    pub previous: Option<String>,
+    pub added: bool,
+    pub lines: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullChanges {
+    pub number: u64,
+    pub title: String,
+    pub commits: u32,
+    pub files: Vec<FileChange>,
+    pub files_cut: bool,
+}
