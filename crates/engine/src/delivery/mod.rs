@@ -6,6 +6,7 @@ pub mod model;
 pub mod pull;
 pub mod source;
 pub mod store;
+pub mod tier;
 pub mod train;
 mod wire;
 
@@ -25,5 +26,7 @@ mod runners_tests;
 mod source_tests;
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod tier_tests;
 #[cfg(test)]
 mod wire_tests;

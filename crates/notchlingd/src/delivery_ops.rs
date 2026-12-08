@@ -6,6 +6,7 @@ use notchling_engine::delivery::metrics::{compute, Input};
 use notchling_engine::delivery::model::MergedPull;
 use notchling_engine::delivery::source::{Source, MAX_PAGES};
 use notchling_engine::delivery::store::{self, ConfigNote, Snapshot};
+use notchling_engine::delivery::tier::{self, Rules};
 use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
 use serde_json::{json, Value};
@@ -17,6 +18,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const DEFAULT_DAYS: u32 = 30;
 pub const MAX_DAYS: u32 = 90;
 pub const ISSUE_CAP: usize = 150;
+pub const DEFAULT_PULLS: u32 = 20;
+pub const MAX_PULLS: u32 = 50;
 pub const BUDGET: Duration = Duration::from_secs(90);
 pub const HINT: &str = "Run notchling delivery metrics --project owner/repo.";
 const DAY: u64 = 86_400;
@@ -37,6 +40,7 @@ pub(crate) struct Planned {
     pub branch: String,
     pub state: State,
     pub hash: Option<String>,
+    pub text: Option<String>,
     pub edit: edit::Edit,
 }
 
@@ -79,6 +83,18 @@ pub(crate) fn project_arg(args: &Value) -> Result<Option<String>, ApiError> {
             Ok((!text.is_empty()).then(|| text.to_string()))
         }
         Some(_) => Err(bad_value("project is text, like owner/repo".into())),
+    }
+}
+
+fn count_of(args: &Value) -> Result<u32, ApiError> {
+    let bad = || bad_value(format!("count is a whole number from 1 to {MAX_PULLS}"));
+    match args.get("count") {
+        None | Some(Value::Null) => Ok(DEFAULT_PULLS),
+        Some(v) => v
+            .as_u64()
+            .filter(|n| (1..=u64::from(MAX_PULLS)).contains(n))
+            .map(|n| n as u32)
+            .ok_or_else(bad),
     }
 }
 
@@ -581,6 +597,7 @@ impl DeliveryOps {
             branch,
             state: loaded.state,
             hash: loaded.hash,
+            text,
             edit,
         })
     }
@@ -606,12 +623,38 @@ impl DeliveryOps {
     }
 }
 
+impl DeliveryOps {
+    pub fn config_preview(&self, args: &Value) -> Result<Value, ApiError> {
+        let count = count_of(args)?;
+        let plan = self.planned(args)?;
+        let fetched = self
+            .source
+            .recent_changes(&plan.repo, &plan.branch, count as usize)
+            .map_err(|e| github_error(&e))?;
+        let before = Rules::from_text(plan.text.as_deref());
+        let after = Rules::from_text(Some(&plan.edit.content));
+        let found = tier::preview(&before, &after, &fetched.value);
+        let cut = fetched.value.iter().any(|pull| pull.files_cut);
+        let mut reply = serde_json::to_value(&found)
+            .map_err(|e| ApiError::internal(format!("preview: {e}")))?;
+        let Some(map) = reply.as_object_mut() else {
+            return Err(ApiError::internal("reply is not an object"));
+        };
+        map.insert("project".into(), json!(plan.repo.full()));
+        map.insert("branch".into(), json!(plan.branch));
+        map.insert("complete".into(), json!(!fetched.truncated && !cut));
+        map.insert("judged".into(), json!("paths, sizes and commits"));
+        Ok(reply)
+    }
+}
+
 impl OpGroup for DeliveryOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::DELIVERY_METRICS | ops::DELIVERY_STATUS | ops::DELIVERY_CONFIG_GET => {
-                Some(OpSpec::AGENT_READ)
-            }
+            ops::DELIVERY_METRICS
+            | ops::DELIVERY_STATUS
+            | ops::DELIVERY_CONFIG_GET
+            | ops::DELIVERY_CONFIG_PREVIEW => Some(OpSpec::AGENT_READ),
             ops::DELIVERY_CONFIG_SET => Some(OpSpec::APP),
             _ => None,
         }
@@ -623,6 +666,7 @@ impl OpGroup for DeliveryOps {
             ops::DELIVERY_STATUS => self.status(args),
             ops::DELIVERY_CONFIG_GET => self.config_get(args),
             ops::DELIVERY_CONFIG_SET => self.config_set(args),
+            ops::DELIVERY_CONFIG_PREVIEW => self.config_preview(args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }
@@ -631,3 +675,7 @@ impl OpGroup for DeliveryOps {
 #[cfg(test)]
 #[path = "delivery_ops_tests.rs"]
 mod delivery_ops_tests;
+
+#[cfg(test)]
+#[path = "delivery_preview_tests.rs"]
+mod delivery_preview_tests;

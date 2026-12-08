@@ -1,5 +1,5 @@
 use super::config::branch_ok;
-use super::model::{MergedPull, Run};
+use super::model::{FileChange, MergedPull, Run};
 use crate::github::{timestamp, Error};
 use regex::Regex;
 use serde_json::Value;
@@ -157,4 +157,51 @@ pub(super) fn default_branch(body: &str) -> Result<String, Error> {
         .filter(|b| branch_ok(b))
         .map(str::to_string)
         .ok_or(Error::Unreadable("the default branch"))
+}
+
+pub(super) struct PullInfo {
+    pub title: String,
+    pub commits: u32,
+}
+
+pub(super) struct FilesPage {
+    pub files: Vec<FileChange>,
+    pub count: usize,
+}
+
+pub(super) fn pull_info(body: &str) -> Result<PullInfo, Error> {
+    let value = json(body)?;
+    let commits = value
+        .get("commits")
+        .and_then(Value::as_u64)
+        .ok_or(Error::Unreadable("a pull"))?;
+    Ok(PullInfo {
+        title: cut(text(&value, "title").unwrap_or_default()),
+        commits: u32::try_from(commits).unwrap_or(u32::MAX),
+    })
+}
+
+pub(super) fn pull_files(body: &str) -> Result<FilesPage, Error> {
+    let value = json(body)?;
+    let rows = value
+        .as_array()
+        .ok_or(Error::Unreadable("a list of files"))?;
+    let files = rows
+        .iter()
+        .filter_map(|row| {
+            let path = text(row, "filename")?;
+            let lines = row.get("additions").and_then(Value::as_u64).unwrap_or(0)
+                + row.get("deletions").and_then(Value::as_u64).unwrap_or(0);
+            Some(FileChange {
+                path: path.to_string(),
+                previous: text(row, "previous_filename").map(str::to_string),
+                added: text(row, "status") == Some("added"),
+                lines,
+            })
+        })
+        .collect();
+    Ok(FilesPage {
+        files,
+        count: rows.len(),
+    })
 }

@@ -25,6 +25,13 @@ pub fn preview(project: &str, changes: &[Change]) -> Request {
     }
 }
 
+pub fn tiering(project: &str, changes: &[Change]) -> Request {
+    Request {
+        op: ops::DELIVERY_CONFIG_PREVIEW,
+        args: json!({ "project": project, "changes": pairs(changes) }),
+    }
+}
+
 pub fn propose(project: &str, changes: &[Change]) -> Request {
     Request {
         op: ops::DELIVERY_CONFIG_PROPOSE,
