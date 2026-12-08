@@ -8,10 +8,6 @@ use super::data::{Session, Tool};
 pub const KEY: &str = "chatClosedSessions";
 const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
 
-pub fn closable(tool: Tool) -> bool {
-    matches!(tool, Tool::Codex | Tool::Antigravity)
-}
-
 pub fn claude_job_key(session: &Session) -> Option<&str> {
     match &session.agent.target {
         AgentTarget::Job(job) if session.tool == Tool::Claude && session.agent.node.is_none() => {

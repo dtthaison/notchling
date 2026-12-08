@@ -182,16 +182,6 @@ pub(super) fn popup(
 }
 
 impl ChatView {
-    pub(super) fn can_close_row(&self, session: &Session) -> bool {
-        closed::closable(session.tool)
-            || used::is_draft(&session.agent.id)
-            || self
-                .tools
-                .adopted
-                .values()
-                .any(|id| *id == session.agent.id)
-    }
-
     pub(super) fn open_session_menu(
         &mut self,
         id: &str,
