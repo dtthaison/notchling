@@ -10,6 +10,8 @@ pub mod machine_asks_plans;
 #[path = "machines_ops.rs"]
 pub mod machines_ops;
 
+#[path = "machine_cluster_add.rs"]
+mod machine_cluster_add;
 #[path = "machine_update_runs.rs"]
 mod machine_update_runs;
 #[path = "machine_updates.rs"]
@@ -39,6 +41,10 @@ mod machine_asks_failure_tests;
 #[cfg(test)]
 #[path = "machines_ops_tests.rs"]
 mod machines_ops_tests;
+
+#[cfg(test)]
+#[path = "machine_cluster_add_tests.rs"]
+mod machine_cluster_add_tests;
 
 #[cfg(test)]
 #[path = "machine_updates_tests.rs"]

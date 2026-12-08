@@ -198,6 +198,7 @@ pub fn build(wired: &Wired, layout: &Layout) -> Arc<Machines> {
             .with_agent_limits(),
     );
     let on = wired.switches.machines.clone();
+    let cluster = wired.switches.cluster.clone();
     let room = wired.acting.room.clone();
     Arc::new(Machines {
         engine,
@@ -206,6 +207,7 @@ pub fn build(wired: &Wired, layout: &Layout) -> Arc<Machines> {
         tailscale,
         members,
         on: Arc::new(move || on.is_on()),
+        cluster_on: Arc::new(move || cluster.is_on()),
         consent: wired.consent.clone() as Arc<ConsentOps>,
         changed: Arc::new(move || {
             room.publish(topics::MACHINES, topics::MACHINES_CHANGED, &Value::Null)

@@ -1,4 +1,4 @@
-use super::machine_asks_plans::{need_word, ACTIONS, USAGE};
+use super::machine_asks_plans::{need_word, ACTIONS, CLUSTER_ADD, USAGE};
 use super::machines_ops::{bad, caller_of, forbidden, never_at, Machines};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
@@ -23,7 +23,7 @@ pub const USER_ONLY: [(&str, &str); 5] = [
     ("token", "vault"),
     ("join", "cluster"),
 ];
-pub const RUNS: [&str; 3] = ["fix", "setup", "running"];
+pub const RUNS: [&str; 4] = ["fix", "setup", "running", CLUSTER_ADD];
 
 fn dry_run(args: &Value) -> bool {
     args.get("dryRun").and_then(Value::as_bool) == Some(true)
@@ -99,6 +99,16 @@ impl MachineAsks {
     }
 
     fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.request_as(caller, args, ops::MACHINES_REQUEST, &ACTIONS)
+    }
+
+    pub(super) fn request_as(
+        &self,
+        caller: &Caller,
+        args: &Value,
+        op: &str,
+        allowed: &[&str],
+    ) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
         let (_, mine) = caller_of(&who)?;
         let action = args
@@ -108,7 +118,7 @@ impl MachineAsks {
         if let Some((_, family)) = USER_ONLY.iter().find(|(a, _)| *a == action) {
             return Err(never_at(family));
         }
-        if !ACTIONS.contains(&action) {
+        if !allowed.contains(&action) {
             return Err(bad(USAGE));
         }
         self.machines.gate()?;
@@ -123,7 +133,7 @@ impl MachineAsks {
                 .to_string()
                 .as_bytes(),
         );
-        let request = json!({"op": ops::MACHINES_REQUEST, "action": action, "digest": digest});
+        let request = json!({"op": op, "action": action, "digest": digest});
         if !dry_run(args) {
             if let Some(first) = self.earlier(caller, key.as_deref(), &request)? {
                 return Ok(self.shown(&first));
@@ -149,18 +159,18 @@ impl MachineAsks {
             let mut would = self.consent.would(&opening)?;
             would["facts"] = scrub_facts(&opening.facts, &mine);
             let change = self.machines.agent_change(&opening.change);
-            return Ok(json!({"dryRun": true, "op": ops::MACHINES_REQUEST,
+            return Ok(json!({"dryRun": true, "op": op,
                 "would": "ask", "change": change, "request": would, "error": null}));
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(self.shown(opened.row()))
     }
 
-    fn shown(&self, row: &Consent) -> Value {
+    pub(super) fn shown(&self, row: &Consent) -> Value {
         json!({"state": row.state.as_str(), "request": self.consent.project(row, true)})
     }
 
-    fn earlier(
+    pub(super) fn earlier(
         &self,
         caller: &Caller,
         key: Option<&str>,
@@ -184,6 +194,9 @@ impl MachineAsks {
             return Err("Machines is off".to_string());
         }
         let action = row.change["action"].as_str().unwrap_or_default();
+        if action == CLUSTER_ADD {
+            self.machines.cluster_gate().map_err(|e| e.message)?;
+        }
         let args = row.change.get("args").cloned().unwrap_or(Value::Null);
         let now = match action {
             super::machine_updates::ACTION => self.update_plan(&args, &mine_of(row)),
@@ -274,7 +287,7 @@ impl MachineAsks {
                 m.engine.forget(&machine.name);
                 Ok(json!({"removed": machine.name}))
             }
-            "fix" | "setup" | "running" => self.run_plan(row, action, &mine, admin),
+            "fix" | "setup" | "running" | CLUSTER_ADD => self.run_plan(row, action, &mine, admin),
             super::machine_updates::ACTION => self.apply_update(row, &mine),
             _ => Err(bad(USAGE)),
         }
@@ -292,7 +305,7 @@ impl MachineAsks {
         let name = args["machine"].as_str().unwrap_or_default();
         let machine = m.owned(name, mine, super::machines_ops::never)?;
         let kind = m.run_kind(action, args, &machine)?;
-        let shown = m.shown_plan(&machine, &kind)?;
+        let shown = m.shown_plan_for(&machine, &kind, action == CLUSTER_ADD)?;
         let need = need_word(&m.engine.admin_need_of(&shown));
         if row.change["digest"] != json!(digest(&shown)) || row.change["admin"] != json!(need) {
             m.engine.cancel(shown.id);
@@ -314,7 +327,11 @@ impl MachineAsks {
         };
         let outcome = m.engine.run(confirmed);
         if outcome.ok {
-            Ok(json!({"machine": machine.name, "ran": shown.steps.len()}))
+            let mut done = json!({"machine": machine.name, "ran": shown.steps.len()});
+            if action == CLUSTER_ADD {
+                done["steps"] = self.step_states(&machine.name, &row.change["steps"]);
+            }
+            Ok(done)
         } else if outcome.message.contains(HELD) {
             Err(forbidden(HELD, "busy"))
         } else {
@@ -463,8 +480,10 @@ impl Handler for Hooks {
 impl OpGroup for MachineAsks {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::MACHINES_REQUEST | ops::MACHINES_UPDATE => Some(OpSpec::AGENT_ACTS),
-            ops::MACHINES_UPDATE_STATUS => Some(OpSpec::AGENT_READ),
+            ops::MACHINES_REQUEST | ops::MACHINES_UPDATE | ops::CLUSTER_ADD => {
+                Some(OpSpec::AGENT_ACTS)
+            }
+            ops::MACHINES_UPDATE_STATUS | ops::CLUSTER_ADD_STATUS => Some(OpSpec::AGENT_READ),
             ops::MACHINES_APPLY => Some(OpSpec::APP),
             _ => None,
         }
@@ -475,6 +494,8 @@ impl OpGroup for MachineAsks {
             ops::MACHINES_REQUEST => self.request(caller, args),
             ops::MACHINES_UPDATE => self.start_update(caller, args),
             ops::MACHINES_UPDATE_STATUS => self.update_status(caller, args),
+            ops::CLUSTER_ADD => self.start_add(caller, args),
+            ops::CLUSTER_ADD_STATUS => self.add_status(caller, args),
             ops::MACHINES_APPLY => Err(forbidden(
                 "That needs a request the user has allowed.",
                 "needs_consent",
