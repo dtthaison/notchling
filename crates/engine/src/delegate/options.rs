@@ -57,6 +57,8 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 1800;
 
 pub const MAX_CLAUDE_TIMEOUT_SECS: u64 = 7 * 86_400;
 
+pub const MAX_REASON_CHARS: usize = 300;
+
 const MAX_TIMEOUT_SECS: f64 = 315_360_000.0;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +66,7 @@ pub struct Parsed {
     pub options: Options,
     pub json: bool,
     pub account: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,7 +86,7 @@ fn fail<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
+pub const USAGE: &str = "Usage: notchling delegate <codex|agy|claude> [--model <m>] [--effort <e>] [--folder <dir>] [--out <dir>]\n                         [--write] [--map] [--commands <a,b,c>] [--session <id>] [--timeout <seconds>] [--account <id|email|auto>] [--reason <text>] [--json] -- <prompt>\n       notchling delegate-models [codex|agy|claude] [--json]\n       notchling delegate-models --for <role>";
 
 pub const MAX_REMOTE_TIMEOUT_SECS: u64 = 2_100;
 
@@ -226,6 +229,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
     };
     let mut json = false;
     let mut account: Option<String> = None;
+    let mut reason: Option<String> = None;
     let mut words: Vec<String> = Vec::new();
     let mut i = 1;
     while i < args.len() {
@@ -239,7 +243,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
             "--map" => options.map = true,
             "--json" => json = true,
             "--model" | "--effort" | "--folder" | "--out" | "--session" | "--timeout"
-            | "--prompt-file" | "--account" | "--commands" => {
+            | "--prompt-file" | "--account" | "--commands" | "--reason" => {
                 let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
                     return fail(format!("{a} needs a value."));
                 };
@@ -255,6 +259,10 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
                             return fail("--account only goes with delegate claude.");
                         }
                         account = Some(v.trim().to_string());
+                    }
+                    "--reason" => {
+                        reason = Some(v.trim().chars().take(MAX_REASON_CHARS).collect())
+                            .filter(|r: &String| !r.is_empty());
                     }
                     "--commands" => {
                         if options.tool != Tool::Claude {
@@ -297,6 +305,7 @@ pub fn parse(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<Parsed,
         options,
         json,
         account,
+        reason,
     })
 }
 

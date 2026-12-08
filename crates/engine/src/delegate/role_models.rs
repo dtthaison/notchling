@@ -481,6 +481,9 @@ fn skipped(tried: &[Cand], now: f64) -> Vec<String> {
 fn finish(before: Vec<Cand>, chosen: Cand, now: f64) -> (Cand, Vec<String>) {
     let mut notes = skipped(&before, now);
     notes.extend(chosen.note.clone());
+    if let Some(seat) = &chosen.seat {
+        notes.extend(seat.skipped.iter().cloned());
+    }
     (chosen, notes)
 }
 

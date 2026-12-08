@@ -371,3 +371,13 @@ fn a_claude_timeout_longer_than_the_daemon_keeps_a_job_is_refused() {
     assert!(err.message.contains("at most"), "{}", err.message);
     assert!(parse_in(&["codex", "--timeout", &over, "--", "go"]).is_ok());
 }
+
+#[test]
+fn a_reason_is_kept_and_cut_to_its_limit() {
+    let p = parse_in(&["agy", "--reason", "Gemini 5h 0% -> a@b.c", "--", "go"]).unwrap();
+    assert_eq!(p.reason.as_deref(), Some("Gemini 5h 0% -> a@b.c"));
+    let long = "x".repeat(MAX_REASON_CHARS + 50);
+    let p = parse_in(&["codex", "--reason", &long, "--", "go"]).unwrap();
+    assert_eq!(p.reason.unwrap().chars().count(), MAX_REASON_CHARS);
+    assert_eq!(parse_in(&["codex", "--", "go"]).unwrap().reason, None);
+}

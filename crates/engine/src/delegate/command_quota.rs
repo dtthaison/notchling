@@ -15,6 +15,12 @@ pub(super) struct Prepared {
     gate: Option<File>,
 }
 
+impl Prepared {
+    pub(super) fn account_id(&self) -> Option<String> {
+        self.account.as_ref().map(|a| a.account.clone())
+    }
+}
+
 pub(super) fn prepare(options: &Options, deps: &Deps, deadline: Instant) -> Option<Prepared> {
     let mut prepared = Prepared {
         account: None,

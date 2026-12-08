@@ -3,6 +3,7 @@ use crate::{account_ids::AccountIds, switches::SwitchFlag};
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
+use notchling_engine::delegate::record;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
 use notchling_engine::limits::sources::ProviderSource;
@@ -137,6 +138,7 @@ impl QuotaOps {
             return Vec::new();
         };
         let active = provider.source.active_id();
+        let live = self.live_jobs(tool, now);
         provider
             .source
             .accounts()
@@ -145,7 +147,10 @@ impl QuotaOps {
                 let id = self.account_ref(tool, &info.id)?;
                 let is_active = active.as_deref() == Some(info.id.as_str());
                 let report = provider.source.usage_report(&info.id);
+                let mine = live.iter().filter(|(who, _)| *who == id);
                 Some(pool_account(Row {
+                    jobs: mine.clone().count() as u32,
+                    gemini_jobs: mine.filter(|(_, gemini)| *gemini).count() as u32,
                     id,
                     label: &info.email,
                     active: is_active,
@@ -154,6 +159,25 @@ impl QuotaOps {
                     report: report.as_ref(),
                     hits: provider.quota.snapshot(info.id, now).hits,
                 }))
+            })
+            .collect()
+    }
+
+    pub(crate) fn live_jobs(&self, tool: Tool, now: f64) -> Vec<(String, bool)> {
+        let Some(dir) = &self.data_dir else {
+            return Vec::new();
+        };
+        record::read_all(&dir.join(record::FOLDER))
+            .into_iter()
+            .filter(|job| job.tool == tool.raw())
+            .filter(|job| job.state(now, &record::pid_alive) == record::State::Running)
+            .filter_map(|job| {
+                let gemini = tool == Tool::Agy
+                    && job
+                        .model
+                        .as_deref()
+                        .is_none_or(|m| m.to_ascii_lowercase().starts_with("gemini"));
+                job.account.map(|account| (account, gemini))
             })
             .collect()
     }

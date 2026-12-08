@@ -12,6 +12,8 @@ pub(crate) struct Row<'a> {
     pub signed_out: bool,
     pub report: Option<&'a UsageReport>,
     pub hits: Vec<ModelQuota>,
+    pub jobs: u32,
+    pub gemini_jobs: u32,
 }
 
 pub(crate) fn account(row: Row<'_>) -> PoolAccount {
@@ -25,7 +27,17 @@ pub(crate) fn account(row: Row<'_>) -> PoolAccount {
         session: candidate.session,
         week: candidate.week,
         hits: row.hits,
+        jobs: row.jobs,
+        gemini_jobs: row.gemini_jobs,
+        resets_at: row.report.and_then(next_reset),
     }
+}
+
+fn next_reset(report: &UsageReport) -> Option<f64> {
+    report
+        .bars()
+        .filter_map(|bar| bar.resets_at)
+        .min_by(f64::total_cmp)
 }
 
 pub(crate) fn wants(args: &serde_json::Value) -> bool {
