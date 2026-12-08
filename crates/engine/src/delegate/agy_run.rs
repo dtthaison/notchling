@@ -1,5 +1,6 @@
 use super::agy_ask;
 use super::agy_confine;
+use super::agy_evidence::ToolEvidence;
 use super::agy_pick;
 use super::deps::Deps;
 use super::handoff;
@@ -21,15 +22,18 @@ use std::time::{Duration, Instant, SystemTime};
 
 const TICK: Duration = Duration::from_millis(50);
 pub const TOOLS_OFF_ERROR: &str = "Antigravity used a tool while tools were off.";
+const FOLLOW_UPS: usize = 2;
 
 #[derive(Default)]
 struct State {
     loading: bool,
+    session: Option<String>,
     segment: String,
     last_segment: String,
     declined: Vec<String>,
     exited: Option<String>,
     tool_used: bool,
+    tools: ToolEvidence,
 }
 
 impl State {
@@ -39,6 +43,17 @@ impl State {
             self.last_segment = text.to_string();
         }
         self.segment.clear();
+    }
+
+    fn permission_evidence(&mut self, session_id: Option<&str>) -> Option<&mut ToolEvidence> {
+        let session = self.session.as_deref()?;
+        if self.loading || session_id.is_some_and(|id| id != session) {
+            return None;
+        }
+        if session_id.is_none() {
+            self.tools.unreadable();
+        }
+        Some(&mut self.tools)
     }
 }
 
@@ -60,6 +75,7 @@ impl Listener {
         let Some(conn) = self.conn.get() else {
             return;
         };
+        let session_id = params.get("sessionId").and_then(Value::as_str);
         let call = params.get("toolCall").unwrap_or(&Value::Null);
         let kind = call.get("kind").and_then(Value::as_str).unwrap_or("");
         let options: &[Value] = params
@@ -95,6 +111,9 @@ impl Listener {
                 .find(|o| o.get("kind").and_then(Value::as_str) == Some("allow_once"))
                 .and_then(|o| o.get("optionId").and_then(Value::as_str));
             if let Some(allow) = once {
+                if let Some(evidence) = self.lock().permission_evidence(session_id) {
+                    evidence.allowed(call);
+                }
                 conn.respond(id, selected(allow));
                 return;
             }
@@ -105,6 +124,9 @@ impl Listener {
             .is_none_or(|root| agy_confine::allows(root, kind, call));
         if self.write && in_bounds && ["edit", "delete", "move"].contains(&kind) {
             if let Some(allow) = option("allow") {
+                if let Some(evidence) = self.lock().permission_evidence(session_id) {
+                    evidence.allowed(call);
+                }
                 conn.respond(id, selected(&allow));
                 return;
             }
@@ -114,7 +136,12 @@ impl Listener {
             .and_then(Value::as_str)
             .unwrap_or(kind)
             .to_string();
-        self.lock().declined.push(title);
+        let mut state = self.lock();
+        state.declined.push(title);
+        if let Some(evidence) = state.permission_evidence(session_id) {
+            evidence.declined(call, kind == "execute");
+        }
+        drop(state);
         match option("reject") {
             Some(reject) => conn.respond(id, selected(&reject)),
             None => conn.respond(id, json!({"outcome": {"outcome": "cancelled"}})),
@@ -135,9 +162,7 @@ impl Handler for Listener {
         if state.loading {
             return;
         }
-        let Some(update) = params.get("update") else {
-            return;
-        };
+        let update = params.get("update").unwrap_or(&Value::Null);
         match update.get("sessionUpdate").and_then(Value::as_str) {
             Some("agent_message_chunk") => {
                 if let Some(text) = update
@@ -149,7 +174,20 @@ impl Handler for Listener {
                 }
             }
             Some("tool_call" | "tool_call_update") if self.tools_off => state.tool_used = true,
-            Some("tool_call") => state.close_segment(),
+            Some(kind @ ("tool_call" | "tool_call_update")) => {
+                let new_call = kind == "tool_call";
+                match params.get("sessionId").and_then(Value::as_str) {
+                    Some(id) if state.session.as_deref() == Some(id) => {
+                        state.tools.update(update, new_call);
+                    }
+                    None => state.tools.unreadable(),
+                    Some(_) => {}
+                }
+                if new_call {
+                    state.close_segment();
+                }
+            }
+            None => state.tools.unreadable(),
             _ => {}
         }
     }
@@ -164,6 +202,13 @@ impl Handler for Listener {
 
     fn exit(&self, message: Option<String>) {
         self.lock().exited = Some(message.unwrap_or_else(|| "Antigravity stopped.".into()));
+    }
+
+    fn unreadable_message(&self) {
+        let mut state = self.lock();
+        if !state.loading {
+            state.tools.unreadable();
+        }
     }
 }
 
@@ -317,6 +362,9 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         state.last_segment.clone()
     };
     o.declined = std::mem::take(&mut state.declined);
+    if listener.write {
+        o.agy_edit_evidence = state.tools.edit_evidence();
+    }
     drop(state);
     if o.timed_out {
         o.error = Some(format!("Stopped after {} s.", options.timeout.as_secs()));
@@ -390,6 +438,7 @@ fn drive(
         .session
         .clone()
         .ok_or_else(|| Stop::Error("Antigravity didn't open a session.".into()))?;
+    run.listener.lock().session = Some(session.clone());
     if let Some(recorder) = &deps.recorder {
         recorder.session_known(&session, None, None);
     }
@@ -405,23 +454,50 @@ fn drive(
         recorder.session_known(&session, o.model.as_deref(), o.effort.as_deref());
     }
 
-    let answer = run.call(
-        "session/prompt",
-        json!({"sessionId": session, "prompt": [{"type": "text", "text": options.prompt}]}),
-        false,
-    )?;
-    o.tokens = answer
-        .get("usage")
-        .and_then(|u| u.get("totalTokens"))
-        .and_then(Value::as_u64);
-    let reason = answer
-        .get("stopReason")
-        .and_then(Value::as_str)
-        .unwrap_or("end_turn");
-    if reason != "end_turn" {
-        return Err(Stop::Error(format!("Antigravity stopped ({reason}).")));
+    let mut text = options.prompt.clone();
+    let mut follow_ups = 0;
+    loop {
+        run.listener.lock().tools.begin_turn();
+        let answer = run.call(
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}),
+            false,
+        )?;
+        let used = answer
+            .get("usage")
+            .and_then(|u| u.get("totalTokens"))
+            .and_then(Value::as_u64);
+        o.tokens = match (o.tokens, used) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        };
+        let reason = answer
+            .get("stopReason")
+            .and_then(Value::as_str)
+            .unwrap_or("end_turn");
+        if reason != "end_turn" {
+            return Err(Stop::Error(format!("Antigravity stopped ({reason}).")));
+        }
+        if run.listener.tools_off
+            || follow_ups >= FOLLOW_UPS
+            || !run.listener.lock().tools.needs_follow_up()
+        {
+            break;
+        }
+        follow_ups += 1;
+        run.listener.lock().close_segment();
+        text = follow_up(options.write);
     }
     await_subagents(run, deps, &session, since, subagents, progress_out)
+}
+
+fn follow_up(write: bool) -> String {
+    let said = if write {
+        notchling_locale::delegate::shell_declined_write()
+    } else {
+        notchling_locale::delegate::shell_declined_read()
+    };
+    format!("{said} {}", notchling_locale::delegate::continue_task())
 }
 
 fn configure(

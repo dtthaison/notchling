@@ -16,6 +16,7 @@ pub trait Handler: Send + Sync {
     fn notification(&self, method: &str, params: &Value);
     fn request(&self, id: &Value, method: &str, params: &Value);
     fn exit(&self, message: Option<String>);
+    fn unreadable_message(&self) {}
 }
 
 #[derive(Clone)]
@@ -203,15 +204,22 @@ impl Inner {
         for out in rx {
             match out {
                 Output::Line(line) => self.handle(&line),
-                Output::Oversize => {}
+                Output::Oversize => self.unreadable_message(),
                 Output::Closed(message) => return message,
             }
         }
         None
     }
 
+    fn unreadable_message(&self) {
+        if let Some(handler) = self.handler.get() {
+            handler.unreadable_message();
+        }
+    }
+
     fn handle(&self, line: &str) {
         let Ok(Value::Object(message)) = serde_json::from_str::<Value>(line) else {
+            self.unreadable_message();
             return;
         };
         if let Some(method) = message.get("method").and_then(Value::as_str) {
