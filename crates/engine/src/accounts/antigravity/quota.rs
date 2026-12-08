@@ -320,6 +320,16 @@ fn post(http: &dyn HttpClient, method: &str, port: u16, csrf: Option<&str>) -> O
     (reply.status == 200).then_some(reply.body)
 }
 
+fn plan_title(name: &str) -> String {
+    let name = name.trim();
+    match name.to_lowercase().as_str() {
+        "pro" | "google ai pro" => "Google AI Pro".to_string(),
+        "plus" | "google ai plus" => "Google AI Plus".to_string(),
+        "ultra" | "google ai ultra" => "Google AI Ultra".to_string(),
+        _ => name.to_string(),
+    }
+}
+
 pub fn parse_status(data: &[u8]) -> (Option<String>, Option<String>) {
     let Ok(root) = serde_json::from_slice::<Value>(data) else {
         return (None, None);
@@ -331,12 +341,21 @@ pub fn parse_status(data: &[u8]) -> (Option<String>, Option<String>) {
         .get("email")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let plan = status
-        .get("userTier")
-        .and_then(|t| t.get("name"))
+    let named = status
+        .get("planInfo")
+        .and_then(|p| p.get("planName"))
         .and_then(Value::as_str)
-        .map(|n| n.replace("Antigravity ", "").replace(" Quota", ""))
+        .map(plan_title)
         .filter(|p| !p.is_empty());
+    let tier = || {
+        status
+            .get("userTier")
+            .and_then(|t| t.get("name"))
+            .and_then(Value::as_str)
+            .map(|n| n.replace("Antigravity ", "").replace(" Quota", ""))
+            .filter(|p| !p.is_empty())
+    };
+    let plan = named.or_else(tier);
     (email, plan)
 }
 

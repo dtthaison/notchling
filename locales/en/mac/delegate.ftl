@@ -73,3 +73,18 @@ delegate-claude-more = Turn on Use for delegated work for more accounts in Setti
 
 # Printed on stderr when a delegated Claude job hit its limit and is run again on another account. { $from } and { $to } are the accounts' emails.
 delegate-claude-retried = Claude hit its limit on { $from }; trying { $to }.
+
+# Sent to Antigravity in a delegated run that may edit files, after it asked to run a shell command and the run did not allow it. It is followed by a sentence telling it to carry on. Keep the tool names as they are.
+delegate-shell-declined-write = Shell commands aren't allowed in this run; use the file tools (read, edit, write) instead.
+
+# Sent to Antigravity in a read-only delegated run, after it asked to run a shell command and the run did not allow it. It is followed by a sentence telling it to carry on. Keep the tool names as they are.
+delegate-shell-declined-read = Shell commands aren't allowed in this run; use the file tools (read, search) instead.
+
+# Sent to Antigravity right after the sentence about shell commands, to make it carry on with the task.
+delegate-continue-task = Continue the task.
+
+# The reason a delegated job that was allowed to edit files failed: it asked for a shell command, was refused, and ended with no file changed.
+delegate-declined-no-edits = ended without changes after a declined command
+
+# Shown below the error message. { $code } is the machine-readable error code.
+delegate-error-code = Code: { $code }
