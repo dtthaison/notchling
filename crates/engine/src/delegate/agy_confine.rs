@@ -1,6 +1,6 @@
 use crate::bots::write_fence;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const PATH_KEYS: &[&str] = &[
     "path",
@@ -16,6 +16,8 @@ const PATH_KEYS: &[&str] = &[
     "src",
     "AbsolutePath",
 ];
+
+pub const SANDBOX_TARGET: &str = "/tmp/nl-target-delegate";
 
 pub fn root_of(folder: &str) -> PathBuf {
     std::fs::canonicalize(folder).unwrap_or_default()
@@ -79,6 +81,71 @@ pub fn allows(root: &Path, kind: &str, call: &Value) -> bool {
         && paths
             .iter()
             .all(|path| write_fence::check(root, path).is_ok())
+}
+
+pub fn within(root: &Path, call: &Value) -> bool {
+    let paths = request_paths(call);
+    !paths.is_empty() && !root.as_os_str().is_empty() && paths.iter().all(|path| inside(root, path))
+}
+
+fn inside(root: &Path, raw: &str) -> bool {
+    if raw.is_empty() || raw.contains('\0') {
+        return false;
+    }
+    let given = Path::new(raw);
+    let full = if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        root.join(given)
+    };
+    if full.components().any(|c| c == Component::ParentDir) {
+        return false;
+    }
+    let mut existing = full.as_path();
+    let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
+    let resolved = loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            break real;
+        }
+        let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+            return false;
+        };
+        rest.push(name);
+        existing = parent;
+    };
+    let mut path = resolved;
+    path.extend(rest.iter().rev());
+    path.strip_prefix(root)
+        .is_ok_and(|inner| inner.components().all(|c| c.as_os_str() != ".git"))
+}
+
+pub fn sandbox_env(
+    path: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+    target: Option<&std::ffi::OsStr>,
+) -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    if let Some(home) = home {
+        let cargo = home.join(".cargo/bin");
+        let mut dirs: Vec<PathBuf> = path
+            .map(|p| std::env::split_paths(p).collect())
+            .unwrap_or_default();
+        if !dirs.contains(&cargo) {
+            dirs.insert(0, cargo);
+        }
+        if let Ok(joined) = std::env::join_paths(dirs) {
+            env.push(("PATH".to_string(), joined.to_string_lossy().into_owned()));
+        }
+    }
+    let target = target
+        .map(Path::new)
+        .filter(|t| t.starts_with("/tmp") || t.starts_with("/private/tmp"))
+        .map_or_else(
+            || SANDBOX_TARGET.to_string(),
+            |t| t.to_string_lossy().into_owned(),
+        );
+    env.push(("CARGO_TARGET_DIR".to_string(), target));
+    env
 }
 
 #[cfg(test)]

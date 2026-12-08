@@ -55,16 +55,27 @@ pub(super) fn refusal(options: &Options, deps: &Deps, prepared: &Prepared) -> Op
     }
     let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
     let model = options.model.as_deref().unwrap_or_default();
-    let blocked = prepared
-        .account
+    let cached = deps.quota.as_ref().and_then(|s| s.load(options.tool));
+    let verdict = quota::verdict(cached.as_ref(), options.tool, model, now);
+    let fresh_room_at = cached
         .as_ref()
-        .and_then(|a| a.blocked(options.tool, model, now));
-    let out = blocked.or_else(|| {
-        let cached = deps.quota.as_ref().and_then(|s| s.load(options.tool));
-        match quota::verdict(cached.as_ref(), options.tool, model, now) {
-            Verdict::Out(out) => Some(out),
-            Verdict::Room | Verdict::SignedOut => None,
-        }
+        .filter(|q| verdict == Verdict::Room && now - q.fetched <= quota::FRESH_AGE_SECS)
+        .map(|q| q.fetched);
+    let blocked = prepared.account.as_ref().and_then(|a| {
+        a.hits
+            .iter()
+            .filter(|hit| {
+                hit.applies(options.tool, model, now)
+                    && !fresh_room_at.is_some_and(|fetched| {
+                        hit.recorded_at.is_none_or(|recorded| fetched > recorded)
+                    })
+            })
+            .max_by(|a, b| a.expires_at.total_cmp(&b.expires_at))
+            .map(|hit| hit.out.clone())
+    });
+    let out = blocked.or(match verdict {
+        Verdict::Out(out) => Some(out),
+        Verdict::Room | Verdict::SignedOut => None,
     })?;
     Some(quota::refusal(
         options.tool,
@@ -101,6 +112,7 @@ pub(super) fn run(
         };
         let Prepared { account, gate } = prepared;
         drop(gate);
+        let prior_account = account.clone();
         let progress = report_hit(
             &options,
             &mut outcome,
@@ -109,6 +121,23 @@ pub(super) fn run(
             deadline,
             retried_on.is_none(),
         );
+        if progress == Progress::Ignored
+            && options.tool != Tool::Claude
+            && outcome.error.is_none()
+            && !outcome.timed_out
+        {
+            if let (Some(switch), Some(account)) = (&deps.quota_switch, prior_account) {
+                let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+                let model = outcome
+                    .model
+                    .as_deref()
+                    .or(options.model.as_deref())
+                    .unwrap_or_default();
+                if account.blocked(options.tool, model, now).is_some() {
+                    switch.cleared(options.tool, &account.account, model, deadline);
+                }
+            }
+        }
         if let Progress::Switched { account } = progress {
             if retried_on.is_none()
                 && !deps.stop.load(Ordering::SeqCst)

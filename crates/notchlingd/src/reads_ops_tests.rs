@@ -954,6 +954,9 @@ mod message_tests;
 #[path = "reads_limits_tests.rs"]
 mod limits_tests;
 
+#[path = "limits_recheck_tests.rs"]
+mod recheck_tests;
+
 #[test]
 fn an_estimated_window_says_projected_and_the_reading_says_its_age() {
     let ready = Ready {
