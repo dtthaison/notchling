@@ -1,6 +1,7 @@
 use crate::acting_ops::Room;
 use crate::cost_ops;
 use crate::delegate_claude_ops::ClaudeDelegate;
+use crate::delegate_pool_ops as pool_ops;
 use crate::delegate_quota_ops::QuotaOps;
 use crate::inbox_ops::InboxOps;
 use crate::layout::Layout;
@@ -452,12 +453,31 @@ impl LimitsOps {
             DELEGATE_CLAUDE_ACCOUNT | DELEGATE_CLAUDE_DONE | DELEGATE_CLAUDE_STARTED => {
                 self.claude_call(None, op, args)
             }
+            DELEGATE_QUOTA_STATUS if pool_ops::wants(args) => self.pool(args),
             DELEGATE_QUOTA | DELEGATE_QUOTA_STATUS => {
                 self.delegate_quota
                     .call(op, args, &self.accounts, &self.config, (self.now)())
             }
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
+    }
+
+    fn pool(&self, args: &Value) -> Result<Value, ApiError> {
+        let now = (self.now)();
+        let tool = pool_ops::tool_of(args).ok_or_else(|| {
+            ApiError::bad_request(notchling_locale::delegate::QUOTA_INVALID.get())
+        })?;
+        let accounts = match tool {
+            Tool::Claude => self.delegate_claude.pool(now),
+            _ => self.delegate_quota.pool(
+                tool,
+                &self.accounts,
+                &self.config,
+                args.get("scope").and_then(Value::as_str),
+                now,
+            ),
+        };
+        Ok(json!(accounts))
     }
 
     pub fn claude_observed(&self) -> Option<notchling_engine::limits::claude::Observed> {

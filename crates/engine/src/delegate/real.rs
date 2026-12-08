@@ -63,6 +63,7 @@ pub fn deps(folders: &Folders, stop: Arc<AtomicBool>) -> Deps {
             dir,
             clock: crate::transcript::util::now_secs,
         }),
+        pool: None,
         reply_limits: true,
         quota_switch: None,
         confine: false,
