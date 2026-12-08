@@ -240,12 +240,13 @@ fn repo_without_origin_is_sent_whole_as_a_bundle() {
 
 #[test]
 fn the_reads_for_a_tracked_remote_are_checked() {
-    assert!(tracked_remote_call("/repo", "main").is_ok());
-    assert!(tracked_remote_call("/repo", "-x").is_err());
+    let repo = if cfg!(windows) { "C:\\repo" } else { "/repo" };
+    assert!(tracked_remote_call(repo, "main").is_ok());
+    assert!(tracked_remote_call(repo, "-x").is_err());
     assert!(tracked_remote_call("repo", "main").is_err());
-    assert!(remote_url_call("/repo", "upstream").is_ok());
+    assert!(remote_url_call(repo, "upstream").is_ok());
     for name in ["", "-u", "a b", "a;b"] {
-        assert!(remote_url_call("/repo", name).is_err(), "{name}");
+        assert!(remote_url_call(repo, name).is_err(), "{name}");
     }
 }
 

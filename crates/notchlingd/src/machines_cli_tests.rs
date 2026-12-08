@@ -90,11 +90,16 @@ fn update_subcommands_send_names_and_a_run_selector() {
     );
 }
 
+#[cfg(unix)]
 #[test]
-fn remote_reads_a_folder_made_absolute() {
+fn a_folder_is_made_absolute() {
     assert_eq!(folder_of(Some("/a/b"), "/c"), "/a/b");
     assert_eq!(folder_of(Some("app"), "/c"), "/c/app");
     assert_eq!(folder_of(None, "/c"), "/c");
+}
+
+#[test]
+fn remote_reads_a_folder_made_absolute() {
     let (op, args) = read_call(&["remote", "/srv/app"]).unwrap();
     assert_eq!(op, ops::MACHINES_REMOTE);
     assert_eq!(args, json!({"folder": "/srv/app"}));

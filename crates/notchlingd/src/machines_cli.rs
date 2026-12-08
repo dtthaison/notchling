@@ -19,7 +19,7 @@ fn on_off(word: &str) -> Result<bool, String> {
 
 pub fn folder_of(word: Option<&str>, cwd: &str) -> String {
     match word {
-        Some(w) if w.starts_with('/') => w.to_string(),
+        Some(w) if w.starts_with('/') || std::path::Path::new(w).is_absolute() => w.to_string(),
         Some(w) => std::path::Path::new(cwd)
             .join(w)
             .to_string_lossy()
