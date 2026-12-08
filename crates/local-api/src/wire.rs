@@ -213,6 +213,7 @@ pub mod ops {
     pub const MACHINES_CHECK: &str = "machines.check";
     pub const MACHINES_PLAN: &str = "machines.plan";
     pub const MACHINES_PEERS: &str = "machines.peers";
+    pub const MACHINES_REMOTE: &str = "machines.remote";
     pub const MACHINES_REQUEST: &str = "machines.request";
     pub const MACHINES_UPDATE: &str = "machines.update";
     pub const MACHINES_UPDATE_STATUS: &str = "machines.update.status";
@@ -798,6 +799,7 @@ mod tests {
             (ops::MACHINES_CHECK, "machines.check"),
             (ops::MACHINES_PLAN, "machines.plan"),
             (ops::MACHINES_PEERS, "machines.peers"),
+            (ops::MACHINES_REMOTE, "machines.remote"),
             (ops::MACHINES_REQUEST, "machines.request"),
             (ops::MACHINES_UPDATE, "machines.update"),
             (ops::MACHINES_UPDATE_STATUS, "machines.update.status"),

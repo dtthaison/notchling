@@ -280,3 +280,27 @@ fn a_dispatch_the_core_would_refuse_sends_nothing_when_the_node_is_unknown() {
     assert!(!err.message.is_empty());
     assert!(!rig.fx.worker_cluster.join("work").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn the_remote_op_reports_the_flow_to_an_agent() {
+    let rig = rig("send-remote-op");
+    let net = MemNet::new();
+    let (a, _b) = pair(&net, opts("home", "macos", true), worker_opts(&rig));
+    let (_ops, returns, _dir) = dispatch_ops(&rig, &a);
+    assert_eq!(
+        returns.spec("machines.remote"),
+        Some(notchling_local_api::OpSpec::AGENT_READ)
+    );
+    let folder = json!({"folder": rig.fx.repo_str()});
+    let got = returns.call(&agent(), "machines.remote", &folder).unwrap();
+    assert_eq!(got["flow"], "git");
+    assert_eq!(got["repo"], true);
+    rig.fx.git(&rig.fx.repo, &["remote", "remove", "origin"]);
+    let got = returns.call(&agent(), "machines.remote", &folder).unwrap();
+    assert_eq!(got["flow"], "bundle");
+    assert_eq!(got["kind"], "none");
+    assert!(returns
+        .call(&agent(), "machines.remote", &json!({}))
+        .is_err());
+}

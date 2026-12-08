@@ -10,10 +10,11 @@ use notchling_engine::cluster::core::{LocalCmd, WORKSPACE_CALL_MS};
 use notchling_engine::cluster::jobs::job_id;
 use notchling_engine::cluster::wire::{Origin, OriginTier};
 use notchling_engine::cluster::workspace::{
-    back_branch, facts_calls, parse_facts, plan_fetch_back, plan_send, FactsOut, GitCall,
-    RepoFacts, NO_REMOTE,
+    back_branch, facts_calls, parse_facts, plan_fetch_back, plan_send, remote_url_call,
+    tracked_remote_call, FactsOut, GitCall, RepoFacts, DEFAULT_REMOTE,
 };
 use notchling_engine::cluster::NodeId;
+use notchling_engine::code_host::{detect, Detection, HostRules, Seen};
 use notchling_engine::control::Launcher;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec};
 use serde_json::{json, Value};
@@ -187,6 +188,53 @@ impl Sender {
         parse_facts(out).map_err(bad)
     }
 
+    pub fn detect_remote(&self, folder: &str) -> Result<Detection, ApiError> {
+        let calls = facts_calls(folder).map_err(bad)?;
+        let rules = HostRules::default();
+        let mut seen = Seen {
+            root: self.one(&calls.root)?.map(|r| r.trim_end().to_string()),
+            ..Seen::default()
+        };
+        if seen.root.is_none() {
+            return Ok(detect(&seen, &rules));
+        }
+        seen.has_commits = self.one(&calls.head)?.is_some();
+        seen.branch = self
+            .one(&calls.branch)?
+            .map(|b| b.trim_end().to_string())
+            .filter(|b| !b.is_empty());
+        let origin = self.one(&calls.origin)?.map(|u| u.trim().to_string());
+        seen.remote = origin
+            .filter(|u| !u.is_empty())
+            .map(|u| (DEFAULT_REMOTE.to_string(), u));
+        if seen.remote.is_none() {
+            seen.remote = self.tracked_remote(folder, seen.branch.as_deref())?;
+        }
+        Ok(detect(&seen, &rules))
+    }
+
+    fn tracked_remote(
+        &self,
+        folder: &str,
+        branch: Option<&str>,
+    ) -> Result<Option<(String, String)>, ApiError> {
+        let Some(branch) = branch else {
+            return Ok(None);
+        };
+        let Ok(call) = tracked_remote_call(folder, branch) else {
+            return Ok(None);
+        };
+        let name = self.one(&call)?.map(|n| n.trim().to_string());
+        let Some(name) = name.filter(|n| !n.is_empty()) else {
+            return Ok(None);
+        };
+        let Ok(call) = remote_url_call(folder, &name) else {
+            return Ok(None);
+        };
+        let url = self.one(&call)?.map(|u| u.trim().to_string());
+        Ok(url.filter(|u| !u.is_empty()).map(|u| (name, u)))
+    }
+
     fn sidecar(&self, job: &str) -> Result<PathBuf, ApiError> {
         let dir = private_dir(&self.cluster, SIDECAR_DIR)
             .map_err(|e| failed(format!("the workspaces folder: {e}")))?;
@@ -201,9 +249,6 @@ impl Sender {
         cwd: &str,
     ) -> Result<String, ApiError> {
         let facts = self.read_facts(cwd)?;
-        if facts.origin.is_none() {
-            return Err(bad(NO_REMOTE.replace("the Worker", name)));
-        }
         let job = job_id(key);
         let real =
             std::fs::canonicalize(cwd).map_err(|e| bad(format!("no folder at {cwd}: {e}")))?;
@@ -355,10 +400,22 @@ impl ReturnOps {
 
 impl OpGroup for ReturnOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
-        (op == ops::CLUSTER_RETURN).then_some(OpSpec::APP)
+        match op {
+            ops::CLUSTER_RETURN => Some(OpSpec::APP),
+            ops::MACHINES_REMOTE => Some(OpSpec::AGENT_READ),
+            _ => None,
+        }
     }
 
     fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        if op == ops::MACHINES_REMOTE {
+            let folder = args
+                .get("folder")
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad("machines.remote takes {\"folder\": \"/path\"}"))?;
+            let found = self.sender.detect_remote(folder)?;
+            return serde_json::to_value(found).map_err(|e| failed(e.to_string()));
+        }
         if op != ops::CLUSTER_RETURN {
             return Err(ApiError::internal(format!("{op} has no handler")));
         }

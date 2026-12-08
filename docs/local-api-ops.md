@@ -1911,6 +1911,7 @@ These ops exist in the registry and answer `unimplemented` ("is not built yet") 
 | `machines.check` | agent, read | `{machine?}` | reach, tools and versions of a machine of the caller's organization |
 | `machines.plan` | agent, read | `{machine}` | what a machine's setup steps would do; nothing changes |
 | `machines.peers` | agent, read | `{}` | the machines the Tailscale network lists |
+| `machines.remote` | agent, read | `{folder}` | where a project folder's code lives and how a job would carry it: `{repo, kind: github\|git\|none, flow: github\|git\|bundle\|null, remote?, remoteName?, host?, branch?, root?, why?}`; `flow` is `null` and `why` says so when the folder can't be sent; a password in the address is dropped |
 | `network.list` | agent, read | `{}` | Tailscale networks: opaque id, name, active; emails masked |
 | `machines.request` | agent, acts | `{action, args, reason?, expiresInMs?, key?, dryRun?}` | `{state: "waiting", request}` |
 | `install.request` | agent, acts | `{parts?, reason?, expiresInMs?, key?, dryRun?}` | `{state: "waiting", request}` |

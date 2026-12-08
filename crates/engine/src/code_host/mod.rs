@@ -1,11 +1,15 @@
+mod detect;
 mod github;
 mod url;
 
+#[cfg(test)]
+mod tests_detect;
 #[cfg(test)]
 mod tests_github;
 #[cfg(test)]
 mod tests_url;
 
+pub use detect::{detect, Detection, Flow, Seen};
 pub use github::Github;
 pub use url::{RemoteUrl, Scheme, UrlProblem};
 
