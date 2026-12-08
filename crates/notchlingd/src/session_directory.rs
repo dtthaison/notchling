@@ -46,4 +46,10 @@ pub trait Directory: Send + Sync {
     fn agent_defaults(&self) -> Defaults {
         Defaults::default()
     }
+    fn account_dir(&self, _account: &str) -> Option<Option<String>> {
+        None
+    }
+    fn gist(&self, _id: &str) -> notchling_engine::sessions::continue_on::Gist {
+        notchling_engine::sessions::continue_on::Gist::default()
+    }
 }

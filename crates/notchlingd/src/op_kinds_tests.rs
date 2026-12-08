@@ -335,6 +335,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::SESSION_HALT,
     ops::SESSION_DISCARD,
     ops::SESSION_RESUME,
+    ops::SESSION_CONTINUE,
     ops::SESSION_CHOOSE,
     ops::SESSION_RUN,
     ops::SESSION_PICK,

@@ -175,13 +175,30 @@ pub fn resume_plan_step(
     to: Option<&str>,
     flags: &[String],
 ) -> RunStep {
+    resume_plan_step_with(roots, id, conversation, cwd, to, flags, None)
+}
+
+fn resume_plan_step_with(
+    roots: &Roots,
+    id: &str,
+    conversation: &str,
+    cwd: &str,
+    to: Option<&str>,
+    flags: &[String],
+    model: Option<&str>,
+) -> RunStep {
     let existing = state_of(&job_dir(roots, to), id).is_some();
     let cwd = if cwd.is_empty() {
         home_of(roots)
     } else {
         cwd.to_string()
     };
-    start_step(&cwd, to, &resume_arguments(conversation, existing, flags))
+    let mut args: Vec<String> = model
+        .into_iter()
+        .flat_map(|m| ["--model".to_string(), m.to_string()])
+        .collect();
+    args.extend(resume_arguments(conversation, existing, flags));
+    start_step(&cwd, to, &args)
 }
 
 pub fn claude_json_for(roots: &Roots, config_dir: Option<&str>) -> PathBuf {
@@ -197,6 +214,16 @@ pub fn plan_move(
     roots: &Roots,
     trust: bool,
 ) -> Result<Plan, PlanError> {
+    plan_move_with(agent, to, roots, trust, None)
+}
+
+pub fn plan_move_with(
+    agent: &Agent,
+    to: Option<&str>,
+    roots: &Roots,
+    trust: bool,
+    model: Option<&str>,
+) -> Result<Plan, PlanError> {
     let id = job_id(agent)?;
     let transcript = agent
         .transcript_path
@@ -210,13 +237,14 @@ pub fn plan_move(
             .into_iter()
             .chain([
                 Step::Run(stop_step(id, config_dir_for_job(roots, id).as_deref())),
-                Step::Run(resume_plan_step(
+                Step::Run(resume_plan_step_with(
                     roots,
                     id,
                     &conversation,
                     &agent.cwd,
                     to,
                     &flags,
+                    model,
                 )),
             ])
             .collect(),
@@ -266,6 +294,15 @@ fn resume_config_dir(roots: &Roots, config_dir: Option<&str>) -> Option<String> 
 }
 
 pub fn plan_resume(agent: &Agent, roots: &Roots) -> Result<Plan, ResumeError> {
+    plan_resume_on(agent, roots, None, None)
+}
+
+pub fn plan_resume_on(
+    agent: &Agent,
+    roots: &Roots,
+    elsewhere: Option<Option<&str>>,
+    model: Option<&str>,
+) -> Result<Plan, ResumeError> {
     if !agent.headless
         && agent.node.is_none()
         && matches!(agent.target, AgentTarget::Job(_) | AgentTarget::Process(_))
@@ -278,15 +315,19 @@ pub fn plan_resume(agent: &Agent, roots: &Roots) -> Result<Plan, ResumeError> {
     let AgentTarget::Resume { session_id, cwd } = &agent.target else {
         return Err(ResumeError::NotResumable);
     };
-    let to = resume_config_dir(roots, agent.config_dir.as_deref());
+    let to = match elsewhere {
+        Some(dir) => dir.map(str::to_string),
+        None => resume_config_dir(roots, agent.config_dir.as_deref()),
+    };
     Ok(Plan {
-        steps: vec![Step::Run(resume_plan_step(
+        steps: vec![Step::Run(resume_plan_step_with(
             roots,
             session_id,
             session_id,
             cwd,
             to.as_deref(),
             &[],
+            model,
         ))],
         outcome: Outcome::NewJob,
     })
