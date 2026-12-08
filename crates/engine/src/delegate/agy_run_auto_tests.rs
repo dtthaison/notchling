@@ -162,6 +162,7 @@ fn the_child_gets_cargo_on_its_path_and_a_target_under_tmp_only_for_a_write_run(
         .all(|(k, _)| k != "CARGO_TARGET_DIR" && k != "PATH"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_sandbox_env_puts_cargo_first_and_keeps_only_a_tmp_target() {
     use std::ffi::OsStr;
