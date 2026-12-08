@@ -43,6 +43,7 @@ pub mod escape;
 pub mod file_panel;
 #[cfg(test)]
 mod file_panel_view_tests;
+pub mod folder_gone;
 pub mod follow;
 pub mod format;
 #[cfg(test)]
@@ -77,7 +78,6 @@ pub mod log;
 mod log_tests;
 pub mod markdown;
 pub mod markdown_cache;
-pub mod markdown_html;
 pub mod markers;
 pub mod message_meta;
 pub mod notchling_list;

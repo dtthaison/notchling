@@ -219,6 +219,13 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             r#"sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]"#,
         )
         .run(r#"sessions history --limit 5 --json"#),
+        ex(SESSIONS, r#"sessions message <id> last --format html --json"#)
+            .parse_only("it reads a session's transcript; the fixture has none"),
+        ex(
+            SESSIONS,
+            r#"sessions message <session> <message> [--format markdown|html] [--json] [--socket <path>]"#,
+        )
+        .parse_only("it reads a session's transcript; the fixture has none"),
         ex(SESSIONS, r#"sessions [--json] [--socket <path>]"#),
         ex(SESSIONS, r#"shells [--stuck] [--json] [--socket <path>]"#)
             .run(r#"shells --stuck --json"#),

@@ -1,6 +1,6 @@
 use super::config::branch_ok;
 use super::date::ymd;
-use super::model::{Fetched, MergedPull, Run};
+use super::model::{Fetched, MergedPull, PullChanges, Run};
 use super::wire;
 use crate::github::http::{JSON, RAW};
 use crate::github::{Api, Error, Page, Repo, Request, Transport};
@@ -22,7 +22,17 @@ pub trait Source: Send + Sync {
     ) -> Result<Fetched<Vec<MergedPull>>, Error>;
     fn runs(&self, repo: &Repo, since: u64) -> Result<Fetched<Vec<Run>>, Error>;
     fn issue_created(&self, repo: &Repo, number: u64) -> Result<Option<u64>, Error>;
+    fn recent_changes(
+        &self,
+        _repo: &Repo,
+        _branch: &str,
+        _count: usize,
+    ) -> Result<Fetched<Vec<PullChanges>>, Error> {
+        Err(Error::Unreadable("a source that lists changes"))
+    }
 }
+
+pub const FILE_PAGES: u32 = 3;
 
 fn fresh<V>(page: Page<V>) -> Result<V, Error> {
     match page {
@@ -128,5 +138,61 @@ impl<T: Transport> Source for Api<T> {
             self.fetch(request, |r| wire::issue_created(&r.body))
                 .and_then(fresh),
         )
+    }
+
+    fn recent_changes(
+        &self,
+        repo: &Repo,
+        branch: &str,
+        count: usize,
+    ) -> Result<Fetched<Vec<PullChanges>>, Error> {
+        if !branch_ok(branch) {
+            return Err(Error::Invalid("branch"));
+        }
+        let request = Request::new(repo.path("pulls"), JSON)
+            .query("state", "closed")
+            .query("sort", "updated")
+            .query("direction", "desc")
+            .query("per_page", PER_PAGE);
+        let got = fresh(self.fetch(request, |r| wire::pulls(&r.body))?)?;
+        let mut merged: Vec<MergedPull> = got
+            .merged
+            .into_iter()
+            .filter(|(_, base)| base == branch)
+            .map(|(pull, _)| pull)
+            .collect();
+        merged.sort_by(|a, b| b.merged.cmp(&a.merged).then(b.number.cmp(&a.number)));
+        let mut truncated = merged.len() > count;
+        merged.truncate(count);
+        let mut value = Vec::new();
+        for pull in merged {
+            let info = fresh(self.fetch(
+                Request::new(repo.path(&format!("pulls/{}", pull.number)), JSON),
+                |r| wire::pull_info(&r.body),
+            )?)?;
+            let mut files = Vec::new();
+            let mut cut = false;
+            for page in 1..=FILE_PAGES {
+                let request =
+                    Request::new(repo.path(&format!("pulls/{}/files", pull.number)), JSON)
+                        .query("per_page", PER_PAGE)
+                        .query("page", &page.to_string());
+                let got = fresh(self.fetch(request, |r| wire::pull_files(&r.body))?)?;
+                files.extend(got.files);
+                if got.count < FULL {
+                    break;
+                }
+                cut = page == FILE_PAGES;
+            }
+            truncated |= cut;
+            value.push(PullChanges {
+                number: pull.number,
+                title: info.title,
+                commits: info.commits,
+                files,
+                files_cut: cut,
+            });
+        }
+        Ok(Fetched { value, truncated })
     }
 }

@@ -862,6 +862,12 @@ chat-terminal-start-failed = Couldn't start { $program }: { $error }
 # Shown under the composer and returned by the session commands when a session's folder was deleted or moved. $path is the folder.
 chat-folder-gone = This session's folder is gone: { $path }
 
+# The session row's second line when its folder is gone.
+chat-folder-missing-row = Folder missing
+
+# The first line of a terminal that opened in the home folder because the session's folder is gone. $path is the folder.
+chat-terminal-folder-gone = This session's folder is gone: { $path }. This terminal opened in your home folder.
+
 ## Simulator panel
 
 chat-sim-name = Simulator

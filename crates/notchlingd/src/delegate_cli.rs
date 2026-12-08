@@ -468,7 +468,9 @@ pub fn models(args: &[String]) -> i32 {
         return contract::FAILED;
     };
     let mut deps = real::deps(&folders, Arc::new(AtomicBool::new(false)));
-    deps.quota_switch = Some(quota_switch(&layout, &folders));
+    let socket = quota_switch(&layout, &folders);
+    deps.quota_switch = Some(socket.clone());
+    deps.pool = Some(socket);
     listing(args, json, &deps)
 }
 

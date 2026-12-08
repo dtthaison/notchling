@@ -23,6 +23,9 @@ mod diff_panel;
 mod drop;
 mod file_actions;
 mod file_view;
+mod folder_strip;
+#[cfg(test)]
+mod folder_strip_tests;
 mod header;
 mod html_panel;
 #[cfg(test)]
@@ -217,6 +220,7 @@ pub struct ChatView {
     tasks_seen: std::collections::HashMap<String, crate::chat::tasks_bar::Seen>,
     used: std::collections::HashMap<String, f64>,
     delegated: std::collections::HashSet<String>,
+    folders_gone: std::collections::HashSet<String>,
     accounts: Arc<crate::accounts::store::Accounts>,
     switches: Arc<crate::switches::feed::SwitchFeed>,
     prompt: prompts::State,
@@ -584,6 +588,7 @@ impl ChatView {
             closed: std::collections::HashMap::new(),
             used: std::collections::HashMap::new(),
             delegated: std::collections::HashSet::new(),
+            folders_gone: std::collections::HashSet::new(),
             tasks_seen: std::collections::HashMap::new(),
             _appearance_changes: changes,
             _parts_escape: parts_escape,

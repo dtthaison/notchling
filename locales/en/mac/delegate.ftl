@@ -88,3 +88,18 @@ delegate-declined-no-edits = ended without changes after a declined command
 
 # Shown below the error message. { $code } is the machine-readable error code.
 delegate-error-code = Code: { $code }
+
+# Said about the account a delegated job is picked for, with both of its limits. { $account } is the account's email or name; { $session } and { $week } are percents used, like 12.
+delegate-pool-usage-both = { $account }: 5h { $session }%, week { $week }%
+
+# Said about the account a delegated job is picked for, when only the 5-hour limit is known. { $account } is the account's email or name; { $session } is a percent used.
+delegate-pool-usage-session = { $account }: 5h { $session }%
+
+# Said about the account a delegated job is picked for, when only the weekly limit is known. { $account } is the account's email or name; { $week } is a percent used.
+delegate-pool-usage-week = { $account }: week { $week }%
+
+# Said about the account a delegated job is picked for, when no limit is known. { $account } is the account's email or name.
+delegate-pool-usage-unknown = { $account }: limits not known
+
+# The reason a tool is skipped for a delegated job when every account in its pool is at its limit, signed out or not turned on.
+delegate-pool-none-has-room = no account has room

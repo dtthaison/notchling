@@ -1158,6 +1158,39 @@ settings-delivery-add-approver-first = Add an approver first; the change is chec
 # One changed field; $key is its name, $from and $to its old and new value.
 settings-delivery-change-line = { $key }: { $from } → { $to }
 
+# Shown under the changed fields while the daemon tiers the recent merged pull requests with the new rules.
+settings-delivery-tiering-checking = Checking recent pull requests…
+
+# Shown under the changed fields when the recent pull requests could not be read; $why is the reason.
+settings-delivery-tiering-failed = Recent pull requests could not be tiered: { $why }
+
+# Heading of the tier preview; $count is the pull requests looked at.
+settings-delivery-tiering-heading = { $count ->
+    [one] The last merged pull request, tiered
+   *[other] The last { NUMBER($count) } merged pull requests, tiered
+}
+
+# One line of the tier preview; $label is Now or After, the rest are counts.
+settings-delivery-tiering-counts = { $label }: T0 { NUMBER($t0) }, T1 { NUMBER($t1) }, T2 { NUMBER($t2) }
+
+# The first word of the tier preview line for the rules on the default branch.
+settings-delivery-tiering-now = Now
+
+# The first word of the tier preview line for the rules with the change.
+settings-delivery-tiering-after = After
+
+# Shown when no recent pull request would change tier.
+settings-delivery-tiering-none = No recent pull request would change tier.
+
+# One pull request that would change tier; $number its number, $from and $to the tiers, $title its title.
+settings-delivery-tiering-moved = #{ $number } { $from } → { $to }  { $title }
+
+# Shown when only part of the recent history could be read.
+settings-delivery-tiering-partial = Only part of the history was read.
+
+# Says what the tier preview looks at.
+settings-delivery-tiering-note = The preview judges paths, sizes and commits, not what the code does.
+
 # The word for an empty value in a changed field.
 settings-delivery-empty-value = none
 

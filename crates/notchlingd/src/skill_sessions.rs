@@ -15,9 +15,10 @@ const STEPS: &str = r#"
 '{binary}' sessions --json
 '{binary}' search <words> --kind sessions --since 7d --json
 '{binary}' sessions history --limit 30 --json
+'{binary}' sessions message <id> last --format html --json
 ```
 
-`sessions` lists the sessions of your organization. `search` finds one by what was said in it; `--since` takes a duration (`30m`, `24h`, `7d`), a date (`2026-11-01`) or epoch seconds. Use the `id` it prints. `sessions history` lists what the Chat Sidebar hides: sessions that ended in the last day, then older Claude Code sessions of your organization from the last 14 days, newest first, with masked titles; pass its `next` as `--before <cursor>` for the next page (`--limit` is 1 to 100). Use `session resume <id>` to resume an ended Claude Code session.
+`sessions` lists the sessions of your organization. `search` finds one by what was said in it; `--since` takes a duration (`30m`, `24h`, `7d`), a date (`2026-11-01`) or epoch seconds. Use the `id` it prints. `sessions history` lists what the Chat Sidebar hides: sessions that ended in the last day, then older Claude Code sessions of your organization from the last 14 days, newest first, with masked titles; pass its `next` as `--before <cursor>` for the next page (`--limit` is 1 to 100). Use `session resume <id>` to resume an ended Claude Code session. `sessions message <id> <message>` prints one message of a Claude Code session of your organization (`<message>` is its id, its number, `last` for the latest answer or `last-user`) as Markdown, or with `--format html` as the HTML that Copy in Chat puts on the clipboard; the text is masked unless the session is your own.
 
 ## Whose session it is
 

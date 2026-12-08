@@ -1,3 +1,6 @@
+use std::sync::OnceLock;
+
+use notchling_engine::tools::folder::FolderCache;
 use notchling_local_api::ApiError;
 use serde_json::Value;
 
@@ -39,4 +42,66 @@ pub(crate) fn tagged(list: Value, tool: &str) -> Vec<Value> {
             row
         })
         .collect()
+}
+
+static FOLDERS: OnceLock<FolderCache> = OnceLock::new();
+
+pub(crate) fn mark_folders_gone(list: Value) -> Value {
+    mark_with(list, FOLDERS.get_or_init(FolderCache::default))
+}
+
+fn mark_with(mut list: Value, folders: &FolderCache) -> Value {
+    let Value::Array(rows) = &mut list else {
+        return list;
+    };
+    for row in rows {
+        let Some(object) = row.as_object_mut() else {
+            continue;
+        };
+        if object.get("node").is_some_and(|node| !node.is_null()) {
+            continue;
+        }
+        let gone = object
+            .get("cwd")
+            .and_then(Value::as_str)
+            .is_some_and(|cwd| folders.is_gone(cwd));
+        if gone {
+            object.insert("folderGone".into(), Value::Bool(true));
+        }
+    }
+    list
+}
+
+#[cfg(test)]
+mod folder_gone_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_row_whose_folder_is_missing_gets_folder_gone_and_the_others_stay_as_they_were() {
+        let dir = std::env::temp_dir().join(format!("nl-sessions-gone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("deleted");
+        let rows = json!([
+            {"id": "a", "cwd": missing.to_string_lossy()},
+            {"id": "b", "cwd": dir.to_string_lossy()},
+            {"id": "c", "cwd": ""},
+            {"id": "d"},
+            {"id": "e", "cwd": missing.to_string_lossy(), "node": {"id": "m2", "name": "m2", "online": true}},
+        ]);
+        let marked = mark_with(rows, &FolderCache::default());
+        assert_eq!(marked[0]["folderGone"], json!(true));
+        for i in 1..5 {
+            assert!(marked[i].get("folderGone").is_none(), "row {i}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_that_is_not_an_array_is_returned_as_it_is() {
+        let marked = mark_with(json!({"x": 1}), &FolderCache::default());
+        assert_eq!(marked, json!({"x": 1}));
+    }
 }

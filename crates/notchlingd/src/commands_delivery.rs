@@ -42,6 +42,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "delivery config preview",
+        "notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]",
+        "see how the last merged pull requests of a project would be tiered (T0, T1, T2) with a change to its .notchling/delivery.json, by paths, sizes and commits, and which would move; reads GitHub and writes nothing",
+        &[read("delivery.config.preview")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "delivery config propose",
         "notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]",
         "put a change to a project's .notchling/delivery.json on a branch and open a pull request through the project's bot; the default branch is never changed directly, a tier change needs the maintainer, and the bot's key is released only when the user allows it",

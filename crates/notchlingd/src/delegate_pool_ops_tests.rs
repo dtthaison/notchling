@@ -1,0 +1,209 @@
+use crate::delegate_claude_ops::{ClaudeDelegate, SETTINGS_FILE};
+use crate::limits_ops::LIMITS_SET_MODE;
+use crate::limits_ops_tests::{rig, TempDir, NOW};
+use notchling_engine::delegate::options::Tool;
+use notchling_engine::limits::report::{Bar, BarKind, Group, UsageReport};
+use notchling_engine::limits::sources::{
+    AccountInfo, ClaudeSource, LaneInfo, ProviderAccountInfo, ProviderSource,
+};
+use notchling_engine::limits::usage::{AccountUsage, UsageWindow};
+use notchling_engine::settings::Settings;
+use notchling_local_api::wire::ops::DELEGATE_QUOTA_STATUS;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+struct Logins;
+
+impl ProviderSource for Logins {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<ProviderAccountInfo> {
+        [("first", true), ("second", true), ("third", false)]
+            .into_iter()
+            .map(|(id, switchable)| ProviderAccountInfo {
+                id: id.into(),
+                email: format!("{id}@example.invalid"),
+                needs_login: id == "third",
+                switchable,
+            })
+            .collect()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        Some("first".into())
+    }
+
+    fn usage_report(&self, id: &str) -> Option<UsageReport> {
+        let percent = if id == "first" { 61.0 } else { 12.0 };
+        Some(UsageReport {
+            groups: vec![Group {
+                name: None,
+                bars: vec![Bar {
+                    projected: false,
+                    label: "5h".into(),
+                    kind: BarKind::Session,
+                    percent,
+                    resets_at: None,
+                }],
+            }],
+            fetched: NOW,
+        })
+    }
+
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        panic!("a switch was made");
+    }
+}
+
+fn pool(limits: &crate::limits_ops::LimitsOps) -> Vec<Value> {
+    limits
+        .call(DELEGATE_QUOTA_STATUS, &json!({"tool": "agy", "pool": true}))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn the_pool_lists_every_login_and_only_the_active_one_is_reachable_without_switching() {
+    let (_tmp, flag, _, limits) = rig();
+    limits.set_antigravity(Arc::new(Logins), Box::new(|| true));
+    assert_eq!(pool(&limits), Vec::<Value>::new());
+    flag.set(true);
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider": "antigravity", "mode": "notify"}),
+        )
+        .unwrap();
+    let rows = pool(&limits);
+    let reach: Vec<(&str, bool, bool)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r["id"].as_str().unwrap(),
+                r["active"].as_bool().unwrap(),
+                r["reachable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        reach,
+        vec![
+            ("first", true, true),
+            ("second", false, false),
+            ("third", false, false)
+        ]
+    );
+    assert_eq!(rows[0]["session"], 61.0);
+    assert_eq!(rows[2]["signedOut"], true);
+}
+
+#[test]
+fn with_switching_on_the_other_signed_in_logins_are_reachable() {
+    let (_tmp, flag, _, limits) = rig();
+    limits.set_antigravity(Arc::new(Logins), Box::new(|| true));
+    flag.set(true);
+    limits
+        .call(
+            LIMITS_SET_MODE,
+            &json!({"provider": "antigravity", "mode": "notifyAndSwitch"}),
+        )
+        .unwrap();
+    let rows = pool(&limits);
+    let reachable: Vec<bool> = rows
+        .iter()
+        .map(|r| r["reachable"].as_bool().unwrap())
+        .collect();
+    assert_eq!(reachable, vec![true, true, false]);
+    assert_eq!(rows[1]["session"], 12.0);
+}
+
+#[test]
+fn a_pool_for_an_unknown_tool_is_refused() {
+    let (_tmp, _, _, limits) = rig();
+    assert!(limits
+        .call(
+            DELEGATE_QUOTA_STATUS,
+            &json!({"tool": "nope", "pool": true})
+        )
+        .is_err());
+}
+
+struct Claudes;
+
+impl ClaudeSource for Claudes {
+    fn sync_usage(&self) {}
+
+    fn accounts(&self) -> Vec<AccountInfo> {
+        ["a", "b", "c"]
+            .into_iter()
+            .map(|id| AccountInfo {
+                id: id.into(),
+                email: format!("{id}@example.invalid"),
+                needs_login: id == "c",
+            })
+            .collect()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        Some("a".into())
+    }
+
+    fn usage(&self, id: &str) -> Option<AccountUsage> {
+        let (session, week) = if id == "a" {
+            (10.0, 70.0)
+        } else {
+            (30.0, 20.0)
+        };
+        let window = |percent| {
+            Some(UsageWindow {
+                percent,
+                resets_at: Some(NOW + 3600.0),
+            })
+        };
+        Some(AccountUsage {
+            session: window(session),
+            week: window(week),
+            fetched: NOW,
+            ..AccountUsage::default()
+        })
+    }
+
+    fn lanes(&self) -> Vec<LaneInfo> {
+        Vec::new()
+    }
+
+    fn switch_to(&self, _: &str) -> Result<(), String> {
+        panic!("a switch was made");
+    }
+
+    fn switch_lane(&self, _: &str, _: &str) -> Result<(), String> {
+        panic!("a lane was switched");
+    }
+}
+
+#[test]
+fn the_claude_pool_marks_the_accounts_turned_on_for_delegated_work() {
+    let tmp = TempDir::new("pool-claude");
+    let mut store = Settings::open(&tmp.path(SETTINGS_FILE)).unwrap();
+    store
+        .set("delegateClaudeAccounts", json!(["b", "c"]))
+        .unwrap();
+    let delegate = ClaudeDelegate::open(tmp.root().to_owned());
+    delegate.set_source(Arc::new(Claudes));
+    let rows = delegate.pool(NOW);
+    let seen: Vec<(&str, bool, bool, bool, Option<f64>)> = rows
+        .iter()
+        .map(|a| (a.id.as_str(), a.active, a.reachable, a.signed_out, a.used()))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("a", true, false, false, Some(70.0)),
+            ("b", false, true, false, Some(30.0)),
+            ("c", false, false, true, Some(30.0)),
+        ]
+    );
+    assert_eq!(Tool::Claude.raw(), "claude");
+}

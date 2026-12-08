@@ -15,6 +15,7 @@ pub mod locate;
 pub mod login;
 pub mod message;
 pub mod model;
+pub mod pastes;
 pub mod queue_state;
 pub mod restart;
 pub mod scan;

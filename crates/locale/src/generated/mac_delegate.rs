@@ -91,63 +91,85 @@ pub mod words {
             crate::format(Text(60543, 17), &[Arg::Str(path)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 18);
+        pub const POOL_NONE_HAS_ROOM: Text = Text(60543, 18);
+
+        pub fn pool_none_has_room() -> &'static str {
+            POOL_NONE_HAS_ROOM.get()
+        }
+
+        pub fn pool_usage_both(account: &str, session: &str, week: &str) -> String {
+            crate::format(Text(60543, 19), &[Arg::Str(account), Arg::Str(session), Arg::Str(week)])
+        }
+
+        pub fn pool_usage_session(account: &str, session: &str) -> String {
+            crate::format(Text(60543, 20), &[Arg::Str(account), Arg::Str(session)])
+        }
+
+        pub fn pool_usage_unknown(account: &str) -> String {
+            crate::format(Text(60543, 21), &[Arg::Str(account)])
+        }
+
+        pub fn pool_usage_week(account: &str, week: &str) -> String {
+            crate::format(Text(60543, 22), &[Arg::Str(account), Arg::Str(week)])
+        }
+
+        pub const QUOTA_INVALID: Text = Text(60543, 23);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 19), &[Arg::Str(account)])
+            crate::format(Text(60543, 24), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 20), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 25), &[Arg::Str(accounts)])
         }
 
-        pub const SHELL_DECLINED_READ: Text = Text(60543, 21);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 26);
 
         pub fn shell_declined_read() -> &'static str {
             SHELL_DECLINED_READ.get()
         }
 
-        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 22);
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 27);
 
         pub fn shell_declined_write() -> &'static str {
             SHELL_DECLINED_WRITE.get()
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 23);
+        pub const TOOL_AGY: Text = Text(60543, 28);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 24);
+        pub const TOOL_CLAUDE: Text = Text(60543, 29);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 25);
+        pub const TOOL_CODEX: Text = Text(60543, 30);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 26), &[Arg::Str(tool)])
+            crate::format(Text(60543, 31), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 27), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 32), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 28), &[Arg::Str(tool)])
+            crate::format(Text(60543, 33), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 29);
+        pub const WRAPPED_UP: Text = Text(60543, 34);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -176,6 +198,11 @@ pub(super) const MODULE: Module = Module {
         "delegate-error-code",
         "delegate-followup",
         "delegate-map-saved",
+        "delegate-pool-none-has-room",
+        "delegate-pool-usage-both",
+        "delegate-pool-usage-session",
+        "delegate-pool-usage-unknown",
+        "delegate-pool-usage-week",
         "delegate-quota-invalid",
         "delegate-quota-retried",
         "delegate-quota-tried",
@@ -209,6 +236,11 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Code: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Follow up with: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Task map saved to "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("no account has room"),
+            Body::Parts(&[Part::Str(0), Part::Lit(": 5h "), Part::Str(1), Part::Lit("%, week "), Part::Str(2), Part::Lit("%")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(": 5h "), Part::Str(1), Part::Lit("%")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(": limits not known")]),
+            Body::Parts(&[Part::Str(0), Part::Lit(": week "), Part::Str(1), Part::Lit("%")]),
             Body::Plain("The delegate quota report is invalid."),
             Body::Parts(&[Part::Lit("Retried once on account "), Part::Str(0), Part::Lit(" after hitting a quota limit.")]),
             Body::Parts(&[Part::Lit("Tried accounts "), Part::Str(0), Part::Lit(".")]),
