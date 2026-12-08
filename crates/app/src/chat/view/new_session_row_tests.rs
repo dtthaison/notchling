@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext};
+use notchling_kit::ui::TextEditorEvent;
 use notchling_local_api::ClientError;
 use serde_json::{json, Value};
 
@@ -12,9 +13,14 @@ use crate::actions::{Actions, Transport};
 use crate::chat::data::{DataRoot, Session};
 use crate::mac::shell::AppActions;
 use crate::session_source::SessionSource;
+use crate::sheets::new_session::{AccountChoice, NewSession, Pick, Section};
+use crate::sheets::view::NewSessionView;
 
 const FIRST: &str = "first message";
 const SECOND: &str = "second message";
+const FOLDER: &str = "/work/api";
+const LANE: &str = "/test/lane";
+const CLAUDE_JOB: &str = "6ce4c19c";
 
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
 
@@ -26,9 +32,15 @@ impl Transport for Fake {
         if op == "daemon.status" {
             return Ok(json!({"acting": true}));
         }
+        if op == "session.new" {
+            assert_eq!(args["folder"], FOLDER);
+            assert_eq!(args["config_dir"], LANE);
+            return Ok(json!({"jobId": CLAUDE_JOB}));
+        }
         match args.get("id").and_then(Value::as_str) {
             Some(id) => match self.2 {
                 Some(state) if op.ends_with(".send") => Ok(json!({"id": id, "state": state})),
+                _ if op == "session.send" => Ok(json!({"outboxId": "outbox-1", "session": id})),
                 _ => Ok(json!({"id": id})),
             },
             None => Ok(json!({"id": self.1})),
@@ -40,26 +52,37 @@ struct Case {
     name: &'static str,
     provider: &'static str,
     real: &'static str,
+    pending: &'static str,
     stop: &'static str,
 }
 
-const CASES: [Case; 3] = [
+const CASES: [Case; 4] = [
     Case {
         name: "codex",
         provider: "codex",
         real: "codex:019a-new",
+        pending: "codex:019a-new",
         stop: "codex.stop",
     },
     Case {
         name: "antigravity",
         provider: "antigravity",
         real: "agy:new-1",
+        pending: "agy:new-1",
         stop: "agy.cancel",
     },
     Case {
         name: "notchling",
         provider: "notchling",
         real: "notchling:5a8288cc",
+        pending: "notchling:5a8288cc",
+        stop: "session.interrupt",
+    },
+    Case {
+        name: "claude",
+        provider: "claudeCode",
+        real: "be50d36a-4348-4ba6-ab58-96959399a893",
+        pending: CLAUDE_JOB,
         stop: "session.interrupt",
     },
 ];
@@ -92,24 +115,57 @@ fn open_replying(
 
 fn start(chat: &Entity<ChatView>, window: &mut VisualTestContext, case: &Case) -> String {
     window.update(|_, cx| {
-        chat.update(cx, |view, cx| {
-            if case.provider == "notchling" {
-                view.show_started_agent(case.real, "/work/api", cx);
-            } else {
-                view.open_draft(case.provider, "/work/api", cx);
+        chat.update(cx, |view, cx| match case.provider {
+            "notchling" => view.show_started_agent(case.real, FOLDER, cx),
+            "claudeCode" => {
+                view.open_new_session(cx);
+                let sheet = view
+                    .sheet
+                    .as_ref()
+                    .unwrap()
+                    .view
+                    .clone()
+                    .downcast::<NewSessionView>()
+                    .unwrap();
+                let text = sheet.update(cx, |sheet, _| {
+                    let account = AccountChoice {
+                        title: "Test lane".to_owned(),
+                        detail: String::new(),
+                        section: Section::Claude,
+                        pick: Pick::Claude(Some(LANE.to_owned())),
+                    };
+                    sheet.model = NewSession::new(vec![account], vec![FOLDER.to_owned()], "/test");
+                    sheet.text.clone()
+                });
+                text.update(cx, |_, cx| cx.emit(TextEditorEvent::Submit));
             }
-            view.selected.clone().expect("the new row is selected")
+            _ => view.open_draft(case.provider, FOLDER, cx),
         })
+    });
+    if case.provider == "claudeCode" {
+        window.run_until_parked();
+    }
+    window.update(|_, cx| {
+        chat.read(cx)
+            .selected
+            .clone()
+            .expect("the new row is selected")
     })
 }
 
-fn send(chat: &Entity<ChatView>, window: &mut VisualTestContext, text: &str) {
+fn submit(chat: &Entity<ChatView>, window: &mut VisualTestContext, text: &str) {
     window.update(|_, cx| {
         chat.update(cx, |view, cx| {
-            let session = view.selected_session().unwrap().clone();
-            view.dispatch(session, text.to_owned(), true, cx);
+            view.tools
+                .editor
+                .update(cx, |editor, cx| editor.set_text(text, cx));
+            view.send_text(cx);
         })
     });
+}
+
+fn send(chat: &Entity<ChatView>, window: &mut VisualTestContext, text: &str) {
+    submit(chat, window, text);
     window.run_until_parked();
 }
 
@@ -117,13 +173,13 @@ fn refresh(
     chat: &Entity<ChatView>,
     window: &mut VisualTestContext,
     asked: Option<String>,
-    real: Option<Session>,
+    rows: impl IntoIterator<Item = Session>,
 ) {
     window.update(|_, cx| {
         chat.update(cx, |view, cx| {
             let mut loader = crate::chat::loader::Loader::new(view.root.clone());
             let mut loaded = loader.load(None, crate::chat::view::now_ms());
-            loaded.sessions.extend(real);
+            loaded.sessions.extend(rows);
             view.apply(asked, loader, loaded, cx);
         })
     });
@@ -180,16 +236,50 @@ fn reached(calls: &Calls, op: &str, id: &str) -> bool {
         .any(|(o, args)| o == op && args["id"] == id)
 }
 
+fn first_message_is_pending(view: &ChatView) -> bool {
+    view.tail_rows_for(&view.conversation)
+        .iter()
+        .any(|row| matches!(row, super::Row::User { text, sending: true, .. } if text == FIRST))
+}
+
 #[gpui::test]
 fn a_new_session_keeps_its_row_and_becomes_the_real_one_in_place(cx: &mut TestAppContext) {
     for case in &CASES {
         let (chat, mut window, calls) = open(cx, case.real);
         let draft = start(&chat, &mut window, case);
+        assert!(
+            crate::tools::requests::is_draft(&draft),
+            "{}: {draft}",
+            case.name
+        );
         assert_eq!(rows_named(&chat, &mut window, &draft), 1, "{}", case.name);
 
-        send(&chat, &mut window, FIRST);
+        submit(&chat, &mut window, FIRST);
+        window.update(|_, cx| {
+            let view = chat.read(cx);
+            assert!(
+                first_message_is_pending(view),
+                "{}: the first message is visible before the reply",
+                case.name
+            );
+            if case.provider == "claudeCode" {
+                let agent = &view.selected_session().unwrap().agent;
+                assert_eq!(agent.cwd, FOLDER);
+                assert_eq!(agent.config_dir.as_deref(), Some(LANE));
+            }
+        });
+        window.run_until_parked();
+        let provisional = (case.provider == "claudeCode")
+            .then(|| real_row(&chat, &mut window, &draft, case.pending));
         for _ in 0..3 {
-            refresh(&chat, &mut window, Some(draft.clone()), None);
+            refresh(&chat, &mut window, Some(draft.clone()), provisional.clone());
+            assert_eq!(rows_named(&chat, &mut window, &draft), 1, "{}", case.name);
+            assert_eq!(
+                rows_named(&chat, &mut window, case.pending),
+                0,
+                "{}",
+                case.name
+            );
         }
         window.update(|_, cx| {
             let view = chat.read(cx);
@@ -199,9 +289,8 @@ fn a_new_session_keeps_its_row_and_becomes_the_real_one_in_place(cx: &mut TestAp
                 "{}",
                 case.name
             );
-            assert_eq!(
-                view.tools.outgoing.get(&draft).map_or(0, Vec::len),
-                1,
+            assert!(
+                first_message_is_pending(view),
                 "{}: the first message shows as the user's turn",
                 case.name
             );
@@ -210,15 +299,21 @@ fn a_new_session_keeps_its_row_and_becomes_the_real_one_in_place(cx: &mut TestAp
 
         send(&chat, &mut window, SECOND);
         let sent = sent_ids(&calls);
+        assert_eq!(sent.len(), 2, "{} {sent:?}", case.name);
         assert_eq!(
             sent.last().map(String::as_str),
-            Some(case.real),
+            Some(case.pending),
             "{}: a second Send goes to the real session {sent:?}",
             case.name
         );
 
         let real = real_row(&chat, &mut window, &draft, case.real);
-        refresh(&chat, &mut window, Some(draft.clone()), Some(real));
+        refresh(
+            &chat,
+            &mut window,
+            Some(draft.clone()),
+            provisional.into_iter().chain([real]),
+        );
         window.update(|_, cx| {
             let view = chat.read(cx);
             assert_eq!(view.selected.as_deref(), Some(case.real), "{}", case.name);
@@ -239,46 +334,112 @@ fn a_new_session_keeps_its_row_and_becomes_the_real_one_in_place(cx: &mut TestAp
             "{}",
             case.name
         );
+        if case.provider == "claudeCode" {
+            assert_eq!(rows_named(&chat, &mut window, case.pending), 0);
+        }
+        send(&chat, &mut window, "after adoption");
+        let sent = sent_ids(&calls);
+        assert_eq!(sent.len(), 3, "{} {sent:?}", case.name);
+        assert_eq!(
+            sent.last().map(String::as_str),
+            Some(case.real),
+            "{} {sent:?}",
+            case.name
+        );
     }
 }
 
 #[gpui::test]
-fn stop_remove_and_close_on_a_pending_row_reach_the_real_session(cx: &mut TestAppContext) {
+fn stop_and_close_work_during_and_after_adoption(cx: &mut TestAppContext) {
     for case in &CASES {
-        let (chat, mut window, calls) = open(cx, case.real);
-        let draft = start(&chat, &mut window, case);
-        send(&chat, &mut window, FIRST);
+        for adopted in [false, true] {
+            let (chat, mut window, calls) = open(cx, case.real);
+            let draft = start(&chat, &mut window, case);
+            send(&chat, &mut window, FIRST);
+            let mut real = real_row(&chat, &mut window, &draft, case.real);
+            let (selected, target) = if adopted {
+                refresh(&chat, &mut window, Some(draft.clone()), Some(real.clone()));
+                (case.real, case.real)
+            } else {
+                (draft.as_str(), case.pending)
+            };
 
-        window.update(|_, cx| chat.update(cx, |view, cx| view.stop(cx)));
-        window.run_until_parked();
-        assert!(
-            reached(&calls, case.stop, case.real),
-            "{} {:?}",
-            case.name,
-            calls.lock().unwrap()
-        );
-
-        window.update(|_, cx| chat.update(cx, |view, cx| view.remove_row(draft.clone(), cx)));
-        window.run_until_parked();
-        assert!(
-            reached(&calls, "session.remove", case.real),
-            "{}",
-            case.name
-        );
-
-        window.update(|_, cx| chat.update(cx, |view, cx| view.close_rows(vec![draft.clone()], cx)));
-        window.update(|_, cx| {
-            let view = chat.read(cx);
-            assert!(view.pending_agents.is_empty(), "{}", case.name);
-            assert!(view.new_drafts.is_empty(), "{}", case.name);
-            assert_ne!(
-                view.selected.as_deref(),
-                Some(draft.as_str()),
+            window.update(|_, cx| {
+                chat.update(cx, |view, cx| {
+                    assert_eq!(view.selected.as_deref(), Some(selected), "{}", case.name);
+                    assert!(
+                        view.can_close_row(view.selected_session().unwrap()),
+                        "{}",
+                        case.name
+                    );
+                    view.stop(cx);
+                    view.close_rows(vec![selected.to_owned()], cx);
+                    assert!(view.pending_agents.is_empty(), "{}", case.name);
+                    assert!(view.new_drafts.is_empty(), "{}", case.name);
+                    assert_ne!(view.selected.as_deref(), Some(selected), "{}", case.name);
+                });
+            });
+            window.run_until_parked();
+            assert!(
+                reached(&calls, case.stop, target),
+                "{} {:?}",
+                case.name,
+                calls.lock().unwrap()
+            );
+            if case.provider == "claudeCode" {
+                real.agent.since_ms = crate::chat::view::now_ms() + 1_000;
+                real.agent.transcript_path = Some(format!("{FOLDER}/{}.jsonl", case.real));
+            }
+            let next = window.update(|_, cx| chat.read(cx).selected.clone());
+            refresh(&chat, &mut window, next.clone(), Some(real.clone()));
+            assert_eq!(rows_named(&chat, &mut window, &draft), 0, "{}", case.name);
+            assert_eq!(
+                rows_named(&chat, &mut window, case.real),
+                0,
                 "{}",
                 case.name
             );
-        });
+            if case.provider == "claudeCode" {
+                window.update(|_, cx| {
+                    chat.update(cx, |view, cx| {
+                        view.show_session(
+                            crate::search::wire::SessionRef {
+                                tool: notchling_engine::search::SessionTool::Claude,
+                                session_id: case.real.to_owned(),
+                            },
+                            None,
+                            cx,
+                        );
+                    });
+                });
+                refresh(&chat, &mut window, next, Some(real));
+                window.update(|_, cx| {
+                    assert_eq!(chat.read(cx).selected.as_deref(), Some(case.real));
+                });
+            }
+        }
     }
+}
+
+#[gpui::test]
+fn stop_uses_the_named_claude_row_before_chat_adopts_it(cx: &mut TestAppContext) {
+    let case = &CASES[3];
+    let (chat, mut window, calls) = open(cx, case.real);
+    let draft = start(&chat, &mut window, case);
+    let mut provisional = real_row(&chat, &mut window, &draft, case.pending);
+    provisional.agent.group = notchling_engine::sessions::AgentGroup::Working;
+    refresh(&chat, &mut window, Some(draft.clone()), Some(provisional));
+    let named = real_row(&chat, &mut window, &draft, case.real);
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            assert_eq!(view.selected.as_deref(), Some(draft.as_str()));
+            assert!(view.selected_working());
+            view.source.seed_agents(vec![named.agent]);
+            view.stop(cx);
+        });
+    });
+    window.run_until_parked();
+    assert!(reached(&calls, case.stop, case.real));
 }
 
 const TYPED: &str = "typed after sending";
@@ -489,7 +650,7 @@ fn a_reply_that_lands_after_adoption_settles_on_the_real_id(cx: &mut TestAppCont
 #[gpui::test]
 fn removing_a_pending_row_drops_its_draft_at_once(cx: &mut TestAppContext) {
     for case in &CASES {
-        let (chat, mut window, _calls) = open(cx, case.real);
+        let (chat, mut window, calls) = open(cx, case.real);
         let draft = start(&chat, &mut window, case);
         send(&chat, &mut window, FIRST);
         window.update(|_, cx| {
@@ -499,6 +660,11 @@ fn removing_a_pending_row_drops_its_draft_at_once(cx: &mut TestAppContext) {
         });
         window.update(|_, cx| chat.update(cx, |view, cx| view.remove_row(draft.clone(), cx)));
         window.run_until_parked();
+        assert!(
+            reached(&calls, "session.remove", case.pending),
+            "{}",
+            case.name
+        );
         window.update(|_, cx| {
             let view = chat.read(cx);
             assert!(view.pending_agents.is_empty(), "{}", case.name);
