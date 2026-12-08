@@ -25,103 +25,129 @@ pub mod words {
             crate::format(Text(60543, 4), &[Arg::Str(account)])
         }
 
-        pub const CLAUDE_NONE_ON: Text = Text(60543, 5);
+        pub const CLAUDE_ALL_OUT: Text = Text(60543, 5);
+
+        pub fn claude_all_out() -> &'static str {
+            CLAUDE_ALL_OUT.get()
+        }
+
+        pub const CLAUDE_ALL_OUT_ASK: Text = Text(60543, 6);
+
+        pub fn claude_all_out_ask() -> &'static str {
+            CLAUDE_ALL_OUT_ASK.get()
+        }
+
+        pub fn claude_all_out_at(when: &str) -> String {
+            crate::format(Text(60543, 7), &[Arg::Str(when)])
+        }
+
+        pub const CLAUDE_MORE: Text = Text(60543, 8);
+
+        pub fn claude_more() -> &'static str {
+            CLAUDE_MORE.get()
+        }
+
+        pub const CLAUDE_NONE_ON: Text = Text(60543, 9);
 
         pub fn claude_none_on() -> &'static str {
             CLAUDE_NONE_ON.get()
         }
 
-        pub const CLAUDE_NONE_ON_ASK: Text = Text(60543, 6);
+        pub const CLAUDE_NONE_ON_ASK: Text = Text(60543, 10);
 
         pub fn claude_none_on_ask() -> &'static str {
             CLAUDE_NONE_ON_ASK.get()
         }
 
         pub fn claude_notice(account: &str) -> String {
-            crate::format(Text(60543, 7), &[Arg::Str(account)])
+            crate::format(Text(60543, 11), &[Arg::Str(account)])
         }
 
-        pub const CONTINUE_TASK: Text = Text(60543, 8);
+        pub fn claude_retried(from: &str, to: &str) -> String {
+            crate::format(Text(60543, 12), &[Arg::Str(from), Arg::Str(to)])
+        }
+
+        pub const CONTINUE_TASK: Text = Text(60543, 13);
 
         pub fn continue_task() -> &'static str {
             CONTINUE_TASK.get()
         }
 
-        pub const DECLINED_NO_EDITS: Text = Text(60543, 9);
+        pub const DECLINED_NO_EDITS: Text = Text(60543, 14);
 
         pub fn declined_no_edits() -> &'static str {
             DECLINED_NO_EDITS.get()
         }
 
         pub fn error_code(code: &str) -> String {
-            crate::format(Text(60543, 10), &[Arg::Str(code)])
+            crate::format(Text(60543, 15), &[Arg::Str(code)])
         }
 
         pub fn followup(command: &str) -> String {
-            crate::format(Text(60543, 11), &[Arg::Str(command)])
+            crate::format(Text(60543, 16), &[Arg::Str(command)])
         }
 
         pub fn map_saved(path: &str) -> String {
-            crate::format(Text(60543, 12), &[Arg::Str(path)])
+            crate::format(Text(60543, 17), &[Arg::Str(path)])
         }
 
-        pub const QUOTA_INVALID: Text = Text(60543, 13);
+        pub const QUOTA_INVALID: Text = Text(60543, 18);
 
         pub fn quota_invalid() -> &'static str {
             QUOTA_INVALID.get()
         }
 
         pub fn quota_retried(account: &str) -> String {
-            crate::format(Text(60543, 14), &[Arg::Str(account)])
+            crate::format(Text(60543, 19), &[Arg::Str(account)])
         }
 
         pub fn quota_tried(accounts: &str) -> String {
-            crate::format(Text(60543, 15), &[Arg::Str(accounts)])
+            crate::format(Text(60543, 20), &[Arg::Str(accounts)])
         }
 
-        pub const SHELL_DECLINED_READ: Text = Text(60543, 16);
+        pub const SHELL_DECLINED_READ: Text = Text(60543, 21);
 
         pub fn shell_declined_read() -> &'static str {
             SHELL_DECLINED_READ.get()
         }
 
-        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 17);
+        pub const SHELL_DECLINED_WRITE: Text = Text(60543, 22);
 
         pub fn shell_declined_write() -> &'static str {
             SHELL_DECLINED_WRITE.get()
         }
 
-        pub const TOOL_AGY: Text = Text(60543, 18);
+        pub const TOOL_AGY: Text = Text(60543, 23);
 
         pub fn tool_agy() -> &'static str {
             TOOL_AGY.get()
         }
 
-        pub const TOOL_CLAUDE: Text = Text(60543, 19);
+        pub const TOOL_CLAUDE: Text = Text(60543, 24);
 
         pub fn tool_claude() -> &'static str {
             TOOL_CLAUDE.get()
         }
 
-        pub const TOOL_CODEX: Text = Text(60543, 20);
+        pub const TOOL_CODEX: Text = Text(60543, 25);
 
         pub fn tool_codex() -> &'static str {
             TOOL_CODEX.get()
         }
 
         pub fn tool_off(tool: &str) -> String {
-            crate::format(Text(60543, 21), &[Arg::Str(tool)])
+            crate::format(Text(60543, 26), &[Arg::Str(tool)])
         }
 
         pub fn tool_off_ask(tool: &str, command: &str) -> String {
-            crate::format(Text(60543, 22), &[Arg::Str(tool), Arg::Str(command)])
+            crate::format(Text(60543, 27), &[Arg::Str(tool), Arg::Str(command)])
         }
 
         pub fn tool_off_note(tool: &str) -> String {
-            crate::format(Text(60543, 23), &[Arg::Str(tool)])
+            crate::format(Text(60543, 28), &[Arg::Str(tool)])
         }
 
-        pub const WRAPPED_UP: Text = Text(60543, 24);
+        pub const WRAPPED_UP: Text = Text(60543, 29);
 
         pub fn wrapped_up() -> &'static str {
             WRAPPED_UP.get()
@@ -137,9 +163,14 @@ pub(super) const MODULE: Module = Module {
         "delegate-claude-account-signed-out",
         "delegate-claude-account-signed-out-ask",
         "delegate-claude-account-unknown",
+        "delegate-claude-all-out",
+        "delegate-claude-all-out-ask",
+        "delegate-claude-all-out-at",
+        "delegate-claude-more",
         "delegate-claude-none-on",
         "delegate-claude-none-on-ask",
         "delegate-claude-notice",
+        "delegate-claude-retried",
         "delegate-continue-task",
         "delegate-declined-no-edits",
         "delegate-error-code",
@@ -165,9 +196,14 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Str(0), Part::Lit(" is signed out. Sign in to it again in Notchling.")]),
             Body::Parts(&[Part::Lit("Ask the user to sign in to "), Part::Str(0), Part::Lit(" again in Notchling; only the user can.")]),
             Body::Parts(&[Part::Lit("No saved Claude account matches "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Every Claude account on for delegated work is at its limit."),
+            Body::Plain("Wait for the first reset and run the job again."),
+            Body::Parts(&[Part::Lit("Every Claude account on for delegated work is at its limit; the first resets at "), Part::Str(0), Part::Lit(".")]),
+            Body::Plain("Turn on Use for delegated work for more accounts in Settings → Delegation."),
             Body::Plain("No Claude account is on for delegated work in Settings → Delegation."),
             Body::Plain("Ask the user to turn on Use for delegated work for a Claude account in Settings → Delegation; only the user can."),
             Body::Parts(&[Part::Lit("Agents are handing jobs to "), Part::Str(0), Part::Lit(" today. It is on for delegated work in Settings → Delegation.")]),
+            Body::Parts(&[Part::Lit("Claude hit its limit on "), Part::Str(0), Part::Lit("; trying "), Part::Str(1), Part::Lit(".")]),
             Body::Plain("Continue the task."),
             Body::Plain("ended without changes after a declined command"),
             Body::Parts(&[Part::Lit("Code: "), Part::Str(0)]),

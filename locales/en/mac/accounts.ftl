@@ -166,3 +166,17 @@ accounts-agent-remove-confirm = Remove
 
 # Name of the form's last preset: the address is typed by hand.
 accounts-agent-preset-custom = Custom
+
+## Antigravity limits
+
+# Shown in the reset column of a limit bar when the number is a guess: the window reset since the last reading, so Notchling shows it as full again. It must fit in a narrow column.
+accounts-limit-estimated = estimated
+
+# Under an Antigravity account's limits: how long ago they were read. $n is whole minutes.
+accounts-limit-read-minutes = Read { NUMBER($n) } min ago
+
+# Under an Antigravity account's limits: how long ago they were read. $n is whole hours.
+accounts-limit-read-hours = Read { NUMBER($n) } h ago
+
+# Under an Antigravity account's limits: how long ago they were read. $n is whole days.
+accounts-limit-read-days = Read { NUMBER($n) } d ago

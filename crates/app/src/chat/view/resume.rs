@@ -118,7 +118,7 @@ impl ChatView {
                         .and_then(Value::as_str)
                         .filter(|j| !j.is_empty())
                     {
-                        view.show_started_job(job, cx);
+                        view.show_resumed_job(job, cx);
                     }
                     view.reload_now(cx);
                 }

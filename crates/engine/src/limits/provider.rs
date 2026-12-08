@@ -1,8 +1,8 @@
 use super::claude::{Announce, Observed};
 use super::delegate_quota::DelegateQuota;
 use super::logic::{
-    announcement, blocked_until, decide_switch, watched_windows, Candidate, Mark, SwitchDecision,
-    IN_USE_FRESH_FOR, SWITCH_GAP,
+    announcement, blocked_until, decide_switch, may_switch, watched_windows, Candidate, Mark,
+    SwitchDecision, IN_USE_FRESH_FOR, SWITCH_GAP,
 };
 use super::mode::{LimitConfig, LimitMode, WatchedProvider, ANTIGRAVITY, CODEX};
 use super::sources::{ProviderAccountInfo, ProviderSource};
@@ -16,6 +16,7 @@ use std::sync::Arc;
 mod delegate;
 
 const BUSY_RECHECK: f64 = 60.0;
+const EXTRA_SWITCHES: usize = 2;
 
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -56,8 +57,12 @@ pub struct ProviderLimitWatcher {
     last_switch: Option<f64>,
     last_note: Option<f64>,
     busy_since: Option<f64>,
+    blind: Option<String>,
     observed: Observed,
     delegate: Option<delegate::WatchQuota>,
+    on_estimate: Option<(String, f64)>,
+    out_on_check: Option<String>,
+    extra_switches: Vec<f64>,
 }
 
 impl ProviderLimitWatcher {
@@ -82,8 +87,12 @@ impl ProviderLimitWatcher {
             last_switch: None,
             last_note: None,
             busy_since: None,
+            blind: None,
             observed: Observed::default(),
             delegate: None,
+            on_estimate: None,
+            out_on_check: None,
+            extra_switches: Vec::new(),
         }
     }
 
@@ -135,6 +144,7 @@ impl ProviderLimitWatcher {
             return;
         }
         if mode == LimitMode::Off {
+            self.blind = None;
             return;
         }
         let accounts = self.source.accounts();
@@ -143,15 +153,31 @@ impl ProviderLimitWatcher {
             .active_id()
             .and_then(|id| accounts.iter().find(|a| a.id == id).cloned())
         else {
+            self.blind = None;
             return;
         };
-        let Some(report) = self
-            .source
-            .usage_report(&active.id)
-            .filter(|r| now - r.fetched <= IN_USE_FRESH_FOR)
-        else {
+        let reading = self.source.usage_report(&active.id);
+        let fresh = reading
+            .as_ref()
+            .is_some_and(|r| now - r.fetched <= IN_USE_FRESH_FOR);
+        let stale = reading.is_some() && !fresh;
+        let Some(report) = reading.filter(|r| now - r.fetched <= IN_USE_FRESH_FOR) else {
+            if !stale {
+                self.blind = None;
+            } else if self.setup.provider.id == ANTIGRAVITY.id
+                && self.blind.as_deref() != Some(active.id.as_str())
+            {
+                self.blind = Some(active.id.clone());
+                let text = format!(
+                    "{}the limits of {} can't be read now, so Notchling won't switch accounts on old numbers.",
+                    self.prefix(),
+                    active.email
+                );
+                self.say(&text);
+            }
             return;
         };
+        self.blind = None;
         let primary_group = self.setup.primary_group.clone();
         let group = primary_group.as_deref();
         let windows = watched_windows(&report, group);
@@ -168,6 +194,7 @@ impl ProviderLimitWatcher {
         };
         let will_switch = mode == LimitMode::NotifyAndSwitch;
         let switch_at = (self.switch_at)();
+        self.check_estimate(&active.id, report.fetched, &windows, switch_at);
         let skip90 = will_switch && switch_at <= 90;
         let named: Vec<(String, Option<UsageWindow>)> =
             windows.iter().map(|(n, w)| (n.clone(), Some(*w))).collect();
@@ -202,6 +229,10 @@ impl ProviderLimitWatcher {
                 )
             })
             .collect();
+        self.extra_switches.retain(|at| now - at < SWITCH_GAP);
+        let recheck = self.out_on_check.as_deref() == Some(active.id.as_str())
+            && self.extra_switches.len() < EXTRA_SWITCHES;
+        let last_switch = if recheck { None } else { self.last_switch };
         let mut busy_since = self.busy_since;
         let can_switch_now = &self.can_switch_now;
         let mut gate = None;
@@ -222,7 +253,7 @@ impl ProviderLimitWatcher {
             Some(&active.id),
             &candidates,
             &self.blocked,
-            self.last_switch,
+            last_switch,
             now,
             &mut idle,
         );
@@ -253,9 +284,39 @@ impl ProviderLimitWatcher {
                 };
                 let others: Vec<UsageWindow> = windows.iter().map(|(_, w)| *w).collect();
                 let until = blocked_until(None, None, &others, switch_at as f64, now);
+                let extra = recheck && !may_switch(self.last_switch, now);
                 if self.switch(&active, to, group, now) {
                     self.blocked.insert(active.id.clone(), until);
+                    self.out_on_check = None;
+                    if extra {
+                        self.extra_switches.push(now);
+                    }
                 }
+            }
+        }
+    }
+
+    fn check_estimate(
+        &mut self,
+        active: &str,
+        fetched: f64,
+        windows: &[(String, UsageWindow)],
+        switch_at: i64,
+    ) {
+        if self.out_on_check.as_deref().is_some_and(|id| id != active) {
+            self.out_on_check = None;
+        }
+        let Some((id, at)) = self.on_estimate.clone() else {
+            return;
+        };
+        if id != active {
+            self.on_estimate = None;
+            return;
+        }
+        if fetched >= at {
+            self.on_estimate = None;
+            if windows.iter().any(|(_, w)| w.percent >= switch_at as f64) {
+                self.out_on_check = Some(id);
             }
         }
     }
@@ -267,14 +328,15 @@ impl ProviderLimitWatcher {
         group: Option<&str>,
         now: f64,
     ) -> bool {
+        let known = self.source.usage_report(&to.id);
+        let estimate = Candidate::from_report(&to.id, known.as_ref(), group, false).projected;
         if let Err(e) = self.source.switch_to(&to.id) {
             self.say(&format!("{}couldn't switch accounts: {e}", self.prefix()));
             return false;
         }
+        self.on_estimate = estimate.then(|| (to.id.clone(), now));
         self.last_switch = Some(now);
-        let room = self
-            .source
-            .usage_report(&to.id)
+        let room = known
             .map(|report| {
                 watched_windows(&report, group)
                     .iter()
@@ -282,8 +344,9 @@ impl ProviderLimitWatcher {
                     .fold(0.0, f64::max)
             })
             .unwrap_or(0.0);
+        let basis = if estimate { ", estimated" } else { "" };
         self.say(&format!(
-            "{}switched from {} to {} ({}% used) because of the usage limit.",
+            "{}switched from {} to {} ({}% used{basis}) because of the usage limit.",
             self.prefix(),
             from.email,
             to.email,

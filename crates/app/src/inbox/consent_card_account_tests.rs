@@ -68,6 +68,12 @@ fn each_account_fact_line_renders_its_english_text() {
             "Sign in to a new Codex account in your browser. It joins acme".into(),
         ),
         (
+            json!({"line": "consent-account-refresh",
+                   "args": {"tool": "antigravity", "account": "b***@w***.com"}}),
+            "Read the limits of the Antigravity account b***@w***.com by running agy as that account in a private folder. The account in use is not touched"
+                .into(),
+        ),
+        (
             json!({"line": "consent-account-remove",
                    "args": {"tool": "antigravity", "account": "b***@w***.com"}}),
             "Remove the Antigravity account b***@w***.com and its saved sign-in from Notchling"

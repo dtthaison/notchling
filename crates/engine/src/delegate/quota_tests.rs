@@ -111,6 +111,7 @@ fn codex_is_out_of_credits_or_at_its_limit_or_signed_out() {
         pools: vec![Pool {
             name: String::new(),
             windows: vec![Window {
+                projected: false,
                 label: "Week".into(),
                 percent: 97.0,
                 resets_at: Some(NOW + 3_700.0),
@@ -263,6 +264,7 @@ fn codex_quota() -> Quota {
         pools: vec![Pool {
             name: "Codex".into(),
             windows: vec![Window {
+                projected: false,
                 label: "5h".into(),
                 percent: 10.0,
                 resets_at: Some(NOW + 3600.0),
@@ -328,6 +330,71 @@ fn readiness_says_stale_and_signed_out() {
 }
 
 #[test]
+fn antigravity_numbers_that_went_stale_are_unknown_not_full() {
+    let mut q = card();
+    pool_at(&mut q, "Gemini Models", "Week", 100.0);
+    let fresh = readiness(Some(&q), Tool::Agy, NOW);
+    let gemini = fresh
+        .pools
+        .iter()
+        .find(|p| p.name == "Gemini Models")
+        .unwrap();
+    assert!(!gemini.usable);
+    assert_eq!(gemini.reason, Some("pool_full"));
+    q.fetched = NOW - MAX_AGE_SECS - 1.0;
+    let ready = readiness(Some(&q), Tool::Agy, NOW);
+    assert!(ready.usable);
+    assert_eq!(ready.reason, Some("stale"));
+    assert!(!ready.pools.is_empty());
+    for pool in &ready.pools {
+        assert!(pool.usable, "{}", pool.name);
+        assert_eq!(pool.reason, Some("stale"));
+        assert!(pool.windows.is_empty(), "{}", pool.name);
+    }
+    assert_eq!(ready.age_secs, Some(MAX_AGE_SECS + 1.0));
+    assert_eq!(agy(&q, "gemini-4-hydrogen"), Verdict::Room);
+}
+
+#[test]
+fn a_stale_antigravity_reading_keeps_only_its_estimated_windows() {
+    let mut q = card();
+    let pool = q
+        .pools
+        .iter_mut()
+        .find(|p| p.name == "Gemini Models")
+        .unwrap();
+    let window = pool.windows.iter_mut().find(|w| w.label == "Week").unwrap();
+    window.percent = 0.0;
+    window.projected = true;
+    q.fetched = NOW - MAX_AGE_SECS - 1.0;
+    let ready = readiness(Some(&q), Tool::Agy, NOW);
+    assert_eq!(ready.reason, Some("stale"));
+    let gemini = ready
+        .pools
+        .iter()
+        .find(|p| p.name == "Gemini Models")
+        .unwrap();
+    assert_eq!(gemini.windows.len(), 1);
+    assert!(gemini.windows[0].projected);
+    for pool in ready.pools.iter().filter(|p| p.name != "Gemini Models") {
+        assert!(pool.windows.is_empty(), "{}", pool.name);
+    }
+    let json = serde_json::to_value(&gemini.windows[0]).unwrap();
+    assert_eq!(json["projected"], serde_json::json!(true));
+    let measured = serde_json::to_value(&card().pools[0].windows[0]).unwrap();
+    assert!(measured.get("projected").is_none());
+}
+
+#[test]
+fn codex_numbers_that_went_stale_still_say_stale_and_unusable() {
+    let mut q = codex_quota();
+    q.fetched = NOW - MAX_AGE_SECS - 1.0;
+    let ready = readiness(Some(&q), Tool::Codex, NOW);
+    assert!(!ready.usable);
+    assert_eq!(ready.reason, Some("stale"));
+}
+
+#[test]
 fn a_reached_credit_or_limit_counts_for_every_tool() {
     for (reached, reason) in [
         (Reached::Credits, "credits_out"),
@@ -347,4 +414,80 @@ fn a_signed_out_account_with_no_reading_is_not_usable() {
     assert!(!ready.usable);
     assert_eq!(ready.reason, Some("signed_out"));
     assert!(readiness_of_windows(None, true, Vec::new(), NOW).usable);
+}
+
+#[test]
+fn readiness_leaves_out_a_window_whose_reset_has_passed() {
+    let mut q = card();
+    let pool = q
+        .pools
+        .iter_mut()
+        .find(|p| p.name == "Claude and GPT models")
+        .unwrap();
+    let window = pool.windows.iter_mut().find(|w| w.label == "5h").unwrap();
+    window.percent = 91.0;
+    window.resets_at = Some(NOW - 60.0);
+    let ready = readiness(Some(&q), Tool::Agy, NOW);
+    let pool = ready
+        .pools
+        .iter()
+        .find(|p| p.name == "Claude and GPT models")
+        .unwrap();
+    assert!(pool.windows.iter().all(|w| w.label != "5h"));
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_limit_lines_give_the_label_and_the_reset() {
+    let week = detect_at("You've hit your weekly limit · resets Dec 10 at 12pm", NOW).unwrap();
+    assert_eq!(week.label, "week");
+    let secs = week.resets_in.unwrap();
+    assert!(secs > 20.0 * 86_400.0 && secs < 35.0 * 86_400.0, "{secs}");
+
+    let live = detect("You've hit your weekly limit · resets Dec 10 at 12pm").unwrap();
+    assert_eq!(live.label, "week");
+    assert!(live.resets_in.unwrap() > 0.0);
+
+    let five = detect_at("You've hit your 5-hour limit · resets 5pm", NOW).unwrap();
+    assert_eq!(five.label, "5h");
+    let five_secs = five.resets_in.unwrap();
+    assert!(five_secs > 0.0 && five_secs <= 90_000.0, "{five_secs}");
+
+    let zoned = detect_at(
+        "You've hit your 5-hour limit · resets 12:30am (America/Los_Angeles)",
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(zoned.label, "5h");
+    assert!(zoned.resets_in.unwrap() > 0.0);
+
+    let plain = detect_at("Claude usage limit reached.", NOW).unwrap();
+    assert_eq!(plain.label, "usage");
+    assert_eq!(plain.resets_in, None);
+
+    let epoch = detect_at("Claude AI usage limit reached|1794403600", NOW).unwrap();
+    assert_eq!(epoch.label, "usage");
+    assert_eq!(epoch.resets_in, Some(3_600.0));
+
+    assert_eq!(detect_at("The weekly report is ready.", NOW), None);
+    assert_eq!(detect_at("All 5-hour checks passed.", NOW), None);
+}
+
+#[test]
+fn a_claude_hit_covers_every_claude_model() {
+    assert_eq!(pool_name(Tool::Claude, "claude-sonnet-4-6"), None);
+    let hit = Detected {
+        label: "week".into(),
+        resets_in: Some(3_600.0),
+    };
+    let quota = crate::delegate::quota_switch::ModelQuota::new(
+        Tool::Claude,
+        Some("claude-sonnet-4-6"),
+        &hit,
+        NOW,
+    );
+    assert_eq!(quota.model, None);
+    assert_eq!(quota.out.pool, "Claude Code");
+    assert!(quota.applies(Tool::Claude, "claude-opus-4-6", NOW));
+    assert!(quota.applies(Tool::Claude, "", NOW));
 }

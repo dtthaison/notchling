@@ -73,6 +73,9 @@ impl ChatTools {
 
 impl ChatView {
     pub(super) fn rekey_draft(&mut self, draft: &str, real: &str, cx: &mut Context<Self>) {
+        if let Some(menu) = self.row_menu.as_mut().filter(|m| m.row_id == draft) {
+            menu.row_id = real.to_owned();
+        }
         let keys = [
             (draft.to_owned(), real.to_owned()),
             (
@@ -103,7 +106,7 @@ impl ChatView {
     }
 
     pub(super) fn effective_id(&self, id: &str) -> String {
-        self.pending_row(id)
+        self.pending_action_id(id)
             .unwrap_or_else(|| self.tools.resolved(id))
     }
 }

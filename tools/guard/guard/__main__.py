@@ -103,6 +103,12 @@ def cmd_featuremap(args: argparse.Namespace) -> int:
     return featuremap.main(Path(args.repo))
 
 
+def cmd_protocol(args: argparse.Namespace) -> int:
+    from guard import protocol_additive
+
+    return protocol_additive.main(Path(args.repo), args.update)
+
+
 def cmd_agentpaths(args: argparse.Namespace) -> int:
     from guard import agentpaths
 
@@ -166,6 +172,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("agentpaths", help="every op has an agent path or a reason, and every new design an Agent path")
     p.add_argument("--repo", default=".")
     p.set_defaults(func=cmd_agentpaths)
+    p = sub.add_parser("protocol", help="protocol/agentconsole.v1 only grows: nothing removed, renamed or retyped")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--update", action="store_true", help="refresh the committed contract snapshot (additive changes only)")
+    p.set_defaults(func=cmd_protocol)
     args = parser.parse_args(argv)
     return args.func(args)
 

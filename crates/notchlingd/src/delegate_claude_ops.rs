@@ -3,7 +3,10 @@ use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request
 use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
+use notchling_engine::delegate::quota;
+use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::delegate::switches;
+use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::logic::Candidate;
 use notchling_engine::limits::report::UsageReport;
 use notchling_engine::limits::sources::ClaudeSource;
@@ -26,6 +29,7 @@ pub(crate) struct ClaudeDelegate {
     pids: Arc<dyn Pids>,
     backoff: Mutex<HashMap<String, (f64, f64)>>,
     kept: Mutex<HashMap<String, f64>>,
+    quota: Arc<DelegateQuota>,
 }
 
 impl Default for ClaudeDelegate {
@@ -37,6 +41,7 @@ impl Default for ClaudeDelegate {
             pids: Arc::new(RealPids),
             backoff: Mutex::new(HashMap::new()),
             kept: Mutex::new(HashMap::new()),
+            quota: Arc::new(DelegateQuota::default()),
         }
     }
 }
@@ -105,10 +110,11 @@ pub(crate) fn choose(
     enabled: &[String],
     request: &Request,
     config_dir: Option<&str>,
+    out: &[(String, Option<f64>)],
 ) -> Result<Choice, String> {
     let accounts = accounts_of(source);
     let caller = caller_account(source, config_dir);
-    let account = match claude_account::pick(request, &accounts, enabled, caller.as_deref()) {
+    let account = match claude_account::pick(request, &accounts, enabled, caller.as_deref(), out) {
         Ok(account) => account,
         Err(refusal) => return Ok(Choice::Refused(refusal)),
     };
@@ -168,9 +174,34 @@ fn short(text: Option<String>) -> Option<String> {
 impl ClaudeDelegate {
     pub fn open(data_dir: PathBuf) -> ClaudeDelegate {
         ClaudeDelegate {
+            quota: Arc::new(DelegateQuota::open(&data_dir, Tool::Claude)),
             data_dir: Some(data_dir),
             ..ClaudeDelegate::default()
         }
+    }
+
+    pub fn quota(&self) -> Arc<DelegateQuota> {
+        self.quota.clone()
+    }
+
+    fn out_accounts(&self, source: &dyn ClaudeSource, now: f64) -> Vec<(String, Option<f64>)> {
+        let mut out: Vec<(String, Option<f64>)> = Vec::new();
+        for entry in self.quota.hits(now) {
+            if !entry.quota.applies(Tool::Claude, "", now) {
+                continue;
+            }
+            let cleared = source.usage(&entry.account).is_some_and(|usage| {
+                usage.fetched > entry.at
+                    && usage.session.is_some_and(|w| w.percent < 100.0)
+                    && usage.week.is_some_and(|w| w.percent < 100.0)
+            });
+            if cleared {
+                self.quota.forget(entry.id);
+                continue;
+            }
+            out.push((entry.account, entry.quota.out.resets_at));
+        }
+        out
     }
 
     #[cfg(test)]
@@ -362,7 +393,8 @@ impl ClaudeDelegate {
         };
         let _flow = self.flow();
         self.sweep_locked(source.as_ref(), &file, now);
-        let picked = match choose(source.as_ref(), &enabled, &request, config_dir) {
+        let out = self.out_accounts(source.as_ref(), now);
+        let picked = match choose(source.as_ref(), &enabled, &request, config_dir, &out) {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
                 return Ok(refused(
@@ -485,6 +517,18 @@ impl ClaudeDelegate {
         claude_jobs::change(&file, &id, |j| j.finished = true)
             .map_err(read_failed)?
             .ok_or_else(unknown_job)?;
+        if let Some(hit) = text("error").and_then(|error| quota::detect_at(&error, now)) {
+            let entry = self.quota.record(
+                Tool::Claude,
+                Report {
+                    account: job.account.clone(),
+                    model: short(text("model")),
+                    hit,
+                },
+                now,
+            );
+            self.quota.finish(entry.id, Progress::Ignored);
+        }
         if let Some(source) = self.source() {
             self.sweep_locked(source.as_ref(), &file, now);
             let kept = job.lane.as_ref().is_some_and(|lane| {

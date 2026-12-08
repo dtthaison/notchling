@@ -287,6 +287,9 @@ fn provider_page(
                 .filter(|g| !g.is_empty());
             let content = match (codex_groups, report) {
                 (Some(groups), _) => RowContent::Limits(groups),
+                (None, Some(report)) if p.id == ANTIGRAVITY => {
+                    RowContent::Limits(limits::antigravity_groups(report, now, zone))
+                }
                 (None, Some(report)) => RowContent::Limits(limits::groups(report, now, zone)),
                 (None, None) => match (p.id.as_str(), in_use) {
                     (CODEX, false) => RowContent::Text {

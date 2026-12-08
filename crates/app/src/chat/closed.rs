@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use notchling_engine::sessions::AgentTarget;
 use serde_json::{Map, Value};
 
 use super::data::{Session, Tool};
@@ -11,9 +12,18 @@ pub fn closable(tool: Tool) -> bool {
     matches!(tool, Tool::Codex | Tool::Antigravity)
 }
 
+pub fn claude_job_key(session: &Session) -> Option<&str> {
+    match &session.agent.target {
+        AgentTarget::Job(job) if session.tool == Tool::Claude && session.agent.node.is_none() => {
+            Some(job)
+        }
+        _ => None,
+    }
+}
+
 pub fn is_closed(session: &Session, closed: &HashMap<String, f64>) -> bool {
-    closable(session.tool)
-        && closed
+    claude_job_key(session).is_some_and(|job| closed.contains_key(job))
+        || closed
             .get(&session.agent.id)
             .is_some_and(|at| session.agent.since_ms as f64 / 1000.0 <= *at)
 }
@@ -77,10 +87,14 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_rows_are_never_closed_here() {
+    fn claude_code_rows_can_be_closed_by_job_before_the_transcript_is_named() {
         let mut closed = HashMap::new();
         close(&mut closed, &["abc".into()], 100.0);
-        assert!(!is_closed(&row("abc", Tool::Claude, 1), &closed));
+        let mut named = row("uuid", Tool::Claude, 1);
+        named.agent.target = AgentTarget::Job("abc".into());
+        assert!(is_closed(&named, &closed));
+        named.agent.since_ms = 101_000;
+        assert!(is_closed(&named, &closed));
     }
 
     #[test]

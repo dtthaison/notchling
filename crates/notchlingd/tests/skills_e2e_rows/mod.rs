@@ -473,6 +473,14 @@ pub(crate) fn accounts_rows() -> Vec<Example> {
             .run(r#"accounts move-all main --dry-run --json"#)
             .setup(Setup::SwitchOn("accounts"))
             .parse_only("it needs a signed-in account or lane; the fixture has none"),
+        ex(ACCOUNTS, r#"accounts refresh <account>"#)
+            .run(r#"accounts refresh acct-1111111111111111 --dry-run --json"#)
+            .setup(Setup::SwitchOn("accounts"))
+            .parse_only("it needs a signed-in account or lane; the fixture has none"),
+        ex(ACCOUNTS, r#"accounts refresh <account> --dry-run --json"#)
+            .run(r#"accounts refresh acct-1111111111111111 --dry-run --json"#)
+            .setup(Setup::SwitchOn("accounts"))
+            .parse_only("it needs a signed-in account or lane; the fixture has none"),
         ex(ACCOUNTS, r#"accounts remove <account>"#)
             .run(r#"accounts remove acct-1111111111111111 --dry-run --json"#)
             .setup(Setup::SwitchOn("accounts"))

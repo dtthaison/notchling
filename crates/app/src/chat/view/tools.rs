@@ -650,7 +650,7 @@ impl ChatView {
             return;
         }
         let request =
-            super::tool::adapter(session).stop(&self.pending_row(&id).unwrap_or(id.clone()));
+            super::tool::adapter(session).stop(&self.pending_action_id(&id).unwrap_or(id.clone()));
         self.tools.stopping = Some((id, now_ms()));
         self.spawn_send(
             request,

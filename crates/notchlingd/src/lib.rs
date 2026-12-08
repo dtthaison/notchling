@@ -359,6 +359,7 @@ pub mod providers_ops;
 pub mod quiet_ops;
 pub mod reads_cli;
 pub mod reads_ops;
+mod refresh_words;
 pub mod reload_cli;
 pub mod reload_ops;
 mod reply_attempts;
@@ -708,7 +709,11 @@ mod providers_add_tests;
 #[cfg(test)]
 mod providers_cli_tests;
 #[cfg(test)]
+mod providers_daemon_sweep_tests;
+#[cfg(test)]
 mod providers_ops_tests;
+#[cfg(test)]
+mod providers_refresh_tests;
 #[cfg(test)]
 mod providers_sync_tests;
 #[cfg(test)]

@@ -47,6 +47,7 @@ fn account_parts(
         Some("switch") => Some(ConsentAction::AccountSwitch),
         Some("add") => Some(ConsentAction::AccountAdd),
         Some("remove") => Some(ConsentAction::AccountRemove),
+        Some("refresh") => Some(ConsentAction::AccountRefresh),
         Some("move_all") => Some(ConsentAction::AccountMoveAll),
         Some("move") => Some(ConsentAction::SessionMove),
         Some("lane_create") => Some(ConsentAction::LaneCreate),

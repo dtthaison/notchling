@@ -1,8 +1,11 @@
 use crate::acting_ops::{bad, text_arg, Room};
 use crate::op_group::OpGroup;
+use crate::reads_ops::mask_email;
+use crate::refresh_words;
+use notchling_engine::accounts::antigravity::login::EMAIL_ID_PREFIX;
 use notchling_engine::providers::{
-    AccountError, AccountProvider, AddProgress, AddStarted, Confirmation, ProviderRegistry,
-    ProviderState,
+    AccountError, AccountProvider, AddProgress, AddStarted, Capabilities, Confirmation,
+    ProviderRegistry, ProviderState,
 };
 use notchling_local_api::{ops, topics, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -14,13 +17,14 @@ use std::time::{Duration, Instant};
 
 pub use crate::switches::{SwitchFlag, ACCOUNTS_OFF};
 
-pub const PROVIDERS_OPS: [&str; 6] = [
+pub const PROVIDERS_OPS: [&str; 7] = [
     ops::PROVIDERS_LIST,
     ops::PROVIDERS_SWITCH,
     ops::PROVIDERS_ADD_BEGIN,
     ops::PROVIDERS_ADD_CANCEL,
     ops::PROVIDERS_REMOVE,
     ops::PROVIDERS_USAGE,
+    ops::PROVIDERS_REFRESH,
 ];
 
 pub const TOPICS: [&str; 1] = [topics::PROVIDERS];
@@ -171,6 +175,14 @@ impl ProvidersOps {
             .map(|(_, ids)| ids.clone())
     }
 
+    pub fn refresh_check(&self, provider: &str, id: &str) -> Result<(), &'static str> {
+        let p = self.sh.registry.get(provider).ok_or("unsupported")?;
+        if !p.capabilities().contains(Capabilities::REFRESH_INACTIVE) {
+            return Err("unsupported");
+        }
+        p.refresh_check(id)
+    }
+
     pub fn can_add(&self, provider: &str) -> bool {
         self.sh.registry.get(provider).is_some_and(|p| {
             p.capabilities()
@@ -194,6 +206,9 @@ impl ProvidersOps {
     pub fn close(&self) {
         self.sh.closing.store(true, Ordering::SeqCst);
         self.sh.wake_all();
+        for p in self.sh.registry.providers() {
+            p.stop_refresh();
+        }
         if !self.sh.accounts.is_on() {
             return;
         }
@@ -219,6 +234,7 @@ impl ProvidersOps {
             ops::PROVIDERS_ADD_BEGIN => self.add_begin(args),
             ops::PROVIDERS_ADD_CANCEL => self.add_cancel(args),
             ops::PROVIDERS_REMOVE => self.remove(args),
+            ops::PROVIDERS_REFRESH => self.refresh(args),
             _ => Err(ApiError::internal(format!("{op} has no handler"))),
         }
     }
@@ -524,6 +540,49 @@ impl ProvidersOps {
         })
     }
 
+    fn refresh(&self, args: &Value) -> Result<Value, ApiError> {
+        let p = self.provider(args)?;
+        let id = Self::account_id(args)?;
+        if !p.capabilities().contains(Capabilities::REFRESH_INACTIVE) {
+            return Err(bad("That tool can't read an account that isn't in use."));
+        }
+        if self.sh.closing.load(Ordering::SeqCst) {
+            return Err(bad("Notchling is closing."));
+        }
+        p.refresh_check(&id).map_err(refresh_words::refused)?;
+        let provider = p.id().as_str().to_string();
+        let shown = shown_id(&id);
+        let sh = self.sh.clone();
+        let (worker, target, announced) = (p.clone(), id.clone(), shown.clone());
+        let outcome = self.deferred(move || {
+            let result = worker.refresh_inactive(&target);
+            let mut event = json!({
+                "provider": worker.id().as_str(), "reason": "usage", "id": announced,
+            });
+            match &result {
+                Ok(done) => {
+                    event["refresh"] = json!("done");
+                    event["trace"] = done.trace.clone();
+                }
+                Err(failure) => {
+                    event["refresh"] = json!("failed");
+                    event["error"] = json!(failure.code);
+                    event["trace"] = failure.trace.clone();
+                }
+            }
+            Self::changed(&sh, event);
+            result
+        });
+        match outcome {
+            Some(Ok(done)) => Ok(json!({
+                "state": "refreshed", "provider": provider, "id": shown,
+                "source": done.source, "fetched": done.fetched, "trace": done.trace,
+            })),
+            Some(Err(failure)) => Err(refresh_words::failed(&failure)),
+            None => Ok(json!({"state": "refreshing", "provider": provider, "id": shown})),
+        }
+    }
+
     fn remove(&self, args: &Value) -> Result<Value, ApiError> {
         let p = self.provider(args)?;
         let id = Self::account_id(args)?;
@@ -554,6 +613,13 @@ impl OpGroup for ProvidersOps {
 
     fn topic_tier(&self, topic: &str) -> Option<Tier> {
         TOPICS.contains(&topic).then_some(Tier::App)
+    }
+}
+
+fn shown_id(id: &str) -> String {
+    match id.strip_prefix(EMAIL_ID_PREFIX) {
+        Some(email) => format!("{EMAIL_ID_PREFIX}{}", mask_email(email)),
+        None => id.to_string(),
     }
 }
 

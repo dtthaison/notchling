@@ -93,3 +93,60 @@ fn the_started_call_names_the_job_and_the_child_pid() {
         serde_json::json!({"job": "dj-1", "pid": 4242})
     );
 }
+
+fn target() -> ClaudeTarget {
+    ClaudeTarget {
+        account: "a".into(),
+        email: "a@x.com".into(),
+        config_dir: None,
+        job: "dj-9".into(),
+    }
+}
+
+#[test]
+fn the_done_report_carries_the_error_capped() {
+    let mut outcome = Outcome::new(Tool::Claude);
+    outcome.error = Some("You've hit your weekly limit · resets Dec 10 at 12pm".into());
+    let args = done_args(&target(), &outcome);
+    assert_eq!(
+        args["error"],
+        "You've hit your weekly limit · resets Dec 10 at 12pm"
+    );
+    outcome.error = Some("é".repeat(MAX_ERROR + 500));
+    let capped = done_args(&target(), &outcome);
+    assert_eq!(capped["error"].as_str().unwrap().chars().count(), MAX_ERROR);
+    outcome.error = None;
+    assert!(done_args(&target(), &outcome).get("error").is_none());
+}
+
+#[test]
+fn a_limit_error_with_no_reply_is_a_limit_hit() {
+    let mut outcome = Outcome::new(Tool::Claude);
+    outcome.error = Some("You've hit your weekly limit · resets Dec 10 at 12pm".into());
+    assert!(limit_hit(&outcome));
+    outcome.reply = "You've hit your weekly limit · resets Dec 10 at 12pm".into();
+    assert!(limit_hit(&outcome));
+    outcome.reply = "Here is the answer.\nYou've hit your weekly limit".into();
+    assert!(!limit_hit(&outcome));
+    outcome.reply = "Done: I changed two files.".into();
+    assert!(!limit_hit(&outcome));
+    outcome.reply = String::new();
+    outcome.error = Some("boom".into());
+    assert!(!limit_hit(&outcome));
+    outcome.error = None;
+    assert!(!limit_hit(&outcome));
+}
+
+#[test]
+fn only_an_auto_request_fails_over() {
+    assert!(is_auto(None));
+    assert!(is_auto(Some("auto")));
+    assert!(!is_auto(Some("b@x.com")));
+}
+
+#[test]
+fn a_retry_gets_the_time_that_is_left() {
+    let base = words(&["claude", "--timeout", "600", "--", "hi"]);
+    let retry = retry_args(&base, Duration::from_secs(90));
+    assert_eq!(retry, words(&["claude", "--timeout", "90", "--", "hi"]));
+}

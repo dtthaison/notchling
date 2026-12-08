@@ -259,6 +259,8 @@ consent-card-fact-account-switch-antigravity = If Antigravity is running, it qui
 consent-card-fact-account-add = Sign in to a new { $tool } account in your browser. It joins { $organization }
 # What the request does: remove an account. $tool is the tool, $account the account (a masked email).
 consent-card-fact-account-remove = Remove the { $tool } account { $account } and its saved sign-in from Notchling
+# What the request does: read the limits of an account that is not in use. $tool is the tool, $account the account (a masked email).
+consent-card-fact-account-refresh = Read the limits of the { $tool } account { $account } by running agy as that account in a private folder. The account in use is not touched
 # What the request does: move sessions from lanes to the main login. $count is how many sessions move, $account the account the main login signs in as (a masked email).
 consent-card-fact-account-move-all = Sessions moved from lanes to the main login, signed in as { $account }: { $count }
 # What the request leaves behind: sessions outside Notchling in a lane that closes. $count is how many.
