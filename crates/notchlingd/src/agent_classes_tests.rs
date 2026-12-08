@@ -154,6 +154,7 @@ const ACTS: &[&str] = &[
     ops::DELEGATE_END,
     ops::DELEGATE_FOLLOWUP,
     ops::DELEGATE_QUOTA,
+    ops::LIMITS_RECHECK,
     ops::DELEGATE_CLAUDE_ACCOUNT,
     ops::DELEGATE_CLAUDE_DONE,
     ops::DELEGATE_CLAUDE_STARTED,
