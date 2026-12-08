@@ -8,10 +8,6 @@ use super::data::{Session, Tool};
 pub const KEY: &str = "chatClosedSessions";
 const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
 
-pub fn closable(tool: Tool) -> bool {
-    matches!(tool, Tool::Codex | Tool::Antigravity)
-}
-
 pub fn claude_job_key(session: &Session) -> Option<&str> {
     match &session.agent.target {
         AgentTarget::Job(job) if session.tool == Tool::Claude && session.agent.node.is_none() => {
@@ -38,7 +34,7 @@ pub fn close(closed: &mut HashMap<String, f64>, ids: &[String], now_s: f64) {
 pub fn ids_of(sessions: &[Session], tool: Tool) -> Vec<String> {
     sessions
         .iter()
-        .filter(|s| s.tool == tool && closable(tool))
+        .filter(|s| s.tool == tool)
         .map(|s| s.agent.id.clone())
         .collect()
 }
@@ -98,6 +94,17 @@ mod tests {
     }
 
     #[test]
+    fn claude_and_notchling_rows_can_be_closed() {
+        let mut closed = HashMap::new();
+        close(&mut closed, &["abc".into(), "notchling:xyz".into()], 100.0);
+        assert!(is_closed(&row("abc", Tool::Claude, 1), &closed));
+        assert!(is_closed(
+            &row("notchling:xyz", Tool::Notchling, 1),
+            &closed
+        ));
+    }
+
+    #[test]
     fn close_all_takes_one_tool_and_old_closes_are_forgotten() {
         let rows = vec![
             row("codex:a", Tool::Codex, 1),
@@ -106,7 +113,7 @@ mod tests {
             row("x", Tool::Claude, 1),
         ];
         assert_eq!(ids_of(&rows, Tool::Codex), ["codex:a", "codex:c"]);
-        assert!(ids_of(&rows, Tool::Claude).is_empty());
+        assert_eq!(ids_of(&rows, Tool::Claude), ["x"]);
         let mut closed = HashMap::from([("agy:old".to_owned(), 0.0)]);
         close(&mut closed, &ids_of(&rows, Tool::Antigravity), KEEP_S + 1.0);
         assert!(!closed.contains_key("agy:old"));

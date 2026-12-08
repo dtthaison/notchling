@@ -481,6 +481,66 @@ impl AgyOps {
         }))
     }
 
+    pub(crate) fn stop_session(&self, args: &Value) -> Result<Value, ApiError> {
+        let session = self.session_arg(args)?;
+        if self.app.is_app(&session) {
+            return Err(bad(notchling_locale::chat::session_agy_desktop_stop()));
+        }
+        if let Some(holder) = self.elsewhere.check(&session) {
+            return Err(failed(holder.note()));
+        }
+        self.folder_for(&session)?;
+        let stopped = self.runner.is_open(&session);
+        self.runner.close(&session);
+        Ok(json!({"stopped": stopped}))
+    }
+
+    pub(crate) fn remove_session(
+        &self,
+        args: &Value,
+        launcher: &dyn notchling_engine::control::Launcher,
+    ) -> Result<Value, ApiError> {
+        let session = self.session_arg(args)?;
+        if self.app.is_app(&session) {
+            return Err(bad(notchling_locale::chat::session_agy_desktop_remove()));
+        }
+        if !is_uuid(&session) || !self.rows().iter().any(|row| row.id == session) {
+            return Err(bad("No such session.").with_reason("no_session"));
+        }
+        if self.runner.is_working(&session) || self.elsewhere.check(&session).is_some() {
+            return Err(bad(notchling_locale::chat::session_remove_running()));
+        }
+        let command = self
+            .setup
+            .binary
+            .as_deref()
+            .and_then(|binary| {
+                agy::session_actions::remove_command(binary, &self.setup.home, &session)
+            })
+            .ok_or_else(|| failed(agy::runner::NO_BINARY))?;
+        self.runner.close(&session);
+        let done = launcher
+            .run(&command, Duration::from_secs(3))
+            .map_err(|e| failed(e.to_string()))?;
+        if done.code != 0 {
+            let output = done.combined();
+            let reason = output.lines().rev().find(|line| !line.trim().is_empty());
+            return Err(failed(
+                reason.unwrap_or(notchling_locale::chat::session_remove_failed()),
+            ));
+        }
+        if let Some(outbox) = self.outbox.get() {
+            outbox.remove_session(&row_id(&session));
+        }
+        lock(&self.shared.started).remove(&session);
+        self.shared.room.publish(
+            topics::TOOLS,
+            topics::SESSION_CHANGED,
+            &json!({"id": row_id(&session), "session": session, "row": Value::Null, "deleted": true}),
+        );
+        Ok(json!({"removed": true}))
+    }
+
     fn open(&self, args: &Value) -> Result<Value, ApiError> {
         let session = self.session_arg(args)?;
         if self.app.is_app(&session) {

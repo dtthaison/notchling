@@ -63,6 +63,7 @@ mod row_menu;
 mod row_select;
 pub mod scroll_probe;
 mod select;
+mod session_actions;
 mod sheets;
 mod shell_live;
 mod shell_probe;

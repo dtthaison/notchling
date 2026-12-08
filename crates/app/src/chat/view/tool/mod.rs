@@ -1,4 +1,6 @@
 use gpui::{App, Context};
+use notchling_engine::contract::SessionAction;
+use notchling_locale as t;
 
 use super::limit_ring::Shown;
 use super::ChatView;
@@ -20,7 +22,66 @@ pub(super) struct AccountButton {
     pub tip: String,
 }
 
+pub(super) struct SessionState<'a> {
+    pub session: &'a Session,
+    pub open: bool,
+    pub working: bool,
+    pub elsewhere: bool,
+    pub desktop: bool,
+}
+
+pub(super) fn session_defaults(action: SessionAction) -> Result<(), &'static str> {
+    use SessionAction::*;
+    Err(match action {
+        Reload => t::chat::session_reload_unavailable(),
+        Chrome => t::chat::session_chrome_unavailable(),
+        Rename => t::chat::session_rename_unavailable(),
+        Fork => t::chat::session_fork_unavailable(),
+        CopyId | Close | CloseAll | Stop | Interrupt | Resume | Remove | OpenFolder | Reveal => {
+            return Ok(());
+        }
+    })
+}
+
 pub(super) trait ChatTool: Sync {
+    fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
+        session_defaults(action)
+    }
+
+    fn session_availability(
+        &self,
+        _action: SessionAction,
+        _state: &SessionState<'_>,
+    ) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    fn close_all_label(&self) -> &'static str {
+        t::chat::close_all_claude()
+    }
+
+    fn stop_session(&self, view: &mut ChatView, id: &str, cx: &mut Context<ChatView>) {
+        view.stop_session(id, cx);
+    }
+
+    fn resume_session(&self, view: &mut ChatView, id: &str, cx: &mut Context<ChatView>) {
+        view.resume_via_daemon(id, cx);
+    }
+
+    fn rename_session(
+        &self,
+        _view: &mut ChatView,
+        _session: &Session,
+        _cx: &mut Context<ChatView>,
+    ) {
+    }
+
+    fn fork_session(&self, _view: &mut ChatView, _session: &Session, _cx: &mut Context<ChatView>) {}
+
+    fn remove_note(&self) -> &'static str {
+        t::chat::remove_note()
+    }
+
     fn placeholder(&self) -> &'static str;
 
     fn refusal(&self, view: &ChatView, session: &Session) -> Option<&'static str>;

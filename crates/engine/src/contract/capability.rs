@@ -54,6 +54,15 @@ pub enum Capability {
     SessionRemove,
     SessionResume,
     SessionMove,
+    SessionCopyId,
+    SessionClose,
+    SessionCloseAll,
+    SessionReload,
+    SessionChrome,
+    SessionOpenFolder,
+    SessionReveal,
+    SessionRename,
+    SessionFork,
     FolderTrust,
     ConversationRead,
     ConversationFollow,
@@ -102,7 +111,7 @@ impl Capability {
         Capability::AccountManage,
     ];
 
-    pub const ALL: [Capability; 45] = [
+    pub const ALL: [Capability; 54] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -110,6 +119,15 @@ impl Capability {
         Capability::SessionRemove,
         Capability::SessionResume,
         Capability::SessionMove,
+        Capability::SessionCopyId,
+        Capability::SessionClose,
+        Capability::SessionCloseAll,
+        Capability::SessionReload,
+        Capability::SessionChrome,
+        Capability::SessionOpenFolder,
+        Capability::SessionReveal,
+        Capability::SessionRename,
+        Capability::SessionFork,
         Capability::FolderTrust,
         Capability::ConversationRead,
         Capability::ConversationFollow,
@@ -159,6 +177,15 @@ impl Capability {
             Capability::SessionRemove => "session.remove",
             Capability::SessionResume => "session.resume",
             Capability::SessionMove => "session.move",
+            Capability::SessionCopyId => "session.copy_id",
+            Capability::SessionClose => "session.close",
+            Capability::SessionCloseAll => "session.close_all",
+            Capability::SessionReload => "session.reload",
+            Capability::SessionChrome => "session.chrome",
+            Capability::SessionOpenFolder => "session.open_folder",
+            Capability::SessionReveal => "session.reveal",
+            Capability::SessionRename => "session.rename",
+            Capability::SessionFork => "session.fork",
             Capability::FolderTrust => "folder.trust",
             Capability::ConversationRead => "conversation.read",
             Capability::ConversationFollow => "conversation.follow",
@@ -209,6 +236,15 @@ impl Capability {
             Capability::SessionRemove => "Remove a session",
             Capability::SessionResume => "Resume a session",
             Capability::SessionMove => "Move a session",
+            Capability::SessionCopyId => "Copy the session ID",
+            Capability::SessionClose => "Close a session row",
+            Capability::SessionCloseAll => "Close all rows for a tool",
+            Capability::SessionReload => "Reload a session",
+            Capability::SessionChrome => "Use Chrome",
+            Capability::SessionOpenFolder => "Open the session folder",
+            Capability::SessionReveal => "Reveal the session folder",
+            Capability::SessionRename => "Rename a session",
+            Capability::SessionFork => "Fork a session",
             Capability::FolderTrust => "Folder trust",
             Capability::ConversationRead => "Conversation",
             Capability::ConversationFollow => "Follow a running turn",
@@ -259,6 +295,15 @@ impl Capability {
             | Capability::SessionRemove
             | Capability::SessionResume
             | Capability::SessionMove
+            | Capability::SessionCopyId
+            | Capability::SessionClose
+            | Capability::SessionCloseAll
+            | Capability::SessionReload
+            | Capability::SessionChrome
+            | Capability::SessionOpenFolder
+            | Capability::SessionReveal
+            | Capability::SessionRename
+            | Capability::SessionFork
             | Capability::FolderTrust => Group::Sessions,
             Capability::ConversationRead
             | Capability::ConversationFollow

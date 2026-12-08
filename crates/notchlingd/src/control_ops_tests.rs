@@ -98,6 +98,89 @@ fn stop_and_remove_run_claude_for_the_job() {
 }
 
 #[test]
+fn foreign_codex_session_stop_and_remove_reach_the_provider() {
+    use crate::codex_ops::tests::{setup, SESSION};
+    use notchling_engine::tools::codex::fake::FakeRun;
+
+    let (_dir, acting, _) = control("codex-actions", true);
+    let codex = setup("session-actions", true);
+    acting.ops.attach_codex(codex.ops.clone());
+    let args = json!({"id": format!("codex:{SESSION}")});
+    codex.spawner.push(FakeRun::held(&[]));
+    codex
+        .call(ops::CODEX_SEND, json!({"id": args["id"], "text": "go"}))
+        .unwrap();
+
+    assert_eq!(
+        call(&acting, ops::SESSION_STOP, args.clone()),
+        Ok(json!({"stopped": true}))
+    );
+    assert_eq!(codex.spawner.processes()[0].interrupts(), 1);
+    assert_eq!(
+        call(&acting, ops::SESSION_REMOVE, args),
+        Ok(json!({"removed": true}))
+    );
+    assert_eq!(
+        codex.launcher.commands()[0].argv,
+        ["/opt/codex/bin/codex", "delete", "--force", SESSION]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn foreign_antigravity_session_stop_and_remove_reach_the_provider() {
+    use crate::agy_ops::tests::{rig, ROW, SESSION};
+
+    let (_dir, acting, fake) = control("agy-actions", true);
+    let agy = rig(true);
+    acting.ops.attach_agy(agy.ops.clone());
+    agy.loaded();
+    let args = json!({"id": ROW});
+
+    assert_eq!(
+        call(&acting, ops::SESSION_STOP, args.clone()),
+        Ok(json!({"stopped": true}))
+    );
+    let state = agy.call(ops::AGY_STATE, args.clone()).unwrap();
+    assert_eq!(state["open"], false);
+    assert_eq!(
+        call(&acting, ops::SESSION_REMOVE, args),
+        Ok(json!({"removed": true}))
+    );
+    assert_eq!(
+        fake.commands()[0].argv,
+        ["/fake/agy", "conversations", "clean", "--yes", SESSION]
+    );
+    assert!(agy
+        .room
+        .named("session.changed")
+        .iter()
+        .any(|event| event["deleted"] == true));
+}
+
+#[cfg(unix)]
+#[test]
+fn foreign_antigravity_remove_refuses_unknown_and_option_like_ids() {
+    use crate::agy_ops::tests::rig;
+
+    let (_dir, acting, fake) = control("agy-invalid-actions", true);
+    let agy = rig(true);
+    acting.ops.attach_agy(agy.ops.clone());
+    for id in [
+        "agy:--older-than",
+        "agy:11111111-1111-4111-8111-111111111111",
+    ] {
+        assert_eq!(
+            call(&acting, ops::SESSION_REMOVE, json!({"id": id}))
+                .unwrap_err()
+                .0,
+            ErrorCode::BadRequest
+        );
+    }
+    assert!(fake.commands().is_empty());
+}
+
+#[test]
 fn a_failed_stop_is_failed_with_what_claude_said() {
     let (_d, s, fake) = control("stopfail", true);
     fake.push_output(Ok(LaunchOutput::failed(1, "no such job")));

@@ -108,10 +108,7 @@ fn a_tool_is_in_preview_when_a_gate_capability_is_a_gap() {
     let registry = Registry::standard();
     assert_eq!(registry.preview(Tool::Claude), []);
     assert_eq!(registry.preview(Tool::Codex), []);
-    assert_eq!(
-        registry.preview(Tool::Antigravity),
-        [Capability::SessionRemove]
-    );
+    assert_eq!(registry.preview(Tool::Antigravity), []);
     assert_eq!(registry.preview(Tool::Notchling), []);
 }
 
@@ -127,4 +124,27 @@ fn the_preview_gate_names_the_four_capabilities_the_user_meets_first() {
             "account.manage"
         ]
     );
+}
+
+#[test]
+fn every_session_menu_action_is_wired_or_has_a_recorded_reason() {
+    use super::SessionAction;
+
+    let registry = Registry::standard();
+    let gaps = listed(GAPS);
+    for tool in Tool::PROVIDERS {
+        for action in SessionAction::ALL {
+            let capability = action.capability();
+            let support = registry.support(tool, capability);
+            let entry = format!("{} {}", tool.name(), capability.id());
+            assert!(!support.line().trim().is_empty(), "{entry} needs a reason");
+            match support.kind() {
+                Kind::Native | Kind::Fallback => {
+                    assert!(registry.is_wired(tool, capability), "{entry} is unwired");
+                }
+                Kind::Gap => assert!(gaps.contains(&entry), "{entry} needs a recorded gap"),
+                Kind::NotApplicable => {}
+            }
+        }
+    }
 }

@@ -99,18 +99,21 @@ impl ChatView {
 
     pub(super) fn resume_row(&mut self, id: String, cx: &mut Context<Self>) {
         self.row_menu = None;
-        let resumable = self
-            .sessions
-            .iter()
-            .find(|s| s.agent.id == id)
-            .is_some_and(can_resume_session);
-        if self.tools.sending || !resumable || !self.acting(cx).control().enabled {
+        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Resume, cx)
+        {
             cx.notify();
             return;
         }
+        if let Some(session) = self.sessions.iter().find(|s| s.agent.id == id) {
+            super::tool::adapter(session).resume_session(self, &id, cx);
+        }
+    }
+
+    pub(super) fn resume_via_daemon(&mut self, id: &str, cx: &mut Context<Self>) {
+        let id = id.to_owned();
         self.spawn_send(
             Request::resume(&id),
-            |view, result, cx| match result {
+            move |view, result, cx| match result {
                 Ok(reply) => {
                     if let Some(job) = reply
                         .pointer("/result/jobId")
@@ -119,6 +122,8 @@ impl ChatView {
                         .filter(|j| !j.is_empty())
                     {
                         view.show_resumed_job(job, cx);
+                    } else {
+                        view.select(&id, cx);
                     }
                     view.reload_now(cx);
                 }

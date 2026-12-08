@@ -18,7 +18,42 @@ use notchling_engine::sessions::AgentGroup;
 
 pub(super) struct Claude;
 
+use super::{session_defaults, SessionAction, SessionState};
+use notchling_engine::sessions::AgentTarget;
 impl ChatTool for Claude {
+    fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
+        match action {
+            SessionAction::Reload
+            | SessionAction::Chrome
+            | SessionAction::Rename
+            | SessionAction::Fork => Ok(()),
+            _ => session_defaults(action),
+        }
+    }
+
+    fn session_availability(
+        &self,
+        action: SessionAction,
+        state: &SessionState<'_>,
+    ) -> Result<(), &'static str> {
+        use SessionAction::*;
+        let session = state.session;
+        let agent = &session.agent;
+        let job = matches!(agent.target, AgentTarget::Job(_));
+        Err(match action {
+            Reload if crate::chat::session_reload::mode_of(agent).is_none() => {
+                t::chat::session_reload_inactive()
+            }
+            Chrome if !crate::chat::chrome::offered(session) => t::chat::session_job_required(),
+            Stop | Remove | Rename if !job => t::chat::session_job_required(),
+            Stop if !state.open => t::chat::session_already_stopped(),
+            Resume if !agent.can_resume() => t::chat::session_resume_ended(),
+            Rename if state.working => t::chat::session_action_busy(),
+            Fork if agent.session_id().is_none() => t::chat::session_resume_ended(),
+            _ => return Ok(()),
+        })
+    }
+
     fn placeholder(&self) -> &'static str {
         t::chat::reply_placeholder()
     }

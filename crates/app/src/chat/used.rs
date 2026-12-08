@@ -2,8 +2,7 @@ use std::collections::HashMap;
 
 use notchling_engine::sessions::AgentGroup;
 
-use super::closed::closable;
-use super::data::Session;
+use super::data::{Session, Tool};
 
 pub const KEY: &str = "chatUsedSessions";
 const KEEP_S: f64 = 30.0 * 24.0 * 3600.0;
@@ -13,7 +12,7 @@ pub use crate::tools::requests::is_draft;
 
 pub fn shown(session: &Session, used: &HashMap<String, f64>, now_s: f64) -> bool {
     let agent = &session.agent;
-    !closable(session.tool)
+    !matches!(session.tool, Tool::Codex | Tool::Antigravity)
         || is_draft(&agent.id)
         || used.contains_key(&agent.id)
         || agent.group != AgentGroup::Completed
@@ -52,7 +51,6 @@ pub fn forget(used: &mut HashMap<String, f64>, ids: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chat::data::Tool;
     use crate::chat::sidebar::tests::session;
 
     fn row(id: &str, tool: Tool) -> Session {

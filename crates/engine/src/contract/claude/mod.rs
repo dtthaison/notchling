@@ -8,6 +8,19 @@ pub struct ClaudeProvider;
 
 impl ClaudeProvider {
     pub const WIRED: &'static [Capability] = &[
+        Capability::SessionStop,
+        Capability::SessionRemove,
+        Capability::SessionResume,
+        Capability::TurnInterrupt,
+        Capability::SessionCopyId,
+        Capability::SessionClose,
+        Capability::SessionCloseAll,
+        Capability::SessionOpenFolder,
+        Capability::SessionReveal,
+        Capability::SessionReload,
+        Capability::SessionChrome,
+        Capability::SessionRename,
+        Capability::SessionFork,
         Capability::SubagentList,
         Capability::SubagentStatus,
         Capability::SubagentGlance,

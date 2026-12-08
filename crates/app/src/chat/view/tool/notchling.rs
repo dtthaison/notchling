@@ -14,7 +14,35 @@ use notchling_engine::transcript::agent;
 
 pub(super) struct Notchling;
 
+use super::{SessionAction, SessionState};
 impl ChatTool for Notchling {
+    fn session_availability(
+        &self,
+        action: SessionAction,
+        state: &SessionState<'_>,
+    ) -> Result<(), &'static str> {
+        use SessionAction::*;
+        Err(match action {
+            Stop | Remove | Resume if state.elsewhere => t::chat::session_action_outside(),
+            Stop if !state.open => t::chat::session_already_stopped(),
+            Remove if state.open => t::chat::session_remove_running(),
+            Resume if state.open => t::chat::session_already_open(),
+            _ => return Ok(()),
+        })
+    }
+
+    fn stop_session(&self, view: &mut ChatView, id: &str, cx: &mut Context<ChatView>) {
+        view.stop_host_session(id, cx);
+    }
+
+    fn close_all_label(&self) -> &'static str {
+        t::chat::close_all_notchling()
+    }
+
+    fn remove_note(&self) -> &'static str {
+        t::chat::remove_notchling_note()
+    }
+
     fn placeholder(&self) -> &'static str {
         t::chat::message_notchling_placeholder()
     }
