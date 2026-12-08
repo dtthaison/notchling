@@ -310,6 +310,9 @@ impl RealLauncher {
             .stdout(out)
             .stderr(err);
         if let Some(cwd) = &command.cwd {
+            if let Some(why) = crate::tools::folder::gone(cwd) {
+                return Err(LaunchError::Spawn(why));
+            }
             process.current_dir(cwd);
         }
         for key in DROPPED_ENV {
