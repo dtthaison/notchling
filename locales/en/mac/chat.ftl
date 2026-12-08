@@ -859,6 +859,9 @@ chat-terminal-button-tip = Terminal: a shell in this session's folder
 # $program is the shell that did not start and $error the reason.
 chat-terminal-start-failed = Couldn't start { $program }: { $error }
 
+# Shown under the composer and returned by the session commands when a session's folder was deleted or moved. $path is the folder.
+chat-folder-gone = This session's folder is gone: { $path }
+
 ## Simulator panel
 
 chat-sim-name = Simulator

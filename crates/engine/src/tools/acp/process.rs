@@ -126,6 +126,9 @@ impl Spawner for RealSpawner {
         folder: &str,
         env: &[(String, String)],
     ) -> Result<Spawned, String> {
+        if let Some(why) = crate::tools::folder::gone(folder) {
+            return Err(why);
+        }
         let cwd = if folder.is_empty() {
             self.home.clone()
         } else {

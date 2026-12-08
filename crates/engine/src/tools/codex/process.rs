@@ -95,6 +95,9 @@ pub struct RealSpawner;
 
 impl ToolSpawner for RealSpawner {
     fn spawn(&self, spec: &TurnSpec) -> Result<Arc<dyn ToolProcess>, SpawnError> {
+        if let Some(why) = crate::tools::folder::gone(&spec.cwd) {
+            return Err(SpawnError(why));
+        }
         let mut command = std::process::Command::new(&spec.program);
         command
             .args(&spec.args)

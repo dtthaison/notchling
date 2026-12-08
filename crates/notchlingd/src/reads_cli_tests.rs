@@ -175,3 +175,33 @@ fn wants_json_treats_the_token_after_mode_as_its_value() {
     let args = words(&["x", "--mode", "--json"]);
     assert!(!contract::wants_json(&args));
 }
+
+#[test]
+fn limits_recheck_takes_codex_or_agy_and_nothing_else() {
+    assert_eq!(
+        checked("limits recheck", &["--tool", "agy"]).unwrap(),
+        json!({"tool": "agy"})
+    );
+    assert_eq!(
+        checked("limits recheck", &["--tool", "antigravity"]).unwrap(),
+        json!({"tool": "agy"})
+    );
+    assert_eq!(
+        checked("limits recheck", &["--tool", "codex"]).unwrap(),
+        json!({"tool": "codex"})
+    );
+    assert!(checked("limits recheck", &["--tool", "claude"]).is_err());
+    assert!(checked("limits recheck", &[]).is_err());
+    assert!(checked("limits recheck", &["--tool"]).is_err());
+}
+
+#[test]
+fn limits_recheck_is_its_own_command() {
+    let Ok(crate::cli::Command::Read { name, args }) =
+        crate::cli::parse(words(&["limits", "recheck", "--tool", "agy", "--json"]))
+    else {
+        panic!("limits recheck is a read command");
+    };
+    assert_eq!(name, "limits recheck");
+    assert_eq!(args, words(&["--tool", "agy", "--json"]));
+}

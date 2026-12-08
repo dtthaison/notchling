@@ -933,6 +933,9 @@ fn confined(call: Value, kind: &'static str, folder: &Path) -> (String, Vec<Stri
     (option, outcome.declined)
 }
 
+#[path = "agy_run_auto_tests.rs"]
+mod auto;
+
 #[path = "agy_run_confine_tests.rs"]
 mod confine;
 
