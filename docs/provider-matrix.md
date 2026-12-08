@@ -4,10 +4,10 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 38 | 2 | 1 | 4 | 35 |
-| Codex | 26 | 1 | 7 | 11 | 22 |
-| Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 26 | 0 | 15 | 4 | 5 |
+| Claude Code | 47 | 2 | 1 | 4 | 31 |
+| Codex | 35 | 1 | 7 | 11 | 20 |
+| Antigravity | 34 | 0 | 8 | 12 | 20 |
+| Notchling Agent | 32 | 0 | 18 | 4 | 5 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -15,7 +15,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | --- | --- | --- |
 | Claude Code | no | none |
 | Codex | no | none |
-| Antigravity | yes | session.remove |
+| Antigravity | no | none |
 | Notchling Agent | no | none |
 
 ## Sessions
@@ -25,10 +25,19 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.list` | N: jobs/ and sessions/ in every lane's config folder · unwired | N: Rollouts under CODEX_HOME/sessions · unwired | N: The summaries copy, nesting_depth 0 · unwired | N: The session folders under its home |
 | `session.status` | N: Job state, transcript and screen · unwired | N: Rollout tail (turn_open) and Notchling's own runs · unwired | N: Its agy acp, else the holder's log · unwired | N: The transcript tail, the lease and its host |
 | `session.new` | N: A claude job · unwired | N: First codex exec turn, shown as a draft row · unwired | N: ACP session/new, shown as a draft row · unwired | N: ACP session/new on a host the daemon starts, or a Terminal window |
-| `session.stop` | N: claude stop · unwired | NA: Nothing runs between Codex turns; Stop interrupts the turn | N: Closes its agy acp · unwired | N: Closes the host; the session stays on disk |
-| `session.remove` | N: claude rm · unwired | N: codex delete · unwired | GAP: phase 5: hide-row; agy has no delete | N: Closes an idle host, then moves the session to the Trash |
-| `session.resume` | N: claude --bg --resume · unwired | NA: Nothing runs between Codex turns; TurnSend resumes | NA: Conversations have no exited process; ACP loads them on demand | NA: No process to bring back; the next message loads it |
+| `session.stop` | N: claude stop | N: Interrupt the daemon’s running Codex process | N: Closes its agy acp | N: Closes the host; the session stays on disk |
+| `session.remove` | N: claude rm | N: codex delete | N: agy conversations clean for saved CLI conversations | N: Closes an idle host, then moves the session to the Trash |
+| `session.resume` | N: claude --bg --resume | N: Open codex resume in Chat’s terminal | N: ACP session/load for saved CLI conversations | N: ACP session/load on a host the daemon opens |
 | `session.move` | N: Lanes: Move and Move All · unwired | GAP: phase 5: a lane needs its own CODEX_HOME | NA: One Antigravity login per Mac; a switch moves every session | NA: No accounts or lanes |
+| `session.copy_id` | N: Copy the provider ID in Chat | N: Copy the provider ID in Chat | N: Copy the provider ID in Chat | N: Copy the provider ID in Chat |
+| `session.close` | N: Hide the row in Chat until it is used again | N: Hide the row in Chat until it is used again | N: Hide the row in Chat until it is used again | N: Hide the row in Chat until it is used again |
+| `session.close_all` | N: Hide this tool’s rows in Chat | N: Hide this tool’s rows in Chat | N: Hide this tool’s rows in Chat | N: Hide this tool’s rows in Chat |
+| `session.reload` | N: Reload a background session or guide a terminal reload | NA: Each Codex turn already reloads the saved conversation | NA: Antigravity loads sessions through ACP | NA: The hosted session opens a fresh host on resume |
+| `session.chrome` | N: Restart a background session with Chrome | NA: Codex has no Claude Code Chrome flag | NA: Antigravity has no Claude Code Chrome flag | NA: The hosted agent has no Claude Code Chrome flag |
+| `session.open_folder` | N: Open the local workspace in Finder | N: Open the local workspace in Finder | N: Open the local workspace in Finder | N: Open the local workspace in Finder |
+| `session.reveal` | N: Select the local workspace in Finder | N: Select the local workspace in Finder | N: Select the local workspace in Finder | N: Select the local workspace in Finder |
+| `session.rename` | N: Claude Code /rename for a background job | N: Codex app-server thread/name/set | NA: The CLI and ACP integration expose no rename operation | NA: The hosted agent exposes no rename operation |
+| `session.fork` | N: claude --bg --resume --fork-session | N: Codex app-server thread/fork | NA: The provider does not advertise ACP session/fork | NA: The hosted agent exposes no fork operation |
 | `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
 
 ## Conversation
@@ -64,7 +73,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `turn.send` | N: Typed through claude attach · unwired | N: codex exec resume · unwired | N: ACP session/prompt · unwired | N: ACP session/prompt, through the Outbox |
 | `turn.hold` | F (held-queue): Claude Code's own queue is lost on restart and injected mid-turn · unwired | F (held-queue): codex exec takes one message per turn; Notchling holds the rest · unwired | GAP: phase 4: held-queue; the box is off while it works | N: Queued lines in the agent, steer or queue |
 | `turn.take_back` | F (held-queue): The held message is Notchling's, so Notchling edits it · unwired | GAP: phase 4: held-queue | GAP: phase 4: held-queue | N: A dropped line, taken back through the host |
-| `turn.interrupt` | N: Esc · unwired | N: SIGINT · unwired | N: ACP session/cancel · unwired | N: ACP session/cancel on the host |
+| `turn.interrupt` | N: Esc | N: SIGINT | N: ACP session/cancel | N: ACP session/cancel on the host |
 | `turn.options` | N: /model and /effort · unwired | N: Model and effort per turn · unwired | N: ACP session/set_config_option · unwired | N: ACP set_config_option: model, mode, effort |
 | `prompt.question` | N: AskUserQuestion hook · unwired | NA: codex exec can't ask a question | NA: ACP carries permission requests only | N: The _notchling/ask request, as an Ask card |
 | `prompt.permission` | N: PermissionRequest hook · unwired | NA: Codex turns run in a sandbox and never ask | N: ACP request_permission · unwired | N: ACP request_permission, as a permission card |
