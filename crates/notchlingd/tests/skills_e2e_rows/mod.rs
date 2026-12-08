@@ -402,6 +402,9 @@ pub(crate) fn machines_rows() -> Vec<Example> {
         ex(MACHINES, r#"machines list [--json] [--socket <path>]"#)
             .run(r#"machines list --json"#)
             .setup(Setup::SwitchOn("machines")),
+        ex(MACHINES, r#"machines remote [<folder>] [--json] [--socket <path>]"#)
+            .run(r#"machines remote . --json"#)
+            .parse_only("it reads the git remote of a real project folder"),
         ex(MACHINES, r#"machines peers [--json] [--socket <path>]"#)
             .parse_only("it reads the real Tailscale peers"),
         ex(
