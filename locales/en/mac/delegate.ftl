@@ -4,6 +4,18 @@ delegate-quota-retried = Retried once on account { $account } after hitting a qu
 # Appended to the quota error when no eligible account has room. The list contains opaque account identifiers.
 delegate-quota-tried = Tried accounts { $accounts }.
 
+# Printed after a delegated job picked up its own conversation on another account after a quota limit. The account is an opaque identifier.
+delegate-quota-resumed = Continued the same conversation on account { $account } after hitting a quota limit.
+
+# Sent to a delegated job that hit a quota limit and continues in its own conversation on another account.
+delegate-continue-resume = Your last turn stopped because the account hit a usage limit, and this is another account. Continue the same task from where you stopped. Do not start over and do not redo finished steps; check the folder for what is already done.
+
+# Added after the original task when a delegated job that hit a quota limit starts again on another account because its conversation could not be continued.
+delegate-continue-restart = An earlier run of this task stopped at a usage limit before it finished. Its work is in the folder: look at git status and git diff first, keep what is there, and finish only what is missing.
+
+# Added to the restart text with the end of what the earlier run said. The text is the earlier run's reply, shortened.
+delegate-continue-said = What the earlier run said last: { $text }
+
 # Returned to a local API client when its quota report has invalid fields.
 delegate-quota-invalid = The delegate quota report is invalid.
 

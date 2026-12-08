@@ -24,6 +24,7 @@ pub struct Outcome {
     pub account: Option<String>,
     pub cost_usd: Option<f64>,
     pub wrapped_up: bool,
+    pub resumed: bool,
 }
 
 impl Outcome {
@@ -48,6 +49,7 @@ impl Outcome {
             account: None,
             cost_usd: None,
             wrapped_up: false,
+            resumed: false,
         }
     }
 
@@ -85,7 +87,11 @@ pub fn render(o: &Outcome) -> String {
     }
     lines.push(head);
     if let Some(account) = &o.retried_on {
-        lines.push(notchling_locale::delegate::quota_retried(account));
+        lines.push(if o.resumed {
+            notchling_locale::delegate::quota_resumed(account)
+        } else {
+            notchling_locale::delegate::quota_retried(account)
+        });
     }
     if let Some(account) = &o.account {
         lines.push(format!("Account: {account}"));
@@ -172,6 +178,9 @@ pub fn to_json(o: &Outcome) -> String {
     }
     if o.wrapped_up {
         d.insert("wrappedUp", json!(true));
+    }
+    if o.resumed {
+        d.insert("resumed", json!(true));
     }
     serde_json::to_string(&d).unwrap_or_default()
 }

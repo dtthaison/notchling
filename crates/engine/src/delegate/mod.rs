@@ -10,6 +10,7 @@ pub mod claude_log;
 pub mod claude_run;
 pub mod codex_run;
 pub mod command;
+mod continue_run;
 pub mod deps;
 pub mod family;
 pub mod followup;

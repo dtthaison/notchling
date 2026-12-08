@@ -211,10 +211,12 @@ fn agy_responder(reply_text: impl Fn() -> String + Send + Sync + 'static) -> Res
             |result: Value| handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
         match message["method"].as_str() {
             Some("initialize" | "session/set_config_option") => reply(json!({})),
-            Some("session/new") => reply(json!({"sessionId": "fake", "configOptions": [
-                {"id": "model", "name": "Model", "type": "select", "currentValue": MODEL,
-                 "options": [{"value": MODEL, "name": "Carbon"}]}
-            ]})),
+            Some("session/new" | "session/load") => {
+                reply(json!({"sessionId": "fake", "configOptions": [
+                    {"id": "model", "name": "Model", "type": "select", "currentValue": MODEL,
+                     "options": [{"value": MODEL, "name": "Carbon"}]}
+                ]}))
+            }
             Some("session/prompt") => {
                 handle.push(&json!({"jsonrpc": "2.0", "method": "session/update", "params": {
                     "update": {"sessionUpdate": "agent_message_chunk", "content": {"text": reply_text()}}
@@ -272,6 +274,160 @@ fn agy_switches_and_retries_once() {
     assert_eq!(rig.agy.spawned().len(), 2);
     flow.check();
     assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+}
+
+#[test]
+fn agy_retry_loads_the_same_conversation_with_a_continue_prompt() {
+    let mut rig = agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut rig,
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["retriedOn"], "second");
+    assert_eq!(out["resumed"], true);
+    let spawned = rig.agy.spawned();
+    assert_eq!(spawned.len(), 2);
+    assert!(spawned[0].requests("session/load").is_empty());
+    let loads = spawned[1].requests("session/load");
+    assert_eq!(loads.len(), 1);
+    assert_eq!(loads[0]["params"]["sessionId"], "fake");
+    assert!(spawned[1].requests("session/new").is_empty());
+    let prompt = spawned[1].requests("session/prompt");
+    let text = prompt[0]["params"]["prompt"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Continue the same task"), "{text}");
+    assert!(!text.contains("review"), "{text}");
+    flow.check();
+}
+
+#[test]
+fn agy_restarts_with_a_handoff_when_the_conversation_cannot_be_loaded() {
+    let calls = AtomicU64::new(0);
+    let inner = agy_responder(move || {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            LINE.into()
+        } else {
+            "Looks fine.".into()
+        }
+    });
+    let responder: Responder = Arc::new(move |message: &Value, handle: &FakeHandle| {
+        if message["method"] == "session/load" {
+            handle.push(&json!({"jsonrpc": "2.0", "id": message["id"], "error": {
+                "code": -32602, "message": "no such conversation"
+            }}));
+        } else {
+            inner(message, handle);
+        }
+    });
+    let mut rig = rig(AcpFake::with_responder(responder));
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 7.0)],
+        &mut rig,
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["retriedOn"], "second");
+    assert_eq!(out["reply"], "Looks fine.");
+    assert!(out.get("resumed").is_none(), "{out}");
+    let spawned = rig.agy.spawned();
+    assert_eq!(spawned.len(), 3);
+    let prompt = spawned[2].requests("session/prompt");
+    let text = prompt[0]["params"]["prompt"][0]["text"].as_str().unwrap();
+    assert!(text.contains("review"), "{text}");
+    assert!(text.contains("git status"), "{text}");
+    assert_eq!(*flow.accounts.switches.lock().unwrap(), ["second"]);
+}
+
+#[test]
+fn codex_retry_resumes_the_same_thread_with_a_continue_prompt() {
+    let mut rig = rig(AcpFake::new());
+    let flow = Flow::new(
+        Tool::Codex,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 8.0)],
+        &mut rig,
+    );
+    rig.codex.push(
+        FakeRun::ok(&[super::STARTED])
+            .stderr("Out of credits")
+            .exiting(1),
+    );
+    rig.codex.push(FakeRun::ok(&[MESSAGE]));
+    let ran = delegate(&rig, &["codex", "--json", "--", "review"], None);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["retriedOn"], "second");
+    assert_eq!(out["resumed"], true);
+    let specs = rig.codex.specs();
+    assert_eq!(specs.len(), 2);
+    assert!(!specs[0].args.iter().any(|a| a == "resume"));
+    let resumed = &specs[1].args;
+    assert!(resumed.iter().any(|a| a == "resume"), "{resumed:?}");
+    assert!(resumed.iter().any(|a| a == "019e-s1"), "{resumed:?}");
+    assert!(resumed.last().unwrap().contains("Continue the same task"));
+    flow.check();
+}
+
+#[test]
+fn codex_restarts_with_a_handoff_when_the_resume_fails() {
+    let mut rig = rig(AcpFake::new());
+    let flow = Flow::new(
+        Tool::Codex,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 8.0)],
+        &mut rig,
+    );
+    rig.codex.push(
+        FakeRun::ok(&[super::STARTED])
+            .stderr("Out of credits")
+            .exiting(1),
+    );
+    rig.codex
+        .push(FakeRun::ok(&[]).stderr("no rollout found").exiting(1));
+    rig.codex.push(FakeRun::ok(&[MESSAGE]));
+    let ran = delegate(&rig, &["codex", "--json", "--", "review"], None);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["retriedOn"], "second");
+    assert!(out.get("resumed").is_none(), "{out}");
+    let specs = rig.codex.specs();
+    assert_eq!(specs.len(), 3);
+    assert!(!specs[2].args.iter().any(|a| a == "resume"));
+    let last = specs[2].args.last().unwrap();
+    assert!(
+        last.contains("review") && last.contains("git status"),
+        "{last}"
+    );
+    flow.check();
+}
+
+#[test]
+fn a_resumed_run_that_hits_a_limit_again_does_not_restart() {
+    let mut rig = rig(AcpFake::new());
+    let flow = Flow::new(
+        Tool::Codex,
+        LimitMode::NotifyAndSwitch,
+        vec![("first", 61.0), ("second", 8.0)],
+        &mut rig,
+    );
+    rig.codex.push(
+        FakeRun::ok(&[super::STARTED])
+            .stderr("Out of credits")
+            .exiting(1),
+    );
+    rig.codex
+        .push(FakeRun::ok(&[]).stderr("Out of credits").exiting(1));
+    let ran = delegate(&rig, &["codex", "--json", "--", "review"], None);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert_eq!(rig.codex.specs().len(), 2);
+    flow.check();
 }
 
 #[test]
