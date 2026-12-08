@@ -204,9 +204,9 @@ fn value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<PathBuf,
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> {
     let args: Vec<String> = args.into_iter().collect();
     if let [first, second, rest @ ..] = args.as_slice() {
-        if first == "sessions" && second == "history" {
+        if first == "sessions" && matches!(second.as_str(), "history" | "message") {
             return Ok(Command::Read {
-                name: "sessions history".to_string(),
+                name: format!("sessions {second}"),
                 args: rest.to_vec(),
             });
         }

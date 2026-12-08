@@ -1,4 +1,4 @@
-use super::markdown::{blocks, spans, Block, ListItem};
+use super::{blocks, spans, Block, ListItem};
 
 pub fn to_html(markdown: &str) -> String {
     let mut out = String::new();
@@ -128,5 +128,5 @@ fn table(out: &mut String, header: &[String], rows: &[Vec<String>]) {
 }
 
 #[cfg(test)]
-#[path = "markdown_html_tests.rs"]
+#[path = "html_tests.rs"]
 mod tests;

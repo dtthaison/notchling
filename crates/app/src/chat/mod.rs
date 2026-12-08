@@ -78,7 +78,6 @@ pub mod log;
 mod log_tests;
 pub mod markdown;
 pub mod markdown_cache;
-pub mod markdown_html;
 pub mod markers;
 pub mod message_meta;
 pub mod notchling_list;

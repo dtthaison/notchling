@@ -17,6 +17,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::DAEMON_CAPABILITIES, Home::Quiet),
     (ops::SESSIONS_LIST, Home::Quiet),
     (ops::SESSIONS_HISTORY, Home::Quiet),
+    (ops::SESSIONS_MESSAGE, Home::Quiet),
     (ops::EVENTS_SUBSCRIBE, Home::Called),
     (ops::SESSION_REPLY, Home::Kind("session.reply")),
     (ops::SESSION_ANSWER, Home::Kind("session.answered")),
