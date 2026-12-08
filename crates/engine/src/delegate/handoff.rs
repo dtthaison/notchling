@@ -52,6 +52,12 @@ pub const RULES: &str = "How to work on this job: read the task map or index nam
 
 pub const RULES_NO_COMMANDS: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); near the time or tool-call limit, stop and write a handoff as your final reply (goal, state, decisions, next step, files); the caller builds, tests and commits.";
 
+pub const RULES_SANDBOX: &str = "How to work on this job: read the task map or index named above first, if there is one; read narrowly (search first, then about 150 lines at a time); your shell runs in a sandbox: it writes only inside this folder and /tmp, has no network, and can't write .git, so build and test only what you touched with the target folder under /tmp (CARGO_TARGET_DIR, cargo --locked), each command under a time limit, and never retry a command with the sandbox bypassed; the caller commits; near the time or tool-call limit, stop and write a handoff as your final reply (goal, state, decisions, next step, files, checks).";
+
+pub fn with_sandbox_rules(prompt: &str) -> String {
+    format!("{prompt}\n\n{RULES_SANDBOX}")
+}
+
 pub fn with_rules(prompt: &str, write: bool, runs_commands: bool) -> String {
     match (write, runs_commands) {
         (false, _) => prompt.to_string(),
