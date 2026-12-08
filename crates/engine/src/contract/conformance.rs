@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::{
     conformance_notchling, conformance_notchling_drive, conformance_notchling_options,
-    conformance_subagents, conformance_surfaces,
+    conformance_session_actions, conformance_subagents, conformance_surfaces,
 };
 use super::{Capability, Registry, Tool};
 
@@ -25,10 +25,14 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::ConversationRead
         | Capability::ConversationFollow
         | Capability::ConversationContext => conformance_notchling::check(tool, c, root),
+        Capability::SessionStop | Capability::SessionRemove | Capability::TurnInterrupt => {
+            if tool == Tool::Notchling {
+                conformance_notchling_drive::check(tool, c, root)
+            } else {
+                conformance_session_actions::check(tool, c, root)
+            }
+        }
         Capability::SessionNew
-        | Capability::SessionStop
-        | Capability::SessionRemove
-        | Capability::TurnInterrupt
         | Capability::SignalTurnFinished
         | Capability::TurnSend
         | Capability::TurnHold
