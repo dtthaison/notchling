@@ -38,6 +38,7 @@ fn takes_value(name: &str, flag: &str) -> bool {
                 | "--mode"
         ) | ("facets", "--prefix" | "--limit")
             | ("limits", "--tool" | "--pool")
+            | ("limits recheck", "--tool")
             | ("sessions history", "--limit" | "--before")
     )
 }
@@ -235,6 +236,10 @@ fn check(name: &str, p: &Parsed) -> Result<Value, Failure> {
             }
             Ok(query)
         }
+        "limits recheck" => match flag(p, "--tool").map(tool_name) {
+            Some(Some(tool @ ("codex" | "agy"))) => Ok(json!({"tool": tool})),
+            _ => Err(Failure::usage("notchling limits recheck --tool codex|agy")),
+        },
         "sessions history" => {
             let mut query = json!({});
             if let Some(limit) = flag(p, "--limit") {
@@ -297,6 +302,7 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         "roles" => ask(ops::CATALOG_ROLES, json!({})),
         "limits" => return limits(query, json, &mut ask),
         "sessions history" => ask(ops::SESSIONS_HISTORY, query),
+        "limits recheck" => ask(ops::LIMITS_RECHECK, query),
         "search" => ask(ops::SEARCH_QUERY, query),
         "facets" => ask(ops::SEARCH_FACETS, query),
         "semantic" => ask(ops::EMBED_STATUS, json!({})),

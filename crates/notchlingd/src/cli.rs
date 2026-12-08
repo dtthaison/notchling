@@ -210,6 +210,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
                 args: rest.to_vec(),
             });
         }
+        if first == "limits" && second == "recheck" {
+            return Ok(Command::Read {
+                name: "limits recheck".to_string(),
+                args: rest.to_vec(),
+            });
+        }
     }
     if args == ["hook", "--fence"] {
         return Ok(Command::HookFence);

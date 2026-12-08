@@ -207,6 +207,7 @@ pub mod commands_bots;
 pub mod commands_cluster;
 mod commands_inbox;
 pub mod commands_jobs;
+pub mod commands_limits;
 pub mod commands_machines;
 pub mod commands_search;
 pub mod commands_setup;
