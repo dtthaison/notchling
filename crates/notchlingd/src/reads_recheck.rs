@@ -34,8 +34,9 @@ impl ReadsOps {
             Some(Tool::Codex) => (Tool::Codex, Kind::Codex, ProviderId::CODEX),
             Some(Tool::Agy) => (Tool::Agy, Kind::Antigravity, ProviderId::ANTIGRAVITY),
             _ => {
-                return Err(ApiError::bad_request("--tool is codex or agy")
-                    .with_reason("unknown_tool"))
+                return Err(
+                    ApiError::bad_request("--tool is codex or agy").with_reason("unknown_tool")
+                )
             }
         };
         let Some((org, _)) = self.mine(caller) else {
@@ -68,9 +69,7 @@ impl ReadsOps {
                 .with_reason("busy")
                 .with_field("retryAfterMs", json!(wait)));
             }
-            self.limits
-                .delegate_recheck(tool, now)
-                .unwrap_or_default()
+            self.limits.delegate_recheck(tool, now).unwrap_or_default()
         } else {
             let kept = self
                 .limits
@@ -86,7 +85,8 @@ impl ReadsOps {
                 },
             )
         };
-        let mine = |entry: &Entry| self.owner_of(kind, &entry.account).as_deref() == Some(org.as_str());
+        let mine =
+            |entry: &Entry| self.owner_of(kind, &entry.account).as_deref() == Some(org.as_str());
         let cleared: Vec<Value> = done
             .cleared
             .iter()

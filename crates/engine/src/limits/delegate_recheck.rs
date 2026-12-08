@@ -63,12 +63,7 @@ pub fn judge(
     }
 }
 
-pub fn recheck(
-    quota: &DelegateQuota,
-    tool: Tool,
-    reading: &Reading<'_>,
-    now: f64,
-) -> Rechecked {
+pub fn recheck(quota: &DelegateQuota, tool: Tool, reading: &Reading<'_>, now: f64) -> Rechecked {
     let mut done = Rechecked::default();
     for entry in quota.hits(now) {
         match judge(&entry, tool, reading, now) {

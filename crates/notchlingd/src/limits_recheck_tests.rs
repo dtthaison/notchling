@@ -140,10 +140,7 @@ fn hit(rig: &Rig, tool: &str, account: &str) {
         args["model"] = json!("gemini-4-carbon");
         args["hit"]["label"] = json!("individual");
     }
-    rig.ops
-        .limits
-        .call(ops::DELEGATE_QUOTA, &args)
-        .unwrap();
+    rig.ops.limits.call(ops::DELEGATE_QUOTA, &args).unwrap();
 }
 
 fn recheck(rig: &Rig, tool: &str) -> Result<Value, ApiError> {

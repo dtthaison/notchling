@@ -287,7 +287,10 @@ impl LimitsOps {
         &self,
         tool: Tool,
         now: f64,
-    ) -> Option<(Option<f64>, notchling_engine::limits::delegate_recheck::Rechecked)> {
+    ) -> Option<(
+        Option<f64>,
+        notchling_engine::limits::delegate_recheck::Rechecked,
+    )> {
         self.delegate_quota.recheck(tool, now)
     }
 
