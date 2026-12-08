@@ -5,7 +5,6 @@
   "antigravity delegate.caller",
   "antigravity search.text",
   "antigravity session.new.agent",
-  "antigravity session.remove",
   "antigravity setup.hooks",
   "antigravity setup.rules",
   "antigravity signal.subagent_finished",

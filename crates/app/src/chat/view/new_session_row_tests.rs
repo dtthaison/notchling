@@ -367,8 +367,18 @@ fn stop_and_close_work_during_and_after_adoption(cx: &mut TestAppContext) {
             window.update(|_, cx| {
                 chat.update(cx, |view, cx| {
                     assert_eq!(view.selected.as_deref(), Some(selected), "{}", case.name);
+                    let session = view.selected_session().unwrap();
+                    let state = view.session_action_state(session);
+                    let close = crate::chat::view::session_actions::MenuAction::new(
+                        notchling_engine::contract::SessionAction::Close,
+                        &state,
+                    );
+                    let open = crate::acting::Control {
+                        enabled: true,
+                        tooltip: None,
+                    };
                     assert!(
-                        view.can_close_row(view.selected_session().unwrap()),
+                        view.session_action_control(close, &state, open).enabled,
                         "{}",
                         case.name
                     );
