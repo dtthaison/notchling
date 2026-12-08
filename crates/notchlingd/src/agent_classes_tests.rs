@@ -81,6 +81,7 @@ const READS: &[&str] = &[
     ops::SEARCH_QUERY,
     ops::SEARCH_FACETS,
     ops::SESSIONS_HISTORY,
+    ops::SESSIONS_MESSAGE,
     ops::EMBED_STATUS,
     ops::AGENT_ENDPOINTS,
     ops::AGENT_MCP_LIST,

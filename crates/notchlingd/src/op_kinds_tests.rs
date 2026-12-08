@@ -239,6 +239,7 @@ const NEVER_QUIET: &[&str] = &[
     ops::SEARCH_QUERY,
     ops::SEARCH_FACETS,
     ops::SESSIONS_HISTORY,
+    ops::SESSIONS_MESSAGE,
     ops::PAGES_LIST,
     ops::PAGES_FIND,
     ops::INSTALL_PLAN,

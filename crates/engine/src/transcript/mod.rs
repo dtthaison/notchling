@@ -14,6 +14,7 @@ pub mod limit_reset;
 pub mod locate;
 pub mod login;
 pub mod message;
+pub mod pastes;
 pub mod model;
 pub mod queue_state;
 pub mod restart;

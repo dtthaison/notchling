@@ -18,8 +18,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 #[path = "reads_history.rs"]
 mod history;
 
-pub const READ_OPS: [&str; 5] = [
+#[path = "reads_message.rs"]
+mod message;
+
+pub const READ_OPS: [&str; 6] = [
     ops::SESSIONS_HISTORY,
+    ops::SESSIONS_MESSAGE,
     ops::INBOX_MINE,
     ops::ACCOUNTS_SUMMARY,
     ops::LIMITS_SUMMARY,
@@ -549,6 +553,7 @@ impl OpGroup for ReadsOps {
     fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::SESSIONS_HISTORY => self.history(caller, args),
+            ops::SESSIONS_MESSAGE => self.message(caller, args),
             ops::INBOX_MINE => Ok(self.inbox(caller)),
             ops::ACCOUNTS_SUMMARY => Ok(self.accounts(caller)),
             ops::LIMITS_SUMMARY => {

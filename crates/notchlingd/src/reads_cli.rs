@@ -39,6 +39,7 @@ fn takes_value(name: &str, flag: &str) -> bool {
         ) | ("facets", "--prefix" | "--limit")
             | ("limits", "--tool" | "--pool")
             | ("sessions history", "--limit" | "--before")
+            | ("sessions message", "--format")
     )
 }
 
@@ -72,7 +73,7 @@ fn parse(name: &str, args: &[String]) -> Result<Parsed, String> {
             _ => out.words.push(arg.clone()),
         }
     }
-    if !matches!(name, "search" | "facets" | "awake") && !out.words.is_empty() {
+    if !matches!(name, "search" | "facets" | "awake" | "sessions message") && !out.words.is_empty() {
         return Err(format!("{name} takes no words"));
     }
     Ok(out)
@@ -92,6 +93,9 @@ fn all<'a>(p: &'a Parsed, name: &str) -> Vec<&'a str> {
         .filter_map(|(_, v)| v.as_deref())
         .collect()
 }
+
+const MESSAGE_USAGE: &str =
+    "sessions message takes a session id, then a message: its id, a number, last or last-user";
 
 const FACETS_USAGE: &str =
     "facets takes sessions or pages, then tool, project, account, section, owner, kind or state";
@@ -248,6 +252,19 @@ fn check(name: &str, p: &Parsed) -> Result<Value, Failure> {
             }
             Ok(query)
         }
+        "sessions message" => {
+            let [id, message] = p.words.as_slice() else {
+                return Err(Failure::usage(MESSAGE_USAGE));
+            };
+            let mut query = json!({"id": id, "message": message});
+            if let Some(format) = flag(p, "--format") {
+                if !matches!(format, "markdown" | "html") {
+                    return Err(Failure::usage("--format is markdown or html"));
+                }
+                query["format"] = json!(format);
+            }
+            Ok(query)
+        }
         "awake" => match p.words.as_slice() {
             [] => Ok(json!({})),
             [word] if word == "on" || word == "off" => Ok(json!({"mode": word})),
@@ -297,6 +314,7 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         "roles" => ask(ops::CATALOG_ROLES, json!({})),
         "limits" => return limits(query, json, &mut ask),
         "sessions history" => ask(ops::SESSIONS_HISTORY, query),
+        "sessions message" => ask(ops::SESSIONS_MESSAGE, query),
         "search" => ask(ops::SEARCH_QUERY, query),
         "facets" => ask(ops::SEARCH_FACETS, query),
         "semantic" => ask(ops::EMBED_STATUS, json!({})),

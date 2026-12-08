@@ -25,6 +25,7 @@ pub mod lanes;
 pub mod limits;
 pub mod logs;
 pub mod machines;
+pub mod markdown;
 pub mod naming;
 pub mod organizations;
 pub mod outbox;

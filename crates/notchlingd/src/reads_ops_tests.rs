@@ -944,6 +944,9 @@ fn a_claude_account_with_no_organization_field_is_personal_and_an_unknown_one_is
 #[path = "reads_history_tests.rs"]
 mod history_tests;
 
+#[path = "reads_message_tests.rs"]
+mod message_tests;
+
 #[path = "reads_limits_tests.rs"]
 mod limits_tests;
 

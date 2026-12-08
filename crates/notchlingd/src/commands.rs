@@ -116,16 +116,6 @@ pub const BASE: &[Row] = &[
         "notchling-sessions",
     ),
     row(
-        "sessions history",
-        "notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]",
-        "the sessions Notchling no longer lists, newest first: the ones that ended in the last day, then older Claude Code sessions of this session's organization from the last 14 days (title masked); --before takes the next cursor of an earlier reply",
-        &[read("sessions.history")],
-        "none",
-        true,
-        READ_EXITS,
-        "notchling-sessions",
-    ),
-    row(
         "providers",
         "notchling providers [--json]",
         "what Notchling can do for each tool: native, fallback, not applicable, gap",
@@ -883,6 +873,7 @@ pub const INTERNAL: &[Internal] = &[
 pub fn rows() -> impl Iterator<Item = &'static Row> {
     BASE.iter()
         .chain(crate::commands_inbox::ROWS.iter())
+        .chain(crate::commands_sessions::ROWS.iter())
         .chain(BASE_REST.iter())
         .chain(crate::commands_jobs::ROWS.iter())
         .chain(crate::commands_cluster::ROWS.iter())
