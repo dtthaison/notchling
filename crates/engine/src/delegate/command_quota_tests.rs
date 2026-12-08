@@ -467,3 +467,153 @@ fn delegate_models_uses_the_active_accounts_model_hits() {
         "{text}"
     );
 }
+
+fn ok_agy_rig() -> Rig {
+    rig(AcpFake::with_responder(agy_responder(|| {
+        "Looks fine.".into()
+    })))
+}
+
+fn save_room_reading(rig: &Rig, fetched: f64) {
+    quota::save(
+        &rig.deps.quota.as_ref().unwrap().dir,
+        "antigravity",
+        &quota::Quota {
+            fetched,
+            signed_in: true,
+            reached: None,
+            pools: vec![quota::Pool {
+                name: "Gemini Models".into(),
+                windows: vec![quota::Window {
+                    label: "5h".into(),
+                    percent: 11.0,
+                    resets_at: None,
+                    projected: false,
+                }],
+            }],
+        },
+    );
+}
+
+struct LegacyAccount(AccountQuota);
+
+impl QuotaSwitch for LegacyAccount {
+    fn current(&self, _: Tool, _: Instant) -> Option<AccountQuota> {
+        Some(self.0.clone())
+    }
+
+    fn report(&self, _: Tool, _: Report, _: Instant, _: &AtomicBool, _: bool) -> Progress {
+        Progress::Ignored
+    }
+}
+
+#[test]
+fn fresh_room_reading_after_stored_hit_allows_run() {
+    let mut rig = ok_agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    flow.accounts.now.store(NOW - 300, Ordering::SeqCst);
+    flow.record("first", quota::detect(LINE).unwrap());
+    save_room_reading(&rig, (NOW - 60) as f64);
+    flow.accounts.now.store(NOW, Ordering::SeqCst);
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["reply"], "Looks fine.");
+    assert_eq!(rig.agy.spawned().len(), 1);
+}
+
+#[test]
+fn room_reading_fetched_before_stored_hit_still_refuses() {
+    let mut rig = ok_agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    save_room_reading(&rig, (NOW - 300) as f64);
+    flow.accounts.now.store(NOW - 60, Ordering::SeqCst);
+    flow.record("first", quota::detect(LINE).unwrap());
+    flow.accounts.now.store(NOW, Ordering::SeqCst);
+    assert_eq!(
+        rig.deps
+            .quota
+            .as_ref()
+            .unwrap()
+            .load(Tool::Agy)
+            .unwrap()
+            .fetched,
+        (NOW - 300) as f64
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(ran.out.contains("individual quota used up"), "{}", ran.out);
+    assert!(rig.agy.spawned().is_empty());
+}
+
+#[test]
+fn room_reading_older_than_fifteen_minutes_does_not_override_stored_hit() {
+    let mut rig = ok_agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    flow.accounts.now.store(NOW - 1800, Ordering::SeqCst);
+    flow.record("first", quota::detect(LINE).unwrap());
+    save_room_reading(&rig, (NOW - 960) as f64);
+    flow.accounts.now.store(NOW, Ordering::SeqCst);
+    assert_eq!(
+        rig.deps
+            .quota
+            .as_ref()
+            .unwrap()
+            .load(Tool::Agy)
+            .unwrap()
+            .fetched,
+        (NOW - 960) as f64
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(ran.out.contains("individual quota used up"), "{}", ran.out);
+    assert!(rig.agy.spawned().is_empty());
+}
+
+#[test]
+fn stored_hit_without_recorded_at_is_overridden_by_fresh_room_reading() {
+    let mut rig = ok_agy_rig();
+    let _flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    save_room_reading(&rig, (NOW - 60) as f64);
+    let legacy: AccountQuota = serde_json::from_value(json!({
+        "account": "first",
+        "hits": [{
+            "model": MODEL,
+            "out": {
+                "pool": "Gemini Models",
+                "what": "individual quota used up",
+                "resets_at": (NOW + RESET_DELAY) as f64
+            },
+            "expiresAt": (NOW + RESET_DELAY) as f64
+        }]
+    }))
+    .unwrap();
+    assert_eq!(legacy.hits[0].recorded_at, None);
+    assert!(legacy.blocked(Tool::Agy, MODEL, NOW as f64).is_some());
+    rig.deps.quota_switch = Some(Arc::new(LegacyAccount(legacy)));
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    let out: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(out["reply"], "Looks fine.");
+    assert_eq!(rig.agy.spawned().len(), 1);
+}
