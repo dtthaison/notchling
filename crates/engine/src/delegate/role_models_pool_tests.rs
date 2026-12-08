@@ -44,6 +44,7 @@ fn hit(pool: &str) -> ModelQuota {
             resets_at: None,
         },
         expires_at: crate::transcript::util::now_secs() + 3600.0,
+        recorded_at: None,
     }
 }
 

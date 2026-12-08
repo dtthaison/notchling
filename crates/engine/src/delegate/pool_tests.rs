@@ -24,6 +24,7 @@ fn hit(until: f64) -> ModelQuota {
             resets_at: Some(until),
         },
         expires_at: until,
+        recorded_at: None,
     }
 }
 
