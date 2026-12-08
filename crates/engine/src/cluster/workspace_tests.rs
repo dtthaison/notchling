@@ -1,7 +1,7 @@
 use super::workspace::{
     back_branch, facts_calls, node_slug, origin_ok, parse_facts, plan_cleanup, plan_fetch_back,
-    plan_prepare, plan_return, plan_send, repo_dir, scrubbed, valid_branch, FactsOut, GitCall,
-    RepoFacts, HARDENING, NO_REMOTE,
+    plan_prepare, plan_return, plan_send, remote_url_call, repo_dir, scrubbed, tracked_remote_call,
+    valid_branch, FactsOut, GitCall, RepoFacts, HARDENING, NO_BUNDLE,
 };
 
 const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -205,16 +205,49 @@ fn prepare_clones_once_and_adds_a_worktree() {
 
 #[cfg(unix)]
 #[test]
-fn repo_without_origin_is_refused() {
+fn repo_without_origin_is_sent_whole_as_a_bundle() {
     let f = RepoFacts {
         origin: None,
+        unpushed: 0,
         ..facts()
     };
+    let send = plan_send(&f, "/data/send").unwrap().bundle.unwrap();
+    let line = joined(&send);
+    assert!(
+        line.ends_with("bundle create /data/send refs/heads/feature/x"),
+        "{line}"
+    );
     assert_eq!(
         plan_prepare(&f, "j-0123456789ab", "/data/work", None).unwrap_err(),
-        NO_REMOTE
+        NO_BUNDLE
     );
-    assert!(NO_REMOTE.starts_with("This repository has no remote; send its folder to"));
+    let calls = plan_prepare(&f, "j-0123456789ab", "/data/work", Some("/data/b")).unwrap();
+    let lines: Vec<String> = calls.iter().map(joined).collect();
+    assert!(lines.iter().any(|l| l.contains(" init --bare --quiet -- ")));
+    assert!(!lines.iter().any(|l| l.contains(" clone ")));
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("refs/heads/feature/x:refs/notchling/in/j-0123456789ab")));
+    let dir = repo_dir(&f, "/data/work").unwrap();
+    assert!(dir.starts_with("/data/work/notchling-"));
+    let other = RepoFacts {
+        root: "/Users/me/other/notchling".to_string(),
+        ..f.clone()
+    };
+    assert_ne!(repo_dir(&other, "/data/work").unwrap(), dir);
+    assert_ne!(repo_dir(&facts(), "/data/work").unwrap(), dir);
+}
+
+#[test]
+fn the_reads_for_a_tracked_remote_are_checked() {
+    let repo = if cfg!(windows) { "C:\\repo" } else { "/repo" };
+    assert!(tracked_remote_call(repo, "main").is_ok());
+    assert!(tracked_remote_call(repo, "-x").is_err());
+    assert!(tracked_remote_call("repo", "main").is_err());
+    assert!(remote_url_call(repo, "upstream").is_ok());
+    for name in ["", "-u", "a b", "a;b"] {
+        assert!(remote_url_call(repo, name).is_err(), "{name}");
+    }
 }
 
 #[cfg(unix)]

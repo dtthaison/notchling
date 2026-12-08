@@ -374,6 +374,7 @@ fn no_local_api_op_changes_machines() {
         "machines.check",
         "machines.plan",
         "machines.peers",
+        "machines.remote",
         "machines.update.status",
     ];
     let card = ["machines.request", "machines.apply", "machines.update"];

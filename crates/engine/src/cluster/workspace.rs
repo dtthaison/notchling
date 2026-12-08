@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::blob::{safe_name, sha256_of};
 
-pub const NO_REMOTE: &str =
-    "This repository has no remote; send its folder to the Worker another way";
+pub const NO_BUNDLE: &str = "A repository with no remote needs its commits sent along";
 pub const NO_NEW_COMMITS: &str = "There are no new commits to bring back";
 pub const HARDENING: [&str; 7] = [
     "--no-optional-locks",
@@ -261,11 +260,11 @@ fn root_ok(work_root: &str) -> Result<(), String> {
 
 pub fn repo_dir(facts: &RepoFacts, work_root: &str) -> Result<String, String> {
     root_ok(work_root)?;
-    let origin = facts
-        .origin
-        .as_deref()
-        .ok_or_else(|| NO_REMOTE.to_string())?;
-    let hash = sha256_of(origin.as_bytes());
+    let key = match facts.origin.as_deref() {
+        Some(origin) => origin.to_string(),
+        None => format!("local:{}", facts.root),
+    };
+    let hash = sha256_of(key.as_bytes());
     Ok(format!(
         "{}/{}-{}",
         work_root.trim_end_matches('/'),
@@ -285,10 +284,16 @@ pub fn plan_send(facts: &RepoFacts, out: &str) -> Result<SendPlan, String> {
     if !path_ok(out) {
         return Err("the bundle path must be absolute".to_string());
     }
+    let branch = format!("refs/heads/{}", facts.branch);
+    if facts.origin.is_none() {
+        let call = GitCall::new(&facts.root, &["bundle", "create", out, &branch])
+            .slow()
+            .refuse("", "git couldn't bundle the commits to send");
+        return Ok(SendPlan { bundle: Some(call) });
+    }
     if facts.unpushed == 0 {
         return Ok(SendPlan { bundle: None });
     }
-    let branch = format!("refs/heads/{}", facts.branch);
     let call = GitCall::new(
         &facts.root,
         &[
@@ -314,42 +319,51 @@ pub fn plan_prepare(
     job_ok(job)?;
     root_ok(work_root)?;
     checked(facts)?;
-    if facts.origin.is_none() {
-        return Err(NO_REMOTE.to_string());
-    }
     if bundle.is_some_and(|b| !path_ok(b)) {
         return Err("the bundle path must be absolute".to_string());
     }
-    let origin = facts.origin.as_deref().unwrap_or("");
+    if facts.origin.is_none() && bundle.is_none() {
+        return Err(NO_BUNDLE.to_string());
+    }
     let dir = repo_dir(facts, work_root)?;
     let tree = worktree_dir(job, work_root)?;
     let branch = &facts.branch;
-    let mut calls = vec![
-        GitCall::new(
-            work_root,
-            &["check-ref-format", &format!("refs/heads/{branch}")],
-        )
-        .refuse("", "The branch name isn't one git accepts"),
-        GitCall::new(
-            work_root,
-            &["clone", "--no-checkout", "--no-tags", "--", origin, &dir],
-        )
-        .slow()
-        .unless_present(&dir)
-        .refuse("", "Couldn't clone the repository's remote on this machine"),
-        GitCall::new(
-            &dir,
-            &[
-                "fetch",
-                "--no-tags",
-                "--",
-                facts.remote_name(),
-                &format!("+refs/heads/*:refs/remotes/{}/*", facts.remote_name()),
-            ],
-        )
-        .slow()
-        .refuse("", "Couldn't fetch the repository's remote on this machine"),
-    ];
+    let mut calls = vec![GitCall::new(
+        work_root,
+        &["check-ref-format", &format!("refs/heads/{branch}")],
+    )
+    .refuse("", "The branch name isn't one git accepts")];
+    match facts.origin.as_deref() {
+        Some(origin) => calls.extend([
+            GitCall::new(
+                work_root,
+                &["clone", "--no-checkout", "--no-tags", "--", origin, &dir],
+            )
+            .slow()
+            .unless_present(&dir)
+            .refuse("", "Couldn't clone the repository's remote on this machine"),
+            GitCall::new(
+                &dir,
+                &[
+                    "fetch",
+                    "--no-tags",
+                    "--",
+                    facts.remote_name(),
+                    &format!("+refs/heads/*:refs/remotes/{}/*", facts.remote_name()),
+                ],
+            )
+            .slow()
+            .refuse("", "Couldn't fetch the repository's remote on this machine"),
+        ]),
+        None => calls.push(
+            GitCall::new(work_root, &["init", "--bare", "--quiet", "--", &dir])
+                .unless_present(&dir)
+                .refuse(
+                    "",
+                    "Couldn't start a repository for the code on this machine",
+                ),
+        ),
+    }
     if let Some(bundle) = bundle {
         calls.push(
             GitCall::new(
@@ -500,6 +514,31 @@ pub fn facts_calls(cwd: &str) -> Result<FactsCalls, String> {
             ],
         ),
     })
+}
+
+pub fn tracked_remote_call(cwd: &str, branch: &str) -> Result<GitCall, String> {
+    if !path_ok(cwd) {
+        return Err("the folder must be an absolute path".to_string());
+    }
+    if !valid_branch(branch) {
+        return Err("The branch name isn't one git accepts".to_string());
+    }
+    Ok(GitCall::new(
+        cwd,
+        &["config", "--get", &format!("branch.{branch}.remote")],
+    ))
+}
+
+pub fn remote_url_call(cwd: &str, name: &str) -> Result<GitCall, String> {
+    let plain = !name.is_empty()
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'));
+    if !path_ok(cwd) || !plain {
+        return Err("not a remote name".to_string());
+    }
+    Ok(GitCall::new(cwd, &["remote", "get-url", name]))
 }
 
 #[derive(Clone, Debug, Default)]

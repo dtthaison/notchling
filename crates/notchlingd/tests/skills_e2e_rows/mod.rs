@@ -292,6 +292,19 @@ pub(crate) fn jobs_rows() -> Vec<Example> {
 
 pub(crate) fn cluster_rows() -> Vec<Example> {
     vec![
+        ex(
+            CLUSTER,
+            r#"cluster add <machine> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]"#,
+        )
+        .run(r#"cluster add m1 --reason "join the build cluster" --json"#)
+        .setup(Setup::SwitchOn("cluster"))
+        .parse_only("it needs a registered machine; the fixture has none"),
+        ex(
+            CLUSTER,
+            r#"cluster add status [<machine>] [--json] [--socket <path>]"#,
+        )
+        .run(r#"cluster add status m1 --json"#)
+        .parse_only("it needs a registered machine; the fixture has none"),
         ex(CLUSTER, r#"cluster allow <node> <secret>..."#)
             .run(r#"cluster allow node-1 github"#)
             .setup(Setup::SwitchOn("cluster"))
@@ -409,6 +422,9 @@ pub(crate) fn machines_rows() -> Vec<Example> {
         ex(MACHINES, r#"machines list [--json] [--socket <path>]"#)
             .run(r#"machines list --json"#)
             .setup(Setup::SwitchOn("machines")),
+        ex(MACHINES, r#"machines remote [<folder>] [--json] [--socket <path>]"#)
+            .run(r#"machines remote . --json"#)
+            .parse_only("it reads the git remote of a real project folder"),
         ex(MACHINES, r#"machines peers [--json] [--socket <path>]"#)
             .parse_only("it reads the real Tailscale peers"),
         ex(

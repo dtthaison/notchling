@@ -209,12 +209,15 @@ pub mod ops {
 
     pub const CLUSTER_INVITE: &str = "cluster.invite";
     pub const CLUSTER_ADMIN_REQUEST: &str = "cluster.admin.request";
+    pub const CLUSTER_ADD: &str = "cluster.add";
+    pub const CLUSTER_ADD_STATUS: &str = "cluster.add.status";
     pub const ACCOUNTS_REQUEST: &str = "accounts.request";
 
     pub const MACHINES_LIST: &str = "machines.list";
     pub const MACHINES_CHECK: &str = "machines.check";
     pub const MACHINES_PLAN: &str = "machines.plan";
     pub const MACHINES_PEERS: &str = "machines.peers";
+    pub const MACHINES_REMOTE: &str = "machines.remote";
     pub const MACHINES_REQUEST: &str = "machines.request";
     pub const MACHINES_UPDATE: &str = "machines.update";
     pub const MACHINES_UPDATE_STATUS: &str = "machines.update.status";
@@ -801,9 +804,12 @@ mod tests {
             (ops::MACHINES_CHECK, "machines.check"),
             (ops::MACHINES_PLAN, "machines.plan"),
             (ops::MACHINES_PEERS, "machines.peers"),
+            (ops::MACHINES_REMOTE, "machines.remote"),
             (ops::MACHINES_REQUEST, "machines.request"),
             (ops::MACHINES_UPDATE, "machines.update"),
             (ops::MACHINES_UPDATE_STATUS, "machines.update.status"),
+            (ops::CLUSTER_ADD, "cluster.add"),
+            (ops::CLUSTER_ADD_STATUS, "cluster.add.status"),
             (ops::MACHINES_APPLY, "machines.apply"),
             (ops::NETWORK_LIST, "network.list"),
             (ops::INSTALL_REQUEST, "install.request"),
