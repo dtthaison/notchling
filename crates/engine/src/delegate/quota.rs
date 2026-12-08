@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const FULL_AT: f64 = 95.0;
 pub const MAX_AGE_SECS: f64 = 3.0 * 3600.0;
+pub const FRESH_AGE_SECS: f64 = 15.0 * 60.0;
 const FILE_PREFIX: &str = "delegate-quota-";
 
 pub fn worst_window<T>(
