@@ -36,6 +36,8 @@ pub struct ModelQuota {
     pub model: Option<String>,
     pub out: Out,
     pub expires_at: f64,
+    #[serde(default)]
+    pub recorded_at: Option<f64>,
 }
 
 impl ModelQuota {
@@ -49,6 +51,7 @@ impl ModelQuota {
                 })
                 .map(str::to_ascii_lowercase),
             expires_at: out.resets_at.unwrap_or(now + DEFAULT_BLOCK),
+            recorded_at: Some(now),
             out,
         }
     }
@@ -108,4 +111,6 @@ pub trait QuotaSwitch: Send + Sync {
         stop: &AtomicBool,
         wait: bool,
     ) -> Progress;
+
+    fn cleared(&self, _tool: Tool, _account: &str, _model: &str, _deadline: Instant) {}
 }
