@@ -1,8 +1,10 @@
 use crate::delegate_claude_pids::RealPids;
+use crate::delegate_pool_ops::{account as pool_account, Row};
 use notchling_engine::delegate::claude_account::{self, Account, Refusal, Request};
 use notchling_engine::delegate::claude_jobs::{self, Holder, Job, Pids, Proc, Scan};
 use notchling_engine::delegate::claude_log;
 use notchling_engine::delegate::options::{Tool, DEFAULT_TIMEOUT_SECS, MAX_CLAUDE_TIMEOUT_SECS};
+use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::delegate::switches;
@@ -202,6 +204,41 @@ impl ClaudeDelegate {
             out.push((entry.account, entry.quota.out.resets_at));
         }
         out
+    }
+
+    pub fn pool(&self, now: f64) -> Vec<PoolAccount> {
+        let Some(source) = self.source() else {
+            return Vec::new();
+        };
+        let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
+        let enabled = claude_account::enabled(settings.as_deref());
+        let _flow = self.flow();
+        self.out_accounts(source.as_ref(), now);
+        let hits = self.quota.hits(now);
+        let active = source.active_id();
+        source
+            .accounts()
+            .into_iter()
+            .map(|info| {
+                let report = source
+                    .usage(&info.id)
+                    .map(|usage| UsageReport::from_account(&usage));
+                let mine = hits
+                    .iter()
+                    .filter(|entry| entry.account == info.id)
+                    .map(|entry| entry.quota.clone())
+                    .collect();
+                pool_account(Row {
+                    reachable: enabled.contains(&info.id),
+                    active: active.as_deref() == Some(info.id.as_str()),
+                    signed_out: info.needs_login,
+                    report: report.as_ref(),
+                    hits: mine,
+                    label: &info.email,
+                    id: info.id,
+                })
+            })
+            .collect()
     }
 
     #[cfg(test)]

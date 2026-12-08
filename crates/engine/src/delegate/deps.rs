@@ -49,6 +49,7 @@ pub struct Deps {
     pub terminate_after: Duration,
     pub quota: Option<super::quota::Source>,
     pub quota_switch: Option<Arc<dyn super::quota_switch::QuotaSwitch>>,
+    pub pool: Option<Arc<dyn super::pool::Pool>>,
     pub reply_limits: bool,
     pub tools_off: bool,
     pub confine: bool,

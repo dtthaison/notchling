@@ -1,4 +1,5 @@
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::pool::{Pool, PoolAccount};
 use notchling_engine::delegate::quota_switch::{AccountQuota, Progress, QuotaSwitch, Report};
 use notchling_local_api::wire::ops::{DELEGATE_QUOTA, DELEGATE_QUOTA_STATUS};
 use notchling_local_api::{Client, ClientKind};
@@ -71,6 +72,26 @@ impl QuotaSwitch for SocketQuota {
             json!({"account": account, "model": model, "cleared": true}),
         );
         let _ = client.call(DELEGATE_QUOTA, args);
+    }
+}
+
+impl Pool for SocketQuota {
+    fn accounts(&self, tool: Tool, deadline: Instant) -> Vec<PoolAccount> {
+        let Some(mut client) = self.connect(deadline) else {
+            return Vec::new();
+        };
+        let Some(left) = remaining(deadline) else {
+            return Vec::new();
+        };
+        client.set_timeout(left);
+        client
+            .call(
+                DELEGATE_QUOTA_STATUS,
+                self.args(tool, json!({"pool": true})),
+            )
+            .ok()
+            .and_then(|reply| serde_json::from_value(reply).ok())
+            .unwrap_or_default()
     }
 }
 

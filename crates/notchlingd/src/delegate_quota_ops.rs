@@ -1,5 +1,7 @@
+use crate::delegate_pool_ops::{account as pool_account, Row};
 use crate::{account_ids::AccountIds, switches::SwitchFlag};
 use notchling_engine::delegate::options::Tool;
+use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
@@ -107,6 +109,53 @@ impl QuotaOps {
             },
             progress => progress,
         }
+    }
+
+    pub fn pool(
+        &self,
+        tool: Tool,
+        accounts: &SwitchFlag,
+        config: &LimitConfig,
+        scope: Option<&str>,
+        now: f64,
+    ) -> Vec<PoolAccount> {
+        let mode = config.mode(&match tool {
+            Tool::Codex => CODEX,
+            Tool::Agy => ANTIGRAVITY,
+            Tool::Claude => return Vec::new(),
+        });
+        let scope_matches = tool != Tool::Codex
+            || self
+                .codex_scope
+                .as_ref()
+                .is_none_or(|own| scope == Some(own.as_str()));
+        let Some(provider) = scope_matches
+            .then(|| self.source(tool))
+            .flatten()
+            .filter(|_| accounts.is_on())
+        else {
+            return Vec::new();
+        };
+        let active = provider.source.active_id();
+        provider
+            .source
+            .accounts()
+            .into_iter()
+            .filter_map(|info| {
+                let id = self.account_ref(tool, &info.id)?;
+                let is_active = active.as_deref() == Some(info.id.as_str());
+                let report = provider.source.usage_report(&info.id);
+                Some(pool_account(Row {
+                    id,
+                    label: &info.email,
+                    active: is_active,
+                    reachable: is_active || (mode == LimitMode::NotifyAndSwitch && info.switchable),
+                    signed_out: info.needs_login,
+                    report: report.as_ref(),
+                    hits: provider.quota.snapshot(info.id, now).hits,
+                }))
+            })
+            .collect()
     }
 
     pub fn call(
