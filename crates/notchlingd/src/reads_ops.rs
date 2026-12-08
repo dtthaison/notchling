@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 #[path = "reads_history.rs"]
 mod history;
+#[path = "reads_recheck.rs"]
+mod recheck;
 
 pub const READ_OPS: [&str; 5] = [
     ops::SESSIONS_HISTORY,
@@ -40,6 +42,7 @@ pub struct ReadsOps {
     ids: AccountIds,
     now: Clock,
     history: notchling_engine::sessions::history::History,
+    rechecks: Mutex<recheck::Cooldown>,
 }
 
 pub fn mask_email(email: &str) -> String {
@@ -136,6 +139,7 @@ impl ReadsOps {
             ids: AccountIds::in_dir(daemon_dir),
             now,
             history: notchling_engine::sessions::history::History::new(),
+            rechecks: Mutex::new(recheck::Cooldown::default()),
         }
     }
 
@@ -562,6 +566,9 @@ impl ReadsOps {
 
 impl OpGroup for ReadsOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
+        if op == ops::LIMITS_RECHECK {
+            return Some(OpSpec::AGENT_ACTS);
+        }
         READ_OPS.contains(&op).then_some(OpSpec::AGENT_READ)
     }
 
@@ -595,6 +602,7 @@ impl OpGroup for ReadsOps {
                 Ok(reply)
             }
             ops::ORGANIZATIONS_MINE => Ok(self.orgs(caller)),
+            ops::LIMITS_RECHECK => self.recheck(caller, args),
             other => Err(ApiError::internal(format!("{other} has no handler"))),
         }
     }

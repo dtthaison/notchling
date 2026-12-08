@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+#[path = "limits_recheck.rs"]
+mod recheck;
+
 #[derive(Default)]
 pub(crate) struct QuotaOps {
     data_dir: Option<PathBuf>,

@@ -1,5 +1,6 @@
 pub mod claude;
 pub mod delegate_quota;
+pub mod delegate_recheck;
 pub mod logic;
 pub mod mode;
 pub mod provider;
@@ -11,6 +12,8 @@ pub mod usage;
 
 #[cfg(test)]
 mod claude_tests;
+#[cfg(test)]
+mod delegate_recheck_tests;
 #[cfg(test)]
 mod logic_tests;
 #[cfg(test)]
