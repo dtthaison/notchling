@@ -14,7 +14,7 @@ pub fn support(c: Capability) -> Support {
             Support::native("Closes an idle host, then moves the session to the Trash")
         }
         Capability::SessionResume => {
-            Support::not_applicable("No process to bring back; the next message loads it")
+            Support::native("ACP session/load on a host the daemon opens")
         }
         Capability::SessionMove => Support::not_applicable("No accounts or lanes"),
         Capability::SessionCopyId => Support::native("Copy the provider ID in Chat"),
