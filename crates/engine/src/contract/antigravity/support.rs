@@ -8,8 +8,12 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionStatus => Support::native("Its agy acp, else the holder's log"),
         Capability::SessionNew => Support::native("ACP session/new, shown as a draft row"),
         Capability::SessionStop => Support::native("Closes its agy acp"),
-        Capability::SessionRemove => Support::native("agy conversations clean for saved CLI conversations"),
-        Capability::SessionResume => Support::native("ACP session/load for saved CLI conversations"),
+        Capability::SessionRemove => {
+            Support::native("agy conversations clean for saved CLI conversations")
+        }
+        Capability::SessionResume => {
+            Support::native("ACP session/load for saved CLI conversations")
+        }
         Capability::SessionMove => {
             Support::not_applicable("One Antigravity login per Mac; a switch moves every session")
         }
@@ -18,10 +22,18 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionCloseAll => Support::native("Hide this tool’s rows in Chat"),
         Capability::SessionOpenFolder => Support::native("Open the local workspace in Finder"),
         Capability::SessionReveal => Support::native("Select the local workspace in Finder"),
-        Capability::SessionReload => Support::not_applicable("Antigravity loads sessions through ACP"),
-        Capability::SessionChrome => Support::not_applicable("Antigravity has no Claude Code Chrome flag"),
-        Capability::SessionRename => Support::not_applicable("The CLI and ACP integration expose no rename operation"),
-        Capability::SessionFork => Support::not_applicable("The provider does not advertise ACP session/fork"),
+        Capability::SessionReload => {
+            Support::not_applicable("Antigravity loads sessions through ACP")
+        }
+        Capability::SessionChrome => {
+            Support::not_applicable("Antigravity has no Claude Code Chrome flag")
+        }
+        Capability::SessionRename => {
+            Support::not_applicable("The CLI and ACP integration expose no rename operation")
+        }
+        Capability::SessionFork => {
+            Support::not_applicable("The provider does not advertise ACP session/fork")
+        }
         Capability::FolderTrust => Support::native("trustedWorkspaces through agy_trust"),
         Capability::ConversationRead => Support::native("ACP session/load, else the log"),
         Capability::ConversationFollow => Support::native("ACP updates, else the log"),

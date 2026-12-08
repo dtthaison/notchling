@@ -226,11 +226,17 @@ impl ActingOps {
     }
 
     fn codex(&self) -> Result<&crate::codex_ops::CodexOps, ApiError> {
-        self.codex.get().map(Arc::as_ref).ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
+        self.codex
+            .get()
+            .map(Arc::as_ref)
+            .ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
     }
 
     fn agy(&self) -> Result<&crate::agy_ops::AgyOps, ApiError> {
-        self.agy.get().map(Arc::as_ref).ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
+        self.agy
+            .get()
+            .map(Arc::as_ref)
+            .ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))
     }
 
     fn remove_agent_session(&self, id: &str) -> Result<Value, ApiError> {

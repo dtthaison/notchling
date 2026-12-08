@@ -1,8 +1,7 @@
 use notchling_engine::settings::Settings;
 
 use gpui::{
-    div, prelude::*, px, Context, Div, MouseButton, MouseDownEvent, Pixels, Point,
-    Stateful,
+    div, prelude::*, px, Context, Div, MouseButton, MouseDownEvent, Pixels, Point, Stateful,
 };
 use notchling_kit::metric::MENU_RADIUS;
 use notchling_kit::metric::{MENU_ROW_X, MENU_ROW_Y};
@@ -278,7 +277,8 @@ impl ChatView {
     }
 
     pub(super) fn remove_row(&mut self, id: String, cx: &mut Context<Self>) {
-        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Remove, cx) {
+        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Remove, cx)
+        {
             cx.notify();
             return;
         }

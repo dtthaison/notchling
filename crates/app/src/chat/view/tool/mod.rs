@@ -68,7 +68,13 @@ pub(super) trait ChatTool: Sync {
         view.resume_via_daemon(id, cx);
     }
 
-    fn rename_session(&self, _view: &mut ChatView, _session: &Session, _cx: &mut Context<ChatView>) {}
+    fn rename_session(
+        &self,
+        _view: &mut ChatView,
+        _session: &Session,
+        _cx: &mut Context<ChatView>,
+    ) {
+    }
 
     fn fork_session(&self, _view: &mut ChatView, _session: &Session, _cx: &mut Context<ChatView>) {}
 

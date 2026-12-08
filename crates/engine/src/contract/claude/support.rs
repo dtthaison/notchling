@@ -18,7 +18,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionCloseAll => Support::native("Hide this tool’s rows in Chat"),
         Capability::SessionOpenFolder => Support::native("Open the local workspace in Finder"),
         Capability::SessionReveal => Support::native("Select the local workspace in Finder"),
-        Capability::SessionReload => Support::native("Reload a background session or guide a terminal reload"),
+        Capability::SessionReload => {
+            Support::native("Reload a background session or guide a terminal reload")
+        }
         Capability::SessionChrome => Support::native("Restart a background session with Chrome"),
         Capability::SessionRename => Support::native("Claude Code /rename for a background job"),
         Capability::SessionFork => Support::native("claude --bg --resume --fork-session"),

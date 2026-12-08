@@ -18,8 +18,12 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionCloseAll => Support::native("Hide this tool’s rows in Chat"),
         Capability::SessionOpenFolder => Support::native("Open the local workspace in Finder"),
         Capability::SessionReveal => Support::native("Select the local workspace in Finder"),
-        Capability::SessionReload => Support::not_applicable("Each Codex turn already reloads the saved conversation"),
-        Capability::SessionChrome => Support::not_applicable("Codex has no Claude Code Chrome flag"),
+        Capability::SessionReload => {
+            Support::not_applicable("Each Codex turn already reloads the saved conversation")
+        }
+        Capability::SessionChrome => {
+            Support::not_applicable("Codex has no Claude Code Chrome flag")
+        }
         Capability::SessionRename => Support::native("Codex app-server thread/name/set"),
         Capability::SessionFork => Support::native("Codex app-server thread/fork"),
         Capability::FolderTrust => Support::not_applicable(

@@ -514,7 +514,9 @@ impl AgyOps {
             .setup
             .binary
             .as_deref()
-            .and_then(|binary| agy::session_actions::remove_command(binary, &self.setup.home, &session))
+            .and_then(|binary| {
+                agy::session_actions::remove_command(binary, &self.setup.home, &session)
+            })
             .ok_or_else(|| failed(agy::runner::NO_BINARY))?;
         self.runner.close(&session);
         let done = launcher
@@ -523,7 +525,9 @@ impl AgyOps {
         if done.code != 0 {
             let output = done.combined();
             let reason = output.lines().rev().find(|line| !line.trim().is_empty());
-            return Err(failed(reason.unwrap_or(notchling_locale::chat::session_remove_failed())));
+            return Err(failed(
+                reason.unwrap_or(notchling_locale::chat::session_remove_failed()),
+            ));
         }
         if let Some(outbox) = self.outbox.get() {
             outbox.remove_session(&row_id(&session));

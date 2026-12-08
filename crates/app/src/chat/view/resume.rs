@@ -99,7 +99,8 @@ impl ChatView {
 
     pub(super) fn resume_row(&mut self, id: String, cx: &mut Context<Self>) {
         self.row_menu = None;
-        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Resume, cx) {
+        if !self.session_action_allowed(&id, notchling_engine::contract::SessionAction::Resume, cx)
+        {
             cx.notify();
             return;
         }

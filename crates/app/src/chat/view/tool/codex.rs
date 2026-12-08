@@ -32,7 +32,9 @@ impl ChatTool for Codex {
     ) -> Result<(), &'static str> {
         use SessionAction::*;
         Err(match action {
-            Stop | Remove | Resume | Rename | Fork if state.elsewhere => t::chat::session_action_outside(),
+            Stop | Remove | Resume | Rename | Fork if state.elsewhere => {
+                t::chat::session_action_outside()
+            }
             Stop if !state.working => t::chat::session_already_stopped(),
             Remove if state.working => t::chat::session_remove_running(),
             Resume if state.working => t::chat::session_already_open(),

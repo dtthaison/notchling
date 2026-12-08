@@ -23,7 +23,10 @@ use notchling_engine::sessions::AgentTarget;
 impl ChatTool for Claude {
     fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
         match action {
-            SessionAction::Reload | SessionAction::Chrome | SessionAction::Rename | SessionAction::Fork => Ok(()),
+            SessionAction::Reload
+            | SessionAction::Chrome
+            | SessionAction::Rename
+            | SessionAction::Fork => Ok(()),
             _ => session_defaults(action),
         }
     }
@@ -38,7 +41,9 @@ impl ChatTool for Claude {
         let agent = &session.agent;
         let job = matches!(agent.target, AgentTarget::Job(_));
         Err(match action {
-            Reload if crate::chat::session_reload::mode_of(agent).is_none() => t::chat::session_reload_inactive(),
+            Reload if crate::chat::session_reload::mode_of(agent).is_none() => {
+                t::chat::session_reload_inactive()
+            }
             Chrome if !crate::chat::chrome::offered(session) => t::chat::session_job_required(),
             Stop | Remove | Rename if !job => t::chat::session_job_required(),
             Stop if !state.open => t::chat::session_already_stopped(),

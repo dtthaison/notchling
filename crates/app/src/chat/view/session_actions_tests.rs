@@ -2,7 +2,12 @@ use notchling_engine::sessions::Agent;
 
 use super::*;
 
-const TOOLS: [Tool; 4] = [Tool::Claude, Tool::Codex, Tool::Antigravity, Tool::Notchling];
+const TOOLS: [Tool; 4] = [
+    Tool::Claude,
+    Tool::Codex,
+    Tool::Antigravity,
+    Tool::Notchling,
+];
 
 fn agent(target: AgentTarget) -> Agent {
     Agent {

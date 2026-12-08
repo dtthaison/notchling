@@ -17,7 +17,9 @@ use crate::chat::sidebar::copyable_id;
 use crate::chat::worktrees::session_folder;
 
 pub(super) fn actions() -> impl Iterator<Item = SessionAction> {
-    SessionAction::ALL.into_iter().filter(|action| *action != SessionAction::Interrupt)
+    SessionAction::ALL
+        .into_iter()
+        .filter(|action| *action != SessionAction::Interrupt)
 }
 
 #[derive(Clone, Copy)]
@@ -33,7 +35,10 @@ impl MenuAction {
         let (id, label) = match action {
             CopyId => ("row-copy-id", t::chat::copy_session_id()),
             Close => ("row-close", t::chat::close_session()),
-            CloseAll => ("row-close-all", tool::adapter(state.session).close_all_label()),
+            CloseAll => (
+                "row-close-all",
+                tool::adapter(state.session).close_all_label(),
+            ),
             Reload => ("row-reload", t::chat::reload_item()),
             Chrome => ("row-chrome", t::chat::chrome_use()),
             Stop => ("row-stop-session", t::chat::stop_session()),
@@ -49,7 +54,9 @@ impl MenuAction {
     }
 
     pub fn checked(self, view: &ChatView, row: &str) -> Option<bool> {
-        (self.action == SessionAction::Chrome).then(|| view.chrome_menu_item(row)).flatten()
+        (self.action == SessionAction::Chrome)
+            .then(|| view.chrome_menu_item(row))
+            .flatten()
     }
 
     fn availability(self, state: &SessionState<'_>) -> Result<(), &'static str> {
@@ -60,10 +67,14 @@ impl MenuAction {
         let id = &session.agent.id;
         match self.action {
             CopyId if copyable_id(id).is_none() => return Err(t::chat::session_not_started()),
-            Stop | Interrupt | Resume | Remove | Rename | Fork if crate::chat::used::is_draft(id) =>
-                return Err(t::chat::session_action_not_started()),
-            OpenFolder | Reveal if !Path::new(session_folder(&session.agent)).is_absolute() =>
-                return Err(t::chat::session_folder_missing()),
+            Stop | Interrupt | Resume | Remove | Rename | Fork
+                if crate::chat::used::is_draft(id) =>
+            {
+                return Err(t::chat::session_action_not_started())
+            }
+            OpenFolder | Reveal if !Path::new(session_folder(&session.agent)).is_absolute() => {
+                return Err(t::chat::session_folder_missing())
+            }
             _ => {}
         }
         adapter.session_availability(self.action, state)
@@ -71,7 +82,10 @@ impl MenuAction {
 }
 
 fn disabled(reason: &'static str) -> Control {
-    Control { enabled: false, tooltip: Some(reason) }
+    Control {
+        enabled: false,
+        tooltip: Some(reason),
+    }
 }
 
 impl ChatView {
@@ -81,8 +95,10 @@ impl ChatView {
         let host = self.notchling_host().filter(|_| selected);
         let agy = self.tools.agy.as_ref().filter(|_| selected);
         let open = match session.tool {
-            Tool::Claude => matches!(agent.target, AgentTarget::Job(_))
-                && agent.label != crate::chat::markers::EXITED,
+            Tool::Claude => {
+                matches!(agent.target, AgentTarget::Job(_))
+                    && agent.label != crate::chat::markers::EXITED
+            }
             Tool::Antigravity => self.tools.live.is_open(&agent.id),
             Tool::Notchling => self.notchling_row_open(&agent.id),
             Tool::Codex => false,
@@ -139,7 +155,10 @@ impl ChatView {
                 return disabled(t::chat::session_action_busy());
             }
         }
-        Control { enabled: true, tooltip: None }
+        Control {
+            enabled: true,
+            tooltip: None,
+        }
     }
 
     pub(super) fn session_action_allowed(
@@ -190,7 +209,10 @@ impl ChatView {
                 }
             }
             Close => self.close_rows(vec![id.to_owned()], cx),
-            CloseAll => self.close_rows(crate::chat::closed::ids_of(&self.sessions, session.tool), cx),
+            CloseAll => self.close_rows(
+                crate::chat::closed::ids_of(&self.sessions, session.tool),
+                cx,
+            ),
             Reload => self.reload_open(id, cx),
             Chrome => self.chrome_toggle(id, cx),
             Stop => tool::adapter(&session).stop_session(self, id, cx),

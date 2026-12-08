@@ -102,7 +102,10 @@ mod tests {
         let mut closed = HashMap::new();
         close(&mut closed, &["abc".into(), "notchling:xyz".into()], 100.0);
         assert!(is_closed(&row("abc", Tool::Claude, 1), &closed));
-        assert!(is_closed(&row("notchling:xyz", Tool::Notchling, 1), &closed));
+        assert!(is_closed(
+            &row("notchling:xyz", Tool::Notchling, 1),
+            &closed
+        ));
     }
 
     #[test]
