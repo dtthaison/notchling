@@ -1212,7 +1212,7 @@ that reads or writes a login sits behind the traits in
 
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
-| `delegate.quota` | agent, acts | `{tool, scope?, account, model?, hit: {label, resetsIn?}}` | `{id?, progress}` |
+| `delegate.quota` | agent, acts | `{tool, scope?, account, model?, hit: {label, resetsIn?}}` or `{tool, scope?, account, model?, cleared: true}` | `{id?, progress, cleared?}` |
 | `delegate.quota_status` | agent, read | `{tool, scope?, id?}` | With `id`, the progress object. Without it, `{account, hits: [{model, expiresAt, out: {pool, what, resets_at}}]}` for the current login, or `null`. |
 
 `tool` is `codex` or `agy`. Codex clients send the SHA-256 of the resolved Codex home as `scope` so a job using a different login folder cannot affect this daemon's accounts. The `account` is the opaque reference read before the job starts. The report contains the parsed label and optional reset delay in seconds. Progress is `{state: "pending" | "ignored"}`, `{state: "switched", account}` or `{state: "noRoom", tried: [account, ...]}`. Accounts are identified by opaque references in every agent reply.

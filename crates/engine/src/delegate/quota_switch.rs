@@ -111,4 +111,6 @@ pub trait QuotaSwitch: Send + Sync {
         stop: &AtomicBool,
         wait: bool,
     ) -> Progress;
+
+    fn cleared(&self, _tool: Tool, _account: &str, _model: &str, _deadline: Instant) {}
 }

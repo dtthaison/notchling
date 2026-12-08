@@ -78,6 +78,7 @@ struct Flow {
     said: Arc<Mutex<Vec<String>>>,
     tick: (Mutex<()>, Condvar),
     reported: Mutex<Option<mpsc::Sender<Progress>>>,
+    cleared: Mutex<Vec<(Tool, String, String)>>,
 }
 
 impl Flow {
@@ -126,6 +127,7 @@ impl Flow {
             said,
             tick: (Mutex::new(()), Condvar::new()),
             reported: Mutex::new(None),
+            cleared: Mutex::new(Vec::new()),
         });
         rig.deps.quota_switch = Some(flow.clone());
         flow
@@ -191,6 +193,14 @@ impl QuotaSwitch for Flow {
                 .unwrap();
         }
         progress()
+    }
+
+    fn cleared(&self, tool: Tool, account: &str, model: &str, _: Instant) {
+        self.cleared
+            .lock()
+            .unwrap()
+            .push((tool, account.to_owned(), model.to_owned()));
+        self.quota.clear(account, tool, model, self.now());
     }
 }
 
@@ -616,4 +626,98 @@ fn stored_hit_without_recorded_at_is_overridden_by_fresh_room_reading() {
     let out: Value = serde_json::from_str(&ran.out).unwrap();
     assert_eq!(out["reply"], "Looks fine.");
     assert_eq!(rig.agy.spawned().len(), 1);
+}
+
+#[test]
+fn success_with_applying_hit_calls_cleared_once() {
+    let mut rig = ok_agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    flow.accounts.now.store(NOW - 300, Ordering::SeqCst);
+    flow.record("first", quota::detect(LINE).unwrap());
+    save_room_reading(&rig, (NOW - 60) as f64);
+    flow.accounts.now.store(NOW, Ordering::SeqCst);
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    assert_eq!(
+        *flow.cleared.lock().unwrap(),
+        vec![(Tool::Agy, "first".into(), MODEL.into())]
+    );
+    assert!(flow.quota.hits(flow.now()).is_empty());
+}
+
+#[test]
+fn failed_run_does_not_call_cleared() {
+    let responder: Responder = Arc::new(|message: &Value, handle: &FakeHandle| {
+        let id = &message["id"];
+        match message["method"].as_str() {
+            Some("initialize" | "session/set_config_option") => {
+                handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+            }
+            Some("session/new") => {
+                handle.push(&json!({"jsonrpc": "2.0", "id": id, "result": {
+                    "sessionId": "fake",
+                    "configOptions": [{
+                        "id": "model",
+                        "name": "Model",
+                        "type": "select",
+                        "currentValue": MODEL,
+                        "options": [{"value": MODEL, "name": "Carbon"}]
+                    }]
+                }}));
+            }
+            Some("session/prompt") => {
+                handle.push(&json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {"code": -32000, "message": "server failure"}
+                }));
+            }
+            _ => {}
+        }
+    });
+    let mut rig = rig(AcpFake::with_responder(responder));
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    flow.accounts.now.store(NOW - 300, Ordering::SeqCst);
+    flow.record("first", quota::detect(LINE).unwrap());
+    save_room_reading(&rig, (NOW - 60) as f64);
+    flow.accounts.now.store(NOW, Ordering::SeqCst);
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert_eq!(rig.agy.spawned().len(), 1);
+    assert!(flow.cleared.lock().unwrap().is_empty());
+    assert_eq!(flow.quota.hits(flow.now()).len(), 1);
+}
+
+#[test]
+fn success_with_no_applying_hit_does_not_call_cleared() {
+    let mut rig = ok_agy_rig();
+    let flow = Flow::new(
+        Tool::Agy,
+        LimitMode::Notify,
+        vec![("first", 11.0)],
+        &mut rig,
+    );
+    flow.quota.record(
+        Tool::Agy,
+        Report {
+            account: "first".into(),
+            model: Some("gemini-4-hydrogen".into()),
+            hit: quota::detect(LINE).unwrap(),
+        },
+        flow.now(),
+    );
+    let ran = agy(&rig);
+    assert_eq!(ran.code, 0, "{}", ran.out);
+    assert!(flow.cleared.lock().unwrap().is_empty());
+    assert_eq!(flow.quota.hits(flow.now()).len(), 1);
 }

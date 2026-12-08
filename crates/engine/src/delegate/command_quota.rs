@@ -112,6 +112,7 @@ pub(super) fn run(
         };
         let Prepared { account, gate } = prepared;
         drop(gate);
+        let prior_account = account.clone();
         let progress = report_hit(
             &options,
             &mut outcome,
@@ -120,6 +121,23 @@ pub(super) fn run(
             deadline,
             retried_on.is_none(),
         );
+        if progress == Progress::Ignored
+            && options.tool != Tool::Claude
+            && outcome.error.is_none()
+            && !outcome.timed_out
+        {
+            if let (Some(switch), Some(account)) = (&deps.quota_switch, prior_account) {
+                let now = deps.quota.as_ref().map_or_else(now_secs, |s| s.now());
+                let model = outcome
+                    .model
+                    .as_deref()
+                    .or(options.model.as_deref())
+                    .unwrap_or_default();
+                if account.blocked(options.tool, model, now).is_some() {
+                    switch.cleared(options.tool, &account.account, model, deadline);
+                }
+            }
+        }
         if let Progress::Switched { account } = progress {
             if retried_on.is_none()
                 && !deps.stop.load(Ordering::SeqCst)
