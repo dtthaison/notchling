@@ -32,6 +32,7 @@ import 'conversation_view.dart';
 import 'slash_commands.dart';
 import 'composer.dart';
 import 'pending_card.dart';
+import 'folder_gone_notice.dart';
 
 class ChatScreen extends ConsumerWidget {
   const ChatScreen({super.key});
@@ -191,6 +192,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
       children: <Widget>[
         _ChatHeader(sessionId: id),
         _UpdatingLine(sessionId: id),
+        FolderGoneNotice(sessionId: id),
         Expanded(
           child: KbTracePointer(
             child: KeyboardLift(
@@ -259,6 +261,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                       final ({
                         bool? canMessage,
                         String? cwd,
+                        bool? folderGone,
                         String? tool,
                         String? model,
                         String? effort,
@@ -273,6 +276,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                           return (
                             canMessage: session?.canMessage,
                             cwd: session?.cwd,
+                            folderGone: session?.folderGone,
                             tool: session?.tool,
                             model: session?.facts?.model,
                             effort: session?.facts?.effort,
@@ -304,6 +308,7 @@ class _SessionChatState extends ConsumerState<_SessionChat> {
                             unawaited(_send());
                           }
                         },
+                        readOnlyReason: view.folderGone == true ? l10n.chatFolderGoneReason : null,
                         onDismissError: () => ref
                             .read(chatProvider(id).notifier)
                             .dismissSendError(),

@@ -419,6 +419,7 @@ class Session {
     this.lastMessage,
     this.node,
     this.tool = 'claude',
+    this.folderGone = false,
   });
 
   factory Session.fromJson(Json json) {
@@ -448,6 +449,7 @@ class Session {
           : null,
       node: SessionNode.tryParse(json['node']),
       tool: json.strOrNull('tool') ?? 'claude',
+      folderGone: json['folderGone'] == true,
     );
   }
 
@@ -473,6 +475,8 @@ class Session {
   final SessionNode? node;
 
   final String tool;
+
+  final bool folderGone;
 
   int get runningSubagents => subagents.where((Subagent s) => s.running).length;
   bool get canMessage => control != SessionControl.viewOnly;

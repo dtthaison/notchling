@@ -534,6 +534,7 @@ class Session {
     this.lastMessage,
     this.tool = 'claude',
     this.node,
+    this.folderGone,
   });
 
   factory Session.fromJson(JsonMap json) => Session(
@@ -555,6 +556,7 @@ class Session {
     lastMessage: _maybe(json, 'lastMessage', (Object? v) => LastMessage.fromJson(_asMap(v))),
     tool: _maybe(json, 'tool', _asString) ?? 'claude',
     node: _maybe(json, 'node', (Object? v) => SessionNode.fromJson(_asMap(v))),
+    folderGone: _maybe(json, 'folderGone', _asBool),
   );
 
   JsonMap toJson() => <String, Object?>{
@@ -576,6 +578,7 @@ class Session {
     if (lastMessage != null) 'lastMessage': lastMessage!.toJson(),
     'tool': tool,
     if (node != null) 'node': node!.toJson(),
+    if (folderGone != null) 'folderGone': folderGone,
   };
 
   final String id;
@@ -610,6 +613,9 @@ class Session {
   /// claude, codex, agy or notchling (a Notchling Agent session: the phone lists and reads it, and it is view only until the Mac can answer it). Additive: an older Mac sends none, an older phone ignores it.
   final String tool;
   final SessionNode? node;
+
+  /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
+  final bool? folderGone;
 }
 
 /// A picture a chat message refers to. Only this description travels in the chat; the bytes come from chat.image.
