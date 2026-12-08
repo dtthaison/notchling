@@ -162,3 +162,89 @@ fn hits_survive_reopening_the_node_store_and_codex_requires_the_same_home() {
         json!({"account":account,"hits":[]})
     );
 }
+
+#[test]
+fn cleared_removes_a_recorded_hit_from_the_status_snapshot() {
+    let (tmp, _, _, _) = rig();
+    let codex_home = tmp.path("codex");
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    let flag = SwitchFlag::off(ACCOUNTS, ACCOUNTS_OFF);
+    flag.set(true);
+    let cfg = LimitConfig::in_memory();
+    let ops = QuotaOps::open(tmp.root().to_owned(), &codex_home);
+    ops.register(Tool::Agy, accounts);
+    let status = json!({"tool": "agy"});
+    let initial = ops
+        .call(DELEGATE_QUOTA_STATUS, &status, &flag, &cfg, NOW)
+        .unwrap();
+    let account = initial["account"].as_str().unwrap();
+    ops.call(DELEGATE_QUOTA, &hit(&json!(account)), &flag, &cfg, NOW)
+        .unwrap();
+    assert_eq!(
+        ops.call(DELEGATE_QUOTA_STATUS, &status, &flag, &cfg, NOW + 1.0)
+            .unwrap()["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let clear_args =
+        json!({"tool": "agy", "account": account, "model": "gemini-4-carbon", "cleared": true});
+    flag.set(false);
+    assert_eq!(
+        ops.call(DELEGATE_QUOTA, &clear_args, &flag, &cfg, NOW + 1.0)
+            .unwrap(),
+        json!({"progress": {"state": "ignored"}})
+    );
+    flag.set(true);
+    assert_eq!(
+        ops.call(DELEGATE_QUOTA, &clear_args, &flag, &cfg, NOW + 2.0)
+            .unwrap(),
+        json!({"progress": {"state": "ignored"}, "cleared": true})
+    );
+    assert_eq!(
+        ops.call(DELEGATE_QUOTA_STATUS, &status, &flag, &cfg, NOW + 2.0)
+            .unwrap(),
+        json!({"account": account, "hits": []})
+    );
+}
+
+#[test]
+fn cleared_with_an_unknown_account_clears_nothing() {
+    let (tmp, _, _, _) = rig();
+    let codex_home = tmp.path("codex");
+    let accounts = Arc::new(Accounts(Mutex::new("first")));
+    let flag = SwitchFlag::off(ACCOUNTS, ACCOUNTS_OFF);
+    flag.set(true);
+    let cfg = LimitConfig::in_memory();
+    let ops = QuotaOps::open(tmp.root().to_owned(), &codex_home);
+    ops.register(Tool::Agy, accounts);
+    let status = json!({"tool": "agy"});
+    let initial = ops
+        .call(DELEGATE_QUOTA_STATUS, &status, &flag, &cfg, NOW)
+        .unwrap();
+    let account = initial["account"].as_str().unwrap();
+    ops.call(DELEGATE_QUOTA, &hit(&json!(account)), &flag, &cfg, NOW)
+        .unwrap();
+    let reply = ops
+        .call(
+            DELEGATE_QUOTA,
+            &json!({"tool": "agy", "account": "acct-unknown", "model": "gemini-4-carbon", "cleared": true}),
+            &flag,
+            &cfg,
+            NOW + 2.0,
+        )
+        .unwrap();
+    assert_eq!(
+        reply,
+        json!({"progress": {"state": "ignored"}, "cleared": false})
+    );
+    assert_eq!(
+        ops.call(DELEGATE_QUOTA_STATUS, &status, &flag, &cfg, NOW + 2.0)
+            .unwrap()["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}

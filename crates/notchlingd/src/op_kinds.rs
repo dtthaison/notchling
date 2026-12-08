@@ -315,6 +315,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::DELEGATE_END, Home::Called),
     (ops::DELEGATE_FOLLOWUP, Home::Called),
     (ops::DELEGATE_QUOTA, Home::Called),
+    (ops::LIMITS_RECHECK, Home::Called),
     (ops::DELEGATE_QUOTA_STATUS, Home::Quiet),
     (ops::DELEGATE_CLAUDE_ACCOUNT, Home::Called),
     (ops::DELEGATE_CLAUDE_DONE, Home::Called),

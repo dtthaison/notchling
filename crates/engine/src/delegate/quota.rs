@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const FULL_AT: f64 = 95.0;
 pub const MAX_AGE_SECS: f64 = 3.0 * 3600.0;
+pub const FRESH_AGE_SECS: f64 = 15.0 * 60.0;
 const FILE_PREFIX: &str = "delegate-quota-";
 
 pub fn worst_window<T>(
@@ -95,6 +96,11 @@ fn kind_of(model: &str) -> Option<Kind> {
     } else {
         None
     }
+}
+
+pub fn pool_matches(hit_pool: &str, reading_pool: &str) -> bool {
+    hit_pool.eq_ignore_ascii_case(reading_pool)
+        || kind_of(hit_pool).is_some_and(|kind| pool_is(kind, reading_pool))
 }
 
 fn pool_is(kind: Kind, name: &str) -> bool {
@@ -220,8 +226,15 @@ pub fn note(model: &str, out: &Out, now: f64) -> String {
 
 pub fn refusal(tool: Tool, model: Option<&str>, out: &Out, now: f64) -> String {
     let who = model.unwrap_or(tool.title());
+    let recheck = match tool {
+        Tool::Codex | Tool::Agy => format!(
+            " If this looks out of date, `notchling limits recheck --tool {}` takes a fresh reading.",
+            tool.raw()
+        ),
+        Tool::Claude => String::new(),
+    };
     format!(
-        "{who} can't run now. {}: {}. Pick a model from another pool; `notchling delegate-models --for <role>` names the ones with room.",
+        "{who} can't run now. {}: {}. Pick a model from another pool; `notchling delegate-models --for <role>` names the ones with room.{recheck}",
         out.pool,
         out.reason(now)
     )
