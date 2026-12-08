@@ -72,6 +72,7 @@ impl Ops {
         } else {
             list
         };
+        let list = crate::sessions_args::mark_folders_gone(list);
         match &self.remote {
             Some(remote) if caller.client != ClientKind::Node && every => {
                 Ok((remote.merge_all(&list), landed))

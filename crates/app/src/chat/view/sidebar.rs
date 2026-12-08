@@ -140,6 +140,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> SidebarModel {
         view.daemon_note,
     )
     .with_nodes(&view.nodes())
+    .with_folders(&view.folders_gone, &view.sessions)
     .with_asks(&view.source.asks(), &view.sessions)
     .with_vault(view.vault.waiting())
     .with_reload(&view.reload)
