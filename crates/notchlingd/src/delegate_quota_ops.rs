@@ -69,6 +69,16 @@ impl QuotaOps {
             .map(|(_, provider)| provider.clone())
     }
 
+    pub(crate) fn hits(
+        &self,
+        tool: Tool,
+        now: f64,
+    ) -> Vec<notchling_engine::limits::delegate_quota::Entry> {
+        self.source(tool)
+            .map(|provider| provider.quota.hits(now))
+            .unwrap_or_default()
+    }
+
     fn account_ref(&self, tool: Tool, account: &str) -> Option<String> {
         match &self.ids {
             Some(ids) => ids.id(
@@ -171,6 +181,27 @@ impl QuotaOps {
         let provider = scope_matches.then(|| self.source(tool)).flatten();
         match op {
             DELEGATE_QUOTA => {
+                if args["cleared"] == true {
+                    let account = args
+                        .get("account")
+                        .and_then(Value::as_str)
+                        .ok_or_else(bad_report)?;
+                    let model = match args.get("model") {
+                        None | Some(Value::Null) => "",
+                        Some(Value::String(model)) => model.as_str(),
+                        Some(_) => return Err(bad_report()),
+                    };
+                    let Some(provider) = provider.filter(|_| accounts.is_on()) else {
+                        return Ok(json!({"progress": Progress::Ignored}));
+                    };
+                    let removed = provider
+                        .source
+                        .accounts()
+                        .into_iter()
+                        .find(|a| self.account_ref(tool, &a.id).as_deref() == Some(account))
+                        .is_some_and(|a| provider.quota.clear(&a.id, tool, model, now));
+                    return Ok(json!({"progress": Progress::Ignored, "cleared": removed}));
+                }
                 let mut report: Report =
                     serde_json::from_value(args.clone()).map_err(|_| bad_report())?;
                 validate(&report)?;

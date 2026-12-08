@@ -1,6 +1,4 @@
-use gpui::{
-    div, prelude::*, px, svg, AnyElement, ClipboardItem, Context, Div, SharedString, Stateful,
-};
+use gpui::{div, prelude::*, px, svg, AnyElement, Context, Div, SharedString, Stateful};
 use notchling_engine::transcript::model::ChatItem;
 use notchling_kit::icon::svg_box;
 use notchling_kit::metric::RADIUS_SM;
@@ -60,7 +58,7 @@ fn copy_button(
     let glyph = if copied { Icon::Check } else { Icon::Copy };
     let button = ghost_icon(SharedString::from(format!("copy-msg-{id}")), glyph, a).on_click(
         cx.listener(move |this, _, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            crate::mac::rich_clip::copy_rich(&text, cx);
             let at = now_ms();
             this.s.copied = Some((key.clone(), at));
             cx.notify();

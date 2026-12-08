@@ -272,6 +272,14 @@ impl LimitsOps {
             .collect()
     }
 
+    pub(crate) fn delegate_hits(
+        &self,
+        tool: Tool,
+        now: f64,
+    ) -> Vec<notchling_engine::limits::delegate_quota::Entry> {
+        self.delegate_quota.hits(tool, now)
+    }
+
     pub(crate) fn announcer(&self) -> Announce {
         let notices = self.notices.clone();
         let room = self.room.clone();

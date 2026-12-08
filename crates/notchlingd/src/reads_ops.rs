@@ -362,23 +362,14 @@ impl ReadsOps {
             },
         );
         let mut claude = claude;
-        let hits: Vec<Value> = self
-            .limits
-            .claude_hits(now)
-            .into_iter()
-            .filter(|hit| {
-                self.owner_of(Kind::Claude, &hit.account).as_deref() == Some(org.as_str())
-            })
-            .filter_map(|hit| {
-                Some(json!({
-                    "account": self.opaque_account_id(ProviderId::CLAUDE_CODE, &hit.account)?,
-                    "label": hit.label,
-                    "resetsAt": hit.quota.out.resets_at,
-                }))
-            })
-            .collect();
+        let hits = self.hits_value(
+            self.limits.claude_hits(now),
+            Kind::Claude,
+            ProviderId::CLAUDE_CODE,
+            &org,
+        );
         if let Some(map) = claude.as_object_mut() {
-            map.insert("hits".into(), json!(hits));
+            map.insert("hits".into(), hits);
         }
         tools.insert("claude".into(), claude);
         for (tool, kind, provider) in [
@@ -388,9 +379,37 @@ impl ReadsOps {
             let ready = self
                 .active_in(kind, active(provider).as_deref(), &org)
                 .then(|| quota::readiness(quota::load(&self.quota_dir, tool).as_ref(), tool, now));
-            tools.insert(tool.raw().to_string(), self.tool_value(ready));
+            let mut value = self.tool_value(ready);
+            let hits = self.hits_value(self.limits.delegate_hits(tool, now), kind, provider, &org);
+            if let Some(map) = value.as_object_mut() {
+                map.insert("hits".into(), hits);
+            }
+            tools.insert(tool.raw().to_string(), value);
         }
         json!({"organization": org, "tools": tools})
+    }
+
+    fn hits_value(
+        &self,
+        entries: Vec<notchling_engine::limits::delegate_quota::Entry>,
+        kind: Kind,
+        provider: &str,
+        org: &str,
+    ) -> Value {
+        let hits: Vec<Value> = entries
+            .into_iter()
+            .filter(|hit| self.owner_of(kind, &hit.account).as_deref() == Some(org))
+            .filter_map(|hit| {
+                Some(json!({
+                    "account": self.opaque_account_id(provider, &hit.account)?,
+                    "label": hit.label,
+                    "resetsAt": hit.quota.out.resets_at,
+                    "model": hit.quota.model,
+                    "pool": hit.quota.out.pool,
+                }))
+            })
+            .collect();
+        json!(hits)
     }
 
     fn tool_value(&self, ready: Option<Ready>) -> Value {

@@ -58,6 +58,21 @@ impl QuotaSwitch for SocketQuota {
         self.report_and_wait(tool, report, deadline, stop, wait)
             .unwrap_or(Progress::Ignored)
     }
+
+    fn cleared(&self, tool: Tool, account: &str, model: &str, deadline: Instant) {
+        let Some(mut client) = self.connect(deadline) else {
+            return;
+        };
+        let Some(timeout) = remaining(deadline) else {
+            return;
+        };
+        client.set_timeout(timeout);
+        let args = self.args(
+            tool,
+            json!({"account": account, "model": model, "cleared": true}),
+        );
+        let _ = client.call(DELEGATE_QUOTA, args);
+    }
 }
 
 impl Pool for SocketQuota {

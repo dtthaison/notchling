@@ -158,6 +158,19 @@ impl DelegateQuota {
         }
     }
 
+    pub fn clear(&self, account: &str, tool: Tool, model: &str, now: f64) -> bool {
+        let mut state = self.lock();
+        let before = state.entries.len();
+        state
+            .entries
+            .retain(|entry| !(entry.account == account && entry.quota.applies(tool, model, now)));
+        let removed = state.entries.len() != before;
+        if removed {
+            self.save(&state);
+        }
+        removed
+    }
+
     pub fn pool_blocked(&self, account: &str, pool: &str, now: f64) -> bool {
         self.lock().entries.iter().any(|entry| {
             entry.account == account
@@ -167,3 +180,7 @@ impl DelegateQuota {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "delegate_quota_tests.rs"]
+mod tests;
