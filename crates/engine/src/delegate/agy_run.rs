@@ -15,7 +15,7 @@ use crate::tools::agy::{ConfigOption, ConfigValue};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -23,6 +23,7 @@ use std::time::{Duration, Instant, SystemTime};
 const TICK: Duration = Duration::from_millis(50);
 pub const TOOLS_OFF_ERROR: &str = "Antigravity used a tool while tools were off.";
 const FOLLOW_UPS: usize = 2;
+const AUTO_MODE: &str = "auto";
 
 #[derive(Default)]
 struct State {
@@ -61,6 +62,8 @@ struct Listener {
     write: bool,
     tools_off: bool,
     confine: Option<PathBuf>,
+    root: PathBuf,
+    auto: AtomicBool,
     notchling: PathBuf,
     state: Mutex<State>,
     conn: OnceLock<Connection>,
@@ -118,10 +121,11 @@ impl Listener {
                 return;
             }
         }
-        let in_bounds = self
-            .confine
-            .as_ref()
-            .is_none_or(|root| agy_confine::allows(root, kind, call));
+        let in_bounds = match &self.confine {
+            Some(root) => agy_confine::allows(root, kind, call),
+            None if self.auto.load(Ordering::SeqCst) => agy_confine::within(&self.root, call),
+            None => true,
+        };
         if self.write && in_bounds && ["edit", "delete", "move"].contains(&kind) {
             if let Some(allow) = option("allow") {
                 if let Some(evidence) = self.lock().permission_evidence(session_id) {
@@ -285,22 +289,21 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         o.error = Some(NO_BINARY.into());
         return o;
     };
-    let mut options = options.clone();
-    options.prompt = handoff::brief(
-        &handoff::with_rules(&options.prompt, options.write, false),
-        options.timeout,
-        SystemTime::now(),
-    );
-    let options = &options;
-    let spawned = match deps.agy.spawn_with_env(
-        binary,
-        &["acp".to_string()],
-        &options.folder,
-        &[(
-            DEADLINE_VARIABLE.to_string(),
-            deadline_ms(options.timeout).to_string(),
-        )],
-    ) {
+    let mut env = vec![(
+        DEADLINE_VARIABLE.to_string(),
+        deadline_ms(options.timeout).to_string(),
+    )];
+    if options.write && !deps.tools_off && !deps.confine {
+        env.extend(agy_confine::sandbox_env(
+            std::env::var_os("PATH").as_deref(),
+            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+            std::env::var_os("CARGO_TARGET_DIR").as_deref(),
+        ));
+    }
+    let spawned = match deps
+        .agy
+        .spawn_with_env(binary, &["acp".to_string()], &options.folder, &env)
+    {
         Ok(s) => s,
         Err(e) => {
             o.error = Some(e);
@@ -312,6 +315,8 @@ pub fn run(options: &Options, deps: &Deps, progress_out: &mut dyn Write) -> Outc
         write: options.write && !deps.tools_off,
         tools_off: deps.tools_off,
         confine: deps.confine.then(|| agy_confine::root_of(&options.folder)),
+        root: agy_confine::root_of(&options.folder),
+        auto: AtomicBool::new(false),
         notchling: deps.notchling_binary.clone(),
         state: Mutex::new(State::default()),
         conn: OnceLock::new(),
@@ -443,18 +448,24 @@ fn drive(
         recorder.session_known(&session, None, None);
     }
 
-    configure(
+    let auto = configure(
         run,
         options,
         o,
         &session,
+        &opened,
         &ConfigOption::parse(opened.get("configOptions")),
     )?;
     if let Some(recorder) = &deps.recorder {
         recorder.session_known(&session, o.model.as_deref(), o.effort.as_deref());
     }
 
-    let mut text = options.prompt.clone();
+    let rules = if auto {
+        handoff::with_sandbox_rules(&options.prompt)
+    } else {
+        handoff::with_rules(&options.prompt, options.write, false)
+    };
+    let mut text = handoff::brief(&rules, options.timeout, SystemTime::now());
     let mut follow_ups = 0;
     loop {
         run.listener.lock().tools.begin_turn();
@@ -505,8 +516,9 @@ fn configure(
     options: &Options,
     o: &mut Outcome,
     session: &str,
+    opened: &Value,
     config: &[ConfigOption],
-) -> Result<(), Stop> {
+) -> Result<bool, Stop> {
     let find = |id: &str| config.iter().find(|c| c.id == id);
     let models: Vec<String> = find("model")
         .map(|c| {
@@ -525,9 +537,13 @@ fn configure(
     if let Some(e) = &level {
         steps.push(("thought_level", "--effort", e.clone()));
     }
+    let auto = options.write
+        && !run.listener.tools_off
+        && run.listener.confine.is_none()
+        && mode_offered(opened, AUTO_MODE);
     if run.listener.confine.is_some() {
         steps.push(("mode", "--write", "default".into()));
-    } else if options.write && !run.listener.tools_off {
+    } else if options.write && !run.listener.tools_off && !auto {
         steps.push(("mode", "--write", "accept-edits".into()));
     }
     let refused = |config: &[ConfigOption], id: &str, flag: &str, value: &str| {
@@ -586,7 +602,30 @@ fn configure(
             }
         }
     }
-    Ok(())
+    if auto {
+        run.call(
+            "session/set_mode",
+            json!({"sessionId": session, "modeId": AUTO_MODE}),
+            false,
+        )
+        .map_err(|stop| match stop {
+            Stop::Error(e) => Stop::Error(format!("Couldn't set mode: {e}")),
+            other => other,
+        })?;
+        run.listener.auto.store(true, Ordering::SeqCst);
+    }
+    Ok(auto)
+}
+
+fn mode_offered(opened: &Value, mode: &str) -> bool {
+    opened
+        .get("modes")
+        .and_then(|m| m.get("availableModes"))
+        .and_then(Value::as_array)
+        .is_some_and(|list| {
+            list.iter()
+                .any(|m| m.get("id").and_then(Value::as_str) == Some(mode))
+        })
 }
 
 fn await_subagents(
