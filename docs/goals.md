@@ -36,6 +36,9 @@ says what agents may do.
 - Organizations: every machine, account and secret belongs to one organization you name (Personal, or
   a company), and Notchling keeps each organization's apart.
 - Notchling Agent: its own agent over model endpoints you add.
+- Bots for everyone: a bot with its own soul, skills, memory and media that talks in Chat and on the
+  phone, runs on the Delegation pool, and acts outside only through Notchling's gateway and your yes
+  ([the record](decisions/XXXX-bot-foundation.md)).
 - Setting up the agent tools themselves: the hooks, skills and rules Notchling adds to each, and
   which model each kind of work gets ([decision 0019](decisions/0019-agent-instructions-per-tool.md)).
 

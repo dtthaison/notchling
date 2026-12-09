@@ -1,0 +1,7 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-09T00:00:00.000Z","sessionId":"00000000-0000-4000-8000-0000000000a1"}
+{"type":"queue-operation","operation":"dequeue","timestamp":"2026-12-09T00:00:00.001Z","sessionId":"00000000-0000-4000-8000-0000000000a1"}
+{"type":"user","uuid":"00000000-0000-4000-8000-0000000000b2","sessionId":"00000000-0000-4000-8000-0000000000a1","message":{"role":"user","content":"<prompt>"}}
+{"type":"attachment","attachment":{"type":"skill_listing","isInitial":true,"skillCount":1,"names":["probe-skill"],"digests":["<digest>"],"content":"- probe-skill: <description>"}}
+{"type":"attachment","attachment":{"type":"instructions","files":[]}}
+{"type":"assistant","uuid":"00000000-0000-4000-8000-0000000000b3","sessionId":"00000000-0000-4000-8000-0000000000a1","error":"authentication_failed","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Not logged in · Please run /login"}]}}
+{"type":"last-prompt"}

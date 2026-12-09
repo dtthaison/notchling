@@ -1,0 +1,35 @@
+{
+  "brain": "claude",
+  "version": "2.1.340",
+  "environment": {
+    "HOME": "<bot-home>/home",
+    "CLAUDE_CONFIG_DIR": "<bot-home>/claude",
+    "ANTHROPIC_API_KEY": "",
+    "cwd": "<bot-home>/work, inside a git checkout under the owner's home"
+  },
+  "botSkill": "<bot-home>/claude/skills/probe-skill/SKILL.md",
+  "runs": [
+    {
+      "flags": ["-p", "--output-format", "stream-json", "--verbose"],
+      "instructionFiles": ["<owner-home>/.claude/rules/<rule>.md", "<checkout>/CLAUDE.md"],
+      "skills": ["probe-skill", "<checkout skills: 3>", "<built-in skills>"],
+      "ownerSkills": 0,
+      "skillBodyInTranscript": false
+    },
+    {
+      "flags": ["-p", "--setting-sources", "user", "--strict-mcp-config", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"],
+      "instructionFiles": [],
+      "skills": ["probe-skill", "<built-in skills>"],
+      "ownerSkills": 0,
+      "skillBodyInTranscript": false
+    },
+    {
+      "flags": ["-p", "--restricted", "--strict-mcp-config", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"],
+      "instructionFiles": [],
+      "skills": ["<built-in skills>"],
+      "ownerSkills": 0,
+      "toolsRemoved": ["Bash", "WebFetch"],
+      "skillBodyInTranscript": false
+    }
+  ]
+}
