@@ -278,9 +278,6 @@ pub fn notchling(host: Option<&HostState>, kept: &Kept) -> Vec<Menu> {
     let Some(host) = host else {
         return acp(&[], Some(t::chat::notchling_opening()), "");
     };
-    if host.terminal {
-        return acp(&[], Some(t::chat::notchling_in_terminal()), "");
-    }
     if host.unavailable {
         return acp(&[], Some(t::chat::notchling_unavailable()), "");
     }
@@ -515,7 +512,8 @@ mod tests {
             ..HostState::default()
         };
         for menu in notchling(Some(&held), &Kept::default()) {
-            assert_eq!(menu.tip, t::chat::notchling_in_terminal());
+            assert!(!menu.enabled);
+            assert_eq!(menu.tip, t::chat::notchling_unavailable());
         }
     }
 }

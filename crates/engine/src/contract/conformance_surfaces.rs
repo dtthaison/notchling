@@ -4,6 +4,19 @@ use super::{Capability, Kind, Registry, Tool};
 use crate::bridge::foreign::{self, ForeignRow};
 use crate::bridge::model::Control;
 
+pub fn covered_by(tool: Tool, capability: Capability) -> Checked {
+    let suite = match (tool, capability) {
+        (Tool::Notchling, Capability::AccountManage) => "notchling-app store_agent_tests",
+        (Tool::Notchling, Capability::SessionRowAccount) => "notchling-app sidebar_surface_tests",
+        (Tool::Notchling, Capability::SessionNewApp) => "notchling-app new_session_surface_tests",
+        (Tool::Notchling, Capability::SessionNewAgent) => {
+            "notchling-notchlingd session_asks::tests::agent_tests"
+        }
+        _ => return Checked::NotWritten,
+    };
+    Checked::CoveredBy(suite)
+}
+
 pub fn phone_reply(registry: &Registry, tool: Tool) -> Checked {
     let channel = channel::of(tool)
         .first()

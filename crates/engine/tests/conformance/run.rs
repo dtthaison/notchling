@@ -18,6 +18,7 @@ pub fn cell(tool: Tool, c: Capability, root: PathBuf) {
             if registry.is_wired(tool, c) {
                 match check(&registry, tool, c, &root) {
                     Checked::Passed => {}
+                    Checked::CoveredBy(suite) => println!("{entry} is covered by {suite}"),
                     Checked::NotWritten => {
                         panic!("{entry} is wired but has no conformance check")
                     }

@@ -27,6 +27,10 @@ impl NotchlingProvider {
         Capability::UsageCost,
         Capability::CatalogModels,
         Capability::SearchText,
+        Capability::AccountManage,
+        Capability::SessionRowAccount,
+        Capability::SessionNewApp,
+        Capability::SessionNewAgent,
     ];
 }
 

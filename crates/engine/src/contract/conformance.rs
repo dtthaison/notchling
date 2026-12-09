@@ -9,6 +9,7 @@ use super::{Capability, Registry, Tool};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Checked {
     Passed,
+    CoveredBy(&'static str),
     NotWritten,
 }
 
@@ -38,6 +39,10 @@ pub fn check(registry: &Registry, tool: Tool, c: Capability, root: &Path) -> Che
         | Capability::SignalNeedsYou => conformance_notchling_drive::check(tool, c, root),
         Capability::TurnOptions => conformance_notchling_options::check(tool, c, root),
         Capability::PhoneReply => conformance_surfaces::phone_reply(registry, tool),
+        Capability::AccountManage
+        | Capability::SessionRowAccount
+        | Capability::SessionNewApp
+        | Capability::SessionNewAgent => conformance_surfaces::covered_by(tool, c),
         _ => Checked::NotWritten,
     }
 }

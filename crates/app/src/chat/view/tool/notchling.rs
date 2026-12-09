@@ -19,12 +19,6 @@ impl ChatTool for Notchling {
         t::chat::message_notchling_placeholder()
     }
 
-    fn refusal(&self, view: &ChatView, _session: &Session) -> Option<&'static str> {
-        view.notchling_host()
-            .is_some_and(|host| host.terminal)
-            .then_some(t::chat::notchling_in_terminal())
-    }
-
     fn send(&self, _view: &ChatView, session: &Session, text: &str) -> Request {
         send_request(&session.agent.id, text, None)
     }

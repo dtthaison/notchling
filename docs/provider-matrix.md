@@ -7,7 +7,7 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 | Claude Code | 38 | 2 | 1 | 4 | 35 |
 | Codex | 26 | 1 | 7 | 11 | 22 |
 | Antigravity | 27 | 0 | 5 | 13 | 22 |
-| Notchling Agent | 26 | 0 | 15 | 4 | 5 |
+| Notchling Agent | 27 | 0 | 15 | 3 | 2 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -112,8 +112,8 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 
 | Capability | Claude Code | Codex | Antigravity | Notchling Agent |
 | --- | --- | --- | --- | --- |
-| `account.manage` | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts > Agent tab; notchling agent endpoint add\|test\|remove · unwired |
-| `session.row_account` | N: Mac Sidebar row: the login or lane's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: its endpoint and model; the phone row has no endpoint field · unwired |
-| `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | GAP: phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet |
-| `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent · unwired |
+| `account.manage` | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts tab; notchling accounts · unwired | N: Accounts > Agent tab; notchling agent endpoint add\|test\|remove |
+| `session.row_account` | N: Mac Sidebar row: the login or lane's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: the active login's email; the phone row has no account field · unwired | N: Mac Sidebar row: its endpoint and model; the phone row has no endpoint field |
+| `session.new.app` | N: New Session sheet, Claude Code section · unwired | N: New Session sheet, Codex section · unwired | N: New Session sheet, Antigravity section · unwired | N: New Session sheet, Notchling Agent section |
+| `session.new.agent` | N: session.start with tool claude · unwired | GAP: v2: session.start with tool codex; it answers not_yet | GAP: v2: session.start with tool agy; it answers not_yet | N: session.start with tool agent |
 | `phone.reply` | N: The terminal channel takes phone replies | N: The exec channel takes phone replies | N: The ACP channel takes phone replies | GAP: phase 5: needs turn.send; no phone channel yet |

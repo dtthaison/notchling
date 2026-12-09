@@ -60,11 +60,7 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionRowAccount => Support::native(
             "Mac Sidebar row: its endpoint and model; the phone row has no endpoint field",
         ),
-        Capability::SessionNewApp => {
-            Support::gap(
-                "phase 5: the New Session sheet has a Notchling section; its conformance check is not written yet",
-            )
-        }
+        Capability::SessionNewApp => Support::native("New Session sheet, Notchling Agent section"),
         Capability::SessionNewAgent => Support::native("session.start with tool agent"),
         Capability::PhoneReply => Support::gap("phase 5: needs turn.send; no phone channel yet"),
     }

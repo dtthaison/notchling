@@ -1,11 +1,6 @@
 use notchling_engine::contract::{Kind, Registry, Tool};
 
-const OPEN: [&str; 4] = [
-    "command.slash",
-    "delegate.target",
-    "phone.reply",
-    "session.new.app",
-];
+const OPEN: [&str; 3] = ["command.slash", "delegate.target", "phone.reply"];
 
 #[test]
 fn only_the_known_notchling_agent_gaps_are_left_open() {

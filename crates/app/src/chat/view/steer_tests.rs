@@ -382,6 +382,36 @@ fn a_terminal_that_holds_the_session_is_seen_even_when_the_state_cannot_be_read(
 }
 
 #[gpui::test]
+fn a_reply_to_a_terminal_hosted_notchling_session_goes_to_the_outbox(cx: &mut TestAppContext) {
+    let (chat, mut window, calls) = open(cx, None);
+    let id = "notchling:s1";
+    let text = "reply from Chat";
+    window.update(|_, cx| {
+        chat.update(cx, |view, cx| {
+            view.sessions.push(crate::chat::sidebar::tests::session(
+                id,
+                notchling_engine::sessions::AgentGroup::Completed,
+                None,
+                crate::chat::data::Tool::Notchling,
+            ));
+            view.selected = Some(id.to_owned());
+            view.tools.notchling = Some((
+                id.to_owned(),
+                crate::tools::agent_state::parse(&hosted(false), true),
+            ));
+            view.put_draft(id, text.to_owned(), cx);
+            view.send_text(cx);
+        })
+    });
+    settle(&mut window);
+    let send = Request::send(id, text);
+    let calls = calls.lock().unwrap();
+    assert!(calls
+        .iter()
+        .any(|(op, args)| op == send.op && *args == send.args));
+}
+
+#[gpui::test]
 fn a_remote_session_is_unavailable_without_asking_this_mac(cx: &mut TestAppContext) {
     let (chat, mut window, calls, _) = open_hosting(cx, None, None, Some(hosted(true)));
     window

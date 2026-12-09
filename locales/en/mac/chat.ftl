@@ -111,8 +111,6 @@ chat-fact-effort = Effort: { $name }
 chat-fact-runs-in = Runs in: { $place }
 chat-runs-in-notchling = { -brand-notchling }
 chat-runs-in-terminal = A terminal
-# The reply box refuses a message while a terminal holds the session.
-chat-notchling-in-terminal = This session runs in a terminal. Reply there.
 # The model picker's tip when the session is closed: a model is picked once the session is open.
 chat-notchling-model-after-open = Send a message to open the session, then pick its model here.
 # The pickers' tip when Notchling can't tell what the session is doing right now.

@@ -23,7 +23,9 @@ pub(super) struct AccountButton {
 pub(super) trait ChatTool: Sync {
     fn placeholder(&self) -> &'static str;
 
-    fn refusal(&self, view: &ChatView, session: &Session) -> Option<&'static str>;
+    fn refusal(&self, _view: &ChatView, _session: &Session) -> Option<&'static str> {
+        None
+    }
 
     fn working(&self, _session: &Session) -> bool {
         false

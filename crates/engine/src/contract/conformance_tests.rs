@@ -19,3 +19,24 @@ fn the_notchling_turn_cells_are_checked_from_the_top() {
         );
     }
 }
+
+#[test]
+fn the_wired_notchling_surfaces_name_their_conformance_suites() {
+    let registry = Registry::standard();
+    for c in [
+        Capability::AccountManage,
+        Capability::SessionRowAccount,
+        Capability::SessionNewApp,
+        Capability::SessionNewAgent,
+    ] {
+        assert!(registry.is_wired(Tool::Notchling, c), "{}", c.id());
+        assert!(
+            matches!(
+                check(&registry, Tool::Notchling, c, Path::new("/unused")),
+                Checked::CoveredBy(_)
+            ),
+            "{}",
+            c.id()
+        );
+    }
+}
