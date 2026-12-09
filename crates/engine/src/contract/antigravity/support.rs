@@ -34,6 +34,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionFork => {
             Support::not_applicable("The provider does not advertise ACP session/fork")
         }
+        Capability::SessionContinue => {
+            Support::not_applicable("A handoff reads Claude Code and Codex transcripts only")
+        }
         Capability::FolderTrust => Support::native("trustedWorkspaces through agy_trust"),
         Capability::ConversationRead => Support::native("ACP session/load, else the log"),
         Capability::ConversationFollow => Support::native("ACP updates, else the log"),

@@ -49,6 +49,7 @@ impl MenuAction {
             Reveal => ("row-reveal", t::chat::reveal_session_folder()),
             Rename => ("row-rename", t::chat::rename_session()),
             Fork => ("row-fork", t::chat::fork_session()),
+            Continue => ("row-continue", t::chat::continue_menu()),
         };
         Self { action, id, label }
     }
@@ -67,7 +68,7 @@ impl MenuAction {
         let id = &session.agent.id;
         match self.action {
             CopyId if copyable_id(id).is_none() => return Err(t::chat::session_not_started()),
-            Stop | Interrupt | Resume | Remove | Rename | Fork
+            Stop | Interrupt | Resume | Remove | Rename | Fork | Continue
                 if crate::chat::used::is_draft(id) =>
             {
                 return Err(t::chat::session_action_not_started())
@@ -231,6 +232,7 @@ impl ChatView {
             }
             Rename => tool::adapter(&session).rename_session(self, &session, cx),
             Fork => tool::adapter(&session).fork_session(self, &session, cx),
+            Continue => self.continue_open(id, cx),
             Interrupt | Remove => {}
         }
         cx.notify();

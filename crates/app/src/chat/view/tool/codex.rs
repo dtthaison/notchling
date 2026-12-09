@@ -20,7 +20,7 @@ use super::{session_defaults, SessionAction, SessionState};
 impl ChatTool for Codex {
     fn session_support(&self, action: SessionAction) -> Result<(), &'static str> {
         match action {
-            SessionAction::Rename | SessionAction::Fork => Ok(()),
+            SessionAction::Rename | SessionAction::Fork | SessionAction::Continue => Ok(()),
             _ => session_defaults(action),
         }
     }
@@ -32,7 +32,7 @@ impl ChatTool for Codex {
     ) -> Result<(), &'static str> {
         use SessionAction::*;
         Err(match action {
-            Stop | Remove | Resume | Rename | Fork if state.elsewhere => {
+            Stop | Remove | Resume | Rename | Fork | Continue if state.elsewhere => {
                 t::chat::session_action_outside()
             }
             Stop if !state.working => t::chat::session_already_stopped(),

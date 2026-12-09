@@ -773,6 +773,11 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
             let card = super::renders::reload_card(which)?;
             cx.new(|_| super::reload_view::ReloadView::new(card)).into()
         }
+        Shown::ContinueOn | Shown::ContinueOnCodex => {
+            let card = super::renders::continue_card(which)?;
+            cx.new(|_| super::continue_view::ContinueView::new(card, acts))
+                .into()
+        }
         Shown::NewSession
         | Shown::NewSessionWorker
         | Shown::NewSessionAgent

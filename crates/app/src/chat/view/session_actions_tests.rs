@@ -117,3 +117,46 @@ fn actions_availability_across_tools() {
         }
     }
 }
+
+fn resumable() -> AgentTarget {
+    AgentTarget::Resume {
+        session_id: "abc".into(),
+        cwd: "/srv/api".into(),
+    }
+}
+
+#[test]
+fn continue_on_is_offered_for_claude_and_codex_only() {
+    for tool in [Tool::Claude, Tool::Codex] {
+        let s = session(tool, agent(resumable()));
+        let st = state(&s);
+        assert_eq!(
+            MenuAction::new(SessionAction::Continue, &st).availability(&st),
+            Ok(()),
+            "{tool:?}"
+        );
+    }
+    for tool in [Tool::Antigravity, Tool::Notchling] {
+        let s = session(tool, agent(resumable()));
+        let st = state(&s);
+        assert_eq!(
+            MenuAction::new(SessionAction::Continue, &st).availability(&st),
+            Err(t::chat::continue_unavailable()),
+            "{tool:?}"
+        );
+    }
+    let s = session(Tool::Claude, agent(AgentTarget::Job("j1".into())));
+    let st = state(&s);
+    assert_eq!(
+        MenuAction::new(SessionAction::Continue, &st).availability(&st),
+        Err(t::chat::session_resume_ended())
+    );
+}
+
+#[test]
+fn continue_on_has_its_menu_word_and_a_row_id() {
+    let s = session(Tool::Claude, agent(AgentTarget::Job("j1".into())));
+    let item = MenuAction::new(SessionAction::Continue, &state(&s));
+    assert_eq!((item.id, item.label), ("row-continue", "Continue On…"));
+    assert!(actions().any(|a| a == SessionAction::Continue));
+}

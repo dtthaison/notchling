@@ -26,7 +26,8 @@ impl ChatTool for Claude {
             SessionAction::Reload
             | SessionAction::Chrome
             | SessionAction::Rename
-            | SessionAction::Fork => Ok(()),
+            | SessionAction::Fork
+            | SessionAction::Continue => Ok(()),
             _ => session_defaults(action),
         }
     }
@@ -49,7 +50,7 @@ impl ChatTool for Claude {
             Stop if !state.open => t::chat::session_already_stopped(),
             Resume if !agent.can_resume() => t::chat::session_resume_ended(),
             Rename if state.working => t::chat::session_action_busy(),
-            Fork if agent.session_id().is_none() => t::chat::session_resume_ended(),
+            Fork | Continue if agent.session_id().is_none() => t::chat::session_resume_ended(),
             _ => return Ok(()),
         })
     }
