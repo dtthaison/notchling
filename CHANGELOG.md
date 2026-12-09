@@ -4,6 +4,81 @@ Notable changes to Notchling. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-09
+
+### Added
+
+- An Antigravity account that is not in use can be refreshed with `notchling accounts refresh <account>`: Notchling runs agy as that account in a private folder, after you allow it on a card.
+- Add MCP Server… for Claude Code sessions: a sheet in a session's menu, the Details Panel and Settings with one-click servers (Notion, Linear, Sentry, Atlassian, Asana) and a form for your own, where a value is picked from the Vault and never typed. A server that needs it opens the browser to sign in. The Details Panel lists a session's MCP servers with a state dot, and Sign In and Remove on each. `notchling mcp` does the same from the command line, and an agent asks on an Inbox card.
+- Accounts has a Notchling Agent tab that lists the model endpoints Notchling Agent runs on. Each row shows the name, address, Vault entry, the last check with its tools and context, and the models it listed. Add Endpoint takes a name, a preset, an address and either a new key (saved in the Vault) or an existing Vault entry, then shows the check result. Test, Edit and Remove are on each row. A key is never shown.
+- A host that drives Notchling Agent over ACP is now asked before an edit, a command or an MCP server, and gets the agent's questions too, instead of the agent refusing silently.
+- Chat can steer a queued message into a running Notchling Agent turn, take it back, stop the session and change its model, mode and effort.
+- Notchling Agent keeps its own list of trusted folders. In a folder that isn't trusted it loads no project instructions, skills, MCP servers or saved rules, and says so. The terminal session asks once, and `notchling agent trust <folder>` trusts a folder; folders that already had sessions stay trusted. `-p` runs accept `--trust` for one run. An agent can't trust a folder (`notchling agent trust` needs a terminal), and the start card of an agent session says when the folder isn't trusted yet.
+- In a Notchling Agent terminal session, `/model`, `/mode` and `/effort` show or change the model, mode and effort from the next model call. The session also gets a mailbox for queued and steering messages, so a front end can add, promote or take back a message while a turn runs.
+- Settings, Notchling Agent now lists the MCP servers the agent can use, with Add, Remove and Import from Claude Code. A secret is only ever a Vault reference. An agent can ask to add or remove a server with `notchling agent mcp request set|remove`, and you say yes on a card; `notchling agent mcp servers` lists them.
+- New Session can start a Notchling Agent session in the daemon from Chat or from an endpoint's New Session button in Accounts, with its endpoint, model, mode and network choices.
+- An agent can start a Notchling Agent session with `notchling session new <folder> --tool agent --endpoint <name> --model <model>` (or `session.start` with `tool: "agent"`): the card shows the endpoint, model and mode, never Full, and the session opens in your Terminal. For now it is view-only in Chat: replies can't reach it from there. The card is withdrawn if the endpoint is removed, changes its address or drops the model before you allow it. `notchling agent --endpoint <name>` also takes a Vault entry that has a URL, with the key from the Vault and no `notchling secret` wrapper.
+- You can change the model, mode and effort of a Notchling Agent session while it runs, from `notchling session options`.
+- Chat and the notch can answer a Notchling Agent's permission prompt: Allow Once, Allow for Session, Always Allow or Deny, with the diff shown.
+- A Notchling Agent session shows its permission requests and questions as cards in the notch, Chat and the Ask list.
+- You can reply to a Notchling Agent session from Chat or an agent: sent at once when idle, queued behind a running turn, or steered into it with `--steer`, and taken back while it still waits.
+- Notchling Agent sessions now run inside Notchling: start, stop, interrupt, remove and resume them from the app or with `notchling session`, and use `--terminal` to start one in your terminal instead.
+- Settings > Agents has a Notchling Agent tab. Default Endpoint and Default Mode (Plan, Ask or Edits, never Full) fill in what a session is started without, from `notchling agent`, `notchling session new --tool agent` and an agent's session start, and a flag you give always wins. Keep Idle Sessions For sets how long an idle session stays open, 1 to 120 minutes. Share Claude Code Skills moved here from Skills & Models, and Manage in Accounts opens the endpoints. An agent can read these with `notchling settings`, change the idle time freely, and asks you before it changes the default endpoint or mode.
+- A Notchling Agent session running in a terminal can now be driven from Chat: send, queue, steer, stop and answer its questions from either place, and the first answer wins.
+- `notchling delegate agy --write` asks Antigravity for its auto mode when the account offers it, so the delegated run can build and test in Antigravity's sandbox: commands run sandboxed, writes stay inside the folder, a request for a path outside it or to bypass the sandbox is still declined, and the commit stays with you. Without auto mode it works as before.
+- Antigravity accounts whose limit window has reset show an estimated 0% with the reading's age, and Notchling reads the current account before it switches away (#289).
+- The Bots board shows an Issue checks section for each project: the latest verdicts of the Verifier, with the class, the outcome and a short note.
+- Bots has a Verifier that checks each new issue of a project: bug or feature, a duplicate, missing details, or whether it fits the goals. This first step only reads issues and keeps its verdicts; nothing is posted to GitHub. `notchling bot verify <issue>` checks one issue and `notchling bot verdicts` lists the verdicts.
+- Chat has Continue On… in a session's menu (the row's right-click menu and the ⋯ button): a small sheet to continue a Claude Code or Codex session on another account, model or tool, with the tools that aren't built yet shown held. When a session's limit ring is full, its card offers Continue On… too.
+- Agents can read a message of a Claude Code session as Markdown or as the HTML that Copy puts on the clipboard: `notchling sessions message <session> <message> --format markdown|html --json`. It reads only sessions of the caller's own organization and masks text that is not the caller's own session.
+- Copy on a Chat message now puts the formatted text on the clipboard as well as the Markdown, so pasting into Zalo, Gmail, Mail, Pages or Word keeps bold, lists, code, links and tables, and plain-text fields still get the Markdown.
+- Copying a selection in Chat (⌘C or Copy) keeps the formatting of what you selected when you paste it into Zalo, Gmail or Word: headings, lists, bold, code, links and tables. Pasting into a plain text field gives the same text as before.
+- An agent can add a machine to the cluster by its address with `notchling cluster add user@host`: one card adds the machine to Machines, turns Cluster Node on for it and lists every step it may need, and one Allow runs them all. A machine already in Machines with Cluster Node off gets it turned on in the same plan. `notchling cluster add status` shows each step as done, waiting or failed with the reason, and a health line for the member after the join.
+- An agent can add a machine to the cluster with `notchling cluster add <machine>`: one card shows every step, as which user and whether an admin password is needed, and one Allow runs the plan inside Notchling. `notchling cluster add status` follows the run, and the join token never leaves the daemon.
+- Machines has Add to Cluster… on a machine that is not in the cluster, and the Cluster sheet has Add Machine by Address… (user@host, optional name) beside Add Machine. Both ask for the plan, then a status card shows each step as done, waiting or failed with the reason, and the member's health line, until the add ends.
+- A delegated Codex or Antigravity run that hits a limit and moves to another account now continues in its own conversation instead of starting over; if the conversation cannot be continued, it starts again with a note to check the folder for finished work. `notchling delegate --json` shows `resumed`.
+- Settings, Delegation has a switch for each Codex and Antigravity account, like Claude's: an account that is off is never picked for a delegated job, and `delegate-models --for` says it is turned off for delegated work. With none set, every account may be used. Only you change these lists; an agent can't.
+- Picking a model for a job (`notchling delegate-models --for <role>`) now looks at every account a delegated job can use, not only the active login. It skips accounts that are signed out, turned off for delegated work or past 85% of a limit, takes the one with the most room, and says which account it chose and why.
+- Delegation picks an account by room, reset time and live jobs, and caps jobs per account: at most 2 Gemini jobs on an Antigravity account, at most 1 job on an account past 70% used, none past 85%. Each delegated job keeps why it was picked (`--reason`, `reason` in `notchling delegate --json`), and `delegate claude --account auto` ranks accounts the same way as `delegate-models --for`.
+- A merge train tests batches of approved pull requests on top of main and moves main only to the exact commit it tested, finds and sends back the pull request that broke a batch, and keeps a flaky test from landing. It is off at every start; `notchling delivery train status|run|hold|resume` controls it, and the GitHub side comes later.
+- Settings, Delivery has a Phase choice for the merge train: Shadow (the train does not run), Train (it lands only changes you approved at their latest commit), and two later phases that stay unused until you say so. The tier check now reads the project's own delivery file, which it could not before.
+- The merge train can now open a pull request that quarantines a flaky test, and `notchling delivery quarantine list` and `remove` read and change the list.
+- Settings > Delivery shows how a project's last merged pull requests would be tiered with the rules you are editing, before you save, and `notchling delivery config preview` does the same from the command line.
+- The merge train now tells the Inbox when a batch landed, when a pull request was sent back (with the reason, including the new recheck reasons) and when it held itself after three failures in a row; the held notice has a Resume button. An agent that wants the train on, or resumed after a hold, asks with `notchling delivery train ask --reason <text>`: a card asks the user, and Allow does exactly what the user's own switch does. `notchling delivery train log` shows what the train landed, sent back, held and resumed (kept in the data folder, bounded), with how many pull requests landed in 7 and 30 days and the median wait from approval to land.
+- The merge train can use a GitHub App named in .notchling/delivery.json to build train branches, read their checks and move main to the tested commit.
+- Just before the merge train moves main it reads every pull request in the batch again: if a head moved after the test, an approval is gone, changes were requested or the pull request no longer merges, that pull request is sent back with the reason and main does not move. While the train is on and the phase is 1 or more, the daemon also posts the `delivery-gate` check on each open pull request head from the tier classifier (never approving or merging), and `notchling delivery gate status` shows each pull request's tier and whether the gate is posted.
+- `notchling dispatch --code send` reads the project's git remote and sends it the way it fits: from GitHub, from another git host, or as a git bundle when there is no remote. Its output says which (`source`, `remote`), and the card for the user names it. New Session shows the same line under the chosen repository, and Machines shows each machine's project remotes.
+- A project with no remote can now be sent to another machine: its commits go along as a bundle and the work comes back as a branch. `notchling machines remote` tells which way a project folder would be sent (GitHub, another host, or no remote).
+- Notchling Agent sessions now run in the daemon and work like any other session: start from Chat, reply, queue, steer and take back, answer permissions and questions, change the model, stop, resume, remove, and see their cost and search results.
+- Settings > Agents labels a tool Preview while it cannot yet start, send, remove or manage logins, and `notchling providers --json` says which parts are missing.
+- A session's menu in Chat offers the same actions for Claude Code, Codex, Antigravity and Notchling Agent sessions: Copy Session ID, Close, Close All, Stop, Interrupt Turn, Resume, Remove, Open Folder and Reveal in Finder. An action a tool can't do stays in the menu, dimmed, with a tip that says why.
+- `notchling session continue <id>` continues a Claude Code session on another account or model, or hands a Codex session over to a new Claude Code session in the same folder with its first prompt and last reply; the same consent as resume applies.
+- Settings has a Delivery page where a project's tiers, size caps, merge train and runners are edited, with a preview and a pull request instead of a direct change.
+- A change to a project's delivery rules, including where its builds run, can be proposed from `notchling delivery config propose` as a pull request through the project's bot; the default branch is never changed directly.
+
+### Fixed
+
+- New Claude Code sessions keep their selected row in Chat and show your first message while the session opens.
+- Antigravity 2.38 limits refresh again: Notchling reads the local server's token from Antigravity's own daemon file, and old Antigravity numbers count as unknown, not as a full pool. A used-up Antigravity window now shows as 100% used instead of disappearing.
+- A new Notchling Agent session no longer stays a "No transcript yet" placeholder: its row opens as the real session, so Send and Close work.
+- Notchling Agent sessions can be removed (they go to the Trash once they are idle), and their Sidebar row shows the endpoint and model under the title.
+- A delegated Antigravity or Codex run is no longer refused by an old limit hit: a fresh reading with room wins, and a run that succeeds clears the hit. `notchling limits --json` now lists the stored hits for every tool, with their model, pool and reset time.
+- An Antigravity account on Google AI Pro now shows its plan as "Google AI Pro" instead of "Starter", and signing in again with the same Google account updates its row instead of adding a second one.
+- In an Antigravity chat your own message now stays in the conversation instead of showing as Queued and then vanishing.
+- Antigravity limits refresh as soon as the switched account's Antigravity answers, and show the old numbers as old until then. An answer from another account (an old Antigravity session) leaves the new account blank until the next sync.
+- A local API test that checks another process can't use the app's connection no longer fails now and then: it waits for the reply without touching the socket itself.
+- A message with a long paste no longer leaves its faded "sent" copy under it in Chat once the real message shows.
+- Machines no longer shows "saving the cluster failed: disk I/O error" long after the cluster file is fine again, and clearing or setting aside the cluster file no longer breaks a save running at the same time.
+- When a Codex turn ends with an error, Chat now shows Codex's message under that turn instead of only "Worked for".
+- A delegated Antigravity run that asks for a shell command is told to use its file tools and carries on, and a `--write` run that ends with no file changed after a declined command now fails with `declined_no_edits` instead of reporting done.
+- The merge train's GitHub side trusts a gate verdict only from the gate App's check run for this pull's head and base under the rules now on main, says why a verdict doesn't count, waits for every workflow's re-run of a check name they share, and handles busy or moved GitHub answers without stalling.
+- A session started from New Session keeps its row, with your first message shown, until the real session appears, for Codex, Antigravity and Notchling Agent.
+- A new session keeps what you typed, dropped pictures and queued messages when it becomes the real session.
+- On the phone, a session whose folder was deleted on the Mac shows "Folder missing" on its row, its conversation names the folder, and the message box says it cannot reply or resume instead of showing a raw error.
+- Reload Session now restarts a Claude Code background session that is waiting for your next message. Before, such a session counted as having a question open, so a reload from the session itself answered ok and then waited for ever.
+- In Chat, a session whose folder was deleted shows "Folder missing" on its row, and its conversation says so with Remove Session and New Session buttons. The Terminal panel says it opened in your home folder instead of doing it silently, and `notchling sessions --json` marks such a session with `folderGone`.
+- Replying to or starting a session whose folder was deleted now says "This session's folder is gone" and names the folder, instead of "No such file or directory (os error 2)".
+
 ## [2.5.0] - 2026-12-06
 
 ### Added
@@ -275,7 +350,8 @@ First public release.
 
 - The menu bar menu no longer lags or skips items when moving between them.
 
-[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/dtthaison/notchling/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/dtthaison/notchling/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/dtthaison/notchling/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/dtthaison/notchling/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/dtthaison/notchling/compare/v2.2.1...v2.3.0
