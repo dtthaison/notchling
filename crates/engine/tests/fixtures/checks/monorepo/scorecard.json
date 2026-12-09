@@ -1,0 +1,662 @@
+{
+  "project": "monorepo",
+  "detectorVersion": 1,
+  "stacks": [
+    "rust",
+    "typescript",
+    "dart"
+  ],
+  "packages": [
+    {
+      "path": "apps/phone",
+      "stack": "dart",
+      "items": [
+        {
+          "item": "format",
+          "state": "missing"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "missing"
+        },
+        {
+          "item": "dead-code",
+          "state": "missing"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "present"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "missing"
+        },
+        {
+          "item": "fuzz",
+          "state": "n.a."
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "missing"
+        },
+        {
+          "item": "tracing",
+          "state": "missing"
+        },
+        {
+          "item": "lockfile",
+          "state": "missing"
+        },
+        {
+          "item": "hermetic",
+          "state": "missing"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "path": "apps/web",
+      "stack": "typescript",
+      "items": [
+        {
+          "item": "format",
+          "state": "missing"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "missing"
+        },
+        {
+          "item": "dead-code",
+          "state": "missing"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "present"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "missing"
+        },
+        {
+          "item": "fuzz",
+          "state": "missing"
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "missing"
+        },
+        {
+          "item": "tracing",
+          "state": "missing"
+        },
+        {
+          "item": "lockfile",
+          "state": "present"
+        },
+        {
+          "item": "hermetic",
+          "state": "missing"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "path": "crates/cli",
+      "stack": "rust",
+      "items": [
+        {
+          "item": "format",
+          "state": "missing"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "missing"
+        },
+        {
+          "item": "dead-code",
+          "state": "missing"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "present"
+        },
+        {
+          "item": "unit",
+          "state": "missing"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "missing"
+        },
+        {
+          "item": "fuzz",
+          "state": "missing"
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "missing"
+        },
+        {
+          "item": "tracing",
+          "state": "missing"
+        },
+        {
+          "item": "lockfile",
+          "state": "present"
+        },
+        {
+          "item": "hermetic",
+          "state": "present"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "missing"
+        }
+      ]
+    },
+    {
+      "path": "crates/core",
+      "stack": "rust",
+      "items": [
+        {
+          "item": "format",
+          "state": "missing"
+        },
+        {
+          "item": "lint",
+          "state": "present"
+        },
+        {
+          "item": "types",
+          "state": "present"
+        },
+        {
+          "item": "import-boundaries",
+          "state": "missing"
+        },
+        {
+          "item": "dead-code",
+          "state": "missing"
+        },
+        {
+          "item": "dependency-policy",
+          "state": "present"
+        },
+        {
+          "item": "unit",
+          "state": "present"
+        },
+        {
+          "item": "integration",
+          "state": "missing"
+        },
+        {
+          "item": "golden",
+          "state": "missing"
+        },
+        {
+          "item": "property",
+          "state": "missing"
+        },
+        {
+          "item": "fuzz",
+          "state": "missing"
+        },
+        {
+          "item": "mutation",
+          "state": "missing"
+        },
+        {
+          "item": "assertions",
+          "state": "missing"
+        },
+        {
+          "item": "tracing",
+          "state": "missing"
+        },
+        {
+          "item": "lockfile",
+          "state": "present"
+        },
+        {
+          "item": "hermetic",
+          "state": "present"
+        },
+        {
+          "item": "toolchain-pin",
+          "state": "missing"
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "id": "L1-shape",
+      "state": "good",
+      "items": [
+        {
+          "item": "build-entry",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "Cargo.toml"
+            }
+          ]
+        },
+        {
+          "item": "agent-index",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "AGENTS.md"
+            }
+          ]
+        },
+        {
+          "item": "feature-map",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "file-size-limit",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L2-static",
+      "state": "partial",
+      "items": [
+        {
+          "item": "format",
+          "core": true,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "lint",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".github/workflows/ci.yml",
+              "line": 7,
+              "text": "- run: cargo clippy --workspace --locked"
+            },
+            {
+              "file": "apps/phone/pubspec.yaml",
+              "line": 3,
+              "text": "flutter_lints: ^5.0.0"
+            },
+            {
+              "file": "apps/web/package.json",
+              "line": 1,
+              "text": "{ \"name\": \"web\", \"devDependencies\": { \"eslint\": \"9.0.0\" } }"
+            }
+          ],
+          "packagesWith": 4,
+          "packagesOf": 4
+        },
+        {
+          "item": "types",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "apps/phone/pubspec.yaml"
+            },
+            {
+              "file": "apps/web/tsconfig.json",
+              "line": 1,
+              "text": "{ \"compilerOptions\": { \"strict\": true } }"
+            },
+            {
+              "file": "crates/cli/Cargo.toml"
+            },
+            {
+              "file": "crates/core/Cargo.toml"
+            }
+          ],
+          "packagesWith": 4,
+          "packagesOf": 4
+        },
+        {
+          "item": "import-boundaries",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "dead-code",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "dependency-policy",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".github/dependabot.yml"
+            }
+          ],
+          "packagesWith": 4,
+          "packagesOf": 4
+        }
+      ]
+    },
+    {
+      "id": "L3-tests",
+      "state": "partial",
+      "items": [
+        {
+          "item": "unit",
+          "core": true,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": "apps/phone/test/a_test.dart"
+            },
+            {
+              "file": "apps/web/src/a.test.ts"
+            },
+            {
+              "file": "crates/core/src/lib_tests.rs"
+            }
+          ],
+          "packagesWith": 3,
+          "packagesOf": 4
+        },
+        {
+          "item": "integration",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "golden",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "property",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "fuzz",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 3
+        },
+        {
+          "item": "mutation",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "contract",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L4-formal",
+      "state": "good",
+      "items": [
+        {
+          "item": "formal",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": "specs/queue.tla"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L5-runtime",
+      "state": "optional",
+      "items": [
+        {
+          "item": "assertions",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "tracing",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "record-replay",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "feature-flags",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L6-loop",
+      "state": "partial",
+      "items": [
+        {
+          "item": "ci-gate",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".github/workflows/ci.yml",
+              "line": 2,
+              "text": "pull_request:"
+            }
+          ]
+        },
+        {
+          "item": "lockfile",
+          "core": true,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": "Cargo.lock"
+            },
+            {
+              "file": "apps/web/package-lock.json"
+            }
+          ],
+          "packagesWith": 3,
+          "packagesOf": 4
+        },
+        {
+          "item": "hermetic",
+          "core": false,
+          "state": "partial",
+          "evidence": [
+            {
+              "file": ".github/workflows/ci.yml",
+              "line": 7,
+              "text": "- run: cargo clippy --workspace --locked"
+            }
+          ],
+          "packagesWith": 2,
+          "packagesOf": 4
+        },
+        {
+          "item": "toolchain-pin",
+          "core": false,
+          "state": "missing",
+          "evidence": [],
+          "packagesWith": 0,
+          "packagesOf": 4
+        },
+        {
+          "item": "fast-loop",
+          "core": false,
+          "state": "n.a.",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "L7-judgment",
+      "state": "good",
+      "items": [
+        {
+          "item": "rules",
+          "core": true,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".claude/rules/no-comments.md"
+            }
+          ]
+        },
+        {
+          "item": "skills",
+          "core": false,
+          "state": "present",
+          "evidence": [
+            {
+              "file": ".claude/skills/ship/SKILL.md"
+            }
+          ]
+        },
+        {
+          "item": "review",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        },
+        {
+          "item": "rules-evaluated",
+          "core": false,
+          "state": "missing",
+          "evidence": []
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "good": 3,
+    "partial": 3,
+    "of": 7
+  },
+  "gateReady": false,
+  "filesCut": false
+}
