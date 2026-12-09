@@ -202,7 +202,12 @@ impl PersonalOps {
         let opening = Opening {
             parts: None,
             kind: BOT_CHANGE,
-            target: format!("{}/{}", home.organization(), home.bot()),
+            target: format!(
+                "{}:{}/{}",
+                action.line(),
+                home.organization(),
+                home.bot()
+            ),
             request,
             change: json!({"action": action, "apply": apply}),
             facts: json!([fact(
