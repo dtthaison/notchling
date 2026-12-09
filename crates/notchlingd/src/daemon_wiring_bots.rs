@@ -509,6 +509,8 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
             std::thread::spawn(job);
         }),
     );
+    let consent = wired.consent.clone();
+    personal.bind_who(Arc::new(move |caller| consent.who(caller).organization));
     personal.reconcile();
     ops.with_group(merge_ops)
         .with_group(verify_ops)

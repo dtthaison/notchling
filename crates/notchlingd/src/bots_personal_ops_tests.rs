@@ -29,6 +29,15 @@ fn app() -> Caller {
     }
 }
 
+fn agent() -> Caller {
+    Caller {
+        tier: Tier::Agent,
+        client: ClientKind::Node,
+        peer: None,
+        pid: Some(7),
+    }
+}
+
 type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
 
 fn held() -> (Spawn, Jobs) {
@@ -341,4 +350,64 @@ fn a_turn_past_the_days_cap_is_refused() {
         )
         .expect_err("cap");
     assert_eq!(reason(&e), Some("cap_chat_turns"));
+}
+
+#[test]
+fn an_agent_sees_only_its_own_organization_and_masked_text() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let token = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
+    ops.bind_spawner(Arc::new(FakeSpawner::new(vec![vec![
+        BrainEvent::Accepted { session: None },
+        BrainEvent::Text(format!("key {token}")),
+        BrainEvent::Done,
+    ]])));
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "hello", "wait": true}),
+    )
+    .expect("say");
+    let org = Arc::new(Mutex::new(None::<String>));
+    let seen = org.clone();
+    ops.bind_who(Arc::new(move |_| seen.lock().expect("org").clone()));
+    let turns = ops
+        .call(&agent(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
+        .expect("own organization");
+    assert!(!turns.to_string().contains(&token));
+    let app_turns = ops
+        .call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
+        .expect("app");
+    assert!(app_turns.to_string().contains(&token));
+    let alias = ops
+        .call(
+            &app(),
+            ops::BOTS_TURNS,
+            &json!({"bot": "assistant", "organization": "PERSONAL"}),
+        )
+        .expect("alias");
+    assert_eq!(alias["turns"].as_array().map(Vec::len), Some(1));
+    *org.lock().expect("org") = Some("Work".into());
+    let list = ops
+        .call(&agent(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    assert_eq!(list["bots"].as_array().map(Vec::len), Some(0));
+    for (op, args) in [
+        (ops::BOTS_TURNS, json!({"bot": "assistant"})),
+        (
+            ops::BOTS_TURNS,
+            json!({"bot": "assistant", "organization": "personal"}),
+        ),
+        (ops::BOTS_SOUL_GET, json!({"bot": "assistant"})),
+        (ops::BOTS_MEMORY_GET, json!({"bot": "assistant"})),
+        (ops::BOTS_PERSONAL_PAUSE, json!({"bot": "assistant"})),
+        (
+            ops::BOTS_SAY,
+            json!({"bot": "assistant", "text": "hi", "organization": "personal"}),
+        ),
+    ] {
+        let e = ops.call(&agent(), op, &args).expect_err(op);
+        assert_eq!(reason(&e), Some("bot_not_found"), "{op}");
+    }
 }

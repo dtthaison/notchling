@@ -9,7 +9,8 @@ use notchling_engine::bots::personal::turns::{
     conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError, TurnRequest, TurnState,
 };
 use notchling_engine::bots::personal::{self as personal, BotHome, Install, PersonalError};
-use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
+use notchling_engine::organizations::PERSONAL_ID;
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec, Tier};
 use serde_json::{json, Value};
 
 use crate::bots_ops::{bad, text_of, Clock};
@@ -21,8 +22,9 @@ const SAY_USAGE: &str =
 const BOT_USAGE: &str = "this op takes {\"bot\": text, \"organization\": text?}";
 const SOUL_USAGE: &str = "bots.soul.apply takes {\"bot\": text, \"text\": text?, \"to\": number?, \"organization\": text?}";
 const MAX_SAY_CHARS: usize = 20_000;
-const PERSONAL: &str = "Personal";
 const DAY_MS: i64 = 86_400_000;
+
+pub type Who = Arc<dyn Fn(&Caller) -> Option<String> + Send + Sync>;
 
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
@@ -34,6 +36,7 @@ pub struct PersonalOps {
     now: Clock,
     spawn: Spawn,
     spawner: OnceLock<Arc<dyn Spawner>>,
+    who: OnceLock<Who>,
     conversations: Mutex<HashMap<String, Shared>>,
     reserved: Mutex<Vec<String>>,
 }
@@ -113,6 +116,7 @@ impl PersonalOps {
             now,
             spawn,
             spawner: OnceLock::new(),
+            who: OnceLock::new(),
             conversations: Mutex::new(HashMap::new()),
             reserved: Mutex::new(Vec::new()),
         })
@@ -120,6 +124,10 @@ impl PersonalOps {
 
     pub fn bind_spawner(&self, spawner: Arc<dyn Spawner>) {
         let _ = self.spawner.set(spawner);
+    }
+
+    pub fn bind_who(&self, who: Who) {
+        let _ = self.who.set(who);
     }
 
     pub fn set_reserved(&self, names: Vec<String>) {
@@ -139,13 +147,31 @@ impl PersonalOps {
             .unwrap_or_else(|| Arc::new(NoBrain))
     }
 
-    fn org(args: &Value) -> &str {
-        text_of(args, "organization").unwrap_or(PERSONAL)
+    fn org(&self, caller: &Caller, args: &Value) -> Result<String, ApiError> {
+        let named = text_of(args, "organization").map(personal::canonical_org);
+        if caller.tier == Tier::App {
+            return Ok(named.unwrap_or_else(|| PERSONAL_ID.to_string()));
+        }
+        let own = self
+            .who
+            .get()
+            .and_then(|w| w(caller))
+            .map(|o| personal::canonical_org(&o))
+            .unwrap_or_else(|| PERSONAL_ID.to_string());
+        match named {
+            Some(n) if n != own => Err(refused(&PersonalError::NotInstalled)),
+            _ => Ok(own),
+        }
     }
 
-    fn open(&self, args: &Value) -> Result<(BotHome, personal::BotState), ApiError> {
+    fn open(
+        &self,
+        caller: &Caller,
+        args: &Value,
+    ) -> Result<(BotHome, personal::BotState), ApiError> {
         let bot = text_of(args, "bot").ok_or_else(|| bad(BOT_USAGE))?;
-        personal::load(&self.data, Self::org(args), bot).map_err(|e| refused(&e))
+        let org = self.org(caller, args)?;
+        personal::load(&self.data, &org, bot).map_err(|e| refused(&e))
     }
 
     fn conversation(&self, home: &BotHome) -> Result<Shared, ApiError> {
@@ -183,9 +209,17 @@ impl PersonalOps {
         n
     }
 
-    fn list(&self) -> Result<Value, ApiError> {
+    fn list(&self, caller: &Caller) -> Result<Value, ApiError> {
         let all = personal::list(&self.data).map_err(|e| refused(&e))?;
-        let bots: Vec<Value> = all.iter().map(|(h, s)| bot_json(h, s)).collect();
+        let own = match caller.tier {
+            Tier::App => None,
+            _ => Some(self.org(caller, &Value::Null)?),
+        };
+        let bots: Vec<Value> = all
+            .iter()
+            .filter(|(h, _)| own.as_deref().is_none_or(|o| o == h.organization()))
+            .map(|(h, s)| bot_json(h, s))
+            .collect();
         Ok(json!({"bots": bots, "on": self.switch.is_on()}))
     }
 
@@ -212,13 +246,13 @@ impl PersonalOps {
         Ok(json!({"bot": bot_json(&home, &st), "grants": [], "triggersOn": 0}))
     }
 
-    fn say(&self, args: &Value) -> Result<Value, ApiError> {
+    fn say(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         self.switch.check()?;
         let text = text_of(args, "text").ok_or_else(|| bad(SAY_USAGE))?;
         if text.chars().count() > MAX_SAY_CHARS {
             return Err(bad("That message is too long.").with_reason("too_long"));
         }
-        let (home, st) = self.open(args)?;
+        let (home, st) = self.open(caller, args)?;
         let pins = personal::check_run(&home, &st, "", "").map_err(|e| refused(&e))?;
         self.memory_of(&home)?
             .reconcile()
@@ -261,8 +295,8 @@ impl PersonalOps {
         Ok(json!({"turn": turn_json(&turn)}))
     }
 
-    fn turns(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(args)?;
+    fn turns(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
         let conv = self.conversation(&home)?;
         let c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
         let limit = args
@@ -287,14 +321,14 @@ impl PersonalOps {
             .map_err(|e| turn_refused(&e))
     }
 
-    fn stop(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(args)?;
+    fn stop(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
         let stopped = self.stop_active(&home)?;
         Ok(json!({"stopped": stopped.as_ref().map(turn_json)}))
     }
 
-    fn pause(&self, args: &Value, paused: bool) -> Result<Value, ApiError> {
-        let (home, mut st) = self.open(args)?;
+    fn pause(&self, caller: &Caller, args: &Value, paused: bool) -> Result<Value, ApiError> {
+        let (home, mut st) = self.open(caller, args)?;
         personal::set_paused(&self.data, &home, &mut st, paused).map_err(|e| refused(&e))?;
         let stopped = if paused {
             self.stop_active(&home)?
@@ -304,8 +338,8 @@ impl PersonalOps {
         Ok(json!({"bot": bot_json(&home, &st), "stopped": stopped.as_ref().map(turn_json)}))
     }
 
-    fn soul_get(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, st) = self.open(args)?;
+    fn soul_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, st) = self.open(caller, args)?;
         let want = args
             .get("version")
             .and_then(Value::as_u64)
@@ -320,8 +354,8 @@ impl PersonalOps {
         )
     }
 
-    fn soul_history(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, st) = self.open(args)?;
+    fn soul_history(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, st) = self.open(caller, args)?;
         let versions: Vec<Value> = st
             .soul
             .iter()
@@ -331,8 +365,8 @@ impl PersonalOps {
         Ok(json!({"bot": home.bot(), "current": st.soul_version(), "versions": versions}))
     }
 
-    fn soul_apply(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, mut st) = self.open(args)?;
+    fn soul_apply(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, mut st) = self.open(caller, args)?;
         let now = (self.now)();
         let n = match (
             text_of(args, "text"),
@@ -356,8 +390,8 @@ impl PersonalOps {
         Memory::open(&self.data, home, def.memory).map_err(|e| mem_refused(&e))
     }
 
-    fn memory_get(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(args)?;
+    fn memory_get(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
         let mut mem = self.memory_of(&home)?;
         let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
         let entries: Vec<Value> = mem
@@ -379,8 +413,8 @@ impl PersonalOps {
         Ok(json!({"bot": home.bot(), "entries": entries, "staged": staged, "foreign": foreign}))
     }
 
-    fn memory_write(&self, args: &Value, owner: bool) -> Result<Value, ApiError> {
-        let (home, _) = self.open(args)?;
+    fn memory_write(&self, caller: &Caller, args: &Value, owner: bool) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
         let mut mem = self.memory_of(&home)?;
         let now = (self.now)();
         let written = if let (true, Some(entry)) = (owner, text_of(args, "approve")) {
@@ -412,8 +446,8 @@ impl PersonalOps {
         })
     }
 
-    fn memory_undo(&self, args: &Value) -> Result<Value, ApiError> {
-        let (home, _) = self.open(args)?;
+    fn memory_undo(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(caller, args)?;
         let mut mem = self.memory_of(&home)?;
         let now = (self.now)();
         let change = match (text_of(args, "change"), text_of(args, "forget")) {
@@ -539,24 +573,47 @@ impl OpGroup for PersonalOps {
         }
     }
 
-    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
-        match op {
-            ops::BOTS_PERSONAL_LIST => self.list(),
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        let out = match op {
+            ops::BOTS_PERSONAL_LIST => self.list(caller),
             ops::BOTS_PERSONAL_INSTALL => self.install(args),
-            ops::BOTS_SAY => self.say(args),
-            ops::BOTS_TURNS => self.turns(args),
-            ops::BOTS_PERSONAL_STOP => self.stop(args),
-            ops::BOTS_PERSONAL_PAUSE => self.pause(args, true),
-            ops::BOTS_PERSONAL_RESUME => self.pause(args, false),
-            ops::BOTS_SOUL_GET => self.soul_get(args),
-            ops::BOTS_SOUL_HISTORY => self.soul_history(args),
-            ops::BOTS_SOUL_APPLY => self.soul_apply(args),
-            ops::BOTS_MEMORY_GET => self.memory_get(args),
-            ops::BOTS_MEMORY_PROPOSE => self.memory_write(args, false),
-            ops::BOTS_MEMORY_APPLY => self.memory_write(args, true),
-            ops::BOTS_MEMORY_UNDO => self.memory_undo(args),
+            ops::BOTS_SAY => self.say(caller, args),
+            ops::BOTS_TURNS => self.turns(caller, args),
+            ops::BOTS_PERSONAL_STOP => self.stop(caller, args),
+            ops::BOTS_PERSONAL_PAUSE => self.pause(caller, args, true),
+            ops::BOTS_PERSONAL_RESUME => self.pause(caller, args, false),
+            ops::BOTS_SOUL_GET => self.soul_get(caller, args),
+            ops::BOTS_SOUL_HISTORY => self.soul_history(caller, args),
+            ops::BOTS_SOUL_APPLY => self.soul_apply(caller, args),
+            ops::BOTS_MEMORY_GET => self.memory_get(caller, args),
+            ops::BOTS_MEMORY_PROPOSE => self.memory_write(caller, args, false),
+            ops::BOTS_MEMORY_APPLY => self.memory_write(caller, args, true),
+            ops::BOTS_MEMORY_UNDO => self.memory_undo(caller, args),
             _ => Err(bad("unknown op")),
-        }
+        }?;
+        Ok(if caller.tier == Tier::App {
+            out
+        } else {
+            masked(out)
+        })
+    }
+}
+
+fn masked(v: Value) -> Value {
+    match v {
+        Value::Array(a) => Value::Array(a.into_iter().map(masked).collect()),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, v)| match v {
+                    Value::String(s) if matches!(k.as_str(), "text" | "reply" | "reason") => {
+                        let s = crate::search_redact::mask(&s);
+                        (k, Value::String(s))
+                    }
+                    v => (k, masked(v)),
+                })
+                .collect(),
+        ),
+        other => other,
     }
 }
 
