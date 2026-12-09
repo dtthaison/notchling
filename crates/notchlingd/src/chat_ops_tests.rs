@@ -101,6 +101,7 @@ fn settings_open_publishes_a_known_key_and_refuses_others() {
     }
     for args in [
         json!({"key": "noSuchSetting"}),
+        json!({"key": "chatWindowFrame"}),
         json!({}),
         json!({"key": 7}),
     ] {
@@ -110,6 +111,14 @@ fn settings_open_publishes_a_known_key_and_refuses_others() {
         assert_eq!(error.code, ErrorCode::BadRequest);
     }
     assert_eq!(room.events.lock().unwrap().len(), 1);
+    let reply = ops
+        .call(
+            &agent_caller(),
+            ops::SETTINGS_OPEN,
+            &json!({"key": "semanticPaused"}),
+        )
+        .unwrap();
+    assert_eq!(reply["page"], json!("search"));
 }
 
 #[cfg(unix)]

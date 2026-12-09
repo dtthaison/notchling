@@ -51,9 +51,14 @@ impl ChatOps {
         if notchling_engine::settings::spec(key).is_none() {
             return Err(ApiError::bad_request(crate::settings_ops::unknown(key)));
         }
+        let Some(page) = notchling_engine::settings::page_of(key) else {
+            return Err(ApiError::bad_request(format!(
+                "{key} has no row in Settings: Notchling keeps it for itself."
+            )));
+        };
         self.room
             .publish(topics::CHAT, topics::SETTINGS_OPEN, &json!({"key": key}));
-        Ok(json!({"ok": true, "key": key}))
+        Ok(json!({"ok": true, "key": key, "page": page}))
     }
 }
 
