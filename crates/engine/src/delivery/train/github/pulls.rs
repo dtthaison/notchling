@@ -1,6 +1,6 @@
 use super::super::checks::{judge, Checks};
 use super::super::host::{HostError, GONE};
-use super::super::types::ReadyPull;
+use super::super::types::{Member, ReadyPull, Standing};
 use super::gate::{gate, Rules};
 use super::{branch_checked, refs, runs, sha_ok, Api, TOO_MANY};
 use crate::delivery::config::Config;
@@ -219,6 +219,70 @@ fn judged(
         };
     pull.alone = touches_floor(api, pull.number)?;
     Ok(pull)
+}
+
+fn gone(number: u64) -> Standing {
+    Standing {
+        number,
+        open: false,
+        head: String::new(),
+        approved_at_head: false,
+        changes_requested: false,
+        mergeable: None,
+    }
+}
+
+pub(super) fn recheck(
+    api: &Api<'_>,
+    config: &Config,
+    members: &[Member],
+) -> Result<Vec<Standing>, HostError> {
+    let branch = config.branch.as_str();
+    branch_checked(branch)?;
+    let main = if config.phase >= 2 {
+        Some(refs::tip(api, branch)?)
+    } else {
+        None
+    };
+    let mut rules = main.as_deref().map(Rules::new);
+    let mut out = Vec::new();
+    for member in members {
+        let number = member.number;
+        let row = match api.get(&format!("/pulls/{number}")) {
+            Ok(row) => row,
+            Err(Error::NotFound) => {
+                out.push(gone(number));
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let head = text(&row["head"], "sha").to_string();
+        let open = text(&row, "state") == "open" && text(&row["base"], "ref") == branch;
+        let mut standing = Standing {
+            number,
+            open,
+            head: head.clone(),
+            approved_at_head: false,
+            changes_requested: false,
+            mergeable: row.get("mergeable").and_then(Value::as_bool),
+        };
+        if open && sha_ok(&head).is_ok() {
+            let review = verdict(api, config, number, &head)?;
+            let (t0, t1) = match rules.as_mut() {
+                Some(rules) if !review.vetoed && !review.by_approver => {
+                    match gate(api, config, rules, number, &head)? {
+                        Ok(gate) => (gate.t0, gate.t1),
+                        Err(_) => (false, false),
+                    }
+                }
+                _ => (false, false),
+            };
+            standing.changes_requested = review.vetoed;
+            standing.approved_at_head = counts(config.phase, &review, t0, t1);
+        }
+        out.push(standing);
+    }
+    Ok(out)
 }
 
 pub(super) fn ready(api: &Api<'_>, config: &Config) -> Result<Vec<ReadyPull>, HostError> {

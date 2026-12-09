@@ -8,6 +8,7 @@ use notchling_engine::delivery::train::host::{Built, Host, Moved, Reran};
 use notchling_engine::delivery::train::machine::{
     Command, Observation, Phase, Probe, State as TrainState,
 };
+use notchling_engine::delivery::train::recheck;
 use notchling_engine::delivery::train::store;
 use notchling_engine::github::Repo;
 use serde::Serialize;
@@ -139,7 +140,15 @@ impl Train {
         repos
     }
 
+    pub fn now(&self) -> u64 {
+        (self.now)()
+    }
+
     pub fn config(&self, repo: &Repo) -> Result<Config, String> {
+        self.config_text(repo).map(|(config, _)| config)
+    }
+
+    pub fn config_text(&self, repo: &Repo) -> Result<(Config, Option<String>), String> {
         let branch = self
             .source
             .default_branch(repo)
@@ -150,7 +159,7 @@ impl Train {
             .map_err(|e| format!("{} can't be read: {e}", config::FILE))?;
         let loaded = config::load(text.as_deref());
         match loaded.state {
-            ConfigState::Valid => Ok(loaded.config),
+            ConfigState::Valid => Ok((loaded.config, text)),
             ConfigState::Missing => {
                 Err(format!("{} is missing: the train stays off", config::FILE))
             }
@@ -300,6 +309,16 @@ impl Train {
                 if held.blocked(&landing.members) {
                     return Ok(Observation::MainMoved);
                 }
+                if self.host.main_tip(repo, branch).map_err(host)? != landing.sha {
+                    let seen = self
+                        .host
+                        .recheck(repo, config, &landing.members)
+                        .map_err(host)?;
+                    let refusals = recheck::judge(&landing.members, &seen);
+                    if !refusals.is_empty() {
+                        return Ok(Observation::Refused { refusals });
+                    }
+                }
                 Ok(
                     match self
                         .host
@@ -413,6 +432,9 @@ pub mod ops;
 #[cfg(test)]
 #[path = "delivery_train_git_tests.rs"]
 mod git_tests;
+#[cfg(test)]
+#[path = "delivery_train_recheck_tests.rs"]
+mod recheck_tests;
 #[cfg(test)]
 #[path = "delivery_train_rig_tests.rs"]
 pub(crate) mod rig_tests;

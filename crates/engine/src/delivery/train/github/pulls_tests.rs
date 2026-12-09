@@ -3,7 +3,7 @@ use super::gate_tests::{bound_to, gate_check, gate_route};
 use crate::delivery::config::Config;
 use crate::delivery::train::host::Host;
 use crate::delivery::train::ready::eligible;
-use crate::delivery::train::types::ReadyPull;
+use crate::delivery::train::types::{Member, ReadyPull, Standing};
 use serde_json::{json, Value};
 
 const T_REVIEW: u64 = 1_796_551_200;
@@ -383,4 +383,108 @@ fn a_priority_pull_with_too_many_events_is_still_judged_just_not_first_in_line()
     let got = run(&script, &config());
     assert!(eligible(&got[0]).is_ok());
     assert!(!got[0].priority);
+}
+
+fn open_pull(number: u64, head: &str) -> Value {
+    let mut row = pull(number, head);
+    row["state"] = json!("open");
+    row["mergeable"] = json!(true);
+    row
+}
+
+fn recheck_world(head: &str) -> std::sync::Arc<Script> {
+    let script = Script::new();
+    script.on("GET", "/pulls/5", 200, open_pull(5, head));
+    script.on("GET", "/pulls/5/reviews", 200, approved(B));
+    script
+}
+
+fn members(head: &str) -> Vec<Member> {
+    vec![Member {
+        number: 5,
+        head: head.to_string(),
+    }]
+}
+
+fn recheck(script: &std::sync::Arc<Script>, config: &Config) -> Vec<Standing> {
+    host(script).recheck(&repo(), config, &members(B)).unwrap()
+}
+
+#[test]
+fn a_recheck_reads_the_pull_and_its_reviews_fresh() {
+    let script = recheck_world(B);
+    let got = recheck(&script, &config());
+    assert_eq!(got.len(), 1);
+    assert!(got[0].open && got[0].approved_at_head && !got[0].changes_requested);
+    assert_eq!(got[0].head, B);
+    assert_eq!(got[0].mergeable, Some(true));
+    let calls = script.repo_calls();
+    assert!(calls.contains(&("GET".to_string(), "/pulls/5".to_string())));
+}
+
+#[test]
+fn a_recheck_sees_a_head_that_moved() {
+    let script = recheck_world(C);
+    let got = recheck(&script, &config());
+    assert_eq!(got[0].head, C);
+    assert!(!got[0].approved_at_head);
+}
+
+#[test]
+fn a_recheck_sees_a_dismissed_approval() {
+    let script = recheck_world(B);
+    let mut rows = approved(B);
+    rows.as_array_mut().unwrap().push(json!({
+        "state": "DISMISSED", "commit_id": B, "user": {"login": "maint"},
+        "submitted_at": "2026-12-06T11:00:00Z",
+    }));
+    script.then("GET", "/pulls/5/reviews", vec![(200, rows)]);
+    let got = recheck(&script, &config());
+    assert!(!got[0].approved_at_head && !got[0].changes_requested);
+}
+
+#[test]
+fn a_recheck_sees_changes_requested_after_an_approval() {
+    let script = recheck_world(B);
+    let mut rows = approved(B);
+    rows.as_array_mut().unwrap().push(json!({
+        "state": "CHANGES_REQUESTED", "commit_id": B, "user": {"login": "maint"},
+        "submitted_at": "2026-12-06T11:00:00Z",
+    }));
+    script.then("GET", "/pulls/5/reviews", vec![(200, rows)]);
+    let got = recheck(&script, &config());
+    assert!(got[0].changes_requested && !got[0].approved_at_head);
+}
+
+#[test]
+fn a_recheck_of_a_closed_or_deleted_pull_says_so() {
+    let script = recheck_world(B);
+    let mut row = open_pull(5, B);
+    row["state"] = json!("closed");
+    script.then("GET", "/pulls/5", vec![(200, row)]);
+    assert!(!recheck(&script, &config())[0].open);
+    script.then(
+        "GET",
+        "/pulls/5",
+        vec![(404, json!({"message": "Not Found"}))],
+    );
+    assert!(!recheck(&script, &config())[0].open);
+}
+
+#[test]
+fn a_recheck_never_trusts_a_gate_verdict_instead_of_the_users_approval_at_phase_one() {
+    let script = recheck_world(B);
+    script.then("GET", "/pulls/5/reviews", vec![(200, json!([]))]);
+    gate_on(&script, B, 5, "T0: docs only");
+    let got = recheck(&script, &at_phase(1));
+    assert!(!got[0].approved_at_head);
+}
+
+#[test]
+fn a_recheck_that_cannot_reach_the_host_is_an_error_not_a_pass() {
+    let script = recheck_world(B);
+    script.then("GET", "/pulls/5", vec![(500, json!({}))]);
+    assert!(host(&script)
+        .recheck(&repo(), &config(), &members(B))
+        .is_err());
 }

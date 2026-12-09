@@ -3,7 +3,7 @@ use crate::delivery_train::{Report, Train};
 use notchling_engine::delivery::config::Config;
 use notchling_engine::delivery::train::checks::{CheckRun, CheckState};
 use notchling_engine::delivery::train::host::{Built, Host, HostError, Moved, Reran};
-use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull};
+use notchling_engine::delivery::train::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use notchling_engine::github::Repo;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -136,6 +136,26 @@ impl Host for GitHost {
                 ready_at: NOW + number,
                 priority: false,
                 alone: false,
+            })
+            .collect())
+    }
+
+    fn recheck(
+        &self,
+        _: &Repo,
+        _: &Config,
+        members: &[Member],
+    ) -> Result<Vec<Standing>, HostError> {
+        let pulls = self.with(|s| s.pulls.clone());
+        Ok(members
+            .iter()
+            .map(|m| Standing {
+                number: m.number,
+                open: pulls.contains_key(&m.number),
+                head: pulls.get(&m.number).cloned().unwrap_or_default(),
+                approved_at_head: true,
+                changes_requested: false,
+                mergeable: Some(true),
             })
             .collect())
     }
