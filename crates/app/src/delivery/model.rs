@@ -16,6 +16,8 @@ pub const SIZE_KEYS: [&str; 4] = [
 pub const GITHUB: &str = "github";
 pub const REVIEWER: &str = "reviewerApp";
 pub const BATCH: &str = "train.batch";
+pub const PHASE: &str = "phase";
+pub const PHASES: u8 = 4;
 pub const MAX_JOBS: &str = "runners.maxJobs";
 pub const ADOPT_KEY: &str = "size.t0Lines";
 pub const APPROVERS: &str = "approvers";
@@ -361,6 +363,16 @@ impl DeliveryModel {
         } else {
             Some(self.text(key))
         }
+    }
+
+    pub fn phase(&self) -> u8 {
+        self.value(PHASE)
+            .as_u64()
+            .map_or(0, |n| n.min(u64::from(PHASES - 1)) as u8)
+    }
+
+    pub fn set_phase(&mut self, phase: u8) {
+        self.put(PHASE, json!(phase.min(PHASES - 1)));
     }
 
     pub fn set_reviewer(&mut self, text: &str) {

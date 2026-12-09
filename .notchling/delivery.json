@@ -2,6 +2,7 @@
   "version": 1,
   "branch": "main",
   "main": "release",
+  "phase": 0,
   "approvers": ["dtthaison"],
   "reviewerApp": "notchling-delivery[bot]",
   "authorApps": ["notchling-agents[bot]"],

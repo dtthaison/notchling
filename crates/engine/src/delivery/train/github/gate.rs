@@ -38,6 +38,7 @@ impl Why {
 
 pub(super) struct Gate {
     pub t0: bool,
+    pub t1: bool,
     pub at: u64,
 }
 
@@ -216,6 +217,7 @@ pub(super) fn gate(
     }
     Ok(Ok(Gate {
         t0: text(&row["output"], "title").starts_with("T0"),
+        t1: text(&row["output"], "title").starts_with("T1"),
         at,
     }))
 }

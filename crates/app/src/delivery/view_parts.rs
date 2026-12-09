@@ -9,7 +9,7 @@ use notchling_locale as t;
 use serde_json::Value;
 
 use super::model::{
-    show, Base, Health, Numbers, Preview, Saved, APPROVERS, BATCH, OSES, SIZE_KEYS, T0,
+    show, Base, Health, Numbers, Preview, Saved, APPROVERS, BATCH, OSES, PHASES, SIZE_KEYS, T0,
     T0_NEW_ONLY, T2,
 };
 use super::view::{DeliveryView, NUMBER_KEYS};
@@ -79,6 +79,24 @@ fn number_title(key: &str) -> &'static str {
         k if k == SIZE_KEYS[3] => t::settings::delivery_size_t1_commits(),
         BATCH => t::settings::delivery_batch(),
         _ => t::settings::delivery_max_jobs(),
+    }
+}
+
+fn phase_title(phase: u8) -> &'static str {
+    match phase {
+        0 => t::settings::delivery_phase_shadow(),
+        1 => t::settings::delivery_phase_train(),
+        2 => t::settings::delivery_phase_small(),
+        _ => t::settings::delivery_phase_reviewer(),
+    }
+}
+
+fn phase_note(phase: u8) -> &'static str {
+    match phase {
+        0 => t::settings::delivery_phase_note_shadow(),
+        1 => t::settings::delivery_phase_note_train(),
+        2 => t::settings::delivery_phase_note_small(),
+        _ => t::settings::delivery_phase_note_reviewer(),
     }
 }
 
@@ -403,7 +421,39 @@ impl DeliveryView {
                 a,
             ));
         }
-        card.child(self.number_row(NUMBER_KEYS.len() - 2, a))
+        card.child(self.phase_row(a, cx))
+            .child(self.number_row(NUMBER_KEYS.len() - 2, a))
+    }
+
+    fn phase_row(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let phase = self.model.phase();
+        let options: Vec<(String, String)> = (0..PHASES)
+            .map(|n| (n.to_string(), phase_title(n).to_owned()))
+            .collect();
+        let pick: Handler<DeliveryView, String> = Rc::new(move |this, id, cx| {
+            if let Ok(n) = id.parse::<u8>() {
+                this.set_phase(n, cx);
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        label(t::settings::delivery_phase(), TypeRole::Label, Ink::Text, a)
+                            .w(px(70.0)),
+                    )
+                    .child(
+                        segmented_full("delivery-phase", &options, &phase.to_string(), a, cx, pick)
+                            .flex_1(),
+                    ),
+            )
+            .child(label(phase_note(phase), TypeRole::Meta, Ink::TextFaint, a))
     }
 
     fn runners_card(&self, a: Appearance, cx: &mut Context<Self>) -> Div {

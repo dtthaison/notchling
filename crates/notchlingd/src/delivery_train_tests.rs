@@ -1,5 +1,5 @@
 use crate::bots_loop::Sweep;
-use crate::delivery_train::rig_tests::{pull, rig, MAIN};
+use crate::delivery_train::rig_tests::{config_text_at, pull, rig, MAIN};
 use crate::delivery_train::TrainSweep;
 use notchling_engine::delivery::train::machine::Phase;
 use notchling_engine::delivery::train::store;
@@ -195,6 +195,20 @@ fn a_missing_or_broken_config_keeps_the_train_off() {
     let report = rig.tick();
     assert!(report.error.expect("error").contains("broken"));
     assert_eq!(rig.host.with(|s| s.calls), 0);
+}
+
+#[test]
+fn phase_zero_keeps_the_train_off_with_a_plain_reason_and_touches_nothing() {
+    let rig = rig("phasezero", vec![pull(1)], 3);
+    *rig.source.config.lock().expect("lock") = Some(config_text_at(3, 0));
+    let report = rig.tick();
+    let error = report.error.expect("error");
+    assert!(error.contains("phase 0"), "{error}");
+    assert!(report.steps.is_empty());
+    assert_eq!(rig.host.with(|s| s.calls), 0);
+    assert!(store::all(rig.tmp.path()).expect("all").is_empty());
+    *rig.source.config.lock().expect("lock") = Some(config_text_at(3, 1));
+    assert!(rig.tick().error.is_none());
 }
 
 #[test]
