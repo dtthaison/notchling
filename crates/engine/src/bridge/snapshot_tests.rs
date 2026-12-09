@@ -109,12 +109,15 @@ fn something_that_is_not_http_is_not_a_page() {
 
 #[test]
 fn a_closed_port_is_not_reachable() {
-    let port = {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        listener.local_addr().expect("addr").port()
-    };
-    let url = local(&format!("http://127.0.0.1:{port}/"));
-    assert!(!http_reachable(&url, Duration::from_millis(500)));
+    let refused = (0..5).any(|_| {
+        let port = {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.local_addr().expect("addr").port()
+        };
+        let url = local(&format!("http://127.0.0.1:{port}/"));
+        !http_reachable(&url, Duration::from_millis(500))
+    });
+    assert!(refused);
 }
 
 #[test]

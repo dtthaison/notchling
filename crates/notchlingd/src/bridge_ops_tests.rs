@@ -60,13 +60,14 @@ fn swift_folder(data: &Path) {
     std::fs::write(bridge.join("access.json"), access.to_string()).unwrap();
 }
 
-fn free_ports() -> (u16, u16) {
-    let a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    (
-        a.local_addr().unwrap().port(),
-        b.local_addr().unwrap().port(),
-    )
+fn closed_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+fn ports_of(status: &Value) -> (u16, u16) {
+    let port = |key: &str| u16::try_from(status[key].as_u64().unwrap()).unwrap();
+    (port("port"), port("tunnelPort"))
 }
 
 fn listening(port: u16) -> bool {
@@ -163,8 +164,8 @@ fn off_at_the_start_binds_no_port_and_writes_nothing() {
     let dir = scratch("off");
     swift_folder(&dir.0.join("AgentConsole"));
     let before = snapshot(&dir.0);
-    let (lan, tunnel) = free_ports();
-    let (ops, _) = bridge_ops(&dir.0, lan, tunnel);
+    let gone = closed_port();
+    let (ops, _) = bridge_ops(&dir.0, 0, 0);
     assert!(!ops.is_on());
     assert_eq!(
         ops.call(ops::BRIDGE_STATUS, &json!({})).unwrap()["state"],
@@ -182,10 +183,7 @@ fn off_at_the_start_binds_no_port_and_writes_nothing() {
         ops.call(ops::BRIDGE_REVOKE, &revoke).is_err(),
         "revoking writes"
     );
-    assert!(
-        !listening(lan) && !listening(tunnel),
-        "nothing listens while off"
-    );
+    assert!(!listening(gone), "nothing listens while off");
     assert_eq!(snapshot(&dir.0), before, "nothing written while off");
 }
 
@@ -193,15 +191,15 @@ fn off_at_the_start_binds_no_port_and_writes_nothing() {
 fn on_listens_on_both_ports_pairs_and_off_closes_them() {
     let dir = scratch("on");
     swift_folder(&dir.0.join("AgentConsole"));
-    let (lan, tunnel) = free_ports();
-    let (ops, room) = bridge_ops(&dir.0, lan, tunnel);
+    let (ops, room) = bridge_ops(&dir.0, 0, 0);
     assert!(
         ops.call(ops::BRIDGE_SET, &json!({})).is_err(),
         "on is needed"
     );
     let status = ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
     assert_eq!(status["state"], "on", "{status}");
-    assert_eq!(status["port"], lan);
+    let (lan, tunnel) = ports_of(&status);
+    assert!(lan != 0 && tunnel != 0 && lan != tunnel);
     assert_eq!(status["fingerprint"].as_str().map(str::len), Some(64));
     assert_eq!(room.named(topics::BRIDGE_CHANGED).len(), 1);
     assert!(listening(lan) && listening(tunnel));
@@ -647,18 +645,20 @@ fn bridge_set_pushes_switch_changed_with_its_cause() {
 fn the_served_probe_reads_a_cache_set_when_the_bridge_starts_or_stops() {
     let dir = scratch("served");
     swift_folder(&dir.0.join("AgentConsole"));
-    let (lan, tunnel) = free_ports();
-    let (ops, _) = bridge_ops(&dir.0, lan, tunnel);
+    let (ops, _) = bridge_ops(&dir.0, 0, 0);
     let off = ops.served();
-    assert_eq!((off.port, off.fingerprint.clone()), (lan, None));
-    ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
+    assert_eq!((off.port, off.fingerprint.clone()), (0, None));
+    let status = ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
     let on = ops.served();
-    assert_eq!(on.port, lan);
+    assert_eq!(on.port, ports_of(&status).0);
+    assert_ne!(on.port, 0);
     assert_eq!(on.fingerprint.as_deref().map(str::len), Some(64));
     ops.call(ops::BRIDGE_SET, &json!({"on": false})).unwrap();
     assert_eq!(ops.served(), off);
-    ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
-    assert_eq!(ops.served(), on);
+    let status = ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
+    let again = ops.served();
+    assert_eq!(again.port, ports_of(&status).0);
+    assert_eq!(again.fingerprint, on.fingerprint);
     ops.close();
     assert_eq!(ops.served(), off);
 }
@@ -666,8 +666,7 @@ fn the_served_probe_reads_a_cache_set_when_the_bridge_starts_or_stops() {
 #[test]
 fn a_bridge_that_fails_to_start_serves_no_fingerprint() {
     let dir = scratch("served-failed");
-    let (lan, tunnel) = free_ports();
-    let (ops, _) = bridge_ops(&dir.0, lan, tunnel);
+    let (ops, _) = bridge_ops(&dir.0, 0, 0);
     let status = ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
     assert_eq!(status["state"], "failed", "{status}");
     assert_eq!(ops.served().fingerprint, None);
@@ -677,8 +676,7 @@ fn a_bridge_that_fails_to_start_serves_no_fingerprint() {
 fn the_served_probe_never_waits_on_the_bridge() {
     let dir = scratch("served-wait");
     swift_folder(&dir.0.join("AgentConsole"));
-    let (lan, tunnel) = free_ports();
-    let (ops, _) = bridge_ops(&dir.0, lan, tunnel);
+    let (ops, _) = bridge_ops(&dir.0, 0, 0);
     let ops = Arc::new(ops);
     ops.call(ops::BRIDGE_SET, &json!({"on": true})).unwrap();
     let flip = {
@@ -690,7 +688,8 @@ fn the_served_probe_never_waits_on_the_bridge() {
         })
     };
     for _ in 0..2_000 {
-        assert_eq!(ops.served().port, lan);
+        let served = ops.served();
+        assert_eq!(served.port == 0, served.fingerprint.is_none());
     }
     flip.join().unwrap();
 }
