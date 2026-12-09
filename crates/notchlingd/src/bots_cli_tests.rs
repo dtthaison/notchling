@@ -36,6 +36,22 @@ fn personal_bot_words_map_to_their_ops() {
         call(&["soul", "history", "assistant"]).0,
         ops::BOTS_SOUL_HISTORY
     );
+    assert_eq!(call(&["memory", "assistant"]).0, ops::BOTS_MEMORY_GET);
+    assert_eq!(
+        call(&[
+            "memory",
+            "propose",
+            "assistant",
+            "likes",
+            "tea",
+            "--core",
+            "user"
+        ]),
+        (
+            ops::BOTS_MEMORY_PROPOSE,
+            json!({"bot": "assistant", "text": "likes tea", "core": "user"})
+        )
+    );
 }
 
 fn plan_of(args: &[&str]) -> Result<Plan, String> {

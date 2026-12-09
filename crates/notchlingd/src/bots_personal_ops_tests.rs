@@ -304,3 +304,33 @@ fn a_fact_deleted_on_disk_comes_back_at_the_next_turn() {
     assert!(undo.is_ok());
     assert_eq!(std::fs::read_to_string(&path).expect("read"), "");
 }
+
+#[test]
+fn a_turn_past_the_days_cap_is_refused() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_spawner(Arc::new(FakeSpawner::new(vec![
+        vec![
+            BrainEvent::Accepted { session: None },
+            BrainEvent::Done
+        ];
+        61
+    ])));
+    for _ in 0..60 {
+        ops.call(
+            &app(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "x", "wait": true}),
+        )
+        .expect("say");
+    }
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "x", "wait": true}),
+        )
+        .expect_err("cap");
+    assert_eq!(reason(&e), Some("cap_chat_turns"));
+}

@@ -188,6 +188,13 @@ impl Conversation {
         self.turns.iter().find(|t| t.id == id)
     }
 
+    pub fn counted_since(&self, since: i64) -> usize {
+        self.turns
+            .iter()
+            .filter(|t| t.started >= since && t.state != TurnState::Refused)
+            .count()
+    }
+
     pub fn running(&self) -> Option<&Turn> {
         self.turns.iter().find(|t| t.state == TurnState::Running)
     }

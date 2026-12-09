@@ -76,6 +76,34 @@ pub struct Install<'a> {
     pub reserved: &'a [String],
 }
 
+pub const FRAME: &str = include_str!("../../../data/bots/frame.md");
+pub const GENERATED: &[&str] = &["CLAUDE.md", "AGENTS.md"];
+
+pub fn generated(soul_text: &str) -> String {
+    let body = soul_text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---").map(|end| &rest[end + 4..]))
+        .unwrap_or(soul_text)
+        .trim();
+    format!("{}\n# Who you are\n\n{}\n", FRAME.trim_end(), body)
+}
+
+pub fn write_generated(home: &BotHome) -> Result<bool, PersonalError> {
+    let want = generated(&read_soul(home)?);
+    let mut wrote = false;
+    for name in GENERATED {
+        let path = home.file(name);
+        let same = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file())
+            && std::fs::read_to_string(&path).is_ok_and(|t| t == want);
+        if !same {
+            let _ = std::fs::remove_file(&path);
+            home::write_atomic(&path, want.as_bytes())?;
+            wrote = true;
+        }
+    }
+    Ok(wrote)
+}
+
 pub fn home_for(data: &Path, organization: &str, bot: &str) -> Result<BotHome, PersonalError> {
     BotHome::new(data, organization, bot).map_err(|_| PersonalError::Home)
 }
@@ -101,6 +129,7 @@ pub fn install(data: &Path, req: &Install<'_>) -> Result<(BotHome, BotState), Pe
     home.lay_out()?;
     home::write_atomic(&home.file(home::DEF_FILE), req.definition.as_bytes())?;
     home::write_atomic(&home.file(home::SOUL_FILE), req.soul.as_bytes())?;
+    write_generated(&home)?;
     let sha = soul::sha256(req.soul, avatar_bytes(&home, &parsed).as_deref());
     let mut st = BotState {
         installed_hash: home.definition_hash()?,
@@ -172,6 +201,7 @@ pub fn check_run(
     model: &str,
     effort: &str,
 ) -> Result<Pins, PersonalError> {
+    write_generated(home)?;
     let now = home.definition_hash()?;
     if now != st.installed_hash {
         return Err(PersonalError::Changed);
@@ -202,6 +232,7 @@ fn write_soul(
     }
     let parsed = soul::parse(text, reserved).map_err(PersonalError::Soul)?;
     home::write_atomic(&home.file(home::SOUL_FILE), text.as_bytes())?;
+    write_generated(home)?;
     let sha = soul::sha256(text, avatar_bytes(home, &parsed).as_deref());
     let n = st.push_soul(SoulVersion {
         n: 0,

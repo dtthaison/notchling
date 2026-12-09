@@ -21,6 +21,7 @@ const BOT_USAGE: &str = "this op takes {\"bot\": text, \"organization\": text?}"
 const SOUL_USAGE: &str = "bots.soul.apply takes {\"bot\": text, \"text\": text?, \"to\": number?, \"organization\": text?}";
 const MAX_SAY_CHARS: usize = 20_000;
 const PERSONAL: &str = "Personal";
+const DAY_MS: i64 = 86_400_000;
 
 pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
 
@@ -221,11 +222,20 @@ impl PersonalOps {
         self.memory_of(&home)?
             .reconcile()
             .map_err(|e| mem_refused(&e))?;
+        let def = personal::definition(&home).map_err(|e| refused(&e))?;
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
         let turn = {
             let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+            let day = now - now.rem_euclid(DAY_MS);
+            if c.counted_since(day) >= def.caps.chat_turns_per_day as usize {
+                return Err(ApiError::new(
+                    ErrorCode::Forbidden,
+                    "This bot reached its turns for today.",
+                )
+                .with_reason("cap_chat_turns"));
+            }
             let id = if c.get(&id).is_some() {
                 format!("{id}-{}", c.turns().len())
             } else {
