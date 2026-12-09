@@ -19,7 +19,7 @@ use crate::accounts::menu::targets;
 use crate::accounts::renders::{snapshot, Shown as AccountsShown};
 use crate::cluster::model::ClusterModel;
 
-pub const VIEWS: [ViewSpec; 38] = [
+pub const VIEWS: [ViewSpec; 40] = [
     ViewSpec {
         name: "banner",
         size: (620.0, 260.0),
@@ -133,7 +133,17 @@ pub const VIEWS: [ViewSpec; 38] = [
     ViewSpec {
         name: "settings-skills",
         size: (620.0, 1640.0),
-        about: "the Settings sheet's Skills & Models page: How It Works, each tool's skills (installed, out of date, not installed, tool missing), Models by Job (built-in, override and live-list choices) and the Override file (fixture replies)",
+        about: "the Settings sheet's Models & Costs page: the cost part, then How It Works, each tool's skills (installed, out of date, not installed, tool missing), Models by Job (built-in, override and live-list choices) and the Override file (fixture replies)",
+    },
+    ViewSpec {
+        name: "settings-search",
+        size: (960.0, 900.0),
+        about: "the Settings sheet with \"notch\" typed in the Sidebar's search box: every matching row from every page, under its page's name (defaults)",
+    },
+    ViewSpec {
+        name: "settings-changed",
+        size: (960.0, 900.0),
+        about: "the Settings sheet's Changed page: the rows moved off their defaults (Animate pet off, Notch width large, Codex limit Notify and Switch), with the count in the Sidebar (made-up values)",
     },
     ViewSpec {
         name: "chrome-on",
@@ -238,6 +248,8 @@ pub enum Shown {
     SettingsAgentsClientFailed,
     SettingsAgentsClientUpdate,
     SettingsSkills,
+    SettingsSearch,
+    SettingsChanged,
     ChromeOn,
     ChromeOff,
     ChromeNotConnected,
@@ -280,6 +292,8 @@ pub fn shown(name: &str) -> Option<Shown> {
         "settings-agents-client-failed" => Shown::SettingsAgentsClientFailed,
         "settings-agents-client-update" => Shown::SettingsAgentsClientUpdate,
         "settings-skills" => Shown::SettingsSkills,
+        "settings-search" => Shown::SettingsSearch,
+        "settings-changed" => Shown::SettingsChanged,
         "chrome-on" => Shown::ChromeOn,
         "chrome-off" => Shown::ChromeOff,
         "chrome-not-connected" => Shown::ChromeNotConnected,
@@ -324,6 +338,8 @@ pub fn acting(shown: Shown) -> Acting {
         | Shown::SettingsAgentsClientFailed
         | Shown::SettingsAgentsClientUpdate
         | Shown::SettingsSkills
+        | Shown::SettingsSearch
+        | Shown::SettingsChanged
         | Shown::ChromeOn
         | Shown::ChromeOff
         | Shown::ChromeNotConnected
@@ -497,8 +513,15 @@ pub fn page(shown: Shown) -> Page {
         | Shown::SettingsAgentsAntigravity
         | Shown::SettingsAgentsClient
         | Shown::SettingsAgentsClientFailed
-        | Shown::SettingsAgentsClientUpdate => Page::Agents,
-        Shown::SettingsSkills => Page::Skills,
+        | Shown::SettingsAgentsClientUpdate => Page::Agent(tool(shown)),
+        Shown::SettingsSkills => Page::Costs,
+        Shown::SettingsChanged => Page::Changed,
+        Shown::SettingsCluster => Page::Permissions,
+        Shown::SettingsSemanticOff
+        | Shown::SettingsSemanticModels
+        | Shown::SettingsSemanticStandard
+        | Shown::SettingsSemanticDownloading
+        | Shown::SettingsSemanticIndexing => Page::Search,
         _ => Page::General,
     }
 }
@@ -552,7 +575,20 @@ pub fn values(shown: Shown) -> serde_json::Map<String, Value> {
     if shown == Shown::SettingsAgentsAntigravity {
         values.insert("antigravityChannel".to_owned(), json!("sidecar"));
     }
+    if shown == Shown::SettingsChanged {
+        values.insert("showPet".to_owned(), json!(false));
+        values.insert("notchWidth".to_owned(), json!("large"));
+        values.insert("codexLimitMode".to_owned(), json!("notifyAndSwitch"));
+    }
     values
+}
+
+pub fn query(shown: Shown) -> &'static str {
+    if shown == Shown::SettingsSearch {
+        "notch"
+    } else {
+        ""
+    }
 }
 
 pub fn sidecar(shown: Shown) -> Option<super::sidecar_rows::Shown> {
@@ -878,10 +914,20 @@ mod tests {
         assert_eq!(hooks(Shown::SettingsAgentsEmpty).lines().len(), 9);
         assert_eq!(hooks(Shown::SettingsAgentsDetached), HooksShown::Detached);
         assert_eq!(page(Shown::Settings), Page::General);
-        assert_eq!(page(Shown::SettingsAgents), Page::Agents);
-        assert_eq!(page(Shown::SettingsSkills), Page::Skills);
-        assert_eq!(page(Shown::SettingsAgentsCodex), Page::Agents);
-        assert_eq!(page(Shown::SettingsAgentsAntigravity), Page::Agents);
+        assert_eq!(
+            page(Shown::SettingsAgents),
+            Page::Agent(super::super::agents::Tool::ClaudeCode)
+        );
+        assert_eq!(page(Shown::SettingsSkills), Page::Costs);
+        assert_eq!(page(Shown::SettingsChanged), Page::Changed);
+        assert_eq!(
+            page(Shown::SettingsAgentsCodex),
+            Page::Agent(super::super::agents::Tool::Codex)
+        );
+        assert_eq!(
+            page(Shown::SettingsAgentsAntigravity),
+            Page::Agent(super::super::agents::Tool::Antigravity)
+        );
         assert_eq!(
             tool(Shown::SettingsAgents),
             super::super::agents::Tool::ClaudeCode

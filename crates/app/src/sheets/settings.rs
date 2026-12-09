@@ -175,7 +175,7 @@ const REMOTE_PLACES: [(&str, Text); 2] = [
     ("browser", t::settings::ANTIGRAVITY_REMOTE_IN_BROWSER),
 ];
 
-fn kebab(name: &str) -> String {
+pub(super) fn kebab(name: &str) -> String {
     let mut out = String::new();
     for (i, c) in name.chars().enumerate() {
         if c.is_ascii_uppercase() {
@@ -287,7 +287,7 @@ fn delegation_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
     }
 }
 
-fn limit_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
+pub(super) fn limit_section(read: &dyn Fn(&str) -> Option<Value>) -> Section {
     let switching = ["limitMode", "codexLimitMode", "antigravityLimitMode"]
         .iter()
         .any(|k| {
@@ -727,7 +727,7 @@ mod tests {
             bots: Some(false),
         };
         let first = sections(&|_| None, &daemon).remove(2);
-        assert_eq!(first.title, "Daemon");
+        assert_eq!(first.title, "Permissions");
         let fields: Vec<Field> = first.rows.iter().map(|r| r.field.clone()).collect();
         assert_eq!(
             fields,
@@ -866,7 +866,7 @@ mod tests {
             [
                 "General",
                 "Search",
-                "Daemon",
+                "Permissions",
                 "Delegation",
                 "Keep Mac Awake",
                 "Notch",

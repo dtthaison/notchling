@@ -167,8 +167,10 @@ fn section_titles_and_footers_come_from_messages() {
 fn pages_and_hooks_use_messages() {
     assert_eq!(Page::General.title(), t::settings::page_general());
     assert_eq!(Page::Organizations.title(), t::organizations::page());
-    assert_eq!(Page::Agents.title(), t::settings::page_agents());
-    assert_eq!(Page::Skills.title(), t::settings::page_skills());
+    assert_eq!(Page::Costs.title(), t::settings::page_costs());
+    assert_eq!(Page::Changed.title(), t::settings::page_changed());
+    assert_eq!(Page::Limits.title(), t::settings::page_limits());
+    assert_eq!(Page::Permissions.title(), t::settings::section_daemon());
     assert_eq!(Page::Delivery.title(), t::settings::page_delivery());
     assert_eq!(Page::Activity.title(), t::settings::page_activity());
     assert_eq!(Tool::ClaudeCode.title(), t::settings::tool_claude_code());
@@ -183,11 +185,21 @@ fn pages_and_hooks_use_messages() {
     assert_eq!(
         Page::ALL.map(Page::id),
         [
+            "changed",
             "general",
-            "organizations",
-            "agents",
-            "skills",
+            "notch",
+            "chat",
+            "search",
+            "keep-awake",
+            "claude-code",
+            "codex",
+            "antigravity",
+            "notchling-agent",
+            "delegation",
+            "limits",
             "costs",
+            "permissions",
+            "organizations",
             "delivery",
             "activity"
         ],

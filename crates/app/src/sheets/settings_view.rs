@@ -4,34 +4,31 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, Context, Div, Entity, EventEmitter, Render, SharedString, Stateful, Window,
+    div, prelude::*, px, Context, Div, Entity, EventEmitter, Render, ScrollHandle, SharedString,
+    Stateful, Subscription, Window,
 };
 use notchling_engine::settings::Settings;
 use notchling_kit::metric::{RADIUS_CARD, RADIUS_MD, RADIUS_SM, SIDE_PADDING};
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    button, card, hsla, icon, icon_button, label, scrollable, window_appearance, KitPart,
-    KitStyled, MenuItem,
+    button, card, hsla, icon, icon_button, label, sheet_columns, window_appearance, KitStyled,
+    MenuItem, SheetPart, TextEditor,
 };
 use notchling_kit::{sentence, Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 use serde_json::{Map, Value};
 
-use super::agents::{Page, Tool, PAGE_TAB_FRAME, PAGE_TAB_GAP, PAGE_TAB_PADDING};
-use super::agents_view::{agents_page, OwnSections};
+use super::agents::{Page, Tool};
 use super::banner::Banners;
 use super::client_model::{self, ClientPart};
 use super::client_view::ClientHandlers;
 use super::header::sheet_header;
 use super::hook_rows::HooksShown;
 use super::models_rows::ModelsShown;
-use super::settings::{
-    change, sections, shared_agent_sections, tool_sections_with, Daemon, Field, Press, Row,
-    Section, Unit,
-};
+use super::settings::{change, sections, Daemon, Field, Press, Row, Section, Unit};
+use super::settings_pages::{about, extras, paged};
 use super::skills_rows::SkillsShown;
 use super::view::{Acts, Dismiss};
-use crate::accounts::view_rows::{segmented_full, Handler};
 use crate::activity::view::ActivityView;
 mod agent;
 mod chrome;
@@ -43,6 +40,7 @@ mod mcp;
 mod organizations;
 mod semantic;
 mod shortcut;
+mod sidebar;
 mod sidecar;
 mod skills;
 use crate::mac::shell::{AppAccounts, AppActions, AppBridge, AppSwitchFeed};
@@ -50,8 +48,6 @@ use crate::search::panel::AppSearch;
 use crate::switches::restart::{Area, LiveTurnOn};
 use crate::switches::Switch;
 use crate::welcome::hooks::Hooks;
-
-const CLUSTER_AFTER: usize = 2;
 
 pub struct SettingsView {
     store: Option<Settings>,
@@ -83,6 +79,11 @@ pub struct SettingsView {
     sidecar: sidecar::SidecarUi,
     semantic: Option<Value>,
     mcp: mcp::McpUi,
+    query: String,
+    search: Option<(Entity<TextEditor>, Subscription)>,
+    highlight: Option<String>,
+    scroll: ScrollHandle,
+    reveal: bool,
 }
 
 pub struct SettingChanged {
@@ -141,6 +142,11 @@ impl SettingsView {
             sidecar: sidecar::SidecarUi::default(),
             semantic: None,
             mcp: mcp::McpUi::default(),
+            query: String::new(),
+            search: None,
+            highlight: None,
+            scroll: ScrollHandle::new(),
+            reveal: false,
         }
     }
 
@@ -179,6 +185,9 @@ impl SettingsView {
 
     pub fn with_tool(mut self, tool: Tool) -> SettingsView {
         self.tool = tool;
+        if matches!(self.page, Page::Agent(_)) {
+            self.page = Page::Agent(tool);
+        }
         self
     }
 
@@ -198,22 +207,24 @@ impl SettingsView {
     }
 
     pub fn show_agents(&mut self, cx: &mut Context<Self>) {
-        self.show_page(Page::Agents, cx);
+        self.show_page(Page::Agent(self.tool), cx);
     }
 
     fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
-        if page == Page::Agents {
+        if let Page::Agent(tool) = page {
+            self.tool = tool;
             self.ask_client(cx);
-        }
-        if page == Page::Skills {
-            self.ask_skills(cx);
+            if tool == Tool::NotchlingAgent {
+                self.ask_endpoints(cx);
+            }
         }
         if page == Page::Organizations {
             self.show_organizations(cx);
         }
         if page == Page::Costs {
             self.show_costs(cx);
+            self.ask_skills(cx);
         }
         if page == Page::Delivery {
             self.show_delivery(cx);
@@ -438,6 +449,18 @@ impl SettingsView {
         let Some((key, value)) = change(row, option) else {
             return;
         };
+        self.write(key, value, cx);
+    }
+
+    fn reset(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let Some(value) = notchling_engine::settings::spec(key).and_then(|s| s.default_value())
+        else {
+            return;
+        };
+        self.write(key, value, cx);
+    }
+
+    fn write(&mut self, key: &'static str, value: Value, cx: &mut Context<Self>) {
         if let Some(store) = &mut self.store {
             if let Err(e) = store.set(key, value.clone()) {
                 self.error = Some(e.to_string());
@@ -468,51 +491,6 @@ impl SettingsView {
             value,
         });
         cx.notify();
-    }
-
-    fn page_tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .p(px(PAGE_TAB_FRAME))
-            .gap(px(PAGE_TAB_GAP))
-            .rounded(px(RADIUS_SM))
-            .fill(Ink::Raised, a)
-            .part("Settings Pages", a, cx)
-            .children(Page::ALL.iter().map(|&page| {
-                let kind = if self.page == page {
-                    ButtonKind::Secondary
-                } else {
-                    ButtonKind::Ghost
-                };
-                button(
-                    SharedString::from(format!("settings-page-{}", page.id())),
-                    page.title(),
-                    kind,
-                    PartState::Rest,
-                    a,
-                )
-                .flex_1()
-                .px(px(PAGE_TAB_PADDING))
-                .on_click(cx.listener(move |this, _, _, cx| this.show_page(page, cx)))
-            }))
-    }
-
-    fn tool_tabs(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let options: Vec<(String, String)> = Tool::ALL
-            .iter()
-            .map(|t| (t.id().to_owned(), t.title().to_owned()))
-            .collect();
-        let pick: Handler<SettingsView, String> = Rc::new(|this, id, cx| {
-            if let Some(tool) = Tool::from_id(&id) {
-                this.tool = tool;
-                if tool == Tool::NotchlingAgent {
-                    this.ask_endpoints(cx);
-                }
-                cx.notify();
-            }
-        });
-        let strip = segmented_full("settings-tool", &options, self.tool.id(), a, cx, pick);
-        strip.part("Settings Agent Tabs", a, cx)
     }
 
     fn choice_list(
@@ -568,8 +546,37 @@ impl SettingsView {
                 Field::Semantic(model) => Some(super::semantic_view::block(row, model, *n, a, cx)),
                 _ => None,
             };
+            let resets =
+                self.page == Page::Changed && self.query.trim().is_empty() && !row.key.is_empty();
+            let reset = resets.then(|| {
+                let key = row.key;
+                button(
+                    SharedString::from(format!("setting-{}-reset", *n)),
+                    t::settings::reset(),
+                    ButtonKind::Ghost,
+                    PartState::Rest,
+                    a,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.reset(key, cx)))
+            });
+            let marked = !row.key.is_empty() && self.highlight.as_deref() == Some(row.key);
+            let title = if !self.query.trim().is_empty() && !row.key.is_empty() {
+                let key = row.key;
+                div().flex_1().child(
+                    div()
+                        .id(SharedString::from(format!("setting-{}-open", *n)))
+                        .cursor_pointer()
+                        .child(label(row.title, TypeRole::Body, Ink::Accent, a))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_at(key, cx))),
+                )
+            } else {
+                label(row.title, TypeRole::Body, Ink::Text, a).flex_1()
+            };
             rows = rows.child(
                 div()
+                    .when(marked, |r| {
+                        r.rounded(px(RADIUS_MD)).fill(Ink::AccentWash, a)
+                    })
                     .px(px(14.0))
                     .py(px(8.0))
                     .flex()
@@ -585,9 +592,11 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(12.0))
-                            .child(label(row.title, TypeRole::Body, Ink::Text, a).flex_1())
-                            .child(self.field(row, *n, a, cx)),
+                            .child(title)
+                            .child(self.field(row, *n, a, cx))
+                            .children(reset),
                     )
+                    .children(about(row).map(|text| label(text, TypeRole::Meta, Ink::TextFaint, a)))
                     .children(note),
             );
         }
@@ -753,89 +762,23 @@ impl Render for SettingsView {
         let values = self.values.clone();
         let read = move |key: &str| values.get(key).cloned();
         let daemon = self.daemon(cx);
-        let mut list = div()
-            .id("settings-list")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
-            .p(px(SIDE_PADDING))
-            .flex()
-            .flex_col()
-            .gap(px(14.0));
-        let mut n = 0;
-        if self.page != Page::Activity {
-            list = list.child(self.page_tabs(a, cx));
-        }
-        let mut general = if self.page == Page::General {
-            sections(&read, &daemon)
-        } else {
-            Vec::new()
-        };
+        let mut general = sections(&read, &daemon);
         self.show_semantic(&mut general, cx);
         self.show_claude_accounts(&read, &mut general, cx);
-        for (at, section) in general.iter().enumerate() {
-            list = list.child(self.section_view(section, &mut n, a, cx));
-            if at == CLUSTER_AFTER {
-                list = list.children(self.cluster_section(a, cx));
-            }
-        }
-        list = list.children(self.organizations_page());
-        list = list.children(self.costs_page());
-        list = list.children(self.delivery_page());
-        if self.page == Page::Agents {
-            for section in shared_agent_sections(&read) {
-                list = list.child(self.section_view(&section, &mut n, a, cx));
-            }
-            list = list.child(self.tool_tabs(a, cx));
-            let mut settings = Vec::new();
-            let endpoints = self.endpoint_names(cx);
-            for section in tool_sections_with(self.tool, &read, &endpoints) {
-                settings.push(self.section_view(&section, &mut n, a, cx));
-                if self.tool == Tool::Antigravity {
-                    settings.extend(self.sidecar_section(a, cx));
-                }
-                if self.tool == Tool::NotchlingAgent {
-                    settings.push(self.mcp_section(a, cx));
-                }
-            }
-            let handlers = self.client_handlers(cx);
-            list = list.child(agents_page(
-                self.tool,
-                OwnSections {
-                    settings,
-                    chrome: self.chrome_section(a, cx),
-                },
-                &self.hooks,
-                self.client.as_ref(),
-                &handlers,
-                a,
-                cx,
-            ));
-        }
-        if self.page == Page::Skills {
-            list = list.child(self.render_skills(&read, n + 1, a, cx));
-        }
-        let body = if self.page == Page::Activity {
-            div()
-                .flex_1()
-                .min_h(px(0.0))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .px(px(SIDE_PADDING))
-                        .pt(px(SIDE_PADDING))
-                        .child(self.page_tabs(a, cx)),
-                )
-                .children(
-                    self.activity
-                        .clone()
-                        .map(|view| div().flex_1().min_h(px(0.0)).child(view)),
-                )
-                .into_any_element()
-        } else {
-            scrollable(list).into_any_element()
-        };
+        let endpoints = self.endpoint_names(cx);
+        let shown = paged(general, &read, &endpoints);
+        let mut all = shown.clone();
+        all.extend(extras(&read));
+        self.search_editor(cx);
+        let width = f32::from(window.viewport_size().width);
+        let sidebar = super::layout::columns(width, true, false)
+            .sidebar
+            .map(|width| SheetPart {
+                width,
+                body: self.sidebar_body(&all, &read, a, window, cx),
+            });
+        let main = self.page_body(shown, all, &read, a, cx);
+        let body = sheet_columns(sidebar, main, None, a);
         div()
             .relative()
             .size_full()

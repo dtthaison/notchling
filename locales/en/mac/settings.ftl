@@ -9,17 +9,47 @@ settings-title = Settings
 
 ## Pages
 
-# Tab of the Settings sheet: the app-wide settings.
+# Page in the Settings Sidebar: the app-wide settings.
 settings-page-general = General
 
-# Tab of the Settings sheet: Claude Code's hooks and what Notchling can do for each tool.
+# Heading in the Settings Sidebar over one page per tool and the pages about what agents may do.
 settings-page-agents = Agents
 
-# Tab of the Settings sheet: the list of what Notchling did and refused.
+# Page in the Settings Sidebar: the list of what Notchling did and refused.
 settings-page-activity = Activity
 
-# Tab of the Settings sheet: how each project's changes reach its default branch.
+# Page in the Settings Sidebar: how each project's changes reach its default branch.
 settings-page-delivery = Delivery
+
+# Page in the Settings Sidebar: every setting that is no longer at its default value. Its count is how many.
+settings-page-changed = Changed
+
+# Page in the Settings Sidebar: what Notchling does when an account nears its limit. Title Case.
+settings-page-limits = Limits & Switching
+
+# Heading in the Settings Sidebar over Permissions, Organizations, Delivery and Activity.
+settings-group-notchling = { -brand-notchling }
+
+# Page in the Settings Sidebar: the notch's rows and how hard Notchling tries to reach you. Title Case.
+settings-page-notch-attention = Notch & Attention
+
+# Page in the Settings Sidebar: keeping the Mac awake while agents work. Title Case.
+settings-page-keep-awake = Keep Awake
+
+# Placeholder in the search box at the top of the Settings Sidebar.
+settings-search-placeholder = Search settings
+
+# Shown in place of the rows when no setting matches what was typed in the search box.
+settings-search-none = No setting matches your search.
+
+# Shown on the Changed page when every setting is still at its default value.
+settings-changed-none = Every setting is at its default.
+
+# Note at the top of the Changed page.
+settings-changed-note = Settings you changed from their default.
+
+# Button beside each row on the Changed page: puts the setting back to its default value.
+settings-reset = Reset
 
 ## General page: section titles
 
@@ -29,8 +59,8 @@ settings-section-general = General
 # Section title on the General page: the shortcut that opens Search.
 settings-section-search = Search
 
-# Section title on the General page: the daemon's switches.
-settings-section-daemon = Daemon
+# Page in the Settings Sidebar and its section: the daemon's switches, which decide what agents may do. Each is off whenever the daemon starts.
+settings-section-daemon = Permissions
 
 # Section title on the General page: how hard Notchling tries to reach you when an agent is stopped.
 settings-section-attention = Attention
@@ -1356,3 +1386,156 @@ settings-mcp-secret = A secret never goes here. Save it in the Vault and write K
 
 # Button in Settings that opens the sheet to add an MCP server to Claude Code, not to Notchling's own agent.
 settings-mcp-claude-add = Add Claude Code MCP Server…
+
+
+## Descriptions: one line under each setting, saying what it does for you. A setting's description is settings-about-<setting key>; a switch on the Permissions page is settings-about-switch-<switch>; a row with a button is settings-about-press-<button>.
+
+# Under Appearance.
+settings-about-appearance = Shows { -brand-notchling } light, dark or the same as your Mac.
+
+# Under Check for updates automatically.
+settings-about-check-for-updates = Tells you when a newer { -brand-notchling } is out.
+
+# Under Show What's New After Updates. What's New is the sheet's name.
+settings-about-show-whats-new = Shows what changed the first time you open Chat after an update.
+
+# Under Show in Dock.
+settings-about-show-in-dock = Keeps the { -brand-notchling } icon in the Dock.
+
+# Under the Search Shortcut.
+settings-about-search-shortcut = Opens Search from any app.
+
+# Under Semantic Search.
+settings-about-semantic-search = Finds what you mean, not only the words you type.
+
+# Under the row that sets how far back Search looks.
+settings-about-search-index-range = Sets how far back Search looks through your sessions.
+
+# Under the row that picks what Search looks through.
+settings-about-search-categories = Picks what Search looks through, for you and for agents.
+
+# Under Act on Sessions on the Permissions page.
+settings-about-switch-acting = Lets agents answer, start and stop your sessions.
+
+# Under Phone Bridge on the Permissions page.
+settings-about-switch-bridge = Lets the phone app see and answer your sessions.
+
+# Under Logins and Lanes on the Permissions page.
+settings-about-switch-accounts = Lets agents sign in to accounts and switch lanes.
+
+# Under Secret Vault on the Permissions page.
+settings-about-switch-vault = Lets agents ask for passwords and tokens from the Secret Vault.
+
+# Under Install Hooks and Skills on the Permissions page.
+settings-about-switch-install = Lets agents install { -brand-notchling }'s hooks and skills into your tools.
+
+# Under Machines on the Permissions page.
+settings-about-switch-machines = Lets agents ask to reach, set up and change your machines.
+
+# Under Maintainer Bots on the Permissions page.
+settings-about-switch-bots = Lets the maintainer bots run and open pull requests.
+
+# Under the Delegation switch for Codex.
+settings-about-delegate-codex = Lets agents hand jobs to { -brand-codex }.
+
+# Under the Delegation switch for Antigravity.
+settings-about-delegate-agy = Lets agents hand jobs to { -brand-antigravity }.
+
+# Under the Delegation switch for Claude Code.
+settings-about-delegate-claude = Lets agents hand jobs to { -brand-claude-code } on your other accounts.
+
+# Under the list of Claude accounts that delegated jobs may use.
+settings-about-delegate-claude-accounts = Picks which { -brand-claude-code } accounts take delegated jobs.
+
+# Under the list of Codex accounts that delegated jobs may use.
+settings-about-delegate-codex-accounts = Picks which { -brand-codex } accounts take delegated jobs.
+
+# Under the list of Antigravity accounts that delegated jobs may use.
+settings-about-delegate-agy-accounts = Picks which { -brand-antigravity } accounts take delegated jobs.
+
+# Under Keep Mac Awake's mode: off, on, or while agents work.
+settings-about-mode = Keeps your Mac from sleeping, always or while agents work.
+
+# Under Keep display on.
+settings-about-keep-display-on = Keeps the screen on too while the Mac stays awake.
+
+# Under Continue agents after sleep.
+settings-about-continue-after-sleep = Tells agents that sleep cut off to carry on when the Mac wakes.
+
+# Under Show agents in the notch.
+settings-about-hide-notch = Shows your agents in the notch.
+
+# Under Notch width.
+settings-about-notch-width = Sets how wide the notch's panel opens.
+
+# Under Animate pet.
+settings-about-show-pet = Shows the animated pet in the notch.
+
+# Under Show the last reply.
+settings-about-show-last-reply = Shows an agent's last reply when you peek at the notch.
+
+# Under Reply from the notch.
+settings-about-reply-from-notch = Lets you reply to background agents from the notch.
+
+# Under Attention.
+settings-about-attention-level = Sets how hard { -brand-notchling } tries to reach you when an agent is stopped.
+
+# Under the row with the button that plays the banner's sound.
+settings-about-press-play-sound = Plays the sound a banner makes.
+
+# Under the row shown when macOS does not allow Notchling's notifications.
+settings-about-press-open-notification-settings = Opens macOS settings so banners can show.
+
+# Under Chat history.
+settings-about-chat-history = Sets how much of a long session Chat loads.
+
+# Under Keep finished sessions.
+settings-about-keep-finished-sessions = Sets how long finished sessions stay in the list.
+
+# Under the Claude Code limit row.
+settings-about-limit-mode = Tells you, or switches accounts, when { -brand-claude-code } nears its limit.
+
+# Under the Codex limit row.
+settings-about-codex-limit-mode = Tells you, or switches accounts, when { -brand-codex } nears its limit.
+
+# Under the Antigravity limit row.
+settings-about-antigravity-limit-mode = Tells you, or switches accounts, when { -brand-antigravity } nears its limit.
+
+# Under Switch at: the percentage of a limit at which to switch.
+settings-about-limit-switch-at = Sets how full an account gets before you switch.
+
+# Under Answer prompts from the notch.
+settings-about-answer-from-notch = Lets you answer questions and permission prompts from the notch.
+
+# Under Keep local copies of artifacts.
+settings-about-keep-pages = Keeps a copy of every page { -brand-claude-code } publishes.
+
+# Under Allow network in Codex turns.
+settings-about-codex-network = Lets { -brand-codex } reach the network while it works.
+
+# Under Talk to Antigravity through.
+settings-about-antigravity-channel = Picks how your messages reach { -brand-antigravity }.
+
+# Under Open Remote Control in.
+settings-about-antigravity-remote-in = Picks where Remote Control opens.
+
+# Under Default Endpoint.
+settings-about-agent-default-endpoint = Picks the endpoint a new { -brand-notchling } Agent session uses.
+
+# Under Endpoints, with the button that opens Accounts.
+settings-about-press-manage-endpoints = Adds and changes endpoints in Accounts.
+
+# Under Default Mode.
+settings-about-agent-default-mode = Picks the mode a new { -brand-notchling } Agent session starts in.
+
+# Under Keep Idle Sessions For.
+settings-about-agent-idle-minutes = Sets how long an idle session stays open.
+
+# Under Let Notchling Agent use Claude Code's skills.
+settings-about-agent-share-claude-skills = Lets { -brand-notchling } Agent use your { -brand-claude-code } skills.
+
+# Under Use Chrome.
+settings-about-claude-use-chrome = Starts new { -brand-claude-code } sessions with your Chrome.
+
+# Under Keep Notchling's skills up to date.
+settings-about-skills-auto-update = Updates { -brand-notchling }'s skills and hooks when it starts.
