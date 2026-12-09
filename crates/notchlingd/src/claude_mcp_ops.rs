@@ -699,6 +699,6 @@ impl Cited for ClaudeMcp {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "claude_mcp_ops_tests.rs"]
 mod tests;
