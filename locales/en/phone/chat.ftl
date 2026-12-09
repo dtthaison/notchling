@@ -335,3 +335,10 @@ chat-mark-yellow = Yellow
 
 # Name of a mark colour in the picture editor.
 chat-mark-white = White
+
+# Shown in the Chat screen above the conversation when the session's folder no longer exists on the Mac.
+# $path is the folder's path.
+chat-folder-gone-notice = This session's folder is gone: { $path }
+
+# Shown in place of the message box when the session's folder no longer exists on the Mac, so it can't be replied to or resumed.
+chat-folder-gone-reason = Can't reply or resume: this session's folder is gone

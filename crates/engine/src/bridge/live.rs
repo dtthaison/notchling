@@ -7,11 +7,14 @@ use super::model::*;
 use super::relay::Relay;
 use super::wire::BridgeFailure;
 use crate::inbox::{ActionId, Item};
+use crate::tools::folder::FolderCache;
 use crate::transcript::{agent, chat, codex, conversation, model::Conversation, snapshot};
 use notchling_protocol::generated as wire;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+
+static FOLDERS: OnceLock<FolderCache> = OnceLock::new();
 
 const ENRICH_WITHIN_MS: f64 = 6.0 * 3_600_000.0;
 
@@ -285,6 +288,12 @@ impl<S: Sources, A: Acting> BridgeBackend for LiveBackend<S, A> {
             })
             .collect();
         list.extend(self.foreign_sessions(now));
+        for session in &mut list {
+            session.folder_gone = session.node.is_none()
+                && FOLDERS
+                    .get_or_init(FolderCache::default)
+                    .is_gone(&session.cwd);
+        }
         list
     }
 
