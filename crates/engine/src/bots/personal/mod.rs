@@ -295,21 +295,10 @@ pub fn set_paused(
 }
 
 pub fn list(data: &Path) -> Result<Vec<(BotHome, BotState)>, PersonalError> {
-    let root = home::state_root(data);
     let mut out = Vec::new();
-    let Ok(orgs) = std::fs::read_dir(&root) else {
-        return Ok(out);
-    };
-    for org in orgs.flatten() {
-        let org_name = org.file_name().to_string_lossy().into_owned();
-        let Ok(bots) = std::fs::read_dir(org.path()) else {
-            continue;
-        };
-        for bot in bots.flatten() {
-            let bot_name = bot.file_name().to_string_lossy().into_owned();
-            if let Ok(pair) = load(data, &org_name, &bot_name) {
-                out.push(pair);
-            }
+    for (org, bot) in state::list(data)? {
+        if let Ok(pair) = load(data, &org, &bot) {
+            out.push(pair);
         }
     }
     out.sort_by(|a, b| (a.0.organization(), a.0.bot()).cmp(&(b.0.organization(), b.0.bot())));

@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use super::home::{state_root, write_atomic, BotHome};
+use super::home::BotHome;
+use crate::bots::store::BotStore;
 
 pub const KEEP_VERSIONS: usize = 20;
 
@@ -51,24 +54,36 @@ impl BotState {
     }
 }
 
-pub fn state_dir(data: &Path, home: &BotHome) -> PathBuf {
-    state_root(data).join(home.organization()).join(home.bot())
+fn to_io(e: impl std::fmt::Display) -> io::Error {
+    io::Error::other(e.to_string())
+}
+
+pub fn store_for(data: &Path) -> io::Result<Arc<BotStore>> {
+    static STORES: OnceLock<Mutex<HashMap<PathBuf, Arc<BotStore>>>> = OnceLock::new();
+    let mut map = STORES
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(store) = map.get(data) {
+        return Ok(store.clone());
+    }
+    let store = Arc::new(BotStore::open(data).map_err(to_io)?);
+    map.insert(data.to_path_buf(), store.clone());
+    Ok(store)
 }
 
 pub fn load(data: &Path, home: &BotHome) -> io::Result<Option<BotState>> {
-    let path = state_dir(data, home).join("bot.json");
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
+    store_for(data)?
+        .load_personal(home.organization(), home.bot())
+        .map_err(to_io)
 }
 
 pub fn save(data: &Path, home: &BotHome, state: &BotState) -> io::Result<()> {
-    let path = state_dir(data, home).join("bot.json");
-    let bytes = serde_json::to_vec_pretty(state)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    write_atomic(&path, &bytes)
+    store_for(data)?
+        .save_personal(home.organization(), home.bot(), state)
+        .map_err(to_io)
+}
+
+pub fn list(data: &Path) -> io::Result<Vec<(String, String)>> {
+    store_for(data)?.list_personal().map_err(to_io)
 }

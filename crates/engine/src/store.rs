@@ -8,7 +8,7 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 19;
+const SCHEMA: i64 = 20;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -232,6 +232,11 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              template_hash TEXT NOT NULL,
              PRIMARY KEY (bot, project));
          CREATE INDEX IF NOT EXISTS bot_instances_level ON bot_instances(level);
+         CREATE TABLE IF NOT EXISTS bot_souls (
+             bot TEXT NOT NULL, project TEXT NOT NULL, n INTEGER NOT NULL,
+             sha256 TEXT NOT NULL, by TEXT NOT NULL, at_ms INTEGER NOT NULL,
+             text TEXT NOT NULL, avatar TEXT,
+             PRIMARY KEY (bot, project, n));
          CREATE TABLE IF NOT EXISTS bot_grants (
              bot TEXT NOT NULL,
              project TEXT NOT NULL,
@@ -529,6 +534,10 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("bot_outputs", "generated", "INTEGER DEFAULT 0"),
     ("bot_outputs", "check_id", "TEXT"),
     ("bot_instances", "plan_shortcut", "INTEGER DEFAULT 0"),
+    ("bot_instances", "kind", "TEXT NOT NULL DEFAULT 'project'"),
+    ("bot_instances", "installed_hash", "TEXT"),
+    ("bot_instances", "installed_ms", "INTEGER"),
+    ("bot_instances", "installed_by", "TEXT"),
 ];
 
 fn backfill(db: &Connection) -> Result<(), String> {
@@ -981,3 +990,7 @@ mod store_v18_tests;
 #[cfg(test)]
 #[path = "store_v19_tests.rs"]
 mod store_v19_tests;
+
+#[cfg(test)]
+#[path = "store_v20_tests.rs"]
+mod store_v20_tests;

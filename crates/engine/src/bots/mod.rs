@@ -43,6 +43,7 @@ pub mod review_state;
 pub mod run_sessions;
 pub mod spec;
 pub mod store;
+pub mod store_personal;
 pub mod tasks;
 pub mod templates;
 pub mod title_code;

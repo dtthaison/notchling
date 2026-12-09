@@ -27,10 +27,6 @@ pub fn homes_root(data: &Path) -> PathBuf {
     data.join("bots").join("homes")
 }
 
-pub fn state_root(data: &Path) -> PathBuf {
-    data.join("bots").join("state")
-}
-
 impl BotHome {
     pub fn new(data: &Path, organization: &str, bot: &str) -> Result<BotHome, HomeError> {
         if !valid_slug(bot, MAX_NAME) {

@@ -237,6 +237,7 @@ impl BotStore {
             "SELECT bot, project, organization, level, follow, template_id, template_version, template_hash
              FROM bot_instances
              WHERE (?1 IS NULL OR project = ?1) AND (?2 IS NULL OR level = ?2)
+               AND kind = 'project'
              ORDER BY project, bot",
         )?;
         let rows = query.query_map(params![project, level.map(Level::as_str)], |r| {

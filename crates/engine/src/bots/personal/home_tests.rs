@@ -175,14 +175,25 @@ fn a_paused_bot_refuses_to_run() {
 }
 
 #[test]
-fn the_state_lives_outside_the_bot_home() {
+fn the_state_lives_in_the_bot_store_and_project_listings_leave_it_out() {
     let data = temp_dir();
     installed(&data);
     let (home, _) = load(&data, "Personal", "assistant").expect("load");
-    let state = super::state::state_dir(&data, &home);
-    assert!(state.join("bot.json").is_file());
-    assert!(!state.starts_with(home.root()));
-    assert!(!home.writable(&state.join("bot.json")));
+    assert!(!data.join("bots/state").exists());
+    let store = crate::bots::store::BotStore::open(&data).expect("store");
+    let st = store
+        .load_personal(home.organization(), home.bot())
+        .expect("load")
+        .expect("installed");
+    assert_eq!(st.soul_version(), 1);
+    assert_eq!(
+        store.list_personal().expect("list"),
+        vec![("personal".to_string(), "assistant".to_string())]
+    );
+    assert!(store
+        .list_instances(None, None)
+        .expect("projects")
+        .is_empty());
 }
 
 #[test]
