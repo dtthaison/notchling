@@ -63,7 +63,7 @@ pub const ROWS: &[Row] = &[
     ),
     row(
         "bot stop",
-        "notchling bot stop --project <project> [--json] | notchling bot stop all [--json] | notchling bot stop <bot> [--org <organization>] [--json] [--socket <path>]",
+        "notchling bot stop --project <project> [--json] | notchling bot stop <bot> [--org <organization>] [--json] | notchling bot stop all [--json] [--socket <path>]",
         "pause the bots of one project, turn the bots switch off for all, or stop a personal bot's running turn; always allowed, resuming is the user's",
         &[acts("bots.stop"), acts("bots.personal.stop")],
         "none",
