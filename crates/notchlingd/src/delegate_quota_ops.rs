@@ -1,5 +1,7 @@
+use crate::delegate_claude_ops::SETTINGS_FILE;
 use crate::delegate_pool_ops::{account as pool_account, Row};
 use crate::{account_ids::AccountIds, switches::SwitchFlag};
+use notchling_engine::delegate::claude_account;
 use notchling_engine::delegate::options::Tool;
 use notchling_engine::delegate::pool::PoolAccount;
 use notchling_engine::delegate::quota_switch::{Progress, Report};
@@ -7,6 +9,7 @@ use notchling_engine::delegate::record;
 use notchling_engine::limits::delegate_quota::DelegateQuota;
 use notchling_engine::limits::mode::{LimitConfig, LimitMode, ANTIGRAVITY, CODEX};
 use notchling_engine::limits::sources::ProviderSource;
+use notchling_engine::settings::keys::{DELEGATE_AGY_ACCOUNTS, DELEGATE_CODEX_ACCOUNTS};
 use notchling_local_api::{ApiError, ErrorCode};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -138,6 +141,7 @@ impl QuotaOps {
             return Vec::new();
         };
         let active = provider.source.active_id();
+        let allowed = self.allowed(tool);
         let live = self.live_jobs(tool, now);
         provider
             .source
@@ -145,6 +149,8 @@ impl QuotaOps {
             .into_iter()
             .filter_map(|info| {
                 let id = self.account_ref(tool, &info.id)?;
+                let off = !allowed.is_empty()
+                    && !allowed.iter().any(|name| *name == info.id || *name == id);
                 let is_active = active.as_deref() == Some(info.id.as_str());
                 let report = provider.source.usage_report(&info.id);
                 let mine = live.iter().filter(|(who, _)| *who == id);
@@ -159,8 +165,19 @@ impl QuotaOps {
                     report: report.as_ref(),
                     hits: provider.quota.snapshot(info.id, now).hits,
                 }))
+                .map(|account| PoolAccount { off, ..account })
             })
             .collect()
+    }
+
+    fn allowed(&self, tool: Tool) -> Vec<String> {
+        let key = match tool {
+            Tool::Codex => DELEGATE_CODEX_ACCOUNTS,
+            Tool::Agy => DELEGATE_AGY_ACCOUNTS,
+            Tool::Claude => return Vec::new(),
+        };
+        let file = self.data_dir.as_ref().map(|dir| dir.join(SETTINGS_FILE));
+        claude_account::enabled_in(file.as_deref(), key)
     }
 
     pub(crate) fn live_jobs(&self, tool: Tool, now: f64) -> Vec<(String, bool)> {
