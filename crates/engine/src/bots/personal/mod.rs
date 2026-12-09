@@ -22,6 +22,8 @@ mod turns_tests;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+use crate::bots::store::BotStore;
+
 pub use def::{DefError, Definition};
 pub use home::BotHome;
 pub use soul::{Soul, SoulError};
@@ -131,18 +133,42 @@ fn avatar_bytes(home: &BotHome, soul: &Soul) -> Option<Vec<u8>> {
     }
 }
 
-pub fn install(data: &Path, req: &Install<'_>) -> Result<(BotHome, BotState), PersonalError> {
+pub fn install(
+    store: &BotStore,
+    data: &Path,
+    req: &Install<'_>,
+) -> Result<(BotHome, BotState), PersonalError> {
     let def = def::parse(req.definition).map_err(PersonalError::Def)?;
     let parsed = soul::parse(req.soul, req.reserved).map_err(PersonalError::Soul)?;
     let home = home_for(data, &def.organization, &def.name)?;
-    if state::load(data, &home)?.is_some() || home.exists() {
+    if state::load(store, &home)?.is_some() {
         return Err(PersonalError::Exists);
     }
+    if home.exists() {
+        std::fs::remove_dir_all(home.root())?;
+    }
+    match lay_down(store, &home, req, &parsed) {
+        Ok(st) => Ok((home, st)),
+        Err(e) => {
+            if let Err(gone) = std::fs::remove_dir_all(home.root()) {
+                return Err(PersonalError::Io(format!("{e:?}; cleanup: {gone}")));
+            }
+            Err(e)
+        }
+    }
+}
+
+fn lay_down(
+    store: &BotStore,
+    home: &BotHome,
+    req: &Install<'_>,
+    parsed: &Soul,
+) -> Result<BotState, PersonalError> {
     home.lay_out()?;
     home::write_atomic(&home.file(home::DEF_FILE), req.definition.as_bytes())?;
     home::write_atomic(&home.file(home::SOUL_FILE), req.soul.as_bytes())?;
-    write_generated(&home)?;
-    let sha = soul::sha256(req.soul, avatar_bytes(&home, &parsed).as_deref());
+    write_generated(home)?;
+    let sha = soul::sha256(req.soul, avatar_bytes(home, parsed).as_deref());
     let mut st = BotState {
         installed_hash: home.definition_hash()?,
         installed_at: req.now,
@@ -158,17 +184,18 @@ pub fn install(data: &Path, req: &Install<'_>) -> Result<(BotHome, BotState), Pe
         text: req.soul.to_string(),
         avatar: None,
     });
-    state::save(data, &home, &st)?;
-    Ok((home, st))
+    state::save(store, home, &st)?;
+    Ok(st)
 }
 
 pub fn load(
+    store: &BotStore,
     data: &Path,
     organization: &str,
     bot: &str,
 ) -> Result<(BotHome, BotState), PersonalError> {
     let home = home_for(data, organization, bot)?;
-    let st = state::load(data, &home)?.ok_or(PersonalError::NotInstalled)?;
+    let st = state::load(store, &home)?.ok_or(PersonalError::NotInstalled)?;
     Ok((home, st))
 }
 
@@ -231,7 +258,7 @@ pub fn check_run(
 }
 
 fn write_soul(
-    data: &Path,
+    store: &BotStore,
     home: &BotHome,
     st: &mut BotState,
     text: &str,
@@ -243,10 +270,34 @@ fn write_soul(
         return Err(PersonalError::Changed);
     }
     let parsed = soul::parse(text, reserved).map_err(PersonalError::Soul)?;
+    let old = read_soul(home)?;
     home::write_atomic(&home.file(home::SOUL_FILE), text.as_bytes())?;
+    match next_soul(store, home, st, text, &parsed, by, now) {
+        Ok((next, n)) => {
+            *st = next;
+            Ok(n)
+        }
+        Err(e) => {
+            home::write_atomic(&home.file(home::SOUL_FILE), old.as_bytes())?;
+            write_generated(home)?;
+            Err(e)
+        }
+    }
+}
+
+fn next_soul(
+    store: &BotStore,
+    home: &BotHome,
+    st: &BotState,
+    text: &str,
+    parsed: &Soul,
+    by: &str,
+    now: i64,
+) -> Result<(BotState, u32), PersonalError> {
     write_generated(home)?;
-    let sha = soul::sha256(text, avatar_bytes(home, &parsed).as_deref());
-    let n = st.push_soul(SoulVersion {
+    let sha = soul::sha256(text, avatar_bytes(home, parsed).as_deref());
+    let mut next = st.clone();
+    let n = next.push_soul(SoulVersion {
         n: 0,
         sha256: sha,
         by: by.to_string(),
@@ -254,13 +305,13 @@ fn write_soul(
         text: text.to_string(),
         avatar: None,
     });
-    st.installed_hash = home.definition_hash()?;
-    state::save(data, home, st)?;
-    Ok(n)
+    next.installed_hash = home.definition_hash()?;
+    state::save(store, home, &next)?;
+    Ok((next, n))
 }
 
 pub fn apply_soul(
-    data: &Path,
+    store: &BotStore,
     home: &BotHome,
     st: &mut BotState,
     text: &str,
@@ -268,11 +319,11 @@ pub fn apply_soul(
     now: i64,
     reserved: &[String],
 ) -> Result<u32, PersonalError> {
-    write_soul(data, home, st, text, by, now, reserved)
+    write_soul(store, home, st, text, by, now, reserved)
 }
 
 pub fn revert_soul(
-    data: &Path,
+    store: &BotStore,
     home: &BotHome,
     st: &mut BotState,
     to: u32,
@@ -280,26 +331,28 @@ pub fn revert_soul(
     now: i64,
 ) -> Result<u32, PersonalError> {
     let text = st.version(to).ok_or(PersonalError::NoVersion)?.text.clone();
-    write_soul(data, home, st, &text, by, now, &[])
+    write_soul(store, home, st, &text, by, now, &[])
 }
 
 pub fn set_paused(
-    data: &Path,
+    store: &BotStore,
     home: &BotHome,
     st: &mut BotState,
     paused: bool,
 ) -> Result<(), PersonalError> {
-    st.paused = paused;
-    state::save(data, home, st)?;
+    let next = BotState {
+        paused,
+        ..st.clone()
+    };
+    state::save(store, home, &next)?;
+    *st = next;
     Ok(())
 }
 
-pub fn list(data: &Path) -> Result<Vec<(BotHome, BotState)>, PersonalError> {
+pub fn list(store: &BotStore, data: &Path) -> Result<Vec<(BotHome, BotState)>, PersonalError> {
     let mut out = Vec::new();
-    for (org, bot) in state::list(data)? {
-        if let Ok(pair) = load(data, &org, &bot) {
-            out.push(pair);
-        }
+    for (org, bot) in state::list(store)? {
+        out.push(load(store, data, &org, &bot)?);
     }
     out.sort_by(|a, b| (a.0.organization(), a.0.bot()).cmp(&(b.0.organization(), b.0.bot())));
     Ok(out)

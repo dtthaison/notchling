@@ -232,7 +232,7 @@ impl BotStore {
 
     pub fn set_paused(&self, project: Option<&str>, paused: bool) -> Result<usize, StoreError> {
         Ok(self.lock().execute(
-            "UPDATE bot_instances SET paused = ?2 WHERE (?1 IS NULL OR project = ?1) AND kind = 'project'",
+            "UPDATE bot_instances SET paused = ?2 WHERE (?1 IS NULL OR project = ?1)",
             params![project, paused],
         )?)
     }

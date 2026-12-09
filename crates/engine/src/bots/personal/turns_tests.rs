@@ -1,9 +1,9 @@
-use super::home_tests::{installed, temp_dir};
+use super::home_tests::{installed, load, store, temp_dir};
 use super::turns::{
     conversation_path, BrainEvent, Conversation, FakeSpawner, Phase, TurnError, TurnState,
     RESTART_LINE,
 };
-use super::{check_run, load, Pins};
+use super::{check_run, Pins};
 
 fn rig() -> (std::path::PathBuf, super::BotHome, Pins) {
     let data = temp_dir();
@@ -199,7 +199,7 @@ fn a_soul_change_rebuilds_the_session() {
         .expect("drive");
     let (_, mut st) = load(&data, "Personal", "assistant").expect("load");
     let blue = super::soul::ASSISTANT_SOUL.replace("colour: teal", "colour: blue");
-    super::apply_soul(&data, &home, &mut st, &blue, "owner", 2, &[]).expect("apply");
+    super::apply_soul(&store(&data), &home, &mut st, &blue, "owner", 2, &[]).expect("apply");
     let pins2 = check_run(&home, &st, "opus", "high").expect("pins");
     let t2 = c.begin("t2", "y", &pins2, 3).expect("begin");
     c.drive(&fake, &home, "assistant", &t2, &clock)

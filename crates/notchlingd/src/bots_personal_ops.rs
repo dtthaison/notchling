@@ -9,6 +9,7 @@ use notchling_engine::bots::personal::turns::{
     conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError, TurnRequest, TurnState,
 };
 use notchling_engine::bots::personal::{self as personal, BotHome, Install, PersonalError};
+use notchling_engine::bots::BotStore;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::{BotChangeAction, Consent, BOT_CHANGE};
 use notchling_engine::organizations::PERSONAL_ID;
@@ -41,6 +42,7 @@ type Shared = Arc<Mutex<Conversation>>;
 
 pub struct PersonalOps {
     data: PathBuf,
+    store: Arc<BotStore>,
     switch: Arc<SwitchFlag>,
     now: Clock,
     spawn: Spawn,
@@ -51,6 +53,7 @@ pub struct PersonalOps {
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     quotas: Mutex<HashMap<String, u32>>,
     reserved: Mutex<Vec<String>>,
+    unreconciled: Mutex<Option<String>>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -121,12 +124,14 @@ fn bot_json(home: &BotHome, st: &personal::BotState) -> Value {
 impl PersonalOps {
     pub fn new(
         data: PathBuf,
+        store: Arc<BotStore>,
         switch: Arc<SwitchFlag>,
         now: Clock,
         spawn: Spawn,
     ) -> Arc<PersonalOps> {
         Arc::new(PersonalOps {
             data,
+            store,
             switch,
             now,
             spawn,
@@ -137,6 +142,7 @@ impl PersonalOps {
             locks: Mutex::new(HashMap::new()),
             quotas: Mutex::new(HashMap::new()),
             reserved: Mutex::new(Vec::new()),
+            unreconciled: Mutex::new(None),
         })
     }
 
@@ -242,8 +248,20 @@ impl PersonalOps {
         let Some(consent) = self.consent.get() else {
             return Ok(());
         };
-        mem.sweep_staged(|card| consent.get_row(card).is_ok_and(|row| !row.state.closed()))
-            .map_err(|e| mem_refused(&e))?;
+        let failed: Mutex<Option<ApiError>> = Mutex::new(None);
+        let kept = mem.sweep_staged(|card| match consent.find_row(card) {
+            Ok(row) => row.is_some_and(|row| !row.state.closed()),
+            Err(e) => {
+                if let Ok(mut slot) = failed.lock() {
+                    slot.get_or_insert(e);
+                }
+                true
+            }
+        });
+        if let Some(e) = failed.into_inner().ok().flatten() {
+            return Err(e);
+        }
+        kept.map_err(|e| mem_refused(&e))?;
         Ok(())
     }
 
@@ -293,7 +311,7 @@ impl PersonalOps {
     ) -> Result<(BotHome, personal::BotState), ApiError> {
         let bot = text_of(args, "bot").ok_or_else(|| bad(BOT_USAGE))?;
         let org = self.org(caller, args)?;
-        personal::load(&self.data, &org, bot).map_err(|e| refused(&e))
+        personal::load(&self.store, &self.data, &org, bot).map_err(|e| refused(&e))
     }
 
     fn conversation(&self, home: &BotHome) -> Result<Shared, ApiError> {
@@ -312,27 +330,31 @@ impl PersonalOps {
         Ok(shared)
     }
 
-    pub fn reconcile(&self) -> usize {
-        let Ok(all) = personal::list(&self.data) else {
-            return 0;
-        };
+    pub fn reconcile(&self) -> Result<usize, ApiError> {
+        let done = self.reconcile_all();
+        if let Ok(mut slot) = self.unreconciled.lock() {
+            *slot = done.as_ref().err().map(|e| e.message.clone());
+        }
+        done
+    }
+
+    fn reconcile_all(&self) -> Result<usize, ApiError> {
+        let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let mut n = 0;
         for (home, _) in all {
-            if let Ok(c) = self.conversation(&home) {
-                if let Ok(c) = c.lock() {
-                    n += c
-                        .turns()
-                        .iter()
-                        .filter(|t| t.reason.as_deref() == Some("restart"))
-                        .count();
-                }
-            }
+            let c = self.conversation(&home)?;
+            let c = c.lock().map_err(|_| ApiError::internal("lock"))?;
+            n += c
+                .turns()
+                .iter()
+                .filter(|t| t.reason.as_deref() == Some("restart"))
+                .count();
         }
-        n
+        Ok(n)
     }
 
     fn list(&self, caller: &Caller) -> Result<Value, ApiError> {
-        let all = personal::list(&self.data).map_err(|e| refused(&e))?;
+        let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let own = match caller.tier {
             Tier::App => None,
             _ => Some(self.org(caller, &Value::Null)?),
@@ -342,7 +364,13 @@ impl PersonalOps {
             .filter(|(h, _)| own.as_deref().is_none_or(|o| o == h.organization()))
             .map(|(h, s)| bot_json(h, s))
             .collect();
-        Ok(json!({"bots": bots, "on": self.switch.is_on()}))
+        let mut out = json!({"bots": bots, "on": self.switch.is_on()});
+        if caller.tier == Tier::App {
+            if let Some(why) = self.unreconciled.lock().ok().and_then(|s| s.clone()) {
+                out["reconcileError"] = json!(why);
+            }
+        }
+        Ok(out)
     }
 
     fn install(&self, args: &Value) -> Result<Value, ApiError> {
@@ -355,6 +383,7 @@ impl PersonalOps {
         }
         let reserved = self.reserved();
         let (home, st) = personal::install(
+            &self.store,
             &self.data,
             &Install {
                 definition: ASSISTANT_DEF,
@@ -395,8 +424,8 @@ impl PersonalOps {
         let initiator = text_of(args, "cardId").map(|_| "agent");
         let lock = self.lock_of(&home)?;
         let held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let (home, st) =
-            personal::load(&self.data, home.organization(), home.bot()).map_err(|e| refused(&e))?;
+        let (home, st) = personal::load(&self.store, &self.data, home.organization(), home.bot())
+            .map_err(|e| refused(&e))?;
         let def = personal::definition(&home).map_err(|e| refused(&e))?;
         let (model, effort) = pick_of(&def);
         let pins = personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
@@ -478,10 +507,10 @@ impl PersonalOps {
         let st = {
             let lock = self.lock_of(&home)?;
             let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-            let mut st = personal::load(&self.data, home.organization(), home.bot())
+            let mut st = personal::load(&self.store, &self.data, home.organization(), home.bot())
                 .map_err(|e| refused(&e))?
                 .1;
-            personal::set_paused(&self.data, &home, &mut st, paused).map_err(|e| refused(&e))?;
+            personal::set_paused(&self.store, &home, &mut st, paused).map_err(|e| refused(&e))?;
             st
         };
         let stopped = if paused {
@@ -524,7 +553,8 @@ impl PersonalOps {
         let lock = self.lock_of(&home)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let (home, mut st) =
-            personal::load(&self.data, home.organization(), home.bot()).map_err(|e| refused(&e))?;
+            personal::load(&self.store, &self.data, home.organization(), home.bot())
+                .map_err(|e| refused(&e))?;
         let now = (self.now)();
         let n = match (
             text_of(args, "text"),
@@ -532,10 +562,10 @@ impl PersonalOps {
         ) {
             (Some(text), None) => {
                 let reserved = self.reserved();
-                personal::apply_soul(&self.data, &home, &mut st, text, "owner", now, &reserved)
+                personal::apply_soul(&self.store, &home, &mut st, text, "owner", now, &reserved)
             }
             (None, Some(to)) => {
-                personal::revert_soul(&self.data, &home, &mut st, to as u32, "owner", now)
+                personal::revert_soul(&self.store, &home, &mut st, to as u32, "owner", now)
             }
             _ => return Err(bad(SOUL_USAGE)),
         }

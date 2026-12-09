@@ -1,6 +1,5 @@
 use super::def::MemoryCaps;
-use super::home_tests::{installed, temp_dir};
-use super::load;
+use super::home_tests::{installed, load, temp_dir};
 use super::memory::{clean, history_dir, Core, MemError, Memory, Source, Written};
 
 fn rig(caps: MemoryCaps) -> (std::path::PathBuf, super::BotHome, Memory) {
@@ -190,6 +189,9 @@ fn undo_of_a_forget_brings_the_fact_back_and_undo_of_that_undo_forgets_it_again(
     let back = mem.undo(&forget, 3).expect("undo forget");
     assert_eq!(mem.render(Core::User), "- Lives in Hanoi (from: owner)\n");
     assert!(mem.store.tombstones.is_empty());
+    assert!(mem.store.forgotten.is_empty());
+    let reopened = Memory::open(&data, &home, MemoryCaps::default()).expect("open");
+    assert!(reopened.store.forgotten.is_empty());
     mem.undo(&back, 4).expect("undo undo");
     assert_eq!(mem.render(Core::User), "");
     assert_eq!(

@@ -503,6 +503,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     };
     let personal = crate::bots_personal_ops::PersonalOps::new(
         layout.data_dir.clone(),
+        store.clone(),
         wired.switches.bots.clone(),
         Arc::new(crate::acting_ops::now_ms),
         Arc::new(|job| {
@@ -510,7 +511,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         }),
     );
     personal.bind_consent(wired.consent.clone());
-    personal.reconcile();
+    let _ = personal.reconcile();
     ops.with_group(merge_ops)
         .with_group(verify_ops)
         .with_group(personal.clone())

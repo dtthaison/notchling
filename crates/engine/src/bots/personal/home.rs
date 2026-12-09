@@ -2,7 +2,7 @@ use sha2::{Digest, Sha256};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use super::def::{valid_org, valid_slug, MAX_NAME};
+use super::def::{valid_slug, MAX_NAME, MAX_ORG};
 
 pub const DEF_FILE: &str = "bot.toml";
 pub const SOUL_FILE: &str = "SOUL.md";
@@ -32,7 +32,7 @@ impl BotHome {
         if !valid_slug(bot, MAX_NAME) {
             return Err(HomeError::Name);
         }
-        if !valid_org(organization) {
+        if organization.chars().count() > MAX_ORG || !crate::organizations::valid_id(organization) {
             return Err(HomeError::Organization);
         }
         Ok(BotHome {

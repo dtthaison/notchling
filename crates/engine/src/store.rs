@@ -232,11 +232,16 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
              template_hash TEXT NOT NULL,
              PRIMARY KEY (bot, project));
          CREATE INDEX IF NOT EXISTS bot_instances_level ON bot_instances(level);
+         CREATE TABLE IF NOT EXISTS bot_personal (
+             organization TEXT NOT NULL, bot TEXT NOT NULL,
+             installed_hash TEXT NOT NULL, installed_ms INTEGER NOT NULL,
+             installed_by TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0,
+             PRIMARY KEY (organization, bot));
          CREATE TABLE IF NOT EXISTS bot_souls (
-             bot TEXT NOT NULL, project TEXT NOT NULL, n INTEGER NOT NULL,
+             organization TEXT NOT NULL, bot TEXT NOT NULL, n INTEGER NOT NULL,
              sha256 TEXT NOT NULL, by TEXT NOT NULL, at_ms INTEGER NOT NULL,
              text TEXT NOT NULL, avatar TEXT,
-             PRIMARY KEY (bot, project, n));
+             PRIMARY KEY (organization, bot, n));
          CREATE TABLE IF NOT EXISTS bot_grants (
              bot TEXT NOT NULL,
              project TEXT NOT NULL,
@@ -534,10 +539,6 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("bot_outputs", "generated", "INTEGER DEFAULT 0"),
     ("bot_outputs", "check_id", "TEXT"),
     ("bot_instances", "plan_shortcut", "INTEGER DEFAULT 0"),
-    ("bot_instances", "kind", "TEXT NOT NULL DEFAULT 'project'"),
-    ("bot_instances", "installed_hash", "TEXT"),
-    ("bot_instances", "installed_ms", "INTEGER"),
-    ("bot_instances", "installed_by", "TEXT"),
 ];
 
 fn backfill(db: &Connection) -> Result<(), String> {

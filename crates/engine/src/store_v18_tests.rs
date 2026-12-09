@@ -35,6 +35,7 @@ const TABLES: &[&str] = &[
     "bot_issues",
     "bot_marks",
     "bot_outputs",
+    "bot_personal",
     "bot_poll",
     "bot_priority",
     "bot_projects",

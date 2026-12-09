@@ -13,10 +13,7 @@ fn a_database_at_19_gets_personal_bot_state_at_20() {
     migrate(&old).expect("initial schema");
     old.execute_batch(
         "DROP TABLE bot_souls;
-         ALTER TABLE bot_instances DROP COLUMN kind;
-         ALTER TABLE bot_instances DROP COLUMN installed_hash;
-         ALTER TABLE bot_instances DROP COLUMN installed_ms;
-         ALTER TABLE bot_instances DROP COLUMN installed_by;
+         DROP TABLE bot_personal;
          INSERT INTO bot_instances
              (bot, project, organization, level, follow, template_id, template_version, template_hash)
          VALUES ('writer', 'p', 'personal', 'active', 'pin', 't', 1, 'h');
@@ -29,14 +26,14 @@ fn a_database_at_19_gets_personal_bot_state_at_20() {
         .expect("version");
     assert_eq!(version, 20);
     assert_eq!(shape(&old), shape(&fresh));
-    let kind: String = old
-        .query_row(
-            "SELECT kind FROM bot_instances WHERE bot = 'writer'",
-            [],
-            |r| r.get(0),
-        )
-        .expect("kind");
-    assert_eq!(kind, "project");
+    let columns: Vec<String> = old
+        .prepare("SELECT name FROM pragma_table_info('bot_instances')")
+        .expect("columns")
+        .query_map([], |r| r.get(0))
+        .expect("rows")
+        .collect::<Result<_, _>>()
+        .expect("names");
+    assert!(!columns.iter().any(|c| c == "kind"));
 }
 
 fn state() -> BotState {
@@ -105,15 +102,6 @@ fn personal_bots_round_trip_and_stay_out_of_project_listings() {
     let projects = store.list_instances(None, None).expect("projects");
     assert_eq!(projects.len(), 1);
     assert_eq!(projects[0].bot, "writer");
-    assert!(store
-        .list_instances(Some("personal:personal"), None)
-        .expect("by project")
-        .is_empty());
-    assert!(store
-        .list_instances(None, Some(Level::Active))
-        .expect("by level")
-        .iter()
-        .all(|i| i.bot == "writer"));
     assert_eq!(store.set_paused(None, false).expect("resume all"), 1);
     assert!(
         store
@@ -122,4 +110,51 @@ fn personal_bots_round_trip_and_stay_out_of_project_listings() {
             .expect("kept")
             .paused
     );
+}
+
+#[test]
+fn a_personal_bot_is_out_of_reach_of_project_paths_named_like_it() {
+    let store = BotStore::in_memory_for_tests();
+    store
+        .save_personal("personal", "assistant", &state())
+        .expect("save");
+    for project in ["personal", "personal:personal"] {
+        store
+            .upsert_instance(&Instance {
+                bot: "assistant".into(),
+                project: project.into(),
+                organization: "personal".into(),
+                level: Level::Active,
+                follow: Follow::Pin,
+                template: TemplateRef {
+                    id: "assistant".into(),
+                    version: 1,
+                    hash: "t".into(),
+                },
+            })
+            .expect("project bot");
+        store.set_paused(Some(project), true).expect("pause");
+    }
+    let st = store
+        .load_personal("personal", "assistant")
+        .expect("load")
+        .expect("kept");
+    assert_eq!(st, state());
+    store
+        .save_personal("personal", "assistant", &state())
+        .expect("save again");
+    assert_eq!(store.list_instances(None, None).expect("projects").len(), 2);
+    assert!(store
+        .list_instances(None, None)
+        .expect("projects")
+        .iter()
+        .all(|i| i.template.hash == "t"));
+    store
+        .remove_personal("personal", "assistant")
+        .expect("remove");
+    assert_eq!(
+        store.load_personal("personal", "assistant").expect("gone"),
+        None
+    );
+    assert_eq!(store.list_instances(None, None).expect("kept").len(), 2);
 }

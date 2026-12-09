@@ -50,6 +50,7 @@ fn held() -> (Spawn, Jobs) {
 fn ops_on(dir: &std::path::Path, on: bool, spawn: Spawn) -> Arc<PersonalOps> {
     PersonalOps::new(
         dir.to_path_buf(),
+        Arc::new(BotStore::open(dir).expect("store")),
         SwitchFlag::in_memory("bots", "Bots are off.", on),
         Arc::new(|| 1_000),
         spawn,
@@ -92,7 +93,13 @@ fn say_answers_over_a_fake_spawner() {
         .call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
         .expect("turns");
     assert_eq!(turns["turns"].as_array().map(Vec::len), Some(1));
-    let (home, _) = personal::load(&r.0, "Personal", "assistant").expect("load");
+    let (home, _) = personal::load(
+        &BotStore::open(&r.0).expect("store"),
+        &r.0,
+        "Personal",
+        "assistant",
+    )
+    .expect("load");
     let steps: Vec<String> = journal::read_day(&home, &journal::day_of(1_000))
         .into_iter()
         .map(|s| s.step)
@@ -118,7 +125,7 @@ fn a_restart_mid_turn_ends_interrupted() {
     jobs.lock().expect("jobs").clear();
     let (spawn, _) = held();
     let again = ops_on(&r.0, true, spawn);
-    assert_eq!(again.reconcile(), 1);
+    assert_eq!(again.reconcile().expect("reconcile"), 1);
     let turns = again
         .call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
         .expect("turns");
@@ -413,9 +420,14 @@ fn an_agents_say_waits_for_a_card_and_the_turn_records_the_agent() {
     assert_eq!(jobs.lock().expect("jobs").len(), 1);
     let path = notchling_engine::bots::personal::turns::conversation_path(
         &r.0,
-        &personal::load(&r.0, PERSONAL_ID, "assistant")
-            .expect("load")
-            .0,
+        &personal::load(
+            &BotStore::open(&r.0).expect("store"),
+            &r.0,
+            PERSONAL_ID,
+            "assistant",
+        )
+        .expect("load")
+        .0,
     );
     let log = std::fs::read_to_string(path).expect("log");
     assert!(log.contains("\"initiator\":\"agent\""));
@@ -724,4 +736,46 @@ fn a_denied_note_is_swept_and_the_owner_may_drop_a_staged_one() {
         .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
         .expect("get");
     assert_eq!(got["staged"], json!([]));
+}
+
+#[test]
+fn a_consent_store_error_keeps_staged_notes_and_fails_the_read() {
+    let r = root();
+    let db = r.0.join("consent-db");
+    let at = db.clone();
+    let cards = crate::setup_testkit::cards_over("personal-sweep-error", move |_| {
+        notchling_engine::consent::ConsentStore::open(&at).expect("consent store")
+    });
+    cards.who.lock().expect("who").organization = Some(PERSONAL_ID.to_string());
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    ops.call(
+        &agent(),
+        ops::BOTS_MEMORY_PROPOSE,
+        &json!({"bot": "assistant", "text": "Likes coffee"}),
+    )
+    .expect("propose");
+    rusqlite::Connection::open(db.join(notchling_engine::store::DB_NAME))
+        .expect("second connection")
+        .execute_batch("DROP TABLE consents")
+        .expect("break the consent store");
+    ops.call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect_err("store error");
+    let (home, _) = personal::load(&ops.store, &r.0, PERSONAL_ID, "assistant").expect("load");
+    let mem = Memory::open(&r.0, &home, Default::default()).expect("memory");
+    assert_eq!(mem.store.staged.len(), 1);
+}
+
+#[test]
+fn a_bot_that_cannot_load_fails_the_list_and_the_reconcile() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.store
+        .save_personal("Acme", "assistant", &personal::BotState::default())
+        .expect("odd row");
+    ops.call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect_err("list");
+    assert!(ops.reconcile().is_err());
 }

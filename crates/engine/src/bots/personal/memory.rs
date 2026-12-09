@@ -88,6 +88,8 @@ pub struct Change {
     pub after: String,
     pub text_before: String,
     pub undoable: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revived: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,6 +358,7 @@ impl Memory {
             after: digest(&after_text),
             text_before: before_text,
             undoable: !redacted,
+            revived: Vec::new(),
         };
         self.save()?;
         self.log(&change)?;
@@ -407,6 +410,7 @@ impl Memory {
             after: digest(&self.render(core)),
             text_before: before_text,
             undoable: true,
+            revived: Vec::new(),
         };
         self.save()?;
         self.log(&change)?;
@@ -456,6 +460,17 @@ impl Memory {
         self.store
             .tombstones
             .retain(|e| !kept.iter().any(|k| k.id == e.id));
+        let revived: Vec<String> = kept
+            .iter()
+            .map(|e| digest(&e.text))
+            .filter(|sum| self.store.forgotten.contains(sum))
+            .collect();
+        self.store.forgotten.retain(|f| !revived.contains(f));
+        for sum in dropped.iter().map(|e| digest(&e.text)) {
+            if c.revived.contains(&sum) && !self.store.forgotten.contains(&sum) {
+                self.store.forgotten.push(sum);
+            }
+        }
         self.store.tombstones.extend(dropped);
         self.prune_tombstones();
         self.store.entries.extend(kept);
@@ -468,6 +483,7 @@ impl Memory {
             after: digest(&self.render(c.core)),
             text_before: before_text,
             undoable: true,
+            revived,
         };
         self.save()?;
         self.log(&back)?;

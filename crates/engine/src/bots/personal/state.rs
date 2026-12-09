@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use std::io;
-use std::path::Path;
 
 use super::home::BotHome;
 use crate::bots::store::BotStore;
@@ -56,22 +55,18 @@ fn to_io(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-pub fn store_for(data: &Path) -> io::Result<BotStore> {
-    BotStore::open(data).map_err(to_io)
-}
-
-pub fn load(data: &Path, home: &BotHome) -> io::Result<Option<BotState>> {
-    store_for(data)?
+pub fn load(store: &BotStore, home: &BotHome) -> io::Result<Option<BotState>> {
+    store
         .load_personal(home.organization(), home.bot())
         .map_err(to_io)
 }
 
-pub fn save(data: &Path, home: &BotHome, state: &BotState) -> io::Result<()> {
-    store_for(data)?
+pub fn save(store: &BotStore, home: &BotHome, state: &BotState) -> io::Result<()> {
+    store
         .save_personal(home.organization(), home.bot(), state)
         .map_err(to_io)
 }
 
-pub fn list(data: &Path) -> io::Result<Vec<(String, String)>> {
-    store_for(data)?.list_personal().map_err(to_io)
+pub fn list(store: &BotStore) -> io::Result<Vec<(String, String)>> {
+    store.list_personal().map_err(to_io)
 }

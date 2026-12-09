@@ -1,6 +1,5 @@
-use super::home_tests::{installed, temp_dir};
+use super::home_tests::{installed, load, temp_dir};
 use super::journal::{append, day_of, prune, read_day, Step, DAY_MS};
-use super::load;
 
 fn step(at: i64, label: &str) -> Step {
     Step {
