@@ -5,7 +5,14 @@ fn scanned(list: &[&str]) -> Scanned {
     scan_with_flags(
         &raw,
         USAGE,
-        &["--node", "--name", "--role", "--acting", "--delegation"],
+        &[
+            "--node",
+            "--name",
+            "--role",
+            "--acting",
+            "--delegation",
+            "--address",
+        ],
         &["--status"],
     )
     .unwrap()
@@ -124,4 +131,23 @@ fn add_is_a_cluster_word_and_status_is_a_flag() {
 fn add_says_which_machine_joined() {
     let line = add_done_line(&json!({"result": {"result": {"machine": "m1"}}}));
     assert!(line.contains("m1 joined the cluster"), "{line}");
+}
+
+#[test]
+fn add_takes_an_address_and_an_optional_name() {
+    let scanned = scanned(&["add", "worker@build-box.test", "--name", "build-box"]);
+    let body = add_body(&scanned, "worker@build-box.test");
+    assert_eq!(body["address"], "worker@build-box.test");
+    assert_eq!(body["name"], "build-box");
+    assert!(body.get("machine").is_none());
+    let named = add_body(&scanned, "m1");
+    assert_eq!(named["machine"], "m1");
+    assert!(named.get("address").is_none());
+}
+
+#[test]
+fn add_says_how_the_member_is_doing() {
+    let line = add_done_line(&json!({"result": {"result": {
+        "machine": "m1", "health": {"line": "m1: reachable, version 2.3.0."}}}}));
+    assert!(line.contains("m1: reachable, version 2.3.0."), "{line}");
 }

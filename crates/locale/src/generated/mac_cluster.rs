@@ -55,2683 +55,2811 @@ pub mod words {
             crate::format(Text(63727, 8), &[Arg::Str(name)])
         }
 
-        pub const ADD_CANCEL: Text = Text(63727, 9);
+        pub const ADD_BY_ADDRESS_BAD: Text = Text(63727, 9);
+
+        pub fn add_by_address_bad() -> &'static str {
+            ADD_BY_ADDRESS_BAD.get()
+        }
+
+        pub const ADD_BY_ADDRESS_LABEL: Text = Text(63727, 10);
+
+        pub fn add_by_address_label() -> &'static str {
+            ADD_BY_ADDRESS_LABEL.get()
+        }
+
+        pub const ADD_BY_ADDRESS_PLACEHOLDER: Text = Text(63727, 11);
+
+        pub fn add_by_address_placeholder() -> &'static str {
+            ADD_BY_ADDRESS_PLACEHOLDER.get()
+        }
+
+        pub const ADD_BY_AGAIN: Text = Text(63727, 12);
+
+        pub fn add_by_again() -> &'static str {
+            ADD_BY_AGAIN.get()
+        }
+
+        pub const ADD_BY_ALLOW: Text = Text(63727, 13);
+
+        pub fn add_by_allow() -> &'static str {
+            ADD_BY_ALLOW.get()
+        }
+
+        pub fn add_by_card_title(name: &str) -> String {
+            crate::format(Text(63727, 14), &[Arg::Str(name)])
+        }
+
+        pub const ADD_BY_DENIED: Text = Text(63727, 15);
+
+        pub fn add_by_denied() -> &'static str {
+            ADD_BY_DENIED.get()
+        }
+
+        pub const ADD_BY_DONE: Text = Text(63727, 16);
+
+        pub fn add_by_done() -> &'static str {
+            ADD_BY_DONE.get()
+        }
+
+        pub const ADD_BY_EXPIRED: Text = Text(63727, 17);
+
+        pub fn add_by_expired() -> &'static str {
+            ADD_BY_EXPIRED.get()
+        }
+
+        pub const ADD_BY_FAILED: Text = Text(63727, 18);
+
+        pub fn add_by_failed() -> &'static str {
+            ADD_BY_FAILED.get()
+        }
+
+        pub const ADD_BY_GONE: Text = Text(63727, 19);
+
+        pub fn add_by_gone() -> &'static str {
+            ADD_BY_GONE.get()
+        }
+
+        pub const ADD_BY_INTRO: Text = Text(63727, 20);
+
+        pub fn add_by_intro() -> &'static str {
+            ADD_BY_INTRO.get()
+        }
+
+        pub fn add_by_lost(error: &str) -> String {
+            crate::format(Text(63727, 21), &[Arg::Str(error)])
+        }
+
+        pub const ADD_BY_MACHINE: Text = Text(63727, 22);
+
+        pub fn add_by_machine() -> &'static str {
+            ADD_BY_MACHINE.get()
+        }
+
+        pub const ADD_BY_NAME_LABEL: Text = Text(63727, 23);
+
+        pub fn add_by_name_label() -> &'static str {
+            ADD_BY_NAME_LABEL.get()
+        }
+
+        pub const ADD_BY_RUNNING: Text = Text(63727, 24);
+
+        pub fn add_by_running() -> &'static str {
+            ADD_BY_RUNNING.get()
+        }
+
+        pub const ADD_BY_SEND: Text = Text(63727, 25);
+
+        pub fn add_by_send() -> &'static str {
+            ADD_BY_SEND.get()
+        }
+
+        pub const ADD_BY_SENDING: Text = Text(63727, 26);
+
+        pub fn add_by_sending() -> &'static str {
+            ADD_BY_SENDING.get()
+        }
+
+        pub const ADD_BY_STEPS: Text = Text(63727, 27);
+
+        pub fn add_by_steps() -> &'static str {
+            ADD_BY_STEPS.get()
+        }
+
+        pub const ADD_BY_TIP: Text = Text(63727, 28);
+
+        pub fn add_by_tip() -> &'static str {
+            ADD_BY_TIP.get()
+        }
+
+        pub const ADD_BY_TITLE: Text = Text(63727, 29);
+
+        pub fn add_by_title() -> &'static str {
+            ADD_BY_TITLE.get()
+        }
+
+        pub const ADD_BY_WITHDRAWN: Text = Text(63727, 30);
+
+        pub fn add_by_withdrawn() -> &'static str {
+            ADD_BY_WITHDRAWN.get()
+        }
+
+        pub const ADD_CANCEL: Text = Text(63727, 31);
 
         pub fn add_cancel() -> &'static str {
             ADD_CANCEL.get()
         }
 
-        pub const ADD_CHANGED: Text = Text(63727, 10);
+        pub const ADD_CHANGED: Text = Text(63727, 32);
 
         pub fn add_changed() -> &'static str {
             ADD_CHANGED.get()
         }
 
-        pub const ADD_CHECK_AGAIN: Text = Text(63727, 11);
+        pub const ADD_CHECK_AGAIN: Text = Text(63727, 33);
 
         pub fn add_check_again() -> &'static str {
             ADD_CHECK_AGAIN.get()
         }
 
         pub fn add_checking(target: &str) -> String {
-            crate::format(Text(63727, 12), &[Arg::Str(target)])
+            crate::format(Text(63727, 34), &[Arg::Str(target)])
         }
 
-        pub const ADD_CHOICES_LABEL: Text = Text(63727, 13);
+        pub const ADD_CHOICES_LABEL: Text = Text(63727, 35);
 
         pub fn add_choices_label() -> &'static str {
             ADD_CHOICES_LABEL.get()
         }
 
-        pub const ADD_CLOSE: Text = Text(63727, 14);
+        pub const ADD_CLOSE: Text = Text(63727, 36);
 
         pub fn add_close() -> &'static str {
             ADD_CLOSE.get()
         }
 
         pub fn add_done(name: &str) -> String {
-            crate::format(Text(63727, 15), &[Arg::Str(name)])
+            crate::format(Text(63727, 37), &[Arg::Str(name)])
         }
 
-        pub const ADD_FINISH: Text = Text(63727, 16);
+        pub const ADD_FINISH: Text = Text(63727, 38);
 
         pub fn add_finish() -> &'static str {
             ADD_FINISH.get()
         }
 
-        pub const ADD_HIDE_COMMANDS: Text = Text(63727, 17);
+        pub const ADD_HIDE_COMMANDS: Text = Text(63727, 39);
 
         pub fn add_hide_commands() -> &'static str {
             ADD_HIDE_COMMANDS.get()
         }
 
         pub fn add_howto_host_key(target: &str) -> String {
-            crate::format(Text(63727, 18), &[Arg::Str(target)])
+            crate::format(Text(63727, 40), &[Arg::Str(target)])
         }
 
         pub fn add_howto_key(target: &str) -> String {
-            crate::format(Text(63727, 19), &[Arg::Str(target)])
+            crate::format(Text(63727, 41), &[Arg::Str(target)])
         }
 
-        pub const ADD_HOWTO_REACH: Text = Text(63727, 20);
+        pub const ADD_HOWTO_REACH: Text = Text(63727, 42);
 
         pub fn add_howto_reach() -> &'static str {
             ADD_HOWTO_REACH.get()
         }
 
-        pub const ADD_HOWTO_TAG: Text = Text(63727, 21);
+        pub const ADD_HOWTO_TAG: Text = Text(63727, 43);
 
         pub fn add_howto_tag() -> &'static str {
             ADD_HOWTO_TAG.get()
         }
 
-        pub const ADD_INSTALL: Text = Text(63727, 22);
+        pub const ADD_INSTALL: Text = Text(63727, 44);
 
         pub fn add_install() -> &'static str {
             ADD_INSTALL.get()
         }
 
-        pub const ADD_INTRO: Text = Text(63727, 23);
+        pub const ADD_INTRO: Text = Text(63727, 45);
 
         pub fn add_intro() -> &'static str {
             ADD_INTRO.get()
         }
 
         pub fn add_join_timeout(name: &str) -> String {
-            crate::format(Text(63727, 24), &[Arg::Str(name)])
+            crate::format(Text(63727, 46), &[Arg::Str(name)])
         }
 
         pub fn add_joining(name: &str) -> String {
-            crate::format(Text(63727, 25), &[Arg::Str(name)])
+            crate::format(Text(63727, 47), &[Arg::Str(name)])
         }
 
         pub fn add_jump_decides(machine: &str) -> String {
-            crate::format(Text(63727, 26), &[Arg::Str(machine)])
+            crate::format(Text(63727, 48), &[Arg::Str(machine)])
         }
 
         pub fn add_jump_unknown(host: &str) -> String {
-            crate::format(Text(63727, 27), &[Arg::Str(host)])
+            crate::format(Text(63727, 49), &[Arg::Str(host)])
         }
 
-        pub const ADD_LOG_LABEL: Text = Text(63727, 28);
+        pub const ADD_LOG_LABEL: Text = Text(63727, 50);
 
         pub fn add_log_label() -> &'static str {
             ADD_LOG_LABEL.get()
         }
 
-        pub const ADD_MACHINE: Text = Text(63727, 29);
+        pub const ADD_MACHINE: Text = Text(63727, 51);
 
         pub fn add_machine() -> &'static str {
             ADD_MACHINE.get()
         }
 
-        pub const ADD_MASTER_FILEVAULT_OFF: Text = Text(63727, 30);
+        pub const ADD_MASTER_FILEVAULT_OFF: Text = Text(63727, 52);
 
         pub fn add_master_filevault_off() -> &'static str {
             ADD_MASTER_FILEVAULT_OFF.get()
         }
 
-        pub const ADD_MASTER_FILEVAULT_UNKNOWN: Text = Text(63727, 31);
+        pub const ADD_MASTER_FILEVAULT_UNKNOWN: Text = Text(63727, 53);
 
         pub fn add_master_filevault_unknown() -> &'static str {
             ADD_MASTER_FILEVAULT_UNKNOWN.get()
         }
 
-        pub const ADD_MASTER_LABEL: Text = Text(63727, 32);
+        pub const ADD_MASTER_LABEL: Text = Text(63727, 54);
 
         pub fn add_master_label() -> &'static str {
             ADD_MASTER_LABEL.get()
         }
 
-        pub const ADD_MASTER_LINUX: Text = Text(63727, 33);
+        pub const ADD_MASTER_LINUX: Text = Text(63727, 55);
 
         pub fn add_master_linux() -> &'static str {
             ADD_MASTER_LINUX.get()
         }
 
-        pub const ADD_MASTER_OTHER_ACCOUNT: Text = Text(63727, 34);
+        pub const ADD_MASTER_OTHER_ACCOUNT: Text = Text(63727, 56);
 
         pub fn add_master_other_account() -> &'static str {
             ADD_MASTER_OTHER_ACCOUNT.get()
         }
 
-        pub const ADD_MASTER_PRIMARY_UNKNOWN: Text = Text(63727, 35);
+        pub const ADD_MASTER_PRIMARY_UNKNOWN: Text = Text(63727, 57);
 
         pub fn add_master_primary_unknown() -> &'static str {
             ADD_MASTER_PRIMARY_UNKNOWN.get()
         }
 
-        pub const ADD_MORE: Text = Text(63727, 36);
+        pub const ADD_MORE: Text = Text(63727, 58);
 
         pub fn add_more() -> &'static str {
             ADD_MORE.get()
         }
 
-        pub const ADD_NAME_LABEL: Text = Text(63727, 37);
+        pub const ADD_NAME_LABEL: Text = Text(63727, 59);
 
         pub fn add_name_label() -> &'static str {
             ADD_NAME_LABEL.get()
         }
 
         pub fn add_name_taken(name: &str) -> String {
-            crate::format(Text(63727, 38), &[Arg::Str(name)])
+            crate::format(Text(63727, 60), &[Arg::Str(name)])
         }
 
-        pub const ADD_NEEDS_PASSWORD: Text = Text(63727, 39);
+        pub const ADD_NEEDS_PASSWORD: Text = Text(63727, 61);
 
         pub fn add_needs_password() -> &'static str {
             ADD_NEEDS_PASSWORD.get()
         }
 
-        pub const ADD_NO_ANSWER: Text = Text(63727, 40);
+        pub const ADD_NO_ANSWER: Text = Text(63727, 62);
 
         pub fn add_no_answer() -> &'static str {
             ADD_NO_ANSWER.get()
         }
 
         pub fn add_no_machine(name: &str) -> String {
-            crate::format(Text(63727, 41), &[Arg::Str(name)])
+            crate::format(Text(63727, 63), &[Arg::Str(name)])
         }
 
-        pub const ADD_NOT_NOW: Text = Text(63727, 42);
+        pub const ADD_NOT_NOW: Text = Text(63727, 64);
 
         pub fn add_not_now() -> &'static str {
             ADD_NOT_NOW.get()
         }
 
         pub fn add_nothing(name: &str) -> String {
-            crate::format(Text(63727, 43), &[Arg::Str(name)])
+            crate::format(Text(63727, 65), &[Arg::Str(name)])
         }
 
-        pub const ADD_OPEN_SIGN_IN: Text = Text(63727, 44);
+        pub const ADD_OPEN_SIGN_IN: Text = Text(63727, 66);
 
         pub fn add_open_sign_in() -> &'static str {
             ADD_OPEN_SIGN_IN.get()
         }
 
         pub fn add_other_cluster(detail: &str) -> String {
-            crate::format(Text(63727, 45), &[Arg::Str(detail)])
+            crate::format(Text(63727, 67), &[Arg::Str(detail)])
         }
 
-        pub const ADD_PASSWORD_LABEL: Text = Text(63727, 46);
+        pub const ADD_PASSWORD_LABEL: Text = Text(63727, 68);
 
         pub fn add_password_label() -> &'static str {
             ADD_PASSWORD_LABEL.get()
         }
 
         pub fn add_password_placeholder(target: &str) -> String {
-            crate::format(Text(63727, 47), &[Arg::Str(target)])
+            crate::format(Text(63727, 69), &[Arg::Str(target)])
         }
 
-        pub const ADD_PLAN_GONE: Text = Text(63727, 48);
+        pub const ADD_PLAN_GONE: Text = Text(63727, 70);
 
         pub fn add_plan_gone() -> &'static str {
             ADD_PLAN_GONE.get()
         }
 
         pub fn add_plan_intro(name: &str) -> String {
-            crate::format(Text(63727, 49), &[Arg::Str(name)])
+            crate::format(Text(63727, 71), &[Arg::Str(name)])
         }
 
-        pub const ADD_REGISTRY_UNREADABLE: Text = Text(63727, 50);
+        pub const ADD_REGISTRY_UNREADABLE: Text = Text(63727, 72);
 
         pub fn add_registry_unreadable() -> &'static str {
             ADD_REGISTRY_UNREADABLE.get()
         }
 
         pub fn add_root_warning(host: &str) -> String {
-            crate::format(Text(63727, 51), &[Arg::Str(host)])
+            crate::format(Text(63727, 73), &[Arg::Str(host)])
         }
 
         pub fn add_row_checking(name: &str) -> String {
-            crate::format(Text(63727, 52), &[Arg::Str(name)])
+            crate::format(Text(63727, 74), &[Arg::Str(name)])
         }
 
-        pub const ADD_ROW_DISMISS: Text = Text(63727, 53);
+        pub const ADD_ROW_DISMISS: Text = Text(63727, 75);
 
         pub fn add_row_dismiss() -> &'static str {
             ADD_ROW_DISMISS.get()
         }
 
-        pub const ADD_ROW_SHOW: Text = Text(63727, 54);
+        pub const ADD_ROW_SHOW: Text = Text(63727, 76);
 
         pub fn add_row_show() -> &'static str {
             ADD_ROW_SHOW.get()
         }
 
         pub fn add_row_stopped(name: &str, why: &str) -> String {
-            crate::format(Text(63727, 55), &[Arg::Str(name), Arg::Str(why)])
+            crate::format(Text(63727, 77), &[Arg::Str(name), Arg::Str(why)])
         }
 
         pub fn add_row_waiting(name: &str) -> String {
-            crate::format(Text(63727, 56), &[Arg::Str(name)])
+            crate::format(Text(63727, 78), &[Arg::Str(name)])
         }
 
         pub fn add_run_failed(step: &str, why: &str) -> String {
-            crate::format(Text(63727, 57), &[Arg::Str(step), Arg::Str(why)])
+            crate::format(Text(63727, 79), &[Arg::Str(step), Arg::Str(why)])
         }
 
         pub fn add_running(name: &str, step: impl Into<Num>, of: impl Into<Num>) -> String {
-            crate::format(Text(63727, 58), &[Arg::Str(name), Arg::Num(step.into()), Arg::Num(of.into())])
+            crate::format(Text(63727, 80), &[Arg::Str(name), Arg::Num(step.into()), Arg::Num(of.into())])
         }
 
-        pub const ADD_RUNNING_NOTE: Text = Text(63727, 59);
+        pub const ADD_RUNNING_NOTE: Text = Text(63727, 81);
 
         pub fn add_running_note() -> &'static str {
             ADD_RUNNING_NOTE.get()
         }
 
-        pub const ADD_SAVE: Text = Text(63727, 60);
+        pub const ADD_SAVE: Text = Text(63727, 82);
 
         pub fn add_save() -> &'static str {
             ADD_SAVE.get()
         }
 
-        pub const ADD_SAVE_FAILED: Text = Text(63727, 61);
+        pub const ADD_SAVE_FAILED: Text = Text(63727, 83);
 
         pub fn add_save_failed() -> &'static str {
             ADD_SAVE_FAILED.get()
         }
 
         pub fn add_saved(name: &str) -> String {
-            crate::format(Text(63727, 62), &[Arg::Str(name)])
+            crate::format(Text(63727, 84), &[Arg::Str(name)])
         }
 
         pub fn add_seen_host(host: &str) -> String {
-            crate::format(Text(63727, 63), &[Arg::Str(host)])
+            crate::format(Text(63727, 85), &[Arg::Str(host)])
         }
 
         pub fn add_seen_joined(first: &str, second: &str) -> String {
-            crate::format(Text(63727, 64), &[Arg::Str(first), Arg::Str(second)])
+            crate::format(Text(63727, 86), &[Arg::Str(first), Arg::Str(second)])
         }
 
         pub fn add_seen_jump(name: &str) -> String {
-            crate::format(Text(63727, 65), &[Arg::Str(name)])
+            crate::format(Text(63727, 87), &[Arg::Str(name)])
         }
 
         pub fn add_seen_key(key: &str) -> String {
-            crate::format(Text(63727, 66), &[Arg::Str(key)])
+            crate::format(Text(63727, 88), &[Arg::Str(key)])
         }
 
         pub fn add_seen_port(port: &str) -> String {
-            crate::format(Text(63727, 67), &[Arg::Str(port)])
+            crate::format(Text(63727, 89), &[Arg::Str(port)])
         }
 
         pub fn add_seen_user(user: &str) -> String {
-            crate::format(Text(63727, 68), &[Arg::Str(user)])
+            crate::format(Text(63727, 90), &[Arg::Str(user)])
         }
 
-        pub const ADD_SHOW_COMMANDS: Text = Text(63727, 69);
+        pub const ADD_SHOW_COMMANDS: Text = Text(63727, 91);
 
         pub fn add_show_commands() -> &'static str {
             ADD_SHOW_COMMANDS.get()
         }
 
         pub fn add_step_not_done(step: &str, why: &str) -> String {
-            crate::format(Text(63727, 70), &[Arg::Str(step), Arg::Str(why)])
+            crate::format(Text(63727, 92), &[Arg::Str(step), Arg::Str(why)])
         }
 
-        pub const ADD_TIP: Text = Text(63727, 71);
+        pub const ADD_TIP: Text = Text(63727, 93);
 
         pub fn add_tip() -> &'static str {
             ADD_TIP.get()
         }
 
-        pub const ADD_TITLE: Text = Text(63727, 72);
+        pub const ADD_TITLE: Text = Text(63727, 94);
 
         pub fn add_title() -> &'static str {
             ADD_TITLE.get()
         }
 
         pub fn add_title_named(name: &str) -> String {
-            crate::format(Text(63727, 73), &[Arg::Str(name)])
+            crate::format(Text(63727, 95), &[Arg::Str(name)])
         }
 
-        pub const ADD_UNAVAILABLE: Text = Text(63727, 74);
+        pub const ADD_UNAVAILABLE: Text = Text(63727, 96);
 
         pub fn add_unavailable() -> &'static str {
             ADD_UNAVAILABLE.get()
         }
 
         pub fn add_unsupported_arch(arch: &str) -> String {
-            crate::format(Text(63727, 75), &[Arg::Str(arch)])
+            crate::format(Text(63727, 97), &[Arg::Str(arch)])
         }
 
         pub fn add_unsupported_mac(version: &str) -> String {
-            crate::format(Text(63727, 76), &[Arg::Str(version)])
+            crate::format(Text(63727, 98), &[Arg::Str(version)])
         }
 
-        pub const ADD_WHY_APP_CLOSED: Text = Text(63727, 77);
+        pub const ADD_WHY_APP_CLOSED: Text = Text(63727, 99);
 
         pub fn add_why_app_closed() -> &'static str {
             ADD_WHY_APP_CLOSED.get()
         }
 
-        pub const ADD_WHY_BINARY: Text = Text(63727, 78);
+        pub const ADD_WHY_BINARY: Text = Text(63727, 100);
 
         pub fn add_why_binary() -> &'static str {
             ADD_WHY_BINARY.get()
         }
 
-        pub const ADD_WHY_CLAUDE: Text = Text(63727, 79);
+        pub const ADD_WHY_CLAUDE: Text = Text(63727, 101);
 
         pub fn add_why_claude() -> &'static str {
             ADD_WHY_CLAUDE.get()
         }
 
-        pub const ADD_WHY_GIT: Text = Text(63727, 80);
+        pub const ADD_WHY_GIT: Text = Text(63727, 102);
 
         pub fn add_why_git() -> &'static str {
             ADD_WHY_GIT.get()
         }
 
-        pub const ADD_WHY_JOINED: Text = Text(63727, 81);
+        pub const ADD_WHY_JOINED: Text = Text(63727, 103);
 
         pub fn add_why_joined() -> &'static str {
             ADD_WHY_JOINED.get()
         }
 
-        pub const ADD_WHY_OTHER: Text = Text(63727, 82);
+        pub const ADD_WHY_OTHER: Text = Text(63727, 104);
 
         pub fn add_why_other() -> &'static str {
             ADD_WHY_OTHER.get()
         }
 
-        pub const ADD_WHY_REACH: Text = Text(63727, 83);
+        pub const ADD_WHY_REACH: Text = Text(63727, 105);
 
         pub fn add_why_reach() -> &'static str {
             ADD_WHY_REACH.get()
         }
 
-        pub const ADD_WHY_SERVICE: Text = Text(63727, 84);
+        pub const ADD_WHY_SERVICE: Text = Text(63727, 106);
 
         pub fn add_why_service() -> &'static str {
             ADD_WHY_SERVICE.get()
         }
 
-        pub const ADD_WHY_STAYS_AWAKE: Text = Text(63727, 85);
+        pub const ADD_WHY_STAYS_AWAKE: Text = Text(63727, 107);
 
         pub fn add_why_stays_awake() -> &'static str {
             ADD_WHY_STAYS_AWAKE.get()
         }
 
-        pub const ADD_WHY_TAILSCALE: Text = Text(63727, 86);
+        pub const ADD_WHY_TAILSCALE: Text = Text(63727, 108);
 
         pub fn add_why_tailscale() -> &'static str {
             ADD_WHY_TAILSCALE.get()
         }
 
-        pub const ADD_WHY_WORKER_USER: Text = Text(63727, 87);
+        pub const ADD_WHY_WORKER_USER: Text = Text(63727, 109);
 
         pub fn add_why_worker_user() -> &'static str {
             ADD_WHY_WORKER_USER.get()
         }
 
-        pub const ADDRESS_ADD: Text = Text(63727, 88);
+        pub const ADDRESS_ADD: Text = Text(63727, 110);
 
         pub fn address_add() -> &'static str {
             ADDRESS_ADD.get()
         }
 
         pub fn address_add_wrong_network(wanted: &str, active: &str) -> String {
-            crate::format(Text(63727, 89), &[Arg::Str(wanted), Arg::Str(active)])
+            crate::format(Text(63727, 111), &[Arg::Str(wanted), Arg::Str(active)])
         }
 
-        pub const ADDRESS_DOWN: Text = Text(63727, 90);
+        pub const ADDRESS_DOWN: Text = Text(63727, 112);
 
         pub fn address_down() -> &'static str {
             ADDRESS_DOWN.get()
         }
 
         pub fn address_edit_gone(name: &str) -> String {
-            crate::format(Text(63727, 91), &[Arg::Str(name)])
+            crate::format(Text(63727, 113), &[Arg::Str(name)])
         }
 
-        pub const ADDRESS_EDIT_SAVE: Text = Text(63727, 92);
+        pub const ADDRESS_EDIT_SAVE: Text = Text(63727, 114);
 
         pub fn address_edit_save() -> &'static str {
             ADDRESS_EDIT_SAVE.get()
         }
 
         pub fn address_edit_title(name: &str) -> String {
-            crate::format(Text(63727, 93), &[Arg::Str(name)])
+            crate::format(Text(63727, 115), &[Arg::Str(name)])
         }
 
-        pub const ADDRESS_KIND_JUMP: Text = Text(63727, 94);
+        pub const ADDRESS_KIND_JUMP: Text = Text(63727, 116);
 
         pub fn address_kind_jump() -> &'static str {
             ADDRESS_KIND_JUMP.get()
         }
 
-        pub const ADDRESS_KIND_LAN: Text = Text(63727, 95);
+        pub const ADDRESS_KIND_LAN: Text = Text(63727, 117);
 
         pub fn address_kind_lan() -> &'static str {
             ADDRESS_KIND_LAN.get()
         }
 
-        pub const ADDRESS_KIND_PUBLIC: Text = Text(63727, 96);
+        pub const ADDRESS_KIND_PUBLIC: Text = Text(63727, 118);
 
         pub fn address_kind_public() -> &'static str {
             ADDRESS_KIND_PUBLIC.get()
         }
 
-        pub const ADDRESS_KIND_TAILSCALE_IP: Text = Text(63727, 97);
+        pub const ADDRESS_KIND_TAILSCALE_IP: Text = Text(63727, 119);
 
         pub fn address_kind_tailscale_ip() -> &'static str {
             ADDRESS_KIND_TAILSCALE_IP.get()
         }
 
-        pub const ADDRESS_KIND_TAILSCALE_NAME: Text = Text(63727, 98);
+        pub const ADDRESS_KIND_TAILSCALE_NAME: Text = Text(63727, 120);
 
         pub fn address_kind_tailscale_name() -> &'static str {
             ADDRESS_KIND_TAILSCALE_NAME.get()
         }
 
-        pub const ADDRESS_LIST_LABEL: Text = Text(63727, 99);
+        pub const ADDRESS_LIST_LABEL: Text = Text(63727, 121);
 
         pub fn address_list_label() -> &'static str {
             ADDRESS_LIST_LABEL.get()
         }
 
-        pub const ADDRESS_LIST_NOTE: Text = Text(63727, 100);
+        pub const ADDRESS_LIST_NOTE: Text = Text(63727, 122);
 
         pub fn address_list_note() -> &'static str {
             ADDRESS_LIST_NOTE.get()
         }
 
         pub fn address_network(name: &str) -> String {
-            crate::format(Text(63727, 101), &[Arg::Str(name)])
+            crate::format(Text(63727, 123), &[Arg::Str(name)])
         }
 
-        pub const ADDRESS_NETWORK_ANY: Text = Text(63727, 102);
+        pub const ADDRESS_NETWORK_ANY: Text = Text(63727, 124);
 
         pub fn address_network_any() -> &'static str {
             ADDRESS_NETWORK_ANY.get()
         }
 
-        pub const ADDRESS_PLACEHOLDER: Text = Text(63727, 103);
+        pub const ADDRESS_PLACEHOLDER: Text = Text(63727, 125);
 
         pub fn address_placeholder() -> &'static str {
             ADDRESS_PLACEHOLDER.get()
         }
 
-        pub const ADDRESS_REMOVE: Text = Text(63727, 104);
+        pub const ADDRESS_REMOVE: Text = Text(63727, 126);
 
         pub fn address_remove() -> &'static str {
             ADDRESS_REMOVE.get()
         }
 
-        pub const ADDRESS_ROW_BRACKET: Text = Text(63727, 105);
+        pub const ADDRESS_ROW_BRACKET: Text = Text(63727, 127);
 
         pub fn address_row_bracket() -> &'static str {
             ADDRESS_ROW_BRACKET.get()
         }
 
-        pub const ADDRESS_ROW_CONTROL: Text = Text(63727, 106);
+        pub const ADDRESS_ROW_CONTROL: Text = Text(63727, 128);
 
         pub fn address_row_control() -> &'static str {
             ADDRESS_ROW_CONTROL.get()
         }
 
-        pub const ADDRESS_ROW_EMPTY: Text = Text(63727, 107);
+        pub const ADDRESS_ROW_EMPTY: Text = Text(63727, 129);
 
         pub fn address_row_empty() -> &'static str {
             ADDRESS_ROW_EMPTY.get()
         }
 
-        pub const ADDRESS_ROW_HOST: Text = Text(63727, 108);
+        pub const ADDRESS_ROW_HOST: Text = Text(63727, 130);
 
         pub fn address_row_host() -> &'static str {
             ADDRESS_ROW_HOST.get()
         }
 
         pub fn address_row_n(n: impl Into<Num>, why: &str) -> String {
-            crate::format(Text(63727, 109), &[Arg::Num(n.into()), Arg::Str(why)])
+            crate::format(Text(63727, 131), &[Arg::Num(n.into()), Arg::Str(why)])
         }
 
-        pub const ADDRESS_ROW_PORT: Text = Text(63727, 110);
+        pub const ADDRESS_ROW_PORT: Text = Text(63727, 132);
 
         pub fn address_row_port() -> &'static str {
             ADDRESS_ROW_PORT.get()
         }
 
-        pub const ADDRESS_ROW_SHAPE: Text = Text(63727, 111);
+        pub const ADDRESS_ROW_SHAPE: Text = Text(63727, 133);
 
         pub fn address_row_shape() -> &'static str {
             ADDRESS_ROW_SHAPE.get()
         }
 
-        pub const ADDRESS_ROW_SPACES: Text = Text(63727, 112);
+        pub const ADDRESS_ROW_SPACES: Text = Text(63727, 134);
 
         pub fn address_row_spaces() -> &'static str {
             ADDRESS_ROW_SPACES.get()
         }
 
-        pub const ADDRESS_ROW_USER: Text = Text(63727, 113);
+        pub const ADDRESS_ROW_USER: Text = Text(63727, 135);
 
         pub fn address_row_user() -> &'static str {
             ADDRESS_ROW_USER.get()
         }
 
-        pub const ADDRESS_UP: Text = Text(63727, 114);
+        pub const ADDRESS_UP: Text = Text(63727, 136);
 
         pub fn address_up() -> &'static str {
             ADDRESS_UP.get()
         }
 
         pub fn address_via(machine: &str) -> String {
-            crate::format(Text(63727, 115), &[Arg::Str(machine)])
+            crate::format(Text(63727, 137), &[Arg::Str(machine)])
         }
 
-        pub const ADDRESS_VIA_NONE: Text = Text(63727, 116);
+        pub const ADDRESS_VIA_NONE: Text = Text(63727, 138);
 
         pub fn address_via_none() -> &'static str {
             ADDRESS_VIA_NONE.get()
         }
 
         pub fn app_version(version: &str) -> String {
-            crate::format(Text(63727, 117), &[Arg::Str(version)])
+            crate::format(Text(63727, 139), &[Arg::Str(version)])
         }
 
-        pub const BRING_BACK: Text = Text(63727, 118);
+        pub const BRING_BACK: Text = Text(63727, 140);
 
         pub fn bring_back() -> &'static str {
             BRING_BACK.get()
         }
 
-        pub const BRING_BACK_BUSY: Text = Text(63727, 119);
+        pub const BRING_BACK_BUSY: Text = Text(63727, 141);
 
         pub fn bring_back_busy() -> &'static str {
             BRING_BACK_BUSY.get()
         }
 
         pub fn bring_back_failed(error: &str) -> String {
-            crate::format(Text(63727, 120), &[Arg::Str(error)])
+            crate::format(Text(63727, 142), &[Arg::Str(error)])
         }
 
-        pub const BRING_BACK_NO_BRANCH: Text = Text(63727, 121);
+        pub const BRING_BACK_NO_BRANCH: Text = Text(63727, 143);
 
         pub fn bring_back_no_branch() -> &'static str {
             BRING_BACK_NO_BRANCH.get()
         }
 
-        pub const BRING_BACK_TIP: Text = Text(63727, 122);
+        pub const BRING_BACK_TIP: Text = Text(63727, 144);
 
         pub fn bring_back_tip() -> &'static str {
             BRING_BACK_TIP.get()
         }
 
         pub fn brought_back(branch: &str) -> String {
-            crate::format(Text(63727, 123), &[Arg::Str(branch)])
+            crate::format(Text(63727, 145), &[Arg::Str(branch)])
         }
 
-        pub const CAN_BE_MASTER: Text = Text(63727, 124);
+        pub const CAN_BE_MASTER: Text = Text(63727, 146);
 
         pub fn can_be_master() -> &'static str {
             CAN_BE_MASTER.get()
         }
 
         pub fn change_failed(error: &str) -> String {
-            crate::format(Text(63727, 125), &[Arg::Str(error)])
+            crate::format(Text(63727, 147), &[Arg::Str(error)])
         }
 
-        pub const CODE_FOLDER: Text = Text(63727, 126);
+        pub const CODE_FOLDER: Text = Text(63727, 148);
 
         pub fn code_folder() -> &'static str {
             CODE_FOLDER.get()
         }
 
         pub fn code_folder_detail(node: &str) -> String {
-            crate::format(Text(63727, 127), &[Arg::Str(node)])
+            crate::format(Text(63727, 149), &[Arg::Str(node)])
         }
 
-        pub const CODE_SEND: Text = Text(63727, 128);
+        pub const CODE_SEND: Text = Text(63727, 150);
 
         pub fn code_send() -> &'static str {
             CODE_SEND.get()
         }
 
         pub fn code_send_detail(node: &str) -> String {
-            crate::format(Text(63727, 129), &[Arg::Str(node)])
+            crate::format(Text(63727, 151), &[Arg::Str(node)])
         }
 
-        pub const CODE_TITLE: Text = Text(63727, 130);
+        pub const CODE_TITLE: Text = Text(63727, 152);
 
         pub fn code_title() -> &'static str {
             CODE_TITLE.get()
         }
 
-        pub const COMMAND_LABEL: Text = Text(63727, 131);
+        pub const COMMAND_LABEL: Text = Text(63727, 153);
 
         pub fn command_label() -> &'static str {
             COMMAND_LABEL.get()
         }
 
-        pub const COMMAND_PLACEHOLDER: Text = Text(63727, 132);
+        pub const COMMAND_PLACEHOLDER: Text = Text(63727, 154);
 
         pub fn command_placeholder() -> &'static str {
             COMMAND_PLACEHOLDER.get()
         }
 
-        pub const CONTINUE_COPY: Text = Text(63727, 133);
+        pub const CONTINUE_COPY: Text = Text(63727, 155);
 
         pub fn continue_copy() -> &'static str {
             CONTINUE_COPY.get()
         }
 
         pub fn continue_failed(error: &str) -> String {
-            crate::format(Text(63727, 134), &[Arg::Str(error)])
+            crate::format(Text(63727, 156), &[Arg::Str(error)])
         }
 
         pub fn continue_note(title: &str, machine: &str) -> String {
-            crate::format(Text(63727, 135), &[Arg::Str(title), Arg::Str(machine)])
+            crate::format(Text(63727, 157), &[Arg::Str(title), Arg::Str(machine)])
         }
 
-        pub const CONTINUE_TITLE: Text = Text(63727, 136);
+        pub const CONTINUE_TITLE: Text = Text(63727, 158);
 
         pub fn continue_title() -> &'static str {
             CONTINUE_TITLE.get()
         }
 
-        pub const COPIES_NOTE: Text = Text(63727, 137);
+        pub const COPIES_NOTE: Text = Text(63727, 159);
 
         pub fn copies_note() -> &'static str {
             COPIES_NOTE.get()
         }
 
-        pub const COPIES_TITLE: Text = Text(63727, 138);
+        pub const COPIES_TITLE: Text = Text(63727, 160);
 
         pub fn copies_title() -> &'static str {
             COPIES_TITLE.get()
         }
 
-        pub const COPY_GONE: Text = Text(63727, 139);
+        pub const COPY_GONE: Text = Text(63727, 161);
 
         pub fn copy_gone() -> &'static str {
             COPY_GONE.get()
         }
 
-        pub const COPY_HIDE: Text = Text(63727, 140);
+        pub const COPY_HIDE: Text = Text(63727, 162);
 
         pub fn copy_hide() -> &'static str {
             COPY_HIDE.get()
         }
 
         pub fn copy_hide_failed(error: &str) -> String {
-            crate::format(Text(63727, 141), &[Arg::Str(error)])
+            crate::format(Text(63727, 163), &[Arg::Str(error)])
         }
 
         pub fn copy_line(machine: &str, age: &str) -> String {
-            crate::format(Text(63727, 142), &[Arg::Str(machine), Arg::Str(age)])
+            crate::format(Text(63727, 164), &[Arg::Str(machine), Arg::Str(age)])
         }
 
-        pub const COPY_OPEN: Text = Text(63727, 143);
+        pub const COPY_OPEN: Text = Text(63727, 165);
 
         pub fn copy_open() -> &'static str {
             COPY_OPEN.get()
         }
 
-        pub const COPY_TOKEN: Text = Text(63727, 144);
+        pub const COPY_TOKEN: Text = Text(63727, 166);
 
         pub fn copy_token() -> &'static str {
             COPY_TOKEN.get()
         }
 
-        pub const CREATE: Text = Text(63727, 145);
+        pub const CREATE: Text = Text(63727, 167);
 
         pub fn create() -> &'static str {
             CREATE.get()
         }
 
         pub fn create_failed(error: &str) -> String {
-            crate::format(Text(63727, 146), &[Arg::Str(error)])
+            crate::format(Text(63727, 168), &[Arg::Str(error)])
         }
 
-        pub const DETACHED: Text = Text(63727, 147);
+        pub const DETACHED: Text = Text(63727, 169);
 
         pub fn detached() -> &'static str {
             DETACHED.get()
         }
 
-        pub const FIRST_MESSAGE_LABEL: Text = Text(63727, 148);
+        pub const FIRST_MESSAGE_LABEL: Text = Text(63727, 170);
 
         pub fn first_message_label() -> &'static str {
             FIRST_MESSAGE_LABEL.get()
         }
 
-        pub const FIRST_MESSAGE_PLACEHOLDER: Text = Text(63727, 149);
+        pub const FIRST_MESSAGE_PLACEHOLDER: Text = Text(63727, 171);
 
         pub fn first_message_placeholder() -> &'static str {
             FIRST_MESSAGE_PLACEHOLDER.get()
         }
 
-        pub const FOLDER_PLACEHOLDER: Text = Text(63727, 150);
+        pub const FOLDER_PLACEHOLDER: Text = Text(63727, 172);
 
         pub fn folder_placeholder() -> &'static str {
             FOLDER_PLACEHOLDER.get()
         }
 
         pub fn folder_there(node: &str) -> String {
-            crate::format(Text(63727, 151), &[Arg::Str(node)])
+            crate::format(Text(63727, 173), &[Arg::Str(node)])
         }
 
         pub fn install_already(name: &str) -> String {
-            crate::format(Text(63727, 152), &[Arg::Str(name)])
+            crate::format(Text(63727, 174), &[Arg::Str(name)])
         }
 
-        pub const INSTALL_CONFIRM: Text = Text(63727, 153);
+        pub const INSTALL_CONFIRM: Text = Text(63727, 175);
 
         pub fn install_confirm() -> &'static str {
             INSTALL_CONFIRM.get()
         }
 
         pub fn install_done(name: &str) -> String {
-            crate::format(Text(63727, 154), &[Arg::Str(name)])
+            crate::format(Text(63727, 176), &[Arg::Str(name)])
         }
 
         pub fn install_failed(name: &str, error: &str) -> String {
-            crate::format(Text(63727, 155), &[Arg::Str(name), Arg::Str(error)])
+            crate::format(Text(63727, 177), &[Arg::Str(name), Arg::Str(error)])
         }
 
-        pub const INSTALL_HOOK: Text = Text(63727, 156);
+        pub const INSTALL_HOOK: Text = Text(63727, 178);
 
         pub fn install_hook() -> &'static str {
             INSTALL_HOOK.get()
         }
 
         pub fn install_intro(name: &str) -> String {
-            crate::format(Text(63727, 157), &[Arg::Str(name)])
+            crate::format(Text(63727, 179), &[Arg::Str(name)])
         }
 
         pub fn install_is_off(name: &str) -> String {
-            crate::format(Text(63727, 158), &[Arg::Str(name)])
+            crate::format(Text(63727, 180), &[Arg::Str(name)])
         }
 
         pub fn install_nothing(name: &str) -> String {
-            crate::format(Text(63727, 159), &[Arg::Str(name)])
+            crate::format(Text(63727, 181), &[Arg::Str(name)])
         }
 
         pub fn install_refused(name: &str, error: &str) -> String {
-            crate::format(Text(63727, 160), &[Arg::Str(name), Arg::Str(error)])
+            crate::format(Text(63727, 182), &[Arg::Str(name), Arg::Str(error)])
         }
 
         pub fn install_skills(names: &str) -> String {
-            crate::format(Text(63727, 161), &[Arg::Str(names)])
+            crate::format(Text(63727, 183), &[Arg::Str(names)])
         }
 
-        pub const INSTALL_SWITCH_OFF: Text = Text(63727, 162);
+        pub const INSTALL_SWITCH_OFF: Text = Text(63727, 184);
 
         pub fn install_switch_off() -> &'static str {
             INSTALL_SWITCH_OFF.get()
         }
 
-        pub const INSTALL_SWITCH_ON: Text = Text(63727, 163);
+        pub const INSTALL_SWITCH_ON: Text = Text(63727, 185);
 
         pub fn install_switch_on() -> &'static str {
             INSTALL_SWITCH_ON.get()
         }
 
         pub fn install_title(name: &str) -> String {
-            crate::format(Text(63727, 164), &[Arg::Str(name)])
+            crate::format(Text(63727, 186), &[Arg::Str(name)])
         }
 
-        pub const INSTALL_UNREAD: Text = Text(63727, 165);
+        pub const INSTALL_UNREAD: Text = Text(63727, 187);
 
         pub fn install_unread() -> &'static str {
             INSTALL_UNREAD.get()
         }
 
-        pub const JOIN: Text = Text(63727, 166);
+        pub const JOIN: Text = Text(63727, 188);
 
         pub fn join() -> &'static str {
             JOIN.get()
         }
 
-        pub const JOIN_BAD_TOKEN: Text = Text(63727, 167);
+        pub const JOIN_BAD_TOKEN: Text = Text(63727, 189);
 
         pub fn join_bad_token() -> &'static str {
             JOIN_BAD_TOKEN.get()
         }
 
         pub fn join_failed(error: &str) -> String {
-            crate::format(Text(63727, 168), &[Arg::Str(error)])
+            crate::format(Text(63727, 190), &[Arg::Str(error)])
         }
 
-        pub const JOIN_INTRO: Text = Text(63727, 169);
+        pub const JOIN_INTRO: Text = Text(63727, 191);
 
         pub fn join_intro() -> &'static str {
             JOIN_INTRO.get()
         }
 
-        pub const JOIN_LABEL: Text = Text(63727, 170);
+        pub const JOIN_LABEL: Text = Text(63727, 192);
 
         pub fn join_label() -> &'static str {
             JOIN_LABEL.get()
         }
 
-        pub const JOIN_PLACEHOLDER: Text = Text(63727, 171);
+        pub const JOIN_PLACEHOLDER: Text = Text(63727, 193);
 
         pub fn join_placeholder() -> &'static str {
             JOIN_PLACEHOLDER.get()
         }
 
-        pub const JOINING: Text = Text(63727, 172);
+        pub const JOINING: Text = Text(63727, 194);
 
         pub fn joining() -> &'static str {
             JOINING.get()
         }
 
-        pub const JOINING_ASKING: Text = Text(63727, 173);
+        pub const JOINING_ASKING: Text = Text(63727, 195);
 
         pub fn joining_asking() -> &'static str {
             JOINING_ASKING.get()
         }
 
-        pub const JOINING_WAITING: Text = Text(63727, 174);
+        pub const JOINING_WAITING: Text = Text(63727, 196);
 
         pub fn joining_waiting() -> &'static str {
             JOINING_WAITING.get()
         }
 
         pub fn keep_failed(error: &str) -> String {
-            crate::format(Text(63727, 175), &[Arg::Str(error)])
+            crate::format(Text(63727, 197), &[Arg::Str(error)])
         }
 
-        pub const KEEP_NOTE: Text = Text(63727, 176);
+        pub const KEEP_NOTE: Text = Text(63727, 198);
 
         pub fn keep_note() -> &'static str {
             KEEP_NOTE.get()
         }
 
         pub fn keep_on(machine: &str) -> String {
-            crate::format(Text(63727, 177), &[Arg::Str(machine)])
+            crate::format(Text(63727, 199), &[Arg::Str(machine)])
         }
 
-        pub const LINK_NO_TAILSCALE: Text = Text(63727, 178);
+        pub const LINK_NO_TAILSCALE: Text = Text(63727, 200);
 
         pub fn link_no_tailscale() -> &'static str {
             LINK_NO_TAILSCALE.get()
         }
 
-        pub const LINK_NOT_LISTENING: Text = Text(63727, 179);
+        pub const LINK_NOT_LISTENING: Text = Text(63727, 201);
 
         pub fn link_not_listening() -> &'static str {
             LINK_NOT_LISTENING.get()
         }
 
-        pub const LINK_OFF: Text = Text(63727, 180);
+        pub const LINK_OFF: Text = Text(63727, 202);
 
         pub fn link_off() -> &'static str {
             LINK_OFF.get()
         }
 
-        pub const LINK_ON: Text = Text(63727, 181);
+        pub const LINK_ON: Text = Text(63727, 203);
 
         pub fn link_on() -> &'static str {
             LINK_ON.get()
         }
 
         pub fn load(cpu: &str, used: &str, total: &str) -> String {
-            crate::format(Text(63727, 182), &[Arg::Str(cpu), Arg::Str(used), Arg::Str(total)])
+            crate::format(Text(63727, 204), &[Arg::Str(cpu), Arg::Str(used), Arg::Str(total)])
         }
 
-        pub const LOADING: Text = Text(63727, 183);
+        pub const LOADING: Text = Text(63727, 205);
 
         pub fn loading() -> &'static str {
             LOADING.get()
         }
 
         pub fn login(tool: &str, state: &str) -> String {
-            crate::format(Text(63727, 184), &[Arg::Str(tool), Arg::Str(state)])
+            crate::format(Text(63727, 206), &[Arg::Str(tool), Arg::Str(state)])
         }
 
-        pub const LOGIN_CHECK: Text = Text(63727, 185);
+        pub const LOGIN_CHECK: Text = Text(63727, 207);
 
         pub fn login_check() -> &'static str {
             LOGIN_CHECK.get()
         }
 
-        pub const LOGIN_CODE_LABEL: Text = Text(63727, 186);
+        pub const LOGIN_CODE_LABEL: Text = Text(63727, 208);
 
         pub fn login_code_label() -> &'static str {
             LOGIN_CODE_LABEL.get()
         }
 
-        pub const LOGIN_LINK_LABEL: Text = Text(63727, 187);
+        pub const LOGIN_LINK_LABEL: Text = Text(63727, 209);
 
         pub fn login_link_label() -> &'static str {
             LOGIN_LINK_LABEL.get()
         }
 
-        pub const LOGIN_NOT_INSTALLED: Text = Text(63727, 188);
+        pub const LOGIN_NOT_INSTALLED: Text = Text(63727, 210);
 
         pub fn login_not_installed() -> &'static str {
             LOGIN_NOT_INSTALLED.get()
         }
 
-        pub const LOGIN_OPEN: Text = Text(63727, 189);
+        pub const LOGIN_OPEN: Text = Text(63727, 211);
 
         pub fn login_open() -> &'static str {
             LOGIN_OPEN.get()
         }
 
-        pub const LOGIN_PRIVATE: Text = Text(63727, 190);
+        pub const LOGIN_PRIVATE: Text = Text(63727, 212);
 
         pub fn login_private() -> &'static str {
             LOGIN_PRIVATE.get()
         }
 
         pub fn login_replaces(machine: &str) -> String {
-            crate::format(Text(63727, 191), &[Arg::Str(machine)])
+            crate::format(Text(63727, 213), &[Arg::Str(machine)])
         }
 
-        pub const LOGIN_SIGNED_IN: Text = Text(63727, 192);
+        pub const LOGIN_SIGNED_IN: Text = Text(63727, 214);
 
         pub fn login_signed_in() -> &'static str {
             LOGIN_SIGNED_IN.get()
         }
 
-        pub const LOGIN_SIGNED_OUT: Text = Text(63727, 193);
+        pub const LOGIN_SIGNED_OUT: Text = Text(63727, 215);
 
         pub fn login_signed_out() -> &'static str {
             LOGIN_SIGNED_OUT.get()
         }
 
         pub fn login_starting(machine: &str) -> String {
-            crate::format(Text(63727, 194), &[Arg::Str(machine)])
+            crate::format(Text(63727, 216), &[Arg::Str(machine)])
         }
 
         pub fn login_steps(machine: &str) -> String {
-            crate::format(Text(63727, 195), &[Arg::Str(machine)])
+            crate::format(Text(63727, 217), &[Arg::Str(machine)])
         }
 
         pub fn login_title(tool: &str, machine: &str) -> String {
-            crate::format(Text(63727, 196), &[Arg::Str(tool), Arg::Str(machine)])
+            crate::format(Text(63727, 218), &[Arg::Str(tool), Arg::Str(machine)])
         }
 
-        pub const LOGIN_UNKNOWN: Text = Text(63727, 197);
+        pub const LOGIN_UNKNOWN: Text = Text(63727, 219);
 
         pub fn login_unknown() -> &'static str {
             LOGIN_UNKNOWN.get()
         }
 
         pub fn login_waiting(minutes: &str) -> String {
-            crate::format(Text(63727, 198), &[Arg::Str(minutes)])
+            crate::format(Text(63727, 220), &[Arg::Str(minutes)])
         }
 
-        pub const MACHINE_CHECK: Text = Text(63727, 199);
+        pub const MACHINE_CHECK: Text = Text(63727, 221);
 
         pub fn machine_check() -> &'static str {
             MACHINE_CHECK.get()
         }
 
         pub fn machine_checked(reach: &str, age: &str) -> String {
-            crate::format(Text(63727, 200), &[Arg::Str(reach), Arg::Str(age)])
+            crate::format(Text(63727, 222), &[Arg::Str(reach), Arg::Str(age)])
         }
 
-        pub const MACHINE_CHECKING: Text = Text(63727, 201);
+        pub const MACHINE_CHECKING: Text = Text(63727, 223);
 
         pub fn machine_checking() -> &'static str {
             MACHINE_CHECKING.get()
         }
 
-        pub const MACHINE_EDIT_ADDRESSES: Text = Text(63727, 202);
+        pub const MACHINE_EDIT_ADDRESSES: Text = Text(63727, 224);
 
         pub fn machine_edit_addresses() -> &'static str {
             MACHINE_EDIT_ADDRESSES.get()
         }
 
         pub fn machine_facts_checked(age: &str) -> String {
-            crate::format(Text(63727, 203), &[Arg::Str(age)])
+            crate::format(Text(63727, 225), &[Arg::Str(age)])
         }
 
-        pub const MACHINE_NO_ADDRESS: Text = Text(63727, 204);
+        pub const MACHINE_NO_ADDRESS: Text = Text(63727, 226);
 
         pub fn machine_no_address() -> &'static str {
             MACHINE_NO_ADDRESS.get()
         }
 
-        pub const MACHINE_REACH_DOWN: Text = Text(63727, 205);
+        pub const MACHINE_REACH_DOWN: Text = Text(63727, 227);
 
         pub fn machine_reach_down() -> &'static str {
             MACHINE_REACH_DOWN.get()
         }
 
-        pub const MACHINE_REACH_NONE: Text = Text(63727, 206);
+        pub const MACHINE_REACH_NONE: Text = Text(63727, 228);
 
         pub fn machine_reach_none() -> &'static str {
             MACHINE_REACH_NONE.get()
         }
 
-        pub const MACHINE_REACH_UNSURE: Text = Text(63727, 207);
+        pub const MACHINE_REACH_UNSURE: Text = Text(63727, 229);
 
         pub fn machine_reach_unsure() -> &'static str {
             MACHINE_REACH_UNSURE.get()
         }
 
-        pub const MACHINE_REACH_UP: Text = Text(63727, 208);
+        pub const MACHINE_REACH_UP: Text = Text(63727, 230);
 
         pub fn machine_reach_up() -> &'static str {
             MACHINE_REACH_UP.get()
         }
 
-        pub const MACHINE_REMOVE: Text = Text(63727, 209);
+        pub const MACHINE_REMOVE: Text = Text(63727, 231);
 
         pub fn machine_remove() -> &'static str {
             MACHINE_REMOVE.get()
         }
 
         pub fn machine_remove_busy(name: &str) -> String {
-            crate::format(Text(63727, 210), &[Arg::Str(name)])
+            crate::format(Text(63727, 232), &[Arg::Str(name)])
         }
 
-        pub const MACHINE_REMOVE_CONFIRM: Text = Text(63727, 211);
+        pub const MACHINE_REMOVE_CONFIRM: Text = Text(63727, 233);
 
         pub fn machine_remove_confirm() -> &'static str {
             MACHINE_REMOVE_CONFIRM.get()
         }
 
         pub fn machine_remove_member(name: &str) -> String {
-            crate::format(Text(63727, 212), &[Arg::Str(name)])
+            crate::format(Text(63727, 234), &[Arg::Str(name)])
         }
 
         pub fn machine_remove_note(name: &str) -> String {
-            crate::format(Text(63727, 213), &[Arg::Str(name)])
+            crate::format(Text(63727, 235), &[Arg::Str(name)])
         }
 
-        pub const MACHINE_REMOVE_TITLE: Text = Text(63727, 214);
+        pub const MACHINE_REMOVE_TITLE: Text = Text(63727, 236);
 
         pub fn machine_remove_title() -> &'static str {
             MACHINE_REMOVE_TITLE.get()
         }
 
-        pub const MACHINE_REMOVE_UNREAD: Text = Text(63727, 215);
+        pub const MACHINE_REMOVE_UNREAD: Text = Text(63727, 237);
 
         pub fn machine_remove_unread() -> &'static str {
             MACHINE_REMOVE_UNREAD.get()
         }
 
-        pub const MACHINE_SWITCH_CONFIRM: Text = Text(63727, 216);
+        pub const MACHINE_SWITCH_CONFIRM: Text = Text(63727, 238);
 
         pub fn machine_switch_confirm() -> &'static str {
             MACHINE_SWITCH_CONFIRM.get()
         }
 
         pub fn machine_switch_failed(why: &str) -> String {
-            crate::format(Text(63727, 217), &[Arg::Str(why)])
+            crate::format(Text(63727, 239), &[Arg::Str(why)])
         }
 
-        pub const MACHINE_SWITCH_NETWORK: Text = Text(63727, 218);
+        pub const MACHINE_SWITCH_NETWORK: Text = Text(63727, 240);
 
         pub fn machine_switch_network() -> &'static str {
             MACHINE_SWITCH_NETWORK.get()
         }
 
         pub fn machine_switch_note(active: &str) -> String {
-            crate::format(Text(63727, 219), &[Arg::Str(active)])
+            crate::format(Text(63727, 241), &[Arg::Str(active)])
         }
 
         pub fn machine_switch_title(name: &str) -> String {
-            crate::format(Text(63727, 220), &[Arg::Str(name)])
+            crate::format(Text(63727, 242), &[Arg::Str(name)])
         }
 
         pub fn machine_via_jump(machine: &str) -> String {
-            crate::format(Text(63727, 221), &[Arg::Str(machine)])
+            crate::format(Text(63727, 243), &[Arg::Str(machine)])
         }
 
         pub fn machine_via_lan(host: &str) -> String {
-            crate::format(Text(63727, 222), &[Arg::Str(host)])
+            crate::format(Text(63727, 244), &[Arg::Str(host)])
         }
 
         pub fn machine_via_public(host: &str) -> String {
-            crate::format(Text(63727, 223), &[Arg::Str(host)])
+            crate::format(Text(63727, 245), &[Arg::Str(host)])
         }
 
-        pub const MACHINE_VIA_TAILSCALE: Text = Text(63727, 224);
+        pub const MACHINE_VIA_TAILSCALE: Text = Text(63727, 246);
 
         pub fn machine_via_tailscale() -> &'static str {
             MACHINE_VIA_TAILSCALE.get()
         }
 
         pub fn machine_via_tailscale_network(network: &str) -> String {
-            crate::format(Text(63727, 225), &[Arg::Str(network)])
+            crate::format(Text(63727, 247), &[Arg::Str(network)])
         }
 
         pub fn machine_wrong_network(wanted: &str, active: &str) -> String {
-            crate::format(Text(63727, 226), &[Arg::Str(wanted), Arg::Str(active)])
+            crate::format(Text(63727, 248), &[Arg::Str(wanted), Arg::Str(active)])
         }
 
-        pub const MIRROR_WAITING: Text = Text(63727, 227);
+        pub const MIRROR_WAITING: Text = Text(63727, 249);
 
         pub fn mirror_waiting() -> &'static str {
             MIRROR_WAITING.get()
         }
 
-        pub const MORE: Text = Text(63727, 228);
+        pub const MORE: Text = Text(63727, 250);
 
         pub fn more() -> &'static str {
             MORE.get()
         }
 
-        pub const MOVE_ANYWAY: Text = Text(63727, 229);
+        pub const MOVE_ANYWAY: Text = Text(63727, 251);
 
         pub fn move_anyway() -> &'static str {
             MOVE_ANYWAY.get()
         }
 
         pub fn move_cut(names: &str) -> String {
-            crate::format(Text(63727, 230), &[Arg::Str(names)])
+            crate::format(Text(63727, 252), &[Arg::Str(names)])
         }
 
         pub fn move_failed(name: &str, why: &str) -> String {
-            crate::format(Text(63727, 231), &[Arg::Str(name), Arg::Str(why)])
+            crate::format(Text(63727, 253), &[Arg::Str(name), Arg::Str(why)])
         }
 
         pub fn move_intro(name: &str) -> String {
-            crate::format(Text(63727, 232), &[Arg::Str(name)])
+            crate::format(Text(63727, 254), &[Arg::Str(name)])
         }
 
-        pub const MOVE_MOVING: Text = Text(63727, 233);
+        pub const MOVE_MOVING: Text = Text(63727, 255);
 
         pub fn move_moving() -> &'static str {
             MOVE_MOVING.get()
         }
 
-        pub const MOVE_NOW: Text = Text(63727, 234);
+        pub const MOVE_NOW: Text = Text(63727, 256);
 
         pub fn move_now() -> &'static str {
             MOVE_NOW.get()
         }
 
         pub fn move_now_failed(error: &str) -> String {
-            crate::format(Text(63727, 235), &[Arg::Str(error)])
+            crate::format(Text(63727, 257), &[Arg::Str(error)])
         }
 
-        pub const MOVE_OLD_PRIMARY: Text = Text(63727, 236);
+        pub const MOVE_OLD_PRIMARY: Text = Text(63727, 258);
 
         pub fn move_old_primary() -> &'static str {
             MOVE_OLD_PRIMARY.get()
         }
 
         pub fn move_running(name: &str) -> String {
-            crate::format(Text(63727, 237), &[Arg::Str(name)])
+            crate::format(Text(63727, 259), &[Arg::Str(name)])
         }
 
-        pub const MOVE_SHOW: Text = Text(63727, 238);
+        pub const MOVE_SHOW: Text = Text(63727, 260);
 
         pub fn move_show() -> &'static str {
             MOVE_SHOW.get()
         }
 
-        pub const MOVE_START: Text = Text(63727, 239);
+        pub const MOVE_START: Text = Text(63727, 261);
 
         pub fn move_start() -> &'static str {
             MOVE_START.get()
         }
 
         pub fn move_starting(name: &str) -> String {
-            crate::format(Text(63727, 240), &[Arg::Str(name)])
+            crate::format(Text(63727, 262), &[Arg::Str(name)])
         }
 
-        pub const MOVE_STAYING: Text = Text(63727, 241);
+        pub const MOVE_STAYING: Text = Text(63727, 263);
 
         pub fn move_staying() -> &'static str {
             MOVE_STAYING.get()
         }
 
-        pub const MOVE_STEP_ANNOUNCE: Text = Text(63727, 242);
+        pub const MOVE_STEP_ANNOUNCE: Text = Text(63727, 264);
 
         pub fn move_step_announce() -> &'static str {
             MOVE_STEP_ANNOUNCE.get()
         }
 
         pub fn move_step_catch_up(name: &str) -> String {
-            crate::format(Text(63727, 243), &[Arg::Str(name)])
+            crate::format(Text(63727, 265), &[Arg::Str(name)])
         }
 
         pub fn move_step_done(name: &str) -> String {
-            crate::format(Text(63727, 244), &[Arg::Str(name)])
+            crate::format(Text(63727, 266), &[Arg::Str(name)])
         }
 
-        pub const MOVE_STEP_FINAL: Text = Text(63727, 245);
+        pub const MOVE_STEP_FINAL: Text = Text(63727, 267);
 
         pub fn move_step_final() -> &'static str {
             MOVE_STEP_FINAL.get()
         }
 
-        pub const MOVE_STEP_FREEZE: Text = Text(63727, 246);
+        pub const MOVE_STEP_FREEZE: Text = Text(63727, 268);
 
         pub fn move_step_freeze() -> &'static str {
             MOVE_STEP_FREEZE.get()
         }
 
         pub fn move_step_prepare(name: &str) -> String {
-            crate::format(Text(63727, 247), &[Arg::Str(name)])
+            crate::format(Text(63727, 269), &[Arg::Str(name)])
         }
 
         pub fn move_step_resume(name: &str) -> String {
-            crate::format(Text(63727, 248), &[Arg::Str(name)])
+            crate::format(Text(63727, 270), &[Arg::Str(name)])
         }
 
-        pub const MOVE_STEP_STOP: Text = Text(63727, 249);
+        pub const MOVE_STEP_STOP: Text = Text(63727, 271);
 
         pub fn move_step_stop() -> &'static str {
             MOVE_STEP_STOP.get()
         }
 
         pub fn move_step_switch(name: &str) -> String {
-            crate::format(Text(63727, 250), &[Arg::Str(name)])
+            crate::format(Text(63727, 272), &[Arg::Str(name)])
         }
 
         pub fn move_title(name: &str) -> String {
-            crate::format(Text(63727, 251), &[Arg::Str(name)])
+            crate::format(Text(63727, 273), &[Arg::Str(name)])
         }
 
         pub fn move_to(name: &str) -> String {
-            crate::format(Text(63727, 252), &[Arg::Str(name)])
+            crate::format(Text(63727, 274), &[Arg::Str(name)])
         }
 
-        pub const MOVE_UNAVAILABLE: Text = Text(63727, 253);
+        pub const MOVE_UNAVAILABLE: Text = Text(63727, 275);
 
         pub fn move_unavailable() -> &'static str {
             MOVE_UNAVAILABLE.get()
         }
 
         pub fn move_undone(reason: &str) -> String {
-            crate::format(Text(63727, 254), &[Arg::Str(reason)])
+            crate::format(Text(63727, 276), &[Arg::Str(reason)])
         }
 
         pub fn move_unfenced(primary: &str, names: &str, why: &str) -> String {
-            crate::format(Text(63727, 255), &[Arg::Str(primary), Arg::Str(names), Arg::Str(why)])
+            crate::format(Text(63727, 277), &[Arg::Str(primary), Arg::Str(names), Arg::Str(why)])
         }
 
-        pub const NAME_LABEL: Text = Text(63727, 256);
+        pub const NAME_LABEL: Text = Text(63727, 278);
 
         pub fn name_label() -> &'static str {
             NAME_LABEL.get()
         }
 
         pub fn node_line_offline(name: &str) -> String {
-            crate::format(Text(63727, 257), &[Arg::Str(name)])
+            crate::format(Text(63727, 279), &[Arg::Str(name)])
         }
 
         pub fn node_offline(name: &str) -> String {
-            crate::format(Text(63727, 258), &[Arg::Str(name)])
+            crate::format(Text(63727, 280), &[Arg::Str(name)])
         }
 
-        pub const NONE: Text = Text(63727, 259);
+        pub const NONE: Text = Text(63727, 281);
 
         pub fn none() -> &'static str {
             NONE.get()
         }
 
-        pub const NOT_JOINED_JOIN: Text = Text(63727, 260);
+        pub const NOT_JOINED_JOIN: Text = Text(63727, 282);
 
         pub fn not_joined_join() -> &'static str {
             NOT_JOINED_JOIN.get()
         }
 
         pub fn not_joined_line(target: &str, os: &str) -> String {
-            crate::format(Text(63727, 261), &[Arg::Str(target), Arg::Str(os)])
+            crate::format(Text(63727, 283), &[Arg::Str(target), Arg::Str(os)])
         }
 
         pub fn not_joined_line_unknown(target: &str) -> String {
-            crate::format(Text(63727, 262), &[Arg::Str(target)])
+            crate::format(Text(63727, 284), &[Arg::Str(target)])
         }
 
-        pub const NOT_JOINED_TITLE: Text = Text(63727, 263);
+        pub const NOT_JOINED_TITLE: Text = Text(63727, 285);
 
         pub fn not_joined_title() -> &'static str {
             NOT_JOINED_TITLE.get()
         }
 
         pub fn not_ready(reason: &str) -> String {
-            crate::format(Text(63727, 264), &[Arg::Str(reason)])
+            crate::format(Text(63727, 286), &[Arg::Str(reason)])
         }
 
-        pub const NOT_READY_UNKNOWN: Text = Text(63727, 265);
+        pub const NOT_READY_UNKNOWN: Text = Text(63727, 287);
 
         pub fn not_ready_unknown() -> &'static str {
             NOT_READY_UNKNOWN.get()
         }
 
-        pub const OFF_HINT: Text = Text(63727, 266);
+        pub const OFF_HINT: Text = Text(63727, 288);
 
         pub fn off_hint() -> &'static str {
             OFF_HINT.get()
         }
 
-        pub const OFFLINE: Text = Text(63727, 267);
+        pub const OFFLINE: Text = Text(63727, 289);
 
         pub fn offline() -> &'static str {
             OFFLINE.get()
         }
 
-        pub const ONLINE: Text = Text(63727, 268);
+        pub const ONLINE: Text = Text(63727, 290);
 
         pub fn online() -> &'static str {
             ONLINE.get()
         }
 
         pub fn os_arch(os: &str, arch: &str) -> String {
-            crate::format(Text(63727, 269), &[Arg::Str(os), Arg::Str(arch)])
+            crate::format(Text(63727, 291), &[Arg::Str(os), Arg::Str(arch)])
         }
 
-        pub const OS_LINUX: Text = Text(63727, 270);
+        pub const OS_LINUX: Text = Text(63727, 292);
 
         pub fn os_linux() -> &'static str {
             OS_LINUX.get()
         }
 
-        pub const OS_MACOS: Text = Text(63727, 271);
+        pub const OS_MACOS: Text = Text(63727, 293);
 
         pub fn os_macos() -> &'static str {
             OS_MACOS.get()
         }
 
-        pub const OS_WINDOWS: Text = Text(63727, 272);
+        pub const OS_WINDOWS: Text = Text(63727, 294);
 
         pub fn os_windows() -> &'static str {
             OS_WINDOWS.get()
         }
 
-        pub const PENDING: Text = Text(63727, 273);
+        pub const PENDING: Text = Text(63727, 295);
 
         pub fn pending() -> &'static str {
             PENDING.get()
         }
 
         pub fn promote_asking(name: &str) -> String {
-            crate::format(Text(63727, 274), &[Arg::Str(name)])
+            crate::format(Text(63727, 296), &[Arg::Str(name)])
         }
 
         pub fn promote_intro(primary: &str, name: &str) -> String {
-            crate::format(Text(63727, 275), &[Arg::Str(primary), Arg::Str(name)])
+            crate::format(Text(63727, 297), &[Arg::Str(primary), Arg::Str(name)])
         }
 
-        pub const PROMOTE_NOTHING_MOVED: Text = Text(63727, 276);
+        pub const PROMOTE_NOTHING_MOVED: Text = Text(63727, 298);
 
         pub fn promote_nothing_moved() -> &'static str {
             PROMOTE_NOTHING_MOVED.get()
         }
 
         pub fn promote_step_bump(name: &str) -> String {
-            crate::format(Text(63727, 277), &[Arg::Str(name)])
+            crate::format(Text(63727, 299), &[Arg::Str(name)])
         }
 
         pub fn promote_step_check(name: &str) -> String {
-            crate::format(Text(63727, 278), &[Arg::Str(name)])
+            crate::format(Text(63727, 300), &[Arg::Str(name)])
         }
 
-        pub const PROMOTE_STEP_HELD: Text = Text(63727, 279);
+        pub const PROMOTE_STEP_HELD: Text = Text(63727, 301);
 
         pub fn promote_step_held() -> &'static str {
             PROMOTE_STEP_HELD.get()
         }
 
-        pub const PROMOTE_STEP_ITEMS: Text = Text(63727, 280);
+        pub const PROMOTE_STEP_ITEMS: Text = Text(63727, 302);
 
         pub fn promote_step_items() -> &'static str {
             PROMOTE_STEP_ITEMS.get()
         }
 
         pub fn promote_step_reach(primary: &str) -> String {
-            crate::format(Text(63727, 281), &[Arg::Str(primary)])
+            crate::format(Text(63727, 303), &[Arg::Str(primary)])
         }
 
-        pub const PROMOTE_STEP_RESTORE: Text = Text(63727, 282);
+        pub const PROMOTE_STEP_RESTORE: Text = Text(63727, 304);
 
         pub fn promote_step_restore() -> &'static str {
             PROMOTE_STEP_RESTORE.get()
         }
 
         pub fn promote_step_resume(name: &str) -> String {
-            crate::format(Text(63727, 283), &[Arg::Str(name)])
+            crate::format(Text(63727, 305), &[Arg::Str(name)])
         }
 
-        pub const PROMOTE_STEP_UNKNOWN: Text = Text(63727, 284);
+        pub const PROMOTE_STEP_UNKNOWN: Text = Text(63727, 306);
 
         pub fn promote_step_unknown() -> &'static str {
             PROMOTE_STEP_UNKNOWN.get()
         }
 
-        pub const REMOTE_NOT_HERE: Text = Text(63727, 285);
+        pub const REMOTE_NOT_HERE: Text = Text(63727, 307);
 
         pub fn remote_not_here() -> &'static str {
             REMOTE_NOT_HERE.get()
         }
 
-        pub const REMOTE_SHELL: Text = Text(63727, 286);
+        pub const REMOTE_SHELL: Text = Text(63727, 308);
 
         pub fn remote_shell() -> &'static str {
             REMOTE_SHELL.get()
         }
 
-        pub const REMOVE: Text = Text(63727, 287);
+        pub const REMOVE: Text = Text(63727, 309);
 
         pub fn remove() -> &'static str {
             REMOVE.get()
         }
 
-        pub const REMOVE_CONFIRM: Text = Text(63727, 288);
+        pub const REMOVE_CONFIRM: Text = Text(63727, 310);
 
         pub fn remove_confirm() -> &'static str {
             REMOVE_CONFIRM.get()
         }
 
         pub fn remove_note(name: &str) -> String {
-            crate::format(Text(63727, 289), &[Arg::Str(name)])
+            crate::format(Text(63727, 311), &[Arg::Str(name)])
         }
 
-        pub const REMOVE_TITLE: Text = Text(63727, 290);
+        pub const REMOVE_TITLE: Text = Text(63727, 312);
 
         pub fn remove_title() -> &'static str {
             REMOVE_TITLE.get()
         }
 
-        pub const REMOVED: Text = Text(63727, 291);
+        pub const REMOVED: Text = Text(63727, 313);
 
         pub fn removed() -> &'static str {
             REMOVED.get()
         }
 
-        pub const ROLE_PRIMARY: Text = Text(63727, 292);
+        pub const ROLE_PRIMARY: Text = Text(63727, 314);
 
         pub fn role_primary() -> &'static str {
             ROLE_PRIMARY.get()
         }
 
-        pub const ROLE_STANDBY: Text = Text(63727, 293);
+        pub const ROLE_STANDBY: Text = Text(63727, 315);
 
         pub fn role_standby() -> &'static str {
             ROLE_STANDBY.get()
         }
 
-        pub const ROLE_UNKNOWN: Text = Text(63727, 294);
+        pub const ROLE_UNKNOWN: Text = Text(63727, 316);
 
         pub fn role_unknown() -> &'static str {
             ROLE_UNKNOWN.get()
         }
 
-        pub const ROLE_WORKER: Text = Text(63727, 295);
+        pub const ROLE_WORKER: Text = Text(63727, 317);
 
         pub fn role_worker() -> &'static str {
             ROLE_WORKER.get()
         }
 
-        pub const RUN_ON: Text = Text(63727, 296);
+        pub const RUN_ON: Text = Text(63727, 318);
 
         pub fn run_on() -> &'static str {
             RUN_ON.get()
         }
 
         pub fn run_on_chosen(tool: &str, node: &str, folder: &str) -> String {
-            crate::format(Text(63727, 297), &[Arg::Str(tool), Arg::Str(node), Arg::Str(folder)])
+            crate::format(Text(63727, 319), &[Arg::Str(tool), Arg::Str(node), Arg::Str(folder)])
         }
 
         pub fn run_on_needs_folder(node: &str) -> String {
-            crate::format(Text(63727, 298), &[Arg::Str(node)])
+            crate::format(Text(63727, 320), &[Arg::Str(node)])
         }
 
-        pub const RUN_ON_TOOL: Text = Text(63727, 299);
+        pub const RUN_ON_TOOL: Text = Text(63727, 321);
 
         pub fn run_on_tool() -> &'static str {
             RUN_ON_TOOL.get()
         }
 
         pub fn run_on_unread(name: &str) -> String {
-            crate::format(Text(63727, 300), &[Arg::Str(name)])
+            crate::format(Text(63727, 322), &[Arg::Str(name)])
         }
 
-        pub const SECRETS: Text = Text(63727, 301);
+        pub const SECRETS: Text = Text(63727, 323);
 
         pub fn secrets() -> &'static str {
             SECRETS.get()
         }
 
-        pub const SECRETS_ABOUT: Text = Text(63727, 302);
+        pub const SECRETS_ABOUT: Text = Text(63727, 324);
 
         pub fn secrets_about() -> &'static str {
             SECRETS_ABOUT.get()
         }
 
-        pub const SECRETS_ANY: Text = Text(63727, 303);
+        pub const SECRETS_ANY: Text = Text(63727, 325);
 
         pub fn secrets_any() -> &'static str {
             SECRETS_ANY.get()
         }
 
-        pub const SECRETS_ANY_ABOUT: Text = Text(63727, 304);
+        pub const SECRETS_ANY_ABOUT: Text = Text(63727, 326);
 
         pub fn secrets_any_about() -> &'static str {
             SECRETS_ANY_ABOUT.get()
         }
 
-        pub const SECRETS_ANY_SHORT: Text = Text(63727, 305);
+        pub const SECRETS_ANY_SHORT: Text = Text(63727, 327);
 
         pub fn secrets_any_short() -> &'static str {
             SECRETS_ANY_SHORT.get()
         }
 
         pub fn secrets_cap(max: &str) -> String {
-            crate::format(Text(63727, 306), &[Arg::Str(max)])
+            crate::format(Text(63727, 328), &[Arg::Str(max)])
         }
 
         pub fn secrets_count(count: impl Into<Num>) -> String {
-            crate::format(Text(63727, 307), &[Arg::Num(count.into())])
+            crate::format(Text(63727, 329), &[Arg::Num(count.into())])
         }
 
-        pub const SECRETS_EMPTY: Text = Text(63727, 308);
+        pub const SECRETS_EMPTY: Text = Text(63727, 330);
 
         pub fn secrets_empty() -> &'static str {
             SECRETS_EMPTY.get()
         }
 
         pub fn secrets_failed(error: &str) -> String {
-            crate::format(Text(63727, 309), &[Arg::Str(error)])
+            crate::format(Text(63727, 331), &[Arg::Str(error)])
         }
 
-        pub const SECRETS_GONE: Text = Text(63727, 310);
+        pub const SECRETS_GONE: Text = Text(63727, 332);
 
         pub fn secrets_gone() -> &'static str {
             SECRETS_GONE.get()
         }
 
-        pub const SECRETS_NODE_GONE: Text = Text(63727, 311);
+        pub const SECRETS_NODE_GONE: Text = Text(63727, 333);
 
         pub fn secrets_node_gone() -> &'static str {
             SECRETS_NODE_GONE.get()
         }
 
-        pub const SECRETS_NONE: Text = Text(63727, 312);
+        pub const SECRETS_NONE: Text = Text(63727, 334);
 
         pub fn secrets_none() -> &'static str {
             SECRETS_NONE.get()
         }
 
-        pub const SECRETS_PICKER: Text = Text(63727, 313);
+        pub const SECRETS_PICKER: Text = Text(63727, 335);
 
         pub fn secrets_picker() -> &'static str {
             SECRETS_PICKER.get()
         }
 
-        pub const SECRETS_PICKER_NONE: Text = Text(63727, 314);
+        pub const SECRETS_PICKER_NONE: Text = Text(63727, 336);
 
         pub fn secrets_picker_none() -> &'static str {
             SECRETS_PICKER_NONE.get()
         }
 
-        pub const SECRETS_READING: Text = Text(63727, 315);
+        pub const SECRETS_READING: Text = Text(63727, 337);
 
         pub fn secrets_reading() -> &'static str {
             SECRETS_READING.get()
         }
 
-        pub const SECRETS_SAVE: Text = Text(63727, 316);
+        pub const SECRETS_SAVE: Text = Text(63727, 338);
 
         pub fn secrets_save() -> &'static str {
             SECRETS_SAVE.get()
         }
 
         pub fn secrets_title(name: &str) -> String {
-            crate::format(Text(63727, 317), &[Arg::Str(name)])
+            crate::format(Text(63727, 339), &[Arg::Str(name)])
         }
 
         pub fn secrets_vault_failed(error: &str) -> String {
-            crate::format(Text(63727, 318), &[Arg::Str(error)])
+            crate::format(Text(63727, 340), &[Arg::Str(error)])
         }
 
         pub fn secrets_wait(name: &str) -> String {
-            crate::format(Text(63727, 319), &[Arg::Str(name)])
+            crate::format(Text(63727, 341), &[Arg::Str(name)])
         }
 
-        pub const SECTION_CLUSTER: Text = Text(63727, 320);
+        pub const SECTION_CLUSTER: Text = Text(63727, 342);
 
         pub fn section_cluster() -> &'static str {
             SECTION_CLUSTER.get()
         }
 
-        pub const SECTION_MEMBERS: Text = Text(63727, 321);
+        pub const SECTION_MEMBERS: Text = Text(63727, 343);
 
         pub fn section_members() -> &'static str {
             SECTION_MEMBERS.get()
         }
 
-        pub const SENT_DONE: Text = Text(63727, 322);
+        pub const SENT_DONE: Text = Text(63727, 344);
 
         pub fn sent_done() -> &'static str {
             SENT_DONE.get()
         }
 
         pub fn set_behind(age: &str) -> String {
-            crate::format(Text(63727, 323), &[Arg::Str(age)])
+            crate::format(Text(63727, 345), &[Arg::Str(age)])
         }
 
-        pub const SET_BEHIND_NONE: Text = Text(63727, 324);
+        pub const SET_BEHIND_NONE: Text = Text(63727, 346);
 
         pub fn set_behind_none() -> &'static str {
             SET_BEHIND_NONE.get()
         }
 
         pub fn set_last(age: &str) -> String {
-            crate::format(Text(63727, 325), &[Arg::Str(age)])
+            crate::format(Text(63727, 347), &[Arg::Str(age)])
         }
 
         pub fn set_last_sized(age: &str, mb: impl Into<Num>) -> String {
-            crate::format(Text(63727, 326), &[Arg::Str(age), Arg::Num(mb.into())])
+            crate::format(Text(63727, 348), &[Arg::Str(age), Arg::Num(mb.into())])
         }
 
-        pub const SET_NONE: Text = Text(63727, 327);
+        pub const SET_NONE: Text = Text(63727, 349);
 
         pub fn set_none() -> &'static str {
             SET_NONE.get()
         }
 
         pub fn shell_detail(node: &str) -> String {
-            crate::format(Text(63727, 328), &[Arg::Str(node)])
+            crate::format(Text(63727, 350), &[Arg::Str(node)])
         }
 
-        pub const SHELL_EMPTY: Text = Text(63727, 329);
+        pub const SHELL_EMPTY: Text = Text(63727, 351);
 
         pub fn shell_empty() -> &'static str {
             SHELL_EMPTY.get()
         }
 
-        pub const SHELL_ENDED: Text = Text(63727, 330);
+        pub const SHELL_ENDED: Text = Text(63727, 352);
 
         pub fn shell_ended() -> &'static str {
             SHELL_ENDED.get()
         }
 
-        pub const SHELL_NO_REPLY: Text = Text(63727, 331);
+        pub const SHELL_NO_REPLY: Text = Text(63727, 353);
 
         pub fn shell_no_reply() -> &'static str {
             SHELL_NO_REPLY.get()
         }
 
-        pub const SHELL_RUNNING: Text = Text(63727, 332);
+        pub const SHELL_RUNNING: Text = Text(63727, 354);
 
         pub fn shell_running() -> &'static str {
             SHELL_RUNNING.get()
         }
 
-        pub const SHELL_STOP: Text = Text(63727, 333);
+        pub const SHELL_STOP: Text = Text(63727, 355);
 
         pub fn shell_stop() -> &'static str {
             SHELL_STOP.get()
         }
 
-        pub const SHELL_STOPPING: Text = Text(63727, 334);
+        pub const SHELL_STOPPING: Text = Text(63727, 356);
 
         pub fn shell_stopping() -> &'static str {
             SHELL_STOPPING.get()
         }
 
-        pub const SHELL_WAITING: Text = Text(63727, 335);
+        pub const SHELL_WAITING: Text = Text(63727, 357);
 
         pub fn shell_waiting() -> &'static str {
             SHELL_WAITING.get()
         }
 
-        pub const SSH_KEY_CHECKING: Text = Text(63727, 336);
+        pub const SSH_KEY_CHECKING: Text = Text(63727, 358);
 
         pub fn ssh_key_checking() -> &'static str {
             SSH_KEY_CHECKING.get()
         }
 
-        pub const SSH_KEY_CHOOSE: Text = Text(63727, 337);
+        pub const SSH_KEY_CHOOSE: Text = Text(63727, 359);
 
         pub fn ssh_key_choose() -> &'static str {
             SSH_KEY_CHOOSE.get()
         }
 
-        pub const SSH_KEY_CLEAR: Text = Text(63727, 338);
+        pub const SSH_KEY_CLEAR: Text = Text(63727, 360);
 
         pub fn ssh_key_clear() -> &'static str {
             SSH_KEY_CLEAR.get()
         }
 
-        pub const SSH_KEY_DEFAULT: Text = Text(63727, 339);
+        pub const SSH_KEY_DEFAULT: Text = Text(63727, 361);
 
         pub fn ssh_key_default() -> &'static str {
             SSH_KEY_DEFAULT.get()
         }
 
-        pub const SSH_KEY_LABEL: Text = Text(63727, 340);
+        pub const SSH_KEY_LABEL: Text = Text(63727, 362);
 
         pub fn ssh_key_label() -> &'static str {
             SSH_KEY_LABEL.get()
         }
 
-        pub const SSH_KEY_MISSING: Text = Text(63727, 341);
+        pub const SSH_KEY_MISSING: Text = Text(63727, 363);
 
         pub fn ssh_key_missing() -> &'static str {
             SSH_KEY_MISSING.get()
         }
 
         pub fn ssh_key_named(name: &str) -> String {
-            crate::format(Text(63727, 342), &[Arg::Str(name)])
+            crate::format(Text(63727, 364), &[Arg::Str(name)])
         }
 
-        pub const SSH_KEY_NOT_FILE: Text = Text(63727, 343);
+        pub const SSH_KEY_NOT_FILE: Text = Text(63727, 365);
 
         pub fn ssh_key_not_file() -> &'static str {
             SSH_KEY_NOT_FILE.get()
         }
 
-        pub const SSH_KEY_NOTE: Text = Text(63727, 344);
+        pub const SSH_KEY_NOTE: Text = Text(63727, 366);
 
         pub fn ssh_key_note() -> &'static str {
             SSH_KEY_NOTE.get()
         }
 
-        pub const SSH_KEY_PICKER_PROMPT: Text = Text(63727, 345);
+        pub const SSH_KEY_PICKER_PROMPT: Text = Text(63727, 367);
 
         pub fn ssh_key_picker_prompt() -> &'static str {
             SSH_KEY_PICKER_PROMPT.get()
         }
 
-        pub const SSH_KEY_PLACEHOLDER: Text = Text(63727, 346);
+        pub const SSH_KEY_PLACEHOLDER: Text = Text(63727, 368);
 
         pub fn ssh_key_placeholder() -> &'static str {
             SSH_KEY_PLACEHOLDER.get()
         }
 
-        pub const SSH_KEY_PUBLIC: Text = Text(63727, 347);
+        pub const SSH_KEY_PUBLIC: Text = Text(63727, 369);
 
         pub fn ssh_key_public() -> &'static str {
             SSH_KEY_PUBLIC.get()
         }
 
-        pub const SSH_KEY_SHAPE: Text = Text(63727, 348);
+        pub const SSH_KEY_SHAPE: Text = Text(63727, 370);
 
         pub fn ssh_key_shape() -> &'static str {
             SSH_KEY_SHAPE.get()
         }
 
-        pub const SSH_KEY_TOO_OPEN: Text = Text(63727, 349);
+        pub const SSH_KEY_TOO_OPEN: Text = Text(63727, 371);
 
         pub fn ssh_key_too_open() -> &'static str {
             SSH_KEY_TOO_OPEN.get()
         }
 
-        pub const SSH_KEY_UNREADABLE: Text = Text(63727, 350);
+        pub const SSH_KEY_UNREADABLE: Text = Text(63727, 372);
 
         pub fn ssh_key_unreadable() -> &'static str {
             SSH_KEY_UNREADABLE.get()
         }
 
-        pub const SSH_TEST: Text = Text(63727, 351);
+        pub const SSH_TEST: Text = Text(63727, 373);
 
         pub fn ssh_test() -> &'static str {
             SSH_TEST.get()
         }
 
         pub fn ssh_test_address(address: &str, result: &str) -> String {
-            crate::format(Text(63727, 352), &[Arg::Str(address), Arg::Str(result)])
+            crate::format(Text(63727, 374), &[Arg::Str(address), Arg::Str(result)])
         }
 
         pub fn ssh_test_connected(user: &str) -> String {
-            crate::format(Text(63727, 353), &[Arg::Str(user)])
+            crate::format(Text(63727, 375), &[Arg::Str(user)])
         }
 
-        pub const SSH_TEST_DENIED: Text = Text(63727, 354);
+        pub const SSH_TEST_DENIED: Text = Text(63727, 376);
 
         pub fn ssh_test_denied() -> &'static str {
             SSH_TEST_DENIED.get()
         }
 
-        pub const SSH_TEST_HOST_KEY_CHANGED: Text = Text(63727, 355);
+        pub const SSH_TEST_HOST_KEY_CHANGED: Text = Text(63727, 377);
 
         pub fn ssh_test_host_key_changed() -> &'static str {
             SSH_TEST_HOST_KEY_CHANGED.get()
         }
 
         pub fn ssh_test_jump_untrusted(host: &str) -> String {
-            crate::format(Text(63727, 356), &[Arg::Str(host)])
+            crate::format(Text(63727, 378), &[Arg::Str(host)])
         }
 
         pub fn ssh_test_new_host(user: &str) -> String {
-            crate::format(Text(63727, 357), &[Arg::Str(user)])
+            crate::format(Text(63727, 379), &[Arg::Str(user)])
         }
 
-        pub const SSH_TEST_NO_ANSWER: Text = Text(63727, 358);
+        pub const SSH_TEST_NO_ANSWER: Text = Text(63727, 380);
 
         pub fn ssh_test_no_answer() -> &'static str {
             SSH_TEST_NO_ANSWER.get()
         }
 
-        pub const SSH_TEST_NO_NAME: Text = Text(63727, 359);
+        pub const SSH_TEST_NO_NAME: Text = Text(63727, 381);
 
         pub fn ssh_test_no_name() -> &'static str {
             SSH_TEST_NO_NAME.get()
         }
 
-        pub const SSH_TEST_NO_ROUTE: Text = Text(63727, 360);
+        pub const SSH_TEST_NO_ROUTE: Text = Text(63727, 382);
 
         pub fn ssh_test_no_route() -> &'static str {
             SSH_TEST_NO_ROUTE.get()
         }
 
-        pub const SSH_TEST_REFUSED: Text = Text(63727, 361);
+        pub const SSH_TEST_REFUSED: Text = Text(63727, 383);
 
         pub fn ssh_test_refused() -> &'static str {
             SSH_TEST_REFUSED.get()
         }
 
-        pub const SSH_TEST_SELECTED: Text = Text(63727, 362);
+        pub const SSH_TEST_SELECTED: Text = Text(63727, 384);
 
         pub fn ssh_test_selected() -> &'static str {
             SSH_TEST_SELECTED.get()
         }
 
-        pub const SSH_TEST_TIMED_OUT: Text = Text(63727, 363);
+        pub const SSH_TEST_TIMED_OUT: Text = Text(63727, 385);
 
         pub fn ssh_test_timed_out() -> &'static str {
             SSH_TEST_TIMED_OUT.get()
         }
 
-        pub const SSH_TEST_WRONG_NETWORK: Text = Text(63727, 364);
+        pub const SSH_TEST_WRONG_NETWORK: Text = Text(63727, 386);
 
         pub fn ssh_test_wrong_network() -> &'static str {
             SSH_TEST_WRONG_NETWORK.get()
         }
 
         pub fn ssh_test_wrong_network_named(wanted: &str, active: &str) -> String {
-            crate::format(Text(63727, 365), &[Arg::Str(wanted), Arg::Str(active)])
+            crate::format(Text(63727, 387), &[Arg::Str(wanted), Arg::Str(active)])
         }
 
-        pub const SSH_TESTING: Text = Text(63727, 366);
+        pub const SSH_TESTING: Text = Text(63727, 388);
 
         pub fn ssh_testing() -> &'static str {
             SSH_TESTING.get()
         }
 
-        pub const SSH_TRUST: Text = Text(63727, 367);
+        pub const SSH_TRUST: Text = Text(63727, 389);
 
         pub fn ssh_trust() -> &'static str {
             SSH_TRUST.get()
         }
 
-        pub const SSH_TRUST_CHECK: Text = Text(63727, 368);
+        pub const SSH_TRUST_CHECK: Text = Text(63727, 390);
 
         pub fn ssh_trust_check() -> &'static str {
             SSH_TRUST_CHECK.get()
         }
 
-        pub const SSH_TRUST_CONFIRM: Text = Text(63727, 369);
+        pub const SSH_TRUST_CONFIRM: Text = Text(63727, 391);
 
         pub fn ssh_trust_confirm() -> &'static str {
             SSH_TRUST_CONFIRM.get()
         }
 
-        pub const SSH_TRUST_JUMP: Text = Text(63727, 370);
+        pub const SSH_TRUST_JUMP: Text = Text(63727, 392);
 
         pub fn ssh_trust_jump() -> &'static str {
             SSH_TRUST_JUMP.get()
         }
 
         pub fn ssh_trust_key(kind: &str, fingerprint: &str) -> String {
-            crate::format(Text(63727, 371), &[Arg::Str(kind), Arg::Str(fingerprint)])
+            crate::format(Text(63727, 393), &[Arg::Str(kind), Arg::Str(fingerprint)])
         }
 
-        pub const SSH_TRUST_NOTHING: Text = Text(63727, 372);
+        pub const SSH_TRUST_NOTHING: Text = Text(63727, 394);
 
         pub fn ssh_trust_nothing() -> &'static str {
             SSH_TRUST_NOTHING.get()
         }
 
-        pub const SSH_TRUST_SAVING: Text = Text(63727, 373);
+        pub const SSH_TRUST_SAVING: Text = Text(63727, 395);
 
         pub fn ssh_trust_saving() -> &'static str {
             SSH_TRUST_SAVING.get()
         }
 
-        pub const SSH_TRUST_SCANNING: Text = Text(63727, 374);
+        pub const SSH_TRUST_SCANNING: Text = Text(63727, 396);
 
         pub fn ssh_trust_scanning() -> &'static str {
             SSH_TRUST_SCANNING.get()
         }
 
         pub fn ssh_trust_write_failed(why: &str) -> String {
-            crate::format(Text(63727, 375), &[Arg::Str(why)])
+            crate::format(Text(63727, 397), &[Arg::Str(why)])
         }
 
         pub fn started_with_warning(node: &str, warning: &str) -> String {
-            crate::format(Text(63727, 376), &[Arg::Str(node), Arg::Str(warning)])
+            crate::format(Text(63727, 398), &[Arg::Str(node), Arg::Str(warning)])
         }
 
-        pub const TAILSCALE_BUTTON: Text = Text(63727, 377);
+        pub const TAILSCALE_BUTTON: Text = Text(63727, 399);
 
         pub fn tailscale_button() -> &'static str {
             TAILSCALE_BUTTON.get()
         }
 
-        pub const TAILSCALE_EMPTY: Text = Text(63727, 378);
+        pub const TAILSCALE_EMPTY: Text = Text(63727, 400);
 
         pub fn tailscale_empty() -> &'static str {
             TAILSCALE_EMPTY.get()
         }
 
         pub fn tailscale_failed(why: &str) -> String {
-            crate::format(Text(63727, 379), &[Arg::Str(why)])
+            crate::format(Text(63727, 401), &[Arg::Str(why)])
         }
 
-        pub const TAILSCALE_FILTER_PLACEHOLDER: Text = Text(63727, 380);
+        pub const TAILSCALE_FILTER_PLACEHOLDER: Text = Text(63727, 402);
 
         pub fn tailscale_filter_placeholder() -> &'static str {
             TAILSCALE_FILTER_PLACEHOLDER.get()
         }
 
         pub fn tailscale_hidden(count: impl Into<Num>) -> String {
-            crate::format(Text(63727, 381), &[Arg::Num(count.into())])
+            crate::format(Text(63727, 403), &[Arg::Num(count.into())])
         }
 
         pub fn tailscale_import(count: impl Into<Num>) -> String {
-            crate::format(Text(63727, 382), &[Arg::Num(count.into())])
+            crate::format(Text(63727, 404), &[Arg::Num(count.into())])
         }
 
-        pub const TAILSCALE_IMPORT_NONE: Text = Text(63727, 383);
+        pub const TAILSCALE_IMPORT_NONE: Text = Text(63727, 405);
 
         pub fn tailscale_import_none() -> &'static str {
             TAILSCALE_IMPORT_NONE.get()
         }
 
-        pub const TAILSCALE_IMPORT_NOTE: Text = Text(63727, 384);
+        pub const TAILSCALE_IMPORT_NOTE: Text = Text(63727, 406);
 
         pub fn tailscale_import_note() -> &'static str {
             TAILSCALE_IMPORT_NOTE.get()
         }
 
         pub fn tailscale_imported(count: impl Into<Num>) -> String {
-            crate::format(Text(63727, 385), &[Arg::Num(count.into())])
+            crate::format(Text(63727, 407), &[Arg::Num(count.into())])
         }
 
-        pub const TAILSCALE_IMPORTED_NONE: Text = Text(63727, 386);
+        pub const TAILSCALE_IMPORTED_NONE: Text = Text(63727, 408);
 
         pub fn tailscale_imported_none() -> &'static str {
             TAILSCALE_IMPORTED_NONE.get()
         }
 
         pub fn tailscale_network(network: &str) -> String {
-            crate::format(Text(63727, 387), &[Arg::Str(network)])
+            crate::format(Text(63727, 409), &[Arg::Str(network)])
         }
 
-        pub const TAILSCALE_NO_MATCH: Text = Text(63727, 388);
+        pub const TAILSCALE_NO_MATCH: Text = Text(63727, 410);
 
         pub fn tailscale_no_match() -> &'static str {
             TAILSCALE_NO_MATCH.get()
         }
 
-        pub const TAILSCALE_NOT_RUNNING: Text = Text(63727, 389);
+        pub const TAILSCALE_NOT_RUNNING: Text = Text(63727, 411);
 
         pub fn tailscale_not_running() -> &'static str {
             TAILSCALE_NOT_RUNNING.get()
         }
 
-        pub const TAILSCALE_OFFLINE: Text = Text(63727, 390);
+        pub const TAILSCALE_OFFLINE: Text = Text(63727, 412);
 
         pub fn tailscale_offline() -> &'static str {
             TAILSCALE_OFFLINE.get()
         }
 
-        pub const TAILSCALE_ONLINE: Text = Text(63727, 391);
+        pub const TAILSCALE_ONLINE: Text = Text(63727, 413);
 
         pub fn tailscale_online() -> &'static str {
             TAILSCALE_ONLINE.get()
         }
 
-        pub const TAILSCALE_ONLINE_ALL: Text = Text(63727, 392);
+        pub const TAILSCALE_ONLINE_ALL: Text = Text(63727, 414);
 
         pub fn tailscale_online_all() -> &'static str {
             TAILSCALE_ONLINE_ALL.get()
         }
 
-        pub const TAILSCALE_ONLINE_ONLY: Text = Text(63727, 393);
+        pub const TAILSCALE_ONLINE_ONLY: Text = Text(63727, 415);
 
         pub fn tailscale_online_only() -> &'static str {
             TAILSCALE_ONLINE_ONLY.get()
         }
 
         pub fn tailscale_organization(name: &str) -> String {
-            crate::format(Text(63727, 394), &[Arg::Str(name)])
+            crate::format(Text(63727, 416), &[Arg::Str(name)])
         }
 
-        pub const TAILSCALE_OS_ANY: Text = Text(63727, 395);
+        pub const TAILSCALE_OS_ANY: Text = Text(63727, 417);
 
         pub fn tailscale_os_any() -> &'static str {
             TAILSCALE_OS_ANY.get()
         }
 
         pub fn tailscale_other_networks(other: &str) -> String {
-            crate::format(Text(63727, 396), &[Arg::Str(other)])
+            crate::format(Text(63727, 418), &[Arg::Str(other)])
         }
 
         pub fn tailscale_peer_line(os: &str, ips: &str) -> String {
-            crate::format(Text(63727, 397), &[Arg::Str(os), Arg::Str(ips)])
+            crate::format(Text(63727, 419), &[Arg::Str(os), Arg::Str(ips)])
         }
 
         pub fn tailscale_peer_line_unknown(ips: &str) -> String {
-            crate::format(Text(63727, 398), &[Arg::Str(ips)])
+            crate::format(Text(63727, 420), &[Arg::Str(ips)])
         }
 
         pub fn tailscale_peer_owner(owner: &str) -> String {
-            crate::format(Text(63727, 399), &[Arg::Str(owner)])
+            crate::format(Text(63727, 421), &[Arg::Str(owner)])
         }
 
         pub fn tailscale_peer_tagged(owner: &str, tags: &str) -> String {
-            crate::format(Text(63727, 400), &[Arg::Str(owner), Arg::Str(tags)])
+            crate::format(Text(63727, 422), &[Arg::Str(owner), Arg::Str(tags)])
         }
 
-        pub const TAILSCALE_PERSONAL: Text = Text(63727, 401);
+        pub const TAILSCALE_PERSONAL: Text = Text(63727, 423);
 
         pub fn tailscale_personal() -> &'static str {
             TAILSCALE_PERSONAL.get()
         }
 
-        pub const TAILSCALE_READING: Text = Text(63727, 402);
+        pub const TAILSCALE_READING: Text = Text(63727, 424);
 
         pub fn tailscale_reading() -> &'static str {
             TAILSCALE_READING.get()
         }
 
         pub fn tailscale_row_title(name: &str, state: &str) -> String {
-            crate::format(Text(63727, 403), &[Arg::Str(name), Arg::Str(state)])
+            crate::format(Text(63727, 425), &[Arg::Str(name), Arg::Str(state)])
         }
 
-        pub const TAILSCALE_SELECT_ALL: Text = Text(63727, 404);
+        pub const TAILSCALE_SELECT_ALL: Text = Text(63727, 426);
 
         pub fn tailscale_select_all() -> &'static str {
             TAILSCALE_SELECT_ALL.get()
         }
 
-        pub const TAILSCALE_SELECT_NONE: Text = Text(63727, 405);
+        pub const TAILSCALE_SELECT_NONE: Text = Text(63727, 427);
 
         pub fn tailscale_select_none() -> &'static str {
             TAILSCALE_SELECT_NONE.get()
         }
 
-        pub const TAILSCALE_TITLE: Text = Text(63727, 406);
+        pub const TAILSCALE_TITLE: Text = Text(63727, 428);
 
         pub fn tailscale_title() -> &'static str {
             TAILSCALE_TITLE.get()
         }
 
-        pub const TAILSCALE_USER_LABEL: Text = Text(63727, 407);
+        pub const TAILSCALE_USER_LABEL: Text = Text(63727, 429);
 
         pub fn tailscale_user_label() -> &'static str {
             TAILSCALE_USER_LABEL.get()
         }
 
-        pub const TAKE_BACK: Text = Text(63727, 408);
+        pub const TAKE_BACK: Text = Text(63727, 430);
 
         pub fn take_back() -> &'static str {
             TAKE_BACK.get()
         }
 
         pub fn take_back_failed(error: &str) -> String {
-            crate::format(Text(63727, 409), &[Arg::Str(error)])
+            crate::format(Text(63727, 431), &[Arg::Str(error)])
         }
 
-        pub const TAKE_BACK_NOTE: Text = Text(63727, 410);
+        pub const TAKE_BACK_NOTE: Text = Text(63727, 432);
 
         pub fn take_back_note() -> &'static str {
             TAKE_BACK_NOTE.get()
         }
 
-        pub const TAKE_BACK_TITLE: Text = Text(63727, 411);
+        pub const TAKE_BACK_TITLE: Text = Text(63727, 433);
 
         pub fn take_back_title() -> &'static str {
             TAKE_BACK_TITLE.get()
         }
 
-        pub const THIS_MAC: Text = Text(63727, 412);
+        pub const THIS_MAC: Text = Text(63727, 434);
 
         pub fn this_mac() -> &'static str {
             THIS_MAC.get()
         }
 
-        pub const THIS_MAC_DETAIL: Text = Text(63727, 413);
+        pub const THIS_MAC_DETAIL: Text = Text(63727, 435);
 
         pub fn this_mac_detail() -> &'static str {
             THIS_MAC_DETAIL.get()
         }
 
-        pub const TIP: Text = Text(63727, 414);
+        pub const TIP: Text = Text(63727, 436);
 
         pub fn tip() -> &'static str {
             TIP.get()
         }
 
-        pub const TITLE: Text = Text(63727, 415);
+        pub const TITLE: Text = Text(63727, 437);
 
         pub fn title() -> &'static str {
             TITLE.get()
         }
 
-        pub const TOKEN_COPIED: Text = Text(63727, 416);
+        pub const TOKEN_COPIED: Text = Text(63727, 438);
 
         pub fn token_copied() -> &'static str {
             TOKEN_COPIED.get()
         }
 
         pub fn token_failed(error: &str) -> String {
-            crate::format(Text(63727, 417), &[Arg::Str(error)])
+            crate::format(Text(63727, 439), &[Arg::Str(error)])
         }
 
-        pub const TOKEN_NONE: Text = Text(63727, 418);
+        pub const TOKEN_NONE: Text = Text(63727, 440);
 
         pub fn token_none() -> &'static str {
             TOKEN_NONE.get()
         }
 
         pub fn tool(tool: &str, version: &str) -> String {
-            crate::format(Text(63727, 419), &[Arg::Str(tool), Arg::Str(version)])
+            crate::format(Text(63727, 441), &[Arg::Str(tool), Arg::Str(version)])
         }
 
         pub fn tool_busy(count: impl Into<Num>, machine: &str) -> String {
-            crate::format(Text(63727, 420), &[Arg::Num(count.into()), Arg::Str(machine)])
+            crate::format(Text(63727, 442), &[Arg::Num(count.into()), Arg::Str(machine)])
         }
 
         pub fn tool_check_button(machine: &str) -> String {
-            crate::format(Text(63727, 421), &[Arg::Str(machine)])
+            crate::format(Text(63727, 443), &[Arg::Str(machine)])
         }
 
         pub fn tool_checking_login(tool: &str, machine: &str) -> String {
-            crate::format(Text(63727, 422), &[Arg::Str(tool), Arg::Str(machine)])
+            crate::format(Text(63727, 444), &[Arg::Str(tool), Arg::Str(machine)])
         }
 
-        pub const TOOL_DISMISS: Text = Text(63727, 423);
+        pub const TOOL_DISMISS: Text = Text(63727, 445);
 
         pub fn tool_dismiss() -> &'static str {
             TOOL_DISMISS.get()
         }
 
         pub fn tool_install_busy(count: impl Into<Num>, machine: &str) -> String {
-            crate::format(Text(63727, 424), &[Arg::Num(count.into()), Arg::Str(machine)])
+            crate::format(Text(63727, 446), &[Arg::Num(count.into()), Arg::Str(machine)])
         }
 
         pub fn tool_install_button(tool: &str, machine: &str) -> String {
-            crate::format(Text(63727, 425), &[Arg::Str(tool), Arg::Str(machine)])
+            crate::format(Text(63727, 447), &[Arg::Str(tool), Arg::Str(machine)])
         }
 
-        pub const TOOL_INSTALL_NOTHING: Text = Text(63727, 426);
+        pub const TOOL_INSTALL_NOTHING: Text = Text(63727, 448);
 
         pub fn tool_install_nothing() -> &'static str {
             TOOL_INSTALL_NOTHING.get()
         }
 
         pub fn tool_installing(tool: &str, machine: &str) -> String {
-            crate::format(Text(63727, 427), &[Arg::Str(tool), Arg::Str(machine)])
+            crate::format(Text(63727, 449), &[Arg::Str(tool), Arg::Str(machine)])
         }
 
         pub fn tool_missing(tool: &str) -> String {
-            crate::format(Text(63727, 428), &[Arg::Str(tool)])
+            crate::format(Text(63727, 450), &[Arg::Str(tool)])
         }
 
-        pub const TOOL_NOTHING: Text = Text(63727, 429);
+        pub const TOOL_NOTHING: Text = Text(63727, 451);
 
         pub fn tool_nothing() -> &'static str {
             TOOL_NOTHING.get()
         }
 
         pub fn tool_reading(machine: &str) -> String {
-            crate::format(Text(63727, 430), &[Arg::Str(machine)])
+            crate::format(Text(63727, 452), &[Arg::Str(machine)])
         }
 
         pub fn tool_refresh_failed(machine: &str) -> String {
-            crate::format(Text(63727, 431), &[Arg::Str(machine)])
+            crate::format(Text(63727, 453), &[Arg::Str(machine)])
         }
 
         pub fn tool_sign_in_busy(count: impl Into<Num>, machine: &str) -> String {
-            crate::format(Text(63727, 432), &[Arg::Num(count.into()), Arg::Str(machine)])
+            crate::format(Text(63727, 454), &[Arg::Num(count.into()), Arg::Str(machine)])
         }
 
         pub fn tool_sign_in_button(machine: &str) -> String {
-            crate::format(Text(63727, 433), &[Arg::Str(machine)])
+            crate::format(Text(63727, 455), &[Arg::Str(machine)])
         }
 
         pub fn tool_sign_in_cancelled(tool: &str, machine: &str) -> String {
-            crate::format(Text(63727, 434), &[Arg::Str(tool), Arg::Str(machine)])
+            crate::format(Text(63727, 456), &[Arg::Str(tool), Arg::Str(machine)])
         }
 
-        pub const TOOL_SIGN_IN_NOTHING: Text = Text(63727, 435);
+        pub const TOOL_SIGN_IN_NOTHING: Text = Text(63727, 457);
 
         pub fn tool_sign_in_nothing() -> &'static str {
             TOOL_SIGN_IN_NOTHING.get()
         }
 
         pub fn tool_sign_in_stopping(machine: &str) -> String {
-            crate::format(Text(63727, 436), &[Arg::Str(machine)])
+            crate::format(Text(63727, 458), &[Arg::Str(machine)])
         }
 
         pub fn tool_signing_in(tool: &str, machine: &str) -> String {
-            crate::format(Text(63727, 437), &[Arg::Str(tool), Arg::Str(machine)])
+            crate::format(Text(63727, 459), &[Arg::Str(tool), Arg::Str(machine)])
         }
 
         pub fn tool_update_button(tool: &str, machine: &str, version: &str) -> String {
-            crate::format(Text(63727, 438), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
+            crate::format(Text(63727, 460), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
         }
 
         pub fn tool_update_down(tool: &str, machine: &str, version: &str) -> String {
-            crate::format(Text(63727, 439), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
+            crate::format(Text(63727, 461), &[Arg::Str(tool), Arg::Str(machine), Arg::Str(version)])
         }
 
         pub fn tool_updating(tools: &str, machine: &str) -> String {
-            crate::format(Text(63727, 440), &[Arg::Str(tools), Arg::Str(machine)])
+            crate::format(Text(63727, 462), &[Arg::Str(tools), Arg::Str(machine)])
         }
 
-        pub const TURN_ON: Text = Text(63727, 441);
+        pub const TURN_ON: Text = Text(63727, 463);
 
         pub fn turn_on() -> &'static str {
             TURN_ON.get()
         }
 
         pub fn turn_on_failed(error: &str) -> String {
-            crate::format(Text(63727, 442), &[Arg::Str(error)])
+            crate::format(Text(63727, 464), &[Arg::Str(error)])
         }
 
-        pub const UPDATE_ALREADY_RUNNING: Text = Text(63727, 443);
+        pub const UPDATE_ALREADY_RUNNING: Text = Text(63727, 465);
 
         pub fn update_already_running() -> &'static str {
             UPDATE_ALREADY_RUNNING.get()
         }
 
-        pub const UPDATE_ANYWAY: Text = Text(63727, 444);
+        pub const UPDATE_ANYWAY: Text = Text(63727, 466);
 
         pub fn update_anyway() -> &'static str {
             UPDATE_ANYWAY.get()
         }
 
         pub fn update_anyway_chosen(why: &str) -> String {
-            crate::format(Text(63727, 445), &[Arg::Str(why)])
+            crate::format(Text(63727, 467), &[Arg::Str(why)])
         }
 
-        pub const UPDATE_BAD_NAMES: Text = Text(63727, 446);
+        pub const UPDATE_BAD_NAMES: Text = Text(63727, 468);
 
         pub fn update_bad_names() -> &'static str {
             UPDATE_BAD_NAMES.get()
         }
 
         pub fn update_banner(count: impl Into<Num>, names: &str) -> String {
-            crate::format(Text(63727, 447), &[Arg::Num(count.into()), Arg::Str(names)])
+            crate::format(Text(63727, 469), &[Arg::Num(count.into()), Arg::Str(names)])
         }
 
         pub fn update_button_open(count: impl Into<Num>) -> String {
-            crate::format(Text(63727, 448), &[Arg::Num(count.into())])
+            crate::format(Text(63727, 470), &[Arg::Num(count.into())])
         }
 
         pub fn update_button_run(count: impl Into<Num>, name: &str) -> String {
-            crate::format(Text(63727, 449), &[Arg::Num(count.into()), Arg::Str(name)])
+            crate::format(Text(63727, 471), &[Arg::Num(count.into()), Arg::Str(name)])
         }
 
-        pub const UPDATE_CHANGE: Text = Text(63727, 450);
+        pub const UPDATE_CHANGE: Text = Text(63727, 472);
 
         pub fn update_change() -> &'static str {
             UPDATE_CHANGE.get()
         }
 
-        pub const UPDATE_CHANGED: Text = Text(63727, 451);
+        pub const UPDATE_CHANGED: Text = Text(63727, 473);
 
         pub fn update_changed() -> &'static str {
             UPDATE_CHANGED.get()
         }
 
-        pub const UPDATE_CHOOSE: Text = Text(63727, 452);
+        pub const UPDATE_CHOOSE: Text = Text(63727, 474);
 
         pub fn update_choose() -> &'static str {
             UPDATE_CHOOSE.get()
         }
 
-        pub const UPDATE_FROM_CLUSTER: Text = Text(63727, 453);
+        pub const UPDATE_FROM_CLUSTER: Text = Text(63727, 475);
 
         pub fn update_from_cluster() -> &'static str {
             UPDATE_FROM_CLUSTER.get()
         }
 
-        pub const UPDATE_INTERRUPTED: Text = Text(63727, 454);
+        pub const UPDATE_INTERRUPTED: Text = Text(63727, 476);
 
         pub fn update_interrupted() -> &'static str {
             UPDATE_INTERRUPTED.get()
         }
 
-        pub const UPDATE_INTRO: Text = Text(63727, 455);
+        pub const UPDATE_INTRO: Text = Text(63727, 477);
 
         pub fn update_intro() -> &'static str {
             UPDATE_INTRO.get()
         }
 
         pub fn update_item_note(machine: &str) -> String {
-            crate::format(Text(63727, 456), &[Arg::Str(machine)])
+            crate::format(Text(63727, 478), &[Arg::Str(machine)])
         }
 
-        pub const UPDATE_KEY_REUSED: Text = Text(63727, 457);
+        pub const UPDATE_KEY_REUSED: Text = Text(63727, 479);
 
         pub fn update_key_reused() -> &'static str {
             UPDATE_KEY_REUSED.get()
         }
 
         pub fn update_link_gone(name: &str) -> String {
-            crate::format(Text(63727, 458), &[Arg::Str(name)])
+            crate::format(Text(63727, 480), &[Arg::Str(name)])
         }
 
         pub fn update_needs_password(names: &str) -> String {
-            crate::format(Text(63727, 459), &[Arg::Str(names)])
+            crate::format(Text(63727, 481), &[Arg::Str(names)])
         }
 
         pub fn update_no_notchling(name: &str) -> String {
-            crate::format(Text(63727, 460), &[Arg::Str(name)])
+            crate::format(Text(63727, 482), &[Arg::Str(name)])
         }
 
-        pub const UPDATE_NO_RUN: Text = Text(63727, 461);
+        pub const UPDATE_NO_RUN: Text = Text(63727, 483);
 
         pub fn update_no_run() -> &'static str {
             UPDATE_NO_RUN.get()
         }
 
         pub fn update_not_in_machines(name: &str) -> String {
-            crate::format(Text(63727, 462), &[Arg::Str(name)])
+            crate::format(Text(63727, 484), &[Arg::Str(name)])
         }
 
-        pub const UPDATE_NOT_NOW: Text = Text(63727, 463);
+        pub const UPDATE_NOT_NOW: Text = Text(63727, 485);
 
         pub fn update_not_now() -> &'static str {
             UPDATE_NOT_NOW.get()
         }
 
-        pub const UPDATE_NOTHING: Text = Text(63727, 464);
+        pub const UPDATE_NOTHING: Text = Text(63727, 486);
 
         pub fn update_nothing() -> &'static str {
             UPDATE_NOTHING.get()
         }
 
         pub fn update_notice_done(machine: &str) -> String {
-            crate::format(Text(63727, 465), &[Arg::Str(machine)])
+            crate::format(Text(63727, 487), &[Arg::Str(machine)])
         }
 
         pub fn update_notice_failed(machine: &str, reason: &str) -> String {
-            crate::format(Text(63727, 466), &[Arg::Str(machine), Arg::Str(reason)])
+            crate::format(Text(63727, 488), &[Arg::Str(machine), Arg::Str(reason)])
         }
 
-        pub const UPDATE_NOTICE_TITLE: Text = Text(63727, 467);
+        pub const UPDATE_NOTICE_TITLE: Text = Text(63727, 489);
 
         pub fn update_notice_title() -> &'static str {
             UPDATE_NOTICE_TITLE.get()
         }
 
         pub fn update_password_for(machine: &str) -> String {
-            crate::format(Text(63727, 468), &[Arg::Str(machine)])
+            crate::format(Text(63727, 490), &[Arg::Str(machine)])
         }
 
-        pub const UPDATE_PASSWORD_PLACEHOLDER: Text = Text(63727, 469);
+        pub const UPDATE_PASSWORD_PLACEHOLDER: Text = Text(63727, 491);
 
         pub fn update_password_placeholder() -> &'static str {
             UPDATE_PASSWORD_PLACEHOLDER.get()
         }
 
-        pub const UPDATE_PASSWORD_REQUIRED: Text = Text(63727, 470);
+        pub const UPDATE_PASSWORD_REQUIRED: Text = Text(63727, 492);
 
         pub fn update_password_required() -> &'static str {
             UPDATE_PASSWORD_REQUIRED.get()
         }
 
-        pub const UPDATE_PICK_ONE: Text = Text(63727, 471);
+        pub const UPDATE_PICK_ONE: Text = Text(63727, 493);
 
         pub fn update_pick_one() -> &'static str {
             UPDATE_PICK_ONE.get()
         }
 
-        pub const UPDATE_PLAN_READING: Text = Text(63727, 472);
+        pub const UPDATE_PLAN_READING: Text = Text(63727, 494);
 
         pub fn update_plan_reading() -> &'static str {
             UPDATE_PLAN_READING.get()
         }
 
-        pub const UPDATE_PROGRESS_DONE: Text = Text(63727, 473);
+        pub const UPDATE_PROGRESS_DONE: Text = Text(63727, 495);
 
         pub fn update_progress_done() -> &'static str {
             UPDATE_PROGRESS_DONE.get()
         }
 
         pub fn update_progress_failed(reason: &str) -> String {
-            crate::format(Text(63727, 474), &[Arg::Str(reason)])
+            crate::format(Text(63727, 496), &[Arg::Str(reason)])
         }
 
-        pub const UPDATE_PROGRESS_OPEN: Text = Text(63727, 475);
+        pub const UPDATE_PROGRESS_OPEN: Text = Text(63727, 497);
 
         pub fn update_progress_open() -> &'static str {
             UPDATE_PROGRESS_OPEN.get()
         }
 
-        pub const UPDATE_PROGRESS_WAITING: Text = Text(63727, 476);
+        pub const UPDATE_PROGRESS_WAITING: Text = Text(63727, 498);
 
         pub fn update_progress_waiting() -> &'static str {
             UPDATE_PROGRESS_WAITING.get()
         }
 
-        pub const UPDATE_READING: Text = Text(63727, 477);
+        pub const UPDATE_READING: Text = Text(63727, 499);
 
         pub fn update_reading() -> &'static str {
             UPDATE_READING.get()
         }
 
-        pub const UPDATE_READY: Text = Text(63727, 478);
+        pub const UPDATE_READY: Text = Text(63727, 500);
 
         pub fn update_ready() -> &'static str {
             UPDATE_READY.get()
         }
 
-        pub const UPDATE_RUN_FAILED: Text = Text(63727, 479);
+        pub const UPDATE_RUN_FAILED: Text = Text(63727, 501);
 
         pub fn update_run_failed() -> &'static str {
             UPDATE_RUN_FAILED.get()
         }
 
-        pub const UPDATE_RUNNING: Text = Text(63727, 480);
+        pub const UPDATE_RUNNING: Text = Text(63727, 502);
 
         pub fn update_running() -> &'static str {
             UPDATE_RUNNING.get()
         }
 
         pub fn update_save_failed(error: &str) -> String {
-            crate::format(Text(63727, 481), &[Arg::Str(error)])
+            crate::format(Text(63727, 503), &[Arg::Str(error)])
         }
 
         pub fn update_saved_in(name: &str) -> String {
-            crate::format(Text(63727, 482), &[Arg::Str(name)])
+            crate::format(Text(63727, 504), &[Arg::Str(name)])
         }
 
-        pub const UPDATE_STATUS_TIMEOUT: Text = Text(63727, 483);
+        pub const UPDATE_STATUS_TIMEOUT: Text = Text(63727, 505);
 
         pub fn update_status_timeout() -> &'static str {
             UPDATE_STATUS_TIMEOUT.get()
         }
 
-        pub const UPDATE_STEP_TIMEOUT: Text = Text(63727, 484);
+        pub const UPDATE_STEP_TIMEOUT: Text = Text(63727, 506);
 
         pub fn update_step_timeout() -> &'static str {
             UPDATE_STEP_TIMEOUT.get()
         }
 
-        pub const UPDATE_THIS_MAC: Text = Text(63727, 485);
+        pub const UPDATE_THIS_MAC: Text = Text(63727, 507);
 
         pub fn update_this_mac() -> &'static str {
             UPDATE_THIS_MAC.get()
         }
 
-        pub const UPDATE_TITLE: Text = Text(63727, 486);
+        pub const UPDATE_TITLE: Text = Text(63727, 508);
 
         pub fn update_title() -> &'static str {
             UPDATE_TITLE.get()
         }
 
-        pub const UPDATE_TOOLS: Text = Text(63727, 487);
+        pub const UPDATE_TOOLS: Text = Text(63727, 509);
 
         pub fn update_tools() -> &'static str {
             UPDATE_TOOLS.get()
         }
 
-        pub const UPDATE_UP_TO_DATE: Text = Text(63727, 488);
+        pub const UPDATE_UP_TO_DATE: Text = Text(63727, 510);
 
         pub fn update_up_to_date() -> &'static str {
             UPDATE_UP_TO_DATE.get()
         }
 
-        pub const UPDATE_VAULT_OFF: Text = Text(63727, 489);
+        pub const UPDATE_VAULT_OFF: Text = Text(63727, 511);
 
         pub fn update_vault_off() -> &'static str {
             UPDATE_VAULT_OFF.get()
         }
 
         pub fn update_will_save(name: &str) -> String {
-            crate::format(Text(63727, 490), &[Arg::Str(name)])
+            crate::format(Text(63727, 512), &[Arg::Str(name)])
         }
 
         pub fn uses_login(node: &str) -> String {
-            crate::format(Text(63727, 491), &[Arg::Str(node)])
+            crate::format(Text(63727, 513), &[Arg::Str(node)])
         }
 
-        pub const VAULT_APPROVE_NOTE: Text = Text(63727, 492);
+        pub const VAULT_APPROVE_NOTE: Text = Text(63727, 514);
 
         pub fn vault_approve_note() -> &'static str {
             VAULT_APPROVE_NOTE.get()
         }
 
         pub fn vault_approve_title(names: &str, machine: &str) -> String {
-            crate::format(Text(63727, 493), &[Arg::Str(names), Arg::Str(machine)])
+            crate::format(Text(63727, 515), &[Arg::Str(names), Arg::Str(machine)])
         }
 
-        pub const VAULT_EMPTY: Text = Text(63727, 494);
+        pub const VAULT_EMPTY: Text = Text(63727, 516);
 
         pub fn vault_empty() -> &'static str {
             VAULT_EMPTY.get()
         }
 
-        pub const VAULT_GONE: Text = Text(63727, 495);
+        pub const VAULT_GONE: Text = Text(63727, 517);
 
         pub fn vault_gone() -> &'static str {
             VAULT_GONE.get()
         }
 
-        pub const VAULT_KIND_LOGIN: Text = Text(63727, 496);
+        pub const VAULT_KIND_LOGIN: Text = Text(63727, 518);
 
         pub fn vault_kind_login() -> &'static str {
             VAULT_KIND_LOGIN.get()
         }
 
-        pub const VAULT_KIND_TOKEN: Text = Text(63727, 497);
+        pub const VAULT_KIND_TOKEN: Text = Text(63727, 519);
 
         pub fn vault_kind_token() -> &'static str {
             VAULT_KIND_TOKEN.get()
         }
 
-        pub const VAULT_MOVED: Text = Text(63727, 498);
+        pub const VAULT_MOVED: Text = Text(63727, 520);
 
         pub fn vault_moved() -> &'static str {
             VAULT_MOVED.get()
         }
 
-        pub const VAULT_NEW: Text = Text(63727, 499);
+        pub const VAULT_NEW: Text = Text(63727, 521);
 
         pub fn vault_new() -> &'static str {
             VAULT_NEW.get()
         }
 
-        pub const VAULT_OFF: Text = Text(63727, 500);
+        pub const VAULT_OFF: Text = Text(63727, 522);
 
         pub fn vault_off() -> &'static str {
             VAULT_OFF.get()
         }
 
         pub fn vault_offline(name: &str) -> String {
-            crate::format(Text(63727, 501), &[Arg::Str(name)])
+            crate::format(Text(63727, 523), &[Arg::Str(name)])
         }
 
         pub fn vault_read_failed(error: &str) -> String {
-            crate::format(Text(63727, 502), &[Arg::Str(error)])
+            crate::format(Text(63727, 524), &[Arg::Str(error)])
         }
 
-        pub const VAULT_READING: Text = Text(63727, 503);
+        pub const VAULT_READING: Text = Text(63727, 525);
 
         pub fn vault_reading() -> &'static str {
             VAULT_READING.get()
         }
 
         pub fn vault_save_failed(error: &str) -> String {
-            crate::format(Text(63727, 504), &[Arg::Str(error)])
+            crate::format(Text(63727, 526), &[Arg::Str(error)])
         }
 
-        pub const VAULT_STOP: Text = Text(63727, 505);
+        pub const VAULT_STOP: Text = Text(63727, 527);
 
         pub fn vault_stop() -> &'static str {
             VAULT_STOP.get()
         }
 
-        pub const VAULT_TAB_LOCAL: Text = Text(63727, 506);
+        pub const VAULT_TAB_LOCAL: Text = Text(63727, 528);
 
         pub fn vault_tab_local() -> &'static str {
             VAULT_TAB_LOCAL.get()
         }
 
         pub fn vault_tab_remote(name: &str) -> String {
-            crate::format(Text(63727, 507), &[Arg::Str(name)])
+            crate::format(Text(63727, 529), &[Arg::Str(name)])
         }
 
-        pub const VAULT_TAB_UNKNOWN: Text = Text(63727, 508);
+        pub const VAULT_TAB_UNKNOWN: Text = Text(63727, 530);
 
         pub fn vault_tab_unknown() -> &'static str {
             VAULT_TAB_UNKNOWN.get()
         }
 
-        pub const VAULT_UNKNOWN: Text = Text(63727, 509);
+        pub const VAULT_UNKNOWN: Text = Text(63727, 531);
 
         pub fn vault_unknown() -> &'static str {
             VAULT_UNKNOWN.get()
         }
 
-        pub const VAULT_UNREACHABLE: Text = Text(63727, 510);
+        pub const VAULT_UNREACHABLE: Text = Text(63727, 532);
 
         pub fn vault_unreachable() -> &'static str {
             VAULT_UNREACHABLE.get()
         }
 
-        pub const VAULT_USE: Text = Text(63727, 511);
+        pub const VAULT_USE: Text = Text(63727, 533);
 
         pub fn vault_use() -> &'static str {
             VAULT_USE.get()
         }
 
         pub fn vault_using(name: &str) -> String {
-            crate::format(Text(63727, 512), &[Arg::Str(name)])
+            crate::format(Text(63727, 534), &[Arg::Str(name)])
         }
 
-        pub const WAIT: Text = Text(63727, 513);
+        pub const WAIT: Text = Text(63727, 535);
 
         pub fn wait() -> &'static str {
             WAIT.get()
         }
 
-        pub const WAITING_TITLE: Text = Text(63727, 514);
+        pub const WAITING_TITLE: Text = Text(63727, 536);
 
         pub fn waiting_title() -> &'static str {
             WAITING_TITLE.get()
         }
 
         pub fn waits(title: &str, machine: &str) -> String {
-            crate::format(Text(63727, 515), &[Arg::Str(title), Arg::Str(machine)])
+            crate::format(Text(63727, 537), &[Arg::Str(title), Arg::Str(machine)])
         }
 
         pub fn worker_login(state: &str) -> String {
-            crate::format(Text(63727, 516), &[Arg::Str(state)])
+            crate::format(Text(63727, 538), &[Arg::Str(state)])
         }
 
-        pub const WORKER_LOGIN_OFF: Text = Text(63727, 517);
+        pub const WORKER_LOGIN_OFF: Text = Text(63727, 539);
 
         pub fn worker_login_off() -> &'static str {
             WORKER_LOGIN_OFF.get()
         }
 
-        pub const WORKER_LOGIN_ON: Text = Text(63727, 518);
+        pub const WORKER_LOGIN_ON: Text = Text(63727, 540);
 
         pub fn worker_login_on() -> &'static str {
             WORKER_LOGIN_ON.get()
@@ -2751,6 +2879,28 @@ pub(super) const MODULE: Module = Module {
         "cluster-add-after-note",
         "cluster-add-blocked-tailscale",
         "cluster-add-blocked-worker-user",
+        "cluster-add-by-address-bad",
+        "cluster-add-by-address-label",
+        "cluster-add-by-address-placeholder",
+        "cluster-add-by-again",
+        "cluster-add-by-allow",
+        "cluster-add-by-card-title",
+        "cluster-add-by-denied",
+        "cluster-add-by-done",
+        "cluster-add-by-expired",
+        "cluster-add-by-failed",
+        "cluster-add-by-gone",
+        "cluster-add-by-intro",
+        "cluster-add-by-lost",
+        "cluster-add-by-machine",
+        "cluster-add-by-name-label",
+        "cluster-add-by-running",
+        "cluster-add-by-send",
+        "cluster-add-by-sending",
+        "cluster-add-by-steps",
+        "cluster-add-by-tip",
+        "cluster-add-by-title",
+        "cluster-add-by-withdrawn",
         "cluster-add-cancel",
         "cluster-add-changed",
         "cluster-add-check-again",
@@ -3273,6 +3423,28 @@ pub(super) const MODULE: Module = Module {
             Body::Plain("These don't stop the join. Do them yourself once it is in."),
             Body::Parts(&[Part::Lit("Tailscale has to be connected on "), Part::Str(0), Part::Lit(" before Install and Join.")]),
             Body::Parts(&[Part::Lit("The account on "), Part::Str(0), Part::Lit(" must not be an admin. Fix it first, then Check Again.")]),
+            Body::Plain("Type the address as user@host, with no spaces."),
+            Body::Plain("Address"),
+            Body::Plain("user@host"),
+            Body::Plain("Try Again"),
+            Body::Plain("Waiting for your Allow in the Inbox. One Allow runs every step."),
+            Body::Parts(&[Part::Lit("Add "), Part::Str(0), Part::Lit(" to the Cluster")]),
+            Body::Plain("The plan was not allowed. Nothing was changed."),
+            Body::Plain("Every step is done."),
+            Body::Plain("The plan ran out of time before it was allowed. Nothing was changed."),
+            Body::Plain("A step failed, so the add stopped."),
+            Body::Plain("Notchling no longer has this request."),
+            Body::Plain("Type user@host. Notchling checks the machine, then asks you once for the whole plan, joining the cluster included."),
+            Body::Parts(&[Part::Lit("Notchling can't be reached. "), Part::Str(0)]),
+            Body::Plain("Add to Cluster…"),
+            Body::Plain("Name (Optional)"),
+            Body::Plain("Running the steps…"),
+            Body::Plain("Add to Cluster"),
+            Body::Plain("Asking for the plan…"),
+            Body::Plain("Steps"),
+            Body::Plain("Add Machine by Address…"),
+            Body::Plain("Add Machine by Address"),
+            Body::Plain("The plan was withdrawn. Nothing was changed."),
             Body::Plain("Cancel"),
             Body::Plain("The plan changed after it was shown. Check Again."),
             Body::Plain("Check Again"),

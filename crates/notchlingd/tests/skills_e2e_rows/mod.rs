@@ -302,13 +302,17 @@ pub(crate) fn jobs_rows() -> Vec<Example> {
 
 pub(crate) fn cluster_rows() -> Vec<Example> {
     vec![
+        ex(CLUSTER, r#"cluster add <machine>"#)
+            .run(r#"cluster add m1 --reason "join the build cluster" --json"#)
+            .setup(Setup::SwitchOn("cluster"))
+            .parse_only("it needs a registered machine; the fixture has none"),
         ex(
             CLUSTER,
-            r#"cluster add <machine> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]"#,
+            r#"cluster add --address <address> [--name <name>]"#,
         )
-        .run(r#"cluster add m1 --reason "join the build cluster" --json"#)
+        .run(r#"cluster add --address worker@build-box.example.test --name build-box --json"#)
         .setup(Setup::SwitchOn("cluster"))
-        .parse_only("it needs a registered machine; the fixture has none"),
+        .parse_only("it adds a machine over ssh; the fixture has none"),
         ex(
             CLUSTER,
             r#"cluster add status [<machine>] [--json] [--socket <path>]"#,
