@@ -111,7 +111,7 @@ impl MachineAsks {
         allowed: &[&str],
     ) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
-        let (_, mine) = caller_of(&who)?;
+        let mine = self.owner_of(caller, &who, op)?;
         let action = args
             .get("action")
             .and_then(Value::as_str)
@@ -165,6 +165,17 @@ impl MachineAsks {
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(self.shown(opened.row()))
+    }
+
+    fn owner_of(&self, caller: &Caller, who: &AgentIdentity, op: &str) -> Result<String, ApiError> {
+        match caller_of(who) {
+            Ok((_, mine)) => Ok(mine),
+            Err(_) if op == ops::CLUSTER_ADD && ConsentOps::app_only(caller).is_ok() => Ok(who
+                .organization
+                .clone()
+                .unwrap_or_else(|| PERSONAL_ID.to_string())),
+            Err(error) => Err(error),
+        }
     }
 
     pub(super) fn shown(&self, row: &Consent) -> Value {

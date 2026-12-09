@@ -1,10 +1,11 @@
 use super::machine_asks::MachineAsks;
 use super::machine_asks_plans::CLUSTER_ADD;
 use super::machines_ops::{bad, caller_of, never};
+use crate::consent_ops::ConsentOps;
 use notchling_engine::consent::{Consent, MACHINE};
 use notchling_engine::machines::step::CheckState;
 use notchling_engine::organizations::PERSONAL_ID;
-use notchling_local_api::{ops, ApiError, Caller};
+use notchling_local_api::{bind_identity, ops, AgentIdentity, ApiError, Bound, Caller};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -31,9 +32,31 @@ fn is_add(row: &Consent) -> bool {
     row.kind == MACHINE && row.change["action"] == CLUSTER_ADD
 }
 
+struct Asker {
+    session: Option<String>,
+    mine: String,
+    _bound: Option<Bound>,
+}
+
 impl MachineAsks {
+    fn asker(&self, caller: &Caller) -> Result<Asker, ApiError> {
+        if ConsentOps::app_only(caller).is_ok() {
+            return Ok(Asker {
+                session: None,
+                mine: PERSONAL_ID.to_string(),
+                _bound: Some(bind_identity(Some(AgentIdentity::shell()))),
+            });
+        }
+        let (session, mine) = caller_of(&self.consent.who(caller))?;
+        Ok(Asker {
+            session: Some(session),
+            mine,
+            _bound: None,
+        })
+    }
+
     pub(super) fn start_add(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (_, mine) = caller_of(&self.consent.who(caller))?;
+        let Asker { mine, _bound, .. } = self.asker(caller)?;
         self.machines.gate()?;
         self.machines.cluster_gate()?;
         if !args.is_object() {
@@ -101,12 +124,17 @@ impl MachineAsks {
     }
 
     pub(super) fn add_status(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
-        let (session, mine) = caller_of(&self.consent.who(caller))?;
+        let Asker {
+            session,
+            mine,
+            _bound,
+        } = self.asker(caller)?;
         self.machines.gate()?;
         let machine = machine_of(args);
         let in_scope = |row: &Consent| {
             is_add(row)
-                && row.session.as_deref() == Some(&session)
+                && row.session == session
+                && (session.is_some() || !row.verified)
                 && row.organization.as_deref().unwrap_or(PERSONAL_ID) == mine
                 && machine.is_none_or(|name| {
                     row.change["machine"]
@@ -124,14 +152,14 @@ impl MachineAsks {
         };
         let found = match id {
             Some(id) => self.consent.row_of(caller, id).ok(),
-            None => self
-                .consent
-                .store
-                .of_session(&session)
-                .map_err(ApiError::internal)?
-                .into_iter()
-                .filter(in_scope)
-                .max_by_key(|row| row.created_ms),
+            None => match &session {
+                Some(session) => self.consent.store.of_session(session),
+                None => self.consent.store.all(),
+            }
+            .map_err(ApiError::internal)?
+            .into_iter()
+            .filter(in_scope)
+            .max_by_key(|row| row.created_ms),
         };
         let Some(mut row) = found.filter(in_scope) else {
             return match id {

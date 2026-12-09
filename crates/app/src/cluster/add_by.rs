@@ -317,25 +317,6 @@ impl AddRun {
     }
 }
 
-pub fn preview_run() -> AddRun {
-    let mut run = AddRun::new(Target::Address {
-        address: "deploy@app-3.example.org".to_owned(),
-        name: Some("app-3".to_owned()),
-    });
-    run.answered(Ok(json!({"state": "waiting", "request": {"id": "c1"}})));
-    run.polled(Ok(json!({
-        "state": "applying",
-        "steps": [
-            {"title": "Check the machine", "status": "done", "reason": null},
-            {"title": "Install Notchling", "status": "waiting", "reason": null},
-            {"title": "Join the cluster", "status": "failed",
-                "reason": "The machine can't reach the primary over Tailscale."},
-        ],
-        "health": {"member": false, "line": "app-3 is not a member yet."},
-    })));
-    run
-}
-
 fn line_of(status: &Status) -> (Option<String>, bool) {
     let said = |text: &str, problem: bool| (Some(text.to_owned()), problem);
     match status.state.as_str() {

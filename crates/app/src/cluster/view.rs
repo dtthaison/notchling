@@ -899,7 +899,7 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
             sheet.preview_add_by_form(cx);
         }
         if which == Shown::AddStatus {
-            sheet.add_by.slot.run = Some(super::add_by::preview_run());
+            sheet.add_by.slot.run = Some(super::renders::preview_run());
         }
         if which == Shown::MachinesAdd && std::env::var_os("NOTCHLING_RENDER_SELECT").is_some() {
             if let Some(add) = sheet.add.sheet.as_ref() {

@@ -1,5 +1,5 @@
 use super::machine_asks_rig::{machine, reason, rig, Rig, PASSWORD};
-use crate::consent_testkit::agent_caller;
+use crate::consent_testkit::{agent_caller, app_caller, shell, verified};
 use crate::op_group::OpGroup;
 use notchling_engine::machines::registry::NodeSettings;
 use notchling_local_api::{ops, ApiError, OpSpec};
@@ -381,4 +381,96 @@ fn a_step_the_card_did_not_list_asks_again_after_the_machine_is_added() {
         "{err:?}"
     );
     assert!(r.fixed.lock().unwrap().is_empty());
+}
+
+fn app_add(r: &Rig, args: Value) -> Result<Value, ApiError> {
+    r.asks.call(&app_caller(), ops::CLUSTER_ADD, &args)
+}
+
+fn app_status(r: &Rig, args: Value) -> Result<Value, ApiError> {
+    r.asks.call(&app_caller(), ops::CLUSTER_ADD_STATUS, &args)
+}
+
+fn app_card(r: &Rig) -> String {
+    let reply = app_add(r, json!({"machine": "mine"})).unwrap();
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    reply["request"]["id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_shell_agent_is_still_refused_without_a_session() {
+    let r = base("add-shell");
+    *r.who.lock().unwrap() = shell("Terminal");
+    let err = add(&r, json!({"machine": "mine"})).unwrap_err();
+    assert_eq!(reason(&err), "no_session");
+    assert!(r.rows().is_empty());
+}
+
+#[test]
+fn the_app_gets_the_same_card_without_a_session() {
+    let r = base("add-app-card");
+    let id = app_card(&r);
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["action"], "cluster_add");
+    assert_eq!(row.change["steps"].as_array().unwrap().len(), 3);
+    assert!(row.session.is_none() && !row.verified);
+    assert_eq!(r.rows().len(), 1);
+    assert!(r.fixed.lock().unwrap().is_empty());
+    assert!(r.ssh.calls().is_empty());
+}
+
+#[test]
+fn the_app_keeps_every_other_check() {
+    let r = base("add-app-checks");
+    let err = app_add(&r, json!({"machine": "theirs"})).unwrap_err();
+    assert_ne!(reason(&err), "no_session");
+    assert!(r.rows().is_empty());
+    let err = app_add(&r, json!({})).unwrap_err();
+    assert_ne!(reason(&err), "no_session");
+    r.cluster.store(false, Ordering::SeqCst);
+    let err = app_add(&r, json!({"machine": "mine"})).unwrap_err();
+    assert_eq!(reason(&err), "switch_off");
+    assert!(r.rows().is_empty() && r.ssh.calls().is_empty());
+}
+
+#[test]
+fn the_app_reads_its_own_status_and_one_allow_runs_the_plan() {
+    let r = base("add-app-status");
+    let id = app_card(&r);
+    let waiting = app_status(&r, json!({"id": id})).unwrap();
+    assert_eq!(waiting["state"], "waiting");
+    assert_eq!(waiting["steps"].as_array().unwrap().len(), 3);
+    let latest = app_status(&r, json!({"machine": "mine"})).unwrap();
+    assert_eq!(latest["id"], json!(id));
+    assert!(r.fixed.lock().unwrap().is_empty());
+    let done = r
+        .apply_with(&id, Some(json!({"password": PASSWORD})))
+        .unwrap();
+    assert_eq!(done["ran"], 3);
+    let after = app_status(&r, json!({"id": id})).unwrap();
+    assert_eq!(after["state"], "applied");
+}
+
+#[test]
+fn another_agent_session_cannot_read_the_apps_status() {
+    let r = base("add-app-other");
+    let id = app_card(&r);
+    *r.who.lock().unwrap() = verified("other");
+    let err = r
+        .asks
+        .call(&agent_caller(), ops::CLUSTER_ADD_STATUS, &json!({"id": id}))
+        .unwrap_err();
+    assert_eq!(reason(&err), "no_run");
+    let none = status(&r, json!({"machine": "mine"}));
+    assert!(none["run"].is_null(), "{none}");
+}
+
+#[test]
+fn the_app_cannot_read_an_agent_sessions_status() {
+    let r = base("add-agent-app");
+    let id = card(&r);
+    let err = app_status(&r, json!({"id": id})).unwrap_err();
+    assert_eq!(reason(&err), "no_run");
+    let none = app_status(&r, json!({"machine": "mine"})).unwrap();
+    assert!(none["run"].is_null(), "{none}");
 }

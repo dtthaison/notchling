@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 
 use notchling_engine::vault::entry::VaultEntry;
 
+use super::add_by::{AddRun, Target};
 use super::feed::ClusterFeed;
 use super::model::ClusterModel;
 use super::{HEIGHT, WIDTH};
@@ -756,4 +757,23 @@ pub fn install_plan_reply(on: bool) -> Value {
             ],
         },
     })
+}
+
+pub fn preview_run() -> AddRun {
+    let mut run = AddRun::new(Target::Address {
+        address: "deploy@app-3.example.org".to_owned(),
+        name: Some("app-3".to_owned()),
+    });
+    run.answered(Ok(json!({"state": "waiting", "request": {"id": "c1"}})));
+    run.polled(Ok(json!({
+        "state": "applying",
+        "steps": [
+            {"title": "Check the machine", "status": "done", "reason": null},
+            {"title": "Install Notchling", "status": "waiting", "reason": null},
+            {"title": "Join the cluster", "status": "failed",
+                "reason": "The machine can't reach the primary over Tailscale."},
+        ],
+        "health": {"member": false, "line": "app-3 is not a member yet."},
+    })));
+    run
 }
