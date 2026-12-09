@@ -56,7 +56,7 @@ pub fn state_dir(data: &Path, home: &BotHome) -> PathBuf {
 }
 
 pub fn load(data: &Path, home: &BotHome) -> io::Result<Option<BotState>> {
-    let path = state_dir(data, home).join("state.json");
+    let path = state_dir(data, home).join("bot.json");
     match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
@@ -67,7 +67,7 @@ pub fn load(data: &Path, home: &BotHome) -> io::Result<Option<BotState>> {
 }
 
 pub fn save(data: &Path, home: &BotHome, state: &BotState) -> io::Result<()> {
-    let path = state_dir(data, home).join("state.json");
+    let path = state_dir(data, home).join("bot.json");
     let bytes = serde_json::to_vec_pretty(state)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     write_atomic(&path, &bytes)

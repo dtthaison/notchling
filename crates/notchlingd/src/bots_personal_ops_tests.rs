@@ -29,8 +29,10 @@ fn app() -> Caller {
     }
 }
 
-fn held() -> (Spawn, Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>) {
-    let jobs: Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>> = Arc::new(Mutex::new(Vec::new()));
+type Jobs = Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>;
+
+fn held() -> (Spawn, Jobs) {
+    let jobs: Jobs = Arc::new(Mutex::new(Vec::new()));
     let keep = jobs.clone();
     let spawn: Spawn = Arc::new(move |job| keep.lock().expect("jobs").push(job));
     (spawn, jobs)

@@ -180,9 +180,9 @@ fn the_state_lives_outside_the_bot_home() {
     installed(&data);
     let (home, _) = load(&data, "Personal", "assistant").expect("load");
     let state = super::state::state_dir(&data, &home);
-    assert!(state.join("state.json").is_file());
+    assert!(state.join("bot.json").is_file());
     assert!(!state.starts_with(home.root()));
-    assert!(!home.writable(&state.join("state.json")));
+    assert!(!home.writable(&state.join("bot.json")));
 }
 
 #[test]

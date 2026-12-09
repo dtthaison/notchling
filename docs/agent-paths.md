@@ -243,11 +243,11 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `organizations.folders.set` | Set an organization's folders | It changes what an agent may see. |
 | `organizations.delete` | Delete an organization | It changes what an agent may see. |
 | `bots.feedback` | Rate a review's findings | The rating is the user's measure of the reviewer: an agent would mark its own work useful. |
-| `bots.personal.install` | Set up a personal bot | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
-| `bots.personal.resume` | Resume a paused personal bot | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
-| `bots.soul.apply` | Change or revert a bot's soul | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
-| `bots.memory.apply` | Remember a fact or allow a staged one | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
-| `bots.memory.undo` | Undo a memory change or forget an entry | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
+| `bots.personal.install` | Set up a personal bot | The owner decides a bot's soul, memory and resume. |
+| `bots.personal.resume` | Resume a personal bot | The owner decides a bot's soul, memory and resume. |
+| `bots.soul.apply` | Change a bot's soul | The owner decides a bot's soul, memory and resume. |
+| `bots.memory.apply` | Change a bot's memory | The owner decides a bot's soul, memory and resume. |
+| `bots.memory.undo` | Undo a bot's memory change | The owner decides a bot's soul, memory and resume. |
 
 ## Internal
 

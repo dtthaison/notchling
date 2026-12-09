@@ -410,10 +410,10 @@
     {"feature":"Set an organization's folders","op":"organizations.folders.set","why":"It changes what an agent may see."},
     {"feature":"Delete an organization","op":"organizations.delete","why":"It changes what an agent may see."},
     {"feature":"Rate a review's findings","op":"bots.feedback","why":"The rating is the user's measure of the reviewer: an agent would mark its own work useful."},
-    {"feature":"Set up a personal bot","op":"bots.personal.install","why":"A bot's definition, soul and resume are the owner's: a bot or an agent only asks."},
-    {"feature":"Resume a paused personal bot","op":"bots.personal.resume","why":"A bot's definition, soul and resume are the owner's: a bot or an agent only asks."},
-    {"feature":"Change or revert a bot's soul","op":"bots.soul.apply","why":"A bot's definition, soul and resume are the owner's: a bot or an agent only asks."},
-    {"feature":"Remember a fact or allow a staged one","op":"bots.memory.apply","why":"A bot's definition, soul and resume are the owner's: a bot or an agent only asks."},
-    {"feature":"Undo a memory change or forget an entry","op":"bots.memory.undo","why":"A bot's definition, soul and resume are the owner's: a bot or an agent only asks."}
+    {"feature":"Set up a personal bot","op":"bots.personal.install","why":"The owner decides a bot's soul, memory and resume."},
+    {"feature":"Resume a personal bot","op":"bots.personal.resume","why":"The owner decides a bot's soul, memory and resume."},
+    {"feature":"Change a bot's soul","op":"bots.soul.apply","why":"The owner decides a bot's soul, memory and resume."},
+    {"feature":"Change a bot's memory","op":"bots.memory.apply","why":"The owner decides a bot's soul, memory and resume."},
+    {"feature":"Undo a bot's memory change","op":"bots.memory.undo","why":"The owner decides a bot's soul, memory and resume."}
   ]
 }
