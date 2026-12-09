@@ -60,6 +60,24 @@ fn personal_bot_words_map_to_their_ops() {
         )
     );
     assert_eq!(call(&["skills", "assistant"]).0, ops::BOTS_SKILLS);
+    assert_eq!(
+        call(&["soul", "revert", "assistant", "--to", "2"]),
+        (
+            ops::BOTS_SOUL_REVERT_REQUEST,
+            json!({"bot": "assistant", "to": 2})
+        )
+    );
+    assert_eq!(
+        call(&["personal", "install"]).0,
+        ops::BOTS_PERSONAL_INSTALL_REQUEST
+    );
+    let file = std::env::temp_dir().join(format!("nl-soul-cli-{}.md", std::process::id()));
+    std::fs::write(&file, "---\nname: Mai\n---\nHi").expect("write");
+    let path = file.to_string_lossy().into_owned();
+    let (op, args) = call(&["soul", "propose", "assistant", "--file", &path]);
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(op, ops::BOTS_SOUL_PROPOSE);
+    assert_eq!(args["text"], "---\nname: Mai\n---\nHi");
     let (_, rel) = call(&["skill", "add", "assistant", "--from", "mine/plan"]);
     assert!(rel["from"]
         .as_str()

@@ -237,3 +237,104 @@ fn a_tampered_staged_skill_is_refused_at_install() {
     let e = allow(&ops, &cards.consent, &opened["card"]).expect_err("tampered");
     assert_eq!(reason(&e), Some("skill_changed"));
 }
+
+fn soul_text(ops: &Arc<PersonalOps>) -> String {
+    ops.call(&app(), ops::BOTS_SOUL_GET, &json!({"bot": "assistant"}))
+        .expect("get")["text"]
+        .as_str()
+        .expect("text")
+        .to_string()
+}
+
+#[test]
+fn an_agents_soul_proposal_shows_the_changed_fields_and_applies_on_allow() {
+    let r = root();
+    let cards = personal_cards("personal-soul");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let text = soul_text(&ops);
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_PROPOSE,
+            &json!({"bot": "assistant", "text": text}),
+        )
+        .expect_err("same");
+    assert_eq!(reason(&e), Some("soul_unchanged"));
+    let blue = text.replace("colour: teal", "colour: blue");
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_PROPOSE,
+            &json!({"bot": "assistant", "text": blue}),
+        )
+        .expect("card");
+    assert_eq!(
+        opened["changes"],
+        json!([{"field": "colour", "from": "teal", "to": "blue"}])
+    );
+    let id = opened["card"]["request"]["id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    let row = cards.consent.get_row(&id).expect("row");
+    let facts = row.facts.to_string();
+    assert!(facts.contains("colour: teal → blue"));
+    assert!(facts.contains("It does not change what it may do."));
+    assert!(soul_text(&ops).contains("colour: teal"));
+    let done = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
+    assert_eq!(done["version"], 2);
+    assert!(soul_text(&ops).contains("colour: blue"));
+    let revert = ops
+        .call(
+            &agent(),
+            ops::BOTS_SOUL_REVERT_REQUEST,
+            &json!({"bot": "assistant", "to": 1}),
+        )
+        .expect("revert card");
+    assert_eq!(revert["changes"][0]["to"], "teal");
+    let back = allow(&ops, &cards.consent, &revert["card"]).expect("reverted");
+    assert_eq!(back["version"], 3);
+    for (args, code) in [
+        (
+            json!({"bot": "assistant", "to": 9}),
+            "soul_version_not_found",
+        ),
+        (json!({"bot": "assistant", "to": 3}), "soul_unchanged"),
+    ] {
+        let e = ops
+            .call(&agent(), ops::BOTS_SOUL_REVERT_REQUEST, &args)
+            .expect_err(code);
+        assert_eq!(reason(&e), Some(code));
+    }
+}
+
+#[test]
+fn an_agent_asks_to_set_up_the_assistant_through_a_card() {
+    let r = root();
+    let cards = personal_cards("personal-install");
+    let (spawn, _) = held();
+    let ops = ops_on(&r.0, true, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let opened = ops
+        .call(&agent(), ops::BOTS_PERSONAL_INSTALL_REQUEST, &json!({}))
+        .expect("card");
+    assert_eq!(opened["applied"], false);
+    let list = ops
+        .call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    assert_eq!(list["bots"].as_array().map(Vec::len), Some(0));
+    let done = allow(&ops, &cards.consent, &opened["card"]).expect("allowed");
+    assert_eq!(done["grants"], json!([]));
+    assert_eq!(done["triggersOn"], 0);
+    let again = ops
+        .call(&agent(), ops::BOTS_PERSONAL_INSTALL_REQUEST, &json!({}))
+        .expect_err("installed");
+    assert_eq!(reason(&again), Some("bot_exists"));
+    cards.who.lock().expect("who").organization = Some("work".into());
+    let other = ops
+        .call(&agent(), ops::BOTS_PERSONAL_INSTALL_REQUEST, &json!({}))
+        .expect_err("other organization");
+    assert_eq!(reason(&other), Some("wrong_organization"));
+}

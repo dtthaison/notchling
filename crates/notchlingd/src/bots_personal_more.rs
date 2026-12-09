@@ -1,7 +1,9 @@
 use std::path::Path;
 
-use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::skills::{self, Bundle, Origin, Row, SkillError};
+use notchling_engine::bots::personal::soul::{self, ASSISTANT_DEF};
+use notchling_engine::bots::personal::{self as personal, journal, PersonalError};
+use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::consent::BotChangeAction;
 use notchling_local_api::{ops, ApiError, Caller, OpSpec, Tier};
 use serde_json::{json, Value};
@@ -12,12 +14,20 @@ use crate::setup_cards::shown;
 
 const JOURNAL_USAGE: &str = "bots.journal takes {\"bot\": text, \"organization\": text?, \"day\": \"YYYY-MM-DD\"?, \"run\": text?}";
 const SKILL_USAGE: &str = "takes {\"bot\": text, \"name\": text, \"organization\": text?}";
+const PROPOSE_USAGE: &str =
+    "bots.soul.propose takes {\"bot\": text, \"text\": the new SOUL.md, \"organization\": text?}";
+const REVERT_USAGE: &str =
+    "bots.soul.revert.request takes {\"bot\": text, \"to\": version, \"organization\": text?}";
 const FROM_USAGE: &str = "takes {\"bot\": text, \"from\": \"builtin:<name>\" or an absolute folder path, \"organization\": text?}";
 
 pub(super) fn spec(op: &str) -> Option<OpSpec> {
     match op {
         ops::BOTS_JOURNAL | ops::BOTS_SKILLS | ops::BOTS_SKILL_GET => Some(OpSpec::AGENT_READ),
-        ops::BOTS_SKILL_REQUEST | ops::BOTS_SKILL_REMOVE => Some(OpSpec::AGENT_ACTS),
+        ops::BOTS_SKILL_REQUEST
+        | ops::BOTS_SKILL_REMOVE
+        | ops::BOTS_SOUL_PROPOSE
+        | ops::BOTS_SOUL_REVERT_REQUEST
+        | ops::BOTS_PERSONAL_INSTALL_REQUEST => Some(OpSpec::AGENT_ACTS),
         ops::BOTS_SKILL_INSTALL => Some(OpSpec::APP),
         _ => None,
     }
@@ -61,6 +71,24 @@ fn source_of(from: &str) -> Result<(Bundle, &'static str, String), ApiError> {
     Ok((b, "own", from.to_string()))
 }
 
+fn unchanged() -> ApiError {
+    bad("That is the soul the bot has now.").with_reason("soul_unchanged")
+}
+
+fn changes_of(old: &soul::Soul, new: &soul::Soul) -> (Vec<Value>, String) {
+    let mut lines = Vec::new();
+    let mut rows = Vec::new();
+    for (field, from, to) in soul::diff(old, new) {
+        rows.push(json!({"field": field, "from": from, "to": to}));
+        if field == "body" {
+            lines.push("body: changed".to_string());
+        } else {
+            lines.push(format!("{field}: {from} → {to}"));
+        }
+    }
+    (rows, lines.join("\n"))
+}
+
 fn card_text(b: &Bundle) -> String {
     let mut text = b.skill_md().to_string();
     for (name, body) in b.files.iter().filter(|(n, _)| n != skills::SKILL_FILE) {
@@ -89,6 +117,9 @@ impl PersonalOps {
             ops::BOTS_SKILL_REQUEST => self.skill_request(caller, args),
             ops::BOTS_SKILL_INSTALL => self.skill_install(caller, args),
             ops::BOTS_SKILL_REMOVE => self.skill_remove(caller, args),
+            ops::BOTS_SOUL_PROPOSE => self.soul_propose(caller, args),
+            ops::BOTS_SOUL_REVERT_REQUEST => self.soul_revert_request(caller, args),
+            ops::BOTS_PERSONAL_INSTALL_REQUEST => self.install_request(caller, args),
             _ => Err(bad("unknown op")),
         }
     }
@@ -278,5 +309,112 @@ impl PersonalOps {
         let row = skills::remove(&self.store, &self.data, (&home, &mut st), name)
             .map_err(|e| skill_refused(&e))?;
         Ok(json!({"bot": home.bot(), "skill": row_json(&row), "removed": true}))
+    }
+
+    fn soul_propose(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.switch.check()?;
+        let text = text_of(args, "text").ok_or_else(|| bad(PROPOSE_USAGE))?;
+        let (home, _) = self.open(caller, args)?;
+        let new =
+            soul::parse(text, &self.reserved()).map_err(|e| refused(&PersonalError::Soul(e)))?;
+        let old = personal::current_soul(&home).map_err(|e| refused(&e))?;
+        let (changes, lines) = changes_of(&old, &new);
+        if changes.is_empty() {
+            return Err(unchanged());
+        }
+        if caller.tier == Tier::App {
+            return self.soul_apply(caller, args);
+        }
+        let stable = json!({"op": ops::BOTS_SOUL_PROPOSE, "bot": home.bot(),
+            "organization": home.organization(), "sha256": sha256_hex(text.as_bytes())});
+        let apply = json!({"op": ops::BOTS_SOUL_APPLY, "args": {
+            "bot": home.bot(), "organization": home.organization(), "text": text}});
+        let shown_text = format!("{lines}\n\n{}\n\n{text}", soul::CARD_LINE);
+        let row = self.card(
+            caller,
+            args,
+            BotChangeAction::Soul,
+            (home.organization(), home.bot()),
+            stable,
+            apply,
+            &shown_text,
+        )?;
+        Ok(json!({"applied": false, "changes": changes, "card": shown(self.consent()?, &row)}))
+    }
+
+    fn soul_revert_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        self.switch.check()?;
+        let to = args
+            .get("to")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| bad(REVERT_USAGE))?;
+        let (home, st) = self.open(caller, args)?;
+        let version = st
+            .version(to as u32)
+            .ok_or_else(|| refused(&PersonalError::NoVersion))?;
+        if to as u32 == st.soul_version() {
+            return Err(unchanged());
+        }
+        if caller.tier == Tier::App {
+            return self.soul_apply(caller, args);
+        }
+        let old = personal::current_soul(&home).map_err(|e| refused(&e))?;
+        let new = soul::parse(&version.text, &[]).map_err(|e| refused(&PersonalError::Soul(e)))?;
+        let (changes, lines) = changes_of(&old, &new);
+        let stable = json!({"op": ops::BOTS_SOUL_REVERT_REQUEST, "bot": home.bot(),
+            "organization": home.organization(), "to": to});
+        let apply = json!({"op": ops::BOTS_SOUL_APPLY, "args": {
+            "bot": home.bot(), "organization": home.organization(), "to": to}});
+        let shown_text = format!(
+            "Go back to version {to}.\n{lines}\n\n{}\n\n{}",
+            soul::CARD_LINE,
+            version.text
+        );
+        let row = self.card(
+            caller,
+            args,
+            BotChangeAction::Soul,
+            (home.organization(), home.bot()),
+            stable,
+            apply,
+            &shown_text,
+        )?;
+        Ok(
+            json!({"applied": false, "to": to, "changes": changes, "card": shown(self.consent()?, &row)}),
+        )
+    }
+
+    fn install_request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        if caller.tier == Tier::App {
+            return self.install(args);
+        }
+        self.switch.check()?;
+        if text_of(args, "template").is_some_and(|t| t != "assistant") {
+            return Err(
+                bad("Only the Assistant can be set up this way.").with_reason("no_template")
+            );
+        }
+        let def =
+            personal::def::parse(ASSISTANT_DEF).map_err(|e| refused(&PersonalError::Def(e)))?;
+        let org = self.org(caller, args)?;
+        if personal::canonical_org(&def.organization) != org {
+            return Err(refused(&PersonalError::NotInstalled).with_reason("wrong_organization"));
+        }
+        if personal::load(&self.store, &self.data, &org, &def.name).is_ok() {
+            return Err(refused(&PersonalError::Exists));
+        }
+        let stable = json!({"op": ops::BOTS_PERSONAL_INSTALL_REQUEST, "template": "assistant",
+            "organization": org});
+        let apply = json!({"op": ops::BOTS_PERSONAL_INSTALL, "args": {"template": "assistant"}});
+        let row = self.card(
+            caller,
+            args,
+            BotChangeAction::Personal,
+            (&org, &def.name),
+            stable,
+            apply,
+            "the built-in Assistant, with no grants and no triggers",
+        )?;
+        Ok(json!({"applied": false, "card": shown(self.consent()?, &row)}))
     }
 }

@@ -168,6 +168,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot pause <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.pause` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot soul <bot> [--version <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.soul.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot soul history <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.history` (agent) | none | 0 1 2 3 4 |
+| `notchling bot soul propose <bot> --file <SOUL.md> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.propose` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot soul revert <bot> --to <n> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.revert.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot personal install [--org <organization>] [--json] [--socket <path>]` | `bots.personal.install.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot memory <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]` | `bots.journal` (agent) | none | 0 1 2 3 4 |
 | `notchling bot skills <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.skills` (agent) | none | 0 1 2 3 4 |

@@ -950,7 +950,9 @@ impl Cited for PersonalOps {
         (op == ops::BOTS_SAY
             || op == ops::BOTS_MEMORY_APPLY
             || op == ops::BOTS_PERSONAL_REMOVE
-            || op == ops::BOTS_SKILL_INSTALL)
+            || op == ops::BOTS_SKILL_INSTALL
+            || op == ops::BOTS_SOUL_APPLY
+            || op == ops::BOTS_PERSONAL_INSTALL)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

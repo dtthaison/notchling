@@ -1,4 +1,4 @@
-use super::soul::{parse, sha256, SoulError, ASSISTANT_SOUL};
+use super::soul::{diff, parse, sha256, SoulError, ASSISTANT_SOUL};
 
 fn with(field: &str, value: &str) -> String {
     ASSISTANT_SOUL
@@ -128,4 +128,15 @@ fn the_hash_covers_text_and_avatar() {
     assert_ne!(a, sha256(ASSISTANT_SOUL, Some(b"png")));
     assert_ne!(a, sha256(&with("colour", "blue"), None));
     assert_eq!(a.len(), 64);
+}
+
+#[test]
+fn the_diff_names_only_the_fields_that_changed() {
+    let old = parse(ASSISTANT_SOUL, &[]).expect("old");
+    assert!(diff(&old, &old).is_empty());
+    let new = parse(&with("colour", "blue"), &[]).expect("new");
+    let d = diff(&old, &new);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].0, "colour");
+    assert_eq!(d[0].2, "blue");
 }

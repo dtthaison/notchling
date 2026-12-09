@@ -222,5 +222,28 @@ pub fn sha256(text: &str, avatar: Option<&[u8]>) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+pub const CARD_LINE: &str = "This changes how the bot talks. It does not change what it may do.";
+
+pub fn diff(old: &Soul, new: &Soul) -> Vec<(&'static str, String, String)> {
+    let fields = |s: &Soul| {
+        [
+            ("name", s.name.clone()),
+            ("role", s.role.clone()),
+            ("voice", s.voice.clone()),
+            ("tone", s.tone.join(", ")),
+            ("languages", s.languages.join(", ")),
+            ("colour", s.colour.clone()),
+            ("avatar", s.avatar.clone().unwrap_or_default()),
+            ("body", s.body.trim().to_string()),
+        ]
+    };
+    fields(old)
+        .into_iter()
+        .zip(fields(new))
+        .filter(|((_, a), (_, b))| a != b)
+        .map(|((k, a), (_, b))| (k, a, b))
+        .collect()
+}
+
 pub const ASSISTANT_SOUL: &str = include_str!("../../../data/bots/assistant/SOUL.md");
 pub const ASSISTANT_DEF: &str = include_str!("../../../data/bots/assistant/bot.toml");

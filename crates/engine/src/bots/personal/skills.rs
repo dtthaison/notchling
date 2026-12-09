@@ -428,24 +428,29 @@ pub fn install(
         return Err(SkillError::Full);
     }
     let dir = skill_dir(home, &bundle.name);
-    let fresh = home.root().join("skills").join(format!(
-        ".{}{}{}",
+    let fresh = home.root().join(format!(
+        ".skill-{}{}{}",
         bundle.name,
         home::STAGING_MARK,
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&fresh);
     write_dir(&fresh, bundle)?;
-    let old =
-        home.root()
-            .join("skills")
-            .join(format!(".{}.old-{}", bundle.name, std::process::id()));
+    let old = home
+        .root()
+        .join(format!(".skill-{}.old-{}", bundle.name, std::process::id()));
     let _ = std::fs::remove_dir_all(&old);
+    std::fs::create_dir_all(home.root().join("skills"))?;
     if dir.exists() {
         std::fs::rename(&dir, &old)?;
     }
-    std::fs::rename(&fresh, &dir)?;
-    let _ = std::fs::remove_dir_all(&old);
+    if let Err(e) = std::fs::rename(&fresh, &dir) {
+        if old.exists() {
+            let _ = std::fs::rename(&old, &dir);
+        }
+        let _ = std::fs::remove_dir_all(&fresh);
+        return Err(e.into());
+    }
     let row = Row {
         name: bundle.name.clone(),
         description: bundle.description.clone(),
@@ -458,11 +463,20 @@ pub fn install(
         card: origin.card.map(str::to_string),
         enabled: true,
     };
+    let before = rows.clone();
     rows.retain(|r| r.name != row.name);
     rows.push(row.clone());
     rows.sort_by(|a, b| a.name.cmp(&b.name));
-    save_rows(data, home, &rows)?;
-    repin(store, home, st)?;
+    let saved = save_rows(data, home, &rows).and_then(|()| repin(store, home, st));
+    if let Err(e) = saved {
+        let _ = std::fs::remove_dir_all(&dir);
+        if old.exists() {
+            let _ = std::fs::rename(&old, &dir);
+        }
+        let _ = save_rows(data, home, &before);
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&old);
     Ok(row)
 }
 

@@ -68,3 +68,7 @@ consent-bots-remember = Let { $bot } remember: { $text }
 consent-bots-remove = Remove the broken record of { $bot }
 # What a request does: an agent asks to add a skill (a text that says how to do one kind of task) to your personal bot. $bot is the bot's name, $text the skill's full text.
 consent-bots-skill = Give { $bot } this skill. A skill says how, never what it may do: { $text }
+# What a request does: an agent asks to change your personal bot's soul (its name, voice and manner; never what it may do). $bot is the bot's name, $text the changed fields and the line saying it grants nothing.
+consent-bots-soul = Change how { $bot } talks: { $text }
+# What a request does: an agent asks to set up the built-in Assistant, with no grants and no triggers. $bot is the bot's name, $text what is set up.
+consent-bots-personal = Set up { $bot }: { $text }
