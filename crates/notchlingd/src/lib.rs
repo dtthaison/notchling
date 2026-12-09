@@ -264,6 +264,8 @@ mod delegate_quota_ops_tests;
 pub mod delivery_cli;
 pub mod delivery_gate;
 pub mod delivery_host;
+pub mod checks_cli;
+pub mod checks_ops;
 pub mod delivery_ops;
 pub mod delivery_propose;
 pub mod delivery_quarantine;
@@ -863,6 +865,7 @@ pub fn run(command: Command) -> i32 {
         Command::Bot { args } => bots_cli::run(&args),
         Command::Work { args } => work_cli::run(&args),
         Command::Project { args } => project_cli::run(&args),
+        Command::Checks { args } => checks_cli::run(&args),
         Command::Delivery { args } => delivery_cli::run(&args),
         Command::Outputs { args } => outputs_cli::run_list(&args),
         Command::Output { args } => outputs_cli::run(&args),

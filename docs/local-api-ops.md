@@ -2066,6 +2066,15 @@ What the bots saved (`outputs.*`, `work.outputs`, `work.output.add`): a second g
 | `outputs.pin` | agent, acts, `bots` | `{id, pinned?}` | `{output}`; an agent only pins, only the app unpins (`app_only`); 512 MB pinned for each project at most |
 | `outputs.remove` | agent, acts, `bots` | `{id}` plus the consent options | the app removes at once, `{id, removed}`; an agent opens an `output_change` card (its `change` carries `name` and `step` when the output has them; answered on the Mac, applied by the daemon, 10 a day for each session) |
 
+## Checks
+
+The Project Checks scorecard (phase 0): which of the seven check layers (`L1-shape` to `L7-judgment`) a project folder has, with the file, line and at most 120 characters behind each item. One group (`ChecksOps`) reads files only through `notchling_engine::checks`: it never runs a command, reaches the network or calls a model. Scorecards are kept in memory (up to 64 projects) until the daemon stops.
+
+| Op | Tier | Args | Reply |
+| --- | --- | --- | --- |
+| `checks.scan` | agent | `{path}` (an absolute folder) | `{scorecard: {project, scannedAt, detectorVersion, stacks, packages: [{path, stack, items: [{item, state}]}], layers: [{id, state, items: [{item, core, state, evidence: [{file, line?, text?}], packagesWith?, packagesOf?}]}], summary: {good, partial, of}, gateReady, filesCut}}`. Item `state` is `present`, `partial`, `missing` or `n.a.`; layer `state` is `good`, `partial`, `none` or `optional` (a layer with no core item and nothing found) |
+| `checks.scorecard` | agent | `{path?}` | `{scorecards: [scorecard]}`: the kept one for `path` (scanned now when none is kept), or every kept one |
+
 ## `delivery_ops.rs`
 
 How a project delivers, from GitHub, and its `.notchling/delivery.json`. One group (`DeliveryOps`) serves four ops over a `Source` (the user's own `gh` in the daemon; a fake in tests). Nothing here needs a switch, and nothing writes to GitHub or to any repository: the numbers are read, and the last 52 snapshots of each project are kept in the data folder (`daemon/delivery-metrics`, one for each project, week and span of days; a second read in the same week replaces the first). `project` is `owner/repo` or the name of a project the bots know (`projects.list`); `metrics` and `status` without it use the projects the bots know and the projects with kept numbers.
