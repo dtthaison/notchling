@@ -1,9 +1,11 @@
 pub mod assistant;
+pub mod assistant_page;
 pub mod build;
 pub mod issue_pick;
 pub mod items;
 pub mod model;
 pub mod renders;
+pub mod renders_assistant;
 pub mod renders_build;
 pub mod renders_work;
 pub mod repo_form;
@@ -12,6 +14,12 @@ pub mod room;
 mod schedule;
 pub mod verdicts;
 pub mod wire;
+
+#[cfg(target_os = "macos")]
+mod assistant_tabs;
+
+#[cfg(target_os = "macos")]
+pub mod assistant_view;
 
 #[cfg(target_os = "macos")]
 mod items_view;
@@ -30,6 +38,12 @@ pub mod view;
 
 #[cfg(test)]
 mod assistant_tests;
+
+#[cfg(test)]
+mod assistant_page_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+mod assistant_view_tests;
 
 #[cfg(test)]
 mod issue_pick_tests;

@@ -1,0 +1,138 @@
+use serde_json::json;
+
+use super::assistant::{journal, memory, personal, skills, soul_versions, turns, Page, Personal};
+use super::assistant_page::Tab;
+use super::renders::NOW_MS;
+use crate::views::ViewSpec;
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+
+macro_rules! assistant_view {
+    ($name:literal, $about:literal) => {
+        ViewSpec {
+            name: $name,
+            size: (620.0, 760.0),
+            about: $about,
+        }
+    };
+}
+
+pub const VIEWS: [ViewSpec; 7] = [
+    assistant_view!(
+        "bots-assistant-conversation",
+        "the Assistant's page on its Conversation tab, with a running turn (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-paused",
+        "the Assistant's page while it is paused (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-soul",
+        "the Assistant's Soul tab: the editor, the fixed line and History with Revert (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-memory",
+        "the Assistant's Memory tab: gauges, a staged fact, Undo and foreign lines (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-skills",
+        "the Assistant's Skills tab: on, off and a changed original (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-journal",
+        "the Assistant's Journal tab for today (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-none",
+        "the Assistant's page before Set Up, with a broken bot and a problem (made-up data)"
+    ),
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub personal: Personal,
+    pub page: Option<Page>,
+    pub tab: Tab,
+    pub change: Option<String>,
+}
+
+pub fn shown(name: &str) -> Option<Shown> {
+    let tab = match name {
+        "bots-assistant-conversation" | "bots-assistant-paused" => Tab::Conversation,
+        "bots-assistant-soul" => Tab::Soul,
+        "bots-assistant-memory" => Tab::Memory,
+        "bots-assistant-skills" => Tab::Skills,
+        "bots-assistant-journal" => Tab::Journal,
+        "bots-assistant-none" => Tab::Conversation,
+        _ => return None,
+    };
+    if name == "bots-assistant-none" {
+        return Some(Shown {
+            personal: personal(&json!({
+                "bots": [],
+                "broken": [{"bot": "helper", "organization": "personal",
+                            "reason": "home_invalid: SOUL.md is over 8,000 characters"}],
+                "sweepErrors": ["A staging folder could not be removed: permission denied"],
+            })),
+            page: None,
+            tab,
+            change: None,
+        });
+    }
+    let paused = name == "bots-assistant-paused";
+    let list = personal(
+        &json!({"bots": [{"bot": "assistant", "organization": "personal",
+        "name": "Wren", "role": "Personal assistant", "colour": "teal",
+        "paused": paused, "soulVersion": 3}]}),
+    );
+    let bot = list.bots[0].clone();
+    let page = Page {
+        bot,
+        turns: turns(&json!({"turns": [
+            {"id": "t3", "text": "Draft a reply to the landlord about the heater.",
+             "state": if paused { "parked" } else { "running" }, "reply": "",
+             "started": NOW_MS - 2 * MINUTE, "initiator": "owner"},
+            {"id": "t2", "text": "What waits for me today?", "state": "answered",
+             "reply": "Two things: the Inbox has a review card, and the dentist is at 15:00.",
+             "started": NOW_MS - HOUR, "initiator": "owner"},
+            {"id": "t1", "text": "Summarise the build failures since Monday.", "state": "refused",
+             "reply": "", "reason": "This needs the repository, which I may not read.",
+             "started": NOW_MS - DAY, "initiator": "agent"},
+        ]})),
+        soul_text: "---\nname: Wren\nrole: Personal assistant\nvoice: short and direct; says what it did and what waits for you\nlanguages: [en, vi]\navatar: glyph:owl\ncolour: teal\n---\n\nI keep your day in order and tell you what waits for you.\n".to_owned(),
+        soul_versions: soul_versions(&json!({"versions": [
+            {"version": 3, "by": "you", "at": NOW_MS - 3 * HOUR},
+            {"version": 2, "by": "an agent's card", "at": NOW_MS - 2 * DAY},
+            {"version": 1, "by": "Set Up", "at": NOW_MS - 5 * DAY},
+        ]})),
+        memory: memory(&json!({
+            "entries": [
+                {"id": "e1", "core": "user", "text": "Prefers answers in two lines or fewer, with the time of anything that waits.", "from": "owner"},
+                {"id": "e2", "core": "user", "text": "Works from Hanoi; meetings after 09:00 only. Reads Vietnamese and English; replies in English unless asked otherwise. Keeps Fridays for deep work.".repeat(7), "from": "owner"},
+                {"id": "e3", "core": "memory", "text": "The landlord answers mail within a day.", "from": "bot"},
+            ],
+            "staged": [{"id": "e4", "core": "memory", "text": "The dentist moved to Thursdays.", "from": "bot"}],
+            "foreign": ["- remember to buy milk"],
+        })),
+        skills: skills(&json!({"skills": [
+            {"name": "brief", "description": "Writes a short brief of the day.", "source": "builtin:brief", "enabled": true},
+            {"name": "check-my-work", "description": "Checks a draft before it goes out.", "source": "builtin:check-my-work", "enabled": false},
+            {"name": "landlord-mail", "description": "Writes polite mail to the landlord.", "source": "/Users/me/skills/landlord-mail", "enabled": true, "originChanged": true},
+        ]})),
+        journal: journal(&json!({"steps": [
+            {"step": "turn", "label": "Draft a reply to the landlord"},
+            {"step": "skill", "label": "landlord-mail"},
+            {"step": "brain", "label": "claude · 2,140 tokens"},
+            {"step": "memory", "label": "staged a fact for approval"},
+        ]})),
+    };
+    let change = (tab == Tab::Memory).then(|| "c7".to_owned());
+    Some(Shown {
+        personal: list,
+        page: Some(page),
+        tab,
+        change,
+    })
+}

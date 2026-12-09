@@ -15,6 +15,7 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::assistant_view::{AssistantView, Back};
 use super::issue_pick;
 use super::items::{Filter, WorkBoard};
 use super::model::{
@@ -57,6 +58,7 @@ pub struct BotsView {
     pub(super) reply: Option<Entity<TextEditor>>,
     pub(super) reply_events: Vec<Subscription>,
     pub(super) sent: u32,
+    assistant: Option<(Entity<AssistantView>, Subscription)>,
 }
 
 impl EventEmitter<Dismiss> for BotsView {}
@@ -78,6 +80,7 @@ impl BotsView {
             reply: None,
             reply_events: Vec::new(),
             sent: 0,
+            assistant: None,
         };
         view.refresh(cx);
         cx.spawn(async move |this, cx| loop {
@@ -108,6 +111,7 @@ impl BotsView {
             reply: None,
             reply_events: Vec::new(),
             sent: 0,
+            assistant: None,
         }
     }
 
@@ -744,6 +748,65 @@ impl BotsView {
         Some(fold)
     }
 
+    fn open_assistant(&mut self, cx: &mut Context<Self>) {
+        let Some(actions) = self.actions.clone() else {
+            return;
+        };
+        let page = cx.new(|cx| AssistantView::live(actions, cx));
+        let back = cx.subscribe(&page, |this, _, _: &Back, cx| {
+            this.assistant = None;
+            cx.notify();
+        });
+        self.assistant = Some((page, back));
+        cx.notify();
+    }
+
+    fn assistant_row(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let live = self.actions.is_some();
+        let state = if live {
+            PartState::Rest
+        } else {
+            PartState::Disabled
+        };
+        let open = button(
+            "bots-assistant-open",
+            t::bots::assistant_open(),
+            ButtonKind::Secondary,
+            state,
+            a,
+        )
+        .when(live, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| this.open_assistant(cx)))
+        });
+        card(a)
+            .px(px(12.0))
+            .py(px(10.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(label(
+                        t::bots::assistant_title(),
+                        TypeRole::Heading,
+                        Ink::Text,
+                        a,
+                    ))
+                    .child(label(
+                        t::bots::assistant_open_note(),
+                        TypeRole::Meta,
+                        Ink::TextMuted,
+                        a,
+                    )),
+            )
+            .child(open)
+    }
+
     fn body(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
         let mut body = div().flex().flex_col().gap(px(12.0));
         if let Some(reason) = &self.error {
@@ -773,6 +836,7 @@ impl BotsView {
                 a,
             )));
         }
+        body = body.child(self.assistant_row(a, cx));
         if let Some(work) = self.work_section(a, cx) {
             body = body.child(work);
         }
@@ -793,6 +857,9 @@ impl BotsView {
 
 impl Render for BotsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some((page, _)) = &self.assistant {
+            return div().size_full().child(page.clone());
+        }
         let a = window_appearance(window);
         let in_room = self.room.is_some();
         let header = if in_room {
@@ -850,7 +917,8 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<gpui::AnyView> {
     use super::renders::{board, shown, NOW_MS};
     let Some(which) = shown(name) else {
         return super::renders_work::build(name, cx)
-            .or_else(|| super::renders_build::build(name, cx));
+            .or_else(|| super::renders_build::build(name, cx))
+            .or_else(|| super::assistant_view::build_render(name, cx));
     };
     Some(
         cx.new(|_| BotsView::fixed(board(which), NOW_MS, which.quiet_open()))
