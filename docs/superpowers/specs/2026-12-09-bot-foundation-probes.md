@@ -39,13 +39,13 @@ Date: 2026-12-09. Part of #341. The design is [2026-12-09-bot-foundation-design.
 
 - **Accepted**: Claude Code has a clean signal (`isReplay` with `--replay-user-messages`), Codex has `turn.started`, Antigravity has none before the first `session/update`. For Antigravity, `after-accept` starts at the first update, and a turn with no update yet is `unknown`, which the design already treats as after.
 - **Lost session**: only Claude Code gives a typed reason (`startup_failure_reason`). Codex and Antigravity need their error text matched, or Notchling's own record of which session ids it has seen used.
-- **Isolation for Claude Code**: a bot run passes `--setting-sources user --strict-mcp-config` and the bot's own `CLAUDE_CONFIG_DIR`, and its generated `CLAUDE.md` goes in that folder. Without `--setting-sources user`, a bot home under the owner's home loads `~/.claude/rules` and every `CLAUDE.md` above it.
+- **Isolation for Claude Code**: a bot run passes `--setting-sources user --strict-mcp-config`. Without `--setting-sources user`, a bot home under the owner's home loads `~/.claude/rules` and every `CLAUDE.md` above it.
+- **Sign-in for Claude Code, decided (decision 42, the maintainer, 2026-12-09): a clean bot lane.** Notchling makes one clean `CLAUDE_CONFIG_DIR` per Claude account for bots, built like today's lanes (`crates/engine/src/lanes/`, under `~/.claude-lanes/`). The user signs each account in there once from Accounts, so it has its own login and refresh token, never signs out the owner's sessions, and holds none of the owner's skills, hooks or MCP servers. Bot runs also pass `--setting-sources user --strict-mcp-config`, and the bot home is never inside a repository. **An account with no bot lane is not offered to bots.** Codex and Antigravity bots use their active login only.
 
 ## Not done
 
-- **A run with a login.** First model activity, step 2 of skill loading, SIGTERM then resume, and a real limit frame need a signed-in brain. Copying a login into a bot home is forbidden, so this waits for the answer to the next point.
-- **How a Claude Code bot run signs in.** A bot's own `CLAUDE_CONFIG_DIR` has no login, and Delegation reaches a Claude account through that account's own config folder, which holds the owner's skills, hooks and MCP servers. Phase 1 must choose: the account's folder with `--setting-sources` narrowed and the bot's skills passed another way, or another way to sign in. This blocks phase 1's Claude Code brain.
-- **The bot home's place.** The probe home sat inside a checkout because `/tmp` was refused; a run from a folder outside the owner's home was not tried.
+- **A run with a login.** First model activity, step 2 of skill loading, SIGTERM then resume, and a real limit frame need a signed-in brain. Copying a login into a bot home is forbidden; these run in phase 1 once the user has signed one account in to its bot lane (decision 42).
+- **The bot home's place.** The probe home sat inside a checkout because `/tmp` was refused. Decision 42 puts the bot home outside any repository; a run from there was not tried.
 - **Antigravity's keyring.** Whether `agy` finds the owner's login through the keyring with `HOME` moved was not tested, since it would read the Keychain.
 - **Revision 2 probes** in the phase 0 row: the per-bot recall index size and time on the embedding helper, the thumbnail helper, the draft bridge fields for media in chunks. Not started.
 - **Draft `agentconsole.v1` fields.** Not started.

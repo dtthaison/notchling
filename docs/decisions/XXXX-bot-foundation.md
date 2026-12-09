@@ -6,7 +6,7 @@ Issue #341. Notchling already has a bot runtime in the engine's `bots/` and the 
 
 The maintainer asked for bots for every user: a personal assistant that talks in Chat and on the phone, reads the web, Notion and mail, and has a soul, skills, memory and media of its own. The design is [Bot Foundation: one layer under every Notchling bot](../superpowers/specs/2026-12-09-bot-foundation-design.md), revision 5, with its explainer beside it ([html](../superpowers/specs/2026-12-09-bot-foundation-design.html)). Revision 5 folds in what the source code of two open bot projects, Orca and OpenMausBot, does and gets wrong. Phase 0's probes are in [2026-12-09-bot-foundation-probes.md](../superpowers/specs/2026-12-09-bot-foundation-probes.md).
 
-This record keeps only what is hard to change later: layers, formats, wire fields, store layouts and the rules that keep a secret or an action from leaking. The design's section 15 has all 41 decisions; the ones marked ◆ are here.
+This record keeps only what is hard to change later: layers, formats, wire fields, store layouts and the rules that keep a secret or an action from leaking. The design's section 15 has all 42 decisions; the ones marked ◆ are here.
 
 ## Decision
 
@@ -15,6 +15,8 @@ This record keeps only what is hard to change later: layers, formats, wire field
 **The brain is the Delegation pool (decisions 4, 31 to 33).** A bot names a Cost Profile role, never a tool. Its run asks the same picker and the same records as `notchling delegate <tool> --account auto`: the tool switches and account lists of Settings > Delegation, limits headroom, live-job caps. A bot adds filters before that pick (its optional override, its Organization, what the step needs, its own caps) and never a picker of its own. An override is a subset of what Delegation has on and can never turn on what Delegation has off. Bot runs count in the same live-job counts and stored limit hits as delegated jobs. Notchling Agent endpoints join Delegation as a fourth tool row, "Delegate to Notchling Agent", for delegated work and bots alike. A bot run uses its account for that run only and never switches the Mac's active login.
 
 **No move between subscription accounts of one provider (decision 34).** When a bot's subscription account of a provider is held by a usage limit, that provider's other subscription accounts are not candidates for that bot. It moves to another provider or a pay-per-use endpoint the owner turned on, or it waits for the reset. A per-account mark for separately paid seats may come later as its own record. Delegated work is not changed by this record.
+
+**A clean bot lane per Claude account (decision 42, decided by the maintainer on 2026-12-09 after phase 0).** Notchling makes one clean `CLAUDE_CONFIG_DIR` per Claude account for bots, built like today's lanes (`crates/engine/src/lanes/`, `VARIABLE = CLAUDE_CONFIG_DIR`, under `~/.claude-lanes/`). The user signs the account in there once from Accounts, so the bot lane has its own login and refresh token: it never signs out the owner's sessions, and it holds none of the owner's skills, hooks or MCP servers. Every Claude Code bot run also passes `--setting-sources user` and `--strict-mcp-config`, so no `CLAUDE.md` in a parent folder and none of the owner's rules are read, and the bot home is never inside a repository. A Claude account with no bot lane is not offered to bots. Codex and Antigravity bots use those tools' active logins only.
 
 **The soul (decision 9).** `SOUL.md` with closed front matter (`name`, `role`, `voice`, `tone`, `languages`, `avatar`, `colour`) and a Markdown body of at most 8,000 characters, the file never over 24,000 bytes. The owner's standing rules live in the soul, never in memory. Only the owner changes it, through one card; the bot has no tool that writes or proposes it. Each applied soul is a version with its SHA-256; the last 20 are kept.
 
@@ -39,14 +41,17 @@ This record keeps only what is hard to change later: layers, formats, wire field
 - `docs/goals.md` gains one In-scope line for bots.
 - The phone protocol, the soul and skill formats and the media store layout become stable contracts, changed only by adding.
 - The daemon gains a gateway and a broker; a new bot after that is a folder of text and settings from closed lists.
-- Bots on Codex or Antigravity can use only those tools' active logins, because Delegation reaches another Codex or Antigravity login by switching the active one, which a bot never does. Bots on Claude Code can use any Claude account turned on for delegated work.
+- Bots on Codex or Antigravity can use only those tools' active logins, because Delegation reaches another Codex or Antigravity login by switching the active one, which a bot never does.
+- Bots on Claude Code can use a Claude account only once the user has signed it in to its bot lane, one sign-in per account from Accounts. The bot pick drops every account with no bot lane, so a new account serves delegated work at once but bots only after that sign-in.
+- A bot lane is one more login per account that Notchling keeps: it appears in Accounts, its token is never refreshed by Notchling, and its limits are the account's own, so bot runs and the owner's sessions share one headroom.
+- A bot home lives in Notchling's data folder, never inside a repository; a bot run that would start inside one is refused.
 - A bot run waits more often than a delegated job, because of decision 34.
 - The bot output store already keeps images and video with smaller caps (10 MB, 200 MB) and shorter retention (14 and 7 days) than the media store; the media store replaces those caps for personal bots in phase 5.
 - Built in phases 0 to 6 (design section 14). Phase 0 is this record, the probes and the corrections to the design.
 
 ## Status
 
-Accepted by the maintainer on 2026-12-09 (all 41 decisions as recommended).
+Accepted by the maintainer on 2026-12-09 (all 41 decisions as recommended). Decision 42, the clean bot lane, was decided by the maintainer the same day after the phase 0 probes.
 
 ## Date
 
