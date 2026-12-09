@@ -48,7 +48,8 @@ pub struct FakeMembers {
 impl Admin for FakeMembers {
     fn status(&self) -> Value {
         json!({"cluster": {"id": "c1"}, "members": [
-            {"id": "aaaa", "state": "active"}, {"id": "bbbb", "state": "active"}],
+            {"id": "aaaa", "state": "active", "online": true, "versions": {"notchling": "2.3.0"}},
+            {"id": "bbbb", "state": "active", "online": false}],
             "failover": {"value": "off"}})
     }
     fn own_organization(&self) -> Option<String> {

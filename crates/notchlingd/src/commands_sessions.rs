@@ -1,4 +1,4 @@
-use crate::commands::{read, row, Row, READ_EXITS};
+use crate::commands::{acts, read, row, waits, with_switch, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -21,4 +21,14 @@ pub const ROWS: &[Row] = &[
         READ_EXITS,
         "notchling-sessions",
     ),
+    waits(row(
+        "session continue",
+        "notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "continue a session on another account or model, or hand its work to a new session of another tool; free for a session you started, a card for any other",
+        &[with_switch(acts("session.continue"), "acting")],
+        "own_free",
+        true,
+        ACT_EXITS,
+        "notchling-sessions",
+    )),
 ];

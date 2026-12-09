@@ -274,6 +274,9 @@ pub struct Session {
     pub tool: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<SessionNode>,
+    /// True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_gone: Option<bool>,
 }
 
 fn default_session_tool() -> String {

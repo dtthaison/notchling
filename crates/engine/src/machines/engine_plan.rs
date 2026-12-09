@@ -284,6 +284,28 @@ impl SetupEngine {
         }
     }
 
+    pub fn preview_steps(&self, candidate: &Machine) -> (Vec<ApprovedStep>, AdminNeed) {
+        let shown = self.overlaid(candidate);
+        let mut all = self.current_machines();
+        all.retain(|m| m.name != shown.name);
+        all.push(shown.clone());
+        let steps: Vec<ApprovedStep> = (self.catalog.steps)(&shown, &all)
+            .into_iter()
+            .filter_map(|step| {
+                let plan = step.plan()?;
+                Some(ApprovedStep {
+                    id: step.id.clone(),
+                    title: step.title.clone(),
+                    display: plan.display.clone(),
+                    waiting: false,
+                    needs_admin: plan.needs_admin,
+                })
+            })
+            .collect();
+        let need = Self::admin_need(&shown, steps.iter().any(|s| s.needs_admin));
+        (steps, need)
+    }
+
     pub fn admin_need_of(&self, plan: &ShownPlan) -> AdminNeed {
         if plan.kind != PlanKind::SetUpAll {
             return plan.admin.clone();

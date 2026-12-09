@@ -8,9 +8,10 @@ use super::conversation_view::{ConversationInput, ConversationState};
 use super::row_select::key_of;
 use super::ChatView;
 use crate::chat::blocks::{closed_paste_blocks, plain_blocks, Shown};
-use crate::chat::markdown_cache::Cache;
+use crate::chat::markdown_cache::{Cache, Message};
 use crate::chat::rows::{row_of, Row};
 
+#[cfg(test)]
 pub(super) fn rows_blocks(
     shown: &Conversation,
     tail: &[Row],
@@ -19,6 +20,19 @@ pub(super) fn rows_blocks(
     cache: &RefCell<Cache>,
     is_open: &dyn Fn(&str) -> bool,
 ) -> Vec<(SharedString, Vec<String>)> {
+    rows_models(shown, tail, live, folder, cache, is_open).0
+}
+
+pub(super) type Models = (Vec<(SharedString, Vec<String>)>, Vec<Option<Message>>);
+
+pub(super) fn rows_models(
+    shown: &Conversation,
+    tail: &[Row],
+    live: Option<usize>,
+    folder: &str,
+    cache: &RefCell<Cache>,
+    is_open: &dyn Fn(&str) -> bool,
+) -> Models {
     let is_file = |path: &std::path::Path| cache.borrow().is_file(path);
     let all: Vec<Row> = shown
         .items
@@ -26,7 +40,9 @@ pub(super) fn rows_blocks(
         .map(row_of)
         .chain(tail.iter().cloned())
         .collect();
-    all.iter()
+    let mut messages: Vec<Option<Message>> = Vec::with_capacity(all.len());
+    let blocks = all
+        .iter()
         .enumerate()
         .map(|(i, row)| {
             let key = key_of(&shown.items, i, row);
@@ -42,9 +58,11 @@ pub(super) fn rows_blocks(
                 is_file: &is_file,
             };
             let blocks = plain_blocks(row, &key, message.as_deref().map(Vec::as_slice), &on_show);
+            messages.push(message);
             (key, blocks)
         })
-        .collect()
+        .collect();
+    (blocks, messages)
 }
 
 fn closed_pastes(
@@ -78,8 +96,12 @@ pub(super) fn input_blocks(
     input: &ConversationInput,
     s: &ConversationState,
 ) -> Vec<(SharedString, Vec<String>)> {
+    input_models(input, s).0
+}
+
+pub(super) fn input_models(input: &ConversationInput, s: &ConversationState) -> Models {
     let folder = input.session.as_ref().map_or("", |s| s.cwd.as_str());
-    rows_blocks(
+    rows_models(
         &input.shown,
         &input.tail,
         live_group_of(input),

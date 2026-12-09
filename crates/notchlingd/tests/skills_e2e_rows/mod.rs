@@ -204,6 +204,16 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
             .run(r#"session resume {other} --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting"))
             .parse_only("it resumes an ended Claude Code session; the fixture has none"),
+        ex(SESSIONS, r#"session continue <id> --account <name> --model <name> --dry-run --json"#)
+            .fill()
+            .sub("<name>", "main")
+            .setup(Setup::SwitchOn("acting"))
+            .parse_only("it continues a Claude Code session; the fixture has none"),
+        ex(SESSIONS, r#"session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+            .fill()
+            .run(r#"session continue {other} --model sonnet --reason ok --dry-run --json"#)
+            .setup(Setup::SwitchOn("acting"))
+            .parse_only("it continues a Claude Code session; the fixture has none"),
         ex(SESSIONS, r#"session stop <id> --dry-run --json"#)
             .sub("<id>", "{other}")
             .fill()
@@ -292,13 +302,17 @@ pub(crate) fn jobs_rows() -> Vec<Example> {
 
 pub(crate) fn cluster_rows() -> Vec<Example> {
     vec![
+        ex(CLUSTER, r#"cluster add <machine>"#)
+            .run(r#"cluster add m1 --reason "join the build cluster" --json"#)
+            .setup(Setup::SwitchOn("cluster"))
+            .parse_only("it needs a registered machine; the fixture has none"),
         ex(
             CLUSTER,
-            r#"cluster add <machine> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]"#,
+            r#"cluster add --address <address> [--name <name>]"#,
         )
-        .run(r#"cluster add m1 --reason "join the build cluster" --json"#)
+        .run(r#"cluster add --address worker@build-box.example.test --name build-box --json"#)
         .setup(Setup::SwitchOn("cluster"))
-        .parse_only("it needs a registered machine; the fixture has none"),
+        .parse_only("it adds a machine over ssh; the fixture has none"),
         ex(
             CLUSTER,
             r#"cluster add status [<machine>] [--json] [--socket <path>]"#,
