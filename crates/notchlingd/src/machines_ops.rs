@@ -204,6 +204,10 @@ impl Machines {
                 "kind": a.kind.key(), "host": a.host, "tailnet": a.tailnet_name(),
             })).collect::<Vec<_>>(),
             "sshKey": m.ssh_key().map(file_name),
+            "projects": m.repos().iter().map(|r| json!({
+                "name": r.github, "remote": r.remote_url().map(|u| u.clean()),
+                "host": r.remote_url().map(|u| u.host), "folder": r.machine_path,
+            })).collect::<Vec<_>>(),
             "role": m.node.as_ref().map(|n| if n.choices.can_be_master { "master" } else { "worker" }),
             "checked": {
                 "pass": count(CheckState::is_pass),

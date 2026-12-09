@@ -460,6 +460,44 @@ pub fn train_status(reply: &Value) -> String {
     lines.join("\n")
 }
 
+pub fn gate_status(reply: &Value) -> String {
+    let on = reply.get("on").and_then(Value::as_bool) == Some(true);
+    let mut lines = vec![if on {
+        "The train is on: the gate is posted.".to_string()
+    } else {
+        "The train is off: no gate is posted.".to_string()
+    }];
+    for row in array_at(reply, "/projects") {
+        let project = str_at(row, "/project");
+        lines.push(format!(
+            "{project}: {} posted now",
+            u64_at(row, "/postedNow")
+        ));
+        let error = str_at(row, "/error");
+        if !error.is_empty() {
+            lines.push(format!("  problem: {error}"));
+        }
+        for pr in array_at(row, "/prs") {
+            let tier = str_at(pr, "/tier");
+            let tier = if tier.is_empty() { "-" } else { tier };
+            let posted = if pr.get("posted").and_then(Value::as_bool) == Some(true) {
+                "posted"
+            } else {
+                "not posted"
+            };
+            lines.push(format!(
+                "  #{} {tier} {posted}: {}",
+                u64_at(pr, "/pr"),
+                str_at(pr, "/reason")
+            ));
+        }
+    }
+    if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
+        lines.push(hint.to_string());
+    }
+    lines.join("\n")
+}
+
 pub fn train_run(reply: &Value) -> String {
     let on = reply.get("on").and_then(Value::as_bool) == Some(true);
     if !on {

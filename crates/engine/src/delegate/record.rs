@@ -268,8 +268,8 @@ pub fn pid_alive(pid: u32) -> bool {
 }
 
 #[cfg(not(unix))]
-pub fn pid_alive(_pid: u32) -> bool {
-    true
+pub fn pid_alive(pid: u32) -> bool {
+    pid != 0
 }
 
 pub struct Recorder {

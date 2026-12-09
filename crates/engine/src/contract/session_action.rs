@@ -15,10 +15,11 @@ pub enum SessionAction {
     Reveal,
     Rename,
     Fork,
+    Continue,
 }
 
 impl SessionAction {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::CopyId,
         Self::Close,
         Self::CloseAll,
@@ -32,6 +33,7 @@ impl SessionAction {
         Self::Reveal,
         Self::Rename,
         Self::Fork,
+        Self::Continue,
     ];
 
     pub const fn capability(self) -> Capability {
@@ -49,6 +51,7 @@ impl SessionAction {
             Self::Reveal => Capability::SessionReveal,
             Self::Rename => Capability::SessionRename,
             Self::Fork => Capability::SessionFork,
+            Self::Continue => Capability::SessionContinue,
         }
     }
 }

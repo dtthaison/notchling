@@ -33,6 +33,7 @@ impl CodexProvider {
         Capability::SessionReveal,
         Capability::SessionRename,
         Capability::SessionFork,
+        Capability::SessionContinue,
         Capability::SubagentList,
         Capability::SubagentStatus,
         Capability::SubagentGlance,

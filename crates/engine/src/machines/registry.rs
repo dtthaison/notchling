@@ -89,6 +89,10 @@ impl MachineRepo {
         RemoteUrl::parse(&Github::source_remote(&self.github)).ok()
     }
 
+    pub fn remote_display(&self) -> Option<String> {
+        self.remote_url().map(|u| u.display())
+    }
+
     pub fn kind(&self, rules: &HostRules) -> HostKind {
         match self.remote_url() {
             Some(url) => kind_of(Some(&url), rules),

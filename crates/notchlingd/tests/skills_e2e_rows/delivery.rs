@@ -68,6 +68,11 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .sub("[--project <owner/repo>]", ""),
         ex(
             GENERAL,
+            "delivery gate status [--project <owner/repo>] [--json] [--socket <path>]",
+        )
+        .sub("[--project <owner/repo>]", ""),
+        ex(
+            GENERAL,
             "delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]",
         )
         .sub("[--project <owner/repo>]", "--project octo/hello")

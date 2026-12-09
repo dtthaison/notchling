@@ -29,6 +29,40 @@ fn list_shows_only_the_callers_organization() {
 }
 
 #[test]
+fn list_names_each_machines_projects_with_their_remote() {
+    use notchling_engine::machines::registry::{MachineRepo, SdWorkerSettings};
+    let mut worker = machine("mine", None);
+    let mut settings = SdWorkerSettings::new("mine");
+    settings.repos = vec![
+        MachineRepo {
+            github: "me/app".into(),
+            local_path: "/Users/me/app".into(),
+            check_command: "make".into(),
+            machine_path: Some("~/src/app".into()),
+            verify_skill: None,
+        },
+        MachineRepo {
+            github: "not a repo".into(),
+            local_path: "/Users/me/x".into(),
+            check_command: "make".into(),
+            machine_path: None,
+            verify_skill: None,
+        },
+    ];
+    worker.set_sd_worker(Some(settings));
+    let r = rig("projects", vec![worker, machine("bare", None)]);
+    let reply = r.read(ops::MACHINES_LIST, json!({})).unwrap();
+    let machines = reply["machines"].as_array().unwrap();
+    let mine = &machines[0]["projects"];
+    assert_eq!(mine[0]["name"], "me/app");
+    assert_eq!(mine[0]["host"], "github.com");
+    assert!(mine[0]["remote"].as_str().unwrap().contains("github.com"));
+    assert_eq!(mine[0]["folder"], "~/src/app");
+    assert_eq!(mine[1]["remote"], serde_json::Value::Null);
+    assert_eq!(machines[1]["projects"], json!([]));
+}
+
+#[test]
 fn a_shell_caller_gets_no_session_on_every_read() {
     let r = two_orgs("shell");
     *r.who.lock().unwrap() = shell("Terminal");

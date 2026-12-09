@@ -396,6 +396,10 @@ impl ReturnOps {
     pub fn new(sender: Arc<Sender>) -> Arc<ReturnOps> {
         Arc::new(ReturnOps { sender })
     }
+
+    pub fn detect(&self, folder: &str) -> Result<Detection, ApiError> {
+        self.sender.detect_remote(folder)
+    }
 }
 
 impl OpGroup for ReturnOps {

@@ -5,6 +5,7 @@ use notchling_locale as t;
 use serde_json::{json, Value};
 
 use super::new_session::{NewSession, Section, Stage};
+use super::run_on_source::Source;
 use crate::acting::Request;
 use crate::cluster::model::ClusterModel;
 
@@ -129,6 +130,7 @@ pub struct RunOn {
     me: String,
     reference: Option<Versions>,
     nodes: Vec<Candidate>,
+    sources: Vec<(String, Source)>,
 }
 
 impl RunOn {
@@ -136,6 +138,7 @@ impl RunOn {
         RunOn {
             me: model.me().to_owned(),
             reference: model.reference().cloned(),
+            sources: Vec::new(),
             nodes: model
                 .rows()
                 .into_iter()
@@ -148,6 +151,18 @@ impl RunOn {
                 })
                 .collect(),
         }
+    }
+
+    pub fn source_of(&self, folder: &str) -> Option<&Source> {
+        self.sources
+            .iter()
+            .find(|(f, _)| f == folder)
+            .map(|(_, s)| s)
+    }
+
+    pub fn set_source(&mut self, folder: &str, source: Source) {
+        self.sources.retain(|(f, _)| f != folder);
+        self.sources.push((folder.to_owned(), source));
     }
 
     pub fn offered(&self) -> bool {

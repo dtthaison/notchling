@@ -1659,7 +1659,7 @@ Job requests ([design](superpowers/specs/2026-11-21-agents-first-design.md), Pha
 
 | Op | Tier | Args | Answer |
 | --- | --- | --- | --- |
-| `cluster.dispatch` | agent, acts | `{machine, key, tool, cwd, model?, effort?, text?, command?, secrets?, delegate?, dryRun?, consent?}` | a `delegate` job runs as before; any other job opens a `dispatch` card: `{state: "waiting", request}` |
+| `cluster.dispatch` | agent, acts | `{machine, key, tool, cwd, code?: "send" \| "folder", model?, effort?, text?, command?, secrets?, delegate?, dryRun?, consent?}` | a `delegate` job runs as before; any other job opens a `dispatch` card: `{state: "waiting", request}`. With `code: "send"` `cwd` is a project folder on this Mac: Notchling reads its git remote (as `machines.remote` does), refuses a folder that has no repository or commits, and puts `source` (`github`, `git` or `bundle`) and `remote` (null for a bundle) in the reply, in the card's `change` and in the applied result; the card has a line for the code that goes along, naming the remote or saying it goes as a bundle. The job's folder on the machine is then the sent copy |
 | `jobs.mine` | agent, read | `{}` | `{jobs: [...]}`: jobs this session sent in full (`own: true`), delegates it ran, and other jobs of its organization as `{id, own: false, state}`. A delegate whose `notchling delegate` process is gone, or that began more than 24 hours ago without an end, ends as `state: "lost"` with `endedMs` and no `exit`, when the daemon starts and on every `jobs.mine` and `jobs.get` |
 | `jobs.get` | agent, read | `{id}` | an own job in full, another's `{id, own: false, state}`, a job of another organization `bad_request` reason `no_job` |
 | `jobs.tail` | agent, acts | `{id, from?, dryRun?, consent?}` | own job: `{free: true, result}`; another's: a `job` card |
@@ -1915,7 +1915,7 @@ These ops exist in the registry and answer `unimplemented` ("is not built yet") 
 
 | Op | Tier | Args | Reply |
 |---|---|---|---|
-| `machines.list` | agent, read | `{}` | the machines of the caller's organization |
+| `machines.list` | agent, read | `{}` | the machines of the caller's organization; each has `projects: [{name, remote, host, folder}]` for the projects its worker settings hold (`remote` and `host` null when the name isn't a repository Notchling can reach) |
 | `machines.check` | agent, read | `{machine?}` | reach, tools and versions of a machine of the caller's organization |
 | `machines.plan` | agent, read | `{machine}` | what a machine's setup steps would do; nothing changes |
 | `machines.peers` | agent, read | `{}` | the machines the Tailscale network lists |
@@ -2092,6 +2092,7 @@ The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the G
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
 | `delivery.train.status` | agent | `{project?}` | `{on, projects: [{project, position, size, clean, next, landed, held: {project, prs: [{pr, reason}]}, ejected: [{pr, head}], priority, flakesInRow, failuresInRow, last, run}], hint?}`; reads only what was kept. `position` is `idle`, `building`, `testing`, `diagnosing`, `bisecting` or `landing` |
+| `delivery.gate.status` | agent | `{project?}` | `{on, projects: [{project, at, main, postedNow, error?, prs: [{pr, head, tier, posted, reason}]}], hint?}`; reads only what the last gate pass kept, no network. The daemon posts the `delivery-gate` check on an open pull request head only while the train switch is on and `phase` is 1 or more, one pass per train tick (at most 10 posts), skips a head it already posted for, takes the tier from the tier classifier, and never approves or merges. `reason` is `posted_now`, `already_posted`, `queued`, `waiting`, `unavailable`, `draft` or the gate's own reason |
 | `delivery.train.run` | app | `{project?, off?}` | `{on, projects: [report]}`; turns the switch on (or off with `off: true`) and takes one step for the project (or every known one); a report is `{project, position, steps, notes, error?}` |
 | `delivery.train.hold` | agent | `{project, pr?, reason}` | `{project, pr, held: true, reason}`; holds the whole project, or one pull request, until a resume; `reason` is plain text of at most 200 characters. A hold made while a batch is testing stops its landing |
 | `delivery.train.resume` | app | `{project, pr?}` | `{project, pr, held: false}`; only the user resumes. Nothing held is `not_found` |
@@ -2107,6 +2108,6 @@ The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the G
 
 Until the user says otherwise, 1 is the highest phase the train uses. Raising the phase is a change to `.notchling/delivery.json`, which is T2: an agent can only open it with `delivery config propose phase <n>` (the Vault asks the user to release the bot's key, and the user merges the pull request), and a lower phase takes effect once that pull request lands. Phase 2 does not yet check that every file is in the auto-merge zone, so it stays unused.
 
-Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr`, `off` or `reason` of the wrong shape). The commands are `notchling delivery train status|run|hold|resume` (`delivery_cli.rs`; `run` takes `--off`, `hold` takes `[<pr>]` and `--reason`, `resume` takes `[<pr>]`).
+Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr`, `off` or `reason` of the wrong shape). The commands are `notchling delivery gate status` and `notchling delivery train status|run|hold|resume` (`delivery_cli.rs`; `run` takes `--off`, `hold` takes `[<pr>]` and `--reason`, `resume` takes `[<pr>]`).
 
 

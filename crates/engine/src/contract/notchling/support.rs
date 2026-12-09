@@ -26,6 +26,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionChrome => Support::not_applicable("The hosted agent has no Claude Code Chrome flag"),
         Capability::SessionRename => Support::not_applicable("The hosted agent exposes no rename operation"),
         Capability::SessionFork => Support::not_applicable("The hosted agent exposes no fork operation"),
+        Capability::SessionContinue => {
+            Support::not_applicable("The hosted agent has no handoff to continue from")
+        }
         Capability::FolderTrust => Support::native("Its own trusted folder list"),
         Capability::ConversationRead => Support::native("Its own transcript"),
         Capability::ConversationFollow => Support::native("A file watch on its transcript"),
