@@ -97,8 +97,15 @@ fn a_fact_from_a_web_page_waits_for_a_card() {
         mem.write(Core::Memory, "x", Source::Connector, false, 2),
         Ok(Written::Staged { .. })
     ));
-    mem.approve(&entry, 3).expect("approve");
+    let stored = match mem.approve(&entry, 3).expect("approve") {
+        Written::Applied { entry, .. } => entry,
+        Written::Staged { .. } => panic!("staged again"),
+    };
+    assert_ne!(stored, entry);
     assert!(mem.render(Core::Memory).contains("The shop opens at 9"));
+    assert!(mem.store.entries.iter().all(|e| e.from != Source::Owner));
+    assert!(mem.store.staged.iter().all(|e| e.id != entry));
+    mem.forget(&stored, 4).expect("forget");
 }
 
 #[test]

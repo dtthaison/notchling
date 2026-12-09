@@ -108,7 +108,11 @@ pub fn write_generated(home: &BotHome) -> Result<bool, PersonalError> {
 }
 
 pub fn home_for(data: &Path, organization: &str, bot: &str) -> Result<BotHome, PersonalError> {
-    BotHome::new(data, organization, bot).map_err(|_| PersonalError::Home)
+    BotHome::new(data, &canonical_org(organization), bot).map_err(|_| PersonalError::Home)
+}
+
+pub fn canonical_org(organization: &str) -> String {
+    organization.trim().to_lowercase()
 }
 
 fn read_soul(home: &BotHome) -> Result<String, PersonalError> {
@@ -166,7 +170,7 @@ pub fn load(
 pub fn definition(home: &BotHome) -> Result<Definition, PersonalError> {
     let text = std::fs::read_to_string(home.file(home::DEF_FILE))?;
     let d = def::parse(&text).map_err(PersonalError::Def)?;
-    if d.name != home.bot() || d.organization != home.organization() {
+    if d.name != home.bot() || canonical_org(&d.organization) != home.organization() {
         return Err(PersonalError::NameMismatch);
     }
     Ok(d)

@@ -271,6 +271,18 @@ impl Memory {
         tainted: bool,
         now: i64,
     ) -> Result<Written, MemError> {
+        let outside = tainted || matches!(from, Source::Connector | Source::Channel);
+        self.write_as(core, text, from, outside, now)
+    }
+
+    fn write_as(
+        &mut self,
+        core: Core,
+        text: &str,
+        from: Source,
+        outside: bool,
+        now: i64,
+    ) -> Result<Written, MemError> {
         let (text, redacted) = clean(text)?;
         let id = self.next_id("m");
         let entry = Entry {
@@ -280,7 +292,6 @@ impl Memory {
             from,
             at: now,
         };
-        let outside = tainted || matches!(from, Source::Connector | Source::Channel);
         if outside {
             self.store.staged.push(entry);
             self.save()?;
@@ -332,19 +343,13 @@ impl Memory {
             .iter()
             .position(|e| e.id == entry)
             .ok_or(MemError::NoChange)?;
-        let e = self.store.staged.remove(pos);
+        let e = self.store.staged[pos].clone();
+        let written = self.write_as(e.core, &e.text, e.from, false, now)?;
+        if let Some(pos) = self.store.staged.iter().position(|s| s.id == entry) {
+            self.store.staged.remove(pos);
+        }
         self.save()?;
-        self.write(e.core, &e.text, Source::Owner, false, now)
-            .map(|w| match w {
-                Written::Applied {
-                    change, redacted, ..
-                } => Written::Applied {
-                    entry: e.id.clone(),
-                    change,
-                    redacted,
-                },
-                other => other,
-            })
+        Ok(written)
     }
 
     pub fn forget(&mut self, entry: &str, now: i64) -> Result<String, MemError> {

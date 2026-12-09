@@ -107,7 +107,8 @@ fn an_accepted_prompt_is_never_sent_twice_over_a_fake_driver() {
         c.replay("t1", "t1b", &pins, 2),
         Err(TurnError::NotReplayable)
     );
-    assert_eq!(fake.sent().len(), 1);
+    assert_eq!(c.turns().len(), 1);
+    assert!(c.get("t1b").is_none());
 }
 
 #[test]
@@ -227,4 +228,26 @@ fn a_brain_that_exits_without_done_fails_the_turn() {
         .drive(&fake, &home, "assistant", &t, &clock)
         .expect("drive");
     assert_eq!(t.state, TurnState::Failed);
+}
+
+#[test]
+fn a_stop_sends_no_restart_line_and_a_lost_session_is_not_resumed() {
+    let (_, home, pins) = rig();
+    let mut c = Conversation::open(conversation_path(&home), 1).expect("open");
+    c.begin("t1", "a", &pins, 1).expect("begin");
+    c.feed(
+        "t1",
+        BrainEvent::Accepted {
+            session: Some("s".into()),
+        },
+        2,
+    )
+    .expect("feed");
+    c.stop("t1", 3).expect("stop");
+    let t2 = c.begin("t2", "b", &pins, 4).expect("begin");
+    assert_eq!(t2.sent, "b");
+    assert_eq!(c.resume_for(&t2).as_deref(), Some("s"));
+    c.feed("t2", BrainEvent::Lost, 5).expect("lost");
+    let t3 = c.begin("t3", "c", &pins, 6).expect("begin");
+    assert_eq!(c.resume_for(&t3), None);
 }

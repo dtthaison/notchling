@@ -78,6 +78,10 @@ fn field_limits_are_checked() {
         Err(SoulError::Avatar)
     );
     assert_eq!(
+        parse(&with("avatar", "soul/avatar.png"), &[]),
+        Err(SoulError::Avatar)
+    );
+    assert_eq!(
         parse(
             &ASSISTANT_SOUL.replace("colour: teal", "colour: teal\nmood: x"),
             &[]
@@ -90,7 +94,10 @@ fn field_limits_are_checked() {
 fn the_body_cap_and_the_file_cap_hold() {
     let long = format!("{ASSISTANT_SOUL}\n{}", "a".repeat(8001));
     assert_eq!(parse(&long, &[]), Err(SoulError::TooLarge));
-    let huge = format!("{ASSISTANT_SOUL}\n{}", "é".repeat(12_100));
+    let near = format!("{ASSISTANT_SOUL}\n{}", "\u{1F600}".repeat(5_000));
+    assert!(parse(&near, &[]).is_ok());
+    let huge = format!("{ASSISTANT_SOUL}\n{}", "\u{1F600}".repeat(6_100));
+    assert!(huge.chars().count() < 8_000);
     assert_eq!(parse(&huge, &[]), Err(SoulError::TooLarge));
 }
 

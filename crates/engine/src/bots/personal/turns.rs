@@ -233,10 +233,11 @@ impl Conversation {
         if self.running().is_some() {
             return Err(TurnError::Busy);
         }
-        let after_restart = self
-            .turns
-            .last()
-            .is_some_and(|t| t.state == TurnState::Interrupted && t.phase != Phase::BeforeAccept);
+        let after_restart = self.turns.last().is_some_and(|t| {
+            t.state == TurnState::Interrupted
+                && t.phase != Phase::BeforeAccept
+                && t.reason.as_deref() == Some("restart")
+        });
         let sent = if after_restart {
             format!("{RESTART_LINE}\n\n{text}")
         } else {
@@ -344,6 +345,7 @@ impl Conversation {
             .iter()
             .rev()
             .filter(|t| t.id != turn.id)
+            .take_while(|t| t.reason.as_deref() != Some("session_lost"))
             .find(|t| t.session.is_some())
             .filter(|t| t.config_hash == turn.config_hash)
             .and_then(|t| t.session.clone())

@@ -38,12 +38,12 @@ pub fn dir(home: &BotHome) -> PathBuf {
 }
 
 fn label(text: &str) -> String {
-    let one: String = text
+    let one: String = text.chars().filter(|c| !c.is_control()).collect();
+    crate::bots::outputs_scan::mask(&one)
+        .0
         .chars()
-        .filter(|c| !c.is_control())
         .take(MAX_LABEL_CHARS)
-        .collect();
-    crate::bots::outputs_scan::mask(&one).0
+        .collect()
 }
 
 pub fn append(home: &BotHome, step: &Step) -> io::Result<()> {

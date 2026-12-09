@@ -192,7 +192,7 @@ pub fn parse(text: &str, extra_reserved: &[String]) -> Result<Soul, SoulError> {
         let glyph = a.strip_prefix("glyph:").is_some_and(|g| {
             !g.is_empty() && g.len() <= 24 && g.chars().all(|c| c.is_ascii_lowercase() || c == '-')
         });
-        if !glyph && a != AVATAR_PATH {
+        if !glyph {
             return Err(SoulError::Avatar);
         }
     }
