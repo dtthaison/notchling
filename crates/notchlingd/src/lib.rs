@@ -85,6 +85,7 @@ mod bots_marks_ops;
 pub mod bots_merge;
 pub mod bots_merge_ops;
 pub mod bots_ops;
+pub mod bots_personal_ops;
 pub mod bots_plan;
 pub mod bots_plan_card;
 pub mod bots_plan_card_port;

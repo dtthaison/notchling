@@ -2066,6 +2066,23 @@ What the bots saved (`outputs.*`, `work.outputs`, `work.output.add`): a second g
 | `outputs.pin` | agent, acts, `bots` | `{id, pinned?}` | `{output}`; an agent only pins, only the app unpins (`app_only`); 512 MB pinned for each project at most |
 | `outputs.remove` | agent, acts, `bots` | `{id}` plus the consent options | the app removes at once, `{id, removed}`; an agent opens an `output_change` card (its `change` carries `name` and `step` when the output has them; answered on the Mac, applied by the daemon, 10 a day for each session) |
 
+## `bots_personal_ops.rs`
+
+Personal bots of the bot foundation (format 2, issue #341). A bot is a folder under `<data>/bots/homes/<organization>/<bot>/` (`bot.toml`, `SOUL.md`, `soul/`, `prompts/`, `skills/`, `memory/`, `media/`, `work/`); its state (installed hash, soul versions, `paused`) sits outside the home in `<data>/bots/state/<organization>/<bot>/state.json`, so a run, which may write only `work/`, cannot change it. Every op takes `organization?` (default `Personal`). At every turn the daemon hashes the pinned files again; a difference refuses the turn with `forbidden` reason `bot_files_changed`. A turn is `before-accept`, `after-accept` or `unknown` (counted as after) and ends `answered`, `refused` (nothing happened: `shown: false`, no reply), `interrupted`, `parked` or `failed`; turns live in the home's `conversations/chat.jsonl`. A turn still `running` when the daemon starts is `interrupted` with reason `restart`, never sent again; the next turn starts with Notchling's restart line. Until the brain is wired through Delegation, a turn parks.
+
+| Op | Tier | Args | Reply |
+|---|---|---|---|
+| `bots.personal.list` | agent | `{}` | `{bots: [{bot, organization, paused, soulVersion, name, role, colour, avatar}], on}` |
+| `bots.personal.install` | app | `{template?}` (only `assistant`) | `{bot, grants: [], triggersOn: 0}`; `bot_exists` when it is there |
+| `bots.say` | agent, acts, `bots` | `{bot, text, wait?}` | `{turn: {id, text, state, shown, reply, started, ended?, reason?, resetAt?, soulVersion}}`; answers at once with `running` unless `wait`; `bot_paused`, `bot_files_changed`, `turn_running` (one turn at a time) |
+| `bots.turns` | agent | `{bot, limit?}` | `{turns: [turn]}`, the newest 50 by default (500 at most); a turn's `reply` is empty until the brain's first activity |
+| `bots.personal.stop` | agent, acts | `{bot}` | `{stopped: turn?}`; the running turn ends `interrupted` reason `stopped` |
+| `bots.personal.pause` | agent, acts | `{bot}` | `{bot, stopped: turn?}`; sets `paused` and stops the running turn |
+| `bots.personal.resume` | app | `{bot}` | `{bot, stopped: null}` |
+| `bots.soul.get` | agent | `{bot, version?}` | `{bot, version, sha256, text, at}` |
+| `bots.soul.history` | agent | `{bot}` | `{bot, current, versions: [{version, sha256, by, at}]}`, the last 20 |
+| `bots.soul.apply` | app | `{bot, text}` or `{bot, to}` | `{bot, version}`; a new version from text (checked: size, reserved names, hidden characters, links, HTML, secrets) or a revert to an earlier one |
+
 ## `delivery_ops.rs`
 
 How a project delivers, from GitHub, and its `.notchling/delivery.json`. One group (`DeliveryOps`) serves four ops over a `Source` (the user's own `gh` in the daemon; a fake in tests). Nothing here needs a switch, and nothing writes to GitHub or to any repository: the numbers are read, and the last 52 snapshots of each project are kept in the data folder (`daemon/delivery-metrics`, one for each project, week and span of days; a second read in the same week replaces the first). `project` is `owner/repo` or the name of a project the bots know (`projects.list`); `metrics` and `status` without it use the projects the bots know and the projects with kept numbers.

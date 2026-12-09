@@ -1,0 +1,418 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
+use notchling_engine::bots::personal::turns::{
+    conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError, TurnRequest, TurnState,
+};
+use notchling_engine::bots::personal::{self as personal, BotHome, Install, PersonalError};
+use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
+use serde_json::{json, Value};
+
+use crate::bots_ops::{bad, text_of, Clock};
+use crate::op_group::OpGroup;
+use crate::switches::SwitchFlag;
+
+const SAY_USAGE: &str =
+    "bots.say takes {\"bot\": text, \"text\": text, \"organization\": text?, \"wait\": bool?}";
+const BOT_USAGE: &str = "this op takes {\"bot\": text, \"organization\": text?}";
+const SOUL_USAGE: &str = "bots.soul.apply takes {\"bot\": text, \"text\": text?, \"to\": number?, \"organization\": text?}";
+const MAX_SAY_CHARS: usize = 20_000;
+const PERSONAL: &str = "Personal";
+
+pub type Spawn = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+
+type Shared = Arc<Mutex<Conversation>>;
+
+pub struct PersonalOps {
+    data: PathBuf,
+    switch: Arc<SwitchFlag>,
+    now: Clock,
+    spawn: Spawn,
+    spawner: OnceLock<Arc<dyn Spawner>>,
+    conversations: Mutex<HashMap<String, Shared>>,
+    reserved: Mutex<Vec<String>>,
+}
+
+fn refused(e: &PersonalError) -> ApiError {
+    let code = e.code();
+    match e {
+        PersonalError::NotInstalled => bad("There is no such bot.").with_reason(code),
+        PersonalError::Io(m) => ApiError::internal(m.clone()),
+        PersonalError::Changed => ApiError::new(
+            ErrorCode::Forbidden,
+            "This bot's files changed outside Notchling.",
+        )
+        .with_reason(code),
+        PersonalError::Paused => {
+            ApiError::new(ErrorCode::Forbidden, "This bot is paused.").with_reason(code)
+        }
+        _ => bad(&format!("That is not possible: {code}.")).with_reason(code),
+    }
+}
+
+fn turn_refused(e: &TurnError) -> ApiError {
+    match e {
+        TurnError::Io(m) => ApiError::internal(m.clone()),
+        TurnError::Busy => ApiError::new(ErrorCode::Forbidden, "This bot is still answering.")
+            .with_reason(e.code()),
+        _ => bad(&format!("That is not possible: {}.", e.code())).with_reason(e.code()),
+    }
+}
+
+pub fn turn_json(t: &Turn) -> Value {
+    let mut v = json!({
+        "id": t.id,
+        "text": t.text,
+        "state": t.state.as_str(),
+        "shown": t.shown(),
+        "reply": t.visible_reply(),
+        "started": t.started,
+        "soulVersion": t.soul_version,
+    });
+    if let Some(e) = t.ended {
+        v["ended"] = json!(e);
+    }
+    if let Some(r) = &t.reason {
+        v["reason"] = json!(r);
+    }
+    if let Some(r) = t.reset_at {
+        v["resetAt"] = json!(r);
+    }
+    v
+}
+
+fn bot_json(home: &BotHome, st: &personal::BotState) -> Value {
+    let soul = personal::current_soul(home).ok();
+    json!({
+        "bot": home.bot(),
+        "organization": home.organization(),
+        "paused": st.paused,
+        "soulVersion": st.soul_version(),
+        "name": soul.as_ref().map(|s| s.name.clone()),
+        "role": soul.as_ref().map(|s| s.role.clone()),
+        "colour": soul.as_ref().map(|s| s.colour.clone()),
+        "avatar": soul.as_ref().and_then(|s| s.avatar.clone()),
+    })
+}
+
+impl PersonalOps {
+    pub fn new(
+        data: PathBuf,
+        switch: Arc<SwitchFlag>,
+        now: Clock,
+        spawn: Spawn,
+    ) -> Arc<PersonalOps> {
+        Arc::new(PersonalOps {
+            data,
+            switch,
+            now,
+            spawn,
+            spawner: OnceLock::new(),
+            conversations: Mutex::new(HashMap::new()),
+            reserved: Mutex::new(Vec::new()),
+        })
+    }
+
+    pub fn bind_spawner(&self, spawner: Arc<dyn Spawner>) {
+        let _ = self.spawner.set(spawner);
+    }
+
+    pub fn set_reserved(&self, names: Vec<String>) {
+        if let Ok(mut r) = self.reserved.lock() {
+            *r = names;
+        }
+    }
+
+    fn reserved(&self) -> Vec<String> {
+        self.reserved.lock().map(|r| r.clone()).unwrap_or_default()
+    }
+
+    fn spawner(&self) -> Arc<dyn Spawner> {
+        self.spawner
+            .get()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(NoBrain))
+    }
+
+    fn org(args: &Value) -> &str {
+        text_of(args, "organization").unwrap_or(PERSONAL)
+    }
+
+    fn open(&self, args: &Value) -> Result<(BotHome, personal::BotState), ApiError> {
+        let bot = text_of(args, "bot").ok_or_else(|| bad(BOT_USAGE))?;
+        personal::load(&self.data, Self::org(args), bot).map_err(|e| refused(&e))
+    }
+
+    fn conversation(&self, home: &BotHome) -> Result<Shared, ApiError> {
+        let key = format!("{}/{}", home.organization(), home.bot());
+        let mut map = self
+            .conversations
+            .lock()
+            .map_err(|_| ApiError::internal("lock"))?;
+        if let Some(c) = map.get(&key) {
+            return Ok(c.clone());
+        }
+        let c = Conversation::open(conversation_path(home), (self.now)())
+            .map_err(|e| turn_refused(&e))?;
+        let shared = Arc::new(Mutex::new(c));
+        map.insert(key, shared.clone());
+        Ok(shared)
+    }
+
+    pub fn reconcile(&self) -> usize {
+        let Ok(all) = personal::list(&self.data) else {
+            return 0;
+        };
+        let mut n = 0;
+        for (home, _) in all {
+            if let Ok(c) = self.conversation(&home) {
+                if let Ok(c) = c.lock() {
+                    n += c
+                        .turns()
+                        .iter()
+                        .filter(|t| t.reason.as_deref() == Some("restart"))
+                        .count();
+                }
+            }
+        }
+        n
+    }
+
+    fn list(&self) -> Result<Value, ApiError> {
+        let all = personal::list(&self.data).map_err(|e| refused(&e))?;
+        let bots: Vec<Value> = all.iter().map(|(h, s)| bot_json(h, s)).collect();
+        Ok(json!({"bots": bots, "on": self.switch.is_on()}))
+    }
+
+    fn install(&self, args: &Value) -> Result<Value, ApiError> {
+        let template = text_of(args, "template").unwrap_or("assistant");
+        if template != "assistant" {
+            return Err(
+                bad("bots.personal.install takes {\"template\": \"assistant\"}")
+                    .with_reason("no_template"),
+            );
+        }
+        let reserved = self.reserved();
+        let (home, st) = personal::install(
+            &self.data,
+            &Install {
+                definition: ASSISTANT_DEF,
+                soul: ASSISTANT_SOUL,
+                by: "owner",
+                now: (self.now)(),
+                reserved: &reserved,
+            },
+        )
+        .map_err(|e| refused(&e))?;
+        Ok(json!({"bot": bot_json(&home, &st), "grants": [], "triggersOn": 0}))
+    }
+
+    fn say(&self, args: &Value) -> Result<Value, ApiError> {
+        self.switch.check()?;
+        let text = text_of(args, "text").ok_or_else(|| bad(SAY_USAGE))?;
+        if text.chars().count() > MAX_SAY_CHARS {
+            return Err(bad("That message is too long.").with_reason("too_long"));
+        }
+        let (home, st) = self.open(args)?;
+        let pins = personal::check_run(&home, &st, "", "").map_err(|e| refused(&e))?;
+        let conv = self.conversation(&home)?;
+        let now = (self.now)();
+        let id = format!("t{now}-{}", st.soul_version());
+        let turn = {
+            let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+            let id = if c.get(&id).is_some() {
+                format!("{id}-{}", c.turns().len())
+            } else {
+                id
+            };
+            c.begin(&id, text, &pins, now)
+                .map_err(|e| turn_refused(&e))?
+        };
+        let spawner = self.spawner();
+        let clock = self.now.clone();
+        let bot = home.bot().to_string();
+        let job_turn = turn.clone();
+        let job_conv = conv.clone();
+        let job = move || drive(&job_conv, spawner.as_ref(), &home, &bot, &job_turn, &clock);
+        if args.get("wait").and_then(Value::as_bool) == Some(true) {
+            job();
+            let c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+            let done = c.get(&turn.id).cloned().unwrap_or(turn);
+            return Ok(json!({"turn": turn_json(&done)}));
+        }
+        (self.spawn)(Box::new(job));
+        Ok(json!({"turn": turn_json(&turn)}))
+    }
+
+    fn turns(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(args)?;
+        let conv = self.conversation(&home)?;
+        let c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+        let limit = args
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(50)
+            .min(500) as usize;
+        let all = c.turns();
+        let from = all.len().saturating_sub(limit);
+        let turns: Vec<Value> = all[from..].iter().map(turn_json).collect();
+        Ok(json!({"turns": turns}))
+    }
+
+    fn stop_active(&self, home: &BotHome) -> Result<Option<Turn>, ApiError> {
+        let conv = self.conversation(home)?;
+        let mut c = conv.lock().map_err(|_| ApiError::internal("lock"))?;
+        let Some(id) = c.running().map(|t| t.id.clone()) else {
+            return Ok(None);
+        };
+        c.stop(&id, (self.now)())
+            .map(Some)
+            .map_err(|e| turn_refused(&e))
+    }
+
+    fn stop(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(args)?;
+        let stopped = self.stop_active(&home)?;
+        Ok(json!({"stopped": stopped.as_ref().map(turn_json)}))
+    }
+
+    fn pause(&self, args: &Value, paused: bool) -> Result<Value, ApiError> {
+        let (home, mut st) = self.open(args)?;
+        personal::set_paused(&self.data, &home, &mut st, paused).map_err(|e| refused(&e))?;
+        let stopped = if paused {
+            self.stop_active(&home)?
+        } else {
+            None
+        };
+        Ok(json!({"bot": bot_json(&home, &st), "stopped": stopped.as_ref().map(turn_json)}))
+    }
+
+    fn soul_get(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, st) = self.open(args)?;
+        let want = args
+            .get("version")
+            .and_then(Value::as_u64)
+            .map(|n| n as u32);
+        let v = match want {
+            Some(n) => st.version(n),
+            None => st.soul.last(),
+        }
+        .ok_or_else(|| refused(&PersonalError::NoVersion))?;
+        Ok(
+            json!({"bot": home.bot(), "version": v.n, "sha256": v.sha256, "text": v.text, "at": v.at}),
+        )
+    }
+
+    fn soul_history(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, st) = self.open(args)?;
+        let versions: Vec<Value> = st
+            .soul
+            .iter()
+            .rev()
+            .map(|v| json!({"version": v.n, "sha256": v.sha256, "by": v.by, "at": v.at}))
+            .collect();
+        Ok(json!({"bot": home.bot(), "current": st.soul_version(), "versions": versions}))
+    }
+
+    fn soul_apply(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, mut st) = self.open(args)?;
+        let now = (self.now)();
+        let n = match (
+            text_of(args, "text"),
+            args.get("to").and_then(Value::as_u64),
+        ) {
+            (Some(text), None) => {
+                let reserved = self.reserved();
+                personal::apply_soul(&self.data, &home, &mut st, text, "owner", now, &reserved)
+            }
+            (None, Some(to)) => {
+                personal::revert_soul(&self.data, &home, &mut st, to as u32, "owner", now)
+            }
+            _ => return Err(bad(SOUL_USAGE)),
+        }
+        .map_err(|e| refused(&e))?;
+        Ok(json!({"bot": home.bot(), "version": n}))
+    }
+}
+
+fn drive(
+    conv: &Shared,
+    spawner: &dyn Spawner,
+    home: &BotHome,
+    bot: &str,
+    turn: &Turn,
+    clock: &Clock,
+) {
+    let resume = match conv.lock() {
+        Ok(c) => c.resume_for(turn),
+        Err(_) => return,
+    };
+    let req = TurnRequest {
+        bot,
+        home: home.root(),
+        prompt: &turn.sent,
+        resume: resume.as_deref(),
+        config_hash: &turn.config_hash,
+    };
+    let mut run = match spawner.start(&req) {
+        Ok(r) => r,
+        Err(_) => {
+            if let Ok(mut c) = conv.lock() {
+                let _ = c.fail(&turn.id, "brain_unavailable", clock());
+            }
+            return;
+        }
+    };
+    while let Some(event) = run.next() {
+        let Ok(mut c) = conv.lock() else {
+            return;
+        };
+        match c.feed(&turn.id, event, clock()) {
+            Ok(t) if t.state == TurnState::Running => {}
+            _ => return,
+        }
+    }
+    if let Ok(mut c) = conv.lock() {
+        let _ = c.fail(&turn.id, "brain_exited", clock());
+    }
+}
+
+impl OpGroup for PersonalOps {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::BOTS_PERSONAL_LIST
+            | ops::BOTS_TURNS
+            | ops::BOTS_SOUL_GET
+            | ops::BOTS_SOUL_HISTORY => Some(OpSpec::AGENT_READ),
+            ops::BOTS_SAY | ops::BOTS_PERSONAL_STOP | ops::BOTS_PERSONAL_PAUSE => {
+                Some(OpSpec::AGENT_ACTS)
+            }
+            ops::BOTS_PERSONAL_INSTALL | ops::BOTS_PERSONAL_RESUME | ops::BOTS_SOUL_APPLY => {
+                Some(OpSpec::APP)
+            }
+            _ => None,
+        }
+    }
+
+    fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::BOTS_PERSONAL_LIST => self.list(),
+            ops::BOTS_PERSONAL_INSTALL => self.install(args),
+            ops::BOTS_SAY => self.say(args),
+            ops::BOTS_TURNS => self.turns(args),
+            ops::BOTS_PERSONAL_STOP => self.stop(args),
+            ops::BOTS_PERSONAL_PAUSE => self.pause(args, true),
+            ops::BOTS_PERSONAL_RESUME => self.pause(args, false),
+            ops::BOTS_SOUL_GET => self.soul_get(args),
+            ops::BOTS_SOUL_HISTORY => self.soul_history(args),
+            ops::BOTS_SOUL_APPLY => self.soul_apply(args),
+            _ => Err(bad("unknown op")),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "bots_personal_ops_tests.rs"]
+mod tests;

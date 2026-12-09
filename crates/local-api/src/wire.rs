@@ -285,6 +285,16 @@ pub mod ops {
     pub const BOTS_TRIGGER_UPDATE: &str = "bots.trigger.update";
     pub const BOTS_TRIGGER_REMOVE: &str = "bots.trigger.remove";
     pub const BOTS_LEVEL_SET: &str = "bots.level.set";
+    pub const BOTS_PERSONAL_LIST: &str = "bots.personal.list";
+    pub const BOTS_PERSONAL_INSTALL: &str = "bots.personal.install";
+    pub const BOTS_PERSONAL_STOP: &str = "bots.personal.stop";
+    pub const BOTS_PERSONAL_PAUSE: &str = "bots.personal.pause";
+    pub const BOTS_PERSONAL_RESUME: &str = "bots.personal.resume";
+    pub const BOTS_SAY: &str = "bots.say";
+    pub const BOTS_TURNS: &str = "bots.turns";
+    pub const BOTS_SOUL_GET: &str = "bots.soul.get";
+    pub const BOTS_SOUL_HISTORY: &str = "bots.soul.history";
+    pub const BOTS_SOUL_APPLY: &str = "bots.soul.apply";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

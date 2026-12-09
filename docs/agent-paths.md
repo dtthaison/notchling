@@ -118,7 +118,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot runs [<bot>] [--project <project>] [--limit <n>] [--json] [--socket <path>]` | `bots.runs` (agent) | none | 0 1 2 3 4 |
 | `notchling bot reviews <project> [--limit <n>] [--json] [--socket <path>]` | `bots.reviews` (agent) | none | 0 1 2 3 4 |
 | `notchling bot templates [--json] [--socket <path>]` | `bots.templates` (agent) | none | 0 1 2 3 4 |
-| `notchling bot stop --project <project> [--json] | notchling bot stop all [--json] [--socket <path>]` | `bots.stop` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot stop --project <project> [--json] | notchling bot stop all [--json] | notchling bot stop <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.stop` (agent, acts), `bots.personal.stop` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `bots.propose` (agent, acts), `bots.install` (app, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling bot trigger add <bot> --project <project> --recipe <name> [--cron <expr>] [--tz <zone>] [--at <ms>] [--event <name>] [--share <n>] [--json] | notchling bot trigger remove <id> [--json] [--socket <path>]` | `bots.trigger.add` (app, acts), `bots.trigger.update` (app, acts), `bots.trigger.remove` (app, acts) | none | 0 1 2 3 4 |
 | `notchling bot level <active|review_only|watch|off> --project <project> [--bot <bot>] [--json] [--socket <path>]` | `bots.level.set` (app, acts) | none | 0 1 2 3 4 |
@@ -162,6 +162,12 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling output remove <id> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]` | `outputs.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling work outputs <item> [--kind <kind>[,<kind>]] [--run <run>] [--limit <n>] [--before <id>] [--json] [--socket <path>]` | `work.outputs` (agent) | none | 0 1 2 3 4 |
 | `notchling work output add <item> <path> --kind <kind> [--json] [--socket <path>]` | `work.output.add` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot personal [--json] [--socket <path>]` | `bots.personal.list` (agent) | none | 0 1 2 3 4 |
+| `notchling bot say <bot> <text> [--no-wait] [--org <organization>] [--json] [--socket <path>]` | `bots.say` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot turns <bot> [--limit <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.turns` (agent) | none | 0 1 2 3 4 |
+| `notchling bot pause <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.pause` (agent, acts) | none | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot soul <bot> [--version <n>] [--org <organization>] [--json] [--socket <path>]` | `bots.soul.get` (agent) | none | 0 1 2 3 4 |
+| `notchling bot soul history <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.history` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]` | `delivery.metrics` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.status` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.get` (agent) | none | 0 1 2 3 4 |
@@ -235,6 +241,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `organizations.folders.set` | Set an organization's folders | It changes what an agent may see. |
 | `organizations.delete` | Delete an organization | It changes what an agent may see. |
 | `bots.feedback` | Rate a review's findings | The rating is the user's measure of the reviewer: an agent would mark its own work useful. |
+| `bots.personal.install` | Set up a personal bot | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
+| `bots.personal.resume` | Resume a paused personal bot | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
+| `bots.soul.apply` | Change or revert a bot's soul | A bot's definition, soul and resume are the owner's: a bot or an agent only asks. |
 
 ## Internal
 
