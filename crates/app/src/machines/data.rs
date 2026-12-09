@@ -225,6 +225,12 @@ impl Setup {
             versions: self.versions(),
             marks: self.marks(),
             cluster,
+            daemon: (!self.fixture).then(|| {
+                Arc::new(crate::actions::Socket {
+                    socket: self.data_dir.join(SOCKET_NAME),
+                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                }) as Arc<dyn crate::actions::Transport>
+            }),
         }
     }
 }

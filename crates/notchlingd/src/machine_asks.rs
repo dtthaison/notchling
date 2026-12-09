@@ -1,4 +1,5 @@
 use super::machine_asks_plans::{need_word, ACTIONS, CLUSTER_ADD, USAGE};
+use super::machine_cluster_late::is_late;
 use super::machines_ops::{bad, caller_of, forbidden, never_at, Machines};
 use crate::cited::Cited;
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
@@ -9,7 +10,7 @@ use notchling_engine::consent::retry::unretried;
 use notchling_engine::consent::{Consent, MACHINE};
 use notchling_engine::machines::agent_plan::digest;
 use notchling_engine::machines::claims::HELD;
-use notchling_engine::machines::engine_plan::{AdminAnswer, ShownPlan};
+use notchling_engine::machines::engine_plan::{AdminAnswer, PlanKind, ShownPlan};
 use notchling_engine::machines::names::same_name;
 use notchling_engine::organizations::PERSONAL_ID;
 use notchling_local_api::{ops, AgentIdentity, ApiError, Caller, ErrorCode, OpSpec};
@@ -110,7 +111,7 @@ impl MachineAsks {
         allowed: &[&str],
     ) -> Result<Value, ApiError> {
         let who = self.consent.who(caller);
-        let (_, mine) = caller_of(&who)?;
+        let mine = self.owner_of(caller, &who, op)?;
         let action = args
             .get("action")
             .and_then(Value::as_str)
@@ -164,6 +165,17 @@ impl MachineAsks {
         }
         let opened = self.consent.open(caller, opening)?;
         Ok(self.shown(opened.row()))
+    }
+
+    fn owner_of(&self, caller: &Caller, who: &AgentIdentity, op: &str) -> Result<String, ApiError> {
+        match caller_of(who) {
+            Ok((_, mine)) => Ok(mine),
+            Err(_) if op == ops::CLUSTER_ADD && ConsentOps::app_only(caller).is_ok() => Ok(who
+                .organization
+                .clone()
+                .unwrap_or_else(|| PERSONAL_ID.to_string())),
+            Err(error) => Err(error),
+        }
     }
 
     pub(super) fn shown(&self, row: &Consent) -> Value {
@@ -302,16 +314,34 @@ impl MachineAsks {
     ) -> Result<Value, ApiError> {
         let m = &self.machines;
         let args = &row.change["args"];
-        let name = args["machine"].as_str().unwrap_or_default();
-        let machine = m.owned(name, mine, super::machines_ops::never)?;
-        let kind = m.run_kind(action, args, &machine)?;
+        let late = is_late(row);
+        let machine = if late {
+            self.enroll(row, mine)?
+        } else {
+            let name = args["machine"].as_str().unwrap_or_default();
+            m.owned(name, mine, super::machines_ops::never)?
+        };
+        let kind = if late {
+            PlanKind::SetUpAll
+        } else {
+            m.run_kind(action, args, &machine)?
+        };
         let shown = m.shown_plan_for(&machine, &kind, action == CLUSTER_ADD)?;
         let need = need_word(&m.engine.admin_need_of(&shown));
-        if row.change["digest"] != json!(digest(&shown)) || row.change["admin"] != json!(need) {
+        let mut asked = row.clone();
+        if late {
+            if let Err(e) = Self::late_fits(row, &shown, need) {
+                m.engine.cancel(shown.id);
+                return Err(e);
+            }
+            asked.change["admin"] = json!(need);
+        } else if row.change["digest"] != json!(digest(&shown))
+            || row.change["admin"] != json!(need)
+        {
             m.engine.cancel(shown.id);
             return Err(forbidden("The steps changed since the request.", "stale"));
         }
-        let answer = match Self::answer(row, admin) {
+        let answer = match Self::answer(&asked, admin) {
             Ok(a) => a,
             Err(e) => {
                 m.engine.cancel(shown.id);
@@ -330,6 +360,7 @@ impl MachineAsks {
             let mut done = json!({"machine": machine.name, "ran": shown.steps.len()});
             if action == CLUSTER_ADD {
                 done["steps"] = self.step_states(&machine.name, &row.change["steps"]);
+                done["health"] = self.health_of(&machine.name);
             }
             Ok(done)
         } else if outcome.message.contains(HELD) {

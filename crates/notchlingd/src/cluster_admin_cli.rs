@@ -3,7 +3,7 @@ use crate::jobs_cli::{consent_of, scan_with_flags, through_card, Scanned};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 
-pub const USAGE: &str = "Usage: notchling cluster create <name>\n       notchling cluster add <machine>\n       notchling cluster add status [<machine>]   (or: notchling cluster add <machine> --status)\n       notchling cluster token\n       notchling cluster invite --node <id> --name <name> [--role master|worker] [--acting on|off]\n       notchling cluster member <node> [--role master|worker] [--delegation on|off]\n       notchling cluster failover on|off|30m|1h\n       notchling cluster main <session> [on|off]\n       notchling cluster allow <node> <secret>...\n       notchling cluster remove <node>\n       notchling cluster move-home <node>\n       notchling cluster move-now\n       each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
+pub const USAGE: &str = "Usage: notchling cluster create <name>\n       notchling cluster add <machine>\n       notchling cluster add --address <address> [--name <name>]   (the address is user@host; a machine word with an @ works too)\n       notchling cluster add status [<machine>]   (or: notchling cluster add <machine> --status)\n       notchling cluster token\n       notchling cluster invite --node <id> --name <name> [--role master|worker] [--acting on|off]\n       notchling cluster member <node> [--role master|worker] [--delegation on|off]\n       notchling cluster failover on|off|30m|1h\n       notchling cluster main <session> [on|off]\n       notchling cluster allow <node> <secret>...\n       notchling cluster remove <node>\n       notchling cluster move-home <node>\n       notchling cluster move-now\n       each takes [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]; the user says yes on a card";
 
 pub const WORDS: [&str; 11] = [
     "create",
@@ -91,7 +91,16 @@ pub fn request(scanned: &Scanned) -> Result<Value, String> {
 }
 
 pub fn add_body(scanned: &Scanned, machine: &str) -> Value {
-    let mut body = json!({"machine": machine, "consent": consent_of(scanned)});
+    let mut body = if machine.contains('@') {
+        let mut body = json!({"address": machine});
+        if let Some(name) = scanned.one("name") {
+            body["name"] = json!(name);
+        }
+        body
+    } else {
+        json!({"machine": machine})
+    };
+    body["consent"] = consent_of(scanned);
     if scanned.flags.dry_run {
         body["dryRun"] = json!(true);
     }
@@ -103,7 +112,15 @@ pub fn add_done_line(request: &Value) -> String {
         .pointer("/result/result/machine")
         .and_then(Value::as_str)
         .unwrap_or("the machine");
-    format!("Done: {machine} joined the cluster (the user said yes).")
+    let mut line = format!("Done: {machine} joined the cluster (the user said yes).");
+    if let Some(health) = request
+        .pointer("/result/result/health/line")
+        .and_then(Value::as_str)
+    {
+        line.push('\n');
+        line.push_str(health);
+    }
+    line
 }
 
 fn add(scanned: &Scanned) -> Option<i32> {
@@ -113,6 +130,7 @@ fn add(scanned: &Scanned) -> Option<i32> {
         ["add", "status"] => (true, None),
         ["add", "status", machine] => (true, Some(*machine)),
         ["add"] if flag => (true, None),
+        ["add"] if scanned.one("address").is_some() => (false, scanned.one("address")),
         ["add", machine] => (flag, Some(*machine)),
         ["add", ..] => return Some(Failure::usage(USAGE.to_string()).report(scanned.json)),
         _ => return None,
@@ -152,7 +170,14 @@ pub fn run(raw: &[String]) -> i32 {
     let scanned = match scan_with_flags(
         raw,
         USAGE,
-        &["--node", "--name", "--role", "--acting", "--delegation"],
+        &[
+            "--node",
+            "--name",
+            "--role",
+            "--acting",
+            "--delegation",
+            "--address",
+        ],
         &["--status"],
     ) {
         Ok(s) => s,

@@ -16,6 +16,7 @@ use notchling_kit::ui::{
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::add_by_view::AddByUi;
 use super::add_view::AddUi;
 use super::edit_addresses_view::{EditSheet, Switching};
 use super::feed::ClusterFeed;
@@ -77,6 +78,7 @@ pub struct ClusterSheetView {
     pub(super) checking: BTreeSet<String>,
     pub(super) installing: Option<InstallAsk>,
     pub(super) add: AddUi,
+    pub(super) add_by: AddByUi,
     pub(super) update: UpdateUi,
     pub(super) tools: ToolUi,
     name: Entity<TextEditor>,
@@ -196,6 +198,7 @@ impl ClusterSheetView {
             checking: BTreeSet::new(),
             installing: None,
             add: AddUi::default(),
+            add_by: AddByUi::default(),
             update: UpdateUi::new(updates),
             tools: ToolUi::new(runs),
             name: editor,
@@ -733,9 +736,11 @@ impl Render for ClusterSheetView {
             ));
         }
         let can_add = machines && self.editing.is_none() && self.feed.add_source().configured();
-        let trailing: Vec<AnyElement> = can_add
-            .then(|| self.add_machine_button(a, cx).into_any_element())
+        let can_add_by = machines && self.editing.is_none() && self.feed.is_live();
+        let trailing: Vec<AnyElement> = can_add_by
+            .then(|| self.add_by_button(a, cx).into_any_element())
             .into_iter()
+            .chain(can_add.then(|| self.add_machine_button(a, cx).into_any_element()))
             .collect();
         let alert = self.remove_alert(&model, a, cx);
         let machine_alert = self.machine_remove_alert(a, cx);
@@ -745,6 +750,7 @@ impl Render for ClusterSheetView {
         let continuing = self.continue_alert(&model, a, cx);
         let moving = self.move_overlay(&model, a, cx);
         let adding = self.add_overlay(window, a, cx);
+        let adding_by = self.add_by_overlay(window, a, cx);
         let editing_addresses = self.edit_overlay(window, a, cx);
         let from_tailscale = self.tailscale_overlay(window, a, cx);
         let updating = self.update_overlay(window, a, cx);
@@ -811,6 +817,7 @@ impl Render for ClusterSheetView {
             .children(continuing)
             .children(moving)
             .children(adding)
+            .children(adding_by)
             .children(editing_addresses)
             .children(from_tailscale)
             .children(updating)
@@ -888,6 +895,12 @@ pub fn build_render(name: &str, cx: &mut gpui::App) -> Option<AnyView> {
             }
         }
         sheet.preview_add(which, cx);
+        if which == Shown::AddAddress {
+            sheet.preview_add_by_form(cx);
+        }
+        if which == Shown::AddStatus {
+            sheet.add_by.slot.run = Some(super::renders::preview_run());
+        }
         if which == Shown::MachinesAdd && std::env::var_os("NOTCHLING_RENDER_SELECT").is_some() {
             if let Some(add) = sheet.add.sheet.as_ref() {
                 let len = add.address.read(cx).text().len();

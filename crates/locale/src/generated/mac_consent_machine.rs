@@ -27,82 +27,94 @@ pub mod words {
             MACHINE_ADMIN_REFUSED.get()
         }
 
+        pub fn machine_cluster_later(title: &str, display: &str) -> String {
+            crate::format(Text(10314, 5), &[Arg::Str(title), Arg::Str(display)])
+        }
+
+        pub fn machine_cluster_new(machine: &str, address: &str) -> String {
+            crate::format(Text(10314, 6), &[Arg::Str(machine), Arg::Str(address)])
+        }
+
+        pub fn machine_cluster_node_on(machine: &str) -> String {
+            crate::format(Text(10314, 7), &[Arg::Str(machine)])
+        }
+
         pub fn machine_import(machines: &str) -> String {
-            crate::format(Text(10314, 5), &[Arg::Str(machines)])
+            crate::format(Text(10314, 8), &[Arg::Str(machines)])
         }
 
         pub fn machine_key_file(key: &str) -> String {
-            crate::format(Text(10314, 6), &[Arg::Str(key)])
+            crate::format(Text(10314, 9), &[Arg::Str(key)])
         }
 
         pub fn machine_named(machine: &str, user: &str, host: &str, organization: &str) -> String {
-            crate::format(Text(10314, 7), &[Arg::Str(machine), Arg::Str(user), Arg::Str(host), Arg::Str(organization)])
+            crate::format(Text(10314, 10), &[Arg::Str(machine), Arg::Str(user), Arg::Str(host), Arg::Str(organization)])
         }
 
-        pub const MACHINE_NEED_NONE: Text = Text(10314, 8);
+        pub const MACHINE_NEED_NONE: Text = Text(10314, 11);
 
         pub fn machine_need_none() -> &'static str {
             MACHINE_NEED_NONE.get()
         }
 
-        pub const MACHINE_NEED_PASSWORD: Text = Text(10314, 9);
+        pub const MACHINE_NEED_PASSWORD: Text = Text(10314, 12);
 
         pub fn machine_need_password() -> &'static str {
             MACHINE_NEED_PASSWORD.get()
         }
 
-        pub const MACHINE_NEED_REFUSED: Text = Text(10314, 10);
+        pub const MACHINE_NEED_REFUSED: Text = Text(10314, 13);
 
         pub fn machine_need_refused() -> &'static str {
             MACHINE_NEED_REFUSED.get()
         }
 
-        pub const MACHINE_NEED_ROOT: Text = Text(10314, 11);
+        pub const MACHINE_NEED_ROOT: Text = Text(10314, 14);
 
         pub fn machine_need_root() -> &'static str {
             MACHINE_NEED_ROOT.get()
         }
 
-        pub const MACHINE_PASSWORD_LABEL: Text = Text(10314, 12);
+        pub const MACHINE_PASSWORD_LABEL: Text = Text(10314, 15);
 
         pub fn machine_password_label() -> &'static str {
             MACHINE_PASSWORD_LABEL.get()
         }
 
-        pub const MACHINE_PASSWORD_NEEDED: Text = Text(10314, 13);
+        pub const MACHINE_PASSWORD_NEEDED: Text = Text(10314, 16);
 
         pub fn machine_password_needed() -> &'static str {
             MACHINE_PASSWORD_NEEDED.get()
         }
 
-        pub const MACHINE_PASSWORD_PLACEHOLDER: Text = Text(10314, 14);
+        pub const MACHINE_PASSWORD_PLACEHOLDER: Text = Text(10314, 17);
 
         pub fn machine_password_placeholder() -> &'static str {
             MACHINE_PASSWORD_PLACEHOLDER.get()
         }
 
         pub fn machine_remove(machine: &str) -> String {
-            crate::format(Text(10314, 15), &[Arg::Str(machine)])
+            crate::format(Text(10314, 18), &[Arg::Str(machine)])
         }
 
         pub fn machine_step(title: &str, display: &str) -> String {
-            crate::format(Text(10314, 16), &[Arg::Str(title), Arg::Str(display)])
+            crate::format(Text(10314, 19), &[Arg::Str(title), Arg::Str(display)])
         }
 
-        pub const MACHINE_VAULT_STOP: Text = Text(10314, 17);
+        pub const MACHINE_VAULT_STOP: Text = Text(10314, 20);
 
         pub fn machine_vault_stop() -> &'static str {
             MACHINE_VAULT_STOP.get()
         }
 
-        pub const MACHINE_VAULT_USE: Text = Text(10314, 18);
+        pub const MACHINE_VAULT_USE: Text = Text(10314, 21);
 
         pub fn machine_vault_use() -> &'static str {
             MACHINE_VAULT_USE.get()
         }
 
         pub fn machine_vault_using(name: &str) -> String {
-            crate::format(Text(10314, 19), &[Arg::Str(name)])
+            crate::format(Text(10314, 22), &[Arg::Str(name)])
         }
     }
 }
@@ -115,6 +127,9 @@ pub(super) const MODULE: Module = Module {
         "consent-machine-addresses",
         "consent-machine-admin",
         "consent-machine-admin-refused",
+        "consent-machine-cluster-later",
+        "consent-machine-cluster-new",
+        "consent-machine-cluster-node-on",
         "consent-machine-import",
         "consent-machine-key-file",
         "consent-machine-named",
@@ -138,6 +153,9 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Addresses change from "), Part::Str(0), Part::Lit(" to "), Part::Str(1)]),
             Body::Parts(&[Part::Lit("Administrator access: "), Part::Str(0)]),
             Body::Plain("This needs more administrator access than Notchling may use, so it can't be allowed here."),
+            Body::Parts(&[Part::Lit("If it is needed, "), Part::Str(0), Part::Lit(": "), Part::Str(1)]),
+            Body::Parts(&[Part::Lit("Notchling adds "), Part::Str(0), Part::Lit(" ("), Part::Str(1), Part::Lit(") to its machines.")]),
+            Body::Parts(&[Part::Lit("Cluster Node is turned on for "), Part::Str(0), Part::Lit(".")]),
             Body::Parts(&[Part::Lit("Notchling adds these machines: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("ssh key file: "), Part::Str(0)]),
             Body::Parts(&[Part::Lit("Machine "), Part::Str(0), Part::Lit(", reached as "), Part::Str(1), Part::Lit("@"), Part::Str(2), Part::Lit(", in "), Part::Str(3)]),

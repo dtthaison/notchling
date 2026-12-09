@@ -49,6 +49,20 @@ pub(crate) fn delivery_rows() -> Vec<Example> {
         .parse_only(READS),
         ex(
             GENERAL,
+            "delivery quarantine list --project <owner/repo> [--json] [--socket <path>]",
+        )
+        .sub("<owner/repo>", "octo/hello")
+        .parse_only(READS),
+        ex(
+            GENERAL,
+            "delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]",
+        )
+        .sub("<test>", "rust-test")
+        .sub("<owner/repo>", "octo/hello")
+        .sub("<text>", "fixed")
+        .parse_only(READS),
+        ex(
+            GENERAL,
             "delivery train status [--project <owner/repo>] [--json] [--socket <path>]",
         )
         .sub("[--project <owner/repo>]", ""),

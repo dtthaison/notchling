@@ -597,3 +597,57 @@ pub fn train_log(reply: &Value, now: u64) -> String {
     lines.push(format!("Median wait from approval to land: {median}"));
     lines.join("\n")
 }
+
+pub fn quarantine_list(reply: &Value) -> String {
+    let project = str_at(reply, "/project");
+    let entries = array_at(reply, "/entries");
+    let path = str_at(reply, "/path");
+    match str_at(reply, "/state") {
+        "missing" => return format!("{project} has no {path}: nothing is quarantined."),
+        "broken" => {
+            return format!(
+                "{project}: {path} can't be read: {}",
+                str_at(reply, "/problem")
+            )
+        }
+        _ => {}
+    }
+    let mut lines = vec![format!(
+        "{project}: {} of {} quarantined ({path} on {})",
+        entries.len(),
+        u64_at(reply, "/max"),
+        str_at(reply, "/branch")
+    )];
+    for entry in entries {
+        let os = match str_at(entry, "/os") {
+            "" => String::new(),
+            os => format!(" on {os}"),
+        };
+        let ended = if entry.get("expired").and_then(Value::as_bool) == Some(true) {
+            "ended"
+        } else {
+            "until"
+        };
+        lines.push(format!(
+            "  {} ({}{os}): #{}, {ended} {}",
+            str_at(entry, "/test"),
+            str_at(entry, "/check"),
+            u64_at(entry, "/issue"),
+            str_at(entry, "/expires")
+        ));
+    }
+    lines.join("\n")
+}
+
+pub fn quarantine_remove(reply: &Value) -> String {
+    let tests: Vec<&str> = array_at(reply, "/removed")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    format!(
+        "Opened a pull request that takes {} out of the quarantine: {}\nThe default branch ({}) is unchanged. The test runs again once the pull request lands.",
+        tests.join(", "),
+        str_at(reply, "/pull/url"),
+        str_at(reply, "/pull/base")
+    )
+}
