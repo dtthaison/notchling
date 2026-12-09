@@ -314,6 +314,11 @@ impl DeliveryView {
         self.changed(cx);
     }
 
+    pub(super) fn set_phase(&mut self, phase: u8, cx: &mut Context<Self>) {
+        self.model.set_phase(phase);
+        self.changed(cx);
+    }
+
     pub(super) fn discard(&mut self, cx: &mut Context<Self>) {
         self.model.discard();
         self.clear_adds(cx);

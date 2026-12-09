@@ -2073,7 +2073,7 @@ Errors are `bad_request` with a reason: `no_project` (none given, none known), `
 
 ### `delivery_train_ops.rs`
 
-The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the GitHub side, which is a fake in tests and not yet a real one in the daemon: until it is, every step says there is no GitHub side and changes nothing). The train's own switch is in memory and off at every start; `delivery.train.run` turns it on or off, and while it is on the bots loop steps each known project once a sweep (so the bots switch must be on too). Each project's train state (phase, batch size, holds, ejected pull requests, quarantine pull requests to go first) is one document in the data folder (`daemon/delivery-train`). The train lands only pull requests that are approved at their head, past the gate and green, moves `main` only to the exact commit it tested (never a fresh merge, never a revert, never a retry until green), and a flake never lands.
+The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the GitHub side: `delivery_host.rs` opens the real host as the project's delivery App (its key from the Vault, released only when the user allows it) and says why when the App or key is not set up, changing nothing; tests use a fake. Not built yet on that side: the poster of the `delivery-gate` check run, CI on `train/**` branches and quarantine pull requests). The train's own switch is in memory and off at every start; `delivery.train.run` turns it on or off, and while it is on the bots loop steps each known project once a sweep (so the bots switch must be on too). Each project's train state (phase, batch size, holds, ejected pull requests, quarantine pull requests to go first) is one document in the data folder (`daemon/delivery-train`). The train runs only when the project's `.notchling/delivery.json` on the default branch has a `phase` of 1 or more (see below); at phase 0 every step reports a plain reason and changes nothing. The train lands only pull requests that are approved at their head, past the gate and green, moves `main` only to the exact commit it tested (never a fresh merge, never a revert, never a retry until green), and a flake never lands.
 
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
@@ -2081,6 +2081,17 @@ The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the G
 | `delivery.train.run` | app | `{project?, off?}` | `{on, projects: [report]}`; turns the switch on (or off with `off: true`) and takes one step for the project (or every known one); a report is `{project, position, steps, notes, error?}` |
 | `delivery.train.hold` | agent | `{project, pr?, reason}` | `{project, pr, held: true, reason}`; holds the whole project, or one pull request, until a resume; `reason` is plain text of at most 200 characters. A hold made while a batch is testing stops its landing |
 | `delivery.train.resume` | app | `{project, pr?}` | `{project, pr, held: false}`; only the user resumes. Nothing held is `not_found` |
+
+`phase` is a top-level key of the delivery file, an integer 0 to 3 that defaults to 0 when the file has none, read and changed with `delivery.config.get|set|preview|propose` like any other key (`notchling delivery config set phase 1`). It is the ceiling of what lands without a person:
+
+| `phase` | What the train does | Counts as the approval |
+| --- | --- | --- |
+| 0 | Shadow: tier status, metrics and preview only; the train refuses to run | none |
+| 1 | The train lands pull requests | only a review `APPROVED` at the pull request's current head by a login in `approvers`; a `CHANGES_REQUESTED` by an approver or the `reviewerApp` blocks |
+| 2 | As 1, and T0 pull requests with a passing gate | also a gate verdict of T0 |
+| 3 | As 2, and T1 pull requests the reviewer App approved | also an `APPROVED` at head by `reviewerApp`, only when the gate verdict is T1 |
+
+Until the user says otherwise, 1 is the highest phase the train uses. Raising the phase is a change to `.notchling/delivery.json`, which is T2: an agent can only open it with `delivery config propose phase <n>` (the Vault asks the user to release the bot's key, and the user merges the pull request), and a lower phase takes effect once that pull request lands. Phase 2 does not yet check that every file is in the auto-merge zone, so it stays unused.
 
 Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr`, `off` or `reason` of the wrong shape). The commands are `notchling delivery train status|run|hold|resume` (`delivery_cli.rs`; `run` takes `--off`, `hold` takes `[<pr>]` and `--reason`, `resume` takes `[<pr>]`).
 
