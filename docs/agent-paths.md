@@ -170,6 +170,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling bot soul history <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.soul.history` (agent) | none | 0 1 2 3 4 |
 | `notchling bot memory <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.memory.get` (agent) | none | 0 1 2 3 4 |
 | `notchling bot memory propose <bot> <fact> [--core user|memory] [--org <organization>] [--json] [--socket <path>]` | `bots.memory.propose` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling bot remove <bot> [--org <organization>] [--json] [--socket <path>]` | `bots.personal.remove` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]` | `delivery.metrics` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]` | `delivery.status` (agent) | none | 0 1 2 3 4 |
 | `notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]` | `delivery.config.get` (agent) | none | 0 1 2 3 4 |

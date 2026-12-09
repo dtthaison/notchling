@@ -768,14 +768,83 @@ fn a_consent_store_error_keeps_staged_notes_and_fails_the_read() {
 }
 
 #[test]
-fn a_bot_that_cannot_load_fails_the_list_and_the_reconcile() {
+fn a_broken_row_is_listed_apart_and_removed_through_a_card() {
     let r = root();
+    let cards = personal_cards("personal-remove");
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
     ops.store
-        .save_personal("Acme", "assistant", &personal::BotState::default())
-        .expect("odd row");
-    ops.call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
-        .expect_err("list");
-    assert!(ops.reconcile().is_err());
+        .save_personal(PERSONAL_ID, "helper", &personal::BotState::default())
+        .expect("broken row");
+    rusqlite::Connection::open(r.0.join(notchling_engine::store::DB_NAME))
+        .expect("second connection")
+        .execute_batch("UPDATE bot_personal SET installed_ms = 'x' WHERE bot = 'helper'")
+        .expect("unreadable row");
+    let listed = ops
+        .call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    assert_eq!(listed["bots"].as_array().map(Vec::len), Some(1));
+    assert_eq!(listed["broken"][0]["bot"], "helper");
+    assert_eq!(listed["broken"][0]["reason"], "io");
+    assert_eq!(ops.reconcile().expect("reconcile"), 0);
+    let mine = ops
+        .call(&agent(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("agent list");
+    assert_eq!(mine["broken"][0]["bot"], "helper");
+
+    let e = ops
+        .call(
+            &app(),
+            ops::BOTS_PERSONAL_REMOVE,
+            &json!({"bot": "assistant"}),
+        )
+        .expect_err("healthy");
+    assert_eq!(reason(&e), Some("bot_not_broken"));
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_PERSONAL_REMOVE,
+            &json!({"bot": "helper"}),
+        )
+        .expect("card");
+    assert_eq!(
+        ops.call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+            .expect("list")["broken"][0]["bot"],
+        "helper"
+    );
+    allow(&ops, &cards.consent, &opened).expect("applied");
+    assert_eq!(
+        ops.store
+            .load_personal(PERSONAL_ID, "helper")
+            .expect("load"),
+        None
+    );
+    let listed = ops
+        .call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}))
+        .expect("list");
+    assert_eq!(listed["broken"], json!([]));
+    assert_eq!(listed["bots"].as_array().map(Vec::len), Some(1));
+}
+
+#[test]
+fn install_waits_for_the_bot_lock() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = ops_on(&r.0, true, spawn);
+    let home = personal::home_for(&r.0, PERSONAL_ID, "assistant").expect("home");
+    let lock = ops.lock_of(&home).expect("lock");
+    let held_lock = lock.lock().expect("held");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let racer = ops.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(racer.call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({})));
+    });
+    assert!(rx
+        .recv_timeout(std::time::Duration::from_millis(300))
+        .is_err());
+    drop(held_lock);
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .expect("finished")
+        .expect("installed");
 }

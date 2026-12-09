@@ -296,6 +296,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_PERSONAL_INSTALL, Home::Called),
     (ops::BOTS_PERSONAL_STOP, Home::Called),
     (ops::BOTS_PERSONAL_PAUSE, Home::Called),
+    (ops::BOTS_PERSONAL_REMOVE, Home::Called),
     (ops::BOTS_PERSONAL_RESUME, Home::Called),
     (ops::BOTS_SAY, Home::Called),
     (ops::BOTS_TURNS, Home::Quiet),

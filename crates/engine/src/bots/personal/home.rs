@@ -62,6 +62,25 @@ impl BotHome {
         self.root.join("work")
     }
 
+    pub fn staged(&self) -> BotHome {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let name = format!(
+            ".{}.installing-{}-{n}-{nanos}",
+            self.bot,
+            std::process::id()
+        );
+        BotHome {
+            root: self.root.with_file_name(name),
+            organization: self.organization.clone(),
+            bot: self.bot.clone(),
+        }
+    }
+
     pub fn exists(&self) -> bool {
         self.root.join(DEF_FILE).is_file()
     }

@@ -581,4 +581,14 @@ pub const ROWS: &[Row] = &[
         ACT_EXITS,
         "notchling",
     ),
+    row(
+        "bot remove",
+        "notchling bot remove <bot> [--org <organization>] [--json] [--socket <path>]",
+        "remove the record of a personal bot whose state can no longer be read; it waits for the owner and keeps the bot's folder",
+        &[acts("bots.personal.remove")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    ),
 ];

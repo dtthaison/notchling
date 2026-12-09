@@ -49,6 +49,8 @@ pub(crate) fn bots_rows() -> Vec<Example> {
             .sub("[--core user|memory]", "--core user")
             .setup(Setup::SwitchOn("bots"))
             .setup(Setup::Deny),
+        personal(ex(GENERAL, "bot remove <bot> [--org <organization>] [--json] [--socket <path>]"))
+            .setup(Setup::Deny),
         ex(GENERAL, "bot propose <template> --project <project> [--only <bot,bot>] [--schedule <cron>] [--purpose <text>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]")
             .sub("<template>", "review-only")
             .sub("<project>", "p")

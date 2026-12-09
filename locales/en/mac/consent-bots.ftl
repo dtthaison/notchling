@@ -64,3 +64,5 @@ consent-bots-replay = Replay the Builder on past issues without publishing
 consent-bots-say = Send { $bot } this message: { $text }
 # What a request does: an agent asks your personal bot to remember a note. $bot is the bot's name, $text the note.
 consent-bots-remember = Let { $bot } remember: { $text }
+# What a request does: an agent asks to remove the record of a personal bot whose state can no longer be read; its folder is kept. $bot is the bot's name.
+consent-bots-remove = Remove the broken record of { $bot }

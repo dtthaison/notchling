@@ -40,6 +40,7 @@ pub enum PersonalError {
     Changed,
     Paused,
     NoVersion,
+    NotBroken,
     Io(String),
 }
 
@@ -55,6 +56,7 @@ impl PersonalError {
             PersonalError::Changed => "bot_files_changed",
             PersonalError::Paused => "bot_paused",
             PersonalError::NoVersion => "soul_version_not_found",
+            PersonalError::NotBroken => "bot_not_broken",
             PersonalError::Io(_) => "io",
         }
     }
@@ -144,26 +146,68 @@ pub fn install(
     if state::load(store, &home)?.is_some() {
         return Err(PersonalError::Exists);
     }
-    if home.exists() {
-        std::fs::remove_dir_all(home.root())?;
+    if std::fs::symlink_metadata(home.root()).is_ok() {
+        let st = adopt(store, &home, req)?;
+        return Ok((home, st));
     }
-    match lay_down(store, &home, req, &parsed) {
-        Ok(st) => Ok((home, st)),
-        Err(e) => {
-            if let Err(gone) = std::fs::remove_dir_all(home.root()) {
-                return Err(PersonalError::Io(format!("{e:?}; cleanup: {gone}")));
-            }
-            Err(e)
+    let staged = home.staged();
+    let laid = lay_down(&staged, req, &parsed).and_then(|st| {
+        state::save(store, &home, &st)?;
+        Ok(st)
+    });
+    let st = match laid {
+        Ok(st) => st,
+        Err(e) => return Err(undo_stage(&staged, e)),
+    };
+    if let Err(moved) = std::fs::rename(staged.root(), home.root()) {
+        let e = PersonalError::Io(moved.to_string());
+        if let Err(row) = store.remove_personal(home.organization(), home.bot()) {
+            return Err(undo_stage(
+                &staged,
+                PersonalError::Io(format!("{moved}; row: {row}")),
+            ));
         }
+        return Err(undo_stage(&staged, e));
+    }
+    Ok((home, st))
+}
+
+fn undo_stage(staged: &BotHome, e: PersonalError) -> PersonalError {
+    match std::fs::remove_dir_all(staged.root()) {
+        Ok(()) => e,
+        Err(gone) if gone.kind() == std::io::ErrorKind::NotFound => e,
+        Err(gone) => PersonalError::Io(format!("{e:?}; cleanup: {gone}")),
     }
 }
 
-fn lay_down(
-    store: &BotStore,
-    home: &BotHome,
-    req: &Install<'_>,
-    parsed: &Soul,
-) -> Result<BotState, PersonalError> {
+fn adopt(store: &BotStore, home: &BotHome, req: &Install<'_>) -> Result<BotState, PersonalError> {
+    if !home.exists() {
+        return Err(PersonalError::Exists);
+    }
+    definition(home).map_err(|_| PersonalError::Exists)?;
+    let text = read_soul(home)?;
+    let parsed = soul::parse(&text, req.reserved).map_err(|_| PersonalError::Exists)?;
+    write_generated(home)?;
+    let mut st = BotState {
+        installed_hash: home.definition_hash()?,
+        installed_at: req.now,
+        installed_by: req.by.to_string(),
+        paused: false,
+        soul: Vec::new(),
+    };
+    st.push_soul(SoulVersion {
+        n: 0,
+        sha256: soul::sha256(&text, avatar_bytes(home, &parsed).as_deref()),
+        by: req.by.to_string(),
+        at: req.now,
+        text,
+        avatar: None,
+    });
+    state::save(store, home, &st)?;
+    Ok(st)
+}
+
+fn lay_down(home: &BotHome, req: &Install<'_>, parsed: &Soul) -> Result<BotState, PersonalError> {
     home.lay_out()?;
     home::write_atomic(&home.file(home::DEF_FILE), req.definition.as_bytes())?;
     home::write_atomic(&home.file(home::SOUL_FILE), req.soul.as_bytes())?;
@@ -184,7 +228,6 @@ fn lay_down(
         text: req.soul.to_string(),
         avatar: None,
     });
-    state::save(store, home, &st)?;
     Ok(st)
 }
 
@@ -349,11 +392,59 @@ pub fn set_paused(
     Ok(())
 }
 
-pub fn list(store: &BotStore, data: &Path) -> Result<Vec<(BotHome, BotState)>, PersonalError> {
-    let mut out = Vec::new();
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Broken {
+    pub organization: String,
+    pub bot: String,
+    pub error: PersonalError,
+}
+
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub bots: Vec<(BotHome, BotState)>,
+    pub broken: Vec<Broken>,
+}
+
+pub fn list(store: &BotStore, data: &Path) -> Result<Listing, PersonalError> {
+    let mut out = Listing::default();
     for (org, bot) in state::list(store)? {
-        out.push(load(store, data, &org, &bot)?);
+        match load(store, data, &org, &bot) {
+            Ok(pair) => out.bots.push(pair),
+            Err(error) => out.broken.push(Broken {
+                organization: org,
+                bot,
+                error,
+            }),
+        }
     }
-    out.sort_by(|a, b| (a.0.organization(), a.0.bot()).cmp(&(b.0.organization(), b.0.bot())));
+    out.bots
+        .sort_by(|a, b| (a.0.organization(), a.0.bot()).cmp(&(b.0.organization(), b.0.bot())));
     Ok(out)
+}
+
+pub fn remove_broken(
+    store: &BotStore,
+    data: &Path,
+    organization: &str,
+    bot: &str,
+) -> Result<(), PersonalError> {
+    let listing = list(store, data)?;
+    if !listing
+        .broken
+        .iter()
+        .any(|b| b.organization == organization && b.bot == bot)
+    {
+        let known = listing
+            .bots
+            .iter()
+            .any(|(h, _)| h.organization() == organization && h.bot() == bot);
+        return Err(if known {
+            PersonalError::NotBroken
+        } else {
+            PersonalError::NotInstalled
+        });
+    }
+    store
+        .remove_personal(organization, bot)
+        .map_err(|e| PersonalError::Io(e.to_string()))
 }

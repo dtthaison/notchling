@@ -8,7 +8,10 @@ pub use crate::sql_error::{io_failed, once_more_on_io, sql_text};
 
 pub const DB_NAME: &str = "notchling.db";
 
-const SCHEMA: i64 = 20;
+const SCHEMA: i64 = 21;
+
+#[path = "store_repair.rs"]
+mod repair;
 
 const BUSY: Duration = Duration::from_secs(5);
 
@@ -456,6 +459,7 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
     })?;
     let finished = add_missing_columns(db)
         .and_then(|()| if version < 16 { backfill(db) } else { Ok(()) })
+        .and_then(|()| repair::personal_bots(db, version))
         .and_then(|()| {
             db.execute_batch(&format!("PRAGMA user_version = {SCHEMA}; COMMIT;"))
                 .map_err(|e| e.to_string())
@@ -554,15 +558,7 @@ fn backfill(db: &Connection) -> Result<(), String> {
 
 fn add_missing_columns(db: &Connection) -> Result<(), String> {
     for (table, column, kind) in ADDED_COLUMNS {
-        let mut query = db
-            .prepare(&format!("PRAGMA table_info({table})"))
-            .map_err(|e| e.to_string())?;
-        let names = query
-            .query_map([], |r| r.get::<_, String>(1))
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        drop(query);
+        let names = repair::columns_of(db, table)?;
         if names.is_empty() || names.iter().any(|name| name == column) {
             continue;
         }
@@ -995,3 +991,7 @@ mod store_v19_tests;
 #[cfg(test)]
 #[path = "store_v20_tests.rs"]
 mod store_v20_tests;
+
+#[cfg(test)]
+#[path = "store_v21_tests.rs"]
+mod store_v21_tests;

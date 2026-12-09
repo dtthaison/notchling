@@ -24,7 +24,7 @@ fn a_database_at_19_gets_personal_bot_state_at_20() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("version");
-    assert_eq!(version, 20);
+    assert_eq!(version, 21);
     assert_eq!(shape(&old), shape(&fresh));
     let columns: Vec<String> = old
         .prepare("SELECT name FROM pragma_table_info('bot_instances')")

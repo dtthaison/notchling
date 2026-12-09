@@ -251,12 +251,12 @@ fn the_given_store_is_used_and_no_database_opens_under_data() {
     let (home, _) = install(&held, &data, &assistant(1)).expect("install");
     let (_, mut st) = super::load(&held, &data, "personal", "assistant").expect("load");
     set_paused(&held, &home, &mut st, true).expect("pause");
-    assert_eq!(super::list(&held, &data).expect("list").len(), 1);
+    assert_eq!(super::list(&held, &data).expect("list").bots.len(), 1);
     assert!(!data.join(crate::store::DB_NAME).exists());
 }
 
 #[test]
-fn a_failed_state_save_leaves_no_home_and_a_half_installed_home_is_replaced() {
+fn a_failed_state_save_leaves_no_home_and_no_staging_folder() {
     let data = temp_dir();
     let held = BotStore::in_memory_for_tests();
     held.lock()
@@ -267,15 +267,63 @@ fn a_failed_state_save_leaves_no_home_and_a_half_installed_home_is_replaced() {
         Err(PersonalError::Io(_))
     ));
     let home = super::home_for(&data, "personal", "assistant").expect("home");
-    assert!(!home.exists());
+    assert!(!home.root().exists());
+    let left: Vec<_> = std::fs::read_dir(home.root().parent().expect("org folder"))
+        .map(|d| d.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+}
 
-    let held = BotStore::in_memory_for_tests();
-    home.lay_out().expect("half installed");
-    std::fs::write(home.file("bot.toml"), "left over").expect("write");
-    let (home, st) = install(&held, &data, &assistant(2)).expect("install over it");
+#[test]
+fn a_home_with_work_files_survives_a_lost_database() {
+    let data = temp_dir();
+    let first = BotStore::in_memory_for_tests();
+    let (home, mut st) = install(&first, &data, &assistant(1)).expect("install");
+    std::fs::write(home.work().join("notes.txt"), "mine").expect("work file");
+    let blue = ASSISTANT_SOUL.replace("colour: teal", "colour: blue");
+    apply_soul(&first, &home, &mut st, &blue, "owner", 2, &[]).expect("edit soul");
+    let lost = BotStore::in_memory_for_tests();
+    let (home, st) = install(&lost, &data, &assistant(3)).expect("adopt");
     assert_eq!(
-        check_run(&home, &st, "m", "e").map(|p| p.soul_version),
-        Ok(1)
+        std::fs::read_to_string(home.work().join("notes.txt")).expect("kept"),
+        "mine"
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.file("SOUL.md")).expect("soul"),
+        blue
+    );
+    assert_eq!(st.soul_version(), 1);
+    assert_eq!(st.soul[0].text, blue);
+    assert!(check_run(&home, &st, "m", "e").is_ok());
+    assert_eq!(
+        lost.load_personal("personal", "assistant").expect("row"),
+        Some(st)
+    );
+}
+
+#[test]
+fn a_folder_that_is_not_a_bot_home_is_refused_and_kept() {
+    let data = temp_dir();
+    let home = super::home_for(&data, "personal", "assistant").expect("home");
+    std::fs::create_dir_all(home.work()).expect("work");
+    std::fs::write(home.work().join("notes.txt"), "mine").expect("work file");
+    let held = BotStore::in_memory_for_tests();
+    assert_eq!(
+        install(&held, &data, &assistant(1)).err(),
+        Some(PersonalError::Exists)
+    );
+    std::fs::write(home.file("bot.toml"), "left over").expect("bad def");
+    assert_eq!(
+        install(&held, &data, &assistant(2)).err(),
+        Some(PersonalError::Exists)
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.work().join("notes.txt")).expect("kept"),
+        "mine"
+    );
+    assert_eq!(
+        held.load_personal("personal", "assistant").expect("none"),
+        None
     );
 }
 
@@ -302,16 +350,34 @@ fn a_failed_soul_save_puts_the_old_soul_back() {
 }
 
 #[test]
-fn a_bot_that_cannot_load_fails_the_list() {
+fn a_bot_that_cannot_load_is_listed_as_broken_and_only_it_can_be_removed() {
     let data = temp_dir();
     let held = BotStore::in_memory_for_tests();
     install(&held, &data, &assistant(1)).expect("install");
     held.save_personal("Acme", "assistant", &BotState::default())
         .expect("odd row");
+    let listing = super::list(&held, &data).expect("list");
+    assert_eq!(listing.bots.len(), 1);
     assert_eq!(
-        super::list(&held, &data).map(|l| l.len()),
-        Err(PersonalError::Home)
+        listing.broken,
+        vec![super::Broken {
+            organization: "Acme".into(),
+            bot: "assistant".into(),
+            error: PersonalError::Home,
+        }]
     );
+    assert_eq!(
+        super::remove_broken(&held, &data, "personal", "assistant"),
+        Err(PersonalError::NotBroken)
+    );
+    assert_eq!(
+        super::remove_broken(&held, &data, "acme", "assistant"),
+        Err(PersonalError::NotInstalled)
+    );
+    super::remove_broken(&held, &data, "Acme", "assistant").expect("remove");
+    let listing = super::list(&held, &data).expect("list");
+    assert!(listing.broken.is_empty());
+    assert_eq!(listing.bots.len(), 1);
 }
 
 #[test]

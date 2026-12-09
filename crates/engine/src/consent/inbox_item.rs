@@ -159,6 +159,7 @@ fn bot_title(row: &Consent, who: &str) -> String {
     match row.change.get("action").and_then(Value::as_str) {
         Some("say") => format!("{who} asks to message your bot"),
         Some("remember") => format!("{who} asks your bot to remember a note"),
+        Some("remove") => format!("{who} asks to remove a broken bot record"),
         _ => format!("{who} asks to set up a bot"),
     }
 }

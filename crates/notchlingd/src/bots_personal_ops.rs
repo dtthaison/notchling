@@ -165,7 +165,11 @@ impl PersonalOps {
     }
 
     fn lock_of(&self, home: &BotHome) -> Result<Arc<Mutex<()>>, ApiError> {
-        let key = format!("{}/{}", home.organization(), home.bot());
+        self.lock_named(home.organization(), home.bot())
+    }
+
+    fn lock_named(&self, organization: &str, bot: &str) -> Result<Arc<Mutex<()>>, ApiError> {
+        let key = format!("{organization}/{bot}");
         let mut map = self.locks.lock().map_err(|_| ApiError::internal("lock"))?;
         Ok(map.entry(key).or_default().clone())
     }
@@ -213,7 +217,7 @@ impl PersonalOps {
         caller: &Caller,
         args: &Value,
         action: BotChangeAction,
-        home: &BotHome,
+        (organization, bot): (&str, &str),
         stable: Value,
         apply: Value,
         text: &str,
@@ -229,13 +233,10 @@ impl PersonalOps {
         let opening = Opening {
             parts: None,
             kind: BOT_CHANGE,
-            target: format!("{}:{}/{}", action.line(), home.organization(), home.bot()),
+            target: format!("{}:{organization}/{bot}", action.line()),
             request,
             change: json!({"action": action, "apply": apply}),
-            facts: json!([fact(
-                action.line(),
-                json!({"bot": home.bot(), "text": text})
-            )]),
+            facts: json!([fact(action.line(), json!({"bot": bot, "text": text}))]),
             reason,
             expires_in_ms,
             key,
@@ -341,7 +342,7 @@ impl PersonalOps {
     fn reconcile_all(&self) -> Result<usize, ApiError> {
         let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let mut n = 0;
-        for (home, _) in all {
+        for (home, _) in all.bots {
             let c = self.conversation(&home)?;
             let c = c.lock().map_err(|_| ApiError::internal("lock"))?;
             n += c
@@ -360,11 +361,20 @@ impl PersonalOps {
             _ => Some(self.org(caller, &Value::Null)?),
         };
         let bots: Vec<Value> = all
+            .bots
             .iter()
             .filter(|(h, _)| own.as_deref().is_none_or(|o| o == h.organization()))
             .map(|(h, s)| bot_json(h, s))
             .collect();
-        let mut out = json!({"bots": bots, "on": self.switch.is_on()});
+        let broken: Vec<Value> = all
+            .broken
+            .iter()
+            .filter(|b| own.as_deref().is_none_or(|o| o == b.organization))
+            .map(
+                |b| json!({"organization": b.organization, "bot": b.bot, "reason": b.error.code()}),
+            )
+            .collect();
+        let mut out = json!({"bots": bots, "broken": broken, "on": self.switch.is_on()});
         if caller.tier == Tier::App {
             if let Some(why) = self.unreconciled.lock().ok().and_then(|s| s.clone()) {
                 out["reconcileError"] = json!(why);
@@ -382,6 +392,12 @@ impl PersonalOps {
             );
         }
         let reserved = self.reserved();
+        let def =
+            personal::def::parse(ASSISTANT_DEF).map_err(|e| refused(&PersonalError::Def(e)))?;
+        let target = personal::home_for(&self.data, &def.organization, &def.name)
+            .map_err(|e| refused(&e))?;
+        let lock = self.lock_of(&target)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
         let (home, st) = personal::install(
             &self.store,
             &self.data,
@@ -395,6 +411,30 @@ impl PersonalOps {
         )
         .map_err(|e| refused(&e))?;
         Ok(json!({"bot": bot_json(&home, &st), "grants": [], "triggersOn": 0}))
+    }
+
+    fn remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let bot = text_of(args, "bot").ok_or_else(|| bad(BOT_USAGE))?;
+        if caller.tier != Tier::App {
+            let org = self.org(caller, args)?;
+            let apply = json!({"op": ops::BOTS_PERSONAL_REMOVE, "args": {
+                "bot": bot, "organization": org}});
+            let row = self.card(
+                caller,
+                args,
+                BotChangeAction::Remove,
+                (&org, bot),
+                apply.clone(),
+                apply,
+                bot,
+            )?;
+            return Ok(shown(self.consent()?, &row));
+        }
+        let org = text_of(args, "organization").unwrap_or(PERSONAL_ID);
+        let lock = self.lock_named(org, bot)?;
+        let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+        personal::remove_broken(&self.store, &self.data, org, bot).map_err(|e| refused(&e))?;
+        Ok(json!({"removed": true, "bot": bot, "organization": org}))
     }
 
     fn say(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
@@ -414,7 +454,7 @@ impl PersonalOps {
                 caller,
                 args,
                 BotChangeAction::Say,
-                &home,
+                (home.organization(), home.bot()),
                 apply.clone(),
                 apply,
                 text,
@@ -638,7 +678,7 @@ impl PersonalOps {
                 caller,
                 args,
                 BotChangeAction::Remember,
-                &home,
+                (home.organization(), home.bot()),
                 stable,
                 apply,
                 text,
@@ -838,6 +878,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_SAY
             | ops::BOTS_PERSONAL_STOP
             | ops::BOTS_PERSONAL_PAUSE
+            | ops::BOTS_PERSONAL_REMOVE
             | ops::BOTS_MEMORY_PROPOSE => Some(OpSpec::AGENT_ACTS),
             ops::BOTS_PERSONAL_INSTALL
             | ops::BOTS_PERSONAL_RESUME
@@ -855,6 +896,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_SAY => self.say(caller, args),
             ops::BOTS_TURNS => self.turns(caller, args),
             ops::BOTS_PERSONAL_STOP => self.stop(caller, args),
+            ops::BOTS_PERSONAL_REMOVE => self.remove(caller, args),
             ops::BOTS_PERSONAL_PAUSE => self.pause(caller, args, true),
             ops::BOTS_PERSONAL_RESUME => self.pause(caller, args, false),
             ops::BOTS_SOUL_GET => self.soul_get(caller, args),
@@ -876,7 +918,7 @@ impl OpGroup for PersonalOps {
 
 impl Cited for PersonalOps {
     fn claims(&self, op: &str, args: &Value) -> bool {
-        (op == ops::BOTS_SAY || op == ops::BOTS_MEMORY_APPLY)
+        (op == ops::BOTS_SAY || op == ops::BOTS_MEMORY_APPLY || op == ops::BOTS_PERSONAL_REMOVE)
             && args.get("consentId").is_some_and(|id| !id.is_null())
     }
 

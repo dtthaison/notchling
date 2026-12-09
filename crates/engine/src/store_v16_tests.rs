@@ -113,7 +113,7 @@ fn a_database_at_15_migrates_to_the_current_schema() {
     let version: i64 = old
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("version");
-    assert_eq!(version, 20);
+    assert_eq!(version, 21);
     assert_eq!(shape(&old), shape(&fresh));
 }
 
