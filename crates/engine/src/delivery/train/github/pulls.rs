@@ -23,9 +23,17 @@ fn at(row: &Value, key: &str) -> u64 {
 }
 
 struct Verdict {
-    approved: bool,
+    by_approver: bool,
+    by_reviewer: bool,
     vetoed: bool,
     at: u64,
+}
+
+fn counts(phase: u8, review: &Verdict, t0: bool, t1: bool) -> bool {
+    if review.vetoed {
+        return false;
+    }
+    review.by_approver || (phase >= 2 && t0) || (phase >= 3 && t1 && review.by_reviewer)
 }
 
 fn verdict(api: &Api<'_>, config: &Config, number: u64, head: &str) -> Result<Verdict, HostError> {
@@ -41,20 +49,24 @@ fn verdict(api: &Api<'_>, config: &Config, number: u64, head: &str) -> Result<Ve
             latest.insert(login.to_lowercase(), row);
         }
     }
-    let mut trusted: Vec<String> = config.approvers.iter().map(|a| a.to_lowercase()).collect();
-    trusted.extend(config.reviewer_app.iter().map(|a| a.to_lowercase()));
+    let approvers: Vec<String> = config.approvers.iter().map(|a| a.to_lowercase()).collect();
+    let reviewer: Option<String> = config.reviewer_app.as_ref().map(|a| a.to_lowercase());
     let mut out = Verdict {
-        approved: false,
+        by_approver: false,
+        by_reviewer: false,
         vetoed: false,
         at: 0,
     };
     for (login, row) in latest {
-        if !trusted.contains(&login) {
+        let is_approver = approvers.contains(&login);
+        let is_reviewer = reviewer.as_deref() == Some(login.as_str());
+        if !is_approver && !is_reviewer {
             continue;
         }
         match text(row, "state") {
             "APPROVED" if text(row, "commit_id") == head => {
-                out.approved = true;
+                out.by_approver |= is_approver;
+                out.by_reviewer |= is_reviewer;
                 out.at = out.at.max(at(row, "submitted_at"));
             }
             "CHANGES_REQUESTED" => out.vetoed = true,
@@ -176,7 +188,8 @@ fn judged(
     let gate = gate(api, config, rules, pull.number, &pull.head)?;
     let review = verdict(api, config, pull.number, &pull.head)?;
     let t0 = gate.as_ref().is_ok_and(|g| g.t0);
-    pull.approved_at_head = !review.vetoed && (review.approved || t0);
+    let t1 = gate.as_ref().is_ok_and(|g| g.t1);
+    pull.approved_at_head = counts(config.phase, &review, t0, t1);
     pull.gate_ok = gate.is_ok();
     let gate = match gate {
         Ok(gate) => gate,

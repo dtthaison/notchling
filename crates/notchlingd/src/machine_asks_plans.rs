@@ -31,7 +31,6 @@ pub const ACTIONS: [&str; 11] = [
     "network",
     "rename",
 ];
-pub const NODE_OFF: &str = "Turn Cluster Node on for that machine in Machines first.";
 pub const NOTHING_TO_JOIN: &str = "That machine has no join step left. It may already be in the cluster, or it needs a check first.";
 pub const CLUSTER_ADD: &str = "cluster_add";
 pub const USAGE: &str = "machines.request takes {\"action\": \"add\"|\"import\"|\"addresses\"|\"remove\"|\"fix\"|\"setup\"|\"running\"|\"install\"|\"update\"|\"network\", \"args\": {...}}";
@@ -401,11 +400,16 @@ impl Machines {
     }
 
     fn plan_run(&self, action: &'static str, args: &Value, mine: &str) -> Result<Plan, ApiError> {
+        if action == CLUSTER_ADD && args.get("address").is_some() {
+            known_keys(args, &["address", "name", "sshKey"])?;
+            let machine = self.added_machine(args, mine)?;
+            return self.plan_late(machine, true, args);
+        }
         let name = text(args, "machine").ok_or_else(|| bad(USAGE))?;
         let m = self.owned(name, mine, never)?;
         let joins = action == CLUSTER_ADD;
         if joins && m.node.is_none() {
-            return Err(bad(NODE_OFF).with_reason("node_off"));
+            return self.plan_late(m, false, args);
         }
         let kind = self.run_kind(action, args, &m)?;
         let shown = self.shown_plan_for(&m, &kind, joins)?;

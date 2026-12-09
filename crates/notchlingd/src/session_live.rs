@@ -11,7 +11,9 @@ use crate::reads_ops::ReadsOps;
 use crate::session_asks::{Directory, Offered, Runner, Target, TargetState};
 use notchling_agent::defaults::Defaults;
 use notchling_engine::delegate::agy_trust::claude_trusts;
+use notchling_engine::sessions::continue_on::{self, Gist, Tool};
 use notchling_engine::sessions::history::{self, History};
+use notchling_engine::sessions::lanes::read_lanes;
 use notchling_engine::sessions::{Agent, AgentTarget, Roots};
 use notchling_engine::tools::notchling_agent::{list as agent_list, remove as agent_remove};
 use notchling_engine::transcript::agent as agent_transcript;
@@ -275,6 +277,32 @@ impl Directory for LiveDirectory {
 
     fn agent_defaults(&self) -> Defaults {
         defaults_beside(self.endpoints.as_deref())
+    }
+
+    fn account_dir(&self, account: &str) -> Option<Option<String>> {
+        if account.eq_ignore_ascii_case("main") {
+            return Some(None);
+        }
+        read_lanes(&self.roots.lanes_file)
+            .into_iter()
+            .find(|lane| {
+                [&lane.name, &lane.account_id, &lane.email]
+                    .iter()
+                    .any(|own| !own.is_empty() && own.eq_ignore_ascii_case(account))
+            })
+            .map(|lane| Some(lane.path))
+    }
+
+    fn gist(&self, id: &str) -> Gist {
+        let Some(agent) = self.agent(id) else {
+            return Gist::default();
+        };
+        let (Some(tool), Some(path)) =
+            (Tool::of_row(tool_of(id)), agent.transcript_path.as_deref())
+        else {
+            return Gist::default();
+        };
+        continue_on::gist(tool, Path::new(path))
     }
 }
 

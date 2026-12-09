@@ -7,6 +7,7 @@ use std::fmt;
 pub const FILE: &str = ".notchling/delivery.json";
 pub const VERSION: u32 = 1;
 pub const MAX_BYTES: usize = 64 * 1024;
+pub const MAX_PHASE: u8 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -44,6 +45,8 @@ pub struct Config {
     pub branch: String,
     #[serde(default = "default_main")]
     pub main: String,
+    #[serde(default)]
+    pub phase: u8,
     #[serde(default)]
     pub approvers: Vec<String>,
     #[serde(default)]
@@ -268,6 +271,7 @@ impl Config {
             version: VERSION,
             branch: default_branch(),
             main: default_main(),
+            phase: 0,
             approvers: Vec::new(),
             reviewer_app: None,
             author_apps: Vec::new(),
@@ -344,6 +348,7 @@ pub fn validate_fields(config: &Config) -> Result<(), Problem> {
         return Err(Problem::Version(config.version));
     }
     identity(config)?;
+    ensure(config.phase <= MAX_PHASE, "phase", "must be 0, 1, 2 or 3")?;
     apps(config)?;
     tiers(&config.tiers)?;
     capabilities(&config.capabilities)?;

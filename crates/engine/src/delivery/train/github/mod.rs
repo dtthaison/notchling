@@ -1,6 +1,7 @@
 mod gate;
 mod notify;
 mod pulls;
+mod quarantine;
 mod refs;
 mod runs;
 
@@ -12,6 +13,8 @@ mod gate_tests;
 mod notify_tests;
 #[cfg(test)]
 mod pulls_tests;
+#[cfg(test)]
+mod quarantine_tests;
 #[cfg(test)]
 mod refs_tests;
 #[cfg(test)]
@@ -210,9 +213,13 @@ impl Host for GithubHost {
         notify::eject(&self.api(repo)?, eject)
     }
 
-    fn quarantine(&self, _: &Repo, _: &Config, _: &[Flaky], _: u64) -> Result<u64, HostError> {
-        Err(HostError::NotSetUp(
-            "quarantine pull requests are not opened by the train yet".into(),
-        ))
+    fn quarantine(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        flaky: &[Flaky],
+        now: u64,
+    ) -> Result<u64, HostError> {
+        quarantine::open(&self.api(repo)?, config, flaky, now)
     }
 }

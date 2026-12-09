@@ -330,6 +330,19 @@
   "@chatEmpty": {
     "description": "Shown in the Chat screen."
   },
+  "chatFolderGoneNotice": "This session's folder is gone: {path}",
+  "@chatFolderGoneNotice": {
+    "description": "Shown in the Chat screen above the conversation when the session's folder no longer exists on the Mac. $path is the folder's path.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "chatFolderGoneReason": "Can't reply or resume: this session's folder is gone",
+  "@chatFolderGoneReason": {
+    "description": "Shown in place of the message box when the session's folder no longer exists on the Mac, so it can't be replied to or resumed."
+  },
   "chatLimitFiveHours": "5h",
   "@chatLimitFiveHours": {
     "description": "Not shown yet."
@@ -2275,6 +2288,10 @@
   "sessionsFilteredEmpty": "No sessions in this project.",
   "@sessionsFilteredEmpty": {
     "description": "Shown in the Sessions tab."
+  },
+  "sessionsFolderMissing": "Folder missing",
+  "@sessionsFolderMissing": {
+    "description": "Shown in the Sessions tab on a session whose folder no longer exists on the Mac. Replaces the folder name."
   },
   "sessionsGroupLabel": "{count, plural, one{{state}, {count} session} other{{state}, {count} sessions}}",
   "@sessionsGroupLabel": {

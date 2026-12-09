@@ -95,6 +95,7 @@ pub struct Session {
     pub last_message: Option<LastMessage>,
     pub tool: String,
     pub node: Option<SessionNode>,
+    pub folder_gone: bool,
 }
 
 impl Session {
@@ -124,6 +125,7 @@ impl Session {
             last_message: None,
             tool: "claude".into(),
             node: None,
+            folder_gone: false,
         }
     }
 
@@ -158,6 +160,7 @@ impl Session {
             last_message: self.last_message.clone(),
             tool: self.tool.clone(),
             node: self.node.clone(),
+            folder_gone: self.folder_gone.then_some(true),
         }
     }
 }

@@ -16,6 +16,9 @@ delegate-continue-restart = An earlier run of this task stopped at a usage limit
 # Added to the restart text with the end of what the earlier run said. The text is the earlier run's reply, shortened.
 delegate-continue-said = What the earlier run said last: { $text }
 
+# Added after the first prompt of a session when you hand its work to a new session on another tool. Notchling writes it, not a model.
+delegate-continue-handoff = This task was started in an earlier session, and you are taking it over. Its work is in the folder: look at git status and git diff first, keep what is there, and finish only what is missing.
+
 # Returned to a local API client when its quota report has invalid fields.
 delegate-quota-invalid = The delegate quota report is invalid.
 

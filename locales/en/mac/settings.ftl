@@ -1126,6 +1126,19 @@ settings-delivery-train-failed = The train couldn't be changed: { $why }
 # Field title: how many changes the train tests and lands together.
 settings-delivery-batch = Batch size
 
+# Field title: how far the merge train may go on its own. The four choices follow; keep them short.
+settings-delivery-phase = Phase
+settings-delivery-phase-shadow = Shadow
+settings-delivery-phase-train = Train
+settings-delivery-phase-small = Small
+settings-delivery-phase-reviewer = Reviewer
+
+# One line under the Phase choice for the phase picked.
+settings-delivery-phase-note-shadow = Shadow: the train does not run. Changes are only tiered and counted.
+settings-delivery-phase-note-train = Train: the train lands only changes you approved at their latest commit.
+settings-delivery-phase-note-small = Small: the train also lands small changes in the auto zone with no approval. Raise it only after a week at Train.
+settings-delivery-phase-note-reviewer = Reviewer: the train also lands normal changes the reviewer bot approved. Raise it only after a week at Small.
+
 # Counts under the merge train; $landed, $held and $ejected are numbers.
 settings-delivery-train-counts = { $landed } landed · { $held } held · { $ejected } sent back
 

@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod blocker;
 pub mod command_job;
+pub mod continue_on;
 pub mod exited_store;
 pub mod fresh;
 pub mod history;

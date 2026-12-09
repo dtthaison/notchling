@@ -497,3 +497,57 @@ fn a_run_seen_on_two_pages_is_counted_once() {
     assert_eq!(got.value.len(), 101);
     assert!(!got.truncated);
 }
+
+const QUARANTINE: &str = "repos/octo/hello/contents/.notchling/quarantine.json";
+
+#[test]
+fn a_file_is_read_raw_from_the_branch() {
+    let gh = FakeGitHub::fake();
+    gh.transport().ok(QUARANTINE, "[]", None);
+    assert_eq!(
+        gh.file_text(&repo(), "main", ".notchling/quarantine.json"),
+        Ok(Some("[]".to_string()))
+    );
+    let seen = gh.transport().requests();
+    assert_eq!(seen[0].path, QUARANTINE);
+    assert_eq!(seen[0].accept, RAW);
+    assert_eq!(query(&seen[0], "ref"), Some("main"));
+}
+
+#[test]
+fn a_missing_file_is_none() {
+    let gh = FakeGitHub::fake();
+    gh.transport().status(QUARANTINE, 404, &[]);
+    assert_eq!(
+        gh.file_text(&repo(), "main", ".notchling/quarantine.json"),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_path_or_branch_that_climbs_or_has_odd_characters_is_refused_before_any_request() {
+    let gh = FakeGitHub::fake();
+    let long = "x".repeat(201);
+    for path in [
+        "",
+        "/a",
+        "a/../b",
+        "a//b",
+        "a b",
+        "a?b",
+        "./a",
+        "a/",
+        long.as_str(),
+    ] {
+        assert_eq!(
+            gh.file_text(&repo(), "main", path),
+            Err(Error::Invalid("path")),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        gh.file_text(&repo(), "a b", "a.json"),
+        Err(Error::Invalid("path"))
+    );
+    assert!(gh.transport().requests().is_empty());
+}

@@ -286,6 +286,8 @@ pub mod ops {
     pub const DELIVERY_CONFIG_SET: &str = "delivery.config.set";
     pub const DELIVERY_CONFIG_PREVIEW: &str = "delivery.config.preview";
     pub const DELIVERY_CONFIG_PROPOSE: &str = "delivery.config.propose";
+    pub const DELIVERY_QUARANTINE_LIST: &str = "delivery.quarantine.list";
+    pub const DELIVERY_QUARANTINE_PROPOSE: &str = "delivery.quarantine.propose";
     pub const DELIVERY_TRAIN_STATUS: &str = "delivery.train.status";
     pub const DELIVERY_TRAIN_RUN: &str = "delivery.train.run";
     pub const DELIVERY_TRAIN_HOLD: &str = "delivery.train.hold";
@@ -319,6 +321,7 @@ pub mod ops {
     pub const SESSION_HALT: &str = "session.halt";
     pub const SESSION_DISCARD: &str = "session.discard";
     pub const SESSION_RESUME: &str = "session.resume";
+    pub const SESSION_CONTINUE: &str = "session.continue";
     pub const SESSION_CHOOSE: &str = "session.choose";
     pub const SESSION_RUN: &str = "session.run";
     pub const SESSION_PICK: &str = "session.pick";

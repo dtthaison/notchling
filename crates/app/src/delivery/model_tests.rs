@@ -4,6 +4,7 @@ use super::model::*;
 
 fn config() -> Value {
     json!({
+        "phase": 0,
         "tiers": {"t2": ["**"], "t0": [], "t0NewOnly": ["changes/*.md"]},
         "size": {"t0Lines": 300, "t1Lines": 400, "t1Files": 20, "t1Commits": 3},
         "train": {"batch": 1},
@@ -111,6 +112,21 @@ fn the_reviewer_rule_can_be_cleared_with_empty_text() {
     assert_eq!(m.value("reviewerApp"), json!("notchling-delivery[bot]"));
     m.set_reviewer("   ");
     assert!(m.changes().is_empty());
+}
+
+#[test]
+fn the_phase_reads_from_the_config_and_a_pick_is_a_draft() {
+    let mut m = ready();
+    assert_eq!(m.phase(), 0);
+    m.set_phase(1);
+    assert_eq!(m.phase(), 1);
+    assert_eq!(m.changes().len(), 1);
+    assert_eq!(m.changes()[0].key, PHASE);
+    assert_eq!(m.changes()[0].value, json!(1));
+    m.set_phase(0);
+    assert!(m.changes().is_empty());
+    m.set_phase(9);
+    assert_eq!(m.phase(), 3);
 }
 
 #[test]

@@ -226,8 +226,21 @@ impl SessionAsks {
             lines.push(json!({"line": "consent-session-endpoint",
                 "args": {"endpoint": endpoint, "host": host}}));
         }
-        if let Some(model) = change["model"].as_str().filter(|_| action == Action::Start) {
+        if let Some(model) = change["model"]
+            .as_str()
+            .filter(|_| matches!(action, Action::Start | Action::Continue))
+        {
             lines.push(json!({"line": "consent-session-model", "args": {"model": model}}));
+        }
+        if action == Action::Continue {
+            if let Some(account) = change["account"].as_str() {
+                lines.push(json!({"line": "consent-session-continue-account",
+                    "args": {"account": account}}));
+            }
+            if change["mode"] == json!("handoff") {
+                lines.push(json!({"line": "consent-session-continue-tool",
+                    "args": {"tool": change["to"]}}));
+            }
         }
         if let Some(mode) = change["mode"].as_str().filter(|_| action == Action::Start) {
             lines.push(json!({"line": "consent-session-mode", "args": {"mode": mode}}));
@@ -710,6 +723,9 @@ impl SessionAsks {
         if action == Action::Resume {
             Self::check_resumable(&target, false)?;
         }
+        if action == Action::Continue {
+            return self.run_continue(&target, &row.change);
+        }
         if action.drives() {
             return self.act(action, row, id);
         }
@@ -764,6 +780,13 @@ impl SessionAsks {
                     TargetState::Ended if target.tool == "notchling" => Ok(()),
                     TargetState::Ended => Err("the session can no longer be resumed".to_string()),
                 }
+            }
+            Some("continue") => {
+                let id = row.change["session"].as_str().unwrap_or_default();
+                self.dir
+                    .find(id)
+                    .map(|_| ())
+                    .ok_or_else(|| "the session is gone".to_string())
             }
             _ => {
                 let id = row.change["session"].as_str().unwrap_or_default();
@@ -835,6 +858,7 @@ impl OpGroup for SessionAsks {
                 | ops::SESSION_HALT
                 | ops::SESSION_DISCARD
                 | ops::SESSION_RESUME
+                | ops::SESSION_CONTINUE
                 | ops::SESSION_CHOOSE
                 | ops::SESSION_RUN
                 | ops::SESSION_PICK
@@ -851,6 +875,7 @@ impl OpGroup for SessionAsks {
             ops::SESSION_HALT => self.halt(caller, args),
             ops::SESSION_DISCARD => self.drive(caller, args, Action::Remove),
             ops::SESSION_RESUME => self.resume(caller, args),
+            ops::SESSION_CONTINUE => self.continue_on(caller, args),
             ops::SESSION_CHOOSE => self.choose(caller, args),
             ops::SESSION_RUN => self.run_command(caller, args),
             ops::SESSION_PICK => self.pick(caller, args),
@@ -867,6 +892,9 @@ pub use action::Action;
 
 #[path = "session_acts.rs"]
 mod acts;
+
+#[path = "session_continue.rs"]
+mod continuing;
 
 #[path = "session_asks_say.rs"]
 mod say;

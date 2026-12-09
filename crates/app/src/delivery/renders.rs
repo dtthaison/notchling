@@ -48,6 +48,7 @@ fn config() -> Value {
     json!({
         "tiers": {"t0": ["docs/**", "changes/*.md"], "t0NewOnly": ["fixtures/**"], "t2": ["**/Cargo.toml", ".github/**"]},
         "size": {"t0Lines": 300, "t1Lines": 400, "t1Files": 20, "t1Commits": 3},
+        "phase": 1,
         "train": {"batch": 2, "maxBatch": 4},
         "reviewerApp": "notchling-review[bot]",
         "runners": {"linux": ["github"], "windows": ["github"], "macos": ["self-hosted", "macos"], "maxJobs": 2},

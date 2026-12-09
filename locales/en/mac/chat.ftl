@@ -55,6 +55,38 @@ chat-session-already-open = This session is already open.
 chat-session-already-stopped = This session is already stopped.
 chat-session-no-turn = This session has no turn to interrupt.
 chat-session-resume-ended = Only an ended session with a saved conversation can resume.
+# Menu item that opens the sheet to continue a session on another account, model or tool.
+chat-continue-menu = Continue On…
+# Title of the sheet that continues a session on another account, model or tool.
+chat-continue-title = Continue On
+# Label of the account choice in the Continue On sheet.
+chat-continue-account = Account
+# The account choice that keeps the session's own account.
+chat-continue-same-account = Same account
+# The account choice for Claude Code's main login.
+chat-continue-main-login = Main login
+# Label of the model choice in the Continue On sheet.
+chat-continue-model = Model
+# The model choice that keeps the session's own model.
+chat-continue-same-model = Same model
+# Label of the tool choice in the Continue On sheet.
+chat-continue-tool = Tool
+# The tool choice that keeps the session's own tool and resumes its conversation.
+chat-continue-same-tool = Same tool
+# Explains the Continue On sheet when the tool stays the same.
+chat-continue-same-hint = The conversation resumes where it stopped.
+# Explains the Continue On sheet when the tool changes.
+chat-continue-other-hint = A new session starts in the same folder with a handoff: the first prompt, the last reply, and a note to check what is done.
+# Button that continues the session.
+chat-continue-go = Continue
+# Shown in the Continue On sheet while the request runs.
+chat-continue-working = Continuing…
+# Shown after a session continues. { $name } is the session's name.
+chat-continue-done = Continued { $name }.
+# Shown on the banner of a session that hit a usage limit.
+chat-continue-limit = This session hit a limit. Continue it on another account or model.
+# Shown when a session can't be continued because it is not a Claude Code or Codex session.
+chat-continue-unavailable = Only Claude Code and Codex sessions can continue elsewhere.
 chat-session-remove-running = Stop this session before removing it.
 chat-session-agy-desktop-stop = Stop this session in the Antigravity app.
 chat-session-agy-desktop-resume = Resume this session in the Antigravity app.
