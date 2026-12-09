@@ -85,6 +85,7 @@ pub struct Parts {
     pub versions: Arc<dyn MacVersions>,
     pub marks: Arc<dyn MarksFeed>,
     pub cluster: Arc<dyn ClusterTokens>,
+    pub daemon: Option<Arc<dyn crate::actions::Transport>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

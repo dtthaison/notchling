@@ -3,6 +3,7 @@ use notchling_engine::machines::registry::Machine;
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{button, label};
 use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_locale as t;
 
 use super::jobs_view::switch;
 use super::view::MachinesView;
@@ -96,6 +97,24 @@ impl MachinesView {
                     this.join_cluster(&name, cx);
                     window.focus(&this.focus);
                     cx.notify();
+                }))
+            }));
+            let can_ask = enabled && !self.fixed && !self.add_to_open();
+            let ask = button(
+                SharedString::from(format!("add-to-cluster-{}", machine.name)),
+                t::cluster::add_by_machine(),
+                ButtonKind::Secondary,
+                if can_ask {
+                    PartState::Rest
+                } else {
+                    PartState::Disabled
+                },
+                a,
+            );
+            let name = machine.name.clone();
+            row = row.child(ask.when(can_ask, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| {
+                    this.add_to_cluster(&name, cx);
                 }))
             }));
         }

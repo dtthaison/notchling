@@ -118,6 +118,27 @@ fn one_change_with_old_and_new() {
 }
 
 #[test]
+fn phase_is_set_as_a_number_from_zero_to_three() {
+    for phase in 0..=3u8 {
+        let edit = set(Some(COMMITTED), "phase", &phase.to_string()).unwrap();
+        assert_eq!(parse(&edit.content).unwrap().phase, phase);
+    }
+    let edit = set(Some(COMMITTED), "phase", "1").unwrap();
+    assert_eq!(
+        edit.changes,
+        vec![Change {
+            key: "phase".into(),
+            from: json!(0),
+            to: json!(1)
+        }]
+    );
+    assert!(edit.content.contains("\"phase\": 1,"));
+    for bad in ["4", "-1", "1.5", "one", "300", "null"] {
+        assert!(set(Some(COMMITTED), "phase", bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn a_list_is_set_by_json() {
     let edit = set(Some(COMMITTED), "tiers.t2", r#"["a","b"]"#).unwrap();
     assert_eq!(

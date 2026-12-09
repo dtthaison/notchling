@@ -12,6 +12,7 @@ fn config() -> Config {
     let mut c = Config::defaults();
     c.approvers = vec!["maint".into()];
     c.reviewer_app = Some("notchling-delivery[bot]".into());
+    c.phase = 1;
     c.checks.pr = vec!["guard".into(), "rust-affected".into()];
     c
 }
@@ -24,12 +25,26 @@ fn pull(number: u64, head: &str) -> Value {
     })
 }
 
-fn approved(commit: &str) -> Value {
+fn approved_by(login: &str, commit: &str) -> Value {
     json!([{
         "state": "APPROVED", "commit_id": commit,
-        "user": {"login": "notchling-delivery[bot]"},
+        "user": {"login": login},
         "submitted_at": "2026-12-06T10:00:00Z",
     }])
+}
+
+fn approved(commit: &str) -> Value {
+    approved_by("maint", commit)
+}
+
+fn at_phase(phase: u8) -> Config {
+    let mut c = config();
+    c.phase = phase;
+    c
+}
+
+fn with_review(script: &std::sync::Arc<Script>, rows: Value) {
+    script.then("GET", "/pulls/5/reviews", vec![(200, rows)]);
 }
 
 fn passing() -> Value {
@@ -108,13 +123,13 @@ fn an_approval_of_an_older_commit_is_not_an_approval() {
 #[test]
 fn a_maintainers_request_for_changes_blocks_even_a_bot_approval() {
     let script = world(vec![pull(5, B)]);
-    let mut rows = approved(B);
+    let mut rows = approved_by("notchling-delivery[bot]", B);
     rows.as_array_mut().unwrap().push(json!({
         "state": "CHANGES_REQUESTED", "commit_id": B, "user": {"login": "Maint"},
         "submitted_at": "2026-12-06T10:30:00Z",
     }));
     script.then("GET", "/pulls/5/reviews", vec![(200, rows)]);
-    assert!(!run(&script, &config())[0].approved_at_head);
+    assert!(!run(&script, &at_phase(3))[0].approved_at_head);
 }
 
 #[test]
@@ -127,11 +142,60 @@ fn a_review_by_anyone_else_is_ignored() {
 }
 
 #[test]
-fn a_t0_pull_needs_no_review() {
-    let script = world(vec![pull(5, B)]);
-    script.then("GET", "/pulls/5/reviews", vec![(200, json!([]))]);
-    gate_on(&script, B, 5, "T0: docs only");
-    assert!(eligible(&run(&script, &config())[0]).is_ok());
+fn a_t0_pull_needs_no_review_from_phase_two() {
+    for (phase, ready) in [(0, false), (1, false), (2, true), (3, true)] {
+        let script = world(vec![pull(5, B)]);
+        with_review(&script, json!([]));
+        gate_on(&script, B, 5, "T0: docs only");
+        let got = run(&script, &at_phase(phase));
+        assert_eq!(got[0].approved_at_head, ready, "phase {phase}");
+        assert_eq!(eligible(&got[0]).is_ok(), ready, "phase {phase}");
+    }
+}
+
+#[test]
+fn the_users_approval_at_head_counts_at_every_phase() {
+    for phase in 0..=3 {
+        let script = world(vec![pull(5, B)]);
+        let got = run(&script, &at_phase(phase));
+        assert!(got[0].approved_at_head, "phase {phase}");
+        assert!(eligible(&got[0]).is_ok(), "phase {phase}");
+    }
+}
+
+#[test]
+fn the_reviewer_apps_approval_counts_only_at_phase_three_and_only_for_t1() {
+    for (phase, title, ready) in [
+        (0, "T1: approved", false),
+        (1, "T1: approved", false),
+        (2, "T1: approved", false),
+        (3, "T1: approved", true),
+        (3, "T2: floor", false),
+    ] {
+        let script = world(vec![pull(5, B)]);
+        with_review(&script, approved_by("notchling-delivery[bot]", B));
+        gate_on(&script, B, 5, title);
+        let got = run(&script, &at_phase(phase));
+        assert_eq!(got[0].approved_at_head, ready, "phase {phase} {title}");
+    }
+}
+
+#[test]
+fn a_t0_gate_with_a_stale_approval_and_a_veto_never_counts() {
+    for phase in 0..=3 {
+        let script = world(vec![pull(5, B)]);
+        let mut rows = approved_by("notchling-delivery[bot]", B);
+        rows.as_array_mut().unwrap().push(json!({
+            "state": "CHANGES_REQUESTED", "commit_id": B, "user": {"login": "maint"},
+            "submitted_at": "2026-12-06T10:30:00Z",
+        }));
+        with_review(&script, rows);
+        gate_on(&script, B, 5, "T0: docs only");
+        assert!(
+            !run(&script, &at_phase(phase))[0].approved_at_head,
+            "phase {phase}"
+        );
+    }
 }
 
 #[test]

@@ -417,6 +417,10 @@
         },
         "node": {
           "$ref": "#/$defs/SessionNode"
+        },
+        "folderGone": {
+          "type": "boolean",
+          "description": "True when the session's folder (cwd) no longer exists on the Mac that owns the session, so it cannot be replied to or resumed. Sent only when true. Additive: an older Mac sends none (read as false), an older phone ignores it."
         }
       },
       "required": [

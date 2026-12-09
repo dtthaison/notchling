@@ -42,7 +42,12 @@ pub(crate) struct FakeSource {
 }
 
 pub(crate) fn config_text(batch: u32) -> String {
+    config_text_at(batch, 1)
+}
+
+pub(crate) fn config_text_at(batch: u32, phase: u8) -> String {
     let mut config = Config::defaults();
+    config.phase = phase;
     config.approvers = vec!["maint".to_string()];
     config.train.batch = batch;
     config.train.max_batch = batch.max(6);

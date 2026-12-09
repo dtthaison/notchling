@@ -262,6 +262,7 @@ pub mod delivery_cli;
 pub mod delivery_host;
 pub mod delivery_ops;
 pub mod delivery_propose;
+pub mod delivery_quarantine;
 pub mod delivery_train;
 pub mod embed_fetch;
 mod embed_jobs;

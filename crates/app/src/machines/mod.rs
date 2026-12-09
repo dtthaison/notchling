@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod add_to_view;
 pub mod admin_feed;
 #[cfg(target_os = "macos")]
 pub mod cards;

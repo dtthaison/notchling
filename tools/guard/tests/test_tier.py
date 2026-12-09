@@ -2,6 +2,7 @@ import json
 import os
 import unittest
 from dataclasses import replace
+from pathlib import Path
 
 from guard import tier
 from guard.changes import Change
@@ -438,6 +439,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(r.caps_t1_ack, frozenset({"CAP-PROCESS"}))
         self.assertEqual(r.size, Size(t0_lines=200, t1_lines=400, t1_files=10, t1_commits=2))
 
+    def test_mains_own_delivery_config_parses(self):
+        root = Path(__file__).resolve().parents[3]
+        text = (root / ".notchling" / "delivery.json").read_text()
+        r = parse_rules(text, "main")
+        self.assertIsNone(r.broken)
+        self.assertEqual(r.source, "main")
+
+    def test_the_delivery_app_and_phase_keys_are_accepted(self):
+        text = json.dumps({"phase": 1, "deliveryAppId": "123", "deliveryAppKey": "delivery-app-key"})
+        self.assertIsNone(parse_rules(text, "main").broken)
+
     def test_an_empty_object_is_the_defaults(self):
         self.assertEqual(parse_rules("{}", "main"), replace(default_rules(), source="main"))
 
@@ -591,7 +603,6 @@ class LoadRulesTests(unittest.TestCase):
 
     def test_a_repo_that_is_not_a_repo_is_broken_not_raised(self):
         import tempfile
-        from pathlib import Path
 
         self.assertIsNotNone(load_rules(Path(tempfile.mkdtemp()), "main").broken)
 

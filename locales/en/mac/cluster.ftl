@@ -941,3 +941,47 @@ cluster-update-plan-reading = Preparing the update…
 cluster-update-status-timeout = The update is still pending. Check its run status.
 cluster-update-run-failed = One or more machines couldn't be updated.
 cluster-update-password-required = The machine needs an admin password. Open Update Machines to enter it.
+# Tooltip of the button beside + in the Machines sheet header; it opens Add Machine by Address.
+cluster-add-by-tip = Add Machine by Address…
+# Title of the Add Machine by Address sheet.
+cluster-add-by-title = Add Machine by Address
+# Text of the Add Machine by Address sheet before anything is sent.
+cluster-add-by-intro = Type user@host. Notchling checks the machine, then asks you once for the whole plan, joining the cluster included.
+# Label of the address field in the Add Machine by Address sheet.
+cluster-add-by-address-label = Address
+# Placeholder of the address field in the Add Machine by Address sheet.
+cluster-add-by-address-placeholder = user@host
+# Label of the name field in the Add Machine by Address sheet. Left empty, the name is the first part of the host.
+cluster-add-by-name-label = Name (Optional)
+# Shown under the address field when it is empty or has a space in it.
+cluster-add-by-address-bad = Type the address as user@host, with no spaces.
+# Button of the Add Machine by Address sheet that sends the request.
+cluster-add-by-send = Add to Cluster
+# Button on a machine in Machines that is not in the cluster yet; it opens the status card.
+cluster-add-by-machine = Add to Cluster…
+# Title of the status card; $name is the machine, or the address that was typed.
+cluster-add-by-card-title = Add { $name } to the Cluster
+# Line on the status card while the request goes to Notchling.
+cluster-add-by-sending = Asking for the plan…
+# Line on the status card until the plan is allowed in the Inbox.
+cluster-add-by-allow = Waiting for your Allow in the Inbox. One Allow runs every step.
+# Line on the status card while the steps run.
+cluster-add-by-running = Running the steps…
+# Heading above the steps on the status card.
+cluster-add-by-steps = Steps
+# Line on the status card when the plan was not allowed.
+cluster-add-by-denied = The plan was not allowed. Nothing was changed.
+# Line on the status card when the plan ran out of time.
+cluster-add-by-expired = The plan ran out of time before it was allowed. Nothing was changed.
+# Line on the status card when the plan was withdrawn.
+cluster-add-by-withdrawn = The plan was withdrawn. Nothing was changed.
+# Line on the status card when the steps stopped on a failure.
+cluster-add-by-failed = A step failed, so the add stopped.
+# Line on the status card when Notchling no longer has the request.
+cluster-add-by-gone = Notchling no longer has this request.
+# Line on the status card when the plan finished and every step is done.
+cluster-add-by-done = Every step is done.
+# Line on the status card when Notchling can't be reached; $error is why.
+cluster-add-by-lost = Notchling can't be reached. { $error }
+# Button on the status card that sends the request again after it was refused.
+cluster-add-by-again = Try Again

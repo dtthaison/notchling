@@ -58,7 +58,19 @@ fn failed(error: Error) -> Failure {
 }
 
 pub fn branch_for(content: &str) -> String {
-    format!("{BRANCH_PREFIX}{}", &hash_text(content)[..10])
+    branch_with(BRANCH_PREFIX, content)
+}
+
+fn branch_with(prefix: &str, content: &str) -> String {
+    format!("{prefix}{}", &hash_text(content)[..10])
+}
+
+pub struct Target<'a> {
+    pub path: &'a str,
+    pub prefix: &'a str,
+    pub title: &'a str,
+    pub adopt_title: &'a str,
+    pub body: &'a dyn Fn(bool) -> String,
 }
 
 fn body(changes: &[Change], adopt: bool) -> String {
@@ -102,6 +114,47 @@ pub fn open(
     content: &str,
     changes: &[Change],
 ) -> Result<Opened, Failure> {
+    let text = |adopt: bool| body(changes, adopt);
+    let target = Target {
+        path: FILE,
+        prefix: BRANCH_PREFIX,
+        title: TITLE,
+        adopt_title: ADOPT_TITLE,
+        body: &text,
+    };
+    open_to(rest, repo, &target, content)
+}
+
+pub fn current(
+    rest: &dyn Rest,
+    repo: &Repo,
+    path: &str,
+) -> Result<(String, Option<String>), Failure> {
+    let info = rest
+        .request("GET", &repo_path(repo, ""), None)
+        .map_err(failed)?;
+    let base = info["default_branch"]
+        .as_str()
+        .filter(|name| branch_ok(name))
+        .ok_or(Failure::Github("github_default_branch"))?
+        .to_string();
+    let file_path = repo_path(repo, &format!("/contents/{path}?ref={}", component(&base)));
+    match rest.request("GET", &file_path, None) {
+        Ok(file) => {
+            let text = decode(&file).ok_or(Failure::Github("github_response"))?;
+            Ok((base, Some(text)))
+        }
+        Err(Error::NotFound | Error::Status(404)) => Ok((base, None)),
+        Err(error) => Err(failed(error)),
+    }
+}
+
+pub fn open_to(
+    rest: &dyn Rest,
+    repo: &Repo,
+    target: &Target,
+    content: &str,
+) -> Result<Opened, Failure> {
     let info = rest
         .request("GET", &repo_path(repo, ""), None)
         .map_err(failed)?;
@@ -122,7 +175,10 @@ pub fn open(
         .filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or(Failure::Github("github_response"))?
         .to_string();
-    let file_path = repo_path(repo, &format!("/contents/{FILE}?ref={}", component(&base)));
+    let file_path = repo_path(
+        repo,
+        &format!("/contents/{}?ref={}", target.path, component(&base)),
+    );
     let existing = match rest.request("GET", &file_path, None) {
         Ok(file) => {
             if decode(&file).as_deref() == Some(content) {
@@ -138,7 +194,7 @@ pub fn open(
         Err(Error::NotFound | Error::Status(404)) => None,
         Err(error) => return Err(failed(error)),
     };
-    let branch = branch_for(content);
+    let branch = branch_with(target.prefix, content);
     let created = rest.request(
         "POST",
         &repo_path(repo, "/git/refs"),
@@ -150,7 +206,11 @@ pub fn open(
         Err(error) => return Err(failed(error)),
     }
     let adopt = existing.is_none();
-    let message = if adopt { ADOPT_TITLE } else { TITLE };
+    let message = if adopt {
+        target.adopt_title
+    } else {
+        target.title
+    };
     let result = finish(
         rest,
         repo,
@@ -159,7 +219,8 @@ pub fn open(
             base: &base,
             message,
             content,
-            changes,
+            path: target.path,
+            body: (target.body)(adopt),
             adopt,
             blob: existing,
         },
@@ -220,7 +281,8 @@ struct Push<'a> {
     base: &'a str,
     message: &'a str,
     content: &'a str,
-    changes: &'a [Change],
+    path: &'a str,
+    body: String,
     adopt: bool,
     blob: Option<String>,
 }
@@ -231,7 +293,8 @@ fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
         base,
         message,
         content,
-        changes,
+        path,
+        body,
         adopt,
         blob,
     } = send;
@@ -245,7 +308,7 @@ fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
     }
     rest.request(
         "PUT",
-        &repo_path(repo, &format!("/contents/{FILE}")),
+        &repo_path(repo, &format!("/contents/{path}")),
         Some(&put),
     )
     .map_err(failed)?;
@@ -257,7 +320,7 @@ fn finish(rest: &dyn Rest, repo: &Repo, send: Push) -> Result<Opened, Failure> {
                 "title": message,
                 "head": branch,
                 "base": base,
-                "body": body(changes, adopt),
+                "body": body,
             })),
         )
         .map_err(|error| match error {

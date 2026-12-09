@@ -44,6 +44,8 @@ impl Report {
     }
 }
 
+pub const PHASE_OFF: &str = "The train does not run at phase 0 (shadow). Set phase to 1 in the project's delivery file to let it land approved pull requests.";
+
 pub struct Train {
     host: Arc<dyn Host>,
     source: Arc<dyn Source>,
@@ -182,6 +184,9 @@ impl Train {
 
     fn cycle(&self, repo: &Repo, report: &mut Report) -> Result<(), String> {
         let config = self.config(repo)?;
+        if config.phase == 0 {
+            return Err(PHASE_OFF.to_string());
+        }
         let project = repo.full();
         let mut state = store::load(&self.data_dir, &project)?
             .unwrap_or_else(|| TrainState::new(&config.train));

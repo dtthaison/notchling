@@ -40,6 +40,7 @@ pub struct MachinesView {
     pub(super) confirming: Option<Confirming>,
     pub(super) log_open: BTreeSet<String>,
     pub(super) how_to: BTreeMap<String, StepId>,
+    pub(super) add_to: crate::cluster::add_by::Slot,
     seen_revision: u64,
     pub(super) fixed: bool,
 }
@@ -92,6 +93,7 @@ impl MachinesView {
             confirming: None,
             log_open: BTreeSet::new(),
             how_to: BTreeMap::new(),
+            add_to: Default::default(),
             fixed,
         }
     }
@@ -507,6 +509,7 @@ impl Render for MachinesView {
             .children(self.sheet_overlay(a, cx))
             .children(self.confirm_overlay(a, cx))
             .children(self.diff_overlay(a, cx))
+            .children(self.add_to_overlay(a, cx))
             .child(resize_edges(window, TopBorder::InTitleBar))
     }
 }

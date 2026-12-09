@@ -7,9 +7,9 @@ use notchling_engine::cluster::grant_files::GrantValue;
 use notchling_engine::control::session::home_of;
 use notchling_engine::control::slash::{route, Route};
 use notchling_engine::control::{
-    claude_json_for, execute, plan_move, plan_new_session, plan_remove, plan_resume, plan_stop,
-    plan_trust_folder, ControlError, Kept, NewSession, Outcome, Plan, PlanError, Step,
-    LOGIN_TOKEN_VAR,
+    claude_json_for, execute, plan_move, plan_move_with, plan_new_session, plan_remove,
+    plan_resume_on, plan_stop, plan_trust_folder, ControlError, Kept, NewSession, Outcome, Plan,
+    PlanError, Step, LOGIN_TOKEN_VAR,
 };
 use notchling_engine::delegate::agy_trust::claude_trusts;
 use notchling_engine::limits::renew::renew_command;
@@ -134,9 +134,39 @@ impl ActingOps {
                     .ok_or_else(|| bad(NO_SESSION).with_reason("no_session"))?
             }
         };
-        let plan =
-            plan_resume(&agent, &self.roots).map_err(|e| bad(e.message()).with_reason("usage"))?;
-        self.onboard_lane(agent.config_dir.as_deref());
+        let model = match args.get("model") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(m)) if !m.is_empty() => Some(m.as_str()),
+            Some(_) => return Err(bad("model is a name")),
+        };
+        let elsewhere = match args.get("config_dir") {
+            None => None,
+            Some(_) => Some(self.config_dir_arg(args, "config_dir")?),
+        };
+        if let (AgentTarget::Job(_), true) = (&agent.target, model.is_some() || elsewhere.is_some())
+        {
+            let to = match &elsewhere {
+                Some(dir) => dir.clone(),
+                None => agent.config_dir.clone(),
+            };
+            self.onboard_lane(to.as_deref());
+            let trust = self.needs_trust(&agent.cwd, to.as_deref());
+            let plan = plan_move_with(&agent, to.as_deref(), &self.roots, trust, model)
+                .map_err(refused)?;
+            return Ok(json!({"jobId": self.run(&plan)?}));
+        }
+        let plan = plan_resume_on(
+            &agent,
+            &self.roots,
+            elsewhere.as_ref().map(Option::as_deref),
+            model,
+        )
+        .map_err(|e| bad(e.message()).with_reason("usage"))?;
+        self.onboard_lane(
+            elsewhere
+                .as_ref()
+                .map_or(agent.config_dir.as_deref(), Option::as_deref),
+        );
         match self.run_raw(&plan) {
             Ok(job) => Ok(json!({"jobId": job})),
             Err(e) => {

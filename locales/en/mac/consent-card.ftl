@@ -124,6 +124,12 @@ consent-card-fact-session-interrupt = Interrupt { $name } ({ $folder })
 consent-card-fact-session-remove = Remove { $name } ({ $folder })
 # What the request does: resume an ended session. $name is the session's name, $folder the folder it works in.
 consent-card-fact-session-resume = Resume { $name } ({ $folder })
+# What the request does: continue a session on another account, model or tool. $name is the session's name, $folder the folder it works in.
+consent-card-fact-session-continue = Continue { $name } ({ $folder })
+# The account a session would continue on. $account is the lane or account name.
+consent-card-fact-session-continue-account = On the account { $account }
+# The tool a session would continue in, with a new session that gets a handoff. $tool is the tool's name.
+consent-card-fact-session-continue-tool = In a new { $tool } session with a handoff
 # What the request does: answer the question a session is asking. $name is the session's name, $folder the folder it works in.
 consent-card-fact-session-choose = Answer the question of { $name } ({ $folder })
 # What the request does: run a slash command in a session. $name is the session's name, $folder the folder it works in.

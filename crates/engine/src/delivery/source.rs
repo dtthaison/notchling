@@ -22,6 +22,9 @@ pub trait Source: Send + Sync {
     ) -> Result<Fetched<Vec<MergedPull>>, Error>;
     fn runs(&self, repo: &Repo, since: u64) -> Result<Fetched<Vec<Run>>, Error>;
     fn issue_created(&self, repo: &Repo, number: u64) -> Result<Option<u64>, Error>;
+    fn file_text(&self, _: &Repo, _: &str, _: &str) -> Result<Option<String>, Error> {
+        Err(Error::Unreadable("a source that reads files"))
+    }
     fn recent_changes(
         &self,
         _repo: &Repo,
@@ -33,6 +36,18 @@ pub trait Source: Send + Sync {
 }
 
 pub const FILE_PAGES: u32 = 3;
+
+fn path_ok(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= 200
+        && !path.starts_with('/')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+}
 
 fn fresh<V>(page: Page<V>) -> Result<V, Error> {
     match page {
@@ -60,6 +75,15 @@ impl<T: Transport> Source for Api<T> {
             return Err(Error::Invalid("branch"));
         }
         let request = Request::new(repo.path(CONFIG_PATH), RAW).query("ref", branch);
+        missing(self.fetch(request, |r| Ok(r.body.clone())).and_then(fresh))
+    }
+
+    fn file_text(&self, repo: &Repo, branch: &str, path: &str) -> Result<Option<String>, Error> {
+        if !branch_ok(branch) || !path_ok(path) {
+            return Err(Error::Invalid("path"));
+        }
+        let request =
+            Request::new(repo.path(&format!("contents/{path}")), RAW).query("ref", branch);
         missing(self.fetch(request, |r| Ok(r.body.clone())).and_then(fresh))
     }
 

@@ -22,6 +22,7 @@ use crate::chat::data::Tool;
 use crate::chat::log::Change;
 use crate::chat::markdown_cache;
 use crate::chat::remote_control::Action;
+use crate::chat::rich_selection::{selection_html, RowCopy, Source};
 use crate::chat::rows::Row;
 
 pub(super) struct ConversationState {
@@ -235,6 +236,25 @@ impl ConversationView {
         let input = self.input.as_ref().filter(|_| selected)?;
         let blocks = super::row_blocks::input_blocks(input, &self.s);
         super::row_select::copied(&self.s.sel.borrow().selection, &blocks)
+    }
+
+    pub fn copied_html(&self, _cx: &App) -> Option<String> {
+        let input = self.input.as_ref()?;
+        let (blocks, messages) = super::row_blocks::input_models(input, &self.s);
+        let ranges = super::row_select::selected_ranges(&self.s.sel.borrow().selection, &blocks)?;
+        let rows: Vec<RowCopy> = blocks
+            .iter()
+            .zip(&messages)
+            .zip(ranges)
+            .map(|(((_, texts), message), ranges)| RowCopy {
+                source: match message {
+                    Some(message) => Source::Markdown(message),
+                    None => Source::Text(texts),
+                },
+                ranges,
+            })
+            .collect();
+        selection_html(&rows)
     }
 
     pub(super) fn right_click(
