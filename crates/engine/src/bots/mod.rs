@@ -21,6 +21,7 @@ pub mod outputs;
 pub mod outputs_keep;
 pub mod outputs_media;
 pub mod outputs_scan;
+pub mod personal;
 pub mod placement;
 pub mod plan_brief;
 pub mod plan_fence;
