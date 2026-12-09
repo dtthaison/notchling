@@ -754,6 +754,16 @@ pub const USER_ONLY: &[UserOnly] = &[
         "Change or revert a bot's soul",
         BOT_OWNER,
     ),
+    only(
+        "bots.memory.apply",
+        "Remember a fact or allow a staged one",
+        BOT_OWNER,
+    ),
+    only(
+        "bots.memory.undo",
+        "Undo a memory change or forget an entry",
+        BOT_OWNER,
+    ),
 ];
 
 pub struct Internal {

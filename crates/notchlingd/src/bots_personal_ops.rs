@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
 use notchling_engine::bots::personal::turns::{
     conversation_path, Conversation, NoBrain, Spawner, Turn, TurnError, TurnRequest, TurnState,
@@ -217,6 +218,9 @@ impl PersonalOps {
         }
         let (home, st) = self.open(args)?;
         let pins = personal::check_run(&home, &st, "", "").map_err(|e| refused(&e))?;
+        self.memory_of(&home)?
+            .reconcile()
+            .map_err(|e| mem_refused(&e))?;
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
@@ -335,6 +339,91 @@ impl PersonalOps {
         .map_err(|e| refused(&e))?;
         Ok(json!({"bot": home.bot(), "version": n}))
     }
+
+    fn memory_of(&self, home: &BotHome) -> Result<Memory, ApiError> {
+        let def = personal::definition(home).map_err(|e| refused(&e))?;
+        Memory::open(&self.data, home, def.memory).map_err(|e| mem_refused(&e))
+    }
+
+    fn memory_get(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(args)?;
+        let mut mem = self.memory_of(&home)?;
+        let foreign = mem.reconcile().map_err(|e| mem_refused(&e))?;
+        let entries: Vec<Value> = mem
+            .store
+            .entries
+            .iter()
+            .map(
+                |e| json!({"id": e.id, "core": e.core, "text": e.text, "from": e.from, "at": e.at}),
+            )
+            .collect();
+        let staged: Vec<Value> = mem
+            .store
+            .staged
+            .iter()
+            .map(
+                |e| json!({"id": e.id, "core": e.core, "text": e.text, "from": e.from, "at": e.at}),
+            )
+            .collect();
+        Ok(json!({"bot": home.bot(), "entries": entries, "staged": staged, "foreign": foreign}))
+    }
+
+    fn memory_write(&self, args: &Value, owner: bool) -> Result<Value, ApiError> {
+        let (home, _) = self.open(args)?;
+        let mut mem = self.memory_of(&home)?;
+        let now = (self.now)();
+        let written = if let (true, Some(entry)) = (owner, text_of(args, "approve")) {
+            mem.approve(entry, now)
+        } else {
+            let text = text_of(args, "text").ok_or_else(|| bad(MEMORY_USAGE))?;
+            let core = match text_of(args, "core").unwrap_or("memory") {
+                "user" => Core::User,
+                "memory" => Core::Memory,
+                _ => return Err(bad(MEMORY_USAGE)),
+            };
+            let tainted = args
+                .get("tainted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let from = if owner { Source::Owner } else { Source::Bot };
+            mem.write(core, text, from, tainted || !owner, now)
+        }
+        .map_err(|e| mem_refused(&e))?;
+        Ok(match written {
+            Written::Applied {
+                entry,
+                change,
+                redacted,
+            } => {
+                json!({"applied": true, "entry": entry, "change": change, "redacted": redacted})
+            }
+            Written::Staged { entry } => json!({"applied": false, "staged": entry}),
+        })
+    }
+
+    fn memory_undo(&self, args: &Value) -> Result<Value, ApiError> {
+        let (home, _) = self.open(args)?;
+        let mut mem = self.memory_of(&home)?;
+        let now = (self.now)();
+        let change = match (text_of(args, "change"), text_of(args, "forget")) {
+            (Some(c), None) => mem.undo(c, now),
+            (None, Some(e)) => mem.forget(e, now),
+            _ => return Err(bad(UNDO_USAGE)),
+        }
+        .map_err(|e| mem_refused(&e))?;
+        Ok(json!({"change": change}))
+    }
+}
+
+const MEMORY_USAGE: &str = "takes {\"bot\": text, \"text\": text, \"core\": \"user\"|\"memory\"?, \"tainted\": bool?} or, from the app, {\"bot\": text, \"approve\": entry}";
+const UNDO_USAGE: &str =
+    "bots.memory.undo takes {\"bot\": text, \"change\": id} or {\"bot\": text, \"forget\": entry}";
+
+fn mem_refused(e: &MemError) -> ApiError {
+    match e {
+        MemError::Io(m) => ApiError::internal(m.clone()),
+        _ => bad(&format!("That is not possible: {}.", e.code())).with_reason(e.code()),
+    }
 }
 
 fn drive(
@@ -385,13 +474,17 @@ impl OpGroup for PersonalOps {
             ops::BOTS_PERSONAL_LIST
             | ops::BOTS_TURNS
             | ops::BOTS_SOUL_GET
-            | ops::BOTS_SOUL_HISTORY => Some(OpSpec::AGENT_READ),
-            ops::BOTS_SAY | ops::BOTS_PERSONAL_STOP | ops::BOTS_PERSONAL_PAUSE => {
-                Some(OpSpec::AGENT_ACTS)
-            }
-            ops::BOTS_PERSONAL_INSTALL | ops::BOTS_PERSONAL_RESUME | ops::BOTS_SOUL_APPLY => {
-                Some(OpSpec::APP)
-            }
+            | ops::BOTS_SOUL_HISTORY
+            | ops::BOTS_MEMORY_GET => Some(OpSpec::AGENT_READ),
+            ops::BOTS_SAY
+            | ops::BOTS_PERSONAL_STOP
+            | ops::BOTS_PERSONAL_PAUSE
+            | ops::BOTS_MEMORY_PROPOSE => Some(OpSpec::AGENT_ACTS),
+            ops::BOTS_PERSONAL_INSTALL
+            | ops::BOTS_PERSONAL_RESUME
+            | ops::BOTS_SOUL_APPLY
+            | ops::BOTS_MEMORY_APPLY
+            | ops::BOTS_MEMORY_UNDO => Some(OpSpec::APP),
             _ => None,
         }
     }
@@ -408,6 +501,10 @@ impl OpGroup for PersonalOps {
             ops::BOTS_SOUL_GET => self.soul_get(args),
             ops::BOTS_SOUL_HISTORY => self.soul_history(args),
             ops::BOTS_SOUL_APPLY => self.soul_apply(args),
+            ops::BOTS_MEMORY_GET => self.memory_get(args),
+            ops::BOTS_MEMORY_PROPOSE => self.memory_write(args, false),
+            ops::BOTS_MEMORY_APPLY => self.memory_write(args, true),
+            ops::BOTS_MEMORY_UNDO => self.memory_undo(args),
             _ => Err(bad("unknown op")),
         }
     }

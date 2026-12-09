@@ -295,6 +295,10 @@ pub mod ops {
     pub const BOTS_SOUL_GET: &str = "bots.soul.get";
     pub const BOTS_SOUL_HISTORY: &str = "bots.soul.history";
     pub const BOTS_SOUL_APPLY: &str = "bots.soul.apply";
+    pub const BOTS_MEMORY_GET: &str = "bots.memory.get";
+    pub const BOTS_MEMORY_PROPOSE: &str = "bots.memory.propose";
+    pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
+    pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

@@ -237,3 +237,70 @@ fn the_ops_have_the_narrowest_tier() {
     assert_eq!(ops.spec(ops::BOTS_SOUL_APPLY), Some(OpSpec::APP));
     assert_eq!(ops.spec(ops::BOTS_PERSONAL_INSTALL), Some(OpSpec::APP));
 }
+
+#[test]
+fn an_agent_proposal_waits_and_the_owner_allows_it() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let proposed = ops
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_PROPOSE,
+            &json!({"bot": "assistant", "text": "The owner likes green tea"}),
+        )
+        .expect("propose");
+    assert_eq!(proposed["applied"], false);
+    let entry = proposed["staged"].as_str().expect("entry").to_string();
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["entries"].as_array().map(Vec::len), Some(0));
+    assert_eq!(got["staged"].as_array().map(Vec::len), Some(1));
+    let allowed = ops
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_APPLY,
+            &json!({"bot": "assistant", "approve": entry}),
+        )
+        .expect("apply");
+    assert_eq!(allowed["applied"], true);
+    let rule = ops
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_APPLY,
+            &json!({"bot": "assistant", "text": "Always answer in Vietnamese"}),
+        )
+        .expect_err("rule");
+    assert_eq!(reason(&rule), Some("memory_is_a_rule"));
+}
+
+#[test]
+fn a_fact_deleted_on_disk_comes_back_at_the_next_turn() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.call(
+        &app(),
+        ops::BOTS_MEMORY_APPLY,
+        &json!({"bot": "assistant", "text": "Lives in Hanoi", "core": "user"}),
+    )
+    .expect("apply");
+    let path = r.0.join("bots/homes/Personal/assistant/memory/USER.md");
+    std::fs::write(&path, "").expect("wipe");
+    ops.call(
+        &app(),
+        ops::BOTS_SAY,
+        &json!({"bot": "assistant", "text": "hi"}),
+    )
+    .expect("say");
+    let text = std::fs::read_to_string(&path).expect("read");
+    assert!(text.contains("Lives in Hanoi"));
+    let undo = ops.call(
+        &app(),
+        ops::BOTS_MEMORY_UNDO,
+        &json!({"bot": "assistant", "forget": "m1"}),
+    );
+    assert!(undo.is_ok());
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "");
+}

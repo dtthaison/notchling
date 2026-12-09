@@ -1,5 +1,6 @@
 pub mod def;
 pub mod home;
+pub mod memory;
 pub mod soul;
 pub mod state;
 pub mod turns;
@@ -8,6 +9,8 @@ pub mod turns;
 mod def_tests;
 #[cfg(test)]
 mod home_tests;
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod soul_tests;
 #[cfg(test)]

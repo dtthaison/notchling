@@ -2082,6 +2082,10 @@ Personal bots of the bot foundation (format 2, issue #341). A bot is a folder un
 | `bots.soul.get` | agent | `{bot, version?}` | `{bot, version, sha256, text, at}` |
 | `bots.soul.history` | agent | `{bot}` | `{bot, current, versions: [{version, sha256, by, at}]}`, the last 20 |
 | `bots.soul.apply` | app | `{bot, text}` or `{bot, to}` | `{bot, version}`; a new version from text (checked: size, reserved names, hidden characters, links, HTML, secrets) or a revert to an earlier one |
+| `bots.memory.get` | agent | `{bot}` | `{bot, entries: [{id, core, text, from, at}], staged: [...], foreign: [line]}`; puts back the core files from the store first; `foreign` lists lines that appeared outside the write path, which are not loaded |
+| `bots.memory.propose` | agent, acts | `{bot, text, core?}` (`user` or `memory`, default `memory`) | `{applied: false, staged}`: a proposal always waits for the owner; refused: `memory_is_a_rule` (always, never, from now on: the soul's Rules), `memory_entry_too_long` (300 characters), `memory_empty` |
+| `bots.memory.apply` | app | `{bot, text, core?}` or `{bot, approve: entry}` | `{applied: true, entry, change, redacted}`; the owner's fact applies at once and, over the cap, moves the oldest bot-learned entry to the archive; a credential is redacted and that change cannot be undone |
+| `bots.memory.undo` | app | `{bot, change}` or `{bot, forget: entry}` | `{change}`; the change log is `<data>/bot-history/<organization>/<bot>/changes.jsonl`, outside the bot home |
 
 ## `delivery_ops.rs`
 
