@@ -81,6 +81,37 @@ fn a_call_forwarded_from_another_node_is_refused() {
     assert!(room.events.lock().unwrap().is_empty());
 }
 
+#[test]
+fn settings_open_publishes_a_known_key_and_refuses_others() {
+    let (ops, room) = ops_with_room();
+    assert_eq!(ops.spec(ops::SETTINGS_OPEN), Some(OpSpec::AGENT_ACTS));
+    let reply = ops
+        .call(
+            &agent_caller(),
+            ops::SETTINGS_OPEN,
+            &json!({"key": "showPet"}),
+        )
+        .unwrap();
+    assert_eq!(reply["key"], json!("showPet"));
+    {
+        let events = room.events.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, topics::SETTINGS_OPEN);
+        assert_eq!(events[0].1["key"], json!("showPet"));
+    }
+    for args in [
+        json!({"key": "noSuchSetting"}),
+        json!({}),
+        json!({"key": 7}),
+    ] {
+        let error = ops
+            .call(&agent_caller(), ops::SETTINGS_OPEN, &args)
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::BadRequest);
+    }
+    assert_eq!(room.events.lock().unwrap().len(), 1);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_is_followed_to_its_file_and_a_pipe_or_device_is_refused() {

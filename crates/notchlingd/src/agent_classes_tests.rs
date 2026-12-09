@@ -185,6 +185,7 @@ const ACTS: &[&str] = &[
     ops::SWITCH_OFF,
     ops::SHELLS_STOP,
     ops::CHAT_OPEN_FILE,
+    ops::SETTINGS_OPEN,
     ops::SESSION_START,
     ops::SESSION_SAY,
     ops::SESSION_HALT,

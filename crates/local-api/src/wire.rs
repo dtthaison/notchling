@@ -242,6 +242,7 @@ pub mod ops {
     pub const SHELLS_MINE: &str = "shells.mine";
     pub const SHELLS_STOP: &str = "shells.stop";
     pub const CHAT_OPEN_FILE: &str = "chat.open_file";
+    pub const SETTINGS_OPEN: &str = "settings.open";
     pub const SHELLS_STUCK: &str = "shells.stuck";
 
     pub const CONSENT_GET: &str = "consent.get";
@@ -422,6 +423,7 @@ pub mod topics {
 
     pub const CHAT: &str = "chat";
     pub const CHAT_OPEN_FILE: &str = "chat.open_file";
+    pub const SETTINGS_OPEN: &str = "settings.open";
 
     pub const RELOADS: &str = "reloads";
     pub const RELOAD_CHANGED: &str = "reload.changed";

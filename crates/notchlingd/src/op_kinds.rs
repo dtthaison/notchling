@@ -192,6 +192,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::SHELLS_MINE, Home::Quiet),
     (ops::SHELLS_STOP, Home::Called),
     (ops::CHAT_OPEN_FILE, Home::Called),
+    (ops::SETTINGS_OPEN, Home::Called),
     (ops::SHELLS_STUCK, Home::Quiet),
     (ops::CONSENT_GET, Home::Quiet),
     (ops::CONSENT_MINE, Home::Quiet),

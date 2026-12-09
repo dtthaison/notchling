@@ -214,6 +214,7 @@ pub mod commands_limits;
 pub mod commands_machines;
 pub mod commands_search;
 pub mod commands_sessions;
+pub mod commands_settings;
 pub mod commands_setup;
 mod consent_answers;
 mod consent_apart;

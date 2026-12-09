@@ -302,56 +302,6 @@ pub const BASE: &[Row] = &[
         ACT_EXITS,
         "notchling-vault",
     ))),
-    row(
-        "settings list",
-        "notchling settings list [--json]",
-        "every setting: its key, value, and whether an agent may change it",
-        &[read("settings.list")],
-        "none",
-        true,
-        READ_EXITS,
-        "notchling-settings",
-    ),
-    row(
-        "settings get",
-        "notchling settings get <key> [--json]",
-        "one setting",
-        &[read("settings.get")],
-        "none",
-        true,
-        READ_EXITS,
-        "notchling-settings",
-    ),
-    idempotent(waits(row(
-        "settings set",
-        "notchling settings set <key> <value> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "change a setting (attentionLevel takes calm, normal or urgent, free); an Ask key waits for the user's yes in the Inbox",
-        &[acts("settings.set"), acts("settings.asked")],
-        "by_key_class",
-        true,
-        ACT_EXITS,
-        "notchling-settings",
-    ))),
-    idempotent(waits(row(
-        "switch on",
-        "notchling switch on <acting|bridge|accounts|vault|install|cluster|machines|bots> [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
-        "ask the user to turn a switch on for this run; only the Mac's app turns it on, when the user allows",
-        &[acts("switch.request")],
-        "request",
-        true,
-        ACT_EXITS,
-        "notchling",
-    ))),
-    row(
-        "switch off",
-        "notchling switch off <acting|bridge|accounts|vault|install|cluster|machines|bots> [--json]",
-        "turn a switch off; no yes needed, and the user sees a notice with Turn On",
-        &[acts("switch.off")],
-        "none",
-        true,
-        READ_EXITS,
-        "notchling",
-    ),
 ];
 
 const BASE_REST: &[Row] = &[
@@ -865,6 +815,7 @@ pub const INTERNAL: &[Internal] = &[
 
 pub fn rows() -> impl Iterator<Item = &'static Row> {
     BASE.iter()
+        .chain(crate::commands_settings::ROWS.iter())
         .chain(crate::commands_inbox::ROWS.iter())
         .chain(crate::commands_sessions::ROWS.iter())
         .chain(BASE_REST.iter())
