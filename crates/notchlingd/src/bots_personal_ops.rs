@@ -253,11 +253,12 @@ impl PersonalOps {
             return Err(bad("That message is too long.").with_reason("too_long"));
         }
         let (home, st) = self.open(caller, args)?;
-        let pins = personal::check_run(&home, &st, "", "").map_err(|e| refused(&e))?;
+        let def = personal::definition(&home).map_err(|e| refused(&e))?;
+        let (model, effort) = pick_of(&def);
+        let pins = personal::check_run(&home, &st, &model, &effort).map_err(|e| refused(&e))?;
         self.memory_of(&home)?
             .reconcile()
             .map_err(|e| mem_refused(&e))?;
-        let def = personal::definition(&home).map_err(|e| refused(&e))?;
         let conv = self.conversation(&home)?;
         let now = (self.now)();
         let id = format!("t{now}-{}", st.soul_version());
@@ -471,6 +472,19 @@ fn mem_refused(e: &MemError) -> ApiError {
     }
 }
 
+fn pick_of(def: &personal::def::Definition) -> (String, String) {
+    let tools: Vec<String> = def
+        .brain
+        .tools
+        .iter()
+        .map(|t| format!("{}:{}", t.name, t.accounts.join("+")))
+        .collect();
+    (
+        tools.join(","),
+        format!("{}/{}", def.brain.role, def.brain.routine_role),
+    )
+}
+
 fn note(home: &BotHome, turn: &Turn, step: &str, label: &str, at: i64) {
     let _ = journal::append(
         home,
@@ -519,8 +533,13 @@ fn run_turn(
     clock: &Clock,
 ) {
     let resume = match conv.lock() {
-        Ok(c) => c.resume_for(turn),
-        Err(_) => return,
+        Ok(c)
+            if c.get(&turn.id)
+                .is_some_and(|t| t.state == TurnState::Running) =>
+        {
+            c.resume_for(turn)
+        }
+        _ => return,
     };
     let req = TurnRequest {
         bot,

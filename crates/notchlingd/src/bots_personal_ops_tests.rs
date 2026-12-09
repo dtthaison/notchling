@@ -129,8 +129,10 @@ fn a_restart_mid_turn_ends_interrupted() {
 #[test]
 fn a_paused_bots_active_run_stops_and_say_returns_bot_paused() {
     let r = root();
-    let (spawn, _) = held();
+    let (spawn, jobs) = held();
     let ops = installed(&r.0, spawn);
+    let fake = Arc::new(FakeSpawner::new(vec![vec![BrainEvent::Done]]));
+    ops.bind_spawner(fake.clone());
     ops.call(
         &app(),
         ops::BOTS_SAY,
@@ -146,6 +148,12 @@ fn a_paused_bots_active_run_stops_and_say_returns_bot_paused() {
         .expect("pause");
     assert_eq!(paused["stopped"]["state"], "interrupted");
     assert_eq!(paused["bot"]["paused"], true);
+    let held: Vec<_> = jobs.lock().expect("jobs").drain(..).collect();
+    assert_eq!(held.len(), 1);
+    for job in held {
+        job();
+    }
+    assert!(fake.sent().is_empty());
     let e = ops
         .call(
             &app(),
