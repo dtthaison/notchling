@@ -18,6 +18,7 @@ pub mod ops {
     pub const SESSION_STOP: &str = "session.stop";
     pub const SESSION_REMOVE: &str = "session.remove";
     pub const SESSION_RESUME: &str = "session.resume";
+    pub const SESSION_CONTINUE: &str = "session.continue";
     pub const SESSION_TAKE_BACK: &str = "session.take_back";
     pub const SESSION_NEW: &str = "session.new";
     pub const FOLDER_TRUST: &str = "folder.trust";
@@ -368,6 +369,21 @@ impl Request {
 
     pub fn resume(id: &str) -> Request {
         Request::new(ops::SESSION_RESUME, json!({ "id": id }))
+    }
+
+    pub fn continue_on(
+        id: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+        tool: Option<&str>,
+    ) -> Request {
+        let mut args = json!({ "id": id });
+        for (key, value) in [("account", account), ("model", model), ("tool", tool)] {
+            if let Some(value) = value {
+                args[key] = json!(value);
+            }
+        }
+        Request::new(ops::SESSION_CONTINUE, args)
     }
 
     pub fn take_back(id: &str) -> Request {

@@ -63,6 +63,7 @@ pub enum Capability {
     SessionReveal,
     SessionRename,
     SessionFork,
+    SessionContinue,
     FolderTrust,
     ConversationRead,
     ConversationFollow,
@@ -111,7 +112,7 @@ impl Capability {
         Capability::AccountManage,
     ];
 
-    pub const ALL: [Capability; 54] = [
+    pub const ALL: [Capability; 55] = [
         Capability::SessionList,
         Capability::SessionStatus,
         Capability::SessionNew,
@@ -128,6 +129,7 @@ impl Capability {
         Capability::SessionReveal,
         Capability::SessionRename,
         Capability::SessionFork,
+        Capability::SessionContinue,
         Capability::FolderTrust,
         Capability::ConversationRead,
         Capability::ConversationFollow,
@@ -186,6 +188,7 @@ impl Capability {
             Capability::SessionReveal => "session.reveal",
             Capability::SessionRename => "session.rename",
             Capability::SessionFork => "session.fork",
+            Capability::SessionContinue => "session.continue",
             Capability::FolderTrust => "folder.trust",
             Capability::ConversationRead => "conversation.read",
             Capability::ConversationFollow => "conversation.follow",
@@ -245,6 +248,7 @@ impl Capability {
             Capability::SessionReveal => "Reveal the session folder",
             Capability::SessionRename => "Rename a session",
             Capability::SessionFork => "Fork a session",
+            Capability::SessionContinue => "Continue a session elsewhere",
             Capability::FolderTrust => "Folder trust",
             Capability::ConversationRead => "Conversation",
             Capability::ConversationFollow => "Follow a running turn",
@@ -304,6 +308,7 @@ impl Capability {
             | Capability::SessionReveal
             | Capability::SessionRename
             | Capability::SessionFork
+            | Capability::SessionContinue
             | Capability::FolderTrust => Group::Sessions,
             Capability::ConversationRead
             | Capability::ConversationFollow

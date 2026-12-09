@@ -144,6 +144,9 @@ pub mod run_command;
 mod run_command_tests;
 pub mod scroll_trace;
 pub mod selection;
+pub mod session_continue;
+#[cfg(test)]
+mod session_continue_tests;
 pub mod session_reload;
 #[cfg(test)]
 mod session_reload_tests;
