@@ -88,6 +88,7 @@ pub(super) fn run_on_column(
             let el = if row.pickable() {
                 el.on_click(cx.listener(move |this, _, _, cx| {
                     this.model.pick_node(&id);
+                    this.detect_source(cx);
                     cx.notify();
                 }))
             } else {
@@ -189,6 +190,7 @@ pub(super) fn code_column(
         choice_row(id, title, detail, model.target.code == which, a).on_click(cx.listener(
             move |this, _, _, cx| {
                 this.model.pick_code(which);
+                this.detect_source(cx);
                 cx.notify();
             },
         ))
@@ -222,7 +224,15 @@ pub(super) fn code_column(
     column = match model.target.code {
         Code::Send => column
             .child(column_title(t::chat::sheet_folder(), a))
-            .children(folder_rows),
+            .children(folder_rows)
+            .children(model.source_line().map(|line| {
+                div().id("code-source").px(px(10.0)).child(label(
+                    &line,
+                    TypeRole::Meta,
+                    Ink::TextFaint,
+                    a,
+                ))
+            })),
         Code::Folder => column
             .child(column_title(&t::cluster::folder_there(&name), a))
             .child(field_box(

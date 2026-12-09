@@ -1,11 +1,13 @@
 use crate::acting_ops::now_ms;
 use crate::cluster_dispatch::build;
+use crate::cluster_workspace_send::{code_mode, Code};
 use crate::consent_ops::{options, retry_of, ConsentOps, Failure, Handler, Opening};
 use crate::job_book::{JobBook, Record};
 use crate::op_group::OpGroup;
 use notchling_engine::bridge::net::crypto::sha256_hex;
 use notchling_engine::cluster::jobs::job_id;
 use notchling_engine::cluster::wire::OriginTier;
+use notchling_engine::code_host::Detection;
 use notchling_engine::consent::{Consent, DISPATCH, JOB, JOB_STOP};
 use notchling_engine::delegate::record::pid_alive;
 use notchling_engine::organizations::PERSONAL_ID;
@@ -26,6 +28,7 @@ const NO_SESSION: &str = "Only an agent inside a Notchling session may do that."
 const KEY_IN_USE: &str = "That key already started another job. Use a new key.";
 const DELEGATE_USAGE: &str =
     "cluster.dispatch takes {\"node\": id, \"key\": text, \"delegate\": [args]}";
+const NO_PROJECT: &str = "That folder has no project to send.";
 const NO_JOB: &str = "No such job.";
 pub const TAIL_TEXT: usize = 16 * 1024;
 
@@ -67,6 +70,12 @@ pub trait Hands: Send + Sync {
     fn tail(&self, job: &JobRow, from: u64) -> Result<Value, ApiError>;
     fn give_back(&self, job: &JobRow) -> Result<Value, ApiError>;
     fn halt(&self, job: &JobRow) -> Result<Value, ApiError>;
+    fn detect(&self, _folder: &str) -> Result<Detection, ApiError> {
+        Err(ApiError::new(
+            ErrorCode::Failed,
+            "Reading a project's git remote isn't available here.",
+        ))
+    }
     fn can_halt(&self, _job: &JobRow) -> bool {
         true
     }
@@ -307,6 +316,25 @@ impl JobAsks {
         Ok(json!({"state": row.state.as_str(), "request": self.consent.project(row, true)}))
     }
 
+    fn code_fact(change: &Value) -> Value {
+        match change["remote"].as_str() {
+            Some(remote) => json!({"line": "consent-job-code-remote", "args": {
+                "folder": change["project"], "remote": remote,
+            }}),
+            None => json!({"line": "consent-job-code-bundle", "args": {
+                "folder": change["project"],
+            }}),
+        }
+    }
+
+    fn project_source(&self, folder: &str) -> Result<Detection, ApiError> {
+        let found = self.hands.detect(folder)?;
+        match found.flow {
+            Some(_) => Ok(found),
+            None => Err(bad(found.why.as_deref().unwrap_or(NO_PROJECT))),
+        }
+    }
+
     fn dispatch_facts(change: &Value, online: bool) -> Value {
         let mut lines = vec![
             json!({"line": "consent-job-dispatch", "args": {
@@ -322,6 +350,9 @@ impl JobAsks {
             lines.push(json!({"line": "consent-job-model", "args": {
                 "model": model, "effort": change["effort"],
             }}));
+        }
+        if change["code"] == "send" {
+            lines.push(Self::code_fact(change));
         }
         if let Some(names) = change["secrets"].as_array().filter(|s| !s.is_empty()) {
             let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
@@ -371,12 +402,20 @@ impl JobAsks {
                 .filter(|t| !t.trim().is_empty())
                 .map(str::to_string)
         };
-        let change = json!({
+        let mut change = json!({
             "action": "dispatch", "tool": tool, "machine": member.name, "node": member.id,
             "folder": spec.cwd, "organization": member.organization,
             "model": pick("model"), "effort": pick("effort"), "secrets": spec.secrets,
             "key": key, "message": message,
         });
+        if code_mode(args)? == Code::Send {
+            let found = self.project_source(&spec.cwd)?;
+            change["code"] = json!("send");
+            change["project"] = json!(found.root);
+            change["source"] = json!(found.flow);
+            change["remote"] = json!(found.remote);
+            change["branch"] = json!(found.branch);
+        }
         Ok((change, member, key))
     }
 
@@ -384,7 +423,9 @@ impl JobAsks {
         self.gate()?;
         let (change, member, key) = self.prepare(caller, args)?;
         let facts = Self::dispatch_facts(&change, member.online);
-        self.open(
+        let source = (change["code"] == "send")
+            .then(|| (change["source"].clone(), change["remote"].clone()));
+        let mut reply = self.open(
             caller,
             args,
             Draft {
@@ -395,7 +436,12 @@ impl JobAsks {
                 facts,
                 key: Some(key),
             },
-        )
+        )?;
+        if let (Some((source, remote)), Some(map)) = (source, reply.as_object_mut()) {
+            map.insert("source".into(), source);
+            map.insert("remote".into(), remote);
+        }
+        Ok(reply)
     }
 
     fn row_of(&self, id: &str) -> Result<JobRow, ApiError> {
@@ -570,6 +616,9 @@ impl JobAsks {
         if let Some(names) = change["secrets"].as_array().filter(|s| !s.is_empty()) {
             args["secrets"] = json!(names);
         }
+        if change["code"] == "send" {
+            args["code"] = json!("send");
+        }
         args
     }
 
@@ -609,7 +658,12 @@ impl JobAsks {
                 "That key already started another session's job.".to_string(),
             ));
         }
-        Ok(json!({"job": id, "state": started["state"], "warning": started["warning"]}))
+        let mut done = json!({"job": id, "state": started["state"], "warning": started["warning"]});
+        if change["code"] == "send" {
+            done["source"] = change["source"].clone();
+            done["remote"] = change["remote"].clone();
+        }
+        Ok(done)
     }
 
     fn still_fits(&self, row: &Consent) -> Result<(), String> {
@@ -732,6 +786,10 @@ mod reads;
 #[cfg(test)]
 #[path = "job_asks_failure_tests.rs"]
 mod failure_tests;
+
+#[cfg(test)]
+#[path = "job_asks_code_tests.rs"]
+mod code_tests;
 
 #[cfg(test)]
 #[path = "job_asks_leak_tests.rs"]

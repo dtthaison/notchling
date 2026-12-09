@@ -72,7 +72,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling answer <id> (--choice <n> | -- <text>) [--json]` | `ask.answer` (agent, acts) | own_free | 0 1 2 3 4 |
 | `notchling help [--json]` | none | none | 0 2 |
 | `notchling capabilities [--json] [--socket <path>]` | `daemon.capabilities` (agent) | none | 0 1 2 3 4 |
-| `notchling dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cluster.dispatch` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
+| `notchling dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `cluster.dispatch` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling jobs [--json] [--socket <path>]` | `jobs.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling job <id> [--wait] [--timeout <seconds>] [--json] [--socket <path>]` | `jobs.get` (agent) | none | 0 1 2 3 4 124 |
 | `notchling job tail <id> [--from <offset>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `jobs.tail` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |

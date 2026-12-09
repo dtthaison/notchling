@@ -50,6 +50,7 @@ mod new_session_surface_tests;
 pub mod reload_view;
 pub mod renders;
 pub mod run_on;
+pub mod run_on_source;
 #[cfg(target_os = "macos")]
 pub mod run_on_view;
 pub mod search_rows;
