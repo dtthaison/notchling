@@ -11,10 +11,10 @@ pub use alerts::alert_actions;
 pub use inbox_item::{consent_of, detail_of, item, item_id, title_of, DETAIL_CHARS, TITLE_CHARS};
 pub use kinds::{
     daemon_only, phone_may_allow, spec, BotChangeAction, BotGrantChange, BotModelPick, BotPowers,
-    KindSpec, Opener, Outcome, ACCOUNT, AGENT_MCP, BOT_CHANGE, CLUSTER, COST_PROFILE, DISPATCH,
-    ENDPOINT, INSTALL, JOB, JOB_STOP, KINDS, MACHINE, MODEL, OUTPUT_CHANGE, PLAN, SECRET_REQUEST,
-    SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY, WORK_REJECT,
-    WORK_RETRY, WORK_STEER,
+    KindSpec, Opener, Outcome, ACCOUNT, AGENT_MCP, BOT_CHANGE, CLAUDE_MCP, CLUSTER, COST_PROFILE,
+    DISPATCH, ENDPOINT, INSTALL, JOB, JOB_STOP, KINDS, MACHINE, MODEL, OUTPUT_CHANGE, PLAN,
+    SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE, WORK_APPROVE, WORK_PRIORITY,
+    WORK_REJECT, WORK_RETRY, WORK_STEER,
 };
 pub use model::{
     bucket_of, clean_note, clean_reason, new_id, AnswerOn, AppliedBy, Consent, New, Refusal, State,

@@ -96,6 +96,8 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling agent acp [--home <folder>] [--endpoint <name>] [--base-url <url>] [--allow-http] [--no-sandbox] [--allow <rule>] [--deny <rule>]` | none | none | 0 1 2 |
 | `notchling session unsay <id> <outbox> [--json] [--socket <path>]` | `session.unsay` (agent, acts) | none | 0 1 2 3 4 |
 | `notchling agent trust [<folder>] [--home <folder>] [--json]` | none | none | 0 2 4 5 |
+| `notchling mcp list [<name>] [--project <dir>] [--json] [--socket <path>]` | `claude.mcp.list` (agent) | none | 0 1 2 3 4 |
+| `notchling mcp add|remove|login <name> [--url <url>] [--kind http|sse] [--header <Name>=${vault:<entry>}] [--env <KEY>=${vault:<entry>}] [--preset <notion|linear|sentry|atlassian|asana>] [--scope local|user|project] [--project <dir>] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [-- <command> [args]]` | `claude.mcp.request` (agent, acts) | request | 0 1 2 3 4 5 6 7 124 |
 | `notchling machines list [--json] [--socket <path>]` | `machines.list` (agent) | none | 0 1 2 3 4 |
 | `notchling machines check [<machine>] [--json] [--socket <path>]` | `machines.check` (agent) | none | 0 1 2 3 4 |
 | `notchling machines plan <machine> [<step>] [--json] [--socket <path>]` | `machines.plan` (agent) | none | 0 1 2 3 4 |
@@ -271,6 +273,9 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `agent.endpoint.remove` | app_ui |
 | `agent.mcp.set` | app_ui |
 | `agent.mcp.remove` | app_ui |
+| `claude.mcp.add` | app_ui |
+| `claude.mcp.remove` | app_ui |
+| `claude.mcp.login` | app_ui |
 | `agy.set_option` | app_ui |
 | `folder.trust` | app_ui |
 | `session.reply` | app_ui |

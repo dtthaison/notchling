@@ -196,6 +196,7 @@ log_choice! {
         OutputChange = "output_change",
         Endpoint = "endpoint",
         AgentMcp = "agent_mcp",
+        ClaudeMcp = "claude_mcp",
     }
 }
 
@@ -237,6 +238,9 @@ log_choice! {
         EndpointRemove = "endpoint_remove",
         AgentMcpSet = "agent_mcp_set",
         AgentMcpRemove = "agent_mcp_remove",
+        ClaudeMcpAdd = "claude_mcp_add",
+        ClaudeMcpRemove = "claude_mcp_remove",
+        ClaudeMcpLogin = "claude_mcp_login",
     }
 }
 

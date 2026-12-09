@@ -125,6 +125,8 @@ pub mod chat_cli;
 pub mod chat_ops;
 pub mod chrome_ops;
 pub mod cited;
+pub mod claude_mcp_cli;
+pub mod claude_mcp_ops;
 pub mod cli;
 pub mod clients;
 pub mod cluster_admin_cli;
@@ -204,6 +206,7 @@ pub mod commands;
 pub mod commands_accounts;
 pub mod commands_agent;
 pub mod commands_bots;
+pub mod commands_claude_mcp;
 pub mod commands_cluster;
 mod commands_inbox;
 pub mod commands_jobs;
@@ -869,6 +872,7 @@ pub fn run(command: Command) -> i32 {
         Command::Watch { args } => watch_cli::run(&args),
         Command::Mine { read, args } => mine_cli::run(read, &args),
         Command::Shells { args } => shells_cli::run(&args),
+        Command::ClaudeMcp { args } => claude_mcp_cli::run(&args),
         Command::Chat { args } => chat_cli::run(&args),
         Command::Cluster { args } => match args.first().map(String::as_str) {
             Some(word) if cluster_admin_cli::handles(word) => cluster_admin_cli::run(&args),

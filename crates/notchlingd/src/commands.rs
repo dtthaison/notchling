@@ -789,6 +789,9 @@ pub const INTERNAL: &[Internal] = &[
     internal("agent.endpoint.remove", "app_ui"),
     internal("agent.mcp.set", "app_ui"),
     internal("agent.mcp.remove", "app_ui"),
+    internal("claude.mcp.add", "app_ui"),
+    internal("claude.mcp.remove", "app_ui"),
+    internal("claude.mcp.login", "app_ui"),
     internal("agy.set_option", "app_ui"),
     internal("folder.trust", "app_ui"),
     internal("session.reply", "app_ui"),
@@ -871,6 +874,7 @@ pub fn rows() -> impl Iterator<Item = &'static Row> {
         .chain(crate::commands_limits::ROWS.iter())
         .chain(crate::commands_search::ROWS.iter())
         .chain(crate::commands_agent::ROWS.iter())
+        .chain(crate::commands_claude_mcp::ROWS.iter())
         .chain(crate::commands_machines::ROWS.iter())
         .chain(crate::commands_setup::ROWS.iter())
         .chain(crate::commands_bots::ROWS.iter())

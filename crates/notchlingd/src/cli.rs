@@ -160,6 +160,9 @@ pub enum Command {
     Shells {
         args: Vec<String>,
     },
+    ClaudeMcp {
+        args: Vec<String>,
+    },
     Chat {
         args: Vec<String>,
     },
@@ -455,6 +458,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Command, String> 
         }
         "shells" => {
             return Ok(Command::Shells {
+                args: args.collect(),
+            })
+        }
+        "mcp" => {
+            return Ok(Command::ClaudeMcp {
                 args: args.collect(),
             })
         }

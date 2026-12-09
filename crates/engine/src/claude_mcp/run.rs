@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const KEEP: u64 = 1 << 20;
+const DRAIN_WAIT: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,14 +24,16 @@ pub fn binary(home: &Path) -> Option<PathBuf> {
     find_binary(home, &path, Path::is_file)
 }
 
-fn drain<R: Read + Send + 'static>(from: Option<R>) -> std::thread::JoinHandle<String> {
+fn drain<R: Read + Send + 'static>(from: Option<R>) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut text = Vec::new();
         if let Some(from) = from {
             let _ = from.take(KEEP).read_to_end(&mut text);
         }
-        String::from_utf8_lossy(&text).into_owned()
-    })
+        let _ = tx.send(String::from_utf8_lossy(&text).into_owned());
+    });
+    rx
 }
 
 pub fn run_claude(
@@ -70,8 +73,8 @@ pub fn run_claude(
     };
     Ok(Ran {
         code,
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
+        stdout: out.recv_timeout(DRAIN_WAIT).unwrap_or_default(),
+        stderr: err.recv_timeout(DRAIN_WAIT).unwrap_or_default(),
     })
 }
 

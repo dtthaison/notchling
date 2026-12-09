@@ -28,7 +28,7 @@ impl Family {
             "cost_profile" => Some(Family::Cost),
             "model" => Some(Family::Model),
             "bot_change" => Some(Family::Bots),
-            "endpoint" | "agent_mcp" => Some(Family::Endpoint),
+            "endpoint" | "agent_mcp" | "claude_mcp" => Some(Family::Endpoint),
             other if super::consent_work::is_work(other) => Some(Family::Work),
             _ => None,
         }
@@ -376,6 +376,19 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
             &clean(args, "secrets", 200)?,
         ),
         "consent-endpoint-mcp-remove" => t::consent::endpoint_mcp_remove(&clean(args, "name", 56)?),
+        "consent-endpoint-claude-mcp-add" => t::consent::endpoint_claude_mcp_add(
+            &clean(args, "name", 56)?,
+            &clean(args, "kind", 8)?,
+            &capped(&arg(args, "summary")?),
+            &clean(args, "where", 8)?,
+            &clean(args, "secrets", 200)?,
+        ),
+        "consent-endpoint-claude-mcp-remove" => {
+            t::consent::endpoint_claude_mcp_remove(&clean(args, "name", 56)?)
+        }
+        "consent-endpoint-claude-mcp-login" => {
+            t::consent::endpoint_claude_mcp_login(&clean(args, "name", 56)?)
+        }
         "consent-cost-apply" => t::consent::cost_apply(count(args)?),
         "consent-cost-undo" => t::consent::cost_undo(count(args)?, cost_tool(&arg(args, "tool")?)),
         "consent-cost-profile" => t::consent::cost_profile(count(args)?),
