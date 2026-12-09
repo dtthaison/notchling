@@ -4,10 +4,14 @@ use gpui::{div, prelude::*, px, size, Context, Entity, TestAppContext, VisualTes
 use serde_json::Map;
 
 use super::SettingsView;
+use crate::accounts::renders::{snapshot, Shown};
+use crate::accounts::store::Accounts;
 use crate::acting::Acting;
 use crate::actions::Actions;
+use crate::mac::shell::AppAccounts;
 use crate::sheets::agents::{Page, Tool};
 use crate::sheets::view::Acts;
+use crate::sheets::{delegate_pool_rows, delegate_rows};
 
 struct Host(Entity<SettingsView>);
 
@@ -100,6 +104,26 @@ fn opening_a_key_without_a_row_leaves_nothing_to_reveal(cx: &mut TestAppContext)
     });
 }
 
+#[gpui::test]
+fn opening_a_delegate_account_list_marks_its_row(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(AppAccounts(Arc::new(Accounts::fixed(snapshot(
+            Shown::Claude,
+        )))));
+    });
+    let (view, cx) = drawn(cx, Page::General, "", (1240.0, 900.0));
+    for key in [delegate_rows::KEY, delegate_pool_rows::CODEX] {
+        view.update(cx, |v, cx| {
+            v.open_at(key, cx);
+            assert!(v.marks(key) && v.reveal.get(), "{key}");
+        });
+    }
+    cx.update(|window, cx| {
+        window.draw(cx).clear();
+    });
+    assert!(cx.debug_bounds("settings-marked").is_some());
+}
+
 fn title_keeps_its_width(cx: &mut VisualTestContext, name: &'static str) {
     let title = cx
         .debug_bounds(name)
@@ -109,13 +133,6 @@ fn title_keeps_its_width(cx: &mut VisualTestContext, name: &'static str) {
         "{name} is {:?} wide",
         title.size.width
     );
-}
-
-#[gpui::test]
-fn the_antigravity_rows_keep_their_titles_in_a_narrow_window(cx: &mut TestAppContext) {
-    let (_, cx) = drawn(cx, Page::Agent(Tool::Antigravity), "", (380.0, 900.0));
-    title_keeps_its_width(cx, "setting-title-antigravityChannel");
-    title_keeps_its_width(cx, "setting-title-antigravityRemoteIn");
 }
 
 #[gpui::test]

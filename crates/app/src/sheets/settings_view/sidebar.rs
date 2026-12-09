@@ -14,9 +14,9 @@ use serde_json::Value;
 use super::SettingsView;
 use crate::sheets::agents::{Page, Tool};
 use crate::sheets::agents_view::{agents_page, OwnSections};
-use crate::sheets::settings::{sections, Section};
+use crate::sheets::settings::Section;
 use crate::sheets::settings_pages::{
-    changed, count, found, index, matches, page_of, reveal_offset, target,
+    changed, count, found, matches, page_of, reveal_offset, target,
 };
 
 impl SettingsView {
@@ -48,8 +48,7 @@ impl SettingsView {
     pub fn open_at(&mut self, key: &str, cx: &mut Context<Self>) {
         let values = self.values.clone();
         let read = move |k: &str| values.get(k).cloned();
-        let daemon = self.daemon(cx);
-        let all = index(sections(&read, &daemon), &read, &[]);
+        let (_, all) = self.indexed(&read, cx);
         let Some(page) = target(&all, key) else {
             return;
         };

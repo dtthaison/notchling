@@ -34,6 +34,8 @@ use crate::activity::view::ActivityView;
 
 const TITLE_MIN: f32 = 140.0;
 
+type Paged = Vec<(Page, Section)>;
+
 mod agent;
 mod chrome;
 mod cluster;
@@ -383,6 +385,18 @@ impl SettingsView {
             .ok();
         })
         .detach();
+    }
+
+    fn indexed(&self, read: &dyn Fn(&str) -> Option<Value>, cx: &Context<Self>) -> (Paged, Paged) {
+        let daemon = self.daemon(cx);
+        let mut general = sections(read, &daemon);
+        self.show_semantic(&mut general, cx);
+        self.show_claude_accounts(read, &mut general, cx);
+        let endpoints = self.endpoint_names(cx);
+        let shown = paged(general, read, &endpoints);
+        let mut all = shown.clone();
+        all.extend(extras(read));
+        (shown, all)
     }
 
     fn daemon(&self, cx: &Context<Self>) -> Daemon {
@@ -777,14 +791,7 @@ impl Render for SettingsView {
         let a = window_appearance(window);
         let values = self.values.clone();
         let read = move |key: &str| values.get(key).cloned();
-        let daemon = self.daemon(cx);
-        let mut general = sections(&read, &daemon);
-        self.show_semantic(&mut general, cx);
-        self.show_claude_accounts(&read, &mut general, cx);
-        let endpoints = self.endpoint_names(cx);
-        let shown = paged(general, &read, &endpoints);
-        let mut all = shown.clone();
-        all.extend(extras(&read));
+        let (shown, all) = self.indexed(&read, cx);
         self.search_editor(cx);
         let width = f32::from(window.viewport_size().width);
         let sidebar = super::layout::columns(width, true, false)
