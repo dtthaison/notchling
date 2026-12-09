@@ -4,6 +4,7 @@ use crate::switches::SwitchFlag;
 use notchling_engine::delivery::config::{self, Config, State as ConfigState};
 use notchling_engine::delivery::source::Source;
 use notchling_engine::delivery::train::checks::{judge, Checks};
+use notchling_engine::delivery::train::history;
 use notchling_engine::delivery::train::host::{Built, Host, Moved, Reran};
 use notchling_engine::delivery::train::machine::{
     Command, Observation, Phase, Probe, State as TrainState,
@@ -14,7 +15,7 @@ use notchling_engine::github::Repo;
 use serde::Serialize;
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const NAME: &str = "train";
 pub const OFF: &str =
@@ -47,6 +48,12 @@ impl Report {
 
 pub const PHASE_OFF: &str = "The train does not run at phase 0 (shadow). Set phase to 1 in the project's delivery file to let it land approved pull requests.";
 
+pub trait Notices: Send + Sync {
+    fn landed(&self, project: &str, prs: &[u64], sha: &str);
+    fn ejected(&self, project: &str, pr: u64, reason: &str);
+    fn held(&self, project: &str, reason: &str);
+}
+
 pub struct Train {
     host: Arc<dyn Host>,
     source: Arc<dyn Source>,
@@ -55,6 +62,7 @@ pub struct Train {
     now: Clock,
     switch: Arc<SwitchFlag>,
     busy: Mutex<BTreeSet<String>>,
+    notices: OnceLock<Arc<dyn Notices>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -109,7 +117,18 @@ impl Train {
             now,
             switch: SwitchFlag::off(NAME, OFF),
             busy: Mutex::new(BTreeSet::new()),
+            notices: OnceLock::new(),
         })
+    }
+
+    pub fn set_notices(&self, notices: Arc<dyn Notices>) {
+        let _ = self.notices.set(notices);
+    }
+
+    fn tell(&self, say: impl FnOnce(&dyn Notices)) {
+        if let Some(notices) = self.notices.get() {
+            say(notices.as_ref());
+        }
     }
 
     pub fn switch(&self) -> &Arc<SwitchFlag> {
@@ -206,7 +225,31 @@ impl Train {
             }
             let now = (self.now)();
             let observed = self.observe(repo, &config, &state, now)?;
+            if let Observation::Ready { pulls, .. } = &observed {
+                let seen: Vec<(u64, u64)> = pulls.iter().map(|p| (p.number, p.ready_at)).collect();
+                let _ = history::note_ready(&self.data_dir, &project, &seen);
+            }
+            let landing = match (&state.phase, &observed) {
+                (Phase::Landing(landing), Observation::Landed) => Some((
+                    landing
+                        .members
+                        .iter()
+                        .map(|m| m.number)
+                        .collect::<Vec<u64>>(),
+                    landing.sha.clone(),
+                )),
+                _ => None,
+            };
+            let was_held = state.holds.project.is_some();
             let first = state.advance(&config.train, observed);
+            if let Some((prs, sha)) = landing {
+                let _ = history::landed(&self.data_dir, &project, now, &prs, &sha);
+                self.tell(|notices| notices.landed(&project, &prs, &sha));
+            }
+            if let (false, Some(reason)) = (was_held, state.holds.project.clone()) {
+                let _ = history::held(&self.data_dir, &project, now, Vec::new(), &reason);
+                self.tell(|notices| notices.held(&project, &reason));
+            }
             report.steps.push(names(&first));
             let mut commands = VecDeque::from(first);
             let mut stop = false;
@@ -228,6 +271,14 @@ impl Train {
                         }
                     }
                     Command::Eject(eject) => {
+                        let _ = history::ejected(
+                            &self.data_dir,
+                            &project,
+                            now,
+                            eject.number,
+                            &eject.reason,
+                        );
+                        self.tell(|notices| notices.ejected(&project, eject.number, &eject.reason));
                         if let Err(error) = self.host.eject(repo, &eject) {
                             report
                                 .notes
@@ -426,12 +477,22 @@ impl Sweep for TrainSweep {
     }
 }
 
+#[path = "delivery_train_asks.rs"]
+pub mod asks;
+#[path = "delivery_train_notes.rs"]
+pub mod notes;
 #[path = "delivery_train_ops.rs"]
 pub mod ops;
 
 #[cfg(test)]
+#[path = "delivery_train_asks_tests.rs"]
+mod asks_tests;
+#[cfg(test)]
 #[path = "delivery_train_git_tests.rs"]
 mod git_tests;
+#[cfg(test)]
+#[path = "delivery_train_notes_tests.rs"]
+mod notes_tests;
 #[cfg(test)]
 #[path = "delivery_train_recheck_tests.rs"]
 mod recheck_tests;

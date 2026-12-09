@@ -1,6 +1,7 @@
 use crate::delivery_ops::{bad_value, no_project, project_arg};
 use crate::delivery_train::Train;
 use crate::op_group::OpGroup;
+use notchling_engine::delivery::train::history;
 use notchling_engine::delivery::train::machine::{Phase, Probe, State};
 use notchling_engine::delivery::train::store;
 use notchling_engine::delivery::train::types::Member;
@@ -10,6 +11,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 pub const REASON_CHARS: usize = 200;
+pub const LOG_LIMIT: u64 = 20;
+pub const LOG_MAX: u64 = 200;
+pub const LOG_HINT: &str = "Nothing is logged yet. The train logs a batch that landed, a pull request it sent back, and a hold or resume.";
 pub const HINT: &str =
     "Nothing has run yet. Turn the train on with notchling delivery train run --project owner/repo.";
 
@@ -55,6 +59,17 @@ fn reason_arg(args: &Value) -> Result<String, ApiError> {
         )));
     }
     Ok(text.to_string())
+}
+
+fn limit_arg(args: &Value) -> Result<usize, ApiError> {
+    match args.get("limit") {
+        None | Some(Value::Null) => Ok(LOG_LIMIT as usize),
+        Some(value) => value
+            .as_u64()
+            .filter(|n| (1..=LOG_MAX).contains(n))
+            .map(|n| n as usize)
+            .ok_or_else(|| bad_value(format!("limit is a whole number from 1 to {LOG_MAX}"))),
+    }
 }
 
 fn numbers(members: &[Member]) -> Vec<u64> {
@@ -122,7 +137,7 @@ impl DeliveryTrainOps {
         Arc::new(DeliveryTrainOps { train })
     }
 
-    fn resolve(&self, name: &str) -> Result<Repo, ApiError> {
+    pub(crate) fn resolve(&self, name: &str) -> Result<Repo, ApiError> {
         if let Ok(repo) = Repo::parse(name) {
             return Ok(repo);
         }
@@ -146,7 +161,7 @@ impl DeliveryTrainOps {
         }
     }
 
-    fn state_of(&self, repo: &Repo) -> Result<State, ApiError> {
+    pub(crate) fn state_of(&self, repo: &Repo) -> Result<State, ApiError> {
         if let Some(state) = store::load(self.train.data_dir(), &repo.full()).map_err(kept)? {
             return Ok(state);
         }
@@ -156,6 +171,31 @@ impl DeliveryTrainOps {
             .map(|config| config.train)
             .unwrap_or_default();
         Ok(State::new(&cfg))
+    }
+
+    pub(crate) fn train(&self) -> &Arc<Train> {
+        &self.train
+    }
+
+    pub fn log(&self, args: &Value) -> Result<Value, ApiError> {
+        let limit = limit_arg(args)?;
+        let project = match project_arg(args)? {
+            Some(name) => Some(self.resolve(&name)?.full()),
+            None => None,
+        };
+        let events = history::load(self.train.data_dir(), project.as_deref()).map_err(kept)?;
+        let metrics = history::summary(&events, self.train.now());
+        let shown: Vec<&history::Event> = events.iter().rev().take(limit).collect();
+        let mut reply = json!({"events": shown, "metrics": metrics});
+        if let Some(map) = reply.as_object_mut() {
+            if let Some(project) = &project {
+                map.insert("project".into(), json!(project));
+            }
+            if events.is_empty() {
+                map.insert("hint".into(), json!(LOG_HINT));
+            }
+        }
+        Ok(reply)
     }
 
     pub fn status(&self, args: &Value) -> Result<Value, ApiError> {
@@ -221,6 +261,14 @@ impl DeliveryTrainOps {
             Ok(state)
         })
         .map_err(kept)?;
+        let prs: Vec<u64> = pr.into_iter().collect();
+        let _ = history::held(
+            self.train.data_dir(),
+            &repo.full(),
+            self.train.now(),
+            prs,
+            &reason,
+        );
         Ok(json!({"project": repo.full(), "pr": pr, "held": true, "reason": reason}))
     }
 
@@ -243,6 +291,8 @@ impl DeliveryTrainOps {
             Ok(state)
         })
         .map_err(kept)?;
+        let prs: Vec<u64> = pr.into_iter().collect();
+        let _ = history::resumed(self.train.data_dir(), &repo.full(), self.train.now(), prs);
         Ok(json!({"project": repo.full(), "pr": pr, "held": false}))
     }
 }
@@ -250,7 +300,7 @@ impl DeliveryTrainOps {
 impl OpGroup for DeliveryTrainOps {
     fn spec(&self, op: &str) -> Option<OpSpec> {
         match op {
-            ops::DELIVERY_TRAIN_STATUS => Some(OpSpec::AGENT_READ),
+            ops::DELIVERY_TRAIN_STATUS | ops::DELIVERY_TRAIN_LOG => Some(OpSpec::AGENT_READ),
             ops::DELIVERY_TRAIN_HOLD => Some(OpSpec::AGENT_ACTS),
             ops::DELIVERY_TRAIN_RUN | ops::DELIVERY_TRAIN_RESUME => Some(OpSpec::APP),
             _ => None,
@@ -260,6 +310,7 @@ impl OpGroup for DeliveryTrainOps {
     fn call(&self, _caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
         match op {
             ops::DELIVERY_TRAIN_STATUS => self.status(args),
+            ops::DELIVERY_TRAIN_LOG => self.log(args),
             ops::DELIVERY_TRAIN_RUN => self.run(args),
             ops::DELIVERY_TRAIN_HOLD => self.hold(args),
             ops::DELIVERY_TRAIN_RESUME => self.resume(args),
