@@ -4,7 +4,7 @@ use crate::op_group::OpGroup;
 use crate::switches::SwitchFlag;
 use notchling_engine::bots::publish::Failure as KeyFailure;
 use notchling_engine::delivery::edit::Edit;
-use notchling_engine::delivery::pull::{self, Failure, Opened, Rest};
+use notchling_engine::delivery::pull::{self, Failure, Opened, Rest, Target};
 use notchling_engine::github::write::{AppClient, Token};
 use notchling_engine::github::{Error, Repo};
 use notchling_local_api::{ops, ApiError, Caller, ErrorCode, OpSpec};
@@ -16,8 +16,20 @@ use std::time::Duration;
 const ITEM: &str = "delivery-config";
 const TOKEN_LIFE: Duration = Duration::ZERO;
 
+pub struct FilePull {
+    pub path: String,
+    pub prefix: &'static str,
+    pub title: String,
+    pub body: String,
+    pub content: String,
+}
+
 pub trait Proposer: Send + Sync {
     fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure>;
+
+    fn open_file(&self, _: Option<&str>, _: &Repo, _: &FilePull) -> Result<Opened, Failure> {
+        Err(Failure::Github("not_set_up"))
+    }
 }
 
 pub struct NotSetUp;
@@ -77,8 +89,13 @@ impl Rest for Call<'_> {
     }
 }
 
-impl Proposer for BotProposer {
-    fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure> {
+impl BotProposer {
+    fn with_call(
+        &self,
+        project: Option<&str>,
+        repo: &Repo,
+        work: impl FnOnce(&dyn Rest) -> Result<Opened, Failure>,
+    ) -> Result<Opened, Failure> {
         let project = project.ok_or(Failure::Github("no_bot_project"))?;
         let token = self
             .app
@@ -96,11 +113,38 @@ impl Proposer for BotProposer {
             gate: &gate,
             stopped: Cell::new(None),
         };
-        let result = pull::open(&call, repo, &edit.content, &edit.changes);
+        let result = work(&call);
         match call.stopped.get() {
             Some(reason) => Err(Failure::Github(reason)),
             None => result,
         }
+    }
+}
+
+impl Proposer for BotProposer {
+    fn open(&self, project: Option<&str>, repo: &Repo, edit: &Edit) -> Result<Opened, Failure> {
+        self.with_call(project, repo, |rest| {
+            pull::open(rest, repo, &edit.content, &edit.changes)
+        })
+    }
+
+    fn open_file(
+        &self,
+        project: Option<&str>,
+        repo: &Repo,
+        file: &FilePull,
+    ) -> Result<Opened, Failure> {
+        let body = |_: bool| file.body.clone();
+        let target = Target {
+            path: &file.path,
+            prefix: file.prefix,
+            title: &file.title,
+            adopt_title: &file.title,
+            body: &body,
+        };
+        self.with_call(project, repo, |rest| {
+            pull::open_to(rest, repo, &target, &file.content)
+        })
     }
 }
 
@@ -139,7 +183,7 @@ impl DeliveryPropose {
     }
 }
 
-fn refused(failure: &Failure) -> ApiError {
+pub(crate) fn refused(failure: &Failure) -> ApiError {
     let reason = failure.reason();
     let message = match reason {
         "unchanged" => "The file on the default branch already says this.",

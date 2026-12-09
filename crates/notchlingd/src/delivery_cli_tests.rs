@@ -591,3 +591,55 @@ fn proposing_waits_past_the_vault_approval_and_the_other_commands_keep_their_wai
         assert_eq!(wait_for(&action), WAIT, "{action:?}");
     }
 }
+
+#[test]
+fn quarantine_commands_parse_and_name_their_ops() {
+    let list = parsed("quarantine list --project octo/hello");
+    assert_eq!(list.action, Action::QuarantineList);
+    let (op, body) = request(&list);
+    assert_eq!(op, ops::DELIVERY_QUARANTINE_LIST);
+    assert_eq!(body, json!({"project": "octo/hello"}));
+    let remove = parsed("quarantine remove rust-test --project octo/hello --reason fixed");
+    assert_eq!(wait_for(&remove.action), PROPOSE_WAIT);
+    let (op, body) = request(&remove);
+    assert_eq!(op, ops::DELIVERY_QUARANTINE_PROPOSE);
+    assert_eq!(
+        body,
+        json!({"project": "octo/hello", "test": "rust-test", "reason": "fixed"})
+    );
+}
+
+#[test]
+fn quarantine_commands_refuse_what_they_cannot_take() {
+    assert!(refused("quarantine list").contains("--project"));
+    assert!(refused("quarantine remove rust-test --project octo/hello").contains("--reason"));
+    assert!(refused("quarantine remove --project octo/hello --reason x").contains("Usage"));
+    assert!(refused("quarantine remove a --reason x").contains("--project"));
+    assert!(refused("quarantine list --project octo/hello --reason x").contains("--reason"));
+}
+
+#[test]
+fn quarantine_replies_read_in_plain_words() {
+    let none =
+        json!({"project": "octo/hello", "state": "missing", "path": ".notchling/quarantine.json"});
+    assert!(delivery_text::quarantine_list(&none).contains("nothing is quarantined"));
+    let broken =
+        json!({"project": "octo/hello", "state": "broken", "path": "q.json", "problem": "bad"});
+    assert!(delivery_text::quarantine_list(&broken).contains("can't be read: bad"));
+    let valid = json!({
+        "project": "octo/hello", "state": "valid", "path": "q.json", "branch": "main", "max": 15,
+        "entries": [
+            {"test": "a", "check": "unit", "issue": 4, "expires": "2099-01-01", "expired": false},
+            {"test": "b", "check": "unit", "os": "linux", "issue": 5, "expires": "2020-01-01", "expired": true},
+        ],
+    });
+    let text = delivery_text::quarantine_list(&valid);
+    assert!(text.contains("2 of 15 quarantined"));
+    assert!(text.contains("a (unit): #4, until 2099-01-01"));
+    assert!(text.contains("b (unit on linux): #5, ended 2020-01-01"));
+    let removed =
+        json!({"removed": ["a"], "pull": {"url": "https://github.com/o/n/pull/9", "base": "main"}});
+    let text = delivery_text::quarantine_remove(&removed);
+    assert!(text.contains("takes a out of the quarantine"));
+    assert!(text.contains("pull/9"));
+}

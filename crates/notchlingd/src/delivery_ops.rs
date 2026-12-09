@@ -1,5 +1,5 @@
 use crate::op_group::OpGroup;
-use notchling_engine::delivery::config::{self, parse_lenient, Config, State, FILE};
+use notchling_engine::delivery::config::{self, parse_lenient, Config, Quarantine, State, FILE};
 use notchling_engine::delivery::date::iso_week;
 use notchling_engine::delivery::edit::{self, EditError};
 use notchling_engine::delivery::metrics::{compute, Input};
@@ -42,6 +42,14 @@ pub(crate) struct Planned {
     pub hash: Option<String>,
     pub text: Option<String>,
     pub edit: edit::Edit,
+}
+
+pub(crate) struct QuarantineRead {
+    pub repo: Repo,
+    pub branch: String,
+    pub path: String,
+    pub text: Option<String>,
+    pub limits: Quarantine,
 }
 
 struct Targets {
@@ -355,6 +363,27 @@ impl DeliveryOps {
             .config_text(repo, &branch)
             .map_err(|e| github_error(&e))?;
         Ok((branch, text))
+    }
+
+    pub(crate) fn quarantine_read(&self, args: &Value) -> Result<QuarantineRead, ApiError> {
+        let repo = self.one(args)?;
+        let (branch, config_text) = self.read_config(&repo)?;
+        let limits = config::load(config_text.as_deref()).config.quarantine;
+        let text = self
+            .source
+            .file_text(&repo, &branch, &limits.file)
+            .map_err(|e| github_error(&e))?;
+        Ok(QuarantineRead {
+            repo,
+            branch,
+            path: limits.file.clone(),
+            text,
+            limits,
+        })
+    }
+
+    pub(crate) fn now(&self) -> u64 {
+        (self.now)()
     }
 
     fn issues(
