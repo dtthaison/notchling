@@ -113,27 +113,44 @@ impl Selection {
     }
 }
 
-pub fn copied(sel: &Selection, rows_in_order: &[(SharedString, Vec<String>)]) -> Option<String> {
+pub fn selected_ranges(
+    sel: &Selection,
+    rows_in_order: &[(SharedString, Vec<String>)],
+) -> Option<Vec<Vec<Option<Range<usize>>>>> {
     let rows: HashMap<SharedString, usize> = rows_in_order
         .iter()
         .enumerate()
         .map(|(i, (key, _))| (key.clone(), i))
         .collect();
     let (start, end) = sel.ends(&rows)?;
-    let mut parts: Vec<&str> = Vec::new();
+    let mut out: Vec<Vec<Option<Range<usize>>>> = vec![Vec::new(); rows_in_order.len()];
     for (r, (_, blocks)) in rows_in_order
         .iter()
         .enumerate()
         .take((end.order >> 16) + 1)
         .skip(start.order >> 16)
     {
-        for (b, text) in blocks.iter().enumerate() {
-            let b = u16::try_from(b).unwrap_or(u16::MAX);
-            let Some(range) = range_in(start, end, order(r, b), text.len()) else {
-                continue;
-            };
-            let range = floor(text, range.start)..floor(text, range.end);
-            parts.push(&text[range]);
+        out[r] = blocks
+            .iter()
+            .enumerate()
+            .map(|(b, text)| {
+                let b = u16::try_from(b).unwrap_or(u16::MAX);
+                let range = range_in(start, end, order(r, b), text.len())?;
+                Some(floor(text, range.start)..floor(text, range.end))
+            })
+            .collect();
+    }
+    Some(out)
+}
+
+pub fn copied(sel: &Selection, rows_in_order: &[(SharedString, Vec<String>)]) -> Option<String> {
+    let ranges = selected_ranges(sel, rows_in_order)?;
+    let mut parts: Vec<&str> = Vec::new();
+    for ((_, blocks), picked) in rows_in_order.iter().zip(&ranges) {
+        for (text, range) in blocks.iter().zip(picked) {
+            if let Some(range) = range {
+                parts.push(&text[range.clone()]);
+            }
         }
     }
     let text = parts.join("\n");

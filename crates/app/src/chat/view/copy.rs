@@ -58,7 +58,14 @@ impl ChatView {
         let Some(text) = self.selection_text(window, cx) else {
             return false;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let conversation = self.parts.conversation.read(cx);
+        let html = (conversation.copied(cx).as_deref() == Some(text.as_str()))
+            .then(|| conversation.copied_html(cx))
+            .flatten();
+        match html {
+            Some(html) => crate::mac::rich_clip::copy_with_html(&text, &html, cx),
+            None => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+        }
         true
     }
 }

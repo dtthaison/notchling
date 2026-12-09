@@ -62,6 +62,7 @@ class SessionRow extends StatelessWidget {
       if (running > 0) l10n.sessionsRunningSubagents(running),
       if (session.control == SessionControl.viewOnly) l10n.appViewOnly,
       if (session.node != null) nodeSpoken(l10n, session.node!),
+      if (session.folderGone) l10n.sessionsFolderMissing,
       time,
     ].join(', ');
 
@@ -173,6 +174,20 @@ class SessionRow extends StatelessWidget {
                                                 text: session.project,
                                                 style: kit.meta,
                                               ),
+                                              if (session.folderGone)
+                                                TextSpan(
+                                                  text: '  ·  ',
+                                                  style: kit.meta.copyWith(
+                                                    color: kit.textFaint,
+                                                  ),
+                                                ),
+                                              if (session.folderGone)
+                                                TextSpan(
+                                                  text: l10n.sessionsFolderMissing,
+                                                  style: kit.meta.copyWith(
+                                                    color: kit.danger,
+                                                  ),
+                                                ),
                                               if (activity != null)
                                                 TextSpan(
                                                   text: '  ·  ',

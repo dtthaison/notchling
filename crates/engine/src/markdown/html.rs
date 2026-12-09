@@ -1,28 +1,59 @@
-use super::{blocks, spans, Block, ListItem};
+use super::{blocks, spans, Block, Span};
+
+pub struct HtmlItem<'a> {
+    pub marker: &'a str,
+    pub depth: usize,
+    pub html: String,
+}
 
 pub fn to_html(markdown: &str) -> String {
     let mut out = String::new();
     for block in blocks(markdown) {
         match block {
-            Block::Heading { level, text } => {
-                let level = level.clamp(1, 6);
-                out.push_str(&format!("<h{level}>{}</h{level}>", inline(&text)));
+            Block::Heading { level, text } => out.push_str(&heading_html(level, &inline(&text))),
+            Block::Paragraph(text) => out.push_str(&paragraph_html(&lines(&text))),
+            Block::List(items) => {
+                let items: Vec<HtmlItem> = items
+                    .iter()
+                    .map(|item| HtmlItem {
+                        marker: &item.marker,
+                        depth: item.depth,
+                        html: inline(&item.text),
+                    })
+                    .collect();
+                out.push_str(&list_html(&items));
             }
-            Block::Paragraph(text) => {
-                out.push_str(&format!("<p>{}</p>", lines(&text)));
+            Block::Quote(text) => out.push_str(&quote_html(&lines(&text))),
+            Block::Code { text, .. } => out.push_str(&code_html(&text)),
+            Block::Table { header, rows } => {
+                let header: Vec<String> = header.iter().map(|c| inline(c)).collect();
+                let rows: Vec<Vec<String>> = rows
+                    .iter()
+                    .map(|row| row.iter().map(|c| inline(c)).collect())
+                    .collect();
+                out.push_str(&table_html(&header, &rows));
             }
-            Block::List(items) => list(&mut out, &items),
-            Block::Quote(text) => {
-                out.push_str(&format!("<blockquote>{}</blockquote>", lines(&text)));
-            }
-            Block::Code { text, .. } => {
-                out.push_str(&format!("<pre><code>{}</code></pre>", escape(&text)));
-            }
-            Block::Table { header, rows } => table(&mut out, &header, &rows),
             Block::Rule => out.push_str("<hr>"),
         }
     }
     out
+}
+
+pub fn heading_html(level: usize, inner: &str) -> String {
+    let level = level.clamp(1, 6);
+    format!("<h{level}>{inner}</h{level}>")
+}
+
+pub fn paragraph_html(inner: &str) -> String {
+    format!("<p>{inner}</p>")
+}
+
+pub fn quote_html(inner: &str) -> String {
+    format!("<blockquote>{inner}</blockquote>")
+}
+
+pub fn code_html(text: &str) -> String {
+    format!("<pre><code>{}</code></pre>", escape(text))
 }
 
 pub fn escape(text: &str) -> String {
@@ -56,8 +87,12 @@ fn safe_link(url: &str) -> bool {
 }
 
 fn inline(text: &str) -> String {
+    spans_html(&spans(text))
+}
+
+pub fn spans_html(spans: &[Span]) -> String {
     let mut out = String::new();
-    for span in spans(text) {
+    for span in spans {
         let mut piece = escape(&span.text);
         if span.code {
             piece = format!("<code>{piece}</code>");
@@ -79,7 +114,8 @@ fn inline(text: &str) -> String {
     out
 }
 
-fn list(out: &mut String, items: &[ListItem]) {
+pub fn list_html(items: &[HtmlItem]) -> String {
+    let mut out = String::new();
     let mut open: Vec<(usize, &str)> = Vec::new();
     for item in items {
         let tag = if item.marker == "•" { "ul" } else { "ol" };
@@ -104,27 +140,33 @@ fn list(out: &mut String, items: &[ListItem]) {
                 out.push_str(&format!("<{tag}>"));
             }
         }
-        out.push_str(&format!("<li>{}", inline(&item.text)));
+        out.push_str(&format!("<li>{}", item.html));
     }
     while let Some((_, closing)) = open.pop() {
         out.push_str(&format!("</li></{closing}>"));
     }
+    out
 }
 
-fn table(out: &mut String, header: &[String], rows: &[Vec<String>]) {
-    out.push_str("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\"><thead><tr>");
-    for cell in header {
-        out.push_str(&format!("<th>{}</th>", inline(cell)));
+pub fn table_html(header: &[String], rows: &[Vec<String>]) -> String {
+    let mut out = String::from("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\">");
+    if !header.is_empty() {
+        out.push_str("<thead><tr>");
+        for cell in header {
+            out.push_str(&format!("<th>{cell}</th>"));
+        }
+        out.push_str("</tr></thead>");
     }
-    out.push_str("</tr></thead><tbody>");
+    out.push_str("<tbody>");
     for row in rows {
         out.push_str("<tr>");
         for cell in row {
-            out.push_str(&format!("<td>{}</td>", inline(cell)));
+            out.push_str(&format!("<td>{cell}</td>"));
         }
         out.push_str("</tr>");
     }
     out.push_str("</tbody></table>");
+    out
 }
 
 #[cfg(test)]
