@@ -1,4 +1,7 @@
 pub mod add;
+pub mod add_by;
+#[cfg(target_os = "macos")]
+pub(crate) mod add_by_view;
 #[cfg(target_os = "macos")]
 mod add_form_view;
 pub mod add_job;
@@ -73,6 +76,8 @@ pub mod wire;
 pub const WIDTH: f32 = 680.0;
 pub const HEIGHT: f32 = 560.0;
 
+#[cfg(test)]
+mod add_by_tests;
 #[cfg(test)]
 mod add_rig_tests;
 #[cfg(test)]

@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -15,7 +15,7 @@ pub const PROPOSE_WAIT: Duration = Duration::from_secs(360);
 
 pub fn wait_for(action: &Action) -> Duration {
     match action {
-        Action::ConfigPropose { .. } => PROPOSE_WAIT,
+        Action::ConfigPropose { .. } | Action::QuarantineRemove { .. } => PROPOSE_WAIT,
         _ => WAIT,
     }
 }
@@ -43,6 +43,11 @@ pub enum Action {
         pairs: Vec<(String, String)>,
     },
     GateStatus,
+    QuarantineList,
+    QuarantineRemove {
+        test: String,
+        reason: String,
+    },
     TrainStatus,
     TrainRun {
         off: bool,
@@ -125,6 +130,11 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             }
         }
         ["gate", "status"] => Action::GateStatus,
+        ["quarantine", "list"] => Action::QuarantineList,
+        ["quarantine", "remove", test] => Action::QuarantineRemove {
+            test: (*test).to_string(),
+            reason: scanned.flags.reason.clone().unwrap_or_default(),
+        },
         ["train", "status"] => Action::TrainStatus,
         ["train", "run"] => Action::TrainRun { off },
         ["train", "hold"] => Action::TrainHold {
@@ -144,12 +154,21 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if off && !matches!(action, Action::TrainRun { .. }) {
         return Err(format!("--off goes only with train run.\n{USAGE}"));
     }
-    if scanned.flags.reason.is_some() && !matches!(action, Action::TrainHold { .. }) {
-        return Err(format!("--reason goes only with train hold.\n{USAGE}"));
+    if scanned.flags.reason.is_some()
+        && !matches!(
+            action,
+            Action::TrainHold { .. } | Action::QuarantineRemove { .. }
+        )
+    {
+        return Err(format!(
+            "--reason goes only with train hold and quarantine remove.\n{USAGE}"
+        ));
     }
-    if let Action::TrainHold { reason, .. } = &action {
+    if let Action::TrainHold { reason, .. } | Action::QuarantineRemove { reason, .. } = &action {
         if reason.trim().is_empty() {
-            return Err(format!("train hold needs --reason.\n{USAGE}"));
+            return Err(format!(
+                "train hold and quarantine remove need --reason.\n{USAGE}"
+            ));
         }
     }
     if count.is_some() && !matches!(action, Action::ConfigPreview { .. }) {
@@ -164,6 +183,8 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             | Action::ConfigSet { .. }
             | Action::ConfigPreview { .. }
             | Action::ConfigPropose { .. }
+            | Action::QuarantineList
+            | Action::QuarantineRemove { .. }
             | Action::TrainHold { .. }
             | Action::TrainResume { .. }
     );
@@ -219,6 +240,12 @@ pub fn request(args: &Args) -> (&'static str, Value) {
             (ops::DELIVERY_CONFIG_PROPOSE, body)
         }
         Action::GateStatus => (ops::DELIVERY_GATE_STATUS, body),
+        Action::QuarantineList => (ops::DELIVERY_QUARANTINE_LIST, body),
+        Action::QuarantineRemove { test, reason } => {
+            body["test"] = json!(test);
+            body["reason"] = json!(reason);
+            (ops::DELIVERY_QUARANTINE_PROPOSE, body)
+        }
         Action::TrainStatus => (ops::DELIVERY_TRAIN_STATUS, body),
         Action::TrainRun { off } => {
             if *off {
@@ -254,6 +281,8 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::ConfigPreview { .. } => delivery_text::config_preview(reply),
         Action::ConfigPropose { .. } => delivery_text::config_propose(reply),
         Action::GateStatus => delivery_text::gate_status(reply),
+        Action::QuarantineList => delivery_text::quarantine_list(reply),
+        Action::QuarantineRemove { .. } => delivery_text::quarantine_remove(reply),
         Action::TrainStatus => delivery_text::train_status(reply),
         Action::TrainRun { .. } => delivery_text::train_run(reply),
         Action::TrainHold { .. } | Action::TrainResume { .. } => delivery_text::train_hold(reply),

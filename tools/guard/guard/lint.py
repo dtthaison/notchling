@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from guard import locale_lint, protocol_additive
+from guard import locale_lint, protocol_additive, quarantine
 from guard.source import strip_code, strip_comments
 from guard.tomldeps import lines_naming_outside_macos
 from guard.zones import glob_regex
@@ -266,11 +266,19 @@ def _no_comments(path: str, lines: List[str], repo: Path) -> Found:
     return [(r.line, (r.text.strip().splitlines() or [r.kind])[0]) for r in sc.strip_text(lang, path, text, False).removed]
 
 
+def _quarantine_parses(path: str, lines: List[str], repo: Path) -> Found:
+    return [(0, problem) for problem in quarantine.problems("\n".join(lines) + "\n")]
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
          ("crates/app/src/a.rs", "use osascript::run;\n"),
          ("crates/app/src/a.rs", "// never osascript\n")),
+    Rule("LINT-QUARANTINE-FILE", ".notchling/quarantine.json is a list of tests the merge train can read",
+         (quarantine.PATH,), _quarantine_parses,
+         (quarantine.PATH, '[{"test": "a", "check": "unit", "reason": "slow"}]\n'),
+         (quarantine.PATH, "[]\n"), exclude=()),
     Rule("LINT-GPUI-MACOS-ONLY", "gpui is a dependency only under [target.'cfg(target_os = \"macos\")'.dependencies] "
          "(Linux needs system libraries CI doesn't install yet; Windows is unverified)",
          ("Cargo.toml", "crates/**/Cargo.toml"), _gpui_macos_only,

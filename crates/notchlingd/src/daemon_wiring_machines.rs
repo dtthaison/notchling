@@ -12,6 +12,8 @@ pub mod machines_ops;
 
 #[path = "machine_cluster_add.rs"]
 mod machine_cluster_add;
+#[path = "machine_cluster_late.rs"]
+mod machine_cluster_late;
 #[path = "machine_update_runs.rs"]
 mod machine_update_runs;
 #[path = "machine_updates.rs"]

@@ -183,6 +183,7 @@ pub(super) fn world_with_secrets(
         ))),
         marks: Arc::new(super::marks::FixedMarks(Ok(super::marks::Marks::default()))),
         cluster: Arc::new(NoCluster),
+        daemon: None,
     };
     World {
         registry,

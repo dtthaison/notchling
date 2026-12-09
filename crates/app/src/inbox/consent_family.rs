@@ -308,6 +308,15 @@ pub fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-machine-step" => {
             t::consent::machine_step(&arg(args, "title")?, &arg(args, "display")?)
         }
+        "consent-machine-cluster-new" => {
+            t::consent::machine_cluster_new(&arg(args, "machine")?, &arg(args, "address")?)
+        }
+        "consent-machine-cluster-node-on" => {
+            t::consent::machine_cluster_node_on(&arg(args, "machine")?)
+        }
+        "consent-machine-cluster-later" => {
+            t::consent::machine_cluster_later(&arg(args, "title")?, &arg(args, "display")?)
+        }
         "consent-machine-admin" => t::consent::machine_admin(need_word(&arg(args, "need")?)),
         "consent-network-switch" => {
             t::consent::network_switch(&arg(args, "from")?, &arg(args, "to")?)

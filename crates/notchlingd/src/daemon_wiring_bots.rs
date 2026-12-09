@@ -41,6 +41,7 @@ use crate::delegate_cli;
 use crate::delivery_gate::{Board as GateBoard, DeliveryGateOps, GateSweep};
 use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
+use crate::delivery_quarantine::DeliveryQuarantine;
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::{Train, TrainSweep};
 use crate::late_emit::Events;
@@ -348,7 +349,9 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     let projects = bot_project_repos(&store);
     let delivery = DeliveryOps::new(gh.clone(), layout.data_dir.clone(), projects.clone());
     let ops = ops.with_group(delivery.clone());
-    let ops = ops.with_group(DeliveryPropose::new(delivery, bot_proposer(&store, wired)));
+    let proposer = bot_proposer(&store, wired);
+    let ops = ops.with_group(DeliveryPropose::new(delivery.clone(), proposer.clone()));
+    let ops = ops.with_group(DeliveryQuarantine::new(delivery, proposer));
     let host = Arc::new(crate::delivery_host::ConfiguredHost::new(
         gh.clone(),
         Arc::new(crate::delivery_host::VaultKeys::new(wired.vault.clone())),
