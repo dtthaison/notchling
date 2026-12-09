@@ -62,7 +62,7 @@ pub fn append(home: &BotHome, step: &Step) -> io::Result<()> {
 }
 
 pub fn read_day(home: &BotHome, day: &str) -> Vec<Step> {
-    if day.len() != 10 || !day.chars().all(|c| c.is_ascii_digit() || c == '-') {
+    if !valid_day(day) {
         return Vec::new();
     }
     std::fs::read_to_string(dir(home).join(format!("{day}.jsonl")))
@@ -70,6 +70,33 @@ pub fn read_day(home: &BotHome, day: &str) -> Vec<Step> {
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
+}
+
+pub fn valid_day(day: &str) -> bool {
+    let b = day.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+pub fn days(home: &BotHome) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir(home))
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    name.strip_suffix(".jsonl")
+                        .filter(|d| valid_day(d))
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out
 }
 
 pub fn prune(home: &BotHome, now: i64, keep_days: u32) -> io::Result<usize> {

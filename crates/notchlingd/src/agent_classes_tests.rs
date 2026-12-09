@@ -123,6 +123,7 @@ const READS: &[&str] = &[
     ops::BOTS_SOUL_GET,
     ops::BOTS_SOUL_HISTORY,
     ops::BOTS_MEMORY_GET,
+    ops::BOTS_JOURNAL,
     ops::DELIVERY_METRICS,
     ops::DELIVERY_STATUS,
     ops::DELIVERY_CONFIG_GET,

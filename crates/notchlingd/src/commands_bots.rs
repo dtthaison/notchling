@@ -572,6 +572,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "bot journal",
+        "notchling bot journal <bot> [--day <YYYY-MM-DD>] [--run <id>] [--org <organization>] [--json] [--socket <path>]",
+        "what a personal bot did on one day (today by default), one line a step, written by Notchling and never by the bot",
+        &[read("bots.journal")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "bot memory propose",
         "notchling bot memory propose <bot> <fact> [--core user|memory] [--org <organization>] [--json] [--socket <path>]",
         "propose a fact for a personal bot's memory; it waits for the owner, secrets are redacted and a rule is refused",

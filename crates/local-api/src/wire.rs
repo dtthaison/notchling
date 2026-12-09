@@ -300,6 +300,7 @@ pub mod ops {
     pub const BOTS_MEMORY_PROPOSE: &str = "bots.memory.propose";
     pub const BOTS_MEMORY_APPLY: &str = "bots.memory.apply";
     pub const BOTS_MEMORY_UNDO: &str = "bots.memory.undo";
+    pub const BOTS_JOURNAL: &str = "bots.journal";
     pub const DELIVERY_METRICS: &str = "delivery.metrics";
     pub const DELIVERY_STATUS: &str = "delivery.status";
     pub const DELIVERY_CONFIG_GET: &str = "delivery.config.get";

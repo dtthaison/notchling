@@ -914,7 +914,7 @@ impl OpGroup for PersonalOps {
             | ops::BOTS_SOUL_APPLY
             | ops::BOTS_MEMORY_APPLY
             | ops::BOTS_MEMORY_UNDO => Some(OpSpec::APP),
-            _ => None,
+            _ => more::spec(op),
         }
     }
 
@@ -935,7 +935,7 @@ impl OpGroup for PersonalOps {
             ops::BOTS_MEMORY_PROPOSE => self.memory_write(caller, args, false),
             ops::BOTS_MEMORY_APPLY => self.memory_write(caller, args, true),
             ops::BOTS_MEMORY_UNDO => self.memory_undo(caller, args),
-            _ => Err(bad("unknown op")),
+            _ => self.call_more(caller, op, args),
         }?;
         Ok(if caller.tier == Tier::App {
             out
@@ -979,6 +979,9 @@ fn masked(v: Value) -> Value {
         other => other,
     }
 }
+
+#[path = "bots_personal_more.rs"]
+mod more;
 
 #[cfg(test)]
 #[path = "bots_personal_ops_tests.rs"]

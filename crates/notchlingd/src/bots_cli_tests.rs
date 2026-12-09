@@ -39,6 +39,13 @@ fn personal_bot_words_map_to_their_ops() {
     );
     assert_eq!(call(&["memory", "assistant"]).0, ops::BOTS_MEMORY_GET);
     assert_eq!(
+        call(&["journal", "assistant", "--day", "2026-12-09", "--run", "t1"]),
+        (
+            ops::BOTS_JOURNAL,
+            json!({"bot": "assistant", "day": "2026-12-09", "run": "t1"})
+        )
+    );
+    assert_eq!(
         call(&[
             "memory",
             "propose",

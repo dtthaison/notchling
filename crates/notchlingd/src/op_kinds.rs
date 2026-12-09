@@ -307,6 +307,7 @@ pub const HOMES: &[(&str, Home)] = &[
     (ops::BOTS_MEMORY_PROPOSE, Home::Called),
     (ops::BOTS_MEMORY_APPLY, Home::Called),
     (ops::BOTS_MEMORY_UNDO, Home::Called),
+    (ops::BOTS_JOURNAL, Home::Quiet),
     (ops::PROJECTS_SET, Home::Called),
     (ops::WORK_PROPOSE, Home::Called),
     (ops::WORK_TASK_ADD, Home::Called),
