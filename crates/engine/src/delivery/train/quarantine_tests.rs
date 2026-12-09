@@ -1,5 +1,6 @@
 use super::quarantine::{
-    add, expired, is_quarantined, parse, remove, render, Entry, New, Refusal, MAX_BYTES,
+    add, describe, expired, is_quarantined, parse, remove, render, Entry, New, Refusal, MAX_BYTES,
+    MAX_ENTRIES,
 };
 use super::support::NOW;
 use crate::delivery::config::Quarantine;
@@ -294,4 +295,59 @@ fn remove_drops_the_named_tests() {
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].test, "b");
     assert_eq!(remove(&list, &[]).len(), 3);
+}
+
+fn one_json(tweak: impl Fn(&mut serde_json::Value)) -> String {
+    let mut value = serde_json::to_value(entry("a", None, ymd(NOW + DAY))).expect("value");
+    tweak(&mut value);
+    serde_json::to_string(&[value]).expect("text")
+}
+
+#[test]
+fn a_key_nobody_knows_is_refused() {
+    let text = one_json(|v| v["reason"] = "slow".into());
+    assert!(matches!(parse(&text), Err(Refusal::Unreadable(_))));
+}
+
+#[test]
+fn an_entry_that_is_not_shaped_right_is_refused() {
+    let cases: [(&str, serde_json::Value, Refusal); 6] = [
+        ("test", "".into(), Refusal::BadField("test")),
+        ("check", "a\nb".into(), Refusal::BadField("check")),
+        ("issue", 0.into(), Refusal::NoIssue),
+        ("added", "2026-13-01".into(), Refusal::BadField("added")),
+        ("expires", "soon".into(), Refusal::BadField("expires")),
+        (
+            "evidence",
+            vec!["http://x.test/1"].into(),
+            Refusal::BadField("evidence"),
+        ),
+    ];
+    for (key, value, refusal) in cases {
+        let text = one_json(|v| v[key] = value.clone());
+        assert_eq!(parse(&text), Err(refusal), "{key}");
+    }
+}
+
+#[test]
+fn a_list_over_the_entry_cap_is_too_large() {
+    let one = serde_json::to_value(entry("a", None, ymd(NOW + DAY))).expect("value");
+    let text = serde_json::to_string(&vec![one; MAX_ENTRIES + 1]).expect("text");
+    assert_eq!(parse(&text), Err(Refusal::TooLarge));
+}
+
+#[test]
+fn every_refusal_has_words() {
+    let all = [
+        Refusal::Unreadable("x".into()),
+        Refusal::TooLarge,
+        Refusal::Cap(3),
+        Refusal::Duplicate,
+        Refusal::NoIssue,
+        Refusal::NeedsTwoAttempts,
+        Refusal::BadField("test"),
+    ];
+    for refusal in &all {
+        assert!(describe(refusal).len() > 10);
+    }
 }

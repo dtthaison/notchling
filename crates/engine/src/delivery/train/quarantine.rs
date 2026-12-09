@@ -4,12 +4,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const MAX_BYTES: usize = 64 * 1024;
+pub const MAX_ENTRIES: usize = 200;
+const EVIDENCE_MAX: usize = 20;
 const FIELD_MAX: usize = 300;
 const URL_MAX: usize = 500;
 const SCHEME: &str = "https://";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Entry {
     pub test: String,
     pub check: String,
@@ -62,7 +64,53 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, Refusal> {
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    serde_json::from_str(text).map_err(|e| Refusal::Unreadable(e.to_string()))
+    let entries: Vec<Entry> =
+        serde_json::from_str(text).map_err(|e| Refusal::Unreadable(e.to_string()))?;
+    if entries.len() > MAX_ENTRIES {
+        return Err(Refusal::TooLarge);
+    }
+    for entry in &entries {
+        shaped(entry)?;
+    }
+    Ok(entries)
+}
+
+fn shaped(entry: &Entry) -> Result<(), Refusal> {
+    field_ok("test", &entry.test)?;
+    field_ok("check", &entry.check)?;
+    if let Some(os) = &entry.os {
+        field_ok("os", os)?;
+    }
+    if entry.issue == 0 {
+        return Err(Refusal::NoIssue);
+    }
+    if !date_ok(&entry.added) {
+        return Err(Refusal::BadField("added"));
+    }
+    if !date_ok(&entry.expires) {
+        return Err(Refusal::BadField("expires"));
+    }
+    if entry.evidence.len() > EVIDENCE_MAX || !entry.evidence.iter().all(|url| url_ok(url)) {
+        return Err(Refusal::BadField("evidence"));
+    }
+    Ok(())
+}
+
+pub fn describe(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Unreadable(why) => format!("the quarantine file can't be read: {why}"),
+        Refusal::TooLarge => format!(
+            "the quarantine file is over {} KiB or lists over {MAX_ENTRIES} tests",
+            MAX_BYTES / 1024
+        ),
+        Refusal::Cap(max) => format!("the quarantine already holds the most tests allowed ({max})"),
+        Refusal::Duplicate => "the test is already quarantined".to_string(),
+        Refusal::NoIssue => "a quarantined test needs an issue".to_string(),
+        Refusal::NeedsTwoAttempts => {
+            "a flake needs two different runs as evidence before it is quarantined".to_string()
+        }
+        Refusal::BadField(name) => format!("the quarantine entry's {name} is not usable"),
+    }
 }
 
 pub fn render(entries: &[Entry]) -> String {
