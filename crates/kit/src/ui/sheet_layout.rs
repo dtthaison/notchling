@@ -105,6 +105,30 @@ pub fn list_row(
         .child(lines)
 }
 
+pub fn list_row_with(
+    id: impl Into<ElementId>,
+    lead: impl IntoElement,
+    title: &str,
+    subtitle: &str,
+    trailing: impl IntoElement,
+    selected: bool,
+    a: Appearance,
+) -> Stateful<Div> {
+    let lines = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(2.0))
+        .overflow_hidden()
+        .child(label(title, TypeRole::Heading, Ink::Text, a).elide())
+        .child(label(subtitle, TypeRole::Meta, Ink::TextMuted, a).elide());
+    selectable(id, LIST_ROW_HEIGHT, selected, a)
+        .child(lead)
+        .child(lines)
+        .child(trailing)
+}
+
 pub fn sidebar_item(
     id: impl Into<ElementId>,
     title: &str,

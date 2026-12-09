@@ -94,7 +94,7 @@ impl ChatView {
 
     pub(super) fn open_accounts_sheet(&mut self, provider: Option<&str>, cx: &mut Context<Self>) {
         let entity = self.accounts_sheet_entity(provider, cx);
-        self.show(entity, cx);
+        self.show_sized(entity, layout::THREE_PART, cx);
     }
 
     pub(super) fn open_vault_sheet(&mut self, cx: &mut Context<Self>) {
