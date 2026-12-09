@@ -38,6 +38,7 @@ mod chrome;
 mod cluster;
 mod costs;
 mod delegation;
+mod checks;
 mod delivery;
 mod mcp;
 mod organizations;
@@ -79,6 +80,7 @@ pub struct SettingsView {
     costs: Option<Entity<crate::costs::view::CostsView>>,
     costs_setup: Option<Entity<crate::costs::setup_view::SetupView>>,
     delivery: Option<Entity<crate::delivery::view::DeliveryView>>,
+    checks: Option<Entity<crate::checks::view::ChecksView>>,
     claude_dir: Option<std::path::PathBuf>,
     sidecar: sidecar::SidecarUi,
     semantic: Option<Value>,
@@ -137,6 +139,7 @@ impl SettingsView {
             costs: None,
             costs_setup: None,
             delivery: None,
+            checks: None,
             claude_dir: None,
             sidecar: sidecar::SidecarUi::default(),
             semantic: None,
@@ -217,6 +220,7 @@ impl SettingsView {
         }
         if page == Page::Delivery {
             self.show_delivery(cx);
+            self.show_checks(cx);
         }
         if page == Page::Activity {
             match &self.activity {
@@ -782,6 +786,7 @@ impl Render for SettingsView {
         list = list.children(self.organizations_page());
         list = list.children(self.costs_page());
         list = list.children(self.delivery_page());
+        list = list.children(self.checks_page());
         if self.page == Page::Agents {
             for section in shared_agent_sections(&read) {
                 list = list.child(self.section_view(&section, &mut n, a, cx));
