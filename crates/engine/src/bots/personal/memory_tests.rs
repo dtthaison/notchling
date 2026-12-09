@@ -190,11 +190,68 @@ fn undo_of_a_forget_brings_the_fact_back_and_undo_of_that_undo_forgets_it_again(
     let back = mem.undo(&forget, 3).expect("undo forget");
     assert_eq!(mem.render(Core::User), "- Lives in Hanoi (from: owner)\n");
     assert!(mem.store.tombstones.is_empty());
-    assert!(mem.store.forgotten.is_empty());
     mem.undo(&back, 4).expect("undo undo");
     assert_eq!(mem.render(Core::User), "");
+    assert_eq!(
+        mem.write(Core::User, "Lives in Hanoi", Source::Bot, true, 5),
+        Err(MemError::Forgotten)
+    );
     let reopened = Memory::open(&data, &home, MemoryCaps::default()).expect("open");
     assert_eq!(reopened.store.tombstones.len(), 1);
+}
+
+#[test]
+fn foreign_lines_are_masked_and_bounded_and_tombstones_pruned() {
+    let (_, home, mut mem) = rig(MemoryCaps::default());
+    let path = home.root().join("memory/MEMORY.md");
+    let token = format!("ghp_{}", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
+    let long = "x".repeat(super::memory::MAX_ENTRY_CHARS * 2);
+    let mut text = format!("- key {token}\n- {long}\n");
+    for i in 0..super::memory::MAX_FOREIGN + 5 {
+        text.push_str(&format!("- planted {i}\n"));
+    }
+    std::fs::write(&path, text).expect("tamper");
+    let foreign = mem.reconcile().expect("reconcile");
+    assert_eq!(foreign.len(), super::memory::MAX_FOREIGN);
+    assert!(!foreign.iter().any(|l| l.contains(&token)));
+    assert!(foreign
+        .iter()
+        .all(|l| l.chars().count() <= super::memory::MAX_ENTRY_CHARS));
+    for i in 0..super::memory::MAX_TOMBSTONES + 3 {
+        let id = applied(
+            mem.write(Core::Memory, &format!("Note {i}"), Source::Owner, false, 1)
+                .expect("write"),
+        );
+        mem.forget(&id, 2).expect("forget");
+    }
+    assert_eq!(mem.store.tombstones.len(), super::memory::MAX_TOMBSTONES);
+}
+
+#[test]
+fn a_staged_note_whose_card_ended_is_swept() {
+    let (_, _, mut mem) = rig(MemoryCaps::default());
+    let staged = |w: Written| match w {
+        Written::Staged { entry } => entry,
+        Written::Applied { .. } => panic!("applied"),
+    };
+    let a = staged(
+        mem.write(Core::Memory, "Fact a", Source::Bot, true, 1)
+            .expect("a"),
+    );
+    let b = staged(
+        mem.write(Core::Memory, "Fact b", Source::Bot, true, 1)
+            .expect("b"),
+    );
+    let c = staged(
+        mem.write(Core::Memory, "Fact c", Source::Bot, true, 1)
+            .expect("c"),
+    );
+    assert!(mem.set_card(&a, "card-a").expect("card a"));
+    assert!(mem.set_card(&b, "card-b").expect("card b"));
+    let gone = mem.sweep_staged(|card| card == "card-b").expect("sweep");
+    assert_eq!(gone, vec![a]);
+    let left: Vec<String> = mem.store.staged.iter().map(|e| e.id.clone()).collect();
+    assert_eq!(left, vec![b, c]);
 }
 
 #[test]

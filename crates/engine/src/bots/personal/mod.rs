@@ -112,7 +112,12 @@ pub fn home_for(data: &Path, organization: &str, bot: &str) -> Result<BotHome, P
 }
 
 pub fn canonical_org(organization: &str) -> String {
-    organization.trim().to_lowercase()
+    let t = organization.trim();
+    if t.eq_ignore_ascii_case(crate::organizations::PERSONAL_NAME) {
+        crate::organizations::PERSONAL_ID.to_string()
+    } else {
+        t.to_string()
+    }
 }
 
 fn read_soul(home: &BotHome) -> Result<String, PersonalError> {

@@ -257,14 +257,8 @@ pub fn valid_slug(text: &str, max: usize) -> bool {
 }
 
 pub fn valid_org(text: &str) -> bool {
-    !text.is_empty()
-        && text.chars().count() <= MAX_ORG
-        && text != "."
-        && text != ".."
-        && !text.starts_with('.')
-        && text
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == ' ' || c == '-' || c == '_')
+    text == crate::organizations::PERSONAL_NAME
+        || (text.chars().count() <= MAX_ORG && crate::organizations::valid_id(text))
 }
 
 fn within(value: Option<u32>, default: u32, low: u32, high: u32) -> Result<u32, DefError> {

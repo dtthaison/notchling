@@ -360,6 +360,12 @@ fn a_turn_past_the_days_cap_is_refused() {
     assert_eq!(reason(&e), Some("cap_chat_turns"));
 }
 
+fn personal_cards(tag: &str) -> crate::setup_testkit::Cards {
+    let cards = crate::setup_testkit::cards(tag);
+    cards.who.lock().expect("who").organization = Some(PERSONAL_ID.to_string());
+    cards
+}
+
 fn allow(
     ops: &Arc<PersonalOps>,
     consent: &crate::consent_ops::ConsentOps,
@@ -386,7 +392,7 @@ fn allow(
 #[test]
 fn an_agents_say_waits_for_a_card_and_the_turn_records_the_agent() {
     let r = root();
-    let cards = crate::setup_testkit::cards("personal-say");
+    let cards = personal_cards("personal-say");
     let (spawn, jobs) = held();
     let ops = installed(&r.0, spawn);
     ops.bind_consent(cards.consent.clone());
@@ -422,6 +428,7 @@ fn an_agent_needs_the_consent_service_to_say_or_remember() {
     let r = root();
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
+    ops.bind_who(Arc::new(|_| Some(PERSONAL_ID.to_string())));
     for op in [ops::BOTS_SAY, ops::BOTS_MEMORY_PROPOSE] {
         let e = ops
             .call(
@@ -437,7 +444,7 @@ fn an_agent_needs_the_consent_service_to_say_or_remember() {
 #[test]
 fn an_agents_memory_proposal_raises_a_card_needs_the_switch_and_is_bounded() {
     let r = root();
-    let cards = crate::setup_testkit::cards("personal-remember");
+    let cards = personal_cards("personal-remember");
     let (spawn, _) = held();
     let ops = installed(&r.0, spawn);
     ops.bind_consent(cards.consent.clone());
@@ -580,6 +587,13 @@ fn an_agent_sees_only_its_own_organization_and_masked_text() {
     let org = Arc::new(Mutex::new(None::<String>));
     let seen = org.clone();
     ops.bind_who(Arc::new(move |_| seen.lock().expect("org").clone()));
+    for op in [ops::BOTS_TURNS, ops::BOTS_PERSONAL_LIST] {
+        let e = ops
+            .call(&agent(), op, &json!({"bot": "assistant"}))
+            .expect_err("no organization");
+        assert_eq!(reason(&e), Some("no_organization"), "{op}");
+    }
+    *org.lock().expect("org") = Some("personal".into());
     let turns = ops
         .call(&agent(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
         .expect("own organization");
@@ -596,7 +610,7 @@ fn an_agent_sees_only_its_own_organization_and_masked_text() {
         )
         .expect("alias");
     assert_eq!(alias["turns"].as_array().map(Vec::len), Some(1));
-    *org.lock().expect("org") = Some("Work".into());
+    *org.lock().expect("org") = Some("work".into());
     let list = ops
         .call(&agent(), ops::BOTS_PERSONAL_LIST, &json!({}))
         .expect("list");
@@ -618,4 +632,96 @@ fn an_agent_sees_only_its_own_organization_and_masked_text() {
         let e = ops.call(&agent(), op, &args).expect_err(op);
         assert_eq!(reason(&e), Some("bot_not_found"), "{op}");
     }
+}
+
+#[test]
+fn a_retried_proposal_with_its_key_gets_the_same_card_and_the_card_shows_all_the_text() {
+    let r = root();
+    let cards = personal_cards("personal-retry");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let args =
+        json!({"bot": "assistant", "text": "The owner likes green tea", "consent": {"key": "k1"}});
+    let first = ops
+        .call(&agent(), ops::BOTS_MEMORY_PROPOSE, &args)
+        .expect("first");
+    let again = ops
+        .call(&agent(), ops::BOTS_MEMORY_PROPOSE, &args)
+        .expect("again");
+    assert_eq!(
+        first["card"]["request"]["id"],
+        again["card"]["request"]["id"]
+    );
+    assert_eq!(first["staged"], again["staged"]);
+    let other = json!({"bot": "assistant", "text": "Something else", "consent": {"key": "k1"}});
+    let e = ops
+        .call(&agent(), ops::BOTS_MEMORY_PROPOSE, &other)
+        .expect_err("reused");
+    assert_eq!(reason(&e), Some("key_reused"));
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["staged"].as_array().map(Vec::len), Some(1));
+    let long = "word ".repeat(600);
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": long}),
+        )
+        .expect("say card");
+    let id = opened["request"]["id"].as_str().expect("id");
+    let row = cards.consent.get_row(id).expect("row");
+    assert_eq!(row.facts[0]["args"]["text"], json!(long.trim_end()));
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_SAY,
+            &json!({"bot": "assistant", "text": "x".repeat(4_001)}),
+        )
+        .expect_err("too long");
+    assert_eq!(reason(&e), Some("too_long"));
+}
+
+#[test]
+fn a_denied_note_is_swept_and_the_owner_may_drop_a_staged_one() {
+    let r = root();
+    let cards = personal_cards("personal-sweep");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let opened = ops
+        .call(
+            &agent(),
+            ops::BOTS_MEMORY_PROPOSE,
+            &json!({"bot": "assistant", "text": "Likes coffee"}),
+        )
+        .expect("propose");
+    let id = opened["card"]["request"]["id"].as_str().expect("id");
+    assert!(cards.consent.deny_by_app(id));
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["staged"], json!([]));
+    let staged = ops
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_PROPOSE,
+            &json!({"bot": "assistant", "text": "Likes tea", "tainted": true}),
+        )
+        .expect("stage");
+    let entry = staged["staged"].as_str().expect("entry").to_string();
+    let dropped = ops
+        .call(
+            &app(),
+            ops::BOTS_MEMORY_UNDO,
+            &json!({"bot": "assistant", "drop": entry}),
+        )
+        .expect("drop");
+    assert_eq!(dropped["dropped"], true);
+    let got = ops
+        .call(&app(), ops::BOTS_MEMORY_GET, &json!({"bot": "assistant"}))
+        .expect("get");
+    assert_eq!(got["staged"], json!([]));
 }

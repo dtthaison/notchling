@@ -11,6 +11,8 @@ use super::home::{hex, write_atomic, BotHome};
 pub const MAX_ENTRY_CHARS: usize = 300;
 pub const MEMORY_DIR: &str = "memory";
 pub const MAX_STAGED: usize = 20;
+pub const MAX_FOREIGN: usize = 50;
+pub const MAX_TOMBSTONES: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -65,6 +67,8 @@ pub struct Entry {
     pub text: String,
     pub from: Source,
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
 }
 
 impl Entry {
@@ -186,6 +190,11 @@ pub fn clean(text: &str) -> Result<(String, bool), MemError> {
     }
     let (masked, hits) = crate::bots::outputs_scan::mask(&trimmed);
     Ok((masked, hits > 0))
+}
+
+fn foreign_line(line: &str) -> String {
+    let short: String = line.chars().take(MAX_ENTRY_CHARS).collect();
+    crate::bots::outputs_scan::mask(&short).0
 }
 
 fn digest(text: &str) -> String {
@@ -311,6 +320,7 @@ impl Memory {
             text,
             from,
             at: now,
+            card: None,
         };
         if outside {
             self.store.staged.push(entry);
@@ -382,8 +392,12 @@ impl Memory {
         let core = self.store.entries[pos].core;
         let before_text = self.render(core);
         let gone = self.store.entries.remove(pos);
-        self.store.forgotten.push(digest(&gone.text));
+        let sum = digest(&gone.text);
+        if !self.store.forgotten.contains(&sum) {
+            self.store.forgotten.push(sum);
+        }
         self.store.tombstones.push(gone);
+        self.prune_tombstones();
         let change = Change {
             id: self.next_id("c"),
             at: now,
@@ -442,11 +456,8 @@ impl Memory {
         self.store
             .tombstones
             .retain(|e| !kept.iter().any(|k| k.id == e.id));
-        for k in &kept {
-            let sum = digest(&k.text);
-            self.store.forgotten.retain(|f| f != &sum);
-        }
         self.store.tombstones.extend(dropped);
+        self.prune_tombstones();
         self.store.entries.extend(kept);
         let back = Change {
             id: self.next_id("c"),
@@ -480,7 +491,7 @@ impl Memory {
                 let found: Vec<String> = disk
                     .lines()
                     .filter(|l| !l.trim().is_empty() && !known.iter().any(|k| k == l))
-                    .map(str::to_string)
+                    .map(foreign_line)
                     .collect();
                 for line in found {
                     if !self.store.foreign.contains(&line) {
@@ -489,10 +500,41 @@ impl Memory {
                 }
             }
         }
-        if differs {
+        let over = self.store.foreign.len().saturating_sub(MAX_FOREIGN);
+        self.store.foreign.drain(..over);
+        if differs || over > 0 {
             self.save()?;
         }
         Ok(self.store.foreign.clone())
+    }
+
+    fn prune_tombstones(&mut self) {
+        let over = self.store.tombstones.len().saturating_sub(MAX_TOMBSTONES);
+        self.store.tombstones.drain(..over);
+    }
+
+    pub fn set_card(&mut self, entry: &str, card: &str) -> Result<bool, MemError> {
+        let Some(e) = self.store.staged.iter_mut().find(|e| e.id == entry) else {
+            return Ok(false);
+        };
+        e.card = Some(card.to_string());
+        self.save()?;
+        Ok(true)
+    }
+
+    pub fn sweep_staged(&mut self, live: impl Fn(&str) -> bool) -> Result<Vec<String>, MemError> {
+        let gone: Vec<String> = self
+            .store
+            .staged
+            .iter()
+            .filter(|e| e.card.as_deref().is_some_and(|c| !live(c)))
+            .map(|e| e.id.clone())
+            .collect();
+        if !gone.is_empty() {
+            self.store.staged.retain(|e| !gone.contains(&e.id));
+            self.save()?;
+        }
+        Ok(gone)
     }
 
     pub fn drop_staged(&mut self, entry: &str) -> Result<bool, MemError> {
