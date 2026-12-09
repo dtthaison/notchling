@@ -54,6 +54,7 @@ pub struct PersonalOps {
     quotas: Mutex<HashMap<String, u32>>,
     reserved: Mutex<Vec<String>>,
     unreconciled: Mutex<Option<String>>,
+    sweep_errors: Mutex<Vec<String>>,
 }
 
 fn refused(e: &PersonalError) -> ApiError {
@@ -70,6 +71,10 @@ fn refused(e: &PersonalError) -> ApiError {
             bad("This bot's folder already exists. Install again with adopt to keep it as it is.")
                 .with_reason(code)
         }
+        PersonalError::HomeInvalid { file, check } => bad(&format!(
+            "This bot's folder can't be kept: {file} fails the check {check}."
+        ))
+        .with_reason(code),
         PersonalError::Paused => {
             ApiError::new(ErrorCode::Forbidden, "This bot is paused.").with_reason(code)
         }
@@ -147,6 +152,7 @@ impl PersonalOps {
             quotas: Mutex::new(HashMap::new()),
             reserved: Mutex::new(Vec::new()),
             unreconciled: Mutex::new(None),
+            sweep_errors: Mutex::new(Vec::new()),
         })
     }
 
@@ -335,6 +341,13 @@ impl PersonalOps {
         Ok(shared)
     }
 
+    fn sweep_staging(&self) {
+        let errors = personal::sweep_staging(&self.data, std::time::SystemTime::now()).errors;
+        if let Ok(mut slot) = self.sweep_errors.lock() {
+            *slot = errors;
+        }
+    }
+
     pub fn reconcile(&self) -> Result<usize, ApiError> {
         let done = self.reconcile_all();
         if let Ok(mut slot) = self.unreconciled.lock() {
@@ -344,8 +357,7 @@ impl PersonalOps {
     }
 
     fn reconcile_all(&self) -> Result<usize, ApiError> {
-        personal::sweep_staging(&self.data, std::time::SystemTime::now())
-            .map_err(|e| ApiError::internal(e.to_string()))?;
+        self.sweep_staging();
         let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let mut n = 0;
         for (home, _) in all.bots {
@@ -385,6 +397,14 @@ impl PersonalOps {
             if let Some(why) = self.unreconciled.lock().ok().and_then(|s| s.clone()) {
                 out["reconcileError"] = json!(why);
             }
+            let swept = self
+                .sweep_errors
+                .lock()
+                .map(|s| s.clone())
+                .unwrap_or_default();
+            if !swept.is_empty() {
+                out["sweepErrors"] = json!(swept);
+            }
         }
         Ok(out)
     }
@@ -404,6 +424,7 @@ impl PersonalOps {
             .map_err(|e| refused(&e))?;
         let lock = self.lock_of(&target)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
+        self.sweep_staging();
         let (home, st, adopted) = personal::install(
             &self.store,
             &self.data,

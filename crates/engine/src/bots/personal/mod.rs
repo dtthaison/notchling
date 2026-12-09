@@ -42,6 +42,7 @@ pub enum PersonalError {
     NoVersion,
     NotBroken,
     HomeExists,
+    HomeInvalid { file: &'static str, check: String },
     HomeLink,
     HomeMissing,
     Io(String),
@@ -61,6 +62,7 @@ impl PersonalError {
             PersonalError::NoVersion => "soul_version_not_found",
             PersonalError::NotBroken => "bot_not_broken",
             PersonalError::HomeExists => "home_exists",
+            PersonalError::HomeInvalid { .. } => "home_invalid",
             PersonalError::HomeLink => "home_symlink",
             PersonalError::HomeMissing => "bot_home_missing",
             PersonalError::Io(_) => "io",
@@ -144,38 +146,62 @@ fn avatar_bytes(home: &BotHome, soul: &Soul) -> Option<Vec<u8>> {
 
 pub const STAGING_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3_600);
 
-pub fn sweep_staging(data: &Path, now: std::time::SystemTime) -> std::io::Result<usize> {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sweep {
+    pub swept: usize,
+    pub errors: Vec<String>,
+}
+
+pub fn sweep_staging(data: &Path, now: std::time::SystemTime) -> Sweep {
+    let mut out = Sweep::default();
     let root = home::homes_root(data);
     let orgs = match std::fs::read_dir(&root) {
         Ok(orgs) => orgs,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(e) => return Err(e),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+        Err(e) => {
+            out.errors.push(format!("{}: {e}", root.display()));
+            return out;
+        }
     };
-    let mut swept = 0;
-    for org in orgs {
-        let org = org?;
-        if !org.file_type()?.is_dir() {
+    for org in orgs.flatten() {
+        if !org.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
-        for entry in std::fs::read_dir(org.path())? {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.') || !name.contains(home::STAGING_MARK) {
+        let entries = match std::fs::read_dir(org.path()) {
+            Ok(entries) => entries,
+            Err(e) => {
+                out.errors.push(format!("{}: {e}", org.path().display()));
                 continue;
             }
-            let meta = std::fs::symlink_metadata(entry.path())?;
-            let old = meta
-                .modified()
-                .ok()
-                .and_then(|m| now.duration_since(m).ok())
-                .is_some_and(|age| age > STAGING_MAX_AGE);
-            if old && meta.is_dir() {
-                std::fs::remove_dir_all(entry.path())?;
-                swept += 1;
+        };
+        for entry in entries.flatten() {
+            if let Err(e) = sweep_entry(&entry.path(), now, &mut out.swept) {
+                out.errors.push(format!("{}: {e}", entry.path().display()));
             }
         }
     }
-    Ok(swept)
+    out
+}
+
+fn sweep_entry(path: &Path, now: std::time::SystemTime, swept: &mut usize) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !name.starts_with('.') || !name.contains(home::STAGING_MARK) {
+        return Ok(());
+    }
+    let meta = std::fs::symlink_metadata(path)?;
+    let old = meta
+        .modified()
+        .ok()
+        .and_then(|m| now.duration_since(m).ok())
+        .is_some_and(|age| age > STAGING_MAX_AGE);
+    if old && meta.is_dir() {
+        std::fs::remove_dir_all(path)?;
+        *swept += 1;
+    }
+    Ok(())
 }
 
 pub fn install(
@@ -186,12 +212,11 @@ pub fn install(
     let def = def::parse(req.definition).map_err(PersonalError::Def)?;
     let parsed = soul::parse(req.soul, req.reserved).map_err(PersonalError::Soul)?;
     let home = home_for(data, &def.organization, &def.name)?;
-    sweep_staging(data, std::time::SystemTime::now())?;
     if state::load(store, &home)?.is_some() {
         return Err(PersonalError::Exists);
     }
     if let Ok(meta) = std::fs::symlink_metadata(home.root()) {
-        if meta.file_type().is_symlink() || home::has_link(home.root())? {
+        if meta.file_type().is_symlink() || home::has_link_outside_work(home.root())? {
             return Err(PersonalError::HomeLink);
         }
         if !req.adopt {
@@ -223,12 +248,17 @@ fn undo_stage(staged: &BotHome, e: PersonalError) -> PersonalError {
 }
 
 fn adopt(store: &BotStore, home: &BotHome, req: &Install<'_>) -> Result<BotState, PersonalError> {
+    let invalid = |file: &'static str, check: &str| PersonalError::HomeInvalid {
+        file,
+        check: check.to_string(),
+    };
     if !home.exists() {
-        return Err(PersonalError::HomeExists);
+        return Err(invalid(home::DEF_FILE, "missing"));
     }
-    definition(home).map_err(|_| PersonalError::HomeExists)?;
-    let text = read_soul(home)?;
-    let parsed = soul::parse(&text, req.reserved).map_err(|_| PersonalError::HomeExists)?;
+    definition(home).map_err(|e| invalid(home::DEF_FILE, e.code()))?;
+    let text = read_soul(home).map_err(|_| invalid(home::SOUL_FILE, "missing"))?;
+    let parsed =
+        soul::parse(&text, req.reserved).map_err(|e| invalid(home::SOUL_FILE, e.code()))?;
     write_generated(home)?;
     let mut st = BotState {
         installed_hash: home.definition_hash()?,
@@ -485,9 +515,6 @@ pub fn check_broken(
     organization: &str,
     bot: &str,
 ) -> Result<(), PersonalError> {
-    if !def::valid_slug(bot, def::MAX_NAME) {
-        return Err(PersonalError::Home);
-    }
     let listing = list(store, data)?;
     if !listing
         .broken

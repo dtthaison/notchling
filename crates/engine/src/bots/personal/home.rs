@@ -209,6 +209,20 @@ pub fn has_link(dir: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
+pub fn has_link_outside_work(root: &Path) -> io::Result<bool> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            return Ok(true);
+        }
+        if kind.is_dir() && entry.file_name() != "work" && has_link(&entry.path())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

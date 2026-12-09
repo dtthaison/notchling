@@ -329,12 +329,33 @@ fn a_folder_that_is_not_a_bot_home_is_refused_and_kept() {
     let held = BotStore::in_memory_for_tests();
     assert_eq!(
         install(&held, &data, &adopting(1)).err(),
-        Some(PersonalError::HomeExists)
+        Some(PersonalError::HomeInvalid {
+            file: "bot.toml",
+            check: "missing".to_string()
+        })
     );
     std::fs::write(home.file("bot.toml"), "left over").expect("bad def");
+    let Some(PersonalError::HomeInvalid { file, check }) =
+        install(&held, &data, &adopting(2)).err()
+    else {
+        panic!("a bad bot.toml is home_invalid");
+    };
+    assert_eq!(file, "bot.toml");
+    assert!(check.starts_with("def_"), "{check}");
+    std::fs::remove_file(home.file("bot.toml")).expect("drop def");
+    let (fresh, _, _) =
+        install(&BotStore::in_memory_for_tests(), &temp_dir(), &assistant(3)).expect("fresh");
+    std::fs::copy(fresh.file("bot.toml"), home.file("bot.toml")).expect("good def");
     assert_eq!(
-        install(&held, &data, &adopting(2)).err(),
-        Some(PersonalError::HomeExists)
+        install(&held, &data, &adopting(4)).err(),
+        Some(PersonalError::HomeInvalid {
+            file: "SOUL.md",
+            check: "missing".to_string()
+        })
+    );
+    assert_eq!(
+        install(&held, &data, &adopting(5)).err().map(|e| e.code()),
+        Some("home_invalid")
     );
     assert_eq!(
         std::fs::read_to_string(home.work().join("notes.txt")).expect("kept"),
@@ -376,6 +397,39 @@ fn a_symlinked_home_or_a_link_inside_it_is_never_adopted() {
 }
 
 #[test]
+fn a_link_inside_work_does_not_block_adoption() {
+    let data = temp_dir();
+    let held = BotStore::in_memory_for_tests();
+    let (home, _, _) = install(&held, &data, &assistant(1)).expect("install");
+    held.remove_personal("personal", "assistant")
+        .expect("lose the row");
+    std::fs::create_dir_all(home.work().join("repo")).expect("work dir");
+    std::os::unix::fs::symlink("/etc", home.work().join("repo/etc")).expect("link in work");
+    let (_, _, adopted) = install(&held, &data, &adopting(2)).expect("adopt");
+    assert!(adopted);
+}
+
+#[test]
+fn a_broken_row_is_removable_whatever_its_name() {
+    let data = temp_dir();
+    let held = BotStore::in_memory_for_tests();
+    held.lock()
+        .execute_batch(
+            "INSERT INTO bot_personal (organization, bot, installed_hash, installed_ms, installed_by) \
+             VALUES ('personal', 'Old Name!', 'h', 1, 'owner')",
+        )
+        .expect("a row from an older build");
+    let listing = super::list(&held, &data).expect("list");
+    assert_eq!(listing.broken[0].bot, "Old Name!");
+    super::remove_broken(&held, &data, "personal", "Old Name!").expect("remove");
+    assert!(super::list(&held, &data).expect("list").broken.is_empty());
+    assert_eq!(
+        super::remove_broken(&held, &data, "personal", "Old Name!").err(),
+        Some(PersonalError::NotInstalled)
+    );
+}
+
+#[test]
 fn a_row_whose_home_is_gone_is_listed_broken_and_can_be_removed() {
     let data = temp_dir();
     let held = BotStore::in_memory_for_tests();
@@ -395,11 +449,28 @@ fn staging_folders_older_than_an_hour_are_swept() {
     let staged = home.staged();
     staged.lay_out().expect("left by a crash");
     let now = std::time::SystemTime::now();
-    assert_eq!(super::sweep_staging(&data, now).expect("sweep"), 0);
+    assert_eq!(super::sweep_staging(&data, now).swept, 0);
     assert!(staged.root().exists());
     let later = now + super::STAGING_MAX_AGE + std::time::Duration::from_secs(60);
-    assert_eq!(super::sweep_staging(&data, later).expect("sweep"), 1);
+    assert_eq!(super::sweep_staging(&data, later).swept, 1);
     assert!(!staged.root().exists());
+}
+
+#[test]
+fn a_staging_sweep_goes_on_past_a_folder_it_cannot_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = temp_dir();
+    let home = super::home_for(&data, "personal", "assistant").expect("home");
+    let staged = home.staged();
+    staged.lay_out().expect("left by a crash");
+    let locked = super::home::homes_root(&data).join("acme");
+    std::fs::create_dir_all(&locked).expect("other org");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock");
+    let later = std::time::SystemTime::now() + super::STAGING_MAX_AGE * 2;
+    let sweep = super::sweep_staging(&data, later);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("unlock");
+    assert_eq!(sweep.swept, 1);
+    assert_eq!(sweep.errors.len(), 1);
 }
 
 #[test]

@@ -868,12 +868,14 @@ fn an_existing_home_is_adopted_only_when_asked() {
     ops.store
         .remove_personal(PERSONAL_ID, "assistant")
         .expect("lose the row again");
-    std::fs::remove_dir_all(
-        personal::home_for(&r.0, PERSONAL_ID, "assistant")
-            .expect("home")
-            .root(),
-    )
-    .expect("no home");
+    let home = personal::home_for(&r.0, PERSONAL_ID, "assistant").expect("home");
+    std::fs::remove_file(home.file("SOUL.md")).expect("no soul");
+    let e = ops
+        .call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({"adopt": true}))
+        .expect_err("not a whole home");
+    assert_eq!(reason(&e), Some("home_invalid"));
+    assert!(e.message.contains("SOUL.md"), "{}", e.message);
+    std::fs::remove_dir_all(home.root()).expect("no home");
     let out = ops
         .call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({"adopt": true}))
         .expect("fresh");
@@ -881,7 +883,7 @@ fn an_existing_home_is_adopted_only_when_asked() {
 }
 
 #[test]
-fn an_agents_remove_needs_a_slug_and_a_broken_bot_before_a_card() {
+fn an_agents_remove_needs_a_broken_bot_before_a_card() {
     let r = root();
     let cards = personal_cards("personal-remove-checks");
     let (spawn, _) = held();
@@ -893,8 +895,8 @@ fn an_agents_remove_needs_a_slug_and_a_broken_bot_before_a_card() {
             ops::BOTS_PERSONAL_REMOVE,
             &json!({"bot": "Delete everything now"}),
         )
-        .expect_err("not a slug");
-    assert_eq!(reason(&e), Some("bot_name"));
+        .expect_err("not listed");
+    assert_eq!(reason(&e), Some("bot_not_found"));
     let e = ops
         .call(
             &agent(),
@@ -954,6 +956,24 @@ fn the_start_up_pass_sweeps_old_staging_folders() {
         .expect("open folder")
         .set_modified(old)
         .expect("age it");
-    ops.reconcile().expect("reconcile");
+    use std::os::unix::fs::PermissionsExt;
+    let locked = staged.root().parent().expect("org").with_file_name("acme");
+    std::fs::create_dir_all(&locked).expect("other org");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("lock");
+    let done = ops.reconcile();
+    let listed = ops.call(&app(), ops::BOTS_PERSONAL_LIST, &json!({}));
+    ops.store
+        .remove_personal(PERSONAL_ID, "assistant")
+        .expect("lose the row");
+    let reinstalled = ops.call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({"adopt": true}));
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("unlock");
+    done.expect("reconcile goes on past a sweep error");
+    assert_eq!(
+        listed.expect("list")["sweepErrors"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    reinstalled.expect("install goes on past a sweep error");
     assert!(!staged.root().exists());
 }
