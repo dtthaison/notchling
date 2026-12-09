@@ -1,19 +1,17 @@
 use std::rc::Rc;
 
-use gpui::{deferred, div, prelude::*, px, Context, Div, ElementId, SharedString, Stateful};
+use gpui::{div, prelude::*, px, Context, Div, ElementId, SharedString, Stateful};
 use notchling_kit::metric::{
-    AVATAR, METER_BAR, RADIUS_MD, RADIUS_SM, SIDE_PADDING, SPINNER_SMALL as SMALL,
+    METER_BAR, RADIUS_MD, RADIUS_SM, SIDE_PADDING, SPINNER_SMALL as SMALL,
 };
 use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{
-    avatar, button, card, hsla, icon, icon_button, label, menu_panel, spinner as kit_spinner,
-    KitStyled, MenuItem, MONO_FONT,
+    button, card, hsla, icon, icon_button, label, spinner as kit_spinner, KitStyled, MONO_FONT,
 };
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 
 use super::flows::{AddPanel, Alert};
 use super::limits::{Fill, LimitGroup, LimitLine, Meter};
-use super::model::{AccountRow, RowContent};
 use notchling_locale as t;
 
 use crate::mac::gate;
@@ -28,7 +26,7 @@ pub fn fill_ink(fill: Fill) -> Ink {
     }
 }
 
-fn bar(percent: f64, fill: Fill, height: f32, a: Appearance) -> Div {
+pub(super) fn bar(percent: f64, fill: Fill, height: f32, a: Appearance) -> Div {
     div()
         .flex_1()
         .h(px(height))
@@ -135,127 +133,8 @@ pub fn meter(id: impl Into<ElementId>, m: &Meter, a: Appearance) -> Stateful<Div
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowEvent {
     Switch,
-    ToggleMenu,
+    SignIn,
     Remove,
-}
-
-pub fn account_row<V: 'static>(
-    row: &AccountRow,
-    menu_open: bool,
-    a: Appearance,
-    cx: &mut Context<V>,
-    on: Handler<V, RowEvent>,
-) -> Div {
-    let key = format!("{}-{}", row.provider, row.id);
-    let mut right = div().flex().items_center().gap(px(8.0)).flex_shrink_0();
-    if row.in_use {
-        right = right.child(
-            div()
-                .h(px(20.0))
-                .px(px(8.0))
-                .rounded_full()
-                .fill(Ink::AccentWash, a)
-                .flex()
-                .items_center()
-                .child(label("In Use", TypeRole::Label, Ink::AccentText, a)),
-        );
-    }
-    if let Some(control) = row.switch {
-        let handler = on.clone();
-        let b = button(
-            SharedString::from(format!("switch-{key}")),
-            "Switch",
-            ButtonKind::Secondary,
-            gate::state(control),
-            a,
-        );
-        right = right.child(gate::tip(b, control, a).when(control.enabled, |b| {
-            b.on_click(cx.listener(move |this, _, _, cx| handler(this, RowEvent::Switch, cx)))
-        }));
-    }
-    if !row.menu.is_empty() {
-        let handler = on.clone();
-        right = right.child(
-            icon_button(
-                SharedString::from(format!("menu-{key}")),
-                Icon::More,
-                if menu_open {
-                    ButtonKind::Secondary
-                } else {
-                    ButtonKind::Ghost
-                },
-                PartState::Rest,
-                a,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| handler(this, RowEvent::ToggleMenu, cx))),
-        );
-    }
-    let content = match &row.content {
-        RowContent::None => None,
-        RowContent::Text { text, warning } => Some(
-            label(
-                text,
-                TypeRole::Meta,
-                if *warning { Ink::Needs } else { Ink::TextMuted },
-                a,
-            )
-            .into_any_element(),
-        ),
-        RowContent::Limits(groups) => Some(limit_groups(groups, a).into_any_element()),
-    };
-    let menu = menu_open.then(|| {
-        let mut items = menu_panel(a).absolute().right(px(10.0)).top(px(44.0));
-        for (i, item) in row.menu.iter().enumerate() {
-            let handler = on.clone();
-            let enabled = item.control.enabled;
-            let entry = MenuItem::new(format!("menu-item-{key}-{i}"), item.title)
-                .held(!enabled)
-                .build(a);
-            let entry = if enabled {
-                entry.on_click(
-                    cx.listener(move |this, _, _, cx| handler(this, RowEvent::Remove, cx)),
-                )
-            } else {
-                gate::tip(entry, item.control, a)
-            };
-            items = items.child(entry);
-        }
-        deferred(items.occlude()).with_priority(1)
-    });
-    card(a)
-        .relative()
-        .p(px(12.0))
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .when(row.in_use, |c| c.border_color(hsla(Ink::Accent.color(a))))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.0))
-                .child(avatar(&row.email, AVATAR, None, Ink::Card, a))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(label(&row.email, TypeRole::Heading, Ink::Text, a).elide())
-                        .when(!row.subtitle.is_empty(), |c| {
-                            c.child(label(&row.subtitle, TypeRole::Meta, Ink::TextMuted, a))
-                        }),
-                )
-                .child(right),
-        )
-        .children(content)
-        .children(
-            row.cost
-                .as_deref()
-                .map(|c| label(c, TypeRole::Meta, Ink::TextFaint, a)),
-        )
-        .children(menu)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

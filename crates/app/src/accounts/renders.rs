@@ -15,43 +15,59 @@ use crate::views::ViewSpec;
 
 pub const NOW: f64 = 1_800_000_000.0;
 
+pub const WINDOW_MIN: (f32, f32) = (800.0, 480.0);
+
 pub const MENU_RENDER: &str = "accounts-window-menu";
 
-pub const VIEWS: [ViewSpec; 9] = [
+pub const SIGNED_OUT_RENDER: &str = "accounts-window-signed-out";
+
+pub const NARROW_RENDER: &str = "accounts-sheet-narrow";
+
+pub const VIEWS: [ViewSpec; 11] = [
     ViewSpec {
         name: "accounts-window",
-        size: (560.0, 640.0),
-        about: "the Accounts window, Claude Code tab, accounts switch on (made-up data)",
+        size: (960.0, 640.0),
+        about: "the Accounts window: providers and filters in the Sidebar, every account as a compact row, the first one's limits and actions in the Details Panel, accounts switch on (made-up data)",
     },
     ViewSpec {
         name: "accounts-sheet",
-        size: (560.0, 640.0),
+        size: (960.0, 560.0),
         about: "the Accounts sheet as Chat shows it, with its close button (made-up data)",
     },
     ViewSpec {
+        name: NARROW_RENDER,
+        size: (600.0, 560.0),
+        about: "the Accounts sheet too narrow for its side panes: the filters in a strip over the list and the picked account's details under its row (made-up data)",
+    },
+    ViewSpec {
         name: MENU_RENDER,
-        size: (560.0, 640.0),
-        about: "the Accounts window with the first Claude Desktop row's ⋯ menu open over the row below (made-up data)",
+        size: (960.0, 640.0),
+        about: "the Accounts window on Claude Desktop with the team account picked: its Remove from List… button in the Details Panel (made-up data)",
     },
     ViewSpec {
         name: "accounts-window-off",
-        size: (560.0, 640.0),
+        size: (960.0, 640.0),
         about: "the Accounts window with the accounts switch off: lists show, controls say why (made-up data)",
     },
     ViewSpec {
+        name: SIGNED_OUT_RENDER,
+        size: (960.0, 640.0),
+        about: "the Accounts window on the Signed Out filter: the signed-out account's notice and its Sign In Again button in the Details Panel (made-up data)",
+    },
+    ViewSpec {
         name: "accounts-window-codex",
-        size: (560.0, 640.0),
-        about: "the Accounts window on the Codex tab, a sign-in waiting (made-up data)",
+        size: (960.0, 640.0),
+        about: "the Accounts window with Codex picked in the Sidebar, a sign-in waiting under the list (made-up data)",
     },
     ViewSpec {
         name: "accounts-window-agent",
-        size: (560.0, 640.0),
-        about: "the Accounts window on the Notchling Agent tab: a working, a failed and an untested endpoint (made-up data)",
+        size: (960.0, 640.0),
+        about: "the Accounts window with Agent picked in the Sidebar: a working, a failed and an untested endpoint (made-up data)",
     },
     ViewSpec {
         name: "accounts-endpoint-form",
-        size: (560.0, 640.0),
-        about: "the Notchling Agent tab with the Add Endpoint form open on a preset that needs a key (made-up data)",
+        size: (960.0, 640.0),
+        about: "Agent picked in the Accounts Sidebar with the Add Endpoint form open on a preset that needs a key (made-up data)",
     },
     ViewSpec {
         name: "limit-bars",
@@ -60,8 +76,8 @@ pub const VIEWS: [ViewSpec; 9] = [
     },
     ViewSpec {
         name: "cost",
-        size: (560.0, 900.0),
-        about: "the Token Cost page over a made-up summary",
+        size: (960.0, 900.0),
+        about: "the Token Cost page in the right two panes, Token Cost picked in the Sidebar, over a made-up summary",
     },
 ];
 
@@ -78,7 +94,9 @@ pub enum Shown {
 
 pub fn shown(name: &str) -> Option<Shown> {
     Some(match name {
-        "accounts-window" | "accounts-sheet" | MENU_RENDER => Shown::Claude,
+        "accounts-window" | "accounts-sheet" | NARROW_RENDER | MENU_RENDER | SIGNED_OUT_RENDER => {
+            Shown::Claude
+        }
         "accounts-window-off" => Shown::Off,
         "accounts-window-codex" => Shown::Codex,
         "accounts-window-agent" => Shown::Agent,

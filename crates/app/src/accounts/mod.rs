@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod browse;
 pub mod cost;
 pub mod flows;
 pub mod limits;
@@ -22,7 +23,13 @@ pub mod view_agent;
 #[cfg(target_os = "macos")]
 pub mod view_cost;
 #[cfg(target_os = "macos")]
+pub mod view_details;
+#[cfg(target_os = "macos")]
+pub mod view_list;
+#[cfg(target_os = "macos")]
 pub mod view_rows;
+#[cfg(target_os = "macos")]
+pub mod view_side;
 #[cfg(target_os = "macos")]
 pub mod view_tabs;
 #[cfg(target_os = "macos")]

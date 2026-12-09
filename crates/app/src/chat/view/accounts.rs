@@ -151,7 +151,7 @@ impl ChatView {
         entity.update(cx, |view, cx| {
             view.move_all(account, target.title.clone(), cx)
         });
-        self.show_sheet(entity, cx);
+        self.show_sized(entity, crate::sheets::layout::THREE_PART, cx);
     }
 
     fn menu_entry(&mut self, entry: Entry, menu: &AccountMenu, cx: &mut Context<Self>) {

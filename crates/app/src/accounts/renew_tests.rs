@@ -31,7 +31,7 @@ fn a_card_says_renewing_while_claude_code_renews_its_login_and_why_it_could_not(
     assert_eq!(
         team_card(Some(Renewal::Failed)),
         RowContent::Text {
-            text: "Claude Code couldn't renew this login. Sign in again from ⋯.".into(),
+            text: "Claude Code couldn't renew this login. Use Add to sign in again.".into(),
             warning: true
         }
     );

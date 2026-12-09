@@ -826,9 +826,23 @@ impl Render for BotsView {
             .fill(Ink::Window, a)
             .part("Bots Board", a, cx)
             .child(header)
-            .child(div().flex_1().min_h(px(0.0)).child(scrollable(
-                div().id("bots-body").p(px(SIDE_PADDING)).child(body),
-            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .child(scrollable(
+                        div()
+                            .id("bots-body")
+                            .debug_selector(|| "bots-body".to_owned())
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .overflow_y_scroll()
+                            .p(px(SIDE_PADDING))
+                            .child(body),
+                    )),
+            )
     }
 }
 

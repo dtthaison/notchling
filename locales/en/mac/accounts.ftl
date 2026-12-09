@@ -6,8 +6,8 @@
 # Shown on a Claude Code account's card while Notchling asks Claude Code to renew the login that ran out. It takes up to half a minute.
 accounts-renewing = Renewing login…
 
-# Shown on a Claude Code account's card when Claude Code ran and could not renew its login. The ⋯ is the button at the right of the card that opens its menu.
-accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Sign in again from ⋯.
+# Shown in a Claude Code account's Details Panel when Claude Code ran and could not renew its login. Add is the button in the Accounts header.
+accounts-renew-failed = { -brand-claude-code } couldn't renew this login. Use Add to sign in again.
 
 ## Notchling Agent endpoints
 
@@ -180,3 +180,59 @@ accounts-limit-read-hours = Read { NUMBER($n) } h ago
 
 # Under an Antigravity account's limits: how long ago they were read. $n is whole days.
 accounts-limit-read-days = Read { NUMBER($n) } d ago
+
+## The Accounts layout: Sidebar, list and Details Panel
+
+# Title of the Accounts window and sheet header.
+accounts-title = Accounts
+
+# Button in the Accounts header that starts adding an account to the provider picked in the Sidebar, or the picked account's provider.
+accounts-add = Add
+
+# Quick filter in the Accounts Sidebar: every saved account of every provider.
+accounts-filter-all = All
+
+# Filter in the Accounts Sidebar: only the accounts each tool is using now.
+accounts-filter-in-use = In Use
+
+# Filter in the Accounts Sidebar: only the accounts with a limit bar at 70% or more.
+accounts-filter-near-limit = Near Limit
+
+# Filter in the Accounts Sidebar: only the accounts whose login ran out and must be signed in again.
+accounts-filter-signed-out = Signed Out
+
+# Item at the bottom of the Accounts Sidebar that opens the token cost page.
+accounts-filter-token-cost = Token Cost
+
+# Placeholder in the search box at the top of the list of accounts. A search matches the email, the plan and the lane.
+accounts-search-placeholder = Search accounts
+
+# Count beside the search box while nothing is typed and the filter is All. $total is how many accounts are saved.
+accounts-count-total = { $total ->
+    [one] 1 account
+   *[other] { NUMBER($total) } accounts
+}
+
+# Count beside the search box while a word is typed or a filter is picked. $shown is how many accounts match and $total how many are saved.
+accounts-count-of = { NUMBER($shown) } of { NUMBER($total) }
+
+# Shown in the list when the search or filter matches no account.
+accounts-no-match = No accounts match.
+
+# Shown in the Details Panel while no account is picked in the list.
+accounts-detail-pick-one = Select an account to see its details.
+
+# Small round mark at the right of an account's row and the badge in its Details Panel: the tool uses this account now.
+accounts-in-use = In Use
+
+# Line in an account's Details Panel naming the Claude Code lanes that run on it. $names is a comma-separated list of lane names.
+accounts-detail-lanes = Lanes: { $names }
+
+# Button in an account's Details Panel that makes the tool use this account.
+accounts-switch = Switch
+
+# Button in the Details Panel of a signed-out account: starts the sign-in again for its tool.
+accounts-sign-in-again = Sign In Again
+
+# Tooltip of the copy button beside the email in an account's Details Panel.
+accounts-copy-email = Copy email
