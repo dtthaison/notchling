@@ -494,7 +494,6 @@ impl AccountsView {
     pub(super) fn agent_page(
         &self,
         s: &Snapshot,
-        bar: Div,
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -560,7 +559,6 @@ impl AccountsView {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .child(bar)
             .child(scrollable(list))
             .child(footer)
             .into_any_element()

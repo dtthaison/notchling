@@ -1,0 +1,245 @@
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, SharedString};
+use notchling_kit::metric::SIDE_PADDING;
+use notchling_kit::part::ButtonKind;
+use notchling_kit::ui::{button, label, scrollable, KitStyled};
+use notchling_kit::{Appearance, Ink, TypeRole};
+use notchling_locale as t;
+
+use super::browse::Entry;
+use super::flows::AddPanel;
+use super::limits::{LimitGroup, LimitLine};
+use super::model::{title_of, RowContent};
+use super::view::AccountsView;
+use super::view_list::Shown;
+use super::view_rows::{bar, RowEvent};
+use crate::acting::Control;
+use crate::mac::gate;
+use crate::vault::copy_name;
+
+fn detail_line(line: &LimitLine, a: Appearance) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    label(&line.label, TypeRole::Meta, Ink::TextMuted, a)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .elide(),
+                )
+                .child(label(&line.percent_text, TypeRole::Label, Ink::Text, a)),
+        )
+        .child(div().flex().child(bar(line.percent, line.fill, 6.0, a)))
+        .children(
+            line.resets
+                .as_deref()
+                .filter(|r| !r.is_empty())
+                .map(|r| label(r, TypeRole::Meta, Ink::TextFaint, a).elide()),
+        )
+}
+
+fn detail_limits(groups: &[LimitGroup], a: Appearance) -> Div {
+    let mut column = div().flex().flex_col().gap(px(12.0)).w_full();
+    for group in groups {
+        let mut block = div().flex().flex_col().gap(px(8.0));
+        if let Some(name) = &group.name {
+            block = block.child(label(name, TypeRole::Meta, Ink::TextMuted, a));
+        }
+        for line in &group.lines {
+            block = block.child(detail_line(line, a));
+        }
+        for note in &group.notes {
+            let ink = if note.warning {
+                Ink::Needs
+            } else {
+                Ink::TextMuted
+            };
+            block = block.child(label(&note.text, TypeRole::Meta, ink, a));
+        }
+        column = column.child(block);
+    }
+    column
+}
+
+impl AccountsView {
+    pub(super) fn details_body(
+        &self,
+        b: &Shown,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(entry) = b.entry() else {
+            return div()
+                .p(px(SIDE_PADDING))
+                .child(label(
+                    t::accounts::detail_pick_one(),
+                    TypeRole::Body,
+                    Ink::TextMuted,
+                    a,
+                ))
+                .into_any_element();
+        };
+        let row = &entry.row;
+        let copied = copy_name::shows(&self.copied, &row.email);
+        let email = row.email.clone();
+        let copy = copy_name::button_tip(
+            SharedString::from(format!("accounts-copy-{}", entry.key())),
+            copied,
+            !row.email.is_empty(),
+            t::accounts::copy_email(),
+            a,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| this.copy_email(&email, cx)));
+        let kind = if row.subtitle.is_empty() {
+            title_of(&row.provider).to_owned()
+        } else {
+            format!("{} · {}", title_of(&row.provider), row.subtitle)
+        };
+        let mut kind_line = div().flex().items_center().gap(px(8.0)).child(
+            label(&kind, TypeRole::Meta, Ink::TextMuted, a)
+                .min_w(px(0.0))
+                .elide(),
+        );
+        if row.in_use {
+            kind_line = kind_line.child(
+                div()
+                    .flex_shrink_0()
+                    .h(px(18.0))
+                    .px(px(7.0))
+                    .rounded_full()
+                    .fill(Ink::AccentWash, a)
+                    .flex()
+                    .items_center()
+                    .child(label(
+                        t::accounts::in_use(),
+                        TypeRole::Meta,
+                        Ink::AccentText,
+                        a,
+                    )),
+            );
+        }
+        let head = div()
+            .flex()
+            .flex_col()
+            .gap(px(3.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        label(&row.email, TypeRole::Heading, Ink::Text, a)
+                            .min_w(px(0.0))
+                            .elide(),
+                    )
+                    .child(
+                        div()
+                            .h(px(0.0))
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .child(copy),
+                    ),
+            )
+            .child(kind_line);
+        let mut body = div()
+            .id("accounts-details")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .p(px(SIDE_PADDING))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(head);
+        match &row.content {
+            RowContent::None => {}
+            RowContent::Text { text, warning } => {
+                let ink = if *warning { Ink::Needs } else { Ink::TextMuted };
+                body = body.child(label(text, TypeRole::Meta, ink, a));
+            }
+            RowContent::Limits(groups) => body = body.child(detail_limits(groups, a)),
+        }
+        if let Some(cost) = &row.cost {
+            body = body.child(label(cost, TypeRole::Meta, Ink::TextMuted, a));
+        }
+        if !entry.lanes.is_empty() {
+            body = body.child(label(
+                &t::accounts::detail_lanes(&entry.lanes.join(", ")),
+                TypeRole::Meta,
+                Ink::TextMuted,
+                a,
+            ));
+        }
+        body = body.child(self.detail_buttons(entry, b, a, cx));
+        scrollable(body).into_any_element()
+    }
+
+    fn detail_buttons(
+        &self,
+        entry: &Entry,
+        b: &Shown,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let row = &entry.row;
+        let key = entry.key();
+        let mut buttons = div().flex().flex_wrap().items_center().gap(px(4.0));
+        let act =
+            |id: &str, title: &str, control: Control, event: RowEvent, cx: &mut Context<Self>| {
+                let (provider, account) = (row.provider.clone(), row.id.clone());
+                let b = button(
+                    SharedString::from(format!("accounts-{id}-{key}")),
+                    title,
+                    ButtonKind::Ghost,
+                    gate::state(control),
+                    a,
+                );
+                gate::tip(b, control, a).when(control.enabled, |b| {
+                    b.on_click(cx.listener(move |this, _, _, cx| {
+                        this.row_event(provider.clone(), account.clone(), event.clone(), cx)
+                    }))
+                })
+            };
+        if let Some(control) = row.switch {
+            buttons = buttons.child(act(
+                "switch",
+                t::accounts::switch(),
+                control,
+                RowEvent::Switch,
+                cx,
+            ));
+        }
+        if entry.signed_out {
+            let control = match b.page(&row.provider).map(|p| &p.add) {
+                Some(AddPanel::Idle { add, .. }) => *add,
+                _ => Control {
+                    enabled: false,
+                    tooltip: None,
+                },
+            };
+            buttons = buttons.child(act(
+                "sign-in",
+                t::accounts::sign_in_again(),
+                control,
+                RowEvent::SignIn,
+                cx,
+            ));
+        }
+        for item in &row.menu {
+            buttons = buttons.child(act(
+                "remove",
+                item.title,
+                item.control,
+                RowEvent::Remove,
+                cx,
+            ));
+        }
+        buttons
+    }
+}

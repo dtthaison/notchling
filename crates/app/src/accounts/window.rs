@@ -18,7 +18,7 @@ use super::view_rows::{limit_groups, meter};
 use crate::mac::shell::{AppAccounts, AppSwitchFeed};
 use crate::switches::feed::SwitchFeed;
 
-pub const WINDOW_SIZE: (f32, f32) = (560.0, 640.0);
+pub const WINDOW_SIZE: (f32, f32) = (960.0, 640.0);
 
 pub fn app_stores(cx: &App) -> (Arc<Accounts>, Arc<SwitchFeed>) {
     let store = cx
@@ -137,17 +137,20 @@ pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
     Some(match which {
         Shown::LimitBars => cx.new(|_| LimitBarsView).into(),
         Shown::Cost => cx
-            .new(|_| AccountsView::fixed(store, feed, CLAUDE_CODE, Tab::TokenCost, renders::NOW))
+            .new(|cx| {
+                AccountsView::fixed(store, feed, CLAUDE_CODE, Tab::TokenCost, renders::NOW, cx)
+            })
             .into(),
         Shown::Codex => cx
-            .new(|_| AccountsView::fixed(store, feed, CODEX, Tab::Accounts, renders::NOW))
+            .new(|cx| AccountsView::fixed(store, feed, CODEX, Tab::Accounts, renders::NOW, cx))
             .into(),
         Shown::Agent => cx
-            .new(|_| AccountsView::fixed(store, feed, AGENT, Tab::Accounts, renders::NOW))
+            .new(|cx| AccountsView::fixed(store, feed, AGENT, Tab::Accounts, renders::NOW, cx))
             .into(),
         Shown::AgentForm => cx
             .new(|cx| {
-                let mut view = AccountsView::fixed(store, feed, AGENT, Tab::Accounts, renders::NOW);
+                let mut view =
+                    AccountsView::fixed(store, feed, AGENT, Tab::Accounts, renders::NOW, cx);
                 let mut form = Form::add(&[]);
                 form.set_preset("openrouter");
                 form.set_text(Field::Name, "work");
@@ -159,12 +162,17 @@ pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
         Shown::Claude | Shown::Off => {
             let menu = name == renders::MENU_RENDER;
             let tab = if menu { CLAUDE_DESKTOP } else { CLAUDE_CODE };
-            let mut view = AccountsView::fixed(store, feed, tab, Tab::Accounts, renders::NOW);
-            if menu {
-                view.open_menu(&format!("{CLAUDE_DESKTOP}-a1"));
-            }
-            view.in_sheet = name == "accounts-sheet";
-            cx.new(|_| view).into()
+            let in_sheet = name == "accounts-sheet";
+            cx.new(|cx| {
+                let mut view =
+                    AccountsView::fixed(store, feed, tab, Tab::Accounts, renders::NOW, cx);
+                if menu {
+                    view.open_menu(&format!("{CLAUDE_DESKTOP}-a4"));
+                }
+                view.in_sheet = in_sheet;
+                view
+            })
+            .into()
         }
     })
 }

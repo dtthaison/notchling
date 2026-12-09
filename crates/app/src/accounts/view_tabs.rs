@@ -2,20 +2,26 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{div, prelude::*, px, Context, Div, Stateful};
-use notchling_kit::metric::SIDE_PADDING;
+use notchling_kit::metric::{SIDE_PADDING, TITLE_BAR};
 use notchling_kit::part::ButtonKind;
-use notchling_kit::ui::{hsla, icon_button, KitStyled};
-use notchling_kit::{Appearance, Icon, Ink};
+use notchling_kit::ui::{button, hsla, icon, icon_button, label, KitStyled};
+use notchling_kit::{Appearance, Icon, Ink, TypeRole};
+use notchling_locale as t;
 
 use super::cost::{cost_view, Range};
-use super::model::{Tab, CLAUDE_CODE, REFRESH_TIP};
+use super::flows::AddPanel;
+use super::model::{AGENT, CLAUDE_CODE, REFRESH_TIP};
 use super::store::Snapshot;
 use super::view::AccountsView;
+use super::view_agent::AgentEvent;
 use super::view_cost::cost_page;
-use super::view_rows::segmented;
+use super::view_list::Shown;
+use super::view_rows::AddEvent;
 use crate::acting::Control;
 use crate::mac::gate;
 use crate::sheets::header::{close_button, dismiss};
+
+const TRAFFIC_LIGHTS: f32 = 78.0;
 
 impl AccountsView {
     pub(super) fn poll_add(&self, cx: &mut Context<Self>) {
@@ -45,18 +51,7 @@ impl AccountsView {
         .detach();
     }
 
-    pub(super) fn header(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
-        let tabs: Vec<(String, String)> = Tab::ALL
-            .iter()
-            .map(|t| (t.title().to_owned(), t.title().to_owned()))
-            .collect();
-        let pick: super::view_rows::Handler<Self, String> = Rc::new(|this, key: String, cx| {
-            if let Some(tab) = Tab::ALL.iter().find(|t| t.title() == key) {
-                this.tab = *tab;
-                this.refresh(cx);
-                cx.notify();
-            }
-        });
+    pub(super) fn header(&self, b: &Shown, a: Appearance, cx: &mut Context<Self>) -> Div {
         let refresh_control = Control {
             enabled: self.store.is_live(),
             tooltip: Some(REFRESH_TIP),
@@ -78,38 +73,69 @@ impl AccountsView {
                 cx.notify();
             }))
         });
+        let add_control = if self.provider == AGENT {
+            Control {
+                enabled: true,
+                tooltip: None,
+            }
+        } else {
+            match b.page(&self.provider).map(|p| &p.add) {
+                Some(AddPanel::Idle { add, .. }) => *add,
+                _ => Control {
+                    enabled: false,
+                    tooltip: None,
+                },
+            }
+        };
+        let add = gate::tip(
+            button(
+                "accounts-add",
+                t::accounts::add(),
+                ButtonKind::Secondary,
+                gate::state(add_control),
+                a,
+            ),
+            add_control,
+            a,
+        )
+        .when(add_control.enabled, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| {
+                if this.provider == AGENT {
+                    this.agent_event(AgentEvent::Add, cx);
+                } else {
+                    this.add_event(AddEvent::Add, cx);
+                }
+            }))
+        });
         let done = self
             .in_sheet
             .then(|| close_button("sheet-close", a, cx, dismiss::<Self>));
         div()
+            .h(px(TITLE_BAR + 6.0))
             .flex_shrink_0()
-            .px(px(SIDE_PADDING))
-            .py(px(10.0))
+            .pl(px(if self.in_sheet {
+                SIDE_PADDING
+            } else {
+                TRAFFIC_LIGHTS
+            }))
+            .pr(px(SIDE_PADDING))
             .flex()
             .items_center()
             .gap(px(10.0))
             .fill(Ink::Card, a)
             .border_b(px(1.0))
             .border_color(hsla(Ink::Hairline.color(a)))
-            .child(div().flex_1())
-            .child(segmented(
-                "accounts-tab",
-                &tabs,
-                self.tab.title(),
+            .child(icon(
+                Icon::Account,
+                TypeRole::Heading.spec().size,
+                Ink::TextMuted,
                 a,
-                cx,
-                pick,
             ))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(10.0))
-                    .child(refresh)
-                    .children(done),
-            )
+            .child(label(t::accounts::title(), TypeRole::Heading, Ink::Text, a))
+            .child(div().flex_1())
+            .child(add)
+            .child(refresh)
+            .children(done)
     }
 
     pub(super) fn cost_tab(
