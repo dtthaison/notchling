@@ -1,7 +1,7 @@
 use crate::late_emit::Events;
 use notchling_engine::consent::{
-    AnswerOn, Consent, ACCOUNT, AGENT_MCP, BOT_CHANGE, COST_PROFILE, ENDPOINT, INSTALL, MACHINE,
-    MODEL, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
+    AnswerOn, Consent, ACCOUNT, AGENT_MCP, BOT_CHANGE, COST_PROFILE, DELIVERY_TRAIN, ENDPOINT,
+    INSTALL, MACHINE, MODEL, SECRET_REQUEST, SESSION, SESSION_STOP, SETTING, SWITCH, UPDATE,
 };
 use notchling_events::field::{Count, Millis};
 use notchling_events::field_ref::{Account, Lane, RefKind};
@@ -87,6 +87,11 @@ fn setup_action(row: &Consent) -> Option<ConsentAction> {
         AGENT_MCP => match row.change["action"].as_str() {
             Some("set") => Some(ConsentAction::AgentMcpSet),
             Some("remove") => Some(ConsentAction::AgentMcpRemove),
+            _ => None,
+        },
+        DELIVERY_TRAIN => match row.change["action"].as_str() {
+            Some("on") => Some(ConsentAction::DeliveryTrainOn),
+            Some("resume") => Some(ConsentAction::DeliveryTrainResume),
             _ => None,
         },
         COST_PROFILE => match row.change["action"].as_str() {

@@ -1,4 +1,4 @@
-use crate::commands::{acts, app, read, row, Row, READ_EXITS};
+use crate::commands::{acts, app, read, row, waits, Row, ACT_EXITS, READ_EXITS};
 
 pub const ROWS: &[Row] = &[
     row(
@@ -126,6 +126,26 @@ pub const ROWS: &[Row] = &[
         "notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]",
         "let the merge train land a held pull request, or the whole project, again; only the user resumes",
         &[app("delivery.train.resume")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    waits(row(
+        "delivery train ask",
+        "notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]",
+        "ask the user, on a card, to turn the merge train on, or to resume it after a hold; Allow does what the user's own switch does, and an agent never turns the train on or resumes it itself",
+        &[acts("delivery.train.ask")],
+        "request",
+        true,
+        ACT_EXITS,
+        "notchling",
+    )),
+    row(
+        "delivery train log",
+        "notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]",
+        "what the merge train did: batches landed, pull requests sent back, holds and resumes, newest first, with how many landed in 7 and 30 days and the median wait from approval to land; reads only what the daemon kept",
+        &[read("delivery.train.log")],
         "none",
         true,
         READ_EXITS,

@@ -464,3 +464,26 @@ fn an_mcp_server_card_names_what_it_runs_and_the_vault_entries_never_a_value() {
         "Remove MCP server docs."
     );
 }
+
+#[test]
+fn a_delivery_train_card_says_what_turns_on_and_why_it_was_held() {
+    let line = |name: &str, args: Value| fact_line_of(name, &args);
+    assert_eq!(
+        line(
+            "consent-delivery-train-on",
+            json!({"project": "octo/hello"})
+        ),
+        "Turn on the delivery train for octo/hello. It lands approved pull requests on main until you turn it off."
+    );
+    assert_eq!(
+        line("consent-delivery-train-on-all", json!({})),
+        "Turn on the delivery train for every project. It lands approved pull requests on main until you turn it off."
+    );
+    assert_eq!(
+        line(
+            "consent-delivery-train-resume",
+            json!({"project": "octo/hello", "held": "three builds failed in a row"})
+        ),
+        "Resume the delivery train for octo/hello. It was held: three builds failed in a row."
+    );
+}

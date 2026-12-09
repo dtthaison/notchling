@@ -42,6 +42,8 @@ use crate::delivery_gate::{Board as GateBoard, DeliveryGateOps, GateSweep};
 use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
 use crate::delivery_quarantine::DeliveryQuarantine;
+use crate::delivery_train::asks::DeliveryTrainAsks;
+use crate::delivery_train::notes::{self, TrainNotes};
 use crate::delivery_train::ops::DeliveryTrainOps;
 use crate::delivery_train::{Train, TrainSweep};
 use crate::late_emit::Events;
@@ -364,7 +366,17 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         projects,
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
-    let ops = ops.with_group(DeliveryTrainOps::new(train.clone()));
+    let train_ops = DeliveryTrainOps::new(train.clone());
+    let train_asks = DeliveryTrainAsks::new(wired.consent.clone(), train_ops.clone());
+    train.set_notices(TrainNotes::new(
+        wired.inbox.clone(),
+        notes::resumer(train_ops.clone()),
+        Arc::new(crate::acting_ops::now_ms),
+    ));
+    let ops = ops
+        .with_group(train_ops)
+        .with_group(train_asks.clone())
+        .with_cited(train_asks);
     let gate_board = Arc::new(GateBoard::default());
     let ops = ops.with_group(DeliveryGateOps::new(train.clone(), gate_board.clone()));
     let gate_sweep = Arc::new(GateSweep::new(train.clone(), host, gate_board));
