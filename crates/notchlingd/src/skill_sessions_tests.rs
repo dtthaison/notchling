@@ -32,6 +32,7 @@ fn every_act_has_a_dry_run_first() {
         "session stop",
         "session remove",
         "session resume",
+        "session continue",
         "session answer",
         "session command",
         "session dialog",
