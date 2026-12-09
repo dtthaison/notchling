@@ -190,18 +190,17 @@ impl Listener {
                     accept_loop(listener, kind, core, limits, stop, registry)
                 })?
         };
-        let watch = {
-            let (stop, registry) = (stop.clone(), registry.clone());
-            std::thread::Builder::new()
-                .name(format!("bridge-watch-{port}"))
-                .spawn(move || watch_loop(limits, stop, registry))?
-        };
-        Ok(Listener {
+        let mut listener = Listener {
             port,
-            stop,
-            registry,
-            threads: vec![accept, watch],
-        })
+            stop: stop.clone(),
+            registry: registry.clone(),
+            threads: vec![accept],
+        };
+        let watch = std::thread::Builder::new()
+            .name(format!("bridge-watch-{port}"))
+            .spawn(move || watch_loop(limits, stop, registry))?;
+        listener.threads.push(watch);
+        Ok(listener)
     }
 
     pub fn port(&self) -> u16 {

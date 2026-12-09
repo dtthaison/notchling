@@ -75,6 +75,11 @@ fn off_binds_no_port_and_on_binds_both() {
 
     assert_eq!(bridge.set(false)["state"], "off");
     assert_eq!(bridge.open_listeners(), 0, "off closes both");
+
+    assert_eq!(bridge.set(true)["state"], "on");
+    assert_eq!(bridge.open_listeners(), 2, "on again binds both again");
+    assert_eq!(bridge.set(false)["state"], "off");
+    assert_eq!(bridge.open_listeners(), 0);
 }
 
 #[cfg(unix)]
