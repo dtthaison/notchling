@@ -19,6 +19,12 @@ consent-machine-addresses = Addresses change from { $before } to { $after }
 consent-machine-remove = Notchling forgets { $machine }. Nothing on the machine changes.
 # One step of a machine's setup. $title is the step's name; $display is exactly what it would run.
 consent-machine-step = { $title }: { $display }
+# Said on a request to add a machine by its address and join it to the cluster. $machine is the name it gets; $address is user@host.
+consent-machine-cluster-new = Notchling adds { $machine } ({ $address }) to its machines.
+# Said on a request to join a machine to the cluster: Cluster Node is turned on for it. $machine is the machine's name.
+consent-machine-cluster-node-on = Cluster Node is turned on for { $machine }.
+# A step a cluster join may run once the machine is checked, only if the check shows it is needed. $title is the step's name; $display is exactly what it would run.
+consent-machine-cluster-later = If it is needed, { $title }: { $display }
 # Says what administrator access a request needs. $need is one of the four words below.
 consent-machine-admin = Administrator access: { $need }
 # A word for the administrator access a request needs: it needs none.

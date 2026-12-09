@@ -119,13 +119,14 @@ fn switching_the_cluster_off_after_the_card_runs_nothing() {
 }
 
 #[test]
-fn a_machine_without_cluster_node_or_of_another_organization_gets_no_card() {
+fn a_machine_of_another_organization_or_a_mixed_request_gets_no_card() {
     let r = base("add-refused");
-    let err = add(&r, json!({"machine": "plain"})).unwrap_err();
-    assert_eq!(reason(&err), "node_off");
     let err = add(&r, json!({"machine": "theirs"})).unwrap_err();
     assert_eq!(reason(&err), "never");
     let err = add(&r, json!({})).unwrap_err();
+    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+    let both = json!({"machine": "mine", "address": "worker@box.test"});
+    let err = add(&r, both).unwrap_err();
     assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
     assert!(r.rows().is_empty());
 }
@@ -190,4 +191,194 @@ fn status_without_a_run_says_none_and_a_bad_id_is_an_error() {
         )
         .unwrap_err();
     assert!(!err.message.is_empty());
+}
+
+fn by_address(r: &Rig, args: Value) -> String {
+    let reply = add(r, args).unwrap();
+    assert_eq!(reply["state"], "waiting", "{reply}");
+    reply["request"]["id"].as_str().unwrap().to_string()
+}
+
+fn node_of(r: &Rig, name: &str) -> Option<bool> {
+    r.machines
+        .all()
+        .iter()
+        .find(|m| m.name == name)
+        .map(|m| m.node.is_some())
+}
+
+#[test]
+fn an_address_gets_one_card_that_adds_turns_node_on_and_lists_every_step() {
+    let r = base("add-address");
+    let id = by_address(
+        &r,
+        json!({"address": "worker@newbox.test", "name": "newbox"}),
+    );
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["action"], "cluster_add");
+    assert_eq!(row.change["fresh"], true);
+    assert_eq!(row.change["admin"], "password");
+    let steps: Vec<&str> = row.change["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps, ["plain", "rooted", "node-joined"]);
+    let lines: Vec<&str> = row
+        .facts
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["line"].as_str())
+        .collect();
+    assert!(lines.contains(&"consent-machine-cluster-new"), "{lines:?}");
+    assert!(
+        lines.contains(&"consent-machine-cluster-node-on"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| **l == "consent-machine-cluster-later")
+            .count(),
+        3
+    );
+    assert_eq!(node_of(&r, "newbox"), None);
+    assert_eq!(r.rows().len(), 1);
+    assert!(r.fixed.lock().unwrap().is_empty() && r.ssh.calls().is_empty());
+}
+
+#[test]
+fn one_allow_registers_the_machine_turns_node_on_joins_and_reports_health() {
+    let r = base("add-address-run");
+    let id = by_address(
+        &r,
+        json!({"address": "worker@newbox.test", "name": "newbox"}),
+    );
+    *r.members.node.lock().unwrap() = Some(("newbox".to_string(), "aaaa".to_string()));
+    let waiting = status(&r, json!({"machine": "newbox"}));
+    assert_eq!(waiting["state"], "waiting");
+    assert!(waiting["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["status"] == "waiting"));
+    let done = r
+        .apply_with(&id, Some(json!({"password": PASSWORD})))
+        .unwrap();
+    assert_eq!(node_of(&r, "newbox"), Some(true));
+    assert_eq!(*r.fixed.lock().unwrap(), ["plain", "rooted", "node-joined"]);
+    assert!(done["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["status"] == "done" && s["reason"].is_null()));
+    assert_eq!(done["health"]["reachable"], true);
+    assert_eq!(done["health"]["version"], "2.3.0");
+    let after = status(&r, json!({"id": id}));
+    assert_eq!(after["state"], "applied");
+    assert_eq!(after["health"]["line"], "newbox: reachable, version 2.3.0.");
+}
+
+#[test]
+fn an_unreached_member_and_a_machine_that_is_not_one_yet_say_so() {
+    let r = base("add-health");
+    let id = by_address(
+        &r,
+        json!({"address": "worker@newbox.test", "name": "newbox"}),
+    );
+    let waiting = status(&r, json!({"id": id}));
+    assert_eq!(waiting["health"]["member"], false);
+    *r.members.node.lock().unwrap() = Some(("newbox".to_string(), "bbbb".to_string()));
+    let off = status(&r, json!({"id": id}));
+    assert_eq!(off["health"]["reachable"], false);
+    assert!(off["health"]["line"]
+        .as_str()
+        .unwrap()
+        .contains("not reachable"));
+}
+
+#[test]
+fn a_failed_step_is_reported_with_its_reason() {
+    let r = base("add-failed");
+    let id = by_address(
+        &r,
+        json!({"address": "worker@newbox.test", "name": "newbox"}),
+    );
+    r.breaks.store(true, Ordering::SeqCst);
+    let err = r
+        .apply_with(&id, Some(json!({"password": PASSWORD})))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    let after = status(&r, json!({"id": id}));
+    assert_eq!(after["state"], "failed");
+    assert!(after["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["status"] == "failed" && !s["reason"].as_str().unwrap_or("").is_empty()));
+}
+
+#[test]
+fn generic_taken_and_bad_addresses_open_no_card_and_register_nothing() {
+    let r = base("add-address-refused");
+    let err = add(&r, json!({"address": "worker@box.test", "name": "server"})).unwrap_err();
+    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+    let err = add(&r, json!({"address": "worker@server"})).unwrap_err();
+    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+    let err = add(&r, json!({"address": "worker@box.test", "name": "mine"})).unwrap_err();
+    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+    let err = add(&r, json!({"address": "nohost"})).unwrap_err();
+    assert_eq!(err.code, notchling_local_api::ErrorCode::BadRequest);
+    let err = add(&r, json!({"address": "worker@box.test", "extra": 1}));
+    assert!(err.is_err() || r.rows().len() == 1);
+    assert_eq!(node_of(&r, "box"), None);
+    assert!(r.ssh.calls().is_empty());
+}
+
+#[test]
+fn an_address_dry_run_registers_and_opens_nothing() {
+    let r = base("add-address-dry");
+    let dry = add(
+        &r,
+        json!({"address": "worker@newbox.test", "name": "newbox", "dryRun": true}),
+    )
+    .unwrap();
+    assert_eq!(dry["dryRun"], true);
+    assert!(r.rows().is_empty());
+    assert_eq!(node_of(&r, "newbox"), None);
+}
+
+#[test]
+fn a_machine_with_cluster_node_off_gets_it_turned_on_in_the_plan() {
+    let r = base("add-node-on");
+    let reply = add(&r, json!({"machine": "plain"})).unwrap();
+    let id = reply["request"]["id"].as_str().unwrap().to_string();
+    let row = r.consent.get_row(&id).unwrap();
+    assert_eq!(row.change["late"], true);
+    assert_eq!(row.change["fresh"], false);
+    assert_eq!(node_of(&r, "plain"), Some(false));
+    r.apply_with(&id, Some(json!({"password": PASSWORD})))
+        .unwrap();
+    assert_eq!(node_of(&r, "plain"), Some(true));
+    assert_eq!(*r.fixed.lock().unwrap(), ["plain", "rooted", "node-joined"]);
+}
+
+#[test]
+fn a_step_the_card_did_not_list_asks_again_after_the_machine_is_added() {
+    let r = base("add-address-outside");
+    let id = by_address(
+        &r,
+        json!({"address": "worker@newbox.test", "name": "newbox"}),
+    );
+    r.sign_in.store(true, Ordering::SeqCst);
+    let err = r
+        .apply_with(&id, Some(json!({"password": PASSWORD})))
+        .unwrap_err();
+    assert!(
+        ["stale", "never"].contains(&reason(&err).as_str()),
+        "{err:?}"
+    );
+    assert!(r.fixed.lock().unwrap().is_empty());
 }

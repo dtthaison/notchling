@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 pub const ADD_USAGE: &str =
-    "cluster.add takes {\"machine\": \"<name>\"}; cluster.add.status takes {\"machine\"?, \"id\"?, \"waitMs\"?}";
+    "cluster.add takes {\"machine\": \"<name>\"} or {\"address\": \"user@host\", \"name\"?, \"sshKey\"?}; cluster.add.status takes {\"machine\"?, \"id\"?, \"waitMs\"?}";
 
 const WAIT_MAX_MS: u64 = 25_000;
 
@@ -18,6 +18,13 @@ fn machine_of(args: &Value) -> Option<&str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|name| !name.is_empty())
+}
+
+fn address_of(args: &Value) -> Option<&str> {
+    args.get("address")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|address| !address.is_empty())
 }
 
 fn is_add(row: &Consent) -> bool {
@@ -32,14 +39,27 @@ impl MachineAsks {
         if !args.is_object() {
             return Err(bad(ADD_USAGE));
         }
-        let name = machine_of(args).ok_or_else(|| bad(ADD_USAGE))?;
-        let machine = self.machines.owned(name, &mine, never)?;
-        self.machines
-            .engine
-            .refresh_cheap(Some(std::slice::from_ref(&machine.name)));
         let mut wrapped = args.clone();
         wrapped["action"] = json!(CLUSTER_ADD);
-        wrapped["args"] = json!({"machine": name});
+        wrapped["args"] = match (machine_of(args), address_of(args)) {
+            (Some(name), None) => {
+                let machine = self.machines.owned(name, &mine, never)?;
+                self.machines
+                    .engine
+                    .refresh_cheap(Some(std::slice::from_ref(&machine.name)));
+                json!({"machine": name})
+            }
+            (None, Some(address)) => {
+                let mut inner = json!({"address": address});
+                for key in ["name", "sshKey"] {
+                    if let Some(value) = args.get(key).filter(|v| !v.is_null()) {
+                        inner[key] = value.clone();
+                    }
+                }
+                inner
+            }
+            _ => return Err(bad(ADD_USAGE)),
+        };
         self.request_as(caller, &wrapped, ops::CLUSTER_ADD, &[CLUSTER_ADD])
     }
 
@@ -54,13 +74,15 @@ impl MachineAsks {
                     .as_str()
                     .and_then(|id| results.iter().find(|(key, _)| key.raw() == id))
                     .map(|(_, result)| &result.state);
-                let (state, text) = match found {
-                    Some(CheckState::Pass(text)) => ("pass", text.as_str()),
-                    Some(CheckState::Fail(text)) => ("fail", text.as_str()),
-                    Some(CheckState::CantTell(text)) => ("cant_tell", text.as_str()),
-                    None => ("unknown", ""),
+                let (state, status, text) = match found {
+                    Some(CheckState::Pass(text)) => ("pass", "done", text.as_str()),
+                    Some(CheckState::Fail(text)) => ("fail", "failed", text.as_str()),
+                    Some(CheckState::CantTell(text)) => ("cant_tell", "waiting", text.as_str()),
+                    None => ("unknown", "waiting", ""),
                 };
-                json!({"id": step["id"], "title": step["title"], "state": state, "text": text})
+                let reason = (status == "failed").then_some(text);
+                json!({"id": step["id"], "title": step["title"], "state": state,
+                    "status": status, "reason": reason, "text": text})
             })
             .collect();
         json!(rows)
@@ -73,6 +95,7 @@ impl MachineAsks {
             "machine": machine,
             "state": row.state.as_str(),
             "steps": self.step_states(machine, &row.change["steps"]),
+            "health": self.health_of(machine),
             "request": self.consent.project(row, true),
         })
     }
