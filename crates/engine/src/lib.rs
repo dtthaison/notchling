@@ -6,6 +6,7 @@ pub mod bots;
 pub mod bridge;
 pub mod catalog;
 pub mod chrome;
+pub mod claude_mcp;
 pub mod cluster;
 pub mod code_host;
 pub mod consent;
