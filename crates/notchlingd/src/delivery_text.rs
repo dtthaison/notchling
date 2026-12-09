@@ -538,6 +538,66 @@ pub fn train_hold(reply: &Value) -> String {
     }
 }
 
+pub fn train_ask(reply: &Value) -> String {
+    let state = str_at(reply, "/state");
+    let id = str_at(reply, "/request/id");
+    format!("Asked the user: the card is {state} ({id}). Nothing changes until they allow it.")
+}
+
+fn pulls_line(value: &Value) -> String {
+    array_at(value, "/prs")
+        .iter()
+        .filter_map(Value::as_u64)
+        .map(|n| format!("#{n}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn window_line(label: &str, value: &Value) -> String {
+    format!(
+        "{label}: {} landed in {}, {} sent back, {} held",
+        plural(u64_at(value, "/prs"), "pull request", "pull requests"),
+        plural(u64_at(value, "/batches"), "batch", "batches"),
+        u64_at(value, "/ejected"),
+        u64_at(value, "/held"),
+    )
+}
+
+pub fn train_log(reply: &Value, now: u64) -> String {
+    let mut lines = Vec::new();
+    for event in array_at(reply, "/events") {
+        let prs = pulls_line(event);
+        let reason = str_at(event, "/reason");
+        let mut line = format!(
+            "{}  {}  {}",
+            age(now, u64_at(event, "/at")),
+            str_at(event, "/project"),
+            str_at(event, "/kind"),
+        );
+        if !prs.is_empty() {
+            line.push_str(&format!(" {prs}"));
+        }
+        if !reason.is_empty() {
+            line.push_str(&format!(": {reason}"));
+        }
+        lines.push(line);
+    }
+    if let Some(hint) = reply.get("hint").and_then(Value::as_str) {
+        lines.push(hint.to_string());
+    }
+    lines.push(window_line("7 days", &reply["metrics"]["last7"]));
+    lines.push(window_line("30 days", &reply["metrics"]["last30"]));
+    let median = match reply
+        .pointer("/metrics/medianWaitSeconds")
+        .and_then(Value::as_u64)
+    {
+        Some(seconds) => short(seconds),
+        None => "not known yet".to_string(),
+    };
+    lines.push(format!("Median wait from approval to land: {median}"));
+    lines.join("\n")
+}
+
 pub fn quarantine_list(reply: &Value) -> String {
     let project = str_at(reply, "/project");
     let entries = array_at(reply, "/entries");

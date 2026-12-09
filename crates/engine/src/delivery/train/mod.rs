@@ -1,6 +1,7 @@
 pub mod checks;
 pub mod gates;
 pub mod github;
+pub mod history;
 pub mod host;
 pub mod machine;
 pub mod machine_bisect;
@@ -18,6 +19,8 @@ mod support;
 mod checks_tests;
 #[cfg(test)]
 mod gates_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod machine_bisect_tests;
 #[cfg(test)]

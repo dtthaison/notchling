@@ -562,6 +562,58 @@ fn train_commands_parse_and_name_their_ops() {
 }
 
 #[test]
+fn train_ask_and_log_parse_and_name_their_ops() {
+    let ask = parsed("train ask --reason approved --project octo/hello");
+    assert_eq!(
+        ask.action,
+        Action::TrainAsk {
+            reason: "approved".to_string()
+        }
+    );
+    let (op, body) = request(&ask);
+    assert_eq!(op, ops::DELIVERY_TRAIN_ASK);
+    assert_eq!(body, json!({"project": "octo/hello", "reason": "approved"}));
+    let log = parsed("train log --limit 5");
+    assert_eq!(log.action, Action::TrainLog { limit: Some(5) });
+    let (op, body) = request(&log);
+    assert_eq!(op, ops::DELIVERY_TRAIN_LOG);
+    assert_eq!(body, json!({"limit": 5}));
+    assert_eq!(request(&parsed("train log")).1, json!({}));
+}
+
+#[test]
+fn train_ask_and_log_refuse_what_they_cannot_take() {
+    assert!(refused("train ask").contains("--reason"));
+    assert!(refused("train log --reason why").contains("--reason"));
+    assert!(refused("train log --limit 0").contains("--limit"));
+    assert!(refused("train log --limit 201").contains("--limit"));
+    assert!(refused("train status --limit 3").contains("--limit"));
+}
+
+#[test]
+fn the_train_log_prints_events_and_the_summary() {
+    let reply = json!({
+        "events": [
+            {"at": 940, "project": "octo/hello", "kind": "ejected", "prs": [7], "reason": "it conflicts"},
+            {"at": 100, "project": "octo/hello", "kind": "landed", "prs": [3, 4], "sha": "abc"}
+        ],
+        "metrics": {
+            "last7": {"days": 7, "batches": 1, "prs": 2, "ejected": 1, "held": 0},
+            "last30": {"days": 30, "batches": 1, "prs": 2, "ejected": 1, "held": 0},
+            "medianWaitSeconds": 600
+        }
+    });
+    let text = delivery_text::train_log(&reply, 1000);
+    assert!(
+        text.contains("octo/hello  ejected #7: it conflicts"),
+        "{text}"
+    );
+    assert!(text.contains("landed #3 #4"), "{text}");
+    assert!(text.contains("7 days: 2 pull requests landed in 1 batch, 1 sent back, 0 held"));
+    assert!(text.contains("Median wait from approval to land: 10 min"));
+}
+
+#[test]
 fn train_commands_refuse_what_they_cannot_take() {
     assert!(refused("train hold --project octo/hello").contains("--reason"));
     assert!(refused("train hold --reason wait").contains("--project"));

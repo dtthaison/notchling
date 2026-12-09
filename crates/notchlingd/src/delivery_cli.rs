@@ -1,13 +1,13 @@
 use crate::contract::{self, Failure};
 use crate::delivery_ops::{MAX_DAYS, MAX_PULLS};
-use crate::jobs_cli::scan_with_flags;
+use crate::jobs_cli::{consent_of, scan_with_flags, through_card};
 use notchling_local_api::ops;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery quarantine list --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery quarantine remove <test> --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       quarantine remove puts the change on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery train ask --reason <text> [--project <owner/repo>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json] [--socket <path>]\n       train ask puts a card in front of the user: Allow turns the train on, or resumes it after a hold; an agent never does either itself\n       notchling delivery train log [--project <owner/repo>] [--limit <n>] [--json] [--socket <path>]\n       train log shows what the train landed, sent back, held and resumed, with counts and the median wait for 7 and 30 days";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -20,7 +20,8 @@ pub fn wait_for(action: &Action) -> Duration {
     }
 }
 
-pub const OWN: [&str; 3] = ["--project", "--days", "--count"];
+pub const OWN: [&str; 4] = ["--project", "--days", "--count", "--limit"];
+pub const LOG_MAX: u32 = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -59,6 +60,12 @@ pub enum Action {
     TrainResume {
         pr: Option<u64>,
     },
+    TrainAsk {
+        reason: String,
+    },
+    TrainLog {
+        limit: Option<u32>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,12 +101,22 @@ fn pr_of(text: &str) -> Result<u64, String> {
     }
 }
 
+fn limit_of(text: &str) -> Result<u32, String> {
+    match text.parse::<u32>() {
+        Ok(n) if (1..=LOG_MAX).contains(&n) => Ok(n),
+        _ => Err(format!(
+            "--limit needs a number from 1 to {LOG_MAX}.\n{USAGE}"
+        )),
+    }
+}
+
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let scanned = scan_with_flags(args, USAGE, &OWN, &["--off"])?;
     let off = scanned.one("off").is_some();
     let project = scanned.one("project").map(str::to_string);
     let days = scanned.one("days").map(days_of).transpose()?;
     let count = scanned.one("count").map(count_of).transpose()?;
+    let limit = scanned.one("limit").map(limit_of).transpose()?;
     let words: Vec<&str> = scanned.words.iter().map(String::as_str).collect();
     let action = match words.as_slice() {
         ["metrics"] => Action::Metrics { days },
@@ -145,6 +162,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             pr: Some(pr_of(pr)?),
             reason: scanned.flags.reason.clone().unwrap_or_default(),
         },
+        ["train", "ask"] => Action::TrainAsk {
+            reason: scanned.flags.reason.clone().unwrap_or_default(),
+        },
+        ["train", "log"] => Action::TrainLog { limit },
         ["train", "resume"] => Action::TrainResume { pr: None },
         ["train", "resume", pr] => Action::TrainResume {
             pr: Some(pr_of(pr)?),
@@ -157,12 +178,20 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if scanned.flags.reason.is_some()
         && !matches!(
             action,
-            Action::TrainHold { .. } | Action::QuarantineRemove { .. }
+            Action::TrainHold { .. } | Action::TrainAsk { .. } | Action::QuarantineRemove { .. }
         )
     {
         return Err(format!(
-            "--reason goes only with train hold and quarantine remove.\n{USAGE}"
+            "--reason goes only with train hold, train ask and quarantine remove.\n{USAGE}"
         ));
+    }
+    if let Action::TrainAsk { reason } = &action {
+        if reason.trim().is_empty() {
+            return Err(format!("train ask needs --reason.\n{USAGE}"));
+        }
+    }
+    if limit.is_some() && !matches!(action, Action::TrainLog { .. }) {
+        return Err(format!("--limit goes only with train log.\n{USAGE}"));
     }
     if let Action::TrainHold { reason, .. } | Action::QuarantineRemove { reason, .. } = &action {
         if reason.trim().is_empty() {
@@ -266,6 +295,16 @@ pub fn request(args: &Args) -> (&'static str, Value) {
             }
             (ops::DELIVERY_TRAIN_RESUME, body)
         }
+        Action::TrainAsk { reason } => {
+            body["reason"] = json!(reason);
+            (ops::DELIVERY_TRAIN_ASK, body)
+        }
+        Action::TrainLog { limit } => {
+            if let Some(limit) = limit {
+                body["limit"] = json!(limit);
+            }
+            (ops::DELIVERY_TRAIN_LOG, body)
+        }
     }
 }
 
@@ -286,6 +325,8 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::TrainStatus => delivery_text::train_status(reply),
         Action::TrainRun { .. } => delivery_text::train_run(reply),
         Action::TrainHold { .. } | Action::TrainResume { .. } => delivery_text::train_hold(reply),
+        Action::TrainAsk { .. } => delivery_text::train_ask(reply),
+        Action::TrainLog { .. } => delivery_text::train_log(reply, now),
     }
 }
 
@@ -295,12 +336,42 @@ fn clock() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+fn ask(args: &[String], parsed: &Args) -> i32 {
+    let json = contract::wants_json(args);
+    let scanned = match scan_with_flags(args, USAGE, &OWN, &["--off"]) {
+        Ok(s) => s,
+        Err(message) => return Failure::usage(message).report(json),
+    };
+    let (op, mut body) = request(parsed);
+    if let (Some(map), Some(extra)) = (body.as_object_mut(), consent_of(&scanned).as_object()) {
+        for (key, value) in extra {
+            map.insert(key.clone(), value.clone());
+        }
+    }
+    if scanned.flags.dry_run {
+        body["dryRun"] = json!(true);
+    }
+    through_card(op, body, &scanned, USAGE, |reply, _| {
+        let what = reply
+            .pointer("/result/action")
+            .and_then(Value::as_str)
+            .unwrap_or("on");
+        match what {
+            "resume" => "Done: the delivery train is resumed (the user said yes).".to_string(),
+            _ => "Done: the delivery train is on (the user said yes).".to_string(),
+        }
+    })
+}
+
 pub fn run(args: &[String]) -> i32 {
     let json = contract::wants_json(args);
     let parsed = match parse(args) {
         Ok(p) => p,
         Err(message) => return Failure::usage(message).report(json),
     };
+    if matches!(parsed.action, Action::TrainAsk { .. }) {
+        return ask(args, &parsed);
+    }
     let mut client = match contract::connect(parsed.socket.as_deref()) {
         Ok(c) => c,
         Err(failure) => return failure.report(json),

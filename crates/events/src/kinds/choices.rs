@@ -196,6 +196,7 @@ log_choice! {
         OutputChange = "output_change",
         Endpoint = "endpoint",
         AgentMcp = "agent_mcp",
+        DeliveryTrain = "delivery_train",
     }
 }
 
@@ -237,6 +238,8 @@ log_choice! {
         EndpointRemove = "endpoint_remove",
         AgentMcpSet = "agent_mcp_set",
         AgentMcpRemove = "agent_mcp_remove",
+        DeliveryTrainOn = "delivery_train_on",
+        DeliveryTrainResume = "delivery_train_resume",
     }
 }
 

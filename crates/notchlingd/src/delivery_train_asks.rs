@@ -1,0 +1,288 @@
+use crate::cited::Cited;
+use crate::consent_ops::{options, retry_of, ConsentOps, Handler, Opening};
+use crate::delivery_ops::{no_project, project_arg};
+use crate::delivery_train::ops::DeliveryTrainOps;
+use crate::op_group::OpGroup;
+use crate::setup_cards::{dry_run, fact, forbidden, session_of, shown};
+use notchling_engine::bridge::net::crypto::sha256_hex;
+use notchling_engine::consent::{Consent, DELIVERY_TRAIN};
+use notchling_engine::delivery::train::store;
+use notchling_engine::github::Repo;
+use notchling_local_api::{ops, ApiError, Caller, OpSpec};
+use serde_json::{json, Value};
+use std::sync::{Arc, Weak};
+
+pub const USAGE: &str =
+    "delivery.train.ask takes {\"reason\": why the train should run, \"project\"?: \"owner/repo\"}";
+const KEY_REUSED: &str = "That key was used for a different request. Use a new key.";
+const NEEDS_REASON: &str = "Say why with --reason: the card shows it to the user.";
+const NOTHING: &str = "The train is on and nothing is held, so there is nothing to ask.";
+const SEVERAL: &str = "More than one project is held. Say which with --project owner/repo.";
+
+pub struct DeliveryTrainAsks {
+    me: Weak<DeliveryTrainAsks>,
+    consent: Arc<ConsentOps>,
+    ops: Arc<DeliveryTrainOps>,
+}
+
+pub fn cites(op: &str, args: &Value) -> bool {
+    matches!(op, ops::DELIVERY_TRAIN_RUN | ops::DELIVERY_TRAIN_RESUME)
+        && args.get("consentId").is_some_and(|id| !id.is_null())
+}
+
+fn bad(text: &str) -> ApiError {
+    ApiError::bad_request(text.to_string())
+}
+
+struct Plan {
+    action: &'static str,
+    op: &'static str,
+    inner: Value,
+    target: String,
+    line: &'static str,
+    vars: Value,
+}
+
+impl DeliveryTrainAsks {
+    pub fn new(consent: Arc<ConsentOps>, ops: Arc<DeliveryTrainOps>) -> Arc<DeliveryTrainAsks> {
+        let asks = Arc::new_cyclic(|me| DeliveryTrainAsks {
+            me: me.clone(),
+            consent: consent.clone(),
+            ops,
+        });
+        consent.register(DELIVERY_TRAIN, Arc::new(Apply(asks.me.clone())));
+        asks
+    }
+
+    fn held_reason(&self, repo: &Repo) -> Option<String> {
+        store::load(self.ops.train().data_dir(), &repo.full())
+            .ok()
+            .flatten()
+            .and_then(|state| state.holds.project)
+    }
+
+    fn held(&self) -> Vec<(Repo, String)> {
+        self.ops
+            .train()
+            .repos()
+            .into_iter()
+            .filter_map(|repo| self.held_reason(&repo).map(|why| (repo, why)))
+            .collect()
+    }
+
+    fn plan(&self, project: Option<Repo>) -> Result<Plan, ApiError> {
+        let train = self.ops.train();
+        if !train.switch().is_on() {
+            return match project {
+                Some(repo) => Ok(Plan {
+                    action: "on",
+                    op: ops::DELIVERY_TRAIN_RUN,
+                    inner: json!({"project": repo.full()}),
+                    target: repo.full(),
+                    line: "consent-delivery-train-on",
+                    vars: json!({"project": repo.full()}),
+                }),
+                None if train.repos().is_empty() => Err(no_project()),
+                None => Ok(Plan {
+                    action: "on",
+                    op: ops::DELIVERY_TRAIN_RUN,
+                    inner: json!({}),
+                    target: "all".to_string(),
+                    line: "consent-delivery-train-on-all",
+                    vars: json!({}),
+                }),
+            };
+        }
+        let (repo, why) = match project {
+            Some(repo) => match self.held_reason(&repo) {
+                Some(why) => (repo, why),
+                None => return Err(bad(NOTHING).with_reason("already_on")),
+            },
+            None => {
+                let mut held = self.held();
+                match held.len() {
+                    0 => return Err(bad(NOTHING).with_reason("already_on")),
+                    1 => held.remove(0),
+                    _ => return Err(bad(SEVERAL)),
+                }
+            }
+        };
+        Ok(Plan {
+            action: "resume",
+            op: ops::DELIVERY_TRAIN_RESUME,
+            inner: json!({"project": repo.full()}),
+            target: repo.full(),
+            line: "consent-delivery-train-resume",
+            vars: json!({"project": repo.full(), "held": why}),
+        })
+    }
+
+    fn request(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
+        let who = self.consent.who(caller);
+        session_of(&who)?;
+        let (reason, expires_in_ms, key) = options(args);
+        if reason
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .is_empty()
+        {
+            return Err(bad(NEEDS_REASON).with_reason("bad_value"));
+        }
+        let project = match project_arg(args)? {
+            Some(name) => Some(self.ops.resolve(&name)?),
+            None => None,
+        };
+        let plan = self.plan(project)?;
+        let digest = sha256_hex(plan.inner.to_string().as_bytes());
+        let request =
+            json!({"op": ops::DELIVERY_TRAIN_ASK, "action": plan.action, "digest": digest});
+        if !dry_run(args) {
+            if let Some(key) = key.as_deref().filter(|k| !k.is_empty()) {
+                match self.consent.earlier(caller, DELIVERY_TRAIN, key)? {
+                    Some(first) if first.request == request => {
+                        return Ok(shown(&self.consent, &first))
+                    }
+                    Some(_) => return Err(bad(KEY_REUSED).with_reason("key_reused")),
+                    None => {}
+                }
+            }
+        }
+        let opening = Opening {
+            parts: None,
+            kind: DELIVERY_TRAIN,
+            target: plan.target.clone(),
+            request,
+            change: json!({
+                "action": plan.action,
+                "project": plan.target,
+                "apply": {"op": plan.op, "args": plan.inner},
+            }),
+            facts: json!([fact(plan.line, plan.vars)]),
+            reason,
+            expires_in_ms,
+            key,
+            retry_of: retry_of(args),
+        };
+        if dry_run(args) {
+            let would = self.consent.would(&opening)?;
+            return Ok(json!({"dryRun": true, "op": ops::DELIVERY_TRAIN_ASK,
+                "would": "ask", "change": opening.change, "request": would, "error": null}));
+        }
+        let opened = self.consent.open(caller, opening)?;
+        Ok(shown(&self.consent, opened.row()))
+    }
+
+    fn still_fits(&self, row: &Consent) -> Result<(), String> {
+        let train = self.ops.train();
+        match row.change["action"].as_str() {
+            Some("on") if train.switch().is_on() => Err("the train is on already".to_string()),
+            Some("on") => Ok(()),
+            Some("resume") => {
+                let name = row.change["project"].as_str().unwrap_or_default();
+                let held = Repo::parse(name)
+                    .ok()
+                    .is_some_and(|repo| self.held_reason(&repo).is_some());
+                if held {
+                    Ok(())
+                } else {
+                    Err(format!("{name} is not held any more"))
+                }
+            }
+            _ => Err("that is not a delivery train request".to_string()),
+        }
+    }
+
+    fn apply(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+        run: &dyn Fn(&Value) -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        ConsentOps::app_only(caller)?;
+        let id = args
+            .get("consentId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad(USAGE))?;
+        let mut given = args.clone();
+        if let Some(map) = given.as_object_mut() {
+            map.remove("consentId");
+        }
+        let stored = self
+            .consent
+            .get_row(id)
+            .map_err(|_| forbidden("That request is gone.", "needs_consent"))?;
+        if stored.kind != DELIVERY_TRAIN
+            || stored.change["apply"] != json!({"op": op, "args": given})
+        {
+            return Err(forbidden(
+                "That request is for something else.",
+                "needs_consent",
+            ));
+        }
+        let row = self
+            .consent
+            .take_for_app(caller, id, DELIVERY_TRAIN, Some(&stored.target))?;
+        if let Err(why) = self.still_fits(&row) {
+            self.consent.withdraw_use(&row);
+            return Err(forbidden(&format!("It no longer fits: {why}."), "stale"));
+        }
+        match run(&given) {
+            Ok(result) => {
+                self.consent.finish_use(
+                    &row,
+                    Ok(json!({"action": row.change["action"], "project": row.change["project"], "done": true})),
+                );
+                Ok(result)
+            }
+            Err(e) => {
+                self.consent.finish_use(&row, Err(e.message.clone()));
+                Err(e)
+            }
+        }
+    }
+}
+
+struct Apply(Weak<DeliveryTrainAsks>);
+
+impl Handler for Apply {
+    fn recheck(&self, row: &Consent) -> Result<(), String> {
+        match self.0.upgrade() {
+            Some(asks) => asks.still_fits(row),
+            None => Err("stopping".to_string()),
+        }
+    }
+}
+
+impl OpGroup for DeliveryTrainAsks {
+    fn spec(&self, op: &str) -> Option<OpSpec> {
+        match op {
+            ops::DELIVERY_TRAIN_ASK => Some(OpSpec::AGENT_ACTS),
+            _ => None,
+        }
+    }
+
+    fn call(&self, caller: &Caller, op: &str, args: &Value) -> Result<Value, ApiError> {
+        match op {
+            ops::DELIVERY_TRAIN_ASK => self.request(caller, args),
+            other => Err(ApiError::internal(format!("{other} has no handler"))),
+        }
+    }
+}
+
+impl Cited for DeliveryTrainAsks {
+    fn claims(&self, op: &str, args: &Value) -> bool {
+        cites(op, args)
+    }
+
+    fn apply(
+        &self,
+        caller: &Caller,
+        op: &str,
+        args: &Value,
+        run: &dyn Fn(&Value) -> Result<Value, ApiError>,
+    ) -> Result<Value, ApiError> {
+        DeliveryTrainAsks::apply(self, caller, op, args, run)
+    }
+}
