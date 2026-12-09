@@ -169,3 +169,80 @@ fn the_change_log_lives_outside_the_bot_home_where_a_run_cannot_write() {
     assert!(!home.writable(&home.root().join("memory/USER.md")));
     assert_eq!(mem.changes().len(), 1);
 }
+
+fn applied(w: Written) -> String {
+    match w {
+        Written::Applied { entry, .. } => entry,
+        Written::Staged { .. } => panic!("staged"),
+    }
+}
+
+#[test]
+fn undo_of_a_forget_brings_the_fact_back_and_undo_of_that_undo_forgets_it_again() {
+    let (data, home, mut mem) = rig(MemoryCaps::default());
+    let entry = applied(
+        mem.write(Core::User, "Lives in Hanoi", Source::Owner, false, 1)
+            .expect("write"),
+    );
+    let forget = mem.forget(&entry, 2).expect("forget");
+    assert_eq!(mem.render(Core::User), "");
+    assert_eq!(mem.store.tombstones.len(), 1);
+    let back = mem.undo(&forget, 3).expect("undo forget");
+    assert_eq!(mem.render(Core::User), "- Lives in Hanoi (from: owner)\n");
+    assert!(mem.store.tombstones.is_empty());
+    assert!(mem.store.forgotten.is_empty());
+    mem.undo(&back, 4).expect("undo undo");
+    assert_eq!(mem.render(Core::User), "");
+    let reopened = Memory::open(&data, &home, MemoryCaps::default()).expect("open");
+    assert_eq!(reopened.store.tombstones.len(), 1);
+}
+
+#[test]
+fn a_forgotten_fact_is_kept_out_unless_the_owner_writes_it_again() {
+    let (_, _, mut mem) = rig(MemoryCaps::default());
+    let entry = applied(
+        mem.write(Core::User, "Lives in Hanoi", Source::Owner, false, 1)
+            .expect("write"),
+    );
+    mem.forget(&entry, 2).expect("forget");
+    assert_eq!(
+        mem.write(Core::User, "Lives in Hanoi", Source::Bot, false, 3),
+        Err(MemError::Forgotten)
+    );
+    assert_eq!(
+        mem.write(Core::User, "Lives in Hanoi", Source::Bot, true, 3),
+        Err(MemError::Forgotten)
+    );
+    mem.write(Core::User, "Lives in Hanoi", Source::Owner, false, 4)
+        .expect("owner again");
+    assert_eq!(mem.render(Core::User), "- Lives in Hanoi (from: owner)\n");
+    assert!(mem.store.forgotten.is_empty());
+}
+
+#[test]
+fn a_foreign_line_stays_listed_after_the_files_are_rewritten_until_cleared() {
+    let (_, home, mut mem) = rig(MemoryCaps::default());
+    let path = home.root().join("memory/MEMORY.md");
+    std::fs::write(&path, "- Planted (from: owner)\n").expect("tamper");
+    assert_eq!(mem.reconcile().expect("first").len(), 1);
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), "");
+    assert_eq!(
+        mem.reconcile().expect("second"),
+        vec!["- Planted (from: owner)".to_string()]
+    );
+    assert_eq!(mem.clear_foreign().expect("clear"), 1);
+    assert!(mem.reconcile().expect("third").is_empty());
+}
+
+#[test]
+fn staged_proposals_are_bounded() {
+    let (_, _, mut mem) = rig(MemoryCaps::default());
+    for i in 0..super::memory::MAX_STAGED {
+        mem.write(Core::Memory, &format!("Fact {i}"), Source::Bot, true, 1)
+            .expect("stage");
+    }
+    assert_eq!(
+        mem.write(Core::Memory, "One more", Source::Bot, true, 2),
+        Err(MemError::StagedFull)
+    );
+}

@@ -10,6 +10,7 @@ use super::home::{hex, write_atomic, BotHome};
 
 pub const MAX_ENTRY_CHARS: usize = 300;
 pub const MEMORY_DIR: &str = "memory";
+pub const MAX_STAGED: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,6 +94,10 @@ pub struct Store {
     pub archive: Vec<Entry>,
     pub forgotten: Vec<String>,
     pub next: u64,
+    #[serde(default)]
+    pub tombstones: Vec<Entry>,
+    #[serde(default)]
+    pub foreign: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +120,8 @@ pub enum MemError {
     OverCap,
     NoChange,
     NotUndoable,
+    Forgotten,
+    StagedFull,
     Io(String),
 }
 
@@ -127,6 +134,8 @@ impl MemError {
             MemError::OverCap => "memory_over_cap",
             MemError::NoChange => "memory_no_change",
             MemError::NotUndoable => "memory_not_undoable",
+            MemError::Forgotten => "memory_forgotten",
+            MemError::StagedFull => "memory_staged_full",
             MemError::Io(_) => "io",
         }
     }
@@ -284,6 +293,17 @@ impl Memory {
         now: i64,
     ) -> Result<Written, MemError> {
         let (text, redacted) = clean(text)?;
+        let sum = digest(&text);
+        if self.store.forgotten.contains(&sum) {
+            if from != Source::Owner {
+                return Err(MemError::Forgotten);
+            }
+            self.store.forgotten.retain(|f| f != &sum);
+            self.store.tombstones.retain(|t| t.text != text);
+        }
+        if outside && self.store.staged.len() >= MAX_STAGED {
+            return Err(MemError::StagedFull);
+        }
         let id = self.next_id("m");
         let entry = Entry {
             id: id.clone(),
@@ -363,6 +383,7 @@ impl Memory {
         let before_text = self.render(core);
         let gone = self.store.entries.remove(pos);
         self.store.forgotten.push(digest(&gone.text));
+        self.store.tombstones.push(gone);
         let change = Change {
             id: self.next_id("c"),
             at: now,
@@ -396,6 +417,7 @@ impl Memory {
             .entries
             .iter()
             .chain(self.store.archive.iter())
+            .chain(self.store.tombstones.iter().rev())
             .filter(|e| e.core == c.core)
             .cloned()
             .collect();
@@ -406,10 +428,25 @@ impl Memory {
             }
         }
         let before_text = self.render(c.core);
+        let dropped: Vec<Entry> = self
+            .store
+            .entries
+            .iter()
+            .filter(|e| e.core == c.core && !kept.iter().any(|k| k.id == e.id))
+            .cloned()
+            .collect();
         self.store.entries.retain(|e| e.core != c.core);
         self.store
             .archive
             .retain(|e| !kept.iter().any(|k| k.id == e.id));
+        self.store
+            .tombstones
+            .retain(|e| !kept.iter().any(|k| k.id == e.id));
+        for k in &kept {
+            let sum = digest(&k.text);
+            self.store.forgotten.retain(|f| f != &sum);
+        }
+        self.store.tombstones.extend(dropped);
         self.store.entries.extend(kept);
         let back = Change {
             id: self.next_id("c"),
@@ -427,7 +464,6 @@ impl Memory {
     }
 
     pub fn reconcile(&mut self) -> Result<Vec<String>, MemError> {
-        let mut foreign = Vec::new();
         let mut differs = false;
         for core in [Core::User, Core::Memory] {
             let want = self.render(core);
@@ -441,17 +477,41 @@ impl Memory {
                     .chain(self.store.archive.iter())
                     .map(Entry::line)
                     .collect();
-                foreign.extend(
-                    disk.lines()
-                        .filter(|l| !l.trim().is_empty() && !known.iter().any(|k| k == l))
-                        .map(str::to_string),
-                );
+                let found: Vec<String> = disk
+                    .lines()
+                    .filter(|l| !l.trim().is_empty() && !known.iter().any(|k| k == l))
+                    .map(str::to_string)
+                    .collect();
+                for line in found {
+                    if !self.store.foreign.contains(&line) {
+                        self.store.foreign.push(line);
+                    }
+                }
             }
         }
         if differs {
             self.save()?;
         }
-        Ok(foreign)
+        Ok(self.store.foreign.clone())
+    }
+
+    pub fn drop_staged(&mut self, entry: &str) -> Result<bool, MemError> {
+        let before = self.store.staged.len();
+        self.store.staged.retain(|e| e.id != entry);
+        let dropped = self.store.staged.len() != before;
+        if dropped {
+            self.save()?;
+        }
+        Ok(dropped)
+    }
+
+    pub fn clear_foreign(&mut self) -> Result<usize, MemError> {
+        let n = self.store.foreign.len();
+        if n > 0 {
+            self.store.foreign.clear();
+            self.save()?;
+        }
+        Ok(n)
     }
 
     pub fn snapshot(&mut self) -> Result<String, MemError> {
