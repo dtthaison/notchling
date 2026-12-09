@@ -579,7 +579,7 @@ pub(super) const MODULE: Module = Module {
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" h ago")]),
             Body::Parts(&[Part::Lit("Read "), Part::Int(0), Part::Lit(" min ago")]),
             Body::Plain("No accounts match."),
-            Body::Plain("Claude Code couldn't renew this login. Sign in again from ⋯."),
+            Body::Plain("Claude Code couldn't renew this login. Use Add to sign in again."),
             Body::Plain("Renewing login…"),
             Body::Plain("Search accounts"),
             Body::Plain("Sign In Again"),

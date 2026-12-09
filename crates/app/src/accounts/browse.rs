@@ -1,4 +1,7 @@
+use crate::acting::Control;
 use crate::switches::Switches;
+
+use super::flows::AddPanel;
 
 use super::limits::{Fill, LimitLine, Zone};
 use super::model::{page, tabs, title_of, AccountRow, Page, RowContent, AGENT, CLAUDE_CODE};
@@ -216,6 +219,20 @@ pub fn add_provider(filter: &Filter, picked: Option<&Entry>) -> String {
         (Filter::Provider(id), _) => id.clone(),
         (_, Some(entry)) => entry.row.provider.clone(),
         _ => CLAUDE_CODE.to_owned(),
+    }
+}
+
+pub fn add_control(panel: Option<&AddPanel>) -> Control {
+    match panel {
+        Some(AddPanel::Idle { add, .. }) => *add,
+        Some(AddPanel::Added { .. } | AddPanel::Failed { .. }) => Control {
+            enabled: true,
+            tooltip: None,
+        },
+        _ => Control {
+            enabled: false,
+            tooltip: None,
+        },
     }
 }
 

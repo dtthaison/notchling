@@ -8,8 +8,8 @@ use notchling_kit::ui::{button, hsla, icon, icon_button, label, KitStyled};
 use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
+use super::browse;
 use super::cost::{cost_view, Range};
-use super::flows::AddPanel;
 use super::model::{AGENT, CLAUDE_CODE, REFRESH_TIP};
 use super::store::Snapshot;
 use super::view::AccountsView;
@@ -79,13 +79,7 @@ impl AccountsView {
                 tooltip: None,
             }
         } else {
-            match b.page(&self.provider).map(|p| &p.add) {
-                Some(AddPanel::Idle { add, .. }) => *add,
-                _ => Control {
-                    enabled: false,
-                    tooltip: None,
-                },
-            }
+            browse::add_control(b.page(&self.provider).map(|p| &p.add))
         };
         let add = gate::tip(
             button(

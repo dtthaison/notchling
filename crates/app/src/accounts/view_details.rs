@@ -5,8 +5,7 @@ use notchling_kit::ui::{button, label, scrollable, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
-use super::browse::Entry;
-use super::flows::AddPanel;
+use super::browse::{self, Entry};
 use super::limits::{LimitGroup, LimitLine};
 use super::model::{title_of, RowContent};
 use super::view::AccountsView;
@@ -216,13 +215,7 @@ impl AccountsView {
             ));
         }
         if entry.signed_out {
-            let control = match b.page(&row.provider).map(|p| &p.add) {
-                Some(AddPanel::Idle { add, .. }) => *add,
-                _ => Control {
-                    enabled: false,
-                    tooltip: None,
-                },
-            };
+            let control = browse::add_control(b.page(&row.provider).map(|p| &p.add));
             buttons = buttons.child(act(
                 "sign-in",
                 t::accounts::sign_in_again(),

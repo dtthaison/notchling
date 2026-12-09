@@ -143,6 +143,29 @@ fn lanes_come_from_the_lane_list() {
 }
 
 #[test]
+fn add_is_held_only_while_a_sign_in_runs() {
+    let on = Control {
+        enabled: true,
+        tooltip: None,
+    };
+    let idle = AddPanel::Idle { note: "", add: on };
+    assert!(add_control(Some(&idle)).enabled);
+    let added = AddPanel::Added {
+        line: "Added".into(),
+    };
+    assert!(add_control(Some(&added)).enabled);
+    assert!(!add_control(Some(&AddPanel::Saving)).enabled);
+    let waiting = AddPanel::Waiting {
+        line: "",
+        note: "",
+        url: None,
+        copy_link: false,
+    };
+    assert!(!add_control(Some(&waiting)).enabled);
+    assert!(!add_control(None).enabled);
+}
+
+#[test]
 fn add_goes_to_the_picked_provider_or_claude_code() {
     let (_, entries) = fixture(Shown::Claude);
     assert_eq!(add_provider(&Filter::Provider(CODEX.into()), None), CODEX);

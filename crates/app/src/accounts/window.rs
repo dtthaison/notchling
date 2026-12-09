@@ -9,6 +9,7 @@ use notchling_kit::ui::{label, window_appearance, KitStyled};
 use notchling_kit::{Ink, TypeRole};
 
 use super::agent::{Field, Form};
+use super::browse::Filter;
 use super::limits::{self, Zone};
 use super::model::{Tab, AGENT, CLAUDE_CODE, CLAUDE_DESKTOP, CODEX};
 use super::renders::{self, Shown};
@@ -168,6 +169,9 @@ pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
                     AccountsView::fixed(store, feed, tab, Tab::Accounts, renders::NOW, cx);
                 if menu {
                     view.open_menu(&format!("{CLAUDE_DESKTOP}-a4"));
+                }
+                if name == renders::SIGNED_OUT_RENDER {
+                    view.filter = Filter::SignedOut;
                 }
                 view.in_sheet = in_sheet;
                 view
