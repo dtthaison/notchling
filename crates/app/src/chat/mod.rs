@@ -138,6 +138,7 @@ mod remote_tests;
 pub mod renders;
 #[cfg(test)]
 mod reply_words_tests;
+pub mod rich_selection;
 pub mod rows;
 pub mod run_command;
 #[cfg(test)]

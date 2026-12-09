@@ -149,3 +149,6 @@ sessions-held-dismiss = Dismiss
 
 # Shown in the Sessions tab under a held command when the Mac did not do what was asked, such as cancelling or sending it.
 sessions-held-failed = Couldn't update that command. Try again.
+
+# Shown in the Sessions tab on a session whose folder no longer exists on the Mac. Replaces the folder name.
+sessions-folder-missing = Folder missing

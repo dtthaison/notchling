@@ -56,13 +56,16 @@ fn write_both(board: &impl Board, plain: &str, html: &str) -> bool {
 }
 
 pub fn copy_rich<V: 'static>(markdown: &str, cx: &mut Context<V>) {
-    let html = to_html(markdown);
+    copy_with_html(markdown, &to_html(markdown), cx);
+}
+
+pub fn copy_with_html<V: 'static>(plain: &str, html: &str, cx: &mut Context<V>) {
     let wrote = !html.is_empty()
         && MainThreadMarker::new()
             .and_then(General::open)
-            .is_some_and(|board| write_both(&board, markdown, &html));
+            .is_some_and(|board| write_both(&board, plain, html));
     if !wrote {
-        cx.write_to_clipboard(ClipboardItem::new_string(markdown.to_owned()));
+        cx.write_to_clipboard(ClipboardItem::new_string(plain.to_owned()));
     }
 }
 

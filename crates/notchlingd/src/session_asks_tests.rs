@@ -54,6 +54,19 @@ impl Directory for FakeDir {
     fn session_endpoint(&self, id: &str) -> Option<String> {
         id.starts_with("notchling:").then(|| "gpu".to_string())
     }
+    fn account_dir(&self, account: &str) -> Option<Option<String>> {
+        match account {
+            "main" => Some(None),
+            "work" => Some(Some("/lanes/work".to_string())),
+            _ => None,
+        }
+    }
+    fn gist(&self, _id: &str) -> notchling_engine::sessions::continue_on::Gist {
+        notchling_engine::sessions::continue_on::Gist {
+            first_prompt: Some("fix the billing tests".to_string()),
+            last_reply: Some("half of them pass".to_string()),
+        }
+    }
     fn endpoint(&self, name: &str) -> Option<Listed> {
         if let Some(now) = self.endpoint_now.lock().unwrap().clone() {
             return now.filter(|e| e.name == name);
@@ -750,6 +763,9 @@ mod agent_tests;
 
 #[path = "session_dry_tests.rs"]
 mod dry;
+
+#[path = "session_continue_tests.rs"]
+mod continuing;
 
 fn ended(id: &str, folder: &str) -> Target {
     Target {

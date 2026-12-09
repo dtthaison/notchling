@@ -42,6 +42,7 @@ Written by `NOTCHLING_UPDATE_GOLDEN=1 cargo test -p notchling-notchlingd command
 | `notchling inbox [--json] [--socket <path>]` | `inbox.mine` (agent) | none | 0 1 2 3 4 |
 | `notchling sessions history [--limit <n>] [--before <cursor>] [--json] [--socket <path>]` | `sessions.history` (agent) | none | 0 1 2 3 4 |
 | `notchling sessions message <session> <message> [--format markdown|html] [--json] [--socket <path>]` | `sessions.message` (agent) | none | 0 1 2 3 4 |
+| `notchling session continue <id> [--account <name>] [--model <name>] [--tool claude|codex|agy] [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]` | `session.continue` (agent, acts) | own_free | 0 1 2 3 4 5 6 7 124 |
 | `notchling shells [--stuck] [--json] [--socket <path>]` | `shells.mine` (agent), `shells.stuck` (agent) | none | 0 1 2 3 4 |
 | `notchling accounts [--json] [--socket <path>]` | `accounts.summary` (agent) | none | 0 1 2 3 4 |
 | `notchling orgs [--json] [--socket <path>]` | `organizations.mine` (agent) | none | 0 1 2 3 4 |

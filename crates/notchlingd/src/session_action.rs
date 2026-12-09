@@ -8,6 +8,7 @@ pub enum Action {
     Interrupt,
     Remove,
     Resume,
+    Continue,
     Choose,
     Run,
     Pick,
@@ -15,13 +16,14 @@ pub enum Action {
     Tune,
 }
 
-const ALL_ACTIONS: [Action; 11] = [
+const ALL_ACTIONS: [Action; 12] = [
     Action::Start,
     Action::Say,
     Action::Stop,
     Action::Interrupt,
     Action::Remove,
     Action::Resume,
+    Action::Continue,
     Action::Choose,
     Action::Run,
     Action::Pick,
@@ -38,6 +40,7 @@ impl Action {
             Action::Interrupt => "interrupt",
             Action::Remove => "remove",
             Action::Resume => "resume",
+            Action::Continue => "continue",
             Action::Choose => "choose",
             Action::Run => "run",
             Action::Pick => "pick",
@@ -71,6 +74,7 @@ impl Action {
             Action::Stop | Action::Interrupt => ops::SESSION_HALT,
             Action::Remove => ops::SESSION_DISCARD,
             Action::Resume => ops::SESSION_RESUME,
+            Action::Continue => ops::SESSION_CONTINUE,
             Action::Choose => ops::SESSION_CHOOSE,
             Action::Run => ops::SESSION_RUN,
             Action::Pick => ops::SESSION_PICK,
@@ -87,6 +91,7 @@ impl Action {
             Action::Interrupt => "consent-session-interrupt",
             Action::Remove => "consent-session-remove",
             Action::Resume => "consent-session-resume",
+            Action::Continue => "consent-session-continue",
             Action::Choose => "consent-session-choose",
             Action::Run => "consent-session-run",
             Action::Pick if change["dismiss"] == json!(true) => "consent-session-dismiss",
