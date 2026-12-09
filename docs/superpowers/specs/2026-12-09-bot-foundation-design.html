@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Notchling Bot Foundation</title>
+<style>
+  :root {
+    --bg: #f6f5f1;
+    --panel: #ffffff;
+    --ink: #1c1b19;
+    --soft: #5d5a54;
+    --line: #d9d5cc;
+    --code: #b8472a;
+    --code-bg: #fbe9e2;
+    --model: #6b4fd8;
+    --model-bg: #eeeafc;
+    --new: #0f7a5a;
+    --new-bg: #dff3ea;
+    --old: #5d5a54;
+    --old-bg: #ebe8e1;
+    --warn: #a25b00;
+    --warn-bg: #fbeed3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151412;
+      --panel: #1f1e1b;
+      --ink: #ece9e2;
+      --soft: #a8a399;
+      --line: #36342f;
+      --code: #ff9a7a;
+      --code-bg: #3a221b;
+      --model: #b6a4ff;
+      --model-bg: #2a2444;
+      --new: #6fd9b2;
+      --new-bg: #173328;
+      --old: #a8a399;
+      --old-bg: #2a2925;
+      --warn: #f0b860;
+      --warn-bg: #3a2c12;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 36px 24px 56px; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--soft); margin: 34px 0 12px; }
+  p { margin: 0 0 10px; }
+  .lede { font-size: 17px; color: var(--soft); max-width: 760px; }
+  code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+    padding: 1px 7px; border-radius: 999px; vertical-align: 1px; white-space: nowrap;
+  }
+  .tag.new { color: var(--new); background: var(--new-bg); }
+  .tag.old { color: var(--old); background: var(--old-bg); }
+  .tag.part { color: var(--warn); background: var(--warn-bg); }
+
+  .stack { display: grid; gap: 8px; }
+  .layer {
+    display: grid; grid-template-columns: 150px 1fr; gap: 14px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    border-left: 5px solid var(--code);
+  }
+  .layer.model { border-left-color: var(--model); background: var(--model-bg); }
+  .layer.surface { border-left-color: var(--soft); }
+  .layer h3 { margin: 0; font-size: 15px; }
+  .layer .who { font-size: 12px; color: var(--soft); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; font-size: 13px;
+    background: var(--bg);
+  }
+  .layer.model .chip { background: var(--panel); }
+  .arrow { text-align: center; color: var(--soft); font-size: 12px; line-height: 1; }
+  .side {
+    margin-top: 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .soul { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; margin-top: 12px; }
+  .avatar {
+    width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 24px; font-weight: 700; color: var(--new); background: var(--new-bg);
+    border: 3px solid var(--new);
+  }
+  .soul dl { display: grid; grid-template-columns: 110px 1fr; gap: 3px 12px; margin: 0; font-size: 14px; }
+  .soul dt { color: var(--soft); }
+  .soul dd { margin: 0; }
+  .note { color: var(--soft); font-size: 13px; margin-top: 8px; }
+  .tile {
+    display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center;
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-top: 8px; background: var(--bg);
+  }
+  .thumb {
+    width: 64px; height: 48px; border-radius: 6px; border: 1px solid var(--line);
+    background: linear-gradient(135deg, var(--model-bg), var(--new-bg));
+  }
+  .tile small { color: var(--soft); display: block; }
+  .side div {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px;
+    font-size: 13px;
+  }
+  .side b { display: block; font-size: 13px; }
+  .side span { color: var(--soft); font-size: 12px; }
+
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 3px 0; }
+
+  .flow { display: grid; grid-template-columns: 1fr auto 1.25fr auto 1fr; gap: 10px; align-items: stretch; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .box.m { background: var(--model-bg); border-color: var(--model); }
+  .box.c { background: var(--code-bg); border-color: var(--code); }
+  .box h3 { margin: 0 0 4px; font-size: 14px; }
+  .box ol, .box ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+  .go { align-self: center; color: var(--soft); font-size: 20px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--soft); }
+  tr:last-child td { border-bottom: 0; }
+  .scroll { overflow-x: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--soft); margin: 10px 0 0; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  footer { margin-top: 30px; color: var(--soft); font-size: 13px; }
+
+  @media (max-width: 820px) {
+    .layer { grid-template-columns: 1fr; gap: 6px; }
+    .side { grid-template-columns: repeat(2, 1fr); }
+    .cols { grid-template-columns: 1fr; }
+    .flow { grid-template-columns: 1fr; }
+    .go { transform: rotate(90deg); justify-self: center; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bot Foundation</h1>
+  <p class="lede">One layer under every Notchling bot. A new bot is a folder of text and settings. The model sits in one box; everything around it is code that checks, records and can stop it.</p>
+  <p class="lede">Revision 2 adds what makes it a bot you know: a <b>soul</b> (who it is), <b>skills</b> (how it works), <b>memory</b> (what it knows) and a <b>media store</b> (what it makes and receives).</p>
+
+  <h2>The layers</h2>
+  <div class="stack">
+    <div class="layer surface">
+      <div><h3>Surfaces</h3><div class="who">where you are</div></div>
+      <div class="chips">
+        <span class="chip">Notch</span><span class="chip">Chat</span><span class="chip">Settings</span>
+        <span class="chip">Inbox</span><span class="chip">Phone</span><span class="chip"><code>notchling bot …</code></span>
+        <span class="chip">Telegram, Zalo, Slack <span class="tag new">later</span></span>
+      </div>
+    </div>
+    <div class="arrow">▼ text and cards</div>
+    <div class="layer">
+      <div><h3>Channels <span class="tag new">new</span></h3><div class="who">adapter interface</div></div>
+      <div class="chips">
+        <span class="chip">Who is speaking? Owner only</span><span class="chip">Text in, text out</span>
+        <span class="chip">Cards out</span><span class="chip">Polls out, no webhook, no port</span>
+      </div>
+    </div>
+    <div class="arrow">▼</div>
+    <div class="layer">
+      <div><h3>Triggers <span class="tag part">extended</span></h3><div class="who"><code>bots/trigger.rs</code></div></div>
+      <div class="chips">
+        <span class="chip">Message <span class="tag new">new</span></span><span class="chip">Schedule</span><span class="chip">Event</span>
+        <span class="chip">Manual</span><span class="chip">Reminder <span class="tag new">new</span></span>
+        <span class="chip">Skip checks before any model wakes</span>
+      </div>
+    </div>
+    <div class="arrow">▼ one run</div>
+    <div class="layer">
+      <div><h3>Runtime <span class="tag old">exists</span></h3><div class="who">Dispatcher in <code>notchlingd</code></div></div>
+      <div class="chips">
+        <span class="chip">Run record</span><span class="chip">Lease</span><span class="chip">Fixed recipe</span>
+        <span class="chip">Reconcile after a restart</span><span class="chip">Park on a limit, one resume</span><span class="chip">Stop</span>
+      </div>
+    </div>
+    <div class="arrow">▼ the Delegation pick: tool switch, account order, headroom, caps</div>
+    <div class="layer model">
+      <div><h3>Brain <span class="tag old">Delegation's pool</span></h3><div class="who">the only model in the stack</div></div>
+      <div class="chips">
+        <span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip">Antigravity</span>
+        <span class="chip">Notchling Agent over your endpoints</span>
+        <span class="chip">No secret · no other MCP server · writes only <code>work/</code></span>
+      </div>
+    </div>
+    <div class="arrow">▼ every tool call</div>
+    <div class="layer">
+      <div><h3>Gateway <span class="tag new">new</span></h3><div class="who">one MCP server per run</div></div>
+      <div class="chips">
+        <span class="chip">1 Classify</span><span class="chip">2 Check grant, taint, caps</span>
+        <span class="chip">3 Write the audit row</span><span class="chip">4 Act · draft · ask · deny</span>
+      </div>
+    </div>
+    <div class="arrow">▼ only what passed</div>
+    <div class="layer">
+      <div><h3>Broker <span class="tag new">new</span></h3><div class="who">narrow tool processes</div></div>
+      <div class="chips">
+        <span class="chip">Web</span><span class="chip">Notion · its Vault secret only</span>
+        <span class="chip">Gmail · its login only</span><span class="chip">GitHub publisher <span class="tag old">exists</span></span>
+        <span class="chip">Generators: muse, Codex, Antigravity, Google Flow <span class="tag new">rev 2</span></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div><b>Definition</b><span>Pinned by hash. Only the app writes it.</span></div>
+    <div><b>Soul <span class="tag new">rev 2</span></b><span>Who it is. Versioned. Changed by one card.</span></div>
+    <div><b>Skills <span class="tag new">rev 2</span></b><span>Text only, pinned, loaded in steps.</span></div>
+    <div><b>Grant</b><span>Scoped, expiring, tested in code.</span></div>
+    <div><b>Memory <span class="tag new">rev 2</span></b><span>Core, episodes, recall, journal. Never rules.</span></div>
+    <div><b>Media <span class="tag new">rev 2</span></b><span>Pictures, clips, sound, files. Stays on the Mac.</span></div>
+    <div><b>Outputs and audit</b><span>Briefs, drafts, pages. A row before every action.</span></div>
+    <div><b>Caps</b><span>Runs, turns, plan share, generations, storage.</span></div>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:var(--code)"></span>Code. It decides.</span>
+    <span><span class="sw" style="background:var(--model)"></span>Model. It proposes.</span>
+    <span><span class="tag old">exists</span> in the dev-bots runtime today</span>
+    <span><span class="tag new">new</span> added by the foundation</span>
+    <span><span class="tag new">rev 2</span> added in revision 2</span>
+  </div>
+
+  <h2>What happens when a bot wants to send a mail</h2>
+  <div class="flow">
+    <div class="box m">
+      <h3>Brain</h3>
+      <p>Calls <code>gmail.send</code> on the gateway. It holds no Gmail login and cannot reach Gmail any other way.</p>
+    </div>
+    <div class="go">→</div>
+    <div class="box c">
+      <h3>Gateway</h3>
+      <ol>
+        <li>Class: <code>send</code>.</li>
+        <li>Started by a routine? Keep it as a draft.</li>
+        <li>Did this run read outside text and private data? Then a card, whatever was granted.</li>
+        <li>Else: a standing grant for this exact target, or a card with the full payload.</li>
+        <li>Ledger row, then act once (idempotency key).</li>
+      </ol>
+    </div>
+    <div class="go">→</div>
+    <div class="box">
+      <h3>You</h3>
+      <ul>
+        <li>Allow Once</li>
+        <li>Allow in This Chat</li>
+        <li>Always for This Target, until a date</li>
+        <li>Edit · Deny</li>
+      </ul>
+      <p style="margin-top:6px;color:var(--soft);font-size:13px">No answer: the draft stays, nothing is sent.</p>
+    </div>
+  </div>
+
+  <h2>Three rules that hold it together</h2>
+  <div class="cols">
+    <div class="card">
+      <h3>A bot never changes itself</h3>
+      <ul>
+        <li>Definition, soul, grant, skills and tools: only the app writes them, after your card.</li>
+        <li>The store keeps a hash. Changed files refuse to run.</li>
+        <li>A bot, a chat or an agent can only propose.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Secrets never reach the model</h3>
+      <ul>
+        <li>The definition holds a Vault reference, not a value.</li>
+        <li>Each connector process gets only its own secret.</li>
+        <li>No CLI token is read. No account switch for a bot.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Stop does not ask the model</h3>
+      <ul>
+        <li>Stop All is the <code>bots</code> switch: notch, Chat, phone, CLI.</li>
+        <li>It kills the brain, its gateway and its connectors.</li>
+        <li>Bots are off after every daemon start until you say on.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Soul, memory, grant: three things that never mix <span class="tag new">rev 2</span></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Soul: who it is</h3>
+      <ul>
+        <li><code>SOUL.md</code>: name, role, voice, languages, boundaries, avatar, colour.</li>
+        <li>Pinned by hash. Every change is a version; the last 20 are kept.</li>
+        <li>Only you change it, through one card. The bot has no tool for it.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Memory: what it knows</h3>
+      <ul>
+        <li>Facts and preferences, read as notes.</li>
+        <li>The bot proposes, code stages, you edit and forget.</li>
+        <li>Never a rule, never a secret.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Grant: what it may do</h3>
+      <ul>
+        <li>The model never reads it as a rule. The gateway tests it.</li>
+        <li>Scoped, and it expires.</li>
+        <li>The only thing that widens what a bot does.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card soul">
+    <div class="avatar" aria-hidden="true">M</div>
+    <div>
+      <dl>
+        <dt>Name</dt><dd>Mai</dd>
+        <dt>Role</dt><dd>Personal assistant</dd>
+        <dt>Voice</dt><dd>Warm, direct, short sentences</dd>
+        <dt>Languages</dt><dd>Vietnamese, English</dd>
+        <dt>Rules</dt><dd>Never book before 9. Yours, pinned, loaded as instructions; never kept in memory.</dd>
+        <dt>Won't do</dt><dd>Medical advice. Jokes in work mail. (Manner only: code does not enforce it.)</dd>
+        <dt>Version</dt><dd>4 · allowed by you · History · Revert</dd>
+      </dl>
+      <p class="note">Edit Soul opens the Bot Maker. It drafts, and one card shows the diff, both avatars and a sample reply. “This changes how the bot talks. It does not change what it may do.”</p>
+    </div>
+  </div>
+
+  <h2>Skills load in steps <span class="tag new">rev 2</span></h2>
+  <div class="flow">
+    <div class="box">
+      <h3>1 · Run start</h3>
+      <p>The index only: one line per skill, its name and description. At most 40 skills.</p>
+    </div>
+    <div class="go">→</div>
+    <div class="box m">
+      <h3>2 · A skill matches</h3>
+      <p>The full <code>SKILL.md</code> loads, and only that one. The journal notes which, with its hash.</p>
+    </div>
+    <div class="go">→</div>
+    <div class="box">
+      <h3>3 · It points at a file</h3>
+      <p>One reference file loads. Nothing else enters the context.</p>
+    </div>
+  </div>
+  <p class="note">The same <code>SKILL.md</code> format as Claude Code, so a skill works in both. Text only: scripts are dropped. A skill says how, never may.</p>
+  <div class="scroll" style="margin-top:10px">
+  <table>
+    <tr><th>Source</th><th>How it arrives</th><th>Update</th></tr>
+    <tr><td>Built-in</td><td>Shipped in the app: brief, triage, draft-reply, make-image, check-my-work</td><td>With a new app version, per bot</td></tr>
+    <tr><td>Your own</td><td>Copied from <code>~/.claude/skills</code> by the app and pinned by hash. Never linked</td><td>“The original changed” → a card with the diff</td></tr>
+    <tr><td>Organization library</td><td>Shared by the bots of one Organization; each bot takes a pinned copy</td><td>“Update available” on each bot</td></tr>
+    <tr><td>Proposed by the bot</td><td>“I have done this three times. Save it as a skill?” One card shows the full text</td><td>Not from a run that read outside text</td></tr>
+    <tr><td>A Notion page</td><td>You pick a page; code turns it into text; one card shows it</td><td>Never live: “The page changed” → a diff card</td></tr>
+  </table>
+  </div>
+
+  <h2>Memory in four parts <span class="tag new">rev 2</span></h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Part</th><th>Holds</th><th>Reaches the model</th><th>Written by</th><th>Kept</th></tr>
+    <tr><td><b>Core</b><br><code>USER.md</code>, <code>MEMORY.md</code></td><td>Who you are, how you like things, facts it learned</td><td>Always</td><td>The bot proposes; what you say applies with Undo; outside text waits for a card</td><td>1,375 and 2,200 characters</td></tr>
+    <tr><td><b>Episodes</b></td><td>A short summary of each past conversation and run</td><td>Only through recall</td><td>Code, when a conversation or run ends</td><td>365 days</td></tr>
+    <tr><td><b>Recall</b></td><td>A search index over episodes, old entries, outputs, captions</td><td>A few short hits when it searches</td><td>Code. Notchling's own on-device embedding model; keyword only without it</td><td>50 MB a bot</td></tr>
+    <tr><td><b>Journal</b></td><td>What the bot did, step by step</td><td>When you ask “what did you do?”</td><td>Code only, never the model</td><td>90 days</td></tr>
+  </table>
+  </div>
+  <div class="cols" style="margin-top:12px">
+    <div class="card">
+      <h3>Marks travel</h3>
+      <ul>
+        <li>A summary of a run that read outside text stays marked.</li>
+        <li>Recalling it marks the run that reads it.</li>
+        <li>Text cannot be washed clean through memory.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Forget and export</h3>
+      <ul>
+        <li>Forget an entry, a conversation, a topic, or everything.</li>
+        <li>It is deep and at once: the index loses it too.</li>
+        <li>Export is plain Markdown and JSON lines.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Local and per bot</h3>
+      <ul>
+        <li>The index never leaves the Mac.</li>
+        <li>No bot reads another bot's memory.</li>
+        <li>On the phone: read, undo, forget, search (run on the Mac).</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Pictures, clips, sound and files <span class="tag new">rev 2</span></h2>
+  <div class="flow">
+    <div class="box m">
+      <h3>Brain</h3>
+      <p>Calls <code>media.generate</code> on the gateway. It holds no generator login.</p>
+    </div>
+    <div class="go">→</div>
+    <div class="box c">
+      <h3>Gateway and broker</h3>
+      <ol>
+        <li>Class: <code>generate</code>. Check the grant and the day's caps.</li>
+        <li>A private picture as a reference? A card first.</li>
+        <li>Ledger row. A generator child makes the file.</li>
+        <li>Take it in: real type, size cap, SHA-256, thumbnail.</li>
+        <li>Record the run, the model, the prompt. Mark it AI-generated.</li>
+      </ol>
+    </div>
+    <div class="go">→</div>
+    <div class="box">
+      <h3>You</h3>
+      <p>A tile in Chat and on the phone.</p>
+      <div class="tile">
+        <div class="thumb" aria-hidden="true"></div>
+        <div><b>poster.png</b> <span class="tag part">AI-generated</span><small>Image · 1.8 MB · muse · run 214</small></div>
+      </div>
+      <p class="note">Open · Pin · Send · Make a Page. Sending or publishing is a card.</p>
+    </div>
+  </div>
+  <div class="cols" style="margin-top:12px">
+    <div class="card">
+      <h3>The store</h3>
+      <ul>
+        <li>Blobs named by their hash, under the bot home.</li>
+        <li>Images, audio, video, files. Nothing executable.</li>
+        <li>5 GB a bot, 30 days unless pinned.</li>
+        <li>Thumbnails by code, in a sandboxed helper.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Phone and channels</h3>
+      <ul>
+        <li>New optional fields only; an older phone sees the text.</li>
+        <li>Thumbnail at once; the file by id, in chunks, on a tap.</li>
+        <li>Chat and phone: no card. Anywhere else: a card with the thumbnail.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Privacy and pages</h3>
+      <ul>
+        <li>Never leaves the Mac unless you send it.</li>
+        <li>A cluster machine sends its files home and keeps none.</li>
+        <li>An output can become a local page. Publishing it is a card.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>The brain is the Delegation pool <span class="tag new">rev 4</span></h2>
+  <div class="flow">
+    <div class="box">
+      <h3>Settings › Delegation</h3>
+      <ul>
+        <li>Delegate to Claude · accounts in your order</li>
+        <li>Delegate to Codex · accounts</li>
+        <li>Delegate to Antigravity · accounts</li>
+        <li>Delegate to Notchling Agent · endpoints <span class="tag new">new row</span></li>
+      </ul>
+    </div>
+    <div class="go">→</div>
+    <div class="box c">
+      <h3>One picker, one ledger</h3>
+      <ol>
+        <li>Is the tool's switch on?</li>
+        <li>Its accounts, in order.</li>
+        <li>Does the account have limits headroom?</li>
+        <li>Caps and score: live jobs per account and per tool.</li>
+      </ol>
+      <p class="note">The same code as <code>notchling delegate --account auto</code>. Bot runs and delegated jobs count together.</p>
+    </div>
+    <div class="go">→</div>
+    <div class="box m">
+      <h3>A bot's run</h3>
+      <ul>
+        <li>Default: uses Delegation as it is.</li>
+        <li>Optional override on the bot's page: a subset, in its own order.</li>
+        <li>Never a tool or account that Delegation has off.</li>
+        <li>No account passes: the run parks.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>When a limit or a crash hits <span class="tag new">rev 5</span></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Never the same prompt twice</h3>
+      <ul>
+        <li>Replay is decided from protocol state, never from error text.</li>
+        <li>Once the prompt was accepted, it is never sent again.</li>
+        <li>Nothing is shown until the model's first activity.</li>
+        <li>A lost session is rebuilt from Notchling's own transcript, and the chat says so.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Usage limits</h3>
+      <ul>
+        <li>A known limit: the next turn starts elsewhere, before any refusal.</li>
+        <li>A limit mid-turn stops the turn. “Continue by itself” is opt-in.</li>
+        <li>“Claude hit its limit until 14:00. Codex took over.” Back after the reset.</li>
+        <li>No chosen backup: the bot waits.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>A move changes nothing else</h3>
+      <ul>
+        <li>Every check runs again, the spend cap too.</li>
+        <li>It never carries full access and never widens a grant.</li>
+        <li>It never switches the Mac's active login.</li>
+        <li><span class="tag part">to decide</span> Recommended: no hop between two subscriptions of one provider.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>What Orca and OpenMausBot taught us <span class="tag new">rev 5</span></h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Lesson</th><th>In Notchling</th><th>Seen in</th></tr>
+    <tr><td>A child run never does more than its parent; outside triggers get a floor</td><td>Event, webhook, remote and agent-started runs: reads and drafts only</td><td>Orca leaves this open; OpenMausBot has floors</td></tr>
+    <tr><td>Upkeep jobs need no tools</td><td>Tool-free and read-only modes, enforced in code</td><td>Orca's Tidy-up and Look-around</td></tr>
+    <tr><td>Rules fade when stored as notes</td><td>Your rules live in the soul, pinned and loaded as instructions</td><td>Orca's rule drift</td></tr>
+    <tr><td>An audit trail the bot can rewrite is no audit trail</td><td>Memory's change log and Undo live outside the bot's folder</td><td>Both</td></tr>
+    <tr><td>Memory needs one guarded door</td><td>One write path: scrubs credentials, adds where a fact came from, puts back what was deleted on disk</td><td>OpenMausBot scrubs; Orca puts back</td></tr>
+    <tr><td>Approve the exact bytes</td><td>A skill card carries the hash of the text it shows; only that installs</td><td>OpenMausBot</td></tr>
+    <tr><td>No secret in a plain file</td><td>A connector's secret exists only in its own process; none on a turn you did not start</td><td>Orca's plain tools file</td></tr>
+    <tr><td>One event, one run</td><td>Dedupe per bot and event; one progress message, owned and closed by the run</td><td>Orca's double runs</td></tr>
+    <tr><td>Pause must stop work</td><td>Pause per bot stops active runs, holds messages, skips routines</td><td>Orca's pause does not stop runs</td></tr>
+    <tr><td>Start with nothing</td><td>A new or imported bot has no grants and every trigger off</td><td>Both</td></tr>
+  </table>
+  </div>
+  <p class="note">Both projects give a bot full access by default. Notchling has no such mode for a bot.</p>
+
+  <h2>Vault for bots <span class="tag new">rev 3</span></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Who owns an entry</h3>
+      <ul>
+        <li><b>You</b>: your personal Vault. A bot uses it only after a share card.</li>
+        <li><b>One bot</b>: you type the value into Notchling's form, never into a chat. Removed with the bot, unless you choose Keep.</li>
+        <li><b>An Organization</b>: offered to its bots, one card per bot.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Sharing from you to a bot</h3>
+      <ul>
+        <li>One card per entry, for one connector of one bot.</li>
+        <li>Until a date. Revoke at any time; the connector stops at once.</li>
+        <li>Used only through the broker. The model never sees the value.</li>
+        <li><code>notchling secret</code> does not work inside a bot run.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Bot to bot: never</h3>
+      <ul>
+        <li>A bot cannot hand a secret, or a reference to one, to another bot.</li>
+        <li>Two bots use one entry only when you allow each.</li>
+        <li>One bot asking another passes the task, never the credential.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="scroll" style="margin-top:12px">
+  <table>
+    <tr><th>Who uses “gmail-assistant”</th><th>Scope</th><th>Until</th><th>Last use</th><th></th></tr>
+    <tr><td>You</td><td>Your own sessions</td><td>—</td><td>3 days ago</td><td></td></tr>
+    <tr><td>Assistant</td><td>Only its gmail connector · this Mac</td><td>23 Dec</td><td>Today 07:30</td><td><span class="tag part">Revoke</span></td></tr>
+    <tr><td>Mail Sorter</td><td>Only its gmail connector · this Mac <span class="tag part">used by a run that read outside text</span></td><td>16 Dec</td><td>Yesterday</td><td><span class="tag part">Revoke</span></td></tr>
+  </table>
+  </div>
+  <p class="note">On a cluster machine the connector still runs on your Mac, so the value stays home. It travels only when you allow that machine for that entry. Every value a run can reach is masked in everything the run writes. The phone shows this list and Revoke, never a value.</p>
+
+  <h2>Lessons applied <span class="tag new">rev 2</span></h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Lesson</th><th>Where it lands</th></tr>
+    <tr><td>The control plane owns triggers and governance</td><td>The daemon owns every trigger, cap, grant and Stop. A bot only names them.</td></tr>
+    <tr><td>Scoped credentials and sandboxing</td><td>One secret per connector, in its own process. Generators and the thumbnail helper too.</td></tr>
+    <tr><td>Progressive context loading</td><td>Small and always: soul, skill index, core memory. On demand: a skill, a tool's details, recall.</td></tr>
+    <tr><td>Shared verification primitives</td><td>A check kit every bot gets: schema, links, recipient in thread, real file type.</td></tr>
+    <tr><td>Trajectory and visual cards</td><td>A run opens into its steps. Cards show the mail, the picture, the diff, not a wall of text.</td></tr>
+    <tr><td>A different-model judge</td><td>Routine drafts and proposed skills are checked by another model family. It advises, never approves.</td></tr>
+    <tr><td>Planning by expected pain</td><td>A plan only before a send, a delete, a spend or a publish. Hard-to-change decisions are marked.</td></tr>
+  </table>
+  </div>
+
+  <h2>The first bot: Assistant</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Part</th><th>What it gets</th></tr>
+    <tr><td>Soul</td><td>A default you rename and restyle in the first chat: name, voice, languages, avatar, colour.</td></tr>
+    <tr><td>Skills</td><td>Built-in: brief, triage, draft-reply, check-my-work. Add your own by copy.</td></tr>
+    <tr><td>Brain</td><td>Chat: role <code>judge</code>. Routines: role <code>read</code>. The pool is Settings › Delegation, as you set it.</td></tr>
+    <tr><td>Tools</td><td>Web, Notion, Gmail, reminders, memory. No shell, no browser.</td></tr>
+    <tr><td>Routines</td><td>Morning Brief on weekdays at 7:30. Inbox Triage every 2 hours, skipped when nothing is unread. Reminders with no model.</td></tr>
+    <tr><td>Memory</td><td>Two small files and a journal from the start. What you say is remembered with Undo. What mail or the web says waits for a card. Episodes, then recall, come later.</td></tr>
+    <tr><td>Media</td><td>Later: takes your pictures and files, makes images and speech with muse, turns a brief into a page.</td></tr>
+    <tr><td>Sending</td><td>A card in a conversation, a draft in a routine. Delete is always a card.</td></tr>
+    <tr><td>First week</td><td>Shadow: reads, briefs and drafts only.</td></tr>
+  </table>
+  </div>
+
+  <h2>Phases</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>#</th><th>Ships</th><th>Proved by</th></tr>
+    <tr><td>0</td><td>Decision record, probes of each brain in a bot home</td><td>Fixtures saved; a bot session sees none of your own tool config</td></tr>
+    <tr><td>1</td><td>An assistant in Chat with a <b>soul</b>, <b>skills</b> and <b>core memory</b>: definitions, conversations, the brain through Delegation's picker, web, the journal</td><td>Restart, limit, changed files and write confinement tests over fakes; a run cannot write its soul, skills or memory; a skill loads only when matched</td></tr>
+    <tr><td>2</td><td>Routines, reminders, the digest, the phone; <b>episodes</b></td><td>Two weeks of daily briefs with no stuck run and no repeated notice; an episode keeps its run's marks</td></tr>
+    <tr><td>3</td><td>Notion and Gmail, read-only; <b>Vault for bots</b> (share cards, Who Uses This, masks); <b>recall</b>; Notion pages as skills; the Organization library</td><td>A planted token shows up nowhere a model can see; the taint rule holds; a recalled outside text marks the reader</td></tr>
+    <tr><td>4</td><td>Drafts, action cards that show the thing, standing grants, the different-model judge</td><td>A routine never sends; a replay never sends twice; the judge never approves</td></tr>
+    <tr><td>5</td><td><b>Media and pages</b>: the store, thumbnails, tiles, the phone in chunks, generators, the AI label, local pages</td><td>Same bytes stored once; an older phone still sees text; a generation past a cap raises a card</td></tr>
+    <tr><td>6</td><td>One outside channel, cluster placement with outputs coming home, the dev bots move over, publishing pages</td><td>A stranger's message starts nothing; replay sets agree before and after; a publish with no card is refused</td></tr>
+  </table>
+  </div>
+
+  <footer>Design: <code>docs/local/2026-12-09-bot-foundation-design.md</code> · 2026-12-09, revision 5 · nothing here is built yet beyond the parts marked “exists”.</footer>
+</main>
+</body>
+</html>
