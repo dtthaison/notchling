@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, Context, Div, Entity, EventEmitter, Render, SharedString,
-    Stateful, Subscription, Window,
+    div, prelude::*, px, AnyElement, Context, Div, Entity, EventEmitter, PathPromptOptions, Render,
+    SharedString, Stateful, Subscription, Window,
 };
 use notchling_kit::metric::{RADIUS_CARD, SIDE_PADDING};
 use notchling_kit::part::{ButtonKind, PartState};
@@ -16,10 +17,12 @@ use notchling_kit::{Appearance, Icon, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::assistant::{
-    fetch, install_request, pause_request, remove_broken_request, say_request, soul_save_request,
-    stop_request, Page, Personal,
+    fetch, install_request, journal, journal_request, pause_request, remove_broken_request,
+    say_request, skill_add_request, soul_save_request, stop_request, Page, Personal,
 };
-use super::assistant_page::{can_save_soul, can_say, change_of, status_ink, Tab};
+use super::assistant_page::{
+    can_save_soul, can_say, change_of, journal_day, journal_days, status_ink, Tab,
+};
 use super::model::POLL_MS;
 use super::renders_assistant::Shown;
 use crate::accounts::view_rows::{segmented_full, Handler};
@@ -47,6 +50,10 @@ pub struct AssistantView {
     pub(super) say: Entity<TextEditor>,
     pub(super) soul: Entity<TextEditor>,
     pub(super) soul_saved: String,
+    pub(super) expanded: HashSet<String>,
+    pub(super) day: Option<String>,
+    pub(super) days: Vec<String>,
+    pub(super) day_steps: Option<Vec<String>>,
     _events: Vec<Subscription>,
 }
 
@@ -76,6 +83,10 @@ impl AssistantView {
             say,
             soul,
             soul_saved: String::new(),
+            expanded: HashSet::new(),
+            day: None,
+            days: Vec::new(),
+            day_steps: None,
             _events: events,
         }
     }
@@ -100,6 +111,9 @@ impl AssistantView {
         view.fixed_now = Some(now);
         view.tab = shown.tab;
         view.change = shown.change;
+        view.expanded = shown.expanded;
+        view.day = shown.day;
+        view.days = shown.days;
         view.loaded(shown.personal, shown.page, cx);
         view
     }
@@ -140,6 +154,7 @@ impl AssistantView {
                     Ok((personal, page)) => {
                         view.loaded(personal, page, cx);
                         view.error = None;
+                        view.load_journal(cx);
                     }
                     Err(reason) => view.error = Some(reason),
                 }
@@ -203,13 +218,81 @@ impl AssistantView {
         self.act(request, cx);
     }
 
+    pub(super) fn load_journal(&mut self, cx: &mut Context<Self>) {
+        let (Some(actions), Some(page)) = (self.actions.clone(), self.page.as_ref()) else {
+            return;
+        };
+        let request = journal_request(&page.bot, self.day.as_deref());
+        cx.spawn(async move |this, cx| {
+            let reply = cx
+                .background_executor()
+                .spawn(async move { actions.read(&request) })
+                .await;
+            this.update(cx, |view, cx| {
+                match reply {
+                    Ok(v) => {
+                        view.days = journal_days(&v);
+                        view.day = journal_day(&v).or(view.day.take());
+                        view.day_steps = Some(journal(&v));
+                    }
+                    Err(reason) => view.note = Some(reason),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn show_day(&mut self, day: String, cx: &mut Context<Self>) {
+        self.day = Some(day);
+        self.day_steps = None;
+        self.load_journal(cx);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_fold(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.expanded.remove(id) {
+            self.expanded.insert(id.to_owned());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn add_skill(&mut self, cx: &mut Context<Self>) {
+        if self.actions.is_none() || self.page.is_none() {
+            return;
+        }
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t::bots::assistant_skill_pick().into()),
+            directory: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                if let Some(path) = paths.first() {
+                    let from = path.to_string_lossy().into_owned();
+                    this.update(cx, |view, cx| {
+                        if let Some(page) = &view.page {
+                            let request = skill_add_request(&page.bot, &from);
+                            view.act(request, cx);
+                        }
+                    })
+                    .ok();
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn reset_soul(&mut self, cx: &mut Context<Self>) {
         let saved = self.soul_saved.clone();
         self.soul.update(cx, |e, cx| e.set_text(&saved, cx));
     }
 
     pub(super) fn state(&self, ready: bool) -> PartState {
-        if self.actions.is_some() && ready {
+        if ready {
             PartState::Rest
         } else {
             PartState::Disabled

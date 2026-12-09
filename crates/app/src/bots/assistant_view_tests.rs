@@ -54,6 +54,9 @@ fn the_tabs_and_controls_fit_a_narrow_sheet(cx: &mut TestAppContext) {
             inside(cx, "bots-assistant-tabs", width, spec.name);
             inside(cx, "bots-assistant-controls", width, spec.name);
             inside(cx, "bots-assistant-body", width, spec.name);
+            if spec.name == "bots-assistant-journal" {
+                inside(cx, "bots-assistant-days", width, spec.name);
+            }
         }
     }
 }
@@ -76,4 +79,20 @@ fn the_body_is_bounded_by_the_sheet(cx: &mut TestAppContext) {
         .expect("the Assistant body was not laid out");
     assert!(body.bottom() <= px(height) + px(0.5));
     assert!(body.top() > px(0.0));
+}
+
+fn fact_height(cx: &mut TestAppContext, view: &str) -> Pixels {
+    let cx = drawn(cx, view, 420.0, 1400.0);
+    cx.debug_bounds("bots-assistant-fact-e2")
+        .unwrap_or_else(|| panic!("the long fact was not laid out in {view}"))
+        .size
+        .height
+}
+
+#[gpui::test]
+fn a_long_fact_is_clamped_until_show_more(cx: &mut TestAppContext) {
+    let folded = fact_height(cx, "bots-assistant-memory");
+    let open = fact_height(cx, "bots-assistant-memory-open");
+    assert!(folded < px(90.0), "a folded fact is {folded:?} tall");
+    assert!(open > folded * 2.0, "open {open:?}, folded {folded:?}");
 }

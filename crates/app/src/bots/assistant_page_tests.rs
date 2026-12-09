@@ -5,7 +5,8 @@ use serde_json::json;
 use super::assistant::{SkillRow, SoulVersionRow, TurnRow};
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, change_of, current_version, fill_line, gauge_ink,
-    skill_ink, skill_toggle_word, status_ink, turn_ink, turn_word, Tab, CORES,
+    journal_day, journal_days, needs_fold, newer, older, skill_ink, skill_toggle_word, status_ink,
+    turn_ink, turn_word, Tab, CORES,
 };
 use super::renders_assistant::{shown, VIEWS};
 
@@ -116,4 +117,24 @@ fn every_render_has_its_state() {
             .paused
     );
     assert_eq!(shown("bots-board"), None);
+}
+
+#[test]
+fn a_long_fact_folds_and_a_short_one_does_not() {
+    assert!(!needs_fold("Prefers short answers."));
+    assert!(needs_fold(&"word ".repeat(60)));
+    assert!(needs_fold("a\nb\nc\nd"));
+}
+
+#[test]
+fn the_day_picker_steps_through_the_days_kept() {
+    let v = json!({"day": "2026-11-05", "days": ["2026-11-06", "2026-11-05", "2026-11-03"]});
+    let days = journal_days(&v);
+    assert_eq!(journal_day(&v).as_deref(), Some("2026-11-05"));
+    assert_eq!(older(&days, "2026-11-05").as_deref(), Some("2026-11-03"));
+    assert_eq!(newer(&days, "2026-11-05").as_deref(), Some("2026-11-06"));
+    assert_eq!(older(&days, "2026-11-03"), None);
+    assert_eq!(newer(&days, "2026-11-06"), None);
+    assert_eq!(older(&days, "2026-01-01"), None);
+    assert!(journal_days(&json!({})).is_empty());
 }

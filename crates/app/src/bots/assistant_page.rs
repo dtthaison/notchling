@@ -161,3 +161,33 @@ pub fn turns_newest_first(page: &Page) -> Vec<&TurnRow> {
     rows.sort_by_key(|t| std::cmp::Reverse(t.started));
     rows
 }
+
+pub const FOLD_LINES: usize = 3;
+pub const FOLD_CHARS: usize = 240;
+
+pub fn needs_fold(text: &str) -> bool {
+    text.chars().count() > FOLD_CHARS || text.lines().count() > FOLD_LINES
+}
+
+pub fn journal_days(v: &Value) -> Vec<String> {
+    v.get("days")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.as_str().map(str::to_owned))
+        .collect()
+}
+
+pub fn journal_day(v: &Value) -> Option<String> {
+    v.get("day").and_then(Value::as_str).map(str::to_owned)
+}
+
+pub fn older(days: &[String], day: &str) -> Option<String> {
+    let at = days.iter().position(|d| d == day)?;
+    days.get(at + 1).cloned()
+}
+
+pub fn newer(days: &[String], day: &str) -> Option<String> {
+    let at = days.iter().position(|d| d == day)?;
+    at.checked_sub(1).and_then(|i| days.get(i)).cloned()
+}

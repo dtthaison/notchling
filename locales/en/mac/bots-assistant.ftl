@@ -107,6 +107,10 @@ bots-assistant-changed = Memory changed.
 bots-assistant-foreign = Lines Notchling did not write
 # Button that clears those lines.
 bots-assistant-clear = Clear
+# Button under a long fact that shows all of it.
+bots-assistant-more = Show More
+# Button under an opened fact that folds it again.
+bots-assistant-less = Show Less
 # Shown when a memory file has nothing in it.
 bots-assistant-memory-empty = Nothing kept yet.
 
@@ -120,12 +124,24 @@ bots-assistant-skill-off = Turn Off
 bots-assistant-skill-remove = Remove
 # Line on a skill whose source folder changed after it was copied.
 bots-assistant-skill-changed = The original changed. The copy here did not.
+# Button that opens a folder picker to give the Assistant a skill.
+bots-assistant-skill-add = Add Skill…
+# Prompt of the folder picker for a skill.
+bots-assistant-skill-pick = Add Skill
 # Line under a skill. $source is where it came from.
 bots-assistant-skill-source = From { $source }
 
 ## Journal
 
-# Shown when the journal has nothing for today.
-bots-assistant-journal-empty = Nothing in today's journal.
-# Heading over the journal.
+# Shown when the journal has nothing for the day shown.
+bots-assistant-journal-empty = Nothing in the journal for this day.
+# Heading over the journal when it shows today.
 bots-assistant-journal-today = Today
+# Buttons that show the day before and the day after.
+bots-assistant-journal-older = Older
+bots-assistant-journal-newer = Newer
+# Line beside the day buttons. $day is the day shown, $count how many days are kept.
+bots-assistant-journal-days = { $count ->
+    [one] { $day } · 1 day kept
+   *[other] { $day } · { $count } days kept
+}

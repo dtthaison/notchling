@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::json;
 
 use super::assistant::{journal, memory, personal, skills, soul_versions, turns, Page, Personal};
@@ -19,7 +21,7 @@ macro_rules! assistant_view {
     };
 }
 
-pub const VIEWS: [ViewSpec; 7] = [
+pub const VIEWS: [ViewSpec; 8] = [
     assistant_view!(
         "bots-assistant-conversation",
         "the Assistant's page on its Conversation tab, with a running turn (made-up data)"
@@ -35,6 +37,10 @@ pub const VIEWS: [ViewSpec; 7] = [
     assistant_view!(
         "bots-assistant-memory",
         "the Assistant's Memory tab: gauges, a staged fact, Undo and foreign lines (made-up data)"
+    ),
+    assistant_view!(
+        "bots-assistant-memory-open",
+        "the Assistant's Memory tab with a long fact opened by Show More (made-up data)"
     ),
     assistant_view!(
         "bots-assistant-skills",
@@ -56,13 +62,16 @@ pub struct Shown {
     pub page: Option<Page>,
     pub tab: Tab,
     pub change: Option<String>,
+    pub expanded: HashSet<String>,
+    pub day: Option<String>,
+    pub days: Vec<String>,
 }
 
 pub fn shown(name: &str) -> Option<Shown> {
     let tab = match name {
         "bots-assistant-conversation" | "bots-assistant-paused" => Tab::Conversation,
         "bots-assistant-soul" => Tab::Soul,
-        "bots-assistant-memory" => Tab::Memory,
+        "bots-assistant-memory" | "bots-assistant-memory-open" => Tab::Memory,
         "bots-assistant-skills" => Tab::Skills,
         "bots-assistant-journal" => Tab::Journal,
         "bots-assistant-none" => Tab::Conversation,
@@ -79,6 +88,9 @@ pub fn shown(name: &str) -> Option<Shown> {
             page: None,
             tab,
             change: None,
+            expanded: HashSet::new(),
+            day: None,
+            days: Vec::new(),
         });
     }
     let paused = name == "bots-assistant-paused";
@@ -110,7 +122,7 @@ pub fn shown(name: &str) -> Option<Shown> {
         memory: memory(&json!({
             "entries": [
                 {"id": "e1", "core": "user", "text": "Prefers answers in two lines or fewer, with the time of anything that waits.", "from": "owner"},
-                {"id": "e2", "core": "user", "text": "Works from Hanoi; meetings after 09:00 only. Reads Vietnamese and English; replies in English unless asked otherwise. Keeps Fridays for deep work.".repeat(7), "from": "owner"},
+                {"id": "e2", "core": "user", "text": "Works from Hanoi; meetings after 09:00 only. Reads Vietnamese and English; replies in English unless asked otherwise. Keeps Fridays for deep work. ".repeat(7).trim_end(), "from": "owner"},
                 {"id": "e3", "core": "memory", "text": "The landlord answers mail within a day.", "from": "bot"},
             ],
             "staged": [{"id": "e4", "core": "memory", "text": "The dentist moved to Thursdays.", "from": "bot"}],
@@ -134,5 +146,18 @@ pub fn shown(name: &str) -> Option<Shown> {
         page: Some(page),
         tab,
         change,
+        expanded: if name == "bots-assistant-memory-open" {
+            HashSet::from(["e2".to_owned()])
+        } else {
+            HashSet::new()
+        },
+        day: (tab == Tab::Journal).then(|| "2026-11-05".to_owned()),
+        days: if tab == Tab::Journal {
+            ["2026-11-06", "2026-11-05", "2026-11-03"]
+                .map(str::to_owned)
+                .to_vec()
+        } else {
+            Vec::new()
+        },
     })
 }

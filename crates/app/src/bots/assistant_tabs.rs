@@ -1,5 +1,5 @@
-use gpui::{div, prelude::*, px, relative, Context, Div, Window};
-use notchling_kit::part::ButtonKind;
+use gpui::{div, prelude::*, px, relative, Context, Div, SharedString, Window};
+use notchling_kit::part::{ButtonKind, PartState};
 use notchling_kit::ui::{button, card, editor_field, label, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
@@ -10,7 +10,8 @@ use super::assistant::{
 };
 use super::assistant_page::{
     can_revert, can_save_soul, can_say, core_title, current_version, fill_line, gauge_ink,
-    skill_ink, skill_toggle_word, turn_ink, turn_word, turns_newest_first, Tab, CORES,
+    needs_fold, newer, older, skill_ink, skill_toggle_word, turn_ink, turn_word,
+    turns_newest_first, Tab, CORES, FOLD_LINES,
 };
 use super::assistant_view::AssistantView;
 
@@ -47,7 +48,7 @@ impl AssistantView {
             Tab::Soul => self.soul_tab(page, window, a, cx),
             Tab::Memory => self.memory_tab(page, a, cx),
             Tab::Skills => self.skills_tab(page, a, cx),
-            Tab::Journal => self.journal_tab(page, a),
+            Tab::Journal => self.journal_tab(page, a, cx),
         }
     }
 
@@ -236,11 +237,46 @@ impl AssistantView {
                 move |this| this.page.as_ref().map(|p| forget_request(&p.bot, &id)),
             ));
         }
+        let folds = needs_fold(&fact.text);
+        let open = self.expanded.contains(&fact.id);
+        let mut text = label(&fact.text, TypeRole::Body, Ink::Text, a);
+        if folds && !open {
+            text = text
+                .overflow_hidden()
+                .text_ellipsis()
+                .line_clamp(FOLD_LINES);
+        }
+        let selector = format!("bots-assistant-fact-{}", fact.id);
+        let mut column = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(text.debug_selector(move || selector.clone()));
+        if folds {
+            let word = if open {
+                t::bots::assistant_less()
+            } else {
+                t::bots::assistant_more()
+            };
+            let fid = fact.id.clone();
+            column = column.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "bots-assistant-fold-{}",
+                        fact.id
+                    )))
+                    .cursor_pointer()
+                    .child(label(word, TypeRole::Meta, Ink::AccentText, a))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(&fid, cx))),
+            );
+        }
         div()
             .flex()
             .items_start()
             .gap(px(8.0))
-            .child(wrap(&fact.text, TypeRole::Body, Ink::Text, a))
+            .child(column)
             .child(buttons)
     }
 
@@ -363,16 +399,35 @@ impl AssistantView {
         out
     }
 
+    fn add_skill_button(&self, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let live = self.actions.is_some();
+        let add = button(
+            "bots-assistant-skill-add",
+            t::bots::assistant_skill_add(),
+            ButtonKind::Secondary,
+            PartState::Rest,
+            a,
+        )
+        .when(live, |b| {
+            b.on_click(cx.listener(|this, _, _, cx| this.add_skill(cx)))
+        });
+        div().flex().justify_end().child(add)
+    }
+
     fn skills_tab(&self, page: &Page, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut out = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.add_skill_button(a, cx));
         if page.skills.is_empty() {
-            return boxed(a).child(label(
+            return out.child(boxed(a).child(label(
                 t::bots::assistant_skills_empty(),
                 TypeRole::Body,
                 Ink::TextMuted,
                 a,
-            ));
+            )));
         }
-        let mut out = div().flex().flex_col().gap(px(8.0));
         for skill in &page.skills {
             let (s1, n2) = (skill.clone(), skill.name.clone());
             let toggle = self.action_button(
@@ -445,9 +500,51 @@ impl AssistantView {
         out
     }
 
-    fn journal_tab(&self, page: &Page, a: Appearance) -> Div {
-        let mut c = boxed(a).child(section(t::bots::assistant_journal_today(), a));
-        if page.journal.is_empty() {
+    fn day_picker(&self, day: &str, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let step = |id: &'static str,
+                    word: &'static str,
+                    to: Option<String>,
+                    cx: &mut Context<Self>| {
+            let ready = to.is_some();
+            button(id, word, ButtonKind::Secondary, self.state(ready), a).when_some(to, |b, to| {
+                b.on_click(cx.listener(move |this, _, _, cx| this.show_day(to.clone(), cx)))
+            })
+        };
+        let older_button = step(
+            "bots-assistant-journal-older",
+            t::bots::assistant_journal_older(),
+            older(&self.days, day),
+            cx,
+        );
+        let newer_button = step(
+            "bots-assistant-journal-newer",
+            t::bots::assistant_journal_newer(),
+            newer(&self.days, day),
+            cx,
+        );
+        div()
+            .debug_selector(|| "bots-assistant-days".to_owned())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.0))
+            .child(older_button)
+            .child(wrap(
+                &t::bots::assistant_journal_days(self.days.len() as i64, day),
+                TypeRole::Label,
+                Ink::Text,
+                a,
+            ))
+            .child(newer_button)
+    }
+
+    fn journal_tab(&self, page: &Page, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let steps = self.day_steps.as_ref().unwrap_or(&page.journal);
+        let mut c = match self.day.clone() {
+            Some(day) if !self.days.is_empty() => boxed(a).child(self.day_picker(&day, a, cx)),
+            _ => boxed(a).child(section(t::bots::assistant_journal_today(), a)),
+        };
+        if steps.is_empty() {
             return c.child(label(
                 t::bots::assistant_journal_empty(),
                 TypeRole::Body,
@@ -455,7 +552,7 @@ impl AssistantView {
                 a,
             ));
         }
-        for step in &page.journal {
+        for step in steps {
             c = c.child(label(step, TypeRole::Mono, Ink::Text, a));
         }
         c
