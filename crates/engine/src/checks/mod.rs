@@ -210,3 +210,7 @@ mod checks_tests;
 #[cfg(test)]
 #[path = "golden_tests.rs"]
 mod golden_tests;
+
+#[cfg(test)]
+#[path = "review_tests.rs"]
+mod review_tests;

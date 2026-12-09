@@ -119,7 +119,22 @@ impl Files for DiskFiles {
         if path.split('/').any(|part| part == ".." || part.is_empty()) {
             return None;
         }
-        let file = std::fs::File::open(self.root.join(path)).ok()?;
+        let mut at = self.root.clone();
+        for part in path.split('/') {
+            at.push(part);
+            let meta = std::fs::symlink_metadata(&at).ok()?;
+            if meta.file_type().is_symlink() {
+                return None;
+            }
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let file = options.open(&at).ok()?;
         let mut buf = Vec::new();
         file.take(max.min(MAX_READ) as u64)
             .read_to_end(&mut buf)

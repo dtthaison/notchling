@@ -177,7 +177,10 @@ pub fn package_scope<'a>(
             entries.push((path.as_str(), rel));
             continue;
         }
-        let folder = super::packages::parent(path);
+        let mut folder = super::packages::parent(path);
+        while super::packages::base(folder).starts_with('.') {
+            folder = super::packages::parent(folder);
+        }
         let ancestor = folder.is_empty() || super::packages::under(dir, folder);
         if ancestor || path.starts_with(".github/") {
             entries.push((path.as_str(), path.clone()));
