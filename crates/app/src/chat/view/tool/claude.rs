@@ -27,7 +27,8 @@ impl ChatTool for Claude {
             | SessionAction::Chrome
             | SessionAction::Rename
             | SessionAction::Fork
-            | SessionAction::Continue => Ok(()),
+            | SessionAction::Continue
+            | SessionAction::McpAdd => Ok(()),
             _ => session_defaults(action),
         }
     }

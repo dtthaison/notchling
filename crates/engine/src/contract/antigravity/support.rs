@@ -37,6 +37,9 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionContinue => {
             Support::not_applicable("A handoff reads Claude Code and Codex transcripts only")
         }
+        Capability::SessionMcpAdd => {
+            Support::not_applicable("The sheet adds servers to Claude Code only")
+        }
         Capability::FolderTrust => Support::native("trustedWorkspaces through agy_trust"),
         Capability::ConversationRead => Support::native("ACP session/load, else the log"),
         Capability::ConversationFollow => Support::native("ACP updates, else the log"),

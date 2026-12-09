@@ -27,6 +27,7 @@ pub fn support(c: Capability) -> Support {
         Capability::SessionContinue => {
             Support::native("Resume on another account or model, or start from a handoff")
         }
+        Capability::SessionMcpAdd => Support::native("claude mcp add, with sign-in in a terminal"),
         Capability::FolderTrust => Support::native("Trust Folder"),
         Capability::ConversationRead => Support::native("The session's transcript"),
         Capability::ConversationFollow => Support::native("File watch on the transcript"),

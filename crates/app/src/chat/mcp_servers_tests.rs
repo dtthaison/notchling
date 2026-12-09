@@ -1,0 +1,78 @@
+use super::*;
+use serde_json::json;
+
+fn reply() -> Value {
+    json!({"servers": [
+        {"name": "notion", "scope": "local", "kind": "http", "summary": "mcp.notion.com", "state": "needs_sign_in", "reason": ""},
+        {"name": "docs", "scope": "user", "kind": "stdio", "summary": "npx docs", "state": "connected", "reason": null},
+        {"name": "old", "scope": "project", "kind": "http", "summary": "x", "state": "failed", "reason": "Connection refused"},
+        {"name": "team", "scope": "project", "kind": "stdio", "summary": "y", "state": "pending_approval", "reason": ""}
+    ]})
+}
+
+#[test]
+fn rows_get_a_dot_for_each_state() {
+    let lines = lines_of(&reply());
+    let dots: Vec<Dot> = lines.iter().map(|l| l.dot).collect();
+    assert_eq!(
+        dots,
+        [Dot::NeedsSignIn, Dot::Connected, Dot::Failed, Dot::Pending]
+    );
+    assert!(lines[0].can_sign_in());
+    assert!(!lines[1].can_sign_in());
+    assert_eq!(Dot::of("not_checked"), Dot::Unknown);
+    assert_eq!(lines[2].reason, "Connection refused");
+}
+
+#[test]
+fn a_remove_request_names_the_scope_and_folder() {
+    let lines = lines_of(&reply());
+    let request = remove_request(&lines[1], "/work/app");
+    assert_eq!(request.op, "claude.mcp.remove");
+    assert_eq!(
+        request.args,
+        json!({"name": "docs", "project": "/work/app", "scope": "user"})
+    );
+    assert_eq!(list_request("/w").args, json!({"project": "/w"}));
+}
+
+#[test]
+fn the_state_loads_once_per_folder_until_marked_stale() {
+    let mut s = State::default();
+    assert!(!s.wants(None));
+    assert!(s.wants(Some("/a")));
+    s.begin("/a");
+    assert!(!s.wants(Some("/a")));
+    s.arrived("/a", Ok(reply()));
+    assert_eq!(s.lines.len(), 4);
+    assert!(!s.wants(Some("/a")));
+    assert!(s.wants(Some("/b")));
+    s.stale = true;
+    assert!(s.wants(Some("/a")));
+}
+
+#[test]
+fn a_late_reply_for_another_folder_is_dropped_and_a_failure_is_not_retried() {
+    let mut s = State::default();
+    s.begin("/a");
+    s.begin("/b");
+    s.arrived("/a", Ok(reply()));
+    assert!(s.lines.is_empty());
+    s.arrived("/b", Err("no".into()));
+    assert_eq!(s.phase, Phase::Failed);
+    assert!(!s.wants(Some("/b")));
+    assert_eq!(
+        s.section().note.as_deref(),
+        Some("Couldn’t read the MCP servers.")
+    );
+}
+
+#[test]
+fn the_section_says_when_there_is_nothing() {
+    let mut s = State::default();
+    s.begin("/a");
+    assert_eq!(s.section().note.as_deref(), Some("Reading MCP servers…"));
+    s.arrived("/a", Ok(json!({"servers": []})));
+    assert_eq!(s.section().note.as_deref(), Some("No MCP servers."));
+    assert_eq!(s.section().title, "MCP Servers");
+}

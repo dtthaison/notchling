@@ -17,13 +17,14 @@ use notchling_kit::{Appearance, Icon, Ink, Status, TypeRole};
 
 use super::paged_rows::{group_more_row, more_row, subagent_row, More};
 use super::select::{self, Scope};
-use super::{repo_section, worktrees_ask, ChatView};
+use super::{mcp_section, repo_section, worktrees_ask, ChatView};
 use crate::chat::data::Tool;
 use crate::chat::format::short_path;
 use crate::chat::inspector::{
     agent_facts, fact_icon, fact_text, inspector_with_fan, AgentWords, Inspector, Mark, RunsIn,
     ShellRow, SubagentRow, TaskRow,
 };
+use crate::chat::mcp_servers::Section;
 use crate::chat::paging::Counts;
 use crate::chat::remote_control::Action;
 use crate::chat::shell_list::Listing;
@@ -63,6 +64,7 @@ pub struct DetailsModel {
     pub folder: Option<(String, String)>,
     pub reveal: bool,
     pub git: Option<Arc<GitSection>>,
+    pub mcp: Option<Section>,
 }
 
 #[cfg(test)]
@@ -110,6 +112,7 @@ fn model_with_fan(
         folder,
         reveal: true,
         git,
+        mcp: None,
     }
 }
 
@@ -129,6 +132,7 @@ pub(super) fn model(view: &ChatView, _: &App) -> DetailsModel {
         worktrees_ask::section_of(view),
     );
     model.reveal = !view.selected_refused(Action::Files);
+    model.mcp = view.mcp_section();
     if let Some((path, meta)) = view
         .selected_session()
         .filter(|s| s.tool == Tool::Notchling)
@@ -174,6 +178,7 @@ pub fn render(m: &DetailsModel, a: Appearance, cx: &mut Context<ChatView>) -> An
         a,
         chat: cx.entity().downgrade(),
         git: m.git.clone(),
+        mcp: m.mcp.clone(),
     }
     .into_any_element()
 }
@@ -186,6 +191,7 @@ struct Panel {
     a: Appearance,
     chat: WeakEntity<ChatView>,
     git: Option<Arc<GitSection>>,
+    mcp: Option<Section>,
 }
 
 impl RenderOnce for Panel {
@@ -286,6 +292,14 @@ impl RenderOnce for Panel {
                 "Git Changes",
                 git.title.clone(),
                 repo_section::content(git, &self.chat, a),
+            ));
+        }
+        if let Some(mcp) = &self.mcp {
+            sections.push((
+                "Mcp",
+                "MCP Servers",
+                mcp.title.clone(),
+                mcp_section::content(mcp, &self.chat, a),
             ));
         }
         let mut column = div()

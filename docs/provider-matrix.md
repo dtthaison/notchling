@@ -4,10 +4,10 @@ Generated from crates/engine/src/contract by the provider_matrix test; NOTCHLING
 
 | Tool | Native | Fallback | Not applicable | Gap | Unwired |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | 48 | 2 | 1 | 4 | 31 |
-| Codex | 36 | 1 | 7 | 11 | 20 |
-| Antigravity | 34 | 0 | 9 | 12 | 20 |
-| Notchling Agent | 32 | 0 | 19 | 4 | 5 |
+| Claude Code | 49 | 2 | 1 | 4 | 31 |
+| Codex | 36 | 1 | 8 | 11 | 20 |
+| Antigravity | 34 | 0 | 10 | 12 | 20 |
+| Notchling Agent | 32 | 0 | 20 | 4 | 5 |
 
 Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `account.manage` is labelled Preview in Settings and in release notes.
 
@@ -39,6 +39,7 @@ Preview: a tool with a Gap in `session.new`, `turn.send`, `session.remove` or `a
 | `session.rename` | N: Claude Code /rename for a background job | N: Codex app-server thread/name/set | NA: The CLI and ACP integration expose no rename operation | NA: The hosted agent exposes no rename operation |
 | `session.fork` | N: claude --bg --resume --fork-session | N: Codex app-server thread/fork | NA: The provider does not advertise ACP session/fork | NA: The hosted agent exposes no fork operation |
 | `session.continue` | N: Resume on another account or model, or start from a handoff | N: A Claude Code session that starts from a handoff | NA: A handoff reads Claude Code and Codex transcripts only | NA: The hosted agent has no handoff to continue from |
+| `session.mcp_add` | N: claude mcp add, with sign-in in a terminal | NA: The sheet adds servers to Claude Code only | NA: The sheet adds servers to Claude Code only | NA: The sheet adds servers to Claude Code only |
 | `folder.trust` | N: Trust Folder · unwired | NA: codex exec asks no trust question; the sandbox is set per turn | N: trustedWorkspaces through agy_trust · unwired | N: Its own trusted folder list |
 
 ## Conversation

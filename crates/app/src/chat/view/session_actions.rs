@@ -50,6 +50,7 @@ impl MenuAction {
             Rename => ("row-rename", t::chat::rename_session()),
             Fork => ("row-fork", t::chat::fork_session()),
             Continue => ("row-continue", t::chat::continue_menu()),
+            McpAdd => ("row-mcp-add", t::chat::mcp_add_menu()),
         };
         Self { action, id, label }
     }
@@ -233,6 +234,7 @@ impl ChatView {
             Rename => tool::adapter(&session).rename_session(self, &session, cx),
             Fork => tool::adapter(&session).fork_session(self, &session, cx),
             Continue => self.continue_open(id, cx),
+            McpAdd => self.mcp_add_open(Some(id), cx),
             Interrupt | Remove => {}
         }
         cx.notify();

@@ -117,6 +117,7 @@ impl ChatView {
         if self.root.fixture.is_some() {
             return;
         }
+        self.mcp_ask(cx);
         let folder = self.selected_folder();
         if self.repo.other.is_some() && self.repo.folder.is_some() && self.repo.folder != folder {
             changes_target::on_folder_change(
