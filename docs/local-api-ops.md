@@ -2078,6 +2078,7 @@ The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the G
 | Op | Tier | Args | Reply |
 | --- | --- | --- | --- |
 | `delivery.train.status` | agent | `{project?}` | `{on, projects: [{project, position, size, clean, next, landed, held: {project, prs: [{pr, reason}]}, ejected: [{pr, head}], priority, flakesInRow, failuresInRow, last, run}], hint?}`; reads only what was kept. `position` is `idle`, `building`, `testing`, `diagnosing`, `bisecting` or `landing` |
+| `delivery.gate.status` | agent | `{project?}` | `{on, projects: [{project, at, main, postedNow, error?, prs: [{pr, head, tier, posted, reason}]}], hint?}`; reads only what the last gate pass kept, no network. The daemon posts the `delivery-gate` check on an open pull request head only while the train switch is on and `phase` is 1 or more, one pass per train tick (at most 10 posts), skips a head it already posted for, takes the tier from the tier classifier, and never approves or merges. `reason` is `posted_now`, `already_posted`, `queued`, `waiting`, `unavailable`, `draft` or the gate's own reason |
 | `delivery.train.run` | app | `{project?, off?}` | `{on, projects: [report]}`; turns the switch on (or off with `off: true`) and takes one step for the project (or every known one); a report is `{project, position, steps, notes, error?}` |
 | `delivery.train.hold` | agent | `{project, pr?, reason}` | `{project, pr, held: true, reason}`; holds the whole project, or one pull request, until a resume; `reason` is plain text of at most 200 characters. A hold made while a batch is testing stops its landing |
 | `delivery.train.resume` | app | `{project, pr?}` | `{project, pr, held: false}`; only the user resumes. Nothing held is `not_found` |
@@ -2093,6 +2094,6 @@ The no-revert merge train of a project (`DeliveryTrainOps`, over a `Host`, the G
 
 Until the user says otherwise, 1 is the highest phase the train uses. Raising the phase is a change to `.notchling/delivery.json`, which is T2: an agent can only open it with `delivery config propose phase <n>` (the Vault asks the user to release the bot's key, and the user merges the pull request), and a lower phase takes effect once that pull request lands. Phase 2 does not yet check that every file is in the auto-merge zone, so it stays unused.
 
-Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr`, `off` or `reason` of the wrong shape). The commands are `notchling delivery train status|run|hold|resume` (`delivery_cli.rs`; `run` takes `--off`, `hold` takes `[<pr>]` and `--reason`, `resume` takes `[<pr>]`).
+Errors are `bad_request` with reason `no_project` or `bad_value` (`project`, `pr`, `off` or `reason` of the wrong shape). The commands are `notchling delivery gate status` and `notchling delivery train status|run|hold|resume` (`delivery_cli.rs`; `run` takes `--off`, `hold` takes `[<pr>]` and `--reason`, `resume` takes `[<pr>]`).
 
 

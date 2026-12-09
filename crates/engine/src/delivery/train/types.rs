@@ -43,6 +43,22 @@ pub struct Flaky {
     pub evidence: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub number: u64,
+    pub open: bool,
+    pub head: String,
+    pub approved_at_head: bool,
+    pub changes_requested: bool,
+    pub mergeable: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub eject: Eject,
+    pub approval: bool,
+}
+
 pub fn ref_name(branch: &str, n: u64) -> Option<String> {
     if n == 0 || !branch_ok(branch) {
         return None;

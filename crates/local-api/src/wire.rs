@@ -290,6 +290,7 @@ pub mod ops {
     pub const DELIVERY_TRAIN_RUN: &str = "delivery.train.run";
     pub const DELIVERY_TRAIN_HOLD: &str = "delivery.train.hold";
     pub const DELIVERY_TRAIN_RESUME: &str = "delivery.train.resume";
+    pub const DELIVERY_GATE_STATUS: &str = "delivery.gate.status";
     pub const PROJECTS_LIST: &str = "projects.list";
     pub const PROJECTS_GET: &str = "projects.get";
     pub const PROJECTS_SET: &str = "projects.set";

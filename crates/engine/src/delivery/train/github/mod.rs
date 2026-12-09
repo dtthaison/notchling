@@ -1,5 +1,6 @@
 mod gate;
 mod notify;
+mod post;
 mod pulls;
 mod refs;
 mod runs;
@@ -11,6 +12,8 @@ mod gate_tests;
 #[cfg(test)]
 mod notify_tests;
 #[cfg(test)]
+mod post_tests;
+#[cfg(test)]
 mod pulls_tests;
 #[cfg(test)]
 mod refs_tests;
@@ -18,8 +21,9 @@ mod refs_tests;
 mod runs_tests;
 
 use super::checks::CheckRun;
+use super::gates::{Changes, GatePost, GatePull, Gates, Open, Standings};
 use super::host::{Built, Host, HostError, Moved, Reran};
-use super::types::{Eject, Flaky, Member, ReadyPull};
+use super::types::{Eject, Flaky, Member, ReadyPull, Standing};
 use crate::delivery::config::Config;
 use crate::github::write::{repo_path, AppClient, Token, WriteTransport};
 use crate::github::{Error, Repo};
@@ -38,6 +42,7 @@ pub trait Jwt: Send + Sync {
 
 pub struct GithubHost {
     app: AppClient,
+    poster: AppClient,
     jwt: Arc<dyn Jwt>,
 }
 
@@ -122,8 +127,14 @@ impl GithubHost {
             "statuses": "write",
             "actions": "write",
         });
+        let posting = json!({
+            "contents": "read",
+            "pull_requests": "read",
+            "checks": "write",
+        });
         GithubHost {
-            app: AppClient::new(transport).with_permissions(permissions),
+            app: AppClient::new(transport.clone()).with_permissions(permissions),
+            poster: AppClient::new(transport).with_permissions(posting),
             jwt,
         }
     }
@@ -137,6 +148,43 @@ impl GithubHost {
             token,
             repo,
         })
+    }
+}
+
+impl GithubHost {
+    fn poster_api<'a>(&'a self, repo: &'a Repo) -> Result<Api<'a>, HostError> {
+        let token =
+            self.poster
+                .token::<HostError>(repo, KEEP_FOR, || self.jwt.jwt(repo), || Ok(()))?;
+        Ok(Api {
+            app: &self.poster,
+            token,
+            repo,
+        })
+    }
+}
+
+impl Gates for GithubHost {
+    fn open(&self, repo: &Repo, config: &Config) -> Result<Open, HostError> {
+        post::open(&self.poster_api(repo)?, config)
+    }
+
+    fn standing(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        main: &str,
+        pulls: &[GatePull],
+    ) -> Result<Standings, HostError> {
+        Ok(post::standing(&self.poster_api(repo)?, config, main, pulls))
+    }
+
+    fn changes(&self, repo: &Repo, number: u64) -> Result<Changes, HostError> {
+        post::changes(&self.poster_api(repo)?, number)
+    }
+
+    fn post(&self, repo: &Repo, post: &GatePost) -> Result<(), HostError> {
+        post::post(&self.poster_api(repo)?, post)
     }
 }
 
@@ -182,6 +230,15 @@ impl Host for GithubHost {
         members: &[Member],
     ) -> Result<Built, HostError> {
         refs::build(&self.api(repo)?, branch, n, base, members)
+    }
+
+    fn recheck(
+        &self,
+        repo: &Repo,
+        config: &Config,
+        members: &[Member],
+    ) -> Result<Vec<Standing>, HostError> {
+        pulls::recheck(&self.api(repo)?, config, members)
     }
 
     fn checks(&self, repo: &Repo, sha: &str) -> Result<Vec<CheckRun>, HostError> {

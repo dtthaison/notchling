@@ -38,6 +38,7 @@ use crate::bots_verify_ops::VerifyOps;
 use crate::bots_worktrees::{BotWorktrees, WorktreeSweep};
 use crate::daemon_wiring::{Ops, Wired};
 use crate::delegate_cli;
+use crate::delivery_gate::{Board as GateBoard, DeliveryGateOps, GateSweep};
 use crate::delivery_ops::{DeliveryOps, Projects};
 use crate::delivery_propose::{BotProposer, DeliveryPropose, Proposer};
 use crate::delivery_train::ops::DeliveryTrainOps;
@@ -354,13 +355,16 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
         Arc::new(Https),
     ));
     let train = Train::new(
-        host,
+        host.clone(),
         gh,
         layout.data_dir.clone(),
         projects,
         Arc::new(|| crate::acting_ops::now_ms() as u64 / 1000),
     );
     let ops = ops.with_group(DeliveryTrainOps::new(train.clone()));
+    let gate_board = Arc::new(GateBoard::default());
+    let ops = ops.with_group(DeliveryGateOps::new(train.clone(), gate_board.clone()));
+    let gate_sweep = Arc::new(GateSweep::new(train.clone(), host, gate_board));
     let plan_cards = wire_plan_cards(wired, &store);
     let events = Events::new(wired.events.clone(), wired.salt.clone());
     let fences = Arc::new(FenceDir::new(&layout.data_dir));
@@ -408,6 +412,7 @@ pub fn wire(ops: Ops, wired: &Wired, layout: &Layout) -> Ops {
     if let Some(bots) = &made {
         bots.add_sweep(merge_cards.clone());
         bots.add_sweep(Arc::new(TrainSweep::new(train.clone())));
+        bots.add_sweep(gate_sweep);
         bots.add_sweep(verifier.clone());
         bots.add_sweep(Arc::new(OutputSweep::new(store.clone(), outputs.clone())));
         bots.add_sweep(Arc::new(FenceSweep::new(fences, store.clone())));

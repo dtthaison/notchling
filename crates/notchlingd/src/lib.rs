@@ -259,6 +259,7 @@ mod delegate_quota_ops;
 #[cfg(test)]
 mod delegate_quota_ops_tests;
 pub mod delivery_cli;
+pub mod delivery_gate;
 pub mod delivery_host;
 pub mod delivery_ops;
 pub mod delivery_propose;

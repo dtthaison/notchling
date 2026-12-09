@@ -72,6 +72,16 @@ pub const ROWS: &[Row] = &[
         "notchling",
     ),
     row(
+        "delivery gate status",
+        "notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]",
+        "for each open pull request of a project: its tier, whether the delivery gate check is posted on its head and why not; the daemon posts the gate only while the train is on and the phase is 1 or more, and it never approves or merges; reads only what the last pass kept",
+        &[read("delivery.gate.status")],
+        "none",
+        true,
+        READ_EXITS,
+        "notchling",
+    ),
+    row(
         "delivery train run",
         "notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]",
         "turn the merge train on for this daemon run and take one step now, or turn it off with --off; the train lands only approved, green pull requests and moves the default branch only to the exact commit it tested",

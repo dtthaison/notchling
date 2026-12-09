@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
+pub const USAGE: &str = "Usage: notchling delivery metrics [--project <owner/repo>] [--days <n>] [--json] [--socket <path>]\n       notchling delivery status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery config get [<key>] --project <owner/repo> [--json] [--socket <path>]\n       notchling delivery config set <key> <value> --project <owner/repo> [--json] [--socket <path>]\n       config set writes nothing: it prints the new file and what changed\n       notchling delivery config preview <key> <value> [<key> <value>]... --project <owner/repo> [--count <n>] [--json] [--socket <path>]\n       config preview shows how the last merged pull requests would be tiered with the change, and writes nothing\n       notchling delivery config propose <key> <value> [<key> <value>]... --project <owner/repo> [--json] [--socket <path>]\n       config propose puts the new file on a branch and opens a pull request through the project's bot; main is never changed directly\n       notchling delivery gate status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train status [--project <owner/repo>] [--json] [--socket <path>]\n       notchling delivery train run [--project <owner/repo>] [--off] [--json] [--socket <path>]\n       notchling delivery train hold [<pr>] --project <owner/repo> --reason <text> [--json] [--socket <path>]\n       notchling delivery train resume [<pr>] --project <owner/repo> [--json] [--socket <path>]";
 
 pub const WAIT: Duration = Duration::from_secs(150);
 
@@ -42,6 +42,7 @@ pub enum Action {
     ConfigPropose {
         pairs: Vec<(String, String)>,
     },
+    GateStatus,
     TrainStatus,
     TrainRun {
         off: bool,
@@ -123,6 +124,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
                     .collect(),
             }
         }
+        ["gate", "status"] => Action::GateStatus,
         ["train", "status"] => Action::TrainStatus,
         ["train", "run"] => Action::TrainRun { off },
         ["train", "hold"] => Action::TrainHold {
@@ -216,6 +218,7 @@ pub fn request(args: &Args) -> (&'static str, Value) {
                 .collect::<Vec<_>>());
             (ops::DELIVERY_CONFIG_PROPOSE, body)
         }
+        Action::GateStatus => (ops::DELIVERY_GATE_STATUS, body),
         Action::TrainStatus => (ops::DELIVERY_TRAIN_STATUS, body),
         Action::TrainRun { off } => {
             if *off {
@@ -250,6 +253,7 @@ pub fn shown(args: &Args, reply: &Value, now: u64) -> String {
         Action::ConfigSet { .. } => delivery_text::config_set(reply),
         Action::ConfigPreview { .. } => delivery_text::config_preview(reply),
         Action::ConfigPropose { .. } => delivery_text::config_propose(reply),
+        Action::GateStatus => delivery_text::gate_status(reply),
         Action::TrainStatus => delivery_text::train_status(reply),
         Action::TrainRun { .. } => delivery_text::train_run(reply),
         Action::TrainHold { .. } | Action::TrainResume { .. } => delivery_text::train_hold(reply),

@@ -1,0 +1,235 @@
+use super::{Board, DeliveryGateOps, GateSweep};
+use crate::bots_loop::Sweep;
+use crate::delivery_train::rig_tests::{config_text_at, rig, Rig};
+use crate::op_group::OpGroup;
+use notchling_engine::delivery::config::Config;
+use notchling_engine::delivery::model::FileChange;
+use notchling_engine::delivery::train::gates::{
+    Changes, GatePost, GatePull, Gates, Open, Seen, Standings,
+};
+use notchling_engine::delivery::train::host::HostError;
+use notchling_engine::github::Repo;
+use notchling_local_api::{ops, Tier};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+const MAIN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+#[derive(Default)]
+struct Seen_ {
+    pulls: Vec<GatePull>,
+    posted: BTreeSet<u64>,
+    posts: Vec<GatePost>,
+    opens: u32,
+    standings: u32,
+    path: String,
+}
+
+#[derive(Default)]
+struct FakeGates {
+    inner: Mutex<Seen_>,
+}
+
+impl FakeGates {
+    fn new(numbers: &[u64], path: &str) -> Arc<FakeGates> {
+        let gates = FakeGates::default();
+        {
+            let mut inner = gates.inner.lock().expect("lock");
+            inner.path = path.to_string();
+            inner.pulls = numbers
+                .iter()
+                .map(|n| GatePull {
+                    number: *n,
+                    head: format!("{n:040x}"),
+                    draft: false,
+                })
+                .collect();
+        }
+        Arc::new(gates)
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut Seen_) -> R) -> R {
+        f(&mut self.inner.lock().expect("lock"))
+    }
+}
+
+impl Gates for FakeGates {
+    fn open(&self, _: &Repo, _: &Config) -> Result<Open, HostError> {
+        self.with(|s| {
+            s.opens += 1;
+            Ok(Open {
+                main: MAIN.to_string(),
+                pulls: s.pulls.clone(),
+            })
+        })
+    }
+
+    fn standing(
+        &self,
+        _: &Repo,
+        _: &Config,
+        _: &str,
+        pulls: &[GatePull],
+    ) -> Result<Standings, HostError> {
+        self.with(|s| {
+            s.standings += 1;
+            Ok(pulls
+                .iter()
+                .map(|p| {
+                    let seen = if s.posted.contains(&p.number) {
+                        Seen::Posted("T1".into())
+                    } else {
+                        Seen::Missing("gate_verdict_missing".into())
+                    };
+                    (p.number, Ok(seen))
+                })
+                .collect())
+        })
+    }
+
+    fn changes(&self, _: &Repo, _: u64) -> Result<Changes, HostError> {
+        let path = self.with(|s| s.path.clone());
+        Ok(Changes {
+            commits: 1,
+            files: vec![FileChange {
+                path,
+                previous: None,
+                added: false,
+                lines: 5,
+            }],
+            cut: false,
+        })
+    }
+
+    fn post(&self, _: &Repo, post: &GatePost) -> Result<(), HostError> {
+        self.with(|s| {
+            s.posted.insert(post.number);
+            s.posts.push(post.clone());
+        });
+        Ok(())
+    }
+}
+
+struct Setup {
+    rig: Rig,
+    gates: Arc<FakeGates>,
+    board: Arc<Board>,
+    sweep: GateSweep,
+}
+
+fn setup(tag: &str, path: &str) -> Setup {
+    let rig = rig(tag, Vec::new(), 3);
+    let gates = FakeGates::new(&[1, 2], path);
+    let board = Arc::new(Board::default());
+    let sweep = GateSweep::new(rig.train.clone(), gates.clone(), board.clone());
+    Setup {
+        rig,
+        gates,
+        board,
+        sweep,
+    }
+}
+
+fn status(s: &Setup, args: Value) -> Value {
+    DeliveryGateOps::new(s.rig.train.clone(), s.board.clone())
+        .status(&args)
+        .expect("status")
+}
+
+#[test]
+fn the_gate_is_asked_for_nothing_while_the_train_switch_is_off() {
+    let s = setup("gate-off", "docs/a.md");
+    s.sweep.sweep(0);
+    assert_eq!(s.gates.with(|g| g.opens), 0);
+    assert!(s.gates.with(|g| g.posts.is_empty()));
+    let reply = status(&s, json!({}));
+    assert_eq!(reply["on"], false);
+    assert_eq!(reply["projects"], json!([]));
+    assert!(reply["hint"].is_string());
+}
+
+#[test]
+fn with_the_switch_on_each_open_head_gets_one_gate_and_the_next_pass_skips_it() {
+    let s = setup("gate-on", "docs/a.md");
+    s.rig.train.switch().set(true);
+    s.sweep.sweep(0);
+    let posts = s.gates.with(|g| g.posts.clone());
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[0].tier.name(), "T1");
+    assert_eq!(posts[0].branch, "main");
+    s.sweep.sweep(0);
+    assert_eq!(s.gates.with(|g| g.posts.len()), 2);
+    assert_eq!(s.gates.with(|g| g.standings), 1);
+    assert_eq!(s.gates.with(|g| g.opens), 2);
+    let reply = status(&s, json!({}));
+    let row = &reply["projects"][0];
+    assert_eq!(row["project"], "octo/hello");
+    assert_eq!(row["main"], MAIN);
+    assert_eq!(row["prs"][0]["pr"], 1);
+    assert_eq!(row["prs"][0]["tier"], "T1");
+    assert_eq!(row["prs"][0]["posted"], true);
+    assert_eq!(row["prs"][0]["reason"], "already_posted");
+    assert_eq!(row["postedNow"], 0);
+}
+
+#[test]
+fn a_floor_path_is_posted_as_t2() {
+    let s = setup("gate-t2", ".github/workflows/x.yml");
+    s.rig.train.switch().set(true);
+    s.sweep.sweep(0);
+    assert_eq!(s.gates.with(|g| g.posts[0].tier.name()), "T2");
+}
+
+#[test]
+fn phase_zero_posts_nothing_and_status_says_why() {
+    let s = setup("gate-phase0", "docs/a.md");
+    *s.rig.source.config.lock().expect("lock") = Some(config_text_at(3, 0));
+    s.rig.train.switch().set(true);
+    s.sweep.sweep(0);
+    assert!(s.gates.with(|g| g.posts.is_empty()));
+    assert_eq!(s.gates.with(|g| g.opens), 0);
+    let reply = status(&s, json!({"project": "octo/hello"}));
+    assert!(reply["projects"][0]["error"]
+        .as_str()
+        .is_some_and(|e| e.contains("phase 0")));
+}
+
+#[test]
+fn a_missing_config_is_reported_and_nothing_is_posted() {
+    let s = setup("gate-noconfig", "docs/a.md");
+    *s.rig.source.config.lock().expect("lock") = None;
+    s.rig.train.switch().set(true);
+    s.sweep.sweep(0);
+    assert!(s.gates.with(|g| g.posts.is_empty()));
+    let reply = status(&s, json!({}));
+    assert!(reply["projects"][0]["error"].is_string());
+}
+
+#[test]
+fn the_gate_never_touches_the_trains_host() {
+    let s = setup("gate-apart", "docs/a.md");
+    s.rig.train.switch().set(true);
+    s.sweep.sweep(0);
+    assert_eq!(s.rig.host.with(|h| h.calls), 0);
+    assert!(s
+        .rig
+        .host
+        .with(|h| h.landed.is_empty() && h.ejected.is_empty()));
+}
+
+#[test]
+fn status_is_an_agent_read_and_names_only_projects_it_knows() {
+    let s = setup("gate-spec", "docs/a.md");
+    let group = DeliveryGateOps::new(s.rig.train.clone(), s.board.clone());
+    assert_eq!(
+        group.spec(ops::DELIVERY_GATE_STATUS).expect("spec").tier,
+        Tier::Agent
+    );
+    assert!(group.spec(ops::DELIVERY_TRAIN_STATUS).is_none());
+    assert!(group.status(&json!({"project": "nobody"})).is_err());
+    let other = group
+        .status(&json!({"project": "octo/other"}))
+        .expect("other");
+    assert_eq!(other["projects"], json!([]));
+}

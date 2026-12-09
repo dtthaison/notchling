@@ -1,0 +1,342 @@
+use super::gates::{
+    sweep, Changes, GatePost, GatePull, Gates, Memo, Open, Pass, Seen, Standings, MAX_POSTS,
+};
+use super::host::HostError;
+use crate::delivery::config::Config;
+use crate::delivery::model::FileChange;
+use crate::delivery::tier::Tier;
+use crate::github::Repo;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+const MAIN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const AT: u64 = 1_796_472_000;
+
+#[derive(Default)]
+struct World {
+    pulls: Vec<GatePull>,
+    seen: BTreeMap<u64, Seen>,
+    files: BTreeMap<u64, Changes>,
+    posts: Vec<GatePost>,
+    standing_calls: u32,
+    changes_calls: u32,
+    open_down: bool,
+    post_down: bool,
+}
+
+struct Fake {
+    world: Mutex<World>,
+}
+
+impl Fake {
+    fn new(pulls: Vec<GatePull>) -> Fake {
+        Fake {
+            world: Mutex::new(World {
+                pulls,
+                ..World::default()
+            }),
+        }
+    }
+
+    fn with<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
+        f(&mut self.world.lock().expect("lock"))
+    }
+}
+
+impl Gates for Fake {
+    fn open(&self, _: &Repo, _: &Config) -> Result<Open, HostError> {
+        self.with(|w| {
+            if w.open_down {
+                return Err(HostError::Unavailable("gh is down".into()));
+            }
+            Ok(Open {
+                main: MAIN.to_string(),
+                pulls: w.pulls.clone(),
+            })
+        })
+    }
+
+    fn standing(
+        &self,
+        _: &Repo,
+        _: &Config,
+        _: &str,
+        pulls: &[GatePull],
+    ) -> Result<Standings, HostError> {
+        self.with(|w| {
+            w.standing_calls += 1;
+            Ok(pulls
+                .iter()
+                .map(|p| {
+                    let seen = w
+                        .seen
+                        .get(&p.number)
+                        .cloned()
+                        .unwrap_or_else(|| Seen::Missing("gate_verdict_missing".into()));
+                    (p.number, Ok(seen))
+                })
+                .collect())
+        })
+    }
+
+    fn changes(&self, _: &Repo, number: u64) -> Result<Changes, HostError> {
+        self.with(|w| {
+            w.changes_calls += 1;
+            Ok(w.files.get(&number).cloned().unwrap_or_else(|| docs(1)))
+        })
+    }
+
+    fn post(&self, _: &Repo, post: &GatePost) -> Result<(), HostError> {
+        self.with(|w| {
+            if w.post_down {
+                return Err(HostError::Refused("the App cannot write checks".into()));
+            }
+            w.posts.push(post.clone());
+            w.seen
+                .insert(post.number, Seen::Posted(post.tier.name().into()));
+            Ok(())
+        })
+    }
+}
+
+fn pull(number: u64, head: &str) -> GatePull {
+    GatePull {
+        number,
+        head: head.to_string(),
+        draft: false,
+    }
+}
+
+fn head(n: u64) -> String {
+    format!("{n:040x}")
+}
+
+fn change(path: &str, lines: u64) -> FileChange {
+    FileChange {
+        path: path.to_string(),
+        previous: None,
+        added: false,
+        lines,
+    }
+}
+
+fn docs(lines: u64) -> Changes {
+    Changes {
+        commits: 1,
+        files: vec![change("docs/x.md", lines)],
+        cut: false,
+    }
+}
+
+fn code(lines: u64) -> Changes {
+    Changes {
+        commits: 1,
+        files: vec![change("crates/app/src/x.rs", lines)],
+        cut: false,
+    }
+}
+
+fn config(phase: u8) -> Config {
+    let mut c = Config::defaults();
+    c.phase = phase;
+    c.reviewer_app = Some("notchling-delivery[bot]".into());
+    c
+}
+
+fn repo() -> Repo {
+    Repo::parse("o/n").expect("repo")
+}
+
+fn run(fake: &Fake, memo: &mut Memo, phase: u8) -> Pass {
+    sweep(fake, &repo(), &config(phase), None, memo, AT)
+}
+
+#[test]
+fn nothing_is_posted_at_phase_zero() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    let pass = run(&fake, &mut Memo::default(), 0);
+    assert!(pass.error.as_deref().is_some_and(|e| e.contains("phase 0")));
+    assert!(fake.with(|w| w.posts.is_empty()));
+    assert_eq!(fake.with(|w| w.standing_calls), 0);
+}
+
+#[test]
+fn a_pull_with_no_verdict_gets_one_titled_with_the_tier_the_classifier_gives() {
+    let fake = Fake::new(vec![pull(1, &head(1)), pull(2, &head(2))]);
+    fake.with(|w| {
+        w.files.insert(1, docs(10));
+        w.files.insert(2, code(10));
+    });
+    let pass = run(&fake, &mut Memo::default(), 1);
+    assert_eq!(pass.error, None);
+    assert_eq!(pass.posted_now, 2);
+    let posts = fake.with(|w| w.posts.clone());
+    assert_eq!(posts[0].tier, Tier::T0);
+    assert_eq!(posts[1].tier, Tier::T1);
+    assert_eq!(posts[0].main, MAIN);
+    assert_eq!(posts[0].branch, "main");
+    assert!(posts[0].summary.starts_with("T0"));
+    assert_eq!(pass.rows[0].tier.as_deref(), Some("T0"));
+    assert!(pass
+        .rows
+        .iter()
+        .all(|r| r.posted && r.reason == "posted_now"));
+}
+
+#[test]
+fn a_floor_file_is_t2() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(
+            1,
+            Changes {
+                commits: 1,
+                files: vec![change(".github/workflows/x.yml", 3)],
+                cut: false,
+            },
+        )
+    });
+    run(&fake, &mut Memo::default(), 1);
+    assert_eq!(fake.with(|w| w.posts[0].tier), Tier::T2);
+}
+
+#[test]
+fn a_cut_file_list_is_judged_at_the_highest_tier() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| {
+        w.files.insert(
+            1,
+            Changes {
+                commits: 1,
+                files: vec![change("docs/x.md", 1)],
+                cut: true,
+            },
+        )
+    });
+    run(&fake, &mut Memo::default(), 1);
+    let post = fake.with(|w| w.posts[0].clone());
+    assert_eq!(post.tier, Tier::T2);
+    assert!(post.summary.contains("cut"));
+}
+
+#[test]
+fn a_head_already_posted_is_skipped_without_asking_the_host_again() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    let mut memo = Memo::default();
+    run(&fake, &mut memo, 1);
+    let again = run(&fake, &mut memo, 1);
+    assert_eq!(again.posted_now, 0);
+    assert_eq!(again.rows[0].reason, "already_posted");
+    assert!(again.rows[0].posted);
+    assert_eq!(fake.with(|w| w.standing_calls), 1);
+    assert_eq!(fake.with(|w| w.changes_calls), 1);
+    assert_eq!(fake.with(|w| w.posts.len()), 1);
+}
+
+#[test]
+fn a_verdict_the_host_already_has_is_remembered_and_not_posted_again() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| w.seen.insert(1, Seen::Posted("T1".into())));
+    let mut memo = Memo::default();
+    let pass = run(&fake, &mut memo, 1);
+    assert_eq!(pass.rows[0].reason, "posted");
+    assert_eq!(pass.rows[0].tier.as_deref(), Some("T1"));
+    run(&fake, &mut memo, 1);
+    assert_eq!(fake.with(|w| w.standing_calls), 1);
+    assert!(fake.with(|w| w.posts.is_empty()));
+}
+
+#[test]
+fn a_new_head_or_a_new_main_is_looked_at_again() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    let mut memo = Memo::default();
+    run(&fake, &mut memo, 1);
+    fake.with(|w| w.pulls[0].head = head(9));
+    fake.with(|w| w.seen.clear());
+    let pass = run(&fake, &mut memo, 1);
+    assert_eq!(pass.posted_now, 1);
+    assert_eq!(fake.with(|w| w.posts.len()), 2);
+}
+
+#[test]
+fn a_closed_pull_leaves_the_memory() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    let mut memo = Memo::default();
+    run(&fake, &mut memo, 1);
+    fake.with(|w| w.pulls.clear());
+    run(&fake, &mut memo, 1);
+    fake.with(|w| w.pulls.push(pull(1, &head(1))));
+    fake.with(|w| w.seen.clear());
+    run(&fake, &mut memo, 1);
+    assert_eq!(fake.with(|w| w.posts.len()), 2);
+}
+
+#[test]
+fn drafts_a_missing_gate_app_and_a_failed_verdict_are_not_posted() {
+    let mut draft = pull(1, &head(1));
+    draft.draft = true;
+    let fake = Fake::new(vec![draft, pull(2, &head(2)), pull(3, &head(3))]);
+    fake.with(|w| {
+        w.seen.insert(2, Seen::Missing("gate_app_not_set".into()));
+        w.seen
+            .insert(3, Seen::Missing("gate_verdict_not_passed".into()));
+    });
+    let pass = run(&fake, &mut Memo::default(), 1);
+    assert!(fake.with(|w| w.posts.is_empty()));
+    let reasons: Vec<&str> = pass.rows.iter().map(|r| r.reason.as_str()).collect();
+    assert_eq!(
+        reasons,
+        vec!["draft", "gate_app_not_set", "gate_verdict_not_passed"]
+    );
+    assert!(pass.rows.iter().all(|r| !r.posted));
+}
+
+#[test]
+fn a_stale_verdict_is_posted_again() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| w.seen.insert(1, Seen::Missing("gate_rules_changed".into())));
+    let pass = run(&fake, &mut Memo::default(), 1);
+    assert_eq!(pass.posted_now, 1);
+}
+
+#[test]
+fn only_a_few_are_posted_in_one_pass_and_the_rest_wait() {
+    let many: Vec<GatePull> = (1..=(MAX_POSTS as u64 + 3))
+        .map(|n| pull(n, &head(n)))
+        .collect();
+    let fake = Fake::new(many);
+    let mut memo = Memo::default();
+    let first = run(&fake, &mut memo, 1);
+    assert_eq!(first.posted_now, MAX_POSTS);
+    assert_eq!(
+        first.rows.iter().filter(|r| r.reason == "queued").count(),
+        3
+    );
+    let second = run(&fake, &mut memo, 1);
+    assert_eq!(second.posted_now, 3);
+    assert_eq!(fake.with(|w| w.posts.len()), MAX_POSTS + 3);
+}
+
+#[test]
+fn a_host_that_is_down_posts_nothing_and_says_why() {
+    let fake = Fake::new(vec![pull(1, &head(1))]);
+    fake.with(|w| w.open_down = true);
+    let pass = run(&fake, &mut Memo::default(), 1);
+    assert_eq!(pass.error.as_deref(), Some("gh is down"));
+    assert!(pass.rows.is_empty());
+}
+
+#[test]
+fn a_refused_post_stops_the_pass_and_marks_the_rest_waiting() {
+    let fake = Fake::new(vec![pull(1, &head(1)), pull(2, &head(2))]);
+    fake.with(|w| w.post_down = true);
+    let pass = run(&fake, &mut Memo::default(), 1);
+    assert!(pass.error.is_some());
+    assert_eq!(pass.rows[0].reason, "unavailable");
+    assert_eq!(pass.rows[1].reason, "waiting");
+    assert!(pass.rows.iter().all(|r| !r.posted));
+    fake.with(|w| w.post_down = false);
+    let mut memo = Memo::default();
+    let ok = run(&fake, &mut memo, 1);
+    assert_eq!(ok.posted_now, 2);
+}
