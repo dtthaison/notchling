@@ -66,6 +66,10 @@ fn refused(e: &PersonalError) -> ApiError {
             "This bot's files changed outside Notchling.",
         )
         .with_reason(code),
+        PersonalError::HomeExists => {
+            bad("This bot's folder already exists. Install again with adopt to keep it as it is.")
+                .with_reason(code)
+        }
         PersonalError::Paused => {
             ApiError::new(ErrorCode::Forbidden, "This bot is paused.").with_reason(code)
         }
@@ -340,6 +344,8 @@ impl PersonalOps {
     }
 
     fn reconcile_all(&self) -> Result<usize, ApiError> {
+        personal::sweep_staging(&self.data, std::time::SystemTime::now())
+            .map_err(|e| ApiError::internal(e.to_string()))?;
         let all = personal::list(&self.store, &self.data).map_err(|e| refused(&e))?;
         let mut n = 0;
         for (home, _) in all.bots {
@@ -398,7 +404,7 @@ impl PersonalOps {
             .map_err(|e| refused(&e))?;
         let lock = self.lock_of(&target)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        let (home, st) = personal::install(
+        let (home, st, adopted) = personal::install(
             &self.store,
             &self.data,
             &Install {
@@ -407,16 +413,18 @@ impl PersonalOps {
                 by: "owner",
                 now: (self.now)(),
                 reserved: &reserved,
+                adopt: args.get("adopt").and_then(Value::as_bool).unwrap_or(false),
             },
         )
         .map_err(|e| refused(&e))?;
-        Ok(json!({"bot": bot_json(&home, &st), "grants": [], "triggersOn": 0}))
+        Ok(json!({"bot": bot_json(&home, &st), "grants": [], "triggersOn": 0, "adopted": adopted}))
     }
 
     fn remove(&self, caller: &Caller, args: &Value) -> Result<Value, ApiError> {
         let bot = text_of(args, "bot").ok_or_else(|| bad(BOT_USAGE))?;
         if caller.tier != Tier::App {
             let org = self.org(caller, args)?;
+            personal::check_broken(&self.store, &self.data, &org, bot).map_err(|e| refused(&e))?;
             let apply = json!({"op": ops::BOTS_PERSONAL_REMOVE, "args": {
                 "bot": bot, "organization": org}});
             let row = self.card(
@@ -430,10 +438,10 @@ impl PersonalOps {
             )?;
             return Ok(shown(self.consent()?, &row));
         }
-        let org = text_of(args, "organization").unwrap_or(PERSONAL_ID);
-        let lock = self.lock_named(org, bot)?;
+        let org = self.org(caller, args)?;
+        let lock = self.lock_named(&org, bot)?;
         let _held = lock.lock().map_err(|_| ApiError::internal("lock"))?;
-        personal::remove_broken(&self.store, &self.data, org, bot).map_err(|e| refused(&e))?;
+        personal::remove_broken(&self.store, &self.data, &org, bot).map_err(|e| refused(&e))?;
         Ok(json!({"removed": true, "bot": bot, "organization": org}))
     }
 

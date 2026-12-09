@@ -39,6 +39,7 @@ pub(super) fn installed(data: &std::path::Path) {
             by: "owner",
             now: 1_000,
             reserved: &[],
+            adopt: false,
         },
     )
     .expect("install");
@@ -67,6 +68,7 @@ fn install_lays_out_the_home_and_pins_version_one() {
             by: "owner",
             now: 2,
             reserved: &[],
+            adopt: false,
         },
     );
     assert_eq!(again.err(), Some(PersonalError::Exists));
@@ -241,6 +243,7 @@ fn assistant(now: i64) -> Install<'static> {
         by: "owner",
         now,
         reserved: &[],
+        adopt: false,
     }
 }
 
@@ -248,7 +251,7 @@ fn assistant(now: i64) -> Install<'static> {
 fn the_given_store_is_used_and_no_database_opens_under_data() {
     let data = temp_dir();
     let held = BotStore::in_memory_for_tests();
-    let (home, _) = install(&held, &data, &assistant(1)).expect("install");
+    let (home, _, _) = install(&held, &data, &assistant(1)).expect("install");
     let (_, mut st) = super::load(&held, &data, "personal", "assistant").expect("load");
     set_paused(&held, &home, &mut st, true).expect("pause");
     assert_eq!(super::list(&held, &data).expect("list").bots.len(), 1);
@@ -278,12 +281,21 @@ fn a_failed_state_save_leaves_no_home_and_no_staging_folder() {
 fn a_home_with_work_files_survives_a_lost_database() {
     let data = temp_dir();
     let first = BotStore::in_memory_for_tests();
-    let (home, mut st) = install(&first, &data, &assistant(1)).expect("install");
+    let (home, mut st, _) = install(&first, &data, &assistant(1)).expect("install");
     std::fs::write(home.work().join("notes.txt"), "mine").expect("work file");
     let blue = ASSISTANT_SOUL.replace("colour: teal", "colour: blue");
     apply_soul(&first, &home, &mut st, &blue, "owner", 2, &[]).expect("edit soul");
     let lost = BotStore::in_memory_for_tests();
-    let (home, st) = install(&lost, &data, &assistant(3)).expect("adopt");
+    assert_eq!(
+        install(&lost, &data, &assistant(3)).err(),
+        Some(PersonalError::HomeExists)
+    );
+    assert_eq!(
+        lost.load_personal("personal", "assistant").expect("none"),
+        None
+    );
+    let (home, st, adopted) = install(&lost, &data, &adopting(3)).expect("adopt");
+    assert!(adopted);
     assert_eq!(
         std::fs::read_to_string(home.work().join("notes.txt")).expect("kept"),
         "mine"
@@ -301,6 +313,13 @@ fn a_home_with_work_files_survives_a_lost_database() {
     );
 }
 
+fn adopting(now: i64) -> Install<'static> {
+    Install {
+        adopt: true,
+        ..assistant(now)
+    }
+}
+
 #[test]
 fn a_folder_that_is_not_a_bot_home_is_refused_and_kept() {
     let data = temp_dir();
@@ -309,13 +328,13 @@ fn a_folder_that_is_not_a_bot_home_is_refused_and_kept() {
     std::fs::write(home.work().join("notes.txt"), "mine").expect("work file");
     let held = BotStore::in_memory_for_tests();
     assert_eq!(
-        install(&held, &data, &assistant(1)).err(),
-        Some(PersonalError::Exists)
+        install(&held, &data, &adopting(1)).err(),
+        Some(PersonalError::HomeExists)
     );
     std::fs::write(home.file("bot.toml"), "left over").expect("bad def");
     assert_eq!(
-        install(&held, &data, &assistant(2)).err(),
-        Some(PersonalError::Exists)
+        install(&held, &data, &adopting(2)).err(),
+        Some(PersonalError::HomeExists)
     );
     assert_eq!(
         std::fs::read_to_string(home.work().join("notes.txt")).expect("kept"),
@@ -328,10 +347,66 @@ fn a_folder_that_is_not_a_bot_home_is_refused_and_kept() {
 }
 
 #[test]
+fn a_symlinked_home_or_a_link_inside_it_is_never_adopted() {
+    let data = temp_dir();
+    let elsewhere = temp_dir();
+    let (planted, _, _) =
+        install(&BotStore::in_memory_for_tests(), &elsewhere, &assistant(1)).expect("planted");
+    let home = super::home_for(&data, "personal", "assistant").expect("home");
+    std::fs::create_dir_all(home.root().parent().expect("org")).expect("org dir");
+    std::os::unix::fs::symlink(planted.root(), home.root()).expect("link root");
+    let held = BotStore::in_memory_for_tests();
+    assert_eq!(
+        install(&held, &data, &adopting(2)).err(),
+        Some(PersonalError::HomeLink)
+    );
+    std::fs::remove_file(home.root()).expect("unlink");
+    let (home, _, _) = install(&held, &data, &assistant(3)).expect("install");
+    held.remove_personal("personal", "assistant")
+        .expect("lose the row");
+    std::os::unix::fs::symlink("/etc", home.root().join("skills/etc")).expect("link inside");
+    assert_eq!(
+        install(&held, &data, &adopting(4)).err(),
+        Some(PersonalError::HomeLink)
+    );
+    assert_eq!(
+        held.load_personal("personal", "assistant").expect("none"),
+        None
+    );
+}
+
+#[test]
+fn a_row_whose_home_is_gone_is_listed_broken_and_can_be_removed() {
+    let data = temp_dir();
+    let held = BotStore::in_memory_for_tests();
+    let (home, _, _) = install(&held, &data, &assistant(1)).expect("install");
+    std::fs::remove_dir_all(home.root()).expect("owner deletes the folder");
+    let listing = super::list(&held, &data).expect("list");
+    assert!(listing.bots.is_empty());
+    assert_eq!(listing.broken[0].error, PersonalError::HomeMissing);
+    super::remove_broken(&held, &data, "personal", "assistant").expect("remove");
+    install(&held, &data, &assistant(2)).expect("install again");
+}
+
+#[test]
+fn staging_folders_older_than_an_hour_are_swept() {
+    let data = temp_dir();
+    let home = super::home_for(&data, "personal", "assistant").expect("home");
+    let staged = home.staged();
+    staged.lay_out().expect("left by a crash");
+    let now = std::time::SystemTime::now();
+    assert_eq!(super::sweep_staging(&data, now).expect("sweep"), 0);
+    assert!(staged.root().exists());
+    let later = now + super::STAGING_MAX_AGE + std::time::Duration::from_secs(60);
+    assert_eq!(super::sweep_staging(&data, later).expect("sweep"), 1);
+    assert!(!staged.root().exists());
+}
+
+#[test]
 fn a_failed_soul_save_puts_the_old_soul_back() {
     let data = temp_dir();
     let held = BotStore::in_memory_for_tests();
-    let (home, mut st) = install(&held, &data, &assistant(1)).expect("install");
+    let (home, mut st, _) = install(&held, &data, &assistant(1)).expect("install");
     let before = st.clone();
     held.lock()
         .execute_batch("DROP TABLE bot_souls")

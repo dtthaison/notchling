@@ -41,6 +41,9 @@ pub enum PersonalError {
     Paused,
     NoVersion,
     NotBroken,
+    HomeExists,
+    HomeLink,
+    HomeMissing,
     Io(String),
 }
 
@@ -57,6 +60,9 @@ impl PersonalError {
             PersonalError::Paused => "bot_paused",
             PersonalError::NoVersion => "soul_version_not_found",
             PersonalError::NotBroken => "bot_not_broken",
+            PersonalError::HomeExists => "home_exists",
+            PersonalError::HomeLink => "home_symlink",
+            PersonalError::HomeMissing => "bot_home_missing",
             PersonalError::Io(_) => "io",
         }
     }
@@ -81,6 +87,7 @@ pub struct Install<'a> {
     pub by: &'a str,
     pub now: i64,
     pub reserved: &'a [String],
+    pub adopt: bool,
 }
 
 pub const FRAME: &str = include_str!("../../../data/bots/frame.md");
@@ -135,41 +142,76 @@ fn avatar_bytes(home: &BotHome, soul: &Soul) -> Option<Vec<u8>> {
     }
 }
 
+pub const STAGING_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3_600);
+
+pub fn sweep_staging(data: &Path, now: std::time::SystemTime) -> std::io::Result<usize> {
+    let root = home::homes_root(data);
+    let orgs = match std::fs::read_dir(&root) {
+        Ok(orgs) => orgs,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    let mut swept = 0;
+    for org in orgs {
+        let org = org?;
+        if !org.file_type()?.is_dir() {
+            continue;
+        }
+        for entry in std::fs::read_dir(org.path())? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with('.') || !name.contains(home::STAGING_MARK) {
+                continue;
+            }
+            let meta = std::fs::symlink_metadata(entry.path())?;
+            let old = meta
+                .modified()
+                .ok()
+                .and_then(|m| now.duration_since(m).ok())
+                .is_some_and(|age| age > STAGING_MAX_AGE);
+            if old && meta.is_dir() {
+                std::fs::remove_dir_all(entry.path())?;
+                swept += 1;
+            }
+        }
+    }
+    Ok(swept)
+}
+
 pub fn install(
     store: &BotStore,
     data: &Path,
     req: &Install<'_>,
-) -> Result<(BotHome, BotState), PersonalError> {
+) -> Result<(BotHome, BotState, bool), PersonalError> {
     let def = def::parse(req.definition).map_err(PersonalError::Def)?;
     let parsed = soul::parse(req.soul, req.reserved).map_err(PersonalError::Soul)?;
     let home = home_for(data, &def.organization, &def.name)?;
+    sweep_staging(data, std::time::SystemTime::now())?;
     if state::load(store, &home)?.is_some() {
         return Err(PersonalError::Exists);
     }
-    if std::fs::symlink_metadata(home.root()).is_ok() {
+    if let Ok(meta) = std::fs::symlink_metadata(home.root()) {
+        if meta.file_type().is_symlink() || home::has_link(home.root())? {
+            return Err(PersonalError::HomeLink);
+        }
+        if !req.adopt {
+            return Err(PersonalError::HomeExists);
+        }
         let st = adopt(store, &home, req)?;
-        return Ok((home, st));
+        return Ok((home, st, true));
     }
     let staged = home.staged();
-    let laid = lay_down(&staged, req, &parsed).and_then(|st| {
-        state::save(store, &home, &st)?;
-        Ok(st)
-    });
-    let st = match laid {
+    let st = match lay_down(&staged, req, &parsed) {
         Ok(st) => st,
         Err(e) => return Err(undo_stage(&staged, e)),
     };
     if let Err(moved) = std::fs::rename(staged.root(), home.root()) {
-        let e = PersonalError::Io(moved.to_string());
-        if let Err(row) = store.remove_personal(home.organization(), home.bot()) {
-            return Err(undo_stage(
-                &staged,
-                PersonalError::Io(format!("{moved}; row: {row}")),
-            ));
-        }
-        return Err(undo_stage(&staged, e));
+        return Err(undo_stage(&staged, PersonalError::Io(moved.to_string())));
     }
-    Ok((home, st))
+    if let Err(e) = state::save(store, &home, &st) {
+        return Err(undo_stage(&home, e.into()));
+    }
+    Ok((home, st, false))
 }
 
 fn undo_stage(staged: &BotHome, e: PersonalError) -> PersonalError {
@@ -182,11 +224,11 @@ fn undo_stage(staged: &BotHome, e: PersonalError) -> PersonalError {
 
 fn adopt(store: &BotStore, home: &BotHome, req: &Install<'_>) -> Result<BotState, PersonalError> {
     if !home.exists() {
-        return Err(PersonalError::Exists);
+        return Err(PersonalError::HomeExists);
     }
-    definition(home).map_err(|_| PersonalError::Exists)?;
+    definition(home).map_err(|_| PersonalError::HomeExists)?;
     let text = read_soul(home)?;
-    let parsed = soul::parse(&text, req.reserved).map_err(|_| PersonalError::Exists)?;
+    let parsed = soul::parse(&text, req.reserved).map_err(|_| PersonalError::HomeExists)?;
     write_generated(home)?;
     let mut st = BotState {
         installed_hash: home.definition_hash()?,
@@ -239,6 +281,9 @@ pub fn load(
 ) -> Result<(BotHome, BotState), PersonalError> {
     let home = home_for(data, organization, bot)?;
     let st = state::load(store, &home)?.ok_or(PersonalError::NotInstalled)?;
+    if !home.exists() {
+        return Err(PersonalError::HomeMissing);
+    }
     Ok((home, st))
 }
 
@@ -428,6 +473,21 @@ pub fn remove_broken(
     organization: &str,
     bot: &str,
 ) -> Result<(), PersonalError> {
+    check_broken(store, data, organization, bot)?;
+    store
+        .remove_personal(organization, bot)
+        .map_err(|e| PersonalError::Io(e.to_string()))
+}
+
+pub fn check_broken(
+    store: &BotStore,
+    data: &Path,
+    organization: &str,
+    bot: &str,
+) -> Result<(), PersonalError> {
+    if !def::valid_slug(bot, def::MAX_NAME) {
+        return Err(PersonalError::Home);
+    }
     let listing = list(store, data)?;
     if !listing
         .broken
@@ -444,7 +504,5 @@ pub fn remove_broken(
             PersonalError::NotInstalled
         });
     }
-    store
-        .remove_personal(organization, bot)
-        .map_err(|e| PersonalError::Io(e.to_string()))
+    Ok(())
 }

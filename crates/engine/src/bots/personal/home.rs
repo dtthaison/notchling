@@ -9,6 +9,7 @@ pub const SOUL_FILE: &str = "SOUL.md";
 pub const PINNED_FILES: &[&str] = &[DEF_FILE, SOUL_FILE, "CLAUDE.md", "AGENTS.md"];
 pub const PINNED_DIRS: &[&str] = &["soul", "prompts", "skills"];
 pub const DATA_DIRS: &[&str] = &["memory", "media", "work"];
+pub const STAGING_MARK: &str = ".installing-";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BotHome {
@@ -70,7 +71,7 @@ impl BotHome {
             .map(|d| d.subsec_nanos())
             .unwrap_or(0);
         let name = format!(
-            ".{}.installing-{}-{n}-{nanos}",
+            ".{}{STAGING_MARK}{}-{n}-{nanos}",
             self.bot,
             std::process::id()
         );
@@ -195,6 +196,17 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn has_link(dir: &Path) -> io::Result<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() || (kind.is_dir() && has_link(&entry.path())?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {

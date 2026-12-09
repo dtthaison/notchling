@@ -848,3 +848,112 @@ fn install_waits_for_the_bot_lock() {
         .expect("finished")
         .expect("installed");
 }
+
+#[test]
+fn an_existing_home_is_adopted_only_when_asked() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.store
+        .remove_personal(PERSONAL_ID, "assistant")
+        .expect("lose the row");
+    let e = ops
+        .call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({}))
+        .expect_err("refused");
+    assert_eq!(reason(&e), Some("home_exists"));
+    let out = ops
+        .call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({"adopt": true}))
+        .expect("adopted");
+    assert_eq!(out["adopted"], true);
+    ops.store
+        .remove_personal(PERSONAL_ID, "assistant")
+        .expect("lose the row again");
+    std::fs::remove_dir_all(
+        personal::home_for(&r.0, PERSONAL_ID, "assistant")
+            .expect("home")
+            .root(),
+    )
+    .expect("no home");
+    let out = ops
+        .call(&app(), ops::BOTS_PERSONAL_INSTALL, &json!({"adopt": true}))
+        .expect("fresh");
+    assert_eq!(out["adopted"], false);
+}
+
+#[test]
+fn an_agents_remove_needs_a_slug_and_a_broken_bot_before_a_card() {
+    let r = root();
+    let cards = personal_cards("personal-remove-checks");
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    ops.bind_consent(cards.consent.clone());
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_PERSONAL_REMOVE,
+            &json!({"bot": "Delete everything now"}),
+        )
+        .expect_err("not a slug");
+    assert_eq!(reason(&e), Some("bot_name"));
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_PERSONAL_REMOVE,
+            &json!({"bot": "assistant"}),
+        )
+        .expect_err("healthy");
+    assert_eq!(reason(&e), Some("bot_not_broken"));
+    let e = ops
+        .call(
+            &agent(),
+            ops::BOTS_PERSONAL_REMOVE,
+            &json!({"bot": "nobody"}),
+        )
+        .expect_err("unknown");
+    assert_eq!(reason(&e), Some("bot_not_found"));
+}
+
+#[test]
+fn the_apps_remove_maps_the_organization_like_every_op() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    std::fs::remove_dir_all(
+        personal::home_for(&r.0, PERSONAL_ID, "assistant")
+            .expect("home")
+            .root(),
+    )
+    .expect("folder gone");
+    let out = ops
+        .call(
+            &app(),
+            ops::BOTS_PERSONAL_REMOVE,
+            &json!({"bot": "assistant", "organization": "Personal"}),
+        )
+        .expect("removed");
+    assert_eq!(out["organization"], PERSONAL_ID);
+    assert_eq!(
+        ops.store
+            .load_personal(PERSONAL_ID, "assistant")
+            .expect("load"),
+        None
+    );
+}
+
+#[test]
+fn the_start_up_pass_sweeps_old_staging_folders() {
+    let r = root();
+    let (spawn, _) = held();
+    let ops = installed(&r.0, spawn);
+    let staged = personal::home_for(&r.0, PERSONAL_ID, "assistant")
+        .expect("home")
+        .staged();
+    staged.lay_out().expect("left by a crash");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7_200);
+    std::fs::File::open(staged.root())
+        .expect("open folder")
+        .set_modified(old)
+        .expect("age it");
+    ops.reconcile().expect("reconcile");
+    assert!(!staged.root().exists());
+}
