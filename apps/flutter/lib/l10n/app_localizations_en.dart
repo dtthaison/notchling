@@ -245,6 +245,15 @@ class AppL10nEn extends AppL10n {
   String get chatEmpty => 'No messages yet.';
 
   @override
+  String chatFolderGoneNotice(String path) {
+    return 'This session\'s folder is gone: $path';
+  }
+
+  @override
+  String get chatFolderGoneReason =>
+      'Can\'t reply or resume: this session\'s folder is gone';
+
+  @override
   String get chatLimitFiveHours => '5h';
 
   @override
@@ -1612,6 +1621,9 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get sessionsFilteredEmpty => 'No sessions in this project.';
+
+  @override
+  String get sessionsFolderMissing => 'Folder missing';
 
   @override
   String sessionsGroupLabel(int count, String state) {

@@ -230,6 +230,13 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         "consent-session-interrupt" => named(args, t::consent::card_fact_session_interrupt),
         "consent-session-remove" => named(args, t::consent::card_fact_session_remove),
         "consent-session-resume" => named(args, t::consent::card_fact_session_resume),
+        "consent-session-continue" => named(args, t::consent::card_fact_session_continue),
+        "consent-session-continue-account" => Some(t::consent::card_fact_session_continue_account(
+            text(args, "account")?,
+        )),
+        "consent-session-continue-tool" => Some(t::consent::card_fact_session_continue_tool(
+            job_tool(text(args, "tool")?),
+        )),
         "consent-session-choose" => named(args, t::consent::card_fact_session_choose),
         "consent-session-run" => named(args, t::consent::card_fact_session_run),
         "consent-session-pick" => named(args, t::consent::card_fact_session_pick),

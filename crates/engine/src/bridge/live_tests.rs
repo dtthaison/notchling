@@ -563,3 +563,56 @@ fn a_notchling_agent_chat_shows_its_messages_and_tool_calls() {
         Err(notchling_protocol::generated::ErrorCode::NotFound)
     );
 }
+
+#[test]
+fn a_session_whose_folder_is_missing_says_so_on_the_wire_and_the_others_do_not() {
+    let dir = TempDir::new("bridge-folder-gone");
+    dir.write("kept/x", "x");
+    let there = dir.path("kept").to_string_lossy().into_owned();
+    let missing = dir.path("deleted").to_string_lossy().into_owned();
+    let mut kept = Session::new(
+        "kept",
+        "Kept",
+        &there,
+        Control::ConsolePty,
+        SessionState::Done,
+    );
+    let mut gone = Session::new(
+        "gone",
+        "Gone",
+        &missing,
+        Control::ViewOnly,
+        SessionState::Done,
+    );
+    let mut remote = Session::new(
+        "far",
+        "Far",
+        &missing,
+        Control::ViewOnly,
+        SessionState::Done,
+    );
+    remote.node = Some(SessionNode {
+        id: "m2".into(),
+        name: "m2".into(),
+        online: true,
+    });
+    for session in [&mut kept, &mut gone, &mut remote] {
+        session.status_updated_ms = NOW_MS;
+    }
+    let world = FakeSources {
+        claude: vec![kept, gone, remote],
+        clock: Mutex::new(NOW_MS),
+        ..FakeSources::default()
+    };
+    let backend = LiveBackend::new(world, ActingOff);
+    let wire: Vec<_> = backend.sessions().iter().map(Session::to_wire).collect();
+    assert_eq!(wire[0].folder_gone, None);
+    assert_eq!(wire[1].folder_gone, Some(true));
+    assert_eq!(wire[2].folder_gone, None);
+    let json = serde_json::to_value(&wire[1]).expect("json");
+    assert_eq!(json["folderGone"], serde_json::json!(true));
+    assert!(serde_json::to_value(&wire[0])
+        .expect("json")
+        .get("folderGone")
+        .is_none());
+}

@@ -26,6 +26,10 @@ const STEPS: &str = r#"
 - A session you started with `session new` is yours to drive. Replying to it is free, up to 30 an hour, then exit 7; stopping or interrupting it is free; removing it is free once it is stopped; resuming it is free once it has ended. Your own session (`self`) is never yours to reply to, remove or resume: that is exit 2.
 - Any other session, and every `session answer`, `command`, `dialog`, `chrome` and `options`, even on your own child, asks the user on a card. `help --json` shows which: `own_free` is free for a session you started, `request` is always a card.
 
+## Continue on another account, model or tool
+
+`session continue <id>` takes up a session where it stopped, for instance after a usage limit. With the same tool (`--account`, `--model`) it resumes the real conversation of an ended or background Claude Code session on that account or model; `--account` is a lane's name, account id or email, or `main`. With another `--tool` it starts a new session in the same folder with a handoff made from the old one: its first prompt, its last reply, and "check git status and git diff, finish what is missing". Only a Claude Code session can be started this way so far; `--tool codex` or `agy` answers `not_yet`. It asks like `session resume`: free for a session you started, a card for any other.
+
 ## Do one thing safely
 
 1. Check it first. A dry run changes nothing and opens no card, and fails as the real call would. It says `would: "apply"` when the act is free and `would: "ask"` when a card opens.
@@ -38,6 +42,7 @@ const STEPS: &str = r#"
 '{binary}' session stop <id> --dry-run --json
 '{binary}' session remove <id> --dry-run --json
 '{binary}' session resume <id> --dry-run --json
+'{binary}' session continue <id> --account <name> --model <name> --dry-run --json
 '{binary}' session answer <id> --answers <json> --dry-run --json
 '{binary}' session command <id> <command> --dry-run --json
 '{binary}' session dialog <id> --pick <1-9> --dry-run --json

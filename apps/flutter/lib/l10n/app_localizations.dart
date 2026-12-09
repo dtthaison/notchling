@@ -501,6 +501,18 @@ abstract class AppL10n {
   /// **'No messages yet.'**
   String get chatEmpty;
 
+  /// Shown in the Chat screen above the conversation when the session's folder no longer exists on the Mac. $path is the folder's path.
+  ///
+  /// In en, this message translates to:
+  /// **'This session\'s folder is gone: {path}'**
+  String chatFolderGoneNotice(String path);
+
+  /// Shown in place of the message box when the session's folder no longer exists on the Mac, so it can't be replied to or resumed.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t reply or resume: this session\'s folder is gone'**
+  String get chatFolderGoneReason;
+
   /// Not shown yet.
   ///
   /// In en, this message translates to:
@@ -2749,6 +2761,12 @@ abstract class AppL10n {
   /// In en, this message translates to:
   /// **'No sessions in this project.'**
   String get sessionsFilteredEmpty;
+
+  /// Shown in the Sessions tab on a session whose folder no longer exists on the Mac. Replaces the folder name.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder missing'**
+  String get sessionsFolderMissing;
 
   /// Read aloud by a screen reader for the heading of a group in the session list. $state is the group's name, $count is how many sessions it holds.
   ///
