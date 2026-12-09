@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -205,6 +206,50 @@ def _claude_file_parse(path: str, lines: List[str], repo: Path) -> Found:
 
 
 TEST_FILES = EXCLUDE + ("**/*_tests.rs", "**/tests_*.rs", "**/tests.rs", "**/tests/**", "**/testutil.rs", "**/test_support.rs")
+SECRET_TEST_FILES = (
+    "**/test/**", "**/tests/**", "**/fixtures/**", "**/testdata/**", "**/test_data/**",
+    "**/golden/**", "**/goldens/**", "**/test_*.*", "**/tests_*.*", "**/*_test.*", "**/*_tests.*",
+    "**/*_tests_*.*", "**/tests.rs", "**/testutil.rs", "**/testkit.rs",
+)
+SECRET_TEST_GLOBS = tuple(glob_regex(g) for g in SECRET_TEST_FILES)
+PEM_LABEL = r"(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?"
+PEM_NEWLINE = r"(?:\n|\\r\\n|\\n)"
+SECRET_SHAPES = re.compile(
+    r"(?P<anthropic>(?<![\w-])sk-ant-[A-Za-z0-9_-]{16,}(?![\w-]))"
+    r"|(?P<github>(?<!\w)(?:gh[op]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{40,})(?!\w))"
+    r"|(?P<slack>(?<![\w-])xox[baprs]-[A-Za-z0-9-]{12,}(?![\w-]))"
+    r"|(?P<aws>(?<!\w)AKIA[A-Z0-9]{16}(?!\w))"
+    rf"|(?P<pem>-----BEGIN {PEM_LABEL}-----(?:{PEM_NEWLINE}(?:[A-Za-z0-9+/=]{{1,80}}{PEM_NEWLINE})*"
+    rf"-----END {PEM_LABEL}-----)?)"
+    r"|(?P<jwt>(?<![\w-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}(?![\w-]))"
+)
+KNOWN_FAKE_SECRETS = frozenset({
+    "AKIAIOSFODNN7EXAMPLE",
+    "sk-ant-not-a-real-token",
+})
+
+
+def _no_secret(path: str, lines: List[str], repo: Path) -> Found:
+    if any(g.match(path) for g in SECRET_TEST_GLOBS):
+        start = 0
+    elif path.endswith(".rs"):
+        start = _test_module_start(lines)
+    else:
+        return []
+    text = "\n".join(lines[start:])
+    out = []
+    line, offset = start + 1, 0
+    for match in SECRET_SHAPES.finditer(text):
+        value = match.group()
+        if value in KNOWN_FAKE_SECRETS:
+            continue
+        line += text.count("\n", offset, match.start())
+        offset = match.start()
+        digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
+        out.append((line, f"{match.lastgroup} sha256={digest}"))
+    return out
+
+
 RULES: List[Rule] = [
     Rule("LINT-NO-APPLESCRIPT", "No NSAppleScript or osascript (notifications show Script Editor's name)",
          ("crates/**/*.rs",), _code_matches(r"\bNSAppleScript\b", r"\bosascript\b"),
@@ -255,6 +300,11 @@ RULES: List[Rule] = [
          ("crates/engine/src/x.rs", 'fn f(d: &Path) { let p = d.join("sessions").join("1.json"); let v: Value = serde_json::from_slice(&read(p)).unwrap(); }\n'),
          ("crates/engine/src/x.rs", 'fn f(d: &Path) { let p = d.join("sessions").join("1.json"); let v = parse_object(&read(p)); }\n'),
          exclude=TEST_FILES + ("crates/engine/src/guard/**",)),
+    Rule("LINT-NO-SECRET", "Tests and fixtures use fake credentials that cannot be mistaken for real tokens or private keys",
+         SECRET_TEST_FILES + ("crates/**/*.rs",), _no_secret,
+         ("crates/engine/src/x_tests.rs", 'let token = "ghp_' + 'AbCdEf0123456789AbCdEf0123456789AbCd";\n'),
+         ("crates/engine/src/x_tests.rs", 'let token = "fake-test-token";\n'),
+         exclude=()),
 ]
 
 

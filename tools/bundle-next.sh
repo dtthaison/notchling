@@ -12,6 +12,11 @@ for arg in "$@"; do
   esac
 done
 
+if [[ $INSTALL -eq 1 && "${NOTCHLING_MAINTAINER_INSTALL:-}" != "1" ]]; then
+  echo "--install requires NOTCHLING_MAINTAINER_INSTALL=1" >&2
+  exit 1
+fi
+
 IDENTITY="${NOTCHLING_SIGN_IDENTITY:--}"
 KEYCHAIN=()
 if [[ -n "${NOTCHLING_SIGN_KEYCHAIN:-}" ]]; then

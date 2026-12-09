@@ -122,7 +122,7 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual({i for i in rules.REGISTRY if i.startswith("LINT-")}, {r.id for r in lint.RULES})
 
     def test_capability_rules(self):
-        want = set(capability.RULES) | {capability.BINARY_RULE, capability.OBSCURE_RULE}
+        want = set(capability.RULES) | set(capability.IN_STRINGS) | {capability.BINARY_RULE, capability.OBSCURE_RULE}
         self.assertEqual({i for i in rules.REGISTRY if i.startswith("CAP-")}, want)
 
     def test_weakening_zone_and_collision_rules(self):

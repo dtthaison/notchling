@@ -68,6 +68,7 @@ CAP_BAD: Dict[str, Tuple[str, str]] = {
     "CAP-APPLESCRIPT": (ZONE_FILE, "let s = NSAppleScript(source: src)"),
     "CAP-DYNAMIC": (ZONE_FILE, 'let f = dlsym(nil, "SecItemCopyMatching")'),
     "CAP-NETWORK": (ZONE_FILE, "URLSession.shared.dataTask(with: url)"),
+    "CAP-TOKEN-REFRESH": (ZONE_FILE, 'let request = "grant_type=refresh_token";'),
     "CAP-KEYCHAIN": (ZONE_FILE, "SecItemCopyMatching(query, &out)"),
     "CAP-FILEWRITE": (ZONE_FILE, "try data.write(to: url)"),
     "CAP-OBSCURE": (ZONE_FILE, "a /* b */ " * (capability.MAX_COMMENT_ENDS + 1)),
@@ -84,6 +85,38 @@ def _cap_probe(rule_id: str) -> Callable[[], bool]:
 def _cap_binary() -> bool:
     trips = capability.scan([Change(ZONE_FILE, "M", None, (), (), True)])
     return any(t.rule == capability.BINARY_RULE for t in trips)
+
+
+def _guard_bundle_install() -> bool:
+    source = PACKAGE_ROOT.parents[1] / "tools/bundle-next.sh"
+    shell = shutil.which("zsh") or shutil.which("bash")
+    with _tmp() as root:
+        script = root / "tools/bundle-next.sh"
+        script.parent.mkdir()
+        shutil.copyfile(source, script)
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "dirname").symlink_to(shutil.which("dirname"))
+        for command, body in (("git", "exit 0"), ("cargo", "exit 98")):
+            stub = bin_dir / command
+            stub.write_text(f"#!/bin/sh\n{body}\n")
+            stub.chmod(0o700)
+        for opt_in, args, expected in (
+            (None, ["--install"], 1),
+            ("true", ["--nodes", "--install"], 1),
+            ("1", ["--install"], 98),
+            (None, [], 98),
+        ):
+            env = {"HOME": str(root), "PATH": str(bin_dir)}
+            if opt_in is not None:
+                env["NOTCHLING_MAINTAINER_INSTALL"] = opt_in
+            result = subprocess.run([shell, str(script), *args], env=env, capture_output=True,
+                                    text=True, timeout=10)
+            if result.returncode != expected:
+                return False
+            if expected == 1 and "NOTCHLING_MAINTAINER_INSTALL=1" not in result.stderr:
+                return False
+    return True
 
 
 def _weak(rule_id: str, change: Change) -> Callable[[], bool]:
@@ -316,6 +349,7 @@ REGISTRY.update({
     "GUARD-CLAUDE-MD": _guard_claude_md,
     "GUARD-FEATURE-MAP": _guard_feature_map,
     "GUARD-RULES": _guard_rules,
+    "GUARD-BUNDLE-INSTALL": _guard_bundle_install,
     "GUARD-PROTOCOL-GEN": _guard_protocol_gen,
     "GUARD-LOCALE-GEN": _guard_locale_gen,
     "GUARD-LOCALE-SUBSET": _guard_locale_subset,

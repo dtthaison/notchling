@@ -11,6 +11,7 @@ from guard.source import SLASH, strip_code, strip_comments
 CODE_EXTS = {".swift", ".rs", ".dart", ".sh", ".py"}
 BINARY_RULE = "CAP-BINARY"
 OBSCURE_RULE = "CAP-OBSCURE"
+TOKEN_REFRESH_RULE = "CAP-TOKEN-REFRESH"
 MAX_COMMENT_ENDS = 8
 
 
@@ -59,6 +60,19 @@ IN_STRINGS: Dict[str, List[Pattern[str]]] = {
     "CAP-APPLESCRIPT": _c(r"\bosascript\b"),
     "CAP-KEYCHAIN": _c(r"/usr/bin/security\b"),
     "CAP-NETWORK": _c(r"^\s*import\s+['\"]package:(http|dio|web_socket_channel)/"),
+    TOKEN_REFRESH_RULE: _c(
+        r"""\bgrant_type(?:\\?['"])?\s*[:=,]\s*(?:\\?['"])?refresh_token\b""",
+        r"\boauth2?/(?:v\d+/)?token\b",
+        r"""\bauth(?:\s+|['"]\s*,\s*['"]|['"]\s*\)\s*\.arg\(\s*['"])refresh\b""",
+    ),
+}
+
+TOKEN_REFRESH_BASELINE = {
+    ("crates/engine/src/accounts/claude/tokens.rs", '"grant_type": "refresh_token",'),
+    ("crates/engine/src/accounts/claude/tests_support.rs", '.filter(|(url, _)| url.contains("/oauth/token"))'),
+    ("crates/engine/src/accounts/http.rs", 'pub const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";'),
+    ("crates/engine/src/accounts/http.rs", '"/v1/oauth/token",'),
+    ("crates/engine/src/cluster/sim/secrets_inbox.rs", 'let argv: Vec<String> = ["claude", "auth", "refresh"]'),
 }
 
 
@@ -95,6 +109,9 @@ def scan(changes: List[Change]) -> List[Trip]:
             trips.append(Trip(BINARY_RULE, c.path, 0, "binary change to a code file"))
         for line_no, text in c.added:
             for piece in _pieces(text):
+                line = piece.strip()
                 for rule in _line_trips(c.path, piece):
-                    trips.append(Trip(rule, c.path, line_no, piece.strip()))
+                    if rule == TOKEN_REFRESH_RULE and (c.path, line) in TOKEN_REFRESH_BASELINE:
+                        continue
+                    trips.append(Trip(rule, c.path, line_no, line))
     return trips

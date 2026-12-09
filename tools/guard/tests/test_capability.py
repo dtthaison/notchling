@@ -1,6 +1,6 @@
 import unittest
 
-from guard.capability import RULES, scan
+from guard.capability import IN_STRINGS, RULES, scan
 from guard.changes import Change, diff
 from tests.helpers import commit, head_of, make_repo
 
@@ -15,6 +15,11 @@ BAD = [
     ("CAP-APPLESCRIPT", ZONE, "let s = NSAppleScript(source: src)"),
     ("CAP-NETWORK", ZONE, "URLSession.shared.dataTask(with: url)"),
     ("CAP-NETWORK", "apps/flutter/lib/features/chat/a.dart", "import 'package:http/http.dart';"),
+    ("CAP-TOKEN-REFRESH", "tools/example.sh", "curl -d 'grant_type=refresh_token'"),
+    ("CAP-TOKEN-REFRESH", "crates/app/src/a.rs", 'let url = "https://example.invalid/oauth/token";'),
+    ("CAP-TOKEN-REFRESH", "tools/example.sh", "claude auth refresh"),
+    ("CAP-TOKEN-REFRESH", "crates/app/src/a.rs", 'let args = ["auth", "refresh"];'),
+    ("CAP-TOKEN-REFRESH", "crates/app/src/a.rs", 'cmd.arg("auth").arg("refresh");'),
     ("CAP-KEYCHAIN", ZONE, "SecItemCopyMatching(query, &out)"),
     ("CAP-KEYCHAIN", ZONE, 'run("/usr/bin/security", args)'),
     ("CAP-KEYCHAIN", "crates/app/src/a.rs", "let e = keyring::Entry::new(s, u);"),
@@ -27,6 +32,8 @@ GOOD = [
     (ZONE, "// never call osascript here"),
     (ZONE, 'Text("Keychain is not touched")'),
     ("README.md", "Run `Process()` like this"),
+    ("crates/app/src/a.rs", 'let body = json!({"grant_type": "authorization_code"});'),
+    ("crates/app/src/a.rs", '// The client does not call /oauth/token.'),
 ]
 
 I1_BAD = [
@@ -63,12 +70,19 @@ def added(path, *lines):
 
 
 class CapabilityTests(unittest.TestCase):
+    def test_token_refresh_baseline_matches_only_the_current_path_and_line(self):
+        path = "crates/engine/src/accounts/claude/tokens.rs"
+        line = '"grant_type": "refresh_token",'
+        self.assertNotIn("CAP-TOKEN-REFRESH", rules_of(path, line))
+        self.assertIn("CAP-TOKEN-REFRESH", rules_of("crates/app/src/a.rs", line))
+        self.assertIn("CAP-TOKEN-REFRESH", rules_of(path, 'client.post("https://example.invalid/oauth/token");'))
+
     def test_each_rule_fires_on_its_bad_example(self):
         for rule, path, line in BAD:
             self.assertIn(rule, {t.rule for t in scan([added(path, line)])}, f"{rule}: {line}")
 
     def test_every_rule_has_a_bad_example(self):
-        self.assertEqual(set(RULES), {r for r, _, _ in BAD + I1_BAD})
+        self.assertEqual(set(RULES) | set(IN_STRINGS), {r for r, _, _ in BAD + I1_BAD})
 
     def test_good_examples_pass(self):
         for path, line in GOOD:
