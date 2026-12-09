@@ -32,6 +32,7 @@ fn account(id: &str, session: Option<f64>, week: Option<f64>) -> PoolAccount {
         session,
         week,
         hits: Vec::new(),
+        ..PoolAccount::default()
     }
 }
 

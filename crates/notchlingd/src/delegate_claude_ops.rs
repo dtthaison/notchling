@@ -96,6 +96,7 @@ pub(crate) fn caller_account(
 
 pub(crate) struct Picked {
     pub account: Account,
+    pub reason: String,
     pub dir: Option<String>,
     pub lane: Option<String>,
     pub opened: bool,
@@ -107,6 +108,7 @@ pub(crate) enum Choice {
     Refused(Refusal),
 }
 
+#[cfg(test)]
 pub(crate) fn choose(
     source: &dyn ClaudeSource,
     enabled: &[String],
@@ -114,10 +116,38 @@ pub(crate) fn choose(
     config_dir: Option<&str>,
     out: &[(String, Option<f64>)],
 ) -> Result<Choice, String> {
+    choose_in(
+        source,
+        enabled,
+        request,
+        config_dir,
+        out,
+        &[],
+        now_of_clock(),
+    )
+}
+
+pub(crate) fn choose_in(
+    source: &dyn ClaudeSource,
+    enabled: &[String],
+    request: &Request,
+    config_dir: Option<&str>,
+    out: &[(String, Option<f64>)],
+    pool: &[PoolAccount],
+    now: f64,
+) -> Result<Choice, String> {
     let accounts = accounts_of(source);
     let caller = caller_account(source, config_dir);
-    let account = match claude_account::pick(request, &accounts, enabled, caller.as_deref(), out) {
-        Ok(account) => account,
+    let (account, reason) = match claude_account::pick_in(
+        request,
+        &accounts,
+        enabled,
+        caller.as_deref(),
+        out,
+        pool,
+        now,
+    ) {
+        Ok(picked) => picked,
         Err(refusal) => return Ok(Choice::Refused(refusal)),
     };
     let lane = source
@@ -127,6 +157,7 @@ pub(crate) fn choose(
     let picked = match lane {
         Some(lane) => Picked {
             account,
+            reason,
             dir: Some(lane.path),
             lane: Some(lane.name),
             opened: false,
@@ -134,6 +165,7 @@ pub(crate) fn choose(
         },
         None if source.active_id().as_deref() == Some(account.id.as_str()) => Picked {
             account,
+            reason,
             dir: None,
             lane: None,
             opened: false,
@@ -143,6 +175,7 @@ pub(crate) fn choose(
             let lane = source.open_temporary_lane(&account.id)?;
             Picked {
                 account,
+                reason,
                 dir: Some(lane.path),
                 lane: Some(lane.name),
                 opened: true,
@@ -210,10 +243,29 @@ impl ClaudeDelegate {
         let Some(source) = self.source() else {
             return Vec::new();
         };
-        let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
-        let enabled = claude_account::enabled(settings.as_deref());
         let _flow = self.flow();
         self.out_accounts(source.as_ref(), now);
+        self.pool_of(source.as_ref(), now)
+    }
+
+    fn live_jobs(&self) -> HashMap<String, u32> {
+        let mut counts = HashMap::new();
+        let Some(file) = self.jobs_file() else {
+            return counts;
+        };
+        let scan = Scan::new(self.pids.as_ref());
+        for job in claude_jobs::load(&file) {
+            if !job.finished && job.live_in(&scan) {
+                *counts.entry(job.account).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
+    fn pool_of(&self, source: &dyn ClaudeSource, now: f64) -> Vec<PoolAccount> {
+        let settings = self.data_dir.as_ref().map(|d| d.join(SETTINGS_FILE));
+        let enabled = claude_account::enabled(settings.as_deref());
+        let jobs = self.live_jobs();
         let hits = self.quota.hits(now);
         let active = source.active_id();
         source
@@ -229,6 +281,8 @@ impl ClaudeDelegate {
                     .map(|entry| entry.quota.clone())
                     .collect();
                 pool_account(Row {
+                    jobs: jobs.get(&info.id).copied().unwrap_or(0),
+                    gemini_jobs: 0,
                     reachable: enabled.contains(&info.id),
                     active: active.as_deref() == Some(info.id.as_str()),
                     signed_out: info.needs_login,
@@ -431,7 +485,16 @@ impl ClaudeDelegate {
         let _flow = self.flow();
         self.sweep_locked(source.as_ref(), &file, now);
         let out = self.out_accounts(source.as_ref(), now);
-        let picked = match choose(source.as_ref(), &enabled, &request, config_dir, &out) {
+        let pool = self.pool_of(source.as_ref(), now);
+        let picked = match choose_in(
+            source.as_ref(),
+            &enabled,
+            &request,
+            config_dir,
+            &out,
+            &pool,
+            now,
+        ) {
             Ok(Choice::On(picked)) => picked,
             Ok(Choice::Refused(refusal)) => {
                 return Ok(refused(
@@ -449,6 +512,7 @@ impl ClaudeDelegate {
             lane,
             opened,
             temporary,
+            reason,
         } = picked;
         let job = Job {
             id,
@@ -476,6 +540,7 @@ impl ClaudeDelegate {
             "email": account.email,
             "configDir": dir,
             "job": job.id,
+            "reason": reason,
         }))
     }
 }

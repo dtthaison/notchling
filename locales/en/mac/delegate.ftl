@@ -118,3 +118,15 @@ delegate-pool-usage-unknown = { $account }: limits not known
 
 # The reason a tool is skipped for a delegated job when every account in its pool is at its limit, signed out or not turned on.
 delegate-pool-none-has-room = no account has room
+
+# Added to the reason an account is picked for a delegated job when it already has jobs running. { $reason } is the account and its limits; { $jobs } is a number of jobs.
+delegate-pool-reason-jobs = { $reason }, { $jobs } running
+
+# Why an Antigravity account is skipped for a Gemini job. { $account } is the account's email or name; { $jobs } is the number of Gemini jobs it already runs.
+delegate-pool-capped-gemini = { $account }: { $jobs } Gemini jobs running, the most one account takes
+
+# Why an account is skipped for a delegated job: it is past 70% used and already runs a job. { $account } is the account's email or name; { $used } is a percent; { $jobs } is a number of jobs.
+delegate-pool-capped-busy = { $account }: { $used }% used with { $jobs } running, so it takes no more
+
+# The reason a tool is skipped for a delegated job when every account with room already runs as many jobs as it takes.
+delegate-pool-all-busy = every account with room is at its job limit

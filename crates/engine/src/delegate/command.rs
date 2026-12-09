@@ -47,6 +47,10 @@ pub fn run(
         Err(message) => return usage_error(err, &message),
     };
     let options = parsed.options;
+    let reason = parsed
+        .reason
+        .clone()
+        .or_else(|| deps.claude_target.as_ref().and_then(|t| t.reason.clone()));
     if !Path::new(&options.folder).exists() {
         return usage_error(err, &format!("No folder at {}.", options.folder));
     }
@@ -68,6 +72,7 @@ pub fn run(
         outcome.model = options.model.clone();
         outcome.effort = options.effort.clone();
         outcome.error = Some(message);
+        outcome.reason = reason.clone();
         return finish(&outcome, parsed.json, out);
     }
     let mut options = options;
@@ -95,12 +100,18 @@ pub fn run(
             now_secs(),
             to.pid,
         );
-        record.account = deps.claude_target.as_ref().map(|t| t.email.clone());
+        record.account = deps
+            .claude_target
+            .as_ref()
+            .map(|t| t.email.clone())
+            .or_else(|| prepared.account_id());
+        record.reason = reason.clone();
         Arc::new(Recorder::start(to.dir, record, now_secs()))
     });
     deps.recorder = recorder.clone();
     let stop = deps.stop.clone();
     let mut outcome = quota_run::run(options.clone(), &deps, prepared, started, deadline, err);
+    outcome.reason = reason;
     if let (Some(dir), false) = (&options.out, outcome.media.is_empty()) {
         let files: Vec<PathBuf> = outcome.media.iter().map(PathBuf::from).collect();
         match media::copy_to(&files, Path::new(dir)) {

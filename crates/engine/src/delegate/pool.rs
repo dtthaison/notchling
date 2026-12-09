@@ -5,8 +5,12 @@ use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
 pub const FULL_AT: f64 = 85.0;
+pub const BUSY_AT: f64 = 70.0;
+pub const GEMINI_JOBS: u32 = 2;
+const BAND: f64 = 10.0;
+const SPREAD: f64 = 10.0;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolAccount {
     pub id: String,
@@ -17,9 +21,43 @@ pub struct PoolAccount {
     pub session: Option<f64>,
     pub week: Option<f64>,
     pub hits: Vec<ModelQuota>,
+    #[serde(default)]
+    pub jobs: u32,
+    #[serde(default)]
+    pub gemini_jobs: u32,
+    #[serde(default)]
+    pub resets_at: Option<f64>,
 }
 
 impl PoolAccount {
+    fn capped(&self, tool: Tool, model: &str) -> Option<String> {
+        let used = self.used();
+        if tool == Tool::Agy
+            && model.to_ascii_lowercase().starts_with("gemini")
+            && self.gemini_jobs >= GEMINI_JOBS
+        {
+            return Some(notchling_locale::delegate::pool_capped_gemini(
+                &self.label,
+                &self.gemini_jobs.to_string(),
+            ));
+        }
+        if self.jobs >= 1 && used.is_some_and(|used| used >= BUSY_AT) {
+            return Some(notchling_locale::delegate::pool_capped_busy(
+                &self.label,
+                &format!("{}", used.unwrap_or_default().round() as i64),
+                &self.jobs.to_string(),
+            ));
+        }
+        None
+    }
+
+    fn band(&self) -> i64 {
+        match self.used() {
+            Some(used) => ((used + SPREAD * f64::from(self.jobs)) / BAND).floor() as i64,
+            None => i64::MAX,
+        }
+    }
+
     pub fn used(&self) -> Option<f64> {
         match (self.session, self.week) {
             (Some(session), Some(week)) => Some(session.max(week)),
@@ -36,6 +74,14 @@ impl PoolAccount {
     }
 
     pub fn usage_text(&self) -> String {
+        let text = self.limits_text();
+        if self.jobs == 0 {
+            return text;
+        }
+        notchling_locale::delegate::pool_reason_jobs(&text, &self.jobs.to_string())
+    }
+
+    fn limits_text(&self) -> String {
         let percent = |v: f64| format!("{}", v.round() as i64);
         let who = self.label.as_str();
         match (self.session, self.week) {
@@ -59,17 +105,26 @@ pub struct Seat {
     pub label: String,
     pub active: bool,
     pub reason: String,
+    pub skipped: Vec<String>,
 }
 
-pub fn settle(
+pub struct Ranking {
+    pub best: Option<Seat>,
+    pub next_reset: Option<f64>,
+    pub capped: bool,
+}
+
+pub fn rank(
     tool: Tool,
     model: &str,
     accounts: &[PoolAccount],
-    base: Verdict,
+    caller: Option<&str>,
+    base_room: bool,
     now: f64,
-) -> (Verdict, Option<Seat>) {
-    let base_room = base == Verdict::Room;
+) -> Ranking {
     let mut next_reset: Option<f64> = None;
+    let mut skipped: Vec<String> = Vec::new();
+    let mut capped = false;
     let mut ranked: Vec<(usize, &PoolAccount)> = Vec::new();
     for (order, account) in accounts.iter().enumerate() {
         if !account.reachable || account.signed_out || (account.active && !base_room) {
@@ -82,31 +137,65 @@ pub fn settle(
         if account.used().is_some_and(|used| used >= FULL_AT) {
             continue;
         }
+        if let Some(why) = account.capped(tool, model) {
+            skipped.push(why);
+            capped = true;
+            continue;
+        }
         ranked.push((order, account));
     }
+    if ranked.len() > 1 {
+        if let Some(caller) = caller {
+            ranked.retain(|(_, account)| account.id != caller);
+        }
+    }
+    let reset_of = |x: &PoolAccount| {
+        x.resets_at
+            .filter(|at| *at > now)
+            .map_or(f64::MAX, |at| at - now)
+    };
     ranked.sort_by(|(oa, a), (ob, b)| {
-        let rank = |x: &PoolAccount| x.used().unwrap_or(f64::MAX);
-        rank(a)
-            .total_cmp(&rank(b))
+        a.band()
+            .cmp(&b.band())
+            .then(reset_of(a).total_cmp(&reset_of(b)))
             .then(b.active.cmp(&a.active))
             .then(oa.cmp(ob))
     });
-    match ranked.first() {
-        Some((_, best)) => (
-            Verdict::Room,
-            Some(Seat {
-                id: best.id.clone(),
-                label: best.label.clone(),
-                active: best.active,
-                reason: best.usage_text(),
-            }),
-        ),
+    let best = ranked.first().map(|(_, best)| Seat {
+        id: best.id.clone(),
+        label: best.label.clone(),
+        active: best.active,
+        reason: best.usage_text(),
+        skipped,
+    });
+    Ranking {
+        best,
+        next_reset,
+        capped,
+    }
+}
+
+pub fn settle(
+    tool: Tool,
+    model: &str,
+    accounts: &[PoolAccount],
+    base: Verdict,
+    now: f64,
+) -> (Verdict, Option<Seat>) {
+    let base_room = base == Verdict::Room;
+    let ranking = rank(tool, model, accounts, None, base_room, now);
+    match ranking.best {
+        Some(seat) => (Verdict::Room, Some(seat)),
         None => match base {
             Verdict::Room => (
                 Verdict::Out(Out {
                     pool: tool.title().to_string(),
-                    what: notchling_locale::delegate::pool_none_has_room().to_string(),
-                    resets_at: next_reset,
+                    what: if ranking.capped {
+                        notchling_locale::delegate::pool_all_busy().to_string()
+                    } else {
+                        notchling_locale::delegate::pool_none_has_room().to_string()
+                    },
+                    resets_at: ranking.next_reset,
                 }),
                 None,
             ),

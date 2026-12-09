@@ -64,6 +64,7 @@ fn the_done_report_names_the_account_and_what_the_job_cost() {
         email: "a@x.com".into(),
         config_dir: None,
         job: "dj-3".into(),
+        reason: None,
     };
     let mut outcome = Outcome::new(Tool::Claude);
     outcome.model = Some("sonnet".into());
@@ -87,6 +88,7 @@ fn the_started_call_names_the_job_and_the_child_pid() {
         email: "a@x.com".into(),
         config_dir: None,
         job: "dj-1".into(),
+        reason: None,
     };
     assert_eq!(
         started_args(&target, 4242),
@@ -100,6 +102,7 @@ fn target() -> ClaudeTarget {
         email: "a@x.com".into(),
         config_dir: None,
         job: "dj-9".into(),
+        reason: None,
     }
 }
 
