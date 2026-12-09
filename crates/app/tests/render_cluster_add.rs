@@ -60,6 +60,18 @@ fn render_cluster_add() {
 
 #[test]
 #[ignore = "opens a window and captures it; needs a window server"]
+fn render_cluster_add_address() {
+    render("cluster-add-address");
+}
+
+#[test]
+#[ignore = "opens a window and captures it; needs a window server"]
+fn render_cluster_add_status() {
+    render("cluster-add-status");
+}
+
+#[test]
+#[ignore = "opens a window and captures it; needs a window server"]
 fn render_cluster_add_plan() {
     render("cluster-add-plan");
 }

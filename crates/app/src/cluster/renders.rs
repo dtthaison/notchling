@@ -14,7 +14,7 @@ pub const STUDIO: &str = "5566778899aabbcc";
 pub const THIS_MAC: &str = "MacBook";
 pub const STANDBY_NAME: &str = "mac-mini";
 
-pub const VIEWS: [ViewSpec; 32] = [
+pub const VIEWS: [ViewSpec; 34] = [
     ViewSpec {
         name: "cluster",
         size: (WIDTH, HEIGHT),
@@ -146,6 +146,16 @@ pub const VIEWS: [ViewSpec; 32] = [
         about: "the Add Machine sheet over the cluster sheet: SSH Address typed, the name filled from the host (made-up data)",
     },
     ViewSpec {
+        name: "cluster-add-address",
+        size: (WIDTH, HEIGHT),
+        about: "the Add Machine by Address sheet over the cluster sheet: the intro, the address and name fields, Add to Cluster (made-up data)",
+    },
+    ViewSpec {
+        name: "cluster-add-status",
+        size: (WIDTH, HEIGHT),
+        about: "the status card after Add Machine by Address: one step done, one waiting, one failed with its reason, and the health line (made-up data)",
+    },
+    ViewSpec {
         name: "cluster-add-plan",
         size: (WIDTH, 1200.0),
         about: "the Add Machine sheet at its plan: four steps and a how-to the join doesn't need, the admin password field, Can Be Master off with its reason, Acting on, a how-to to do after it joins, Install and Join (made-up data)",
@@ -195,6 +205,8 @@ pub enum Shown {
     TakeBack,
     Add,
     AddPlan,
+    AddAddress,
+    AddStatus,
     AddRunning,
     AddStopped,
     NotJoined,
@@ -243,6 +255,8 @@ pub fn shown(name: &str) -> Option<Shown> {
         "cluster-secrets" => Some(Shown::Secrets),
         "cluster-add" => Some(Shown::Add),
         "cluster-add-plan" => Some(Shown::AddPlan),
+        "cluster-add-address" => Some(Shown::AddAddress),
+        "cluster-add-status" => Some(Shown::AddStatus),
         "cluster-add-running" => Some(Shown::AddRunning),
         "cluster-add-stopped" => Some(Shown::AddStopped),
         "cluster-not-joined" => Some(Shown::NotJoined),
@@ -705,6 +719,8 @@ pub fn model_of(which: Shown) -> ClusterModel {
         | Shown::Secrets
         | Shown::Add
         | Shown::AddPlan
+        | Shown::AddAddress
+        | Shown::AddStatus
         | Shown::AddRunning
         | Shown::AddStopped
         | Shown::NotJoined => model(true),
