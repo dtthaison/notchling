@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use notchling_engine::bots::personal::journal;
 use notchling_engine::bots::personal::memory::{Core, MemError, Memory, Source, Written};
 use notchling_engine::bots::personal::soul::{ASSISTANT_DEF, ASSISTANT_SOUL};
 use notchling_engine::bots::personal::turns::{
@@ -436,7 +437,46 @@ fn mem_refused(e: &MemError) -> ApiError {
     }
 }
 
+fn note(home: &BotHome, turn: &Turn, step: &str, label: &str, at: i64) {
+    let _ = journal::append(
+        home,
+        &journal::Step {
+            at,
+            run: turn.id.clone(),
+            trigger: "message".into(),
+            step: step.into(),
+            label: label.into(),
+        },
+    );
+}
+
 fn drive(
+    conv: &Shared,
+    spawner: &dyn Spawner,
+    home: &BotHome,
+    bot: &str,
+    turn: &Turn,
+    clock: &Clock,
+) {
+    note(home, turn, "started", "", clock());
+    run_turn(conv, spawner, home, bot, turn, clock);
+    let end = conv.lock().ok().and_then(|c| c.get(&turn.id).cloned());
+    if let Some(t) = end {
+        let state = serde_json::to_value(t.state)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        note(
+            home,
+            turn,
+            &state,
+            t.reason.as_deref().unwrap_or(""),
+            clock(),
+        );
+    }
+}
+
+fn run_turn(
     conv: &Shared,
     spawner: &dyn Spawner,
     home: &BotHome,

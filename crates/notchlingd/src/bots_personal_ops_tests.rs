@@ -83,6 +83,12 @@ fn say_answers_over_a_fake_spawner() {
         .call(&app(), ops::BOTS_TURNS, &json!({"bot": "assistant"}))
         .expect("turns");
     assert_eq!(turns["turns"].as_array().map(Vec::len), Some(1));
+    let (home, _) = personal::load(&r.0, "Personal", "assistant").expect("load");
+    let steps: Vec<String> = journal::read_day(&home, &journal::day_of(1_000))
+        .into_iter()
+        .map(|s| s.step)
+        .collect();
+    assert_eq!(steps, vec!["started", "answered"]);
 }
 
 #[test]
