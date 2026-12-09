@@ -128,6 +128,15 @@ settings-delegate-claude-accounts = Use for delegated work
 # Note under the Use for delegated work row: the order of the list is the order Auto tries the accounts that are on.
 settings-delegate-claude-accounts-order = Agents use only the accounts that are on. Auto tries them in this order; use the arrows to move one.
 
+# Row in the Delegation section: one switch for each saved Codex account; an account that is on may be used for delegated jobs.
+settings-delegate-codex-accounts = { -brand-codex } accounts for delegated work
+
+# Row in the Delegation section: one switch for each saved Antigravity account; an account that is on may be used for delegated jobs.
+settings-delegate-agy-accounts = { -brand-antigravity } accounts for delegated work
+
+# Note under the Codex and Antigravity account rows in the Delegation section: with every account on or none on, agents may use all of them.
+settings-delegate-pool-accounts-note = Agents use only the accounts that are on. At least one stays on.
+
 # Row in the General section: on shows the Notchling icon in the Dock at all times.
 settings-show-in-dock = Show in Dock
 

@@ -21,6 +21,9 @@ mod client_model_tests;
 pub mod client_view;
 #[cfg(target_os = "macos")]
 pub mod continue_view;
+pub mod delegate_pool_rows;
+#[cfg(target_os = "macos")]
+pub mod delegate_pool_rows_view;
 pub mod delegate_rows;
 #[cfg(target_os = "macos")]
 pub mod delegate_rows_view;

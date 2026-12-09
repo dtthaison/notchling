@@ -99,6 +99,39 @@ fn a_dry_run_says_a_turn_off_applies_and_a_turn_on_asks() {
     assert_eq!(on["would"], "ask");
 }
 
+#[test]
+fn the_account_lists_are_never_set_by_an_agent() {
+    let r = rig("delegate-accounts-never");
+    let list = r.call(&agent(), ops::SETTINGS_LIST, json!({})).unwrap();
+    for key in [
+        "delegateClaudeAccounts",
+        "delegateCodexAccounts",
+        "delegateAgyAccounts",
+    ] {
+        let item = list["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["key"] == key)
+            .unwrap_or_else(|| panic!("{key} is not listed"));
+        assert_eq!(item["class"], "never", "{key}");
+        assert_eq!(item["kind"], "list", "{key}");
+        let refused = r
+            .call(
+                &agent(),
+                ops::SETTINGS_SET,
+                json!({"key": key, "value": ["a"]}),
+            )
+            .unwrap_err();
+        assert_eq!(
+            refused.code,
+            notchling_local_api::ErrorCode::Forbidden,
+            "{key}"
+        );
+        assert_eq!(stored(&r, key), None, "{key}");
+    }
+}
+
 fn app_caller() -> Caller {
     crate::acting_ops_tests::app()
 }

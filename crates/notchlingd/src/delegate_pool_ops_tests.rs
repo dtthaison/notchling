@@ -271,3 +271,43 @@ fn live_delegated_jobs_are_counted_per_tool_and_account() {
     );
     assert_eq!(ops.live_jobs(Tool::Codex, NOW).len(), 1);
 }
+
+fn off_flags(delegate_dir: &std::path::Path, tmp: &TempDir, list: Option<Value>) -> Vec<bool> {
+    if let Some(list) = list {
+        Settings::open(&delegate_dir.join(SETTINGS_FILE))
+            .unwrap()
+            .set("delegateAgyAccounts", list)
+            .unwrap();
+    }
+    let ops = QuotaOps::open(delegate_dir.to_owned(), &tmp.path("codex"));
+    ops.register(Tool::Agy, Arc::new(Logins));
+    let flag =
+        crate::switches::SwitchFlag::off(crate::switches::ACCOUNTS, crate::switches::ACCOUNTS_OFF);
+    flag.set(true);
+    ops.pool(
+        Tool::Agy,
+        &flag,
+        &notchling_engine::limits::mode::LimitConfig::in_memory(),
+        None,
+        NOW,
+    )
+    .iter()
+    .map(|a| a.off)
+    .collect()
+}
+
+#[test]
+fn accounts_not_in_the_delegation_list_are_marked_off() {
+    let tmp = TempDir::new("pool-agy-list");
+    let dir = tmp.path("data");
+    assert_eq!(off_flags(&dir, &tmp, None), vec![false, false, false]);
+    assert_eq!(
+        off_flags(&dir, &tmp, Some(json!([]))),
+        vec![false, false, false],
+        "an empty list means every account"
+    );
+    assert_eq!(
+        off_flags(&dir, &tmp, Some(json!(["second", "gone"]))),
+        vec![true, false, true]
+    );
+}

@@ -54,6 +54,8 @@ log_choice! {
         DelegateAgy = "delegateAgy",
         DelegateClaude = "delegateClaude",
         DelegateClaudeAccounts = "delegateClaudeAccounts",
+        DelegateCodexAccounts = "delegateCodexAccounts",
+        DelegateAgyAccounts = "delegateAgyAccounts",
         AgentShareClaudeSkills = "agentShareClaudeSkills",
         AgentDefaultEndpoint = "agentDefaultEndpoint",
         AgentDefaultMode = "agentDefaultMode",
