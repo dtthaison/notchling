@@ -240,13 +240,18 @@ pub(crate) fn sessions_rows() -> Vec<Example> {
 
 pub(crate) fn jobs_rows() -> Vec<Example> {
     vec![
-        ex(JOBS, r#"dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
+        ex(JOBS, r#"dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]"#)
             .fill()
             .run(r#"dispatch m1 --tool claude --folder /tmp --text hello --reason ok --dry-run --json"#)
             .setup(Setup::SwitchOn("acting"))
             .setup(Setup::SwitchOn("cluster"))
             .parse_only("it needs a machine of the cluster; the fixture has none"),
         ex(JOBS, r#"dispatch <machine> --tool claude --folder <path> --text "<repo, branch, task>" --dry-run --json"#)
+            .fill()
+            .setup(Setup::SwitchOn("acting"))
+            .setup(Setup::SwitchOn("cluster"))
+            .parse_only("it needs a machine of the cluster; the fixture has none"),
+        ex(JOBS, r#"dispatch <machine> --tool claude --code send --text "<task>" --dry-run --json"#)
             .fill()
             .setup(Setup::SwitchOn("acting"))
             .setup(Setup::SwitchOn("cluster"))

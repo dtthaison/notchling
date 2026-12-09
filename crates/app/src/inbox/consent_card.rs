@@ -261,6 +261,13 @@ fn fact_line(line: &str, args: &Value) -> Option<String> {
         )),
         "consent-job-model" => Some(t::consent::card_fact_job_model(text(args, "model")?)),
         "consent-job-secrets" => Some(t::consent::card_fact_job_secrets(text(args, "names")?)),
+        "consent-job-code-bundle" => {
+            Some(t::consent::card_fact_job_code_bundle(text(args, "folder")?))
+        }
+        "consent-job-code-remote" => Some(t::consent::card_fact_job_code_remote(
+            text(args, "folder")?,
+            text(args, "remote")?,
+        )),
         "consent-job-tail" => job_line(args, t::consent::card_fact_job_tail),
         "consent-job-return" => job_line(args, t::consent::card_fact_job_return),
         "consent-job-stop" => job_line(args, t::consent::card_fact_job_stop),

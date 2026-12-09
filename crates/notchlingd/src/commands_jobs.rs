@@ -3,7 +3,7 @@ use crate::commands::{acts, read, row, waits, with_switch, Row, ACT_EXITS, READ_
 pub const ROWS: &[Row] = &[
     waits(row(
         "dispatch",
-        "notchling dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
+        "notchling dispatch <machine> --tool <claude|codex|agy|shell> [--folder <path>] [--code <send|folder>] [--model <name>] [--effort <level>] [--text <prompt>] [--command <line>] [--secret <name>]... [--reason <text>] [--no-wait] [--timeout <seconds>] [--expires-in <seconds>] [--key <text>] [--retry-of <id>] [--dry-run] [--json]",
         "send a job to a machine of your organization; the user says yes on a card on the Mac, with or without secrets; the same --key sends it once",
         &[with_switch(acts("cluster.dispatch"), "cluster")],
         "request",

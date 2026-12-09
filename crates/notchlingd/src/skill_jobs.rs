@@ -25,6 +25,15 @@ Then the same line with `--reason "<what and why>" --key <key> --no-wait --json`
 - The same `--key` sends one job and opens one card, so a retry after exit 124 or a lost answer is safe. A different job needs a new key.
 - If you were denied with a note, change what it says and ask again with `--retry-of <id>`.
 
+## Send the project's code
+
+```sh
+'{binary}' dispatch <machine> --tool claude --code send --text "<task>" --dry-run --json
+```
+
+- `--code send` works in the project of `--folder` (this directory by default) on this Mac and sends it along: a GitHub or other git remote is cloned on the machine, a project with no remote goes as a git bundle. `source` (`github`, `git` or `bundle`) and `remote` in the output say which.
+- The card tells the user when the code goes as a bundle. A folder with no git commits is refused with the reason.
+
 ## Follow it
 
 ```sh

@@ -1656,7 +1656,7 @@ Job requests ([design](superpowers/specs/2026-11-21-agents-first-design.md), Pha
 
 | Op | Tier | Args | Answer |
 | --- | --- | --- | --- |
-| `cluster.dispatch` | agent, acts | `{machine, key, tool, cwd, model?, effort?, text?, command?, secrets?, delegate?, dryRun?, consent?}` | a `delegate` job runs as before; any other job opens a `dispatch` card: `{state: "waiting", request}` |
+| `cluster.dispatch` | agent, acts | `{machine, key, tool, cwd, code?: "send" \| "folder", model?, effort?, text?, command?, secrets?, delegate?, dryRun?, consent?}` | a `delegate` job runs as before; any other job opens a `dispatch` card: `{state: "waiting", request}`. With `code: "send"` `cwd` is a project folder on this Mac: Notchling reads its git remote (as `machines.remote` does), refuses a folder that has no repository or commits, and puts `source` (`github`, `git` or `bundle`) and `remote` (null for a bundle) in the reply, in the card's `change` and in the applied result; the card has a line for the code that goes along, naming the remote or saying it goes as a bundle. The job's folder on the machine is then the sent copy |
 | `jobs.mine` | agent, read | `{}` | `{jobs: [...]}`: jobs this session sent in full (`own: true`), delegates it ran, and other jobs of its organization as `{id, own: false, state}`. A delegate whose `notchling delegate` process is gone, or that began more than 24 hours ago without an end, ends as `state: "lost"` with `endedMs` and no `exit`, when the daemon starts and on every `jobs.mine` and `jobs.get` |
 | `jobs.get` | agent, read | `{id}` | an own job in full, another's `{id, own: false, state}`, a job of another organization `bad_request` reason `no_job` |
 | `jobs.tail` | agent, acts | `{id, from?, dryRun?, consent?}` | own job: `{free: true, result}`; another's: a `job` card |
@@ -1912,7 +1912,7 @@ These ops exist in the registry and answer `unimplemented` ("is not built yet") 
 
 | Op | Tier | Args | Reply |
 |---|---|---|---|
-| `machines.list` | agent, read | `{}` | the machines of the caller's organization |
+| `machines.list` | agent, read | `{}` | the machines of the caller's organization; each has `projects: [{name, remote, host, folder}]` for the projects its worker settings hold (`remote` and `host` null when the name isn't a repository Notchling can reach) |
 | `machines.check` | agent, read | `{machine?}` | reach, tools and versions of a machine of the caller's organization |
 | `machines.plan` | agent, read | `{machine}` | what a machine's setup steps would do; nothing changes |
 | `machines.peers` | agent, read | `{}` | the machines the Tailscale network lists |

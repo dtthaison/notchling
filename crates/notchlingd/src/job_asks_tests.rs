@@ -39,9 +39,17 @@ impl Fleet for FakeFleet {
 #[derive(Default)]
 pub(crate) struct FakeHands {
     pub(crate) calls: Mutex<Vec<(String, Value)>>,
+    pub(crate) found: Mutex<Option<notchling_engine::code_host::Detection>>,
 }
 
 impl Hands for FakeHands {
+    fn detect(&self, _folder: &str) -> Result<notchling_engine::code_host::Detection, ApiError> {
+        self.found
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| ApiError::new(ErrorCode::Failed, "no remote reader"))
+    }
     fn can_halt(&self, job: &JobRow) -> bool {
         job.tool == "shell"
     }

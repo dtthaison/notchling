@@ -32,6 +32,7 @@ pub mod ops {
     pub const SESSION_RELOAD: &str = "session.reload";
     pub const SESSION_RELOAD_STATE: &str = "session.reload.state";
     pub const CLUSTER_DISPATCH: &str = "cluster.dispatch";
+    pub const MACHINES_REMOTE: &str = "machines.remote";
     pub const CLUSTER_FOLLOW: &str = "cluster.follow";
     pub const CLUSTER_RETURN: &str = "cluster.return";
     pub const SHELL_STOP: &str = "shell.stop";
@@ -422,6 +423,10 @@ impl Request {
             ops::SESSION_MOVE,
             json!({ "id": id, "to_config_dir": to_config_dir }),
         )
+    }
+
+    pub fn machines_remote(folder: &str) -> Request {
+        Request::new(ops::MACHINES_REMOTE, json!({ "folder": folder }))
     }
 
     pub fn cluster_follow(id: &str) -> Request {

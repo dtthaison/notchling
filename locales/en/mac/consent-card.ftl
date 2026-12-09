@@ -209,6 +209,10 @@ consent-card-fact-job-machine-offline = { $machine } is offline in { $organizati
 consent-card-fact-job-model = Uses the model { $model }
 # Said when the job gets secrets. $names is a comma separated list of the secret names.
 consent-card-fact-job-secrets = Gets the secrets { $names } on that machine
+# Said when a job sends the project's code along as a git bundle because the project has no git remote. $folder is the project's folder on this Mac.
+consent-card-fact-job-code-bundle = Sends the project in { $folder } as a git bundle, because it has no git remote
+# Said when a job sends the project's code along from its git remote. $folder is the project's folder on this Mac, $remote the remote's address.
+consent-card-fact-job-code-remote = Sends the project in { $folder }: the machine clones { $remote }
 # What the request does: read the output of a job. $job is the job's id, $machine the machine, $folder the folder.
 consent-card-fact-job-tail = Read the output of job { $job } on { $machine } ({ $folder })
 # What the request does: bring back the result of a job. $job is the job's id, $machine the machine, $folder the folder.

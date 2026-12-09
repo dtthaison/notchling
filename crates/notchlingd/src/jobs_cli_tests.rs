@@ -109,3 +109,21 @@ fn a_cost_request_first_call_waits_for_the_probes_the_daemon_runs() {
         assert_eq!(first_call_wait(op), CALL_WAIT, "{op}");
     }
 }
+
+#[test]
+fn code_send_is_carried_and_any_other_word_but_folder_is_refused() {
+    let own = &["--tool", "--code"];
+    let scanned = |code: &str| {
+        scan(
+            &words(&["build", "--tool", "claude", "--code", code]),
+            DISPATCH_USAGE,
+            own,
+        )
+        .unwrap()
+    };
+    let body = dispatch_body(&scanned("send"), "/here", "f").unwrap();
+    assert_eq!(body["code"], "send");
+    let body = dispatch_body(&scanned("folder"), "/here", "f").unwrap();
+    assert!(body.get("code").is_none());
+    assert!(dispatch_body(&scanned("tar"), "/here", "f").is_err());
+}
