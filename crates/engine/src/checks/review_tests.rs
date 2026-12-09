@@ -94,8 +94,8 @@ fn an_xcode_project_inside_a_flutter_or_react_native_package_is_not_a_swift_pack
             "apps/flutter/macos/Runner.xcodeproj/project.pbxproj",
             "{}\n",
         ),
-        ("mobile/package.json", "{ \"name\": \"mobile\" }\n"),
-        ("mobile/ios/Mobile.xcodeproj/project.pbxproj", "{}\n"),
+        ("rn/package.json", "{ \"name\": \"rn\" }\n"),
+        ("rn/ios/Rn.xcodeproj/project.pbxproj", "{}\n"),
         ("mac/Mac.xcodeproj/project.pbxproj", "{}\n"),
     ]);
     assert_eq!(
@@ -103,7 +103,7 @@ fn an_xcode_project_inside_a_flutter_or_react_native_package_is_not_a_swift_pack
         vec![
             ("apps/flutter".to_string(), Stack::Dart),
             ("mac".to_string(), Stack::Swift),
-            ("mobile".to_string(), Stack::TypeScript),
+            ("rn".to_string(), Stack::TypeScript),
         ]
     );
 }

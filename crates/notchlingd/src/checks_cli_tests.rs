@@ -28,7 +28,8 @@ fn scorecard_without_a_path_asks_for_every_kept_card() {
 #[test]
 fn a_relative_path_is_made_absolute() {
     let parsed = parse(&words(&["scorecard", "app"]), Path::new("/w")).ok();
-    assert_eq!(parsed.map(|p| body(&p)), Some(json!({"path": "/w/app"})));
+    let want = Path::new("/w").join("app").to_string_lossy().into_owned();
+    assert_eq!(parsed.map(|p| body(&p)), Some(json!({ "path": want })));
 }
 
 #[test]
