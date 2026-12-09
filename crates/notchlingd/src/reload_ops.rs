@@ -536,7 +536,8 @@ impl LiveHost {
         let Some(fresh) = self.row(acting) else {
             return false;
         };
-        fresh.group == AgentGroup::NeedsInput
+        (fresh.group == AgentGroup::NeedsInput && !fresh.at_prompt)
+            || fresh.blocker.is_some()
             || acting
                 .prompts()
                 .list()
