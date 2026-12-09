@@ -44,7 +44,11 @@ impl SettingsView {
                                 .flex()
                                 .items_center()
                                 .gap(px(12.0))
-                                .child(label(row.title, TypeRole::Body, Ink::Text, a).flex_1())
+                                .child(
+                                    label(row.title, TypeRole::Body, Ink::Text, a)
+                                        .flex_1()
+                                        .min_w(px(0.0)),
+                                )
                                 .child(self.field(&row, FIELD_ID, a, cx)),
                         )
                         .child(label(

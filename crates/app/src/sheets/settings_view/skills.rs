@@ -189,7 +189,11 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(12.0))
-                        .child(label(row.title, TypeRole::Body, Ink::Text, a).flex_1())
+                        .child(
+                            label(row.title, TypeRole::Body, Ink::Text, a)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
                         .child(self.field(row, n, a, cx)),
                 )
                 .children(about(row).map(|text| label(text, TypeRole::Meta, Ink::TextFaint, a))),

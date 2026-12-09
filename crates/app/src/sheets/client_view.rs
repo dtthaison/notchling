@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui::{div, prelude::*, px, App, ClickEvent, Div, Window};
 use notchling_engine::versions::Mark;
 use notchling_kit::part::{ButtonKind, PartState};
-use notchling_kit::ui::{button, card, hsla, label, KitPart};
+use notchling_kit::ui::{button, card, hsla, label, KitPart, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
@@ -48,7 +48,11 @@ pub(crate) fn row_shell(a: Appearance, first: bool) -> Div {
 fn worker_row(line: &WorkerLine, a: Appearance) -> Div {
     row_shell(a, false)
         .child(label(&line.machine, TypeRole::Body, Ink::Text, a).flex_shrink_0())
-        .child(label(&line.text, TypeRole::Meta, Ink::TextMuted, a).flex_1())
+        .child(
+            label(&line.text, TypeRole::Meta, Ink::TextMuted, a)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
         .child(label(line.state, TypeRole::Meta, mark_ink(line.mark), a).flex_shrink_0())
 }
 
@@ -89,10 +93,15 @@ pub(crate) fn action(
 }
 
 fn client_rows(part: &ClientPart, handlers: &ClientHandlers, a: Appearance) -> Div {
-    let mut rows = div()
-        .flex()
-        .flex_col()
-        .child(row_shell(a, true).child(label(&part.found, TypeRole::Body, Ink::Text, a).flex_1()));
+    let mut rows = div().flex().flex_col().child(
+        row_shell(a, true).child(
+            label(&part.found, TypeRole::Body, Ink::Text, a)
+                .flex_1()
+                .min_w(px(0.0))
+                .elide()
+                .debug_selector(|| "client-found".to_owned()),
+        ),
+    );
     if let Some(latest) = &part.latest {
         let mut row = row_shell(a, false);
         match &part.update {
@@ -131,7 +140,9 @@ fn client_rows(part: &ClientPart, handlers: &ClientHandlers, a: Appearance) -> D
     }
     if let Some((line, red)) = &part.soak {
         let ink = if *red { Ink::Needs } else { Ink::TextMuted };
-        rows = rows.child(row_shell(a, false).child(label(line, TypeRole::Meta, ink, a).flex_1()));
+        rows = rows.child(
+            row_shell(a, false).child(label(line, TypeRole::Meta, ink, a).flex_1().min_w(px(0.0))),
+        );
     }
     if let Some(back) = &part.go_back {
         let row = if handlers.confirming {
@@ -177,13 +188,16 @@ pub fn client_section(
     a: Appearance,
     cx: &App,
 ) -> Div {
-    let rows =
-        match part {
-            Some(part) => client_rows(part, handlers, a),
-            None => div().flex().flex_col().child(row_shell(a, true).child(
-                label(t::settings::client_looking(), TypeRole::Body, Ink::Text, a).flex_1(),
-            )),
-        };
+    let rows = match part {
+        Some(part) => client_rows(part, handlers, a),
+        None => div().flex().flex_col().child(
+            row_shell(a, true).child(
+                label(t::settings::client_looking(), TypeRole::Body, Ink::Text, a)
+                    .flex_1()
+                    .min_w(px(0.0)),
+            ),
+        ),
+    };
     div()
         .flex()
         .flex_col()
@@ -194,6 +208,11 @@ pub fn client_section(
             Ink::TextFaint,
             a,
         ))
-        .child(card(a).overflow_hidden().child(rows))
+        .child(
+            card(a)
+                .debug_selector(|| "client-card".to_owned())
+                .overflow_hidden()
+                .child(rows),
+        )
         .part("Client", a, cx)
 }

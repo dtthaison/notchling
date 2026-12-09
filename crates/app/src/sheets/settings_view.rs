@@ -507,6 +507,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .min_w(px(0.0))
             .pb(px(4.0))
             .children(options.iter().map(|(value, title)| {
                 let r = row.clone();
@@ -525,7 +526,7 @@ impl SettingsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut rows = card(a).flex().flex_col();
+        let mut rows = card(a).flex().flex_col().min_w(px(0.0));
         for (k, row) in section.rows.iter().enumerate() {
             *n += 1;
             let note = match &row.field {
@@ -564,7 +565,7 @@ impl SettingsView {
             let marked = self.marks(row.key);
             let title = if !self.query.trim().is_empty() && !row.key.is_empty() {
                 let key = row.key;
-                div().flex_1().child(
+                div().flex_1().min_w(px(0.0)).child(
                     div()
                         .id(SharedString::from(format!("setting-{}-open", *n)))
                         .cursor_pointer()
@@ -572,7 +573,9 @@ impl SettingsView {
                         .on_click(cx.listener(move |this, _, _, cx| this.open_at(key, cx))),
                 )
             } else {
-                label(row.title, TypeRole::Body, Ink::Text, a).flex_1()
+                label(row.title, TypeRole::Body, Ink::Text, a)
+                    .flex_1()
+                    .min_w(px(0.0))
             };
             rows = rows.child(
                 div()
@@ -582,6 +585,7 @@ impl SettingsView {
                             .child(self.reveal_probe())
                     })
                     .relative()
+                    .min_w(px(0.0))
                     .px(px(14.0))
                     .py(px(8.0))
                     .flex()
@@ -598,7 +602,7 @@ impl SettingsView {
                             .items_center()
                             .gap(px(12.0))
                             .child(title)
-                            .child(self.field(row, *n, a, cx))
+                            .child(self.field(row, *n, a, cx).flex_shrink_0())
                             .children(reset),
                     )
                     .children(about(row).map(|text| label(text, TypeRole::Meta, Ink::TextFaint, a)))
@@ -608,6 +612,7 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
+            .min_w(px(0.0))
             .gap(px(6.0))
             .child(label(section.title, TypeRole::Section, Ink::TextFaint, a))
             .child(rows)
@@ -884,3 +889,7 @@ impl Render for BannersView {
 #[cfg(test)]
 #[path = "settings_marks_tests.rs"]
 mod marks_tests;
+
+#[cfg(test)]
+#[path = "settings_fit_tests.rs"]
+mod fit_tests;
