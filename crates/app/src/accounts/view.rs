@@ -14,7 +14,7 @@ use notchling_kit::ui::{
 };
 use notchling_kit::Ink;
 
-use super::browse::Filter;
+use super::browse::{self, Filter};
 use super::cost::Range;
 use super::flows::{
     move_all_alert, move_all_banner, remove_alert, sign_in_page, Alert, Banner, NOT_A_SIGN_IN_PAGE,
@@ -26,7 +26,6 @@ use super::view_rows::{alert_overlay, AddEvent, RowEvent};
 use super::wire::{parse_move_result, Outcome};
 use notchling_locale as t;
 
-use crate::sheets::layout;
 use crate::vault::copy_name::Copied;
 
 use crate::sheets::view::Dismiss;
@@ -57,7 +56,6 @@ pub struct AccountsView {
     pub(super) store: Arc<Accounts>,
     feed: Arc<SwitchFeed>,
     pub(super) tab: Tab,
-    pub(super) provider: String,
     pub(super) busy: bool,
     alert: Option<(Alert, Pending)>,
     pub(super) note: Option<String>,
@@ -105,7 +103,6 @@ impl AccountsView {
             store,
             feed,
             tab: Tab::Accounts,
-            provider: CLAUDE_CODE.into(),
             busy: false,
             alert: None,
             note: None,
@@ -173,7 +170,6 @@ impl AccountsView {
             store,
             feed,
             tab,
-            provider: provider.into(),
             busy: false,
             alert: None,
             note: None,
@@ -213,15 +209,12 @@ impl AccountsView {
     }
 
     pub(super) fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
-        let agent_before = self.provider == AGENT;
-        if let Filter::Provider(p) = &filter {
-            self.provider = p.clone();
-        } else if self.provider == AGENT {
-            self.provider = CLAUDE_CODE.into();
-        }
+        let agent = Filter::Provider(AGENT.into());
+        let agent_before = self.filter == agent;
+        let agent_now = filter == agent;
         self.filter = filter;
         self.tab = Tab::Accounts;
-        if self.provider == AGENT && !agent_before {
+        if agent_now && !agent_before {
             self.refresh(cx);
         }
         cx.notify();
@@ -233,10 +226,7 @@ impl AccountsView {
         cx.notify();
     }
 
-    pub(super) fn select(&mut self, key: String, provider: String, cx: &mut Context<Self>) {
-        if !matches!(self.filter, Filter::Provider(_)) {
-            self.provider = provider;
-        }
+    pub(super) fn select(&mut self, key: String, cx: &mut Context<Self>) {
         self.selected = Some(key);
         cx.notify();
     }
@@ -269,7 +259,8 @@ impl AccountsView {
             return;
         }
         let (store, switches, range) = (self.store.clone(), self.switches(), self.range);
-        let endpoints = (self.tab == Tab::Accounts && self.provider == AGENT)
+        let endpoints = (self.tab == Tab::Accounts
+            && self.filter == Filter::Provider(AGENT.into()))
             || !self.endpoints_seen.replace(true);
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -359,10 +350,7 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            RowEvent::SignIn => {
-                self.provider = provider;
-                self.add_event(AddEvent::Add, cx);
-            }
+            RowEvent::SignIn => self.add_event(provider, AddEvent::Add, cx),
             RowEvent::Remove => {
                 let s = self.store.snapshot();
                 let (email, in_use) = super::view_tabs::row_identity(&s, &provider, &id);
@@ -405,8 +393,7 @@ impl AccountsView {
         }
     }
 
-    pub(super) fn add_event(&mut self, event: AddEvent, cx: &mut Context<Self>) {
-        let provider = self.provider.clone();
+    pub(super) fn add_event(&mut self, provider: String, event: AddEvent, cx: &mut Context<Self>) {
         let s = self.store.snapshot();
         match event {
             AddEvent::Add if provider == CLAUDE_CODE => self.run(
@@ -556,18 +543,37 @@ impl Render for AccountsView {
         if listing && !b.entries.is_empty() && self.focus_search.replace(false) {
             self.search.read(cx).focus(window);
         }
-        let width = f32::from(window.viewport_size().width).min(layout::THREE_PART.0);
-        let columns = layout::columns(width, true, listing);
+        let width = f32::from(window.viewport_size().width);
+        let panes = browse::panes(width, listing);
         let main = match self.tab {
-            Tab::TokenCost => scrollable(self.cost_tab(&s, a, cx)).into_any_element(),
+            Tab::TokenCost => div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .child(scrollable(self.cost_tab(&s, a, cx)))
+                .children(self.sign_in_footer(&b, a, cx))
+                .into_any_element(),
             Tab::Accounts if agent => self.agent_page(&s, a, cx),
-            Tab::Accounts => self.main_part(&b, a, window, cx),
+            Tab::Accounts => self.main_part(&b, panes.inline_details, a, window, cx),
         };
-        let sidebar = columns.sidebar.map(|width| SheetPart {
+        let main = if panes.strip {
+            div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .child(self.filter_strip(&b, a, cx))
+                .child(main)
+                .into_any_element()
+        } else {
+            main
+        };
+        let sidebar = panes.sidebar.map(|width| SheetPart {
             width,
             body: self.sidebar_body(&b, a, cx),
         });
-        let details = columns.details.map(|width| SheetPart {
+        let details = panes.details.map(|width| SheetPart {
             width,
             body: self.details_body(&b, a, cx),
         });
@@ -578,7 +584,7 @@ impl Render for AccountsView {
                 Rc::new(|this, yes, cx| this.alert_answered(yes, cx));
             alert_overlay(alert, self.busy, a, cx, on)
         });
-        let endpoint_form = (self.tab == Tab::Accounts && self.provider == AGENT)
+        let endpoint_form = agent
             .then(|| self.endpoint_overlay(window, a, cx))
             .flatten();
         let edges = (!self.in_sheet).then(|| resize_edges(window, TopBorder::InContent));

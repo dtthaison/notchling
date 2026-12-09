@@ -1,4 +1,7 @@
+use std::rc::Rc;
+
 use gpui::{div, prelude::*, px, AnyElement, Context, Div, SharedString, Stateful};
+use notchling_kit::metric::SIDE_PADDING;
 use notchling_kit::ui::{hsla, scrollable, sidebar_item};
 use notchling_kit::{Appearance, Ink};
 use notchling_locale as t;
@@ -7,6 +10,7 @@ use super::browse::{self, Filter};
 use super::model::{title_of, Tab};
 use super::view::AccountsView;
 use super::view_list::Shown;
+use super::view_rows::{segmented, Handler};
 
 impl AccountsView {
     pub(super) fn sidebar_body(
@@ -110,5 +114,49 @@ impl AccountsView {
             a,
         )
         .on_click(cx.listener(move |this, _, _, cx| this.set_filter(filter.clone(), cx)))
+    }
+
+    pub(super) fn filter_strip(&self, b: &Shown, a: Appearance, cx: &mut Context<Self>) -> Div {
+        let mut options = vec![("all".to_owned(), t::accounts::filter_all().to_owned())];
+        for id in &b.providers {
+            options.push((format!("p:{id}"), title_of(id).to_owned()));
+        }
+        for (key, title) in [
+            ("in-use", t::accounts::filter_in_use()),
+            ("near-limit", t::accounts::filter_near_limit()),
+            ("signed-out", t::accounts::filter_signed_out()),
+            ("token-cost", t::accounts::filter_token_cost()),
+        ] {
+            options.push((key.to_owned(), title.to_owned()));
+        }
+        let picked = if self.tab == Tab::TokenCost {
+            "token-cost".to_owned()
+        } else {
+            match &self.filter {
+                Filter::All => "all".to_owned(),
+                Filter::Provider(id) => format!("p:{id}"),
+                Filter::InUse => "in-use".to_owned(),
+                Filter::NearLimit => "near-limit".to_owned(),
+                Filter::SignedOut => "signed-out".to_owned(),
+            }
+        };
+        let pick: Handler<Self, String> = Rc::new(|this, key, cx| {
+            let filter = match key.as_str() {
+                "token-cost" => return this.show_cost(cx),
+                "in-use" => Filter::InUse,
+                "near-limit" => Filter::NearLimit,
+                "signed-out" => Filter::SignedOut,
+                other => match other.strip_prefix("p:") {
+                    Some(id) => Filter::Provider(id.to_owned()),
+                    None => Filter::All,
+                },
+            };
+            this.set_filter(filter, cx);
+        });
+        div()
+            .flex_shrink_0()
+            .px(px(SIDE_PADDING))
+            .pt(px(8.0))
+            .child(segmented("accounts-filter-strip", &options, &picked, a, cx, pick).flex_wrap())
     }
 }

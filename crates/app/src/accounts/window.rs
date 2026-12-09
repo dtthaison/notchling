@@ -58,7 +58,7 @@ pub fn open(cx: &mut App, provider: Option<&str>) -> Option<WindowHandle<Account
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.0), px(12.0))),
         }),
-        window_min_size: Some(size(px(460.0), px(420.0))),
+        window_min_size: Some(size(px(renders::WINDOW_MIN.0), px(renders::WINDOW_MIN.1))),
         kind: WindowKind::Normal,
         ..Default::default()
     };
@@ -163,7 +163,7 @@ pub fn build_render(name: &str, cx: &mut App) -> Option<AnyView> {
         Shown::Claude | Shown::Off => {
             let menu = name == renders::MENU_RENDER;
             let tab = if menu { CLAUDE_DESKTOP } else { CLAUDE_CODE };
-            let in_sheet = name == "accounts-sheet";
+            let in_sheet = name == "accounts-sheet" || name == renders::NARROW_RENDER;
             cx.new(|cx| {
                 let mut view =
                     AccountsView::fixed(store, feed, tab, Tab::Accounts, renders::NOW, cx);

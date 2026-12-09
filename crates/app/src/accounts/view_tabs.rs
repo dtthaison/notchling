@@ -10,7 +10,7 @@ use notchling_locale as t;
 
 use super::browse;
 use super::cost::{cost_view, Range};
-use super::model::{AGENT, CLAUDE_CODE, REFRESH_TIP};
+use super::model::{Tab, AGENT, CLAUDE_CODE, REFRESH_TIP};
 use super::store::Snapshot;
 use super::view::AccountsView;
 use super::view_agent::AgentEvent;
@@ -73,14 +73,12 @@ impl AccountsView {
                 cx.notify();
             }))
         });
-        let add_control = if self.provider == AGENT {
-            Control {
-                enabled: true,
-                tooltip: None,
-            }
-        } else {
-            browse::add_control(b.page(&self.provider).map(|p| &p.add))
-        };
+        let (target, add_control) = browse::add_button(
+            self.tab == Tab::TokenCost,
+            &self.filter,
+            b.entry(),
+            &b.pages,
+        );
         let add = gate::tip(
             button(
                 "accounts-add",
@@ -93,11 +91,11 @@ impl AccountsView {
             a,
         )
         .when(add_control.enabled, |b| {
-            b.on_click(cx.listener(|this, _, _, cx| {
-                if this.provider == AGENT {
+            b.on_click(cx.listener(move |this, _, _, cx| {
+                if target == AGENT {
                     this.agent_event(AgentEvent::Add, cx);
                 } else {
-                    this.add_event(AddEvent::Add, cx);
+                    this.add_event(target.clone(), AddEvent::Add, cx);
                 }
             }))
         });

@@ -15,11 +15,15 @@ use crate::views::ViewSpec;
 
 pub const NOW: f64 = 1_800_000_000.0;
 
+pub const WINDOW_MIN: (f32, f32) = (800.0, 480.0);
+
 pub const MENU_RENDER: &str = "accounts-window-menu";
 
 pub const SIGNED_OUT_RENDER: &str = "accounts-window-signed-out";
 
-pub const VIEWS: [ViewSpec; 10] = [
+pub const NARROW_RENDER: &str = "accounts-sheet-narrow";
+
+pub const VIEWS: [ViewSpec; 11] = [
     ViewSpec {
         name: "accounts-window",
         size: (960.0, 640.0),
@@ -29,6 +33,11 @@ pub const VIEWS: [ViewSpec; 10] = [
         name: "accounts-sheet",
         size: (960.0, 560.0),
         about: "the Accounts sheet as Chat shows it, with its close button (made-up data)",
+    },
+    ViewSpec {
+        name: NARROW_RENDER,
+        size: (600.0, 560.0),
+        about: "the Accounts sheet too narrow for its side panes: the filters in a strip over the list and the picked account's details under its row (made-up data)",
     },
     ViewSpec {
         name: MENU_RENDER,
@@ -85,7 +94,9 @@ pub enum Shown {
 
 pub fn shown(name: &str) -> Option<Shown> {
     Some(match name {
-        "accounts-window" | "accounts-sheet" | MENU_RENDER | SIGNED_OUT_RENDER => Shown::Claude,
+        "accounts-window" | "accounts-sheet" | NARROW_RENDER | MENU_RENDER | SIGNED_OUT_RENDER => {
+            Shown::Claude
+        }
         "accounts-window-off" => Shown::Off,
         "accounts-window-codex" => Shown::Codex,
         "accounts-window-agent" => Shown::Agent,

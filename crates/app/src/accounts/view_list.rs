@@ -7,7 +7,6 @@ use notchling_kit::{sentence, Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
 use super::browse::{self, Entry, Filter};
-use super::flows::AddPanel;
 use super::limits::Zone;
 use super::model::{title_of, Page, CLAUDE_CODE};
 use super::store::Snapshot;
@@ -62,11 +61,12 @@ impl AccountsView {
     pub(super) fn main_part(
         &self,
         b: &Shown,
+        inline_details: bool,
         a: Appearance,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let list = scrollable(self.list_inner(b, a, cx));
+        let list = scrollable(self.list_inner(b, inline_details, a, cx));
         let total = b.entries.len();
         let count = if b.query.trim().is_empty() && self.filter == Filter::All {
             t::accounts::count_total(total)
@@ -96,15 +96,7 @@ impl AccountsView {
                 )
                 .child(label(&count, TypeRole::Meta, Ink::TextMuted, a).flex_shrink_0())
         });
-        let panel = b
-            .page(&self.provider)
-            .map(|p| &p.add)
-            .filter(|p| !matches!(p, AddPanel::Idle { .. }))
-            .map(|p| {
-                let on: Handler<Self, AddEvent> =
-                    Rc::new(|this, event, cx| this.add_event(event, cx));
-                add_panel(p, a, cx, on)
-            });
+        let panel = self.sign_in_footer(b, a, cx);
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -116,7 +108,26 @@ impl AccountsView {
             .into_any_element()
     }
 
-    fn list_inner(&self, b: &Shown, a: Appearance, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn sign_in_footer(
+        &self,
+        b: &Shown,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let (provider, panel) = browse::sign_in_panel(&b.pages)?;
+        let provider = provider.to_owned();
+        let on: Handler<Self, AddEvent> =
+            Rc::new(move |this, event, cx| this.add_event(provider.clone(), event, cx));
+        Some(add_panel(panel, a, cx, on))
+    }
+
+    fn list_inner(
+        &self,
+        b: &Shown,
+        inline_details: bool,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let mut body = div()
             .id("accounts-list")
             .flex_1()
@@ -140,6 +151,11 @@ impl AccountsView {
             };
             let selected = b.picked == Some(*index);
             body = body.child(self.account_row(entry, selected, !by_provider, a, cx));
+            if selected && inline_details {
+                if let Some(details) = self.details_content(b, a, cx) {
+                    body = body.child(details.px(px(10.0)).pt(px(4.0)).pb(px(10.0)));
+                }
+            }
         }
         if b.shown.is_empty() {
             let empty = match &self.filter {
@@ -228,7 +244,6 @@ impl AccountsView {
         } else {
             dot
         });
-        let provider = row.provider.clone();
         list_row_with(
             SharedString::from(format!("accounts-row-{key}")),
             avatar(&row.email, ROW_AVATAR, None, Ink::Window, a),
@@ -238,6 +253,6 @@ impl AccountsView {
             selected,
             a,
         )
-        .on_click(cx.listener(move |this, _, _, cx| this.select(key.clone(), provider.clone(), cx)))
+        .on_click(cx.listener(move |this, _, _, cx| this.select(key.clone(), cx)))
     }
 }

@@ -172,3 +172,79 @@ fn add_goes_to_the_picked_provider_or_claude_code() {
     assert_eq!(add_provider(&Filter::All, entries.last()), ANTIGRAVITY);
     assert_eq!(add_provider(&Filter::InUse, None), CLAUDE_CODE);
 }
+
+fn fixture_pages(shown: Shown) -> (Vec<Page>, Vec<Entry>) {
+    let s = renders::snapshot(shown);
+    let switches = renders::switches(shown);
+    let pages = pages(&s, &switches, false, renders::NOW, Zone::UTC);
+    let entries = entries(&s, &pages);
+    (pages, entries)
+}
+
+#[test]
+fn add_is_off_on_the_token_cost_page() {
+    let (pages, entries) = fixture_pages(Shown::Claude);
+    let (_, control) = add_button(true, &Filter::All, entries.first(), &pages);
+    assert!(!control.enabled);
+}
+
+#[test]
+fn add_follows_the_row_the_list_picks_not_an_older_click() {
+    let (pages, entries) = fixture_pages(Shown::Claude);
+    let shown = visible(&entries, &Filter::SignedOut, "");
+    let codex = key(CODEX, "u1:o1");
+    let at = picked(&entries, &shown, Some(&codex));
+    let (provider, _) = add_button(false, &Filter::SignedOut, at.map(|i| &entries[i]), &pages);
+    assert_eq!(provider, CLAUDE_CODE);
+}
+
+#[test]
+fn add_on_the_agent_filter_adds_an_endpoint() {
+    let (pages, _) = fixture_pages(Shown::Claude);
+    let (provider, control) = add_button(false, &Filter::Provider(AGENT.into()), None, &pages);
+    assert_eq!(provider, AGENT);
+    assert!(control.enabled);
+}
+
+#[test]
+fn add_waits_while_another_sign_in_runs() {
+    let (pages, _) = fixture_pages(Shown::Codex);
+    let (provider, control) =
+        add_button(false, &Filter::Provider(ANTIGRAVITY.into()), None, &pages);
+    assert_eq!(provider, ANTIGRAVITY);
+    assert!(!control.enabled);
+}
+
+#[test]
+fn a_running_sign_in_stays_shown_whatever_is_picked() {
+    let (pages, _) = fixture_pages(Shown::Codex);
+    let (provider, panel) = sign_in_panel(&pages).expect("codex is signing in");
+    assert_eq!(provider, CODEX);
+    assert!(matches!(panel, AddPanel::Waiting { .. }));
+    let (pages, _) = fixture_pages(Shown::Claude);
+    let (provider, panel) = sign_in_panel(&pages).expect("an account was added");
+    assert_eq!(provider, CLAUDE_CODE);
+    assert!(matches!(panel, AddPanel::Added { .. }));
+    let (pages, _) = fixture_pages(Shown::Off);
+    assert!(sign_in_panel(&pages).is_none());
+}
+
+#[test]
+fn the_smallest_window_still_shows_all_three_panes() {
+    let c = crate::sheets::layout::columns(renders::WINDOW_MIN.0, true, true);
+    assert!(c.sidebar.is_some() && c.details.is_some());
+}
+
+#[test]
+fn a_narrow_sheet_moves_the_hidden_panes_into_the_list() {
+    let wide = panes(960.0, true);
+    assert!(wide.sidebar.is_some() && wide.details.is_some());
+    assert!(!wide.strip && !wide.inline_details);
+    let mid = panes(700.0, true);
+    assert!(mid.sidebar.is_none() && mid.strip);
+    assert_eq!(mid.inline_details, mid.details.is_none());
+    let narrow = panes(500.0, true);
+    assert!(narrow.strip && narrow.inline_details);
+    let cost = panes(500.0, false);
+    assert!(cost.strip && !cost.inline_details);
+}

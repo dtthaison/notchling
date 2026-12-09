@@ -5,7 +5,7 @@ use notchling_kit::ui::{button, label, scrollable, KitStyled};
 use notchling_kit::{Appearance, Ink, TypeRole};
 use notchling_locale as t;
 
-use super::browse::{self, Entry};
+use super::browse::{self, Entry, Filter};
 use super::limits::{LimitGroup, LimitLine};
 use super::model::{title_of, RowContent};
 use super::view::AccountsView;
@@ -72,7 +72,7 @@ impl AccountsView {
         a: Appearance,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(entry) = b.entry() else {
+        let Some(content) = self.details_content(b, a, cx) else {
             return div()
                 .p(px(SIDE_PADDING))
                 .child(label(
@@ -83,6 +83,25 @@ impl AccountsView {
                 ))
                 .into_any_element();
         };
+        scrollable(
+            div()
+                .id("accounts-details")
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_y_scroll()
+                .p(px(SIDE_PADDING))
+                .child(content),
+        )
+        .into_any_element()
+    }
+
+    pub(super) fn details_content(
+        &self,
+        b: &Shown,
+        a: Appearance,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let entry = b.entry()?;
         let row = &entry.row;
         let copied = copy_name::shows(&self.copied, &row.email);
         let email = row.email.clone();
@@ -93,7 +112,9 @@ impl AccountsView {
             t::accounts::copy_email(),
             a,
         )
-        .on_click(cx.listener(move |this, _, _, cx| this.copy_email(&email, cx)));
+        .when(!email.is_empty(), |button| {
+            button.on_click(cx.listener(move |this, _, _, cx| this.copy_email(&email, cx)))
+        });
         let kind = if row.subtitle.is_empty() {
             title_of(&row.provider).to_owned()
         } else {
@@ -146,16 +167,7 @@ impl AccountsView {
                     ),
             )
             .child(kind_line);
-        let mut body = div()
-            .id("accounts-details")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
-            .p(px(SIDE_PADDING))
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(head);
+        let mut body = div().flex().flex_col().gap(px(12.0)).child(head);
         match &row.content {
             RowContent::None => {}
             RowContent::Text { text, warning } => {
@@ -176,7 +188,7 @@ impl AccountsView {
             ));
         }
         body = body.child(self.detail_buttons(entry, b, a, cx));
-        scrollable(body).into_any_element()
+        Some(body)
     }
 
     fn detail_buttons(
@@ -215,7 +227,13 @@ impl AccountsView {
             ));
         }
         if entry.signed_out {
-            let control = browse::add_control(b.page(&row.provider).map(|p| &p.add));
+            let control = browse::add_button(
+                false,
+                &Filter::Provider(row.provider.clone()),
+                None,
+                &b.pages,
+            )
+            .1;
             buttons = buttons.child(act(
                 "sign-in",
                 t::accounts::sign_in_again(),

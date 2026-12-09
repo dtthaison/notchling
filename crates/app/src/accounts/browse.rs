@@ -2,6 +2,7 @@ use crate::acting::Control;
 use crate::switches::Switches;
 
 use super::flows::AddPanel;
+use crate::sheets::layout;
 
 use super::limits::{Fill, LimitLine, Zone};
 use super::model::{page, tabs, title_of, AccountRow, Page, RowContent, AGENT, CLAUDE_CODE};
@@ -233,6 +234,71 @@ pub fn add_control(panel: Option<&AddPanel>) -> Control {
             enabled: false,
             tooltip: None,
         },
+    }
+}
+
+fn in_flight(panel: &AddPanel) -> bool {
+    matches!(panel, AddPanel::Waiting { .. } | AddPanel::Saving)
+}
+
+pub fn sign_in_panel(pages: &[Page]) -> Option<(&str, &AddPanel)> {
+    pages
+        .iter()
+        .find(|p| in_flight(&p.add))
+        .or_else(|| {
+            pages
+                .iter()
+                .find(|p| !matches!(p.add, AddPanel::Idle { .. }))
+        })
+        .map(|p| (p.provider.as_str(), &p.add))
+}
+
+pub fn add_button(
+    cost: bool,
+    filter: &Filter,
+    picked: Option<&Entry>,
+    pages: &[Page],
+) -> (String, Control) {
+    let provider = add_provider(filter, picked);
+    let held = Control {
+        enabled: false,
+        tooltip: None,
+    };
+    let control = if cost {
+        held
+    } else if provider == AGENT {
+        Control {
+            enabled: true,
+            tooltip: None,
+        }
+    } else if pages.iter().any(|p| in_flight(&p.add)) {
+        held
+    } else {
+        add_control(
+            pages
+                .iter()
+                .find(|p| p.provider == provider)
+                .map(|p| &p.add),
+        )
+    };
+    (provider, control)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Panes {
+    pub sidebar: Option<f32>,
+    pub details: Option<f32>,
+    pub strip: bool,
+    pub inline_details: bool,
+}
+
+pub fn panes(width: f32, listing: bool) -> Panes {
+    let c = layout::columns(width.min(layout::THREE_PART.0), true, listing);
+    Panes {
+        sidebar: c.sidebar,
+        details: c.details,
+        strip: c.sidebar.is_none(),
+        inline_details: listing && c.details.is_none(),
     }
 }
 
