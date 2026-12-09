@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
 
 use super::home::BotHome;
 use crate::bots::store::BotStore;
@@ -58,18 +56,8 @@ fn to_io(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
 }
 
-pub fn store_for(data: &Path) -> io::Result<Arc<BotStore>> {
-    static STORES: OnceLock<Mutex<HashMap<PathBuf, Arc<BotStore>>>> = OnceLock::new();
-    let mut map = STORES
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    if let Some(store) = map.get(data) {
-        return Ok(store.clone());
-    }
-    let store = Arc::new(BotStore::open(data).map_err(to_io)?);
-    map.insert(data.to_path_buf(), store.clone());
-    Ok(store)
+pub fn store_for(data: &Path) -> io::Result<BotStore> {
+    BotStore::open(data).map_err(to_io)
 }
 
 pub fn load(data: &Path, home: &BotHome) -> io::Result<Option<BotState>> {
